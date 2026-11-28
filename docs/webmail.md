@@ -263,7 +263,8 @@ written into the note as `![name](/mail/api/image/<token>)`, which the preview
 shows. Documents take pictures the same way (toolbar button, paste or drop).
 Only pictures stored on this server are shown (PNG, JPEG, GIF, WebP, up to
 5 MB each, 1000 per account); they are visible to signed-in accounts that know
-the address, not to guests on share links. Endpoints: `POST /mail/api/image`
+the address, not to guests on share links. Pictures that no note and no
+document (including its history) mentions any more are removed after 30 days. Endpoints: `POST /mail/api/image`
 (the picture as the request body; returns `url`), `GET /mail/api/image/<token>`. Endpoint for that:
 `POST /mail/api/note/to-document` (`{ "id" }`).
 

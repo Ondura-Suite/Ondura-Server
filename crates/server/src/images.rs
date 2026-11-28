@@ -56,6 +56,38 @@ impl Store {
         self.db().query_row("SELECT content_type, data FROM user_images WHERE token = ?1", [token], |r| Ok((r.get(0)?, r.get(1)?))).optional()
     }
 
+    /// Delete pictures older than `min_age` seconds that no note and no
+    /// document (current text or its history) mentions any more. Returns how
+    /// many were removed.
+    pub fn purge_unused_images(&self, min_age: i64) -> Result<usize> {
+        let cutoff = now() - min_age;
+        let candidates: Vec<String> = {
+            let db = self.db();
+            let st = db.prepare("SELECT token FROM user_images WHERE created < ?1")?;
+            st.query_map([cutoff], |r| r.get(0))?
+        };
+        let mut removed = 0;
+        for token in candidates {
+            let pattern = format!("%{token}%");
+            let db = self.db();
+            let used = db
+                .query_row(
+                    "SELECT 1 WHERE EXISTS (SELECT 1 FROM items WHERE kind = 'note' AND data LIKE ?1) \
+                     OR EXISTS (SELECT 1 FROM collab_docs WHERE content LIKE ?1) \
+                     OR EXISTS (SELECT 1 FROM collab_ops WHERE op LIKE ?1)",
+                    [&pattern],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if !used {
+                db.execute("DELETE FROM user_images WHERE token = ?1", [&token])?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
     /// Bytes of pictures an account has stored.
     pub fn images_size(&self, user_id: i64) -> Result<i64> {
         self.db().query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM user_images WHERE user_id = ?1", [user_id], |r| r.get(0))
@@ -76,5 +108,15 @@ mod tests {
         assert!(app.store.add_image(user.id, &vec![0xff; super::MAX_BYTES + 1]).is_err());
         assert!(app.store.image("' OR 1=1 --").unwrap().is_none());
         assert_eq!(app.store.images_size(user.id).unwrap(), png.len() as i64);
+
+        // Unused and old enough: removed. Mentioned in a note: kept.
+        let kept = app.store.add_image(user.id, png).unwrap();
+        let notes = app.store.folder_by_role(user.id, "notes").unwrap().unwrap();
+        let data = serde_json::json!({ "subject": "x", "body": format!("![p](/mail/api/image/{kept})") }).to_string();
+        app.store.insert_pim(user.id, notes.id, crate::model::ItemKind::Note, &data, None, "test").unwrap();
+        assert_eq!(app.store.purge_unused_images(3600).unwrap(), 0);
+        assert_eq!(app.store.purge_unused_images(-10).unwrap(), 1);
+        assert!(app.store.image(&t).unwrap().is_none());
+        assert!(app.store.image(&kept).unwrap().is_some());
     }
 }
