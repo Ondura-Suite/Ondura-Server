@@ -88,7 +88,6 @@ Get the packages from the [releases page](https://github.com/Ondura-Suite/Ondura
 | Debian 12+, Ubuntu 22.04+ (x86_64) | `ondura-server_<version>-1_amd64.deb` |
 | Debian 12+, Ubuntu 22.04+ (ARM64) | `ondura-server_<version>-1_arm64.deb` |
 | Other Linux distributions | `ondura-server-<version>-<arch>-linux.tar.gz` |
-| Container | build with the included `Dockerfile` |
 
 On Debian and Ubuntu you can install from the MirraNET APT repository (`apt.mirranet.de`) instead, so new versions arrive with `sudo apt upgrade`:
 
