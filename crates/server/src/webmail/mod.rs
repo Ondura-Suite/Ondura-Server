@@ -71,15 +71,22 @@ pub(crate) fn json_response(r: ApiResult) -> Response {
 
 fn security_headers(mut r: Response) -> Response {
     let h = r.headers_mut();
-    h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
+    // A response may bring stricter or narrower rules of its own (stored
+    // files); those are kept.
+    let own_csp = h.contains_key("Content-Security-Policy");
+    if !h.contains_key("X-Frame-Options") {
+        h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
+    }
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
     h.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
-    h.insert(
+    if !own_csp {
+        h.insert(
         "Content-Security-Policy",
         // The message pane renders sanitized HTML mail; images are allowed from
         // https and data: so remote and inline pictures display.
         HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"),
-    );
+        );
+    }
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }

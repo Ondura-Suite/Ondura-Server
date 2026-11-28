@@ -761,6 +761,9 @@ fn dav_get(app: &Shared, t: &Target, head_only: bool) -> Response {
     h.insert(header::CONTENT_TYPE, ct);
     h.insert(header::ETAG, HeaderValue::from_str(&etag(&it)).unwrap());
     h.insert(header::LAST_MODIFIED, HeaderValue::from_str(&http_date(it.updated)).unwrap());
+    // A file opened in a browser never runs script in this origin.
+    h.insert("Content-Security-Policy", HeaderValue::from_static("sandbox; default-src 'none'"));
+    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
     r
 }
 

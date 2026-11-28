@@ -1154,3 +1154,34 @@ fn focused_view_and_quick_step_folders() {
     settings_api::save_quick_step(&app, &user, &body(serde_json::json!({ "name": "X", "actions": [{ "type": "move", "folder": inbox.id }, { "type": "flag" }] }))).unwrap();
     assert_eq!(settings_api::quick_steps(&app, &user).unwrap()["steps"][0]["actions"][0]["folder"], inbox.id);
 }
+
+#[test]
+fn stored_files_never_run_script() {
+    let dir = std::env::temp_dir().join(format!("ondura-dl-{}", uuid::Uuid::new_v4().simple()));
+    let (app, user) = App::test_in(dir.clone());
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let up = |name: &str, ct: &str, data: &'static [u8]| {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert(axum::http::header::CONTENT_TYPE, ct.parse().unwrap());
+        let r = drive_api::upload(&app, &user, &format!("drive={drive}&name={name}"), &h, &Bytes::from_static(data));
+        assert!(r.status().is_success(), "{}", r.status());
+        app.store.child_by_name(drive, None, name).unwrap().unwrap().id
+    };
+    let html = up("x.html", "text/html", b"<script>alert(1)</script>");
+    let svg = up("x.svg", "image/svg+xml", b"<svg onload=alert(1)/>");
+    let png = up("x.png", "image/png", b"\x89PNG\r\n\x1a\n");
+    let pdf = up("x.pdf", "application/pdf", b"%PDF-1.4");
+    let get = |id: i64| drive_api::download(&app, &user, &id.to_string());
+    for id in [html, svg] {
+        let r = get(id);
+        assert!(r.headers()["content-disposition"].to_str().unwrap().starts_with("attachment"));
+        assert!(r.headers()["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+    }
+    let r = get(png);
+    assert!(r.headers()["content-disposition"].to_str().unwrap().starts_with("inline"));
+    assert!(r.headers()["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+    let r = get(pdf);
+    assert!(r.headers()["content-disposition"].to_str().unwrap().starts_with("inline"));
+    assert!(!r.headers()["content-security-policy"].to_str().unwrap().contains("script-src"));
+    let _ = std::fs::remove_dir_all(dir);
+}
