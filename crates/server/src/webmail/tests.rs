@@ -1275,3 +1275,36 @@ async fn signatures_per_address_with_pictures() {
     st::save_signature(&app, &user, &body(serde_json::json!({ "address": "", "html": "  " }))).unwrap();
     assert!(me(&app, &user).unwrap()["signatures"].get("").is_none());
 }
+
+#[test]
+fn notes_have_sections_and_attachments() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let r = pim_api::save_note(&app, &user, &body(serde_json::json!({ "note": { "subject": "Messe", "body": "x", "notebook": " Marketing ", "section": " 2027 " } }))).unwrap();
+    let id = r["id"].as_i64().unwrap();
+    let n = &pim_api::notes(&app, &user).unwrap()["notes"][0];
+    assert_eq!((n["notebook"].as_str(), n["section"].as_str()), (Some("Marketing"), Some("2027")));
+    // A section needs a notebook.
+    let r2 = pim_api::save_note(&app, &user, &body(serde_json::json!({ "note": { "subject": "Lose", "section": "x" } }))).unwrap();
+    assert_eq!(app.store.item(r2["id"].as_i64().unwrap()).unwrap().unwrap().note().unwrap().section, "");
+
+    // Uploads go to Files/Notes and are attached; a second file of the same
+    // name gets a new name.
+    let headers = axum::http::HeaderMap::new();
+    let a = pim_api::upload_note_file(&app, &user, &format!("id={id}&name=plan.pdf"), &headers, &Bytes::from_static(b"%PDF-1.4")).unwrap();
+    let b = pim_api::upload_note_file(&app, &user, &format!("id={id}&name=plan.pdf"), &headers, &Bytes::from_static(b"%PDF-1.4")).unwrap();
+    assert_eq!((a["name"].as_str(), b["name"].as_str()), (Some("plan.pdf"), Some("plan (2).pdf")));
+    let note = app.store.item(id).unwrap().unwrap().note().unwrap();
+    assert_eq!(note.attachments.len(), 2);
+    // Someone else can't upload to the note.
+    assert!(pim_api::upload_note_file(&app, &anna, &format!("id={id}&name=x.txt"), &headers, &Bytes::from_static(b"x")).is_err());
+    // Saving keeps only items the account can open, with the drive's names.
+    let anna_drive = app.store.ensure_personal_drive(anna.id).unwrap();
+    let foreign = app.store.create_drive_file(anna_drive, None, "secret.txt", 1, "text/plain", anna.id).unwrap();
+    let mut atts = serde_json::to_value(&note.attachments).unwrap();
+    atts[0]["name"] = "renamed".into();
+    atts.as_array_mut().unwrap().push(serde_json::json!({ "item": foreign, "name": "secret.txt" }));
+    pim_api::save_note(&app, &user, &body(serde_json::json!({ "id": id, "note": { "subject": "Messe", "notebook": "Marketing", "attachments": atts } }))).unwrap();
+    let note = app.store.item(id).unwrap().unwrap().note().unwrap();
+    assert_eq!(note.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["plan.pdf", "plan (2).pdf"]);
+}

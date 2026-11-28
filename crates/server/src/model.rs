@@ -885,6 +885,28 @@ pub struct Note {
     pub notebook: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// The section within the notebook (empty: none).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    /// Files from the drive attached to the note.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<NoteAttachment>,
+}
+
+/// A file or document in Files that a note links to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NoteAttachment {
+    /// The drive item.
+    pub item: i64,
+    pub name: String,
+    pub size: i64,
+    pub content_type: String,
+    /// `file` or `doc`.
+    pub kind: String,
+    /// The document, for `doc` items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc: Option<i64>,
 }
 
 // -------------------------------------------------------------------- mail

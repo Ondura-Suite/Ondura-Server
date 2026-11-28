@@ -230,6 +230,9 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     // Cloud file upload / download (binary), when the module is enabled.
     if app.cfg.cloud.enabled {
+        if method == Method::POST && api == "/note/upload" {
+            return security_headers(json_response(pim_api::upload_note_file(&app, &user, query, headers, &body)));
+        }
         if method == Method::POST && api == "/cloud/upload" {
             return security_headers(drive_api::upload(&app, &user, query, headers, &body));
         }

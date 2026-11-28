@@ -348,6 +348,13 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .nhead .ntitle { flex: 1; font-size: 16px; font-weight: 600; border-color: transparent; background: transparent; }
 .nhead .iconbtn.on { background: var(--tint-soft); }
 .nbody { flex: 1; border: 0; resize: none; padding: 18px 22px; background: transparent; color: var(--text); font: 14px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; outline: none; }
+.natts { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 16px 0; }
+.natts:empty { display: none; }
+.natt { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 3px 4px 3px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12.5px; cursor: pointer; }
+.natt svg { width: 14px; height: 14px; flex: none; }
+.natt .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.natt .iconbtn { width: 22px; height: 22px; font-size: 11px; }
+.nsections { padding-top: 0; }
 .nstatus { font-size: 11.5px; color: var(--muted); padding: 4px 16px 8px; min-height: 18px; }
 .notecard { padding: 14px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
 .notecard:hover { background: var(--surface-hover); }
@@ -575,6 +582,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    allSections: "All sections", section: "Section", attachFile: "Attach file", uploadFile: "Upload file",
     floorN: "floor {n}", nSeats: "{n} seats", allBuildings: "All buildings", people: "People", noRoomFits: "No room matches",
     sending: "Sending…", undo: "Undo", alreadySent: "The message has already been sent.", defaultSignature: "Default (all addresses)", textColor: "Text colour", signatureHint: "Each sending address can have its own signature; otherwise the default is used. Pictures are sent along with the message.", signatureNewOnly: "Only add the signature to new messages (not to replies and forwards)", undoSend: "Undo send", nSeconds: "{n} seconds", off: "Off",
     choosePhoto: "Choose photo",
@@ -787,6 +795,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    allSections: "Alle Abschnitte", section: "Abschnitt", attachFile: "Datei anhängen", uploadFile: "Datei hochladen",
     floorN: "{n}. OG", nSeats: "{n} Plätze", allBuildings: "Alle Gebäude", people: "Personen", noRoomFits: "Kein Raum passt",
     sending: "Wird gesendet…", undo: "Rückgängig", alreadySent: "Die Nachricht wurde bereits gesendet.", defaultSignature: "Standard (alle Adressen)", textColor: "Textfarbe", signatureHint: "Jede Absenderadresse kann eine eigene Signatur haben, sonst gilt die Standardsignatur. Bilder werden mit der Nachricht verschickt.", signatureNewOnly: "Signatur nur bei neuen Nachrichten einfügen (nicht bei Antworten und Weiterleitungen)", undoSend: "Senden rückgängig machen", nSeconds: "{n} Sekunden", off: "Aus",
     choosePhoto: "Foto wählen",
@@ -2627,13 +2636,13 @@ function pickDriveFiles(onDone, only) {
     });
     update();
   });
-  const finish = (asLink) => guard(async () => { const items = [...st.sel.values()]; closePanel(); await onDone(items, asLink); toast(t(only ? "attachedToTask" : "attached")); });
+  const finish = (asLink) => guard(async () => { const items = [...st.sel.values()]; closePanel(); await onDone(items, asLink); toast(t(only ? (only.toast || "attachedToTask") : "attached")); });
   $("#pdLink").onclick = finish(true);
   $("#pdCopy").onclick = finish(false);
   if (only) { $("#pdLink").classList.add("hidden"); $("#pdCopy").textContent = t("attach"); }
   guard(async () => {
     st.drives = (await api("GET", "/cloud/drives")).drives || [];
-    if (only) { st.drives = st.drives.filter((d) => d.id === only.drive); $("#pdDrive").disabled = true; }
+    if (only && only.drive) { st.drives = st.drives.filter((d) => d.id === only.drive); $("#pdDrive").disabled = true; }
     $("#pdDrive").innerHTML = st.drives.map((d) => `<option value="${d.id}">${esc(d.kind === "personal" ? t("myFiles") : d.name)}</option>`).join("");
     if (!st.drives.length) { $("#pdList").innerHTML = `<div class="empty">${esc(t("emptyFolder"))}</div>`; update(); return; }
     st.drive = st.drives[0].id;
@@ -3784,13 +3793,13 @@ function openTask(tk, prefill, afterSave) {
 // Notes: a list with search and notebooks on the left, the note on the right.
 // Changes are saved as you type; a note can be shown formatted (Markdown) and
 // turned into a collaborative document to share it.
-const notesState = { notebook: "", q: "", current: null, notes: [] };
+const notesState = { notebook: "", section: "", q: "", current: null, notes: [] };
 async function renderNotes() {
   $("#view").innerHTML = `<div class="cgrid notesgrid"><div class="clist">
       <div class="hd glass" style="box-shadow:none;border:0;border-radius:0;padding:12px 14px;display:flex;gap:8px;position:sticky;top:0;background:var(--bg);align-items:center;z-index:2">
         <input id="nQ" placeholder="${esc(t("searchNotes"))}" value="${esc(notesState.q)}" style="flex:1;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
         <button class="btn primary" id="newNote" title="${esc(t("newNote"))}">${icon("plus")}</button></div>
-      <div id="nBooks" class="nbooks"></div><div id="noteList"></div></div>
+      <div id="nBooks" class="nbooks"></div><div id="nSections" class="nbooks nsections"></div><div id="noteList"></div></div>
     <div class="cdetail" id="noteDetail" style="padding:0;display:flex;flex-direction:column"><div class="empty">${esc(t("selectNote"))}</div></div></div>`;
   $("#newNote").onclick = () => showNote(null);
   $("#nQ").oninput = () => { notesState.q = $("#nQ").value; drawNoteList(); };
@@ -3802,13 +3811,19 @@ function drawNoteList() {
   const books = [...new Set(notesState.notes.map((n) => n.notebook).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (notesState.notebook && !books.includes(notesState.notebook)) notesState.notebook = "";
   $("#nBooks").innerHTML = books.length ? [["", t("allNotes")]].concat(books.map((b) => [b, b])).map(([v, l]) => `<button class="chip ${notesState.notebook === v ? "on" : ""}" data-book="${esc(v)}">${esc(l)}</button>`).join("") : "";
-  $("#nBooks").querySelectorAll("[data-book]").forEach((b) => b.onclick = () => { notesState.notebook = b.dataset.book; drawNoteList(); });
+  $("#nBooks").querySelectorAll("[data-book]").forEach((b) => b.onclick = () => { notesState.notebook = b.dataset.book; notesState.section = ""; drawNoteList(); });
+  // Sections of the chosen notebook.
+  const sections = notesState.notebook ? [...new Set(notesState.notes.filter((n) => n.notebook === notesState.notebook).map((n) => n.section).filter(Boolean))].sort((a, b) => a.localeCompare(b)) : [];
+  if (notesState.section && !sections.includes(notesState.section)) notesState.section = "";
+  $("#nSections").innerHTML = sections.length ? [["", t("allSections")]].concat(sections.map((x) => [x, x])).map(([v, l]) => `<button class="chip ${notesState.section === v ? "on" : ""}" data-sec="${esc(v)}">${v ? "§ " : ""}${esc(l)}</button>`).join("") : "";
+  $("#nSections").querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => { notesState.section = b.dataset.sec; drawNoteList(); });
   const q = notesState.q.trim().toLowerCase();
   const list = notesState.notes
     .filter((n) => !notesState.notebook || n.notebook === notesState.notebook)
+    .filter((n) => !notesState.section || n.section === notesState.section)
     .filter((n) => !q || (n.subject + "\n" + n.body).toLowerCase().includes(q))
     .sort((a, b) => (b.pinned - a.pinned) || (b.date - a.date));
-  $("#noteList").innerHTML = list.length ? list.map((n) => `<div class="notecard ${notesState.current === n.id ? "sel" : ""}" data-id="${n.id}"><h3>${n.pinned ? "📌 " : ""}${esc(n.subject || t("untitled"))}</h3><p>${esc((n.body || "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "🖼 $1").slice(0, 160))}</p><div class="nmeta">${esc(fmtShort(n.date))}${n.notebook ? " · " + esc(n.notebook) : ""}</div></div>`).join("")
+  $("#noteList").innerHTML = list.length ? list.map((n) => `<div class="notecard ${notesState.current === n.id ? "sel" : ""}" data-id="${n.id}"><h3>${n.pinned ? "📌 " : ""}${esc(n.subject || t("untitled"))}</h3><p>${esc((n.body || "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "🖼 $1").slice(0, 160))}</p><div class="nmeta">${esc(fmtShort(n.date))}${n.notebook ? " · " + esc(n.notebook) + (n.section ? " › " + esc(n.section) : "") : ""}${n.note && n.note.attachments && n.note.attachments.length ? " · 📎 " + n.note.attachments.length : ""}</div></div>`).join("")
     : `<div class="empty" style="height:auto;padding:40px">${esc(q ? t("noResults") : t("noNotes"))}</div>`;
   $("#noteList").querySelectorAll(".notecard").forEach((e) => e.onclick = () => showNote(notesState.notes.find((x) => x.id == e.dataset.id)));
 }
@@ -3838,27 +3853,32 @@ function pickImage(add) { const i = document.createElement("input"); i.type = "f
 function showNote(n) {
   notesState.current = n ? n.id : null;
   const books = [...new Set(notesState.notes.map((x) => x.notebook).filter(Boolean))];
-  const note = n ? Object.assign({}, n.note || { subject: n.subject, body: n.body }) : { subject: "", body: "", notebook: notesState.notebook || "" };
+  const note = n ? Object.assign({}, n.note || { subject: n.subject, body: n.body }) : { subject: "", body: "", notebook: notesState.notebook || "", section: notesState.section || "" };
+  note.attachments = (note.attachments || []).slice();
+  const sectionsOf = (book) => [...new Set(notesState.notes.filter((x) => x.notebook === book).map((x) => x.section).filter(Boolean))];
   const box = $("#noteDetail");
   box.innerHTML = `<div class="nhead">
       <input id="nSub" class="ntitle" placeholder="${esc(t("title"))}" value="${esc(note.subject || "")}">
       <input id="nBook" list="nBookList" placeholder="${esc(t("notebook"))}" value="${esc(note.notebook || "")}" style="width:160px"><datalist id="nBookList">${books.map((b) => `<option value="${esc(b)}">`).join("")}</datalist>
+      <input id="nSec" list="nSecList" placeholder="${esc(t("section"))}" value="${esc(note.section || "")}" style="width:120px"><datalist id="nSecList"></datalist>
       <button class="iconbtn ${note.pinned ? "on" : ""}" id="nPin" title="${esc(t("pinNote"))}">📌</button>
       <button class="iconbtn" id="nImg" title="${esc(t("addPicture"))}">${icon("image")}</button>
+      ${me && me.cloud ? `<button class="iconbtn" id="nAtt" title="${esc(t("attachFile"))}">${icon("paperclip")}</button>` : ""}
       ${me && me.collab !== false ? `<button class="btn" id="nPrevBtn">${esc(t("preview"))}</button>` : ""}
       <button class="iconbtn" id="nMore" title="${esc(t("more"))}">${icon("dots")}</button></div>
     <div style="flex:1;display:flex;min-height:0"><textarea id="nBody" class="nbody" placeholder="${esc(t("noteHint"))}">${esc(note.body || "")}</textarea><div class="docprev md hidden" id="nPrev"></div></div>
+    <div class="natts" id="nAtts"></div>
     <div class="nstatus" id="nStatus"></div>`;
   let id = n ? n.id : null, timer = null, saving = Promise.resolve();
   const save = () => {
     saving = saving.then(async () => {
-      const out = Object.assign({}, note, { subject: $("#nSub").value, body: $("#nBody").value, notebook: $("#nBook").value.trim(), pinned: $("#nPin").classList.contains("on") });
+      const out = Object.assign({}, note, { subject: $("#nSub").value, body: $("#nBody").value, notebook: $("#nBook").value.trim(), section: $("#nBook").value.trim() ? $("#nSec").value.trim() : "", pinned: $("#nPin").classList.contains("on") });
       if (!id && !out.subject.trim() && !out.body.trim()) return;
       const b = { note: out }; if (id) b.id = id;
       const r = await api("POST", "/note", b);
       if (!id) { id = r.id; notesState.current = id; }
       const ex = notesState.notes.find((x) => x.id === id);
-      const row = { id, subject: out.subject, body: out.body, notebook: out.notebook, pinned: out.pinned, date: Math.floor(Date.now() / 1000), note: out };
+      const row = { id, subject: out.subject, body: out.body, notebook: out.notebook, section: out.section, pinned: out.pinned, date: Math.floor(Date.now() / 1000), note: out };
       if (ex) Object.assign(ex, row); else notesState.notes.unshift(row);
       $("#nStatus").textContent = t("saved");
       drawNoteList();
@@ -3866,8 +3886,56 @@ function showNote(n) {
     return saving;
   };
   const later = () => { $("#nStatus").textContent = ""; clearTimeout(timer); timer = setTimeout(save, 700); };
-  ["#nSub", "#nBody", "#nBook"].forEach((sel) => $(sel).addEventListener("input", later));
-  $("#nBook").addEventListener("change", later);
+  ["#nSub", "#nBody", "#nBook", "#nSec"].forEach((sel) => $(sel).addEventListener("input", later));
+  $("#nBook").addEventListener("change", later); $("#nSec").addEventListener("change", later);
+  // Section suggestions follow the notebook.
+  const fillSections = () => { $("#nSecList").innerHTML = sectionsOf($("#nBook").value.trim()).map((x) => `<option value="${esc(x)}">`).join(""); $("#nSec").disabled = !$("#nBook").value.trim(); };
+  $("#nBook").addEventListener("input", fillSections); fillSections();
+  // Attachments: files uploaded to Files/Notes, or picked from Files.
+  const drawAtts = () => {
+    const el = $("#nAtts");
+    el.innerHTML = note.attachments.map((a, i) => `<span class="natt" data-att="${i}" title="${esc(a.name)}">${icon(a.kind === "doc" ? "doc" : "paperclip")}<span class="nm">${esc(a.name)}</span>${a.kind === "file" ? `<span class="dm">${esc(fmtSize(a.size || 0))}</span>` : ""}<button class="iconbtn" data-rm="${i}" title="${esc(t("delete"))}">✕</button></span>`).join("");
+    el.querySelectorAll("[data-att]").forEach((x) => x.onclick = (e) => {
+      if (e.target.closest("[data-rm]")) return;
+      const a = note.attachments[+x.dataset.att];
+      if (a.kind === "doc" && a.doc) { view = "files"; openCloudDoc(a.doc); return; }
+      const it = { id: a.item, name: a.name, size: a.size, contentType: a.contentType, kind: "file" };
+      if (canPreview(a.contentType)) previewItem(it, note.attachments.filter((y) => y.kind === "file" && canPreview(y.contentType)).map((y) => ({ id: y.item, name: y.name, size: y.size, contentType: y.contentType, kind: "file" })));
+      else downloadItem(it);
+    });
+    el.querySelectorAll("[data-rm]").forEach((x) => x.onclick = () => { note.attachments.splice(+x.dataset.rm, 1); drawAtts(); save(); });
+  };
+  drawAtts();
+  const ensureSaved = async () => {
+    clearTimeout(timer);
+    if (!id && !$("#nSub").value.trim() && !$("#nBody").value.trim()) $("#nSub").value = t("untitled");
+    await save(); return id;
+  };
+  const uploadAtts = guard(async (files) => {
+    if (!files.length || !(await ensureSaved())) return;
+    toast(t("uploading"));
+    for (const f of files) {
+      const res = await fetch(`/mail/api/note/upload?id=${id}&name=${encodeURIComponent(f.name)}`, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || res.statusText);
+      note.attachments.push(d);
+    }
+    drawAtts(); await save();
+  });
+  if ($("#nAtt")) $("#nAtt").onclick = (ev) => {
+    ev.stopPropagation();
+    openMenu(ev, [
+      { ic: "paperclip", label: t("uploadFile"), fn: () => { const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => uploadAtts([...i.files]); i.click(); } },
+      { ic: "folder", label: t("fromFiles"), fn: () => pickDriveFiles(guard(async (items) => {
+        if (!(await ensureSaved())) return;
+        for (const it of items) if (!note.attachments.some((a) => a.item === it.id)) note.attachments.push({ item: it.id, name: it.name, size: it.size || 0, contentType: it.contentType || "", kind: it.kind });
+        drawAtts(); await save();
+      }), { label: t("attachFile"), toast: "attached" }) },
+    ]);
+  };
+  // Files dropped on the attachment bar are uploaded as attachments.
+  $("#nAtts").addEventListener("dragover", (e) => e.preventDefault());
+  $("#nAtts").addEventListener("drop", (e) => { e.preventDefault(); uploadAtts([...(e.dataTransfer ? e.dataTransfer.files : [])]); });
   $("#nPin").onclick = () => { $("#nPin").classList.toggle("on"); save(); };
   // Pictures: pasted, dropped or picked; the note is saved right after.
   const nb = $("#nBody");
@@ -4616,10 +4684,11 @@ function openItem(it) {
 
 // Full-window viewer for pictures, PDFs, text, Markdown and CSV files, with
 // previous/next through the previewable files of the current list.
-function previewItem(it) {
-  const list = (fs.items || []).filter((x) => x.kind === "file" && canPreview(x.contentType));
+// `items`: the set to page through (default: the open folder's files).
+function previewItem(it, items) {
+  let list = items || (fs.items || []).filter((x) => x.kind === "file" && canPreview(x.contentType));
+  if (!list.some((x) => x.id === it.id)) list = [it];
   let idx = Math.max(0, list.findIndex((x) => x.id === it.id));
-  if (!list.length) list.push(it);
   const ov = document.createElement("div");
   ov.id = "viewer";
   document.body.appendChild(ov);
