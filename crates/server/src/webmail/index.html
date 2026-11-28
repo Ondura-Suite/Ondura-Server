@@ -569,6 +569,9 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    choosePhoto: "Choose photo",
+    removePhoto: "Remove photo",
+    notAPicture: "That file is not a picture.",
     viewList: "List",
     viewGrid: "Tiles",
     noPreview: "No preview for this file.",
@@ -776,6 +779,9 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    choosePhoto: "Foto wählen",
+    removePhoto: "Foto entfernen",
+    notAPicture: "Diese Datei ist kein Bild.",
     viewList: "Liste",
     viewGrid: "Kacheln",
     noPreview: "Für diese Datei gibt es keine Vorschau.",
@@ -3117,7 +3123,7 @@ async function renderContacts() {
   const box = $("#clist");
   const groupRows = contactGroups.map((g) => `<div class="citem" data-gid="${g.id}"><div class="cn" style="display:flex;gap:6px;align-items:center">${icon("share")}${esc(g.name)}</div><div class="ce">${esc(t("groupMembers").replace("{n}", g.members.length))}</div></div>`).join("");
   box.innerHTML = (groupRows ? `<div class="clabel">${esc(t("contactGroups"))}</div>${groupRows}<div class="clabel">${esc(t("contacts"))}</div>` : "")
-    + (contacts.length ? contacts.map((c) => `<div class="citem" data-id="${c.id}" style="display:flex;gap:10px;align-items:center">${dirAvatar(c.dir || { name: c.displayName, email: (c.emails && c.emails[0]) || "" }, 34)}<div style="min-width:0"><div class="cn">${esc(c.displayName)}</div><div class="ce">${esc((c.emails && c.emails[0]) || c.company || "")}</div></div></div>`).join("") : `<div class="empty" style="height:auto;padding:40px">${esc(t("noContacts"))}</div>`);
+    + (contacts.length ? contacts.map((c) => `<div class="citem" data-id="${c.id}" style="display:flex;gap:10px;align-items:center">${contactAvatar(c, 34)}<div style="min-width:0"><div class="cn">${esc(c.displayName)}</div><div class="ce">${esc((c.emails && c.emails[0]) || c.company || "")}</div></div></div>`).join("") : `<div class="empty" style="height:auto;padding:40px">${esc(t("noContacts"))}</div>`);
   box.querySelectorAll("[data-id]").forEach((e) => e.onclick = () => showContact(+e.dataset.id));
   box.querySelectorAll("[data-gid]").forEach((e) => e.onclick = () => showGroup(+e.dataset.gid));
 }
@@ -3138,6 +3144,27 @@ async function renderDirectory() {
   };
   $("#ctFind").oninput = draw;
   draw();
+}
+// A contact's own photo, else the picture of the account with its address.
+function contactAvatar(c, size) {
+  const pic = c.contact && c.contact.picture;
+  if (pic) return `<img class="avatar" style="width:${size}px;height:${size}px;flex:none;object-fit:cover" src="data:image/jpeg;base64,${esc(pic)}" alt="">`;
+  return dirAvatar(c.dir || { name: c.displayName, email: (c.emails && c.emails[0]) || "" }, size);
+}
+// Shrink a picture to a square JPEG of `px` pixels and return its base64.
+function photoB64(file, px) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas"); cv.width = cv.height = px;
+      const s = Math.min(img.width, img.height);
+      cv.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, px, px);
+      res(cv.toDataURL("image/jpeg", 0.86).split(",")[1]);
+    };
+    img.onerror = () => rej(new Error(t("notAPicture")));
+    // A data: URL (the page's policy doesn't allow blob: pictures).
+    const r = new FileReader(); r.onload = () => { img.src = r.result; }; r.onerror = () => rej(new Error(t("notAPicture"))); r.readAsDataURL(file);
+  });
 }
 function dirAvatar(p, size) {
   const initials = (p.name || p.email || "?").split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase();
@@ -3217,14 +3244,16 @@ function showContact(id) {
   const c = contacts.find((x) => x.id === id); if (!c) return;
   const ct = c.contact; const initials = (c.displayName || "?").split(/\s+/).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
   const row = (k, v) => v ? `<div class="k">${esc(k)}</div><div>${esc(v)}</div>` : "";
-  $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center">${c.dir ? dirAvatar(c.dir, 64) : `<div class="avatar">${esc(initials)}</div>`}<div><h1 style="margin:0;font-size:22px">${esc(c.displayName)}</h1><div style="color:var(--muted)">${esc([ct.job_title, ct.company].filter(Boolean).join(" · "))}</div></div><div style="flex:1"></div><button class="btn" id="ctEdit">${esc(t("editContact"))}</button></div>
+  $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center">${c.contact && c.contact.picture || c.dir ? contactAvatar(c, 64) : `<div class="avatar">${esc(initials)}</div>`}<div><h1 style="margin:0;font-size:22px">${esc(c.displayName)}</h1><div style="color:var(--muted)">${esc([ct.job_title, ct.company].filter(Boolean).join(" · "))}</div></div><div style="flex:1"></div><button class="btn" id="ctEdit">${esc(t("editContact"))}</button></div>
     <div class="kv">${row(t("email"), (c.emails || []).join(", "))}${row(t("phone"), ct.mobile_phone)}${row(t("phone") + " 2", ct.business_phone)}${row(t("company"), ct.company)}${row(t("jobTitle"), ct.job_title)}${row(t("notes"), ct.notes)}</div>`;
   $("#ctEdit").onclick = () => openContact(c);
 }
 function openContact(c) {
   const ct = c ? c.contact : {};
+  let picture = ct.picture || null;
   panel(c ? t("editContact") : t("newContact"),
-    `<div class="row2"><div class="field"><label>${esc(t("firstName"))}</label><input id="ctFirst" value="${esc(ct.first_name || "")}"></div>
+    `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px"><span id="ctPic"></span><div style="display:flex;gap:6px"><button class="btn" id="ctPicSet">${esc(t("choosePhoto"))}</button><button class="btn" id="ctPicRm">${esc(t("removePhoto"))}</button></div></div>
+     <div class="row2"><div class="field"><label>${esc(t("firstName"))}</label><input id="ctFirst" value="${esc(ct.first_name || "")}"></div>
      <div class="field"><label>${esc(t("lastName"))}</label><input id="ctLast" value="${esc(ct.last_name || "")}"></div></div>
      <div class="field"><label>${esc(t("email"))}</label><input id="ctEmail" value="${esc((ct.emails && ct.emails[0]) || "")}"></div>
      <div class="row2"><div class="field"><label>${esc(t("company"))}</label><input id="ctCompany" value="${esc(ct.company || "")}"></div>
@@ -3232,9 +3261,16 @@ function openContact(c) {
      <div class="field"><label>${esc(t("phone"))}</label><input id="ctPhone" value="${esc(ct.mobile_phone || "")}"></div>
      <div class="field"><label>${esc(t("notes"))}</label><textarea id="ctNotes" style="min-height:90px">${esc(ct.notes || "")}</textarea></div>`,
     `${c ? `<button class="btn danger" id="ctDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="ctSave">${esc(t("save"))}</button>`);
+  const drawPic = () => {
+    $("#ctPic").innerHTML = picture ? `<img class="avatar" style="width:56px;height:56px;object-fit:cover" src="data:image/jpeg;base64,${picture}" alt="">` : `<div class="avatar" style="width:56px;height:56px;font-size:20px">${icon("contacts")}</div>`;
+    $("#ctPicRm").style.display = picture ? "" : "none";
+  };
+  drawPic();
+  $("#ctPicSet").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = guard(async () => { if (i.files[0]) { picture = await photoB64(i.files[0], 256); drawPic(); } }); i.click(); };
+  $("#ctPicRm").onclick = () => { picture = null; drawPic(); };
   $("#ctSave").onclick = guard(async () => {
     const email = $("#ctEmail").value.trim();
-    const contact = Object.assign({}, ct, { first_name: $("#ctFirst").value, last_name: $("#ctLast").value, emails: email ? [email] : [], company: $("#ctCompany").value, job_title: $("#ctJob").value, mobile_phone: $("#ctPhone").value, notes: $("#ctNotes").value, display_name: `${$("#ctFirst").value} ${$("#ctLast").value}`.trim() });
+    const contact = Object.assign({}, ct, { picture, first_name: $("#ctFirst").value, last_name: $("#ctLast").value, emails: email ? [email] : [], company: $("#ctCompany").value, job_title: $("#ctJob").value, mobile_phone: $("#ctPhone").value, notes: $("#ctNotes").value, display_name: `${$("#ctFirst").value} ${$("#ctLast").value}`.trim() });
     const body = { contact }; if (c) body.id = c.id;
     await api("POST", "/contact", body); closePanel(); toast(t("saved")); renderContacts();
   });

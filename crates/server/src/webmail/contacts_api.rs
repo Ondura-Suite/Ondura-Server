@@ -54,6 +54,10 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         contact: Contact,
     }
     let req: SaveBody = parse(body)?;
+    // A contact photo is a small base64 picture (the web app sends a 256 px JPEG).
+    if req.contact.picture.as_ref().is_some_and(|p| p.len() > 400_000 || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))) {
+        return Err(bad("The photo is too large or not a picture."));
+    }
     let data = serde_json::to_string(&req.contact).map_err(|e| internal(e.into()))?;
     if let Some(id) = req.id {
         let item = own_item(app, user, id)?;

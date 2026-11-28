@@ -1185,3 +1185,14 @@ fn stored_files_never_run_script() {
     assert!(!r.headers()["content-security-policy"].to_str().unwrap().contains("script-src"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn contact_photos_are_checked() {
+    let (app, user) = App::test();
+    let ok = contacts_api::save(&app, &user, &body(serde_json::json!({ "contact": { "display_name": "A", "picture": "/9j/4AAQSkZJRg==" } })));
+    assert!(ok.is_ok());
+    let bad = contacts_api::save(&app, &user, &body(serde_json::json!({ "contact": { "display_name": "B", "picture": "<script>" } })));
+    assert!(bad.is_err());
+    let big = contacts_api::save(&app, &user, &body(serde_json::json!({ "contact": { "display_name": "C", "picture": "A".repeat(400_001) } })));
+    assert!(big.is_err());
+}
