@@ -226,6 +226,9 @@ struct Compose {
     /// Send later, at this time (Unix seconds), instead of now.
     #[serde(default)]
     send_at: Option<i64>,
+    /// Hold the message this many seconds so it can still be taken back.
+    #[serde(default)]
+    hold: Option<u32>,
 }
 
 fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (StatusCode, String)> {
@@ -250,6 +253,7 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
         _ => user.email.clone(),
     };
     let mut files = Vec::new();
+    let html = c.html.as_ref().map(|h| inline_pictures(app, h, &mut files));
     for a in &c.attachments {
         let data = B64.decode(a.data.as_bytes()).map_err(|_| bad("invalid attachment encoding"))?;
         files.push(File { name: a.name.clone(), content_type: a.content_type.clone(), data, content_id: None, inline: false });
@@ -273,7 +277,7 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
         cc,
         subject: c.subject.clone(),
         text: c.text.clone(),
-        html: c.html.clone(),
+        html,
         calendar: None,
         attachment: None,
         headers,
@@ -283,10 +287,76 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
     })
 }
 
+/// Pictures from the picture store (`/mail/api/image/<token>`, e.g. in a
+/// signature) can't be loaded by recipients, so they go along as inline parts
+/// and the message refers to them by Content-ID.
+fn inline_pictures(app: &Shared, html: &str, files: &mut Vec<File>) -> String {
+    const PREFIX: &str = "/mail/api/image/";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    let mut done: Vec<(String, String)> = Vec::new();
+    while let Some(i) = rest.find(PREFIX) {
+        let (before, after) = rest.split_at(i);
+        let token: String = after[PREFIX.len()..].chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+        // Only an address in an attribute value (src="…") is replaced.
+        let quoted = before.ends_with('"') || before.ends_with('\'') || before.ends_with('=');
+        let cid = if !quoted || token.is_empty() {
+            None
+        } else if let Some((_, cid)) = done.iter().find(|(t, _)| *t == token) {
+            Some(cid.clone())
+        } else if let Ok(Some((ct, data))) = app.store.image(&token) {
+            let cid = format!("img{}.{}@ondura", done.len() + 1, &token[..8.min(token.len())]);
+            let ext = ct.rsplit('/').next().unwrap_or("png").replace("jpeg", "jpg");
+            files.push(File { name: format!("image{}.{ext}", done.len() + 1), content_type: ct, data, content_id: Some(cid.clone()), inline: true });
+            done.push((token.clone(), cid.clone()));
+            Some(cid)
+        } else {
+            None
+        };
+        out.push_str(before);
+        match cid {
+            Some(cid) => {
+                out.push_str("cid:");
+                out.push_str(&cid);
+                rest = &after[PREFIX.len() + token.len()..];
+            }
+            None => {
+                out.push_str(PREFIX);
+                rest = &after[PREFIX.len()..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// POST /send
 pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let c: Compose = parse(body)?;
     let out = build_outgoing(app, user, &c)?;
+    // Undo send: keep the message for a few seconds (cancel works like for
+    // any scheduled message), then send it. A restart in between leaves it to
+    // the regular scheduled-mail run.
+    if let Some(hold) = c.hold.filter(|h| *h > 0 && c.send_at.is_none()) {
+        let hold = hold.min(super::settings_api::MAX_UNDO_SEND);
+        let mut v: serde_json::Value = serde_json::from_slice(body).map_err(|e| internal(e.into()))?;
+        v["hold"] = serde_json::Value::Null;
+        v["draftId"] = serde_json::Value::Null;
+        let recipients = out.to.iter().chain(&out.cc).map(|p| p.email.clone()).collect::<Vec<_>>().join(", ");
+        let id = app.store.schedule_mail(user.id, crate::store::now() + hold as i64, &c.subject, &recipients, &v.to_string()).map_err(internal)?;
+        if let Some(did) = c.draft_id
+            && let Ok(item) = own_item(app, user, did)
+        {
+            let _ = app.store.delete_item(item.id, WRITER);
+        }
+        let app = app.clone();
+        let user_id = user.id;
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(hold as u64)).await;
+            send_scheduled(&app, id, user_id).await;
+        });
+        return Ok(json!({ "ok": true, "held": id, "seconds": hold }));
+    }
     // Send later: keep the request and send it when it is due. The draft it
     // came from is no longer needed; cancelling turns it back into a draft.
     if let Some(at) = c.send_at.filter(|t| *t > crate::store::now() + 30) {
@@ -628,20 +698,25 @@ pub async fn send_due(app: &Shared) {
         }
     };
     for (id, user_id) in due {
-        let Ok(Some(body)) = app.store.take_scheduled_mail(user_id, id) else { continue };
-        let Ok(Some(user)) = app.store.user(user_id) else { continue };
-        let result = async {
-            let c: Compose = serde_json::from_str(&body).map_err(|e| bad(e.to_string()))?;
-            let out = build_outgoing(app, &user, &c)?;
-            send_now(app, &user, &c, out).await
-        }
-        .await;
-        if let Err((_, msg)) = result {
-            tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
-            let subject = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["subject"].as_str().map(str::to_string)).unwrap_or_default();
-            let _ = draft(app, &user, &Bytes::from(body));
-            let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &subject, &msg, "/mail");
-        }
+        send_scheduled(app, id, user_id).await;
+    }
+}
+
+/// Send one scheduled message, unless it was cancelled or already sent.
+async fn send_scheduled(app: &Shared, id: i64, user_id: i64) {
+    let Ok(Some(body)) = app.store.take_scheduled_mail(user_id, id) else { return };
+    let Ok(Some(user)) = app.store.user(user_id) else { return };
+    let result = async {
+        let c: Compose = serde_json::from_str(&body).map_err(|e| bad(e.to_string()))?;
+        let out = build_outgoing(app, &user, &c)?;
+        send_now(app, &user, &c, out).await
+    }
+    .await;
+    if let Err((_, msg)) = result {
+        tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
+        let subject = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["subject"].as_str().map(str::to_string)).unwrap_or_default();
+        let _ = draft(app, &user, &Bytes::from(body));
+        let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &subject, &msg, "/mail");
     }
 }
 

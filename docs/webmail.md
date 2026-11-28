@@ -111,6 +111,26 @@ even with the browser closed; a message that can't be sent goes back to Drafts
 with a notice. Endpoints: `POST /mail/api/send` with `"sendAt"`, `GET
 /mail/api/scheduled`, `POST /mail/api/scheduled/cancel`.
 
+**Undo send** — with *Undo send* set in Settings (5, 10 or 30 seconds), a sent
+message is held on the server for that long and a "Sending… Undo" notice
+appears; **Undo** turns it back into an open draft. The hold is a scheduled
+message (`POST /mail/api/send` with `"hold": <seconds>`, at most 30), so a
+server restart during the hold still sends it.
+
+**Signatures** — Settings has a formatted signature editor (bold, italic,
+underline, colour, links, pictures). Each sending address can have its own
+signature; addresses without one use the default. The composer inserts the
+signature for the selected From address, above the quoted text in replies and
+forwards, and swaps it when the From address changes; *Only add the signature
+to new messages* leaves it out of replies and forwards. Signature HTML is
+cleaned on the server (a fixed set of formatting tags; links only to `http`,
+`https`, `mailto` and `tel`; pictures only from the picture store, `https:` or
+inline data). Pictures from the picture store are sent as inline parts of the
+message, so recipients see them without access to the server. Endpoint: `POST
+/mail/api/signature` (`{ "address", "html" }`, `""` for the default, empty
+`html` removes it); `GET /mail/api/me` returns `signatures`, `undoSend` and
+`signatureNewOnly`.
+
 **E-mail to task** — **Task** in the reading pane (or the message's context
 menu) opens a new task with the subject, the sender and the start of the text,
 due tomorrow; the message is flagged, and the task links back to it.
@@ -266,8 +286,9 @@ written into the note as `![name](/mail/api/image/<token>)`, which the preview
 shows. Documents take pictures the same way (toolbar button, paste or drop).
 Only pictures stored on this server are shown (PNG, JPEG, GIF, WebP, up to
 5 MB each, 1000 per account); they are visible to signed-in accounts that know
-the address, not to guests on share links. Pictures that no note and no
-document (including its history) mentions any more are removed after 30 days. Endpoints: `POST /mail/api/image`
+the address, not to guests on share links. Pictures that no note, document
+(including its history), signature or scheduled message mentions any more are
+removed after 30 days. Endpoints: `POST /mail/api/image`
 (the picture as the request body; returns `url`), `GET /mail/api/image/<token>`. Endpoint for that:
 `POST /mail/api/note/to-document` (`{ "id" }`).
 
@@ -325,8 +346,8 @@ and attachments), `POST /mail/api/plan/card/comment` (`{ "id", "body" }`),
 (`{ "id", "item" }` or `{ "id", "url", "name" }`), `POST
 /mail/api/plan/card/attach/delete`.
 
-**Settings** (gear icon) — change your display name, directory details and
-signature, see your storage (mail by folder and files, each against the quota,
+**Settings** (gear icon) — change your display name, directory details,
+signatures and undo-send time, see your storage (mail by folder and files, each against the quota,
 with the recycle bin, older file versions and the largest files listed), set an
 out-of-office auto-reply (with separate texts for internal and external
 senders), change your password, turn on two-step sign-in with an
