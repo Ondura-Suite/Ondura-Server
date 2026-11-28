@@ -158,6 +158,7 @@ pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str) -> Response {
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&info.content_type).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     let safe: String = info.name.chars().filter(|c| !c.is_control() && *c != '"').collect();
     h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{safe}\"")).unwrap_or(HeaderValue::from_static("attachment")));
+    h.insert("Content-Security-Policy", HeaderValue::from_static("sandbox; default-src 'none'"));
     r
 }
 

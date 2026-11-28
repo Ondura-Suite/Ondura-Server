@@ -544,8 +544,9 @@ pub fn download(app: &Shared, user: &User, item_id: &str) -> Response {
 /// True for types a browser can safely render in place (images, PDFs); these are
 /// served inline so a preview can show them, everything else as a download.
 fn inline_wanted(it: &crate::cloud::Item) -> bool {
-    let ct = it.content_type.as_str();
-    ct.starts_with("image/") || ct == "application/pdf" || ct.starts_with("text/")
+    let ct = it.content_type.to_ascii_lowercase();
+    // SVG and HTML can carry script, so they are always downloaded.
+    (ct.starts_with("image/") && !ct.contains("svg")) || ct == "application/pdf" || matches!(ct.split(';').next().unwrap_or("").trim(), "text/plain" | "text/markdown" | "text/csv")
 }
 
 /// Stream a stored file's bytes with the right type and disposition.
@@ -558,6 +559,13 @@ fn serve_file(app: &Shared, it: &crate::cloud::Item, inline: bool) -> Response {
     let safe: String = it.name.chars().filter(|c| !c.is_control() && *c != '"').collect();
     let disp = if inline { "inline" } else { "attachment" };
     h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("{disp}; filename=\"{safe}\"")).unwrap_or(HeaderValue::from_static("attachment")));
+    // Stored files never run script in this origin. PDFs keep the browser's
+    // viewer (which a sandbox would block); everything else is sandboxed.
+    let pdf = it.content_type.eq_ignore_ascii_case("application/pdf");
+    let csp = if pdf { "default-src 'none'; frame-ancestors 'self'" } else { "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'" };
+    h.insert("Content-Security-Policy", HeaderValue::from_static(csp));
+    // The web app shows previews in a frame of its own page.
+    h.insert("X-Frame-Options", HeaderValue::from_static("SAMEORIGIN"));
     r
 }
 
