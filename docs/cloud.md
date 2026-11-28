@@ -171,6 +171,9 @@ versions take up, and their largest files, under *Settings → Storage* in the
 web app (`GET /mail/api/storage`). Deleting a library is a hard delete of the
 whole library.
 
+Each library can also hold **plans** — shared task boards for its members
+(see `webmail.md`, *Plans*); they are deleted with the library.
+
 Files from the personal drive and from libraries can be added to an e-mail
 straight from the web app's composer (**From Files**), as a copy or as a view
 link.

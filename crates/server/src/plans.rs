@@ -1,0 +1,450 @@
+//! Team plans (like Planner): boards that belong to a SharePoint library and
+//! are shared by its members. A plan has buckets (columns) holding cards;
+//! a card has assignees, a due date, a priority, a progress state, labels
+//! and a checklist. Library viewers can read a plan, editors and owners can
+//! change it.
+
+use std::collections::HashMap;
+
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::db::{params, OptionalExtension};
+use crate::model::TaskStep;
+use crate::store::{now, Store};
+
+/// How many named labels a plan has (colours are fixed by position).
+pub const LABELS: usize = 6;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub id: i64,
+    pub drive_id: i64,
+    pub name: String,
+    /// Names of the six labels; empty = unnamed.
+    pub labels: Vec<String>,
+    pub created: i64,
+    pub created_by: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bucket {
+    pub id: i64,
+    pub name: String,
+    pub pos: i64,
+}
+
+/// A card. `progress` is 0 (not started), 50 (in progress) or 100 (done);
+/// `priority` is 0 urgent, 1 important, 2 medium, 3 low.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Card {
+    pub id: i64,
+    pub plan_id: i64,
+    pub bucket_id: i64,
+    pub title: String,
+    pub notes: String,
+    pub assignees: Vec<i64>,
+    pub labels: Vec<u8>,
+    pub checklist: Vec<TaskStep>,
+    pub priority: u8,
+    pub progress: u8,
+    pub start: Option<i64>,
+    pub due: Option<i64>,
+    pub pos: i64,
+    pub created: i64,
+    pub created_by: i64,
+    pub updated: i64,
+    pub completed_at: Option<i64>,
+    pub completed_by: Option<i64>,
+}
+
+impl Default for Card {
+    fn default() -> Self {
+        Card {
+            id: 0, plan_id: 0, bucket_id: 0, title: String::new(), notes: String::new(), assignees: Vec::new(), labels: Vec::new(),
+            checklist: Vec::new(), priority: 2, progress: 0, start: None, due: None, pos: 0, created: 0, created_by: 0, updated: 0,
+            completed_at: None, completed_by: None,
+        }
+    }
+}
+
+impl Card {
+    /// Bring user input into range.
+    pub fn clean(&mut self) {
+        self.title = self.title.trim().chars().take(255).collect();
+        if self.title.is_empty() {
+            self.title = "Untitled".into();
+        }
+        self.notes = self.notes.chars().take(20_000).collect();
+        self.priority = self.priority.min(3);
+        self.progress = match self.progress {
+            0 => 0,
+            100.. => 100,
+            _ => 50,
+        };
+        self.labels.retain(|l| (*l as usize) < LABELS);
+        self.labels.sort_unstable();
+        self.labels.dedup();
+        self.checklist.truncate(50);
+        for s in &mut self.checklist {
+            s.text = s.text.trim().chars().take(255).collect();
+        }
+        self.checklist.retain(|s| !s.text.is_empty());
+        self.assignees.sort_unstable();
+        self.assignees.dedup();
+        self.assignees.truncate(20);
+    }
+}
+
+const CARD_COLUMNS: &str = "id, plan_id, bucket_id, title, notes, labels, checklist, priority, progress, start_at, due, pos, created, created_by, updated, completed_at, completed_by";
+
+fn card_from_row(r: &crate::db::Row) -> Result<Card> {
+    Ok(Card {
+        id: r.get(0)?,
+        plan_id: r.get(1)?,
+        bucket_id: r.get(2)?,
+        title: r.get(3)?,
+        notes: r.get(4)?,
+        assignees: Vec::new(),
+        labels: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
+        checklist: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(),
+        priority: r.get::<_, i64>(7)?.clamp(0, 3) as u8,
+        progress: r.get::<_, i64>(8)?.clamp(0, 100) as u8,
+        start: r.get(9)?,
+        due: r.get(10)?,
+        pos: r.get(11)?,
+        created: r.get(12)?,
+        created_by: r.get(13)?,
+        updated: r.get(14)?,
+        completed_at: r.get(15)?,
+        completed_by: r.get(16)?,
+    })
+}
+
+fn plan_from_row(r: &crate::db::Row) -> Result<Plan> {
+    let mut labels: Vec<String> = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
+    labels.resize(LABELS, String::new());
+    Ok(Plan { id: r.get(0)?, drive_id: r.get(1)?, name: r.get(2)?, labels, created: r.get(4)?, created_by: r.get(5)? })
+}
+
+fn clean_name(name: &str, fallback: &str) -> String {
+    let n: String = name.trim().chars().take(120).collect();
+    if n.is_empty() { fallback.to_string() } else { n }
+}
+
+impl Store {
+    // ---------------------------------------------------------------- plans
+
+    /// A new plan in a library, with one bucket named `first_bucket`.
+    pub fn create_plan(&self, drive_id: i64, name: &str, first_bucket: &str, by: i64) -> Result<i64> {
+        let db = self.db();
+        let id: i64 = db.query_row(
+            "INSERT INTO plans (drive_id, name, labels, created, created_by) VALUES (?1, ?2, '[]', ?3, ?4) RETURNING id",
+            params![drive_id, clean_name(name, "Plan"), now(), by],
+            |r| r.get(0),
+        )?;
+        db.execute("INSERT INTO plan_buckets (plan_id, name, pos) VALUES (?1, ?2, 0)", params![id, clean_name(first_bucket, "To do")])?;
+        Ok(id)
+    }
+
+    pub fn plan(&self, id: i64) -> Result<Option<Plan>> {
+        self.db().query_row("SELECT id, drive_id, name, labels, created, created_by FROM plans WHERE id = ?1", [id], plan_from_row).optional()
+    }
+
+    /// Plans of every library the account is a member of, with the library's
+    /// name and the account's role there.
+    pub fn plans_for(&self, user_id: i64) -> Result<Vec<(Plan, String, String)>> {
+        let db = self.db();
+        let st = db.prepare(
+            "SELECT p.id, p.drive_id, p.name, p.labels, p.created, p.created_by, d.name, m.role FROM plans p \
+             JOIN drives d ON d.id = p.drive_id JOIN drive_members m ON m.drive_id = p.drive_id AND m.user_id = ?1 \
+             ORDER BY d.name, p.name, p.id",
+        )?;
+        st.query_map([user_id], |r| Ok((plan_from_row(r)?, r.get(6)?, r.get(7)?)))
+    }
+
+    pub fn rename_plan(&self, id: i64, name: &str) -> Result<()> {
+        self.db().execute("UPDATE plans SET name = ?1 WHERE id = ?2", params![clean_name(name, "Plan"), id])?;
+        Ok(())
+    }
+
+    pub fn set_plan_labels(&self, id: i64, labels: &[String]) -> Result<()> {
+        let mut l: Vec<String> = labels.iter().map(|s| s.trim().chars().take(40).collect()).collect();
+        l.resize(LABELS, String::new());
+        self.db().execute("UPDATE plans SET labels = ?1 WHERE id = ?2", params![serde_json::to_string(&l)?, id])?;
+        Ok(())
+    }
+
+    pub fn delete_plan(&self, id: i64) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM plan_assignees WHERE task_id IN (SELECT id FROM plan_tasks WHERE plan_id = ?1)", [id])?;
+        db.execute("DELETE FROM plan_tasks WHERE plan_id = ?1", [id])?;
+        db.execute("DELETE FROM plan_buckets WHERE plan_id = ?1", [id])?;
+        db.execute("DELETE FROM plans WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- buckets
+
+    pub fn buckets(&self, plan_id: i64) -> Result<Vec<Bucket>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, name, pos FROM plan_buckets WHERE plan_id = ?1 ORDER BY pos, id")?;
+        st.query_map([plan_id], |r| Ok(Bucket { id: r.get(0)?, name: r.get(1)?, pos: r.get(2)? }))
+    }
+
+    /// The plan a bucket belongs to.
+    pub fn bucket_plan(&self, bucket_id: i64) -> Result<Option<i64>> {
+        self.db().query_row("SELECT plan_id FROM plan_buckets WHERE id = ?1", [bucket_id], |r| r.get(0)).optional()
+    }
+
+    pub fn add_bucket(&self, plan_id: i64, name: &str) -> Result<i64> {
+        let db = self.db();
+        let count: i64 = db.query_row("SELECT COUNT(*) FROM plan_buckets WHERE plan_id = ?1", [plan_id], |r| r.get(0))?;
+        if count >= 30 {
+            bail!("A plan can have at most 30 buckets.");
+        }
+        let pos: i64 = db.query_row("SELECT COALESCE(MAX(pos), -1) + 1 FROM plan_buckets WHERE plan_id = ?1", [plan_id], |r| r.get(0))?;
+        db.query_row(
+            "INSERT INTO plan_buckets (plan_id, name, pos) VALUES (?1, ?2, ?3) RETURNING id",
+            params![plan_id, clean_name(name, "Bucket"), pos],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn rename_bucket(&self, id: i64, name: &str) -> Result<()> {
+        self.db().execute("UPDATE plan_buckets SET name = ?1 WHERE id = ?2", params![clean_name(name, "Bucket"), id])?;
+        Ok(())
+    }
+
+    /// Put a bucket at `index` among its plan's buckets.
+    pub fn move_bucket(&self, id: i64, index: usize) -> Result<()> {
+        let Some(plan) = self.bucket_plan(id)? else { bail!("no such bucket") };
+        let mut ids: Vec<i64> = self.buckets(plan)?.into_iter().map(|b| b.id).filter(|b| *b != id).collect();
+        ids.insert(index.min(ids.len()), id);
+        let db = self.db();
+        for (i, b) in ids.iter().enumerate() {
+            db.execute("UPDATE plan_buckets SET pos = ?1 WHERE id = ?2", params![i as i64, *b])?;
+        }
+        Ok(())
+    }
+
+    /// Delete a bucket and its cards. A plan keeps at least one bucket.
+    pub fn delete_bucket(&self, id: i64) -> Result<()> {
+        let Some(plan) = self.bucket_plan(id)? else { return Ok(()) };
+        if self.buckets(plan)?.len() <= 1 {
+            bail!("A plan needs at least one bucket.");
+        }
+        let db = self.db();
+        db.execute("DELETE FROM plan_assignees WHERE task_id IN (SELECT id FROM plan_tasks WHERE bucket_id = ?1)", [id])?;
+        db.execute("DELETE FROM plan_tasks WHERE bucket_id = ?1", [id])?;
+        db.execute("DELETE FROM plan_buckets WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- cards
+
+    fn assignees_of(&self, ids: &[i64]) -> Result<HashMap<i64, Vec<i64>>> {
+        let mut out: HashMap<i64, Vec<i64>> = HashMap::new();
+        if ids.is_empty() {
+            return Ok(out);
+        }
+        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT task_id, user_id FROM plan_assignees WHERE task_id IN ({list}) ORDER BY user_id"))?;
+        for (t, u) in st.query_map(params![], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            out.entry(t).or_default().push(u);
+        }
+        Ok(out)
+    }
+
+    fn with_assignees(&self, mut cards: Vec<Card>) -> Result<Vec<Card>> {
+        let ids: Vec<i64> = cards.iter().map(|c| c.id).collect();
+        let map = self.assignees_of(&ids)?;
+        for c in &mut cards {
+            c.assignees = map.get(&c.id).cloned().unwrap_or_default();
+        }
+        Ok(cards)
+    }
+
+    pub fn cards(&self, plan_id: i64) -> Result<Vec<Card>> {
+        let cards = {
+            let db = self.db();
+            let st = db.prepare(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE plan_id = ?1 ORDER BY bucket_id, pos, id"))?;
+            st.query_map([plan_id], card_from_row)?
+        };
+        self.with_assignees(cards)
+    }
+
+    pub fn card(&self, id: i64) -> Result<Option<Card>> {
+        let c = self.db().query_row(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE id = ?1"), [id], card_from_row).optional()?;
+        Ok(match c {
+            Some(c) => self.with_assignees(vec![c])?.pop(),
+            None => None,
+        })
+    }
+
+    /// Create (`card.id == 0`) or update a card; returns its id. The bucket
+    /// must belong to the card's plan. Completion time and person follow the
+    /// progress.
+    pub fn save_card(&self, card: &Card, by: i64) -> Result<i64> {
+        let mut c = card.clone();
+        c.clean();
+        if self.bucket_plan(c.bucket_id)? != Some(c.plan_id) {
+            bail!("That bucket is not part of the plan.");
+        }
+        let old = if c.id > 0 { self.card(c.id)? } else { None };
+        if c.id > 0 && old.as_ref().is_none_or(|o| o.plan_id != c.plan_id) {
+            bail!("no such card");
+        }
+        let (completed_at, completed_by) = match (&old, c.progress) {
+            (Some(o), 100) if o.progress == 100 => (o.completed_at, o.completed_by),
+            (_, 100) => (Some(now()), Some(by)),
+            _ => (None, None),
+        };
+        let labels = serde_json::to_string(&c.labels)?;
+        let checklist = serde_json::to_string(&c.checklist)?;
+        let ts = now();
+        let db = self.db();
+        let id = match &old {
+            Some(o) => {
+                // Moving to another bucket puts the card on top there.
+                let pos = if o.bucket_id == c.bucket_id {
+                    o.pos
+                } else {
+                    db.query_row("SELECT COALESCE(MIN(pos), 1) - 1 FROM plan_tasks WHERE bucket_id = ?1", [c.bucket_id], |r| r.get(0))?
+                };
+                db.execute(
+                    "UPDATE plan_tasks SET bucket_id = ?1, title = ?2, notes = ?3, labels = ?4, checklist = ?5, priority = ?6, progress = ?7, \
+                     start_at = ?8, due = ?9, pos = ?10, updated = ?11, completed_at = ?12, completed_by = ?13 WHERE id = ?14",
+                    params![c.bucket_id, c.title, c.notes, labels, checklist, c.priority as i64, c.progress as i64, c.start, c.due, pos, ts, completed_at, completed_by, o.id],
+                )?;
+                o.id
+            }
+            None => {
+                let pos: i64 = db.query_row("SELECT COALESCE(MIN(pos), 1) - 1 FROM plan_tasks WHERE bucket_id = ?1", [c.bucket_id], |r| r.get(0))?;
+                db.query_row(
+                    "INSERT INTO plan_tasks (plan_id, bucket_id, title, notes, labels, checklist, priority, progress, start_at, due, pos, created, created_by, updated, completed_at, completed_by) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?12, ?14, ?15) RETURNING id",
+                    params![c.plan_id, c.bucket_id, c.title, c.notes, labels, checklist, c.priority as i64, c.progress as i64, c.start, c.due, pos, ts, by, completed_at, completed_by],
+                    |r| r.get(0),
+                )?
+            }
+        };
+        db.execute("DELETE FROM plan_assignees WHERE task_id = ?1", [id])?;
+        for u in &c.assignees {
+            db.execute("INSERT INTO plan_assignees (task_id, user_id) VALUES (?1, ?2)", params![id, *u])?;
+        }
+        Ok(id)
+    }
+
+    /// Put a card into `bucket` at `index` (0 = top).
+    pub fn move_card(&self, id: i64, bucket: i64, index: usize) -> Result<()> {
+        let Some(card) = self.card(id)? else { bail!("no such card") };
+        if self.bucket_plan(bucket)? != Some(card.plan_id) {
+            bail!("That bucket is not part of the plan.");
+        }
+        let db = self.db();
+        let st = db.prepare("SELECT id FROM plan_tasks WHERE bucket_id = ?1 AND id <> ?2 ORDER BY pos, id")?;
+        let mut ids: Vec<i64> = st.query_map(params![bucket, id], |r| r.get(0))?;
+        ids.insert(index.min(ids.len()), id);
+        db.execute("UPDATE plan_tasks SET bucket_id = ?1, updated = ?2 WHERE id = ?3", params![bucket, now(), id])?;
+        for (i, c) in ids.iter().enumerate() {
+            db.execute("UPDATE plan_tasks SET pos = ?1 WHERE id = ?2", params![i as i64, *c])?;
+        }
+        Ok(())
+    }
+
+    pub fn delete_card(&self, id: i64) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM plan_assignees WHERE task_id = ?1", [id])?;
+        db.execute("DELETE FROM plan_tasks WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Open cards assigned to an account, in plans of libraries it is still a
+    /// member of: (card, plan name).
+    pub fn cards_assigned_to(&self, user_id: i64) -> Result<Vec<(Card, String)>> {
+        let rows: Vec<(Card, String)> = {
+            let db = self.db();
+            let cols = CARD_COLUMNS.split(", ").map(|c| format!("t.{c}")).collect::<Vec<_>>().join(", ");
+            let st = db.prepare(&format!(
+                "SELECT {cols}, p.name FROM plan_tasks t JOIN plan_assignees a ON a.task_id = t.id AND a.user_id = ?1 \
+                 JOIN plans p ON p.id = t.plan_id JOIN drive_members m ON m.drive_id = p.drive_id AND m.user_id = ?1 \
+                 WHERE t.progress < 100 ORDER BY t.due IS NULL, t.due, t.id"
+            ))?;
+            st.query_map([user_id], |r| Ok((card_from_row(r)?, r.get(17)?)))?
+        };
+        let (cards, names): (Vec<Card>, Vec<String>) = rows.into_iter().unzip();
+        Ok(self.with_assignees(cards)?.into_iter().zip(names).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+
+    #[test]
+    fn plans_buckets_and_cards() {
+        let (app, user) = App::test();
+        let s = &app.store;
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let lib = s.create_library(user.id, "Marketing").unwrap();
+        s.set_drive_member(lib, anna.id, crate::cloud::Role::Editor).unwrap();
+        let plan = s.create_plan(lib, "  Messe 2027 ", "Ideen", user.id).unwrap();
+        assert_eq!(s.plan(plan).unwrap().unwrap().name, "Messe 2027");
+        let todo = s.buckets(plan).unwrap()[0].id;
+        let doing = s.add_bucket(plan, "In Arbeit").unwrap();
+        assert_eq!(s.plans_for(anna.id).unwrap()[0].1, "Marketing");
+
+        let mut c = Card { plan_id: plan, bucket_id: todo, title: "Stand buchen".into(), assignees: vec![anna.id, anna.id], labels: vec![1, 9, 1], priority: 9, progress: 30, ..Default::default() };
+        let a = s.save_card(&c, user.id).unwrap();
+        c.title = "Flyer".into();
+        c.assignees = vec![];
+        let b = s.save_card(&c, user.id).unwrap();
+        let cards = s.cards(plan).unwrap();
+        // New cards go on top.
+        assert_eq!(cards.iter().map(|x| x.id).collect::<Vec<_>>(), vec![b, a]);
+        let first = s.card(a).unwrap().unwrap();
+        assert_eq!((first.assignees.clone(), first.labels.clone(), first.priority, first.progress), (vec![anna.id], vec![1], 3, 50));
+        assert_eq!(s.cards_assigned_to(anna.id).unwrap()[0].1, "Messe 2027");
+
+        // Done records when and who; the card leaves "assigned to me".
+        let mut done = first.clone();
+        done.progress = 100;
+        s.save_card(&done, anna.id).unwrap();
+        let d = s.card(a).unwrap().unwrap();
+        assert_eq!(d.completed_by, Some(anna.id));
+        assert!(s.cards_assigned_to(anna.id).unwrap().is_empty());
+
+        // Moving between buckets and within one.
+        s.move_card(b, doing, 0).unwrap();
+        s.move_card(a, doing, 5).unwrap();
+        let order: Vec<i64> = s.cards(plan).unwrap().into_iter().filter(|x| x.bucket_id == doing).map(|x| x.id).collect();
+        assert_eq!(order, vec![b, a]);
+        s.move_card(a, doing, 0).unwrap();
+        let order: Vec<i64> = s.cards(plan).unwrap().into_iter().filter(|x| x.bucket_id == doing).map(|x| x.id).collect();
+        assert_eq!(order, vec![a, b]);
+        s.move_bucket(doing, 0).unwrap();
+        assert_eq!(s.buckets(plan).unwrap()[0].id, doing);
+
+        // A card can't be put into another plan's bucket.
+        let other = s.create_plan(lib, "Other", "X", user.id).unwrap();
+        let ob = s.buckets(other).unwrap()[0].id;
+        assert!(s.move_card(a, ob, 0).is_err());
+        assert!(s.save_card(&Card { plan_id: plan, bucket_id: ob, title: "x".into(), ..Default::default() }, user.id).is_err());
+
+        // Labels, bucket and plan deletion.
+        s.set_plan_labels(plan, &["Druck".into(), " Online ".into()]).unwrap();
+        assert_eq!(s.plan(plan).unwrap().unwrap().labels, vec!["Druck", "Online", "", "", "", ""]);
+        s.delete_bucket(doing).unwrap();
+        assert!(s.cards(plan).unwrap().is_empty());
+        assert!(s.delete_bucket(todo).is_err());
+        s.delete_plan(plan).unwrap();
+        assert!(s.plan(plan).unwrap().is_none());
+        assert_eq!(s.plans_for(user.id).unwrap().len(), 1);
+    }
+}
