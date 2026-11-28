@@ -169,9 +169,11 @@ async fn auto_answer_room(app: &Shared, room: &User, item_id: i64) -> Result<()>
     let conflict = e.occurrences(e.start, horizon).iter().any(|o| {
         busy_times(app, room.id, o.start, o.end).map(|b| b.iter().any(|x| x.item_id != item_id)).unwrap_or(false)
     });
-    let answer = if conflict { Response::Declined } else { Response::Accepted };
+    let organizer = e.organizer.as_ref().map(|p| p.email.clone()).unwrap_or_default();
+    let refusal = app.store.room_info(room.id)?.refusal(&organizer, e.start, e.end, crate::store::now());
+    let answer = if conflict || refusal.is_some() { Response::Declined } else { Response::Accepted };
     info!(room = %room.email, uid = %e.uid, ?answer, "room booking");
-    respond(app, room, item_id, answer, None, true, "").await
+    respond(app, room, item_id, answer, None, true, refusal.as_deref().unwrap_or("")).await
 }
 
 pub fn method_subject(method: &str, subject: &str, response: Option<Response>) -> String {
@@ -411,5 +413,13 @@ mod tests {
         assert!(find_by_uid(&app, room.id, "a").unwrap().is_some());
         assert!(find_by_uid(&app, room.id, "b").unwrap().is_none());
         assert_eq!(merged_free_busy(&busy_times(&app, room.id, 1_795_000_000 - 1800, 1_795_003_600).unwrap(), 1_795_000_000 - 1800, 1_795_003_600, 30), "022");
+
+        // The room's policy turns down meetings that are too long.
+        app.store.set_room_info(room.id, &crate::rooms::RoomInfo { max_minutes: 30, ..Default::default() }).unwrap();
+        let mut long = mk("c");
+        long.start += 86_400;
+        long.end += 86_400;
+        send_invitations(&app, &niklas, &long, "REQUEST", None, None).await.unwrap();
+        assert!(find_by_uid(&app, room.id, "c").unwrap().is_none());
     }
 }

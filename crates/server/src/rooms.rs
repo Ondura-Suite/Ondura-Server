@@ -18,6 +18,12 @@ pub struct RoomInfo {
     pub capacity: u32,
     /// Free-form equipment list ("Beamer", "Video conference", …).
     pub equipment: Vec<String>,
+    /// Longest meeting the room accepts, in minutes (0: no limit).
+    pub max_minutes: u32,
+    /// How many days ahead the room can be booked (0: no limit).
+    pub window_days: u32,
+    /// Addresses or `@domain`s allowed to book; empty: everyone.
+    pub bookers: Vec<String>,
 }
 
 impl RoomInfo {
@@ -35,7 +41,35 @@ impl RoomInfo {
             }
         }
         self.equipment = seen;
+        self.max_minutes = self.max_minutes.min(7 * 24 * 60);
+        self.window_days = self.window_days.min(3650);
+        let mut bookers = Vec::<String>::new();
+        for b in &self.bookers {
+            let b = b.trim().to_ascii_lowercase();
+            if b.contains('@') && b.len() <= 254 && !b.contains(char::is_whitespace) && !bookers.contains(&b) && bookers.len() < 200 {
+                bookers.push(b);
+            }
+        }
+        self.bookers = bookers;
         self
+    }
+
+    /// Why the room turns a booking down, if it does: too long, too far
+    /// ahead, or the organizer may not book it. `None` when the policy allows
+    /// it (conflicts are checked separately).
+    pub fn refusal(&self, organizer: &str, start: i64, end: i64, now: i64) -> Option<String> {
+        if self.max_minutes > 0 && end - start > self.max_minutes as i64 * 60 {
+            return Some(format!("This room can be booked for at most {} minutes.", self.max_minutes));
+        }
+        if self.window_days > 0 && start > now + self.window_days as i64 * 86_400 {
+            return Some(format!("This room can be booked at most {} days ahead.", self.window_days));
+        }
+        let org = organizer.to_ascii_lowercase();
+        let domain = org.split_once('@').map(|(_, d)| format!("@{d}")).unwrap_or_default();
+        if !self.bookers.is_empty() && !self.bookers.iter().any(|b| *b == org || *b == domain) {
+            return Some("You are not allowed to book this room.".into());
+        }
+        None
     }
 
     /// Whether the room fits a booking: in `building` (if given), with at
@@ -79,7 +113,7 @@ mod tests {
 
     #[test]
     fn room_details_are_cleaned_and_matched() {
-        let info = RoomInfo { building: " Haus A ".into(), floor: "2".into(), capacity: 8, equipment: vec!["Beamer".into(), " beamer".into(), "".into(), "Video".into()] }.cleaned();
+        let info = RoomInfo { building: " Haus A ".into(), floor: "2".into(), capacity: 8, equipment: vec!["Beamer".into(), " beamer".into(), "".into(), "Video".into()], ..Default::default() }.cleaned();
         assert_eq!(info.building, "Haus A");
         assert_eq!(info.equipment, vec!["Beamer", "Video"]);
         assert!(info.fits("", 8, &[]));
@@ -88,5 +122,18 @@ mod tests {
         assert!(!info.fits("", 9, &[]));
         assert!(!info.fits("", 2, &["Whiteboard".into()]));
         assert!(RoomInfo::default().fits("", 50, &[]));
+    }
+
+    #[test]
+    fn booking_policy() {
+        let r = RoomInfo { max_minutes: 120, window_days: 30, bookers: vec![" Chef@Firma.de ".into(), "@team.de".into(), "nonsense".into()], ..Default::default() }.cleaned();
+        assert_eq!(r.bookers, vec!["chef@firma.de", "@team.de"]);
+        let now = 1_000_000;
+        assert!(r.refusal("chef@firma.de", now + 3600, now + 3600 + 7200, now).is_none());
+        assert!(r.refusal("anna@team.de", now, now + 3600, now).is_none());
+        assert!(r.refusal("x@firma.de", now, now + 3600, now).unwrap().contains("not allowed"));
+        assert!(r.refusal("chef@firma.de", now, now + 7201, now).unwrap().contains("120 minutes"));
+        assert!(r.refusal("chef@firma.de", now + 31 * 86_400, now + 31 * 86_400 + 60, now).unwrap().contains("30 days"));
+        assert!(RoomInfo::default().refusal("a@b.de", now + 999 * 86_400, now + 999 * 86_400 + 86_400 * 3, now).is_none());
     }
 }

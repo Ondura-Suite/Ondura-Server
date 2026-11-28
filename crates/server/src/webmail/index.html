@@ -582,6 +582,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    roomNotBookable: "not bookable", otherRooms: "Other rooms", roomMaxLen: "at most {n} min",
     allSections: "All sections", section: "Section", attachFile: "Attach file", uploadFile: "Upload file",
     floorN: "floor {n}", nSeats: "{n} seats", allBuildings: "All buildings", people: "People", noRoomFits: "No room matches",
     sending: "Sending…", undo: "Undo", alreadySent: "The message has already been sent.", defaultSignature: "Default (all addresses)", textColor: "Text colour", signatureHint: "Each sending address can have its own signature; otherwise the default is used. Pictures are sent along with the message.", signatureNewOnly: "Only add the signature to new messages (not to replies and forwards)", undoSend: "Undo send", nSeconds: "{n} seconds", off: "Off",
@@ -795,6 +796,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    roomNotBookable: "nicht buchbar", otherRooms: "Weitere Räume", roomMaxLen: "höchstens {n} Min.",
     allSections: "Alle Abschnitte", section: "Abschnitt", attachFile: "Datei anhängen", uploadFile: "Datei hochladen",
     floorN: "{n}. OG", nSeats: "{n} Plätze", allBuildings: "Alle Gebäude", people: "Personen", noRoomFits: "Kein Raum passt",
     sending: "Wird gesendet…", undo: "Rückgängig", alreadySent: "Die Nachricht wurde bereits gesendet.", defaultSignature: "Standard (alle Adressen)", textColor: "Textfarbe", signatureHint: "Jede Absenderadresse kann eine eigene Signatur haben, sonst gilt die Standardsignatur. Bilder werden mit der Nachricht verschickt.", signatureNewOnly: "Signatur nur bei neuen Nachrichten einfügen (nicht bei Antworten und Weiterleitungen)", undoSend: "Senden rückgängig machen", nSeconds: "{n} Sekunden", off: "Aus",
@@ -3104,7 +3106,7 @@ function roomPicker(times, uid) {
   // Room finder filters: building, seats and equipment.
   const filt = { building: "", seats: "", needs: new Set() };
   let shown = false;
-  const roomLabel = (r) => [r.name, [r.building, r.floor ? (/^\d+$/.test(r.floor) ? t("floorN").replace("{n}", r.floor) : r.floor) : ""].filter(Boolean).join(", "), r.capacity ? t("nSeats").replace("{n}", r.capacity) : "", r.free ? t("roomFree") : t("roomBusy")].filter(Boolean).join(" · ");
+  const roomLabel = (r) => [r.name, [r.building, r.floor ? (/^\d+$/.test(r.floor) ? t("floorN").replace("{n}", r.floor) : r.floor) : ""].filter(Boolean).join(", "), r.capacity ? t("nSeats").replace("{n}", r.capacity) : "", r.bookable === false ? t("roomNotBookable") : r.free ? t("roomFree") : t("roomBusy")].filter(Boolean).join(" · ");
   const drawFilters = (buildings, equipment) => {
     const box = $("#evRoomFilt"); if (!box) return;
     if (!buildings.length && !equipment.length && !shown) { box.style.display = "none"; return; }
@@ -3132,8 +3134,13 @@ function roomPicker(times, uid) {
     $("#evRoomF").style.display = rooms.length || shown ? "" : "none";
     drawFilters(r.buildings || [], r.equipment || []);
     const chosen = rooms.find((x) => current().includes(x.email.toLowerCase()));
-    sel.innerHTML = `<option value="">${esc(rooms.length ? t("noRoom") : t("noRoomFits"))}</option>` + rooms.map((x) => `<option value="${esc(x.email)}" ${chosen && chosen.email === x.email ? "selected" : ""} ${!x.free && !(chosen && chosen.email === x.email) ? "disabled" : ""}>${esc(roomLabel(x))}</option>`).join("");
-    sel.title = chosen && chosen.equipment && chosen.equipment.length ? chosen.equipment.join(", ") : "";
+    // Room lists: rooms grouped by building.
+    const opt = (x) => `<option value="${esc(x.email)}" ${chosen && chosen.email === x.email ? "selected" : ""} ${(!x.free || x.bookable === false) && !(chosen && chosen.email === x.email) ? "disabled" : ""} title="${esc(x.refusal || "")}">${esc(roomLabel(x))}</option>`;
+    const groups = [...new Set(rooms.map((x) => x.building || ""))];
+    sel.innerHTML = `<option value="">${esc(rooms.length ? t("noRoom") : t("noRoomFits"))}</option>` + (groups.length > 1
+      ? groups.map((g) => `<optgroup label="${esc(g || t("otherRooms"))}">${rooms.filter((x) => (x.building || "") === g).map(opt).join("")}</optgroup>`).join("")
+      : rooms.map(opt).join(""));
+    sel.title = chosen ? [chosen.equipment && chosen.equipment.length ? chosen.equipment.join(", ") : "", chosen.maxMinutes ? t("roomMaxLen").replace("{n}", chosen.maxMinutes) : "", chosen.refusal || ""].filter(Boolean).join(" · ") : "";
   };
   sel.onchange = () => {
     const rooms = roomCache || [];

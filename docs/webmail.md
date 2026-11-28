@@ -196,11 +196,15 @@ or the whole series.
 **Room** list, each with its building, floor and seats and marked free or
 booked for the chosen time. Below the list, filters narrow it to one building,
 a number of people and the equipment needed (the choices come from the room
-details set in the Admin Center). Picking a room adds it to the attendees and
-fills in the location; when the invitation goes out, the room accepts it if it
-is free and declines it otherwise. Endpoint: `GET
+details set in the Admin Center). With rooms in several buildings the list is
+grouped by building. Rooms whose booking policy doesn't allow the meeting (too
+long, too far ahead, or not for you) are shown as not bookable. Picking a room
+adds it to the attendees and fills in the location; when the invitation goes
+out, the room accepts it if it is free and within its policy and declines it
+otherwise. Endpoint: `GET
 /mail/api/calendar/rooms?from=&to=[&uid=][&building=][&seats=][&needs=a,b]`
-(returns `rooms` plus all `buildings` and `equipment`).
+(returns `rooms`, each with `bookable` and `refusal`, plus all `buildings` and
+`equipment`).
 
 **Shared calendars** — **Share calendar** in the calendar's left navigation lets
 other accounts on the server see when you are busy, see all details, or edit
