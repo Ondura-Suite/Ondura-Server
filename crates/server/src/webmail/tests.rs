@@ -1094,6 +1094,7 @@ fn plans_follow_library_roles() {
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
     let eva = app.store.create_user("eva@example.com", "Eva", "pw", "user").unwrap();
     let lib = app.store.create_library(user.id, "Team").unwrap();
+    let mine = app.store.ensure_personal_drive(user.id).unwrap();
     app.store.set_drive_member(lib, anna.id, crate::cloud::Role::Viewer).unwrap();
     let id = plan_api::create(&app, &user, &body(serde_json::json!({ "drive": lib, "name": "Launch", "bucket": "To do" }))).unwrap()["id"].as_i64().unwrap();
     let board = plan_api::get(&app, &user, &format!("id={id}")).unwrap();
@@ -1111,9 +1112,24 @@ fn plans_follow_library_roles() {
     assert!(plan_api::delete(&app, &anna, &body(serde_json::json!({ "id": id }))).is_err());
     assert!(plan_api::get(&app, &eva, &format!("id={id}")).is_err());
     // Personal drives have no plans.
-    let mine = app.store.ensure_personal_drive(user.id).unwrap();
     assert!(plan_api::create(&app, &user, &body(serde_json::json!({ "drive": mine, "name": "X" }))).is_err());
     let cid = saved["card"]["id"].as_i64().unwrap();
+    // Viewers comment (the assignee is the commenter here, so the creator is told);
+    // only editors attach, and only files of the plan's library.
+    let c = plan_api::add_comment(&app, &anna, &body(serde_json::json!({ "id": cid, "body": "Draft is ready" }))).unwrap()["id"].as_i64().unwrap();
+    assert_eq!(app.store.activities(user.id, 5).unwrap()[0].kind, "plan_comment");
+    assert!(plan_api::delete_comment(&app, &eva, &body(serde_json::json!({ "id": c }))).is_err());
+    let file = app.store.create_drive_file(lib, None, "brief.pdf", 3, "application/pdf", user.id).unwrap();
+    let elsewhere = app.store.create_drive_file(mine, None, "private.pdf", 3, "application/pdf", user.id).unwrap();
+    assert!(plan_api::attach(&app, &anna, &body(serde_json::json!({ "id": cid, "item": file }))).is_err());
+    assert!(plan_api::attach(&app, &user, &body(serde_json::json!({ "id": cid, "item": elsewhere }))).is_err());
+    assert!(plan_api::attach(&app, &user, &body(serde_json::json!({ "id": cid, "url": "javascript:alert(1)" }))).is_err());
+    plan_api::attach(&app, &user, &body(serde_json::json!({ "id": cid, "item": file }))).unwrap();
+    plan_api::attach(&app, &user, &body(serde_json::json!({ "id": cid, "url": "https://example.com/spec", "name": "Spec" }))).unwrap();
+    let d = plan_api::card_detail(&app, &anna, &format!("id={cid}")).unwrap();
+    assert_eq!((d["comments"].as_array().unwrap().len(), d["attachments"].as_array().unwrap().len()), (1, 2));
+    assert_eq!(plan_api::get(&app, &user, &format!("id={id}")).unwrap()["counts"][cid.to_string()]["attachments"], 2);
+    plan_api::delete_comment(&app, &anna, &body(serde_json::json!({ "id": c }))).unwrap();
     plan_api::move_card(&app, &user, &body(serde_json::json!({ "id": cid, "bucket": bucket, "index": 0 }))).unwrap();
     plan_api::delete(&app, &user, &body(serde_json::json!({ "id": id }))).unwrap();
     assert!(plan_api::list(&app, &user).unwrap()["plans"].as_array().unwrap().is_empty());

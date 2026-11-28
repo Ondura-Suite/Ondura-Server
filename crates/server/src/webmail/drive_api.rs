@@ -112,7 +112,7 @@ fn role(app: &Shared, user: &User, drive_id: i64) -> Result<Role, (StatusCode, S
 /// The caller's effective role on an item of a drive (or on the drive root when
 /// `item` is `None`), taking restricted folders into account; 404 if they can't
 /// see it or the item isn't a live item of that drive.
-fn role_at(app: &Shared, user: &User, drive_id: i64, item: Option<i64>) -> Result<Role, (StatusCode, String)> {
+pub(crate) fn role_at(app: &Shared, user: &User, drive_id: i64, item: Option<i64>) -> Result<Role, (StatusCode, String)> {
     if let Some(id) = item {
         let it = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
         if it.drive_id != drive_id {

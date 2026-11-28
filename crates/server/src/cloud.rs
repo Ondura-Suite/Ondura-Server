@@ -288,6 +288,11 @@ impl Store {
         db.query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE id = ?1"), [id], item_from_row).optional()
     }
 
+    /// Whether an item sits in the recycle bin.
+    pub fn is_trashed(&self, id: i64) -> Result<bool> {
+        Ok(self.db().query_row("SELECT trashed FROM drive_items WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).optional()?.unwrap_or(1) != 0)
+    }
+
     /// The drive_item that wraps a given collab document, if any.
     pub fn drive_item_for_doc(&self, doc_id: i64) -> Result<Option<Item>> {
         let db = self.db();

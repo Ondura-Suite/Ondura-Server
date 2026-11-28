@@ -197,7 +197,10 @@ Endpoints: `GET /mail/api/contacts/export.vcf`, `POST /mail/api/contacts/import`
 account on the server (rooms and shared mailboxes included), searchable by
 name, title, department or office. A person's page shows their work details,
 their manager and their direct reports, and starts a message or adds them to
-your contacts. Everyone keeps their own details under **Settings → Profile**
+your contacts. Below the details, an organization chart shows the chain of
+managers above the person and their direct reports; every box opens that
+person. Contacts whose address belongs to an account on the server show that
+account's picture. Everyone keeps their own details under **Settings → Profile**
 (title, department, office, work and mobile phone, manager); administrators can
 edit them in the Admin Center. Directory entries are also offered when typing
 recipients. Endpoints: `GET /mail/api/directory`, `GET /mail/api/profile`,
@@ -252,8 +255,13 @@ a plan. A plan has buckets (columns, added, renamed, reordered by dragging
 their header, or deleted with their tasks) holding tasks. A task has a title,
 up to six coloured labels (named per plan under **⋯ → Labels**), a priority
 (urgent, important, medium, low), a progress (not started, in progress,
-completed), a due date, assignees from the library's members, a checklist and
-notes. New tasks are typed straight into a bucket; tasks are dragged within and
+completed), a due date, assignees from the library's members, a checklist,
+notes, attachments and comments. Attachments are files and documents of the
+plan's library (picked in the task) or web links; files in folders a person may
+not open are not shown to them. Every member of the library can comment, also
+viewers; the assignees and the task's creator get a notice, and authors and
+library owners delete comments. The card shows how many attachments and
+comments a task has. New tasks are typed straight into a bucket; tasks are dragged within and
 between buckets; the circle on a card completes it. Completed tasks are listed
 at the end of their bucket. **Only mine** narrows the board to your tasks. The
 plan overview shows each plan's open and late tasks and everything assigned to
@@ -267,7 +275,11 @@ you; a person gets a notice when assigned. A plan has its own address
 "id"?, "planId", "bucketId", "title", "notes", "assignees", "labels",
 "checklist", "priority", "progress", "due" } }`), `POST
 /mail/api/plan/card/move` (`{ "id", "bucket", "index" }`), `POST
-/mail/api/plan/card/delete`.
+/mail/api/plan/card/delete`, `GET /mail/api/plan/card/detail?id=` (comments
+and attachments), `POST /mail/api/plan/card/comment` (`{ "id", "body" }`),
+`POST /mail/api/plan/card/comment/delete`, `POST /mail/api/plan/card/attach`
+(`{ "id", "item" }` or `{ "id", "url", "name" }`), `POST
+/mail/api/plan/card/attach/delete`.
 
 **Settings** (gear icon) — change your display name, directory details and
 signature, see your storage (mail by folder and files, each against the quota,
