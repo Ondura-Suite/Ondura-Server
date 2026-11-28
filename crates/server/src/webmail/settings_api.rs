@@ -10,6 +10,9 @@ use crate::app::Shared;
 use crate::auth;
 use crate::store::User;
 
+/// Longest time a sent message can be held for undo.
+pub const MAX_UNDO_SEND: u32 = 30;
+
 /// GET /settings
 pub fn get(app: &Shared, user: &User) -> ApiResult {
     let s = app.store.settings(user.id).map_err(internal)?;
@@ -29,6 +32,9 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "keepForwardedCopy": s.keep_forwarded_copy,
         "nextcloud": s.nextcloud,
         "focusedInbox": s.focused_inbox,
+        "undoSend": s.undo_send,
+        "signatureNewOnly": s.signature_new_only,
+        "signatures": app.store.signatures(user.id).map_err(internal)?,
         "cloudEnabled": app.cfg.cloud.enabled,
         "host": app.cfg.hostname,
     }))
@@ -68,6 +74,10 @@ struct SettingsBody {
     nextcloud: Option<bool>,
     #[serde(default)]
     focused_inbox: Option<bool>,
+    #[serde(default)]
+    undo_send: Option<u32>,
+    #[serde(default)]
+    signature_new_only: Option<bool>,
 }
 
 /// POST /settings
@@ -82,6 +92,15 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let mut s = app.store.settings(user.id).map_err(internal)?;
     if let Some(sig) = b.signature {
         s.signature = sig;
+    }
+    if let Some(secs) = b.undo_send {
+        if secs > MAX_UNDO_SEND {
+            return Err(bad("The undo time can be at most 30 seconds."));
+        }
+        s.undo_send = secs;
+    }
+    if let Some(v) = b.signature_new_only {
+        s.signature_new_only = v;
     }
     if let Some(o) = b.oof {
         if !["Disabled", "Enabled", "Scheduled"].contains(&o.state.as_str()) {
@@ -324,4 +343,27 @@ pub fn focused_sender(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     app.store.set_sender_rule(user.id, &b.sender, b.focused).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "ok": true }))
+}
+
+/// POST /signature { address, html } — the formatted signature for one
+/// sending address (`""` for the default); an empty one removes it.
+pub fn save_signature(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        #[serde(default)]
+        address: String,
+        #[serde(default)]
+        html: String,
+    }
+    let b: B = parse(body)?;
+    let address = b.address.trim().to_ascii_lowercase();
+    if !address.is_empty() {
+        let mut allowed = app.store.send_as_addresses(user.id).map_err(internal)?;
+        allowed.extend(app.store.on_behalf_addresses(user.id).map_err(internal)?);
+        if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&address)) {
+            return Err(bad("You don't send from that address."));
+        }
+    }
+    app.store.set_signature(user.id, &address, &b.html).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "ok": true, "signatures": app.store.signatures(user.id).map_err(internal)? }))
 }

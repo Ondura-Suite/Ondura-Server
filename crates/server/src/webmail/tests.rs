@@ -1196,3 +1196,71 @@ fn contact_photos_are_checked() {
     let big = contacts_api::save(&app, &user, &body(serde_json::json!({ "contact": { "display_name": "C", "picture": "A".repeat(400_001) } })));
     assert!(big.is_err());
 }
+
+#[tokio::test]
+async fn undo_send_holds_the_message_briefly() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let mail = |subject: &str, draft: Option<i64>| body(serde_json::json!({ "to": "anna@example.com", "subject": subject, "text": "Hallo", "hold": 1, "draftId": draft }));
+    // Taken back in time: it becomes a draft again (only one) and never goes out.
+    let d = mail_api::draft(&app, &user, &body(serde_json::json!({ "to": "anna@example.com", "subject": "Oops", "text": "x" }))).unwrap()["id"].as_i64().unwrap();
+    let r = mail_api::send(&app, &user, &mail("Oops", Some(d))).await.unwrap();
+    let held = r["held"].as_i64().unwrap();
+    let c = mail_api::cancel_scheduled(&app, &user, &body(serde_json::json!({ "id": held }))).unwrap();
+    assert!(c["draft"].as_i64().is_some());
+    let drafts = app.store.folder_by_role(user.id, "drafts").unwrap().unwrap();
+    assert_eq!(app.store.items(drafts.id, 0, 10).unwrap().iter().filter(|i| i.subject == "Oops").count(), 1);
+    // Left alone, it is sent once the time is up.
+    mail_api::send(&app, &user, &mail("Gone", None)).await.unwrap();
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    let has = |s: &str| app.store.items(inbox.id, 0, 10).unwrap().iter().any(|i| i.subject == s);
+    assert!(!has("Gone"));
+    for _ in 0..60 {
+        if has("Gone") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(has("Gone") && !has("Oops"));
+    assert!(mail_api::scheduled(&app, &user).unwrap()["items"].as_array().unwrap().is_empty());
+    // The setting is limited to 30 seconds.
+    assert!(super::settings_api::save(&app, &user, &body(serde_json::json!({ "undoSend": 60 }))).is_err());
+    super::settings_api::save(&app, &user, &body(serde_json::json!({ "undoSend": 10 }))).unwrap();
+    assert_eq!(me(&app, &user).unwrap()["undoSend"], 10);
+}
+
+#[tokio::test]
+async fn signatures_per_address_with_pictures() {
+    use super::settings_api as st;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let png = b"\x89PNG\r\n\x1a\n0000000000".to_vec();
+    let token = app.store.add_image(user.id, &png).unwrap();
+    let sig = format!("<b>Niklas</b><img src=\"/mail/api/image/{token}\" onerror=\"x()\"><script>x()</script>");
+    st::save_signature(&app, &user, &body(serde_json::json!({ "address": "", "html": sig }))).unwrap();
+    assert!(st::save_signature(&app, &user, &body(serde_json::json!({ "address": "anna@example.com", "html": "x" }))).is_err());
+    st::save_signature(&app, &user, &body(serde_json::json!({ "address": user.email.to_uppercase(), "html": "<i>Work</i>" }))).unwrap();
+    let m = me(&app, &user).unwrap();
+    assert_eq!(m["signatures"][""], format!("<b>Niklas</b><img src=\"/mail/api/image/{token}\">"));
+    assert_eq!(m["signatures"][user.email.as_str()], "<i>Work</i>");
+    // A picture a signature uses is kept.
+    app.store.db().execute("UPDATE user_images SET created = 0", crate::db::params![]).unwrap();
+    assert_eq!(app.store.purge_unused_images(60).unwrap(), 0);
+    // Sent, the picture travels with the message.
+    let html = m["signatures"][""].as_str().unwrap().to_string();
+    mail_api::send(&app, &user, &body(serde_json::json!({ "to": "anna@example.com", "subject": "Sig", "text": "Niklas", "html": html }))).await.unwrap();
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    let mut raw = None;
+    for _ in 0..50 {
+        if let Some(i) = app.store.items(inbox.id, 0, 10).unwrap().into_iter().find(|i| i.subject == "Sig") {
+            raw = app.store.mime(i.id).unwrap();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let raw = String::from_utf8_lossy(&raw.unwrap()).to_string();
+    assert!(raw.contains("Content-ID: <img1.") && !raw.contains("/mail/api/image/"));
+    // An empty signature removes it.
+    st::save_signature(&app, &user, &body(serde_json::json!({ "address": "", "html": "  " }))).unwrap();
+    assert!(me(&app, &user).unwrap()["signatures"].get("").is_none());
+}

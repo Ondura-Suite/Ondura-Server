@@ -74,7 +74,9 @@ impl Store {
                 .query_row(
                     "SELECT 1 WHERE EXISTS (SELECT 1 FROM items WHERE kind = 'note' AND data LIKE ?1) \
                      OR EXISTS (SELECT 1 FROM collab_docs WHERE content LIKE ?1) \
-                     OR EXISTS (SELECT 1 FROM collab_ops WHERE op LIKE ?1)",
+                     OR EXISTS (SELECT 1 FROM collab_ops WHERE op LIKE ?1) \
+                     OR EXISTS (SELECT 1 FROM mail_signatures WHERE html LIKE ?1) \
+                     OR EXISTS (SELECT 1 FROM scheduled_mail WHERE body LIKE ?1)",
                     [&pattern],
                     |_| Ok(()),
                 )

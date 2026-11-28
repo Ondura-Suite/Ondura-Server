@@ -442,6 +442,13 @@ CREATE TABLE IF NOT EXISTS send_on_behalf (
     grantee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (owner_id, grantee_id)
 );
+CREATE TABLE IF NOT EXISTS mail_signatures (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    address TEXT NOT NULL,
+    html TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    PRIMARY KEY (user_id, address)
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -613,6 +620,11 @@ pub struct UserSettings {
     pub app_passwords_only: bool,
     /// The inbox is split into Focused and Other in the web app.
     pub focused_inbox: bool,
+    /// Seconds the web app holds a sent message so it can still be taken
+    /// back (0 = send at once).
+    pub undo_send: u32,
+    /// Leave the signature out of replies and forwards.
+    pub signature_new_only: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

@@ -518,6 +518,10 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--border); }
 .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 8px; z-index: 100; box-shadow: var(--shadow); }
 .toast.bad { background: var(--danger); color: #fff; }
+.toast.undo { display: flex; align-items: center; gap: 14px; overflow: hidden; }
+.toast.undo .linkbtn { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
+.toast.undo i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--brand-gradient, var(--tint)); transform-origin: left; animation: undoBar linear forwards; }
+@keyframes undoBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @media (max-width: 820px) {
   #body { grid-template-columns: 1fr; }
   #rail { display: none; }
@@ -569,6 +573,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    sending: "Sending…", undo: "Undo", alreadySent: "The message has already been sent.", defaultSignature: "Default (all addresses)", textColor: "Text colour", signatureHint: "Each sending address can have its own signature; otherwise the default is used. Pictures are sent along with the message.", signatureNewOnly: "Only add the signature to new messages (not to replies and forwards)", undoSend: "Undo send", nSeconds: "{n} seconds", off: "Off",
     choosePhoto: "Choose photo",
     removePhoto: "Remove photo",
     notAPicture: "That file is not a picture.",
@@ -779,6 +784,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    sending: "Wird gesendet…", undo: "Rückgängig", alreadySent: "Die Nachricht wurde bereits gesendet.", defaultSignature: "Standard (alle Adressen)", textColor: "Textfarbe", signatureHint: "Jede Absenderadresse kann eine eigene Signatur haben, sonst gilt die Standardsignatur. Bilder werden mit der Nachricht verschickt.", signatureNewOnly: "Signatur nur bei neuen Nachrichten einfügen (nicht bei Antworten und Weiterleitungen)", undoSend: "Senden rückgängig machen", nSeconds: "{n} Sekunden", off: "Aus",
     choosePhoto: "Foto wählen",
     removePhoto: "Foto entfernen",
     notAPicture: "Diese Datei ist kein Bild.",
@@ -1056,7 +1062,7 @@ function toast(msg, bad) { const el = document.createElement("div"); el.classNam
 // A mailbox opened with full access (shared mailbox, or a colleague's). Mail
 // calls then run in it; everything else stays with the signed-in account.
 let mbox = null, mailMe = null;
-const MAIL_CALL = /^\/(messages|message\/|categories|categorize|snoozed|snooze|unsnooze|draft|send$|flag|move|delete$|empty|sweep|bulk|folder|me\?folders)/;
+const MAIL_CALL = /^\/(messages|message\/|categories|categorize|snoozed|snooze|unsnooze|draft|send$|scheduled\/cancel|flag|move|delete$|empty|sweep|bulk|folder|me\?folders)/;
 function mboxQuery(sep) { return mbox ? (sep || "?") + "mailbox=" + mbox.id : ""; }
 async function openMailbox(m) {
   mbox = m && m.id !== me.id ? m : null;
@@ -1067,10 +1073,11 @@ async function openMailbox(m) {
   loadCategories();
   if (view !== "mail") navTo("mail"); else { renderRail(); renderMail(); }
 }
-async function api(method, path, body) {
+// `own`: run in the signed-in account even while another mailbox is open.
+async function api(method, path, body, own) {
   const res = await fetch("/mail/api" + path, {
     method, credentials: "same-origin",
-    headers: Object.assign({ "Content-Type": "application/json", "X-Ondura-Mail": "1" }, mbox && MAIL_CALL.test(path) ? { "X-Ondura-Mailbox": String(mbox.id) } : {}),
+    headers: Object.assign({ "Content-Type": "application/json", "X-Ondura-Mail": "1" }, mbox && !own && MAIL_CALL.test(path) ? { "X-Ondura-Mailbox": String(mbox.id) } : {}),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let data = null; try { data = await res.json(); } catch (e) { data = null; }
@@ -2320,7 +2327,11 @@ function openCompose(opt) {
   } else if (opt.to) {
     to = opt.to;
   }
-  if (opt.mode !== "draft" && box && box.signature) { text += `\n\n-- \n${box.signature}`; }
+  // Signature for the sending address (or the default one), placed above
+  // the quoted text in replies and forwards.
+  const isReply = ["reply", "replyAll", "forward"].includes(opt.mode);
+  const sigOn = opt.mode !== "draft" && !(isReply && me && me.signatureNewOnly);
+  const firstFrom = (mbox && box && box.email) || (me && me.email) || "";
   const addrs = (box && box.addresses) || [];
   const fromField = addrs.length > 1 || mbox
     ? `<div class="field"><label>${esc(t("from"))}</label><select id="cfrom">${addrs.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join("")}</select></div>`
@@ -2363,7 +2374,22 @@ function openCompose(opt) {
         `<button class="btn primary" id="csend">${esc(t("send"))}</button></div>` +
     `</div>`;
   // Rich-text body: start from the draft's HTML, or the plain text turned into HTML.
-  $("#cbody").innerHTML = (opt.mode === "draft" && opt.msg && opt.msg.html) ? opt.msg.html : textToHtml(text);
+  const sig0 = sigOn ? signatureFor(firstFrom) : "";
+  const sigBlock = (h) => `<div class="osig">${h}</div>`;
+  $("#cbody").innerHTML = (opt.mode === "draft" && opt.msg && opt.msg.html) ? opt.msg.html
+    : !sig0 ? textToHtml(text)
+    : isReply ? "<div><br></div>" + sigBlock(sig0) + textToHtml(text) : textToHtml(text) + "<div><br></div>" + sigBlock(sig0);
+  // Another From address brings its own signature.
+  if ($("#cfrom")) {
+    if (mbox && box && box.email) $("#cfrom").value = box.email;
+    $("#cfrom").onchange = () => {
+      if (!sigOn) return;
+      const h = signatureFor($("#cfrom").value), el = $("#cbody .osig");
+      if (el) { if (h) el.innerHTML = h; else el.remove(); }
+      else if (h) { if (isReply) $("#cbody").insertAdjacentHTML("afterbegin", "<div><br></div>" + sigBlock(h)); else $("#cbody").insertAdjacentHTML("beforeend", "<div><br></div>" + sigBlock(h)); }
+      scheduleSave();
+    };
+  }
   const fmt = (cmd, val) => { document.execCommand(cmd, false, val || null); $("#cbody").focus(); };
   $("#reader").querySelectorAll(".rte-toolbar button").forEach((b) => b.onmousedown = (e) => {
     e.preventDefault();
@@ -2433,9 +2459,14 @@ function openCompose(opt) {
     if (answering) body.answering = answering;
     if (draftId) body.draftId = draftId;
     if (sendAt) body.sendAt = sendAt;
-    await api("POST", "/send", body); closeCompose();
-    toast(sendAt ? t("scheduledFor").replace("{t}", fmtDate(sendAt)) : t("sent"));
-    if (view === "mail") loadMessages(); refreshFolders(); loadScheduled();
+    const hold = !sendAt && me && me.undoSend ? me.undoSend : 0;
+    if (hold) body.hold = hold;
+    // On behalf, the message is sent (and held) by the signed-in account.
+    const own = !!(mbox && !mbox.sendAs);
+    const r = await api("POST", "/send", body, own); closeCompose();
+    if (r && r.held) undoToast(r.held, r.seconds || hold, own);
+    else toast(sendAt ? t("scheduledFor").replace("{t}", fmtDate(sendAt)) : t("sent"));
+    if (view === "mail") loadMessages(); refreshFolders(); if (!r || !r.held) loadScheduled();
   };
   $("#csend").onclick = guard(() => doSend(null));
   // Templates: insert one, or save this message as one.
@@ -2452,7 +2483,8 @@ function openCompose(opt) {
     } })).concat([{ sep: true },
       { ic: "plus", label: t("saveAsTemplate"), fn: guard(async () => {
         const name = prompt(t("templateName"), $("#csub").value || ""); if (!name) return;
-        const html = $("#cbody").innerHTML.replace(/<div>--\s*<\/div>[\s\S]*$|--\s*<br>[\s\S]*$/, "");
+        const c = $("#cbody").cloneNode(true); c.querySelectorAll(".osig").forEach((x) => x.remove());
+        const html = c.innerHTML.replace(/<div>--\s*<\/div>[\s\S]*$|--\s*<br>[\s\S]*$/, "");
         await api("POST", "/template", { name, subject: $("#csub").value, html }); toast(t("saved"));
       }) },
       list.length ? { ic: "trash", label: t("manageTemplates"), fn: () => manageTemplates(list) } : null]));
@@ -2474,6 +2506,30 @@ function openCompose(opt) {
   $("#cdraft").onclick = guard(async () => { clearTimeout(saveTimer); await autosave(); closeCompose(); toast(t("saved")); if (view === "mail") loadMessages(); refreshFolders(); });
 }
 function textToHtml(s) { return esc(s || "").replace(/\n/g, "<br>"); }
+// The signature for a sending address: its own, else the default one.
+function signatureFor(addr) {
+  const sigs = (me && me.signatures) || {};
+  const a = (addr || "").toLowerCase();
+  if (sigs[a]) return sigs[a];
+  if (sigs[""]) return sigs[""];
+  return me && me.signature ? textToHtml(me.signature) : "";
+}
+// "Sending…" with Undo while the server holds the message.
+function undoToast(id, seconds, own) {
+  const el = document.createElement("div");
+  el.className = "toast undo";
+  el.innerHTML = `<span>${esc(t("sending"))}</span><button class="linkbtn">${esc(t("undo"))}</button><i style="animation-duration:${seconds}s"></i>`;
+  document.body.appendChild(el);
+  const done = setTimeout(() => { el.remove(); toast(t("sent")); refreshFolders(); }, seconds * 1000);
+  el.querySelector("button").onclick = guard(async () => {
+    clearTimeout(done); el.remove();
+    let r;
+    try { r = await api("POST", "/scheduled/cancel", { id }, own); } catch (e) { toast(t("alreadySent"), true); return; }
+    refreshFolders();
+    const m = await api("GET", "/message/" + r.draft, undefined, own);
+    openCompose({ mode: "draft", msg: m, draftId: r.draft });
+  });
+}
 // Contacts cache for recipient autocomplete.
 let contactsCache = null;
 let directoryCache = null;
@@ -3843,7 +3899,18 @@ async function openSettings() {
      <div class="row2"><div class="field"><label>${esc(t("office"))}</label><input id="stPfOffice"></div><div class="field" style="position:relative"><label>${esc(t("manager"))}</label><input id="stPfMgr" autocomplete="off" placeholder="name@example.com"></div></div>
      <div class="row2"><div class="field"><label>${esc(t("workPhone"))}</label><input id="stPfPhone" type="tel"></div><div class="field"><label>${esc(t("mobile"))}</label><input id="stPfMobile" type="tel"></div></div>
      <div style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px">${esc(t("profileHint"))}</div>
-     <div class="field"><label>${esc(t("signature"))}</label><textarea id="stSig" style="min-height:90px">${esc(s.signature || "")}</textarea></div>
+     <h3 style="margin:22px 0 10px">${esc(t("signature"))}</h3>
+     <div class="field"><select id="stSigAddr"><option value="">${esc(t("defaultSignature"))}</option>${((me && me.addresses) || []).map((a) => `<option value="${esc(a.toLowerCase())}">${esc(a)}</option>`).join("")}</select></div>
+     <div class="rte-toolbar" id="stSigBar">
+       <button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button><button type="button" data-cmd="underline"><span style="text-decoration:underline">U</span></button>
+       <input type="color" id="stSigColor" title="${esc(t("textColor"))}" value="#304bb4" style="width:28px;height:24px;padding:0;border:0;background:none">
+       <button type="button" data-cmd="createLink" title="Link">${icon("link")}</button><button type="button" data-cmd="image" title="${esc(t("addPicture"))}">${icon("image")}</button>
+       <button type="button" data-cmd="removeFormat">T<sub>x</sub></button>
+     </div>
+     <div id="stSigEd" class="rte" contenteditable="true" style="min-height:90px"></div>
+     <div style="color:var(--muted);font-size:12.5px;margin:4px 0 8px">${esc(t("signatureHint"))}</div>
+     <div class="field"><label><input type="checkbox" id="stSigNew" ${s.signatureNewOnly ? "checked" : ""}> ${esc(t("signatureNewOnly"))}</label></div>
+     ${me && me.mail !== false ? `<div class="field"><label>${esc(t("undoSend"))}</label><select id="stUndo">${[0, 5, 10, 30].map((n) => `<option value="${n}" ${(s.undoSend || 0) === n ? "selected" : ""}>${esc(n ? t("nSeconds").replace("{n}", n) : t("off"))}</option>`).join("")}</select></div>` : ""}
      <h3 style="margin:22px 0 10px">${esc(t("storage"))}</h3>
      <div id="stStorage" class="dm">…</div>
      ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">${esc(t("focused"))} / ${esc(t("other"))}</h3>
@@ -3870,6 +3937,23 @@ async function openSettings() {
   api("GET", "/profile").then((p) => pfFields.forEach(([id, k]) => { $("#" + id).value = p[k] || ""; })).catch(() => {});
   attachAutocomplete($("#stPfMgr"));
   drawStorage();
+  // Signature editor: one per sending address, edited in place.
+  const sigs = Object.assign({}, s.signatures || {});
+  if (!sigs[""] && s.signature) sigs[""] = textToHtml(s.signature);
+  const sigDirty = new Set();
+  let sigAddr = "";
+  const ed = $("#stSigEd");
+  ed.innerHTML = sigs[""] || "";
+  ed.addEventListener("input", () => sigDirty.add(sigAddr));
+  $("#stSigAddr").onchange = () => { sigs[sigAddr] = ed.innerHTML; sigAddr = $("#stSigAddr").value; ed.innerHTML = sigs[sigAddr] || ""; };
+  const sfmt = (cmd, val) => { ed.focus(); document.execCommand(cmd, false, val || null); sigDirty.add(sigAddr); };
+  $("#stSigBar").querySelectorAll("button").forEach((b) => b.onmousedown = (e) => {
+    e.preventDefault();
+    if (b.dataset.cmd === "createLink") { const u = prompt(t("linkUrl") || "URL", "https://"); if (u) sfmt("createLink", u); }
+    else if (b.dataset.cmd === "image") pickImage(guard(async (files) => { for (const f of files) sfmt("insertHTML", `<img src="${esc(await uploadImage(f))}" alt="" style="max-height:80px">`); }));
+    else sfmt(b.dataset.cmd);
+  });
+  $("#stSigColor").onchange = () => sfmt("foreColor", $("#stSigColor").value);
   const drawSenders = guard(async () => {
     if (!$("#stSenders")) return;
     const r = await api("GET", "/focused/senders");
@@ -3879,10 +3963,15 @@ async function openSettings() {
   drawSenders();
   $("#stSave").onclick = guard(async () => {
     const pf = {}; pfFields.forEach(([id, k]) => { pf[k] = $("#" + id).value.replace(/,\s*$/, ""); });
+    sigs[sigAddr] = ed.innerHTML;
+    for (const a of sigDirty) await api("POST", "/signature", { address: a, html: sigs[a] || "" });
     await api("POST", "/profile", pf);
     directoryCache = null;
     await api("POST", "/settings", {
-      name: $("#stName").value, signature: $("#stSig").value,
+      name: $("#stName").value,
+      signature: sigDirty.has("") ? "" : undefined,
+      signatureNewOnly: $("#stSigNew").checked,
+      undoSend: $("#stUndo") ? +$("#stUndo").value : undefined,
       oof: { state: $("#stOof").checked ? "Enabled" : "Disabled", internalReply: $("#stOofInt").value, externalReply: $("#stOofExt").value, externalAudience: "All" },
       nextcloud: $("#stNc") ? $("#stNc").checked : undefined,
       focusedInbox: $("#stFocused") ? $("#stFocused").checked : undefined,

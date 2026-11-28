@@ -258,7 +258,7 @@ fn delegable(method: &Method, api: &str) -> bool {
     }
     matches!(
         api,
-        "/draft" | "/send" | "/flag" | "/categorize" | "/move" | "/delete" | "/empty" | "/sweep" | "/bulk" | "/snooze" | "/unsnooze"
+        "/draft" | "/send" | "/scheduled/cancel" | "/flag" | "/categorize" | "/move" | "/delete" | "/empty" | "/sweep" | "/bulk" | "/snooze" | "/unsnooze"
             | "/folder" | "/folder/rename" | "/folder/delete" | "/folder/read"
     )
 }
@@ -401,6 +401,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/templates") => mail_api::templates(app, user),
         (&Method::POST, "/template") => mail_api::save_template(app, user, body),
         (&Method::POST, "/template/delete") => mail_api::delete_template(app, user, body),
+        (&Method::POST, "/signature") => settings_api::save_signature(app, user, body),
         (&Method::POST, "/scheduled/cancel") => mail_api::cancel_scheduled(app, user, body),
         (&Method::POST, "/draft") => mail_api::draft(app, user, body),
         (&Method::POST, "/flag") => mail_api::flag(app, user, body),
@@ -587,6 +588,9 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "used": app.store.used_bytes(user.id).unwrap_or(0),
         "signature": signature,
         "focusedInbox": settings.focused_inbox,
+        "undoSend": settings.undo_send,
+        "signatureNewOnly": settings.signature_new_only,
+        "signatures": app.store.signatures(user.id).unwrap_or_default(),
         "addresses": addresses,
         "collab": app.collab_enabled(),
         "cloud": app.cfg.cloud.enabled,
