@@ -521,6 +521,8 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .toast.undo { display: flex; align-items: center; gap: 14px; overflow: hidden; }
 .toast.undo .linkbtn { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
 .toast.undo i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--brand-gradient, var(--tint)); transform-origin: left; animation: undoBar linear forwards; }
+.roomfilt { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; }
+.roomfilt select, .roomfilt input { width: auto; padding: 4px 8px; font-size: 12.5px; }
 @keyframes undoBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @media (max-width: 820px) {
   #body { grid-template-columns: 1fr; }
@@ -573,6 +575,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    floorN: "floor {n}", nSeats: "{n} seats", allBuildings: "All buildings", people: "People", noRoomFits: "No room matches",
     sending: "Sending…", undo: "Undo", alreadySent: "The message has already been sent.", defaultSignature: "Default (all addresses)", textColor: "Text colour", signatureHint: "Each sending address can have its own signature; otherwise the default is used. Pictures are sent along with the message.", signatureNewOnly: "Only add the signature to new messages (not to replies and forwards)", undoSend: "Undo send", nSeconds: "{n} seconds", off: "Off",
     choosePhoto: "Choose photo",
     removePhoto: "Remove photo",
@@ -784,6 +787,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    floorN: "{n}. OG", nSeats: "{n} Plätze", allBuildings: "Alle Gebäude", people: "Personen", noRoomFits: "Kein Raum passt",
     sending: "Wird gesendet…", undo: "Rückgängig", alreadySent: "Die Nachricht wurde bereits gesendet.", defaultSignature: "Standard (alle Adressen)", textColor: "Textfarbe", signatureHint: "Jede Absenderadresse kann eine eigene Signatur haben, sonst gilt die Standardsignatur. Bilder werden mit der Nachricht verschickt.", signatureNewOnly: "Signatur nur bei neuen Nachrichten einfügen (nicht bei Antworten und Weiterleitungen)", undoSend: "Senden rückgängig machen", nSeconds: "{n} Sekunden", off: "Aus",
     choosePhoto: "Foto wählen",
     removePhoto: "Foto entfernen",
@@ -2965,6 +2969,7 @@ function eventEditor(ev, full, mode, dayTs, atTs) {
      <div class="field"><label>${esc(t("title"))}</label><input id="evTitle" ${dis} value="${esc(subject)}"></div>
      <div class="row2"><div class="field"><label>${esc(t("location"))}</label><input id="evLoc" ${dis} value="${esc(location)}"></div>
      <div class="field" id="evRoomF" style="display:none"><label>${esc(t("room"))}</label><select id="evRoom"></select></div></div>
+     <div id="evRoomFilt" class="roomfilt" style="display:none"></div>
      <div class="row2" id="evTimes"><div class="field"><label>${esc(t("start"))}</label><input id="evStart" ${dis} type="datetime-local" value="${toLocalInput(start)}"></div>
        <div class="field"><label>${esc(t("end"))}</label><input id="evEnd" ${dis} type="datetime-local" value="${toLocalInput(end)}"></div></div>
      <div class="row2" id="evDates"><div class="field"><label>${esc(t("start"))}</label><input id="evStartD" ${dis} type="date" value="${toLocalDate(start)}"></div>
@@ -3067,15 +3072,39 @@ let roomCache = null;
 function roomPicker(times, uid) {
   const sel = $("#evRoom"); const att = $("#evAtt"); if (!sel || !att) return;
   const current = () => att.value.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  // Room finder filters: building, seats and equipment.
+  const filt = { building: "", seats: "", needs: new Set() };
+  let shown = false;
+  const roomLabel = (r) => [r.name, [r.building, r.floor ? (/^\d+$/.test(r.floor) ? t("floorN").replace("{n}", r.floor) : r.floor) : ""].filter(Boolean).join(", "), r.capacity ? t("nSeats").replace("{n}", r.capacity) : "", r.free ? t("roomFree") : t("roomBusy")].filter(Boolean).join(" · ");
+  const drawFilters = (buildings, equipment) => {
+    const box = $("#evRoomFilt"); if (!box) return;
+    if (!buildings.length && !equipment.length && !shown) { box.style.display = "none"; return; }
+    shown = true; box.style.display = "";
+    box.innerHTML = (buildings.length ? `<select id="rfB"><option value="">${esc(t("allBuildings"))}</option>${buildings.map((b) => `<option ${b === filt.building ? "selected" : ""}>${esc(b)}</option>`).join("")}</select>` : "") +
+      `<input id="rfS" type="number" min="1" placeholder="${esc(t("people"))}" value="${esc(filt.seats)}" style="width:90px">` +
+      equipment.map((e) => `<button type="button" class="fchip ${filt.needs.has(e) ? "on" : ""}" data-need="${esc(e)}">${esc(e)}</button>`).join("");
+    if ($("#rfB")) $("#rfB").onchange = () => { filt.building = $("#rfB").value; refresh(); };
+    $("#rfS").onchange = () => { filt.seats = $("#rfS").value; refresh(); };
+    box.querySelectorAll("[data-need]").forEach((b) => b.onclick = () => { const n = b.dataset.need; if (filt.needs.has(n)) filt.needs.delete(n); else filt.needs.add(n); refresh(); });
+  };
   const refresh = async () => {
     const [s, en] = times();
     if (!(en > s)) return;
-    let rooms = [];
-    try { rooms = (await api("GET", `/calendar/rooms?from=${s}&to=${en}` + (uid ? `&uid=${encodeURIComponent(uid)}` : ""))).rooms || []; } catch (e) {}
+    let r = {};
+    const q = `/calendar/rooms?from=${s}&to=${en}` + (uid ? `&uid=${encodeURIComponent(uid)}` : "") +
+      (filt.building ? `&building=${encodeURIComponent(filt.building)}` : "") + (+filt.seats > 0 ? `&seats=${+filt.seats}` : "") +
+      (filt.needs.size ? `&needs=${encodeURIComponent([...filt.needs].join(","))}` : "");
+    try { r = await api("GET", q); } catch (e) {}
+    const rooms = r.rooms || [];
+    // A room already booked stays selectable even when the filters hide it.
+    const prev = (roomCache || []).find((x) => current().includes(x.email.toLowerCase()));
+    if (prev && !rooms.some((x) => x.email === prev.email)) rooms.unshift(prev);
     roomCache = rooms;
-    $("#evRoomF").style.display = rooms.length ? "" : "none";
-    const chosen = rooms.find((r) => current().includes(r.email.toLowerCase()));
-    sel.innerHTML = `<option value="">${esc(t("noRoom"))}</option>` + rooms.map((r) => `<option value="${esc(r.email)}" ${chosen && chosen.email === r.email ? "selected" : ""} ${!r.free && !(chosen && chosen.email === r.email) ? "disabled" : ""}>${esc(r.name)} · ${esc(r.free ? t("roomFree") : t("roomBusy"))}</option>`).join("");
+    $("#evRoomF").style.display = rooms.length || shown ? "" : "none";
+    drawFilters(r.buildings || [], r.equipment || []);
+    const chosen = rooms.find((x) => current().includes(x.email.toLowerCase()));
+    sel.innerHTML = `<option value="">${esc(rooms.length ? t("noRoom") : t("noRoomFits"))}</option>` + rooms.map((x) => `<option value="${esc(x.email)}" ${chosen && chosen.email === x.email ? "selected" : ""} ${!x.free && !(chosen && chosen.email === x.email) ? "disabled" : ""}>${esc(roomLabel(x))}</option>`).join("");
+    sel.title = chosen && chosen.equipment && chosen.equipment.length ? chosen.equipment.join(", ") : "";
   };
   sel.onchange = () => {
     const rooms = roomCache || [];

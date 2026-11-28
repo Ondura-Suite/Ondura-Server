@@ -551,9 +551,12 @@ pub async fn respond(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
-/// GET /calendar/rooms?from=&to=[&uid=] — the room accounts, each with
-/// whether it is free in `[from, to)`. A meeting being edited (`uid`) doesn't
-/// count against the room it already holds.
+/// GET /calendar/rooms?from=&to=[&uid=][&building=][&seats=][&needs=a,b] —
+/// the room accounts with their details, each with whether it is free in
+/// `[from, to)`; rooms in another building, with too few seats or missing
+/// equipment are left out. A meeting being edited (`uid`) doesn't count
+/// against the room it already holds. `buildings` and `equipment` list what
+/// all rooms offer, for the filters.
 pub fn rooms(app: &Shared, _user: &User, query: &str) -> ApiResult {
     let param = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(x, _)| *x == k).map(|(_, v)| super::mail_api::decode(v));
     let from: i64 = param("from").and_then(|v| v.parse().ok()).ok_or_else(|| bad("from required"))?;
@@ -562,15 +565,37 @@ pub fn rooms(app: &Shared, _user: &User, query: &str) -> ApiResult {
         return Err(bad("invalid range"));
     }
     let uid = param("uid").unwrap_or_default();
+    let building = param("building").unwrap_or_default();
+    let seats: u32 = param("seats").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let needs: Vec<String> = param("needs").unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let infos = app.store.room_infos().map_err(internal)?;
     let mut rooms: Vec<_> = app.store.users().map_err(internal)?.into_iter().filter(|u| u.kind == "room" && u.enabled).collect();
     rooms.sort_by_key(|u| u.name.to_lowercase());
+    let mut buildings = std::collections::BTreeSet::new();
+    let mut equipment = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for r in rooms {
+        let info = infos.get(&r.id).cloned().unwrap_or_default();
+        if !info.building.is_empty() {
+            buildings.insert(info.building.clone());
+        }
+        equipment.extend(info.equipment.iter().cloned());
+        if !info.fits(&building, seats, &needs) {
+            continue;
+        }
         let busy = crate::calendar::busy_times(app, r.id, from, to).map_err(internal)?;
         let taken = busy.iter().any(|b| uid.is_empty() || app.store.item(b.item_id).ok().flatten().and_then(|i| i.event()).is_none_or(|e| e.uid != uid));
-        out.push(json!({ "email": r.email, "name": if r.name.is_empty() { r.email.clone() } else { r.name.clone() }, "free": !taken }));
+        out.push(json!({
+            "email": r.email,
+            "name": if r.name.is_empty() { r.email.clone() } else { r.name.clone() },
+            "free": !taken,
+            "building": info.building,
+            "floor": info.floor,
+            "capacity": info.capacity,
+            "equipment": info.equipment,
+        }));
     }
-    Ok(json!({ "rooms": out }))
+    Ok(json!({ "rooms": out, "buildings": buildings, "equipment": equipment }))
 }
 
 // ------------------------------------------------------- subscriptions

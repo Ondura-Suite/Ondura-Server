@@ -307,6 +307,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         ("GET", ["mailboxes"]) => {
             let stats = store.user_stats().map_err(internal)?;
             let drives = store.drive_usage_by_owner().map_err(internal)?;
+            let rooms = store.room_infos().map_err(internal)?;
             let list: Vec<Value> = store
                 .users()
                 .map_err(internal)?
@@ -314,6 +315,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 .map(|u| {
                     let mut v = user_json(app, u, Some(stats.get(&u.id).copied().unwrap_or((0, 0))));
                     v["driveUsed"] = json!(drives.get(&u.id).copied().unwrap_or(0));
+                    if let Some(r) = rooms.get(&u.id) {
+                        v["room"] = json!(r);
+                    }
                     v
                 })
                 .collect();
@@ -349,6 +353,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             v["oof"] = json!({ "state": settings.oof.state, "internal": settings.oof.internal_reply, "external": settings.oof.external_reply });
             v["sendAs"] = json!(store.send_as_addresses(u.id).map_err(internal)?);
             v["profile"] = json!(store.profile(u.id).map_err(internal)?);
+            if u.kind == "room" {
+                v["room"] = json!(store.room_info(u.id).map_err(internal)?);
+            }
             v["storage"] = json!(store.storage_usage(u.id, u.quota).map_err(internal)?);
             let users = store.users().map_err(internal)?;
             let name_of = |id: i64| users.iter().find(|x| x.id == id).map(|x| x.email.clone()).unwrap_or_default();
@@ -432,6 +439,16 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             store.set_profile(u.id, &p.cleaned()).map_err(internal)?;
             audit("mailbox.profile", &u.email);
             Ok(json!(store.profile(u.id).map_err(internal)?))
+        }
+        ("POST", ["mailboxes", id, "room"]) => {
+            let u = find_user(app, id)?;
+            if u.kind != "room" {
+                return Err(bad("Only rooms have room details."));
+            }
+            let info: crate::rooms::RoomInfo = parse(body)?;
+            store.set_room_info(u.id, &info.cleaned()).map_err(internal)?;
+            audit("mailbox.room", &u.email);
+            Ok(json!(store.room_info(u.id).map_err(internal)?))
         }
         ("POST", ["mailboxes", id, "2fa", "reset"]) => {
             // For a lost phone: turns two-step sign-in off so the person can
