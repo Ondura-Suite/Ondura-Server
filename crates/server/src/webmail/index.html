@@ -7,54 +7,63 @@
 <link rel="icon" href="/mail/logo.svg">
 <style>
 :root {
-  --tint: #3b5bdb;
-  --tint-strong: #304bb4;
-  --tint-soft: rgba(59, 91, 219, 0.1);
-  --bg: #eceef2;
-  --surface: rgba(255, 255, 255, 0.72);
+  /* Ondura palette, taken from the logo: periwinkle to deep indigo. */
+  --brand-1: #5a75e1;
+  --brand-2: #304bb4;
+  --brand-wave: #d4dbf7;
+  --brand-gradient: linear-gradient(180deg, #5a75e1 0%, #3d56c4 100%);
+  --tint: #4a62d2;
+  --tint-strong: #3449a8;
+  --tint-soft: rgba(90, 117, 225, 0.12);
+  --bg: #f3f4f8;
+  --surface: rgba(255, 255, 255, 0.86);
   --surface-solid: #ffffff;
-  --surface-hover: rgba(15, 23, 42, 0.045);
-  --border: rgba(15, 23, 42, 0.09);
-  --text: #1b1f27;
-  --muted: #5d6573;
-  --danger: #c4314b;
-  --ok: #107c41;
+  --surface-hover: rgba(48, 75, 180, 0.055);
+  --border: rgba(22, 30, 64, 0.085);
+  --text: #161a2e;
+  --muted: #5e6580;
+  --danger: #c93a54;
+  --ok: #138a4d;
   --warn: #b7791f;
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.06);
-  --radius: 10px;
+  --shadow: 0 1px 2px rgba(22, 30, 64, 0.05), 0 10px 30px -12px rgba(22, 30, 64, 0.14);
+  --radius: 12px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111216;
-    --surface: rgba(32, 34, 40, 0.72);
-    --surface-solid: #1d1f24;
-    --surface-hover: rgba(255, 255, 255, 0.05);
-    --border: rgba(255, 255, 255, 0.09);
-    --text: #e8eaef;
-    --muted: #9aa1ad;
-    --tint-soft: rgba(110, 138, 255, 0.16);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+    --tint: #8da1f3;
+    --tint-strong: #a9b8f7;
+    --tint-soft: rgba(141, 161, 243, 0.14);
+    --bg: #0c0f19;
+    --surface: rgba(21, 25, 39, 0.82);
+    --surface-solid: #151927;
+    --surface-hover: rgba(141, 161, 243, 0.07);
+    --border: rgba(200, 210, 255, 0.08);
+    --text: #e6e8f2;
+    --muted: #949bb4;
+    --danger: #f0637b;
+    --ok: #3fbf7f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -12px rgba(0, 0, 0, 0.55);
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  font: 14px/1.45 "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
+  font: 14px/1.45 "Inter", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
+  letter-spacing: -0.005em;
   color: var(--text);
   background-color: var(--bg);
   background-image:
-    linear-gradient(180deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 40%),
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--tint) 13%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--tint) 7%, transparent), transparent 70%);
+    radial-gradient(60vw 40vh at 12% -10%, rgba(90, 117, 225, 0.10), transparent 70%),
+    radial-gradient(50vw 40vh at 100% 110%, rgba(212, 219, 247, 0.55), transparent 70%);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
 @media (prefers-color-scheme: dark) {
   body { background-image:
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--tint) 20%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--tint) 9%, transparent), transparent 70%); }
+    radial-gradient(60vw 45vh at 10% -10%, rgba(90, 117, 225, 0.16), transparent 70%),
+    radial-gradient(50vw 40vh at 100% 110%, rgba(48, 75, 180, 0.10), transparent 70%); }
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--tint); }
@@ -110,8 +119,10 @@ label.calrow { cursor: pointer; }
   background: var(--surface-solid); cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
 }
 .btn:hover { background: var(--surface-hover); }
-.btn.primary { background: var(--tint); border-color: var(--tint); color: #fff; }
-.btn.primary:hover { background: var(--tint-strong); }
+.btn.primary { background: var(--brand-gradient); border-color: transparent; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 6px 16px -8px rgba(48, 75, 180, .7); }
+.btn.primary:hover { background: var(--brand-gradient); filter: brightness(1.07); }
+.btn.primary:active { filter: brightness(.96); }
+.btn.primary:disabled { filter: grayscale(.4); opacity: .6; box-shadow: none; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover { background: var(--surface-hover); }
 .btn.danger { color: var(--danger); }
@@ -126,7 +137,7 @@ label.calrow { cursor: pointer; }
 #top .search input { width: 100%; height: 34px; padding: 0 10px 0 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-solid); outline: none; }
 #top .search svg { position: absolute; left: 9px; top: 8px; width: 16px; height: 16px; color: var(--muted); }
 .acctwrap { position: relative; }
-.acctbtn { width: 34px; height: 34px; border-radius: 50%; border: none; cursor: pointer; overflow: hidden; background: var(--tint-soft); color: var(--tint); font-weight: 600; font-size: 14px; display: grid; place-items: center; flex: none; padding: 0; }
+.acctbtn { width: 34px; height: 34px; border-radius: 50%; border: none; cursor: pointer; overflow: hidden; background: var(--brand-gradient); color: #fff; font-weight: 600; font-size: 14px; display: grid; place-items: center; flex: none; padding: 0; }
 .acctbtn img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .acctmenu { position: absolute; right: 0; top: 44px; width: 270px; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 14px; z-index: 60; }
 .acctmenu .card { display: flex; gap: 12px; align-items: center; }
@@ -150,18 +161,23 @@ label.calrow { cursor: pointer; }
 .navitem { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--text); }
 .navitem:hover { background: var(--surface-hover); }
 .navitem.active { background: var(--tint-soft); color: var(--tint); font-weight: 600; }
+.panel .cont input:focus, .panel .cont select:focus, .panel .cont textarea:focus, #top .search input:focus { box-shadow: 0 0 0 3px var(--tint-soft); }
+input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
+::selection { background: color-mix(in srgb, var(--brand-1) 28%, transparent); }
 .railsep { height: 1px; background: var(--border); margin: 8px 4px; }
 .homewrap { padding: 44px 32px; max-width: 920px; margin: 0 auto; width: 100%; box-sizing: border-box; overflow-y: auto; }
 .homehd h1 { font-size: 26px; margin: 0 0 2px; }
 .homehd p { color: var(--muted); margin: 0 0 30px; }
 .appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
 .appgrid.mini { grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.apptile { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 12px; border: 1px solid var(--border); border-radius: 16px; background: transparent; cursor: pointer; color: var(--text); font-weight: 600; font-size: 13.5px; transition: transform .14s ease, background .14s ease, border-color .14s ease, box-shadow .14s ease; }
-.apptile:hover { background: var(--surface-hover); transform: translateY(-3px); box-shadow: 0 12px 26px rgba(0,0,0,.18); }
+.apptile { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; color: var(--text); font-weight: 600; font-size: 13.5px; transition: transform .14s ease, background .14s ease, border-color .14s ease, box-shadow .14s ease; }
+.apptile:hover { background: var(--surface-solid); border-color: color-mix(in srgb, var(--tint) 35%, var(--border)); transform: translateY(-3px); box-shadow: 0 16px 34px -14px rgba(22, 30, 64, .35); }
 .apptile:active { transform: translateY(-1px); }
-.appgrid.mini .apptile { padding: 12px 6px; font-size: 12px; border: 0; gap: 7px; }
+.appgrid.mini .apptile { padding: 12px 6px; font-size: 12px; border: 0; gap: 7px; background: transparent; box-shadow: none; }
 .appgrid.mini .apptile:hover { transform: none; box-shadow: none; }
-.appicon { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 14px; transition: transform .14s ease; }
+.appicon { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 15px; transition: transform .14s ease; color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 82%, #fff) 0%, var(--c) 55%, color-mix(in srgb, var(--c) 80%, #000) 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 8px 18px -8px color-mix(in srgb, var(--c) 70%, transparent); }
 .apptile:hover .appicon { transform: scale(1.08); }
 .appicon svg { width: 26px; height: 26px; }
 .appgrid.mini .appicon { width: 44px; height: 44px; }
@@ -184,7 +200,7 @@ label.calrow { cursor: pointer; }
 .list .hd h2 { font-size: 16px; margin: 0; flex: 1; }
 .msg { padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; gap: 9px; align-items: flex-start; }
 .msg:hover { background: var(--surface-hover); }
-.msg.active, .msg.sel { background: var(--tint-soft); }
+.msg.active, .msg.sel { background: var(--tint-soft); box-shadow: inset 3px 0 0 var(--tint); }
 .msgmain { flex: 1; min-width: 0; }
 .msgchk { margin-top: 3px; flex: 0 0 auto; accent-color: var(--tint); }
 .msg .msgchk { opacity: 0; transition: opacity .1s; }
@@ -285,7 +301,7 @@ label.calrow { cursor: pointer; }
 .taskrow.dragging { opacity: .5; }
 .taskrow { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--border); }
 .taskrow .tck { width: 20px; height: 20px; border: 1.6px solid var(--border); border-radius: 50%; cursor: pointer; display: grid; place-items: center; flex: 0 0 auto; }
-.taskrow .tck.done { background: var(--tint); border-color: var(--tint); color: #fff; }
+.taskrow .tck.done { background: var(--brand-gradient); border-color: transparent; color: #fff; }
 .taskrow.done .tt { text-decoration: line-through; color: var(--muted); }
 .taskrow .tt { flex: 1; cursor: pointer; }
 .taskrow .td { color: var(--muted); font-size: 12.5px; }
@@ -428,7 +444,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .cell:hover { background: var(--surface-hover); }
 .cell .n { font-size: 12px; color: var(--muted); align-self: flex-end; }
 .cell.other { opacity: .4; }
-.cell.today .n { background: var(--tint); color: #fff; border-radius: 50%; width: 20px; height: 20px; display: grid; place-items: center; }
+.cell.today .n { background: var(--brand-gradient); color: #fff; border-radius: 50%; width: 20px; height: 20px; display: grid; place-items: center; }
 .segs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .segs button { border: 0; background: transparent; color: var(--text); padding: 0 12px; height: 32px; cursor: pointer; font: inherit; font-size: 13px; }
 .segs button + button { border-left: 1px solid var(--border); }
@@ -1466,7 +1482,7 @@ function renderRail() {
 function appList() {
   const a = [];
   // Mail (with its calendar and contacts) only exists when the account has a mailbox.
-  if (!me || me.mail !== false) a.push({ k: "mail", ic: "mail", c: "#4f6ef7" });
+  if (!me || me.mail !== false) a.push({ k: "mail", ic: "mail", c: "#4a62d2" });
   if (me && me.cloud) { a.push({ k: "files", ic: "cloud", c: "#16a34a" }); a.push({ k: "sharepoint", ic: "share", c: "#0d9488" }); }
   a.push({ k: "tasks", ic: "tasks", c: "#0ea5e9" });
   a.push({ k: "notes", ic: "note", c: "#8b5cf6" });
@@ -1484,7 +1500,7 @@ function navTo(k) {
   render();
 }
 function appTiles() {
-  return appList().map((a) => `<button class="apptile" data-app="${a.k}"><span class="appicon" style="background:${a.c}22;color:${a.c}">${icon(a.ic)}</span><span>${esc(t(a.k))}</span></button>`).join("");
+  return appList().map((a) => `<button class="apptile" data-app="${a.k}"><span class="appicon" style="--c:${a.c}">${icon(a.ic)}</span><span>${esc(t(a.k))}</span></button>`).join("");
 }
 function greeting() { const h = new Date().getHours(); return h < 11 ? t("gMorning") : h < 18 ? t("gAfternoon") : t("gEvening"); }
 function renderHome() {
