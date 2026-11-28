@@ -81,20 +81,6 @@ sudo systemctl enable ondura-server
 
 The default backend is PostgreSQL. Install the `postgresql` package and run `sudo ondura-server setup-postgres`, or set `backend = "sqlite"` in the configuration to run without a database server — see [Storage backend](#storage-backend).
 
-### Container
-
-```sh
-docker build -t ondura-server .
-docker run -d --name ondura --restart unless-stopped \
-  -p 25:25 -p 80:80 -p 443:443 -p 465:465 -p 587:587 \
-  -v ondura-data:/var/lib/ondura-server \
-  -v /etc/ondura-server:/etc/ondura-server:ro \
-  ondura-server
-docker exec -it ondura ondura-server --config /etc/ondura-server/config.toml user list
-```
-
-The image has no database server, so point `[database].url` at an external PostgreSQL, or set `backend = "sqlite"` to keep everything in the `ondura-data` volume — see [Storage backend](#storage-backend).
-
 ## Configuration
 
 `/etc/ondura-server/config.toml` (all keys except `hostname` are optional):
