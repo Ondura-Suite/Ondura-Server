@@ -584,7 +584,20 @@ fn me(app: &Shared, user: &User) -> ApiResult {
             addresses.push(a);
         }
     }
+    // Signatures of the other mailboxes this account sends from (set in the
+    // Admin Center); the composer uses them when no own one is set for the
+    // address.
+    let mut mailbox_signatures = serde_json::Map::new();
+    for a in &addresses {
+        if let Ok(Some((owner, _))) = app.store.resolve_address(a)
+            && owner != user.id
+            && let Some(html) = app.store.signatures(owner).ok().and_then(|m| m.get("").cloned())
+        {
+            mailbox_signatures.insert(a.to_ascii_lowercase(), json!(html));
+        }
+    }
     Ok(json!({
+        "mailboxSignatures": mailbox_signatures,
         "email": user.email,
         "name": user.name,
         "quota": user.quota,

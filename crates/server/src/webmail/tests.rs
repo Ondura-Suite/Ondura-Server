@@ -1314,3 +1314,13 @@ fn notes_have_sections_and_attachments() {
     let note = app.store.item(id).unwrap().unwrap().note().unwrap();
     assert_eq!(note.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["plan.pdf", "plan (2).pdf"]);
 }
+
+#[test]
+fn shared_mailbox_signature_reaches_its_senders() {
+    let (app, user) = App::test();
+    let shared = app.store.create_user("vertrieb@example.com", "Vertrieb", "pw", "shared").unwrap();
+    app.store.set_signature(shared.id, "", "<b>Ihr Vertriebsteam</b><script>x</script>").unwrap();
+    assert!(me(&app, &user).unwrap()["mailboxSignatures"].as_object().unwrap().is_empty());
+    app.store.grant(shared.id, user.id, true, true).unwrap();
+    assert_eq!(me(&app, &user).unwrap()["mailboxSignatures"]["vertrieb@example.com"], "<b>Ihr Vertriebsteam</b>");
+}

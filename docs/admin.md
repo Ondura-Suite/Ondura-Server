@@ -276,6 +276,12 @@ work and mobile phone, and the manager's address, from which the directory
 also lists direct reports. People edit their own under *Settings → Profile*.
 Endpoint: `POST /admin/api/mailboxes/{id}/profile`.
 
+**Shared mailbox signature**: for `shared` accounts the *Signature* tab (in
+place of *Profile*) holds a formatted signature. Anyone sending from the
+mailbox's address who has no signature of their own for it gets this one in
+the web app's composer. Endpoint: `POST /admin/api/mailboxes/{id}/signature`
+(`{ "html" }`, empty removes it).
+
 **Room details**: for `room` accounts the *Room* tab (in place of *Profile*)
 holds the building, floor, number of seats and the equipment (a comma-separated
 list such as "Beamer, Video conference"). The mailbox list shows building and
