@@ -74,6 +74,15 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
     {
         warn!(user = %user.email, "inbox rules failed: {e:#}");
     }
+    // Focused Inbox: sort what is still in the inbox after the rules.
+    if !opts.junk && app.store.item(item_id).ok().flatten().is_some_and(|i| i.folder_id == folder.id) {
+        let sender = meta.from.as_ref().map(|p| p.email.to_ascii_lowercase()).unwrap_or_default();
+        let domain = sender.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_default();
+        let known = app.store.is_local_domain(&domain) || (!sender.is_empty() && is_known_contact(app, user_id, &sender));
+        if let Err(e) = app.store.classify_delivered(user_id, item_id, raw, known) {
+            warn!(user = %user.email, "focused inbox: {e:#}");
+        }
+    }
 
     // Out of office.
     if !opts.junk && settings.oof.active(now()) && should_auto_reply(raw, &opts.envelope_from) {

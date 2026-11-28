@@ -93,11 +93,18 @@ pub fn messages(app: &Shared, user: &User, query: &str) -> ApiResult {
     if !owned {
         return Err(not_found());
     }
-    let items = app.store.items(folder, offset, limit).map_err(internal)?;
+    // Focused Inbox: `view=focused` or `view=other` shows one half.
+    let items = match query_param(query, "view") {
+        Some("focused") => app.store.items_split(folder, false, offset, limit),
+        Some("other") => app.store.items_split(folder, true, offset, limit),
+        _ => app.store.items(folder, offset, limit),
+    }
+    .map_err(internal)?;
     Ok(json!({
         "messages": items.iter().map(summary).collect::<Vec<_>>(),
         "offset": offset,
         "limit": limit,
+        "otherUnread": app.store.other_unread(folder).map_err(internal)?,
     }))
 }
 

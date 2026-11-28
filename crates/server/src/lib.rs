@@ -19,6 +19,7 @@ pub mod directory;
 pub mod dns;
 pub mod eas;
 pub mod fetch;
+pub mod focused;
 pub mod ews;
 pub mod http;
 

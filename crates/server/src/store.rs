@@ -399,6 +399,24 @@ CREATE TABLE IF NOT EXISTS plan_attachments (
     created_by INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS plan_attachments_task ON plan_attachments(task_id);
+CREATE TABLE IF NOT EXISTS mail_other (
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    PRIMARY KEY (item_id)
+);
+CREATE TABLE IF NOT EXISTS focused_senders (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    focused INTEGER NOT NULL,
+    PRIMARY KEY (user_id, sender)
+);
+CREATE TABLE IF NOT EXISTS quick_steps (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    actions TEXT NOT NULL DEFAULT '[]',
+    pos INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS quick_steps_user ON quick_steps(user_id, pos);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -568,6 +586,8 @@ pub struct UserSettings {
     /// Mail and sync apps (IMAP, POP3, SMTP, ActiveSync, EWS, Nextcloud) may
     /// only sign in with an app password, not with the account password.
     pub app_passwords_only: bool,
+    /// The inbox is split into Focused and Other in the web app.
+    pub focused_inbox: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -723,6 +743,15 @@ fn rule_matches(rule: &Rule, item: &Item) -> bool {
     } else {
         rule.conditions.iter().any(hit)
     }
+}
+
+/// The item columns with a table alias, for joins.
+pub(crate) fn item_columns(alias: &str) -> String {
+    ITEM_COLUMNS.split(", ").map(|c| format!("{alias}.{c}")).collect::<Vec<_>>().join(", ")
+}
+
+pub(crate) fn item_row(r: &Row) -> Result<Item> {
+    item_from_row(r)
 }
 
 fn item_from_row(r: &Row) -> Result<Item> {

@@ -66,7 +66,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 - A home dashboard with an app for each area — Mail (with calendar and contacts), Files, SharePoint, Tasks and Notes — each at its own URL
 - Compose with attachments, reply and forward, flag, move and delete; month, week and day calendar views with invitations and room booking; a notification bell for mentions, shares, approvals and assigned tasks; contacts with groups, vCard import/export and the organization directory; tasks with steps, reminders, repeats and assignment, a My Day list and a board; team plans (Planner-style boards) per library
 - Two-step sign-in with an authenticator app for the web app, the Admin Center and the Nextcloud login, and app passwords for mail apps
-- Send later, snooze, templates, e-mail to task, attachments and share links straight from Files; a storage overview per account; drag-and-drop and subscriptions (ICS by URL) in the calendar; notes with notebooks and search; favorites and password-protected share links
+- Focused Inbox (Focused / Other with sender rules), Quick Steps, send later, snooze, templates, e-mail to task, attachments and share links straight from Files; a storage overview per account; drag-and-drop and subscriptions (ICS by URL) in the calendar; notes with notebooks and search; favorites and password-protected share links
 - Shares the same storage as ActiveSync and EWS, so changes appear everywhere at once
 
 ![Webmail](docs/screenshots/webmail.png)
