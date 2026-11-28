@@ -48,8 +48,10 @@ command bar and every message row has a right-click context menu with the same
 actions. Select several messages at once to categorize, flag, archive, move,
 delete or mark them read/unread in one go, and empty Deleted Items or mark a
 whole folder read. Create, rename and delete your own folders. HTML messages are
-shown in a sandboxed frame so message content cannot run scripts. Drafts reopen
-in the composer and are kept up to date automatically while you write. A filter
+shown in a sandboxed frame so message content cannot run scripts; printing
+uses a sandboxed frame too, without remote content. Drafts and templates
+reopen in the composer with script, frames, forms and event handlers removed,
+and are kept up to date automatically while you write. A filter
 bar above the list narrows it to Unread, Flagged or messages with attachments,
 and a select-all box picks every message currently shown. A conversation-view
 toggle in the list header groups a folder's messages into conversations by the

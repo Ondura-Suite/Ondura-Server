@@ -323,6 +323,9 @@ pub fn focused_move(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         always: bool,
     }
     let b: B = parse(body)?;
+    if b.ids.len() > 1000 {
+        return Err(bad("Too many messages at once."));
+    }
     let n = app.store.move_to_view(user.id, &b.ids, b.other, b.always).map_err(internal)?;
     Ok(json!({ "ok": true, "alsoMoved": n }))
 }

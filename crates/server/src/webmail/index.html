@@ -1821,17 +1821,37 @@ async function actRead(id, read) {
   const it = messages.find((x) => x.id === id); if (it) it.flags.read = read;
   renderMsgList(); refreshFolders();
 }
+// Printing happens in a hidden frame that can't run script or load remote
+// content, since the message is someone else's HTML.
 function actPrint(m) {
-  const w = window.open("", "_blank", "width=820,height=680");
-  if (!w) { toast(t("print"), true); return; }
-  const body = m.html || `<pre style="white-space:pre-wrap;font:14px/1.5 system-ui">${esc(m.text || "")}</pre>`;
+  const body = m.html ? safeHtml(m.html) : `<pre style="white-space:pre-wrap;font:14px/1.5 system-ui">${esc(m.text || "")}</pre>`;
   const to = (m.to || []).map(personStr).join(", ");
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(m.subject || "")}</title>` +
+  const f = document.createElement("iframe");
+  f.setAttribute("sandbox", "allow-same-origin allow-modals");
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  f.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><title>${esc(m.subject || "")}</title>` +
     `<style>body{font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#1b1f27;margin:28px}h1{font-size:19px;margin:0 0 4px}.hd{color:#555;font-size:12px;border-bottom:1px solid #ddd;padding-bottom:12px;margin-bottom:16px}img{max-width:100%}</style>` +
     `<h1>${esc(m.subject || "")}</h1>` +
     `<div class="hd">${esc(personStr(m.from))} &lt;${esc(m.from ? m.from.email : "")}&gt; · ${esc(fmtDate(m.date))}<br>${esc(t("to"))}: ${esc(to)}` +
-    `${m.cc && m.cc.length ? "<br>" + esc(t("cc")) + ": " + esc(m.cc.map(personStr).join(", ")) : ""}</div>${body}`);
-  w.document.close(); w.focus(); setTimeout(() => { try { w.print(); } catch (e) {} }, 300);
+    `${m.cc && m.cc.length ? "<br>" + esc(t("cc")) + ": " + esc(m.cc.map(personStr).join(", ")) : ""}</div>${body}`;
+  f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast(t("print"), true); } setTimeout(() => f.remove(), 60000); };
+  document.body.appendChild(f);
+}
+// Message HTML reduced to formatting, for places that show it outside the
+// sandboxed reading pane (the composer, printing): parsed in an inert
+// document, with script, frames, forms, event handlers and script URLs removed.
+function safeHtml(html) {
+  const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+  doc.querySelectorAll("script,style,iframe,frame,frameset,object,embed,applet,form,input,button,select,textarea,link,meta,base,svg,math,template,noscript").forEach((n) => n.remove());
+  doc.body.querySelectorAll("*").forEach((el) => {
+    for (const a of [...el.attributes]) {
+      const name = a.name.toLowerCase(), v = a.value.replace(/[\s\u0000-\u001f]/g, "").toLowerCase();
+      if (name.startsWith("on") || name === "srcdoc" || name === "formaction" || name === "xlink:href") el.removeAttribute(a.name);
+      else if (["href", "src", "action", "background", "poster", "data"].includes(name) && /^(javascript|vbscript|data:text|data:application)/.test(v)) el.removeAttribute(a.name);
+      else if (name === "style" && /expression|javascript|behavior|binding/.test(v)) el.removeAttribute(a.name);
+    }
+  });
+  return doc.body.innerHTML;
 }
 function manageTemplates(list) {
   const draw = () => {
@@ -2389,7 +2409,7 @@ function openCompose(opt) {
   // Rich-text body: start from the draft's HTML, or the plain text turned into HTML.
   const sig0 = sigOn ? signatureFor(firstFrom) : "";
   const sigBlock = (h) => `<div class="osig">${h}</div>`;
-  $("#cbody").innerHTML = (opt.mode === "draft" && opt.msg && opt.msg.html) ? opt.msg.html
+  $("#cbody").innerHTML = (opt.mode === "draft" && opt.msg && opt.msg.html) ? safeHtml(opt.msg.html)
     : !sig0 ? textToHtml(text)
     : isReply ? "<div><br></div>" + sigBlock(sig0) + textToHtml(text) : textToHtml(text) + "<div><br></div>" + sigBlock(sig0);
   // Another From address brings its own signature.
@@ -2491,7 +2511,7 @@ function openCompose(opt) {
       if (!$("#csub").value.trim() && tp.subject) $("#csub").value = tp.subject;
       const b = $("#cbody"); b.focus();
       const blank = !b.innerText.trim() || b.innerText.trim().startsWith("--");
-      if (blank) b.innerHTML = tp.html + b.innerHTML; else document.execCommand("insertHTML", false, tp.html);
+      if (blank) b.innerHTML = safeHtml(tp.html) + b.innerHTML; else document.execCommand("insertHTML", false, safeHtml(tp.html));
       scheduleSave();
     } })).concat([{ sep: true },
       { ic: "plus", label: t("saveAsTemplate"), fn: guard(async () => {

@@ -182,7 +182,7 @@ fn allowed_attribute(tag: &str, key: &str, value: &str) -> Option<String> {
             value.chars().all(|c| c.is_ascii_alphanumeric() || c == '%').then(|| value.to_string())
         }
         (_, "style") => {
-            let bad = ["url(", "expression", "javascript", "@import", "behavior", "\\", "<", "position"];
+            let bad = ["url(", "expression", "javascript", "@import", "behavior", "binding", "\\", "<", "position"];
             (!bad.iter().any(|b| lower.contains(b))).then(|| value.to_string())
         }
         _ => None,
