@@ -878,7 +878,7 @@ async fn rooms_show_whether_they_are_free() {
 
     // Room details narrow the list.
     let saar = app.store.user_by_email("saar@example.com").unwrap().unwrap();
-    app.store.set_room_info(saar.id, &crate::rooms::RoomInfo { building: "Haus A".into(), floor: "1".into(), capacity: 12, equipment: vec!["Beamer".into()] }).unwrap();
+    app.store.set_room_info(saar.id, &crate::rooms::RoomInfo { building: "Haus A".into(), floor: "1".into(), capacity: 12, equipment: vec!["Beamer".into()], ..Default::default() }).unwrap();
     let names = |extra: &str| calendar_api::rooms(&app, &user, &format!("{q}{extra}")).unwrap()["rooms"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!(names("&seats=10&needs=beamer"), ["Raum Saar"]);
     assert_eq!(names("&building=Haus%20A"), ["Raum Saar"]);
@@ -886,6 +886,12 @@ async fn rooms_show_whether_they_are_free() {
     let r = calendar_api::rooms(&app, &user, &q).unwrap();
     assert_eq!((r["buildings"][0].as_str(), r["equipment"][0].as_str()), (Some("Haus A"), Some("Beamer")));
     assert_eq!(r["rooms"][1]["capacity"], 12);
+    // A room only some people may book says so.
+    app.store.set_room_info(saar.id, &crate::rooms::RoomInfo { bookers: vec!["chef@example.com".into()], ..Default::default() }).unwrap();
+    let r = calendar_api::rooms(&app, &user, &q).unwrap();
+    let saar = r["rooms"].as_array().unwrap().iter().find(|x| x["name"] == "Raum Saar").unwrap().clone();
+    assert_eq!(saar["bookable"], false);
+    assert!(saar["refusal"].as_str().unwrap().contains("not allowed"));
 }
 
 #[test]

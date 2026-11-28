@@ -280,8 +280,13 @@ Endpoint: `POST /admin/api/mailboxes/{id}/profile`.
 holds the building, floor, number of seats and the equipment (a comma-separated
 list such as "Beamer, Video conference"). The mailbox list shows building and
 seats under the type, and people booking a meeting filter rooms by them.
-Endpoint: `POST /admin/api/mailboxes/{id}/room` (`{ "building", "floor",
-"capacity", "equipment": [] }`).
+The same tab holds the room's **booking policy**: the longest meeting it
+accepts (minutes), how many days ahead it can be booked, and who may book it
+(addresses or `@domain`s; empty means everyone). The room declines requests
+outside the policy with the reason as the reply's comment, and the room finder
+shows such rooms as not bookable. Endpoint: `POST
+/admin/api/mailboxes/{id}/room` (`{ "building", "floor", "capacity",
+"equipment": [], "maxMinutes", "windowDays", "bookers": [] }`).
 
 ### Accounts without a mailbox
 

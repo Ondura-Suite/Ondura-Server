@@ -555,9 +555,11 @@ pub async fn respond(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// the room accounts with their details, each with whether it is free in
 /// `[from, to)`; rooms in another building, with too few seats or missing
 /// equipment are left out. A meeting being edited (`uid`) doesn't count
-/// against the room it already holds. `buildings` and `equipment` list what
-/// all rooms offer, for the filters.
-pub fn rooms(app: &Shared, _user: &User, query: &str) -> ApiResult {
+/// against the room it already holds. `bookable` says whether the room's
+/// booking policy (length, booking window, who may book) allows the caller
+/// this meeting. `buildings` and `equipment` list what all rooms offer, for
+/// the filters.
+pub fn rooms(app: &Shared, user: &User, query: &str) -> ApiResult {
     let param = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(x, _)| *x == k).map(|(_, v)| super::mail_api::decode(v));
     let from: i64 = param("from").and_then(|v| v.parse().ok()).ok_or_else(|| bad("from required"))?;
     let to: i64 = param("to").and_then(|v| v.parse().ok()).ok_or_else(|| bad("to required"))?;
@@ -585,7 +587,12 @@ pub fn rooms(app: &Shared, _user: &User, query: &str) -> ApiResult {
         }
         let busy = crate::calendar::busy_times(app, r.id, from, to).map_err(internal)?;
         let taken = busy.iter().any(|b| uid.is_empty() || app.store.item(b.item_id).ok().flatten().and_then(|i| i.event()).is_none_or(|e| e.uid != uid));
+        let refusal = info.refusal(&user.email, from, to, crate::store::now());
         out.push(json!({
+            "bookable": refusal.is_none(),
+            "refusal": refusal,
+            "maxMinutes": info.max_minutes,
+            "windowDays": info.window_days,
             "email": r.email,
             "name": if r.name.is_empty() { r.email.clone() } else { r.name.clone() },
             "free": !taken,
