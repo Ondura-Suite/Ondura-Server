@@ -295,7 +295,9 @@ viewers; the assignees and the task's creator get a notice, and authors and
 library owners delete comments. The card shows how many attachments and
 comments a task has. New tasks are typed straight into a bucket; tasks are dragged within and
 between buckets; the circle on a card completes it. Completed tasks are listed
-at the end of their bucket. **Only mine** narrows the board to your tasks. **Charts** shows the plan's tasks by status
+at the end of their bucket. **Only mine** narrows the board to your tasks. **Schedule** shows the tasks on a month
+grid by due date, with the open tasks that have no due date beside it; drag a
+task onto a day to set its due date. **Charts** shows the plan's tasks by status
 (not started, in progress, late, completed), per bucket, per person and by
 priority. Plan tasks assigned to you that are due today or overdue also appear
 in **My Day** under *From plans*, where they can be completed or opened. The
