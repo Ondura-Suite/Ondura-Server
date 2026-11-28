@@ -184,6 +184,30 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     {
         return security_headers(mail_api::attachment(&app, &user, id, idx));
     }
+    // Pictures in notes and documents (binary upload / download).
+    if method == Method::POST && api == "/image" {
+        return security_headers(match app.store.add_image(user.id, &body) {
+            Ok(token) => axum::Json(json!({ "url": format!("/mail/api/image/{token}") })).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e.to_string() }))).into_response(),
+        });
+    }
+    if method == Method::GET
+        && let Some(token) = api.strip_prefix("/image/")
+    {
+        return match app.store.image(token) {
+            Ok(Some((ct, data))) => {
+                let mut r = security_headers((StatusCode::OK, data).into_response());
+                let h = r.headers_mut();
+                if let Ok(v) = HeaderValue::from_str(&ct) {
+                    h.insert(header::CONTENT_TYPE, v);
+                }
+                h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+                r
+            }
+            Ok(None) => StatusCode::NOT_FOUND.into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+    }
     // Avatars (binary / upload), shared with the native client API.
     if let Some(target) = api.strip_prefix("/avatar/") {
         if method == Method::GET {

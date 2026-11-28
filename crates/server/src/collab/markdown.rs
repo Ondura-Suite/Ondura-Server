@@ -15,6 +15,9 @@ pub enum Inline {
     Break,
     /// A task-list box at the start of a list item (`- [ ]` / `- [x]`).
     Check(bool),
+    /// `![alt](url)` — only pictures stored on this server
+    /// (`/mail/api/image/<token>`), so a document can't load outside content.
+    Image(String, String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -149,6 +152,11 @@ fn list_item(text: &str) -> Vec<Inline> {
     inline(text)
 }
 
+/// Whether `url` points at a picture stored on this server.
+pub fn is_image_url(url: &str) -> bool {
+    url.strip_prefix("/mail/api/image/").is_some_and(|t| (16..=64).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// Parse inline formatting.
 pub fn inline(text: &str) -> Vec<Inline> {
     let chars: Vec<char> = text.chars().collect();
@@ -208,6 +216,22 @@ fn parse_inline(c: &[char]) -> Vec<Inline> {
             i = j + 1;
             continue;
         }
+        if ch == '!'
+            && i + 1 < c.len()
+            && c[i + 1] == '['
+            && let Some(close) = find(i + 2, &[']'])
+            && close + 1 < c.len()
+            && c[close + 1] == '('
+            && let Some(end) = find(close + 2, &[')'])
+        {
+            let url: String = c[close + 2..end].iter().collect::<String>().trim().to_string();
+            if is_image_url(&url) {
+                push_text(&mut buf, &mut out);
+                out.push(Inline::Image(c[i + 2..close].iter().collect(), url));
+                i = end + 1;
+                continue;
+            }
+        }
         if ch == '['
             && let Some(close) = find(i + 1, &[']'])
             && close + 1 < c.len()
@@ -247,6 +271,7 @@ fn inline_html(v: &[Inline]) -> String {
             Inline::Link(x, url) => s.push_str(&format!("<a href=\"{}\" rel=\"noopener noreferrer\" target=\"_blank\">{}</a>", esc(url), inline_html(x))),
             Inline::Break => s.push_str("<br>"),
             Inline::Check(done) => s.push_str(if *done { "<input type=\"checkbox\" checked disabled> " } else { "<input type=\"checkbox\" disabled> " }),
+            Inline::Image(alt, url) => s.push_str(&format!("<img src=\"{}\" alt=\"{}\" loading=\"lazy\">", esc(url), esc(alt))),
         }
     }
     s
@@ -316,6 +341,7 @@ impl Doc {
                 Inline::Italic(x) => self.runs(x, Fmt { italic: true, ..f }, out),
                 Inline::Break => out.push_str("<w:r><w:br/></w:r>"),
                 Inline::Check(done) => out.push_str(&run(if *done { "\u{2612} " } else { "\u{2610} " }, f)),
+                Inline::Image(alt, _) => out.push_str(&run(&format!("[{}]", if alt.is_empty() { "image" } else { alt }), Fmt { italic: true, ..f })),
                 Inline::Link(x, url) => {
                     self.links.push(url.clone());
                     let id = format!("rIdL{}", self.links.len());
@@ -499,6 +525,16 @@ pub fn zip_stored(files: &[(&str, &[u8])]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn images_only_from_this_server() {
+        let b = super::parse("![Plan](/mail/api/image/0123456789abcdef0123456789abcdef) and ![x](https://evil.example/a.png)");
+        let html = super::to_html(&b);
+        assert!(html.contains("<img src=\"/mail/api/image/0123456789abcdef0123456789abcdef\" alt=\"Plan\""));
+        assert_eq!(html.matches("<img").count(), 1);
+        assert!(!super::is_image_url("/mail/api/image/../../x"));
+    }
+
     use super::*;
 
     #[test]

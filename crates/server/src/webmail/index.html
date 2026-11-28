@@ -289,6 +289,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .filterbar { flex-wrap: wrap; }
 .splittabs { display: flex; gap: 18px; flex: 0 0 100%; margin-bottom: 2px; } .splittabs button { white-space: nowrap; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 4px 0; cursor: pointer; border-bottom: 2px solid transparent; }
 .splittabs button.on { color: var(--text); font-weight: 600; border-color: var(--tint); } .splittabs .ct { font-size: 11px; color: var(--tint); }
+.md img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); margin: 6px 0; display: block; }
 .taskrow .myday { opacity: .35; } .taskrow:hover .myday, .taskrow .myday.on { opacity: 1; } .taskrow .myday.on { color: #f59e0b; }
 .myday-head { padding: 16px 16px 10px; }
 .tboard { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 12px; padding: 12px 16px; overflow-x: auto; }
@@ -538,6 +539,10 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    pictures: "Pictures in notes and documents",
+    picture: "Picture",
+    addPicture: "Add picture",
+    fmt_image: "Picture",
     fromPlans: "From plans",
     charts: "Charts",
     late: "Late",
@@ -733,6 +738,10 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    pictures: "Bilder in Notizen und Dokumenten",
+    picture: "Bild",
+    addPicture: "Bild einfügen",
+    fmt_image: "Bild",
     fromPlans: "Aus Plänen",
     charts: "Diagramme",
     late: "Überfällig",
@@ -976,6 +985,7 @@ const ICON = {
   tasks: '<path d="M4 6h10M4 12h10M4 18h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="m17 6 2 2 3-3M17 13l2 2 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   note: '<path d="M5 4h14v12l-5 5H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 21v-5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   settings: '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2M12 19.5v2M21.5 12h-2M4.5 12h-2M18.4 5.6l-1.4 1.4M7 17l-1.4 1.4M18.4 18.4 17 17M7 7 5.6 5.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="m4.5 17 5-4.5 4 3.5 2.5-2 3.5 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   sun: '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   check: '<path d="M5 12l4 4L19 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   dots: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
@@ -3588,10 +3598,33 @@ function drawNoteList() {
     .filter((n) => !notesState.notebook || n.notebook === notesState.notebook)
     .filter((n) => !q || (n.subject + "\n" + n.body).toLowerCase().includes(q))
     .sort((a, b) => (b.pinned - a.pinned) || (b.date - a.date));
-  $("#noteList").innerHTML = list.length ? list.map((n) => `<div class="notecard ${notesState.current === n.id ? "sel" : ""}" data-id="${n.id}"><h3>${n.pinned ? "📌 " : ""}${esc(n.subject || t("untitled"))}</h3><p>${esc((n.body || "").slice(0, 160))}</p><div class="nmeta">${esc(fmtShort(n.date))}${n.notebook ? " · " + esc(n.notebook) : ""}</div></div>`).join("")
+  $("#noteList").innerHTML = list.length ? list.map((n) => `<div class="notecard ${notesState.current === n.id ? "sel" : ""}" data-id="${n.id}"><h3>${n.pinned ? "📌 " : ""}${esc(n.subject || t("untitled"))}</h3><p>${esc((n.body || "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "🖼 $1").slice(0, 160))}</p><div class="nmeta">${esc(fmtShort(n.date))}${n.notebook ? " · " + esc(n.notebook) : ""}</div></div>`).join("")
     : `<div class="empty" style="height:auto;padding:40px">${esc(q ? t("noResults") : t("noNotes"))}</div>`;
   $("#noteList").querySelectorAll(".notecard").forEach((e) => e.onclick = () => showNote(notesState.notes.find((x) => x.id == e.dataset.id)));
 }
+// Pictures for notes and documents: uploaded to the server and inserted as
+// Markdown at the cursor of a textarea.
+async function uploadImage(file) {
+  const res = await fetch("/mail/api/image", { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": file.type || "application/octet-stream" }, body: file });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || res.statusText);
+  return d.url;
+}
+function wireImages(ta, insert) {
+  const add = guard(async (files) => {
+    for (const f of files) {
+      if (!/^image\//.test(f.type)) continue;
+      const url = await uploadImage(f);
+      const alt = (f.name && f.name !== "image.png" ? f.name.replace(/\.[a-z0-9]+$/i, "") : t("picture")).replace(/[\[\]]/g, "");
+      insert(`![${alt}](${url})`);
+    }
+  });
+  ta.addEventListener("paste", (e) => { const files = [...(e.clipboardData ? e.clipboardData.files : [])]; if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); add(files); } });
+  ta.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.items].some((i) => i.kind === "file")) e.preventDefault(); });
+  ta.addEventListener("drop", (e) => { const files = [...(e.dataTransfer ? e.dataTransfer.files : [])]; if (files.length) { e.preventDefault(); add(files); } });
+  return add;
+}
+function pickImage(add) { const i = document.createElement("input"); i.type = "file"; i.accept = "image/png,image/jpeg,image/gif,image/webp"; i.multiple = true; i.onchange = () => add([...i.files]); i.click(); }
 function showNote(n) {
   notesState.current = n ? n.id : null;
   const books = [...new Set(notesState.notes.map((x) => x.notebook).filter(Boolean))];
@@ -3601,6 +3634,7 @@ function showNote(n) {
       <input id="nSub" class="ntitle" placeholder="${esc(t("title"))}" value="${esc(note.subject || "")}">
       <input id="nBook" list="nBookList" placeholder="${esc(t("notebook"))}" value="${esc(note.notebook || "")}" style="width:160px"><datalist id="nBookList">${books.map((b) => `<option value="${esc(b)}">`).join("")}</datalist>
       <button class="iconbtn ${note.pinned ? "on" : ""}" id="nPin" title="${esc(t("pinNote"))}">📌</button>
+      <button class="iconbtn" id="nImg" title="${esc(t("addPicture"))}">${icon("image")}</button>
       ${me && me.collab !== false ? `<button class="btn" id="nPrevBtn">${esc(t("preview"))}</button>` : ""}
       <button class="iconbtn" id="nMore" title="${esc(t("more"))}">${icon("dots")}</button></div>
     <div style="flex:1;display:flex;min-height:0"><textarea id="nBody" class="nbody" placeholder="${esc(t("noteHint"))}">${esc(note.body || "")}</textarea><div class="docprev md hidden" id="nPrev"></div></div>
@@ -3625,6 +3659,10 @@ function showNote(n) {
   ["#nSub", "#nBody", "#nBook"].forEach((sel) => $(sel).addEventListener("input", later));
   $("#nBook").addEventListener("change", later);
   $("#nPin").onclick = () => { $("#nPin").classList.toggle("on"); save(); };
+  // Pictures: pasted, dropped or picked; the note is saved right after.
+  const nb = $("#nBody");
+  const addImg = wireImages(nb, (md) => { const at = document.activeElement === nb ? nb.selectionStart : nb.value.length; if (document.activeElement !== nb) nb.setSelectionRange(at, at); const pre = at > 0 && nb.value[at - 1] !== "\n" ? "\n" : ""; nb.setRangeText(pre + md + "\n", at, nb.selectionEnd, "end"); later(); if (!prev.classList.contains("hidden")) renderPrev(); });
+  $("#nImg").onclick = () => pickImage(addImg);
   const prev = $("#nPrev");
   const renderPrev = async () => { if (prev.classList.contains("hidden")) return; try { const r = await capi("POST", "/render", { text: $("#nBody").value }); prev.innerHTML = r.html || ""; } catch (e) {} };
   if ($("#nPrevBtn")) $("#nPrevBtn").onclick = () => { prev.classList.toggle("hidden"); $("#nBody").classList.toggle("hidden", !prev.classList.contains("hidden")); $("#nPrevBtn").classList.toggle("on"); renderPrev(); };
@@ -3666,7 +3704,7 @@ async function drawStorage() {
   $("#stStorage").innerHTML =
     `<div style="margin-bottom:12px"><b>${esc(t("mail"))}</b> ${bar(u.mail)}${folders.length ? `<div class="kv" style="margin-top:6px;font-size:12.5px">${folders.map((f) => `<div class="k">${esc(folderName(f))}</div><div>${esc(fmtSize(f.bytes))} · ${f.items}</div>`).join("")}</div>` : ""}</div>` +
     (me && me.cloud ? `<div><b>${esc(t("myFiles"))}</b> ${bar(u.files)}
-      <div class="kv" style="margin-top:6px;font-size:12.5px">${u.filesTrash ? `<div class="k">${esc(t("recycleBin"))}</div><div>${esc(fmtSize(u.filesTrash))}</div>` : ""}${u.versions ? `<div class="k">${esc(t("olderVersions"))}</div><div>${esc(fmtSize(u.versions))} · ${esc(t("notCounted"))}</div>` : ""}</div>
+      <div class="kv" style="margin-top:6px;font-size:12.5px">${u.filesTrash ? `<div class="k">${esc(t("recycleBin"))}</div><div>${esc(fmtSize(u.filesTrash))}</div>` : ""}${u.versions ? `<div class="k">${esc(t("olderVersions"))}</div><div>${esc(fmtSize(u.versions))} · ${esc(t("notCounted"))}</div>` : ""}${u.images ? `<div class="k">${esc(t("pictures"))}</div><div>${esc(fmtSize(u.images))} · ${esc(t("notCounted"))}</div>` : ""}</div>
       ${u.largest.length ? `<div class="clabel" style="padding:10px 0 4px">${esc(t("largestFiles"))}</div>${u.largest.slice(0, 5).map((f) => `<div style="display:flex;gap:8px;font-size:12.5px;padding:2px 0"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}${f.trashed ? ` <span class="dm">(${esc(t("recycleBin"))})</span>` : ""}</span><span class="dm">${esc(fmtSize(f.size))}</span></div>`).join("")}` : ""}</div>` : "");
 }
 async function openSettings() {
@@ -4348,7 +4386,7 @@ async function openCloudDoc(id) {
   $("#composeBtn").style.display = "none";
   const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
   const shareBtn = meta.owned ? `<button class="btn" id="docShare">${icon("share")}<span>${esc(t("share"))}</span></button>` : "";
-  const fmt = [["bold", "B", "**"], ["italic", "I", "*"], ["code", "</>", "`"], ["h", "H", ""], ["ul", "•", ""], ["ol", "1.", ""], ["quote", "❝", ""], ["link", "🔗", ""]];
+  const fmt = [["bold", "B", "**"], ["italic", "I", "*"], ["code", "</>", "`"], ["h", "H", ""], ["ul", "•", ""], ["ol", "1.", ""], ["quote", "❝", ""], ["link", "🔗", ""], ["image", "🖼", ""]];
   const toolbar = meta.canWrite ? `<div class="rte-toolbar doctb">${fmt.map(([k, l]) => `<button type="button" data-fmt="${k}" title="${esc(t("fmt_" + k))}">${esc(l)}</button>`).join("")}</div>` : "";
   $("#view").innerHTML = `<div class="editor" id="docEditor" style="height:100%">
     <div class="eh"><button class="iconbtn" id="docBack" title="${esc(t("files"))}">${icon("folder")}</button><h2 id="docTitle" style="flex:1">${esc(meta.name)}</h2><div class="pres" id="docPres"></div><span class="status" id="docStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
@@ -4395,7 +4433,10 @@ function wireDocExtras(id, meta) {
     else if (k === "ol") { let n = 0; prefixLines((l) => /^\d+\. /.test(l) ? l.replace(/^\d+\. /, "") : `${++n}. ${l}`); }
     else if (k === "quote") prefixLines((l) => l.startsWith("> ") ? l.slice(2) : "> " + l);
     else if (k === "link") { const url = prompt(t("linkUrl") || "URL", "https://"); if (!url) return; const text = sel || url; edit(a, b, `[${text}](${url})`, a + 1, a + 1 + text.length); }
+    else if (k === "image") pickImage(addDocImage);
   });
+  // Pictures pasted or dropped into the document.
+  const addDocImage = meta.canWrite ? wireImages(ta, (md) => { const at = ta.selectionStart; const pre = at > 0 && ta.value[at - 1] !== "\n" ? "\n" : ""; edit(at, ta.selectionEnd, pre + md + "\n"); }) : null;
 
   // Preview: rendered by the server (the same renderer as the export).
   const prev = $("#docPrev");

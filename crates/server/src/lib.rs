@@ -29,6 +29,7 @@ pub(crate) fn serde_true() -> bool {
 }
 pub mod ical;
 pub mod imap;
+pub mod images;
 pub mod mime;
 pub mod plans;
 pub mod qr;

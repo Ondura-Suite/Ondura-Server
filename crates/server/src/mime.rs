@@ -165,14 +165,27 @@ pub fn bodies(raw: &[u8]) -> (Option<String>, Option<String>) {
     let Some(msg) = MessageParser::default().parse(raw) else {
         return (Some(String::from_utf8_lossy(raw).into_owned()), None);
     };
-    let html = msg.html_bodies().next().and_then(|p| match &p.body {
-        PartType::Html(h) => Some(h.to_string()),
-        _ => None,
-    });
-    let text = msg.text_bodies().next().and_then(|p| match &p.body {
-        PartType::Text(t) => Some(t.to_string()),
-        _ => None,
-    });
+    // Several inline body parts (e.g. a disclaimer added after the message)
+    // are shown one after the other, as mail programs do.
+    let html_parts: Vec<String> = msg
+        .html_bodies()
+        .filter_map(|p| match &p.body {
+            PartType::Html(h) => Some(h.to_string()),
+            PartType::Text(t) => Some(format!("<div style=\"white-space:pre-wrap\">{}</div>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))),
+            _ => None,
+        })
+        .collect();
+    let has_html = msg.html_bodies().any(|p| matches!(p.body, PartType::Html(_)));
+    let html = (has_html && !html_parts.is_empty()).then(|| html_parts.join("<hr>"));
+    let text_parts: Vec<String> = msg
+        .text_bodies()
+        .filter_map(|p| match &p.body {
+            PartType::Text(t) => Some(t.to_string()),
+            PartType::Html(h) => Some(html_to_text(h)),
+            _ => None,
+        })
+        .collect();
+    let text = (!text_parts.is_empty()).then(|| text_parts.join("\n\n"));
     let text = text.or_else(|| html.as_deref().map(html_to_text));
     (text, html)
 }

@@ -427,6 +427,16 @@ CREATE TABLE IF NOT EXISTS transport_rules (
     pos INTEGER NOT NULL DEFAULT 0,
     updated INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS user_images (
+    token TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    size INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (token)
+);
+CREATE INDEX IF NOT EXISTS user_images_user ON user_images(user_id);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2496,6 +2506,9 @@ fn postgres_backend_smoke() {
     s.profiles().unwrap();
     s.sender_rules(u.id).unwrap();
     s.quick_steps(u.id).unwrap();
+    let img = s.add_image(u.id, b"\x89PNG\r\n\x1a\nxx").unwrap();
+    assert_eq!(s.image(&img).unwrap().unwrap().1, b"\x89PNG\r\n\x1a\nxx".to_vec());
+    assert_eq!(s.images_size(u.id).unwrap(), 10);
     s.domains().unwrap();
     s.users().unwrap();
     s.permissions().unwrap();

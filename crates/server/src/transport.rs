@@ -38,6 +38,11 @@ pub struct Conditions {
     pub has_attachment: bool,
     /// Size over this many kilobytes (0 = no condition).
     pub larger_than_kb: u64,
+    /// Exceptions: the rule doesn't apply when the sender, a recipient or
+    /// the subject matches one of these.
+    pub except_senders: Vec<String>,
+    pub except_recipients: Vec<String>,
+    pub except_subject_words: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -56,6 +61,8 @@ pub struct Actions {
     pub header_value: String,
     /// Deliver incoming mail to the recipients' junk folder.
     pub junk: bool,
+    /// Text added at the end of the message (as its own text part).
+    pub disclaimer: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +108,10 @@ impl Rule {
         c.senders = clean_list(&c.senders);
         c.recipients = clean_list(&c.recipients);
         c.subject_words = c.subject_words.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).take(50).collect();
+        c.except_senders = clean_list(&c.except_senders);
+        c.except_recipients = clean_list(&c.except_recipients);
+        c.except_subject_words = c.except_subject_words.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).take(50).collect();
+        a.disclaimer = a.disclaimer.trim().chars().take(4000).collect();
         a.redirect_to = clean_list(&a.redirect_to);
         a.bcc = clean_list(&a.bcc);
         if let Some(bad) = a.redirect_to.iter().chain(&a.bcc).find(|x| !valid_address(x)) {
@@ -117,7 +128,7 @@ impl Rule {
                 bail!("That header can't be added.");
             }
         }
-        let any_action = !a.reject.is_empty() || !a.redirect_to.is_empty() || !a.bcc.is_empty() || !a.subject_prefix.trim().is_empty() || !a.header_name.is_empty() || a.junk;
+        let any_action = !a.reject.is_empty() || !a.redirect_to.is_empty() || !a.bcc.is_empty() || !a.subject_prefix.trim().is_empty() || !a.header_name.is_empty() || a.junk || !a.disclaimer.is_empty();
         if !any_action {
             bail!("Choose at least one action.");
         }
@@ -148,6 +159,66 @@ fn set_subject(raw: &[u8], subject: &str) -> Vec<u8> {
     let mut v = format!("Subject: {}\r\n", mime::encode_word(subject)).into_bytes();
     v.extend_from_slice(out.as_bytes());
     v.extend_from_slice(&raw[end..]);
+    v
+}
+
+/// Add a text part with `text` after the message's content: the original
+/// body becomes the first part of a new `multipart/mixed`, so its encoding
+/// stays untouched. Signed or encrypted mail and mail that already carries
+/// a disclaimer are left as they are.
+pub fn add_disclaimer(raw: &[u8], text: &str) -> Vec<u8> {
+    let end = mime::find_header_end(raw);
+    let head = String::from_utf8_lossy(&raw[..end]).into_owned();
+    // Unfold the header into (name, full lines) entries.
+    let mut fields: Vec<(String, String)> = Vec::new();
+    for line in head.split_inclusive('\n') {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if (line.starts_with(' ') || line.starts_with('\t')) && let Some(last) = fields.last_mut() {
+            last.1.push_str(line);
+            continue;
+        }
+        let name = line.split(':').next().unwrap_or("").trim().to_ascii_lowercase();
+        fields.push((name, line.to_string()));
+    }
+    let ctype = fields.iter().find(|(n, _)| n == "content-type").map(|(_, v)| v.to_ascii_lowercase()).unwrap_or_default();
+    if ctype.contains("multipart/signed") || ctype.contains("multipart/encrypted") || ctype.contains("pkcs7-mime") || fields.iter().any(|(n, _)| n == "x-ondura-disclaimer") {
+        return raw.to_vec();
+    }
+    let is_content = |n: &str| n.starts_with("content-");
+    let boundary = format!("=_ondura_{}", uuid::Uuid::new_v4().simple());
+    let mut out = String::new();
+    for (n, v) in fields.iter().filter(|(n, _)| !is_content(n) && n != "mime-version") {
+        let _ = n;
+        out.push_str(v.trim_end_matches(['\r', '\n']));
+        out.push_str("\r\n");
+    }
+    out.push_str("MIME-Version: 1.0\r\nX-Ondura-Disclaimer: added\r\n");
+    out.push_str(&format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\n"));
+    let content: Vec<&(String, String)> = fields.iter().filter(|(n, _)| is_content(n)).collect();
+    if content.is_empty() {
+        out.push_str("Content-Type: text/plain; charset=us-ascii\r\n");
+    }
+    for (_, v) in content {
+        out.push_str(v.trim_end_matches(['\r', '\n']));
+        out.push_str("\r\n");
+    }
+    out.push_str("\r\n");
+    let mut v = out.into_bytes();
+    v.extend_from_slice(&raw[end..]);
+    if !v.ends_with(b"\r\n") {
+        v.extend_from_slice(b"\r\n");
+    }
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
+    let mut tail = format!("--{boundary}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+    for chunk in encoded.as_bytes().chunks(76) {
+        tail.push_str(std::str::from_utf8(chunk).unwrap_or_default());
+        tail.push_str("\r\n");
+    }
+    tail.push_str(&format!("--{boundary}--\r\n"));
+    v.extend_from_slice(tail.as_bytes());
     v
 }
 
@@ -261,6 +332,12 @@ impl Store {
             if c.has_attachment && !*attachment.get_or_insert_with(|| has_attachment(raw)) {
                 continue;
             }
+            if (!c.except_senders.is_empty() && matches_entry(sender, &c.except_senders))
+                || (!c.except_recipients.is_empty() && out.recipients.iter().any(|r| matches_entry(r, &c.except_recipients)))
+                || c.except_subject_words.iter().any(|w| subject_lc.contains(w.as_str()))
+            {
+                continue;
+            }
             out.matched.push(rule.name.clone());
             let a = &rule.actions;
             if !a.reject.is_empty() {
@@ -284,6 +361,9 @@ impl Store {
                 out.raw = mime::prepend_headers(&out.raw, &[(a.header_name.clone(), a.header_value.clone())]);
             }
             out.junk |= a.junk && direction == Direction::Incoming;
+            if !a.disclaimer.is_empty() {
+                out.raw = add_disclaimer(&out.raw, &a.disclaimer);
+            }
             if rule.stop {
                 break;
             }
@@ -299,6 +379,21 @@ mod tests {
 
     fn rule(name: &str, c: Conditions, a: Actions) -> (String, Conditions, Actions) {
         (name.into(), c, a)
+    }
+
+    #[test]
+    fn disclaimer_wraps_the_body() {
+        let raw = b"From: a@x.de\r\nSubject: Hi\r\nContent-Type: text/plain;\r\n charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nGr=C3=BC=C3=9Fe\r\n";
+        let out = add_disclaimer(raw, "Vertraulich – nur für den Empfänger.");
+        let (text, _) = mime::bodies(&out);
+        let text = text.unwrap_or_default();
+        assert!(text.contains("Grüße"), "{text}");
+        assert!(text.contains("Vertraulich"), "{text}");
+        assert_eq!(mime::parse_meta(&out).subject, "Hi");
+        // Only once, and never on signed mail.
+        assert_eq!(add_disclaimer(&out, "again"), out);
+        let signed = b"Content-Type: multipart/signed; boundary=b\r\n\r\n--b--\r\n";
+        assert_eq!(add_disclaimer(signed, "x"), signed.to_vec());
     }
 
     #[test]
@@ -350,6 +445,14 @@ mod tests {
         s.save_transport_rule(Some(tag.id), &tag.name, true, true, &tag.conditions, &tag.actions).unwrap();
         let o = s.apply_transport_rules(Direction::Incoming, "a@shop.de", std::slice::from_ref(&me), raw).unwrap();
         assert_eq!(o.matched, vec!["External tag"]);
+        // Exceptions.
+        let tag = s.transport_rules().unwrap()[1].clone();
+        let mut c = tag.conditions.clone();
+        c.except_senders = vec!["@shop.de".into()];
+        s.save_transport_rule(Some(tag.id), &tag.name, true, true, &c, &tag.actions).unwrap();
+        let o = s.apply_transport_rules(Direction::Incoming, "a@shop.de", std::slice::from_ref(&me), raw).unwrap();
+        assert_eq!(o.matched, vec!["Shop to junk"]);
+        s.save_transport_rule(Some(tag.id), &tag.name, true, true, &tag.conditions, &tag.actions).unwrap();
         // Order and switching off.
         s.move_transport_rule(tag.id, 0).unwrap();
         assert_eq!(s.transport_rules().unwrap()[0].id, tag.id);
