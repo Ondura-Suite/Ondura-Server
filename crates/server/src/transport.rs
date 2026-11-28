@@ -1,0 +1,360 @@
+//! Transport rules: organization-wide mail flow rules set in the Admin Center.
+//!
+//! Each rule has conditions (all given ones must match) and actions. Rules run
+//! in order on every message the server accepts — mail sent by the
+//! organization's accounts (`outgoing`) and mail coming in from other servers
+//! (`incoming`) — until one says "stop". Mail delivered between the server's
+//! own mailboxes counts as outgoing for the sender.
+
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::db::{params, OptionalExtension};
+use crate::mime;
+use crate::store::{now, Store};
+
+/// Which direction a rule applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    #[default]
+    Any,
+    Incoming,
+    Outgoing,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Conditions {
+    pub direction: Direction,
+    /// Sender addresses or `@domain` entries; any may match.
+    pub senders: Vec<String>,
+    /// Recipient addresses or `@domain` entries; a match on any recipient.
+    pub recipients: Vec<String>,
+    /// Some recipient is outside the organization.
+    pub to_outside: bool,
+    /// Words of which any must appear in the subject (case-insensitive).
+    pub subject_words: Vec<String>,
+    pub has_attachment: bool,
+    /// Size over this many kilobytes (0 = no condition).
+    pub larger_than_kb: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Actions {
+    /// Refuse the message with this text.
+    pub reject: String,
+    /// Send it to these addresses instead of the original recipients.
+    pub redirect_to: Vec<String>,
+    /// Also send it to these addresses.
+    pub bcc: Vec<String>,
+    /// Put this in front of the subject (once).
+    pub subject_prefix: String,
+    /// Add a header line `name: value`.
+    pub header_name: String,
+    pub header_value: String,
+    /// Deliver incoming mail to the recipients' junk folder.
+    pub junk: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub id: i64,
+    pub name: String,
+    pub enabled: bool,
+    pub stop: bool,
+    pub conditions: Conditions,
+    pub actions: Actions,
+}
+
+/// What the rules decided for a message.
+#[derive(Debug, Clone, Default)]
+pub struct Outcome {
+    pub raw: Vec<u8>,
+    pub recipients: Vec<String>,
+    pub reject: Option<String>,
+    pub junk: bool,
+    /// Names of the rules that matched.
+    pub matched: Vec<String>,
+}
+
+fn clean_list(v: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = v.iter().map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).take(50).collect();
+    out.dedup();
+    out
+}
+
+fn valid_address(a: &str) -> bool {
+    let a = a.trim();
+    a.len() <= 254 && a.split_once('@').is_some_and(|(l, d)| !l.is_empty() && d.contains('.')) && !a.contains(char::is_whitespace)
+}
+
+impl Rule {
+    /// Check and normalize a rule entered in the Admin Center.
+    pub fn validate(name: &str, c: &mut Conditions, a: &mut Actions) -> Result<String> {
+        let name: String = name.trim().chars().take(80).collect();
+        if name.is_empty() {
+            bail!("Give the rule a name.");
+        }
+        c.senders = clean_list(&c.senders);
+        c.recipients = clean_list(&c.recipients);
+        c.subject_words = c.subject_words.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).take(50).collect();
+        a.redirect_to = clean_list(&a.redirect_to);
+        a.bcc = clean_list(&a.bcc);
+        if let Some(bad) = a.redirect_to.iter().chain(&a.bcc).find(|x| !valid_address(x)) {
+            bail!("{bad} is not an e-mail address.");
+        }
+        a.reject = mime::strip_crlf(a.reject.trim()).chars().take(200).collect();
+        a.subject_prefix = mime::strip_crlf(&a.subject_prefix).chars().take(60).collect();
+        a.header_name = a.header_name.trim().to_string();
+        a.header_value = mime::strip_crlf(a.header_value.trim()).chars().take(200).collect();
+        if !a.header_name.is_empty() {
+            let ok = a.header_name.len() <= 60 && a.header_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+            let reserved = ["from", "to", "cc", "bcc", "subject", "date", "message-id", "received", "dkim-signature", "authentication-results", "return-path"];
+            if !ok || reserved.contains(&a.header_name.to_ascii_lowercase().as_str()) {
+                bail!("That header can't be added.");
+            }
+        }
+        let any_action = !a.reject.is_empty() || !a.redirect_to.is_empty() || !a.bcc.is_empty() || !a.subject_prefix.trim().is_empty() || !a.header_name.is_empty() || a.junk;
+        if !any_action {
+            bail!("Choose at least one action.");
+        }
+        Ok(name)
+    }
+}
+
+fn matches_entry(address: &str, entries: &[String]) -> bool {
+    let a = address.to_ascii_lowercase();
+    entries.iter().any(|e| if let Some(d) = e.strip_prefix('@') { a.rsplit_once('@').is_some_and(|(_, ad)| ad == d) } else { a == *e })
+}
+
+/// Replace the Subject header (or add one).
+fn set_subject(raw: &[u8], subject: &str) -> Vec<u8> {
+    let end = mime::find_header_end(raw);
+    let head = String::from_utf8_lossy(&raw[..end]).into_owned();
+    let mut out = String::with_capacity(head.len() + 64);
+    let mut skipping = false;
+    for line in head.split_inclusive('\n') {
+        if skipping && (line.starts_with(' ') || line.starts_with('\t')) {
+            continue;
+        }
+        skipping = line.to_ascii_lowercase().starts_with("subject:");
+        if !skipping {
+            out.push_str(line);
+        }
+    }
+    let mut v = format!("Subject: {}\r\n", mime::encode_word(subject)).into_bytes();
+    v.extend_from_slice(out.as_bytes());
+    v.extend_from_slice(&raw[end..]);
+    v
+}
+
+/// Whether the message has a non-inline attachment.
+fn has_attachment(raw: &[u8]) -> bool {
+    mime::attachments(raw).iter().any(|a| !a.inline)
+}
+
+impl Store {
+    pub fn transport_rules(&self) -> Result<Vec<Rule>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, name, enabled, stop, conditions, actions FROM transport_rules ORDER BY pos, id")?;
+        st.query_map(params![], |r| {
+            Ok(Rule {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                enabled: r.get::<_, i64>(2)? != 0,
+                stop: r.get::<_, i64>(3)? != 0,
+                conditions: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
+                actions: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
+            })
+        })
+    }
+
+    /// Create (`id` None) or replace a rule; returns its id.
+    pub fn save_transport_rule(&self, id: Option<i64>, name: &str, enabled: bool, stop: bool, c: &Conditions, a: &Actions) -> Result<i64> {
+        let mut c = c.clone();
+        let mut a = a.clone();
+        let name = Rule::validate(name, &mut c, &mut a)?;
+        let (cj, aj) = (serde_json::to_string(&c)?, serde_json::to_string(&a)?);
+        let db = self.db();
+        match id {
+            Some(id) => {
+                if db.execute(
+                    "UPDATE transport_rules SET name = ?1, enabled = ?2, stop = ?3, conditions = ?4, actions = ?5, updated = ?6 WHERE id = ?7",
+                    params![name, enabled as i64, stop as i64, cj, aj, now(), id],
+                )? == 0
+                {
+                    bail!("no such rule");
+                }
+                Ok(id)
+            }
+            None => {
+                let pos: i64 = db.query_row("SELECT COALESCE(MAX(pos), -1) + 1 FROM transport_rules", params![], |r| r.get(0))?;
+                db.query_row(
+                    "INSERT INTO transport_rules (name, enabled, stop, conditions, actions, pos, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+                    params![name, enabled as i64, stop as i64, cj, aj, pos, now()],
+                    |r| r.get(0),
+                )
+            }
+        }
+    }
+
+    pub fn set_transport_rule_enabled(&self, id: i64, enabled: bool) -> Result<()> {
+        self.db().execute("UPDATE transport_rules SET enabled = ?1 WHERE id = ?2", params![enabled as i64, id])?;
+        Ok(())
+    }
+
+    pub fn delete_transport_rule(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM transport_rules WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Put a rule at `index` in the order.
+    pub fn move_transport_rule(&self, id: i64, index: usize) -> Result<()> {
+        let mut ids: Vec<i64> = self.transport_rules()?.into_iter().map(|r| r.id).filter(|r| *r != id).collect();
+        ids.insert(index.min(ids.len()), id);
+        let db = self.db();
+        for (i, r) in ids.iter().enumerate() {
+            db.execute("UPDATE transport_rules SET pos = ?1 WHERE id = ?2", params![i as i64, *r])?;
+        }
+        Ok(())
+    }
+
+    pub fn transport_rule_name(&self, id: i64) -> Result<Option<String>> {
+        self.db().query_row("SELECT name FROM transport_rules WHERE id = ?1", [id], |r| r.get(0)).optional()
+    }
+
+    /// Run the enabled rules on a message.
+    pub fn apply_transport_rules(&self, direction: Direction, sender: &str, recipients: &[String], raw: &[u8]) -> Result<Outcome> {
+        let rules = self.transport_rules()?;
+        let mut out = Outcome { raw: raw.to_vec(), recipients: recipients.to_vec(), ..Default::default() };
+        if rules.iter().all(|r| !r.enabled) {
+            return Ok(out);
+        }
+        let meta = mime::parse_meta(raw);
+        let subject_lc = meta.subject.to_lowercase();
+        let outside = |a: &str| !self.is_local_domain(a.rsplit_once('@').map(|(_, d)| d).unwrap_or_default());
+        let mut attachment: Option<bool> = None;
+        let mut subject = meta.subject.clone();
+        for rule in rules.iter().filter(|r| r.enabled) {
+            let c = &rule.conditions;
+            if c.direction != Direction::Any && c.direction != direction {
+                continue;
+            }
+            if !c.senders.is_empty() && !matches_entry(sender, &c.senders) {
+                continue;
+            }
+            if !c.recipients.is_empty() && !out.recipients.iter().any(|r| matches_entry(r, &c.recipients)) {
+                continue;
+            }
+            if c.to_outside && !out.recipients.iter().any(|r| outside(r)) {
+                continue;
+            }
+            if !c.subject_words.is_empty() && !c.subject_words.iter().any(|w| subject_lc.contains(w.as_str())) {
+                continue;
+            }
+            if c.larger_than_kb > 0 && (raw.len() as u64) <= c.larger_than_kb * 1024 {
+                continue;
+            }
+            if c.has_attachment && !*attachment.get_or_insert_with(|| has_attachment(raw)) {
+                continue;
+            }
+            out.matched.push(rule.name.clone());
+            let a = &rule.actions;
+            if !a.reject.is_empty() {
+                out.reject = Some(a.reject.clone());
+                return Ok(out);
+            }
+            if !a.redirect_to.is_empty() {
+                out.recipients = a.redirect_to.clone();
+            }
+            for b in &a.bcc {
+                if !out.recipients.contains(b) {
+                    out.recipients.push(b.clone());
+                }
+            }
+            let prefix = a.subject_prefix.trim();
+            if !prefix.is_empty() && !subject.starts_with(prefix) {
+                subject = format!("{prefix} {subject}");
+                out.raw = set_subject(&out.raw, &subject);
+            }
+            if !a.header_name.is_empty() {
+                out.raw = mime::prepend_headers(&out.raw, &[(a.header_name.clone(), a.header_value.clone())]);
+            }
+            out.junk |= a.junk && direction == Direction::Incoming;
+            if rule.stop {
+                break;
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+
+    fn rule(name: &str, c: Conditions, a: Actions) -> (String, Conditions, Actions) {
+        (name.into(), c, a)
+    }
+
+    #[test]
+    fn validation() {
+        let s = &App::test().0.store;
+        assert!(s.save_transport_rule(None, "x", true, false, &Conditions::default(), &Actions::default()).is_err());
+        let a = Actions { redirect_to: vec!["not an address".into()], ..Default::default() };
+        assert!(s.save_transport_rule(None, "x", true, false, &Conditions::default(), &a).is_err());
+        let a = Actions { header_name: "Subject".into(), header_value: "x".into(), ..Default::default() };
+        assert!(s.save_transport_rule(None, "x", true, false, &Conditions::default(), &a).is_err());
+        let a = Actions { header_name: "X-Org".into(), header_value: "a\r\nBcc: evil@x.de".into(), ..Default::default() };
+        let id = s.save_transport_rule(None, "Tag", true, false, &Conditions::default(), &a).unwrap();
+        assert_eq!(s.transport_rules().unwrap()[0].actions.header_value, "aBcc: evil@x.de");
+        s.delete_transport_rule(id).unwrap();
+    }
+
+    #[test]
+    fn rules_match_and_act_in_order() {
+        let (app, _) = App::test();
+        let s = &app.store;
+        let local = s.domains().unwrap()[0].clone();
+        let me = format!("chef@{local}");
+        for (name, c, a) in [
+            rule("Block exe", Conditions { direction: Direction::Incoming, subject_words: vec!["Invoice.EXE".into()], ..Default::default() }, Actions { reject: "Not accepted here".into(), ..Default::default() }),
+            rule("External tag", Conditions { direction: Direction::Incoming, ..Default::default() }, Actions { subject_prefix: "[EXTERN]".into(), ..Default::default() }),
+            rule("Copy contracts", Conditions { direction: Direction::Outgoing, to_outside: true, subject_words: vec!["vertrag".into()], ..Default::default() }, Actions { bcc: vec![format!("archiv@{local}")], header_name: "X-Archived".into(), header_value: "yes".into(), ..Default::default() }),
+            rule("Shop to junk", Conditions { senders: vec!["@shop.de".into()], ..Default::default() }, Actions { junk: true, ..Default::default() }),
+        ] {
+            s.save_transport_rule(None, &name, true, false, &c, &a).unwrap();
+        }
+        let raw = b"From: a@shop.de\r\nSubject: Hallo\r\n\r\nBody\r\n";
+        let o = s.apply_transport_rules(Direction::Incoming, "a@shop.de", std::slice::from_ref(&me), raw).unwrap();
+        assert_eq!(o.matched, vec!["External tag", "Shop to junk"]);
+        assert!(o.junk);
+        assert_eq!(mime::parse_meta(&o.raw).subject, "[EXTERN] Hallo");
+        assert_eq!(String::from_utf8_lossy(&o.raw).matches("Subject:").count(), 1);
+
+        let bad = b"From: x@evil.de\r\nSubject: your invoice.exe\r\n\r\n.\r\n";
+        assert_eq!(s.apply_transport_rules(Direction::Incoming, "x@evil.de", std::slice::from_ref(&me), bad).unwrap().reject.as_deref(), Some("Not accepted here"));
+
+        let out = b"From: chef@x\r\nSubject: Vertrag 2027\r\n\r\n.\r\n";
+        let o = s.apply_transport_rules(Direction::Outgoing, &me, &["kunde@weber.de".into()], out).unwrap();
+        assert_eq!(o.recipients, vec!["kunde@weber.de".to_string(), format!("archiv@{local}")]);
+        assert!(String::from_utf8_lossy(&o.raw).starts_with("X-Archived: yes\r\n"));
+        // Internal mail doesn't match "to outside"; a stop rule ends the run.
+        let o = s.apply_transport_rules(Direction::Outgoing, &me, &[format!("anna@{local}")], out).unwrap();
+        assert!(o.matched.is_empty());
+        let tag = s.transport_rules().unwrap()[1].clone();
+        s.save_transport_rule(Some(tag.id), &tag.name, true, true, &tag.conditions, &tag.actions).unwrap();
+        let o = s.apply_transport_rules(Direction::Incoming, "a@shop.de", std::slice::from_ref(&me), raw).unwrap();
+        assert_eq!(o.matched, vec!["External tag"]);
+        // Order and switching off.
+        s.move_transport_rule(tag.id, 0).unwrap();
+        assert_eq!(s.transport_rules().unwrap()[0].id, tag.id);
+        s.set_transport_rule_enabled(tag.id, false).unwrap();
+        let o = s.apply_transport_rules(Direction::Incoming, "a@shop.de", std::slice::from_ref(&me), raw).unwrap();
+        assert_eq!(o.matched, vec!["Shop to junk"]);
+    }
+}

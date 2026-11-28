@@ -283,6 +283,54 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    ruleName: "Name",
+    rules: "Regeln",
+    rulesLead: "Regeln für den Nachrichtenfluss der ganzen Organisation. Sie laufen der Reihe nach auf jeder angenommenen Nachricht – eingehend von anderen Servern und gesendet von euren Konten.",
+    newRule: "Neue Regel",
+    testRules: "Regeln testen",
+    ruleWhat: "Wenn → dann",
+    noRules: "Noch keine Regeln.",
+    moveUp: "Nach oben",
+    moveDown: "Nach unten",
+    stopsHere: "Danach keine weiteren Regeln",
+    ruleIf: "Wenn",
+    ruleIfHint: "Alle ausgefüllten Bedingungen müssen zutreffen; leer bedeutet: jede Nachricht.",
+    direction: "Richtung",
+    dirAny: "Eingehend und gesendet",
+    dirIncoming: "Eingehend (von außen)",
+    dirOutgoing: "Gesendet (von euren Konten)",
+    condFromLabel: "Absender (Adressen oder @domain)",
+    condToLabel: "Empfänger (Adressen oder @domain)",
+    condSubjectLabel: "Betreff enthält eines dieser Wörter",
+    condLargerLabel: "Größer als (KB)",
+    condToOutside: "Mindestens ein Empfänger außerhalb der Organisation",
+    condAttachment: "Mit Anhang",
+    ruleThen: "Dann",
+    actPrefixLabel: "Betreff voranstellen",
+    actBccLabel: "Kopie (Bcc) an",
+    actRedirectLabel: "Umleiten an (statt der Empfänger)",
+    actHeaderName: "Header hinzufügen",
+    actHeaderValue: "Wert",
+    actRejectLabel: "Ablehnen mit Begründung",
+    actRejectPh: "z. B. Anhänge dieser Art werden nicht angenommen",
+    actJunkLabel: "Eingehend in den Junk-Ordner zustellen",
+    stopLabel: "Danach keine weiteren Regeln anwenden",
+    ruleEnabled: "Regel ist aktiv",
+    condAll: "Jede Nachricht",
+    condFrom: "von",
+    condTo: "an",
+    condSubject: "Betreff:",
+    condLarger: "größer als {n} KB",
+    actReject: "Ablehnen",
+    actRedirect: "umleiten an",
+    actBcc: "Kopie an",
+    actPrefix: "Betreff +",
+    actJunk: "Junk",
+    testRulesLead: "Prüft, welche Regeln eine Nachricht mit diesen Angaben treffen würde. Es wird nichts gesendet.",
+    testRun: "Testen",
+    testResult: "Ergebnis",
+    testMatched: "Zutreffende Regeln",
+    testNone: "Keine Regel trifft zu.",
     allActions: "Alle Aktionen",
     auditSearch: "Benutzer oder Details",
     last24h: "Letzte 24 Stunden",
@@ -348,6 +396,54 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    ruleName: "Name",
+    rules: "Rules",
+    rulesLead: "Mail flow rules for the whole organization. They run in order on every accepted message – coming in from other servers and sent by your accounts.",
+    newRule: "New rule",
+    testRules: "Test rules",
+    ruleWhat: "If → then",
+    noRules: "No rules yet.",
+    moveUp: "Move up",
+    moveDown: "Move down",
+    stopsHere: "No further rules after this one",
+    ruleIf: "If",
+    ruleIfHint: "All conditions that are filled in must match; empty means every message.",
+    direction: "Direction",
+    dirAny: "Incoming and sent",
+    dirIncoming: "Incoming (from outside)",
+    dirOutgoing: "Sent (by your accounts)",
+    condFromLabel: "Sender (addresses or @domain)",
+    condToLabel: "Recipient (addresses or @domain)",
+    condSubjectLabel: "Subject contains one of these words",
+    condLargerLabel: "Larger than (KB)",
+    condToOutside: "At least one recipient outside the organization",
+    condAttachment: "Has an attachment",
+    ruleThen: "Then",
+    actPrefixLabel: "Put in front of the subject",
+    actBccLabel: "Send a copy (Bcc) to",
+    actRedirectLabel: "Redirect to (instead of the recipients)",
+    actHeaderName: "Add header",
+    actHeaderValue: "Value",
+    actRejectLabel: "Reject with reason",
+    actRejectPh: "e.g. Attachments of this kind are not accepted",
+    actJunkLabel: "Deliver incoming mail to the junk folder",
+    stopLabel: "Don't apply further rules",
+    ruleEnabled: "Rule is on",
+    condAll: "Every message",
+    condFrom: "from",
+    condTo: "to",
+    condSubject: "subject:",
+    condLarger: "larger than {n} KB",
+    actReject: "Reject",
+    actRedirect: "redirect to",
+    actBcc: "copy to",
+    actPrefix: "subject +",
+    actJunk: "Junk",
+    testRulesLead: "Shows which rules a message with these details would hit. Nothing is sent.",
+    testRun: "Test",
+    testResult: "Result",
+    testMatched: "Matching rules",
+    testNone: "No rule matches.",
     allActions: "All actions",
     auditSearch: "User or details",
     last24h: "Last 24 hours",
@@ -433,6 +529,7 @@ const ICON = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   at: '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   globe: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  rules: '<path d="M4 6h10M4 12h16M4 18h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="17" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="14" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   queue: '<path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 18.5h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   log: '<path d="M7 3h8l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 11h6M10 15h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
@@ -508,6 +605,7 @@ const PAGES = [
   { id: "aliases", icon: "at", label: "aliases" },
   { group: "mailflow" },
   { id: "domains", icon: "globe", label: "domains" },
+  { id: "rules", icon: "rules", label: "rules" },
   { id: "queue", icon: "queue", label: "queue" },
   { group: "settings" },
   { id: "devices", icon: "phone", label: "devices" },
@@ -545,7 +643,7 @@ function route() {
   renderNav();
   closePanel();
   const page = (location.hash.slice(1) || "home").split("/")[0];
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, domains: pageDomains, queue: pageQueue, devices: pageDevices, settings: pageSettings, audit: pageAudit }[page] || pageHome;
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, settings: pageSettings, audit: pageAudit }[page] || pageHome;
   guard(fn)();
 }
 const main = () => $("#main");
@@ -809,6 +907,86 @@ async function pageDomains() {
   $("#addDomain").onclick = guard(async () => { await api("POST", "/domains", { name: $("#newDomain").value }); toast(t("saved")); pageDomains(); });
   document.querySelectorAll("[data-dkim]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/domains/" + encodeURIComponent(b.dataset.dkim) + "/dkim", {}); toast(t("saved")); pageDomains(); }));
   document.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/domains/" + encodeURIComponent(b.dataset.del)); toast(t("deleted")); pageDomains(); }));
+}
+
+// ------------------------------------------------------------ transport rules
+// Organization-wide mail flow rules, run in order on every accepted message.
+const splitList = (v) => v.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+function ruleSummary(r) {
+  const c = r.conditions, a = r.actions, w = [];
+  if (c.direction !== "any") w.push(t(c.direction === "incoming" ? "dirIncoming" : "dirOutgoing"));
+  if (c.senders.length) w.push(t("condFrom") + " " + c.senders.join(", "));
+  if (c.recipients.length) w.push(t("condTo") + " " + c.recipients.join(", "));
+  if (c.toOutside) w.push(t("condToOutside"));
+  if (c.subjectWords.length) w.push(t("condSubject") + " " + c.subjectWords.join(", "));
+  if (c.hasAttachment) w.push(t("condAttachment"));
+  if (c.largerThanKb) w.push(t("condLarger").replace("{n}", c.largerThanKb));
+  const d = [];
+  if (a.reject) d.push(t("actReject"));
+  if (a.redirectTo.length) d.push(t("actRedirect") + " " + a.redirectTo.join(", "));
+  if (a.bcc.length) d.push(t("actBcc") + " " + a.bcc.join(", "));
+  if (a.subjectPrefix) d.push(t("actPrefix") + " " + a.subjectPrefix);
+  if (a.headerName) d.push(a.headerName + ": " + a.headerValue);
+  if (a.junk) d.push(t("actJunk"));
+  return (w.length ? w.join(" · ") : t("condAll")) + " → " + d.join(" · ");
+}
+async function pageRules() {
+  const rules = await api("GET", "/transport-rules");
+  main().innerHTML = heading(t("rules"), t("rulesLead")) +
+    '<div class="toolbar"><button class="btn primary" id="ruleNew">' + icon("plus") + esc(t("newRule")) + '</button><button class="btn ghost" id="ruleTest">' + esc(t("testRules")) + "</button></div>" +
+    '<div class="glass tablecard"><table class="list"><thead><tr><th style="width:84px"></th><th>' + esc(t("ruleName")) + '</th><th class="hide-sm">' + esc(t("ruleWhat")) + "</th><th>" + esc(t("status")) + "</th></tr></thead><tbody>" +
+    (rules.length ? rules.map((r, i) => '<tr class="click" data-rule="' + r.id + '"><td style="white-space:nowrap"><button class="btn ghost" data-up="' + r.id + '" ' + (i ? "" : "disabled") + ' title="' + esc(t("moveUp")) + '">↑</button><button class="btn ghost" data-down="' + r.id + '" ' + (i < rules.length - 1 ? "" : "disabled") + ' title="' + esc(t("moveDown")) + '">↓</button></td>' +
+      '<td><div class="name">' + (i + 1) + ". " + esc(r.name) + "</div>" + (r.stop ? '<div class="sub">' + esc(t("stopsHere")) + "</div>" : "") + '</td><td class="hide-sm muted">' + esc(ruleSummary(r)) + "</td>" +
+      '<td><label class="switch" style="display:inline-block"><input type="checkbox" data-en="' + r.id + '"' + (r.enabled ? " checked" : "") + "><span></span></label></td></tr>").join("")
+      : '<tr><td colspan="4" class="empty">' + esc(t("noRules")) + "</td></tr>") + "</tbody></table></div>";
+  $("#ruleNew").onclick = () => editRule(null);
+  $("#ruleTest").onclick = () => testRules();
+  document.querySelectorAll("tr[data-rule]").forEach((tr) => tr.onclick = (e) => { if (e.target.closest("button, label")) return; editRule(rules.find((r) => r.id === +tr.dataset.rule)); });
+  document.querySelectorAll("[data-en]").forEach((x) => x.onchange = guard(async () => { await api("POST", "/transport-rules/" + x.dataset.en + "/enabled", { enabled: x.checked }); toast(t("saved")); }));
+  const move = (id, d) => guard(async () => { const i = rules.findIndex((r) => r.id === id); await api("POST", "/transport-rules/" + id + "/move", { index: i + d }); pageRules(); });
+  document.querySelectorAll("[data-up]").forEach((b) => b.onclick = move(+b.dataset.up, -1));
+  document.querySelectorAll("[data-down]").forEach((b) => b.onclick = move(+b.dataset.down, 1));
+}
+function editRule(r) {
+  const c = r ? r.conditions : { direction: "any", senders: [], recipients: [], toOutside: false, subjectWords: [], hasAttachment: false, largerThanKb: 0 };
+  const a = r ? r.actions : { reject: "", redirectTo: [], bcc: [], subjectPrefix: "", headerName: "", headerValue: "", junk: false };
+  const f = (id, label, v, ph) => '<div class="field"><label>' + esc(t(label)) + '</label><input id="' + id + '" value="' + esc(v || "") + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + "></div>";
+  const chk = (id, label, on) => '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + ">" + esc(t(label)) + "</label>";
+  const body = openPanel(r ? r.name : t("newRule"), t("rulesLead"), null,
+    '<button class="btn primary" id="ruleSave">' + esc(t("save")) + '</button><span style="flex:1"></span>' + (r ? '<button class="btn danger" id="ruleDel">' + esc(t("delete")) + "</button>" : ""));
+  body.innerHTML = f("rName", "ruleName", r && r.name) +
+    '<div class="section"><h3>' + esc(t("ruleIf")) + '</h3><p class="muted">' + esc(t("ruleIfHint")) + "</p>" +
+    '<div class="field"><label>' + esc(t("direction")) + '</label><select id="rDir">' + [["any", "dirAny"], ["incoming", "dirIncoming"], ["outgoing", "dirOutgoing"]].map(([v, k]) => '<option value="' + v + '"' + (c.direction === v ? " selected" : "") + ">" + esc(t(k)) + "</option>").join("") + "</select></div>" +
+    f("rFrom", "condFromLabel", c.senders.join(", "), "chef@example.com, @partner.de") + f("rTo", "condToLabel", c.recipients.join(", "), "info@example.com") +
+    f("rSubj", "condSubjectLabel", c.subjectWords.join(", "), "Rechnung, Angebot") +
+    '<div class="field"><label>' + esc(t("condLargerLabel")) + '</label><input id="rSize" type="number" min="0" value="' + (c.largerThanKb || "") + '"></div>' +
+    chk("rOutside", "condToOutside", c.toOutside) + chk("rAtt", "condAttachment", c.hasAttachment) + "</div>" +
+    '<div class="section"><h3>' + esc(t("ruleThen")) + "</h3>" +
+    f("rPrefix", "actPrefixLabel", a.subjectPrefix, "[EXTERN]") + f("rBcc", "actBccLabel", a.bcc.join(", ")) + f("rRedirect", "actRedirectLabel", a.redirectTo.join(", ")) +
+    '<div class="row" style="gap:8px">' + f("rHName", "actHeaderName", a.headerName, "X-Org-Policy") + f("rHVal", "actHeaderValue", a.headerValue) + "</div>" +
+    f("rReject", "actRejectLabel", a.reject, t("actRejectPh")) + chk("rJunk", "actJunkLabel", a.junk) + "</div>" +
+    '<div class="section">' + chk("rStop", "stopLabel", r && r.stop) + chk("rEnabled", "ruleEnabled", r ? r.enabled : true) + "</div>";
+  $("#ruleSave").onclick = guard(async () => {
+    const payload = {
+      name: $("#rName").value, enabled: $("#rEnabled").checked, stop: $("#rStop").checked,
+      conditions: { direction: $("#rDir").value, senders: splitList($("#rFrom").value), recipients: splitList($("#rTo").value), subjectWords: splitList($("#rSubj").value), toOutside: $("#rOutside").checked, hasAttachment: $("#rAtt").checked, largerThanKb: Math.max(0, Math.round(+$("#rSize").value || 0)) },
+      actions: { subjectPrefix: $("#rPrefix").value, bcc: splitList($("#rBcc").value), redirectTo: splitList($("#rRedirect").value), headerName: $("#rHName").value, headerValue: $("#rHVal").value, reject: $("#rReject").value, junk: $("#rJunk").checked },
+    };
+    if (r) await api("PUT", "/transport-rules/" + r.id, payload); else await api("POST", "/transport-rules", payload);
+    closePanel(); toast(t("saved")); pageRules();
+  });
+  if ($("#ruleDel")) $("#ruleDel").onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/transport-rules/" + r.id); closePanel(); toast(t("deleted")); pageRules(); });
+}
+function testRules() {
+  const body = openPanel(t("testRules"), t("testRulesLead"), null, '<button class="btn primary" id="rtRun">' + esc(t("testRun")) + "</button>");
+  body.innerHTML = '<div class="field"><label>' + esc(t("direction")) + '</label><select id="rtDir"><option value="incoming">' + esc(t("dirIncoming")) + '</option><option value="outgoing">' + esc(t("dirOutgoing")) + "</option></select></div>" +
+    '<div class="field"><label>' + esc(t("condFromLabel")) + '</label><input id="rtFrom" placeholder="kunde@partner.de"></div><div class="field"><label>' + esc(t("condToLabel")) + '</label><input id="rtTo" placeholder="info@example.com"></div>' +
+    '<div class="field"><label>' + esc(t("subject")) + '</label><input id="rtSubj"></div><div id="rtOut"></div>';
+  $("#rtRun").onclick = guard(async () => {
+    const o = await api("POST", "/transport-rules-test", { direction: $("#rtDir").value, from: $("#rtFrom").value, to: $("#rtTo").value, subject: $("#rtSubj").value });
+    $("#rtOut").innerHTML = '<div class="section"><h3>' + esc(t("testResult")) + "</h3>" + (o.matched.length ? '<p>' + esc(t("testMatched")) + ": <b>" + o.matched.map(esc).join(", ") + "</b></p>" : '<p class="muted">' + esc(t("testNone")) + "</p>") +
+      (o.reject ? '<p><span class="badge bad">' + esc(t("actReject")) + "</span> " + esc(o.reject) + "</p>" : '<table class="kv">' + "<tr><th>" + esc(t("subject")) + "</th><td>" + esc(o.subject) + "</td></tr><tr><th>" + esc(t("recipientsCol")) + "</th><td>" + esc(o.recipients.join(", ")) + "</td></tr>" + (o.junk ? "<tr><th>" + esc(t("actJunk")) + "</th><td>✓</td></tr>" : "") + "</table>") + "</div>";
+  });
 }
 
 // ------------------------------------------------------------ queue

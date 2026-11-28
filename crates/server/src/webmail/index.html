@@ -257,6 +257,11 @@ label.calrow { cursor: pointer; }
 .plabels.big button { border: 1px solid var(--c); color: var(--text); background: transparent; border-radius: 6px; padding: 3px 10px; min-width: 40px; min-height: 24px; cursor: pointer; font: inherit; font-size: 12px; }
 .plabels.big button.on { background: var(--c); color: #fff; }
 .pdone { font-size: 12px; padding: 6px 2px; }
+.pcharts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; padding: 4px 16px 16px; }
+.pchart { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: rgba(127,127,127,.04); } .pchart h4 { margin: 0 0 12px; font-size: 13.5px; }
+.pchart .lg { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; } .pchart .lg span { width: 10px; height: 10px; border-radius: 3px; } .pchart .lg b { margin-left: auto; padding-left: 14px; }
+.crow { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-size: 12.5px; } .crow .cl { width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crow .cn { width: 24px; text-align: right; color: var(--muted); }
+.stack { display: flex; height: 14px; border-radius: 4px; overflow: hidden; } .stack span { display: block; height: 100%; }
 .pcomment { padding: 8px 0; border-bottom: 1px solid var(--border); } .pcomment .pcbody { white-space: pre-wrap; color: var(--text); font-size: 13.5px; margin: 4px 0 0 30px; }
 .pmembers { display: flex; flex-direction: column; gap: 6px; } .pmembers label { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
 .org { display: flex; flex-direction: column; align-items: center; padding: 6px 0 20px; }
@@ -517,6 +522,12 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    fromPlans: "From plans",
+    charts: "Charts",
+    late: "Late",
+    unassigned: "Unassigned",
+    status: "Status",
+    openTasks: "open",
     editQuickStep: "Edit",
     focused: "Focused",
     other: "Other",
@@ -706,6 +717,12 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    fromPlans: "Aus Plänen",
+    charts: "Diagramme",
+    late: "Überfällig",
+    unassigned: "Nicht zugewiesen",
+    status: "Status",
+    openTasks: "offen",
     editQuickStep: "Bearbeiten",
     focused: "Relevant",
     other: "Sonstige",
@@ -3199,7 +3216,22 @@ async function renderTasks() {
     const suggest = tasks.filter((tk) => !tk.complete && (tk.task || {}).my_day !== today && tk.due && tk.due < dayEnd);
     box.innerHTML = `<div class="myday-head"><div style="font-size:20px;font-weight:600">${esc(t("myDay"))}</div><div class="dm">${esc(dayStart.toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" }))}</div></div>` +
       (mine.length ? mine.map(row).join("") : empty("myDayEmpty")) +
-      (suggest.length ? `<div class="clabel" style="padding:14px 16px 4px">${esc(t("myDaySuggestions"))}</div>` + suggest.map(row).join("") : "");
+      (suggest.length ? `<div class="clabel" style="padding:14px 16px 4px">${esc(t("myDaySuggestions"))}</div>` + suggest.map(row).join("") : "") +
+      `<div id="mdPlans"></div>`;
+    // Plan tasks assigned to me that are due today or overdue.
+    if (me && me.cloud) guard(async () => {
+      const r = await api("GET", "/plans");
+      const due = r.assigned.filter((a) => a.card.due && a.card.due < dayEnd);
+      if (!due.length || !$("#mdPlans")) return;
+      $("#mdPlans").innerHTML = `<div class="clabel" style="padding:14px 16px 4px">${esc(t("fromPlans"))}</div>` + due.map((a) => `<div class="taskrow">
+        <div class="tck" data-pdone="${a.card.id}"></div><div class="tt click" data-goplan="${a.card.planId}">${esc(a.card.title)}<div style="font-size:11.5px;color:var(--muted)">${esc(a.plan)}</div></div>
+        <div class="td" style="${a.card.due < dayStart.getTime() / 1000 ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDate(a.card.due))}</div></div>`).join("");
+      $("#mdPlans").querySelectorAll("[data-goplan]").forEach((e) => e.onclick = () => { taskMode = "plans"; planOpen = +e.dataset.goplan; renderTasks(); });
+      $("#mdPlans").querySelectorAll("[data-pdone]").forEach((e) => e.onclick = guard(async () => {
+        const a = due.find((x) => x.card.id === +e.dataset.pdone);
+        await api("POST", "/plan/card", { card: Object.assign({}, a.card, { progress: 100 }) }); renderTasks();
+      }));
+    })();
   } else if (taskMode === "board") {
     const cols = [["todo", t("notStarted")], ["doing", t("inProgress")], ["done", t("completed")]];
     box.innerHTML = `<div class="tboard">${cols.map(([k, l]) => { const list = tasks.filter((tk) => taskStage(tk) === k); return `<div class="tcol" data-col="${k}"><div class="tcolh">${esc(l)} <span class="dm">${list.length}</span></div>${list.map(row).join("")}</div>`; }).join("")}</div>`;
@@ -3293,6 +3325,7 @@ async function renderPlan(id) {
   const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
   box.innerHTML = `<div class="planhead"><button class="iconbtn" id="plBack" title="${esc(t("plans"))}"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:600">${esc(b.plan.name)}</div><div class="dm" style="font-size:12px">${esc(b.library)} · ${esc(t("membersN").replace("{n}", b.members.length))}</div></div>
+      <div class="segs" id="plView"><button class="${planState.view !== "charts" ? "on" : ""}" data-pv="board">${esc(t("board"))}</button><button class="${planState.view === "charts" ? "on" : ""}" data-pv="charts">${esc(t("charts"))}</button></div>
       <label class="dm" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="plMine" ${planState.mine ? "checked" : ""}>${esc(t("onlyMine"))}</label>
       ${b.canWrite ? `<button class="iconbtn" id="plMenu" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>
     <div class="pboard">${b.buckets.map((k) => {
@@ -3303,6 +3336,8 @@ async function renderPlan(id) {
         <div class="pcards">${open.map(cardHtml).join("")}${doneList.length ? `<div class="pdone dm">${esc(t("completedN").replace("{n}", doneList.length))}</div>${doneList.map(cardHtml).join("")}` : ""}</div></div>`;
     }).join("")}${b.canWrite ? `<div class="pcol addcol"><input class="padd" id="plAddBucket" placeholder="+ ${esc(t("addBucket"))}"></div>` : ""}</div>`;
   const reload = () => renderPlan(id);
+  document.querySelectorAll("#plView [data-pv]").forEach((x) => x.onclick = () => { planState.view = x.dataset.pv; reload(); });
+  if (planState.view === "charts") $(".pboard").outerHTML = planCharts(b, cards);
   $("#plBack").onclick = () => { planOpen = null; renderPlans(); };
   $("#plMine").onchange = () => { planState.mine = $("#plMine").checked; reload(); };
   if ($("#plMenu")) $("#plMenu").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [
@@ -3355,6 +3390,34 @@ async function renderPlan(id) {
       drag = null; reload();
     });
   });
+}
+// Plan charts: status, tasks per bucket, per person and by priority.
+function planCharts(b, cards) {
+  const now = Date.now() / 1000;
+  const state = (c) => c.progress === 100 ? "done" : c.due && c.due < now ? "late" : c.progress === 50 ? "doing" : "todo";
+  const colors = { todo: "#94a3b8", doing: "#0ea5e9", late: "#e11d48", done: "#16a34a" };
+  const names = { todo: t("notStarted"), doing: t("inProgress"), late: t("late"), done: t("completed") };
+  const count = (list) => { const c = { todo: 0, doing: 0, late: 0, done: 0 }; list.forEach((x) => c[state(x)]++); return c; };
+  const total = count(cards);
+  const n = cards.length || 1;
+  // Donut from stroke-dash segments.
+  let off = 0;
+  const R = 52, C = 2 * Math.PI * R;
+  const segs = Object.keys(colors).map((k) => { const len = total[k] / n * C; const el = len ? `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${colors[k]}" stroke-width="18" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>` : ""; off += len; return el; }).join("");
+  const open = cards.length - total.done;
+  const legend = Object.keys(colors).map((k) => `<div class="lg"><span style="background:${colors[k]}"></span>${esc(names[k])}<b>${total[k]}</b></div>`).join("");
+  const stack = (list) => { const c = count(list); const m = list.length || 1; return `<div class="stack">${Object.keys(colors).map((k) => c[k] ? `<span style="width:${c[k] / m * 100}%;background:${colors[k]}" title="${esc(names[k])}: ${c[k]}"></span>` : "").join("")}</div>`; };
+  const rows = (items) => { const max = Math.max(1, ...items.map((x) => x.list.length)); return items.map((x) => `<div class="crow"><div class="cl" title="${esc(x.name)}">${esc(x.name)}</div><div style="flex:1"><div style="width:${Math.max(4, x.list.length / max * 100)}%">${stack(x.list)}</div></div><div class="cn">${x.list.length}</div></div>`).join(""); };
+  const buckets = b.buckets.map((k) => ({ name: k.name, list: cards.filter((c) => c.bucketId === k.id) }));
+  const people = b.members.map((m) => ({ name: m.name || m.email, list: cards.filter((c) => c.assignees.includes(m.id)) })).filter((x) => x.list.length);
+  const unassigned = cards.filter((c) => !c.assignees.length);
+  if (unassigned.length) people.push({ name: t("unassigned"), list: unassigned });
+  const prio = ["prioUrgent", "prioImportant", "prioMedium", "prioLow"].map((k, i) => ({ name: t(k), list: cards.filter((c) => c.priority === i) }));
+  return `<div class="pcharts">
+    <div class="pchart"><h4>${esc(t("status"))}</h4><div style="display:flex;gap:18px;align-items:center"><svg viewBox="0 0 140 140" width="140" height="140"><circle r="${R}" cx="70" cy="70" fill="none" stroke="var(--border)" stroke-width="18"/>${segs}<text x="70" y="68" text-anchor="middle" font-size="26" font-weight="600" fill="currentColor">${open}</text><text x="70" y="88" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${esc(t("openTasks"))}</text></svg><div>${legend}</div></div></div>
+    <div class="pchart"><h4>${esc(t("bucket"))}</h4>${rows(buckets)}</div>
+    <div class="pchart"><h4>${esc(t("members"))}</h4>${people.length ? rows(people) : `<div class="dm">${esc(t("nothingAssigned"))}</div>`}</div>
+    <div class="pchart"><h4>${esc(t("priority"))}</h4>${rows(prio)}</div></div>`;
 }
 function fmtShortDate(ts) { return new Date(ts * 1000).toLocaleDateString(lang, { day: "numeric", month: "short" }); }
 function editPlanLabels(b, after) {

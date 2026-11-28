@@ -49,6 +49,13 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
     if raw.len() > app.cfg.smtp.max_message_size {
         bail!("The message is larger than the allowed {} MB", app.cfg.smtp.max_message_size / 1024 / 1024);
     }
+    // Organization-wide transport rules.
+    let ruled = app.store.apply_transport_rules(crate::transport::Direction::Outgoing, &from, &recipients, &raw)?;
+    if let Some(reason) = ruled.reject {
+        bail!("{reason}");
+    }
+    let recipients = ruled.recipients;
+    let raw = ruled.raw;
     let envelope_from = opts.envelope_from.unwrap_or_else(|| from.clone());
     let transmit = mime::strip_bcc(&raw);
 

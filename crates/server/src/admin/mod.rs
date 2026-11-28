@@ -522,6 +522,77 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
 
         // ----------------------------------------------------------- queue
+        // ------------------------------------------------- transport rules
+        ("GET", ["transport-rules"]) => Ok(json!(store.transport_rules().map_err(internal)?)),
+        ("POST", ["transport-rules"]) | ("PUT", ["transport-rules", _]) => {
+            #[derive(Deserialize)]
+            struct B {
+                name: String,
+                #[serde(default = "crate::serde_true")]
+                enabled: bool,
+                #[serde(default)]
+                stop: bool,
+                #[serde(default)]
+                conditions: crate::transport::Conditions,
+                #[serde(default)]
+                actions: crate::transport::Actions,
+            }
+            let b: B = parse(body)?;
+            let id = match parts.as_slice() {
+                [_, id] => Some(id.parse::<i64>().map_err(|_| not_found())?),
+                _ => None,
+            };
+            let id = store.save_transport_rule(id, &b.name, b.enabled, b.stop, &b.conditions, &b.actions).map_err(|e| bad(e.to_string()))?;
+            audit("transport-rule.save", &b.name);
+            Ok(json!({ "id": id }))
+        }
+        ("POST", ["transport-rules", id, "enabled"]) => {
+            #[derive(Deserialize)]
+            struct B {
+                enabled: bool,
+            }
+            let b: B = parse(body)?;
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let name = store.transport_rule_name(id).map_err(internal)?.ok_or_else(not_found)?;
+            store.set_transport_rule_enabled(id, b.enabled).map_err(internal)?;
+            audit(if b.enabled { "transport-rule.enable" } else { "transport-rule.disable" }, &name);
+            Ok(json!({}))
+        }
+        ("POST", ["transport-rules", id, "move"]) => {
+            #[derive(Deserialize)]
+            struct B {
+                index: usize,
+            }
+            let b: B = parse(body)?;
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            store.move_transport_rule(id, b.index).map_err(internal)?;
+            Ok(json!({}))
+        }
+        ("DELETE", ["transport-rules", id]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let name = store.transport_rule_name(id).map_err(internal)?.ok_or_else(not_found)?;
+            store.delete_transport_rule(id).map_err(internal)?;
+            audit("transport-rule.delete", &name);
+            Ok(json!({}))
+        }
+        ("POST", ["transport-rules-test"]) => {
+            // Which rules a message with these details would hit (no delivery).
+            #[derive(Deserialize)]
+            struct B {
+                from: String,
+                to: String,
+                #[serde(default)]
+                subject: String,
+                #[serde(default)]
+                direction: crate::transport::Direction,
+            }
+            let b: B = parse(body)?;
+            let to: Vec<String> = b.to.split([',', ';', ' ']).map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+            let raw = format!("From: {}\r\nTo: {}\r\nSubject: {}\r\n\r\n.\r\n", crate::mime::strip_crlf(&b.from), crate::mime::strip_crlf(&to.join(", ")), crate::mime::encode_word(&b.subject));
+            let dir = if b.direction == crate::transport::Direction::Any { crate::transport::Direction::Incoming } else { b.direction };
+            let o = store.apply_transport_rules(dir, b.from.trim(), &to, raw.as_bytes()).map_err(internal)?;
+            Ok(json!({ "matched": o.matched, "reject": o.reject, "recipients": o.recipients, "junk": o.junk, "subject": crate::mime::parse_meta(&o.raw).subject }))
+        }
         ("GET", ["queue"]) => {
             let list: Vec<Value> = store
                 .queue()

@@ -431,20 +431,85 @@ impl Session {
             }
         }
         let raw = mime::prepend_headers(&raw, &headers);
+        // Organization-wide transport rules.
+        let addresses: Vec<String> = rcpts.iter().map(|r| r.address.to_ascii_lowercase()).collect();
+        let sender = mime::parse_meta(&raw).from.map(|p| p.email).unwrap_or_else(|| mail_from.clone());
+        let ruled = match self.app.store.apply_transport_rules(crate::transport::Direction::Incoming, &sender, &addresses, &raw) {
+            Ok(o) => o,
+            Err(e) => {
+                warn!("transport rules failed: {e:#}");
+                return "451 4.3.0 Try again later".into();
+            }
+        };
+        if let Some(reason) = &ruled.reject {
+            info!(from = %mail_from, rules = ?ruled.matched, "rejected by a transport rule");
+            return format!("550 5.7.1 {}", ascii_reply(reason));
+        }
+        let junk = junk || ruled.junk;
+        let raw = ruled.raw;
+        // Recipients: the accepted ones, unless a rule redirected or added some.
+        let mut targets: Vec<(String, Option<i64>)> = rcpts.iter().map(|r| (r.address.to_ascii_lowercase(), r.user_id)).collect();
+        if ruled.recipients != addresses {
+            targets = Vec::new();
+            for a in &ruled.recipients {
+                let uid = match self.app.store.resolve_address(a) {
+                    Ok(r) => r.map(|(id, _)| id),
+                    Err(e) => {
+                        warn!("transport rules: {e:#}");
+                        return "451 4.3.0 Try again later".into();
+                    }
+                };
+                targets.push((a.clone(), uid));
+            }
+        }
+        let mut remote = Vec::new();
         let mut delivered = std::collections::HashSet::new();
-        for r in &rcpts {
-            let Some(uid) = r.user_id else { continue };
-            if !delivered.insert(uid) {
+        for (address, uid) in &targets {
+            let Some(uid) = uid else {
+                let domain = address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
+                if !self.app.store.is_local_domain(domain) {
+                    remote.push(address.clone());
+                }
+                continue;
+            };
+            if !delivered.insert(*uid) {
                 continue;
             }
-            if let Err(e) = delivery::deliver(&self.app, uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone() }).await {
-                warn!(rcpt = %r.address, "local delivery failed: {e:#}");
+            if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone() }).await {
+                warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }
+        }
+        // Copies a rule sends to outside addresses go through the queue.
+        if !remote.is_empty() {
+            if let Err(e) = self.app.store.enqueue(&mail_from, &remote, &raw) {
+                warn!("transport rules: queueing failed: {e:#}");
+                return "451 4.3.0 Try again later".into();
+            }
+            self.app.queue_wake.notify_one();
         }
         info!(from = %mail_from, rcpts = rcpts.len(), junk, "message received");
         "250 2.0.0 OK".into()
     }
+}
+
+/// SMTP replies are ASCII: spell out umlauts and drop other characters.
+fn ascii_reply(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'Ä' => out.push_str("Ae"),
+            'Ö' => out.push_str("Oe"),
+            'Ü' => out.push_str("Ue"),
+            'ß' => out.push_str("ss"),
+            c if c.is_ascii() && !c.is_ascii_control() => out.push(c),
+            _ => out.push('?'),
+        }
+    }
+    out
 }
 
 fn first_line(s: &str) -> &str {
@@ -490,5 +555,10 @@ mod tests {
         assert_eq!(parse_path("from: <>", "FROM:").unwrap().0, "");
         assert_eq!(parse_path("TO:<@relay:anna@x.de>", "TO:").unwrap().0, "anna@x.de");
         assert!(parse_path("TO anna", "TO:").is_none());
+    }
+
+    #[test]
+    fn replies_are_ascii() {
+        assert_eq!(ascii_reply("Ausführbare Dateien – nein"), "Ausfuehrbare Dateien ? nein");
     }
 }

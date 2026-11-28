@@ -417,6 +417,16 @@ CREATE TABLE IF NOT EXISTS quick_steps (
     pos INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS quick_steps_user ON quick_steps(user_id, pos);
+CREATE TABLE IF NOT EXISTS transport_rules (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    stop INTEGER NOT NULL DEFAULT 0,
+    conditions TEXT NOT NULL DEFAULT '{}',
+    actions TEXT NOT NULL DEFAULT '{}',
+    pos INTEGER NOT NULL DEFAULT 0,
+    updated INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2477,6 +2487,15 @@ fn postgres_backend_smoke() {
     s.audit_search(&crate::audit::Filter { q: "x".into(), action: "admin".into(), from: Some(0), to: Some(1), before: Some(5), limit: 10 }).unwrap();
     s.audit_actions().unwrap();
     s.purge_audit(1).unwrap();
+    let rid = s.save_transport_rule(None, "Tag", true, false, &crate::transport::Conditions::default(), &crate::transport::Actions { subject_prefix: "[X]".into(), ..Default::default() }).unwrap();
+    s.apply_transport_rules(crate::transport::Direction::Incoming, "a@b.de", &["c@d.de".into()], b"Subject: x\r\n\r\n.").unwrap();
+    s.move_transport_rule(rid, 0).unwrap();
+    s.delete_transport_rule(rid).unwrap();
+    s.storage_usage(u.id, 0).unwrap();
+    s.drive_usage_by_owner().unwrap();
+    s.profiles().unwrap();
+    s.sender_rules(u.id).unwrap();
+    s.quick_steps(u.id).unwrap();
     s.domains().unwrap();
     s.users().unwrap();
     s.permissions().unwrap();
