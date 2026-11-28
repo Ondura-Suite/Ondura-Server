@@ -33,6 +33,7 @@ pub mod images;
 pub mod mime;
 pub mod plans;
 pub mod qr;
+pub mod rooms;
 pub mod model;
 pub mod netlimit;
 pub mod nextcloud;

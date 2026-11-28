@@ -449,6 +449,12 @@ CREATE TABLE IF NOT EXISTS mail_signatures (
     updated INTEGER NOT NULL,
     PRIMARY KEY (user_id, address)
 );
+CREATE TABLE IF NOT EXISTS room_info (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    data TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    PRIMARY KEY (user_id)
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2564,6 +2570,13 @@ fn postgres_backend_smoke() {
     assert_eq!(s.image(&img).unwrap().unwrap().1, b"\x89PNG\r\n\x1a\nxx".to_vec());
     assert_eq!(s.images_size(u.id).unwrap(), 10);
     assert_eq!(s.purge_unused_images(-10).unwrap(), 1);
+    s.set_signature(u.id, "", "<b>Sig</b>").unwrap();
+    s.set_signature(u.id, "", "<i>Sig</i>").unwrap();
+    assert_eq!(s.signatures(u.id).unwrap()[""], "<i>Sig</i>");
+    s.set_room_info(u.id, &crate::rooms::RoomInfo { capacity: 6, ..Default::default() }).unwrap();
+    s.set_room_info(u.id, &crate::rooms::RoomInfo { capacity: 8, ..Default::default() }).unwrap();
+    assert_eq!(s.room_info(u.id).unwrap().capacity, 8);
+    assert_eq!(s.room_infos().unwrap().len(), 1);
     s.domains().unwrap();
     s.users().unwrap();
     s.permissions().unwrap();

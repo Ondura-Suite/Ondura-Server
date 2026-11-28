@@ -295,6 +295,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    roomTab: "Raum", building: "Gebäude", floor: "Etage", capacity: "Plätze", equipment: "Ausstattung", equipmentPh: "z. B. Beamer, Videokonferenz, Whiteboard", roomLead: "Mit diesen Angaben filtern Benutzer bei der Raumbuchung nach Gebäude, Personenzahl und Ausstattung.", nSeats: "{n} Plätze",
     sendOnBehalf: "Senden im Auftrag",
     onBehalfHint: "„Senden im Auftrag“: Die Mail zeigt das Postfach als Absender und die Person als „im Auftrag von“ (Sender). „Senden als“ verbirgt, wer gesendet hat.",
     except: "außer",
@@ -416,6 +417,7 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    roomTab: "Room", building: "Building", floor: "Floor", capacity: "Seats", equipment: "Equipment", equipmentPh: "e.g. Projector, Video conference, Whiteboard", roomLead: "People booking a meeting filter rooms by building, number of people and equipment using these details.", nSeats: "{n} seats",
     sendOnBehalf: "Send on behalf",
     onBehalfHint: "Send on behalf: the mail shows the mailbox as From and the person as Sender (“on behalf of”). Send as hides who sent it.",
     except: "except",
@@ -728,7 +730,7 @@ function renderMailboxRows() {
   $("#mbRows").innerHTML = rows.length ? rows.map((m) => {
     const pct = m.quota ? Math.min(100, Math.round(m.used / m.quota * 100)) : 0;
     return '<tr class="click" data-id="' + m.id + '"><td><div class="name">' + esc(m.name || m.email) + '</div><div class="sub">' + esc(m.email) + "</div></td>" +
-      '<td class="hide-sm">' + esc(kindLabel(m.kind)) + (m.isAdmin ? ' <span class="badge tint">' + esc(t("admin")) + "</span>" : "") + (m.kind === "user" && m.mailbox === false ? ' <span class="badge warn">' + esc(t("noMailboxBadge")) + "</span>" : "") + "</td>" +
+      '<td class="hide-sm">' + esc(kindLabel(m.kind)) + (m.room ? '<div class="sub">' + esc([m.room.building, m.room.capacity ? t("nSeats").replace("{n}", m.room.capacity) : ""].filter(Boolean).join(" · ")) + "</div>" : "") + (m.isAdmin ? ' <span class="badge tint">' + esc(t("admin")) + "</span>" : "") + (m.kind === "user" && m.mailbox === false ? ' <span class="badge warn">' + esc(t("noMailboxBadge")) + "</span>" : "") + "</td>" +
       "<td>" + esc(fmtBytes(m.used)) + (m.driveUsed ? '<div class="sub">' + esc(t("filesUsed").replace("{n}", fmtBytes(m.driveUsed))) + "</div>" : "") + (m.quota ? " / " + esc(fmtBytes(m.quota)) + '<div class="bar' + (pct > 90 ? " full" : "") + '"><div style="width:' + pct + '%"></div></div>' : "") + "</td>" +
       "<td>" + (m.enabled ? '<span class="badge ok">' + esc(t("enabled")) + "</span>" : '<span class="badge bad">' + esc(t("disabled")) + "</span>") + "</td></tr>";
   }).join("") : '<tr><td colspan="4" class="empty">' + esc(t("none")) + "</td></tr>";
@@ -782,13 +784,14 @@ function openNewMailbox() {
 
 async function openMailbox(id) {
   const m = await api("GET", "/mailboxes/" + id);
-  const tabs = [t("general"), t("profileTab"), t("emailAddresses"), t("passwordTab"), t("forwarding"), t("permissions"), t("folders"), t("devices")];
+  const room = m.kind === "room";
+  const tabs = [t("general"), room ? t("roomTab") : t("profileTab"), t("emailAddresses"), t("passwordTab"), t("forwarding"), t("permissions"), t("folders"), t("devices")];
   const c = openPanel(m.name || m.email, m.email + " · " + kindLabel(m.kind), tabs, "");
   const foot = $(".panel .foot");
   const show = (i) => {
     document.querySelectorAll(".panel .tabs button").forEach((b) => b.classList.toggle("on", +b.dataset.tab === i));
     foot.innerHTML = "";
-    [tabGeneral, tabProfile, tabAddresses, tabPassword, tabForward, tabPerms, tabFolders, tabDevices][i](c, m, foot);
+    [tabGeneral, room ? tabRoom : tabProfile, tabAddresses, tabPassword, tabForward, tabPerms, tabFolders, tabDevices][i](c, m, foot);
   };
   document.querySelectorAll(".panel .tabs button").forEach((b) => b.onclick = () => show(+b.dataset.tab));
   show(0);
@@ -836,6 +839,20 @@ function tabProfile(c, m, foot) {
   $("#savePf").onclick = guard(async () => {
     m.profile = await api("POST", "/mailboxes/" + m.id + "/profile", { title: $("#pfTitle").value, department: $("#pfDept").value, office: $("#pfOffice").value, phone: $("#pfPhone").value, mobile: $("#pfMobile").value, manager: $("#pfMgr").value });
     toast(t("saved"));
+  });
+}
+// Room details for the room finder: building, floor, seats, equipment.
+function tabRoom(c, m, foot) {
+  const r = m.room || {};
+  c.innerHTML = '<div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:12px"><div class="field"><label>' + esc(t("building")) + '</label><input id="rmBuilding" value="' + esc(r.building || "") + '"></div>' +
+    '<div class="field"><label>' + esc(t("floor")) + '</label><input id="rmFloor" value="' + esc(r.floor || "") + '"></div>' +
+    '<div class="field"><label>' + esc(t("capacity")) + '</label><input id="rmCap" type="number" min="0" value="' + esc(r.capacity || "") + '"></div></div>' +
+    '<div class="field"><label>' + esc(t("equipment")) + '</label><input id="rmEq" placeholder="' + esc(t("equipmentPh")) + '" value="' + esc((r.equipment || []).join(", ")) + '"></div>' +
+    '<p class="muted">' + esc(t("roomLead")) + "</p>";
+  foot.innerHTML = '<button class="btn primary" id="saveRoom">' + esc(t("save")) + "</button>";
+  $("#saveRoom").onclick = guard(async () => {
+    m.room = await api("POST", "/mailboxes/" + m.id + "/room", { building: $("#rmBuilding").value, floor: $("#rmFloor").value, capacity: +$("#rmCap").value || 0, equipment: $("#rmEq").value.split(",") });
+    toast(t("saved")); tabRoom(c, m, foot); pageMailboxes();
   });
 }
 function tabAddresses(c, m) {

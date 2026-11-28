@@ -276,6 +276,13 @@ work and mobile phone, and the manager's address, from which the directory
 also lists direct reports. People edit their own under *Settings → Profile*.
 Endpoint: `POST /admin/api/mailboxes/{id}/profile`.
 
+**Room details**: for `room` accounts the *Room* tab (in place of *Profile*)
+holds the building, floor, number of seats and the equipment (a comma-separated
+list such as "Beamer, Video conference"). The mailbox list shows building and
+seats under the type, and people booking a meeting filter rooms by them.
+Endpoint: `POST /admin/api/mailboxes/{id}/room` (`{ "building", "floor",
+"capacity", "equipment": [] }`).
+
 ### Accounts without a mailbox
 
 An account does not have to be a mailbox. Every `user` account is first of all an
