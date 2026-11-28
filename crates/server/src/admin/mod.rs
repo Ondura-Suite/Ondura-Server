@@ -356,6 +356,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             if u.kind == "room" {
                 v["room"] = json!(store.room_info(u.id).map_err(internal)?);
             }
+            if u.kind == "shared" {
+                v["signature"] = json!(store.signatures(u.id).map_err(internal)?.get("").cloned().unwrap_or_default());
+            }
             v["storage"] = json!(store.storage_usage(u.id, u.quota).map_err(internal)?);
             let users = store.users().map_err(internal)?;
             let name_of = |id: i64| users.iter().find(|x| x.id == id).map(|x| x.email.clone()).unwrap_or_default();
@@ -439,6 +442,21 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             store.set_profile(u.id, &p.cleaned()).map_err(internal)?;
             audit("mailbox.profile", &u.email);
             Ok(json!(store.profile(u.id).map_err(internal)?))
+        }
+        ("POST", ["mailboxes", id, "signature"]) => {
+            let u = find_user(app, id)?;
+            if u.kind != "shared" {
+                return Err(bad("Only shared mailboxes have a signature set here."));
+            }
+            #[derive(Deserialize)]
+            struct B {
+                #[serde(default)]
+                html: String,
+            }
+            let b: B = parse(body)?;
+            store.set_signature(u.id, "", &b.html).map_err(|e| bad(e.to_string()))?;
+            audit("mailbox.signature", &u.email);
+            Ok(json!({ "signature": store.signatures(u.id).map_err(internal)?.get("").cloned().unwrap_or_default() }))
         }
         ("POST", ["mailboxes", id, "room"]) => {
             let u = find_user(app, id)?;

@@ -2541,11 +2541,14 @@ function openCompose(opt) {
   $("#cdraft").onclick = guard(async () => { clearTimeout(saveTimer); await autosave(); closeCompose(); toast(t("saved")); if (view === "mail") loadMessages(); refreshFolders(); });
 }
 function textToHtml(s) { return esc(s || "").replace(/\n/g, "<br>"); }
-// The signature for a sending address: its own, else the default one.
+// The signature for a sending address: the person's own for it, else the
+// shared mailbox's (set by an admin), else the person's default.
 function signatureFor(addr) {
   const sigs = (me && me.signatures) || {};
   const a = (addr || "").toLowerCase();
   if (sigs[a]) return sigs[a];
+  const shared = (me && me.mailboxSignatures) || {};
+  if (shared[a]) return shared[a];
   if (sigs[""]) return sigs[""];
   return me && me.signature ? textToHtml(me.signature) : "";
 }

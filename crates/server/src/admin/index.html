@@ -295,6 +295,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    signatureTab: "Signatur", sharedSigLead: "Diese Signatur nutzt, wer aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
     bookingPolicy: "Buchungsrichtlinie", maxMinutes: "Höchstdauer (Minuten)", windowDays: "Buchbar im Voraus (Tage)", noLimit: "keine Grenze", bookers: "Wer darf buchen", bookersPh: "leer = alle, z. B. chef@firma.de, @firma.de", bookingLead: "Anfragen außerhalb der Richtlinie lehnt der Raum mit Begründung ab.",
     roomTab: "Raum", building: "Gebäude", floor: "Etage", capacity: "Plätze", equipment: "Ausstattung", equipmentPh: "z. B. Beamer, Videokonferenz, Whiteboard", roomLead: "Mit diesen Angaben filtern Benutzer bei der Raumbuchung nach Gebäude, Personenzahl und Ausstattung.", nSeats: "{n} Plätze",
     sendOnBehalf: "Senden im Auftrag",
@@ -418,6 +419,7 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    signatureTab: "Signature", sharedSigLead: "Used by anyone sending from this mailbox who has no signature of their own for its address.",
     bookingPolicy: "Booking policy", maxMinutes: "Maximum length (minutes)", windowDays: "Bookable ahead (days)", noLimit: "no limit", bookers: "Who may book", bookersPh: "empty = everyone, e.g. boss@company.com, @company.com", bookingLead: "The room declines requests outside the policy and says why.",
     roomTab: "Room", building: "Building", floor: "Floor", capacity: "Seats", equipment: "Equipment", equipmentPh: "e.g. Projector, Video conference, Whiteboard", roomLead: "People booking a meeting filter rooms by building, number of people and equipment using these details.", nSeats: "{n} seats",
     sendOnBehalf: "Send on behalf",
@@ -787,13 +789,14 @@ function openNewMailbox() {
 async function openMailbox(id) {
   const m = await api("GET", "/mailboxes/" + id);
   const room = m.kind === "room";
-  const tabs = [t("general"), room ? t("roomTab") : t("profileTab"), t("emailAddresses"), t("passwordTab"), t("forwarding"), t("permissions"), t("folders"), t("devices")];
+  const shared = m.kind === "shared";
+  const tabs = [t("general"), room ? t("roomTab") : shared ? t("signatureTab") : t("profileTab"), t("emailAddresses"), t("passwordTab"), t("forwarding"), t("permissions"), t("folders"), t("devices")];
   const c = openPanel(m.name || m.email, m.email + " · " + kindLabel(m.kind), tabs, "");
   const foot = $(".panel .foot");
   const show = (i) => {
     document.querySelectorAll(".panel .tabs button").forEach((b) => b.classList.toggle("on", +b.dataset.tab === i));
     foot.innerHTML = "";
-    [tabGeneral, room ? tabRoom : tabProfile, tabAddresses, tabPassword, tabForward, tabPerms, tabFolders, tabDevices][i](c, m, foot);
+    [tabGeneral, room ? tabRoom : shared ? tabSignature : tabProfile, tabAddresses, tabPassword, tabForward, tabPerms, tabFolders, tabDevices][i](c, m, foot);
   };
   document.querySelectorAll(".panel .tabs button").forEach((b) => b.onclick = () => show(+b.dataset.tab));
   show(0);
@@ -842,6 +845,22 @@ function tabProfile(c, m, foot) {
     m.profile = await api("POST", "/mailboxes/" + m.id + "/profile", { title: $("#pfTitle").value, department: $("#pfDept").value, office: $("#pfOffice").value, phone: $("#pfPhone").value, mobile: $("#pfMobile").value, manager: $("#pfMgr").value });
     toast(t("saved"));
   });
+}
+// Signature of a shared mailbox: used when someone sends from it and has no
+// signature of their own for its address.
+function tabSignature(c, m, foot) {
+  c.innerHTML = '<div class="row" style="gap:6px;margin-bottom:6px" id="sgBar">' +
+    [["bold", "<b>B</b>"], ["italic", "<i>I</i>"], ["underline", "<u>U</u>"], ["createLink", "🔗"], ["removeFormat", "T<sub>x</sub>"]].map(([cmd, l]) => '<button class="btn ghost" type="button" data-cmd="' + cmd + '">' + l + "</button>").join("") + "</div>" +
+    '<div id="sgEd" contenteditable="true" style="min-height:120px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-solid)"></div>' +
+    '<p class="muted">' + esc(t("sharedSigLead")) + "</p>";
+  $("#sgEd").innerHTML = m.signature || "";
+  c.querySelectorAll("#sgBar button").forEach((b) => b.onmousedown = (e) => {
+    e.preventDefault(); $("#sgEd").focus();
+    if (b.dataset.cmd === "createLink") { const u = prompt("URL", "https://"); if (u) document.execCommand("createLink", false, u); }
+    else document.execCommand(b.dataset.cmd, false, null);
+  });
+  foot.innerHTML = '<button class="btn primary" id="saveSig">' + esc(t("save")) + "</button>";
+  $("#saveSig").onclick = guard(async () => { const r = await api("POST", "/mailboxes/" + m.id + "/signature", { html: $("#sgEd").innerHTML }); m.signature = r.signature; $("#sgEd").innerHTML = r.signature; toast(t("saved")); });
 }
 // Room details for the room finder: building, floor, seats, equipment.
 function tabRoom(c, m, foot) {
