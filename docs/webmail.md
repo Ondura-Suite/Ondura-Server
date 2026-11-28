@@ -75,6 +75,31 @@ carry `X-Ondura-Mailbox: <account id>` (attachment links `?mailbox=<id>`);
 `GET /mail/api/me` lists the mailboxes under `mailboxes` (with `sendAs` and
 the inbox's unread count).
 
+**Focused Inbox** — with *Settings → Focused / Other* turned on, the inbox has
+two tabs: **Focused** and **Other** (with Other's unread count). Every message
+is sorted when it arrives: a sender rule of yours decides first; mail from the
+organization's domains and from your contacts is Focused; newsletters, mailing
+lists, automatic messages and no-reply senders are Other; everything else is
+Focused. **Move to Other / Move to Focused** (reading pane or selection bar)
+moves a message once, or always for its sender — which also moves that
+sender's other inbox messages. Sender rules are listed in Settings and can be
+removed. Mail is sorted whether or not the split is shown, so turning it on
+later works right away. Endpoints: `GET /mail/api/messages?folder=&view=focused|other`
+(the reply carries `otherUnread`), `POST /mail/api/focused/move` (`{ "ids",
+"other", "always" }`), `GET /mail/api/focused/senders`, `POST
+/mail/api/focused/sender` (`{ "sender", "focused": true | false | null }`).
+
+**Quick Steps** — named lists of actions run with one click from the reading
+pane, the selection bar or the message's context menu: mark read or unread,
+flag or unflag, categorize, move to a folder, archive, delete, and open a
+reply, reply all or forward (optionally to a fixed address; only for a single
+message). Create and edit them under **Quick Steps → Manage Quick Steps**; at
+most 20, with up to ten actions each. Endpoints: `GET /mail/api/quick-steps`,
+`POST /mail/api/quick-step` (`{ "id"?, "name", "actions": [{ "type": "markRead"
+| "markUnread" | "flag" | "unflag" | "categorize" (+ "category") | "move" (+
+"folder") | "archive" | "delete" | "reply" | "replyAll" | "forward" (+ "to")
+}] }`), `POST /mail/api/quick-step/delete`.
+
 **Send later** — the composer's **Send later** button sends the message at a
 chosen time (later today, tomorrow morning, Monday morning, or any time up to a
 year ahead). Waiting messages are listed under **Scheduled** in the folder list;

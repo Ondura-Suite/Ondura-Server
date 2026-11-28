@@ -28,6 +28,7 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "forwardTo": s.forward_to,
         "keepForwardedCopy": s.keep_forwarded_copy,
         "nextcloud": s.nextcloud,
+        "focusedInbox": s.focused_inbox,
         "cloudEnabled": app.cfg.cloud.enabled,
         "host": app.cfg.hostname,
     }))
@@ -65,6 +66,8 @@ struct SettingsBody {
     keep_forwarded_copy: Option<bool>,
     #[serde(default)]
     nextcloud: Option<bool>,
+    #[serde(default)]
+    focused_inbox: Option<bool>,
 }
 
 /// POST /settings
@@ -103,6 +106,9 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     if let Some(n) = b.nextcloud {
         s.nextcloud = n;
+    }
+    if let Some(f) = b.focused_inbox {
+        s.focused_inbox = f;
     }
     app.store.set_settings(user.id, &s).map_err(internal)?;
     Ok(json!({ "ok": true }))
@@ -248,4 +254,74 @@ pub fn save_profile(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     app.store.set_profile(user.id, &p).map_err(internal)?;
     Ok(json!(p))
+}
+
+/// GET /quick-steps
+pub fn quick_steps(app: &Shared, user: &User) -> ApiResult {
+    Ok(json!({ "steps": app.store.quick_steps(user.id).map_err(internal)? }))
+}
+
+/// POST /quick-step — `{ "id"?, "name", "actions": [...] }`.
+pub fn save_quick_step(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: Option<i64>,
+        name: String,
+        actions: serde_json::Value,
+    }
+    let b: B = parse(body)?;
+    let actions = crate::focused::parse_actions(&b.actions);
+    // Folders must be the account's own.
+    for a in &actions {
+        if let crate::focused::Action::Move { folder } = a
+            && app.store.folder(*folder).map_err(internal)?.is_none_or(|f| f.user_id != user.id)
+        {
+            return Err(bad("That folder isn't yours."));
+        }
+    }
+    let id = app.store.save_quick_step(user.id, b.id, &b.name, &actions).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /quick-step/delete — `{ "id" }`.
+pub fn delete_quick_step(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    app.store.delete_quick_step(user.id, b.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /focused/move — `{ "ids": [...], "other": bool, "always": bool }`.
+pub fn focused_move(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        ids: Vec<i64>,
+        other: bool,
+        #[serde(default)]
+        always: bool,
+    }
+    let b: B = parse(body)?;
+    let n = app.store.move_to_view(user.id, &b.ids, b.other, b.always).map_err(internal)?;
+    Ok(json!({ "ok": true, "alsoMoved": n }))
+}
+
+/// GET /focused/senders — the sender rules.
+pub fn focused_senders(app: &Shared, user: &User) -> ApiResult {
+    let list: Vec<_> = app.store.sender_rules(user.id).map_err(internal)?.into_iter().map(|(s, f)| json!({ "sender": s, "focused": f })).collect();
+    Ok(json!({ "senders": list }))
+}
+
+/// POST /focused/sender — `{ "sender", "focused": true | false | null }`.
+pub fn focused_sender(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        sender: String,
+        focused: Option<bool>,
+    }
+    let b: B = parse(body)?;
+    app.store.set_sender_rule(user.id, &b.sender, b.focused).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "ok": true }))
 }

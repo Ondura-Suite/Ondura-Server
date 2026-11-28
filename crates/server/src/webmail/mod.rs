@@ -348,6 +348,12 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/profile") => settings_api::save_profile(app, user, body),
         (&Method::GET, "/storage") => Ok(json!(app.store.storage_usage(user.id, user.quota).map_err(internal)?)),
         (&Method::GET, "/messages") => mail_api::messages(app, user, query),
+        (&Method::GET, "/quick-steps") => settings_api::quick_steps(app, user),
+        (&Method::POST, "/quick-step") => settings_api::save_quick_step(app, user, body),
+        (&Method::POST, "/quick-step/delete") => settings_api::delete_quick_step(app, user, body),
+        (&Method::POST, "/focused/move") => settings_api::focused_move(app, user, body),
+        (&Method::GET, "/focused/senders") => settings_api::focused_senders(app, user),
+        (&Method::POST, "/focused/sender") => settings_api::focused_sender(app, user, body),
         (&Method::GET, "/calendar") => calendar_api::list(app, user, query),
         (&Method::GET, "/contacts") => contacts_api::list(app, user),
         (&Method::POST, "/send") => mail_api::send(app, user, body).await,
@@ -529,7 +535,8 @@ fn me(app: &Shared, user: &User) -> ApiResult {
             "unread": unread,
         }));
     }
-    let signature = app.store.settings(user.id).map(|s| s.signature).unwrap_or_default();
+    let settings = app.store.settings(user.id).unwrap_or_default();
+    let signature = settings.signature.clone();
     let addresses = app.store.send_as_addresses(user.id).unwrap_or_default();
     Ok(json!({
         "email": user.email,
@@ -537,6 +544,7 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "quota": user.quota,
         "used": app.store.used_bytes(user.id).unwrap_or(0),
         "signature": signature,
+        "focusedInbox": settings.focused_inbox,
         "addresses": addresses,
         "collab": app.collab_enabled(),
         "cloud": app.cfg.cloud.enabled,

@@ -1134,3 +1134,23 @@ fn plans_follow_library_roles() {
     plan_api::delete(&app, &user, &body(serde_json::json!({ "id": id }))).unwrap();
     assert!(plan_api::list(&app, &user).unwrap()["plans"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn focused_view_and_quick_step_folders() {
+    let (app, user) = App::test();
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let raw = b"From: news@shop.de\r\nList-Id: <n.shop.de>\r\nSubject: Sale\r\n\r\nx\r\n";
+    let id = app.store.insert_mail(crate::store::NewMail { user_id: user.id, folder_id: inbox.id, mime: raw, flags: 0, received: 1, writer: "t" }).unwrap();
+    app.store.classify_delivered(user.id, id, raw, false).unwrap();
+    let other = mail_api::messages(&app, &user, &format!("folder={}&view=other", inbox.id)).unwrap();
+    assert_eq!((other["messages"].as_array().unwrap().len(), other["otherUnread"].as_i64()), (1, Some(1)));
+    assert!(mail_api::messages(&app, &user, &format!("folder={}&view=focused", inbox.id)).unwrap()["messages"].as_array().unwrap().is_empty());
+    settings_api::focused_move(&app, &user, &body(serde_json::json!({ "ids": [id], "other": false, "always": true }))).unwrap();
+    assert_eq!(settings_api::focused_senders(&app, &user).unwrap()["senders"][0]["sender"], "news@shop.de");
+    // A Quick Step can only move into the account's own folders.
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let theirs = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    assert!(settings_api::save_quick_step(&app, &user, &body(serde_json::json!({ "name": "X", "actions": [{ "type": "move", "folder": theirs.id }] }))).is_err());
+    settings_api::save_quick_step(&app, &user, &body(serde_json::json!({ "name": "X", "actions": [{ "type": "move", "folder": inbox.id }, { "type": "flag" }] }))).unwrap();
+    assert_eq!(settings_api::quick_steps(&app, &user).unwrap()["steps"][0]["actions"][0]["folder"], inbox.id);
+}

@@ -265,6 +265,9 @@ label.calrow { cursor: pointer; }
 .onode .on { font-weight: 600; font-size: 13.5px; } .onode .ot { font-size: 12px; color: var(--muted); }
 .oline { width: 1px; height: 18px; background: var(--border); }
 .oreports { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; padding-top: 0; border-top: 1px solid var(--border); padding: 14px 10px 0; }
+.filterbar { flex-wrap: wrap; }
+.splittabs { display: flex; gap: 18px; flex: 0 0 100%; margin-bottom: 2px; } .splittabs button { white-space: nowrap; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 4px 0; cursor: pointer; border-bottom: 2px solid transparent; }
+.splittabs button.on { color: var(--text); font-weight: 600; border-color: var(--tint); } .splittabs .ct { font-size: 11px; color: var(--tint); }
 .taskrow .myday { opacity: .35; } .taskrow:hover .myday, .taskrow .myday.on { opacity: 1; } .taskrow .myday.on { color: #f59e0b; }
 .myday-head { padding: 16px 16px 10px; }
 .tboard { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 12px; padding: 12px 16px; overflow-x: auto; }
@@ -514,6 +517,43 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    editQuickStep: "Edit",
+    focused: "Focused",
+    other: "Other",
+    moveToOther: "Move to Other",
+    moveToFocused: "Move to Focused",
+    moveToOtherOnce: "Move this message to Other",
+    moveToOtherAlways: "Always move mail from this sender to Other",
+    moveToFocusedOnce: "Move this message to Focused",
+    moveToFocusedAlways: "Always move mail from this sender to Focused",
+    movedToOther: "Moved to Other.",
+    movedToFocused: "Moved to Focused.",
+    alsoMovedN: "{n} more from the same sender moved too.",
+    quickSteps: "Quick Steps",
+    manageQuickSteps: "Manage Quick Steps",
+    quickStepDone: "“{s}” done",
+    quickStepsHint: "A Quick Step runs several actions on the selected messages with one click.",
+    noQuickSteps: "No Quick Steps yet.",
+    newQuickStep: "New Quick Step",
+    quickStepNamePh: "e.g. Done with customer",
+    actions: "Actions",
+    forwardToPh: "Forward to (optional)",
+    qs_markRead: "Mark as read",
+    qs_markUnread: "Mark as unread",
+    qs_flag: "Flag",
+    qs_unflag: "Remove flag",
+    qs_categorize: "Categorize",
+    qs_move: "Move to folder",
+    qs_archive: "Archive",
+    qs_delete: "Delete",
+    qs_reply: "Reply",
+    qs_replyAll: "Reply all",
+    qs_forward: "Forward",
+    focusedInboxOpt: "Split the inbox into Focused and Other",
+    focusedInboxHint: "Newsletters, mailing lists and automatic messages go to Other; mail from colleagues and contacts stays in Focused. Move a message to teach it a sender.",
+    senderRules: "Sender rules",
+    alwaysFocused: "always Focused",
+    alwaysOther: "always Other",
     attachedToTask: "Attached to the task",
     orgChart: "Organization",
     noAttachments: "No attachments.",
@@ -666,6 +706,43 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    editQuickStep: "Bearbeiten",
+    focused: "Relevant",
+    other: "Sonstige",
+    moveToOther: "Zu „Sonstige“ verschieben",
+    moveToFocused: "Zu „Relevant“ verschieben",
+    moveToOtherOnce: "Nur diese Nachricht nach „Sonstige“",
+    moveToOtherAlways: "Mails von diesem Absender immer nach „Sonstige“",
+    moveToFocusedOnce: "Nur diese Nachricht nach „Relevant“",
+    moveToFocusedAlways: "Mails von diesem Absender immer nach „Relevant“",
+    movedToOther: "Nach „Sonstige“ verschoben.",
+    movedToFocused: "Nach „Relevant“ verschoben.",
+    alsoMovedN: "{n} weitere vom selben Absender ebenfalls.",
+    quickSteps: "QuickSteps",
+    manageQuickSteps: "QuickSteps verwalten",
+    quickStepDone: "„{s}“ ausgeführt",
+    quickStepsHint: "Ein QuickStep führt mehrere Aktionen mit einem Klick auf den ausgewählten Nachrichten aus.",
+    noQuickSteps: "Noch keine QuickSteps.",
+    newQuickStep: "Neuer QuickStep",
+    quickStepNamePh: "z. B. Kunde erledigt",
+    actions: "Aktionen",
+    forwardToPh: "Weiterleiten an (optional)",
+    qs_markRead: "Als gelesen markieren",
+    qs_markUnread: "Als ungelesen markieren",
+    qs_flag: "Kennzeichnen",
+    qs_unflag: "Kennzeichnung entfernen",
+    qs_categorize: "Kategorisieren",
+    qs_move: "In Ordner verschieben",
+    qs_archive: "Archivieren",
+    qs_delete: "Löschen",
+    qs_reply: "Antworten",
+    qs_replyAll: "Allen antworten",
+    qs_forward: "Weiterleiten",
+    focusedInboxOpt: "Posteingang in „Relevant“ und „Sonstige“ aufteilen",
+    focusedInboxHint: "Newsletter, Verteiler und automatische Nachrichten landen in „Sonstige“, Mails von Kollegen und Kontakten bleiben in „Relevant“. Verschiebe eine Nachricht, um es für einen Absender festzulegen.",
+    senderRules: "Absender-Regeln",
+    alwaysFocused: "immer „Relevant“",
+    alwaysOther: "immer „Sonstige“",
     attachedToTask: "An die Aufgabe angehängt",
     orgChart: "Organigramm",
     noAttachments: "Keine Anhänge.",
@@ -1427,10 +1504,13 @@ function render() {
 }
 
 // ------------------------------------------------------------ MAIL
+// Focused Inbox: the inbox shows "Focused" or "Other" when it is turned on.
+let inboxView = "focused", otherUnread = 0;
+function splitInbox() { return !mbox && me && me.focusedInbox && curFolder && curFolder.role === "inbox"; }
 async function loadMessages(search) {
-  const q = search ? `?search=${encodeURIComponent(search)}&limit=100` : `?folder=${curFolder.id}&limit=100`;
+  const q = search ? `?search=${encodeURIComponent(search)}&limit=100` : `?folder=${curFolder.id}&limit=100` + (splitInbox() ? "&view=" + inboxView : "");
   const r = await api("GET", "/messages" + q);
-  messages = r.messages; renderMsgList();
+  messages = r.messages; otherUnread = r.otherUnread || 0; renderMsgList();
 }
 function renderMail() {
   selected.clear();
@@ -1461,6 +1541,8 @@ function renderSelectionBar() {
     <button class="iconbtn" id="selCat" title="${esc(t("categorize"))}">${icon("tag")}</button>
     <button class="iconbtn" id="selMove" title="${esc(t("moveTo"))}">${icon("folder")}</button>
     ${showArchive ? `<button class="iconbtn" id="selArchive" title="${esc(t("archive"))}">${icon("archive")}</button>` : ""}
+    <button class="iconbtn" id="selQuick" title="${esc(t("quickSteps"))}">${icon("threads")}</button>
+    ${splitInbox() ? `<button class="iconbtn" id="selFocused" title="${esc(t(inboxView === "focused" ? "moveToOther" : "moveToFocused"))}">${icon("inbox")}</button>` : ""}
     <button class="iconbtn danger" id="selDel" title="${esc(t("delete"))}">${icon("trash")}</button>`;
   const bulk = (action, extra) => api("POST", "/bulk", Object.assign({ ids: [...selected], action }, extra || {}));
   const after = (msg) => { selected.clear(); loadMessages(); refreshFolders(); if (msg) toast(msg); };
@@ -1469,6 +1551,8 @@ function renderSelectionBar() {
   $("#selUnread").onclick = guard(async () => { await bulk("unread"); after(); });
   $("#selFlag").onclick = guard(async () => { await bulk("flag"); after(); });
   $("#selDel").onclick = guard(async () => { await bulk("delete"); after(t("deleted")); });
+  $("#selQuick").onclick = (e) => quickStepMenu(e, [...selected]);
+  if ($("#selFocused")) $("#selFocused").onclick = (e) => { e.stopPropagation(); focusedMenu(e, [...selected]); };
   $("#selMove").onclick = (e) => openMoveMenu(e.target.closest("button"), async (fid) => { await bulk("move", { folder: fid }); after(); });
   if (showArchive) $("#selArchive").onclick = guard(async () => { await bulk("archive"); after(t("saved")); });
   $("#selCat").onclick = (e) => openCategoryApplyMenu(e.target.closest("button"), async (name) => { await bulk("categorize", { categories: [name] }); after(); });
@@ -1520,6 +1604,101 @@ async function actFlag(id, flagged) {
   await api("POST", "/flag", { id, flagged });
   const it = messages.find((x) => x.id === id); if (it) it.flags.flagged = flagged;
   renderMsgList();
+}
+// Move to the other half of the inbox, once or for every message from the sender.
+function focusedMenu(ev, ids) {
+  const toOther = inboxView === "focused";
+  const go = (always) => guard(async () => {
+    const r = await api("POST", "/focused/move", { ids, other: toOther, always });
+    ids.forEach((id) => { if (curMsg === id) { curMsg = null; clearReader(); } });
+    selected.clear(); loadMessages();
+    toast(t(toOther ? "movedToOther" : "movedToFocused") + (r.alsoMoved ? " " + t("alsoMovedN").replace("{n}", r.alsoMoved) : ""));
+  });
+  openMenu(ev, [
+    { ic: "inbox", label: t(toOther ? "moveToOtherOnce" : "moveToFocusedOnce"), fn: go(false) },
+    { ic: "inbox", label: t(toOther ? "moveToOtherAlways" : "moveToFocusedAlways"), fn: go(true) },
+  ]);
+}
+// Quick Steps: saved action lists, run on one or several messages.
+let quickSteps = null;
+async function loadQuickSteps(force) {
+  if (quickSteps && !force) return quickSteps;
+  try { quickSteps = (await api("GET", "/quick-steps")).steps || []; } catch (e) { quickSteps = []; }
+  return quickSteps;
+}
+async function runQuickStep(step, ids) {
+  const bulk = (action, extra) => api("POST", "/bulk", Object.assign({ ids, action }, extra || {}));
+  let compose = null, gone = false;
+  for (const a of step.actions) {
+    if (a.type === "markRead") await bulk("read");
+    else if (a.type === "markUnread") await bulk("unread");
+    else if (a.type === "flag") await bulk("flag");
+    else if (a.type === "unflag") await bulk("unflag");
+    else if (a.type === "categorize") await bulk("categorize", { categories: [a.category] });
+    else if (a.type === "move") { await bulk("move", { folder: a.folder }); gone = true; }
+    else if (a.type === "archive") { if (archiveFolder()) { await bulk("archive"); gone = true; } }
+    else if (a.type === "delete") { await bulk("delete"); gone = true; }
+    else compose = a;
+  }
+  if (gone) ids.forEach((id) => { if (curMsg === id) { curMsg = null; clearReader(); } });
+  selected.clear(); loadMessages(); refreshFolders();
+  toast(t("quickStepDone").replace("{s}", step.name));
+  if (compose && ids.length === 1) {
+    const m = await fetchFull(ids[0]);
+    if (compose.type === "forward") openCompose({ mode: "forward", msg: m, forwardTo: compose.to });
+    else openCompose({ mode: compose.type === "replyAll" ? "replyAll" : "reply", msg: m });
+  }
+}
+async function quickStepMenu(ev, ids) {
+  ev.stopPropagation();
+  const list = await loadQuickSteps();
+  const pos = { clientX: ev.clientX, clientY: ev.clientY };
+  // Opened after the click that asked for it has finished, so that click
+  // doesn't close it again.
+  setTimeout(() => openMenu(pos, list.map((q) => ({ ic: "check", label: q.name, fn: guard(() => runQuickStep(q, ids)) }))
+    .concat([{ ic: "settings", label: t("manageQuickSteps"), fn: () => manageQuickSteps() }])), 0);
+}
+const QS_TYPES = ["markRead", "markUnread", "flag", "unflag", "categorize", "move", "archive", "delete", "reply", "replyAll", "forward"];
+function manageQuickSteps() {
+  loadQuickSteps(true).then((list) => {
+    panel(t("quickSteps"), `<div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">${esc(t("quickStepsHint"))}</div>` +
+      (list.length ? list.map((q) => `<div class="taskrow"><div class="tt" style="flex:1">${esc(q.name)}<div style="font-size:11.5px;color:var(--muted)">${esc(q.actions.map(qsLabel).join(" → "))}</div></div><button class="btn" data-qe="${q.id}">${esc(t("editQuickStep"))}</button></div>`).join("") : `<div class="empty" style="height:auto;padding:20px">${esc(t("noQuickSteps"))}</div>`),
+      `<div style="flex:1"></div><button class="btn primary" id="qsNew">${icon("plus")}<span>${esc(t("newQuickStep"))}</span></button>`);
+    document.querySelectorAll("[data-qe]").forEach((b) => b.onclick = () => editQuickStep(list.find((q) => q.id === +b.dataset.qe)));
+    $("#qsNew").onclick = () => editQuickStep(null);
+  });
+}
+function qsLabel(a) {
+  if (a.type === "move") { const f = folders.find((x) => x.id === a.folder); return t("qs_move") + ": " + (f ? folderLabel(f) : "?"); }
+  if (a.type === "categorize") return t("qs_categorize") + ": " + a.category;
+  if (a.type === "forward" && a.to) return t("qs_forward") + ": " + a.to;
+  return t("qs_" + a.type);
+}
+function editQuickStep(q) {
+  let acts = q ? q.actions.map((a) => Object.assign({}, a)) : [{ type: "markRead" }];
+  panel(q ? q.name : t("newQuickStep"), `<div class="field"><label>${esc(t("planName"))}</label><input id="qsName" value="${esc(q ? q.name : "")}" placeholder="${esc(t("quickStepNamePh"))}"></div><label style="font-size:12.5px;color:var(--muted)">${esc(t("actions"))}</label><div id="qsActs"></div><button class="btn" id="qsAdd" style="margin-top:6px">${icon("plus")}<span>${esc(t("addAction"))}</span></button>`,
+    `${q ? `<button class="btn danger" id="qsDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="qsSave">${esc(t("save"))}</button>`);
+  const mailF = mailFolders();
+  const draw = () => {
+    $("#qsActs").innerHTML = acts.map((a, i) => `<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><select data-qt="${i}" style="flex:1">${QS_TYPES.map((k) => `<option value="${k}" ${a.type === k ? "selected" : ""}>${esc(t("qs_" + k))}</option>`).join("")}</select>` +
+      (a.type === "move" ? `<select data-qf="${i}" style="flex:1">${mailF.map((f) => `<option value="${f.id}" ${a.folder === f.id ? "selected" : ""}>${esc(folderLabel(f))}</option>`).join("")}</select>` : "") +
+      (a.type === "categorize" ? `<select data-qc="${i}" style="flex:1">${categories.map((c) => `<option ${a.category === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : "") +
+      (a.type === "forward" ? `<input data-qto="${i}" style="flex:1" placeholder="${esc(t("forwardToPh"))}" value="${esc(a.to || "")}">` : "") +
+      `<button class="iconbtn" data-qrm="${i}">✕</button></div>`).join("");
+    document.querySelectorAll("[data-qt]").forEach((x) => x.onchange = () => { const i = +x.dataset.qt; acts[i] = { type: x.value }; if (x.value === "move") acts[i].folder = mailF[0] && mailF[0].id; if (x.value === "categorize") acts[i].category = categories[0] ? categories[0].name : ""; if (x.value === "forward") acts[i].to = ""; draw(); });
+    document.querySelectorAll("[data-qf]").forEach((x) => x.onchange = () => { acts[+x.dataset.qf].folder = +x.value; });
+    document.querySelectorAll("[data-qc]").forEach((x) => x.onchange = () => { acts[+x.dataset.qc].category = x.value; });
+    document.querySelectorAll("[data-qto]").forEach((x) => x.oninput = () => { acts[+x.dataset.qto].to = x.value.trim(); });
+    document.querySelectorAll("[data-qrm]").forEach((x) => x.onclick = () => { acts.splice(+x.dataset.qrm, 1); draw(); });
+  };
+  draw();
+  $("#qsAdd").onclick = () => { acts.push({ type: "flag" }); draw(); };
+  $("#qsSave").onclick = guard(async () => {
+    if (acts.some((a) => a.type === "categorize" && !a.category)) { toast(t("noCategories"), true); return; }
+    await api("POST", "/quick-step", { id: q ? q.id : undefined, name: $("#qsName").value, actions: acts });
+    await loadQuickSteps(true); manageQuickSteps(); toast(t("saved"));
+  });
+  if ($("#qsDel")) $("#qsDel").onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("POST", "/quick-step/delete", { id: q.id }); await loadQuickSteps(true); manageQuickSteps(); });
 }
 async function actRead(id, read) {
   await api("POST", "/flag", { id, read });
@@ -1597,6 +1776,7 @@ function openMsgContext(ev, id) {
     (it.from && it.from.email) ? { ic: "clock", label: t("sweep"), fn: () => openSweep(it.from.email, it.from.name) } : null,
     (archiveFolder() && !inArchive()) ? { ic: "archive", label: t("archive"), fn: () => actArchive(id) } : null,
     { ic: "folder", label: t("moveTo"), fn: () => openMoveMenu(anchor, async (fid) => { await api("POST", "/move", { id, folder: fid }); afterMsgGone(id); }) },
+    { ic: "threads", label: t("quickSteps"), fn: () => quickStepMenu({ stopPropagation() {}, clientX: anchor.getBoundingClientRect().left + 40, clientY: anchor.getBoundingClientRect().top + 20, target: anchor }, [id]) },
     { sep: true },
     { ic: "trash", label: t("delete"), danger: true, fn: () => actDelete(id) },
   ].filter(Boolean);
@@ -1803,12 +1983,14 @@ function renderFilterBar() {
   const vis = visibleMessages();
   const allSel = vis.length > 0 && vis.every((m) => selected.has(m.id));
   const chip = (key, label) => `<button class="fchip ${msgFilter === key ? "on" : ""}" data-f="${key}">${label}</button>`;
-  bar.innerHTML =
+  const split = splitInbox() ? `<div class="splittabs">${[["focused", t("focused")], ["other", t("other")]].map(([k, l]) => `<button class="${inboxView === k ? "on" : ""}" data-iv="${k}">${esc(l)}${k === "other" && otherUnread ? ` <span class="ct">${otherUnread}</span>` : ""}</button>`).join("")}</div>` : "";
+  bar.innerHTML = split +
     `<label class="selall" title="${esc(t("selectAll"))}"><input type="checkbox" id="selAll" ${allSel ? "checked" : ""}></label>` +
     chip("all", esc(t("filterAll"))) + chip("unread", esc(t("filterUnread"))) + chip("flagged", "⚑") + chip("attach", "📎") +
     (catFilter ? `<span class="cchip" style="background:${catColor(catFilter)}">${esc(catFilter)}<span class="cchip-rm" id="catClear">×</span></span>` : "") +
     `<div style="flex:1"></div><span style="color:var(--muted);font-size:12px">${vis.length}</span>`;
   bar.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { msgFilter = b.dataset.f; renderMsgList(); });
+  bar.querySelectorAll("[data-iv]").forEach((b) => b.onclick = () => { if (inboxView === b.dataset.iv) return; inboxView = b.dataset.iv; curMsg = null; clearReader(); guard(loadMessages)(); });
   $("#selAll").onclick = (e) => { if (e.target.checked) vis.forEach((m) => selected.add(m.id)); else vis.forEach((m) => selected.delete(m.id)); renderMsgList(); renderSelectionBar(); };
   if (catFilter) $("#catClear").onclick = () => { catFilter = null; renderMsgList(); };
 }
@@ -1933,6 +2115,8 @@ async function openMessage(id) {
       <button class="btn" data-a="unread">${icon("mail")}<span>${esc(t("markUnread"))}</span></button>
       <button class="btn" data-a="flag">${icon("flag")}<span>${esc(m.flags && m.flags.flagged ? t("unflag") : t("flag"))}</span></button>
       <button class="btn" data-a="task">${icon("check")}<span>${esc(t("makeTask"))}</span></button>
+      <button class="btn" data-a="quick">${icon("threads")}<span>${esc(t("quickSteps"))}</span></button>
+      ${splitInbox() ? `<button class="btn" data-a="focused">${icon("inbox")}<span>${esc(t(inboxView === "focused" ? "moveToOther" : "moveToFocused"))}</span></button>` : ""}
       <button class="btn" data-a="print">${icon("print")}<span>${esc(t("print"))}</span></button>
     </div>
     <div class="bodywrap">${bodyHtml}</div>
@@ -1962,6 +2146,8 @@ async function openMessage(id) {
   if (act("archive")) act("archive").onclick = guard(() => actArchive(id));
   act("move").onclick = (e) => openMoveMenu(e.target.closest("button"), async (fid) => { await api("POST", "/move", { id, folder: fid }); afterMsgGone(id); toast(t("saved")); });
   act("delete").onclick = guard(() => actDelete(id));
+  act("quick").onclick = (e) => quickStepMenu(e, [id]);
+  if (act("focused")) act("focused").onclick = (e) => { e.stopPropagation(); focusedMenu(e, [id]); };
   act("unread").onclick = guard(() => actRead(id, false));
   act("flag").onclick = guard(() => actFlag(id, !(m.flags && m.flags.flagged)));
   act("task").onclick = () => mailToTask(id, m);
@@ -2026,6 +2212,7 @@ function openCompose(opt) {
     subject = (/^(re|aw):/i.test(opt.msg.subject) ? "" : t("re") + ": ") + opt.msg.subject;
     text = `\n\n${t("on")} ${fmtDate(opt.msg.date)} ${personStr(opt.msg.from)} ${t("wrote")}\n> ` + (opt.msg.text || "").split("\n").join("\n> ");
   } else if (opt.mode === "forward" && opt.msg) {
+    to = opt.forwardTo || "";
     subject = (/^(fwd|wg):/i.test(opt.msg.subject) ? "" : t("fwd") + ": ") + opt.msg.subject;
     text = `\n\n--- ${personStr(opt.msg.from)}, ${fmtDate(opt.msg.date)} ---\n` + (opt.msg.text || "");
   } else if (opt.mode === "draft" && opt.msg) {
@@ -3417,6 +3604,9 @@ async function openSettings() {
      <div class="field"><label>${esc(t("signature"))}</label><textarea id="stSig" style="min-height:90px">${esc(s.signature || "")}</textarea></div>
      <h3 style="margin:22px 0 10px">${esc(t("storage"))}</h3>
      <div id="stStorage" class="dm">…</div>
+     ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">${esc(t("focused"))} / ${esc(t("other"))}</h3>
+     <div class="field"><label><input type="checkbox" id="stFocused" ${s.focusedInbox ? "checked" : ""}> ${esc(t("focusedInboxOpt"))}</label></div>
+     <div style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px">${esc(t("focusedInboxHint"))}</div><div id="stSenders"></div>` : ""}
      <h3 style="margin:22px 0 10px">${esc(t("outOfOffice"))}</h3>
      <div class="field"><label><input type="checkbox" id="stOof" ${oof.state === "Enabled" ? "checked" : ""}> ${esc(t("oofOn"))}</label></div>
      <div class="field"><label>${esc(t("internalReply"))}</label><textarea id="stOofInt" style="min-height:70px">${esc(oof.internalReply || "")}</textarea></div>
@@ -3438,6 +3628,13 @@ async function openSettings() {
   api("GET", "/profile").then((p) => pfFields.forEach(([id, k]) => { $("#" + id).value = p[k] || ""; })).catch(() => {});
   attachAutocomplete($("#stPfMgr"));
   drawStorage();
+  const drawSenders = guard(async () => {
+    if (!$("#stSenders")) return;
+    const r = await api("GET", "/focused/senders");
+    $("#stSenders").innerHTML = r.senders.length ? `<div class="clabel" style="padding:4px 0">${esc(t("senderRules"))}</div>` + r.senders.map((x) => `<div style="display:flex;gap:8px;align-items:center;font-size:13px;padding:2px 0"><span style="flex:1">${esc(x.sender)} <span class="dm">· ${esc(t(x.focused ? "alwaysFocused" : "alwaysOther"))}</span></span><button class="iconbtn" data-srm="${esc(x.sender)}" title="${esc(t("delete"))}">✕</button></div>`).join("") : "";
+    $("#stSenders").querySelectorAll("[data-srm]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/focused/sender", { sender: b.dataset.srm, focused: null }); drawSenders(); }));
+  });
+  drawSenders();
   $("#stSave").onclick = guard(async () => {
     const pf = {}; pfFields.forEach(([id, k]) => { pf[k] = $("#" + id).value.replace(/,\s*$/, ""); });
     await api("POST", "/profile", pf);
@@ -3446,8 +3643,9 @@ async function openSettings() {
       name: $("#stName").value, signature: $("#stSig").value,
       oof: { state: $("#stOof").checked ? "Enabled" : "Disabled", internalReply: $("#stOofInt").value, externalReply: $("#stOofExt").value, externalAudience: "All" },
       nextcloud: $("#stNc") ? $("#stNc").checked : undefined,
+      focusedInbox: $("#stFocused") ? $("#stFocused").checked : undefined,
     });
-    me = await api("GET", "/me"); renderAcct();
+    me = await api("GET", "/me"); renderAcct(); if (view === "mail" && !mbox) { mailMe = me; renderMail(); }
     closePanel(); toast(t("saved"));
   });
   draw2fa(); drawAppPasswords();
