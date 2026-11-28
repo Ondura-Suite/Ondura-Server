@@ -43,6 +43,8 @@ pub struct StorageUsage {
     /// Bytes kept as older versions of files (not counted against the quota).
     pub versions: i64,
     pub largest: Vec<LargeFile>,
+    /// Bytes of pictures in notes and documents (not counted against the quota).
+    pub images: i64,
     /// The account's quota in bytes; `0` means unlimited. It applies to mail
     /// and to the personal drive separately.
     pub quota: i64,
@@ -89,7 +91,9 @@ impl Store {
             let st = db.prepare("SELECT id, name, size, trashed FROM drive_items WHERE drive_id = ?1 AND kind = 'file' ORDER BY size DESC, id LIMIT 10")?;
             largest = st.query_map([drive], |r| Ok(LargeFile { id: r.get(0)?, name: r.get(1)?, size: r.get(2)?, trashed: r.get::<_, i64>(3)? != 0 }))?;
         }
-        Ok(StorageUsage { mail, folders, files, files_trash, versions, largest, quota })
+        drop(db);
+        let images = self.images_size(user_id)?;
+        Ok(StorageUsage { mail, folders, files, files_trash, versions, largest, images, quota })
     }
 
     /// The id of an account's personal drive, if it has one yet.

@@ -87,11 +87,12 @@ a { color: var(--tint); }
 #login p.sub { color: var(--muted); margin: 0 0 22px; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
 .field label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border);
   background: var(--surface-solid); outline: none; border-bottom: 2px solid transparent;
 }
-.field input:focus, .field select:focus { border-bottom-color: var(--tint); }
+.field input:focus, .field select:focus, .field textarea:focus { border-bottom-color: var(--tint); }
+.field textarea { height: auto; padding: 8px 10px; font: inherit; color: inherit; resize: vertical; }
 .check { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
 .error { color: var(--danger); min-height: 20px; margin: 2px 0 8px; font-size: 13px; }
 
@@ -294,6 +295,12 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    except: "außer",
+    actDisclaimer: "Hinweistext anhängen",
+    ruleExcept: "Außer wenn",
+    ruleExceptHint: "Trifft eine dieser Angaben zu, wird die Regel nicht angewendet.",
+    actDisclaimerLabel: "Hinweistext anhängen (z. B. Disclaimer)",
+    actDisclaimerPh: "Diese Nachricht ist vertraulich …",
     ruleName: "Name",
     rules: "Regeln",
     rulesLead: "Regeln für den Nachrichtenfluss der ganzen Organisation. Sie laufen der Reihe nach auf jeder angenommenen Nachricht – eingehend von anderen Servern und gesendet von euren Konten.",
@@ -407,6 +414,12 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    except: "except",
+    actDisclaimer: "append notice",
+    ruleExcept: "Except if",
+    ruleExceptHint: "If any of these match, the rule is not applied.",
+    actDisclaimerLabel: "Append a notice (e.g. disclaimer)",
+    actDisclaimerPh: "This message is confidential …",
     ruleName: "Name",
     rules: "Rules",
     rulesLead: "Mail flow rules for the whole organization. They run in order on every accepted message – coming in from other servers and sent by your accounts.",
@@ -932,6 +945,8 @@ function ruleSummary(r) {
   if (c.subjectWords.length) w.push(t("condSubject") + " " + c.subjectWords.join(", "));
   if (c.hasAttachment) w.push(t("condAttachment"));
   if (c.largerThanKb) w.push(t("condLarger").replace("{n}", c.largerThanKb));
+  const ex = (c.exceptSenders || []).concat(c.exceptRecipients || [], c.exceptSubjectWords || []);
+  if (ex.length) w.push(t("except") + " " + ex.join(", "));
   const d = [];
   if (a.reject) d.push(t("actReject"));
   if (a.redirectTo.length) d.push(t("actRedirect") + " " + a.redirectTo.join(", "));
@@ -939,6 +954,7 @@ function ruleSummary(r) {
   if (a.subjectPrefix) d.push(t("actPrefix") + " " + a.subjectPrefix);
   if (a.headerName) d.push(a.headerName + ": " + a.headerValue);
   if (a.junk) d.push(t("actJunk"));
+  if (a.disclaimer) d.push(t("actDisclaimer"));
   return (w.length ? w.join(" · ") : t("condAll")) + " → " + d.join(" · ");
 }
 async function pageRules() {
@@ -959,8 +975,8 @@ async function pageRules() {
   document.querySelectorAll("[data-down]").forEach((b) => b.onclick = move(+b.dataset.down, 1));
 }
 function editRule(r) {
-  const c = r ? r.conditions : { direction: "any", senders: [], recipients: [], toOutside: false, subjectWords: [], hasAttachment: false, largerThanKb: 0 };
-  const a = r ? r.actions : { reject: "", redirectTo: [], bcc: [], subjectPrefix: "", headerName: "", headerValue: "", junk: false };
+  const c = r ? r.conditions : { direction: "any", senders: [], recipients: [], toOutside: false, subjectWords: [], hasAttachment: false, largerThanKb: 0, exceptSenders: [], exceptRecipients: [], exceptSubjectWords: [] };
+  const a = r ? r.actions : { reject: "", redirectTo: [], bcc: [], subjectPrefix: "", headerName: "", headerValue: "", junk: false, disclaimer: "" };
   const f = (id, label, v, ph) => '<div class="field"><label>' + esc(t(label)) + '</label><input id="' + id + '" value="' + esc(v || "") + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + "></div>";
   const chk = (id, label, on) => '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + ">" + esc(t(label)) + "</label>";
   const body = openPanel(r ? r.name : t("newRule"), t("rulesLead"), null,
@@ -972,16 +988,20 @@ function editRule(r) {
     f("rSubj", "condSubjectLabel", c.subjectWords.join(", "), "Rechnung, Angebot") +
     '<div class="field"><label>' + esc(t("condLargerLabel")) + '</label><input id="rSize" type="number" min="0" value="' + (c.largerThanKb || "") + '"></div>' +
     chk("rOutside", "condToOutside", c.toOutside) + chk("rAtt", "condAttachment", c.hasAttachment) + "</div>" +
+    '<div class="section"><h3>' + esc(t("ruleExcept")) + '</h3><p class="muted">' + esc(t("ruleExceptHint")) + "</p>" +
+    f("rxFrom", "condFromLabel", (c.exceptSenders || []).join(", ")) + f("rxTo", "condToLabel", (c.exceptRecipients || []).join(", ")) + f("rxSubj", "condSubjectLabel", (c.exceptSubjectWords || []).join(", ")) + "</div>" +
     '<div class="section"><h3>' + esc(t("ruleThen")) + "</h3>" +
     f("rPrefix", "actPrefixLabel", a.subjectPrefix, "[EXTERN]") + f("rBcc", "actBccLabel", a.bcc.join(", ")) + f("rRedirect", "actRedirectLabel", a.redirectTo.join(", ")) +
     '<div class="row" style="gap:8px">' + f("rHName", "actHeaderName", a.headerName, "X-Org-Policy") + f("rHVal", "actHeaderValue", a.headerValue) + "</div>" +
+    '<div class="field"><label>' + esc(t("actDisclaimerLabel")) + '</label><textarea id="rDisc" rows="3" style="width:100%" placeholder="' + esc(t("actDisclaimerPh")) + '">' + esc(a.disclaimer || "") + "</textarea></div>" +
     f("rReject", "actRejectLabel", a.reject, t("actRejectPh")) + chk("rJunk", "actJunkLabel", a.junk) + "</div>" +
     '<div class="section">' + chk("rStop", "stopLabel", r && r.stop) + chk("rEnabled", "ruleEnabled", r ? r.enabled : true) + "</div>";
   $("#ruleSave").onclick = guard(async () => {
     const payload = {
       name: $("#rName").value, enabled: $("#rEnabled").checked, stop: $("#rStop").checked,
-      conditions: { direction: $("#rDir").value, senders: splitList($("#rFrom").value), recipients: splitList($("#rTo").value), subjectWords: splitList($("#rSubj").value), toOutside: $("#rOutside").checked, hasAttachment: $("#rAtt").checked, largerThanKb: Math.max(0, Math.round(+$("#rSize").value || 0)) },
-      actions: { subjectPrefix: $("#rPrefix").value, bcc: splitList($("#rBcc").value), redirectTo: splitList($("#rRedirect").value), headerName: $("#rHName").value, headerValue: $("#rHVal").value, reject: $("#rReject").value, junk: $("#rJunk").checked },
+      conditions: { direction: $("#rDir").value, senders: splitList($("#rFrom").value), recipients: splitList($("#rTo").value), subjectWords: splitList($("#rSubj").value), toOutside: $("#rOutside").checked, hasAttachment: $("#rAtt").checked, largerThanKb: Math.max(0, Math.round(+$("#rSize").value || 0)),
+        exceptSenders: splitList($("#rxFrom").value), exceptRecipients: splitList($("#rxTo").value), exceptSubjectWords: splitList($("#rxSubj").value) },
+      actions: { subjectPrefix: $("#rPrefix").value, bcc: splitList($("#rBcc").value), redirectTo: splitList($("#rRedirect").value), headerName: $("#rHName").value, headerValue: $("#rHVal").value, reject: $("#rReject").value, junk: $("#rJunk").checked, disclaimer: $("#rDisc").value },
     };
     if (r) await api("PUT", "/transport-rules/" + r.id, payload); else await api("POST", "/transport-rules", payload);
     closePanel(); toast(t("saved")); pageRules();

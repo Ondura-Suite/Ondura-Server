@@ -254,7 +254,14 @@ are saved as you type. Notes can be filed in **notebooks** (chips above the
 list filter by notebook) and pinned to the top. A note is written in the same
 Markdown dialect as documents and can be shown formatted (**Preview**). **Share
 as a document** turns a note into a collaborative document in Files, where it
-can be shared and edited together (the note is removed). Endpoint for that:
+can be shared and edited together (the note is removed). Pictures are pasted,
+dropped or added with the picture button; they are stored on the server and
+written into the note as `![name](/mail/api/image/<token>)`, which the preview
+shows. Documents take pictures the same way (toolbar button, paste or drop).
+Only pictures stored on this server are shown (PNG, JPEG, GIF, WebP, up to
+5 MB each, 1000 per account); they are visible to signed-in accounts that know
+the address, not to guests on share links. Endpoints: `POST /mail/api/image`
+(the picture as the request body; returns `url`), `GET /mail/api/image/<token>`. Endpoint for that:
 `POST /mail/api/note/to-document` (`{ "id" }`).
 
 **Tasks** — a task has a due
