@@ -121,9 +121,10 @@ ONDURA_LOG=debug cargo run -- -c dev.toml serve
 
 ## Continuous integration
 
+Builds run only on GitHub Actions.
+
 - **GitHub Actions** (`.github/workflows/build.yml`): clippy, tests and the third-party notices check on every push; Debian packages and tarballs for x86_64 and ARM64 (built on Ubuntu 22.04 for a low glibc requirement). Tags `v*` publish a GitHub release.
 - **Release** (`.github/workflows/release.yml`): *Actions › Release › Run workflow* with the version (`X.Y.Z`, empty = next patch version) sets the version, commits, tags and starts the build.
-- **Jenkins** (`Jenkinsfile`, builds.mirranet.de): the same checks plus `.deb` and tarball as build artifacts. Agent needs Rust ≥ 1.90, `build-essential`, `python3` and `cargo install --locked cargo-deb`; for the optional ARM64 build also `gcc-aarch64-linux-gnu` and `rustup target add aarch64-unknown-linux-gnu`.
 
 After dependency changes, regenerate the license file:
 
