@@ -337,6 +337,22 @@ Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
 
 Sessions last eight hours. Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
 
+### Transport rules
+
+*Mail flow → Rules* holds rules for the whole organization. They run in order on every message the server accepts: mail coming in from other servers (*incoming*) and mail sent by the organization's accounts — from Outlook, phones, the web app or any SMTP client, also to other mailboxes on the server (*sent*). A rule applies when all of its filled-in conditions match:
+
+| Condition | Matches when |
+| --- | --- |
+| Direction | incoming, sent, or both |
+| Sender | the From address is one of the listed addresses or ends in a listed `@domain` |
+| Recipient | any recipient is listed (address or `@domain`) |
+| Recipient outside | at least one recipient is outside the organization's domains |
+| Subject | the subject contains one of the words (case-insensitive) |
+| Attachment | the message has an attachment |
+| Size | the message is larger than the given number of KB |
+
+Actions: put a text in front of the subject (once), send a copy (Bcc) to addresses, redirect the message to addresses instead of its recipients, add a header (`X-…`; address, subject, date and authentication headers can't be set), deliver incoming mail to the junk folder, or reject the message with a reason (sent mail is refused with that reason; incoming mail gets `550 5.7.1`). *Don't apply further rules* ends the run after a matching rule. Rules can be switched off, reordered and tried out with *Test rules*, which shows which rules a message with a given sender, recipients and subject would hit, without sending anything. Copies and redirects to outside addresses go through the delivery queue. Creating, changing, switching and deleting rules is recorded in the audit log (`transport-rule.*`).
+
 ### Audit log
 
 The *Audit log* page records who did what and when:
@@ -345,7 +361,7 @@ The *Audit log* page records who did what and when:
 | --- | --- |
 | `admin.login`, `webmail.login` | Sign-ins to the Admin Center and the web app (with the address they came from). |
 | `login.failed`, `login.locked` | Wrong passwords and sign-ins refused because of too many failures (the typed address, which app, and the address they came from). |
-| `mailbox.*`, `alias.*`, `domain.*`, `permission.*`, `device.*`, `settings.change`, … | Changes made in the Admin Center. |
+| `mailbox.*`, `alias.*`, `domain.*`, `permission.*`, `device.*`, `transport-rule.*`, `settings.change`, … | Changes made in the Admin Center. |
 | `2fa.*`, `app-password.*` | Two-step sign-in turned on or off, app passwords created. |
 | `share.*` | Share links created and revoked, library members, folder permissions, calendars and documents shared. |
 | `delegate.send`, `delegate.delete`, `delegate.move`, `delegate.empty`, `delegate.sweep` | Sending, deleting and moving in a mailbox opened with full access, recorded under the person who did it, with the mailbox in the details. |

@@ -288,7 +288,10 @@ viewers; the assignees and the task's creator get a notice, and authors and
 library owners delete comments. The card shows how many attachments and
 comments a task has. New tasks are typed straight into a bucket; tasks are dragged within and
 between buckets; the circle on a card completes it. Completed tasks are listed
-at the end of their bucket. **Only mine** narrows the board to your tasks. The
+at the end of their bucket. **Only mine** narrows the board to your tasks. **Charts** shows the plan's tasks by status
+(not started, in progress, late, completed), per bucket, per person and by
+priority. Plan tasks assigned to you that are due today or overdue also appear
+in **My Day** under *From plans*, where they can be completed or opened. The
 plan overview shows each plan's open and late tasks and everything assigned to
 you; a person gets a notice when assigned. A plan has its own address
 (`/tasks#plan=<id>`). Endpoints: `GET /mail/api/plans`, `GET

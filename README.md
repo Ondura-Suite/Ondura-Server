@@ -73,7 +73,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 **Administration**
 
-- **Admin Center** in the browser: mailboxes, aliases, permissions, domains with the DNS records to enter, DKIM keys, the delivery queue, mobile devices and a searchable audit log (sign-ins and failed sign-ins, admin changes, sharing, work in other mailboxes; CSV export, retention) – in German and English, light and dark
+- **Admin Center** in the browser: mailboxes, aliases, permissions, domains with the DNS records to enter, DKIM keys, organization-wide mail flow rules (subject tags, copies, redirects, rejecting), the delivery queue, mobile devices and a searchable audit log (sign-ins and failed sign-ins, admin changes, sharing, work in other mailboxes; CSV export, retention) – in German and English, light and dark
 - Command line for scripts and quick changes
 - TLS certificates (e.g. Let's Encrypt) are picked up automatically after renewal
 

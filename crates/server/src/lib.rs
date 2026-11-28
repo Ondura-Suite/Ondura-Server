@@ -40,6 +40,7 @@ pub mod smtp;
 pub mod store;
 pub mod tls;
 pub mod totp;
+pub mod transport;
 pub mod tzinfo;
 pub mod usage;
 pub mod webmail;
