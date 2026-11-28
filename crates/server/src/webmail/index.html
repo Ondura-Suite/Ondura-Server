@@ -273,6 +273,17 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .plabels.big button { border: 1px solid var(--c); color: var(--text); background: transparent; border-radius: 6px; padding: 3px 10px; min-width: 40px; min-height: 24px; cursor: pointer; font: inherit; font-size: 12px; }
 .plabels.big button.on { background: var(--c); color: #fff; }
 .pdone { font-size: 12px; padding: 6px 2px; }
+.schedwrap { display: flex; gap: 12px; padding: 4px 16px 16px; align-items: flex-start; }
+.schedmain { flex: 1; min-width: 0; } .schedside { width: 220px; flex: none; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: rgba(127,127,127,.04); }
+.schedhead { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.schedgrid { display: grid; grid-template-columns: repeat(7, 1fr); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-solid); }
+.sdh { font-size: 11.5px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); text-transform: capitalize; }
+.sday { min-height: 96px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 4px; } .sday:nth-child(7n+7) { border-right: 0; }
+.sday.out { background: rgba(127,127,127,.05); } .sday.out .sn { opacity: .45; } .sday.over { outline: 2px dashed var(--tint); outline-offset: -3px; }
+.sday .sn { font-size: 12px; text-align: right; padding: 0 4px 2px; } .sday.today .sn { color: var(--tint); font-weight: 700; }
+.schip { font-size: 12px; padding: 3px 6px; border-radius: 6px; background: var(--tint-soft); margin-bottom: 3px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 5px; align-items: center; }
+.schip.late { background: color-mix(in srgb, var(--danger) 14%, transparent); } .schip.done { text-decoration: line-through; opacity: .6; }
+.schedside .schip { margin-bottom: 5px; } .sdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .pcharts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; padding: 4px 16px 16px; }
 .pchart { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: rgba(127,127,127,.04); } .pchart h4 { margin: 0 0 12px; font-size: 13.5px; }
 .pchart .lg { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; } .pchart .lg span { width: 10px; height: 10px; border-radius: 3px; } .pchart .lg b { margin-left: auto; padding-left: 14px; }
@@ -539,6 +550,9 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    schedule: "Schedule",
+    unscheduled: "Without due date",
+    allScheduled: "Every open task has a due date.",
     pictures: "Pictures in notes and documents",
     picture: "Picture",
     addPicture: "Add picture",
@@ -738,6 +752,9 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    schedule: "Zeitplan",
+    unscheduled: "Ohne Fälligkeit",
+    allScheduled: "Alle offenen Aufgaben haben ein Fälligkeitsdatum.",
     pictures: "Bilder in Notizen und Dokumenten",
     picture: "Bild",
     addPicture: "Bild einfügen",
@@ -3351,7 +3368,7 @@ async function renderPlan(id) {
   const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
   box.innerHTML = `<div class="planhead"><button class="iconbtn" id="plBack" title="${esc(t("plans"))}"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:600">${esc(b.plan.name)}</div><div class="dm" style="font-size:12px">${esc(b.library)} · ${esc(t("membersN").replace("{n}", b.members.length))}</div></div>
-      <div class="segs" id="plView"><button class="${planState.view !== "charts" ? "on" : ""}" data-pv="board">${esc(t("board"))}</button><button class="${planState.view === "charts" ? "on" : ""}" data-pv="charts">${esc(t("charts"))}</button></div>
+      <div class="segs" id="plView">${[["board", "board"], ["schedule", "schedule"], ["charts", "charts"]].map(([k, l]) => `<button class="${(planState.view || "board") === k ? "on" : ""}" data-pv="${k}">${esc(t(l))}</button>`).join("")}</div>
       <label class="dm" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="plMine" ${planState.mine ? "checked" : ""}>${esc(t("onlyMine"))}</label>
       ${b.canWrite ? `<button class="iconbtn" id="plMenu" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>
     <div class="pboard">${b.buckets.map((k) => {
@@ -3364,6 +3381,7 @@ async function renderPlan(id) {
   const reload = () => renderPlan(id);
   document.querySelectorAll("#plView [data-pv]").forEach((x) => x.onclick = () => { planState.view = x.dataset.pv; reload(); });
   if (planState.view === "charts") $(".pboard").outerHTML = planCharts(b, cards);
+  if (planState.view === "schedule") { $(".pboard").outerHTML = `<div id="plSched"></div>`; planSchedule(b, cards, reload); }
   $("#plBack").onclick = () => { planOpen = null; renderPlans(); };
   $("#plMine").onchange = () => { planState.mine = $("#plMine").checked; reload(); };
   if ($("#plMenu")) $("#plMenu").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [
@@ -3413,6 +3431,47 @@ async function renderPlan(id) {
         if (index < 0) index = others.length;
         await api("POST", "/plan/card/move", { id: drag.card, bucket, index });
       }
+      drag = null; reload();
+    });
+  });
+}
+// Plan schedule: the cards on a month grid by due date; cards without a due
+// date are listed beside it and can be dragged onto a day.
+function planSchedule(b, cards, reload) {
+  const box = $("#plSched");
+  const ref = planState.month ? new Date(planState.month) : new Date();
+  ref.setDate(1); ref.setHours(0, 0, 0, 0);
+  const first = new Date(ref); const wd = (first.getDay() + 6) % 7; first.setDate(first.getDate() - wd);
+  const days = []; for (let i = 0; i < 42; i++) { const d = new Date(first); d.setDate(first.getDate() + i); days.push(d); }
+  const key = (d) => localDay(d);
+  const byDay = {};
+  cards.filter((c) => c.due).forEach((c) => { (byDay[key(new Date(c.due * 1000))] = byDay[key(new Date(c.due * 1000))] || []).push(c); });
+  const today = key(new Date());
+  const now = Date.now() / 1000;
+  const chip = (c) => `<div class="schip ${c.progress === 100 ? "done" : c.due && c.due < now ? "late" : ""}" data-card="${c.id}" draggable="${b.canWrite}" title="${esc(c.title)}">${c.labels.length ? `<span class="sdot" style="background:${PLAN_COLORS[c.labels[0]]}"></span>` : ""}${esc(c.title)}</div>`;
+  const unscheduled = cards.filter((c) => !c.due && c.progress < 100);
+  const wdNames = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(lang, { weekday: "short" }));
+  box.innerHTML = `<div class="schedwrap"><div class="schedmain">
+      <div class="schedhead"><button class="iconbtn" id="smPrev">‹</button><b style="min-width:160px;text-align:center">${esc(ref.toLocaleDateString(lang, { month: "long", year: "numeric" }))}</b><button class="iconbtn" id="smNext">›</button><button class="btn" id="smToday">${esc(t("today"))}</button></div>
+      <div class="schedgrid">${wdNames.map((n) => `<div class="sdh">${esc(n)}</div>`).join("")}${days.map((d) => `<div class="sday ${d.getMonth() !== ref.getMonth() ? "out" : ""} ${key(d) === today ? "today" : ""}" data-day="${key(d)}"><div class="sn">${d.getDate()}</div>${(byDay[key(d)] || []).map(chip).join("")}</div>`).join("")}</div></div>
+    <div class="schedside"><div class="clabel" style="padding:4px 0 8px">${esc(t("unscheduled"))} <span class="dm">${unscheduled.length}</span></div>${unscheduled.map(chip).join("") || `<div class="dm" style="font-size:12.5px">${esc(t("allScheduled"))}</div>`}</div></div>`;
+  const shift = (n) => { const d = new Date(ref); d.setMonth(d.getMonth() + n); planState.month = d.getTime(); reload(); };
+  $("#smPrev").onclick = () => shift(-1);
+  $("#smNext").onclick = () => shift(1);
+  $("#smToday").onclick = () => { planState.month = null; reload(); };
+  box.querySelectorAll("[data-card]").forEach((el) => el.onclick = () => openCard(b, b.cards.find((c) => c.id === +el.dataset.card), reload));
+  if (!b.canWrite) return;
+  let drag = null;
+  box.querySelectorAll(".schip[draggable=true]").forEach((el) => { el.ondragstart = (e) => { drag = +el.dataset.card; e.dataTransfer.setData("text/plain", el.dataset.card); }; });
+  box.querySelectorAll("[data-day]").forEach((cell) => {
+    cell.ondragover = (e) => { e.preventDefault(); cell.classList.add("over"); };
+    cell.ondragleave = () => cell.classList.remove("over");
+    cell.ondrop = guard(async (e) => {
+      e.preventDefault(); cell.classList.remove("over");
+      const c = b.cards.find((x) => x.id === (drag || +e.dataTransfer.getData("text/plain"))); if (!c) return;
+      const [y, m, d] = cell.dataset.day.split("-").map(Number);
+      // Due dates are the local day (noon keeps the date in every time zone).
+      await api("POST", "/plan/card", { card: Object.assign({}, c, { due: Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000) }) });
       drag = null; reload();
     });
   });
