@@ -301,6 +301,25 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .splittabs { display: flex; gap: 18px; flex: 0 0 100%; margin-bottom: 2px; } .splittabs button { white-space: nowrap; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 4px 0; cursor: pointer; border-bottom: 2px solid transparent; }
 .splittabs button.on { color: var(--text); font-weight: 600; border-color: var(--tint); } .splittabs .ct { font-size: 11px; color: var(--tint); }
 .md img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); margin: 6px 0; display: block; }
+#viewer { position: fixed; inset: 0; z-index: 90; background: rgba(8, 10, 18, .92); display: flex; flex-direction: column; color: #e8eaf2; }
+#viewer .vbar { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,.08); }
+#viewer .vbar .btn { background: rgba(255,255,255,.08); color: #fff; border-color: transparent; text-decoration: none; } #viewer .iconbtn { color: #fff; }
+#viewer .vname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50vw; }
+#viewer .vbody { flex: 1; min-height: 0; display: grid; place-items: center; padding: 16px 64px; overflow: auto; }
+#viewer .vbody img { max-width: 100%; max-height: calc(100vh - 100px); object-fit: contain; border-radius: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+#viewer .vbody iframe { width: min(1100px, 100%); height: calc(100vh - 100px); border: 0; border-radius: 6px; background: #fff; }
+#viewer .vdoc { background: var(--surface-solid); color: var(--text); width: min(900px, 100%); max-height: calc(100vh - 100px); overflow: auto; border-radius: 10px; padding: 24px 32px; align-self: start; }
+#viewer .vdoc pre { white-space: pre-wrap; margin: 0; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+.vcsv { border-collapse: collapse; font-size: 13px; } .vcsv td, .vcsv th { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+#viewer .vnav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); color: #fff; font-size: 30px; cursor: pointer; }
+#viewer .vnav:hover { background: rgba(255,255,255,.16); } #viewer .vnav.prev { left: 12px; } #viewer .vnav.next { right: 12px; }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; padding: 6px 6px 16px; }
+.ftile { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer; background: var(--surface); transition: border-color .12s ease, box-shadow .12s ease; }
+.ftile:hover { border-color: color-mix(in srgb, var(--tint) 40%, var(--border)); box-shadow: var(--shadow); }
+.fthumb { aspect-ratio: 4 / 3; display: grid; place-items: center; background: rgba(127,127,127,.06); overflow: hidden; }
+.fthumb img { width: 100%; height: 100%; object-fit: cover; } .fthumb .fti svg { width: 40px; height: 40px; color: var(--muted); } .fthumb.folder .fti svg { color: var(--tint); }
+.ftn { padding: 8px 10px 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftm { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 4px 10px; font-size: 11.5px; color: var(--muted); }
 .taskrow .myday { opacity: .35; } .taskrow:hover .myday, .taskrow .myday.on { opacity: 1; } .taskrow .myday.on { color: #f59e0b; }
 .myday-head { padding: 16px 16px 10px; }
 .tboard { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 12px; padding: 12px 16px; overflow-x: auto; }
@@ -550,6 +569,9 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    viewList: "List",
+    viewGrid: "Tiles",
+    noPreview: "No preview for this file.",
     onBehalfOf: "on behalf of",
     sendsOnBehalf: "Sent on behalf of {m} – recipients see your name as the sender.",
     schedule: "Schedule",
@@ -754,6 +776,9 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    viewList: "Liste",
+    viewGrid: "Kacheln",
+    noPreview: "Für diese Datei gibt es keine Vorschau.",
     onBehalfOf: "im Auftrag von",
     sendsOnBehalf: "Wird im Auftrag von {m} gesendet – Empfänger sehen deinen Namen als Absender im Auftrag.",
     schedule: "Zeitplan",
@@ -1390,7 +1415,8 @@ async function guestUpload(files) {
   renderGuestFolder();
 }
 
-function canPreview(ct) { ct = ct || ""; return ct.startsWith("image/") || ct === "application/pdf" || ct.startsWith("text/"); }
+function canPreview(ct) { ct = (ct || "").toLowerCase(); return (ct.startsWith("image/") && !ct.includes("svg")) || ct === "application/pdf" || /^text\/(plain|markdown|csv)/.test(ct); }
+function isThumb(it) { const ct = (it.contentType || "").toLowerCase(); return it.kind === "file" && ct.startsWith("image/") && !ct.includes("svg"); }
 function previewHtml(ct, url, name) {
   if ((ct || "").startsWith("image/")) return `<img src="${esc(url)}" alt="${esc(name)}" style="max-width:100%;border-radius:10px;border:1px solid var(--border)">`;
   return `<iframe src="${esc(url)}" style="width:100%;height:70vh;border:1px solid var(--border);border-radius:10px;background:#fff"></iframe>`;
@@ -4153,7 +4179,7 @@ function openVersions(it) {
 }
 
 // ------------------------------------------------------------ FILES (cloud)
-let fs = { drives: [], driveId: null, parent: null, path: [], items: [], role: "owner", canWrite: true };
+let fs = { drives: [], driveId: null, parent: null, path: [], items: [], role: "owner", canWrite: true, grid: (() => { try { return localStorage.getItem("ondura.filesGrid") === "1"; } catch (e) { return false; } })() };
 
 function openMenu(ev, items) {
   closeMenu();
@@ -4226,10 +4252,11 @@ async function renderFiles() {
     for (const v of vals) filterOpts.push([`${c.id}:${v}`, `${c.name}: ${fieldText(c, v)}`]);
   }
   const viewCtl = `<span style="flex:1"></span>
+    <div class="segs" id="fViewMode"><button class="${fs.grid ? "" : "on"}" data-fv="list" title="${esc(t("viewList"))}">☰</button><button class="${fs.grid ? "on" : ""}" data-fv="grid" title="${esc(t("viewGrid"))}">▦</button></div>
     ${filterOpts.length || fs.filter ? `<select id="fFilter" style="width:auto;height:28px;font-size:12.5px"><option value="">${esc(t("filterAllItems"))}</option>${filterOpts.map(([v, l]) => `<option value="${esc(v)}" ${fs.filter === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
     <select id="fSort" style="width:auto;height:28px;font-size:12.5px">${sortOpts.map(([v, l]) => `<option value="${esc(v)}" ${(fs.sort || "name") === v ? "selected" : ""}>${esc(t("sortBy"))} ${esc(l)}</option>`).join("")}</select>`;
   const rows = shown.length
-    ? shown.map((it) => fileRow(it, false)).join("")
+    ? (fs.grid ? `<div class="fgrid">${shown.map(fileTile).join("")}</div>` : shown.map((it) => fileRow(it, false)).join(""))
     : `<div class="empty">${esc(t("emptyFolder"))}</div>`;
   $("#view").innerHTML = `<div style="display:flex;flex-direction:column;height:100%">
     <div class="glass" style="display:flex;gap:8px;align-items:center;padding:10px 16px;flex-wrap:wrap;border-radius:0">
@@ -4243,6 +4270,7 @@ async function renderFiles() {
   const sb = $("#fSearch");
   if (sb) sb.oninput = () => { clearTimeout(fs.searchTimer); const q = sb.value.trim(); fs.searchTimer = setTimeout(() => doFileSearch(q), 220); };
   const so = $("#fSort"); if (so) so.onchange = () => { fs.sort = so.value; renderFiles(); };
+  document.querySelectorAll("#fViewMode [data-fv]").forEach((b) => b.onclick = () => { fs.grid = b.dataset.fv === "grid"; try { localStorage.setItem("ondura.filesGrid", fs.grid ? "1" : "0"); } catch (e) {} renderFiles(); });
   const fl = $("#fFilter"); if (fl) fl.onchange = () => { fs.filter = fl.value; renderFiles(); };
   $("#view").querySelectorAll("[data-crumb]").forEach((b) => b.onclick = () => { fs.parent = b.dataset.crumb ? +b.dataset.crumb : null; renderFiles(); });
   const nf = $("#fNewFolder"); if (nf) nf.onclick = guard(async () => { const name = prompt(t("folderName")); if (!name) return; await api("POST", "/cloud/folder", { drive: fs.driveId, parent: fs.parent, name: name.trim() }); renderFiles(); });
@@ -4293,6 +4321,13 @@ function wireFileRows() {
   $("#fRows").querySelectorAll("[data-menu]").forEach((el) => el.onclick = (ev) => { ev.stopPropagation(); itemMenu(ev, fs.items.find((x) => x.id === +el.dataset.menu)); });
 }
 
+// A tile for the grid view: a picture's own thumbnail, otherwise an icon.
+function fileTile(it) {
+  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip";
+  const thumb = isThumb(it) ? `<img src="/mail/api/cloud/download/${it.id}" alt="" loading="lazy">` : `<span class="fti">${icon(ic)}</span>`;
+  return `<div class="ftile" data-open="${it.id}"><div class="fthumb ${it.kind}">${thumb}</div><div class="ftn" title="${esc(it.name)}">${it.favorite ? "★ " : ""}${esc(it.name)}</div>
+    <div class="ftm">${esc(it.kind === "file" ? fmtSize(it.size) : it.kind === "doc" ? t("documents") : "")}<button class="iconbtn" data-menu="${it.id}">${icon("dots")}</button></div></div>`;
+}
 // Render the markup for one item row (shared by the listing and search results).
 function fileRow(it, showLoc) {
   const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip";
@@ -4425,14 +4460,48 @@ function openItem(it) {
   else downloadItem(it);
 }
 
-// A lightweight preview for images, PDFs and text, with a download fallback.
+// Full-window viewer for pictures, PDFs, text, Markdown and CSV files, with
+// previous/next through the previewable files of the current list.
 function previewItem(it) {
-  const url = "/mail/api/cloud/download/" + it.id;
-  const body = previewHtml(it.contentType, url, it.name);
-  panel(it.name,
-    `<div style="margin:-4px 0 0">${body}</div>`,
-    `<div style="flex:1"></div><a class="btn" href="${esc(url)}" download style="text-decoration:none">${icon("inbox")}<span>${esc(t("download"))}</span></a><button class="btn primary" id="pvClose">${esc(t("close") || t("cancel"))}</button>`);
-  const c = $("#pvClose"); if (c) c.onclick = closePanel;
+  const list = (fs.items || []).filter((x) => x.kind === "file" && canPreview(x.contentType));
+  let idx = Math.max(0, list.findIndex((x) => x.id === it.id));
+  if (!list.length) list.push(it);
+  const ov = document.createElement("div");
+  ov.id = "viewer";
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
+  const show = async () => {
+    const cur = list[idx];
+    const url = "/mail/api/cloud/download/" + cur.id;
+    const ct = (cur.contentType || "").toLowerCase();
+    ov.innerHTML = `<div class="vbar"><b class="vname">${esc(cur.name)}</b><span class="dm">${esc(fmtSize(cur.size || 0))}${list.length > 1 ? " · " + (idx + 1) + "/" + list.length : ""}</span><span style="flex:1"></span>
+      <a class="btn" href="${esc(url)}" download>${icon("inbox")}<span>${esc(t("download"))}</span></a><button class="iconbtn" id="vClose" title="${esc(t("close"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
+      <div class="vbody" id="vBody"><div class="dm">…</div></div>
+      ${list.length > 1 ? `<button class="vnav prev" id="vPrev">‹</button><button class="vnav next" id="vNext">›</button>` : ""}`;
+    $("#vClose").onclick = close;
+    if ($("#vPrev")) { $("#vPrev").onclick = () => { idx = (idx - 1 + list.length) % list.length; show(); }; $("#vNext").onclick = () => { idx = (idx + 1) % list.length; show(); }; }
+    const body = $("#vBody");
+    if (ct.startsWith("image/")) body.innerHTML = `<img src="${esc(url)}" alt="${esc(cur.name)}">`;
+    else if (ct === "application/pdf") body.innerHTML = `<iframe src="${esc(url)}" title="${esc(cur.name)}"></iframe>`;
+    else {
+      const text = cur.size > 2 * 1048576 ? null : await fetch(url, { credentials: "same-origin" }).then((r) => r.ok ? r.text() : null).catch(() => null);
+      if (text == null) { body.innerHTML = `<div class="dm">${esc(t("noPreview"))}</div>`; return; }
+      if (ct.startsWith("text/markdown") || /\.md$/i.test(cur.name)) {
+        let html = ""; try { html = (await capi("POST", "/render", { text })).html; } catch (e) { html = `<pre>${esc(text)}</pre>`; }
+        body.innerHTML = `<div class="vdoc md">${html}</div>`;
+      } else if (ct.startsWith("text/csv")) {
+        const rows = text.split(/\r?\n/).filter((l) => l.length).slice(0, 500).map((l) => l.split(l.includes(";") && !l.includes(",") ? ";" : ","));
+        body.innerHTML = `<div class="vdoc"><table class="vcsv">${rows.map((r, i) => `<tr>${r.map((c) => i ? `<td>${esc(c.replace(/^"|"$/g, ""))}</td>` : `<th>${esc(c.replace(/^"|"$/g, ""))}</th>`).join("")}</tr>`).join("")}</table></div>`;
+      } else body.innerHTML = `<div class="vdoc"><pre>${esc(text)}</pre></div>`;
+    }
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") close();
+    else if (e.key === "ArrowLeft" && list.length > 1) { idx = (idx - 1 + list.length) % list.length; show(); }
+    else if (e.key === "ArrowRight" && list.length > 1) { idx = (idx + 1) % list.length; show(); }
+  };
+  document.addEventListener("keydown", onKey);
+  show();
 }
 
 function openDriveDoc(docId) { openCloudDoc(docId); }
