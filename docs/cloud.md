@@ -98,7 +98,7 @@ Items:
 | POST | `/mail/api/cloud/move` | Move an item to another folder in the same drive (`{ "item", "parent" }`). |
 | POST | `/mail/api/cloud/delete` | Move an item (and its subtree) to the recycle bin (`{ "item" }`). |
 | POST | `/mail/api/cloud/upload?drive=&parent=&name=` | Upload a file; the body is the raw file content and `Content-Type` its type. Uploading over a same-name file overwrites it and keeps the previous contents as a version. |
-| GET | `/mail/api/cloud/download/{item}` | Download a file (images, PDFs and text are served inline so they can be previewed). |
+| GET | `/mail/api/cloud/download/{item}` | Download a file. Pictures (not SVG), PDFs and plain text, Markdown and CSV are served inline so they can be previewed; HTML, SVG and everything else always as a download. Every file response carries a sandbox Content-Security-Policy (PDFs one without script), so a stored file can never run script in the server's origin. |
 
 Sharing and browsing:
 
@@ -214,7 +214,10 @@ A **Files** entry appears in the webmail navigation when the module is enabled.
 It shows the personal drive under **My Files**, a **Recent** list and a **Shared
 with me** list of documents other people have shared directly, with folder
 browsing, drag-free breadcrumb navigation, file upload and download, inline
-previews for images, PDFs and text, new folders and new documents, rename, share
+previews in a full-window viewer (pictures, PDFs, text, Markdown rendered,
+CSV as a table; arrow keys move through the folder's files), a list or tile
+view (tiles show pictures as thumbnails; the choice is remembered), new folders
+and new documents, rename, share
 links, version history, a **Recycle bin** that restores or permanently removes
 deleted items, a search box that finds items by name across every drive, and —
 for libraries — a member manager, **Manage access** for folders with their own
