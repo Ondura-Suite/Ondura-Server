@@ -160,6 +160,12 @@ fn search_text_of(msg: &mail_parser::Message<'_>) -> String {
     collapsed.chars().take(64 * 1024).collect()
 }
 
+/// The Sender header (who sent the message on behalf of From), if any.
+pub fn sender(raw: &[u8]) -> Option<Person> {
+    let msg = MessageParser::default().parse(raw)?;
+    persons(msg.sender()).into_iter().next()
+}
+
 /// Bodies of a message: (plain text, HTML).
 pub fn bodies(raw: &[u8]) -> (Option<String>, Option<String>) {
     let Some(msg) = MessageParser::default().parse(raw) else {
@@ -555,6 +561,27 @@ pub fn has_header(raw: &[u8], name: &str) -> bool {
     let head = String::from_utf8_lossy(&raw[..find_header_end(raw)]);
     let prefix = format!("{}:", name.to_ascii_lowercase());
     head.lines().any(|l| l.to_ascii_lowercase().starts_with(&prefix))
+}
+
+/// Remove every occurrence of a header (with its folded lines).
+pub fn remove_header(raw: &[u8], name: &str) -> Vec<u8> {
+    let end = find_header_end(raw);
+    let head = String::from_utf8_lossy(&raw[..end]).into_owned();
+    let prefix = format!("{}:", name.to_ascii_lowercase());
+    let mut out = String::with_capacity(head.len());
+    let mut skipping = false;
+    for line in head.split_inclusive('\n') {
+        if skipping && (line.starts_with(' ') || line.starts_with('\t')) {
+            continue;
+        }
+        skipping = line.to_ascii_lowercase().starts_with(&prefix);
+        if !skipping {
+            out.push_str(line);
+        }
+    }
+    let mut v = out.into_bytes();
+    v.extend_from_slice(&raw[end..]);
+    v
 }
 
 /// Prepend header lines to a message.
