@@ -210,7 +210,10 @@ person's calendar shared with you for reading can be exported with
 `/mail/api/calendar/export.ics?owner=<id>`; their private events are left out
 unless you may edit it.
 
-**Contacts** — list, create, edit and delete contacts with the common fields.
+**Contacts** — list, create, edit and delete contacts with the common fields
+and a photo (cropped to a square and stored with the contact, so it also
+reaches phones over ActiveSync and vCard exports; a contact without one shows
+the picture of the account with its address, if there is one).
 The **⋯** menu imports a vCard file (`.vcf`, versions 2.1 to 4.0, several
 contacts per file; cards whose address is already in the address book are
 skipped) and exports all contacts as one vCard file. **Groups** are named lists
