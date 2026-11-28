@@ -260,7 +260,7 @@ There are three kinds of mailbox:
 
 Further addresses go to the same mailbox as **aliases**; `@example.com` as alias catches every address of the domain that does not exist. Plus addressing (`name+anything@example.com`) always works. One address is the **primary** address — the default sender address and the one shown as the mailbox name. In the mailbox's *E-mail addresses* tab, the ★ next to an alias makes it the primary address; the former primary becomes an alias, so mail to it still arrives and the user can still sign in with either address.
 
-**Permissions**: *full access* lets a user open a shared or another person's mailbox (Ondura Mail and other EWS clients open it by its address; the web app lists it under *Mailboxes* in the mail folder list). *Send as* lets them send with that address. With full access but no send-as, the web app opens the mailbox for reading and organising and says that sending from it needs send-as.
+**Permissions**: *full access* lets a user open a shared or another person's mailbox (Ondura Mail and other EWS clients open it by its address; the web app lists it under *Mailboxes* in the mail folder list). *Send as* lets them send with that address. *Send on behalf* lets them send with the mailbox as From while the message names them as Sender, so recipients see "X on behalf of Y"; the server sets the Sender header itself (one set by a client is removed). It works from the web app, SMTP clients and Outlook. With full access but no send-as, the web app opens the mailbox for reading and organising and says that sending from it needs send-as.
 
 **Quota**: optional per mailbox in the Admin Center; 0 means unlimited. It
 applies to the mail items and to the personal drive (Files) separately. The

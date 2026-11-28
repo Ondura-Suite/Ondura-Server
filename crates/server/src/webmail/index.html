@@ -550,6 +550,8 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    onBehalfOf: "on behalf of",
+    sendsOnBehalf: "Sent on behalf of {m} – recipients see your name as the sender.",
     schedule: "Schedule",
     unscheduled: "Without due date",
     allScheduled: "Every open task has a due date.",
@@ -650,7 +652,7 @@ const T = {
     act_plan_assigned: "{a} assigned you “{s}” in a plan",
     myMailbox: "My mailbox",
     mailboxes: "Mailboxes",
-    noSendAs: "You can read and organise {m}, but not send from it. Ask an administrator for send-as permission.",
+    noSendAs: "You can read and organise {m}, but not send from it. Ask an administrator for send-as or send-on-behalf permission.",
     searchPeople: "Search by name, title or department",
     workPhone: "Work phone",
     fromFiles: "From Files",
@@ -752,6 +754,8 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    onBehalfOf: "im Auftrag von",
+    sendsOnBehalf: "Wird im Auftrag von {m} gesendet – Empfänger sehen deinen Namen als Absender im Auftrag.",
     schedule: "Zeitplan",
     unscheduled: "Ohne Fälligkeit",
     allScheduled: "Alle offenen Aufgaben haben ein Fälligkeitsdatum.",
@@ -852,7 +856,7 @@ const T = {
     act_plan_assigned: "{a} hat dir „{s}“ in einem Plan zugewiesen",
     myMailbox: "Mein Postfach",
     mailboxes: "Postfächer",
-    noSendAs: "Sie können {m} lesen und ordnen, aber nicht daraus senden. Dafür ist die Berechtigung „Senden als“ nötig.",
+    noSendAs: "Du kannst {m} lesen und ordnen, aber nicht daraus senden. Dafür ist die Berechtigung „Senden als“ oder „Senden im Auftrag“ nötig.",
     searchPeople: "Nach Name, Position oder Abteilung suchen",
     workPhone: "Telefon (geschäftlich)",
     fromFiles: "Aus Dateien",
@@ -2158,7 +2162,7 @@ async function openMessage(id) {
   const atts = (m.attachments || []).map((a) => `<a class="att" href="/mail/api/message/${id}/attachment/${a.index}${mboxQuery()}" download>${icon("paperclip")}${esc(a.name)} <span style="color:var(--muted)">${fmtBytes(a.size)}</span></a>`).join("");
   reader.innerHTML = `
     <div class="rh"><h1>${esc(m.subject || "")}</h1>
-      <div class="meta"><b>${esc(personStr(m.from))}</b> &lt;${esc(m.from ? m.from.email : "")}&gt; · ${esc(fmtDate(m.date))}<br>
+      <div class="meta">${m.onBehalfBy ? `<b>${esc(personStr(m.onBehalfBy))}</b> ${esc(t("onBehalfOf"))} ` : ""}<b>${esc(personStr(m.from))}</b> &lt;${esc(m.from ? m.from.email : "")}&gt; · ${esc(fmtDate(m.date))}<br>
       ${esc(t("to"))}: ${esc(addr(m.to))}${m.cc && m.cc.length ? " · " + esc(t("cc")) + ": " + esc(addr(m.cc)) : ""}</div>
       <div class="rcats" style="margin-top:8px">${catChips(m.categories, { removable: true })}</div></div>
     <div class="acts">
@@ -2298,7 +2302,7 @@ function openCompose(opt) {
   reader.innerHTML =
     `<div class="composepane">` +
       `<div class="rh"><h1>${esc(title)}</h1><button class="iconbtn" id="cClose" title="${esc(t("discard"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>` +
-      `<div class="cform">${mbox && !mbox.sendAs ? `<div class="notice warn" style="margin-bottom:8px">${esc(t("noSendAs").replace("{m}", mbox.email))}</div>` : ""}${fromField}` +
+      `<div class="cform">${mbox && !mbox.sendAs ? (mbox.onBehalf ? `<div class="notice" style="margin-bottom:8px">${esc(t("sendsOnBehalf").replace("{m}", mbox.email))}</div>` : `<div class="notice warn" style="margin-bottom:8px">${esc(t("noSendAs").replace("{m}", mbox.email))}</div>`) : ""}${fromField}` +
         `<div class="field acfield"><label>${esc(t("to"))}</label><input id="cto" autocomplete="off" value="${esc(to)}"><button type="button" id="bccToggle" class="bcctoggle">${esc(t("showBcc"))}</button></div>` +
         `<div class="field acfield"><label>${esc(t("cc"))}</label><input id="ccc" autocomplete="off" value="${esc(cc)}"></div>` +
         `<div class="field acfield" id="bccRow" style="${bcc ? "" : "display:none"}"><label>${esc(t("bcc"))}</label><input id="cbcc" autocomplete="off" value="${esc(bcc)}"></div>` +

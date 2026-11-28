@@ -27,10 +27,16 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
     let mut raw = mime::crlf(&mime::complete_headers(&raw, app.hostname()));
     let meta = mime::parse_meta(&raw);
     let allowed = app.store.send_as_addresses(user.id)?;
+    // Only the server sets Sender: on behalf of someone, it names the person
+    // who actually sent the message.
+    raw = mime::remove_header(&raw, "Sender");
     let from = match &meta.from {
         Some(f) => {
             if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&f.email)) {
-                bail!("You are not allowed to send as {}", f.email);
+                if !app.store.on_behalf_addresses(user.id)?.iter().any(|a| a.eq_ignore_ascii_case(&f.email)) {
+                    bail!("You are not allowed to send as {}", f.email);
+                }
+                raw = mime::prepend_headers(&raw, &[("Sender".into(), mime::format_person(&user.person()))]);
             }
             f.email.to_ascii_lowercase()
         }
@@ -128,5 +134,24 @@ mod tests {
 
         let spoof = b"From: boss@example.com\r\nTo: anna@example.com\r\n\r\nx".to_vec();
         assert!(send(&app, &user, spoof, Options::default()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn on_behalf_sets_the_sender() {
+        let (app, user) = crate::app::App::test();
+        let team = app.store.create_user("team@example.com", "Team", "pw", "shared").unwrap();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let raw = || b"From: Team <team@example.com>\r\nSender: forged@evil.org\r\nTo: anna@example.com\r\nSubject: Hi\r\n\r\nx".to_vec();
+        assert!(send(&app, &user, raw(), Options::default()).await.is_err());
+        app.store.set_send_on_behalf(team.id, user.id, true).unwrap();
+        assert!(app.store.can_send_on_behalf(user.id, team.id));
+        send(&app, &user, raw(), Options::default()).await.unwrap();
+        let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+        let got = app.store.mime(app.store.items(inbox.id, 0, 10).unwrap()[0].id).unwrap().unwrap();
+        let text = String::from_utf8_lossy(&got);
+        assert!(!text.contains("forged@evil.org"));
+        assert_eq!(crate::mime::sender(&got).unwrap().email, "niklas@example.com");
+        app.store.set_send_on_behalf(team.id, user.id, false).unwrap();
+        assert!(send(&app, &user, raw(), Options::default()).await.is_err());
     }
 }

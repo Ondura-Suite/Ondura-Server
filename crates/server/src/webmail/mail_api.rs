@@ -127,6 +127,8 @@ pub fn message(app: &Shared, user: &User, id: &str) -> ApiResult {
         "to": item.recipients.to.iter().map(person_json).collect::<Vec<_>>(),
         "cc": item.recipients.cc.iter().map(person_json).collect::<Vec<_>>(),
         "bcc": item.recipients.bcc.iter().map(person_json).collect::<Vec<_>>(),
+        // Set when someone sent it on behalf of From.
+        "onBehalfBy": mime::sender(&raw).filter(|s| item.sender.as_ref().is_none_or(|f| !f.email.eq_ignore_ascii_case(&s.email))).as_ref().map(person_json),
         "replyTo": item.recipients.reply_to.iter().map(person_json).collect::<Vec<_>>(),
         "date": item.received,
         "messageId": item.message_id,
@@ -237,7 +239,8 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
     let from_email = match &c.from {
         Some(f) if !f.trim().is_empty() => {
             let f = f.trim().to_ascii_lowercase();
-            let allowed = app.store.send_as_addresses(user.id).map_err(internal)?;
+            let mut allowed = app.store.send_as_addresses(user.id).map_err(internal)?;
+            allowed.extend(app.store.on_behalf_addresses(user.id).map_err(internal)?);
             if !allowed.iter().any(|a| a.to_ascii_lowercase() == f) {
                 return Err((StatusCode::FORBIDDEN, "You are not allowed to send from that address.".into()));
             }
@@ -257,8 +260,14 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
         let v = bcc.iter().map(|p| if p.name.is_empty() { p.email.clone() } else { format!("{} <{}>", p.name, p.email) }).collect::<Vec<_>>().join(", ");
         headers.push(("Bcc".to_string(), v));
     }
+    // Another mailbox's address (send as / on behalf) carries that mailbox's
+    // name; the account's own aliases keep the account's name.
+    let from_name = match app.store.resolve_address(&from_email).map_err(internal)? {
+        Some((id, _)) if id != user.id => app.store.user(id).map_err(internal)?.map(|u| u.name).unwrap_or_default(),
+        _ => user.name.clone(),
+    };
     Ok(Outgoing {
-        from: Person { name: user.name.clone(), email: from_email },
+        from: Person { name: from_name, email: from_email },
         to,
         cc,
         subject: c.subject.clone(),

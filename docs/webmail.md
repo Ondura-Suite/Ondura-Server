@@ -68,8 +68,11 @@ such as info@, or a colleague's) are listed under *Mailboxes* at the top of
 the folder list. Picking one shows its folders and messages; reading, replying,
 moving, deleting, flagging and categorising then happen in that mailbox, and
 the composer sends from its address (its sent copy lands in its Sent Items).
-Sending needs the *send-as* permission as well; without it the composer says
-so. Calendar, contacts and settings stay your own. Sending, deleting and moving
+Sending needs the *send-as* or the *send-on-behalf* permission as well;
+with only send-on-behalf the message goes out from you on behalf of the
+mailbox (the composer says so), and without either the composer says that
+sending isn't possible. Messages sent on behalf of someone show "X on behalf
+of Y" in the reading pane. Calendar, contacts and settings stay your own. Sending, deleting and moving
 there are recorded in the audit log under your name. Technically, mail calls
 carry `X-Ondura-Mailbox: <account id>` (attachment links `?mailbox=<id>`);
 `GET /mail/api/me` lists the mailboxes under `mailboxes` (with `sendAs` and

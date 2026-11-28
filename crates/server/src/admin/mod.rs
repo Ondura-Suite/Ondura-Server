@@ -244,6 +244,8 @@ struct PermissionBody {
     grantee_id: i64,
     full_access: bool,
     send_as: bool,
+    #[serde(default)]
+    send_on_behalf: bool,
 }
 
 #[derive(Deserialize)]
@@ -350,12 +352,18 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             v["storage"] = json!(store.storage_usage(u.id, u.quota).map_err(internal)?);
             let users = store.users().map_err(internal)?;
             let name_of = |id: i64| users.iter().find(|x| x.id == id).map(|x| x.email.clone()).unwrap_or_default();
-            let perms: Vec<Value> = store
-                .permissions()
-                .map_err(internal)?
+            // Rights per (owner, grantee): full access, send as, send on behalf.
+            let mut rights: std::collections::BTreeMap<(i64, i64), (bool, bool, bool)> = std::collections::BTreeMap::new();
+            for (o, g, full, send) in store.permissions().map_err(internal)? {
+                rights.insert((o, g), (full, send, false));
+            }
+            for (o, g) in store.send_on_behalf_grants().map_err(internal)? {
+                rights.entry((o, g)).or_insert((false, false, false)).2 = true;
+            }
+            let perms: Vec<Value> = rights
                 .into_iter()
-                .filter(|(o, g, _, _)| *o == u.id || *g == u.id)
-                .map(|(o, g, full, send)| json!({ "ownerId": o, "owner": name_of(o), "granteeId": g, "grantee": name_of(g), "fullAccess": full, "sendAs": send }))
+                .filter(|((o, g), _)| *o == u.id || *g == u.id)
+                .map(|((o, g), (full, send, behalf))| json!({ "ownerId": o, "owner": name_of(o), "granteeId": g, "grantee": name_of(g), "fullAccess": full, "sendAs": send, "sendOnBehalf": behalf }))
                 .collect();
             v["permissions"] = json!(perms);
             let folders: Vec<Value> = store
@@ -480,7 +488,8 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 return Err(bad("A mailbox cannot be granted rights on itself."));
             }
             store.grant(req.owner_id, req.grantee_id, req.full_access, req.send_as).map_err(internal)?;
-            audit("permission.set", &format!("{} -> {} full={} sendas={}", req.grantee_id, req.owner_id, req.full_access, req.send_as));
+            store.set_send_on_behalf(req.owner_id, req.grantee_id, req.send_on_behalf).map_err(internal)?;
+            audit("permission.set", &format!("{} -> {} full={} sendas={} onbehalf={}", req.grantee_id, req.owner_id, req.full_access, req.send_as, req.send_on_behalf));
             Ok(json!({}))
         }
 

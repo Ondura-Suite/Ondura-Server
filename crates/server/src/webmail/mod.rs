@@ -273,7 +273,13 @@ fn delegated_mailbox(app: &Shared, user: &User, headers: &HeaderMap, query: &str
         return Err((StatusCode::FORBIDDEN, "You don't have access to that mailbox.".into()));
     };
     if api == "/send" && !app.store.can_send_as(user.id, owner.id) {
-        return Err((StatusCode::FORBIDDEN, "You can read this mailbox but not send from it. Ask an administrator for send-as permission.".into()));
+        // On behalf: the message goes out from the signed-in account with the
+        // mailbox's address as From (and the account as Sender).
+        if app.store.can_send_on_behalf(user.id, owner.id) {
+            app.store.audit(&user.email, "delegate.send", &format!("{} (on behalf)", owner.email));
+            return Ok(None);
+        }
+        return Err((StatusCode::FORBIDDEN, "You can read this mailbox but not send from it. Ask an administrator for send-as or send-on-behalf permission.".into()));
     }
     if matches!(api, "/send" | "/delete" | "/empty" | "/move" | "/sweep") {
         app.store.audit(&user.email, &format!("delegate.{}", api.trim_start_matches('/')), &owner.email);
@@ -537,7 +543,7 @@ fn delegated_list(app: &Shared, user: &User) -> Vec<Value> {
         .filter(|o| o.enabled && o.mailbox && o.kind != "room")
         .map(|o| {
             let unread = app.store.folder_by_role(o.id, "inbox").ok().flatten().and_then(|f| app.store.unread_count(f.id).ok()).map(|c| c.1).unwrap_or(0);
-            json!({ "id": o.id, "email": o.email, "name": o.name, "kind": o.kind, "sendAs": app.store.can_send_as(user.id, o.id), "unread": unread })
+            json!({ "id": o.id, "email": o.email, "name": o.name, "kind": o.kind, "sendAs": app.store.can_send_as(user.id, o.id), "onBehalf": app.store.can_send_on_behalf(user.id, o.id), "unread": unread })
         })
         .collect();
     out.sort_by_key(|v| v["name"].as_str().unwrap_or("").to_lowercase());
@@ -561,7 +567,12 @@ fn me(app: &Shared, user: &User) -> ApiResult {
     }
     let settings = app.store.settings(user.id).unwrap_or_default();
     let signature = settings.signature.clone();
-    let addresses = app.store.send_as_addresses(user.id).unwrap_or_default();
+    let mut addresses = app.store.send_as_addresses(user.id).unwrap_or_default();
+    for a in app.store.on_behalf_addresses(user.id).unwrap_or_default() {
+        if !addresses.iter().any(|x| x.eq_ignore_ascii_case(&a)) {
+            addresses.push(a);
+        }
+    }
     Ok(json!({
         "email": user.email,
         "name": user.name,

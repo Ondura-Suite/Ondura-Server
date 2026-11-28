@@ -437,6 +437,11 @@ CREATE TABLE IF NOT EXISTS user_images (
     PRIMARY KEY (token)
 );
 CREATE INDEX IF NOT EXISTS user_images_user ON user_images(user_id);
+CREATE TABLE IF NOT EXISTS send_on_behalf (
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    grantee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (owner_id, grantee_id)
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -1563,6 +1568,43 @@ impl Store {
                 .ok()
                 .flatten()
                 .is_some()
+    }
+
+    /// Allow or stop `grantee` sending on behalf of `owner`: the message shows
+    /// the owner as From and the grantee as Sender.
+    pub fn set_send_on_behalf(&self, owner: i64, grantee: i64, on: bool) -> Result<()> {
+        if on {
+            self.db().execute(
+                "INSERT INTO send_on_behalf (owner_id, grantee_id) VALUES (?1, ?2) ON CONFLICT (owner_id, grantee_id) DO NOTHING",
+                params![owner, grantee],
+            )?;
+        } else {
+            self.db().execute("DELETE FROM send_on_behalf WHERE owner_id = ?1 AND grantee_id = ?2", params![owner, grantee])?;
+        }
+        Ok(())
+    }
+
+    /// All on-behalf grants: (owner id, grantee id).
+    pub fn send_on_behalf_grants(&self) -> Result<Vec<(i64, i64)>> {
+        let db = self.db();
+        let st = db.prepare("SELECT owner_id, grantee_id FROM send_on_behalf")?;
+        st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
+    pub fn can_send_on_behalf(&self, user: i64, owner: i64) -> bool {
+        self.db()
+            .query_row("SELECT 1 FROM send_on_behalf WHERE owner_id = ?1 AND grantee_id = ?2", params![owner, user], |_| Ok(()))
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
+    /// Primary addresses `user_id` may send on behalf of.
+    pub fn on_behalf_addresses(&self, user_id: i64) -> Result<Vec<String>> {
+        let db = self.db();
+        let st = db.prepare("SELECT u.email FROM send_on_behalf b JOIN users u ON u.id = b.owner_id WHERE b.grantee_id = ?1 AND u.enabled = 1")?;
+        st.query_map([user_id], |r| r.get(0))
     }
 
     /// Whether `user` may send with `owner`'s address.

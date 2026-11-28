@@ -295,6 +295,8 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    sendOnBehalf: "Senden im Auftrag",
+    onBehalfHint: "„Senden im Auftrag“: Die Mail zeigt das Postfach als Absender und die Person als „im Auftrag von“ (Sender). „Senden als“ verbirgt, wer gesendet hat.",
     except: "außer",
     actDisclaimer: "Hinweistext anhängen",
     ruleExcept: "Außer wenn",
@@ -414,6 +416,8 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    sendOnBehalf: "Send on behalf",
+    onBehalfHint: "Send on behalf: the mail shows the mailbox as From and the person as Sender (“on behalf of”). Send as hides who sent it.",
     except: "except",
     actDisclaimer: "append notice",
     ruleExcept: "Except if",
@@ -864,16 +868,17 @@ function tabPerms(c, m) {
   const others = mailboxCache.filter((x) => x.id !== m.id && x.kind === "user");
   const mine = m.permissions.filter((p) => p.ownerId === m.id);
   c.innerHTML = '<p class="muted" style="margin-top:0">' + esc(t("permsLead")) + "</p>" +
-    '<table class="list"><thead><tr><th>' + esc(t("grantee")) + "</th><th>" + esc(t("fullAccess")) + "</th><th>" + esc(t("sendAs")) + "</th><th></th></tr></thead><tbody>" +
-    (mine.length ? mine.map((p) => '<tr><td>' + esc(p.grantee) + '</td><td><input type="checkbox" data-g="' + p.granteeId + '" data-k="full"' + (p.fullAccess ? " checked" : "") + '></td><td><input type="checkbox" data-g="' + p.granteeId + '" data-k="send"' + (p.sendAs ? " checked" : "") + '></td><td><button class="btn ghost danger" data-rm="' + p.granteeId + '">' + esc(t("remove")) + "</button></td></tr>").join("") :
-      '<tr><td colspan="4" class="empty">' + esc(t("none")) + "</td></tr>") + "</tbody></table>" +
+    '<table class="list"><thead><tr><th>' + esc(t("grantee")) + "</th><th>" + esc(t("fullAccess")) + "</th><th>" + esc(t("sendAs")) + "</th><th>" + esc(t("sendOnBehalf")) + "</th><th></th></tr></thead><tbody>" +
+    (mine.length ? mine.map((p) => '<tr><td>' + esc(p.grantee) + '</td><td><input type="checkbox" data-g="' + p.granteeId + '" data-k="full"' + (p.fullAccess ? " checked" : "") + '></td><td><input type="checkbox" data-g="' + p.granteeId + '" data-k="send"' + (p.sendAs ? " checked" : "") + '></td><td><input type="checkbox" data-g="' + p.granteeId + '" data-k="behalf"' + (p.sendOnBehalf ? " checked" : "") + '></td><td><button class="btn ghost danger" data-rm="' + p.granteeId + '">' + esc(t("remove")) + "</button></td></tr>").join("") :
+      '<tr><td colspan="5" class="empty">' + esc(t("none")) + "</td></tr>") + "</tbody></table>" +
+    '<p class="muted" style="font-size:12.5px">' + esc(t("onBehalfHint")) + "</p>" +
     '<div class="row" style="margin-top:14px"><div class="field"><select id="permUser">' + others.map((o) => '<option value="' + o.id + '">' + esc((o.name || o.email) + " <" + o.email + ">") + "</option>").join("") + '</select></div><button class="btn" id="grantBtn"' + (others.length ? "" : " disabled") + ">" + esc(t("grant")) + "</button></div>";
-  const set = async (g, full, send) => { await api("POST", "/permissions", { ownerId: m.id, granteeId: +g, fullAccess: full, sendAs: send }); const fresh = await api("GET", "/mailboxes/" + m.id); m.permissions = fresh.permissions; tabPerms(c, m); toast(t("saved")); };
+  const set = async (g, full, send, behalf) => { await api("POST", "/permissions", { ownerId: m.id, granteeId: +g, fullAccess: full, sendAs: send, sendOnBehalf: !!behalf }); const fresh = await api("GET", "/mailboxes/" + m.id); m.permissions = fresh.permissions; tabPerms(c, m); toast(t("saved")); };
   $("#grantBtn").onclick = guard(() => set($("#permUser").value, true, false));
   c.querySelectorAll("input[data-g]").forEach((cb) => cb.onchange = guard(() => {
-    const g = cb.dataset.g; const full = c.querySelector('input[data-g="' + g + '"][data-k="full"]').checked; const send = c.querySelector('input[data-g="' + g + '"][data-k="send"]').checked; return set(g, full, send);
+    const g = cb.dataset.g; const full = c.querySelector('input[data-g="' + g + '"][data-k="full"]').checked; const send = c.querySelector('input[data-g="' + g + '"][data-k="send"]').checked; const behalf = c.querySelector('input[data-g="' + g + '"][data-k="behalf"]').checked; return set(g, full, send, behalf);
   }));
-  c.querySelectorAll("[data-rm]").forEach((b) => b.onclick = guard(() => set(b.dataset.rm, false, false)));
+  c.querySelectorAll("[data-rm]").forEach((b) => b.onclick = guard(() => set(b.dataset.rm, false, false, false)));
 }
 function tabFolders(c, m) {
   c.innerHTML = '<table class="list"><thead><tr><th>' + esc(t("folders")) + "</th><th>" + esc(t("items")) + "</th><th>" + esc(t("unread")) + "</th><th>" + esc(t("size")) + "</th></tr></thead><tbody>" +
