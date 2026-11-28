@@ -2551,6 +2551,7 @@ fn postgres_backend_smoke() {
     let img = s.add_image(u.id, b"\x89PNG\r\n\x1a\nxx").unwrap();
     assert_eq!(s.image(&img).unwrap().unwrap().1, b"\x89PNG\r\n\x1a\nxx".to_vec());
     assert_eq!(s.images_size(u.id).unwrap(), 10);
+    assert_eq!(s.purge_unused_images(-10).unwrap(), 1);
     s.domains().unwrap();
     s.users().unwrap();
     s.permissions().unwrap();

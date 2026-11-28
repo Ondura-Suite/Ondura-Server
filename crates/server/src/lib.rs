@@ -648,8 +648,19 @@ async fn serve(cfg: Config) -> Result<()> {
         // Subscribed calendars due for a refresh (network fetches, so apart
         // from the jobs above).
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
+        let mut rounds: u64 = 0;
         loop {
             tick.tick().await;
+            rounds += 1;
+            // Once a day (and shortly after start): drop pictures no note or
+            // document uses any more, after 30 days.
+            if rounds % 288 == 2 {
+                match feeds.store.purge_unused_images(30 * 86_400) {
+                    Ok(n) if n > 0 => tracing::info!(removed = n, "unused pictures removed"),
+                    Err(e) => tracing::warn!("picture clean-up failed: {e:#}"),
+                    _ => {}
+                }
+            }
             webmail::calendar_api::refresh_subscriptions(&feeds).await;
             let _ = feeds.store.purge_audit(feeds.audit_retention_days());
         }
