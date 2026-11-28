@@ -71,6 +71,7 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
         "plan": plan, "library": library, "role": role.as_str(), "canWrite": role.can_write(), "canManage": role.can_admin(),
         "buckets": app.store.buckets(id).map_err(internal)?,
         "cards": app.store.cards(id).map_err(internal)?,
+        "counts": app.store.plan_card_counts(id).map_err(internal)?.into_iter().map(|(k, (c, a))| (k.to_string(), json!({ "comments": c, "attachments": a }))).collect::<serde_json::Map<_, _>>(),
         "members": members,
     }))
 }
@@ -231,5 +232,115 @@ pub fn delete_card(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let card = app.store.card(b.id).map_err(internal)?.ok_or_else(not_found)?;
     writable(app, user, card.plan_id)?;
     app.store.delete_card(b.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// The card's plan and the caller's role there.
+fn card_role(app: &Shared, user: &User, card: i64) -> Result<(Card, Plan, Role), (StatusCode, String)> {
+    let c = app.store.card(card).map_err(internal)?.ok_or_else(not_found)?;
+    let (plan, role) = plan_role(app, user, c.plan_id)?;
+    Ok((c, plan, role))
+}
+
+/// GET /plan/card/detail?id= — comments and attachments of a card.
+pub fn card_detail(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let id: i64 = query_param(query, "id").and_then(|v| v.parse().ok()).ok_or_else(|| bad("id required"))?;
+    let (_, plan, _) = card_role(app, user, id)?;
+    // Files in folders the caller may not open are left out.
+    let attachments: Vec<_> = app
+        .store
+        .plan_attachments(id)
+        .map_err(internal)?
+        .into_iter()
+        .filter(|a| a.item_id.is_none_or(|i| super::drive_api::role_at(app, user, plan.drive_id, Some(i)).is_ok()))
+        .collect();
+    Ok(json!({ "comments": app.store.plan_comments(id).map_err(internal)?, "attachments": attachments }))
+}
+
+/// POST /plan/card/comment — `{ "id", "body" }`. Any member of the library
+/// may comment; the assignees and the card's creator get a notice.
+pub fn add_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        body: String,
+    }
+    let b: B = parse(body)?;
+    let (card, plan, _) = card_role(app, user, b.id)?;
+    let cid = app.store.add_plan_comment(card.id, user.id, &b.body).map_err(|e| bad(e.to_string()))?;
+    let actor = crate::activity::display_name(user);
+    let mut notify = card.assignees.clone();
+    notify.push(card.created_by);
+    notify.sort_unstable();
+    notify.dedup();
+    let text: String = b.body.trim().chars().take(200).collect();
+    for u in notify {
+        if app.store.role_in_drive(u, plan.drive_id).ok().flatten().is_some() {
+            let _ = app.store.add_activity(u, (user.id, &actor), "plan_comment", &card.title, &text, &format!("/tasks#plan={}", plan.id));
+        }
+    }
+    Ok(json!({ "id": cid }))
+}
+
+/// POST /plan/card/comment/delete — by its author or a library owner.
+pub fn delete_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let (task, author) = app.store.plan_comment(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (_, _, role) = card_role(app, user, task)?;
+    if author != user.id && !role.can_admin() {
+        return Err((StatusCode::FORBIDDEN, "You can only delete your own comments.".into()));
+    }
+    app.store.delete_plan_comment(b.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /plan/card/attach — `{ "id", "item" }` for a file or document of the
+/// plan's library, or `{ "id", "url", "name" }` for a web link.
+pub fn attach(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        item: Option<i64>,
+        #[serde(default)]
+        url: String,
+        #[serde(default)]
+        name: String,
+    }
+    let b: B = parse(body)?;
+    let (card, plan, role) = card_role(app, user, b.id)?;
+    if !role.can_write() {
+        return Err(forbidden());
+    }
+    let id = match b.item {
+        Some(item) => {
+            let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
+            if it.drive_id != plan.drive_id || it.kind == "folder" || app.store.is_trashed(item).map_err(internal)? {
+                return Err(bad("Only files and documents of the plan's library can be attached."));
+            }
+            super::drive_api::role_at(app, user, it.drive_id, Some(it.id))?;
+            app.store.add_plan_attachment(card.id, Some(item), "", "", user.id)
+        }
+        None => {
+            let url = b.url.trim();
+            if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 2000 || url.contains(char::is_whitespace) {
+                return Err(bad("Enter a web address starting with https://."));
+            }
+            let name = if b.name.trim().is_empty() { url } else { b.name.trim() };
+            app.store.add_plan_attachment(card.id, None, url, name, user.id)
+        }
+    }
+    .map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /plan/card/attach/delete — `{ "id" }` of the attachment.
+pub fn detach(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let task = app.store.plan_attachment_task(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (_, _, role) = card_role(app, user, task)?;
+    if !role.can_write() {
+        return Err(forbidden());
+    }
+    app.store.delete_plan_attachment(b.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }

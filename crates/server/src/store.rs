@@ -381,6 +381,24 @@ CREATE TABLE IF NOT EXISTS plan_assignees (
     PRIMARY KEY (task_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS plan_assignees_user ON plan_assignees(user_id);
+CREATE TABLE IF NOT EXISTS plan_comments (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES plan_tasks(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plan_comments_task ON plan_comments(task_id, id);
+CREATE TABLE IF NOT EXISTS plan_attachments (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES plan_tasks(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES drive_items(id) ON DELETE CASCADE,
+    url TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    created_by INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plan_attachments_task ON plan_attachments(task_id);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',

@@ -382,6 +382,121 @@ impl Store {
     }
 }
 
+/// A comment on a card.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub id: i64,
+    pub user_id: i64,
+    pub author: String,
+    pub body: String,
+    pub created: i64,
+}
+
+/// A file of the plan's library or a web link attached to a card.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub id: i64,
+    /// The library item, for files and documents.
+    pub item_id: Option<i64>,
+    /// `file`, `doc` or `link`.
+    pub kind: String,
+    pub name: String,
+    pub url: String,
+    pub size: i64,
+    /// The collaborative document behind a `doc` item.
+    pub doc_id: Option<i64>,
+}
+
+impl Store {
+    pub fn plan_comments(&self, task_id: i64) -> Result<Vec<Comment>> {
+        let db = self.db();
+        let st = db.prepare(
+            "SELECT c.id, c.user_id, CASE WHEN u.name = '' THEN u.email ELSE u.name END, c.body, c.created FROM plan_comments c \
+             JOIN users u ON u.id = c.user_id WHERE c.task_id = ?1 ORDER BY c.id",
+        )?;
+        st.query_map([task_id], |r| Ok(Comment { id: r.get(0)?, user_id: r.get(1)?, author: r.get(2)?, body: r.get(3)?, created: r.get(4)? }))
+    }
+
+    pub fn add_plan_comment(&self, task_id: i64, user_id: i64, body: &str) -> Result<i64> {
+        let body: String = body.trim().chars().take(4000).collect();
+        if body.is_empty() {
+            bail!("The comment is empty.");
+        }
+        self.db().query_row(
+            "INSERT INTO plan_comments (task_id, user_id, body, created) VALUES (?1, ?2, ?3, ?4) RETURNING id",
+            params![task_id, user_id, body, now()],
+            |r| r.get(0),
+        )
+    }
+
+    /// (card id, author id) of a comment.
+    pub fn plan_comment(&self, id: i64) -> Result<Option<(i64, i64)>> {
+        self.db().query_row("SELECT task_id, user_id FROM plan_comments WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+    }
+
+    pub fn delete_plan_comment(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM plan_comments WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn plan_attachments(&self, task_id: i64) -> Result<Vec<Attachment>> {
+        let db = self.db();
+        let st = db.prepare(
+            "SELECT a.id, a.item_id, COALESCE(i.kind, 'link'), CASE WHEN a.item_id IS NULL THEN a.name ELSE i.name END, a.url, COALESCE(i.size, 0), i.doc_id \
+             FROM plan_attachments a LEFT JOIN drive_items i ON i.id = a.item_id WHERE a.task_id = ?1 AND (a.item_id IS NULL OR i.trashed = 0) ORDER BY a.id",
+        )?;
+        st.query_map([task_id], |r| Ok(Attachment { id: r.get(0)?, item_id: r.get(1)?, kind: r.get(2)?, name: r.get(3)?, url: r.get(4)?, size: r.get(5)?, doc_id: r.get(6)? }))
+    }
+
+    /// Attach a library item (`item`) or a web link (`url`, `name`).
+    pub fn add_plan_attachment(&self, task_id: i64, item: Option<i64>, url: &str, name: &str, by: i64) -> Result<i64> {
+        let db = self.db();
+        let count: i64 = db.query_row("SELECT COUNT(*) FROM plan_attachments WHERE task_id = ?1", [task_id], |r| r.get(0))?;
+        if count >= 30 {
+            bail!("A task can have at most 30 attachments.");
+        }
+        if let Some(i) = item {
+            let dup: Option<i64> = db.query_row("SELECT id FROM plan_attachments WHERE task_id = ?1 AND item_id = ?2", params![task_id, i], |r| r.get(0)).optional()?;
+            if let Some(d) = dup {
+                return Ok(d);
+            }
+        }
+        let name: String = name.trim().chars().take(200).collect();
+        db.query_row(
+            "INSERT INTO plan_attachments (task_id, item_id, url, name, created, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+            params![task_id, item, url.trim(), name, now(), by],
+            |r| r.get(0),
+        )
+    }
+
+    /// The card an attachment belongs to.
+    pub fn plan_attachment_task(&self, id: i64) -> Result<Option<i64>> {
+        self.db().query_row("SELECT task_id FROM plan_attachments WHERE id = ?1", [id], |r| r.get(0)).optional()
+    }
+
+    pub fn delete_plan_attachment(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM plan_attachments WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Comment and attachment counts per card of a plan.
+    pub fn plan_card_counts(&self, plan_id: i64) -> Result<HashMap<i64, (i64, i64)>> {
+        let db = self.db();
+        let mut out: HashMap<i64, (i64, i64)> = HashMap::new();
+        let st = db.prepare("SELECT c.task_id, COUNT(*) FROM plan_comments c JOIN plan_tasks t ON t.id = c.task_id WHERE t.plan_id = ?1 GROUP BY c.task_id")?;
+        for (t, n) in st.query_map([plan_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            out.entry(t).or_default().0 = n;
+        }
+        let st = db.prepare("SELECT a.task_id, COUNT(*) FROM plan_attachments a JOIN plan_tasks t ON t.id = a.task_id WHERE t.plan_id = ?1 GROUP BY a.task_id")?;
+        for (t, n) in st.query_map([plan_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            out.entry(t).or_default().1 = n;
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,6 +551,21 @@ mod tests {
         let ob = s.buckets(other).unwrap()[0].id;
         assert!(s.move_card(a, ob, 0).is_err());
         assert!(s.save_card(&Card { plan_id: plan, bucket_id: ob, title: "x".into(), ..Default::default() }, user.id).is_err());
+
+        // Comments and attachments go with the card.
+        let cm = s.add_plan_comment(a, anna.id, "  Done by Friday? ").unwrap();
+        assert!(s.add_plan_comment(a, anna.id, "  ").is_err());
+        assert_eq!(s.plan_comments(a).unwrap()[0].body, "Done by Friday?");
+        assert_eq!(s.plan_comment(cm).unwrap(), Some((a, anna.id)));
+        let file = s.create_drive_file(lib, None, "brief.pdf", 10, "application/pdf", user.id).unwrap();
+        s.add_plan_attachment(a, Some(file), "", "", user.id).unwrap();
+        assert_eq!(s.add_plan_attachment(a, Some(file), "", "", user.id).unwrap(), s.plan_attachments(a).unwrap()[0].id);
+        s.add_plan_attachment(a, None, "https://example.com/x", "Site", user.id).unwrap();
+        let att = s.plan_attachments(a).unwrap();
+        assert_eq!((att[0].name.as_str(), att[0].kind.as_str(), att[1].kind.as_str()), ("brief.pdf", "file", "link"));
+        assert_eq!(s.plan_card_counts(plan).unwrap().get(&a), Some(&(1, 2)));
+        s.trash_item(file, user.id).unwrap();
+        assert_eq!(s.plan_attachments(a).unwrap().len(), 1);
 
         // Labels, bucket and plan deletion.
         s.set_plan_labels(plan, &["Druck".into(), " Online ".into()]).unwrap();

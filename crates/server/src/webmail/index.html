@@ -257,7 +257,14 @@ label.calrow { cursor: pointer; }
 .plabels.big button { border: 1px solid var(--c); color: var(--text); background: transparent; border-radius: 6px; padding: 3px 10px; min-width: 40px; min-height: 24px; cursor: pointer; font: inherit; font-size: 12px; }
 .plabels.big button.on { background: var(--c); color: #fff; }
 .pdone { font-size: 12px; padding: 6px 2px; }
+.pcomment { padding: 8px 0; border-bottom: 1px solid var(--border); } .pcomment .pcbody { white-space: pre-wrap; color: var(--text); font-size: 13.5px; margin: 4px 0 0 30px; }
 .pmembers { display: flex; flex-direction: column; gap: 6px; } .pmembers label { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.org { display: flex; flex-direction: column; align-items: center; padding: 6px 0 20px; }
+.onode { display: flex; gap: 10px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; min-width: 220px; max-width: 280px; cursor: pointer; background: rgba(127,127,127,.05); }
+.onode:hover { border-color: var(--tint); } .onode.me { border-color: var(--tint); background: var(--tint-soft); cursor: default; }
+.onode .on { font-weight: 600; font-size: 13.5px; } .onode .ot { font-size: 12px; color: var(--muted); }
+.oline { width: 1px; height: 18px; background: var(--border); }
+.oreports { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; padding-top: 0; border-top: 1px solid var(--border); padding: 14px 10px 0; }
 .taskrow .myday { opacity: .35; } .taskrow:hover .myday, .taskrow .myday.on { opacity: 1; } .taskrow .myday.on { color: #f59e0b; }
 .myday-head { padding: 16px 16px 10px; }
 .tboard { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 12px; padding: 12px 16px; overflow-x: auto; }
@@ -507,6 +514,15 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    attachedToTask: "Attached to the task",
+    orgChart: "Organization",
+    noAttachments: "No attachments.",
+    attach: "Attach",
+    fromLibrary: "From the library",
+    addLink: "Add link",
+    writeComment: "Write a comment",
+    postComment: "Comment",
+    act_plan_comment: "{a} commented on “{s}”",
     planName: "Name",
     plans: "Plans",
     newPlan: "New plan",
@@ -650,6 +666,15 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    attachedToTask: "An die Aufgabe angehängt",
+    orgChart: "Organigramm",
+    noAttachments: "Keine Anhänge.",
+    attach: "Anhängen",
+    fromLibrary: "Aus der Bibliothek",
+    addLink: "Link hinzufügen",
+    writeComment: "Kommentar schreiben",
+    postComment: "Kommentieren",
+    act_plan_comment: "{a} hat „{s}“ kommentiert",
     planName: "Name",
     plans: "Pläne",
     newPlan: "Neuer Plan",
@@ -2225,9 +2250,11 @@ function renderFileList() { $("#filelist").innerHTML = pendingFiles.map((f, i) =
 // Pick files from the personal drive or a library: attach them as copies, or
 // as share links. Documents can only go as links.
 const PICK_COPY_MAX = 25 * 1048576;
-function pickDriveFiles(onDone) {
+// `only`: { drive, label } restricts the picker to one library and offers a
+// single "Attach" action (used by plans).
+function pickDriveFiles(onDone, only) {
   const st = { drives: [], drive: null, parent: null, path: [], items: [], sel: new Map() };
-  panel(t("fromFiles"),
+  panel(only ? only.label : t("fromFiles"),
     `<div class="field"><select id="pdDrive"></select></div><div id="pdPath" class="dm" style="margin:6px 0;font-size:12.5px"></div><div id="pdList"></div>`,
     `<span id="pdInfo" class="dm" style="font-size:12px"></span><div style="flex:1"></div><button class="btn" id="pdLink">${icon("link")}<span>${esc(t("attachAsLink"))}</span></button><button class="btn primary" id="pdCopy">${esc(t("attachCopy"))}</button>`);
   const update = () => {
@@ -2235,6 +2262,7 @@ function pickDriveFiles(onDone) {
     const size = sel.reduce((n, it) => n + (it.size || 0), 0);
     $("#pdInfo").textContent = sel.length ? t("nSelected").replace("{n}", sel.length) + " · " + fmtSize(size) : "";
     $("#pdLink").disabled = !sel.length;
+    if (only) { $("#pdCopy").disabled = !sel.length; return; }
     $("#pdCopy").disabled = !sel.length || sel.some((it) => it.kind !== "file") || size > PICK_COPY_MAX;
     $("#pdCopy").title = sel.some((it) => it.kind !== "file") ? t("docsOnlyLink") : size > PICK_COPY_MAX ? t("tooLargeUseLink") : "";
   };
@@ -2256,11 +2284,13 @@ function pickDriveFiles(onDone) {
     });
     update();
   });
-  const finish = (asLink) => guard(async () => { const items = [...st.sel.values()]; await onDone(items, asLink); closePanel(); toast(t("attached")); });
+  const finish = (asLink) => guard(async () => { const items = [...st.sel.values()]; closePanel(); await onDone(items, asLink); toast(t(only ? "attachedToTask" : "attached")); });
   $("#pdLink").onclick = finish(true);
   $("#pdCopy").onclick = finish(false);
+  if (only) { $("#pdLink").classList.add("hidden"); $("#pdCopy").textContent = t("attach"); }
   guard(async () => {
     st.drives = (await api("GET", "/cloud/drives")).drives || [];
+    if (only) { st.drives = st.drives.filter((d) => d.id === only.drive); $("#pdDrive").disabled = true; }
     $("#pdDrive").innerHTML = st.drives.map((d) => `<option value="${d.id}">${esc(d.kind === "personal" ? t("myFiles") : d.name)}</option>`).join("");
     if (!st.drives.length) { $("#pdList").innerHTML = `<div class="empty">${esc(t("emptyFolder"))}</div>`; update(); return; }
     st.drive = st.drives[0].id;
@@ -2803,11 +2833,14 @@ async function renderContacts() {
   if (ctMode === "dir") return renderDirectory();
   $("#ctFind").oninput = () => { const q = $("#ctFind").value.toLowerCase(); $("#clist").querySelectorAll(".citem").forEach((e) => { e.style.display = e.textContent.toLowerCase().includes(q) ? "" : "none"; }); };
   try { contacts = (await api("GET", "/contacts")).contacts; } catch (e) { contacts = []; }
+  const dir = await loadDirectory();
+  const photo = (c) => { const em = ((c.emails && c.emails[0]) || "").toLowerCase(); return dir.find((d) => d.avatar && d.email.toLowerCase() === em); };
+  contacts.forEach((c) => { c.dir = photo(c); });
   try { contactGroups = (await api("GET", "/contact-groups")).groups || []; } catch (e) { contactGroups = []; }
   const box = $("#clist");
   const groupRows = contactGroups.map((g) => `<div class="citem" data-gid="${g.id}"><div class="cn" style="display:flex;gap:6px;align-items:center">${icon("share")}${esc(g.name)}</div><div class="ce">${esc(t("groupMembers").replace("{n}", g.members.length))}</div></div>`).join("");
   box.innerHTML = (groupRows ? `<div class="clabel">${esc(t("contactGroups"))}</div>${groupRows}<div class="clabel">${esc(t("contacts"))}</div>` : "")
-    + (contacts.length ? contacts.map((c) => `<div class="citem" data-id="${c.id}"><div class="cn">${esc(c.displayName)}</div><div class="ce">${esc((c.emails && c.emails[0]) || c.company || "")}</div></div>`).join("") : `<div class="empty" style="height:auto;padding:40px">${esc(t("noContacts"))}</div>`);
+    + (contacts.length ? contacts.map((c) => `<div class="citem" data-id="${c.id}" style="display:flex;gap:10px;align-items:center">${dirAvatar(c.dir || { name: c.displayName, email: (c.emails && c.emails[0]) || "" }, 34)}<div style="min-width:0"><div class="cn">${esc(c.displayName)}</div><div class="ce">${esc((c.emails && c.emails[0]) || c.company || "")}</div></div></div>`).join("") : `<div class="empty" style="height:auto;padding:40px">${esc(t("noContacts"))}</div>`);
   box.querySelectorAll("[data-id]").forEach((e) => e.onclick = () => showContact(+e.dataset.id));
   box.querySelectorAll("[data-gid]").forEach((e) => e.onclick = () => showGroup(+e.dataset.gid));
 }
@@ -2834,6 +2867,15 @@ function dirAvatar(p, size) {
   const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;flex:none`;
   return p.avatar ? `<img class="avatar" style="${st};object-fit:cover" src="/mail/api/avatar/${p.id}?v=${p.avatar}" alt="">` : `<div class="avatar" style="${st}">${esc(initials)}</div>`;
 }
+// The chain of managers above a person, the person, and their direct reports.
+function orgChart(people, p) {
+  const byMail = (em) => people.find((x) => x.email.toLowerCase() === (em || "").toLowerCase());
+  const chain = [];
+  for (let m = byMail(p.manager); m && chain.length < 8 && !chain.includes(m) && m !== p; m = byMail(m.manager)) chain.unshift(m);
+  const node = (x, cls) => `<div class="onode ${cls || ""}" data-goto="${x.id}">${dirAvatar(x, 34)}<div style="min-width:0"><div class="on">${esc(x.name || x.email)}</div><div class="ot">${esc(x.title || x.department || "")}</div></div></div>`;
+  const reports = people.filter((x) => x.manager && x.manager.toLowerCase() === p.email.toLowerCase());
+  return `<div class="org">${chain.map((m) => node(m) + '<div class="oline"></div>').join("")}${node(p, "me")}${reports.length ? `<div class="oline"></div><div class="oreports">${reports.map((r) => node(r)).join("")}</div>` : ""}</div>`;
+}
 function showPerson(people, id) {
   const p = people.find((x) => x.id === id); if (!p) return;
   const byMail = (em) => people.find((x) => x.email.toLowerCase() === (em || "").toLowerCase());
@@ -2845,7 +2887,8 @@ function showPerson(people, id) {
   $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center">${dirAvatar(p, 64)}<div><h1 style="margin:0;font-size:22px">${esc(p.name || p.email)}</h1><div style="color:var(--muted)">${esc([p.title, p.department].filter(Boolean).join(" · "))}</div></div><div style="flex:1"></div>
       <button class="btn" id="dpAdd">${icon("contacts")}<span>${esc(t("addToContacts"))}</span></button><button class="btn primary" id="dpMail">${icon("mail")}<span>${esc(t("sendEmail"))}</span></button></div>
     <div class="kv">${row(t("email"), esc(p.email))}${row(t("jobTitle"), esc(p.title))}${row(t("department"), esc(p.department))}${row(t("office"), esc(p.office))}${row(t("workPhone"), tel(p.phone))}${row(t("mobile"), tel(p.mobile))}
-      ${row(t("manager"), mgr ? personLink(mgr) : esc(p.manager))}${row(t("directReports"), reports.map(personLink).join(", "))}</div>`;
+      ${row(t("manager"), mgr ? personLink(mgr) : esc(p.manager))}${row(t("directReports"), reports.map(personLink).join(", "))}</div>
+    ${mgr || reports.length ? `<h3 style="margin:24px 0 10px;font-size:15px">${esc(t("orgChart"))}</h3>${orgChart(people, p)}` : ""}`;
   $("#cdetail").querySelectorAll("[data-goto]").forEach((a) => a.onclick = (e) => { e.preventDefault(); showPerson(people, +a.dataset.goto); });
   $("#dpMail").onclick = () => openCompose({ to: p.email });
   $("#dpAdd").onclick = guard(async () => {
@@ -2897,7 +2940,7 @@ function showContact(id) {
   const c = contacts.find((x) => x.id === id); if (!c) return;
   const ct = c.contact; const initials = (c.displayName || "?").split(/\s+/).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
   const row = (k, v) => v ? `<div class="k">${esc(k)}</div><div>${esc(v)}</div>` : "";
-  $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center"><div class="avatar">${esc(initials)}</div><div><h1 style="margin:0;font-size:22px">${esc(c.displayName)}</h1><div style="color:var(--muted)">${esc([ct.job_title, ct.company].filter(Boolean).join(" · "))}</div></div><div style="flex:1"></div><button class="btn" id="ctEdit">${esc(t("editContact"))}</button></div>
+  $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center">${c.dir ? dirAvatar(c.dir, 64) : `<div class="avatar">${esc(initials)}</div>`}<div><h1 style="margin:0;font-size:22px">${esc(c.displayName)}</h1><div style="color:var(--muted)">${esc([ct.job_title, ct.company].filter(Boolean).join(" · "))}</div></div><div style="flex:1"></div><button class="btn" id="ctEdit">${esc(t("editContact"))}</button></div>
     <div class="kv">${row(t("email"), (c.emails || []).join(", "))}${row(t("phone"), ct.mobile_phone)}${row(t("phone") + " 2", ct.business_phone)}${row(t("company"), ct.company)}${row(t("jobTitle"), ct.job_title)}${row(t("notes"), ct.notes)}</div>`;
   $("#ctEdit").onclick = () => openContact(c);
 }
@@ -3057,7 +3100,7 @@ async function renderPlan(id) {
     return `<div class="pcard ${c.progress === 100 ? "done" : ""}" data-card="${c.id}" draggable="${b.canWrite}">
       ${c.labels.length ? `<div class="plabels">${c.labels.map((l) => `<span style="background:${PLAN_COLORS[l]}" title="${esc(b.plan.labels[l] || "")}">${esc(b.plan.labels[l] || "")}</span>`).join("")}</div>` : ""}
       <div style="display:flex;gap:8px;align-items:flex-start"><button class="pstate" data-done="${c.id}" title="${esc(t(c.progress === 100 ? "completed" : "markComplete"))}">${state}</button><div class="pt">${c.priority < 2 ? `<b style="color:${c.priority ? "#f59e0b" : "var(--danger)"}">!</b> ` : ""}${esc(c.title)}</div></div>
-      <div class="pmeta">${c.due ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(fmtShortDate(c.due))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}
+      <div class="pmeta">${c.due ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(fmtShortDate(c.due))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}${(b.counts[c.id] || {}).attachments ? `<span>${icon("paperclip")}${b.counts[c.id].attachments}</span>` : ""}${(b.counts[c.id] || {}).comments ? `<span>${icon("threads")}${b.counts[c.id].comments}</span>` : ""}
         <span style="flex:1"></span>${c.assignees.map((a) => { const m = member(a); return `<span class="pav" title="${esc(m ? m.name || m.email : "")}">${esc(initials(m ? m.name || m.email : ""))}</span>`; }).join("")}</div></div>`;
   };
   const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
@@ -3147,6 +3190,8 @@ function openCard(b, c, after) {
      <div class="field"><label>${esc(t("assignedTo"))}</label><div class="pmembers">${b.members.map((m) => `<label><input type="checkbox" data-as="${m.id}" ${c.assignees.includes(m.id) ? "checked" : ""} ${ro}><span class="pav">${esc(initials(m.name || m.email))}</span>${esc(m.name || m.email)}</label>`).join("")}</div></div>
      <div class="field"><label>${esc(t("checklist"))}</label><div id="pcSteps"></div>${b.canWrite ? `<input id="pcStepAdd" placeholder="+ ${esc(t("addItem"))}">` : ""}</div>
      <div class="field"><label>${esc(t("notes"))}</label><textarea id="pcNotes" style="min-height:110px" ${ro}>${esc(c.notes)}</textarea></div>
+     <div class="field"><label>${esc(t("attachments"))}</label><div id="pcAtt" class="dm">…</div>${b.canWrite ? `<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" id="pcAttFile">${icon("paperclip")}<span>${esc(t("fromLibrary"))}</span></button><button class="btn" id="pcAttLink">${icon("link")}<span>${esc(t("addLink"))}</span></button></div>` : ""}</div>
+     <div class="field"><label>${esc(t("comments"))}</label><div id="pcComments" class="dm">…</div><textarea id="pcComment" style="min-height:60px;margin-top:6px" placeholder="${esc(t("writeComment"))}"></textarea><div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn" id="pcCommentAdd">${esc(t("postComment"))}</button></div></div>
      <div class="dm" style="font-size:12px">${esc(t("createdOn").replace("{d}", fmtDate(c.created)))}${c.completedAt ? " · " + esc(t("completedOn").replace("{d}", fmtDate(c.completedAt))) : ""}</div>`,
     b.canWrite ? `<button class="btn danger" id="pcDel">${esc(t("delete"))}</button><div style="flex:1"></div><button class="btn primary" id="pcSave">${esc(t("save"))}</button>` : `<div style="flex:1"></div><button class="btn" id="pcClose">${esc(t("close"))}</button>`);
   const drawSteps = () => {
@@ -3155,19 +3200,49 @@ function openCard(b, c, after) {
     $("#pcSteps").querySelectorAll("[data-strm]").forEach((x) => x.onclick = () => { steps.splice(+x.dataset.strm, 1); drawSteps(); });
   };
   drawSteps();
+  // Attachments and comments are saved right away, apart from the form.
+  let changed = false;
+  const loadDetail = guard(async () => {
+    const d = await api("GET", "/plan/card/detail?id=" + c.id);
+    $("#pcAtt").innerHTML = d.attachments.length ? d.attachments.map((a) => `<div style="display:flex;gap:8px;align-items:center;padding:3px 0">${icon(a.kind === "link" ? "link" : a.kind === "doc" ? "doc" : "paperclip")}<a href="#" data-open="${a.id}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</a>${a.kind === "file" ? `<span style="font-size:12px">${esc(fmtSize(a.size))}</span>` : ""}${b.canWrite ? `<button class="iconbtn" data-detach="${a.id}" title="${esc(t("delete"))}">✕</button>` : ""}</div>`).join("") : esc(t("noAttachments"));
+    $("#pcAtt").querySelectorAll("[data-open]").forEach((x) => x.onclick = (e) => {
+      e.preventDefault();
+      const a = d.attachments.find((y) => y.id === +x.dataset.open);
+      if (a.kind === "link") window.open(a.url, "_blank", "noopener");
+      else if (a.kind === "doc" && a.docId) { closePanel(); view = "files"; openCloudDoc(a.docId); }
+      else downloadItem({ id: a.itemId, name: a.name });
+    });
+    $("#pcAtt").querySelectorAll("[data-detach]").forEach((x) => x.onclick = guard(async () => { await api("POST", "/plan/card/attach/delete", { id: +x.dataset.detach }); changed = true; loadDetail(); }));
+    $("#pcComments").innerHTML = d.comments.length ? d.comments.map((m) => `<div class="pcomment"><div style="display:flex;gap:8px;align-items:center"><span class="pav">${esc(initials(m.author))}</span><b style="flex:1;font-size:13px;color:var(--text)">${esc(m.author)}</b><span style="font-size:11.5px">${esc(fmtDate(m.created))}</span>${m.userId === me.id || b.canManage ? `<button class="iconbtn" data-cdel="${m.id}" title="${esc(t("delete"))}">✕</button>` : ""}</div><div class="pcbody">${esc(m.body)}</div></div>`).join("") : esc(t("noComments"));
+    $("#pcComments").querySelectorAll("[data-cdel]").forEach((x) => x.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("POST", "/plan/card/comment/delete", { id: +x.dataset.cdel }); changed = true; loadDetail(); }));
+  });
+  loadDetail();
+  $("#pcCommentAdd").onclick = guard(async () => { const v = $("#pcComment").value.trim(); if (!v) return; await api("POST", "/plan/card/comment", { id: c.id, body: v }); $("#pcComment").value = ""; changed = true; loadDetail(); });
+  // The panel is replaced by the picker, so the form is saved first and the card reopened after.
+  const reopen = async () => { const r = await api("GET", "/plan?id=" + b.plan.id); Object.assign(b, r); openCard(b, b.cards.find((x) => x.id === c.id), after); after(); };
+  if ($("#pcAttFile")) $("#pcAttFile").onclick = guard(async () => {
+    await saveForm();
+    pickDriveFiles(async (items) => { for (const it of items) await api("POST", "/plan/card/attach", { id: c.id, item: it.id }); await reopen(); }, { drive: b.plan.driveId, label: t("fromLibrary") });
+  });
+  if ($("#pcAttLink")) $("#pcAttLink").onclick = guard(async () => {
+    const url = prompt(t("linkUrl") || "URL", "https://"); if (!url || url === "https://") return;
+    await api("POST", "/plan/card/attach", { id: c.id, url, name: "" }); changed = true; loadDetail();
+  });
+  $("#pc").onclick = () => { closePanel(); if (changed) after(); };
   document.querySelectorAll("[data-lab]").forEach((x) => x.onclick = () => x.classList.toggle("on"));
   if ($("#pcStepAdd")) $("#pcStepAdd").onkeydown = (e) => { if (e.key === "Enter" && e.target.value.trim()) { e.preventDefault(); steps.push({ text: e.target.value.trim(), done: false }); e.target.value = ""; drawSteps(); } };
   if ($("#pcClose")) $("#pcClose").onclick = closePanel;
   if (!b.canWrite) return;
-  $("#pcSave").onclick = guard(async () => {
+  const saveForm = async () => {
     const card = Object.assign({}, c, {
       title: $("#pcTitle").value, bucketId: +$("#pcBucket").value, progress: +$("#pcProg").value, priority: +$("#pcPrio").value,
       due: fromDate($("#pcDue").value), notes: $("#pcNotes").value, checklist: steps,
       labels: [...document.querySelectorAll("[data-lab].on")].map((x) => +x.dataset.lab),
       assignees: [...document.querySelectorAll("[data-as]:checked")].map((x) => +x.dataset.as),
     });
-    await api("POST", "/plan/card", { card }); closePanel(); toast(t("saved")); after();
-  });
+    await api("POST", "/plan/card", { card });
+  };
+  $("#pcSave").onclick = guard(async () => { await saveForm(); closePanel(); toast(t("saved")); after(); });
   $("#pcDel").onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("POST", "/plan/card/delete", { id: c.id }); closePanel(); after(); });
 }
 function openTask(tk, prefill, afterSave) {
