@@ -7,54 +7,63 @@
 <link rel="icon" href="/admin/logo.svg">
 <style>
 :root {
-  --tint: #3b5bdb;
-  --tint-strong: #304bb4;
-  --tint-soft: rgba(59, 91, 219, 0.1);
-  --bg: #eceef2;
-  --surface: rgba(255, 255, 255, 0.72);
+  /* Ondura palette, taken from the logo: periwinkle to deep indigo. */
+  --brand-1: #5a75e1;
+  --brand-2: #304bb4;
+  --brand-wave: #d4dbf7;
+  --brand-gradient: linear-gradient(180deg, #5a75e1 0%, #3d56c4 100%);
+  --tint: #4a62d2;
+  --tint-strong: #3449a8;
+  --tint-soft: rgba(90, 117, 225, 0.12);
+  --bg: #f3f4f8;
+  --surface: rgba(255, 255, 255, 0.86);
   --surface-solid: #ffffff;
-  --surface-hover: rgba(15, 23, 42, 0.045);
-  --border: rgba(15, 23, 42, 0.09);
-  --text: #1b1f27;
-  --muted: #5d6573;
-  --danger: #c4314b;
-  --ok: #107c41;
+  --surface-hover: rgba(48, 75, 180, 0.055);
+  --border: rgba(22, 30, 64, 0.085);
+  --text: #161a2e;
+  --muted: #5e6580;
+  --danger: #c93a54;
+  --ok: #138a4d;
   --warn: #b7791f;
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.06);
-  --radius: 10px;
+  --shadow: 0 1px 2px rgba(22, 30, 64, 0.05), 0 10px 30px -12px rgba(22, 30, 64, 0.14);
+  --radius: 12px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111216;
-    --surface: rgba(32, 34, 40, 0.72);
-    --surface-solid: #1d1f24;
-    --surface-hover: rgba(255, 255, 255, 0.05);
-    --border: rgba(255, 255, 255, 0.09);
-    --text: #e8eaef;
-    --muted: #9aa1ad;
-    --tint-soft: rgba(110, 138, 255, 0.16);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+    --tint: #8da1f3;
+    --tint-strong: #a9b8f7;
+    --tint-soft: rgba(141, 161, 243, 0.14);
+    --bg: #0c0f19;
+    --surface: rgba(21, 25, 39, 0.82);
+    --surface-solid: #151927;
+    --surface-hover: rgba(141, 161, 243, 0.07);
+    --border: rgba(200, 210, 255, 0.08);
+    --text: #e6e8f2;
+    --muted: #949bb4;
+    --danger: #f0637b;
+    --ok: #3fbf7f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -12px rgba(0, 0, 0, 0.55);
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  font: 14px/1.45 "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
+  font: 14px/1.45 "Inter", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
+  letter-spacing: -0.005em;
   color: var(--text);
   background-color: var(--bg);
   background-image:
-    linear-gradient(180deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 40%),
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--tint) 13%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--tint) 7%, transparent), transparent 70%);
+    radial-gradient(60vw 40vh at 12% -10%, rgba(90, 117, 225, 0.10), transparent 70%),
+    radial-gradient(50vw 40vh at 100% 110%, rgba(212, 219, 247, 0.55), transparent 70%);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
 @media (prefers-color-scheme: dark) {
   body { background-image:
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--tint) 20%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--tint) 9%, transparent), transparent 70%); }
+    radial-gradient(60vw 45vh at 10% -10%, rgba(90, 117, 225, 0.16), transparent 70%),
+    radial-gradient(50vw 40vh at 100% 110%, rgba(48, 75, 180, 0.10), transparent 70%); }
 }
 button, input, select { font: inherit; color: inherit; }
 a { color: var(--tint); }
@@ -91,8 +100,10 @@ a { color: var(--tint); }
   background: var(--surface-solid); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
 .btn:hover { background: color-mix(in srgb, var(--surface-solid) 85%, var(--tint) 15%); }
-.btn.primary { background: var(--tint); border-color: var(--tint); color: #fff; }
-.btn.primary:hover { background: var(--tint-strong); }
+.btn.primary { background: var(--brand-gradient); border-color: transparent; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 6px 16px -8px rgba(48, 75, 180, .7); }
+.btn.primary:hover { background: var(--brand-gradient); filter: brightness(1.07); }
+.btn.primary:active { filter: brightness(.96); }
+.btn.primary:disabled { filter: grayscale(.4); opacity: .6; box-shadow: none; }
 .btn.danger { color: var(--danger); }
 .btn.ghost { background: transparent; border-color: transparent; }
 .btn.ghost:hover { background: var(--surface-hover); }
@@ -113,7 +124,7 @@ header.top .title span { color: var(--muted); font-weight: 400; margin-left: 6px
 header.top .spacer { flex: 1; }
 header.top .host { color: var(--muted); font-size: 12.5px; }
 .avatar {
-  width: 30px; height: 30px; border-radius: 50%; background: var(--tint); color: #fff;
+  width: 30px; height: 30px; border-radius: 50%; background: var(--brand-gradient); color: #fff;
   display: grid; place-items: center; font-weight: 600; font-size: 12px; cursor: pointer; border: none;
 }
 .menu { position: absolute; right: 12px; top: 46px; width: 240px; padding: 12px; z-index: 50; }
@@ -180,7 +191,7 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .switch input { opacity: 0; width: 0; height: 0; }
 .switch span { position: absolute; inset: 0; background: var(--border); border-radius: 999px; transition: .15s; cursor: pointer; }
 .switch span::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: .15s; }
-.switch input:checked + span { background: var(--tint); }
+.switch input:checked + span { background: var(--brand-gradient); }
 .switch input:checked + span::before { transform: translateX(18px); }
 table.kv { width: 100%; border-collapse: collapse; }
 table.kv th { text-align: left; font-weight: 500; color: var(--muted); padding: 9px 0; width: 50%; }
