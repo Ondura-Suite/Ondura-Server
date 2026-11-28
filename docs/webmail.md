@@ -281,8 +281,14 @@ The list is `GET /mail/api/activity` (`items`, `unread`); `POST
 /mail/api/activity/read` with `{ "id": N }` marks one as read, with `{}` all.
 
 **Notes** — a list with search on the left and the note on the right; changes
-are saved as you type. Notes can be filed in **notebooks** (chips above the
-list filter by notebook) and pinned to the top. A note is written in the same
+are saved as you type. Notes can be filed in **notebooks** and, within a
+notebook, in **sections** (chips above the list filter by notebook, then by
+section) and pinned to the top. **Attach file** (paperclip, with Files
+enabled) uploads files to the *Notes* folder of My Files — a file of the same
+name there gets a new name — or links files and documents picked from Files;
+they are listed under the note and open in the viewer (or as a document).
+Files can also be dropped on that list. A note only keeps attachments its
+owner can open; names and sizes are taken from Files. A note is written in the same
 Markdown dialect as documents and can be shown formatted (**Preview**). **Share
 as a document** turns a note into a collaborative document in Files, where it
 can be shared and edited together (the note is removed). Pictures are pasted,
@@ -294,8 +300,11 @@ Only pictures stored on this server are shown (PNG, JPEG, GIF, WebP, up to
 the address, not to guests on share links. Pictures that no note, document
 (including its history), signature or scheduled message mentions any more are
 removed after 30 days. Endpoints: `POST /mail/api/image`
-(the picture as the request body; returns `url`), `GET /mail/api/image/<token>`. Endpoint for that:
-`POST /mail/api/note/to-document` (`{ "id" }`).
+(the picture as the request body; returns `url`), `GET /mail/api/image/<token>`,
+`POST /mail/api/note/to-document` (`{ "id" }`), `POST
+/mail/api/note/upload?id=<note>&name=<file>` (the file as the request body;
+returns the attachment). A note's JSON carries `notebook`, `section` and
+`attachments` (`[{ "item", "name", "size", "contentType", "kind", "doc"? }]`).
 
 **Tasks** — a task has a due
 date, an importance, a reminder (announced like event reminders while the web

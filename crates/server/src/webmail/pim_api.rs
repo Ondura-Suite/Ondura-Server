@@ -237,7 +237,7 @@ pub fn notes(app: &Shared, user: &User) -> ApiResult {
     for f in folders.iter().filter(|f| matches!(f.class, FolderClass::Notes)) {
         for item in app.store.items(f.id, 0, 5000).map_err(internal)? {
             if let Some(n) = item.note() {
-                out.push(json!({ "id": item.id, "folder": f.id, "subject": n.subject, "body": n.body, "notebook": n.notebook, "pinned": n.pinned, "date": item.received, "note": n }));
+                out.push(json!({ "id": item.id, "folder": f.id, "subject": n.subject, "body": n.body, "notebook": n.notebook, "section": n.section, "pinned": n.pinned, "date": item.received, "note": n }));
             }
         }
     }
@@ -252,7 +252,22 @@ pub fn save_note(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         id: Option<i64>,
         note: Note,
     }
-    let b: B = parse(body)?;
+    let mut b: B = parse(body)?;
+    b.note.notebook = b.note.notebook.trim().chars().take(80).collect();
+    b.note.section = if b.note.notebook.is_empty() { String::new() } else { b.note.section.trim().chars().take(80).collect() };
+    // Attachments must be items the account can open; names and sizes come
+    // from the drive, not from the request.
+    let mut seen = std::collections::HashSet::new();
+    b.note.attachments = b
+        .note
+        .attachments
+        .iter()
+        .filter(|a| seen.insert(a.item))
+        .filter_map(|a| super::drive_api::can_open(app, user, a.item))
+        .filter(|it| it.kind == "file" || it.kind == "doc")
+        .take(MAX_NOTE_ATTACHMENTS)
+        .map(|it| crate::model::NoteAttachment { item: it.id, name: it.name, size: it.size, content_type: it.content_type, kind: it.kind, doc: it.doc_id })
+        .collect();
     let data = serde_json::to_string(&b.note).map_err(|e| internal(e.into()))?;
     if let Some(id) = b.id {
         let item = own_item(app, user, id)?;
@@ -266,6 +281,35 @@ pub fn save_note(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let uid = uuid::Uuid::new_v4().simple().to_string();
     let id = app.store.insert_pim(user.id, folder.id, ItemKind::Note, &data, Some(&uid), WRITER).map_err(internal)?;
     Ok(json!({ "ok": true, "id": id }))
+}
+
+/// Most files one note links to.
+const MAX_NOTE_ATTACHMENTS: usize = 50;
+
+/// POST /note/upload?id=<note>&name=<file name> — store the request body as a
+/// file in the "Notes" folder of the personal drive and attach it to the
+/// note. Returns the attachment.
+pub fn upload_note_file(app: &Shared, user: &User, query: &str, headers: &axum::http::HeaderMap, body: &Bytes) -> ApiResult {
+    if !app.cfg.cloud.enabled {
+        return Err(not_found());
+    }
+    let id: i64 = super::mail_api::query_param(query, "id").and_then(|v| v.parse().ok()).ok_or_else(|| bad("id required"))?;
+    let name = super::mail_api::query_param(query, "name").map(super::mail_api::decode).unwrap_or_default();
+    let item = own_item(app, user, id)?;
+    let mut note = item.note().filter(|_| item.kind == ItemKind::Note).ok_or_else(|| bad("not a note"))?;
+    if note.attachments.len() >= MAX_NOTE_ATTACHMENTS {
+        return Err(bad("This note has too many attachments."));
+    }
+    let content_type = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
+    let drive = app.store.ensure_personal_drive(user.id).map_err(internal)?;
+    let folder = app.store.ensure_folders(drive, "Notes", user.id).map_err(internal)?;
+    let file = super::drive_api::store_new_file(app, user, drive, folder, name.rsplit(['/', '\\']).next().unwrap_or(""), content_type, body)?;
+    let it = app.store.drive_item(file).map_err(internal)?.ok_or_else(not_found)?;
+    let att = crate::model::NoteAttachment { item: it.id, name: it.name, size: it.size, content_type: it.content_type, kind: it.kind, doc: it.doc_id };
+    note.attachments.push(att.clone());
+    let data = serde_json::to_string(&note).map_err(|e| internal(e.into()))?;
+    app.store.update_pim(item.id, &data, WRITER).map_err(internal)?;
+    Ok(json!(att))
 }
 
 pub fn delete_note(app: &Shared, user: &User, body: &Bytes) -> ApiResult {

@@ -530,6 +530,47 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
     (StatusCode::OK, axum::Json(json!({ "id": item }))).into_response()
 }
 
+/// Store a new file in a drive folder the caller can write to, under a name
+/// not used there yet ("name (2).ext", …). Returns the item id.
+pub(crate) fn store_new_file(app: &Shared, user: &User, drive_id: i64, parent: Option<i64>, name: &str, content_type: &str, data: &[u8]) -> Result<i64, (StatusCode, String)> {
+    if !role_at(app, user, drive_id, parent)?.can_write() {
+        return Err(forbidden());
+    }
+    if data.len() > MAX_UPLOAD {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()));
+    }
+    if over_quota(app, user, drive_id, 0, data.len() as i64) {
+        return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
+    }
+    let name = name.trim();
+    let name = if name.is_empty() { "file" } else { name };
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && e.len() <= 8 => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    let mut candidate = name.to_string();
+    let mut n = 2;
+    while app.store.child_by_name(drive_id, parent, &candidate).map_err(internal)?.is_some() {
+        candidate = format!("{stem} ({n}){ext}");
+        n += 1;
+    }
+    let id = app.store.create_drive_file(drive_id, parent, &candidate, data.len() as i64, content_type, user.id).map_err(|e| bad(e.to_string()))?;
+    let dir = drive_dir(app, drive_id);
+    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(id.to_string()), data)).is_err() {
+        let _ = app.store.delete_drive_item(id);
+        return Err(internal(anyhow::anyhow!("could not store file")));
+    }
+    file_changed(app, id, Some(user));
+    Ok(id)
+}
+
+/// Whether the caller can open a drive item (used by links to items, such as
+/// note attachments).
+pub(crate) fn can_open(app: &Shared, user: &User, item: i64) -> Option<crate::cloud::Item> {
+    let it = app.store.drive_item(item).ok().flatten()?;
+    (visible(app, user, &it) && !app.store.is_trashed(it.id).unwrap_or(true)).then_some(it)
+}
+
 /// `GET /mail/api/cloud/download/{item}` — stream a stored file to the browser.
 pub fn download(app: &Shared, user: &User, item_id: &str) -> Response {
     let not_found = || (StatusCode::NOT_FOUND, "Not found").into_response();
