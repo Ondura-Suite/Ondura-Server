@@ -16,6 +16,9 @@ use serde_json::Value;
 use crate::db::{params, OptionalExtension};
 use crate::store::{Item, Store};
 
+/// Sender rules one account may keep.
+pub const MAX_SENDER_RULES: i64 = 5000;
+
 /// Whether a message looks like bulk or automatic mail: list headers,
 /// `Precedence: bulk`, `Auto-Submitted`, or a no-reply style sender.
 pub fn looks_bulk(raw: &[u8], from: &str) -> bool {
@@ -98,6 +101,12 @@ impl Store {
             bail!("invalid sender");
         }
         let db = self.db();
+        if focused.is_some() {
+            let count: i64 = db.query_row("SELECT COUNT(*) FROM focused_senders WHERE user_id = ?1 AND sender <> ?2", params![user_id, &sender], |r| r.get(0))?;
+            if count >= MAX_SENDER_RULES {
+                bail!("Too many sender rules; remove some first.");
+            }
+        }
         match focused {
             Some(f) => db.execute(
                 "INSERT INTO focused_senders (user_id, sender, focused) VALUES (?1, ?2, ?3) ON CONFLICT (user_id, sender) DO UPDATE SET focused = excluded.focused",
