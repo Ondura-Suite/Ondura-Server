@@ -339,6 +339,48 @@ CREATE TABLE IF NOT EXISTS activity (
     seen INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS activity_user ON activity(user_id, id);
+CREATE TABLE IF NOT EXISTS plans (
+    id INTEGER PRIMARY KEY,
+    drive_id INTEGER NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    labels TEXT NOT NULL DEFAULT '[]',
+    created INTEGER NOT NULL,
+    created_by INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plans_drive ON plans(drive_id);
+CREATE TABLE IF NOT EXISTS plan_buckets (
+    id INTEGER PRIMARY KEY,
+    plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    pos INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS plan_buckets_plan ON plan_buckets(plan_id);
+CREATE TABLE IF NOT EXISTS plan_tasks (
+    id INTEGER PRIMARY KEY,
+    plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    bucket_id INTEGER NOT NULL REFERENCES plan_buckets(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    labels TEXT NOT NULL DEFAULT '[]',
+    checklist TEXT NOT NULL DEFAULT '[]',
+    priority INTEGER NOT NULL DEFAULT 1,
+    progress INTEGER NOT NULL DEFAULT 0,
+    start_at INTEGER,
+    due INTEGER,
+    pos INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL,
+    created_by INTEGER NOT NULL,
+    updated INTEGER NOT NULL,
+    completed_at INTEGER,
+    completed_by INTEGER
+);
+CREATE INDEX IF NOT EXISTS plan_tasks_plan ON plan_tasks(plan_id, bucket_id, pos);
+CREATE TABLE IF NOT EXISTS plan_assignees (
+    task_id INTEGER NOT NULL REFERENCES plan_tasks(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS plan_assignees_user ON plan_assignees(user_id);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',

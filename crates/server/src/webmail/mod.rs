@@ -25,6 +25,7 @@ mod contacts_api;
 pub(crate) mod drive_api;
 pub(crate) mod mail_api;
 mod pim_api;
+mod plan_api;
 mod settings_api;
 #[cfg(test)]
 mod tests;
@@ -265,7 +266,7 @@ pub(crate) async fn dispatch(app: &Shared, user: &User, method: &Method, api: &s
 
 async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &str, body: &Bytes) -> ApiResult {
     // The cloud module can be turned off independently of mail and collab.
-    if api.starts_with("/cloud") && !app.cfg.cloud.enabled {
+    if (api.starts_with("/cloud") || api.starts_with("/plan")) && !app.cfg.cloud.enabled {
         return Err(not_found());
     }
     match (method, api) {
@@ -310,6 +311,17 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/cloud/favorites") => drive_api::favorites(app, user),
         (&Method::POST, "/cloud/library/settings") => drive_api::library_settings(app, user, body),
         (&Method::POST, "/cloud/review") => drive_api::review(app, user, body),
+        (&Method::GET, "/plans") => plan_api::list(app, user),
+        (&Method::GET, "/plan") => plan_api::get(app, user, query),
+        (&Method::POST, "/plan") => plan_api::create(app, user, body),
+        (&Method::POST, "/plan/update") => plan_api::update(app, user, body),
+        (&Method::POST, "/plan/delete") => plan_api::delete(app, user, body),
+        (&Method::POST, "/plan/bucket") => plan_api::save_bucket(app, user, body),
+        (&Method::POST, "/plan/bucket/move") => plan_api::move_bucket(app, user, body),
+        (&Method::POST, "/plan/bucket/delete") => plan_api::delete_bucket(app, user, body),
+        (&Method::POST, "/plan/card") => plan_api::save_card(app, user, body),
+        (&Method::POST, "/plan/card/move") => plan_api::move_card(app, user, body),
+        (&Method::POST, "/plan/card/delete") => plan_api::delete_card(app, user, body),
         (&Method::GET, "/activity") => activity_list(app, user),
         (&Method::POST, "/activity/read") => activity_read(app, user, body),
         (&Method::GET, "/calendar/subscriptions") => calendar_api::subscriptions(app, user),

@@ -235,6 +235,29 @@ label.calrow { cursor: pointer; }
 .sbar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin: 6px 0 3px; } .sbar > div { height: 100%; background: var(--tint); } .sbar.full > div { background: var(--danger); }
 .notice { padding: 9px 12px; border-radius: 8px; font-size: 13px; border: 1px solid var(--border); }
 .notice.warn { background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .4); }
+.plangrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; padding: 6px 16px 10px; }
+.plancard { border: 1px solid var(--border); border-radius: 10px; padding: 14px; cursor: pointer; background: rgba(127,127,127,.05); }
+.plancard:hover { border-color: var(--tint); } .plancard .pn { font-weight: 600; margin-bottom: 4px; }
+.planhead { display: flex; gap: 10px; align-items: center; padding: 12px 16px; }
+.pboard { display: flex; gap: 12px; padding: 4px 16px 16px; overflow-x: auto; align-items: flex-start; min-height: 60vh; }
+.pcol { flex: 0 0 280px; background: rgba(127,127,127,.06); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+.pcol.over { outline: 2px dashed var(--tint); outline-offset: -4px; }
+.pcol.addcol { background: transparent; border-style: dashed; }
+.pcolh { display: flex; align-items: center; font-weight: 600; font-size: 13.5px; padding: 4px 4px 8px; cursor: grab; }
+.padd { width: 100%; height: 32px; margin-bottom: 8px; background: transparent !important; border: 1px dashed var(--border) !important; border-radius: 8px; }
+.pcard { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; cursor: pointer; }
+.pcard:hover { border-color: var(--tint); } .pcard.done .pt { text-decoration: line-through; color: var(--muted); } .pcard.dragging { opacity: .5; }
+.pcard .pt { flex: 1; font-size: 13.5px; line-height: 1.35; }
+.pstate { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--muted); background: none; padding: 0; display: grid; place-items: center; color: #fff; cursor: pointer; margin-top: 1px; }
+.pcard.done .pstate { background: #16a34a; border-color: #16a34a; } .pstate svg { width: 12px; height: 12px; }
+.pstate .half { width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(90deg, var(--tint) 50%, transparent 50%); }
+.pmeta { display: flex; gap: 10px; align-items: center; margin-top: 7px; font-size: 11.5px; color: var(--muted); } .pmeta span { display: inline-flex; gap: 3px; align-items: center; } .pmeta svg { width: 13px; height: 13px; }
+.pav { width: 22px; height: 22px; border-radius: 50%; background: var(--tint-soft); color: var(--tint); font-size: 10px; font-weight: 600; display: inline-grid !important; place-items: center; flex: none; }
+.plabels { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; } .plabels span { min-width: 26px; height: 6px; border-radius: 3px; font-size: 0; }
+.plabels.big button { border: 1px solid var(--c); color: var(--text); background: transparent; border-radius: 6px; padding: 3px 10px; min-width: 40px; min-height: 24px; cursor: pointer; font: inherit; font-size: 12px; }
+.plabels.big button.on { background: var(--c); color: #fff; }
+.pdone { font-size: 12px; padding: 6px 2px; }
+.pmembers { display: flex; flex-direction: column; gap: 6px; } .pmembers label { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
 .taskrow .myday { opacity: .35; } .taskrow:hover .myday, .taskrow .myday.on { opacity: 1; } .taskrow .myday.on { color: #f59e0b; }
 .myday-head { padding: 16px 16px 10px; }
 .tboard { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 12px; padding: 12px 16px; overflow-x: auto; }
@@ -484,6 +507,45 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    planName: "Name",
+    plans: "Plans",
+    newPlan: "New plan",
+    planCounts: "{o} open of {n}",
+    planLate: "{n} late",
+    noPlans: "No plans yet. A plan is a shared board for the members of a library.",
+    noPlansNoLib: "Plans belong to SharePoint libraries. Create or join a library to start one.",
+    assignedToMe: "Assigned to me",
+    nothingAssigned: "Nothing assigned to you in plans.",
+    library: "Library",
+    planHint: "Everyone in the library can see the plan; editors and owners can change it.",
+    create: "Create",
+    bucketTodo: "To do",
+    membersN: "{n} members",
+    onlyMine: "Only mine",
+    planLabels: "Labels",
+    deletePlan: "Delete plan",
+    deletePlanConfirm: "Delete this plan with all its tasks?",
+    addTask: "Add task",
+    addBucket: "Add bucket",
+    deleteBucket: "Delete bucket",
+    deleteBucketConfirm: "Delete this bucket and its tasks?",
+    completedN: "Completed ({n})",
+    labelN: "Label {n}",
+    planTask: "Task",
+    bucket: "Bucket",
+    progress: "Progress",
+    priority: "Priority",
+    prioUrgent: "Urgent",
+    prioImportant: "Important",
+    prioMedium: "Medium",
+    prioLow: "Low",
+    dueDate: "Due date",
+    assignedTo: "Assigned to",
+    checklist: "Checklist",
+    addItem: "Add an item",
+    createdOn: "Created {d}",
+    completedOn: "completed {d}",
+    act_plan_assigned: "{a} assigned you “{s}” in a plan",
     myMailbox: "My mailbox",
     mailboxes: "Mailboxes",
     noSendAs: "You can read and organise {m}, but not send from it. Ask an administrator for send-as permission.",
@@ -588,6 +650,45 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    planName: "Name",
+    plans: "Pläne",
+    newPlan: "Neuer Plan",
+    planCounts: "{o} offen von {n}",
+    planLate: "{n} überfällig",
+    noPlans: "Noch keine Pläne. Ein Plan ist ein gemeinsames Board für die Mitglieder einer Bibliothek.",
+    noPlansNoLib: "Pläne gehören zu SharePoint-Bibliotheken. Lege eine Bibliothek an oder lass dich hinzufügen, um einen Plan zu starten.",
+    assignedToMe: "Mir zugewiesen",
+    nothingAssigned: "In Plänen ist dir nichts zugewiesen.",
+    library: "Bibliothek",
+    planHint: "Alle Mitglieder der Bibliothek sehen den Plan; Bearbeiter und Besitzer können ihn ändern.",
+    create: "Erstellen",
+    bucketTodo: "Zu erledigen",
+    membersN: "{n} Mitglieder",
+    onlyMine: "Nur meine",
+    planLabels: "Bezeichnungen",
+    deletePlan: "Plan löschen",
+    deletePlanConfirm: "Diesen Plan mit allen Aufgaben löschen?",
+    addTask: "Aufgabe hinzufügen",
+    addBucket: "Bucket hinzufügen",
+    deleteBucket: "Bucket löschen",
+    deleteBucketConfirm: "Diesen Bucket mit seinen Aufgaben löschen?",
+    completedN: "Erledigt ({n})",
+    labelN: "Bezeichnung {n}",
+    planTask: "Aufgabe",
+    bucket: "Bucket",
+    progress: "Fortschritt",
+    priority: "Priorität",
+    prioUrgent: "Dringend",
+    prioImportant: "Wichtig",
+    prioMedium: "Mittel",
+    prioLow: "Niedrig",
+    dueDate: "Fälligkeitsdatum",
+    assignedTo: "Zugewiesen an",
+    checklist: "Checkliste",
+    addItem: "Element hinzufügen",
+    createdOn: "Erstellt {d}",
+    completedOn: "erledigt {d}",
+    act_plan_assigned: "{a} hat dir „{s}“ in einem Plan zugewiesen",
     myMailbox: "Mein Postfach",
     mailboxes: "Postfächer",
     noSendAs: "Sie können {m} lesen und ordnen, aber nicht daraus senden. Dafür ist die Berechtigung „Senden als“ nötig.",
@@ -2826,11 +2927,16 @@ let taskMode = (() => { try { return localStorage.getItem("ondura.taskMode") || 
 function localDay(d) { d = d || new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function taskStage(tk) { return tk.complete ? "done" : (tk.percentComplete || 0) > 0 ? "doing" : "todo"; }
 async function renderTasks() {
-  const modes = [["myday", t("myDay")], ["all", t("allTasks")], ["board", t("board")]];
+  const hp = (location.hash.match(/^#plan=(\d+)/) || [])[1];
+  if (hp) { taskMode = "plans"; planOpen = +hp; }
+  if (taskMode === "plans" && !(me && me.cloud)) taskMode = "all";
+  const modes = [["myday", t("myDay")], ["all", t("allTasks")], ["board", t("board")]].concat(me && me.cloud ? [["plans", t("plans")]] : []);
   $("#view").innerHTML = `<div class="listpane"><div class="list" style="border:0"><div class="hd glass" style="box-shadow:none;border:0;border-radius:0;padding:12px 16px;display:flex;gap:8px;position:sticky;top:0;background:var(--bg);align-items:center;flex-wrap:wrap"><h2 style="flex:1;font-size:16px;margin:0">${esc(t("tasks"))}</h2>
     <div class="segs" id="tkModes">${modes.map(([k, l]) => `<button class="${taskMode === k ? "on" : ""}" data-tm="${k}">${esc(l)}</button>`).join("")}</div>
     <button class="btn primary" id="newTask">${icon("plus")}<span>${esc(t("newTask"))}</span></button></div><div id="taskList"></div></div></div>`;
-  document.querySelectorAll("#tkModes [data-tm]").forEach((b) => b.onclick = () => { taskMode = b.dataset.tm; try { localStorage.setItem("ondura.taskMode", taskMode); } catch (e) {} renderTasks(); });
+  document.querySelectorAll("#tkModes [data-tm]").forEach((b) => b.onclick = () => { taskMode = b.dataset.tm; planOpen = null; try { localStorage.setItem("ondura.taskMode", taskMode); } catch (e) {} renderTasks(); });
+  if (taskMode === "plans") { $("#newTask").classList.add("hidden"); return planOpen ? renderPlan(planOpen) : renderPlans(); }
+  if (location.hash) history.replaceState({}, "", "/tasks");
   const today = localDay();
   $("#newTask").onclick = () => openTask(null, taskMode === "myday" ? { my_day: today } : null);
   let tasks = [];
@@ -2897,6 +3003,172 @@ async function renderTasks() {
     save(tk, { my_day: (tk.task || {}).my_day === today ? null : today });
   });
   box.querySelectorAll("[data-edit]").forEach((e) => e.onclick = () => { const tk = tasks.find((x) => x.id == e.dataset.edit); openTask(tk); });
+}
+// ------------------------------------------------------------ PLANS
+// Team boards of a SharePoint library: buckets with cards that members share.
+let planOpen = null;
+const PLAN_COLORS = ["#e11d48", "#f59e0b", "#16a34a", "#0ea5e9", "#8b5cf6", "#ec4899"];
+const PRIO = ["prioUrgent", "prioImportant", "prioMedium", "prioLow"];
+function initials(n) { return (n || "?").split(/[\s@.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join("").toUpperCase(); }
+async function renderPlans() {
+  history.replaceState({}, "", "/tasks");
+  const box = $("#taskList");
+  let r = { plans: [], assigned: [] };
+  try { r = await api("GET", "/plans"); } catch (e) {}
+  let libs = [];
+  try { libs = ((await api("GET", "/cloud/drives")).drives || []).filter((d) => d.kind === "library" && (d.role === "owner" || d.role === "editor")); } catch (e) {}
+  const byLib = {};
+  r.plans.forEach((p) => (byLib[p.library] = byLib[p.library] || []).push(p));
+  const now = Date.now() / 1000;
+  box.innerHTML = `<div style="padding:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="font-size:20px;font-weight:600;flex:1">${esc(t("plans"))}</div>
+      ${libs.length ? `<button class="btn primary" id="plNew">${icon("plus")}<span>${esc(t("newPlan"))}</span></button>` : ""}</div>` +
+    (r.plans.length ? Object.entries(byLib).map(([lib, list]) => `<div class="clabel" style="padding:8px 16px 4px">${esc(lib)}</div><div class="plangrid">${list.map((p) =>
+      `<div class="plancard" data-plan="${p.id}"><div class="pn">${esc(p.name)}</div><div class="dm">${esc(t("planCounts").replace("{o}", p.open).replace("{n}", p.total))}${p.late ? ` · <span style="color:var(--danger)">${esc(t("planLate").replace("{n}", p.late))}</span>` : ""}</div></div>`).join("")}</div>`).join("")
+      : `<div class="empty" style="height:auto;padding:30px">${esc(t(libs.length ? "noPlans" : "noPlansNoLib"))}</div>`) +
+    `<div class="clabel" style="padding:18px 16px 4px">${esc(t("assignedToMe"))}</div>` +
+    (r.assigned.length ? r.assigned.map((a) => `<div class="taskrow click" data-goplan="${a.card.planId}"><div class="tt">${esc(a.card.title)}<div style="font-size:11.5px;color:var(--muted)">${esc(a.plan)}</div></div>${a.card.due ? `<div class="td" style="${a.card.due < now ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDate(a.card.due))}</div>` : ""}</div>`).join("")
+      : `<div class="empty" style="height:auto;padding:20px">${esc(t("nothingAssigned"))}</div>`);
+  box.querySelectorAll("[data-plan]").forEach((e) => e.onclick = () => { planOpen = +e.dataset.plan; renderPlan(planOpen); });
+  box.querySelectorAll("[data-goplan]").forEach((e) => e.onclick = () => { planOpen = +e.dataset.goplan; renderPlan(planOpen); });
+  if ($("#plNew")) $("#plNew").onclick = () => {
+    panel(t("newPlan"), `<div class="field"><label>${esc(t("planName"))}</label><input id="plName"></div>
+      <div class="field"><label>${esc(t("library"))}</label><select id="plLib">${libs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select></div>
+      <div style="font-size:12.5px;color:var(--muted)">${esc(t("planHint"))}</div>`,
+      `<div style="flex:1"></div><button class="btn primary" id="plCreate">${esc(t("create"))}</button>`);
+    $("#plName").focus();
+    $("#plCreate").onclick = guard(async () => {
+      const r2 = await api("POST", "/plan", { drive: +$("#plLib").value, name: $("#plName").value, bucket: t("bucketTodo") });
+      closePanel(); planOpen = r2.id; renderPlan(planOpen);
+    });
+  };
+}
+const planState = { mine: false };
+async function renderPlan(id) {
+  let b;
+  try { b = await api("GET", "/plan?id=" + id); } catch (e) { toast(e.message, true); planOpen = null; return renderPlans(); }
+  history.replaceState({}, "", "/tasks#plan=" + id);
+  const box = $("#taskList");
+  const member = (uid) => b.members.find((m) => m.id === uid);
+  const now = Date.now() / 1000;
+  const cardHtml = (c) => {
+    const done = c.checklist.filter((x) => x.done).length;
+    const late = c.progress < 100 && c.due && c.due < now;
+    const state = c.progress === 100 ? icon("check") : c.progress === 50 ? '<span class="half"></span>' : "";
+    return `<div class="pcard ${c.progress === 100 ? "done" : ""}" data-card="${c.id}" draggable="${b.canWrite}">
+      ${c.labels.length ? `<div class="plabels">${c.labels.map((l) => `<span style="background:${PLAN_COLORS[l]}" title="${esc(b.plan.labels[l] || "")}">${esc(b.plan.labels[l] || "")}</span>`).join("")}</div>` : ""}
+      <div style="display:flex;gap:8px;align-items:flex-start"><button class="pstate" data-done="${c.id}" title="${esc(t(c.progress === 100 ? "completed" : "markComplete"))}">${state}</button><div class="pt">${c.priority < 2 ? `<b style="color:${c.priority ? "#f59e0b" : "var(--danger)"}">!</b> ` : ""}${esc(c.title)}</div></div>
+      <div class="pmeta">${c.due ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(fmtShortDate(c.due))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}
+        <span style="flex:1"></span>${c.assignees.map((a) => { const m = member(a); return `<span class="pav" title="${esc(m ? m.name || m.email : "")}">${esc(initials(m ? m.name || m.email : ""))}</span>`; }).join("")}</div></div>`;
+  };
+  const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
+  box.innerHTML = `<div class="planhead"><button class="iconbtn" id="plBack" title="${esc(t("plans"))}"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:600">${esc(b.plan.name)}</div><div class="dm" style="font-size:12px">${esc(b.library)} · ${esc(t("membersN").replace("{n}", b.members.length))}</div></div>
+      <label class="dm" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="plMine" ${planState.mine ? "checked" : ""}>${esc(t("onlyMine"))}</label>
+      ${b.canWrite ? `<button class="iconbtn" id="plMenu" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>
+    <div class="pboard">${b.buckets.map((k) => {
+      const list = cards.filter((c) => c.bucketId === k.id);
+      const open = list.filter((c) => c.progress < 100), doneList = list.filter((c) => c.progress === 100);
+      return `<div class="pcol" data-bucket="${k.id}"><div class="pcolh" draggable="${b.canWrite}" data-bdrag="${k.id}"><span style="flex:1">${esc(k.name)} <span class="dm">${open.length}</span></span>${b.canWrite ? `<button class="iconbtn" data-bmenu="${k.id}">${icon("dots")}</button>` : ""}</div>
+        ${b.canWrite ? `<input class="padd" data-add="${k.id}" placeholder="+ ${esc(t("addTask"))}">` : ""}
+        <div class="pcards">${open.map(cardHtml).join("")}${doneList.length ? `<div class="pdone dm">${esc(t("completedN").replace("{n}", doneList.length))}</div>${doneList.map(cardHtml).join("")}` : ""}</div></div>`;
+    }).join("")}${b.canWrite ? `<div class="pcol addcol"><input class="padd" id="plAddBucket" placeholder="+ ${esc(t("addBucket"))}"></div>` : ""}</div>`;
+  const reload = () => renderPlan(id);
+  $("#plBack").onclick = () => { planOpen = null; renderPlans(); };
+  $("#plMine").onchange = () => { planState.mine = $("#plMine").checked; reload(); };
+  if ($("#plMenu")) $("#plMenu").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [
+    { ic: "doc", label: t("rename"), fn: guard(async () => { const n = prompt(t("planName"), b.plan.name); if (n && n.trim()) { await api("POST", "/plan/update", { id, name: n }); reload(); } }) },
+    { ic: "tag", label: t("planLabels"), fn: () => editPlanLabels(b, reload) },
+  ].concat(b.canManage ? [{ ic: "trash", label: t("deletePlan"), danger: true, fn: guard(async () => { if (!confirm(t("deletePlanConfirm"))) return; await api("POST", "/plan/delete", { id }); planOpen = null; renderPlans(); }) }] : [])); };
+  box.querySelectorAll("[data-add]").forEach((inp) => inp.onkeydown = guard(async (e) => {
+    if (e.key !== "Enter" || !inp.value.trim()) return;
+    await api("POST", "/plan/card", { card: { planId: id, bucketId: +inp.dataset.add, title: inp.value, priority: 2, assignees: planState.mine ? [me.id] : [] } });
+    reload();
+  }));
+  if ($("#plAddBucket")) $("#plAddBucket").onkeydown = guard(async (e) => { if (e.key === "Enter" && e.target.value.trim()) { await api("POST", "/plan/bucket", { plan: id, name: e.target.value }); reload(); } });
+  box.querySelectorAll("[data-bmenu]").forEach((btn) => btn.onclick = (ev) => { ev.stopPropagation(); const k = b.buckets.find((x) => x.id === +btn.dataset.bmenu); openMenu(ev, [
+    { ic: "doc", label: t("rename"), fn: guard(async () => { const n = prompt(t("planName"), k.name); if (n && n.trim()) { await api("POST", "/plan/bucket", { plan: id, id: k.id, name: n }); reload(); } }) },
+    { ic: "trash", label: t("deleteBucket"), danger: true, fn: guard(async () => { if (!confirm(t("deleteBucketConfirm"))) return; await api("POST", "/plan/bucket/delete", { id: k.id }); reload(); }) },
+  ]); });
+  box.querySelectorAll("[data-card]").forEach((el) => el.onclick = (ev) => { if (ev.target.closest("[data-done]")) return; openCard(b, b.cards.find((c) => c.id === +el.dataset.card), reload); });
+  box.querySelectorAll("[data-done]").forEach((el) => el.onclick = guard(async (ev) => {
+    ev.stopPropagation(); if (!b.canWrite) return;
+    const c = b.cards.find((x) => x.id === +el.dataset.done);
+    await api("POST", "/plan/card", { card: Object.assign({}, c, { progress: c.progress === 100 ? 0 : 100 }) }); reload();
+  }));
+  if (!b.canWrite) return;
+  // Drag cards between and within buckets, and buckets to reorder them.
+  let drag = null;
+  box.querySelectorAll(".pcard[draggable=true]").forEach((el) => {
+    el.ondragstart = (e) => { drag = { card: +el.dataset.card }; e.dataTransfer.setData("text/plain", el.dataset.card); el.classList.add("dragging"); e.stopPropagation(); };
+    el.ondragend = () => el.classList.remove("dragging");
+  });
+  box.querySelectorAll("[data-bdrag]").forEach((el) => {
+    el.ondragstart = (e) => { drag = { bucket: +el.dataset.bdrag }; e.dataTransfer.setData("text/plain", "b" + el.dataset.bdrag); };
+  });
+  box.querySelectorAll(".pcol[data-bucket]").forEach((col) => {
+    col.ondragover = (e) => { e.preventDefault(); col.classList.add("over"); };
+    col.ondragleave = () => col.classList.remove("over");
+    col.ondrop = guard(async (e) => {
+      e.preventDefault(); col.classList.remove("over");
+      if (!drag) return;
+      const bucket = +col.dataset.bucket;
+      if (drag.bucket) {
+        const index = b.buckets.findIndex((k) => k.id === bucket);
+        if (drag.bucket !== bucket) await api("POST", "/plan/bucket/move", { id: drag.bucket, index });
+      } else {
+        // Index among the open cards of the target, by the drop position.
+        const others = [...col.querySelectorAll(".pcard")].filter((x) => +x.dataset.card !== drag.card && !x.classList.contains("done"));
+        let index = others.findIndex((x) => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+        if (index < 0) index = others.length;
+        await api("POST", "/plan/card/move", { id: drag.card, bucket, index });
+      }
+      drag = null; reload();
+    });
+  });
+}
+function fmtShortDate(ts) { return new Date(ts * 1000).toLocaleDateString(lang, { day: "numeric", month: "short" }); }
+function editPlanLabels(b, after) {
+  panel(t("planLabels"), PLAN_COLORS.map((c, i) => `<div class="field" style="display:flex;gap:10px;align-items:center"><span style="width:18px;height:18px;border-radius:5px;background:${c};flex:none"></span><input data-lbl="${i}" value="${esc(b.plan.labels[i] || "")}" placeholder="${esc(t("labelN").replace("{n}", i + 1))}"></div>`).join(""),
+    `<div style="flex:1"></div><button class="btn primary" id="lblSave">${esc(t("save"))}</button>`);
+  $("#lblSave").onclick = guard(async () => { await api("POST", "/plan/update", { id: b.plan.id, labels: [...document.querySelectorAll("[data-lbl]")].map((x) => x.value) }); closePanel(); after(); });
+}
+function openCard(b, c, after) {
+  const ro = b.canWrite ? "" : "disabled";
+  let steps = c.checklist.map((x) => Object.assign({}, x));
+  const dateVal = (ts) => ts ? localDay(new Date(ts * 1000)) : "";
+  const fromDate = (v) => { if (!v) return null; const [y, m, d] = v.split("-").map(Number); return Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000); };
+  panel(t("planTask"),
+    `<div class="field"><input id="pcTitle" value="${esc(c.title)}" ${ro} style="font-size:16px;font-weight:600"></div>
+     <div class="plabels big">${PLAN_COLORS.map((col, i) => `<button type="button" class="${c.labels.includes(i) ? "on" : ""}" data-lab="${i}" style="--c:${col}" ${ro}>${esc(b.plan.labels[i] || "")}</button>`).join("")}</div>
+     <div class="row2"><div class="field"><label>${esc(t("bucket"))}</label><select id="pcBucket" ${ro}>${b.buckets.map((k) => `<option value="${k.id}" ${k.id === c.bucketId ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></div>
+     <div class="field"><label>${esc(t("progress"))}</label><select id="pcProg" ${ro}>${[[0, "notStarted"], [50, "inProgress"], [100, "completed"]].map(([v, k]) => `<option value="${v}" ${c.progress === v ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div></div>
+     <div class="row2"><div class="field"><label>${esc(t("priority"))}</label><select id="pcPrio" ${ro}>${PRIO.map((k, i) => `<option value="${i}" ${c.priority === i ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div>
+     <div class="field"><label>${esc(t("dueDate"))}</label><input type="date" id="pcDue" value="${dateVal(c.due)}" ${ro}></div></div>
+     <div class="field"><label>${esc(t("assignedTo"))}</label><div class="pmembers">${b.members.map((m) => `<label><input type="checkbox" data-as="${m.id}" ${c.assignees.includes(m.id) ? "checked" : ""} ${ro}><span class="pav">${esc(initials(m.name || m.email))}</span>${esc(m.name || m.email)}</label>`).join("")}</div></div>
+     <div class="field"><label>${esc(t("checklist"))}</label><div id="pcSteps"></div>${b.canWrite ? `<input id="pcStepAdd" placeholder="+ ${esc(t("addItem"))}">` : ""}</div>
+     <div class="field"><label>${esc(t("notes"))}</label><textarea id="pcNotes" style="min-height:110px" ${ro}>${esc(c.notes)}</textarea></div>
+     <div class="dm" style="font-size:12px">${esc(t("createdOn").replace("{d}", fmtDate(c.created)))}${c.completedAt ? " · " + esc(t("completedOn").replace("{d}", fmtDate(c.completedAt))) : ""}</div>`,
+    b.canWrite ? `<button class="btn danger" id="pcDel">${esc(t("delete"))}</button><div style="flex:1"></div><button class="btn primary" id="pcSave">${esc(t("save"))}</button>` : `<div style="flex:1"></div><button class="btn" id="pcClose">${esc(t("close"))}</button>`);
+  const drawSteps = () => {
+    $("#pcSteps").innerHTML = steps.map((x, i) => `<div class="stepRow" style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" data-st="${i}" ${x.done ? "checked" : ""} ${ro}><span style="flex:1;${x.done ? "text-decoration:line-through;color:var(--muted)" : ""}">${esc(x.text)}</span>${b.canWrite ? `<button class="iconbtn" data-strm="${i}">✕</button>` : ""}</div>`).join("");
+    $("#pcSteps").querySelectorAll("[data-st]").forEach((x) => x.onchange = () => { steps[+x.dataset.st].done = x.checked; drawSteps(); });
+    $("#pcSteps").querySelectorAll("[data-strm]").forEach((x) => x.onclick = () => { steps.splice(+x.dataset.strm, 1); drawSteps(); });
+  };
+  drawSteps();
+  document.querySelectorAll("[data-lab]").forEach((x) => x.onclick = () => x.classList.toggle("on"));
+  if ($("#pcStepAdd")) $("#pcStepAdd").onkeydown = (e) => { if (e.key === "Enter" && e.target.value.trim()) { e.preventDefault(); steps.push({ text: e.target.value.trim(), done: false }); e.target.value = ""; drawSteps(); } };
+  if ($("#pcClose")) $("#pcClose").onclick = closePanel;
+  if (!b.canWrite) return;
+  $("#pcSave").onclick = guard(async () => {
+    const card = Object.assign({}, c, {
+      title: $("#pcTitle").value, bucketId: +$("#pcBucket").value, progress: +$("#pcProg").value, priority: +$("#pcPrio").value,
+      due: fromDate($("#pcDue").value), notes: $("#pcNotes").value, checklist: steps,
+      labels: [...document.querySelectorAll("[data-lab].on")].map((x) => +x.dataset.lab),
+      assignees: [...document.querySelectorAll("[data-as]:checked")].map((x) => +x.dataset.as),
+    });
+    await api("POST", "/plan/card", { card }); closePanel(); toast(t("saved")); after();
+  });
+  $("#pcDel").onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("POST", "/plan/card/delete", { id: c.id }); closePanel(); after(); });
 }
 function openTask(tk, prefill, afterSave) {
   const task = tk ? Object.assign({}, tk.task) : Object.assign({}, prefill || {});
@@ -3481,6 +3753,7 @@ async function renderFiles() {
     <input type="file" id="fFile" multiple style="display:none">` : "";
   const member = fs.isLibrary && !fs.grant;
   const memBtn = member ? `<button class="btn" id="fMembers">${icon("contacts")}<span>${esc(t("members"))}</span></button>` : "";
+  const plansBtn = member ? `<button class="btn" id="fPlans">${icon("tasks")}<span>${esc(t("plans"))}</span></button>` : "";
   const linkBtn = member ? `<button class="btn" id="fLink">${icon("link")}<span>${esc(t("copyLink"))}</span></button>` : "";
   const libShareBtn = member && fs.libOwner ? `<button class="btn" id="fShareLib">${icon("share")}<span>${esc(t("shareLibrary"))}</span></button>` : "";
   const colBtn = member && fs.libOwner ? `<button class="btn" id="fColumns">${icon("settings")}<span>${esc(t("librarySettings"))}</span></button>` : "";
@@ -3509,7 +3782,7 @@ async function renderFiles() {
     <div class="glass" style="display:flex;gap:8px;align-items:center;padding:10px 16px;flex-wrap:wrap;border-radius:0">
       <h2 style="font-size:16px;margin:0">${esc(rootName)}</h2>
       <input id="fSearch" placeholder="${esc(t("searchFiles"))}" style="flex:1;min-width:120px;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
-      <div style="display:flex;gap:6px;flex-wrap:wrap">${tools}${accessBtn}${linkBtn}${libShareBtn}${colBtn}${memBtn}${trashBtn}${delLibBtn}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${tools}${accessBtn}${plansBtn}${linkBtn}${libShareBtn}${colBtn}${memBtn}${trashBtn}${delLibBtn}</div>
     </div>
     <div id="fCrumbs" style="display:flex;gap:4px;align-items:center;padding:8px 16px;font-size:13px;flex-wrap:wrap">${crumbs}${viewCtl}</div>
     <div id="fRows" style="flex:1;overflow:auto;padding:0 10px 16px">${rows}</div></div>`;
@@ -3523,6 +3796,7 @@ async function renderFiles() {
   const nd = $("#fNewDoc"); if (nd) nd.onclick = guard(async () => { const name = prompt(t("newDocument")); if (name === null) return; const r = await api("POST", "/cloud/doc", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("newDocument") }); openDriveDoc(r.doc); });
   const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => fi.click(); fi.onchange = () => uploadFiles(fi.files); }
   const mb = $("#fMembers"); if (mb) mb.onclick = () => openMembers(fs.driveId);
+  const pb = $("#fPlans"); if (pb) pb.onclick = () => { taskMode = "plans"; planOpen = null; navTo("tasks"); };
   const lb = $("#fLink"); if (lb) lb.onclick = () => { const url = location.origin + appPath("sharepoint", { drive: fs.driveId }); if (navigator.clipboard) navigator.clipboard.writeText(url); toast(t("copied")); };
   const dl = $("#fDelLib"); if (dl) dl.onclick = guard(async () => { if (!confirm(t("confirmDeleteLibrary"))) return; await api("POST", "/cloud/library/delete", { drive: fs.driveId }); fs.drives = []; fs.driveId = null; fs.parent = null; navTo("sharepoint"); });
   const tb = $("#fTrash"); if (tb) tb.onclick = () => { fs.trashView = true; renderFiles(); };
@@ -4014,6 +4288,8 @@ function activityText(a) {
 }
 function openActivityLink(link) {
   if (!link) return;
+  const plan = (link.match(/#plan=(\d+)/) || [])[1];
+  if (plan) { taskMode = "plans"; planOpen = +plan; history.pushState({}, "", "/tasks#plan=" + plan); view = "tasks"; render(); return; }
   const doc = (link.match(/#doc=(\d+)/) || [])[1];
   if (doc) { view = "files"; openCloudDoc(+doc); return; }
   fs.grant = null; fs.trashView = false; fs.recentView = false; fs.sharedView = false; fs.search = false;

@@ -245,6 +245,30 @@ card to another column sets its progress (a card moved to *In progress* gets
 50 % unless it already had some). The day a task was added to My Day is stored
 in the task as `my_day` (`YYYY-MM-DD`).
 
+**Plans** — team boards that belong to a SharePoint library (the **Plans**
+view in Tasks, or **Plans** in the library's toolbar). Every member of the
+library sees its plans; editors and owners change them, and only owners delete
+a plan. A plan has buckets (columns, added, renamed, reordered by dragging
+their header, or deleted with their tasks) holding tasks. A task has a title,
+up to six coloured labels (named per plan under **⋯ → Labels**), a priority
+(urgent, important, medium, low), a progress (not started, in progress,
+completed), a due date, assignees from the library's members, a checklist and
+notes. New tasks are typed straight into a bucket; tasks are dragged within and
+between buckets; the circle on a card completes it. Completed tasks are listed
+at the end of their bucket. **Only mine** narrows the board to your tasks. The
+plan overview shows each plan's open and late tasks and everything assigned to
+you; a person gets a notice when assigned. A plan has its own address
+(`/tasks#plan=<id>`). Endpoints: `GET /mail/api/plans`, `GET
+/mail/api/plan?id=`, `POST /mail/api/plan` (`{ "drive", "name", "bucket" }`),
+`POST /mail/api/plan/update` (`{ "id", "name"?, "labels"? }`), `POST
+/mail/api/plan/delete`, `POST /mail/api/plan/bucket` (`{ "plan", "id"?, "name"
+}`), `POST /mail/api/plan/bucket/move` (`{ "id", "index" }`), `POST
+/mail/api/plan/bucket/delete`, `POST /mail/api/plan/card` (`{ "card": {
+"id"?, "planId", "bucketId", "title", "notes", "assignees", "labels",
+"checklist", "priority", "progress", "due" } }`), `POST
+/mail/api/plan/card/move` (`{ "id", "bucket", "index" }`), `POST
+/mail/api/plan/card/delete`.
+
 **Settings** (gear icon) — change your display name, directory details and
 signature, see your storage (mail by folder and files, each against the quota,
 with the recycle bin, older file versions and the largest files listed), set an

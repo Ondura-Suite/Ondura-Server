@@ -3,7 +3,7 @@
 
 use axum::body::Bytes;
 
-use super::{calendar_api, contacts_api, drive_api, mail_api, me, pim_api, settings_api};
+use super::{calendar_api, contacts_api, drive_api, mail_api, me, pim_api, plan_api, settings_api};
 use crate::app::App;
 
 fn body(v: serde_json::Value) -> Bytes {
@@ -1086,4 +1086,35 @@ fn shared_mailbox_is_opened_with_full_access_only() {
     assert!(super::delegated_mailbox(&app, &user, &h, "", &Method::POST, "/delete").unwrap().is_some());
     let log = app.store.audit_search(&crate::audit::Filter { action: "delegate.delete".into(), ..Default::default() }).unwrap();
     assert_eq!((log[0].actor.as_str(), log[0].detail.as_str()), (user.email.as_str(), "team@example.com"));
+}
+
+#[test]
+fn plans_follow_library_roles() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let eva = app.store.create_user("eva@example.com", "Eva", "pw", "user").unwrap();
+    let lib = app.store.create_library(user.id, "Team").unwrap();
+    app.store.set_drive_member(lib, anna.id, crate::cloud::Role::Viewer).unwrap();
+    let id = plan_api::create(&app, &user, &body(serde_json::json!({ "drive": lib, "name": "Launch", "bucket": "To do" }))).unwrap()["id"].as_i64().unwrap();
+    let board = plan_api::get(&app, &user, &format!("id={id}")).unwrap();
+    let bucket = board["buckets"][0]["id"].as_i64().unwrap();
+    let card = |assignees: Vec<i64>| body(serde_json::json!({ "card": { "planId": id, "bucketId": bucket, "title": "Write post", "assignees": assignees } }));
+    // Only members can be assigned; a new assignee gets a notice.
+    assert!(plan_api::save_card(&app, &user, &card(vec![eva.id])).is_err());
+    let saved = plan_api::save_card(&app, &user, &card(vec![anna.id])).unwrap();
+    assert_eq!(app.store.activities(anna.id, 5).unwrap()[0].kind, "plan_assigned");
+    // Viewers read but can't change; outsiders see nothing.
+    let theirs = plan_api::get(&app, &anna, &format!("id={id}")).unwrap();
+    assert_eq!(theirs["canWrite"], false);
+    assert_eq!(plan_api::list(&app, &anna).unwrap()["assigned"][0]["plan"], "Launch");
+    assert!(plan_api::save_card(&app, &anna, &card(vec![])).is_err());
+    assert!(plan_api::delete(&app, &anna, &body(serde_json::json!({ "id": id }))).is_err());
+    assert!(plan_api::get(&app, &eva, &format!("id={id}")).is_err());
+    // Personal drives have no plans.
+    let mine = app.store.ensure_personal_drive(user.id).unwrap();
+    assert!(plan_api::create(&app, &user, &body(serde_json::json!({ "drive": mine, "name": "X" }))).is_err());
+    let cid = saved["card"]["id"].as_i64().unwrap();
+    plan_api::move_card(&app, &user, &body(serde_json::json!({ "id": cid, "bucket": bucket, "index": 0 }))).unwrap();
+    plan_api::delete(&app, &user, &body(serde_json::json!({ "id": id }))).unwrap();
+    assert!(plan_api::list(&app, &user).unwrap()["plans"].as_array().unwrap().is_empty());
 }
