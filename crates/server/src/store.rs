@@ -533,6 +533,10 @@ CREATE TABLE IF NOT EXISTS site_pages (
     updated INTEGER NOT NULL,
     updated_by TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_page_layouts (
+    page_id INTEGER PRIMARY KEY REFERENCES site_pages(id) ON DELETE CASCADE,
+    layout TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_comments (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -2854,8 +2858,16 @@ fn postgres_backend_smoke() {
     assert_eq!(s.site_events(site, 0, 10 * 86_400).unwrap().len(), 3);
     s.delete_site_event(sid2).unwrap();
     s.delete_site_event(evid).unwrap();
-    let page = s.save_site_page(site, None, "News", "Hello", true, "PG").unwrap();
-    s.save_site_page(site, Some(page), "News 2", "Hello again", true, "PG").unwrap();
+    let page = s.save_site_page(site, None, &crate::sites::PageInput { title: "News", body: "Hello", news: true, layout: None }, "PG").unwrap();
+    s.save_site_page(site, Some(page), &crate::sites::PageInput { title: "News 2", body: "Hello again", news: true, layout: None }, "PG").unwrap();
+    let mut part = crate::sites::WebPart { kind: "text".into(), text: "Laid out".into(), ..Default::default() };
+    part.title = "Intro".into();
+    let layout = crate::sites::PageLayout { sections: vec![crate::sites::PageSection { kind: "one".into(), columns: vec![vec![part]], ..Default::default() }] };
+    s.save_site_page(site, Some(page), &crate::sites::PageInput { title: "News 2", body: "", news: true, layout: Some(&layout) }, "PG").unwrap();
+    let saved = s.site_page(page).unwrap().unwrap();
+    assert_eq!((saved.body.as_str(), saved.layout.as_ref()), ("Laid out", Some(&layout)));
+    s.save_site_page(site, Some(page), &crate::sites::PageInput { title: "News 2", body: "Plain again", news: true, layout: None }, "PG").unwrap();
+    assert!(s.site_page(page).unwrap().unwrap().layout.is_none());
     assert_eq!(s.site_page(page).unwrap().unwrap().title, "News 2");
     assert_eq!(s.site_pages(site).unwrap().len(), 1);
     s.delete_site_page(page).unwrap();

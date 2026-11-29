@@ -609,7 +609,9 @@ pub fn get_page(app: &Shared, user: &User, query: &str) -> ApiResult {
     Ok(json!({ "page": page, "canEdit": role.can_write() }))
 }
 
-/// POST /site/page { site, id?, title, body, news } — editors write pages.
+/// POST /site/page { site, id?, title, body, news, layout? } — editors write
+/// pages. With a layout (sections of web parts) the body is taken from its
+/// text parts.
 pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {
@@ -620,6 +622,8 @@ pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         body: String,
         #[serde(default)]
         news: bool,
+        #[serde(default)]
+        layout: Option<crate::sites::PageLayout>,
     }
     let b: B = parse(body)?;
     if !site_role(app, user, b.site)?.can_write() {
@@ -631,7 +635,15 @@ pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(not_found());
     }
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
-    let id = app.store.save_site_page(b.site, b.id, &b.title, &b.body, b.news, &by).map_err(|e| bad(e.to_string()))?;
+    let layout = match b.layout {
+        Some(l) => {
+            let lists: Vec<i64> = app.store.site_lists(b.site).map_err(internal)?.iter().map(|l| l.id).collect();
+            let drives = app.store.site_drives(b.site).map_err(internal)?;
+            Some(l.cleaned(&lists, &drives).map_err(|e| bad(e.to_string()))?)
+        }
+        None => None,
+    };
+    let id = app.store.save_site_page(b.site, b.id, &crate::sites::PageInput { title: &b.title, body: &b.body, news: b.news, layout: layout.as_ref() }, &by).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "id": id }))
 }
 

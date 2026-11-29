@@ -314,6 +314,168 @@ pub struct Page {
     pub created_by: String,
     pub updated: i64,
     pub updated_by: String,
+    /// Sections with web parts; without one the page is just its body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<PageLayout>,
+}
+
+/// How a page is laid out: sections of one to three columns, each holding
+/// web parts. The body of such a page is the text of its text parts, so
+/// excerpts and search keep working.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PageLayout {
+    pub sections: Vec<PageSection>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PageSection {
+    /// `one`, `two`, `three`, `left` (wide left column) or `right`.
+    pub kind: String,
+    /// Tinted background.
+    pub emphasis: bool,
+    pub columns: Vec<Vec<WebPart>>,
+}
+
+/// One web part. Which fields count depends on `kind`:
+/// - `text`: `text` (Markdown)
+/// - `list`: `list`, `view` (0 = the list's default view, -1 = all items), `limit`
+/// - `news`, `events`: `limit`
+/// - `files`: `drive` (a library of the site), `folder` (0 = top), `limit`
+/// - `links`: `links`
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WebPart {
+    pub kind: String,
+    pub title: String,
+    pub text: String,
+    pub list: i64,
+    pub view: i64,
+    pub drive: i64,
+    pub folder: i64,
+    pub limit: i64,
+    pub links: Vec<PageLink>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageLink {
+    pub title: String,
+    pub url: String,
+}
+
+pub const MAX_SECTIONS: usize = 20;
+pub const MAX_PARTS_PER_COLUMN: usize = 10;
+pub const MAX_LINKS: usize = 30;
+
+fn columns_of(kind: &str) -> Option<usize> {
+    match kind {
+        "one" => Some(1),
+        "two" | "left" | "right" => Some(2),
+        "three" => Some(3),
+        _ => None,
+    }
+}
+
+/// Links may go to web pages, mail addresses and paths on this server.
+fn link_ok(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    l.starts_with("https://") || l.starts_with("http://") || l.starts_with("mailto:") || (url.starts_with('/') && !url.starts_with("//"))
+}
+
+impl PageLayout {
+    /// Check the layout's shape and limits. `lists` and `drives` are the
+    /// site's own; parts may only show those.
+    pub fn cleaned(mut self, lists: &[i64], drives: &[i64]) -> Result<Self> {
+        if self.sections.is_empty() {
+            bail!("A page needs at least one section.");
+        }
+        if self.sections.len() > MAX_SECTIONS {
+            bail!("A page can have at most {MAX_SECTIONS} sections.");
+        }
+        let mut bytes = 0;
+        for sec in &mut self.sections {
+            let Some(n) = columns_of(&sec.kind) else { bail!("unknown section layout") };
+            sec.columns.resize_with(n, Vec::new);
+            for col in &mut sec.columns {
+                if col.len() > MAX_PARTS_PER_COLUMN {
+                    bail!("A column can hold at most {MAX_PARTS_PER_COLUMN} web parts.");
+                }
+                for part in col.iter_mut() {
+                    part.title = part.title.trim().chars().take(150).collect();
+                    let text = std::mem::take(&mut part.text);
+                    let links = std::mem::take(&mut part.links);
+                    let (list, view, drive, folder) = (part.list, part.view, part.drive, part.folder);
+                    part.list = 0;
+                    part.view = 0;
+                    part.drive = 0;
+                    part.folder = 0;
+                    part.limit = part.limit.clamp(1, 50);
+                    match part.kind.as_str() {
+                        "text" => {
+                            bytes += text.len();
+                            part.text = text;
+                            part.limit = 0;
+                        }
+                        "list" => {
+                            if !lists.contains(&list) {
+                                bail!("A list web part shows a list that isn't part of this site.");
+                            }
+                            (part.list, part.view) = (list, view.max(-1));
+                        }
+                        "news" | "events" => {}
+                        "files" => {
+                            if !drives.contains(&drive) {
+                                bail!("A files web part shows a library that isn't part of this site.");
+                            }
+                            (part.drive, part.folder) = (drive, folder.max(0));
+                        }
+                        "links" => {
+                            if links.len() > MAX_LINKS {
+                                bail!("A links web part can hold at most {MAX_LINKS} links.");
+                            }
+                            for l in links {
+                                let url = l.url.trim().to_string();
+                                if url.is_empty() {
+                                    continue;
+                                }
+                                if !link_ok(&url) {
+                                    bail!("Links must start with https://, http://, mailto: or /.");
+                                }
+                                let title: String = l.title.trim().chars().take(150).collect();
+                                bytes += url.len() + title.len();
+                                part.links.push(PageLink { title, url });
+                            }
+                            part.limit = 0;
+                        }
+                        _ => bail!("unknown web part"),
+                    }
+                }
+            }
+        }
+        if bytes > MAX_PAGE_BYTES {
+            bail!("The page is too long.");
+        }
+        Ok(self)
+    }
+
+    /// The page's text for excerpts and search: the text parts in reading
+    /// order (section by section, column by column).
+    pub fn text(&self) -> String {
+        let parts = self.sections.iter().flat_map(|s| s.columns.iter().flatten()).filter(|p| p.kind == "text" && !p.text.trim().is_empty());
+        parts.map(|p| p.text.trim()).collect::<Vec<_>>().join("\n\n")
+    }
+}
+
+/// What is saved of a page.
+#[derive(Clone, Copy)]
+pub struct PageInput<'a> {
+    pub title: &'a str,
+    /// Markdown; ignored when there is a layout.
+    pub body: &'a str,
+    pub news: bool,
+    pub layout: Option<&'a PageLayout>,
 }
 
 /// What a saved list view shows.
@@ -530,6 +692,7 @@ fn page_row(r: &crate::db::Row) -> Result<Page> {
         created_by: r.get(6)?,
         updated: r.get(7)?,
         updated_by: r.get(8)?,
+        layout: None,
     })
 }
 
@@ -791,26 +954,42 @@ impl Store {
     }
 
     pub fn site_page(&self, id: i64) -> Result<Option<Page>> {
-        let found = self.db().query_row(&format!("SELECT {PAGE_COLS} FROM site_pages WHERE id = ?1"), [id], page_row).optional()?;
-        Ok(found)
+        let db = self.db();
+        let Some(mut page) = db.query_row(&format!("SELECT {PAGE_COLS} FROM site_pages WHERE id = ?1"), [id], page_row).optional()? else {
+            return Ok(None);
+        };
+        let layout: Option<String> = db.query_row("SELECT layout FROM site_page_layouts WHERE page_id = ?1", [id], |r| r.get(0)).optional()?;
+        page.layout = layout.and_then(|l| serde_json::from_str(&l).ok());
+        Ok(Some(page))
     }
 
-    pub fn save_site_page(&self, site_id: i64, id: Option<i64>, title: &str, body: &str, news: bool, by: &str) -> Result<i64> {
+    /// Save a page. With a layout the body becomes the text of its text
+    /// parts; without one the page is plain Markdown again.
+    pub fn save_site_page(&self, site_id: i64, id: Option<i64>, page: &PageInput, by: &str) -> Result<i64> {
+        let PageInput { title, body, news, layout } = *page;
         let title: String = title.trim().chars().take(150).collect();
         if title.is_empty() {
             bail!("A page needs a title.");
         }
+        let derived;
+        let body = match layout {
+            Some(l) => {
+                derived = l.text();
+                derived.as_str()
+            }
+            None => body,
+        };
         if body.len() > MAX_PAGE_BYTES {
             bail!("The page is too long.");
         }
         let db = self.db();
-        match id {
+        let id = match id {
             Some(id) => {
                 db.execute(
                     "UPDATE site_pages SET title = ?3, body = ?4, news = ?5, updated = ?6, updated_by = ?7 WHERE id = ?1 AND site_id = ?2",
                     params![id, site_id, &title, body, news as i64, now(), by],
                 )?;
-                Ok(id)
+                id
             }
             None => {
                 let n: i64 = db.query_row("SELECT COUNT(*) FROM site_pages WHERE site_id = ?1", [site_id], |r| r.get(0))?;
@@ -821,13 +1000,20 @@ impl Store {
                     "INSERT INTO site_pages (site_id, title, body, news, created, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6) RETURNING id",
                     params![site_id, &title, body, news as i64, now(), by],
                     |r| r.get(0),
-                )
+                )?
             }
+        };
+        db.execute("DELETE FROM site_page_layouts WHERE page_id = ?1", [id])?;
+        if let Some(l) = layout {
+            db.execute("INSERT INTO site_page_layouts (page_id, layout) VALUES (?1, ?2)", params![id, serde_json::to_string(l)?])?;
         }
+        Ok(id)
     }
 
     pub fn delete_site_page(&self, id: i64) -> Result<()> {
-        self.db().execute("DELETE FROM site_pages WHERE id = ?1", [id])?;
+        let db = self.db();
+        db.execute("DELETE FROM site_page_layouts WHERE page_id = ?1", [id])?;
+        db.execute("DELETE FROM site_pages WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -1190,6 +1376,61 @@ mod tests {
 
     fn col(name: &str, kind: &str) -> ListColumn {
         ListColumn { name: name.into(), kind: kind.into(), ..Default::default() }
+    }
+
+    fn part(kind: &str) -> WebPart {
+        WebPart { kind: kind.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn page_layouts_are_checked() {
+        let mut text = part("text");
+        text.text = "Hallo **Team**".into();
+        text.limit = 9;
+        let mut list = part("list");
+        (list.list, list.view, list.limit, list.drive) = (4, -2, 500, 7);
+        let mut links = part("links");
+        links.links = vec![
+            PageLink { title: " Wiki ".into(), url: "https://wiki.example".into() },
+            PageLink { title: "".into(), url: "  ".into() },
+            PageLink { title: "Intern".into(), url: "/sharepoint".into() },
+        ];
+        let mut text2 = part("text");
+        text2.text = "Zweiter Teil".into();
+        let l = PageLayout {
+            sections: vec![
+                PageSection { kind: "left".into(), columns: vec![vec![text, list]], ..Default::default() },
+                PageSection { kind: "one".into(), emphasis: true, columns: vec![vec![links], vec![part("news")]] },
+                PageSection { kind: "three".into(), columns: vec![vec![], vec![], vec![text2]], ..Default::default() },
+            ],
+        };
+        let c = l.clone().cleaned(&[4], &[]).unwrap();
+        // Columns follow the section kind: a missing one is added, an extra one dropped.
+        assert_eq!(c.sections.iter().map(|s| s.columns.len()).collect::<Vec<_>>(), [2, 1, 3]);
+        let lp = &c.sections[0].columns[0][1];
+        assert_eq!((lp.list, lp.view, lp.limit, lp.drive), (4, -1, 50, 0));
+        assert_eq!(c.sections[0].columns[0][0].limit, 0);
+        let lk = &c.sections[1].columns[0][0].links;
+        assert_eq!(lk.len(), 2);
+        assert_eq!(lk[0].title, "Wiki");
+        assert_eq!(c.text(), "Hallo **Team**\n\nZweiter Teil");
+        // Parts may only show the site's own lists and libraries.
+        assert!(l.clone().cleaned(&[5], &[]).is_err());
+        let mut files = part("files");
+        files.drive = 3;
+        let one = |p: WebPart| PageLayout { sections: vec![PageSection { kind: "one".into(), columns: vec![vec![p]], ..Default::default() }] };
+        assert!(one(files.clone()).cleaned(&[], &[2]).is_err());
+        assert_eq!(one(files).cleaned(&[], &[3]).unwrap().sections[0].columns[0][0].drive, 3);
+        let mut bad = part("links");
+        bad.links = vec![PageLink { title: "x".into(), url: "javascript:alert(1)".into() }];
+        assert!(one(bad).cleaned(&[], &[]).is_err());
+        let mut proto = part("links");
+        proto.links = vec![PageLink { title: "x".into(), url: "//evil.example".into() }];
+        assert!(one(proto).cleaned(&[], &[]).is_err());
+        assert!(one(part("iframe")).cleaned(&[], &[]).is_err());
+        assert!(PageLayout::default().cleaned(&[], &[]).is_err());
+        let wide = PageLayout { sections: vec![PageSection { kind: "four".into(), ..Default::default() }] };
+        assert!(wide.cleaned(&[], &[]).is_err());
     }
 
     #[test]
