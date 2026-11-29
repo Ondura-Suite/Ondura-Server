@@ -28,6 +28,7 @@ mod pim_api;
 mod plan_api;
 mod site_api;
 mod smime_api;
+mod notebook_api;
 mod settings_api;
 #[cfg(test)]
 mod tests;
@@ -523,6 +524,17 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/note") => pim_api::save_note(app, user, body),
         (&Method::POST, "/note/to-document") => pim_api::note_to_document(app, user, body),
         (&Method::POST, "/note/delete") => pim_api::delete_note(app, user, body),
+        (&Method::POST, "/note/to-notebook") => notebook_api::note_to_notebook(app, user, body),
+        (&Method::GET, "/notebooks") => notebook_api::list(app, user),
+        (&Method::GET, "/notebook") => notebook_api::get(app, user, query),
+        (&Method::POST, "/notebook") => notebook_api::save(app, user, body),
+        (&Method::POST, "/notebook/delete") => notebook_api::delete(app, user, body),
+        (&Method::POST, "/notebook/member") => notebook_api::set_member(app, user, body),
+        (&Method::POST, "/notebook/member/delete") => notebook_api::remove_member(app, user, body),
+        (&Method::POST, "/notebook/page") => notebook_api::save_page(app, user, body),
+        (&Method::POST, "/notebook/page/delete") => notebook_api::delete_page(app, user, body),
+        (&Method::POST, "/notebook/section") => notebook_api::rename_section(app, user, body),
+        (&Method::POST, "/notebook/from-notes") => notebook_api::from_notes(app, user, body),
         (&Method::GET, "/settings") => settings_api::get(app, user),
         (&Method::POST, "/settings") => settings_api::save(app, user, body),
         (&Method::POST, "/password") => settings_api::password(app, user, body),

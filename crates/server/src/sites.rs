@@ -1047,6 +1047,7 @@ impl Store {
 
     /// Remove a site and its lists; its libraries stay (with their members).
     pub fn delete_site(&self, id: i64) -> Result<()> {
+        self.delete_site_notebooks(id)?;
         self.db().execute("DELETE FROM sites WHERE id = ?1", [id])?;
         Ok(())
     }

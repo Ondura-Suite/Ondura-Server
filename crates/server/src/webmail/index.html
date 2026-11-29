@@ -356,6 +356,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .taskrow .td { color: var(--muted); font-size: 12.5px; }
 .notesgrid { height: 100%; }
 .nbooks { display: flex; gap: 6px; flex-wrap: wrap; padding: 4px 14px 8px; }
+.chip.shared { border-style: solid; border-color: color-mix(in srgb, var(--tint) 45%, var(--border)); } .chip.add { border-style: dashed; color: var(--muted); }
+.nsections .nbhead { display: flex; gap: 6px; align-items: center; width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.nsections .nbhead .dm { font-size: 12px; } .nsections:has(.nbhead) { flex-direction: column; }
+.notecard h3 { display: flex; align-items: center; gap: 4px; } .notecard .pgmenu { margin-left: auto; width: 26px; height: 26px; opacity: .6; } .notecard .pgmenu:hover { opacity: 1; }
+.radiorow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; font-size: 14px; cursor: pointer; } .radiorow input[type=radio] { width: auto; height: auto; margin: 0; } .radiorow select { width: auto; height: 30px; }
+.mrow { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); } .mrow select { width: auto; height: 30px; }
 .chip { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .chip.on { background: var(--tint-soft); color: var(--tint); border-color: transparent; font-weight: 600; }
 .notecard.sel { background: var(--tint-soft); }
@@ -714,6 +720,8 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    notebooks: "Notebooks", newNotebook: "New notebook", nPages: "{n} pages", onePage: "1 page", noNotebooksYet: "No notebooks yet.",
+    sharedNotebook: "Shared notebook", siteNotebook: "Site notebook", sharedNotebookShort: "Shared", newSharedNotebook: "New shared notebook", newSiteNotebook: "New notebook for {s}", notebookName: "Name of the notebook", selectPage: "Pick a page or add one with +.", siteNotebookOf: "Notebook of the site {s}", sharedWithN: "Shared with {n} people", sharedWithOne: "Shared with 1 person", nbSharedBy: "Shared by {n}", shareNotebook: "Share notebook", renameNotebook: "Rename notebook", renameSection: "Rename section", leaveNotebook: "Leave notebook", leaveNotebookConfirm: "Leave this notebook? You can no longer open its pages.", deleteNotebook: "Delete notebook", deleteNotebookConfirm: "Delete the notebook “{n}” with all its pages for everyone?", noPagesAdd: "No pages yet. Add one with +.", renamePage: "Rename", moveToSection: "Move to section…", unpin: "Unpin", moveToNotebook: "Move to notebook", notebookShareLead: "Everyone here edits the pages together; viewers only read them.", notSharedYet: "Not shared with anyone yet.", shareNotebookLead: "The notes of “{n}” move into a shared notebook. Its pages are edited together in real time.", shareWithPeople: "New notebook, shared with people", shareWithSite: "New notebook of the site", addToNotebook: "Into the notebook", shareNotebookNote: "Sections and pinned notes stay; attached files stay in your Files and are linked on the page.", notebookMoved: "{n} notes moved", moveToSharedNotebook: "Move to a shared notebook", movedToNotebook: "Moved to “{n}”", act_notebook_shared: "{a} shared the notebook “{s}” with you",
     smimeRevoked: "certificate revoked", smimeRevocationRow: "Revocation", smimeRevokedOn: "The issuer revoked this certificate on {d}.", smimeRev_good: "Not revoked (checked against the issuer\u2019s revocation list).", smimeRev_pending: "Not checked yet: the revocation list is being fetched. Open the message again in a moment.", smimeRev_nolist: "The certificate names no revocation list.",
     useSections: "Sections & web parts", addSection: "Add section", addWebPart: "Web part", sectionEmphasis: "Highlighted", sec_one: "One column", sec_two: "Two columns", sec_three: "Three columns", sec_left: "Wide left column", sec_right: "Wide right column", wp_text: "Text", wp_news: "News", wp_events: "Events", wp_list: "List", wp_files: "Files", wp_links: "Quick links", webPartTitle: "Heading (optional)", showAtMost: "Show at most", listDefaultView: "Default view", topFolder: "Top folder", linkText: "Text", removeSectionConfirm: "Remove this section with its web parts?", removeWebPartConfirm: "Remove this text?", plainPage: "Plain page", plainPageConfirm: "A plain page keeps only the text. Remove the other web parts?", editLayout: "Edit", showAllN: "Show all ({n})", openLibrary: "Open library", webPartUnavailable: "This content isn't available.",
     siteOccurrenceHint: "Only the occurrence of {d} changes; the rest of the series stays as it is.", cancelOccurrence: "Cancel this occurrence", resetOccurrence: "Undo the change", cancelOccurrenceConfirm: "Cancel only this occurrence?",
@@ -954,6 +962,8 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    notebooks: "Notizbücher", newNotebook: "Neues Notizbuch", nPages: "{n} Seiten", onePage: "1 Seite", noNotebooksYet: "Noch keine Notizbücher.",
+    sharedNotebook: "Geteiltes Notizbuch", siteNotebook: "Notizbuch einer Website", sharedNotebookShort: "Geteilt", newSharedNotebook: "Neues geteiltes Notizbuch", newSiteNotebook: "Neues Notizbuch für {s}", notebookName: "Name des Notizbuchs", selectPage: "Wähle eine Seite oder lege mit + eine an.", siteNotebookOf: "Notizbuch der Website {s}", sharedWithN: "Mit {n} Personen geteilt", sharedWithOne: "Mit 1 Person geteilt", nbSharedBy: "Geteilt von {n}", shareNotebook: "Notizbuch teilen", renameNotebook: "Notizbuch umbenennen", renameSection: "Abschnitt umbenennen", leaveNotebook: "Notizbuch verlassen", leaveNotebookConfirm: "Dieses Notizbuch verlassen? Du kannst seine Seiten dann nicht mehr öffnen.", deleteNotebook: "Notizbuch löschen", deleteNotebookConfirm: "Das Notizbuch „{n}“ mit allen Seiten für alle löschen?", noPagesAdd: "Noch keine Seiten. Lege mit + eine an.", renamePage: "Umbenennen", moveToSection: "In Abschnitt verschieben…", unpin: "Nicht mehr anheften", moveToNotebook: "In Notizbuch verschieben", notebookShareLead: "Alle hier bearbeiten die Seiten gemeinsam; Leser können sie nur lesen.", notSharedYet: "Noch mit niemandem geteilt.", shareNotebookLead: "Die Notizen aus „{n}“ wandern in ein geteiltes Notizbuch. Seine Seiten werden gemeinsam in Echtzeit bearbeitet.", shareWithPeople: "Neues Notizbuch, mit Personen geteilt", shareWithSite: "Neues Notizbuch der Website", addToNotebook: "In das Notizbuch", shareNotebookNote: "Abschnitte und angeheftete Notizen bleiben erhalten; angehängte Dateien bleiben in deinen Dateien und werden auf der Seite verlinkt.", notebookMoved: "{n} Notizen verschoben", moveToSharedNotebook: "In geteiltes Notizbuch verschieben", movedToNotebook: "Nach „{n}“ verschoben", act_notebook_shared: "{a} hat das Notizbuch „{s}“ mit dir geteilt",
     smimeRevoked: "Zertifikat widerrufen", smimeRevocationRow: "Widerruf", smimeRevokedOn: "Der Aussteller hat dieses Zertifikat am {d} widerrufen.", smimeRev_good: "Nicht widerrufen (mit der Sperrliste des Ausstellers geprüft).", smimeRev_pending: "Noch nicht geprüft: Die Sperrliste wird geladen. Öffne die Nachricht gleich noch einmal.", smimeRev_nolist: "Das Zertifikat nennt keine Sperrliste.",
     useSections: "Abschnitte & Webparts", addSection: "Abschnitt hinzufügen", addWebPart: "Webpart", sectionEmphasis: "Hervorgehoben", sec_one: "Eine Spalte", sec_two: "Zwei Spalten", sec_three: "Drei Spalten", sec_left: "Breite linke Spalte", sec_right: "Breite rechte Spalte", wp_text: "Text", wp_news: "Neuigkeiten", wp_events: "Termine", wp_list: "Liste", wp_files: "Dateien", wp_links: "Schnelllinks", webPartTitle: "Überschrift (optional)", showAtMost: "Höchstens zeigen", listDefaultView: "Standardansicht", topFolder: "Oberster Ordner", linkText: "Text", removeSectionConfirm: "Diesen Abschnitt mit seinen Webparts entfernen?", removeWebPartConfirm: "Diesen Text entfernen?", plainPage: "Einfache Seite", plainPageConfirm: "Eine einfache Seite behält nur den Text. Die übrigen Webparts entfernen?", editLayout: "Bearbeiten", showAllN: "Alle anzeigen ({n})", openLibrary: "Bibliothek öffnen", webPartUnavailable: "Dieser Inhalt ist nicht verfügbar.",
     siteOccurrenceHint: "Nur das Vorkommen vom {d} ändert sich; der Rest der Serie bleibt, wie er ist.", cancelOccurrence: "Vorkommen absagen", resetOccurrence: "Änderung zurücknehmen", cancelOccurrenceConfirm: "Nur dieses Vorkommen absagen?",
@@ -4446,7 +4456,7 @@ function openTask(tk, prefill, afterSave) {
 // Notes: a list with search and notebooks on the left, the note on the right.
 // Changes are saved as you type; a note can be shown formatted (Markdown) and
 // turned into a collaborative document to share it.
-const notesState = { notebook: "", section: "", q: "", current: null, notes: [] };
+const notesState = { notebook: "", section: "", q: "", current: null, notes: [], shared: [], sites: [], sharedId: null, nb: null };
 async function renderNotes() {
   $("#view").innerHTML = `<div class="cgrid notesgrid"><div class="clist">
       <div class="hd glass" style="box-shadow:none;border:0;border-radius:0;padding:12px 14px;display:flex;gap:8px;position:sticky;top:0;background:var(--bg);align-items:center;z-index:2">
@@ -4454,22 +4464,37 @@ async function renderNotes() {
         <button class="btn primary" id="newNote" title="${esc(t("newNote"))}">${icon("plus")}</button></div>
       <div id="nBooks" class="nbooks"></div><div id="nSections" class="nbooks nsections"></div><div id="noteList"></div></div>
     <div class="cdetail" id="noteDetail" style="padding:0;display:flex;flex-direction:column"><div class="empty">${esc(t("selectNote"))}</div></div></div>`;
-  $("#newNote").onclick = () => showNote(null);
+  $("#newNote").onclick = guard(() => notesState.sharedId ? newNotebookPage() : showNote(null));
   $("#nQ").oninput = () => { notesState.q = $("#nQ").value; drawNoteList(); };
   try { notesState.notes = (await api("GET", "/notes")).notes || []; } catch (e) { notesState.notes = []; }
+  await loadSharedNotebooks();
+  // A link to a shared notebook (from a notice).
+  const linked = +((location.hash.match(/#notebook=(\d+)/) || [])[1] || 0);
+  if (linked) { history.replaceState({}, "", location.pathname); notesState.sharedId = linked; }
+  if (notesState.sharedId && notesState.shared.some((x) => x.id === notesState.sharedId)) { await openSharedNotebook(notesState.sharedId); return; }
+  notesState.sharedId = null; notesState.nb = null;
   drawNoteList();
   if (notesState.current) { const n = notesState.notes.find((x) => x.id === notesState.current); if (n) showNote(n); }
 }
 function drawNoteList() {
   const books = [...new Set(notesState.notes.map((n) => n.notebook).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (notesState.notebook && !books.includes(notesState.notebook)) notesState.notebook = "";
-  $("#nBooks").innerHTML = books.length ? [["", t("allNotes")]].concat(books.map((b) => [b, b])).map(([v, l]) => `<button class="chip ${notesState.notebook === v ? "on" : ""}" data-book="${esc(v)}">${esc(l)}</button>`).join("") : "";
-  $("#nBooks").querySelectorAll("[data-book]").forEach((b) => b.onclick = () => { notesState.notebook = b.dataset.book; notesState.section = ""; drawNoteList(); });
+  const shared = notesState.shared || [];
+  const collab = me && me.collab !== false;
+  $("#nBooks").innerHTML = (books.length || shared.length ? [["", t("allNotes")]].concat(books.map((b) => [b, b])).map(([v, l]) => `<button class="chip ${!notesState.sharedId && notesState.notebook === v ? "on" : ""}" data-book="${esc(v)}">${esc(l)}</button>`).join("") : "")
+    + shared.map(nbChip).join("")
+    + (collab ? `<button class="chip add" id="nbNew" title="${esc(t("newSharedNotebook"))}">＋ ${esc(t("sharedNotebookShort"))}</button>` : "");
+  $("#nBooks").querySelectorAll("[data-book]").forEach((b) => b.onclick = () => { notesState.sharedId = null; notesState.nb = null; notesState.notebook = b.dataset.book; notesState.section = ""; drawNoteList(); if (!notesState.current) $("#noteDetail").innerHTML = `<div class="empty">${esc(t("selectNote"))}</div>`; });
+  $("#nBooks").querySelectorAll("[data-snb]").forEach((b) => b.onclick = guard(() => openSharedNotebook(+b.dataset.snb)));
+  if ($("#nbNew")) $("#nbNew").onclick = newSharedNotebook;
+  if (notesState.sharedId && notesState.nb) { drawSharedList(); return; }
   // Sections of the chosen notebook.
   const sections = notesState.notebook ? [...new Set(notesState.notes.filter((n) => n.notebook === notesState.notebook).map((n) => n.section).filter(Boolean))].sort((a, b) => a.localeCompare(b)) : [];
   if (notesState.section && !sections.includes(notesState.section)) notesState.section = "";
-  $("#nSections").innerHTML = sections.length ? [["", t("allSections")]].concat(sections.map((x) => [x, x])).map(([v, l]) => `<button class="chip ${notesState.section === v ? "on" : ""}" data-sec="${esc(v)}">${v ? "§ " : ""}${esc(l)}</button>`).join("") : "";
+  $("#nSections").innerHTML = (sections.length ? [["", t("allSections")]].concat(sections.map((x) => [x, x])).map(([v, l]) => `<button class="chip ${notesState.section === v ? "on" : ""}" data-sec="${esc(v)}">${v ? "§ " : ""}${esc(l)}</button>`).join("") : "")
+    + (notesState.notebook && collab ? `<button class="chip add" id="nbShareBook">👥 ${esc(t("shareNotebook"))}</button>` : "");
   $("#nSections").querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => { notesState.section = b.dataset.sec; drawNoteList(); });
+  if ($("#nbShareBook")) $("#nbShareBook").onclick = () => sharePersonalNotebook(notesState.notebook);
   const q = notesState.q.trim().toLowerCase();
   const list = notesState.notes
     .filter((n) => !notesState.notebook || n.notebook === notesState.notebook)
@@ -4479,6 +4504,118 @@ function drawNoteList() {
   $("#noteList").innerHTML = list.length ? list.map((n) => `<div class="notecard ${notesState.current === n.id ? "sel" : ""}" data-id="${n.id}"><h3>${n.pinned ? "📌 " : ""}${esc(n.subject || t("untitled"))}</h3><p>${esc((n.body || "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "🖼 $1").slice(0, 160))}</p><div class="nmeta">${esc(fmtShort(n.date))}${n.notebook ? " · " + esc(n.notebook) + (n.section ? " › " + esc(n.section) : "") : ""}${n.note && n.note.attachments && n.note.attachments.length ? " · 📎 " + n.note.attachments.length : ""}</div></div>`).join("")
     : `<div class="empty" style="height:auto;padding:40px">${esc(q ? t("noResults") : t("noNotes"))}</div>`;
   $("#noteList").querySelectorAll(".notecard").forEach((e) => e.onclick = () => showNote(notesState.notes.find((x) => x.id == e.dataset.id)));
+}
+// ---- Shared notebooks: pages are collaborative documents edited together.
+async function loadSharedNotebooks() {
+  if (!me || me.collab === false) { notesState.shared = []; notesState.sites = []; return; }
+  try { const r = await api("GET", "/notebooks"); notesState.shared = r.notebooks || []; notesState.sites = r.sites || []; } catch (e) { notesState.shared = []; notesState.sites = []; }
+}
+const nbLabel = (n) => (n.siteId ? n.siteName + " · " : "") + n.name;
+function nbChip(n) { return `<button class="chip shared ${notesState.sharedId === n.id ? "on" : ""}" data-snb="${n.id}" title="${esc(n.siteId ? t("siteNotebook") : t("sharedNotebook"))}">${n.siteId ? "🏢" : "👥"} ${esc(nbLabel(n))}</button>`; }
+async function openSharedNotebook(id) {
+  notesState.sharedId = id; notesState.notebook = ""; notesState.section = ""; notesState.current = null;
+  try { notesState.nb = await api("GET", "/notebook?id=" + id); } catch (e) { notesState.sharedId = null; notesState.nb = null; toast(e.message, true); }
+  drawNoteList();
+  if (notesState.nb) $("#noteDetail").innerHTML = `<div class="empty">${esc(t("selectPage"))}</div>`;
+}
+function drawSharedList() {
+  const d = notesState.nb, N = d.notebook, canWrite = d.role !== "viewer";
+  const sections = [...new Set(d.pages.map((p) => p.section).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (notesState.section && !sections.includes(notesState.section)) notesState.section = "";
+  $("#nSections").innerHTML = `<div class="nbhead"><div style="flex:1;min-width:0"><b>${esc(N.name)}</b><div class="dm">${esc(N.siteId ? t("siteNotebookOf").replace("{s}", N.siteName) : N.ownerId === d.me ? (d.members.length === 1 ? t("sharedWithOne") : t("sharedWithN").replace("{n}", d.members.length)) : t("nbSharedBy").replace("{n}", N.ownerName))} · ${esc(roleLabel(d.role))}</div></div>
+      ${!N.siteId ? `<button class="iconbtn" id="nbMembers" title="${esc(t("shareNotebook"))}">${icon("contacts")}</button>` : ""}
+      <button class="iconbtn" id="nbMore" title="${esc(t("more"))}">${icon("dots")}</button></div>`
+    + (sections.length ? `<div class="nbooks" style="padding:6px 0 0">${[["", t("allSections")]].concat(sections.map((x) => [x, x])).map(([v, l]) => `<button class="chip ${notesState.section === v ? "on" : ""}" data-sec="${esc(v)}">${v ? "§ " : ""}${esc(l)}</button>`).join("")}</div>` : "");
+  $("#nSections").querySelectorAll("[data-sec]").forEach((b) => b.onclick = () => { notesState.section = b.dataset.sec; drawNoteList(); });
+  if ($("#nbMembers")) $("#nbMembers").onclick = () => notebookMembers();
+  $("#nbMore").onclick = (ev) => {
+    ev.stopPropagation();
+    openMenu(ev, [
+      canWrite && notesState.section ? { ic: "note", label: t("renameSection"), fn: guard(async () => { const to = prompt(t("section"), notesState.section); if (!to || to === notesState.section) return; await api("POST", "/notebook/section", { notebook: N.id, from: notesState.section, to }); notesState.section = to.trim(); await openSharedNotebook(N.id); }) } : null,
+      N.canManage ? { ic: "note", label: t("renameNotebook"), fn: guard(async () => { const name = prompt(t("notebook"), N.name); if (!name) return; await api("POST", "/notebook", { id: N.id, name }); await loadSharedNotebooks(); await openSharedNotebook(N.id); }) } : null,
+      !N.siteId && N.ownerId !== d.me ? { ic: "close", label: t("leaveNotebook"), fn: guard(async () => { if (!confirm(t("leaveNotebookConfirm"))) return; await api("POST", "/notebook/member/delete", { notebook: N.id, user: d.me }); notesState.sharedId = null; renderNotes(); }) } : null,
+      N.canManage ? { ic: "trash", label: t("deleteNotebook"), danger: true, fn: guard(async () => { if (!confirm(t("deleteNotebookConfirm").replace("{n}", N.name))) return; await api("POST", "/notebook/delete", { id: N.id }); notesState.sharedId = null; renderNotes(); }) } : null,
+    ]);
+  };
+  const q = notesState.q.trim().toLowerCase();
+  const list = d.pages.filter((p) => !notesState.section || p.section === notesState.section).filter((p) => !q || (p.title + "\n" + p.excerpt).toLowerCase().includes(q));
+  $("#noteList").innerHTML = list.length ? list.map((p) => `<div class="notecard" data-page="${p.id}"><h3>${p.pinned ? "📌 " : ""}${esc(p.title || t("untitled"))}${canWrite ? `<button class="iconbtn pgmenu" data-pmenu="${p.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</h3><p>${esc(p.excerpt.replace(/!\[([^\]]*)\]\([^)]*\)/g, "🖼 $1"))}</p><div class="nmeta">${esc(fmtShort(p.updated))}${p.section ? " · § " + esc(p.section) : ""}</div></div>`).join("")
+    : `<div class="empty" style="height:auto;padding:40px">${esc(q ? t("noResults") : canWrite ? t("noPagesAdd") : t("noPagesYet"))}</div>`;
+  $("#noteList").querySelectorAll("[data-page]").forEach((e) => e.onclick = (ev) => { if (ev.target.closest("[data-pmenu]")) return; openNotebookPage(d.pages.find((p) => p.id === +e.dataset.page)); });
+  $("#noteList").querySelectorAll("[data-pmenu]").forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    const p = d.pages.find((x) => x.id === +b.dataset.pmenu);
+    const upd = (x) => guard(async () => { await api("POST", "/notebook/page", Object.assign({ notebook: N.id, id: p.id }, x)); await openSharedNotebook(N.id); });
+    const others = notesState.shared.filter((x) => x.id !== N.id && x.role !== "viewer");
+    openMenu(ev, [
+      { ic: "note", label: t("renamePage"), fn: () => { const title = prompt(t("title"), p.title); if (title) upd({ title })(); } },
+      { ic: "tag", label: t("moveToSection"), fn: () => { const section = prompt(t("section"), p.section); if (section !== null) upd({ section })(); } },
+      { ic: "star", label: p.pinned ? t("unpin") : t("pinNote"), fn: upd({ pinned: !p.pinned }) },
+      others.length ? { ic: "folder", label: t("moveToNotebook"), fn: () => { const r = b.getBoundingClientRect(); setTimeout(() => openMenu({ clientX: r.left, clientY: r.bottom }, others.map((o) => ({ ic: "note", label: nbLabel(o), fn: upd({ moveTo: o.id }) }))), 0); } } : null,
+      { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { if (!confirm(t("deletePageConfirm").replace("{n}", p.title))) return; await api("POST", "/notebook/page/delete", { id: p.id }); await openSharedNotebook(N.id); }) },
+    ]);
+  });
+}
+// A page opens in the document editor; going back returns to the notebook.
+function openNotebookPage(p) {
+  const id = notesState.sharedId;
+  openCloudDoc(p.docId, () => { view = "notes"; history.pushState({}, "", appPath("notes")); notesState.sharedId = id; render(); });
+}
+async function newNotebookPage() {
+  const d = notesState.nb; if (!d || d.role === "viewer") return;
+  const title = prompt(t("pageTitle")); if (!title || !title.trim()) return;
+  const r = await api("POST", "/notebook/page", { notebook: d.notebook.id, title, section: notesState.section });
+  openNotebookPage(r.page);
+}
+function notebookMembers() {
+  const d = notesState.nb, N = d.notebook, own = N.canManage;
+  const draw = (members) => {
+    $("#overlay .cont").innerHTML = `<p class="dm" style="margin-top:0">${esc(t("notebookShareLead"))}</p>
+      <div class="field"><label>${esc(t("owner"))}</label><div>${esc(N.ownerName)}</div></div>
+      ${members.map((m) => `<div class="mrow"><div style="flex:1;min-width:0"><div>${esc(m.name || m.email)}</div><div class="dm">${esc(m.email)}</div></div>
+        ${own ? `<select data-mrole="${m.user_id || m.userId}"><option value="editor" ${m.role === "editor" ? "selected" : ""}>${esc(t("roleEditor"))}</option><option value="viewer" ${m.role === "viewer" ? "selected" : ""}>${esc(t("roleViewer"))}</option></select><button class="iconbtn" data-mrm="${m.userId}" title="${esc(t("remove"))}">×</button>` : `<span class="dm">${esc(roleLabel(m.role))}</span>`}</div>`).join("") || `<div class="dm">${esc(t("notSharedYet"))}</div>`}
+      ${own ? `<div style="display:flex;gap:6px;margin-top:14px"><input id="nbmEmail" type="email" placeholder="${esc(t("email"))}" style="flex:1"><select id="nbmRole" style="width:auto"><option value="editor">${esc(t("roleEditor"))}</option><option value="viewer">${esc(t("roleViewer"))}</option></select><button class="btn primary" id="nbmAdd">${esc(t("add"))}</button></div>` : ""}`;
+    const after = (r) => { d.members = r.members; draw(r.members); drawNoteList(); };
+    $("#overlay .cont").querySelectorAll("[data-mrole]").forEach((s) => s.onchange = guard(async () => { const m = members.find((x) => x.userId === +s.dataset.mrole); after(await api("POST", "/notebook/member", { notebook: N.id, email: m.email, role: s.value })); }));
+    $("#overlay .cont").querySelectorAll("[data-mrm]").forEach((b) => b.onclick = guard(async () => after(await api("POST", "/notebook/member/delete", { notebook: N.id, user: +b.dataset.mrm }))));
+    if ($("#nbmAdd")) $("#nbmAdd").onclick = guard(async () => { const email = $("#nbmEmail").value.trim(); if (!email) return; after(await api("POST", "/notebook/member", { notebook: N.id, email, role: $("#nbmRole").value })); });
+  };
+  panel(t("shareNotebook"), "", "");
+  draw(d.members);
+}
+// A personal notebook goes into a shared one: new (for people or a site)
+// or an existing one.
+function sharePersonalNotebook(book) {
+  const into = notesState.shared.filter((x) => x.role !== "viewer");
+  panel(t("shareNotebook"), `<p style="margin-top:0">${esc(t("shareNotebookLead").replace("{n}", book))}</p>
+    <label class="radiorow"><input type="radio" name="snbHow" value="people" checked style="width:auto"> ${esc(t("shareWithPeople"))}</label>
+    ${notesState.sites.length ? `<label class="radiorow"><input type="radio" name="snbHow" value="site" style="width:auto"> ${esc(t("shareWithSite"))} <select id="snbSite" style="width:auto">${notesState.sites.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>` : ""}
+    ${into.length ? `<label class="radiorow"><input type="radio" name="snbHow" value="into" style="width:auto"> ${esc(t("addToNotebook"))} <select id="snbInto" style="width:auto">${into.map((n) => `<option value="${n.id}">${esc(nbLabel(n))}</option>`).join("")}</select></label>` : ""}
+    <p class="dm" style="font-size:12.5px">${esc(t("shareNotebookNote"))}</p>`,
+    `<div style="flex:1"></div><button class="btn" id="snbCancel">${esc(t("cancel"))}</button><button class="btn primary" id="snbOk">${esc(t("move"))}</button>`);
+  $("#snbCancel").onclick = closePanel;
+  $("#snbOk").onclick = guard(async () => {
+    const how = document.querySelector("[name=snbHow]:checked").value;
+    const b = { notebook: book };
+    if (how === "site") b.site = +$("#snbSite").value;
+    if (how === "into") b.into = +$("#snbInto").value;
+    const r = await api("POST", "/notebook/from-notes", b);
+    closePanel(); toast(t("notebookMoved").replace("{n}", r.pages));
+    notesState.notebook = "";
+    try { notesState.notes = (await api("GET", "/notes")).notes || []; } catch (e) {}
+    await loadSharedNotebooks(); await openSharedNotebook(r.id);
+    if (how === "people") notebookMembers();
+  });
+}
+function newSharedNotebook(ev) {
+  ev.stopPropagation();
+  const make = (site) => guard(async () => {
+    const name = prompt(t("notebookName")); if (!name || !name.trim()) return;
+    const r = await api("POST", "/notebook", { name, site });
+    await loadSharedNotebooks(); await openSharedNotebook(r.id);
+    if (!site) notebookMembers();
+  });
+  openMenu(ev, [{ ic: "contacts", label: t("newSharedNotebook"), fn: make(0) }].concat(notesState.sites.map((s) => ({ ic: "share", label: t("newSiteNotebook").replace("{s}", s.name), fn: make(s.id) }))));
 }
 // Pictures for notes and documents: uploaded to the server and inserted as
 // Markdown at the cursor of a textarea.
@@ -4607,6 +4744,16 @@ function showNote(n) {
         notesState.notes = notesState.notes.filter((x) => x.id !== id); notesState.current = null;
         view = "files"; openCloudDoc(r.doc);
       }) } : null,
+      (notesState.shared || []).some((x) => x.role !== "viewer") ? { ic: "folder", label: t("moveToSharedNotebook"), fn: () => {
+        const r = $("#nMore").getBoundingClientRect();
+        setTimeout(() => openMenu({ clientX: r.left - 160, clientY: r.bottom + 4 }, notesState.shared.filter((x) => x.role !== "viewer").map((o) => ({ ic: "note", label: nbLabel(o), fn: guard(async () => {
+          clearTimeout(timer); await save(); if (!id) return;
+          await api("POST", "/note/to-notebook", { id, notebook: o.id });
+          notesState.notes = notesState.notes.filter((x) => x.id !== id); notesState.current = null;
+          toast(t("movedToNotebook").replace("{n}", o.name));
+          await openSharedNotebook(o.id);
+        }) }))), 0);
+      } } : null,
       id ? { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => {
         if (!confirm(t("confirmDelete"))) return;
         clearTimeout(timer);
@@ -5085,6 +5232,8 @@ async function renderSite() {
   let d;
   try { d = await api("GET", "/site?id=" + sp.siteId); } catch (e) { sp.siteId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   sp.site = d;
+  let books = [];
+  if (me && me.collab !== false) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === d.site.id); } catch (e) {} }
   if (!fs.drives || !fs.drives.length) { try { fs.drives = (await api("GET", "/cloud/drives")).drives || []; } catch (e) {} }
   const own = d.role === "owner";
   const card = (ic, title, sub, attr) => `<div class="sitecard" ${attr}><span class="sci">${icon(ic)}</span><div><div class="sct">${esc(title)}</div><div class="scs">${esc(sub)}</div></div></div>`;
@@ -5111,10 +5260,15 @@ async function renderSite() {
       <div class="sitecards">${d.libraries.length ? d.libraries.map((l) => card("share", l.name, roleLabel(l.role), `data-lib="${l.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noLibrariesYet"))}</div>`}</div></section>
     <section><div class="sechead"><h2>${esc(t("lists"))}</h2>${own ? `<button class="btn" id="siteNewList">${icon("plus")}<span>${esc(t("newList"))}</span></button>` : ""}</div>
       <div class="sitecards">${d.lists.length ? d.lists.map((l) => card("tasks", l.name, t("nItems").replace("{n}", l.items), `data-list="${l.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noListsYet"))}</div>`}</div></section>
+    ${me && me.collab !== false ? `<section><div class="sechead"><h2>${esc(t("notebooks"))}</h2>${d.role !== "viewer" ? `<button class="btn" id="siteNewBook">${icon("plus")}<span>${esc(t("newNotebook"))}</span></button>` : ""}</div>
+      <div class="sitecards">${books.length ? books.map((n) => card("note", n.name, (n.pages === 1 ? t("onePage") : t("nPages").replace("{n}", n.pages)), `data-book="${n.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noNotebooksYet"))}</div>`}</div></section>` : ""}
   </div>`;
   $("#view").querySelectorAll("[data-lib]").forEach((c) => c.onclick = () => { sp.siteId = null; fs.driveId = +c.dataset.lib; fs.parent = null; fs.fromSite = d.site.id; history.pushState({}, "", appPath("sharepoint", { drive: fs.driveId })); renderFiles(); });
   $("#view").querySelectorAll("[data-list]").forEach((c) => c.onclick = () => openList(+c.dataset.list));
   $("#view").querySelectorAll("[data-page]").forEach((c) => c.onclick = () => openPage(+c.dataset.page));
+  const openBook = (id) => { notesState.sharedId = id; navTo("notes"); };
+  $("#view").querySelectorAll("[data-book]").forEach((c) => c.onclick = () => openBook(+c.dataset.book));
+  const nbk = $("#siteNewBook"); if (nbk) nbk.onclick = guard(async () => { const name = prompt(t("notebookName")); if (!name || !name.trim()) return; const r = await api("POST", "/notebook", { name, site: d.site.id }); openBook(r.id); });
   $("#view").querySelectorAll("[data-sev]").forEach((c) => c.onclick = () => editSiteEvent(d.site.id, d.upcoming[+c.dataset.sev], d.role !== "viewer", renderSite));
   const ne = $("#siteNewEvent"); if (ne) ne.onclick = () => editSiteEvent(d.site.id, null, true, renderSite);
   $("#siteSub").onclick = () => siteFeedPanel(d.site);
@@ -6229,7 +6383,7 @@ function openDriveDoc(docId) { openCloudDoc(docId); }
 
 // A collaborative document now lives only inside the cloud; open it in a
 // focused editor reached from Files (no separate Documents section).
-async function openCloudDoc(id) {
+async function openCloudDoc(id, backFn) {
   const back = (view === "sharepoint") ? "sharepoint" : "files";
   curDoc = id;
   let meta;
@@ -6242,7 +6396,7 @@ async function openCloudDoc(id) {
   const fmt = [["bold", "B", "**"], ["italic", "I", "*"], ["code", "</>", "`"], ["h", "H", ""], ["ul", "•", ""], ["ol", "1.", ""], ["quote", "❝", ""], ["link", "🔗", ""], ["image", "🖼", ""]];
   const toolbar = meta.canWrite ? `<div class="rte-toolbar doctb">${fmt.map(([k, l]) => `<button type="button" data-fmt="${k}" title="${esc(t("fmt_" + k))}">${esc(l)}</button>`).join("")}</div>` : "";
   $("#view").innerHTML = `<div class="editor" id="docEditor" style="height:100%">
-    <div class="eh"><button class="iconbtn" id="docBack" title="${esc(t("files"))}">${icon("folder")}</button><h2 id="docTitle" style="flex:1">${esc(meta.name)}</h2><div class="pres" id="docPres"></div><span class="status" id="docStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
+    <div class="eh"><button class="iconbtn" id="docBack" title="${esc(t(backFn ? "notes" : "files"))}">${icon(backFn ? "note" : "folder")}</button><h2 id="docTitle" style="flex:1">${esc(meta.name)}</h2><div class="pres" id="docPres"></div><span class="status" id="docStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
       <button class="btn" id="docPrevBtn">${esc(t("preview"))}</button><button class="btn" id="docComBtn">${icon("note")}<span>${esc(t("comments"))}</span><span id="docComCt" class="ct"></span></button>
       <button class="iconbtn" id="docExport" title="${esc(t("export"))}">${icon("inbox")}</button><button class="iconbtn" id="docHist" title="${esc(t("history"))}">${icon("clock")}</button>${shareBtn}</div>
     ${toolbar}
@@ -6250,7 +6404,7 @@ async function openCloudDoc(id) {
       <div class="docprev md hidden" id="docPrev"></div>
       <aside class="doccom hidden" id="docCom"></aside></div>
     ${meta.canWrite ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("readOnlyDoc"))}</div>`}`;
-  $("#docBack").onclick = () => { if (docWs) { try { docWs.close(); } catch (e) {} } docHooks.onText = docHooks.onComments = null; curDoc = null; view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  $("#docBack").onclick = () => { if (docWs) { try { docWs.close(); } catch (e) {} } docHooks.onText = docHooks.onComments = null; curDoc = null; if (backFn) { backFn(); return; } view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
   if ($("#docShare")) $("#docShare").onclick = () => openShare(id, meta);
   $("#docHist").onclick = () => openHistory(id);
   $("#docExport").onclick = (ev) => { ev.stopPropagation(); const go = (f) => () => { location.href = `/collab/api/docs/${id}/export?format=${f}`; };

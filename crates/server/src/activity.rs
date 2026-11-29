@@ -18,7 +18,7 @@ const KEEP: i64 = 200;
 #[derive(Debug, Clone, Serialize)]
 pub struct Activity {
     pub id: i64,
-    /// `mention`, `doc_shared`, `folder_access`, `library_member`,
+    /// `mention`, `doc_shared`, `notebook_shared`, `folder_access`, `library_member`,
     /// `calendar_shared`, `approval_requested`, `approved` or `rejected`.
     pub kind: String,
     /// Display name of the person who caused it.

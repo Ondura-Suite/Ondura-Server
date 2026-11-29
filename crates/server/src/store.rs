@@ -635,6 +635,30 @@ CREATE TABLE IF NOT EXISTS smime_crls (
     error TEXT NOT NULL,
     used INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS notebooks (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    site_id INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    created_by INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notebook_members (
+    notebook_id INTEGER NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    PRIMARY KEY (notebook_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS notebook_pages (
+    id INTEGER PRIMARY KEY,
+    notebook_id INTEGER NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    section TEXT NOT NULL,
+    doc_id INTEGER NOT NULL,
+    pinned INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    created_by INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notebook_pages_doc ON notebook_pages(doc_id);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -1355,6 +1379,7 @@ impl Store {
     }
 
     pub fn delete_user(&self, id: i64) -> Result<()> {
+        self.hand_over_notebooks(id)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         for table in ["items", "folders", "tombstones", "devices", "sync_keys", "device_state", "aliases", "sessions"] {
@@ -2868,6 +2893,19 @@ fn postgres_backend_smoke() {
     assert!(s.smime_crls_due(now()).unwrap().is_empty());
     s.smime_crl_failed(&crl_url, "timeout").unwrap();
     assert_eq!(s.smime_crl_list().unwrap()[0].entries, 1);
+    let other = s.create_user("anna@example.com", "Anna", "secret", "user").unwrap();
+    let book = s.create_notebook(u.id, "PG notebook", 0).unwrap();
+    s.set_notebook_member(book, other.id, true).unwrap();
+    s.set_notebook_member(book, other.id, false).unwrap();
+    let page = s.add_notebook_page(book, "S", "Seite", "Inhalt", other.id).unwrap();
+    s.update_notebook_page(page.id, Some("Seite 1"), Some("T"), Some(true), None).unwrap();
+    assert_eq!(s.rename_notebook_section(book, "T", "U").unwrap(), 1);
+    assert_eq!(s.notebooks_for(other.id).unwrap()[0].pages, 1);
+    assert!(s.doc_access(other.id, page.doc_id).unwrap().is_some_and(|a| a.read && !a.write));
+    let site_book = s.create_notebook(u.id, "Site book", site).unwrap();
+    assert_eq!(s.notebooks_for(u.id).unwrap().len(), 2);
+    s.delete_notebook(site_book).unwrap();
+    s.delete_notebook(book).unwrap();
     let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None, occurrence_start: None, exceptions: vec![] };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);

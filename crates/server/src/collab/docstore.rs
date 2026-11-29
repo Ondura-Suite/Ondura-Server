@@ -142,6 +142,11 @@ impl Store {
 
     /// What access `user_id` has to document `doc_id`.
     pub fn doc_access(&self, user_id: i64, doc_id: i64) -> Result<Option<Access>> {
+        // A page of a shared notebook: only the role in the notebook counts.
+        if let Some(nb) = self.notebook_for_doc(doc_id)? {
+            let Some(nb) = self.notebook(nb)? else { return Ok(None) };
+            return Ok(self.notebook_role(user_id, &nb)?.map(|r| Access { read: true, write: r.can_write() }));
+        }
         let db = self.db();
         let owner: Option<i64> = db.query_row("SELECT owner_id FROM collab_docs WHERE id = ?1", [doc_id], |r| r.get(0)).optional()?;
         let Some(owner) = owner else { return Ok(None) };

@@ -430,6 +430,39 @@ removed after 30 days. Endpoints: `POST /mail/api/image`
 returns the attachment). A note's JSON carries `notebook`, `section` and
 `attachments` (`[{ "item", "name", "size", "contentType", "kind", "doc"? }]`).
 
+**Shared notebooks** — notebooks several people write in together. *＋ Shared*
+above the note list makes one: shared with chosen people (the members button
+adds them by address as editors or viewers; they get a notice) or belonging
+to a site the caller can write in (its members get their site role; site
+owners and the person who made it rename and delete it). Sites also list
+their notebooks on their home page. A personal notebook moves into a shared
+one with *Share notebook* (a new one for people or a site, or an existing
+one): its notes become pages, keeping title, section and pin; attached files
+stay in the owner's Files and are linked at the end of the page. A single
+note moves with *Move to a shared notebook* in its ⋯ menu.
+
+Each page is a collaborative document: it opens in the document editor, where
+everyone edits at the same time and sees the others' cursors, with comments,
+history and export; the back button returns to the notebook. Pages are
+grouped in sections (renamed for all pages at once), can be pinned, renamed,
+moved to another section or another shared notebook and deleted by editors;
+viewers only read. Pages are shared, renamed and deleted through their
+notebook, not as separate documents. Members can leave a shared notebook;
+removing someone (or them leaving a site) closes its pages to them right
+away. At most 2000 pages per notebook, 200 members and 200 notebooks per
+person. Shared notebooks are only in the web app (not over EWS or
+ActiveSync). Endpoints: `GET /mail/api/notebooks`, `GET
+/mail/api/notebook?id=` (with pages and members), `POST /mail/api/notebook`
+(`{ "id"?, "name", "site"? }`), `POST /mail/api/notebook/delete`, `POST
+/mail/api/notebook/member` (`{ "notebook", "email", "role" }`), `POST
+/mail/api/notebook/member/delete` (`{ "notebook", "user" }`), `POST
+/mail/api/notebook/page` (`{ "notebook", "id"?, "title"?, "section"?,
+"pinned"?, "body"?, "moveTo"? }`), `POST /mail/api/notebook/page/delete`,
+`POST /mail/api/notebook/section` (`{ "notebook", "from", "to" }`), `POST
+/mail/api/notebook/from-notes` (`{ "notebook", "name"?, "site"?, "into"? }`),
+`POST /mail/api/note/to-notebook` (`{ "id", "notebook", "section"? }`). A page
+is opened with `/collab/api/docs/<docId>`.
+
 **Tasks** — a task has a due
 date, an importance, a reminder (announced like event reminders while the web
 app is open), a list of steps to tick off, and can repeat daily, on weekdays,
