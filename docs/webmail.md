@@ -512,6 +512,21 @@ ActiveSync). Endpoints: `GET /mail/api/notebooks`, `GET
 `POST /mail/api/note/to-notebook` (`{ "id", "notebook", "section"? }`). A page
 is opened with `/collab/api/docs/<docId>`.
 
+**Page templates** — ＋ in Notes (for a note or a shared notebook page)
+first offers templates: a blank page, *Meeting notes* (attendees, agenda,
+notes, decisions, action items), *Project page* (goal, scope, milestones,
+risks, contacts), *To-do list* and *Daily log*, in the web app's language.
+Any note or page can be kept as a template with ⋯ → *Save as my template*;
+shared notebook pages can also be saved *for this notebook*, where every
+member sees them (editors add them; their creator or the notebook's owner
+deletes them). `{date}`, `{time}` and `{weekday}` in a template are filled
+in when a page starts from it. Personal templates go with the account,
+notebook templates with the notebook; at most 100 personal templates, 200 per
+notebook, 100 KB each. Endpoints: `GET /mail/api/page-templates?notebook=`
+(`mine`, `notebook`, `canAddToNotebook`), `POST /mail/api/page-template`
+(`{ "name", "body", "notebook"? }`), `POST /mail/api/page-template/delete`
+(`{ "id" }`).
+
 **Tasks** — a task has a due
 date, an importance, a reminder (announced like event reminders while the web
 app is open), a list of steps to tick off, and can repeat daily, on weekdays,

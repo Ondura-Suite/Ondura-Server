@@ -688,6 +688,14 @@ CREATE TABLE IF NOT EXISTS meeting_proposal_answers (
     answer TEXT NOT NULL,
     at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS page_templates (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    notebook_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -1415,6 +1423,7 @@ impl Store {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [id])?;
         }
         tx.execute("DELETE FROM permissions WHERE owner_id = ?1 OR grantee_id = ?1", [id])?;
+        tx.execute("DELETE FROM page_templates WHERE owner_id = ?1 AND notebook_id = 0", [id])?;
         tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
         tx.commit()?;
         crate::auth::forget(id);
@@ -3004,6 +3013,10 @@ fn postgres_backend_smoke() {
     let tcopy = crate::site_templates::create_from_blueprint(&s, u.id, "PG", &bp, "Kopie", "").unwrap();
     assert_eq!(s.site_pages(tcopy).unwrap().len(), bp.pages.len());
     s.delete_site_template(tid).unwrap();
+    let ptid = s.add_page_template(u.id, 0, "Vorlage", "# {date}").unwrap();
+    assert_eq!(s.personal_page_templates(u.id).unwrap()[0].id, ptid);
+    assert!(s.notebook_page_templates(9999).unwrap().is_empty());
+    s.delete_page_template(ptid).unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));
