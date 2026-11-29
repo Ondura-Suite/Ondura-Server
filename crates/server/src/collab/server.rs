@@ -115,6 +115,10 @@ pub struct WsQuery {
     /// Optional share-link token; lets a guest (or any holder) join a document.
     #[serde(default)]
     link: Option<String>,
+    /// A file or folder share link through which `doc` (a file opened in the
+    /// browser) is reached.
+    #[serde(default)]
+    share: Option<String>,
 }
 
 /// Axum route handler for `GET /collab/ws?doc=<id>` or `?link=<token>`.
@@ -138,6 +142,21 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, headers: 
             Some(u) => (doc_id, link_write, u.id, display_name(u), color_for(u.id)),
             // A guest joins with the link's permission under a guest identity.
             None => (doc_id, link_write, 0, guest_name(token), guest_color(token)),
+        }
+    } else if let Some(token) = q.share.as_deref() {
+        // A file opened through a share link: the link must reach it (and be
+        // unlocked, for a link with a password).
+        let item = app.store.office_item_for_doc(q.doc).ok().flatten();
+        let access = item.filter(|_| crate::webmail::drive_api::link_unlocked(&app, token, &headers)).and_then(|i| crate::webmail::drive_api::link_file_access(&app, token, i));
+        let Some((link_write, _)) = access else {
+            return (StatusCode::NOT_FOUND, "Invalid or revoked link").into_response();
+        };
+        match &user {
+            Some(u) => {
+                let w = app.store.doc_access(u.id, q.doc).ok().flatten().is_some_and(|a| a.write);
+                (q.doc, w || link_write, u.id, display_name(u), color_for(u.id))
+            }
+            None => (q.doc, link_write, 0, guest_name(token), guest_color(token)),
         }
     } else {
         let Some(u) = &user else {

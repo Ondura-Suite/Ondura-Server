@@ -391,6 +391,7 @@ Sharing and browsing:
 | GET | `/mail/api/cloud/shared/{token}/items?parent=` | Public: browse a shared folder's subtree. |
 | GET | `/mail/api/cloud/shared/{token}/download?item=` | Public: download a shared file (`item` names a file inside a shared folder). |
 | POST | `/mail/api/cloud/shared/{token}/upload?parent=&name=` | Public, edit links only: upload into a shared folder, or replace a shared file. |
+| POST/GET | `/mail/api/cloud/shared/{token}/office/{open,save,upload,media,sheetextras,pdfpage,pdfwords}` | Public: the browser editors' calls for a file the link reaches (same bodies and queries as `/cloud/office/…`). |
 
 A share link is view or edit and may carry an expiry and a password. A guest
 opening a password-protected link enters the password first (ten wrong tries
@@ -412,6 +413,15 @@ lets the guest upload — into the shared folder (and its subfolders) or as a ne
 version of the shared file; guest uploads are attributed to the account that
 created the link and count toward that drive's quota. A link to a trashed item,
 or one past its expiry, stops resolving.
+
+Spreadsheets, Word documents, presentations and PDF files a link reaches open
+in the browser's editors (*Edit in the browser* on a file link; a click in a
+shared folder): edit links can change them, view links only read them, and a
+file checked out by someone is read-only for guests. Guests join the same live
+session as everyone else (shown as *Gast n*); their writes count as the link
+creator's and toward that drive's quota. The editors' connection is
+`/collab/ws?doc=<doc>&share=<token>`; for a link with a password, unlocking
+sets its cookie for that path too. Version history stays with accounts.
 
 A library link works like a folder link for the whole library. Folders with
 their own permissions stay out of reach through any link created above them.

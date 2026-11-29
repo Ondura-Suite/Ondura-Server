@@ -1038,6 +1038,9 @@ fn password_protected_links_and_favorites() {
     assert_eq!(drive_api::unlock_link(&app, &token, &body(serde_json::json!({ "password": "falsch" })), false).status(), StatusCode::FORBIDDEN);
     let ok = drive_api::unlock_link(&app, &token, &body(serde_json::json!({ "password": "geheim123" })), false);
     assert_eq!(ok.status(), StatusCode::OK);
+    // One cookie for the link's own calls, one for the editors' connection.
+    let paths: Vec<_> = ok.headers().get_all("set-cookie").iter().map(|v| v.to_str().unwrap().split("Path=").nth(1).unwrap().split(';').next().unwrap().to_string()).collect();
+    assert_eq!(paths, [format!("/mail/api/cloud/shared/{token}"), "/collab/ws".to_string()]);
     let set = ok.headers().get("set-cookie").unwrap().to_str().unwrap().split(';').next().unwrap().to_string();
     let mut h = HeaderMap::new();
     h.insert("cookie", HeaderValue::from_str(&format!("other=1; {set}")).unwrap());
@@ -2362,6 +2365,41 @@ fn site_digest_and_language_settings() {
 }
 
 #[test]
+fn files_open_in_the_editors_through_share_links() {
+    use office_api::Who;
+    let (app, owner) = App::test();
+    let drive = app.store.ensure_personal_drive(owner.id).unwrap();
+    let folder = app.store.create_drive_folder(drive, None, "Shared", owner.id).unwrap();
+    let r = office_api::create(&app, &owner, &body(serde_json::json!({ "drive": drive, "parent": folder, "name": "Budget", "sheet": "Sheet1" }))).unwrap();
+    let item = r["item"].as_i64().unwrap();
+    let other = office_api::create(&app, &owner, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Private", "sheet": "Sheet1" }))).unwrap()["item"].as_i64().unwrap();
+    let edit = drive_api::create_item_link(&app, &owner, &body(serde_json::json!({ "item": folder, "write": true }))).unwrap()["token"].as_str().unwrap().to_string();
+    let view = drive_api::create_item_link(&app, &owner, &body(serde_json::json!({ "item": item, "write": false }))).unwrap()["token"].as_str().unwrap().to_string();
+
+    // An edit link on the folder opens and saves the file in it.
+    let o = office_api::open(&app, &Who::Guest(&edit), &body(serde_json::json!({ "item": item }))).unwrap();
+    assert_eq!(o["canWrite"], true);
+    let doc = o["doc"].as_i64().unwrap();
+    let (rev, _) = app.store.apply_op(doc, 0, 0, &serde_json::json!([app.store.doc(doc).unwrap().unwrap().content.encode_utf16().count(), "C\t1\tA1\tGast\t\n"])).unwrap();
+    assert_eq!(office_api::save(&app, &Who::Guest(&edit), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
+    let book = crate::sheetfile::read_xlsx(&std::fs::read(drive_api::file_path(&app, drive, item)).unwrap()).unwrap();
+    assert_eq!(book.sheets[0].cells[&(0, 0)].raw, "Gast");
+    // Files the link doesn't reach stay closed.
+    assert!(office_api::open(&app, &Who::Guest(&edit), &body(serde_json::json!({ "item": other }))).is_err());
+    // A view link opens read-only and can't save or add pictures.
+    let v = office_api::open(&app, &Who::Guest(&view), &body(serde_json::json!({ "item": item }))).unwrap();
+    assert_eq!((v["doc"].as_i64(), v["canWrite"].as_bool()), (Some(doc), Some(false)));
+    assert!(office_api::save(&app, &Who::Guest(&view), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).is_err());
+    assert!(office_api::upload(&app, &Who::Guest(&view), &format!("item={item}"), &Bytes::from_static(b"\x89PNG\r\n\x1a\n")).is_err());
+    assert!(office_api::sheet_extras(&app, &Who::Guest(&view), &format!("item={item}")).is_ok());
+    // Checked out by someone: guests read only. Revoked: nothing.
+    app.store.check_out(item, owner.id).unwrap();
+    assert_eq!(office_api::open(&app, &Who::Guest(&edit), &body(serde_json::json!({ "item": item }))).unwrap()["canWrite"], false);
+    drive_api::revoke_item_link(&app, &owner, &body(serde_json::json!({ "token": edit }))).unwrap();
+    assert!(office_api::open(&app, &Who::Guest(&edit), &body(serde_json::json!({ "item": item }))).is_err());
+}
+
+#[test]
 fn spreadsheets_open_and_save_in_place() {
     let (app, user) = App::test();
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
@@ -2369,18 +2407,18 @@ fn spreadsheets_open_and_save_in_place() {
     let r = office_api::create(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Budget", "sheet": "Tabelle1" }))).unwrap();
     let item = r["item"].as_i64().unwrap();
     assert_eq!(app.store.drive_item(item).unwrap().unwrap().name, "Budget.xlsx");
-    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    let o = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
     let doc = o["doc"].as_i64().unwrap();
     assert_eq!(o["format"], "xlsx");
     assert_eq!(o["canWrite"], true);
     assert_eq!(app.store.doc(doc).unwrap().unwrap().content, "S\t1\tTabelle1\n");
     // Opening again joins the same document; others without access can't.
-    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap()["doc"], doc);
-    assert!(office_api::open(&app, &anna, &body(serde_json::json!({ "item": item }))).is_err());
+    assert_eq!(office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap()["doc"], doc);
+    assert!(office_api::open(&app, &office_api::Who::User(&anna), &body(serde_json::json!({ "item": item }))).is_err());
     // An edit, then saving it writes the file.
     let op = serde_json::json!([13, "C\t1\tA1\t5\t\nC\t1\tA2\t=A1*2\tb\n"]);
     let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
-    let saved = office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev, "values": { "1": { "A2": 10 } } }))).unwrap();
+    let saved = office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev, "values": { "1": { "A2": 10 } } }))).unwrap();
     assert_eq!(saved["saved"], true);
     let path = drive_api::file_path(&app, drive, item);
     let book = crate::sheetfile::read_xlsx(&std::fs::read(&path).unwrap()).unwrap();
@@ -2389,25 +2427,25 @@ fn spreadsheets_open_and_save_in_place() {
     assert_eq!(app.store.item_versions(item).unwrap().len(), 1);
     // An older revision isn't written.
     let (rev2, _) = app.store.apply_op(doc, user.id, rev, &serde_json::json!([app.store.doc(doc).unwrap().unwrap().content.encode_utf16().count(), "C\t1\tB1\tx\t\n"])).unwrap();
-    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["stale"], true);
+    assert_eq!(office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["stale"], true);
     // A file changed elsewhere isn't overwritten, and opening reads it again.
     std::fs::write(&path, crate::sheetfile::write_xlsx(&crate::sheetfile::Book::empty("Neu"), &Default::default())).unwrap();
-    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev2 }))).unwrap()["conflict"], true);
-    let o2 = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    assert_eq!(office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev2 }))).unwrap()["conflict"], true);
+    let o2 = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
     assert_ne!(o2["doc"], doc);
     assert_eq!(app.store.doc(o2["doc"].as_i64().unwrap()).unwrap().unwrap().content, "S\t1\tNeu\n");
     assert!(app.store.doc(doc).unwrap().is_none());
     // CSV files are written as the browser sends them.
     let csv = drive_api::store_new_file(&app, &user, drive, None, "Liste.csv", "text/csv", b"Name;Wert\nA;1,5\n").unwrap();
-    let o3 = office_api::open(&app, &user, &body(serde_json::json!({ "item": csv }))).unwrap();
+    let o3 = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": csv }))).unwrap();
     let d3 = o3["doc"].as_i64().unwrap();
     assert!(app.store.doc(d3).unwrap().unwrap().content.contains("C\t1\tB2\t1,5\t"));
     let (r3, _) = app.store.apply_op(d3, user.id, 0, &serde_json::json!([app.store.doc(d3).unwrap().unwrap().content.encode_utf16().count(), "C\t1\tA3\tB\t\n"])).unwrap();
-    office_api::save(&app, &user, &body(serde_json::json!({ "item": csv, "doc": d3, "rev": r3, "text": "Name;Wert\r\nA;1,5\r\nB;\r\n" }))).unwrap();
+    office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": csv, "doc": d3, "rev": r3, "text": "Name;Wert\r\nA;1,5\r\nB;\r\n" }))).unwrap();
     assert_eq!(std::fs::read_to_string(drive_api::file_path(&app, drive, csv)).unwrap(), "Name;Wert\r\nA;1,5\r\nB;\r\n");
     // Other kinds of files aren't opened.
     let txt = drive_api::store_new_file(&app, &user, drive, None, "a.txt", "text/plain", b"x").unwrap();
-    assert!(office_api::open(&app, &user, &body(serde_json::json!({ "item": txt }))).is_err());
+    assert!(office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": txt }))).is_err());
 }
 
 #[test]
@@ -2416,14 +2454,14 @@ fn spreadsheets_keep_what_the_editor_does_not_hold() {
     let drive = app.store.ensure_personal_drive(user.id).unwrap();
     let file = include_bytes!("../testdata/libreoffice-chart.xlsx");
     let item = drive_api::store_new_file(&app, &user, drive, None, "Bericht.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file).unwrap();
-    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    let o = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
     let doc = o["doc"].as_i64().unwrap();
     assert_eq!(o["unsaved"], false);
     let content = app.store.doc(doc).unwrap().unwrap().content;
     assert!(content.contains("M\t1\tE1:G1\n"));
     let len = content.encode_utf16().count();
     let (rev, _) = app.store.apply_op(doc, user.id, 0, &serde_json::json!([len, "C\t1\tB2\t111\t\n"])).unwrap();
-    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev, "values": {} }))).unwrap()["saved"], true);
+    assert_eq!(office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev, "values": {} }))).unwrap()["saved"], true);
     let path = drive_api::file_path(&app, drive, item);
     let written = std::fs::read(&path).unwrap();
     let zip = crate::zipread::Archive::open(&written).unwrap();
@@ -2434,7 +2472,7 @@ fn spreadsheets_keep_what_the_editor_does_not_hold() {
     // server once quiet, and opening tells the editor about unwritten edits.
     let len = app.store.doc(doc).unwrap().unwrap().content.encode_utf16().count();
     app.store.apply_op(doc, user.id, rev, &serde_json::json!([len, "C\t1\tB3\t222\t\n"])).unwrap();
-    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], true);
+    assert_eq!(office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], true);
     office_api::save_idle(&app);
     assert_eq!(crate::sheetfile::read_xlsx(&std::fs::read(&path).unwrap()).unwrap().sheets[0].cells[&(2, 1)].raw, "120", "too recent");
     app.store.db().execute("UPDATE collab_docs SET updated = updated - 1000 WHERE id = ?1", [doc]).unwrap();
@@ -2442,7 +2480,7 @@ fn spreadsheets_keep_what_the_editor_does_not_hold() {
     let after = std::fs::read(&path).unwrap();
     assert_eq!(crate::sheetfile::read_xlsx(&after).unwrap().sheets[0].cells[&(2, 1)].raw, "222");
     assert!(crate::zipread::Archive::open(&after).unwrap().names().any(|n| n == "xl/charts/chart1.xml"));
-    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], false);
+    assert_eq!(office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], false);
 }
 
 #[test]
@@ -2451,7 +2489,7 @@ fn word_documents_open_and_save_in_place() {
     let drive = app.store.ensure_personal_drive(user.id).unwrap();
     let file = include_bytes!("../testdata/libreoffice.docx");
     let item = drive_api::store_new_file(&app, &user, drive, None, "Angebot.docx", "application/octet-stream", file).unwrap();
-    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    let o = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
     assert_eq!(o["format"], "docx");
     let doc = o["doc"].as_i64().unwrap();
     let content = app.store.doc(doc).unwrap().unwrap().content;
@@ -2460,20 +2498,20 @@ fn word_documents_open_and_save_in_place() {
     let pos = start.encode_utf16().count();
     let op = serde_json::json!([pos, -(line.encode_utf16().count() as i64), "P\tp3\ts=Normal\tx=7\u{1f}Neuer Text", content.encode_utf16().count() - pos - line.encode_utf16().count()]);
     let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
-    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
+    assert_eq!(office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
     let written = std::fs::read(drive_api::file_path(&app, drive, item)).unwrap();
     let text = crate::docxfile::read_docx(&written).unwrap();
     assert!(text.contains("Neuer Text") && !text.contains("Zweiter Absatz"));
     assert!(crate::zipread::Archive::open(&written).unwrap().names().any(|n| n == "word/footnotes.xml"));
     // Pictures of the open file for the editor.
-    let r = office_api::media(&app, &user, &format!("item={item}&path=word%2Fmedia%2Fimage1.png"));
+    let r = office_api::media(&app, &office_api::Who::User(&user), &format!("item={item}&path=word%2Fmedia%2Fimage1.png"));
     assert_eq!(r.status(), axum::http::StatusCode::OK);
-    assert_eq!(office_api::media(&app, &user, &format!("item={item}&path=word%2Fdocument.xml")).status(), axum::http::StatusCode::NOT_FOUND);
+    assert_eq!(office_api::media(&app, &office_api::Who::User(&user), &format!("item={item}&path=word%2Fdocument.xml")).status(), axum::http::StatusCode::NOT_FOUND);
     // A new Word document.
     let n = office_api::create(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Brief", "kind": "text" }))).unwrap();
     let it = app.store.drive_item(n["item"].as_i64().unwrap()).unwrap().unwrap();
     assert_eq!(it.name, "Brief.docx");
-    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": it.id }))).unwrap()["format"], "docx");
+    assert_eq!(office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": it.id }))).unwrap()["format"], "docx");
 }
 
 #[tokio::test]
@@ -2485,7 +2523,7 @@ async fn pdf_files_open_and_save_in_place() {
     let drive = app.store.ensure_personal_drive(user.id).unwrap();
     let file = include_bytes!("../testdata/forms.pdf");
     let item = drive_api::store_new_file(&app, &user, drive, None, "Formular.pdf", "application/pdf", file).unwrap();
-    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    let o = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
     assert_eq!(o["format"], "pdf");
     let doc = o["doc"].as_i64().unwrap();
     let content = app.store.doc(doc).unwrap().unwrap().content;
@@ -2493,24 +2531,24 @@ async fn pdf_files_open_and_save_in_place() {
     let add = "A {\"id\":\"x1\",\"p\":0,\"k\":\"text\",\"r\":[72,400,300,460],\"t\":\"Aus dem Browser\",\"fs\":12}\n";
     let op = serde_json::json!([content.encode_utf16().count(), add]);
     let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
-    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
+    assert_eq!(office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
     let written = std::fs::read(drive_api::file_path(&app, drive, item)).unwrap();
     assert!(written.starts_with(file), "appended, the original stays as it was");
     assert!(crate::pdfedit::read_pdf(&written).unwrap().contains("Aus dem Browser"));
     // Page pictures and words for the editor.
-    let r = office_api::pdf_page(&app, &user, &format!("item={item}&page=0&w=300")).await;
+    let r = office_api::pdf_page(&app, &office_api::Who::User(&user), &format!("item={item}&page=0&w=300")).await;
     assert_eq!(r.status(), axum::http::StatusCode::OK);
     let png = axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap();
     assert!(png.starts_with(b"\x89PNG"));
-    let r = office_api::pdf_words(&app, &user, &format!("item={item}&page=0")).await;
+    let r = office_api::pdf_words(&app, &office_api::Who::User(&user), &format!("item={item}&page=0")).await;
     if r.status() == axum::http::StatusCode::OK {
         let w: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
         assert_eq!(w["words"][0][4], "Hello");
     }
-    assert_eq!(office_api::pdf_page(&app, &user, &format!("item={item}&page=9&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
+    assert_eq!(office_api::pdf_page(&app, &office_api::Who::User(&user), &format!("item={item}&page=9&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
     // Someone without access to the file gets nothing.
     let other = app.store.create_user("fremd@example.com", "Fremd", "pw", "user").unwrap();
-    assert_eq!(office_api::pdf_page(&app, &other, &format!("item={item}&page=0&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
+    assert_eq!(office_api::pdf_page(&app, &office_api::Who::User(&other), &format!("item={item}&page=0&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
 }
 
 #[test]
@@ -2520,15 +2558,15 @@ fn presentations_open_and_save_in_place() {
     let n = office_api::create(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Vortrag", "kind": "slides" }))).unwrap();
     let item = n["item"].as_i64().unwrap();
     assert_eq!(app.store.drive_item(item).unwrap().unwrap().name, "Vortrag.pptx");
-    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    let o = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
     assert_eq!(o["format"], "pptx");
     let doc = o["doc"].as_i64().unwrap();
     // A picture for the slide, then a line placing it.
     let png = crate::zipread::Archive::open(include_bytes!("../testdata/libreoffice.pptx")).unwrap().read("ppt/media/image1.png").unwrap().unwrap();
-    let up = office_api::upload(&app, &user, &format!("item={item}"), &Bytes::from(png)).unwrap();
+    let up = office_api::upload(&app, &office_api::Who::User(&user), &format!("item={item}"), &Bytes::from(png)).unwrap();
     let src = up["src"].as_str().unwrap().to_string();
-    assert!(office_api::upload(&app, &user, &format!("item={item}"), &Bytes::from_static(b"<svg/>")).is_err(), "only pictures");
-    let r = office_api::media(&app, &user, &format!("item={item}&path={}", src.replace(':', "%3A")));
+    assert!(office_api::upload(&app, &office_api::Who::User(&user), &format!("item={item}"), &Bytes::from_static(b"<svg/>")).is_err(), "only pictures");
+    let r = office_api::media(&app, &office_api::Who::User(&user), &format!("item={item}&path={}", src.replace(':', "%3A")));
     assert_eq!(r.status(), axum::http::StatusCode::OK);
     let content = app.store.doc(doc).unwrap().unwrap().content;
     let slide = content.lines().find(|l| l.starts_with("S ")).unwrap();
@@ -2536,7 +2574,7 @@ fn presentations_open_and_save_in_place() {
     let add = format!("E {}\n", serde_json::json!({ "id": "p1", "s": sid["id"], "k": "pic", "x": 10, "y": 10, "w": 40, "h": 20, "src": src }));
     let op = serde_json::json!([content.encode_utf16().count(), add]);
     let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
-    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
+    assert_eq!(office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
     let written = std::fs::read(drive_api::file_path(&app, drive, item)).unwrap();
     let text = crate::pptxfile::read_pptx(&written).unwrap();
     assert!(text.contains("\"k\":\"pic\""));
