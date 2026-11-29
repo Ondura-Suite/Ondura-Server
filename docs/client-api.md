@@ -87,6 +87,20 @@ need no `X-Ondura-Mail` header here; `X-Ondura-Client` serves the same purpose.
 App passwords work like the account password, so accounts with two-step
 sign-in use an app password.
 
+## File sync (Ondura Drive)
+
+Sync clients don't poll folder by folder:
+
+| Request | Meaning |
+| --- | --- |
+| `GET /api/v1/cloud/tree?drive=<id>` | Every item of the drive the caller can see (`items`, each with `parent`; trashed ones left out) and the drive's change number `seq` |
+| `GET /api/v1/cloud/wait?drives=1,2&known=1:<seq>,2:<seq>` | Waits up to 50 s until one of the drives changes, then answers `{ "seq": { "1": n, "2": n } }`. A number that differs from the known one means: fetch the tree again |
+
+Every change to a drive item (upload, folder, rename, move, delete,
+restore, version restore, WebDAV, office editing) raises the drive's number.
+The numbers are kept in memory and start from a new base after a restart,
+so clients sync once after it.
+
 ## Incremental sync
 
 The mailbox uses a per-user monotonic change counter (*modseq*). The client

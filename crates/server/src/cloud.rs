@@ -406,6 +406,7 @@ impl Store {
             "UPDATE drive_items SET size = ?1, content_type = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
             params![size, content_type, now(), by, id],
         )?;
+        self.item_changed(id);
         Ok(())
     }
 
@@ -413,6 +414,7 @@ impl Store {
     /// original timestamp of an uploaded photo.
     pub fn set_item_mtime(&self, id: i64, mtime: i64) -> Result<()> {
         self.db().execute("UPDATE drive_items SET updated = ?1 WHERE id = ?2", params![mtime, id])?;
+        self.item_changed(id);
         Ok(())
     }
 
@@ -445,11 +447,20 @@ impl Store {
             "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
             params![parent, name.as_str(), now(), by, id],
         )?;
+        self.item_changed(id);
         Ok(())
     }
 
     fn touch_drive(db: &crate::db::Db, drive_id: i64) {
         let _ = db.execute("UPDATE drives SET updated = ?1 WHERE id = ?2", params![now(), drive_id]);
+        crate::drive_changes::bump(drive_id);
+    }
+
+    /// Tells sync clients that the drive of `item` changed.
+    fn item_changed(&self, item: i64) {
+        if let Ok(Some(drive)) = self.db().query_row("SELECT drive_id FROM drive_items WHERE id = ?1", [item], |r| r.get::<_, i64>(0)).optional() {
+            crate::drive_changes::bump(drive);
+        }
     }
 
     pub fn create_drive_folder(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<i64> {
@@ -507,6 +518,8 @@ impl Store {
             "UPDATE collab_docs SET name = ?1 WHERE id = (SELECT doc_id FROM drive_items WHERE id = ?2)",
             params![name.as_str(), id],
         )?;
+        drop(db);
+        self.item_changed(id);
         Ok(())
     }
 
@@ -517,6 +530,7 @@ impl Store {
             bail!("cannot move a folder into itself");
         }
         self.db().execute("UPDATE drive_items SET parent_id = ?1, updated = ?2, updated_by = ?3 WHERE id = ?4", params![parent, now(), by, id])?;
+        self.item_changed(id);
         Ok(())
     }
 
@@ -553,6 +567,7 @@ impl Store {
     /// contents the caller moves to the new drive's directory.
     pub fn move_to_drive(&self, id: i64, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<Vec<i64>> {
         let name = sanitize_name(name)?;
+        self.item_changed(id);
         let all = self.subtree_ids(id)?;
         let db = self.db();
         let mut files = Vec::new();
@@ -597,6 +612,7 @@ impl Store {
     }
 
     pub fn delete_drive_item(&self, id: i64) -> Result<Vec<i64>> {
+        self.item_changed(id);
         let all = self.subtree_ids(id)?;
         let db = self.db();
         let mut files = Vec::new();
@@ -619,6 +635,7 @@ impl Store {
     /// Move an item (and, implicitly, its subtree) to the recycle bin.
     pub fn trash_item(&self, id: i64, by: i64) -> Result<()> {
         self.db().execute("UPDATE drive_items SET trashed = 1, trashed_at = ?1, updated_by = ?2 WHERE id = ?3", params![now(), by, id])?;
+        self.item_changed(id);
         Ok(())
     }
 
@@ -636,6 +653,8 @@ impl Store {
         } else {
             db.execute("UPDATE drive_items SET trashed = 0, trashed_at = NULL, parent_id = NULL WHERE id = ?1", [id])?;
         }
+        drop(db);
+        self.item_changed(id);
         Ok(())
     }
 

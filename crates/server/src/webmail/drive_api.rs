@@ -235,6 +235,58 @@ pub fn delete_library(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 // --------------------------------------------------------------------- items
 
+/// GET /cloud/tree?drive= — every item of a drive the caller can see, in
+/// one answer (sync clients compare it with their copy instead of listing
+/// folder by folder). Each item has its `parent`; trashed ones are left out.
+pub fn tree(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
+    role_at(app, user, drive_id, None)?;
+    let mut out = Vec::new();
+    let mut stack = vec![None];
+    while let Some(parent) = stack.pop() {
+        let Ok(r) = role_at(app, user, drive_id, parent) else { continue };
+        for it in app.store.drive_items(drive_id, parent).map_err(internal)? {
+            if it.kind == "folder" && app.store.is_restricted(it.id).unwrap_or(false) && !visible(app, user, &it) {
+                continue;
+            }
+            if app.store.hidden_until_approved(&it, r).unwrap_or(true) {
+                continue;
+            }
+            if it.kind == "folder" {
+                stack.push(Some(it.id));
+            }
+            out.push(item_json(&it));
+            if out.len() > 200_000 {
+                return Err(bad("too many items"));
+            }
+        }
+    }
+    Ok(json!({ "items": out, "seq": crate::drive_changes::wait_now(drive_id) }))
+}
+
+/// GET /cloud/wait?drives=1,2&known=1:<n>,2:<n> — waits (at most 50 s) until
+/// something changes in one of the drives, then returns their change
+/// numbers: `{ "seq": { "1": n, "2": n } }`. Sync clients call it in a loop.
+pub async fn wait(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let drives: Vec<i64> = query_param(query, "drives").map(decode).unwrap_or_default().split(',').filter_map(|d| d.trim().parse().ok()).take(100).collect();
+    if drives.is_empty() {
+        return Err(bad("drives required"));
+    }
+    for d in &drives {
+        role_at(app, user, *d, None)?;
+    }
+    let known: std::collections::HashMap<i64, u64> = query_param(query, "known")
+        .map(decode)
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|p| p.split_once(':'))
+        .filter_map(|(d, n)| Some((d.trim().parse().ok()?, n.trim().parse().ok()?)))
+        .collect();
+    let now = crate::drive_changes::wait(&drives, &known, std::time::Duration::from_secs(50)).await;
+    let seq: serde_json::Map<String, Value> = now.into_iter().map(|(d, n)| (d.to_string(), json!(n))).collect();
+    Ok(json!({ "seq": seq }))
+}
+
 pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
     let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
     let parent: Option<i64> = query_param(query, "parent").and_then(|v| v.parse().ok());
