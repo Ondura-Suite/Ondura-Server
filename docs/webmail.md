@@ -35,6 +35,20 @@ Open `https://<your host name>/mail` and sign in with any enabled user account
 mailbox). The root URL `/` redirects here. Room and shared mailboxes cannot sign
 in interactively.
 
+When the administrator has set up single sign-on (OpenID Connect), the
+sign-in page also offers *Sign in with …*: the browser goes to the sign-in
+provider and comes back signed in, provided the provider vouches for a
+verified e-mail address that belongs to an account here (aliases count; no
+accounts are created). Two-step sign-in is then the provider's job; the
+account's own code isn't asked. A failed attempt returns to the sign-in page
+with the reason (cancelled, no such account, provider unreachable). The
+server uses the authorization code flow with PKCE, `state` bound to the
+browser by a short-lived cookie and a `nonce`, and checks the ID token itself
+(signature RS256/384/512 or ES256/384 against the provider's JWKS, issuer,
+audience, expiry, nonce). Sign-ins are recorded as `webmail.login.sso`.
+Endpoints (no sign-in): `GET /mail/api/oidc` (`enabled`, `label`), `GET
+/mail/api/oidc/start`, `GET /mail/api/oidc/callback`.
+
 The interface is in German or English (switch with the globe icon) and follows
 the system's light or dark appearance.
 

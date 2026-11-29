@@ -42,6 +42,7 @@ pub mod netlimit;
 pub mod nextcloud;
 pub mod notebooks;
 pub mod officeprev;
+pub mod oidc;
 pub mod setup;
 pub mod signatures;
 pub mod page_templates;

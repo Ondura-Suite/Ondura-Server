@@ -706,6 +706,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
     <div class="field hidden" id="lcWrap"><label data-t="signInCode">Code from your authenticator app</label><input id="lc" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"><div style="font-size:12px;color:var(--muted);margin-top:4px" data-t="signInCodeHint">Or one of your recovery codes.</div></div>
     <div class="error" id="loginError"></div>
     <button class="btn primary" style="width:100%;justify-content:center" type="submit" data-t="signIn">Sign in</button>
+    <div id="ssoWrap" class="hidden" style="margin-top:12px"><div style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:8px" data-t="orSignInWith">or</div><a class="btn" id="ssoBtn" href="/mail/api/oidc/start" style="width:100%;justify-content:center;text-decoration:none"></a></div>
     <div style="text-align:center;margin-top:14px"><a href="#" id="langToggle" style="font-size:12.5px"></a></div>
   </form>
 </div>
@@ -737,6 +738,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    orSignInWith: "or", ssoWith: "Sign in with {n}", ssoDefault: "Sign in with single sign-on", ssoError_denied: "The sign-in was cancelled.", ssoError_unknown: "There is no account here for the address your sign-in provider gave.", ssoError_start: "The sign-in provider can't be reached right now.", ssoError_failed: "Single sign-on didn't work. Please try again.",
     guestEdit: "Edit", guestText: "Plain text",
     caldavTitle: "Edit on the phone (CalDAV)", caldavHint: "To change events from your phone or Thunderbird as well, add a CalDAV account with these details; every site you belong to shows up as its own calendar (viewers can only read).", caldavServer: "Server", caldavUser: "User name", caldavPassword: "Password: your account password, or better an app password from Settings → App passwords.",
     newPageFrom: "New page", ptplBlankHint: "An empty page", ptpl_meeting: "Meeting notes", ptpl_meeting_hint: "Attendees, agenda, decisions, action items", ptpl_meeting_title: "Meeting {date}", ptpl_meeting_body: "## Meeting on {weekday}, {date}\n\n**Attendees:** \n\n## Agenda\n\n1. \n\n## Notes\n\n## Decisions\n\n- \n\n## Action items\n\n- [ ] Who – what – by when\n", ptpl_project: "Project page", ptpl_project_hint: "Goal, scope, milestones, risks", ptpl_project_title: "Project", ptpl_project_body: "## Goal\n\nWhat the project should achieve and by when.\n\n## Scope\n\n- In: \n- Out: \n\n## Milestones\n\n| Milestone | Date | Status |\n| --- | --- | --- |\n|  |  |  |\n\n## Risks\n\n- \n\n## Contacts\n\n- \n", ptpl_todo: "To-do list", ptpl_todo_hint: "Check boxes, by priority", ptpl_todo_title: "To do", ptpl_todo_body: "## Important\n\n- [ ] \n\n## Soon\n\n- [ ] \n\n## Some time\n\n- [ ] \n", ptpl_daily: "Daily log", ptpl_daily_hint: "Today's plan, notes and what's left", ptpl_daily_title: "{date}", ptpl_daily_body: "## {weekday}, {date}\n\n### Plan\n\n- [ ] \n\n### Notes\n\n### For tomorrow\n\n- \n", notebookTemplates: "This notebook's templates", myTemplates: "My templates", pageTemplateHint: "Save any page as a template with ⋯ → Save as template; {date}, {time} and {weekday} are filled in.", ptplDeleteConfirm: "Delete the template \"{n}\"?", ptplSaved: "Template saved", saveAsNotebookTemplate: "Save as template for this notebook", saveAsMyTemplate: "Save as my template",
@@ -994,6 +996,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    orSignInWith: "oder", ssoWith: "Mit {n} anmelden", ssoDefault: "Mit Single Sign-on anmelden", ssoError_denied: "Die Anmeldung wurde abgebrochen.", ssoError_unknown: "Für die Adresse, die dein Anmeldedienst meldet, gibt es hier kein Konto.", ssoError_start: "Der Anmeldedienst ist gerade nicht erreichbar.", ssoError_failed: "Single Sign-on hat nicht geklappt. Bitte versuche es noch einmal.",
     guestEdit: "Bearbeiten", guestText: "Klartext",
     caldavTitle: "Auf dem Handy bearbeiten (CalDAV)", caldavHint: "Um Termine auch vom Handy oder in Thunderbird zu ändern, richte ein CalDAV-Konto mit diesen Daten ein; jede deiner Websites erscheint als eigener Kalender (Leser können nur lesen).", caldavServer: "Server", caldavUser: "Benutzername", caldavPassword: "Passwort: dein Kontopasswort oder besser ein App-Passwort aus Einstellungen → App-Passwörter.",
     newPageFrom: "Neue Seite", ptplBlankHint: "Eine leere Seite", ptpl_meeting: "Besprechungsnotizen", ptpl_meeting_hint: "Teilnehmer, Tagesordnung, Beschlüsse, Aufgaben", ptpl_meeting_title: "Besprechung {date}", ptpl_meeting_body: "## Besprechung am {weekday}, {date}\n\n**Teilnehmer:** \n\n## Tagesordnung\n\n1. \n\n## Notizen\n\n## Beschlüsse\n\n- \n\n## Aufgaben\n\n- [ ] Wer – was – bis wann\n", ptpl_project: "Projektseite", ptpl_project_hint: "Ziel, Umfang, Meilensteine, Risiken", ptpl_project_title: "Projekt", ptpl_project_body: "## Ziel\n\nWas das Projekt erreichen soll und bis wann.\n\n## Umfang\n\n- Dazu gehört: \n- Nicht dazu: \n\n## Meilensteine\n\n| Meilenstein | Datum | Stand |\n| --- | --- | --- |\n|  |  |  |\n\n## Risiken\n\n- \n\n## Ansprechpartner\n\n- \n", ptpl_todo: "To-do-Liste", ptpl_todo_hint: "Zum Abhaken, nach Dringlichkeit", ptpl_todo_title: "Zu erledigen", ptpl_todo_body: "## Wichtig\n\n- [ ] \n\n## Bald\n\n- [ ] \n\n## Irgendwann\n\n- [ ] \n", ptpl_daily: "Tagesnotiz", ptpl_daily_hint: "Plan, Notizen und was offen bleibt", ptpl_daily_title: "{date}", ptpl_daily_body: "## {weekday}, {date}\n\n### Plan\n\n- [ ] \n\n### Notizen\n\n### Für morgen\n\n- \n", notebookTemplates: "Vorlagen dieses Notizbuchs", myTemplates: "Meine Vorlagen", pageTemplateHint: "Jede Seite lässt sich mit ⋯ → Als Vorlage speichern sichern; {date}, {time} und {weekday} werden ausgefüllt.", ptplDeleteConfirm: "Vorlage „{n}“ löschen?", ptplSaved: "Vorlage gespeichert", saveAsNotebookTemplate: "Als Vorlage für dieses Notizbuch speichern", saveAsMyTemplate: "Als eigene Vorlage speichern",
@@ -1383,7 +1386,17 @@ function catChips(list, opts) {
   }).join("") + `</span>`;
 }
 
-function showLogin() { $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#overlay").innerHTML = ""; $("#le").focus(); }
+function showLogin() {
+  $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#overlay").innerHTML = ""; $("#le").focus();
+  // Single sign-on, when the server offers it; a failed attempt says why.
+  fetch("/mail/api/oidc").then((r) => r.json()).then((o) => {
+    if (!o.enabled) return;
+    $("#ssoBtn").textContent = o.label ? t("ssoWith").replace("{n}", o.label) : t("ssoDefault");
+    $("#ssoWrap").classList.remove("hidden");
+  }).catch(() => {});
+  const err = (location.hash.match(/sso-error=(\w+)/) || [])[1];
+  if (err) { $("#loginError").textContent = t("ssoError_" + (["denied", "unknown", "start"].includes(err) ? err : "failed")); history.replaceState({}, "", location.pathname); }
+}
 
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault(); $("#loginError").textContent = "";

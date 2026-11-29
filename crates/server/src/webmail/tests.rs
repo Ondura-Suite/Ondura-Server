@@ -2066,3 +2066,36 @@ async fn guests_on_a_document_link_see_its_pictures() {
     app.store.revoke_link(&link).unwrap();
     assert_eq!(get(format!("/mail/api/image/{shown}"), format!("link={link}")).await, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn single_sign_on_endpoints_fail_safely() {
+    use axum::http::{HeaderMap, Method, header};
+    let (app, _) = App::test();
+    let call = |path: &'static str, query: &'static str, cookie: Option<&'static str>| {
+        let app = app.clone();
+        async move {
+            let mut h = HeaderMap::new();
+            if let Some(c) = cookie {
+                h.insert(header::COOKIE, c.parse().unwrap());
+            }
+            super::handle(app, Method::GET, path, query, &h, Bytes::new(), "127.0.0.1".parse().unwrap()).await
+        }
+    };
+    let body = |r: axum::response::Response| async move { String::from_utf8(axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap() };
+    assert!(body(call("/mail/api/oidc", "", None).await).await.contains("\"enabled\":false"));
+    // Not set up: back to the sign-in page with a reason.
+    let r = call("/mail/api/oidc/start", "", None).await;
+    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=start");
+    app.update_settings(&crate::app::SettingsOverrides { oidc: Some(crate::oidc::OidcSettings { enabled: true, issuer: "https://id.example.invalid".into(), client_id: "ondura".into(), client_secret: "s3cr3t".into(), label: "Keycloak".into() }), ..Default::default() }).unwrap();
+    assert!(body(call("/mail/api/oidc", "", None).await).await.contains("\"label\":\"Keycloak\""));
+    // An answer without the browser's state cookie, or with another state, is refused.
+    let r = call("/mail/api/oidc/callback", "code=abc&state=s1", None).await;
+    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=failed");
+    let r = call("/mail/api/oidc/callback", "code=abc&state=s1", Some("ondura_oidc=s2")).await;
+    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=failed");
+    let r = call("/mail/api/oidc/callback", "error=access_denied&state=s1", Some("ondura_oidc=s1")).await;
+    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=denied");
+    // The secret never goes back out.
+    assert_eq!(app.settings_json()["editable"]["oidc"]["secretSet"], true);
+    assert!(!app.settings_json().to_string().contains("s3cr3t"));
+}

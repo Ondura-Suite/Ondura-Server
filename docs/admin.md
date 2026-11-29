@@ -349,6 +349,17 @@ stored in the database and override the configuration file. The page also shows
 the infrastructure settings (hostname, backend, ports, limits) read-only — those
 are changed in `config.toml` with a restart.
 
+**Single sign-on** on the same page connects the web app to an OpenID Connect
+provider (Keycloak, Authentik, Entra ID, Google and the like): issuer URL
+(`https://…`; its discovery document is read from
+`/.well-known/openid-configuration`), client ID and secret (stored on the
+server, never shown again; empty keeps it), the name on the button, and the
+redirect URI to register at the provider (`https://<host>/mail/api/oidc/callback`).
+The provider may be on the local network. People whose verified e-mail
+address belongs to an account here are signed in; no accounts are created,
+and mail apps keep using passwords or app passwords. Changes are audited
+without the secret. See [webmail.md](webmail.md).
+
 **Mail retention** on the same page sets how many days the server keeps mail
 before it removes it for good (0 = forever, the default): in *Deleted Items*
 and *Junk Email*, counted from the day a message lands there (a daily run

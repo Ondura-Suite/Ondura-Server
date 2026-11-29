@@ -147,6 +147,39 @@ pub async fn get_bytes(url: &str, max_bytes: usize, accept: &str) -> Result<Vec<
     bail!("too many redirects")
 }
 
+/// A request to a service the administrator configured, such as a sign-in
+/// provider; it may sit on the local network. `https` only, no redirects.
+/// Returns the status and the body.
+pub async fn configured_request(method: &str, url: &str, headers: &[(&str, String)], body: &[u8], max: usize) -> Result<(u16, Vec<u8>)> {
+    let u = parse_url(url)?;
+    if !u.https || url.trim().starts_with("webcal://") {
+        bail!("only https addresses are supported");
+    }
+    let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
+    let addr = *addrs.first().ok_or_else(|| anyhow!("the address can't be resolved"))?;
+    let tcp = tokio::time::timeout(TIMEOUT, TcpStream::connect(addr)).await.map_err(|_| anyhow!("connect timeout"))??;
+    let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
+    let mut tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??;
+    let mut req = format!("{method} {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Ondura\r\nConnection: close\r\n", u.path, u.host);
+    if !body.is_empty() || method == "POST" {
+        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    for (k, v) in headers {
+        if v.contains(['\r', '\n']) || k.contains(['\r', '\n', ':']) {
+            bail!("invalid header");
+        }
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    tls.write_all(req.as_bytes()).await?;
+    tls.write_all(body).await?;
+    let raw = read_all(&mut tls, max).await?;
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| anyhow!("no response body"))?;
+    let head = String::from_utf8_lossy(&raw[..split]).to_string();
+    let status: u16 = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).unwrap_or(0);
+    Ok((status, raw[split + 4..].to_vec()))
+}
+
 /// POST a body to an `https` URL on a public address (Web Push services).
 /// Returns the HTTP status; redirects are not followed.
 pub async fn post(url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<u16> {
