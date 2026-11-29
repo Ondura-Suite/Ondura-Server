@@ -282,6 +282,13 @@ create a site and becomes its owner.
   view menu). *Export (CSV)* downloads the items shown, with the columns shown
   (UTF-8, semicolons in German, commas otherwise; cells that start like a
   formula get a leading apostrophe). At most 50 views per list and person.
+- **Files**: editors attach files to an item (the *Files* tab of the item, or
+  drop them there); everyone on the site can open them. Pictures and PDFs open
+  in the browser in a sandbox, everything else downloads. Adding and removing
+  a file is recorded in the item's history, and the list shows 📎 with the
+  number of files. Files are kept under the cloud files directory in
+  `site-files/<site>/` and removed with their item, list or site. At most 25 MB
+  per file, 20 files per item and 2 GB per site.
 - **Comments and history**: every member, viewers included, can comment on an
   item; when someone comments, the others who commented on that item before
   get a notice that opens the item. Authors delete their own comments, owners
@@ -320,7 +327,8 @@ for an existing one), `POST /site/library/remove`, `POST /site/list` (`{ site,
 id?, name, columns: [{ id?, name, kind, choices, required }] }`), `POST
 /site/list/delete`, `GET /site/list?id=` (list and items), `POST
 /site/list/item` (`{ list, id?, title, values: { <column id>: value } }`),
-`POST /site/list/item/delete`, `POST /site/list/view` (`{ list, id?, name,
+`POST /site/list/item/delete`, `POST /site/list/file?item=&name=` (the file
+as request body), `GET /site/list/file/<id>`, `POST /site/list/file/delete`, `POST /site/list/view` (`{ list, id?, name,
 shared, isDefault, spec: { sort, descending, q, filter, columns, group } }`),
 `POST /site/list/view/delete`, `GET /site/list/item?id=` (comments and
 history), `POST /site/list/item/comment` (`{ item, body }`), `POST

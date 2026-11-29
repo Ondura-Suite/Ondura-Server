@@ -620,6 +620,17 @@ CREATE TABLE IF NOT EXISTS smime_roots (
     fingerprint TEXT NOT NULL,
     created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_list_files (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
+    site_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    created_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS site_list_files_item ON site_list_files(item_id);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2783,6 +2794,11 @@ fn postgres_backend_smoke() {
     assert_eq!(s.list_item(it).unwrap().unwrap().comments, 1);
     assert_eq!(s.item_comment_owner(c).unwrap(), Some((it, u.id)));
     s.delete_item_comment(c).unwrap();
+    let it_f = s.save_list_item(&s.site_list(list).unwrap().unwrap(), None, "With file", Default::default(), "PG").unwrap();
+    let fid = s.add_item_file(it_f, site, "a.txt", "text/plain", 3, "PG").unwrap();
+    assert_eq!(s.item_files(it_f).unwrap()[0].id, fid);
+    assert_eq!(s.files_below(None, Some(list), None).unwrap().len(), 1);
+    s.delete_item_file(fid, "PG").unwrap();
     let lv = s.save_list_view(None, list, u.id, ("V", true, true), &crate::sites::ListViewSpec { sort: "title".into(), ..Default::default() }).unwrap();
     assert!(s.list_views(list, u.id).unwrap()[0].is_default);
     s.delete_list_view(lv).unwrap();

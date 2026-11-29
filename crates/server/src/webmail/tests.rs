@@ -1611,3 +1611,36 @@ fn plan_templates_and_start_dates() {
     assert!(plan_api::delete_template(&app, &anna, &body(serde_json::json!({ "id": tid }))).is_err());
     plan_api::delete_template(&app, &user, &body(serde_json::json!({ "id": tid }))).unwrap();
 }
+
+#[test]
+fn list_item_files() {
+    use super::site_api as sa;
+    let dir = std::env::temp_dir().join(format!("ondura-listfiles-{}", uuid::Uuid::new_v4().simple()));
+    let (app, owner) = App::test_in(dir.clone());
+    let eve = app.store.create_user("eve@example.com", "Eve", "pw", "user").unwrap();
+    let site = sa::save(&app, &owner, &body(serde_json::json!({ "name": "Team" }))).unwrap()["id"].as_i64().unwrap();
+    sa::set_member(&app, &owner, &body(serde_json::json!({ "site": site, "email": "eve@example.com", "role": "viewer" }))).unwrap();
+    let list = sa::save_list(&app, &owner, &body(serde_json::json!({ "site": site, "name": "Aufgaben", "columns": [] }))).unwrap()["id"].as_i64().unwrap();
+    let item = sa::save_item(&app, &owner, &body(serde_json::json!({ "list": list, "title": "Angebot" }))).unwrap()["id"].as_i64().unwrap();
+    let mut h = axum::http::HeaderMap::new();
+    h.insert(axum::http::header::CONTENT_TYPE, "application/pdf".parse().unwrap());
+    let r = sa::upload_file(&app, &owner, &format!("item={item}&name=Angebot%20v2.pdf"), &h, &Bytes::from_static(b"%PDF-1.4 test")).unwrap();
+    let fid = r["files"][0]["id"].as_i64().unwrap();
+    assert_eq!(r["files"][0]["name"], "Angebot v2.pdf");
+    // Viewers can't attach, but can download; the list counts files; history notes it.
+    assert!(sa::upload_file(&app, &eve, &format!("item={item}&name=x.txt"), &h, &Bytes::from_static(b"x")).is_err());
+    let resp = sa::download_file(&app, &eve, &fid.to_string());
+    assert!(resp.status().is_success());
+    assert_eq!(resp.headers()["content-type"], "application/pdf");
+    assert!(resp.headers()["content-disposition"].to_str().unwrap().starts_with("inline"));
+    assert_eq!(sa::get_list(&app, &eve, &format!("id={list}")).unwrap()["items"][0]["files"], 1);
+    assert_eq!(sa::get_item(&app, &eve, &format!("id={item}")).unwrap()["history"][0]["changes"][0]["to"], "Angebot v2.pdf");
+    let outsider = app.store.create_user("m@example.com", "M", "pw", "user").unwrap();
+    assert!(!sa::download_file(&app, &outsider, &fid.to_string()).status().is_success());
+    // Deleting the item removes the file from disk.
+    let path = app.cfg.cloud.files_dir(&app.cfg.data_dir).join("site-files").join(site.to_string()).join(fid.to_string());
+    assert!(path.exists());
+    sa::delete_item(&app, &owner, &body(serde_json::json!({ "id": item }))).unwrap();
+    assert!(!path.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}

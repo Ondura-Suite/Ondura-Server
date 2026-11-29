@@ -100,6 +100,7 @@ pub(super) struct Id {
 pub fn delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: Id = parse(body)?;
     owner(app, user, b.id)?;
+    remove_files(app, app.store.files_below(None, None, Some(b.id)).unwrap_or_default());
     app.store.delete_site(b.id).map_err(internal)?;
     app.store.audit(&user.email, "site.delete", &b.id.to_string());
     Ok(json!({ "ok": true }))
@@ -232,6 +233,7 @@ pub fn delete_list(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role.can_admin() {
         return Err(forbidden("Only the site's owners can delete lists."));
     }
+    remove_files(app, app.store.files_below(None, Some(list.id), None).unwrap_or_default());
     app.store.delete_site_list(list.id).map_err(internal)?;
     app.store.audit(&user.email, "site.list.delete", &list.name);
     Ok(json!({ "ok": true }))
@@ -278,6 +280,7 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role.can_write() {
         return Err(forbidden("You can only view this list."));
     }
+    remove_files(app, app.store.files_below(Some(b.id), None, None).unwrap_or_default());
     app.store.delete_list_item(b.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
@@ -290,12 +293,85 @@ fn item_role(app: &Shared, user: &User, item: i64) -> Result<(crate::sites::List
     Ok((list, it, role))
 }
 
+/// Where a site's list files are kept.
+fn files_dir(app: &Shared, site: i64) -> std::path::PathBuf {
+    app.cfg.cloud.files_dir(&app.cfg.data_dir).join("site-files").join(site.to_string())
+}
+
+fn remove_files(app: &Shared, files: Vec<(i64, i64)>) {
+    for (id, site) in files {
+        let _ = std::fs::remove_file(files_dir(app, site).join(id.to_string()));
+    }
+}
+
+/// POST /site/list/file?item=&name= — attach the request body to an item.
+pub fn upload_file(app: &Shared, user: &User, query: &str, headers: &axum::http::HeaderMap, body: &Bytes) -> ApiResult {
+    let item: i64 = super::mail_api::query_param(query, "item").and_then(|v| v.parse().ok()).ok_or_else(|| bad("item required"))?;
+    let name = super::mail_api::query_param(query, "name").map(super::mail_api::decode).unwrap_or_default();
+    let (list, it, role) = item_role(app, user, item)?;
+    if !role.can_write() {
+        return Err(forbidden("You can only view this list."));
+    }
+    let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
+    let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    let id = app.store.add_item_file(it.id, list.site_id, &name, ct, body.len() as i64, &by).map_err(|e| bad(e.to_string()))?;
+    let dir = files_dir(app, list.site_id);
+    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(id.to_string()), body)).is_err() {
+        let _ = app.store.delete_item_file(id, &by);
+        return Err(internal(anyhow::anyhow!("could not store file")));
+    }
+    Ok(json!({ "files": app.store.item_files(it.id).map_err(internal)? }))
+}
+
+/// POST /site/list/file/delete { id }
+pub fn delete_file(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let f = app.store.item_file(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (_, _, role) = item_role(app, user, f.item_id)?;
+    if !role.can_write() {
+        return Err(forbidden("You can only view this list."));
+    }
+    let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    app.store.delete_item_file(f.id, &by).map_err(internal)?;
+    remove_files(app, vec![(f.id, f.site_id)]);
+    Ok(json!({ "files": app.store.item_files(f.item_id).map_err(internal)? }))
+}
+
+/// GET /site/list/file/<id> — a list file for members of the site. Pictures
+/// and PDFs open in the browser (sandboxed), anything else downloads.
+pub fn download_file(app: &Shared, user: &User, id: &str) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    use axum::response::IntoResponse;
+    let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
+    let Ok(id) = id.parse::<i64>() else { return nf() };
+    let Ok(Some(f)) = app.store.item_file(id) else { return nf() };
+    if item_role(app, user, f.item_id).is_err() {
+        return nf();
+    }
+    let Ok(data) = std::fs::read(files_dir(app, f.site_id).join(f.id.to_string())) else { return nf() };
+    let ct = f.content_type.to_ascii_lowercase();
+    let inline = matches!(ct.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf");
+    let mut r = data.into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_str(if inline { &ct } else { "application/octet-stream" }).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+    let safe: String = f.name.chars().filter(|c| c.is_ascii() && !c.is_ascii_control() && *c != '"' && *c != '\\').collect();
+    let star: String = f.name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let disp = format!("{}; filename=\"{safe}\"; filename*=UTF-8''{star}", if inline { "inline" } else { "attachment" });
+    if let Ok(v) = HeaderValue::from_str(&disp) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    h.insert("Content-Security-Policy", HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"));
+    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+    r
+}
+
 /// GET /site/list/item?id= — an item's comments and history.
 pub fn get_item(app: &Shared, user: &User, query: &str) -> ApiResult {
     let (_, it, role) = item_role(app, user, id_param(query, "id")?)?;
     Ok(json!({
         "item": it,
         "comments": app.store.item_comments(it.id).map_err(internal)?,
+        "files": app.store.item_files(it.id).map_err(internal)?,
         "history": app.store.item_history(it.id).map_err(internal)?,
         "me": user.id,
         "canModerate": role.can_admin(),

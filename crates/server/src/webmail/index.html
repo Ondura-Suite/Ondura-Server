@@ -574,6 +574,10 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .schip.span.named { position: relative; z-index: 1; overflow: visible; white-space: nowrap; }
 .sgap { height: 22px; margin-bottom: 3px; }
 .schedgrid .schip { height: 22px; box-sizing: border-box; }
+.ifile { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 10px; background: var(--hover); font-size: 13px; }
+.ifile a { display: flex; gap: 6px; align-items: center; color: inherit; text-decoration: none; flex: 1; min-width: 0; } .ifile a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ifile a svg { width: 15px; height: 15px; flex: none; } .ifile .dm { font-size: 11.5px; white-space: nowrap; }
+#ifDrop.over { outline: 2px dashed var(--tint); outline-offset: 2px; border-radius: 10px; }
 .lcount { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-left: 4px; }
 .sevents { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .sevent { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; }
@@ -660,6 +664,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    itemFiles: "Files", noItemFiles: "No files yet.", itemFilesHint: "Or drop files here; up to 25 MB each.", deleteFileConfirm: "Remove this file?",
     smimeVerified: "verified", smimeUntrusted: "issuer not trusted", smimeTrustRow: "Trust", smimeTrustYes: "Verified: the certificate leads to a root certificate trusted on this server and is meant for e-mail.", smimeTrustNo: "Not verified: the certificate doesn\u2019t lead to a root certificate trusted on this server.", smimeTrustNone: "Not checked: no trusted root certificates are set up on this server.",
     startDate: "Start", startsOn: "from {d}", planTemplate: "Template", planEmpty: "Empty plan", planBuiltin: "Templates", planSaved: "Saved in libraries", planStart: "Plan starts on", planTplInfo: "{b} buckets, {n} tasks; dates are moved to the start day.", deleteTemplate: "Delete template", deleteTemplateConfirm: "Delete the template “{n}”?", templateSaved: "Saved as a template in “{l}”.",
     subscribeOnPhone: "Subscribe", siteFeedHint: "Add the calendar of “{s}” to your phone or another calendar app. It shows the site\u2019s events and updates by itself; changes are made here.", siteFeedLink: "Your link", siteFeedOpen: "Open in calendar app", siteFeedIphone: "iPhone/iPad: tap the button above, or Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar.", siteFeedAndroid: "Android: open the link with a subscription app such as ICSx⁵.", siteFeedOutlook: "Outlook and Thunderbird: add a calendar from the internet and paste the link.", siteFeedPrivate: "The link is personal; anyone who has it can read the calendar. It stops working when you leave the site.", siteFeedRenew: "New link", siteFeedRenewConfirm: "Make a new link? The old one stops working in every app it was added to.",
@@ -892,6 +897,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    itemFiles: "Dateien", noItemFiles: "Noch keine Dateien.", itemFilesHint: "Oder Dateien hierher ziehen; je bis 25 MB.", deleteFileConfirm: "Diese Datei entfernen?",
     smimeVerified: "geprüft", smimeUntrusted: "Aussteller nicht vertrauenswürdig", smimeTrustRow: "Vertrauen", smimeTrustYes: "Geprüft: Das Zertifikat führt zu einem auf diesem Server vertrauenswürdigen Stammzertifikat und ist für E-Mail gedacht.", smimeTrustNo: "Nicht geprüft: Das Zertifikat führt zu keinem auf diesem Server vertrauenswürdigen Stammzertifikat.", smimeTrustNone: "Nicht geprüft: Auf diesem Server sind keine vertrauenswürdigen Stammzertifikate eingerichtet.",
     startDate: "Beginn", startsOn: "ab {d}", planTemplate: "Vorlage", planEmpty: "Leerer Plan", planBuiltin: "Vorlagen", planSaved: "In Bibliotheken gespeichert", planStart: "Plan beginnt am", planTplInfo: "{b} Buckets, {n} Aufgaben; die Termine werden auf den Starttag verschoben.", deleteTemplate: "Vorlage löschen", deleteTemplateConfirm: "Die Vorlage „{n}“ löschen?", templateSaved: "Als Vorlage in „{l}“ gespeichert.",
     subscribeOnPhone: "Abonnieren", siteFeedHint: "Füge den Kalender von „{s}“ deinem Handy oder einer anderen Kalender-App hinzu. Er zeigt die Termine der Website und aktualisiert sich selbst; geändert wird hier.", siteFeedLink: "Dein Link", siteFeedOpen: "In Kalender-App öffnen", siteFeedIphone: "iPhone/iPad: Knopf oben antippen, oder Einstellungen → Kalender → Accounts → Account hinzufügen → Andere → Kalenderabo hinzufügen.", siteFeedAndroid: "Android: Link mit einer Abo-App wie ICSx⁵ öffnen.", siteFeedOutlook: "Outlook und Thunderbird: Kalender aus dem Internet hinzufügen und den Link einfügen.", siteFeedPrivate: "Der Link ist persönlich; wer ihn hat, kann den Kalender lesen. Er funktioniert nicht mehr, wenn du die Website verlässt.", siteFeedRenew: "Neuer Link", siteFeedRenewConfirm: "Einen neuen Link erzeugen? Der alte funktioniert dann in keiner App mehr.",
@@ -5089,7 +5095,7 @@ async function renderList() {
   } else groups.push([null, items]);
   const site = (sp.sites || []).find((x) => x.id === L.siteId);
   const head = (k, label) => `<th data-sort="${esc(k)}">${esc(label)}${st.key === k ? (st.desc ? " ↓" : " ↑") : ""}</th>`;
-  const row = (it) => `<tr data-item="${it.id}"><td><b>${esc(it.title)}</b>${it.comments ? ` <span class="lcount" title="${esc(t("comments"))}">💬 ${it.comments}</span>` : ""}</td>${shown.map((c) => `<td class="${c.kind === "number" ? "num" : ""}">${c.kind === "choice" && it.values[c.id] ? `<span class="lchip">${esc(it.values[c.id])}</span>` : esc(listCell(c, it.values[c.id]))}</td>`).join("")}<td class="dm">${esc(fmtShort(it.updated))} · ${esc(it.updatedBy)}</td></tr>`;
+  const row = (it) => `<tr data-item="${it.id}"><td><b>${esc(it.title)}</b>${it.files ? ` <span class="lcount" title="${esc(t("itemFiles"))}">📎 ${it.files}</span>` : ""}${it.comments ? ` <span class="lcount" title="${esc(t("comments"))}">💬 ${it.comments}</span>` : ""}</td>${shown.map((c) => `<td class="${c.kind === "number" ? "num" : ""}">${c.kind === "choice" && it.values[c.id] ? `<span class="lchip">${esc(it.values[c.id])}</span>` : esc(listCell(c, it.values[c.id]))}</td>`).join("")}<td class="dm">${esc(fmtShort(it.updated))} · ${esc(it.updatedBy)}</td></tr>`;
   const span = shown.length + 2;
   const body = groups.map(([k, list]) => k === null ? list.map(row).join("")
     : `<tr class="lgroup" data-grp="${esc(k)}"><td colspan="${span}">${st.collapsed.has(k) ? "▸" : "▾"} ${esc(gCol.name)}: <b>${esc(k === "" ? t("emptyValue") : listCell(gCol, k === "true" ? true : k === "false" ? false : k))}</b> <span class="lcount">${list.length}</span></td></tr>` + (st.collapsed.has(k) ? "" : list.map(row).join(""))).join("");
@@ -5204,7 +5210,7 @@ function editItem(L, it, canEdit) {
     ${L.columns.map((c) => `<div class="field"><label>${esc(c.name)}${c.required ? " *" : ""}</label>${input(c)}</div>`).join("")}
     ${it ? `<div style="color:var(--muted);font-size:12px">${esc(t("itemMeta").replace("{c}", it.createdBy).replace("{cd}", fmtDate(it.created)).replace("{u}", it.updatedBy).replace("{ud}", fmtDate(it.updated)))}</div><div id="liExtra"></div>` : ""}`,
     canEdit ? `${it ? `<button class="btn danger" id="liDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="liSave">${esc(t("save"))}</button>` : "");
-  if (it) itemExtras(L, it, "comments");
+  if (it) itemExtras(L, it, it.files ? "files" : "comments", canEdit);
   if (!canEdit) return;
   if (L.columns.length === 0 || !it) setTimeout(() => $("#liTitle") && $("#liTitle").focus(), 0);
   $("#liSave").onclick = guard(async () => {
@@ -5324,18 +5330,33 @@ async function drawSmime() {
   if (se) se.onchange = guard(async () => { await api("POST", "/smime/settings", { encryptDefault: se.checked }); await refreshMe(); });
 }
 // Comments and change history below an item.
-async function itemExtras(L, it, tab) {
+async function itemExtras(L, it, tab, canEdit) {
   const box = $("#liExtra"); if (!box) return;
   let d; try { d = await api("GET", "/site/list/item?id=" + it.id); } catch (e) { return; }
   const show = (tab) => {
     const val = (field, v) => { if (v == null) return `<i>${esc(t("emptyValue"))}</i>`; const c = L.columns.find((x) => x.name === field); return esc(c ? listCell(c, v) : typeof v === "boolean" ? (v ? t("yes") : t("no")) : String(v)); };
     const comments = d.comments.map((c) => `<div class="icomment"><div class="ich"><b>${esc(c.author)}</b><span>${esc(fmtShort(c.created))}</span>${c.authorId === d.me || d.canModerate ? `<button class="iconbtn" data-cdel="${c.id}" title="${esc(t("delete"))}">${icon("trash")}</button>` : ""}</div><div class="icb">${esc(c.body)}</div></div>`).join("");
     const hist = d.history.map((h) => `<div class="ihist"><div class="ich"><b>${esc(h.by)}</b><span>${esc(fmtDate(h.at))}</span></div>${h.created ? `<div class="ihc">${esc(t("itemCreated"))}</div>` : h.changes.map((c) => `<div class="ihc"><span>${esc(c.field)}</span> ${val(c.field, c.from)} → ${val(c.field, c.to)}</div>`).join("")}</div>`).join("");
-    box.innerHTML = `<div class="itabs"><button data-tab="comments" class="${tab === "comments" ? "on" : ""}">${esc(t("comments"))} (${d.comments.length})</button><button data-tab="history" class="${tab === "history" ? "on" : ""}">${esc(t("history"))} (${d.history.length})</button></div>
-      ${tab === "comments" ? `<div class="ilist">${comments || `<div class="empty" style="padding:10px 0">${esc(t("noComments"))}</div>`}</div>
+    const files = d.files.map((f) => `<div class="ifile"><a href="/mail/api/site/list/file/${f.id}" target="_blank" rel="noopener">${icon("paperclip")}<span>${esc(f.name)}</span></a><span class="dm">${esc(fmtBytes(f.size))} · ${esc(f.createdBy)}</span>${canEdit ? `<button class="iconbtn" data-fdel="${f.id}" title="${esc(t("delete"))}">${icon("trash")}</button>` : ""}</div>`).join("");
+    box.innerHTML = `<div class="itabs"><button data-tab="files" class="${tab === "files" ? "on" : ""}">${esc(t("itemFiles"))} (${d.files.length})</button><button data-tab="comments" class="${tab === "comments" ? "on" : ""}">${esc(t("comments"))} (${d.comments.length})</button><button data-tab="history" class="${tab === "history" ? "on" : ""}">${esc(t("history"))} (${d.history.length})</button></div>
+      ${tab === "files" ? `<div class="ilist" id="ifDrop">${files || `<div class="empty" style="padding:10px 0">${esc(t("noItemFiles"))}</div>`}</div>
+        ${canEdit ? `<label class="btn" style="margin-top:8px;cursor:pointer">${icon("plus")}<span>${esc(t("addFiles"))}</span><input type="file" id="ifAdd" multiple hidden></label><span class="dm" style="font-size:12px;margin-left:8px">${esc(t("itemFilesHint"))}</span>` : ""}`
+      : tab === "comments" ? `<div class="ilist">${comments || `<div class="empty" style="padding:10px 0">${esc(t("noComments"))}</div>`}</div>
         <div style="display:flex;gap:6px;margin-top:8px"><textarea id="liComment" placeholder="${esc(t("writeComment"))}" style="flex:1;min-height:38px;height:38px;resize:vertical"></textarea><button class="btn primary" id="liPost">${esc(t("postComment"))}</button></div>`
       : `<div class="ilist">${hist}</div>`}`;
     box.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => show(b.dataset.tab));
+    const upload = guard(async (list) => {
+      for (const f of list) {
+        const res = await fetch(`/mail/api/site/list/file?item=${it.id}&name=${encodeURIComponent(f.name)}`, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
+        const r = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(r.error || res.statusText);
+      }
+      itemExtras(L, it, "files", canEdit); renderList();
+    });
+    const add = $("#ifAdd"); if (add) add.onchange = () => upload([...add.files]);
+    const drop = $("#ifDrop");
+    if (drop && canEdit) { drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); }; drop.ondragleave = () => drop.classList.remove("over"); drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); upload([...e.dataTransfer.files]); }; }
+    box.querySelectorAll("[data-fdel]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("deleteFileConfirm"))) return; await api("POST", "/site/list/file/delete", { id: +b.dataset.fdel }); itemExtras(L, it, "files", canEdit); renderList(); }));
     box.querySelectorAll("[data-cdel]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("deleteCommentConfirm"))) return; d.comments = (await api("POST", "/site/list/item/comment/delete", { id: +b.dataset.cdel })).comments; show("comments"); renderList(); }));
     const post = $("#liPost");
     if (post) {

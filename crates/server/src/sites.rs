@@ -77,7 +77,29 @@ pub struct ListItem {
     pub updated_by: String,
     /// Number of comments on the item.
     pub comments: i64,
+    /// Number of attached files.
+    pub files: i64,
 }
+
+/// A file attached to a list item (kept on disk under the cloud files
+/// directory, `site-files/<site>/<id>`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemFile {
+    pub id: i64,
+    pub item_id: i64,
+    pub site_id: i64,
+    pub name: String,
+    pub content_type: String,
+    pub size: i64,
+    pub created: i64,
+    pub created_by: String,
+}
+
+/// Files per item, the largest file and all files of a site together.
+pub const MAX_ITEM_FILES: i64 = 20;
+pub const MAX_ITEM_FILE_BYTES: usize = 25 * 1024 * 1024;
+pub const MAX_SITE_FILE_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 
 /// A comment on a list item.
 #[derive(Debug, Clone, Serialize)]
@@ -415,7 +437,11 @@ fn page_row(r: &crate::db::Row) -> Result<Page> {
     })
 }
 
-const ITEM_COLS: &str = "i.id, i.title, i.data, i.created, i.created_by, i.updated, i.updated_by, (SELECT COUNT(*) FROM site_list_comments c WHERE c.item_id = i.id)";
+const ITEM_COLS: &str = "i.id, i.title, i.data, i.created, i.created_by, i.updated, i.updated_by, (SELECT COUNT(*) FROM site_list_comments c WHERE c.item_id = i.id), (SELECT COUNT(*) FROM site_list_files f WHERE f.item_id = i.id)";
+
+fn file_row(r: &crate::db::Row) -> Result<ItemFile> {
+    Ok(ItemFile { id: r.get(0)?, item_id: r.get(1)?, site_id: r.get(2)?, name: r.get(3)?, content_type: r.get(4)?, size: r.get(5)?, created: r.get(6)?, created_by: r.get(7)? })
+}
 
 fn item_row(r: &crate::db::Row) -> Result<ListItem> {
     let data: String = r.get(2)?;
@@ -428,6 +454,7 @@ fn item_row(r: &crate::db::Row) -> Result<ListItem> {
         updated: r.get(5)?,
         updated_by: r.get(6)?,
         comments: r.get(7)?,
+        files: r.get(8)?,
     })
 }
 
@@ -781,6 +808,68 @@ impl Store {
     pub fn list_item(&self, id: i64) -> Result<Option<ListItem>> {
         let found = self.db().query_row(&format!("SELECT {ITEM_COLS} FROM site_list_items i WHERE i.id = ?1"), [id], item_row).optional()?;
         Ok(found)
+    }
+
+    // ---------------------------------------------------------------- files
+
+    pub fn item_files(&self, item_id: i64) -> Result<Vec<ItemFile>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, item_id, site_id, name, content_type, size, created, created_by FROM site_list_files WHERE item_id = ?1 ORDER BY id")?;
+        st.query_map([item_id], file_row)
+    }
+
+    pub fn item_file(&self, id: i64) -> Result<Option<ItemFile>> {
+        let found = self.db().query_row("SELECT id, item_id, site_id, name, content_type, size, created, created_by FROM site_list_files WHERE id = ?1", [id], file_row).optional()?;
+        Ok(found)
+    }
+
+    /// Record a new file; checks the limits. The caller writes the content.
+    pub fn add_item_file(&self, item_id: i64, site_id: i64, name: &str, content_type: &str, size: i64, by: &str) -> Result<i64> {
+        let name: String = name.trim().rsplit(['/', '\\']).next().unwrap_or("").chars().filter(|c| !c.is_control()).take(200).collect();
+        let name = if name.is_empty() { "file".to_string() } else { name };
+        if size as usize > MAX_ITEM_FILE_BYTES {
+            bail!("The file is too large (at most 25 MB).");
+        }
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_list_files WHERE item_id = ?1", [item_id], |r| r.get(0))?;
+        if n >= MAX_ITEM_FILES {
+            bail!("This item has too many files.");
+        }
+        let used: i64 = db.query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM site_list_files WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+        if used + size > MAX_SITE_FILE_BYTES {
+            bail!("The site has no room for more list files.");
+        }
+        let ct: String = content_type.chars().filter(|c| !c.is_control()).take(100).collect();
+        let id = db.query_row(
+            "INSERT INTO site_list_files (item_id, site_id, name, content_type, size, created, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+            params![item_id, site_id, &name, &ct, size, now(), by],
+            |r| r.get(0),
+        )?;
+        drop(db);
+        self.add_item_history(item_id, by, &serde_json::to_string(&[FieldChange { field: "📎".into(), from: None, to: Some(Value::from(name)) }])?)?;
+        Ok(id)
+    }
+
+    pub fn delete_item_file(&self, id: i64, by: &str) -> Result<()> {
+        if let Some(f) = self.item_file(id)? {
+            self.db().execute("DELETE FROM site_list_files WHERE id = ?1", [id])?;
+            self.add_item_history(f.item_id, by, &serde_json::to_string(&[FieldChange { field: "📎".into(), from: Some(Value::from(f.name)), to: None }])?)?;
+        }
+        Ok(())
+    }
+
+    /// Ids of the files of an item, a list or a site (to remove them from
+    /// disk together with the rows).
+    pub fn files_below(&self, item: Option<i64>, list: Option<i64>, site: Option<i64>) -> Result<Vec<(i64, i64)>> {
+        let db = self.db();
+        let (sql, id) = match (item, list, site) {
+            (Some(i), _, _) => ("SELECT id, site_id FROM site_list_files WHERE item_id = ?1", i),
+            (_, Some(l), _) => ("SELECT f.id, f.site_id FROM site_list_files f JOIN site_list_items i ON i.id = f.item_id WHERE i.list_id = ?1", l),
+            (_, _, Some(s)) => ("SELECT id, site_id FROM site_list_files WHERE site_id = ?1", s),
+            _ => return Ok(Vec::new()),
+        };
+        let st = db.prepare(sql)?;
+        st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     // ------------------------------------------------------------- comments
