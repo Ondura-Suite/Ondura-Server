@@ -826,6 +826,14 @@ CREATE TABLE IF NOT EXISTS meeting_rooms (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS meeting_rooms_owner ON meeting_rooms(owner_id);
+CREATE TABLE IF NOT EXISTS office_sessions (
+    item_id INTEGER PRIMARY KEY,
+    doc_id INTEGER NOT NULL,
+    sig TEXT NOT NULL,
+    saved_rev INTEGER NOT NULL DEFAULT 0,
+    saved_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS office_sessions_doc ON office_sessions (doc_id);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -3236,6 +3244,14 @@ fn postgres_backend_smoke() {
     s.set_digest_sent(u.id, 100).unwrap();
     s.set_digest_sent(u.id, 200).unwrap();
     assert_eq!(s.digest_sent(u.id).unwrap(), Some(200));
+    let pd = s.ensure_personal_drive(u.id).unwrap();
+    let px = s.create_drive_file(pd, None, "pg.xlsx", 1, "application/octet-stream", u.id).unwrap();
+    let od = s.start_office_session(px, u.id, "pg.xlsx", "S\t1\tA\n", "1-0").unwrap();
+    assert_eq!(s.office_item_for_doc(od).unwrap(), Some(px));
+    s.office_saved(px, "2-0", 1).unwrap();
+    assert_eq!(s.office_session(px).unwrap().unwrap().saved_rev, 1);
+    assert!(s.doc_access(u.id, od).unwrap().unwrap().write);
+    assert_eq!(s.prune_office_sessions().unwrap(), 0);
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

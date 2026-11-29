@@ -1,0 +1,989 @@
+//! Spreadsheets edited in the browser: the text form a workbook takes while
+//! people edit it together, and reading and writing the files it comes from
+//! (xlsx, csv).
+//!
+//! The text form has one line per thing, so edits by different people to
+//! different cells touch different lines and merge cleanly:
+//!
+//! ```text
+//! S <tab> sheet id <tab> name [<tab> frozen rows]
+//! C <tab> sheet id <tab> A1 <tab> input <tab> style
+//! W <tab> sheet id <tab> column letters <tab> width in px
+//! ```
+//!
+//! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
+//! `;`-separated flags: `b`, `i`, `u`, `s` (strike), `w` (wrap), `bd`
+//! (thin borders), `a=l|c|r`, `fg=RRGGBB`, `bg=RRGGBB`, `nf=<number format>`.
+//! Tabs, line breaks and backslashes in fields are written as `\t`, `\n`
+//! and `\\`. Line order doesn't matter; for a cell the last line wins.
+
+use std::collections::{BTreeMap, HashMap};
+
+use anyhow::{anyhow, bail, Result};
+use serde_json::Value;
+
+use crate::xml::{escape as x, Node};
+use crate::zipread::Archive;
+
+/// Most cells a workbook may have while edited online.
+pub const MAX_CELLS: usize = 200_000;
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Book {
+    pub sheets: Vec<Sheet>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Sheet {
+    pub id: String,
+    pub name: String,
+    pub frozen: u32,
+    /// (row, column), zero-based.
+    pub cells: BTreeMap<(u32, u32), Cell>,
+    /// Column → width in px.
+    pub widths: BTreeMap<u32, u32>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Cell {
+    pub raw: String,
+    pub style: String,
+}
+
+// ------------------------------------------------------------ references
+
+/// Column letters for a zero-based column (0 → A, 26 → AA).
+pub fn col_name(mut c: u32) -> String {
+    let mut s = Vec::new();
+    loop {
+        s.push(b'A' + (c % 26) as u8);
+        if c < 26 {
+            break;
+        }
+        c = c / 26 - 1;
+    }
+    s.reverse();
+    String::from_utf8(s).unwrap_or_default()
+}
+
+/// Zero-based column of column letters.
+pub fn col_index(letters: &str) -> Option<u32> {
+    if letters.is_empty() || letters.len() > 3 || !letters.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let n = letters.bytes().fold(0u32, |acc, b| acc * 26 + (b.to_ascii_uppercase() - b'A' + 1) as u32);
+    n.checked_sub(1)
+}
+
+/// "B12" → (row 11, column 1).
+pub fn parse_ref(r: &str) -> Option<(u32, u32)> {
+    let r = r.replace('$', "");
+    let split = r.find(|c: char| c.is_ascii_digit())?;
+    let col = col_index(&r[..split])?;
+    let row: u32 = r[split..].parse().ok()?;
+    Some((row.checked_sub(1)?, col))
+}
+
+pub fn cell_name(row: u32, col: u32) -> String {
+    format!("{}{}", col_name(col), row + 1)
+}
+
+/// Move the relative references of a formula by rows and columns (to expand
+/// shared formulas). Strings and quoted sheet names are left alone; `$`
+/// keeps a part fixed.
+pub fn shift_formula(f: &str, dr: i64, dc: i64) -> String {
+    let b: Vec<char> = f.chars().collect();
+    let mut out = String::with_capacity(f.len());
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == '"' || c == '\'' {
+            let q = c;
+            out.push(c);
+            i += 1;
+            while i < b.len() {
+                out.push(b[i]);
+                i += 1;
+                if b[i - 1] == q {
+                    if i < b.len() && b[i] == q {
+                        out.push(q);
+                        i += 1;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            continue;
+        }
+        let prev_word = i > 0 && (b[i - 1].is_alphanumeric() || b[i - 1] == '_' || b[i - 1] == '.');
+        if !prev_word && (c == '$' || c.is_ascii_alphabetic()) {
+            // [$]letters[$]digits not followed by a word character or '('.
+            let mut j = i;
+            let col_abs = b[j] == '$';
+            if col_abs {
+                j += 1;
+            }
+            let ls = j;
+            while j < b.len() && b[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            let letters: String = b[ls..j].iter().collect();
+            let row_abs = j < b.len() && b[j] == '$';
+            if row_abs {
+                j += 1;
+            }
+            let ds = j;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            let digits: String = b[ds..j].iter().collect();
+            let ends = j >= b.len() || !(b[j].is_alphanumeric() || b[j] == '_' || b[j] == '(' || b[j] == '!');
+            if !letters.is_empty() && letters.len() <= 3 && !digits.is_empty() && ends
+                && let (Some(col), Ok(row)) = (col_index(&letters), digits.parse::<i64>())
+            {
+                let col = if col_abs { col as i64 } else { col as i64 + dc };
+                let row = if row_abs { row } else { row + dr };
+                if col < 0 || row < 1 {
+                    out.push_str("#REF!");
+                } else {
+                    out.push_str(&format!("{}{}{}{}", if col_abs { "$" } else { "" }, col_name(col as u32), if row_abs { "$" } else { "" }, row));
+                }
+                i = j;
+                continue;
+            }
+            // Not a reference: copy the word as it is.
+            let mut k = i;
+            while k < b.len() && (b[k].is_alphanumeric() || b[k] == '_' || b[k] == '.' || b[k] == '$') {
+                out.push(b[k]);
+                k += 1;
+            }
+            i = k.max(i + 1);
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+// ------------------------------------------------------------ text form
+
+fn unesc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some('t') => out.push('\t'),
+                Some('n') => out.push('\n'),
+                Some(o) => out.push(o),
+                None => {}
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn esc(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\t', "\\t").replace('\r', "").replace('\n', "\\n")
+}
+
+impl Book {
+    /// Read the text form. Unknown lines are skipped.
+    pub fn parse(text: &str) -> Book {
+        let mut book = Book::default();
+        let mut index: HashMap<String, usize> = HashMap::new();
+        let mut sheet = |book: &mut Book, id: &str| -> usize {
+            if let Some(&i) = index.get(id) {
+                return i;
+            }
+            book.sheets.push(Sheet { id: id.to_string(), name: format!("Sheet{}", book.sheets.len() + 1), ..Default::default() });
+            index.insert(id.to_string(), book.sheets.len() - 1);
+            book.sheets.len() - 1
+        };
+        for line in text.lines() {
+            let f: Vec<&str> = line.split('\t').collect();
+            match f.as_slice() {
+                ["S", id, name, rest @ ..] => {
+                    let i = sheet(&mut book, id);
+                    book.sheets[i].name = unesc(name);
+                    book.sheets[i].frozen = rest.first().and_then(|v| v.parse().ok()).unwrap_or(0);
+                }
+                ["C", id, r, raw, rest @ ..] => {
+                    let Some(pos) = parse_ref(r) else { continue };
+                    let i = sheet(&mut book, id);
+                    let style = rest.first().map(|s| unesc(s)).unwrap_or_default();
+                    let raw = unesc(raw);
+                    if raw.is_empty() && style.is_empty() {
+                        book.sheets[i].cells.remove(&pos);
+                    } else {
+                        book.sheets[i].cells.insert(pos, Cell { raw, style });
+                    }
+                }
+                ["W", id, col, px, ..] => {
+                    let (Some(c), Ok(w)) = (col_index(col), px.parse::<u32>()) else { continue };
+                    let i = sheet(&mut book, id);
+                    book.sheets[i].widths.insert(c, w.clamp(16, 1000));
+                }
+                _ => {}
+            }
+        }
+        book
+    }
+
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        for s in &self.sheets {
+            out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
+            if s.frozen > 0 {
+                out.push_str(&format!("\t{}", s.frozen));
+            }
+            out.push('\n');
+            for (c, w) in &s.widths {
+                out.push_str(&format!("W\t{}\t{}\t{w}\n", s.id, col_name(*c)));
+            }
+            for ((r, c), cell) in &s.cells {
+                out.push_str(&format!("C\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(&cell.raw), esc(&cell.style)));
+            }
+        }
+        out
+    }
+
+    pub fn cell_count(&self) -> usize {
+        self.sheets.iter().map(|s| s.cells.len()).sum()
+    }
+
+    /// A workbook with one empty sheet.
+    pub fn empty(sheet_name: &str) -> Book {
+        Book { sheets: vec![Sheet { id: "1".into(), name: sheet_name.into(), ..Default::default() }] }
+    }
+}
+
+// ------------------------------------------------------------ styles
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
+struct Style {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    wrap: bool,
+    border: bool,
+    align: Option<char>,
+    fg: Option<String>,
+    bg: Option<String>,
+    numfmt: Option<String>,
+}
+
+impl Style {
+    fn parse(s: &str) -> Style {
+        let mut st = Style::default();
+        for part in s.split(';').filter(|p| !p.is_empty()) {
+            match part.split_once('=') {
+                Some(("a", v)) => st.align = v.chars().next().filter(|c| "lcr".contains(*c)),
+                Some(("fg", v)) => st.fg = hex6(v),
+                Some(("bg", v)) => st.bg = hex6(v),
+                Some(("nf", v)) if !v.is_empty() => st.numfmt = Some(v.to_string()),
+                Some(_) => {}
+                None => match part {
+                    "b" => st.bold = true,
+                    "i" => st.italic = true,
+                    "u" => st.underline = true,
+                    "s" => st.strike = true,
+                    "w" => st.wrap = true,
+                    "bd" => st.border = true,
+                    _ => {}
+                },
+            }
+        }
+        st
+    }
+
+    fn text(&self) -> String {
+        let mut p: Vec<String> = Vec::new();
+        for (on, k) in [(self.bold, "b"), (self.italic, "i"), (self.underline, "u"), (self.strike, "s"), (self.wrap, "w"), (self.border, "bd")] {
+            if on {
+                p.push(k.into());
+            }
+        }
+        if let Some(a) = self.align {
+            p.push(format!("a={a}"));
+        }
+        if let Some(c) = &self.fg {
+            p.push(format!("fg={c}"));
+        }
+        if let Some(c) = &self.bg {
+            p.push(format!("bg={c}"));
+        }
+        if let Some(n) = &self.numfmt {
+            // ';' separates style parts, so a format with sections keeps only the first.
+            p.push(format!("nf={}", n.split(';').next().unwrap_or("")));
+        }
+        p.join(";")
+    }
+}
+
+fn hex6(v: &str) -> Option<String> {
+    let v = v.trim_start_matches('#');
+    let v = if v.len() == 8 { &v[2..] } else { v };
+    (v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_ascii_uppercase())
+}
+
+/// Number formats Excel knows by number.
+const BUILTIN_FORMATS: [(u32, &str); 18] = [
+    (1, "0"),
+    (2, "0.00"),
+    (3, "#,##0"),
+    (4, "#,##0.00"),
+    (9, "0%"),
+    (10, "0.00%"),
+    (11, "0.00E+00"),
+    (14, "dd.mm.yyyy"),
+    (15, "d-mmm-yy"),
+    (16, "d-mmm"),
+    (17, "mmm-yy"),
+    (18, "h:mm AM/PM"),
+    (19, "h:mm:ss AM/PM"),
+    (20, "hh:mm"),
+    (21, "hh:mm:ss"),
+    (22, "dd.mm.yyyy hh:mm"),
+    (45, "mm:ss"),
+    (49, "@"),
+];
+
+// ------------------------------------------------------------ xlsx reading
+
+fn attr<'a>(n: &'a Node, k: &str) -> Option<&'a str> {
+    n.attr(k)
+}
+
+/// All text below a node (rich text runs), skipping phonetic hints.
+fn all_text(n: &Node) -> String {
+    if n.name == "rPh" {
+        return String::new();
+    }
+    if n.name == "t" {
+        return n.text.clone();
+    }
+    n.children.iter().map(all_text).collect()
+}
+
+fn part_path(base: &str, target: &str) -> String {
+    if let Some(abs) = target.strip_prefix('/') {
+        return abs.to_string();
+    }
+    let mut parts: Vec<&str> = base.split('/').collect();
+    parts.pop();
+    for seg in target.split('/') {
+        match seg {
+            ".." => {
+                parts.pop();
+            }
+            "." | "" => {}
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+fn parse_xml(zip: &Archive, name: &str) -> Result<Option<Node>> {
+    match zip.text(name)? {
+        Some(t) => Ok(Some(Node::parse(&t).map_err(|e| anyhow!("{name}: {e}"))?)),
+        None => Ok(None),
+    }
+}
+
+/// Styles of an xlsx file, as style strings by cell format index.
+fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
+    let Some(doc) = parse_xml(zip, "xl/styles.xml")? else { return Ok(Vec::new()) };
+    let Some(root) = doc.child("styleSheet") else { return Ok(Vec::new()) };
+    let mut fmts: HashMap<u32, String> = BUILTIN_FORMATS.iter().map(|(i, f)| (*i, f.to_string())).collect();
+    if let Some(n) = root.child("numFmts") {
+        for f in n.children_named("numFmt") {
+            if let (Some(id), Some(code)) = (attr(f, "numFmtId").and_then(|v| v.parse().ok()), attr(f, "formatCode")) {
+                fmts.insert(id, code.to_string());
+            }
+        }
+    }
+    let rgb = |n: Option<&Node>| n.and_then(|c| attr(c, "rgb")).and_then(hex6);
+    let fonts: Vec<Style> = root
+        .child("fonts")
+        .map(|f| {
+            f.children_named("font")
+                .map(|font| {
+                    let on = |k: &str| font.child(k).is_some_and(|c| attr(c, "val").is_none_or(|v| v != "0" && v != "false" && v != "none"));
+                    Style {
+                        bold: on("b"),
+                        italic: on("i"),
+                        underline: on("u"),
+                        strike: on("strike"),
+                        fg: rgb(font.child("color")).filter(|c| c != "000000"),
+                        ..Default::default()
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let fills: Vec<Option<String>> = root
+        .child("fills")
+        .map(|f| {
+            f.children_named("fill")
+                .map(|fill| fill.child("patternFill").filter(|p| attr(p, "patternType").is_some_and(|t| t != "none")).and_then(|p| rgb(p.child("fgColor"))))
+                .collect()
+        })
+        .unwrap_or_default();
+    let borders: Vec<bool> = root
+        .child("borders")
+        .map(|b| b.children_named("border").map(|br| br.children.iter().any(|side| attr(side, "style").is_some())).collect())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    if let Some(xfs) = root.child("cellXfs") {
+        for xf in xfs.children_named("xf") {
+            let idx = |k: &str| attr(xf, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            let mut st = fonts.get(idx("fontId")).cloned().unwrap_or_default();
+            st.bg = fills.get(idx("fillId")).cloned().flatten();
+            st.border = borders.get(idx("borderId")).copied().unwrap_or(false);
+            let nf = idx("numFmtId") as u32;
+            if nf != 0 {
+                st.numfmt = fmts.get(&nf).cloned().filter(|f| f != "General");
+            }
+            if let Some(al) = xf.child("alignment") {
+                st.align = match attr(al, "horizontal") {
+                    Some("center") | Some("centerContinuous") => Some('c'),
+                    Some("right") => Some('r'),
+                    Some("left") => Some('l'),
+                    _ => None,
+                };
+                st.wrap = attr(al, "wrapText").is_some_and(|v| v == "1" || v == "true");
+            }
+            out.push(st.text());
+        }
+    }
+    Ok(out)
+}
+
+/// Read an xlsx workbook.
+pub fn read_xlsx(data: &[u8]) -> Result<Book> {
+    let zip = Archive::open(data)?;
+    let wb = parse_xml(&zip, "xl/workbook.xml")?.ok_or_else(|| anyhow!("not a spreadsheet"))?;
+    let rels = parse_xml(&zip, "xl/_rels/workbook.xml.rels")?;
+    let targets: HashMap<String, String> = rels
+        .iter()
+        .flat_map(|r| r.find("Relationships").map(|rs| rs.children_named("Relationship").collect::<Vec<_>>()).unwrap_or_default())
+        .filter_map(|r| Some((attr(r, "Id")?.to_string(), part_path("xl/workbook.xml", attr(r, "Target")?))))
+        .collect();
+    let shared: Vec<String> = match parse_xml(&zip, "xl/sharedStrings.xml")? {
+        Some(doc) => doc.find("sst").map(|s| s.children_named("si").map(all_text).collect()).unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let styles = xlsx_styles(&zip)?;
+    let mut book = Book::default();
+    let mut count = 0usize;
+    let sheets: Vec<&Node> = wb.find("sheets").map(|s| s.children_named("sheet").collect()).unwrap_or_default();
+    for (n, sh) in sheets.iter().enumerate() {
+        let name = attr(sh, "name").unwrap_or("Sheet").to_string();
+        let Some(path) = attr(sh, "id").and_then(|id| targets.get(id)) else { continue };
+        let Some(doc) = parse_xml(&zip, path)? else { continue };
+        let Some(ws) = doc.child("worksheet") else { continue };
+        let mut sheet = Sheet { id: (n + 1).to_string(), name, ..Default::default() };
+        if let Some(pane) = ws.child("sheetViews").and_then(|v| v.child("sheetView")).and_then(|v| v.child("pane"))
+            && attr(pane, "state").is_some_and(|s| s.starts_with("frozen"))
+        {
+            sheet.frozen = attr(pane, "ySplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
+        }
+        if let Some(cols) = ws.child("cols") {
+            for c in cols.children_named("col") {
+                let (Some(min), Some(max), Some(w)) = (attr(c, "min").and_then(|v| v.parse::<u32>().ok()), attr(c, "max").and_then(|v| v.parse::<u32>().ok()), attr(c, "width").and_then(|v| v.parse::<f64>().ok())) else { continue };
+                if attr(c, "customWidth").is_none() && (w - 8.43).abs() < 0.5 {
+                    continue;
+                }
+                for col in min.max(1)..=max.min(min.max(1) + 200) {
+                    sheet.widths.insert(col - 1, ((w * 7.0 + 5.0).round() as u32).clamp(16, 1000));
+                }
+            }
+        }
+        // Shared formulas: index → (row, column, formula of the first cell).
+        let mut masters: HashMap<String, (u32, u32, String)> = HashMap::new();
+        let Some(data) = ws.child("sheetData") else {
+            book.sheets.push(sheet);
+            continue;
+        };
+        for row in data.children_named("row") {
+            for c in row.children_named("c") {
+                let Some((r, col)) = attr(c, "r").and_then(parse_ref) else { continue };
+                let style = attr(c, "s").and_then(|v| v.parse::<usize>().ok()).and_then(|i| styles.get(i)).cloned().unwrap_or_default();
+                let mut formula = None;
+                if let Some(f) = c.child("f") {
+                    let text = f.text.trim().to_string();
+                    if attr(f, "t") == Some("shared") {
+                        let si = attr(f, "si").unwrap_or("").to_string();
+                        if !text.is_empty() {
+                            masters.insert(si, (r, col, text.clone()));
+                            formula = Some(text);
+                        } else if let Some((mr, mc, mt)) = masters.get(&si) {
+                            formula = Some(shift_formula(mt, r as i64 - *mr as i64, col as i64 - *mc as i64));
+                        }
+                    } else if !text.is_empty() {
+                        formula = Some(text);
+                    }
+                }
+                let raw = if let Some(f) = formula {
+                    format!("={}", f.replace("_xlfn._xlws.", "").replace("_xlfn.", ""))
+                } else {
+                    let v = c.child("v").map(|v| v.text.clone()).unwrap_or_default();
+                    match attr(c, "t") {
+                        Some("s") => v.trim().parse::<usize>().ok().and_then(|i| shared.get(i).cloned()).unwrap_or_default(),
+                        Some("inlineStr") => c.child("is").map(all_text).unwrap_or_default(),
+                        Some("b") => (if v.trim() == "1" { "TRUE" } else { "FALSE" }).to_string(),
+                        Some("str") | Some("e") => v,
+                        _ => v.trim().to_string(),
+                    }
+                };
+                // Text that would read as a number or formula stays text.
+                let raw = if attr(c, "t").is_some_and(|t| t == "s" || t == "inlineStr" || t == "str") && !raw.is_empty() && reads_as_value(&raw) { format!("'{raw}") } else { raw };
+                if raw.is_empty() && style.is_empty() {
+                    continue;
+                }
+                count += 1;
+                if count > MAX_CELLS {
+                    bail!("too many cells");
+                }
+                sheet.cells.insert((r, col), Cell { raw, style });
+            }
+        }
+        book.sheets.push(sheet);
+    }
+    if book.sheets.is_empty() {
+        book = Book::empty("Sheet1");
+    }
+    Ok(book)
+}
+
+/// Would this text be read as a number, truth value or formula when typed?
+fn reads_as_value(s: &str) -> bool {
+    s.starts_with('=') || s.starts_with('\'') || typed_value(s).is_some_and(|v| !v.is_string())
+}
+
+/// The value of typed text that isn't a formula: number (also `1,5`,
+/// `12%`, dates as dd.mm.yyyy or yyyy-mm-dd → serial day), truth value or text.
+pub fn typed_value(s: &str) -> Option<Value> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Some(rest) = s.strip_prefix('\'') {
+        return Some(Value::String(rest.to_string()));
+    }
+    match t.to_ascii_uppercase().as_str() {
+        "TRUE" | "WAHR" => return Some(Value::Bool(true)),
+        "FALSE" | "FALSCH" => return Some(Value::Bool(false)),
+        _ => {}
+    }
+    let num = |x: &str| -> Option<f64> {
+        let ok = !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',' || b == b'-' || b == b'+' || b == b'e' || b == b'E');
+        if !ok {
+            return None;
+        }
+        let y = if x.contains(',') && !x.contains('.') { x.replacen(',', ".", 1) } else { x.to_string() };
+        y.parse::<f64>().ok().filter(|v| v.is_finite())
+    };
+    if let Some(p) = t.strip_suffix('%').and_then(num) {
+        return serde_json::Number::from_f64(p / 100.0).map(Value::Number);
+    }
+    if let Some(v) = num(t) {
+        return serde_json::Number::from_f64(v).map(Value::Number);
+    }
+    if let Some(d) = date_serial(t) {
+        return serde_json::Number::from_f64(d).map(Value::Number);
+    }
+    Some(Value::String(s.to_string()))
+}
+
+/// dd.mm.yyyy or yyyy-mm-dd → days since 1899-12-30 (the spreadsheet day count).
+fn date_serial(t: &str) -> Option<f64> {
+    let (y, m, d) = if let [d, m, y] = t.split('.').collect::<Vec<_>>()[..] {
+        (y.parse::<i64>().ok()?, m.parse::<i64>().ok()?, d.parse::<i64>().ok()?)
+    } else if let [y, m, d] = t.split('-').collect::<Vec<_>>()[..] {
+        if y.len() != 4 {
+            return None;
+        }
+        (y.parse::<i64>().ok()?, m.parse::<i64>().ok()?, d.parse::<i64>().ok()?)
+    } else {
+        return None;
+    };
+    if !(1900..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // Days from civil (Howard Hinnant), then shift to the 1899-12-30 epoch.
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some((days + 25_569) as f64)
+}
+
+// ------------------------------------------------------------ csv
+
+/// Read comma, semicolon or tab separated text (separator from the first line).
+pub fn read_csv(data: &[u8], sheet_name: &str) -> Result<Book> {
+    let text = String::from_utf8_lossy(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data)).into_owned();
+    let first = text.lines().next().unwrap_or("");
+    let sep = [';', '\t', ','].into_iter().max_by_key(|s| first.matches(*s).count()).filter(|s| first.contains(*s)).unwrap_or(',');
+    let mut book = Book::empty(sheet_name);
+    let sheet = &mut book.sheets[0];
+    let (mut row, mut col, mut cur, mut quoted) = (0u32, 0u32, String::new(), false);
+    let mut chars = text.chars().peekable();
+    let push = |row: u32, col: u32, v: &mut String, sheet: &mut Sheet| -> Result<()> {
+        if !v.is_empty() {
+            if sheet.cells.len() >= MAX_CELLS {
+                bail!("too many cells");
+            }
+            sheet.cells.insert((row, col), Cell { raw: std::mem::take(v), style: String::new() });
+        }
+        Ok(())
+    };
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    cur.push('"');
+                    chars.next();
+                } else {
+                    quoted = false;
+                }
+            } else {
+                cur.push(c);
+            }
+        } else if c == '"' && cur.is_empty() {
+            quoted = true;
+        } else if c == sep {
+            push(row, col, &mut cur, sheet)?;
+            col += 1;
+        } else if c == '\n' || c == '\r' {
+            if c == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            push(row, col, &mut cur, sheet)?;
+            row += 1;
+            col = 0;
+        } else {
+            cur.push(c);
+        }
+    }
+    push(row, col, &mut cur, sheet)?;
+    Ok(book)
+}
+
+// ------------------------------------------------------------ xlsx writing
+
+/// Write a workbook as xlsx. `values` holds what formulas came to (sheet id →
+/// cell name → value), so readers that don't calculate still show results;
+/// Excel and LibreOffice calculate again on opening.
+pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>) -> Vec<u8> {
+    // Distinct styles → cell format index (0 is the plain one).
+    let mut styles: Vec<Style> = vec![Style::default()];
+    let mut style_index: HashMap<String, usize> = HashMap::new();
+    let mut idx_of = |s: &str| -> usize {
+        if s.is_empty() {
+            return 0;
+        }
+        if let Some(&i) = style_index.get(s) {
+            return i;
+        }
+        let st = Style::parse(s);
+        let i = styles.iter().position(|x| *x == st).unwrap_or_else(|| {
+            styles.push(st);
+            styles.len() - 1
+        });
+        style_index.insert(s.to_string(), i);
+        i
+    };
+    let mut sheet_xml = Vec::new();
+    for sh in &book.sheets {
+        let vals = values.get(&sh.id);
+        let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">");
+        if sh.frozen > 0 {
+            s.push_str(&format!("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"{0}\" topLeftCell=\"A{1}\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>", sh.frozen, sh.frozen + 1));
+        }
+        s.push_str("<sheetFormatPr defaultRowHeight=\"15\"/>");
+        if !sh.widths.is_empty() {
+            s.push_str("<cols>");
+            for (c, w) in &sh.widths {
+                s.push_str(&format!("<col min=\"{0}\" max=\"{0}\" width=\"{1:.2}\" customWidth=\"1\"/>", c + 1, (*w as f64 - 5.0).max(1.0) / 7.0));
+            }
+            s.push_str("</cols>");
+        }
+        s.push_str("<sheetData>");
+        let mut cur_row = None;
+        for ((r, c), cell) in &sh.cells {
+            if cur_row != Some(*r) {
+                if cur_row.is_some() {
+                    s.push_str("</row>");
+                }
+                s.push_str(&format!("<row r=\"{}\">", r + 1));
+                cur_row = Some(*r);
+            }
+            let name = cell_name(*r, *c);
+            let st = idx_of(&cell.style);
+            let sa = if st > 0 { format!(" s=\"{st}\"") } else { String::new() };
+            if let Some(f) = cell.raw.strip_prefix('=') {
+                let f = x(f);
+                match vals.and_then(|v| v.get(&name)) {
+                    Some(Value::Number(n)) => s.push_str(&format!("<c r=\"{name}\"{sa}><f>{f}</f><v>{}</v></c>", num_text(n))),
+                    Some(Value::Bool(b)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"b\"><f>{f}</f><v>{}</v></c>", *b as u8)),
+                    Some(Value::String(t)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"str\"><f>{f}</f><v>{}</v></c>", x(t))),
+                    Some(Value::Object(o)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"e\"><f>{f}</f><v>{}</v></c>", x(o.get("e").and_then(|e| e.as_str()).unwrap_or("#VALUE!")))),
+                    _ => s.push_str(&format!("<c r=\"{name}\"{sa}><f>{f}</f></c>")),
+                }
+                continue;
+            }
+            match typed_value(&cell.raw) {
+                None => s.push_str(&format!("<c r=\"{name}\"{sa}/>")),
+                Some(Value::Number(n)) => s.push_str(&format!("<c r=\"{name}\"{sa}><v>{}</v></c>", num_text(&n))),
+                Some(Value::Bool(b)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"b\"><v>{}</v></c>", b as u8)),
+                Some(v) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", x(v.as_str().unwrap_or("")))),
+            }
+        }
+        if cur_row.is_some() {
+            s.push_str("</row>");
+        }
+        s.push_str("</sheetData><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>");
+        sheet_xml.push(s);
+    }
+    // Styles part.
+    let mut numfmts: Vec<(u32, String)> = Vec::new();
+    let mut fonts = vec![String::from("<font><sz val=\"11\"/><name val=\"Calibri\"/></font>")];
+    let mut fills = vec![String::from("<fill><patternFill patternType=\"none\"/></fill>"), String::from("<fill><patternFill patternType=\"gray125\"/></fill>")];
+    let borders = ["<border><left/><right/><top/><bottom/><diagonal/></border>", "<border><left style=\"thin\"><color auto=\"1\"/></left><right style=\"thin\"><color auto=\"1\"/></right><top style=\"thin\"><color auto=\"1\"/></top><bottom style=\"thin\"><color auto=\"1\"/></bottom><diagonal/></border>"];
+    let mut xfs = Vec::new();
+    for st in &styles {
+        let numfmt = match &st.numfmt {
+            None => 0,
+            Some(code) => match BUILTIN_FORMATS.iter().find(|(id, f)| f == code && *id != 14 && *id != 22) {
+                Some((id, _)) => *id,
+                None => match numfmts.iter().find(|(_, f)| f == code) {
+                    Some((id, _)) => *id,
+                    None => {
+                        let id = 164 + numfmts.len() as u32;
+                        numfmts.push((id, code.clone()));
+                        id
+                    }
+                },
+            },
+        };
+        let font = if st.bold || st.italic || st.underline || st.strike || st.fg.is_some() {
+            fonts.push(format!(
+                "<font>{}{}{}{}<sz val=\"11\"/>{}<name val=\"Calibri\"/></font>",
+                if st.bold { "<b/>" } else { "" },
+                if st.italic { "<i/>" } else { "" },
+                if st.strike { "<strike/>" } else { "" },
+                if st.underline { "<u/>" } else { "" },
+                st.fg.as_ref().map(|c| format!("<color rgb=\"FF{c}\"/>")).unwrap_or_default()
+            ));
+            fonts.len() - 1
+        } else {
+            0
+        };
+        let fill = match &st.bg {
+            Some(c) => {
+                fills.push(format!("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF{c}\"/><bgColor indexed=\"64\"/></patternFill></fill>"));
+                fills.len() - 1
+            }
+            None => 0,
+        };
+        let align = match (st.align, st.wrap) {
+            (None, false) => String::new(),
+            (a, w) => format!(
+                "<alignment{}{}/>",
+                a.map(|a| format!(" horizontal=\"{}\"", match a { 'c' => "center", 'r' => "right", _ => "left" })).unwrap_or_default(),
+                if w { " wrapText=\"1\"" } else { "" }
+            ),
+        };
+        xfs.push(format!(
+            "<xf numFmtId=\"{numfmt}\" fontId=\"{font}\" fillId=\"{fill}\" borderId=\"{}\" xfId=\"0\"{}{}{}{}{}>{align}</xf>",
+            st.border as u8,
+            if numfmt > 0 { " applyNumberFormat=\"1\"" } else { "" },
+            if font > 0 { " applyFont=\"1\"" } else { "" },
+            if fill > 0 { " applyFill=\"1\"" } else { "" },
+            if st.border { " applyBorder=\"1\"" } else { "" },
+            if align.is_empty() { "" } else { " applyAlignment=\"1\"" },
+        ));
+    }
+    let styles_xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">{}<fonts count=\"{}\">{}</fonts><fills count=\"{}\">{}</fills><borders count=\"2\">{}</borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"{}\">{}</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>",
+        if numfmts.is_empty() { String::new() } else { format!("<numFmts count=\"{}\">{}</numFmts>", numfmts.len(), numfmts.iter().map(|(i, f)| format!("<numFmt numFmtId=\"{i}\" formatCode=\"{}\"/>", x(f))).collect::<String>()) },
+        fonts.len(),
+        fonts.concat(),
+        fills.len(),
+        fills.concat(),
+        borders.concat(),
+        xfs.len(),
+        xfs.concat()
+    );
+    let n = book.sheets.len();
+    let workbook = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><bookViews><workbookView/></bookViews><sheets>{}</sheets><calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        book.sheets.iter().enumerate().map(|(i, s)| format!("<sheet name=\"{}\" sheetId=\"{}\" r:id=\"rId{}\"/>", x(&sheet_title(&s.name, i)), i + 1, i + 1)).collect::<String>()
+    );
+    let wb_rels = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}<Relationship Id=\"rId{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>",
+        (1..=n).map(|i| format!("<Relationship Id=\"rId{i}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet{i}.xml\"/>")).collect::<String>(),
+        n + 1
+    );
+    let types = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>{}</Types>",
+        (1..=n).map(|i| format!("<Override PartName=\"/xl/worksheets/sheet{i}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>")).collect::<String>()
+    );
+    let root_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>";
+    let names: Vec<String> = (1..=n).map(|i| format!("xl/worksheets/sheet{i}.xml")).collect();
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", root_rels.as_bytes()),
+        ("xl/workbook.xml", workbook.as_bytes()),
+        ("xl/_rels/workbook.xml.rels", wb_rels.as_bytes()),
+        ("xl/styles.xml", styles_xml.as_bytes()),
+    ];
+    for (i, s) in sheet_xml.iter().enumerate() {
+        files.push((&names[i], s.as_bytes()));
+    }
+    crate::collab::markdown::zip_stored(&files)
+}
+
+/// A number as a file stores it: whole numbers without a fraction.
+fn num_text(n: &serde_json::Number) -> String {
+    match n.as_f64() {
+        Some(v) if v.fract() == 0.0 && v.abs() < 1e15 => format!("{}", v as i64),
+        Some(v) => format!("{v}"),
+        None => n.to_string(),
+    }
+}
+
+/// A sheet name Excel accepts: at most 31 characters, none of `[]:*?/\`.
+fn sheet_title(name: &str, i: usize) -> String {
+    let t: String = name.chars().filter(|c| !"[]:*?/\\".contains(*c)).take(31).collect();
+    if t.trim().is_empty() { format!("Sheet{}", i + 1) } else { t }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references_and_shifting() {
+        assert_eq!(col_name(0), "A");
+        assert_eq!(col_name(25), "Z");
+        assert_eq!(col_name(26), "AA");
+        assert_eq!(col_name(701), "ZZ");
+        assert_eq!(col_name(702), "AAA");
+        assert_eq!(parse_ref("$B$12"), Some((11, 1)));
+        assert_eq!(col_index("aa"), Some(26));
+        assert_eq!(shift_formula("SUM(A1:B2)*$C$3+C$4+LOG10(D5)&\"A1\"", 2, 1), "SUM(B3:C4)*$C$3+D$4+LOG10(E7)&\"A1\"");
+        assert_eq!(shift_formula("'My A1'!B2+Sheet2!C3", 1, 0), "'My A1'!B3+Sheet2!C4");
+        assert_eq!(shift_formula("A1", -1, 0), "#REF!");
+    }
+
+    #[test]
+    fn text_form_round_trip() {
+        let mut book = Book::empty("Tabelle1");
+        book.sheets[0].frozen = 1;
+        book.sheets[0].cells.insert((0, 0), Cell { raw: "Name\twith tab\nand line \\".into(), style: "b;bg=FFEE00".into() });
+        book.sheets[0].cells.insert((1, 2), Cell { raw: "=SUM(A1:A3)".into(), style: String::new() });
+        book.sheets[0].widths.insert(2, 140);
+        let text = book.to_text();
+        assert_eq!(Book::parse(&text), book);
+        // Later lines win, and an empty cell line removes the cell.
+        let edited = format!("{text}C\t1\tC2\t5\t\nC\t1\tA1\t\t\n");
+        let b2 = Book::parse(&edited);
+        assert_eq!(b2.sheets[0].cells[&(1, 2)].raw, "5");
+        assert!(!b2.sheets[0].cells.contains_key(&(0, 0)));
+    }
+
+    #[test]
+    fn typed_values() {
+        assert_eq!(typed_value("1,5"), Some(serde_json::json!(1.5)));
+        assert_eq!(typed_value("12%"), Some(serde_json::json!(0.12)));
+        assert_eq!(typed_value("WAHR"), Some(Value::Bool(true)));
+        assert_eq!(typed_value("'12"), Some(Value::String("12".into())));
+        assert_eq!(typed_value("01.01.2000"), Some(serde_json::json!(36526.0)));
+        assert_eq!(typed_value("2026-11-29"), Some(serde_json::json!(46355.0)));
+        assert_eq!(typed_value("Hallo"), Some(Value::String("Hallo".into())));
+        assert_eq!(typed_value(""), None);
+    }
+
+    #[test]
+    fn xlsx_round_trip() {
+        let mut book = Book::empty("Kosten");
+        let s = &mut book.sheets[0];
+        s.frozen = 1;
+        s.widths.insert(0, 180);
+        s.cells.insert((0, 0), Cell { raw: "Posten".into(), style: "b;bg=DDEEFF;a=c".into() });
+        s.cells.insert((0, 1), Cell { raw: "Betrag".into(), style: "b;bg=DDEEFF;a=c".into() });
+        s.cells.insert((1, 0), Cell { raw: "Miete & Strom <Büro>".into(), style: String::new() });
+        s.cells.insert((1, 1), Cell { raw: "1200,5".into(), style: "nf=#,##0.00 €".into() });
+        s.cells.insert((2, 0), Cell { raw: "'0815".into(), style: String::new() });
+        s.cells.insert((2, 1), Cell { raw: "=B2*2".into(), style: "nf=#,##0.00 €;bd".into() });
+        s.cells.insert((3, 0), Cell { raw: "01.12.2026".into(), style: "nf=dd.mm.yyyy".into() });
+        s.cells.insert((3, 1), Cell { raw: "WAHR".into(), style: "i;u;fg=C00000".into() });
+        book.sheets.push(Sheet { id: "2".into(), name: "Zweites: Blatt?".into(), ..Default::default() });
+        book.sheets[1].cells.insert((4, 3), Cell { raw: "=Kosten!B3".into(), style: "w".into() });
+        let values = HashMap::from([("1".to_string(), HashMap::from([("B3".to_string(), serde_json::json!(2401))]))]);
+        let bytes = write_xlsx(&book, &values);
+        let back = read_xlsx(&bytes).unwrap();
+        assert_eq!(back.sheets.len(), 2);
+        let k = &back.sheets[0];
+        assert_eq!(k.name, "Kosten");
+        assert_eq!(k.frozen, 1);
+        assert_eq!(k.widths.get(&0), Some(&180));
+        assert_eq!(k.cells[&(0, 0)], Cell { raw: "Posten".into(), style: "b;a=c;bg=DDEEFF".into() });
+        assert_eq!(k.cells[&(1, 0)].raw, "Miete & Strom <Büro>");
+        assert_eq!(k.cells[&(1, 1)], Cell { raw: "1200.5".into(), style: "nf=#,##0.00 €".into() });
+        assert_eq!(k.cells[&(2, 0)].raw, "'0815");
+        assert_eq!(k.cells[&(2, 1)], Cell { raw: "=B2*2".into(), style: "bd;nf=#,##0.00 €".into() });
+        assert_eq!(k.cells[&(3, 0)], Cell { raw: "46357".into(), style: "nf=dd.mm.yyyy".into() });
+        assert_eq!(k.cells[&(3, 1)], Cell { raw: "TRUE".into(), style: "i;u;fg=C00000".into() });
+        assert_eq!(back.sheets[1].name, "Zweites Blatt");
+        assert_eq!(back.sheets[1].cells[&(4, 3)], Cell { raw: "=Kosten!B3".into(), style: "w".into() });
+        // The cached value is in the file for readers that don't calculate.
+        let zip = Archive::open(&bytes).unwrap();
+        assert!(zip.text("xl/worksheets/sheet1.xml").unwrap().unwrap().contains("<f>B2*2</f><v>2401</v>"));
+        // The preview drawing reads the written file too.
+        assert!(crate::officeprev::preview("xlsx", &bytes).is_some());
+    }
+
+    #[test]
+    fn xlsx_shared_formulas_and_shared_strings() {
+        let wb = r#"<workbook xmlns:r="r"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+        let rels = r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#;
+        let sst = r#"<sst><si><t>Hallo</t></si><si><r><t>Rich </t></r><r><t>text</t></r><rPh><t>x</t></rPh></si><si><t>42</t></si></sst>"#;
+        let sheet = r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>
+            <row r="2"><c r="A2"><f t="shared" ref="A2:A4" si="0">B2*2</f><v>2</v></c></row>
+            <row r="3"><c r="A3"><f t="shared" si="0"/><v>4</v></c></row><row r="4"><c r="A4"><f>_xlfn.IFS(B4&gt;1,1)</f></c></row></sheetData></worksheet>"#;
+        let zip = crate::collab::markdown::zip_stored(&[("xl/workbook.xml", wb.as_bytes()), ("xl/_rels/workbook.xml.rels", rels.as_bytes()), ("xl/sharedStrings.xml", sst.as_bytes()), ("xl/worksheets/sheet1.xml", sheet.as_bytes())]);
+        let b = read_xlsx(&zip).unwrap();
+        let c = &b.sheets[0].cells;
+        assert_eq!(b.sheets[0].name, "Data");
+        assert_eq!(c[&(0, 0)].raw, "Hallo");
+        assert_eq!(c[&(0, 1)].raw, "Rich text");
+        assert_eq!(c[&(0, 2)].raw, "'42");
+        assert_eq!(c[&(1, 0)].raw, "=B2*2");
+        assert_eq!(c[&(2, 0)].raw, "=B3*2");
+        assert_eq!(c[&(3, 0)].raw, "=IFS(B4>1,1)");
+    }
+
+    #[test]
+    fn csv_reading() {
+        let b = read_csv("\u{feff}Name;Betrag\n\"Müller; Hans\";1,5\r\n\"Zitat \"\"x\"\"\";\n;3".as_bytes(), "Tabelle1").unwrap();
+        let c = &b.sheets[0].cells;
+        assert_eq!(c[&(0, 1)].raw, "Betrag");
+        assert_eq!(c[&(1, 0)].raw, "Müller; Hans");
+        assert_eq!(c[&(1, 1)].raw, "1,5");
+        assert_eq!(c[&(2, 0)].raw, "Zitat \"x\"");
+        assert!(!c.contains_key(&(2, 1)));
+        assert_eq!(c[&(3, 1)].raw, "3");
+    }
+}

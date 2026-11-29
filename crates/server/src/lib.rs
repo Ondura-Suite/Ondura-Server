@@ -50,9 +50,11 @@ pub mod model;
 pub mod netlimit;
 pub mod nextcloud;
 pub mod notebooks;
+pub mod office;
 pub mod officeprev;
 pub mod oidc;
 pub mod setup;
+pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;
 pub mod site_templates;
@@ -685,6 +687,12 @@ async fn serve(cfg: Config) -> Result<()> {
                     Err(e) => tracing::warn!("picture clean-up failed: {e:#}"),
                     _ => {}
                 }
+            }
+            // Every hour: documents of opened files that were deleted.
+            if rounds % 12 == 4
+                && let Err(e) = feeds.store.prune_office_sessions()
+            {
+                tracing::warn!("clean-up of opened files failed: {e:#}");
             }
             // Monday mornings: the weekly site digest.
             digest::run(&feeds).await;

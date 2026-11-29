@@ -147,6 +147,14 @@ impl Store {
             let Some(nb) = self.notebook(nb)? else { return Ok(None) };
             return Ok(self.notebook_role(user_id, &nb)?.map(|r| Access { read: true, write: r.can_write() }));
         }
+        // A file opened in the browser: the role on the file counts, and only
+        // whoever may change the file (and hasn't been locked out) writes.
+        if let Some(item) = self.office_item_for_doc(doc_id)? {
+            let Some(it) = self.drive_item(item)?.filter(|_| !self.is_trashed(item).unwrap_or(true)) else { return Ok(None) };
+            let Some(role) = self.item_role(user_id, it.drive_id, Some(item))? else { return Ok(None) };
+            let write = role.can_write() && !self.locked_for(item, Some(user_id))?;
+            return Ok(Some(Access { read: true, write }));
+        }
         let db = self.db();
         let owner: Option<i64> = db.query_row("SELECT owner_id FROM collab_docs WHERE id = ?1", [doc_id], |r| r.get(0)).optional()?;
         let Some(owner) = owner else { return Ok(None) };
