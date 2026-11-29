@@ -644,7 +644,7 @@ async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sit
 }
 
 /// After a single occurrence changed: everyone gets the series again.
-async fn resend_site_invites(app: &Shared, user: &User, event_id: i64) -> Result<(), (StatusCode, String)> {
+pub(crate) async fn resend_site_invites(app: &Shared, user: &User, event_id: i64) -> Result<(), (StatusCode, String)> {
     let Some(mut inv) = app.store.site_invite(event_id).map_err(internal)? else { return Ok(()) };
     let e = app.store.site_event(event_id).map_err(internal)?.ok_or_else(not_found)?;
     inv.sequence += 1;

@@ -696,6 +696,13 @@ CREATE TABLE IF NOT EXISTS page_templates (
     body TEXT NOT NULL,
     created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS caldav_site_events (
+    event_id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    uid TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS caldav_site_events_name ON caldav_site_events (site_id, name);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -3017,6 +3024,11 @@ fn postgres_backend_smoke() {
     assert_eq!(s.personal_page_templates(u.id).unwrap()[0].id, ptid);
     assert!(s.notebook_page_templates(9999).unwrap().is_empty());
     s.delete_page_template(ptid).unwrap();
+    s.set_caldav_name(777, 5, "a.ics", "uid-a").unwrap();
+    s.set_caldav_name(777, 5, "b.ics", "uid-b").unwrap();
+    assert_eq!(s.caldav_event_by_name(5, "b.ics").unwrap(), Some(777));
+    assert_eq!(s.caldav_event_by_uid(5, "uid-b").unwrap(), Some(777));
+    s.delete_caldav_name(777).unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

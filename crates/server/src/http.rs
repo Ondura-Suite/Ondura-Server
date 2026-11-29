@@ -130,6 +130,12 @@ pub fn origin_ok(headers: &HeaderMap) -> bool {
 }
 
 pub async fn basic_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::result::Result<User, Box<Response>> {
+    basic_login(app, headers, ip, true).await
+}
+
+/// HTTP Basic sign-in with the account or an app password; `mailbox` asks
+/// for an account with a mailbox.
+pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox: bool) -> std::result::Result<User, Box<Response>> {
     let Some((login, password)) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(auth::parse_basic) else {
         return Err(Box::new(unauthorized()));
     };
@@ -138,7 +144,7 @@ pub async fn basic_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::r
     match res {
         // EWS, ActiveSync and Autodiscover are mail/PIM protocols, so an account
         // without a mailbox cannot use them even though its credentials are valid.
-        Ok(Ok(u)) if !u.mailbox => Err(Box::new(unauthorized())),
+        Ok(Ok(u)) if mailbox && !u.mailbox => Err(Box::new(unauthorized())),
         Ok(Ok(u)) => Ok(u),
         Ok(Err(LoginError::Locked)) => Err(Box::new((StatusCode::TOO_MANY_REQUESTS, "Too many failed logins").into_response())),
         Ok(Err(LoginError::Internal(e))) => {
@@ -182,6 +188,11 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         p if p.starts_with("/autodiscover/autodiscover.json") => autodiscover::json(&app, &path, &query),
         "/autodiscover/autodiscover.xml" => autodiscover::xml(&app, &headers, &body, ip).await,
         "/.well-known/ondura-server" | "/ondura-server" => ondura_identity(&app),
+        "/.well-known/caldav" => Redirect::permanent("/caldav/").into_response(),
+        p if p == "/caldav" || p.starts_with("/caldav/") => match basic_login(&app, &headers, ip, false).await {
+            Ok(user) => crate::caldav::handle(app.clone(), user, method, &raw_path, &headers, body).await,
+            Err(r) => *r,
+        },
         "" => {
             if app.cfg.http.webmail {
                 webmail::shell()
