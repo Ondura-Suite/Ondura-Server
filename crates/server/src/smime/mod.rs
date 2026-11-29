@@ -11,6 +11,7 @@ pub mod aes;
 pub mod asn1;
 pub mod cert;
 pub mod cms;
+pub mod crl;
 pub mod pkcs12;
 pub mod rsa;
 #[cfg(test)]
@@ -67,6 +68,7 @@ pub mod oids {
     pub const SUBJECT_KEY_ID: &str = "2.5.29.14";
     pub const BASIC_CONSTRAINTS: &str = "2.5.29.19";
     pub const EXT_KEY_USAGE: &str = "2.5.29.37";
+    pub const CRL_DISTRIBUTION_POINTS: &str = "2.5.29.31";
     pub const EKU_EMAIL: &str = "1.3.6.1.5.5.7.3.4";
     pub const EKU_ANY: &str = "2.5.29.37.0";
     pub const PBES2: &str = "1.2.840.113549.1.5.13";
@@ -420,6 +422,119 @@ impl Store {
     }
 }
 
+// ------------------------------------------------------ revocation lists
+
+/// A stored revocation list, for the Admin Center.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrlInfo {
+    pub url: String,
+    pub issuer: String,
+    pub entries: usize,
+    pub this_update: i64,
+    pub next_update: i64,
+    pub fetched: i64,
+    pub error: String,
+}
+
+/// The largest revocation list fetched.
+pub const MAX_CRL_BYTES: usize = 20 * 1024 * 1024;
+/// Lists nobody needed for this long are dropped.
+const CRL_UNUSED: i64 = 60 * 86_400;
+/// Lists are fetched again after a day even when not yet due, and a failed
+/// fetch is retried after 15 minutes.
+const CRL_MAX_AGE: i64 = 86_400;
+const CRL_RETRY: i64 = 900;
+
+impl Store {
+    /// The stored list for an address (DER).
+    pub fn smime_crl(&self, url: &str) -> Option<Vec<u8>> {
+        let db = self.db();
+        let (data, used): (String, i64) = db.query_row("SELECT data, used FROM smime_crls WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
+        if used < now() - 86_400 {
+            let _ = db.execute("UPDATE smime_crls SET used = ?2 WHERE url = ?1", params![url, now()]);
+        }
+        if data.is_empty() { None } else { STANDARD.decode(data).ok() }
+    }
+
+    /// Note addresses whose list is needed (fetched by [`refresh_crls`]).
+    pub fn want_smime_crls(&self, urls: &[String]) -> Result<()> {
+        let db = self.db();
+        for url in urls.iter().take(8) {
+            db.execute(
+                "INSERT INTO smime_crls (url, data, issuer, this_update, next_update, fetched, tried, error, used) VALUES (?1, '', '', 0, 0, 0, 0, '', ?2) ON CONFLICT (url) DO UPDATE SET used = excluded.used",
+                params![url, now()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Addresses due for a fetch: never fetched, out of date soon, or older
+    /// than a day; not tried in the last 15 minutes.
+    pub fn smime_crls_due(&self, at: i64) -> Result<Vec<String>> {
+        let db = self.db();
+        db.execute("DELETE FROM smime_crls WHERE used < ?1", [at - CRL_UNUSED])?;
+        let st = db.prepare("SELECT url FROM smime_crls WHERE tried < ?1 AND (fetched = 0 OR next_update < ?2 OR fetched < ?3) ORDER BY tried LIMIT 20")?;
+        st.query_map(params![at - CRL_RETRY, at + 3600, at - CRL_MAX_AGE], |r| r.get(0))
+    }
+
+    pub fn save_smime_crl(&self, url: &str, der: &[u8], list: &crl::Crl) -> Result<()> {
+        let issuer = asn1::parse(&list.issuer_raw).map(|n| cert::display_name(&n)).unwrap_or_default();
+        let t = now();
+        self.db().execute(
+            "UPDATE smime_crls SET data = ?2, issuer = ?3, this_update = ?4, next_update = ?5, fetched = ?6, tried = ?6, error = '' WHERE url = ?1",
+            params![url, STANDARD.encode(der), issuer, list.this_update, list.next_update.unwrap_or(t + 7 * 86_400), t],
+        )?;
+        Ok(())
+    }
+
+    /// A failed fetch keeps the previous list.
+    pub fn smime_crl_failed(&self, url: &str, error: &str) -> Result<()> {
+        let error: String = error.chars().take(300).collect();
+        self.db().execute("UPDATE smime_crls SET tried = ?2, error = ?3 WHERE url = ?1", params![url, now(), error])?;
+        Ok(())
+    }
+
+    pub fn smime_crl_list(&self) -> Result<Vec<CrlInfo>> {
+        let db = self.db();
+        let st = db.prepare("SELECT url, issuer, data, this_update, next_update, fetched, error FROM smime_crls ORDER BY LOWER(issuer), url")?;
+        let rows: Vec<(String, String, String, i64, i64, i64, String)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
+        Ok(rows
+            .into_iter()
+            .map(|(url, issuer, data, this_update, next_update, fetched, error)| {
+                let entries = STANDARD.decode(data).ok().and_then(|d| crl::Crl::parse(&d).ok()).map_or(0, |c| c.revoked.len());
+                CrlInfo { url, issuer, entries, this_update, next_update, fetched, error }
+            })
+            .collect())
+    }
+}
+
+/// Fetch the revocation lists that are due. Runs one at a time.
+pub async fn refresh_crls(store: &Store) {
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    for url in store.smime_crls_due(now()).unwrap_or_default() {
+        let got = crate::fetch::get_bytes(&url, MAX_CRL_BYTES, "application/pkix-crl, */*").await.and_then(|d| crl::Crl::parse(&d).map(|l| (d, l)));
+        let r = match got {
+            Ok((data, list)) => {
+                // Keep DER, also for lists served as PEM.
+                let der = if data.starts_with(b"-----") { cert::pem_blocks(&String::from_utf8_lossy(&data), "X509 CRL").into_iter().next().unwrap_or_default() } else { data };
+                store.save_smime_crl(&url, &der, &list)
+            }
+            Err(e) => {
+                tracing::info!(url, "revocation list not fetched: {e:#}");
+                store.smime_crl_failed(&url, &format!("{e:#}"))
+            }
+        };
+        if let Err(e) = r {
+            tracing::warn!("storing a revocation list failed: {e:#}");
+        }
+    }
+    RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
 // --------------------------------------------------------- message level
 
 /// Split a message into its header block (without the blank line) and body.
@@ -569,9 +684,84 @@ pub struct SignerInfo {
     /// The certificate was valid when the message was signed.
     pub valid_then: bool,
     /// The certificate leads to a root certificate the administrator
-    /// trusts.
+    /// trusts and isn't revoked.
     pub trusted: bool,
     pub signing_time: Option<i64>,
+    /// What the revocation lists say about the trusted path.
+    pub revocation: Revocation,
+    pub revoked_at: Option<i64>,
+}
+
+/// Revocation status of a signer's certificate and its intermediates.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Revocation {
+    /// Not checked: no trusted path.
+    #[default]
+    Unchecked,
+    /// The certificates name no revocation list.
+    NoList,
+    /// A list is still being fetched, is out of date or couldn't be read.
+    Pending,
+    Good,
+    Revoked,
+}
+
+/// What signatures are checked against.
+pub struct Trust<'a> {
+    /// Root certificates the administrator trusts.
+    pub roots: &'a [Cert],
+    /// The stored revocation list (DER) for an address, if there is one.
+    pub crl: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    pub now: i64,
+}
+
+fn no_crl(_: &str) -> Option<Vec<u8>> {
+    None
+}
+
+impl<'a> Trust<'a> {
+    /// Roots only, without revocation lists.
+    pub fn roots(roots: &'a [Cert]) -> Self {
+        Self { roots, crl: &no_crl, now: now() }
+    }
+}
+
+/// Check each certificate of a trusted path (see [`cert::chain_path`])
+/// against its issuer's revocation list. Addresses whose list is missing or
+/// out of date go to `wanted`.
+pub fn check_revocation(path: &[Cert], trust: &Trust, wanted: &mut Vec<String>) -> (Revocation, Option<i64>) {
+    let mut result = Revocation::NoList;
+    for pair in path.windows(2) {
+        let (c, issuer) = (&pair[0], &pair[1]);
+        if c.crl_urls.is_empty() {
+            continue;
+        }
+        let mut state = Revocation::Pending;
+        for url in &c.crl_urls {
+            let Some(list) = (trust.crl)(url).and_then(|d| crl::Crl::parse(&d).ok()) else {
+                wanted.push(url.clone());
+                continue;
+            };
+            if list.issuer_raw != c.issuer_raw || !list.signed_by(issuer) {
+                continue;
+            }
+            if !list.current_at(trust.now) {
+                wanted.push(url.clone());
+                continue;
+            }
+            if let Some(at) = list.revoked_at(&c.serial) {
+                return (Revocation::Revoked, Some(at));
+            }
+            state = Revocation::Good;
+            break;
+        }
+        result = match (result, state) {
+            (Revocation::Pending, _) | (_, Revocation::Pending) => Revocation::Pending,
+            _ => Revocation::Good,
+        };
+    }
+    (result, None)
 }
 
 pub struct Unwrapped {
@@ -580,15 +770,18 @@ pub struct Unwrapped {
     pub status: Status,
     /// A certificate worth remembering (valid signature, matching From).
     pub signer_cert: Option<Cert>,
+    /// Revocation lists to fetch (missing or out of date).
+    pub crls_wanted: Vec<String>,
 }
 
 /// Remove signing and encryption layers so the message can be shown.
 /// `keys` is only used (and only needs to be loaded) for encrypted mail.
-pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, roots: &[Cert]) -> Unwrapped {
+pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Trust) -> Unwrapped {
     let from = crate::mime::parse_meta(raw).from.map(|p| p.email.to_ascii_lowercase());
     let mut cur = raw.to_vec();
-    let mut status = Status { roots_checked: !roots.is_empty(), ..Default::default() };
+    let mut status = Status { roots_checked: !trust.roots.is_empty(), ..Default::default() };
     let mut signer_cert = None;
+    let mut crls_wanted = Vec::new();
     let mut key_cache: Option<Vec<(Cert, PrivateKey)>> = None;
     for _ in 0..4 {
         let (head, body) = split(&cur);
@@ -599,7 +792,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, roots: &[C
                 let b = param(&ct, "boundary").ok_or_else(|| anyhow!("no boundary"))?;
                 let (content, p7) = signed_parts(body, &b)?;
                 let v = cms::verify(&p7, Some(content))?;
-                record(&mut status, &mut signer_cert, &v, from.as_deref(), roots);
+                record(&mut status, &mut signer_cert, &mut crls_wanted, &v, from.as_deref(), trust);
                 let (outer, _) = entity_of(&cur);
                 let mut next = outer;
                 next.extend_from_slice(content);
@@ -612,7 +805,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, roots: &[C
                 let inner = match cms::content_type(&p7).as_deref() {
                     Some(oids::SIGNED_DATA) => {
                         let v = cms::verify(&p7, None)?;
-                        record(&mut status, &mut signer_cert, &v, from.as_deref(), roots);
+                        record(&mut status, &mut signer_cert, &mut crls_wanted, &v, from.as_deref(), trust);
                         v.content
                     }
                     Some(oids::ENVELOPED_DATA | oids::AUTH_ENVELOPED_DATA) => {
@@ -642,18 +835,25 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, roots: &[C
             }
         }
     }
-    Unwrapped { raw: cur, status, signer_cert }
+    crls_wanted.sort();
+    crls_wanted.dedup();
+    Unwrapped { raw: cur, status, signer_cert, crls_wanted }
 }
 
-fn record(status: &mut Status, keep: &mut Option<Cert>, v: &cms::Verified, from: Option<&str>, roots: &[Cert]) {
+fn record(status: &mut Status, keep: &mut Option<Cert>, wanted: &mut Vec<String>, v: &cms::Verified, from: Option<&str>, trust: &Trust) {
     status.signed = true;
     status.valid = v.valid;
     if v.problem.is_some() {
         status.problem = v.problem.clone();
     }
     if let Some(c) = &v.signer {
-        let at = v.signing_time.unwrap_or_else(now);
+        let at = v.signing_time.unwrap_or(trust.now);
         let matches_from = from.is_some_and(|f| c.emails.iter().any(|e| e == f));
+        let path = if v.valid { cert::chain_path(c, &v.certs, trust.roots, at) } else { None };
+        let (revocation, revoked_at) = match &path {
+            Some(p) => check_revocation(p, trust, wanted),
+            None => (Revocation::Unchecked, None),
+        };
         status.signer = Some(SignerInfo {
             subject: c.subject.clone(),
             emails: c.emails.clone(),
@@ -665,8 +865,10 @@ fn record(status: &mut Status, keep: &mut Option<Cert>, v: &cms::Verified, from:
             issued_by_included: v.certs.iter().any(|i| i.der != c.der && c.signed_by(i)),
             matches_from,
             valid_then: c.valid_at(at),
-            trusted: v.valid && cert::chains_to(c, &v.certs, roots, at),
+            trusted: path.is_some() && revocation != Revocation::Revoked,
             signing_time: v.signing_time,
+            revocation,
+            revoked_at,
         });
         if v.valid && matches_from && c.is_rsa() {
             *keep = Some(c.clone());
@@ -742,14 +944,14 @@ mod tests {
         let signed = sign_message(MSG, &me()).unwrap();
         let text = String::from_utf8_lossy(&signed);
         assert!(text.contains("Subject: Hallo\r\n") && text.contains("multipart/signed"));
-        let u = unwrap(&signed, &Vec::new, &[]);
+        let u = unwrap(&signed, &Vec::new, &Trust::roots(&[]));
         assert!(u.status.signed && u.status.valid && !u.status.encrypted, "{:?}", u.status.problem);
         assert!(u.status.signer.as_ref().unwrap().matches_from);
         assert!(u.signer_cert.is_some());
         assert_eq!(crate::mime::bodies(&u.raw).0.unwrap().trim(), "Grüße");
         // Tampering is noticed.
         let forged = text.replace("Gr\u{fc}\u{df}e", "Hallo").into_bytes();
-        let f = unwrap(&forged, &Vec::new, &[]);
+        let f = unwrap(&forged, &Vec::new, &Trust::roots(&[]));
         assert!(f.status.signed && !f.status.valid && f.signer_cert.is_none());
     }
 
@@ -760,24 +962,24 @@ mod tests {
         let enc = encrypt_message(&signed, &[me().cert, anna]).unwrap();
         assert!(is_encrypted(&enc));
         assert!(!enc.windows(4).any(|w| w == "Grü".as_bytes()), "content must not show");
-        let u = unwrap(&enc, &keys, &[]);
+        let u = unwrap(&enc, &keys, &Trust::roots(&[]));
         assert!(u.status.encrypted && u.status.signed && u.status.valid, "{:?}", u.status.problem);
         assert_eq!(crate::mime::parse_meta(&u.raw).subject, "Hallo");
-        let none = unwrap(&enc, &Vec::new, &[]);
+        let none = unwrap(&enc, &Vec::new, &Trust::roots(&[]));
         assert!(none.status.encrypted && none.status.problem.unwrap().contains("Settings"));
     }
 
     #[test]
     fn reads_openssl_messages() {
         let crlf = |s: &str| s.replace('\n', "\r\n").into_bytes();
-        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new, &[]);
+        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new, &Trust::roots(&[]));
         assert!(s.status.signed && s.status.valid, "{:?}", s.status.problem);
         assert!(crate::mime::bodies(&s.raw).0.unwrap().contains("geheim"));
-        let o = unwrap(&crlf(testdata::OPAQUE), &Vec::new, &[]);
+        let o = unwrap(&crlf(testdata::OPAQUE), &Vec::new, &Trust::roots(&[]));
         assert!(o.status.signed && o.status.valid, "{:?}", o.status.problem);
         assert!(crate::mime::bodies(&o.raw).0.unwrap().contains("geheim"));
         for m in [testdata::ENC_AES, testdata::ENC_3DES, testdata::ENC_GCM, testdata::ENC_GCM128] {
-            let e = unwrap(&crlf(m), &keys, &[]);
+            let e = unwrap(&crlf(m), &keys, &Trust::roots(&[]));
             assert!(e.status.encrypted && e.status.problem.is_none(), "{:?}", e.status.problem);
             assert!(crate::mime::bodies(&e.raw).0.unwrap().contains("geheim"));
         }
@@ -790,21 +992,83 @@ mod tests {
         let inter = Cert::parse(&testdata::intermediate_der()).unwrap();
         assert_eq!((root.ca, inter.ca), (Some(true), Some(true)));
         // Without trusted roots nothing is trusted, but the signature is fine.
-        let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &[]);
+        let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &Trust::roots(&[]));
         assert!(u.status.valid && !u.status.roots_checked && !u.status.signer.as_ref().unwrap().trusted);
         // The root makes it trusted, via the intermediate that came along.
-        let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, std::slice::from_ref(&root));
+        let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &Trust::roots(std::slice::from_ref(&root)));
         assert!(u.status.roots_checked && u.status.signer.as_ref().unwrap().trusted, "{:?}", u.status);
         // Trusting only the intermediate works as well; another root doesn't.
-        assert!(unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, std::slice::from_ref(&inter)).status.signer.unwrap().trusted);
+        assert!(unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &Trust::roots(std::slice::from_ref(&inter))).status.signer.unwrap().trusted);
         let other = Cert::parse(&testdata::cert_der()).unwrap();
-        assert!(!unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, std::slice::from_ref(&other)).status.signer.unwrap().trusted);
+        assert!(!unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &Trust::roots(std::slice::from_ref(&other))).status.signer.unwrap().trusted);
         // A certificate not meant for e-mail is never trusted.
-        let w = unwrap(&crlf(testdata::WRONG_EKU_SIGNED), &Vec::new, std::slice::from_ref(&root));
+        let w = unwrap(&crlf(testdata::WRONG_EKU_SIGNED), &Vec::new, &Trust::roots(std::slice::from_ref(&root)));
         assert!(w.status.valid && !w.status.signer.unwrap().trusted);
         // A self-signed certificate is trusted when it is pinned itself.
-        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new, std::slice::from_ref(&other));
+        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new, &Trust::roots(std::slice::from_ref(&other)));
         assert!(s.status.signer.unwrap().trusted);
+    }
+
+    #[test]
+    fn revocation_lists_are_stored() {
+        let (s, _) = crate::store::test_store();
+        let url = "http://crl.example.com/int.crl".to_string();
+        assert_eq!(s.smime_crl(&url), None);
+        s.want_smime_crls(std::slice::from_ref(&url)).unwrap();
+        let t = now();
+        assert_eq!(s.smime_crls_due(t).unwrap(), vec![url.clone()]);
+        // A failed fetch waits 15 minutes and keeps nothing.
+        s.smime_crl_failed(&url, "connect timeout").unwrap();
+        assert!(s.smime_crls_due(t).unwrap().is_empty());
+        assert_eq!(s.smime_crls_due(t + CRL_RETRY + 1).unwrap(), vec![url.clone()]);
+        assert_eq!(s.smime_crl(&url), None);
+        let der = testdata::crl_revoked();
+        let list = crl::Crl::parse(&der).unwrap();
+        s.save_smime_crl(&url, &der, &list).unwrap();
+        assert_eq!(s.smime_crl(&url), Some(der));
+        let info = &s.smime_crl_list().unwrap()[0];
+        assert_eq!((info.issuer.as_str(), info.entries, info.error.as_str()), ("Ondura Test Mail CA (Ondura Test)", 2, ""));
+        // Due again after a day, or when the list runs out.
+        assert!(s.smime_crls_due(t + CRL_RETRY + 1).unwrap().is_empty());
+        assert_eq!(s.smime_crls_due(t + CRL_MAX_AGE + 1).unwrap().len(), 1);
+        // Lists nobody needs any more go away.
+        assert!(s.smime_crls_due(t + CRL_UNUSED + 1).unwrap().is_empty());
+        assert!(s.smime_crl_list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn revocation_lists_are_checked() {
+        let crlf = |s: &str| s.replace('\n', "\r\n").into_bytes();
+        let msg = crlf(testdata::REVOKABLE_SIGNED);
+        let roots = [Cert::parse(&testdata::root_der()).unwrap()];
+        const URL: &str = "http://crl.example.com/int.crl";
+        let run = |list: Option<Vec<u8>>, now: i64| {
+            let lookup = move |u: &str| if u == URL { list.clone() } else { None };
+            let u = unwrap(&msg, &Vec::new, &Trust { roots: &roots, crl: &lookup, now });
+            let s = u.status.signer.unwrap();
+            (s.trusted, s.revocation, s.revoked_at, u.crls_wanted)
+        };
+        let now = now();
+        // No list yet: still trusted, the list is asked for.
+        assert_eq!(run(None, now), (true, Revocation::Pending, None, vec![URL.to_string()]));
+        assert_eq!(run(Some(testdata::crl_good()), now), (true, Revocation::Good, None, vec![]));
+        assert_eq!(run(Some(testdata::crl_revoked()), now), (false, Revocation::Revoked, Some(1_773_576_000), vec![]));
+        // An out-of-date list is fetched again and decides nothing.
+        let stale = crl::Crl::parse(&testdata::crl_good()).unwrap().next_update.unwrap() + 86_400;
+        assert_eq!(run(Some(testdata::crl_revoked()), stale).1, Revocation::Pending);
+        // A list the issuer didn't sign is ignored.
+        let mut forged = testdata::crl_revoked();
+        let n = forged.len() - 3;
+        forged[n] ^= 1;
+        let r = run(Some(forged), now);
+        assert_eq!((r.0, r.1), (true, Revocation::Pending));
+        // Without trusted roots there is nothing to check.
+        let u = unwrap(&msg, &Vec::new, &Trust::roots(&[]));
+        assert_eq!(u.status.signer.unwrap().revocation, Revocation::Unchecked);
+        assert!(u.crls_wanted.is_empty());
+        // Certificates without a list address.
+        let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &Trust::roots(&roots));
+        assert_eq!(u.status.signer.unwrap().revocation, Revocation::NoList);
     }
 
     #[test]

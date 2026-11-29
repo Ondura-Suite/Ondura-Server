@@ -624,6 +624,17 @@ CREATE TABLE IF NOT EXISTS smime_roots (
     fingerprint TEXT NOT NULL,
     created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS smime_crls (
+    url TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    this_update INTEGER NOT NULL,
+    next_update INTEGER NOT NULL,
+    fetched INTEGER NOT NULL,
+    tried INTEGER NOT NULL,
+    error TEXT NOT NULL,
+    used INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -2847,6 +2858,16 @@ fn postgres_backend_smoke() {
     assert_eq!(s.smime_root_certs().len(), 1);
     s.delete_smime_root(rid).unwrap();
     let _ = std::fs::remove_dir_all(&smdir);
+    let crl_url = "http://crl.example.com/int.crl".to_string();
+    s.want_smime_crls(std::slice::from_ref(&crl_url)).unwrap();
+    s.want_smime_crls(std::slice::from_ref(&crl_url)).unwrap();
+    assert_eq!(s.smime_crls_due(now()).unwrap(), vec![crl_url.clone()]);
+    let der = crate::smime::testdata::crl_good();
+    s.save_smime_crl(&crl_url, &der, &crate::smime::crl::Crl::parse(&der).unwrap()).unwrap();
+    assert_eq!(s.smime_crl(&crl_url), Some(der));
+    assert!(s.smime_crls_due(now()).unwrap().is_empty());
+    s.smime_crl_failed(&crl_url, "timeout").unwrap();
+    assert_eq!(s.smime_crl_list().unwrap()[0].entries, 1);
     let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None, occurrence_start: None, exceptions: vec![] };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);

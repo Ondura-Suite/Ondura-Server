@@ -99,14 +99,19 @@ async fn read_all<S: AsyncRead + Unpin>(s: &mut S, max: usize) -> Result<Vec<u8>
     }
 }
 
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, u: &Url, max: usize) -> Result<Vec<u8>> {
-    let req = format!("GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Ondura\r\nAccept: text/calendar, */*\r\nConnection: close\r\n\r\n", u.path, u.host);
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, u: &Url, max: usize, accept: &str) -> Result<Vec<u8>> {
+    let req = format!("GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Ondura\r\nAccept: {accept}\r\nConnection: close\r\n\r\n", u.path, u.host);
     s.write_all(req.as_bytes()).await?;
     read_all(s, max).await
 }
 
-/// GET a URL and return the body, refusing internal addresses.
+/// GET a URL and return the body as text, refusing internal addresses.
 pub async fn get(url: &str, max_bytes: usize) -> Result<String> {
+    Ok(String::from_utf8_lossy(&get_bytes(url, max_bytes, "text/calendar, */*").await?).into_owned())
+}
+
+/// GET a URL and return the body, refusing internal addresses.
+pub async fn get_bytes(url: &str, max_bytes: usize, accept: &str) -> Result<Vec<u8>> {
     let mut url = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let u = parse_url(&url)?;
@@ -119,10 +124,10 @@ pub async fn get(url: &str, max_bytes: usize) -> Result<String> {
         let raw = if u.https {
             let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
             let mut tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??;
-            exchange(&mut tls, &u, max_bytes).await?
+            exchange(&mut tls, &u, max_bytes, accept).await?
         } else {
             let mut tcp = tcp;
-            exchange(&mut tcp, &u, max_bytes).await?
+            exchange(&mut tcp, &u, max_bytes, accept).await?
         };
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| anyhow!("no response body"))?;
         let head = String::from_utf8_lossy(&raw[..split]).to_string();
@@ -137,7 +142,7 @@ pub async fn get(url: &str, max_bytes: usize) -> Result<String> {
         if status != 200 {
             bail!("the server answered with status {status}");
         }
-        return Ok(String::from_utf8_lossy(body).into_owned());
+        return Ok(body.to_vec());
     }
     bail!("too many redirects")
 }

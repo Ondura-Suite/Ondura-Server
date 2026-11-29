@@ -35,6 +35,8 @@ pub struct Cert {
     pub ca: Option<bool>,
     /// Extended key usages (None when the extension is missing).
     pub eku: Option<Vec<String>>,
+    /// http(s) addresses of the issuer's revocation list.
+    pub crl_urls: Vec<String>,
     tbs_raw: Vec<u8>,
     sig_alg: String,
     signature: Vec<u8>,
@@ -66,6 +68,7 @@ impl Cert {
         let mut key_id = None;
         let mut ca = None;
         let mut eku = None;
+        let mut crl_urls = Vec::new();
         if let Some(ext) = tbs.find_context(3) {
             for e in &ext.child(0)?.children {
                 let id = e.child(0)?.oid()?;
@@ -88,6 +91,20 @@ impl Cert {
                     oids::BASIC_CONSTRAINTS => {
                         if let Ok(bc) = asn1::parse(&value) {
                             ca = Some(bc.children.first().is_some_and(|b| b.tag == asn1::BOOLEAN && b.content.first().is_some_and(|v| *v != 0)));
+                        }
+                    }
+                    oids::CRL_DISTRIBUTION_POINTS => {
+                        // DistributionPoint { [0] { [0] fullName: [6] URI } }
+                        if let Ok(points) = asn1::parse(&value) {
+                            for name in points.children.iter().filter_map(|p| p.find_context(0)).filter_map(|d| d.find_context(0)) {
+                                for g in name.children.iter().filter(|g| g.context() == Some(6)) {
+                                    let url = String::from_utf8_lossy(g.content).into_owned();
+                                    let lower = url.to_ascii_lowercase();
+                                    if (lower.starts_with("http://") || lower.starts_with("https://")) && crl_urls.len() < 4 {
+                                        crl_urls.push(url);
+                                    }
+                                }
+                            }
                         }
                     }
                     oids::EXT_KEY_USAGE => {
@@ -117,6 +134,7 @@ impl Cert {
             key_id,
             ca,
             eku,
+            crl_urls,
             tbs_raw: tbs.raw.to_vec(),
             sig_alg,
             signature,
@@ -170,22 +188,37 @@ impl Cert {
 /// message). A root counts when the leaf or an intermediate is the root
 /// itself or was signed by it.
 pub fn chains_to(leaf: &Cert, pool: &[Cert], roots: &[Cert], at: i64) -> bool {
+    chain_path(leaf, pool, roots, at).is_some()
+}
+
+/// The path [`chains_to`] found: the leaf, its intermediates and the
+/// trusted root, each followed by its issuer (a trusted leaf or intermediate
+/// is the last one).
+pub fn chain_path(leaf: &Cert, pool: &[Cert], roots: &[Cert], at: i64) -> Option<Vec<Cert>> {
     if !leaf.valid_at(at) || !leaf.for_email() {
-        return false;
+        return None;
     }
-    fn walk(cur: &Cert, pool: &[Cert], roots: &[Cert], at: i64, depth: usize) -> bool {
+    fn walk(cur: &Cert, pool: &[Cert], roots: &[Cert], at: i64, depth: usize, path: &mut Vec<Cert>) -> bool {
+        path.push(cur.clone());
         if roots.iter().any(|r| r.der == cur.der) {
             return true;
         }
-        if roots.iter().any(|r| r.valid_at(at) && r.ca != Some(false) && cur.signed_by(r)) {
+        if let Some(r) = roots.iter().find(|r| r.valid_at(at) && r.ca != Some(false) && cur.signed_by(r)) {
+            path.push(r.clone());
             return true;
         }
-        if depth >= 6 {
-            return false;
+        if depth < 6 {
+            for i in pool.iter().filter(|i| i.der != cur.der && i.ca == Some(true) && i.valid_at(at) && cur.signed_by(i)) {
+                if walk(i, pool, roots, at, depth + 1, path) {
+                    return true;
+                }
+            }
         }
-        pool.iter().any(|i| i.der != cur.der && i.ca == Some(true) && i.valid_at(at) && cur.signed_by(i) && walk(i, pool, roots, at, depth + 1))
+        path.pop();
+        false
     }
-    walk(leaf, pool, roots, at, 0)
+    let mut path = Vec::new();
+    walk(leaf, pool, roots, at, 0, &mut path).then_some(path)
 }
 
 /// Check a signature over `data` with `key`. `sig_alg` is a signature
@@ -249,7 +282,7 @@ fn name_values(name: &Node, oid: &str) -> Vec<String> {
 }
 
 /// "Common name (Organization)", or the e-mail address.
-fn display_name(name: &Node) -> String {
+pub(crate) fn display_name(name: &Node) -> String {
     let cn = name_values(name, oids::COMMON_NAME).pop();
     let org = name_values(name, oids::ORGANIZATION).pop();
     match (cn, org) {

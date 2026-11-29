@@ -714,6 +714,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    smimeRevoked: "certificate revoked", smimeRevocationRow: "Revocation", smimeRevokedOn: "The issuer revoked this certificate on {d}.", smimeRev_good: "Not revoked (checked against the issuer\u2019s revocation list).", smimeRev_pending: "Not checked yet: the revocation list is being fetched. Open the message again in a moment.", smimeRev_nolist: "The certificate names no revocation list.",
     useSections: "Sections & web parts", addSection: "Add section", addWebPart: "Web part", sectionEmphasis: "Highlighted", sec_one: "One column", sec_two: "Two columns", sec_three: "Three columns", sec_left: "Wide left column", sec_right: "Wide right column", wp_text: "Text", wp_news: "News", wp_events: "Events", wp_list: "List", wp_files: "Files", wp_links: "Quick links", webPartTitle: "Heading (optional)", showAtMost: "Show at most", listDefaultView: "Default view", topFolder: "Top folder", linkText: "Text", removeSectionConfirm: "Remove this section with its web parts?", removeWebPartConfirm: "Remove this text?", plainPage: "Plain page", plainPageConfirm: "A plain page keeps only the text. Remove the other web parts?", editLayout: "Edit", showAllN: "Show all ({n})", openLibrary: "Open library", webPartUnavailable: "This content isn't available.",
     siteOccurrenceHint: "Only the occurrence of {d} changes; the rest of the series stays as it is.", cancelOccurrence: "Cancel this occurrence", resetOccurrence: "Undo the change", cancelOccurrenceConfirm: "Cancel only this occurrence?",
     moveUp: "Move up", moveDown: "Move down", formOptions: "Form", formSection: "Section heading", formSectionHint: "Starts a new section above this field", formDefault: "Default for new items", formHelp: "Help text below the field", formShowIf: "Show only when", formAlways: "Always",
@@ -953,6 +954,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    smimeRevoked: "Zertifikat widerrufen", smimeRevocationRow: "Widerruf", smimeRevokedOn: "Der Aussteller hat dieses Zertifikat am {d} widerrufen.", smimeRev_good: "Nicht widerrufen (mit der Sperrliste des Ausstellers geprüft).", smimeRev_pending: "Noch nicht geprüft: Die Sperrliste wird geladen. Öffne die Nachricht gleich noch einmal.", smimeRev_nolist: "Das Zertifikat nennt keine Sperrliste.",
     useSections: "Abschnitte & Webparts", addSection: "Abschnitt hinzufügen", addWebPart: "Webpart", sectionEmphasis: "Hervorgehoben", sec_one: "Eine Spalte", sec_two: "Zwei Spalten", sec_three: "Drei Spalten", sec_left: "Breite linke Spalte", sec_right: "Breite rechte Spalte", wp_text: "Text", wp_news: "Neuigkeiten", wp_events: "Termine", wp_list: "Liste", wp_files: "Dateien", wp_links: "Schnelllinks", webPartTitle: "Überschrift (optional)", showAtMost: "Höchstens zeigen", listDefaultView: "Standardansicht", topFolder: "Oberster Ordner", linkText: "Text", removeSectionConfirm: "Diesen Abschnitt mit seinen Webparts entfernen?", removeWebPartConfirm: "Diesen Text entfernen?", plainPage: "Einfache Seite", plainPageConfirm: "Eine einfache Seite behält nur den Text. Die übrigen Webparts entfernen?", editLayout: "Bearbeiten", showAllN: "Alle anzeigen ({n})", openLibrary: "Bibliothek öffnen", webPartUnavailable: "Dieser Inhalt ist nicht verfügbar.",
     siteOccurrenceHint: "Nur das Vorkommen vom {d} ändert sich; der Rest der Serie bleibt, wie er ist.", cancelOccurrence: "Vorkommen absagen", resetOccurrence: "Änderung zurücknehmen", cancelOccurrenceConfirm: "Nur dieses Vorkommen absagen?",
     moveUp: "Nach oben", moveDown: "Nach unten", formOptions: "Formular", formSection: "Abschnittsüberschrift", formSectionHint: "Beginnt über diesem Feld einen neuen Abschnitt", formDefault: "Standardwert für neue Einträge", formHelp: "Hilfetext unter dem Feld", formShowIf: "Nur zeigen, wenn", formAlways: "Immer",
@@ -5713,10 +5715,12 @@ function smimeBanner(sm) {
     if (!sm.valid) { cls = "bad"; parts.push(`${icon("shield")}<span>${esc(t("smimeBadSig"))}</span>`); }
     else {
       const who = sg ? sg.subject || (sg.emails || [])[0] : "";
-      const untrusted = sm.rootsChecked && sg && !sg.trusted;
+      const revoked = sg && sg.revocation === "revoked";
+      const untrusted = sm.rootsChecked && sg && !sg.trusted && !revoked;
       const doubt = sg && (!sg.matchesFrom || !sg.validThen || untrusted);
       if (doubt) cls = "warn";
-      parts.push(`${icon("shield")}<span>${esc(t("smimeSignedBy").replace("{n}", who))}${sg && sg.trusted && sg.matchesFrom ? " · " + esc(t("smimeVerified")) : ""}${untrusted ? " · " + esc(t("smimeUntrusted")) : sg && sg.selfSigned && !sg.trusted ? " · " + esc(t("smimeSelfSigned")) : ""}${sg && !sg.matchesFrom ? " · " + esc(t("smimeOtherAddress")) : ""}${sg && !sg.validThen ? " · " + esc(t("smimeExpired")) : ""}</span>`);
+      if (revoked) cls = "bad";
+      parts.push(`${icon("shield")}<span>${esc(t("smimeSignedBy").replace("{n}", who))}${sg && sg.trusted && sg.matchesFrom ? " · " + esc(t("smimeVerified")) : ""}${revoked ? " · " + esc(t("smimeRevoked")) : ""}${untrusted ? " · " + esc(t("smimeUntrusted")) : sg && sg.selfSigned && !sg.trusted ? " · " + esc(t("smimeSelfSigned")) : ""}${sg && !sg.matchesFrom ? " · " + esc(t("smimeOtherAddress")) : ""}${sg && !sg.validThen ? " · " + esc(t("smimeExpired")) : ""}</span>`);
     }
   }
   if (!parts.length && sm.problem) parts.push(`${icon("lock")}<span>${esc(sm.problem)}</span>`);
@@ -5730,8 +5734,9 @@ function showSmime(sm) {
     ${sg ? row(t("smimeSigner"), esc(sg.subject) + "<br>" + esc((sg.emails || []).join(", "))) + row(t("smimeIssuer"), esc(sg.issuer) + (sg.selfSigned ? " (" + esc(t("smimeSelfSigned")) + ")" : sg.issuedByIncluded ? "" : " · " + esc(t("smimeIssuerMissing"))))
       + row(t("smimeValidity"), esc(fmtDate(sg.notBefore)) + " – " + esc(fmtDate(sg.notAfter))) + (sg.signingTime ? row(t("smimeSigned"), esc(fmtDate(sg.signingTime))) : "")
       + row(t("smimeFingerprint"), `<code style="font-size:11.5px">${esc(sg.fingerprint.match(/.{1,2}/g).join(":"))}</code>`) : ""}
-    ${sg ? row(t("smimeTrustRow"), esc(sg.trusted ? t("smimeTrustYes") : sm.rootsChecked ? t("smimeTrustNo") : t("smimeTrustNone"))) : ""}
-    ${sm.signed && !(sg && sg.trusted) ? `<p style="font-size:12px;color:var(--muted)">${esc(t("smimeTrustHint"))}</p>` : ""}`,
+    ${sg ? row(t("smimeTrustRow"), esc(sg.trusted ? t("smimeTrustYes") : sg.revocation === "revoked" ? t("smimeRevoked") : sm.rootsChecked ? t("smimeTrustNo") : t("smimeTrustNone"))) : ""}
+    ${sg && sg.revocation && sg.revocation !== "unchecked" ? row(t("smimeRevocationRow"), esc(sg.revocation === "revoked" ? t("smimeRevokedOn").replace("{d}", fmtDate(sg.revokedAt)) : t("smimeRev_" + sg.revocation))) : ""}
+    ${sm.signed && !(sg && (sg.trusted || sg.revocation === "revoked")) ? `<p style="font-size:12px;color:var(--muted)">${esc(t("smimeTrustHint"))}</p>` : ""}`,
     `<div style="flex:1"></div><button class="btn" id="smClose">${esc(t("close"))}</button>`);
   $("#smClose").onclick = closePanel;
 }
