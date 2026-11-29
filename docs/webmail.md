@@ -265,6 +265,12 @@ network addresses), files up to 5 MB, at most 20 per account. Endpoints: `GET
 (`{ "url", "name"? }`), `POST /mail/api/calendar/subscription/delete`, `GET
 /mail/api/calendar/subscription/events?id=&from=&to=`.
 
+**Site calendars** — the calendars of the SharePoint sites you belong to are
+listed under *Sites* in the side bar and show in each site's colour; untick a
+site to hide its events. Clicking an event opens it for reading, or for
+changing if you edit that site (see [cloud.md](cloud.md)). Site events can't be
+dragged.
+
 **Import and export** — **Export (.ics)** downloads the whole calendar as an
 iCalendar file that other calendar programs open; **Import .ics file** adds the
 events of such a file to your calendar, including recurring series and changed
