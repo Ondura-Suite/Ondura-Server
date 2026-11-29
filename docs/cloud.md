@@ -238,6 +238,16 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 
+### Printing
+
+The text, spreadsheet and slide editors have a *Print* button that prints
+what the editor shows: documents as pages with the file's page size and
+margins, spreadsheets as a table of the selection (or the used range, with
+merged cells, cell styles and conditional formats), and presentations one
+visible slide per page. Printing goes through a hidden, sandboxed frame,
+so the browser's print dialog can also save a PDF. The PDF editor saves
+pending changes and opens the file itself for printing.
+
 ### Presentations in the browser
 
 pptx files open in the web app's slide editor (click the file, or *Open in
