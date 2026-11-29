@@ -1447,6 +1447,16 @@ fn sites_with_libraries_and_lists() {
     assert!(sa::get_list(&app, &mallory, &format!("id={list}")).is_err());
     assert!(sa::delete_item(&app, &mallory, &body(serde_json::json!({ "id": item }))).is_err());
     sa::delete_item(&app, &bob, &body(serde_json::json!({ "id": item }))).unwrap();
+    // Pages: editors write, viewers read, news show on the home.
+    let page = sa::save_page(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Messe 2027 gebucht", "body": "# Messe\n\nWir sind **dabei**.", "news": true }))).unwrap()["id"].as_i64().unwrap();
+    assert!(sa::save_page(&app, &eve, &body(serde_json::json!({ "site": site, "title": "X" }))).is_err());
+    let g = sa::get(&app, &eve, &format!("id={site}")).unwrap();
+    assert_eq!((g["pages"][0]["news"].as_bool(), g["pages"][0]["excerpt"].as_str()), (Some(true), Some("Wir sind dabei.")));
+    let p = sa::get_page(&app, &eve, &format!("id={page}")).unwrap();
+    assert_eq!((p["canEdit"].as_bool(), p["page"]["createdBy"].as_str()), (Some(false), Some("Bob")));
+    assert!(sa::get_page(&app, &mallory, &format!("id={page}")).is_err());
+    assert!(sa::delete_page(&app, &eve, &body(serde_json::json!({ "id": page }))).is_err());
+    sa::delete_page(&app, &owner, &body(serde_json::json!({ "id": page }))).unwrap();
     sa::delete(&app, &owner, &body(serde_json::json!({ "id": site }))).unwrap();
     assert!(app.store.site_list(list).unwrap().is_none());
     assert_eq!(app.store.role_in_drive(bob.id, lib).unwrap(), Some(crate::cloud::Role::Editor));

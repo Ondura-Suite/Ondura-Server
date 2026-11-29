@@ -549,6 +549,13 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .rreq { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .rreq .dm { color: var(--muted); font-size: 12.5px; }
 .sitepage { padding: 18px 22px 30px; overflow: auto; height: 100%; }
+.newsgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.newscard { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); cursor: pointer; border-top: 4px solid var(--tint); }
+.newscard:hover { box-shadow: var(--shadow); } .newscard h3 { margin: 0 0 6px; font-size: 15.5px; } .newscard p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.pagebody { max-width: 860px; margin: 0 auto; padding: 28px 34px; border-radius: 16px; } .pagebody h1 { margin: 0 0 4px; font-size: 26px; }
+.newsbadge { display: inline-block; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--tint); margin-bottom: 6px; }
+.pageedit { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0; min-height: 420px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.pageedit textarea { border: 0; border-right: 1px solid var(--border); border-radius: 0; outline: none; box-shadow: none; resize: none; padding: 16px; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 420px; }
 .sitehead { display: flex; gap: 16px; align-items: center; padding: 18px; border-radius: 16px; margin-bottom: 18px; flex-wrap: wrap; }
 .sitehead h1 { margin: 0; font-size: 22px; } .sitehead p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; }
 .sitelogo { width: 52px; height: 52px; border-radius: 14px; background: var(--brand-gradient, var(--tint)); color: #fff; display: grid; place-items: center; font-size: 24px; font-weight: 700; flex: none; }
@@ -622,6 +629,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    editPage: "Edit", siteNews: "News", newNews: "Add news", noNewsYet: "No news yet.", sitePages: "Pages", newPage: "New page", noPagesYet: "No pages yet.", pageMeta: "Written by {c} on {cd} · last changed by {u} on {ud}", deletePageConfirm: "Delete the page “{n}”?", pageTitle: "Title", showAsNews: "Show as news", pageBodyHint: "Write in Markdown: # heading, **bold**, - list, [link](https://…). Paste or drop pictures.",
     sites: "Sites", newSite: "New site", lists: "Lists", newList: "New list", addExistingLibrary: "Add a library", noLibrariesYet: "No libraries yet.", noListsYet: "No lists yet.", nItems: "{n} items", noLibraryToAdd: "You own no library outside a site.", siteSettings: "Site settings", siteName: "Name of the site", newSiteHint: "A site brings a team\u2019s libraries and lists together. Its members get the same access to all of its libraries.", deleteSite: "Delete site", deleteSiteConfirm: "Delete the site “{n}” and its lists? Its libraries stay.", siteMembersHint: "Members get the same role in all of the site\u2019s libraries.", roleOwner: "Owner", colStatus: "Status", colStatusNew: "New", colStatusActive: "In progress", colStatusDone: "Done", listName: "Name of the list", columns: "Columns", listTitleHint: "Every item has a title; add more columns here.", required: "Required", listChoicesHint: "Choices, separated by commas", listSettings: "List settings", deleteList: "Delete list", deleteListConfirm: "Delete the list “{n}” with all its items?", kind_text: "Text", kind_note: "Long text", kind_number: "Number", kind_date: "Date", kind_choice: "Choice", kind_person: "Person", kind_yesno: "Yes/No", searchList: "Search the list", newItem: "New item", noMatches: "Nothing matches.", listEmpty: "This list is empty.", itemMeta: "Created by {c} on {cd} · changed by {u} on {ud}", deleteItemConfirm: "Delete this item?",
     calPeople: "People", pvAddPeople: "Add people or groups…", duration: "Length", everyoneFree: "Everyone free", suggestedTimes: "Free for everyone:", noFreeSlotDay: "No common free time this day.", peopleViewHint: "Click a time on any row, or a suggestion, to plan a meeting with these people.",
     mailMerge: "Mail merge", mergeTitle: "Send a personal copy to every recipient", mergeHint: "One message per recipient. Insert:", mergeField_Vorname: "First name", mergeField_Nachname: "Last name", mergeField_Name: "Name", mergeField_Firma: "Company", mergeField_Position: "Position", "mergeField_E-Mail": "E-mail", mergeTest: "Test to me", mergeTestSent: "Test message sent to you", mergeSend: "Send {n} messages", mergeConfirm: "Send a personal message to each of the {n} recipients?", mergeQueued: "{n} messages are on their way", mergePreviewFor: "Message for {to} (one of {n})",
@@ -844,6 +852,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    editPage: "Bearbeiten", siteNews: "Neuigkeiten", newNews: "Neuigkeit", noNewsYet: "Noch keine Neuigkeiten.", sitePages: "Seiten", newPage: "Neue Seite", noPagesYet: "Noch keine Seiten.", pageMeta: "Geschrieben von {c} am {cd} · zuletzt geändert von {u} am {ud}", deletePageConfirm: "Die Seite „{n}“ löschen?", pageTitle: "Titel", showAsNews: "Als Neuigkeit zeigen", pageBodyHint: "In Markdown schreiben: # Überschrift, **fett**, - Liste, [Link](https://…). Bilder einfügen oder hineinziehen.",
     sites: "Websites", newSite: "Neue Website", lists: "Listen", newList: "Neue Liste", addExistingLibrary: "Bibliothek hinzufügen", noLibrariesYet: "Noch keine Bibliotheken.", noListsYet: "Noch keine Listen.", nItems: "{n} Einträge", noLibraryToAdd: "Du besitzt keine Bibliothek außerhalb einer Website.", siteSettings: "Website-Einstellungen", siteName: "Name der Website", newSiteHint: "Eine Website bündelt die Bibliotheken und Listen eines Teams. Ihre Mitglieder bekommen in allen ihren Bibliotheken dieselben Rechte.", deleteSite: "Website löschen", deleteSiteConfirm: "Die Website „{n}“ mit ihren Listen löschen? Die Bibliotheken bleiben erhalten.", siteMembersHint: "Mitglieder bekommen in allen Bibliotheken der Website dieselbe Rolle.", roleOwner: "Besitzer", colStatus: "Status", colStatusNew: "Neu", colStatusActive: "In Arbeit", colStatusDone: "Erledigt", listName: "Name der Liste", columns: "Spalten", listTitleHint: "Jeder Eintrag hat einen Titel; weitere Spalten hier hinzufügen.", required: "Pflichtfeld", listChoicesHint: "Auswahlwerte, durch Kommas getrennt", listSettings: "Listeneinstellungen", deleteList: "Liste löschen", deleteListConfirm: "Die Liste „{n}“ mit allen Einträgen löschen?", kind_text: "Text", kind_note: "Langer Text", kind_number: "Zahl", kind_date: "Datum", kind_choice: "Auswahl", kind_person: "Person", kind_yesno: "Ja/Nein", searchList: "Liste durchsuchen", newItem: "Neuer Eintrag", noMatches: "Nichts gefunden.", listEmpty: "Diese Liste ist leer.", itemMeta: "Erstellt von {c} am {cd} · geändert von {u} am {ud}", deleteItemConfirm: "Diesen Eintrag löschen?",
     calPeople: "Personen", pvAddPeople: "Personen oder Gruppen hinzufügen…", duration: "Dauer", everyoneFree: "Alle frei", suggestedTimes: "Für alle frei:", noFreeSlotDay: "An diesem Tag keine gemeinsame freie Zeit.", peopleViewHint: "Auf eine Zeit in einer Zeile oder einen Vorschlag klicken, um mit diesen Personen einen Termin zu planen.",
     mailMerge: "Serienmail", mergeTitle: "Jedem Empfänger eine persönliche Nachricht schicken", mergeHint: "Eine Nachricht je Empfänger. Einfügen:", mergeField_Vorname: "Vorname", mergeField_Nachname: "Nachname", mergeField_Name: "Name", mergeField_Firma: "Firma", mergeField_Position: "Position", "mergeField_E-Mail": "E-Mail", mergeTest: "Test an mich", mergeTestSent: "Testnachricht an dich gesendet", mergeSend: "{n} Nachrichten senden", mergeConfirm: "Jedem der {n} Empfänger eine persönliche Nachricht senden?", mergeQueued: "{n} Nachrichten werden gesendet", mergePreviewFor: "Nachricht für {to} (einer von {n})",
@@ -1360,8 +1369,8 @@ function routeFromPath() {
     case "mail": return { view: seg[1] === "calendar" ? "calendar" : seg[1] === "contacts" ? "contacts" : "mail" };
     case "files": fs.parent = seg[1] ? +seg[1] : null; return { view: "files" };
     case "sharepoint":
-      sp.siteId = seg[1] === "site" ? +seg[2] || null : null; sp.listId = seg[1] === "list" ? +seg[2] || null : null;
-      if (sp.siteId || sp.listId) return { view: "sharepoint" };
+      sp.siteId = seg[1] === "site" ? +seg[2] || null : null; sp.listId = seg[1] === "list" ? +seg[2] || null : null; sp.pageId = seg[1] === "page" ? +seg[2] || null : null;
+      if (sp.siteId || sp.listId || sp.pageId) return { view: "sharepoint" };
       fs.driveId = seg[1] ? +seg[1] : null; fs.parent = seg[2] ? +seg[2] : null; return { view: "sharepoint" };
     case "tasks": return { view: "tasks" };
     case "notes": return { view: "notes" };
@@ -1382,6 +1391,7 @@ function appPath(v, o) {
   if (v === "files") return "/files" + (o.parent ? "/" + o.parent : "");
   if (v === "sharepoint" && o.site) return "/sharepoint/site/" + o.site;
   if (v === "sharepoint" && o.list) return "/sharepoint/list/" + o.list;
+  if (v === "sharepoint" && o.page) return "/sharepoint/page/" + o.page;
   if (v === "sharepoint") return "/sharepoint" + (o.drive ? "/" + o.drive : "") + (o.drive && o.parent ? "/" + o.parent : "");
   if (v === "calendar") return "/mail/calendar";
   if (v === "contacts") return "/mail/contacts";
@@ -1693,6 +1703,7 @@ function render() {
   else if (view === "contacts") renderContacts();
   else if (view === "tasks") renderTasks();
   else if (view === "notes") renderNotes();
+  else if (view === "sharepoint" && sp.pageId) renderPage();
   else if (view === "sharepoint" && sp.listId) renderList();
   else if (view === "sharepoint" && sp.siteId) renderSite();
   else if (view === "files" || view === "sharepoint") renderFiles();
@@ -4703,8 +4714,9 @@ async function loadSites(force) {
   renderRail();
   return sp.sites;
 }
-function openSite(id) { sp.siteId = id; sp.listId = null; history.pushState({}, "", appPath("sharepoint", { site: id })); renderSite(); }
-function openList(id) { sp.listId = id; history.pushState({}, "", appPath("sharepoint", { list: id })); renderList(); }
+function openPage(id) { sp.pageId = id; sp.listId = null; history.pushState({}, "", appPath("sharepoint", { page: id })); renderPage(); }
+function openSite(id) { sp.siteId = id; sp.listId = null; sp.pageId = null; history.pushState({}, "", appPath("sharepoint", { site: id })); renderSite(); }
+function openList(id) { sp.pageId = null; sp.listId = id; history.pushState({}, "", appPath("sharepoint", { list: id })); renderList(); }
 const roleLabel = (r) => t(r === "owner" ? "roleOwner" : r === "editor" ? "roleEditor" : "roleViewer");
 async function renderSite() {
   loadSites();
@@ -4721,6 +4733,15 @@ async function renderSite() {
         <button class="btn" id="siteMembers">${icon("contacts")}<span>${esc(t("members"))} (${d.members.length})</span></button>
         ${own ? `<button class="btn" id="siteEdit">${icon("settings")}<span>${esc(t("settings"))}</span></button>` : ""}
       </div></div>
+    ${(() => {
+      const news = d.pages.filter((x) => x.news).sort((a, b) => b.created - a.created).slice(0, 6);
+      const pages = d.pages.filter((x) => !x.news);
+      const canWrite = d.role !== "viewer";
+      return `<section><div class="sechead"><h2>${esc(t("siteNews"))}</h2>${canWrite ? `<button class="btn" id="siteNewNews">${icon("plus")}<span>${esc(t("newNews"))}</span></button>` : ""}</div>
+        ${news.length ? `<div class="newsgrid">${news.map((n) => `<article class="newscard" data-page="${n.id}"><h3>${esc(n.title)}</h3><p>${esc(n.excerpt)}</p><div class="scs">${esc(n.createdBy)} · ${esc(fmtShort(n.created))}</div></article>`).join("")}</div>` : `<div class="empty" style="padding:12px 0">${esc(t("noNewsYet"))}</div>`}</section>
+        <section><div class="sechead"><h2>${esc(t("sitePages"))}</h2>${canWrite ? `<button class="btn" id="siteNewPage">${icon("plus")}<span>${esc(t("newPage"))}</span></button>` : ""}</div>
+        <div class="sitecards">${pages.length ? pages.map((x) => card("doc", x.title, `${x.updatedBy} · ${fmtShort(x.updated)}`, `data-page="${x.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noPagesYet"))}</div>`}</div></section>`;
+    })()}
     <section><div class="sechead"><h2>${esc(t("libraries"))}</h2>${own ? `<button class="btn" id="siteNewLib">${icon("plus")}<span>${esc(t("newLibrary"))}</span></button><button class="btn" id="siteAddLib">${esc(t("addExistingLibrary"))}</button>` : ""}</div>
       <div class="sitecards">${d.libraries.length ? d.libraries.map((l) => card("share", l.name, roleLabel(l.role), `data-lib="${l.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noLibrariesYet"))}</div>`}</div></section>
     <section><div class="sechead"><h2>${esc(t("lists"))}</h2>${own ? `<button class="btn" id="siteNewList">${icon("plus")}<span>${esc(t("newList"))}</span></button>` : ""}</div>
@@ -4728,6 +4749,9 @@ async function renderSite() {
   </div>`;
   $("#view").querySelectorAll("[data-lib]").forEach((c) => c.onclick = () => { sp.siteId = null; fs.driveId = +c.dataset.lib; fs.parent = null; fs.fromSite = d.site.id; history.pushState({}, "", appPath("sharepoint", { drive: fs.driveId })); renderFiles(); });
   $("#view").querySelectorAll("[data-list]").forEach((c) => c.onclick = () => openList(+c.dataset.list));
+  $("#view").querySelectorAll("[data-page]").forEach((c) => c.onclick = () => openPage(+c.dataset.page));
+  const nn = $("#siteNewNews"); if (nn) nn.onclick = () => editPage({ siteId: d.site.id, news: true, title: "", body: "" });
+  const np = $("#siteNewPage"); if (np) np.onclick = () => editPage({ siteId: d.site.id, news: false, title: "", body: "" });
   $("#siteMembers").onclick = () => siteMembers(d);
   if (own) {
     $("#siteEdit").onclick = () => editSite(d.site);
@@ -4774,6 +4798,48 @@ function siteMembers(d) {
   };
   panel(t("members"), "", "");
   draw(d.members);
+}
+async function renderPage() {
+  let d;
+  try { d = await api("GET", "/site/page?id=" + sp.pageId); } catch (e) { sp.pageId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  const P = d.page; sp.siteId = P.siteId;
+  loadSites();
+  const site = (sp.sites || []).find((x) => x.id === P.siteId);
+  let html = ""; try { html = (await capi("POST", "/render", { text: P.body })).html || ""; } catch (e) { html = `<pre>${esc(P.body)}</pre>`; }
+  $("#view").innerHTML = `<div class="sitepage"><div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap">
+      <button class="btn" id="pgBack">← ${esc(site ? site.name : t("sites"))}</button><span style="flex:1"></span>
+      ${d.canEdit ? `<button class="btn" id="pgEdit">${icon("note")}<span>${esc(t("editPage"))}</span></button><button class="btn" id="pgDel">${icon("trash")}<span>${esc(t("delete"))}</span></button>` : ""}</div>
+    <article class="pagebody glass">${P.news ? `<div class="newsbadge">${esc(t("siteNews"))}</div>` : ""}<h1>${esc(P.title)}</h1>
+      <div class="scs" style="margin-bottom:16px">${esc(t("pageMeta").replace("{c}", P.createdBy).replace("{cd}", fmtDate(P.created)).replace("{u}", P.updatedBy).replace("{ud}", fmtDate(P.updated)))}</div>
+      <div class="md">${html}</div></article></div>`;
+  $("#pgBack").onclick = () => openSite(P.siteId);
+  if (d.canEdit) {
+    $("#pgEdit").onclick = () => editPage(P);
+    $("#pgDel").onclick = guard(async () => { if (!confirm(t("deletePageConfirm").replace("{n}", P.title))) return; await api("POST", "/site/page/delete", { id: P.id }); openSite(P.siteId); });
+  }
+  renderRail();
+}
+// Write a page: Markdown with a live preview and pictures.
+function editPage(P) {
+  $("#view").innerHTML = `<div class="sitepage" style="display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span class="field" style="flex:1;min-width:220px;margin:0"><input id="peTitle" placeholder="${esc(t("pageTitle"))}" value="${esc(P.title)}" style="font-size:17px;font-weight:600;height:38px"></span>
+      <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="peNews" ${P.news ? "checked" : ""}> ${esc(t("showAsNews"))}</label>
+      <button class="btn" id="peImg">${icon("image")}<span>${esc(t("addPicture"))}</span></button>
+      <button class="btn" id="peCancel">${esc(t("cancel"))}</button><button class="btn primary" id="peSave">${esc(t("save"))}</button></div>
+    <div class="pageedit"><textarea id="peBody" placeholder="${esc(t("pageBodyHint"))}">${esc(P.body)}</textarea><div class="docprev md" id="pePrev"></div></div></div>`;
+  const ta = $("#peBody"), prev = $("#pePrev");
+  const render = async () => { try { prev.innerHTML = (await capi("POST", "/render", { text: ta.value })).html || ""; } catch (e) {} };
+  let timer; ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, 300); }); render();
+  const insert = (md) => { const p = ta.selectionStart || ta.value.length; ta.value = ta.value.slice(0, p) + (p && ta.value[p - 1] !== "\n" ? "\n" : "") + md + "\n" + ta.value.slice(p); render(); };
+  const add = wireImages(ta, insert);
+  $("#peImg").onclick = () => pickImage(add);
+  $("#peCancel").onclick = () => P.id ? openPage(P.id) : openSite(P.siteId);
+  $("#peSave").onclick = guard(async () => {
+    const r = await api("POST", "/site/page", { site: P.siteId, id: P.id, title: $("#peTitle").value, body: ta.value, news: $("#peNews").checked });
+    openPage(r.id);
+  });
+  setTimeout(() => (P.title ? ta : $("#peTitle")).focus(), 0);
 }
 const LIST_KINDS = ["text", "note", "number", "date", "choice", "person", "yesno"];
 function editList(list) {

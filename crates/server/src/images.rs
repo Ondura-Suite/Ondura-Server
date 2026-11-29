@@ -76,7 +76,8 @@ impl Store {
                      OR EXISTS (SELECT 1 FROM collab_docs WHERE content LIKE ?1) \
                      OR EXISTS (SELECT 1 FROM collab_ops WHERE op LIKE ?1) \
                      OR EXISTS (SELECT 1 FROM mail_signatures WHERE html LIKE ?1) \
-                     OR EXISTS (SELECT 1 FROM scheduled_mail WHERE body LIKE ?1)",
+                     OR EXISTS (SELECT 1 FROM scheduled_mail WHERE body LIKE ?1) \
+                     OR EXISTS (SELECT 1 FROM site_pages WHERE body LIKE ?1)",
                     [&pattern],
                     |_| Ok(()),
                 )
