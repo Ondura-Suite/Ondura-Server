@@ -35,6 +35,7 @@ pub mod images;
 pub mod mime;
 pub mod plans;
 pub mod qr;
+pub mod retention;
 pub mod rooms;
 pub mod model;
 pub mod netlimit;
@@ -673,6 +674,21 @@ async fn serve(cfg: Config) -> Result<()> {
                     Ok(n) if n > 0 => tracing::info!(removed = n, "unused pictures removed"),
                     Err(e) => tracing::warn!("picture clean-up failed: {e:#}"),
                     _ => {}
+                }
+            }
+            // Once a day: mail retention.
+            if rounds % 288 == 3 {
+                let policy = feeds.retention();
+                if !policy.is_off() {
+                    let store = feeds.store.clone();
+                    match tokio::task::spawn_blocking(move || store.apply_retention(&policy, store::now())).await {
+                        Ok(Ok(n)) if n > 0 => {
+                            tracing::info!(removed = n, "messages removed by the retention policy");
+                            feeds.store.audit("system", "retention.purge", &n.to_string());
+                        }
+                        Ok(Err(e)) => tracing::warn!("retention failed: {e:#}"),
+                        _ => {}
+                    }
                 }
             }
             webmail::calendar_api::refresh_subscriptions(&feeds).await;

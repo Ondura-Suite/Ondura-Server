@@ -776,8 +776,18 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 activesync_require_password: Option<bool>,
                 collab_enabled: Option<bool>,
                 audit_retention_days: Option<u32>,
+                retention: Option<crate::retention::Retention>,
             }
             let p: Patch = parse(body)?;
+            if let Some(r) = &p.retention {
+                if [r.deleted_days, r.junk_days, r.mail_days].iter().any(|d| *d > 36_500) {
+                    return Err(bad("Keep mail for at most 36500 days."));
+                }
+                // A short limit for all mail is almost always a typo.
+                if r.mail_days > 0 && r.mail_days < 30 {
+                    return Err(bad("Mail in all folders is kept at least 30 days."));
+                }
+            }
             if p.audit_retention_days.is_some_and(|d| d > 3650) {
                 return Err(bad("Keep audit entries for at most 3650 days."));
             }
@@ -786,6 +796,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 activesync_require_password: p.activesync_require_password,
                 collab_enabled: p.collab_enabled,
                 audit_retention_days: p.audit_retention_days,
+                retention: p.retention,
             };
             audit("settings.change", &String::from_utf8_lossy(body));
             app.update_settings(&patch).map_err(internal)?;

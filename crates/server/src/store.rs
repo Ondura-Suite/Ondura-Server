@@ -703,6 +703,10 @@ CREATE TABLE IF NOT EXISTS caldav_site_events (
     uid TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS caldav_site_events_name ON caldav_site_events (site_id, name);
+CREATE TABLE IF NOT EXISTS retention_seen (
+    item_id INTEGER PRIMARY KEY,
+    seen INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -3029,6 +3033,10 @@ fn postgres_backend_smoke() {
     assert_eq!(s.caldav_event_by_name(5, "b.ics").unwrap(), Some(777));
     assert_eq!(s.caldav_event_by_uid(5, "uid-b").unwrap(), Some(777));
     s.delete_caldav_name(777).unwrap();
+    let r = crate::retention::Retention { deleted_days: 1, junk_days: 1, mail_days: 36_500 };
+    s.apply_retention(&r, crate::store::now()).unwrap();
+    s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap();
+    assert_eq!(s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap(), 0);
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

@@ -349,6 +349,19 @@ stored in the database and override the configuration file. The page also shows
 the infrastructure settings (hostname, backend, ports, limits) read-only — those
 are changed in `config.toml` with a restart.
 
+**Mail retention** on the same page sets how many days the server keeps mail
+before it removes it for good (0 = forever, the default): in *Deleted Items*
+and *Junk Email*, counted from the day a message lands there (a daily run
+notes that day; a message taken out in time stays), and in all other mail
+folders (inbox, sent, archive, own folders; not drafts or the outbox),
+counted from the date received — at least 30 days, and the page asks for
+confirmation. The run happens once a day for every mailbox, removes at most
+20,000 messages per folder kind and run, and is recorded in the audit log as
+`retention.purge` with the number removed. Calendar, contacts, tasks and
+notes are never touched. Mail apps see the removals like any other deletion.
+`PATCH /admin/api/settings` takes `{ "retention": { "deletedDays",
+"junkDays", "mailDays" } }`.
+
 Each mailbox can have an **avatar** (profile picture), set in the Admin Center on
 the mailbox's General tab, or by the user through the Ondura client / webmail.
 Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
