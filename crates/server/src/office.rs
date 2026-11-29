@@ -1,4 +1,5 @@
-//! Files opened in the browser for editing (spreadsheets for now).
+//! Files opened in the browser for editing: spreadsheets (xlsx, csv) and
+//! Word documents (docx).
 //!
 //! While a file is open, its content lives in a collaborative document (the
 //! text form of `sheetfile`), so several people edit it at once through the
@@ -38,6 +39,7 @@ pub fn format_of(name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
     match ext.as_str() {
         "xlsx" => Some("xlsx"),
+        "docx" => Some("docx"),
         "csv" => Some("csv"),
         _ => None,
     }
@@ -121,6 +123,7 @@ mod tests {
         let item = s.create_drive_file(drive, None, "Budget.xlsx", 10, "application/octet-stream", user.id).unwrap();
         assert_eq!(format_of("Budget.XLSX"), Some("xlsx"));
         assert_eq!(format_of("a.ods"), None);
+        assert_eq!(format_of("Brief.docx"), Some("docx"));
         let doc = s.start_office_session(item, user.id, "Budget.xlsx", "S\t1\tTabelle1\n", "10-0").unwrap();
         assert_eq!(s.office_item_for_doc(doc).unwrap(), Some(item));
         assert_eq!(s.doc(doc).unwrap().unwrap().content, "S\t1\tTabelle1\n");

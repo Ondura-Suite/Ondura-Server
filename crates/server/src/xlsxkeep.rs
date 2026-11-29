@@ -277,34 +277,34 @@ fn rewrite_formula(f: &str, own: Option<&str>, names: &Names) -> String {
 
 // ------------------------------------------------------------ XML editing
 
-fn local(name: &[u8]) -> String {
+pub(crate) fn local(name: &[u8]) -> String {
     let s = String::from_utf8_lossy(name);
     s.rsplit_once(':').map(|(_, l)| l.to_string()).unwrap_or_else(|| s.into_owned())
 }
 
 /// The prefix of a qualified name, with its colon ("" when none).
-fn prefix_of(name: &[u8]) -> String {
+pub(crate) fn prefix_of(name: &[u8]) -> String {
     let s = String::from_utf8_lossy(name);
     s.rsplit_once(':').map(|(p, _)| format!("{p}:")).unwrap_or_default()
 }
 
 /// Attributes of a tag as written (values still escaped).
-fn raw_attrs(e: &BytesStart) -> Vec<(String, String)> {
+pub(crate) fn raw_attrs(e: &BytesStart) -> Vec<(String, String)> {
     e.attributes().flatten().map(|a| (a.key.as_ref().to_string(), a.value.to_string())).collect()
 }
 
-fn get_attr<'a>(attrs: &'a [(String, String)], local_name: &str) -> Option<&'a str> {
+pub(crate) fn get_attr<'a>(attrs: &'a [(String, String)], local_name: &str) -> Option<&'a str> {
     attrs.iter().find(|(k, _)| k.rsplit(':').next() == Some(local_name)).map(|(_, v)| v.as_str())
 }
 
-fn set_attr(attrs: &mut Vec<(String, String)>, key: &str, value: &str) {
+pub(crate) fn set_attr(attrs: &mut Vec<(String, String)>, key: &str, value: &str) {
     match attrs.iter_mut().find(|(k, _)| k == key) {
         Some(a) => a.1 = value.to_string(),
         None => attrs.push((key.to_string(), value.to_string())),
     }
 }
 
-fn tag(name: &str, attrs: &[(String, String)], empty: bool) -> String {
+pub(crate) fn tag(name: &str, attrs: &[(String, String)], empty: bool) -> String {
     let mut s = format!("<{name}");
     for (k, v) in attrs {
         s.push_str(&format!(" {k}=\"{v}\""));
@@ -313,7 +313,7 @@ fn tag(name: &str, attrs: &[(String, String)], empty: bool) -> String {
     s
 }
 
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('&') {
@@ -344,20 +344,20 @@ fn unescape(s: &str) -> String {
 }
 
 /// One parsed event with its place in the source.
-struct Ev {
-    start: usize,
-    end: usize,
-    kind: EvKind,
+pub(crate) struct Ev {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) kind: EvKind,
 }
 
-enum EvKind {
+pub(crate) enum EvKind {
     Open { name: String, attrs: Vec<(String, String)> },
     Empty { name: String, attrs: Vec<(String, String)> },
     Close { name: String },
     Other,
 }
 
-fn events(xml: &str) -> Result<Vec<Ev>> {
+pub(crate) fn events(xml: &str) -> Result<Vec<Ev>> {
     let mut r = Reader::from_str(xml);
     let mut out = Vec::new();
     let mut pos = 0usize;
@@ -378,7 +378,7 @@ fn events(xml: &str) -> Result<Vec<Ev>> {
 }
 
 /// Index of the event closing the element opened at `i`.
-fn close_of(evs: &[Ev], i: usize) -> usize {
+pub(crate) fn close_of(evs: &[Ev], i: usize) -> usize {
     let mut depth = 0i32;
     for (k, e) in evs.iter().enumerate().skip(i) {
         match e.kind {
@@ -813,7 +813,7 @@ fn edit_font(font: &str, want: &Style, have: &Style) -> String {
 // ------------------------------------------------------------ sheets
 
 /// Attributes as written: (name, escaped value).
-type Attrs = Vec<(String, String)>;
+pub(crate) type Attrs = Vec<(String, String)>;
 /// Columns first..=last with their attributes.
 type ColRange = (u32, u32, Attrs);
 /// A sheet of the original workbook: name, its `sheet` attributes, its part.
@@ -1244,7 +1244,7 @@ fn table_names(xml: &str, sheet: &crate::sheetfile::Sheet) -> Result<String> {
 // ------------------------------------------------------------ the package
 
 /// Relationships of a part: id → (type, target).
-fn rels_of(xml: &str) -> Vec<(String, String, String)> {
+pub(crate) fn rels_of(xml: &str) -> Vec<(String, String, String)> {
     let Ok(evs) = events(xml) else { return Vec::new() };
     evs.iter()
         .filter_map(|e| match &e.kind {
@@ -1258,7 +1258,7 @@ fn rels_of(xml: &str) -> Vec<(String, String, String)> {
         .collect()
 }
 
-fn rels_path(part: &str) -> String {
+pub(crate) fn rels_path(part: &str) -> String {
     match part.rsplit_once('/') {
         Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
         None => format!("_rels/{part}.rels"),

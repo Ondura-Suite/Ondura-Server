@@ -26,6 +26,7 @@ pub mod directory;
 pub mod digest;
 pub mod dlp;
 pub mod dns;
+pub mod docxfile;
 pub mod eas;
 pub mod fetch;
 pub mod focused;
