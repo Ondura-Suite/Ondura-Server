@@ -1441,6 +1441,22 @@ fn sites_with_libraries_and_lists() {
     sa::save_item(&app, &bob, &body(serde_json::json!({ "list": list, "id": item, "title": "Frühjahr", "values": { "c1": "Läuft" } }))).unwrap();
     let l = sa::get_list(&app, &bob, &format!("id={list}")).unwrap();
     assert_eq!((l["items"][0]["values"]["c1"].as_str(), l["items"][0]["values"].get("c2")), (Some("Läuft"), None));
+    // History records who changed what; saving without a change adds nothing.
+    sa::save_item(&app, &bob, &body(serde_json::json!({ "list": list, "id": item, "title": "Frühjahr", "values": { "c1": "Läuft" } }))).unwrap();
+    let it = sa::get_item(&app, &eve, &format!("id={item}")).unwrap();
+    let h = it["history"].as_array().unwrap();
+    assert_eq!((h.len(), h[1]["created"].as_bool()), (2, Some(true)));
+    assert_eq!(h[0]["changes"], serde_json::json!([{ "field": "Status", "from": "Geplant", "to": "Läuft" }, { "field": "Budget", "from": 12000.0, "to": null }]));
+    // Comments: viewers may comment; earlier commenters are told; only the author or an owner deletes.
+    sa::add_comment(&app, &eve, &body(serde_json::json!({ "item": item, "body": "Wer bucht den Stand?" }))).unwrap();
+    let c = sa::add_comment(&app, &bob, &body(serde_json::json!({ "item": item, "body": "Mache ich." }))).unwrap();
+    let eve_comment = c["comments"][0]["id"].as_i64().unwrap();
+    assert_eq!(c["comments"].as_array().unwrap().len(), 2);
+    assert!(app.store.activities(eve.id, 10).unwrap().iter().any(|a| a.kind == "list_comment"));
+    assert!(sa::add_comment(&app, &eve, &body(serde_json::json!({ "item": item, "body": "  " }))).is_err());
+    assert!(sa::delete_comment(&app, &bob, &body(serde_json::json!({ "id": eve_comment }))).is_err());
+    sa::delete_comment(&app, &owner, &body(serde_json::json!({ "id": eve_comment }))).unwrap();
+    assert_eq!(sa::get_list(&app, &bob, &format!("id={list}")).unwrap()["items"][0]["comments"], 1);
     // Outsiders see nothing.
     let mallory = app.store.create_user("m@example.com", "M", "pw", "user").unwrap();
     assert!(sa::get(&app, &mallory, &format!("id={site}")).is_err());

@@ -273,6 +273,14 @@ create a site and becomes its owner.
   read them. The list view sorts by any column, searches all values and shows
   who changed an item when. At most 30 columns, 5000 items per list and 100
   lists per site.
+- **Comments and history**: every member, viewers included, can comment on an
+  item; when someone comments, the others who commented on that item before
+  get a notice that opens the item. Authors delete their own comments, owners
+  any. The *History* tab lists each change with who made it, when, and every
+  changed field with its old and new value; saving an item without a change
+  adds nothing. The list shows the number of comments next to an item's title.
+  At most 500 comments of 4000 characters per item; the newest 200 changes are
+  kept, plus the entry that records when the item was created.
 - **Pages and news** are written in Markdown with a live preview; pictures
   can be pasted, dropped or picked like in notes. A page marked as news shows
   as a card with a short plain-text excerpt in the *News* section of the
@@ -289,7 +297,9 @@ for an existing one), `POST /site/library/remove`, `POST /site/list` (`{ site,
 id?, name, columns: [{ id?, name, kind, choices, required }] }`), `POST
 /site/list/delete`, `GET /site/list?id=` (list and items), `POST
 /site/list/item` (`{ list, id?, title, values: { <column id>: value } }`),
-`POST /site/list/item/delete`, `GET /site/page?id=`, `POST /site/page`
+`POST /site/list/item/delete`, `GET /site/list/item?id=` (comments and
+history), `POST /site/list/item/comment` (`{ item, body }`), `POST
+/site/list/item/comment/delete`, `GET /site/page?id=`, `POST /site/page`
 (`{ site, id?, title, body, news }`), `POST /site/page/delete`.
 
 **Saved views** — in a library, *Save view…* keeps the current sorting (up or

@@ -281,6 +281,8 @@ fn notice_text(kind: &str, actor: &str, subject: &str, de: bool) -> String {
         ("doc_shared", true) => "{a} hat „{s}“ mit dir geteilt",
         ("folder_access", false) => "{a} gave you access to the folder “{s}”",
         ("folder_access", true) => "{a} hat dir Zugriff auf den Ordner „{s}“ gegeben",
+        ("list_comment", false) => "{a} commented on “{s}”",
+        ("list_comment", true) => "{a} hat „{s}“ kommentiert",
         ("site_member", false) => "{a} added you to the site “{s}”",
         ("site_member", true) => "{a} hat dich zur Website „{s}“ hinzugefügt",
         ("library_member", false) => "{a} added you to the library “{s}”",

@@ -2699,6 +2699,13 @@ fn postgres_backend_smoke() {
     assert_eq!(s.list_items(list).unwrap()[0].values["c1"], 5.0);
     assert_eq!(s.list_item_list(it).unwrap(), Some(list));
     assert_eq!(s.sites_for(u.id).unwrap().len(), 1);
+    let it = s.save_list_item(&s.site_list(list).unwrap().unwrap(), None, "Row", Default::default(), "PG").unwrap();
+    s.save_list_item(&s.site_list(list).unwrap().unwrap(), Some(it), "Row 2", Default::default(), "PG").unwrap();
+    assert_eq!(s.item_history(it).unwrap().len(), 2);
+    let c = s.add_item_comment(it, u.id, "PG", "Hi").unwrap();
+    assert_eq!(s.list_item(it).unwrap().unwrap().comments, 1);
+    assert_eq!(s.item_comment_owner(c).unwrap(), Some((it, u.id)));
+    s.delete_item_comment(c).unwrap();
     let page = s.save_site_page(site, None, "News", "Hello", true, "PG").unwrap();
     s.save_site_page(site, Some(page), "News 2", "Hello again", true, "PG").unwrap();
     assert_eq!(s.site_page(page).unwrap().unwrap().title, "News 2");
