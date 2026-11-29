@@ -295,7 +295,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
-    crlTitle: "Sperrlisten", crlLead: "Widerrufslisten (CRL), die in den Zertifikaten signierter Mails genannt werden. Der Server lädt sie, sobald eine Mail sie braucht, und hält sie aktuell; ein widerrufenes Zertifikat gilt nicht mehr als geprüft. Nur http(s)-Adressen aus dem Internet.", crlIssuer: "Aussteller", crlEntries: "Einträge", crlFetched: "Geladen", crlNext: "Nächste Liste", crlFailed: "Fehler beim Laden", crlNone: "Noch keine Sperrlisten geladen.",
+    crlTitle: "Sperrlisten", crlLead: "Widerrufslisten (CRL), die in den Zertifikaten signierter Mails genannt werden. Der Server lädt sie, sobald eine Mail sie braucht, und hält sie aktuell; ein widerrufenes Zertifikat gilt nicht mehr als geprüft. Nur http(s)-Adressen aus dem Internet.", crlIssuer: "Aussteller", crlEntries: "Einträge", crlFetched: "Geladen", crlNext: "Nächste Liste", crlFailed: "Fehler beim Laden", crlNone: "Noch keine Sperrlisten geladen.", ocspTitle: "OCSP-Abfragen", ocspLead: "Für Zertifikate, die keine Sperrliste, aber einen OCSP-Responder nennen, fragt der Server den Status dort ab (wie bei Sperrlisten, sobald eine Mail ihn braucht). Es zählen nur Antworten, die der Aussteller oder ein von ihm beauftragter Responder signiert hat.", ocspCert: "Zertifikat", ocspNext: "Antwort gilt bis", ocsp_good: "gültig", ocsp_revoked: "widerrufen", ocsp_unknown: "unbekannt", ocspNone: "Noch keine OCSP-Abfragen.",
     sharedSmimeLead: "Das eigene Zertifikat des geteilten Postfachs: Wer Vollzugriff hat, liest damit seine verschlüsselten Mails in der Web-App; wer als dieses Postfach sendet, signiert und verschlüsselt damit.", sharedSmimeNone: "Noch kein Zertifikat.", sharedSmimePw: "Passwort der .p12-Datei", sharedSmimeAdd: "Zertifikat hinzufügen",
     smimeTrust: "S/MIME-Vertrauen", smimeTrustLead: "Stamm- und Zwischenzertifikate, denen der Server bei S/MIME-Signaturen vertraut. Eine signierte Mail gilt in der Web-App als geprüft, wenn das Zertifikat des Absenders zu einem dieser Zertifikate führt, für E-Mail gedacht und gültig ist. Ohne Einträge wird keine Kette geprüft.", smimeRootAdd: "Zertifikat hinzufügen", smimeRootSubject: "Zertifikat", smimeRootIssuer: "Ausgestellt von", smimeRootValid: "Gültig bis", smimeRootSelf: "selbst ausgestellt (Stammzertifikat)", smimeRootNotCa: "kein CA-Zertifikat", smimeRootNone: "Noch keine vertrauenswürdigen Zertifikate. Füge die Stammzertifikate deiner Zertifizierungsstellen hinzu (PEM oder DER, auch mehrere in einer Datei).", smimeRootAdded: "{n} Zertifikat(e) hinzugefügt", expired: "abgelaufen",
     approvers: "Buchungsdelegierte", approversPh: "leer = sofort buchen, z. B. empfang@firma.de", 
@@ -423,7 +423,7 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
-    crlTitle: "Revocation lists", crlLead: "Certificate revocation lists (CRLs) named in the certificates of signed mail. The server fetches them when a message needs them and keeps them up to date; a revoked certificate no longer counts as verified. Only http(s) addresses on the internet.", crlIssuer: "Issuer", crlEntries: "Entries", crlFetched: "Fetched", crlNext: "Next list", crlFailed: "fetch failed", crlNone: "No revocation lists fetched yet.",
+    crlTitle: "Revocation lists", crlLead: "Certificate revocation lists (CRLs) named in the certificates of signed mail. The server fetches them when a message needs them and keeps them up to date; a revoked certificate no longer counts as verified. Only http(s) addresses on the internet.", crlIssuer: "Issuer", crlEntries: "Entries", crlFetched: "Fetched", crlNext: "Next list", crlFailed: "fetch failed", crlNone: "No revocation lists fetched yet.", ocspTitle: "OCSP checks", ocspLead: "For certificates that name no revocation list but an OCSP responder, the server asks the responder for their status (like lists, as soon as a message needs it). Only answers signed by the issuer or a responder it authorised count.", ocspCert: "Certificate", ocspNext: "Answer valid until", ocsp_good: "good", ocsp_revoked: "revoked", ocsp_unknown: "unknown", ocspNone: "No OCSP checks yet.",
     sharedSmimeLead: "The shared mailbox's own certificate: people with full access read its encrypted mail with it in the web app; people who send as this mailbox sign and encrypt with it.", sharedSmimeNone: "No certificate yet.", sharedSmimePw: "Password of the .p12 file", sharedSmimeAdd: "Add certificate",
     smimeTrust: "S/MIME trust", smimeTrustLead: "Root and intermediate certificates the server trusts for S/MIME signatures. A signed message counts as verified in the web app when the sender\u2019s certificate leads to one of these, is meant for e-mail and is valid. Without entries no chain is checked.", smimeRootAdd: "Add certificate", smimeRootSubject: "Certificate", smimeRootIssuer: "Issued by", smimeRootValid: "Valid until", smimeRootSelf: "self-signed (root)", smimeRootNotCa: "not a CA certificate", smimeRootNone: "No trusted certificates yet. Add the root certificates of your certificate authorities (PEM or DER, several in one file are fine).", smimeRootAdded: "{n} certificate(s) added", expired: "expired",
     approvers: "Booking delegates", approversPh: "empty = book at once, e.g. reception@company.com", 
@@ -1037,6 +1037,7 @@ function ruleSummary(r) {
 async function pageSmime() {
   const list = await api("GET", "/smime-roots");
   let crls = []; try { crls = await api("GET", "/smime-crls"); } catch (e) {}
+  let ocsp = []; try { ocsp = await api("GET", "/smime-ocsp"); } catch (e) {}
   const now = Date.now() / 1000;
   main().innerHTML = heading(t("smimeTrust"), t("smimeTrustLead")) +
     '<div class="toolbar"><button class="btn primary" id="rootAdd">' + icon("plus") + esc(t("smimeRootAdd")) + '</button><input type="file" id="rootFile" accept=".pem,.crt,.cer,.der" hidden></div>' +
@@ -1052,7 +1053,14 @@ async function pageSmime() {
       '<td class="hide-sm">' + (c.fetched ? c.entries : "–") + "</td>" +
       "<td>" + (c.fetched ? esc(fmtTime(c.fetched)) : "–") + (c.error ? ' <span class="badge bad" title="' + esc(c.error) + '">' + esc(t("crlFailed")) + "</span>" : "") + "</td>" +
       '<td class="hide-sm">' + (c.fetched ? (c.nextUpdate < now ? '<span class="badge bad">' + esc(t("expired")) + "</span>" : esc(fmtTime(c.nextUpdate))) : "–") + "</td></tr>").join("")
-      : '<tr><td colspan="4" class="empty">' + esc(t("crlNone")) + "</td></tr>") + "</tbody></table></div>";
+      : '<tr><td colspan="4" class="empty">' + esc(t("crlNone")) + "</td></tr>") + "</tbody></table></div>" +
+    '<h2 style="font-size:16px;margin:22px 0 4px">' + esc(t("ocspTitle")) + '</h2><p class="muted" style="margin:0 0 10px;font-size:13px">' + esc(t("ocspLead")) + "</p>" +
+    '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("ocspCert")) + "</th><th>" + esc(t("status")) + "</th><th>" + esc(t("crlFetched")) + '</th><th class="hide-sm">' + esc(t("ocspNext")) + "</th></tr></thead><tbody>" +
+    (ocsp.length ? ocsp.map((c) => '<tr><td><div class="name">' + esc(c.subject || "–") + '</div><div class="sub" style="word-break:break-all">' + esc(c.responder) + "</div></td>" +
+      "<td>" + (c.status ? '<span class="badge' + (c.status === "revoked" ? " bad" : c.status === "good" ? " ok" : "") + '">' + esc(t("ocsp_" + c.status)) + "</span>" : "–") + "</td>" +
+      "<td>" + (c.fetched ? esc(fmtTime(c.fetched)) : "–") + (c.error ? ' <span class="badge bad" title="' + esc(c.error) + '">' + esc(t("crlFailed")) + "</span>" : "") + "</td>" +
+      '<td class="hide-sm">' + (c.fetched ? (c.nextUpdate < now ? '<span class="badge bad">' + esc(t("expired")) + "</span>" : esc(fmtTime(c.nextUpdate))) : "–") + "</td></tr>").join("")
+      : '<tr><td colspan="4" class="empty">' + esc(t("ocspNone")) + "</td></tr>") + "</tbody></table></div>";
   $("#rootAdd").onclick = () => $("#rootFile").click();
   $("#rootFile").onchange = guard(async () => {
     const f = $("#rootFile").files[0]; if (!f) return;

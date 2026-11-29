@@ -37,6 +37,10 @@ pub struct Cert {
     pub eku: Option<Vec<String>>,
     /// http(s) addresses of the issuer's revocation list.
     pub crl_urls: Vec<String>,
+    /// http(s) addresses of OCSP responders (authority information access).
+    pub ocsp_urls: Vec<String>,
+    /// The subjectPublicKey bits, as OCSP hashes them.
+    pub key_bits: Vec<u8>,
     tbs_raw: Vec<u8>,
     sig_alg: String,
     signature: Vec<u8>,
@@ -61,7 +65,7 @@ impl Cert {
         let key_bits = spki.child(1)?.bit_string()?;
         let key = match alg.child(0)?.oid()?.as_str() {
             oids::RSA => Key::Rsa(PublicKey::from_pkcs1(&key_bits)?),
-            oids::EC_PUBLIC_KEY => Key::Ec(alg.child(1).and_then(|p| p.oid()).unwrap_or_default(), key_bits),
+            oids::EC_PUBLIC_KEY => Key::Ec(alg.child(1).and_then(|p| p.oid()).unwrap_or_default(), key_bits.clone()),
             other => Key::Other(other.to_string()),
         };
         let mut emails: Vec<String> = name_values(subject, oids::EMAIL_ADDRESS);
@@ -69,6 +73,7 @@ impl Cert {
         let mut ca = None;
         let mut eku = None;
         let mut crl_urls = Vec::new();
+        let mut ocsp_urls = Vec::new();
         if let Some(ext) = tbs.find_context(3) {
             for e in &ext.child(0)?.children {
                 let id = e.child(0)?.oid()?;
@@ -107,6 +112,21 @@ impl Cert {
                             }
                         }
                     }
+                    oids::AUTHORITY_INFO_ACCESS => {
+                        // AccessDescription { accessMethod, [6] URI }
+                        if let Ok(list) = asn1::parse(&value) {
+                            for d in &list.children {
+                                let (Ok(m), Ok(loc)) = (d.child(0).and_then(|m| m.oid()), d.child(1)) else { continue };
+                                if m == oids::AD_OCSP && loc.context() == Some(6) {
+                                    let url = String::from_utf8_lossy(loc.content).into_owned();
+                                    let lower = url.to_ascii_lowercase();
+                                    if (lower.starts_with("http://") || lower.starts_with("https://")) && ocsp_urls.len() < 4 {
+                                        ocsp_urls.push(url);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     oids::EXT_KEY_USAGE => {
                         if let Ok(list) = asn1::parse(&value) {
                             eku = Some(list.children.iter().filter_map(|o| o.oid().ok()).collect());
@@ -135,6 +155,8 @@ impl Cert {
             ca,
             eku,
             crl_urls,
+            ocsp_urls,
+            key_bits,
             tbs_raw: tbs.raw.to_vec(),
             sig_alg,
             signature,

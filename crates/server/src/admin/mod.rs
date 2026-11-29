@@ -640,6 +640,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
         // ------------------------------------------------- S/MIME trust
         ("GET", ["smime-crls"]) => Ok(json!(store.smime_crl_list().map_err(internal)?)),
+        ("GET", ["smime-ocsp"]) => Ok(json!(store.smime_ocsp_list().map_err(internal)?)),
         ("GET", ["smime-roots"]) => Ok(json!(store.smime_roots().map_err(internal)?.into_iter().map(|(i, _)| i).collect::<Vec<_>>())),
         ("POST", ["smime-roots"]) => {
             #[derive(serde::Deserialize)]

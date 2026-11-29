@@ -671,6 +671,18 @@ CREATE TABLE IF NOT EXISTS site_templates (
     created_by INTEGER NOT NULL,
     created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS smime_ocsp (
+    url TEXT PRIMARY KEY,
+    subject TEXT NOT NULL,
+    data TEXT NOT NULL,
+    status TEXT NOT NULL,
+    this_update INTEGER NOT NULL,
+    next_update INTEGER NOT NULL,
+    fetched INTEGER NOT NULL,
+    tried INTEGER NOT NULL,
+    error TEXT NOT NULL,
+    used INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -2936,6 +2948,13 @@ fn postgres_backend_smoke() {
     let der = crate::smime::testdata::crl_good();
     s.save_smime_crl(&crl_url, &der, &crate::smime::crl::Crl::parse(&der).unwrap()).unwrap();
     assert_eq!(s.smime_crl(&crl_url), Some(der));
+    let ocsp_url = "http://ocsp.example.com/MEMw".to_string();
+    s.want_smime_ocsp(&[(ocsp_url.clone(), "PG".into())]).unwrap();
+    s.want_smime_ocsp(&[(ocsp_url.clone(), "PG".into())]).unwrap();
+    assert_eq!(s.smime_ocsp_due(crate::store::now()).unwrap(), vec![ocsp_url.clone()]);
+    s.save_smime_ocsp(&ocsp_url, b"der", "good", 1000, None).unwrap();
+    assert_eq!(s.smime_ocsp(&ocsp_url), Some(b"der".to_vec()));
+    assert_eq!(s.smime_ocsp_list().unwrap()[0].next_update, 1000 + 86_400);
     assert!(s.smime_crls_due(now()).unwrap().is_empty());
     s.smime_crl_failed(&crl_url, "timeout").unwrap();
     assert_eq!(s.smime_crl_list().unwrap()[0].entries, 1);

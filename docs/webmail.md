@@ -175,8 +175,15 @@ included); each can be downloaded as a `.cer` file to hand to others.
   issuer signed it and it is current. The details show *not revoked*,
   *revoked on …* (the message no longer counts as verified and the status
   line turns red), *not checked yet* (the list is still loading or out of
-  date) or that the certificate names no list. The Admin Center lists the
-  stored lists under *S/MIME trust*. OCSP is not used.
+  date) or that the certificate names neither a list nor a responder. A
+  certificate that names no list but an OCSP responder (authority
+  information access) is checked there instead: the server asks with an HTTP
+  GET request (SHA-1 certificate ID, no nonce, so answers can be cached),
+  fetched, refreshed and dropped like lists (answers without a next update
+  count for a day). An answer counts only when it is current and signed by
+  the issuer or by a responder certificate the issuer gave the OCSPSigning
+  purpose; *unknown* decides nothing. The Admin Center lists the stored
+  lists and OCSP answers under *S/MIME trust*.
 - **Keys** are stored sealed with the server key `<data_dir>/smime.key`
   (AES-256-GCM, bound to the account). Keys are only used in your own mailbox:
   people with full access to it see encrypted messages as closed.
