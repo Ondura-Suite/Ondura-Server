@@ -30,6 +30,9 @@ pub struct SettingsOverrides {
     /// Single sign-on for the web app.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oidc: Option<crate::oidc::OidcSettings>,
+    /// STUN/TURN servers for calls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ice: Option<crate::calls::IceSettings>,
 }
 
 /// Key under which the overrides are stored in `meta`.
@@ -48,6 +51,8 @@ pub struct App {
     pub dns: Option<mail_auth::MessageAuthenticator>,
     /// Wakes the outbound queue worker.
     pub queue_wake: Notify,
+    /// Running audio and video calls.
+    pub calls: crate::calls::Hub,
 }
 
 pub type Shared = Arc<App>;
@@ -93,6 +98,11 @@ impl App {
         self.overrides().oidc.unwrap_or_default()
     }
 
+    /// STUN/TURN servers for calls (none unless set).
+    pub fn ice(&self) -> crate::calls::IceSettings {
+        self.overrides().ice.unwrap_or_default()
+    }
+
     /// Load persisted overrides from the store into memory (called at startup).
     pub fn load_settings(&self) {
         if let Ok(Some(raw)) = self.store.get_meta(SETTINGS_KEY)
@@ -125,6 +135,9 @@ impl App {
             if patch.oidc.is_some() {
                 g.oidc = patch.oidc.clone();
             }
+            if patch.ice.is_some() {
+                g.ice = patch.ice.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -150,6 +163,8 @@ impl App {
                     "secretSet": !self.oidc().client_secret.is_empty(),
                     "redirectUri": crate::oidc::redirect_uri_for(&self.cfg.hostname),
                 },
+                // The TURN password never goes back out.
+                "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
             },
             "readonly": {
                 "hostname": self.cfg.hostname,
@@ -179,7 +194,7 @@ impl App {
     pub fn test_in(data_dir: std::path::PathBuf) -> (Shared, crate::store::User) {
         let (store, user) = crate::store::test_store();
         let cfg: Config = toml::from_str(&format!("hostname = \"mail.example.com\"\ndata_dir = {:?}\n", data_dir.to_string_lossy())).expect("config");
-        (Arc::new(App { cfg, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new() }), user)
+        (Arc::new(App { cfg, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default() }), user)
     }
 }
 

@@ -2171,3 +2171,51 @@ fn chat_files_and_mentions() {
     assert_eq!(chat::download(&app, &anna, &f.to_string()).status(), StatusCode::NOT_FOUND);
     assert!(!app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(g.to_string()).join(f.to_string()).exists());
 }
+
+#[tokio::test]
+async fn calls_in_conversations() {
+    use super::calls_api as calls;
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).unwrap()["id"].as_i64().unwrap();
+    // Outsiders can't call into a conversation.
+    assert!(calls::start(&app, &out, &body(serde_json::json!({ "chat": d }))).await.is_err());
+    let w0 = calls::wait(&app, &anna, "after=-1").await.unwrap()["seq"].as_i64().unwrap();
+    let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": d, "video": true }))).await.unwrap();
+    let id = c["call"]["id"].as_i64().unwrap();
+    assert_eq!(c["call"]["ringing"][0]["email"], "anna@example.com");
+    // It rings for Anna, with the caller's name; a new window sees it ringing too.
+    let w = calls::wait(&app, &anna, &format!("after={w0}")).await.unwrap();
+    assert_eq!((w["signals"][0]["kind"].as_str(), w["signals"][0]["name"].as_str()), (Some("ring"), Some("Niklas Linz")));
+    assert_eq!(calls::wait(&app, &anna, "after=-1").await.unwrap()["ringing"][0]["id"].as_i64(), Some(id));
+    assert!(calls::join(&app, &out, &body(serde_json::json!({ "call": id }))).is_err());
+    assert!(calls::active(&app, &out, &format!("chat={d}")).is_err());
+    let j = calls::join(&app, &anna, &body(serde_json::json!({ "call": id }))).unwrap();
+    assert_eq!(j["call"]["members"].as_array().unwrap().len(), 2);
+    // Connection messages pass between the two, not to others.
+    calls::signal(&app, &anna, &body(serde_json::json!({ "call": id, "to": user.id, "data": { "sdp": { "type": "offer", "sdp": "v=0" } } }))).unwrap();
+    assert!(calls::signal(&app, &out, &body(serde_json::json!({ "call": id, "to": user.id, "data": {} }))).is_err());
+    let w = calls::wait(&app, &user, "after=0").await.unwrap();
+    assert!(w["signals"].as_array().unwrap().iter().any(|s| s["kind"] == "signal" && s["data"]["sdp"]["type"] == "offer" && s["from"] == anna.id));
+    calls::leave(&app, &user, &body(serde_json::json!({ "call": id }))).unwrap();
+    assert_eq!(calls::leave(&app, &anna, &body(serde_json::json!({ "call": id }))).unwrap()["ended"], true);
+    assert!(calls::active(&app, &user, &format!("chat={d}")).unwrap()["call"].is_null());
+    // A call nobody answers is a missed call in the bell.
+    let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": d }))).await.unwrap();
+    calls::leave(&app, &user, &body(serde_json::json!({ "call": c["call"]["id"] }))).unwrap();
+    let bell = app.store.activities(anna.id, 5).unwrap();
+    assert_eq!((bell[0].kind.as_str(), bell[0].link.clone()), ("call_missed", format!("/chat/{d}")));
+    // Declining tells the caller and leaves no notice.
+    let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": d }))).await.unwrap();
+    let cid = c["call"]["id"].as_i64().unwrap();
+    calls::decline(&app, &anna, &body(serde_json::json!({ "call": cid }))).unwrap();
+    let w = calls::wait(&app, &user, "after=0").await.unwrap();
+    assert_eq!(w["signals"].as_array().unwrap().last().unwrap()["kind"], "declined");
+    calls::leave(&app, &user, &body(serde_json::json!({ "call": cid }))).unwrap();
+    assert_eq!(app.store.activities(anna.id, 5).unwrap().iter().filter(|a| a.kind == "call_missed").count(), 1);
+    // STUN/TURN servers from the settings.
+    app.update_settings(&crate::app::SettingsOverrides { ice: Some(crate::calls::IceSettings { urls: vec!["stun:stun.example.com:3478".into()], ..Default::default() }), ..Default::default() }).unwrap();
+    assert_eq!(calls::ice(&app).unwrap()["iceServers"][0]["urls"][0], "stun:stun.example.com:3478");
+}
