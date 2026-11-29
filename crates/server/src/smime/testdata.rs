@@ -324,3 +324,43 @@ fRMNRKWjIU33Ufrc/SUv5RNH1x7cBzw6cP8Xw1O/pA1A+d3n
 ------6F9582C55BC7D359E9E86AD371402840--
 
 "#;
+
+pub const ENC_GCM: &str = r#"MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIICEgYLKoZIhvcNAQkQARegggIBMIIB/QIBADGCAW0wggFpAgEAMFEwOTEUMBIG
+A1UEAwwLTmlrbGFzIExpbnoxITAfBgkqhkiG9w0BCQEWEm5pa2xhc0BleGFtcGxl
+LmNvbQIUHrD+voxJEpA6tb3OWxNJWHMoF2gwDQYJKoZIhvcNAQEBBQAEggEAP6Pc
+gdBCKFrQuFGdzPlRNciVDyRDhXXKhBj8vOldGQwXI4mmpuy3cTH6eT7o1AzkCPKC
+gsNrb6t/5jsXDOkJRuitMf4izqX6a5MvPeOlE08xwoZeEt7/Ld46DSp4NckyPWcP
+TFwakKTAR9wcYVUolBisbwqLsW4AzgX6wDeQQ38w73JWEJSA99m72U/2Szvd8TqF
+DCNeHvvEI8jGubv5jySFz2yMHdgVB5CVJBRPRJQk6oA6tlFw0hOUamnbKLPf179S
+zm6cKeEwH74QTh2d1h79+2Feu0wWX6bAo6nMxXUjzBXRqU0bTWrVPkJBY0WpIwhs
+KJaLt9Tl0FzKPfgrfjB1BgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDB57YL8q
+1pRsKpjkrgIBEIBI0SS47jD2xV+JkIRT9Y9dG1QkRg+D7rMTKtcRXcnnt67e/WWh
+1EbH+WHXfKnEcaR+hb0vJFftabX6SZd2yWPIPQpl0kaYowKXBBCqgcIX/F6oWOJF
+ceSgGYyw
+
+"#;
+
+pub const ENC_GCM128: &str = r#"MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIAGCyqGSIb3DQEJEAEXoIAwgAIBADGCAW0wggFpAgEAMFEwOTEUMBIGA1UEAwwL
+TmlrbGFzIExpbnoxITAfBgkqhkiG9w0BCQEWEm5pa2xhc0BleGFtcGxlLmNvbQIU
+HrD+voxJEpA6tb3OWxNJWHMoF2gwDQYJKoZIhvcNAQEBBQAEggEAJVUu3Nhfz2dv
+37OjD9HktAVeS55B9r9lQ9LNqyximP/QugJ3ABjIa4TQuAs06tpL2v6cIR93L2RT
+uNO9pWXVqd4PfzZEBOP+5HxLOHwa1DTCJukYAxdTlZmc/XPQVIDrkH0pVFIkq3/q
+/LpLnPIua1T+6Pk44msPQ2TZvQOs5/XiCQs3r736ygfHzYzSYlhZF1Wr9FnfXKf1
+Uj1cfaW4rdTG2EflK08g6FgPEzuI/cOoFKZxppLIbOfWDw9DR++PmzPGJBi0Gb3G
+L2JWENCo2LpzC1y3BJDKywe9Havc0kGhW3ZGTELEViV91M1cyOHj79KNlpUw196O
+yv5gb2YqijCABgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEGMBEEDHJCVZKQVB90con/
+AwIBEKCABEiF0CS84M4vEfhQdZLve4H+hi7JyF0tlKq82ncOkuLzuxEFBCg2oyre
+broVaWJVyM8Whmdv1NTidcehqqUC1Gmr0jXhnoHRnDgAAAAABBCroJ0XBeFOBzqW
+LGm7whagAAAAAAAA
+
+"#;

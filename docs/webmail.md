@@ -169,8 +169,12 @@ included); each can be downloaded as a `.cer` file to hand to others.
   people with full access to it see encrypted messages as closed.
 - Mail apps (Outlook, Thunderbird, phones) do S/MIME themselves; the server
   keeps their messages unchanged.
-- Not supported yet: elliptic-curve keys for encryption, AES-GCM
-  (`AuthEnvelopedData`) messages, and certificates of shared mailboxes.
+- Encrypted messages can use AES-CBC, 3DES or AES-GCM (`AuthEnvelopedData`,
+  as sent by newer Outlook versions); the tag is checked before anything is
+  shown. Signatures advertise AES-256-GCM first, so senders that support it
+  pick it. Sending encrypts with AES-256-CBC, which every client reads.
+- Not supported yet: elliptic-curve keys for encryption and certificates of
+  shared mailboxes.
 
 Endpoints: `GET /mail/api/smime`, `POST /mail/api/smime/import` (`{ "data":
 <base64 of the file>, "password" }`), `POST /mail/api/smime/delete`, `POST

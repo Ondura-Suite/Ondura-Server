@@ -14,7 +14,13 @@ pub fn sign(content: &[u8], signer: &Cert, chain: &[Cert], key: &PrivateKey, now
     let hash = ring::digest::digest(&ring::digest::SHA256, content);
     let attr = |oid: &str, value: Vec<u8>| asn1::seq(&[asn1::oid(oid), asn1::set_of(&[value])]);
     // What we can decrypt, strongest first (RFC 8551 SMIMECapabilities).
-    let caps = asn1::seq(&[asn1::alg(oids::AES256_CBC, None), asn1::alg(oids::AES128_CBC, None), asn1::alg(oids::DES_EDE3_CBC, None)]);
+    let caps = asn1::seq(&[
+        asn1::alg(oids::AES256_GCM, None),
+        asn1::alg(oids::AES256_CBC, None),
+        asn1::alg(oids::AES128_GCM, None),
+        asn1::alg(oids::AES128_CBC, None),
+        asn1::alg(oids::DES_EDE3_CBC, None),
+    ]);
     let attrs = vec![
         attr(oids::CONTENT_TYPE, asn1::oid(oids::DATA)),
         attr(oids::SIGNING_TIME, asn1::utc_time(now)),
@@ -158,23 +164,44 @@ pub fn content_type(p7: &[u8]) -> Option<String> {
 /// Decrypt EnvelopedData with one of the given keys.
 pub fn decrypt(p7: &[u8], keys: &[(Cert, PrivateKey)]) -> Result<Vec<u8>> {
     let ci = asn1::parse(p7)?;
-    match ci.child(0)?.oid()?.as_str() {
-        oids::ENVELOPED_DATA => {}
-        oids::AUTH_ENVELOPED_DATA => bail!("This message uses AES-GCM encryption, which isn't supported yet."),
+    let auth = match ci.child(0)?.oid()?.as_str() {
+        oids::ENVELOPED_DATA => false,
+        oids::AUTH_ENVELOPED_DATA => true,
         _ => bail!("not an encrypted message"),
-    }
+    };
     let ed = ci.child(1)?.child(0)?;
     // An optional [0] originatorInfo comes after the version.
     let rest: Vec<&Node> = ed.children.iter().skip(1).filter(|c| c.context() != Some(0)).collect();
     let (Some(infos), Some(eci)) = (rest.first(), rest.get(1)) else { bail!("malformed encrypted message") };
     let alg = eci.child(1)?;
-    let iv = alg.child(1).map(|n| n.bytes()).unwrap_or_default();
     let data = eci.find_context(0).ok_or_else(|| anyhow!("the encrypted content is missing"))?.bytes();
-    let (key_len, aes) = match alg.child(0)?.oid()?.as_str() {
-        oids::AES256_CBC => (32, true),
-        oids::AES192_CBC => (24, true),
-        oids::AES128_CBC => (16, true),
-        oids::DES_EDE3_CBC => (24, false),
+    // AuthEnvelopedData (RFC 5083): AES-GCM, authenticated attributes as
+    // additional data, and the tag in `mac`.
+    let gcm = if auth {
+        let params = alg.child(1)?;
+        let nonce = params.child(0)?.bytes();
+        let icv = params.child(1).and_then(|n| n.small_int()).unwrap_or(12);
+        let aad = ed.find_context(1).map(|a| {
+            let mut b = a.raw.to_vec();
+            b[0] = asn1::SET;
+            b
+        });
+        let mac = ed.children.iter().skip(3).find(|c| c.tag == asn1::OCTET_STRING).map(|n| n.bytes()).ok_or_else(|| anyhow!("the message's tag is missing"))?;
+        if icv != 16 || mac.len() != 16 || nonce.len() != 12 {
+            bail!("This message uses an AES-GCM variant that isn't supported (tag of {icv} bytes).");
+        }
+        Some((nonce, aad.unwrap_or_default(), mac))
+    } else {
+        None
+    };
+    let iv = if auth { Vec::new() } else { alg.child(1).map(|n| n.bytes()).unwrap_or_default() };
+    let (key_len, kind) = match alg.child(0)?.oid()?.as_str() {
+        oids::AES256_CBC if !auth => (32, 0),
+        oids::AES192_CBC if !auth => (24, 0),
+        oids::AES128_CBC if !auth => (16, 0),
+        oids::DES_EDE3_CBC if !auth => (24, 1),
+        oids::AES256_GCM if auth => (32, 2),
+        oids::AES128_GCM if auth => (16, 2),
         _ => bail!("This message uses a cipher that isn't supported."),
     };
     let mut addressed = false;
@@ -190,7 +217,13 @@ pub fn decrypt(p7: &[u8], keys: &[(Cert, PrivateKey)]) -> Result<Vec<u8>> {
             }
             addressed = true;
             let cek = k.decrypt_key(&ri.child(3)?.bytes(), key_len);
-            let cipher = if aes { Cipher::Aes(Aes::new(&cek)?) } else { Cipher::TripleDes(Box::new(TripleDes::new(&cek)?)) };
+            if let Some((nonce, aad, mac)) = &gcm {
+                if let Some(plain) = gcm_open(&cek, nonce, aad, &data, mac) {
+                    return Ok(plain);
+                }
+                continue;
+            }
+            let cipher = if kind == 0 { Cipher::Aes(Aes::new(&cek)?) } else { Cipher::TripleDes(Box::new(TripleDes::new(&cek)?)) };
             if let Ok(plain) = cipher.cbc_decrypt(&iv, &data) {
                 return Ok(plain);
             }
@@ -200,6 +233,17 @@ pub fn decrypt(p7: &[u8], keys: &[(Cert, PrivateKey)]) -> Result<Vec<u8>> {
         bail!("The message could not be decrypted.");
     }
     bail!("The message wasn't encrypted for any of your certificates.")
+}
+
+/// AES-GCM with a 16-byte tag; `None` when the key or data don't fit.
+fn gcm_open(key: &[u8], nonce: &[u8], aad: &[u8], data: &[u8], tag: &[u8]) -> Option<Vec<u8>> {
+    use ring::aead::{AES_128_GCM, AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+    let alg = if key.len() == 32 { &AES_256_GCM } else { &AES_128_GCM };
+    let key = LessSafeKey::new(UnboundKey::new(alg, key).ok()?);
+    let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
+    let mut buf = data.to_vec();
+    buf.extend_from_slice(tag);
+    key.open_in_place(nonce, Aad::from(aad), &mut buf).ok().map(|p| p.to_vec())
 }
 
 #[cfg(test)]
@@ -234,5 +278,19 @@ mod tests {
         assert_eq!(decrypt(&p7, &[(anna, anna_key)]).unwrap(), b"secret entity");
         let only_anna = encrypt(b"x", &[Cert::parse(&testdata::cert2_der()).unwrap()]).unwrap();
         assert!(decrypt(&only_anna, &[me()]).unwrap_err().to_string().contains("wasn't encrypted for"));
+    }
+
+    #[test]
+    fn gcm_messages_are_checked() {
+        use base64::Engine;
+        let body = testdata::ENC_GCM.split("\n\n").nth(1).unwrap().replace('\n', "");
+        let p7 = base64::engine::general_purpose::STANDARD.decode(body).unwrap();
+        assert_eq!(content_type(&p7).as_deref(), Some(oids::AUTH_ENVELOPED_DATA));
+        assert!(!decrypt(&p7, &[me()]).unwrap().is_empty());
+        // Any changed byte near the end (ciphertext or tag) fails the check.
+        let mut bad = p7.clone();
+        let n = bad.len() - 5;
+        bad[n] ^= 1;
+        assert!(decrypt(&bad, &[me()]).is_err());
     }
 }

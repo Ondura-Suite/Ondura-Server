@@ -53,6 +53,8 @@ pub mod oids {
     pub const AES128_CBC: &str = "2.16.840.1.101.3.4.1.2";
     pub const AES192_CBC: &str = "2.16.840.1.101.3.4.1.22";
     pub const AES256_CBC: &str = "2.16.840.1.101.3.4.1.42";
+    pub const AES128_GCM: &str = "2.16.840.1.101.3.4.1.6";
+    pub const AES256_GCM: &str = "2.16.840.1.101.3.4.1.46";
     pub const DES_EDE3_CBC: &str = "1.2.840.113549.3.7";
     pub const CONTENT_TYPE: &str = "1.2.840.113549.1.9.3";
     pub const MESSAGE_DIGEST: &str = "1.2.840.113549.1.9.4";
@@ -613,7 +615,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, roots: &[C
                         record(&mut status, &mut signer_cert, &v, from.as_deref(), roots);
                         v.content
                     }
-                    Some(oids::ENVELOPED_DATA) | Some(oids::AUTH_ENVELOPED_DATA) => {
+                    Some(oids::ENVELOPED_DATA | oids::AUTH_ENVELOPED_DATA) => {
                         status.encrypted = true;
                         let k = key_cache.get_or_insert_with(keys);
                         if k.is_empty() {
@@ -774,7 +776,7 @@ mod tests {
         let o = unwrap(&crlf(testdata::OPAQUE), &Vec::new, &[]);
         assert!(o.status.signed && o.status.valid, "{:?}", o.status.problem);
         assert!(crate::mime::bodies(&o.raw).0.unwrap().contains("geheim"));
-        for m in [testdata::ENC_AES, testdata::ENC_3DES] {
+        for m in [testdata::ENC_AES, testdata::ENC_3DES, testdata::ENC_GCM, testdata::ENC_GCM128] {
             let e = unwrap(&crlf(m), &keys, &[]);
             assert!(e.status.encrypted && e.status.problem.is_none(), "{:?}", e.status.problem);
             assert!(crate::mime::bodies(&e.raw).0.unwrap().contains("geheim"));
