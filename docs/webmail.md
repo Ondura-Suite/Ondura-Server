@@ -304,7 +304,11 @@ version of the meeting has arrived it points to that one instead. ⋯ → *Propo
 sends the organizer another start and end with a comment (iTIP `COUNTER`);
 the meeting stays at its time in your calendar and you count as tentative.
 The organizer sees the proposal next to the current time and can *Move the
-meeting to this time*: everyone gets the update and is asked again. A
+meeting to this time*: everyone gets the update and is asked again. Or
+*Decline* (with a comment) keeps the meeting's time and sends the proposer
+an iTIP `DECLINECOUNTER`; their bar says the proposal was turned down and
+shows the time that stays. The proposal message remembers how it was
+answered. A
 cancellation offers *Remove from calendar*; an answer to your own meeting
 says who answered how. In a mailbox opened with full access the bar only
 shows the meeting; its owner answers. Endpoints: `POST
@@ -312,10 +316,13 @@ shows the meeting; its owner answers. Endpoints: `POST
 "declined", "comment"?, "send"? }`), `POST /mail/api/message/meeting/remove`
 (`{ "id" }`), `POST /mail/api/message/meeting/propose` (`{ "id", "start",
 "end", "comment"? }`), `POST /mail/api/message/meeting/accept-proposal`
-(`{ "id" }` of the proposal); `GET /mail/api/message/<id>` carries `meeting`
+(`{ "id" }` of the proposal), `POST
+/mail/api/message/meeting/decline-proposal` (`{ "id", "comment"? }` of the
+proposal); `GET /mail/api/message/<id>` carries `meeting`
 (`method`, `subject`, `location`, `start`, `end`, `allDay`, `recurring`,
 `organizer`, `eventId`, `response`, `cancelled`, `outdated`, `answer`, and
-for proposals `current` and `comment`).
+for proposals `current`, `comment` and `proposalAnswer`: `accepted`,
+`declined` or null; a `DECLINECOUNTER` carries the organizer's `comment`).
 
 **Rooms** — room accounts (`--kind room`) show up in the event editor's
 **Room** list, each with its building, floor and seats and marked free or

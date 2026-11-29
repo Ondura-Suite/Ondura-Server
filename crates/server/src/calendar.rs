@@ -398,6 +398,34 @@ pub async fn accept_proposal(app: &Shared, user: &User, uid: &str, start: i64, e
     send_invitations(app, user, &e, "REQUEST", None, None).await
 }
 
+/// Turn down a proposed time for a meeting `user` organizes (iTIP
+/// DECLINECOUNTER to the person who proposed it). The meeting keeps its time.
+pub async fn decline_proposal(app: &Shared, user: &User, uid: &str, proposer: &Person, comment: &str) -> Result<()> {
+    let item = find_by_uid(app, user.id, uid)?.ok_or_else(|| anyhow!("The meeting is no longer in your calendar."))?;
+    let e = item.event().ok_or_else(|| anyhow!("not a calendar item"))?;
+    if !user_is_organizer(app, user, &e) {
+        return Err(anyhow!("Only the organizer can answer a proposal."));
+    }
+    if proposer.email.is_empty() {
+        return Err(anyhow!("The proposal names nobody to answer."));
+    }
+    let mut answer = e.clone();
+    answer.body = comment.trim().to_string();
+    let ics = ical::write(&answer, &WriteOptions { method: "DECLINECOUNTER", reply_from: Some((proposer, Response::Tentative)), occurrence: None });
+    let mut text = ical::summary_text(&answer);
+    text.insert_str(0, "The proposed time was declined; the meeting stays as it is.\n\n");
+    let out = Outgoing {
+        from: user.person(),
+        to: vec![proposer.clone()],
+        subject: format!("New time declined: {}", e.subject),
+        html: Some(mime::text_to_html(&text)),
+        text,
+        calendar: Some(("DECLINECOUNTER".into(), ics)),
+        ..Default::default()
+    };
+    submit::send_generated(app, user, &out, false).await
+}
+
 /// Calendar item for the meeting request in a mail item (creating it from
 /// the attached iCalendar data if needed).
 pub fn event_for_request(app: &Shared, user: &User, mail: &Item) -> Result<Item> {
@@ -483,6 +511,22 @@ pub fn merged_free_busy(busy: &[Busy], from: i64, to: i64, interval_minutes: i64
         t = end;
     }
     s
+}
+
+impl crate::store::Store {
+    /// How the organizer answered a proposal message, if they did.
+    pub fn proposal_answer(&self, message_id: i64) -> Result<Option<String>> {
+        use crate::db::OptionalExtension;
+        self.db().query_row("SELECT answer FROM meeting_proposal_answers WHERE message_id = ?1", [message_id], |r| r.get(0)).optional()
+    }
+
+    pub fn set_proposal_answer(&self, message_id: i64, answer: &str) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO meeting_proposal_answers (message_id, answer, at) VALUES (?1, ?2, ?3) ON CONFLICT (message_id) DO UPDATE SET answer = excluded.answer, at = excluded.at",
+            crate::db::params![message_id, answer, crate::store::now()],
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

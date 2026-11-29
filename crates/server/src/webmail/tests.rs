@@ -1901,6 +1901,37 @@ async fn attendees_propose_new_times() {
 }
 
 #[tokio::test]
+async fn organizers_decline_proposed_times() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let event = serde_json::json!({ "uid": "mtg-d", "subject": "Review", "start": 1_800_000_000i64, "end": 1_800_003_600i64, "tz": "Europe/Berlin", "attendees": [{ "email": "anna@example.com" }] });
+    calendar_api::save(&app, &user, &body(serde_json::json!({ "event": event }))).await.unwrap();
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    let request = app.store.items(inbox.id, 0, 10).unwrap()[0].id;
+    mail_api::propose_meeting_time(&app, &anna, &body(serde_json::json!({ "id": request, "start": 1_800_007_200i64, "end": 1_800_010_800i64 }))).await.unwrap();
+    let org_inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let counter = app.store.items(org_inbox.id, 0, 10).unwrap()[0].id;
+    assert!(mail_api::message(&app, &user, &counter.to_string(), true).unwrap()["meeting"]["proposalAnswer"].is_null());
+    // Only the organizer answers, and only proposals.
+    assert!(mail_api::decline_meeting_proposal(&app, &anna, &body(serde_json::json!({ "id": request }))).await.is_err());
+    mail_api::decline_meeting_proposal(&app, &user, &body(serde_json::json!({ "id": counter, "comment": "Der Raum ist nur morgens frei" }))).await.unwrap();
+    assert_eq!(mail_api::message(&app, &user, &counter.to_string(), true).unwrap()["meeting"]["proposalAnswer"], "declined");
+    // The meeting keeps its time.
+    let kept = crate::calendar::find_by_uid(&app, user.id, "mtg-d").unwrap().unwrap().event().unwrap();
+    assert_eq!((kept.start, kept.sequence), (1_800_000_000, 0));
+    // Anna gets the answer with the comment and the time that stays.
+    let answer = app.store.items(inbox.id, 0, 10).unwrap().into_iter().find(|i| i.message_class.ends_with("DeclineCounter")).unwrap();
+    let m = mail_api::message(&app, &anna, &answer.id.to_string(), true).unwrap();
+    assert_eq!((m["meeting"]["method"].as_str(), m["meeting"]["start"].as_i64(), m["meeting"]["comment"].as_str()), (Some("DECLINECOUNTER"), Some(1_800_000_000), Some("Der Raum ist nur morgens frei")));
+    assert_eq!(m["subject"], "New time declined: Review");
+    let mine = crate::calendar::find_by_uid(&app, anna.id, "mtg-d").unwrap().unwrap().event().unwrap();
+    assert_eq!(mine.start, 1_800_000_000);
+    // Taking it afterwards still works and is remembered.
+    mail_api::accept_meeting_proposal(&app, &user, &body(serde_json::json!({ "id": counter }))).await.unwrap();
+    assert_eq!(mail_api::message(&app, &user, &counter.to_string(), true).unwrap()["meeting"]["proposalAnswer"], "accepted");
+}
+
+#[tokio::test]
 async fn shared_mailboxes_have_their_own_smime_certificate() {
     use base64::Engine;
     let (app, user) = App::test();
