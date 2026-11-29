@@ -1843,3 +1843,31 @@ async fn site_events_invite_people_and_collect_answers() {
     assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 4);
     assert!(app.store.site_invite(id).unwrap().is_none());
 }
+
+#[tokio::test]
+async fn meeting_messages_are_answered_in_the_reader() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let event = serde_json::json!({ "uid": "mtg-r", "subject": "Review", "location": "Raum 2", "start": 1_800_000_000i64, "end": 1_800_003_600i64, "tz": "Europe/Berlin", "attendees": [{ "email": "anna@example.com" }] });
+    let id = calendar_api::save(&app, &user, &body(serde_json::json!({ "event": event }))).await.unwrap()["id"].as_i64().unwrap();
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    let mail = app.store.items(inbox.id, 0, 10).unwrap()[0].id;
+    let m = mail_api::message(&app, &anna, &mail.to_string(), true).unwrap();
+    assert_eq!((m["meeting"]["method"].as_str(), m["meeting"]["location"].as_str()), (Some("REQUEST"), Some("Raum 2")));
+    assert!(m["meeting"]["eventId"].is_i64());
+    mail_api::answer_meeting(&app, &anna, &body(serde_json::json!({ "id": mail, "response": "accepted" }))).await.unwrap();
+    assert_eq!(mail_api::message(&app, &anna, &mail.to_string(), true).unwrap()["meeting"]["response"], "accepted");
+    // The organizer's copy of the answer says who answered how.
+    let org_inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let reply = app.store.items(org_inbox.id, 0, 10).unwrap()[0].id;
+    let r = mail_api::message(&app, &user, &reply.to_string(), true).unwrap();
+    assert_eq!((r["meeting"]["method"].as_str(), r["meeting"]["answer"]["status"].as_str()), (Some("REPLY"), Some("accepted")));
+    // Only requests can be answered.
+    assert!(mail_api::answer_meeting(&app, &user, &body(serde_json::json!({ "id": reply, "response": "accepted" }))).await.is_err());
+    // A cancellation can be taken out of the calendar from the message.
+    calendar_api::delete(&app, &user, &body(serde_json::json!({ "id": id }))).await.unwrap();
+    let cancel = app.store.items(inbox.id, 0, 10).unwrap().into_iter().find(|i| i.message_class.starts_with("IPM.Schedule.Meeting.Canceled")).unwrap().id;
+    assert_eq!(mail_api::message(&app, &anna, &cancel.to_string(), true).unwrap()["meeting"]["cancelled"], true);
+    mail_api::remove_cancelled_meeting(&app, &anna, &body(serde_json::json!({ "id": cancel }))).unwrap();
+    assert!(crate::calendar::find_by_uid(&app, anna.id, "mtg-r").unwrap().is_none());
+}

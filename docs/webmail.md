@@ -275,6 +275,20 @@ be moved, renamed or deleted on its own, and the rest of the series stays as it
 is. Accept, decline or tentatively answer meeting invitations, for one occurrence
 or the whole series.
 
+**Meeting messages** — an invitation in the mail shows a bar above the text
+with the date, place and organizer and the buttons *Accept*, *Tentative* and
+*Decline*; ⋯ answers with a comment or without sending a reply, and
+*Calendar* opens the day. The bar says how you answered, and when a newer
+version of the meeting has arrived it points to that one instead. A
+cancellation offers *Remove from calendar*; an answer to your own meeting
+says who answered how. In a mailbox opened with full access the bar only
+shows the meeting; its owner answers. Endpoints: `POST
+/mail/api/message/meeting` (`{ "id", "response": "accepted" | "tentative" |
+"declined", "comment"?, "send"? }`), `POST /mail/api/message/meeting/remove`
+(`{ "id" }`); `GET /mail/api/message/<id>` carries `meeting` (`method`,
+`subject`, `location`, `start`, `end`, `allDay`, `recurring`, `organizer`,
+`eventId`, `response`, `cancelled`, `outdated`, `answer`).
+
 **Rooms** — room accounts (`--kind room`) show up in the event editor's
 **Room** list, each with its building, floor and seats and marked free or
 booked for the chosen time. Below the list, filters narrow it to one building,
