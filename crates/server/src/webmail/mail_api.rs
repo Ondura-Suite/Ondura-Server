@@ -460,7 +460,14 @@ fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, 
             .filter_map(|i| i.key().ok().map(|k| (i.cert, k)))
             .collect()
     };
-    let u = crate::smime::unwrap(&raw, &keys, &app.store.smime_root_certs());
+    let roots = app.store.smime_root_certs();
+    let crl = |url: &str| app.store.smime_crl(url);
+    let u = crate::smime::unwrap(&raw, &keys, &crate::smime::Trust { roots: &roots, crl: &crl, now: crate::store::now() });
+    // Missing lists are fetched right away, so the next look has them.
+    if !u.crls_wanted.is_empty() && app.store.want_smime_crls(&u.crls_wanted).is_ok() && let Ok(rt) = tokio::runtime::Handle::try_current() {
+        let app = app.clone();
+        rt.spawn(async move { crate::smime::refresh_crls(&app.store).await });
+    }
     if own && let Some(c) = &u.signer_cert {
         let _ = app.store.remember_smime_cert(user.id, c);
     }

@@ -671,6 +671,7 @@ async fn serve(cfg: Config) -> Result<()> {
                 }
             }
             webmail::calendar_api::refresh_subscriptions(&feeds).await;
+            smime::refresh_crls(&feeds.store).await;
             let _ = feeds.store.purge_audit(feeds.audit_retention_days());
         }
     });

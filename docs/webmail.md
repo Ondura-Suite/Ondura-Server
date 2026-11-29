@@ -161,9 +161,20 @@ included); each can be downloaded as a `.cer` file to hand to others.
   e-mail (no extended key usage, or e-mail protection). Otherwise it shows
   *issuer not trusted* in amber. Without trusted roots nothing is checked: a
   valid signature then proves the message is unchanged and was made with that
-  certificate, not who owns it. Revocation lists (CRL/OCSP) are not checked. Certificates from valid
+  certificate, not who owns it. Certificates from valid
   signatures whose address matches the sender are remembered per account
   (*Certificates of others* in Settings, where they can be removed).
+- **Revocation**: with trusted roots set up, the signer's certificate and
+  its intermediates are checked against the revocation lists (CRLs) their
+  certificates name (http/https addresses on the internet). A list is fetched
+  the first time a message needs it, kept up to date by the server (again
+  when it runs out or after a day; a failed fetch is retried after 15
+  minutes) and dropped after 60 days without use. A list counts only when the
+  issuer signed it and it is current. The details show *not revoked*,
+  *revoked on …* (the message no longer counts as verified and the status
+  line turns red), *not checked yet* (the list is still loading or out of
+  date) or that the certificate names no list. The Admin Center lists the
+  stored lists under *S/MIME trust*. OCSP is not used.
 - **Keys** are stored sealed with the server key `<data_dir>/smime.key`
   (AES-256-GCM, bound to the account). Keys are only used in your own mailbox:
   people with full access to it see encrypted messages as closed.
