@@ -240,9 +240,7 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
     }
     let me = app.store.send_as_addresses(user.id).unwrap_or_default();
     // Shared notebooks as notes folders (see `notebook_mirror`).
-    if app.collab_enabled() {
-        crate::notebook_mirror::mirror_soon(&app.store, user.id);
-    }
+    crate::calendar_mirror::mirror_soon(&app, &user).await;
     let ctx = Ctx {
         writer: format!("eas:{}", q.device_id),
         app: app.clone(),

@@ -97,7 +97,7 @@ impl Store {
 
 /// The caller's own folder of the given kind.
 pub(crate) fn own_folder(app: &Shared, user: &User, id: i64, kind: Kind) -> Option<Folder> {
-    app.store.folder(id).ok().flatten().filter(|f| f.user_id == user.id && f.class == kind.class() && !f.deleted)
+    app.store.folder(id).ok().flatten().filter(|f| f.user_id == user.id && f.class == kind.class() && !f.deleted && !app.store.is_mirror_folder(f.id).unwrap_or(false))
 }
 
 /// One calendar or contact folder as a DAV collection, with what the caller
@@ -174,7 +174,8 @@ pub(crate) fn shared_folders(app: &Shared, user: &User) -> Vec<Coll> {
 
 /// The folders of a kind the caller has.
 pub(crate) fn own_folders(app: &Shared, user: &User, kind: Kind) -> Vec<Folder> {
-    app.store.folders(user.id).unwrap_or_default().into_iter().filter(|f| f.class == kind.class() && !f.deleted).collect()
+    // Copies of site calendars and notebooks for mail apps stay out (CalDAV has the site calendars).
+    app.store.folders(user.id).unwrap_or_default().into_iter().filter(|f| f.class == kind.class() && !f.deleted && !app.store.is_mirror_folder(f.id).unwrap_or(false)).collect()
 }
 
 struct Obj {

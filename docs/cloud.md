@@ -331,6 +331,9 @@ create a site and becomes its owner.
   needs a mailbox. At most 200 people per event. People inside the
   organization find the invitation in their own calendar as well, beside the
   site's calendar.
+  Members using Outlook (EWS) or a phone with Exchange (ActiveSync) also find
+  the site calendar as a calendar folder of their mailbox, editable for
+  editors (see [admin.md](admin.md)).
   *Subscribe* gives each member a personal link (`webcal://…/site/feed/<token>.ics`)
   to add the site calendar to a phone (iPhone: subscribed calendar; Android: an
   app such as ICSx⁵), Outlook or Thunderbird. It shows the events from a year

@@ -218,3 +218,16 @@ async fn shared_notebooks_as_notes_folders() {
     let doc = call(&app, &format!(r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>Default</t:BaseShape></m:ItemShape><m:ParentFolderIds><t:FolderId Id="{id}"/></m:ParentFolderIds></m:FindItem>"#)).await;
     assert!(all(&doc, "Subject").iter().any(|s| s.text == "Kickoff"));
 }
+
+#[tokio::test]
+async fn site_calendars_as_calendar_folders() {
+    let (app, user) = App::test();
+    let site = app.store.create_site(user.id, "Messe", "").unwrap();
+    let body = serde_json::json!({ "site": site, "title": "Aufbau", "start": 2_000_000_000, "end": 2_000_003_600 }).to_string();
+    crate::webmail::site_api::save_event(&app, &user, &axum::body::Bytes::from(body)).await.unwrap();
+    let doc = call(&app, r#"<m:FindFolder Traversal="Deep"><m:FolderShape><t:BaseShape>Default</t:BaseShape></m:FolderShape><m:ParentFolderIds><t:DistinguishedFolderId Id="msgfolderroot"/></m:ParentFolderIds></m:FindFolder>"#).await;
+    let folder = all(&doc, "CalendarFolder").into_iter().find(|f| f.find("DisplayName").is_some_and(|d| d.text == "Messe")).expect("site calendar folder");
+    let id = folder.find("FolderId").unwrap().attr("Id").unwrap().to_string();
+    let doc = call(&app, &format!(r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>Default</t:BaseShape></m:ItemShape><m:ParentFolderIds><t:FolderId Id="{id}"/></m:ParentFolderIds></m:FindItem>"#)).await;
+    assert!(all(&doc, "Subject").iter().any(|s| s.text == "Aufbau"));
+}
