@@ -206,6 +206,56 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 
+### PDF files in the browser
+
+PDF files open in the web app's PDF editor (click the file; *Preview* in the
+item menu shows the plain preview). It needs `pdftoppm` and `pdftotext`
+(poppler-utils); without them PDF files open in the preview as before. As
+with spreadsheets and Word documents, the file stays the real thing and is
+written back as people edit, from the copy kept when it was opened (same
+sessions, versions, conflict handling, unsaved-edit writes and endpoints;
+`pdfedit.rs`).
+
+- **While open**, the document holds one JSON line per page, form field and
+  annotation: `P {"o","r","b"}` pages in the order shown (index in the file,
+  rotation, visible box; a page without a line is removed), `V {"n","t","v",
+  "w",…}` form fields (text, checkbox, radio, choice) with their widgets,
+  `A {"id","p","k",…}` annotations (`highlight`, `underline`, `strike`,
+  `ink`, `text`, `note`) with quads, paths, box, colour, width, text, font
+  size and author; those read from the file carry `ref`, their object.
+  Coordinates are PDF points on the unrotated page. Edits to different
+  lines merge.
+- **Writing back** appends an incremental update: changed annotations and
+  fields replace their objects, new annotations come with appearance
+  streams (so every viewer shows them), filled text fields get appearances
+  in Helvetica (WinAnsi; other characters show as "?" in the appearance,
+  the value keeps them), checkboxes and radio buttons switch states, and
+  turned or reordered pages rewrite the page tree (flattened when it was
+  nested). Everything already in the file stays byte for byte, so
+  signatures stay valid for annotations and form entries; viewers count
+  turned, moved or removed pages as changes to the signed document.
+- **Removing pages** writes the file anew with only what is still reachable,
+  so the removed pages' content is really gone; references to them
+  (outlines, links) become null. Files whose cross-references are damaged
+  are read by scanning and also written anew.
+- **Not edited:** encrypted files can't be opened; existing annotations of
+  other kinds (stamps, links, shapes…) and pushbuttons and signature fields
+  stay and are shown as part of the page. Only Flate-compressed
+  cross-reference and object streams are read.
+- **Editor:** pages drawn by `pdftoppm` from a copy without the annotations
+  and fields the editor draws itself, page list with drag-and-drop, turning,
+  moving and removing pages, zoom, marking text word by word (positions from
+  `pdftotext -bbox`; a box where a page has no text), freehand drawing, text
+  boxes, notes, a drawn signature (kept in the browser for next time), form
+  fields filled in place, selecting, moving, recolouring and deleting
+  annotations, undo/redo of one's own edits. A note says when the file is
+  signed.
+- `GET /mail/api/cloud/office/pdfpage?item=&page=&w=` → a page as PNG,
+  `w` pixels wide (rounded up to 100; cached beside the kept copy);
+  `GET /mail/api/cloud/office/pdfwords?item=&page=` → `{ w, h, words:
+  [[x0, y0, x1, y1, text], …] }` in points from the top left of the visible
+  page. Both only for people who can open the file.
+
 ## Authentication
 
 The API lives under `/mail/api/cloud` and uses the webmail account, the same way

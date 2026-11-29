@@ -27,6 +27,7 @@ pub mod digest;
 pub mod dlp;
 pub mod dns;
 pub mod docxfile;
+pub mod pdfedit;
 pub mod eas;
 pub mod fetch;
 pub mod focused;

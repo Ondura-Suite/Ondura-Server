@@ -1,8 +1,11 @@
 //! Opening, saving and creating files edited in the browser (see `office`).
 //!
-//! When an xlsx file is opened, a copy of it is kept beside the session
-//! (`<data_dir>/office/<doc>.xlsx`); writing back starts from that copy, so
-//! everything the editor doesn't hold stays in the file (see `xlsxkeep`).
+//! When a file is opened, a copy of it is kept beside the session
+//! (`<data_dir>/office/<doc>.xlsx`, whatever the format); writing back starts
+//! from that copy, so everything the editor doesn't hold stays in the file
+//! (see `xlsxkeep`, `docxfile`, `pdfedit`). For PDF files the pictures of the
+//! pages and the word positions are made from it too, and kept beside it
+//! (`<doc>-…`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -29,10 +32,16 @@ fn original_path(app: &Shared, doc: i64) -> PathBuf {
     app.cfg.data_dir.join("office").join(format!("{doc}.xlsx"))
 }
 
-/// Remove the kept copies of documents that are gone.
+/// Remove the kept copies of documents that are gone, with what was made from them.
 pub(crate) fn forget_originals(app: &Shared, docs: &[i64]) {
+    let dir = app.cfg.data_dir.join("office");
+    let names: Vec<String> = std::fs::read_dir(&dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     for d in docs {
         let _ = std::fs::remove_file(original_path(app, *d));
+        let prefix = format!("{d}-");
+        for n in names.iter().filter(|n| n.starts_with(&prefix)) {
+            let _ = std::fs::remove_file(dir.join(n));
+        }
     }
 }
 
@@ -65,6 +74,9 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     role_at(app, user, it.drive_id, Some(it.id))?;
     let Some(format) = format_of(&it.name) else { return Err(bad("This kind of file can't be edited in the browser.")) };
+    if format == "pdf" && !crate::thumbs::have_pdftoppm() {
+        return Err(bad("PDF files can't be shown here: poppler-utils is not installed on the server."));
+    }
     let path = file_path(app, it.drive_id, it.id);
     if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
         return Err(bad("The file is too large to edit in the browser."));
@@ -78,7 +90,9 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         None => {
             // An empty Word file (made elsewhere) starts as a new document.
             let data = if format == "docx" && data.is_empty() { crate::docxfile::empty_docx() } else { data };
-            let text = if format == "docx" {
+            let text = if format == "pdf" {
+                crate::pdfedit::read_pdf(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
+            } else if format == "docx" {
                 crate::docxfile::read_docx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
             } else {
                 let book = if data.is_empty() {
@@ -170,6 +184,10 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::docxfile::empty_docx());
             crate::docxfile::write_onto(&orig, &doc.content).map_err(|e| internal(e.context("writing the document")))?
         }
+        Some("pdf") => {
+            let orig = std::fs::read(original_path(app, doc.id)).map_err(|e| internal(e.into()))?;
+            crate::pdfedit::write_onto(&orig, &doc.content).map_err(|e| bad(format!("The file can't be written: {e}")))?
+        }
         Some("csv") => match text {
             Some(t) => t.into_bytes(),
             None => csv_from_inputs(&book, &old).into_bytes(),
@@ -196,7 +214,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
     }
-    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, _ => "text/csv" } } else { it.content_type.as_str() };
+    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", _ => "text/csv" } } else { it.content_type.as_str() };
     app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
     std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
     app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
@@ -306,4 +324,120 @@ pub fn media(app: &Shared, user: &User, query: &str) -> axum::response::Response
     h.insert(axum::http::header::CONTENT_SECURITY_POLICY, axum::http::HeaderValue::from_static("sandbox; default-src 'none'"));
     h.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, max-age=3600"));
     r
+}
+
+/// The open PDF a page or word request is for: its document and kept copy,
+/// when the user may open it.
+fn pdf_session(app: &Shared, user: &User, query: &str) -> Option<(i64, usize)> {
+    let q = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| super::mail_api::decode(v));
+    let item = q("item")?.parse::<i64>().ok()?;
+    let page = q("page")?.parse::<usize>().ok()?;
+    let sess = app.store.office_session(item).ok()??;
+    app.store.doc_access(user.id, sess.doc_id).ok()??;
+    Some((sess.doc_id, page))
+}
+
+/// The copy the pages are shown from (see `pdfedit::view_copy`), made once.
+async fn pdf_view(app: &Shared, doc: i64) -> Option<PathBuf> {
+    let path = app.cfg.data_dir.join("office").join(format!("{doc}-view.pdf"));
+    if path.exists() {
+        return Some(path);
+    }
+    let orig = original_path(app, doc);
+    let made = tokio::task::spawn_blocking(move || std::fs::read(orig).ok().and_then(|d| crate::pdfedit::view_copy(&d).ok())).await.ok()??;
+    let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
+    std::fs::write(&tmp, made).ok()?;
+    std::fs::rename(&tmp, &path).ok()?;
+    Some(path)
+}
+
+fn poppler_slots() -> &'static tokio::sync::Semaphore {
+    static S: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    S.get_or_init(|| tokio::sync::Semaphore::new(3))
+}
+
+async fn run_tool(cmd: &mut tokio::process::Command) -> Option<Vec<u8>> {
+    let _slot = poppler_slots().acquire().await.ok()?;
+    cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).kill_on_drop(true);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output()).await.ok()?.ok()?;
+    out.status.success().then_some(out.stdout)
+}
+
+fn cached(bytes: Vec<u8>, ct: &'static str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let mut r = bytes.into_response();
+    let h = r.headers_mut();
+    h.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static(ct));
+    h.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, max-age=3600"));
+    r
+}
+
+/// `GET /cloud/office/pdfpage?item=&page=&w=` — a page of an open PDF as a
+/// PNG picture `w` pixels wide (rounded up to 100), without what the editor
+/// draws itself.
+pub async fn pdf_page(app: &Shared, user: &User, query: &str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
+    let Some((doc, page)) = pdf_session(app, user, query) else { return nf() };
+    let w = query.split('&').find_map(|p| p.strip_prefix("w=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(800).clamp(100, 3000).div_ceil(100) * 100;
+    let cache = app.cfg.data_dir.join("office").join(format!("{doc}-p{page}-{w}.png"));
+    if let Ok(b) = std::fs::read(&cache) {
+        return cached(b, "image/png");
+    }
+    let Some(view) = pdf_view(app, doc).await else { return nf() };
+    let n = (page + 1).to_string();
+    // pdftoppm adds ".png" to the name it is given.
+    let root = cache.with_file_name(format!("{doc}-r{}", uuid::Uuid::new_v4().simple()));
+    let made = root.with_extension("png");
+    let ok = run_tool(tokio::process::Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to-x", &w.to_string(), "-scale-to-y", "-1"]).arg(&view).arg(&root)).await.is_some();
+    let png = std::fs::read(&made).ok().filter(|p| ok && p.starts_with(b"\x89PNG"));
+    let Some(png) = png else {
+        let _ = std::fs::remove_file(&made);
+        return nf();
+    };
+    if std::fs::rename(&made, &cache).is_err() {
+        let _ = std::fs::remove_file(&made);
+    }
+    cached(png, "image/png")
+}
+
+/// `GET /cloud/office/pdfwords?item=&page=` — the words on a page with their
+/// boxes (points from the top left of the visible page), for marking text:
+/// `{"w":width,"h":height,"words":[[x0,y0,x1,y1,"text"],…]}`.
+pub async fn pdf_words(app: &Shared, user: &User, query: &str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
+    let Some((doc, page)) = pdf_session(app, user, query) else { return nf() };
+    let cache = app.cfg.data_dir.join("office").join(format!("{doc}-w{page}.json"));
+    if let Ok(b) = std::fs::read(&cache) {
+        return cached(b, "application/json");
+    }
+    let Some(view) = pdf_view(app, doc).await else { return nf() };
+    let n = (page + 1).to_string();
+    let Some(html) = run_tool(tokio::process::Command::new("pdftotext").args(["-bbox", "-f", &n, "-l", &n]).arg(&view).arg("-")).await else { return nf() };
+    let body = serde_json::to_vec(&words_of(&String::from_utf8_lossy(&html))).unwrap_or_default();
+    let _ = std::fs::write(&cache, &body);
+    cached(body, "application/json")
+}
+
+/// Words and page size from `pdftotext -bbox` output.
+fn words_of(html: &str) -> Value {
+    let attr = |tag: &str, k: &str| -> f64 {
+        tag.split_once(&format!("{k}=\"")).and_then(|(_, r)| r.split_once('"')).and_then(|(v, _)| v.parse().ok()).unwrap_or(0.0)
+    };
+    let r2 = |x: f64| (x * 100.0).round() / 100.0;
+    let unescape = |s: &str| s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&");
+    let mut size = (0.0, 0.0);
+    let mut words = Vec::new();
+    for line in html.lines() {
+        let l = line.trim();
+        if l.starts_with("<page ") {
+            size = (attr(l, "width"), attr(l, "height"));
+        } else if let Some(rest) = l.strip_prefix("<word ") {
+            let Some((tag, text)) = rest.split_once('>') else { continue };
+            let text = unescape(text.strip_suffix("</word>").unwrap_or(text));
+            words.push(json!([r2(attr(tag, "xMin")), r2(attr(tag, "yMin")), r2(attr(tag, "xMax")), r2(attr(tag, "yMax")), text]));
+        }
+    }
+    json!({ "w": size.0, "h": size.1, "words": words })
 }

@@ -1,0 +1,132 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R 11 0 R 12 0 R 15 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 20 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 3 /MediaBox [0 0 595 842] /Resources << /Font << /F1 20 0 R >> >> >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Annots [10 0 R 11 0 R 13 0 R 14 0 R 15 0 R] >>
+endobj
+4 0 obj
+<< /Type /Pages /Parent 2 0 R /Kids [6 0 R 7 0 R] /Count 2 /Rotate 90 >>
+endobj
+5 0 obj
+<< /Length 84 >>
+stream
+BT /F1 24 Tf 72 760 Td (Hello Ondura PDF) Tj ET
+BT /F1 12 Tf 72 700 Td (Name:) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 4 0 R /Contents 8 0 R >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 4 0 R /Rotate 0 /MediaBox [0 0 400 300] /Contents 9 0 R /Annots [16 0 R] >>
+endobj
+8 0 obj
+<< /Length 49 >>
+stream
+BT /F1 18 Tf 72 760 Td (Second page turned) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Length 66 >>
+stream
+BT /F1 14 Tf 40 200 Td (Third page small with a marked word) Tj ET
+endstream
+endobj
+10 0 obj
+<< /FT /Tx /T (name) /V (Anna) /DA (/Helv 12 Tf 0 g) /Type /Annot /Subtype /Widget /Rect [120 690 320 712] /P 3 0 R /F 4 >>
+endobj
+11 0 obj
+<< /FT /Btn /T (agree) /V /Off /AS /Off /Type /Annot /Subtype /Widget /Rect [72 650 86 664] /P 3 0 R /AP << /N << /Yes 30 0 R /Off 31 0 R >> >> /MK << /CA (4) >> >>
+endobj
+12 0 obj
+<< /FT /Btn /Ff 49152 /T (size) /V /M /Kids [13 0 R 14 0 R] >>
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /Widget /Parent 12 0 R /Rect [72 620 86 634] /P 3 0 R /AS /Off /AP << /N << /S 30 0 R /Off 31 0 R >> >> >>
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /Widget /Parent 12 0 R /Rect [100 620 114 634] /P 3 0 R /AS /M /AP << /N << /M 30 0 R /Off 31 0 R >> >> >>
+endobj
+15 0 obj
+<< /FT /Ch /Ff 131072 /T (color) /V (Gr\374n) /Opt [(Rot) (Gr\374n) [(bl) (Blau)]] /DA (/Helv 10 Tf 0 g) /Type /Annot /Subtype /Widget /Rect [120 580 260 598] /P 3 0 R >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Highlight /Rect [180 195 230 215] /QuadPoints [180 215 230 215 180 195 230 195] /C [1 1 0] /Contents (old note) /T (Bob) /P 7 0 R /AP << /N 17 0 R >> >>
+endobj
+17 0 obj
+<< /Type /XObject /Subtype /Form /BBox [180 195 230 215] /Resources << /ExtGState << /GS0 << /BM /Multiply >> >> >> /Length 60 >>
+stream
+/GS0 gs 1 1 0 rg 180 215 m 230 215 l 230 195 l 180 195 l h f
+endstream
+endobj
+20 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+30 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 14 14] /Length 18 >>
+stream
+0 g 2 2 10 10 re f
+endstream
+endobj
+31 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 14 14] /Length 0 >>
+stream
+
+endstream
+endobj
+40 0 obj
+<< /Title (Forms test) /Producer (hand) >>
+endobj
+xref
+0 41
+0000000000 65535 f 
+0000000015 00000 n 
+0000000174 00000 n 
+0000000301 00000 n 
+0000000409 00000 n 
+0000000497 00000 n 
+0000000631 00000 n 
+0000000694 00000 n 
+0000000808 00000 n 
+0000000907 00000 n 
+0000001023 00000 n 
+0000001163 00000 n 
+0000001344 00000 n 
+0000001423 00000 n 
+0000001571 00000 n 
+0000001719 00000 n 
+0000001906 00000 n 
+0000002101 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000002325 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000002423 00000 n 
+0000002540 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000002638 00000 n 
+trailer
+<< /Size 41 /Root 1 0 R /Info 40 0 R /ID [<0102> <0102>] >>
+startxref
+2697
+%%EOF

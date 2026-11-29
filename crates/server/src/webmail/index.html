@@ -565,6 +565,45 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txrc { position: absolute; width: 2px; pointer-events: none; z-index: 3; }
 .txrc span { position: absolute; top: -15px; left: -1px; font-size: 10.5px; color: #fff; padding: 0 4px; border-radius: 3px 3px 3px 0; white-space: nowrap; }
 .txwrap select { height: 28px; width: auto; max-width: 150px; font-size: 12.5px; padding: 0 6px; }
+.pdwrap { background: var(--bg); }
+.pdwrap .pdicon { color: #fff; background: #c4302b; font-weight: 700; font-size: 10px; padding: 0 4px; height: 20px; border-radius: 4px; display: inline-grid; place-items: center; }
+.pdswatch { display: inline-block; width: 16px; height: 16px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); }
+.pdzoom { font-size: 12.5px; min-width: 46px; text-align: center; color: var(--muted); }
+.pdsigned { padding: 6px 16px; font-size: 12.5px; background: color-mix(in srgb, var(--tint) 12%, var(--bg)); border-bottom: 1px solid var(--border); }
+.pdbody { flex: 1; min-height: 0; display: flex; }
+.pdthumbs { width: 150px; flex: none; overflow-y: auto; border-right: 1px solid var(--border); padding: 10px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.pdthumb { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; color: var(--muted); cursor: pointer; padding: 4px; border-radius: 6px; border: 2px solid transparent; }
+.pdthumb.cur { border-color: var(--tint); }
+.pdthumb.drop { border-color: var(--tint); border-style: dashed; }
+.pdtbox { position: relative; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.pdtbox img { position: absolute; transform-origin: center; }
+.pdscroll { flex: 1; min-width: 0; overflow: auto; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
+.pdpages { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 22px 24px 48px; width: max-content; min-width: 100%; box-sizing: border-box; }
+.pdpage { position: relative; flex: none; }
+.pdpage.cur { outline: 2px solid color-mix(in srgb, var(--tint) 45%, transparent); outline-offset: 3px; }
+.pdnum { position: absolute; right: 0; bottom: -18px; font-size: 11px; color: var(--muted); }
+.pdinner { position: absolute; transform-origin: center; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.pdinner img { position: absolute; inset: 0; user-select: none; }
+.pdinner .pdsvg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pdinner .pdhtml, .pdinner .pdforms { position: absolute; inset: 0; pointer-events: none; }
+.pdhtml > *, .pdforms > * { pointer-events: auto; }
+.pdpages[data-tool="highlight"] .pdinner, .pdpages[data-tool="underline"] .pdinner, .pdpages[data-tool="strike"] .pdinner { cursor: text; }
+.pdpages[data-tool="ink"] .pdinner, .pdpages[data-tool="text"] .pdinner, .pdpages[data-tool="note"] .pdinner, .pdpages[data-tool="sign"] .pdinner { cursor: crosshair; }
+.pdpages:not([data-tool="sel"]) .pdsvg [data-id], .pdpages:not([data-tool="sel"]) .pdhtml [data-id] { pointer-events: none; }
+.pdsvg [data-id] { cursor: move; }
+.pdtext { position: absolute; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: break-word; font-family: Helvetica, Arial, sans-serif; line-height: 1.15; overflow: hidden; cursor: move; }
+textarea.pdtextedit { border: 1px dashed var(--tint); background: rgba(255,255,255,.85); resize: both; outline: none; overflow: auto; cursor: text; margin: 0; }
+.pdnote { position: absolute; box-sizing: border-box; border: 1px solid #555; border-radius: 2px; cursor: move; background-image: linear-gradient(#444 1px, transparent 1px); background-size: 60% 22%; background-position: center 30%; background-repeat: repeat-y; }
+.pdselbox { position: absolute; border: 1.5px dashed var(--tint); pointer-events: none !important; border-radius: 2px; }
+.pdpop { position: absolute; z-index: 3; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.2); padding: 6px; width: 200px; }
+.pdpop textarea { width: 100%; min-height: 70px; box-sizing: border-box; font-size: 13px; resize: vertical; }
+.pdpopau { font-size: 11.5px; color: var(--muted); margin: 0 0 4px 2px; }
+.pdfield { position: absolute; box-sizing: border-box; margin: 0; padding: 0 2px; border: 1px solid rgba(43, 87, 151, .35); background: rgba(205, 222, 255, .55); color: #111; font-family: Helvetica, Arial, sans-serif; border-radius: 0; min-height: 0; line-height: 1.1; }
+textarea.pdfield { resize: none; padding-top: 1px; }
+.pdfield:focus { outline: 2px solid var(--tint); background: rgba(255,255,255,.9); }
+.pdfield.pdcheck { accent-color: #2b5797; }
+.pdfield:disabled { opacity: 1; background: rgba(230,230,230,.4); }
+.pdpad { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; touch-action: none; cursor: crosshair; }
 .sheetwrap { background: var(--bg); }
 .sheetwrap .shicon { color: #1e7b45; font-size: 18px; }
 .shtools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
@@ -967,6 +1006,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    pdView: "Preview", pdSelect: "Select and move", pdHighlight: "Highlight text", pdUnderline: "Underline text", pdStrike: "Strike through text", pdPen: "Draw", pdText: "Text box", pdNote: "Note", pdSign: "Signature", pdColor: "Colour", pdWidth: "Line width", pdDelete: "Delete annotation (Del)", pdRotL: "Turn page left", pdRotR: "Turn page right", pdUp: "Move page up", pdDown: "Move page down", pdDelPage: "Remove page", pdZoomIn: "Zoom in", pdZoomOut: "Zoom out", pdSigned: "This PDF is signed. Annotations and form entries keep the signature intact; turning, moving or removing pages breaks it.", pdSignTitle: "Your signature", pdSignHint: "Draw your signature below. It is kept in this browser for next time.", pdSignClear: "Clear", pdSignUse: "Use", pdSignPlace: "Click where the signature goes.", pdLastPage: "A PDF needs at least one page.", pdNoteText: "Note",
     txStyle: "Paragraph style", txFont: "Font", txSize: "Font size", txSup: "Superscript", txSub: "Subscript", txHighlight: "Highlight", txClear: "Clear formatting", txJustify: "Justify", txOutdent: "Decrease indent", txIndent: "Increase indent", txPageBreak: "Page break", txLocked: "This paragraph has tracked changes or other content edited only in Word.", txKept: "Content kept as it is", txHeading: "Heading {n}", txNormal: "Normal text", txTitle: "Title", txSubtitle: "Subtitle", txDocName: "Document",
     shHideRows: "Hide rows", shShowRows: "Show hidden rows", shHideCols: "Hide columns", shShowCols: "Show hidden columns", shArrayPart: "This is part of an array formula; change the formula in its first cell (Ctrl+Shift+Enter).",
     shMerge: "Merge and center",
@@ -1238,6 +1278,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    pdView: "Vorschau", pdSelect: "Auswählen und verschieben", pdHighlight: "Text markieren", pdUnderline: "Text unterstreichen", pdStrike: "Text durchstreichen", pdPen: "Zeichnen", pdText: "Textfeld", pdNote: "Notiz", pdSign: "Unterschrift", pdColor: "Farbe", pdWidth: "Strichstärke", pdDelete: "Anmerkung löschen (Entf)", pdRotL: "Seite nach links drehen", pdRotR: "Seite nach rechts drehen", pdUp: "Seite nach oben", pdDown: "Seite nach unten", pdDelPage: "Seite entfernen", pdZoomIn: "Vergrößern", pdZoomOut: "Verkleinern", pdSigned: "Dieses PDF ist signiert. Anmerkungen und Formulareinträge lassen die Signatur intakt; Seiten drehen, verschieben oder entfernen macht sie ungültig.", pdSignTitle: "Deine Unterschrift", pdSignHint: "Zeichne unten deine Unterschrift. Sie bleibt in diesem Browser für das nächste Mal gespeichert.", pdSignClear: "Löschen", pdSignUse: "Verwenden", pdSignPlace: "Klicke auf die Stelle, an der die Unterschrift stehen soll.", pdLastPage: "Ein PDF braucht mindestens eine Seite.", pdNoteText: "Notiz",
     txStyle: "Absatzformat", txFont: "Schriftart", txSize: "Schriftgröße", txSup: "Hochgestellt", txSub: "Tiefgestellt", txHighlight: "Hervorheben", txClear: "Formatierung löschen", txJustify: "Blocksatz", txOutdent: "Einzug verkleinern", txIndent: "Einzug vergrößern", txPageBreak: "Seitenumbruch", txLocked: "Dieser Absatz hat Änderungsverfolgung oder anderen Inhalt, der nur in Word bearbeitet wird.", txKept: "Inhalt bleibt unverändert", txHeading: "Überschrift {n}", txNormal: "Standardtext", txTitle: "Titel", txSubtitle: "Untertitel", txDocName: "Dokument",
     shHideRows: "Zeilen ausblenden", shShowRows: "Ausgeblendete Zeilen einblenden", shHideCols: "Spalten ausblenden", shShowCols: "Ausgeblendete Spalten einblenden", shArrayPart: "Das gehört zu einer Matrixformel; ändere die Formel in ihrer ersten Zelle (Strg+Umschalt+Enter).",
     shMerge: "Verbinden und zentrieren",
@@ -6998,6 +7039,7 @@ function openItem(it) {
   else if (it.kind === "doc") openDriveDoc(it.doc);
   else if (isSheetItem(it)) openSheet(it);
   else if (isTextItem(it)) openText(it);
+  else if (isPdfFile(it)) openPdf(it);
   else if (canPreview(it.contentType)) previewItem(it);
   else downloadItem(it);
 }
@@ -8866,6 +8908,504 @@ async function openText(it) {
   scroll.addEventListener("scroll", drawCarets);
 }
 function isTextItem(it) { return !!it && it.kind === "file" && /\.docx$/i.test(it.name || ""); }
+// ---- PDF files in the browser (see pdfedit.rs for the text form)
+function isPdfFile(it) { return !!it && it.kind === "file" && /\.pdf$/i.test(it.name || ""); }
+function pdLine(raw) {
+  const sp = raw.indexOf(" "); if (sp < 0) return null;
+  const tag = raw.slice(0, sp); let v;
+  try { v = JSON.parse(raw.slice(sp + 1)); } catch (e) { return null; }
+  if (!v || typeof v !== "object") return null;
+  const key = tag === "A" ? "A:" + v.id : tag === "V" ? "V:" + v.n : tag;
+  return { tag, key, v, raw };
+}
+function pdParse(text) { return text.split("\n").map(pdLine).filter(Boolean); }
+async function openPdf(it) {
+  let info;
+  try { info = await api("POST", "/cloud/office/open", { item: it.id }); }
+  catch (e) { if (canPreview(it.contentType || "application/pdf")) previewItem(it); else toast(e.message, true); return; }
+  const back = (view === "sharepoint") ? "sharepoint" : "files";
+  view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
+  $("#composeBtn").style.display = "none";
+  const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
+  curDoc = info.doc;
+  const W = info.canWrite;
+  const P = { lines: [], text: "", undo: [], redo: [], dirty: false, saving: false, conflict: false, saveTimer: null, inited: false, tool: "sel", zoom: 1, cur: 0, sel: null, words: {}, layout: "", scale: 1, act: null, preview: null, editing: null, fieldTimer: null,
+    colors: { highlight: "#ffd400", underline: "#d0021b", strike: "#d0021b", ink: "#1f3a93", text: "#000000", note: "#ffd400", sign: "#0b2a7a", sel: "#ffd400" }, width: 2 };
+  try { P.sig = JSON.parse(localStorage.getItem("ondura.pdfsig") || "null"); } catch (e) { P.sig = null; }
+  const tb = (k, label, title) => `<button type="button" class="shb" data-pd="${k}" title="${esc(t(title))}">${label}</button>`;
+  const tool = (k, label, title) => `<button type="button" class="shb" data-tool="${k}" title="${esc(t(title))}">${label}</button>`;
+  $("#view").innerHTML = `<div class="editor pdwrap" id="pdEditor">
+    <div class="eh"><button class="iconbtn" id="pdBack" title="${esc(t(back))}">${icon("folder")}</button><span class="pdicon">PDF</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
+      <span class="status" id="pdStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
+      <button class="iconbtn" id="pdHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="pdDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+    <div class="shtools">${W ? `${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
+      ${tool("sel", "↖", "pdSelect")}${tool("highlight", '<span style="background:#ffd400;padding:0 3px">ab</span>', "pdHighlight")}${tool("underline", "<u>ab</u>", "pdUnderline")}${tool("strike", "<s>ab</s>", "pdStrike")}${tool("ink", "✎", "pdPen")}${tool("text", "T", "pdText")}${tool("note", "🗨", "pdNote")}${tool("sign", "✍", "pdSign")}
+      <label class="shb shcolor" title="${esc(t("pdColor"))}"><span id="pdSwatch" class="pdswatch"></span><input type="color" id="pdColor"></label>
+      <select id="pdWidth" title="${esc(t("pdWidth"))}">${[1, 2, 3, 5, 8].map((w) => `<option value="${w}" ${w === 2 ? "selected" : ""}>${w} pt</option>`).join("")}</select>
+      ${tb("del", "🗑", "pdDelete")}<span class="shsep"></span>
+      ${tb("rotl", "⟲", "pdRotL")}${tb("rotr", "⟳", "pdRotR")}${tb("up", "▲", "pdUp")}${tb("down", "▼", "pdDown")}${tb("delpage", "✕", "pdDelPage")}<span class="shsep"></span>` : ""}
+      ${tb("zout", "−", "pdZoomOut")}<span id="pdZoom" class="pdzoom">100 %</span>${tb("zin", "+", "pdZoomIn")}</div>
+    <div class="shconflict hidden" id="pdConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="pdReload">${esc(t("shReload"))}</button></div>
+    <div class="pdsigned hidden" id="pdSigned">${esc(t("pdSigned"))}</div>
+    <div class="pdbody"><div class="pdthumbs" id="pdThumbs"></div><div class="pdscroll" id="pdScroll"><div class="pdpages" id="pdPages"></div></div></div>
+    ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
+  const scroll = $("#pdScroll"), pagesEl = $("#pdPages"), thumbs = $("#pdThumbs");
+  const setStatus = (k) => { const el = $("#pdStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (P.dirty || P.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
+  // ---- the model
+  const pages = () => P.lines.filter((l) => l.tag === "P").map((l) => l.v);
+  const fields = () => P.lines.filter((l) => l.tag === "V").map((l) => l.v);
+  const annots = () => P.lines.filter((l) => l.tag === "A").map((l) => l.v);
+  const annot = (id) => { const l = P.lines.find((x) => x.key === "A:" + id); return l ? l.v : null; };
+  const pageOf = (o) => pages().find((p) => p.o === o);
+  const linesText = () => P.lines.map((l) => l.raw).join("\n") + "\n";
+  const raw = (tag, v) => tag + " " + JSON.stringify(v);
+  function apply(ops) {
+    const inv = [];
+    for (const op of ops) {
+      if (op.key === "P*") {
+        inv.push({ key: "P*", raw: P.lines.filter((l) => l.tag === "P").map((l) => l.raw) });
+        const head = P.lines.filter((l) => l.tag === "F"), rest = P.lines.filter((l) => l.tag !== "F" && l.tag !== "P");
+        P.lines = [...head, ...op.raw.map(pdLine).filter(Boolean), ...rest];
+        continue;
+      }
+      const i = P.lines.findIndex((l) => l.key === op.key);
+      inv.push({ key: op.key, raw: i >= 0 ? P.lines[i].raw : null });
+      const l = op.raw == null ? null : pdLine(op.raw);
+      if (!l) { if (i >= 0) P.lines.splice(i, 1); }
+      else if (i >= 0) P.lines[i] = l;
+      else P.lines.push(l);
+    }
+    return inv.reverse();
+  }
+  function commit(ops) { if (!W || !ops.length) return; P.undo.push(apply(ops)); if (P.undo.length > 200) P.undo.shift(); P.redo = []; sync(); }
+  function sync() { P.text = linesText(); if (docState) docState.submit(P.text); P.dirty = true; setStatus(); scheduleSave(); draw(); }
+  function undo(redo) { const from = redo ? P.redo : P.undo, to = redo ? P.undo : P.redo; const ops = from.pop(); if (!ops) return; to.push(apply(ops)); P.sel = P.sel && annot(P.sel) ? P.sel : null; sync(); }
+  const setAnnot = (a) => commit([{ key: "A:" + a.id, raw: raw("A", a) }]);
+  const newId = () => "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const author = () => (me && (me.name || me.email)) || "";
+  function setPages(list) { commit([{ key: "P*", raw: list.map((p) => raw("P", p)) }]); }
+  // ---- geometry
+  const box = (p) => ({ w: p.b[2] - p.b[0], h: p.b[3] - p.b[1] });
+  const rot = (p) => (((p.r || 0) % 360) + 360) % 360;
+  function fitScale() {
+    const avail = Math.max(240, scroll.clientWidth - 48);
+    const widest = Math.max(...pages().map((p) => { const b = box(p); return rot(p) % 180 ? b.h : b.w; }), 1);
+    return Math.min(avail / widest, 1.6);
+  }
+  const X = (p, x) => (x - p.b[0]) * P.scale, Y = (p, y) => (p.b[3] - y) * P.scale;
+  // A pointer event as a point on the page (PDF points, unrotated).
+  function pointOf(el, p, ev) {
+    const r = el.getBoundingClientRect();
+    const dx = ev.clientX - r.left - r.width / 2, dy = ev.clientY - r.top - r.height / 2;
+    const a = -rot(p) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const ux = dx * c - dy * s, uy = dx * s + dy * c;
+    const b = box(p);
+    return { x: p.b[0] + (ux / P.scale + b.w / 2), y: p.b[3] - (uy / P.scale + b.h / 2) };
+  }
+  // ---- drawing
+  function draw() {
+    const ps = pages();
+    const f = P.lines.find((l) => l.tag === "F");
+    $("#pdSigned").classList.toggle("hidden", !(f && f.v.signed));
+    P.cur = Math.min(P.cur, Math.max(0, ps.length - 1));
+    P.scale = fitScale() * P.zoom;
+    const layout = JSON.stringify([ps, P.scale, fields().map((x) => [x.n, x.w])]);
+    if (layout !== P.layout) { P.layout = layout; buildPages(ps); buildThumbs(ps); }
+    for (const el of pagesEl.querySelectorAll(".pdpage")) drawOverlay(el);
+    updateFields();
+    pagesEl.querySelectorAll(".pdpage").forEach((el, i) => el.classList.toggle("cur", i === P.cur));
+    thumbs.querySelectorAll(".pdthumb").forEach((el, i) => el.classList.toggle("cur", i === P.cur));
+    $("#pdZoom").textContent = Math.round(P.zoom * 100) + " %";
+    pagesEl.dataset.tool = P.tool;
+    document.querySelectorAll("#pdEditor [data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === P.tool));
+    const sw = $("#pdSwatch"); if (sw) { const c = curColor(); sw.style.background = c; $("#pdColor").value = c; }
+    const del = document.querySelector('#pdEditor [data-pd="del"]'); if (del) del.disabled = !P.sel;
+  }
+  function curColor() { const a = P.sel && annot(P.sel); return (a && a.c) || P.colors[P.tool] || "#000000"; }
+  function pageImg(o, w) { return `/mail/api/cloud/office/pdfpage?item=${info.item}&page=${o}&w=${Math.round(w * (window.devicePixelRatio || 1))}`; }
+  function buildPages(ps) {
+    pagesEl.innerHTML = ps.map((p, i) => {
+      const b = box(p), w = b.w * P.scale, h = b.h * P.scale, r = rot(p);
+      const ow = r % 180 ? h : w, oh = r % 180 ? w : h;
+      return `<div class="pdpage" data-i="${i}" data-o="${p.o}" style="width:${ow}px;height:${oh}px"><div class="pdinner" style="width:${w}px;height:${h}px;left:${(ow - w) / 2}px;top:${(oh - h) / 2}px;transform:rotate(${r}deg)">
+        <img src="${pageImg(p.o, w)}" loading="lazy" draggable="false" alt="" width="${w}" height="${h}">
+        <svg class="pdsvg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"></svg><div class="pdhtml"></div><div class="pdforms">${formsHtml(p)}</div></div><span class="pdnum">${i + 1} / ${ps.length}</span></div>`;
+    }).join("");
+  }
+  function buildThumbs(ps) {
+    thumbs.innerHTML = ps.map((p, i) => {
+      const b = box(p), r = rot(p), s = 110 / Math.max(b.w, b.h), w = b.w * s, h = b.h * s;
+      const ow = r % 180 ? h : w, oh = r % 180 ? w : h;
+      return `<div class="pdthumb" data-i="${i}" ${W ? 'draggable="true"' : ""}><div class="pdtbox" style="width:${ow}px;height:${oh}px"><img src="${pageImg(p.o, 160)}" loading="lazy" draggable="false" alt="" style="width:${w}px;height:${h}px;left:${(ow - w) / 2}px;top:${(oh - h) / 2}px;transform:rotate(${r}deg)"></div><span>${i + 1}</span></div>`;
+    }).join("");
+  }
+  function formsHtml(p) {
+    let h = "";
+    fields().forEach((f) => (f.w || []).forEach((w, wi) => {
+      if (w.p !== p.o) return;
+      const st = `left:${X(p, w.r[0])}px;top:${Y(p, w.r[3])}px;width:${(w.r[2] - w.r[0]) * P.scale}px;height:${(w.r[3] - w.r[1]) * P.scale}px;font-size:${(f.fs || Math.min(12, (w.r[3] - w.r[1]) * 0.7)) * P.scale}px`;
+      const dis = !W || f.ro ? "disabled" : "";
+      const da = `data-n="${esc(f.n)}" data-wi="${wi}"`;
+      if (f.t === "tx") h += f.ml ? `<textarea class="pdfield" ${da} style="${st}" ${dis}></textarea>` : `<input class="pdfield" ${da} style="${st}" ${dis}>`;
+      else if (f.t === "cb" || f.t === "rb") h += `<input type="${f.t === "cb" ? "checkbox" : "radio"}" class="pdfield pdcheck" ${da} style="${st}" ${dis}>`;
+      else if (f.t === "ch") h += `<select class="pdfield" ${da} style="${st}" ${dis}><option value=""></option>${(f.o || []).map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("")}</select>`;
+    }));
+    return h;
+  }
+  function updateFields() {
+    const byName = new Map(fields().map((f) => [f.n, f]));
+    for (const el of pagesEl.querySelectorAll(".pdfield")) {
+      if (el === document.activeElement && el.type !== "checkbox" && el.type !== "radio") continue;
+      const f = byName.get(el.dataset.n); if (!f) continue;
+      if (f.t === "cb" || f.t === "rb") el.checked = f.v !== "Off" && f.v !== "" && f.w[+el.dataset.wi].on === f.v;
+      else if (el.value !== f.v) el.value = f.v || "";
+    }
+  }
+  function setField(n, v) { const f = fields().find((x) => x.n === n); if (!f || f.v === v) return; commit([{ key: "V:" + n, raw: raw("V", { ...f, v }) }]); }
+  function annBox(a, p) {
+    let pts = [];
+    if (a.q && a.q.length) for (let i = 0; i + 1 < a.q.length; i += 2) pts.push([a.q[i], a.q[i + 1]]);
+    if (a.ink) a.ink.forEach((l) => { for (let i = 0; i + 1 < l.length; i += 2) pts.push([l[i], l[i + 1]]); });
+    if (a.r) { const r = a.k === "note" ? [a.r[0], a.r[3] - 20, a.r[0] + 20, a.r[3]] : a.r; pts.push([r[0], r[1]], [r[2], r[3]]); }
+    if (!pts.length) return null;
+    const xs = pts.map((q) => X(p, q[0])), ys = pts.map((q) => Y(p, q[1]));
+    return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
+  }
+  function annSvg(a, p) {
+    const c = esc(a.c || P.colors[a.k] || "#000"), id = esc(a.id);
+    const quads = []; for (let i = 0; i + 7 < (a.q || []).length; i += 8) quads.push(a.q.slice(i, i + 8));
+    if (a.k === "highlight") return quads.map((q) => `<polygon data-id="${id}" points="${[[q[0], q[1]], [q[2], q[3]], [q[6], q[7]], [q[4], q[5]]].map(([x, y]) => `${X(p, x)},${Y(p, y)}`).join(" ")}" fill="${c}" style="mix-blend-mode:multiply" ${a.op ? `fill-opacity="${+a.op}"` : ""}/>`).join("");
+    if (a.k === "underline" || a.k === "strike") {
+      const tt = a.k === "strike" ? 0.5 : 0.08;
+      return quads.map((q) => {
+        const hgt = Math.hypot(q[0] - q[4], q[1] - q[5]);
+        const x0 = q[4] + (q[0] - q[4]) * tt, y0 = q[5] + (q[1] - q[5]) * tt, x1 = q[6] + (q[2] - q[6]) * tt, y1 = q[7] + (q[3] - q[7]) * tt;
+        return `<line data-id="${id}" x1="${X(p, x0)}" y1="${Y(p, y0)}" x2="${X(p, x1)}" y2="${Y(p, y1)}" stroke="${c}" stroke-width="${Math.max(0.5, hgt * 0.07) * P.scale}"/><polygon data-id="${id}" points="${[[q[0], q[1]], [q[2], q[3]], [q[6], q[7]], [q[4], q[5]]].map(([x, y]) => `${X(p, x)},${Y(p, y)}`).join(" ")}" fill="transparent"/>`;
+      }).join("");
+    }
+    if (a.k === "ink") {
+      const sw = Math.max(0.1, a.w || 1) * P.scale;
+      return (a.ink || []).map((l) => { const pts = []; for (let i = 0; i + 1 < l.length; i += 2) pts.push(`${X(p, l[i])},${Y(p, l[i + 1])}`); if (pts.length === 1) pts.push(pts[0]); const d = pts.join(" "); return `<polyline points="${d}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" ${a.op ? `stroke-opacity="${+a.op}"` : ""}/><polyline data-id="${id}" points="${d}" fill="none" stroke="#000" stroke-opacity="0" stroke-width="${sw + 8}" pointer-events="stroke"/>`; }).join("");
+    }
+    return "";
+  }
+  function annHtml(a, p) {
+    const id = esc(a.id);
+    if (a.k === "text" && a.r) {
+      if (P.editing === a.id) return "";
+      const fs = (a.fs || 12) * P.scale;
+      return `<div class="pdtext" data-id="${id}" style="left:${X(p, a.r[0])}px;top:${Y(p, a.r[3])}px;width:${(a.r[2] - a.r[0]) * P.scale}px;height:${(a.r[3] - a.r[1]) * P.scale}px;font-size:${fs}px;color:${esc(a.c || "#000")};padding:${2 * P.scale}px">${esc(a.t || "")}</div>`;
+    }
+    if (a.k === "note" && a.r) return `<div class="pdnote" data-id="${id}" title="${esc((a.au ? a.au + ": " : "") + (a.t || ""))}" style="left:${X(p, a.r[0])}px;top:${Y(p, a.r[3])}px;width:${20 * P.scale}px;height:${20 * P.scale}px;background:${esc(a.c || "#ffd400")}"></div>`;
+    return "";
+  }
+  function drawOverlay(el) {
+    const p = pageOf(+el.dataset.o); if (!p) return;
+    const list = annots().filter((a) => a.p === p.o);
+    let svg = list.map((a) => annSvg(a, p)).join("");
+    let html = list.map((a) => annHtml(a, p)).join("");
+    if (P.preview && P.preview.p === p.o) { svg += annSvg(P.preview, p); html += annHtml(P.preview, p); }
+    const sa = P.sel && list.find((a) => a.id === P.sel);
+    if (sa) {
+      const bb = annBox(sa, p);
+      if (bb) html += `<div class="pdselbox" style="left:${bb.l - 3}px;top:${bb.t - 3}px;width:${bb.r - bb.l + 6}px;height:${bb.b - bb.t + 6}px"></div>`;
+      if (sa.k === "note" || ((sa.k === "highlight" || sa.k === "underline" || sa.k === "strike") && (W || sa.t))) html += noteHtml(sa, p, bb);
+    }
+    el.querySelector(".pdsvg").innerHTML = svg;
+    el.querySelector(".pdhtml").innerHTML = html;
+    const ta = el.querySelector(".pdpop textarea");
+    if (ta) {
+      ta.onpointerdown = (e) => e.stopPropagation();
+      ta.onchange = () => { const a = annot(ta.dataset.id); if (a && a.t !== ta.value) setAnnot({ ...a, t: ta.value }); };
+    }
+    if (P.editing) {
+      const a = annot(P.editing) || (P.preview && P.preview.id === P.editing ? P.preview : null);
+      if (a && a.p === p.o) editText(el, a, p);
+    }
+  }
+  function noteHtml(a, p, bb) {
+    if (!bb) return "";
+    return `<div class="pdpop" style="left:${bb.r + 6}px;top:${bb.t}px"><div class="pdpopau">${esc(a.au || "")}</div><textarea data-id="${esc(a.id)}" placeholder="${esc(t("pdNoteText"))}" ${W ? "" : "readonly"}>${esc(a.t || "")}</textarea></div>`;
+  }
+  function editText(el, a, p) {
+    const fs = (a.fs || 12) * P.scale;
+    const ta = document.createElement("textarea");
+    ta.className = "pdtext pdtextedit";
+    Object.assign(ta.style, { left: X(p, a.r[0]) + "px", top: Y(p, a.r[3]) + "px", width: (a.r[2] - a.r[0]) * P.scale + "px", height: (a.r[3] - a.r[1]) * P.scale + "px", fontSize: fs + "px", color: a.c || "#000", padding: 2 * P.scale + "px" });
+    ta.value = a.t || "";
+    el.querySelector(".pdhtml").appendChild(ta);
+    ta.onpointerdown = (e) => e.stopPropagation();
+    ta.onkeydown = (e) => { if (e.key === "Escape") ta.blur(); e.stopPropagation(); };
+    ta.onblur = () => {
+      if (P.editing !== a.id) return;
+      P.editing = null; P.preview = null;
+      const old = annot(a.id);
+      // Grow the box to the text.
+      const r = [...a.r]; r[1] = Math.min(r[1], r[3] - (ta.scrollHeight / P.scale));
+      if (!ta.value.trim()) { if (old) commit([{ key: "A:" + a.id, raw: null }]); else draw(); return; }
+      if (old && old.t === ta.value && old.r[1] === r[1]) { draw(); return; }
+      setAnnot({ ...a, t: ta.value, r });
+    };
+    setTimeout(() => ta.focus(), 0);
+  }
+  // ---- words, for marking text
+  async function words(o) {
+    if (P.words[o]) return P.words[o];
+    try { const r = await fetch(`/mail/api/cloud/office/pdfwords?item=${info.item}&page=${o}`, { credentials: "same-origin" }); P.words[o] = r.ok ? await r.json() : { words: [] }; }
+    catch (e) { P.words[o] = { words: [] }; }
+    return P.words[o];
+  }
+  function wordAt(ws, p, pt) {
+    const tx = pt.x - p.b[0], ty = p.b[3] - pt.y;
+    let best = -1, bd = 4;
+    ws.forEach((w, i) => { const dx = Math.max(w[0] - tx, 0, tx - w[2]), dy = Math.max(w[1] - ty, 0, ty - w[3]); const d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  function wordQuads(ws, p, i, j) {
+    const [a, b] = i <= j ? [i, j] : [j, i];
+    const lines = [];
+    for (let k = a; k <= b; k++) {
+      const w = ws[k], last = lines[lines.length - 1];
+      if (last && Math.abs(last[1] - w[1]) < (w[3] - w[1]) * 0.5) { last[0] = Math.min(last[0], w[0]); last[2] = Math.max(last[2], w[2]); last[1] = Math.min(last[1], w[1]); last[3] = Math.max(last[3], w[3]); }
+      else lines.push([w[0], w[1], w[2], w[3]]);
+    }
+    const q = [];
+    for (const [x0, y0, x1, y1] of lines) { const top = p.b[3] - y0, bot = p.b[3] - y1, l = p.b[0] + x0, r = p.b[0] + x1; q.push(l, top, r, top, l, bot, r, bot); }
+    return q;
+  }
+  const r2 = (x) => Math.round(x * 100) / 100;
+  // ---- pointer work on the pages
+  pagesEl.addEventListener("pointerdown", async (ev) => {
+    const el = ev.target.closest(".pdpage"); if (!el || ev.button > 0) return;
+    if (ev.target.closest(".pdfield, .pdpop, .pdtextedit")) return;
+    const i = +el.dataset.i; if (P.cur !== i) { P.cur = i; draw(); }
+    const p = pageOf(+el.dataset.o); if (!p) return;
+    const pt = pointOf(el, p, ev);
+    const hit = ev.target.closest("[data-id]");
+    if (P.tool === "sel" || !W) {
+      P.sel = hit ? hit.dataset.id : null;
+      draw();
+      const a = P.sel && annot(P.sel);
+      if (a && W) { el.setPointerCapture(ev.pointerId); P.act = { kind: "move", el, p, from: pt, a, moved: false }; }
+      return;
+    }
+    ev.preventDefault();
+    const c = P.colors[P.tool];
+    if (P.tool === "highlight" || P.tool === "underline" || P.tool === "strike") {
+      el.setPointerCapture(ev.pointerId);
+      const ws = (await words(p.o)).words || [];
+      const w0 = wordAt(ws, p, pt);
+      P.act = { kind: "mark", el, p, ws, w0, from: pt };
+      P.preview = { id: "~", p: p.o, k: P.tool, c, q: w0 >= 0 ? wordQuads(ws, p, w0, w0) : [] };
+      drawOverlay(el);
+    } else if (P.tool === "ink") {
+      el.setPointerCapture(ev.pointerId);
+      P.act = { kind: "ink", el, p };
+      P.preview = { id: "~", p: p.o, k: "ink", c, w: P.width, ink: [[r2(pt.x), r2(pt.y)]] };
+      drawOverlay(el);
+    } else if (P.tool === "text") {
+      const a = { id: newId(), p: p.o, k: "text", r: [r2(pt.x), r2(pt.y - 24), r2(Math.min(p.b[2], pt.x + 200)), r2(pt.y)], c, fs: 12, au: author(), t: "" };
+      P.preview = a; P.editing = a.id; P.tool = "sel"; draw();
+    } else if (P.tool === "note") {
+      const a = { id: newId(), p: p.o, k: "note", r: [r2(pt.x), r2(pt.y - 20), r2(pt.x + 20), r2(pt.y)], c, au: author(), t: "" };
+      P.sel = a.id; P.tool = "sel"; setAnnot(a);
+      setTimeout(() => { const ta = pagesEl.querySelector(".pdpop textarea"); if (ta) ta.focus(); }, 30);
+    } else if (P.tool === "sign") {
+      if (!P.sig) { signPad(); return; }
+      const s = 150 / Math.max(P.sig.w, 1);
+      const ink = P.sig.paths.map((l) => { const out = []; for (let k = 0; k + 1 < l.length; k += 2) out.push(r2(pt.x + l[k] * s), r2(pt.y - l[k + 1] * s)); return out; });
+      const a = { id: newId(), p: p.o, k: "ink", c, w: 1.5, ink, au: author() };
+      P.sel = a.id; P.tool = "sel"; setAnnot(a);
+    }
+  });
+  pagesEl.addEventListener("pointermove", (ev) => {
+    const A = P.act; if (!A) return;
+    const pt = pointOf(A.el, A.p, ev);
+    if (A.kind === "move") {
+      const dx = pt.x - A.from.x, dy = pt.y - A.from.y;
+      if (!A.moved && Math.hypot(dx, dy) * P.scale < 3) return;
+      A.moved = true;
+      const m = moved(A.a, dx, dy);
+      P.lines = P.lines.map((l) => l.key === "A:" + m.id ? { ...l, v: m } : l);
+      drawOverlay(A.el);
+    } else if (A.kind === "mark") {
+      const w1 = wordAt(A.ws, A.p, pt);
+      if (A.w0 >= 0 && w1 >= 0) P.preview.q = wordQuads(A.ws, A.p, A.w0, w1);
+      else if (A.w0 < 0) { const l = Math.min(A.from.x, pt.x), r = Math.max(A.from.x, pt.x), tp = Math.max(A.from.y, pt.y), bt = Math.min(A.from.y, pt.y); P.preview.q = [l, tp, r, tp, l, bt, r, bt].map(r2); }
+      drawOverlay(A.el);
+    } else if (A.kind === "ink") {
+      const l = P.preview.ink[0]; const lx = l[l.length - 2], ly = l[l.length - 1];
+      if (Math.hypot(pt.x - lx, pt.y - ly) * P.scale < 2) return;
+      l.push(r2(pt.x), r2(pt.y)); drawOverlay(A.el);
+    }
+  });
+  const finish = () => {
+    const A = P.act; if (!A) return; P.act = null;
+    if (A.kind === "move") {
+      const now = annot(A.a.id);
+      // Put the line back as it was, then change it through an undoable step.
+      P.lines = P.lines.map((l) => l.key === "A:" + A.a.id ? pdLine(l.raw) : l);
+      if (A.moved && now) setAnnot(now); else draw();
+      return;
+    }
+    const pv = P.preview; P.preview = null;
+    if (!pv) return;
+    if (A.kind === "mark") {
+      const big = pv.q.length >= 8 && Math.abs(pv.q[2] - pv.q[0]) > 1 && Math.abs(pv.q[1] - pv.q[5]) > 1;
+      if (big) setAnnot({ ...pv, id: newId(), au: author() }); else drawOverlay(A.el);
+    } else if (A.kind === "ink") setAnnot({ ...pv, id: newId(), au: author() });
+  };
+  pagesEl.addEventListener("pointerup", finish);
+  pagesEl.addEventListener("pointercancel", finish);
+  pagesEl.addEventListener("dblclick", (ev) => {
+    if (!W) return;
+    const hit = ev.target.closest(".pdtext[data-id]"); if (!hit) return;
+    P.editing = hit.dataset.id; P.sel = null; draw();
+  });
+  function moved(a, dx, dy) {
+    const m = JSON.parse(JSON.stringify(a));
+    const sh = (arr) => arr.map((v, i) => r2(v + (i % 2 ? dy : dx)));
+    if (m.q) m.q = sh(m.q);
+    if (m.ink) m.ink = m.ink.map(sh);
+    if (m.r) m.r = [r2(m.r[0] + dx), r2(m.r[1] + dy), r2(m.r[2] + dx), r2(m.r[3] + dy)];
+    return m;
+  }
+  // ---- form fields
+  pagesEl.addEventListener("input", (ev) => {
+    const el = ev.target.closest(".pdfield"); if (!el || el.type === "checkbox" || el.type === "radio" || el.tagName === "SELECT") return;
+    clearTimeout(P.fieldTimer); P.fieldTimer = setTimeout(() => setField(el.dataset.n, el.value), 500);
+  });
+  pagesEl.addEventListener("change", (ev) => {
+    const el = ev.target.closest(".pdfield"); if (!el) return;
+    const f = fields().find((x) => x.n === el.dataset.n); if (!f) return;
+    if (el.type === "checkbox") setField(f.n, el.checked ? f.w[+el.dataset.wi].on : "Off");
+    else if (el.type === "radio") setField(f.n, f.w[+el.dataset.wi].on);
+    else { clearTimeout(P.fieldTimer); setField(f.n, el.value); }
+  });
+  // ---- signature
+  function signPad() {
+    panel(t("pdSignTitle"), `<p style="margin-top:0">${esc(t("pdSignHint"))}</p><canvas id="pdPad" width="480" height="180" class="pdpad"></canvas>`,
+      `<button class="btn" id="pdPadClear">${esc(t("pdSignClear"))}</button><div style="flex:1"></div><button class="btn" id="pdPadCancel">${esc(t("cancel"))}</button><button class="btn primary" id="pdPadUse">${esc(t("pdSignUse"))}</button>`);
+    const cv = $("#pdPad"), cx = cv.getContext("2d");
+    let paths = P.sig ? P.sig.paths.map((l) => l.map((v, i) => v + (i % 2 ? 20 : 20))) : [], cur = null;
+    const paint = () => { cx.clearRect(0, 0, cv.width, cv.height); cx.strokeStyle = "#0b2a7a"; cx.lineWidth = 2.5; cx.lineCap = cx.lineJoin = "round"; for (const l of paths) { cx.beginPath(); cx.moveTo(l[0], l[1]); for (let i = 2; i + 1 < l.length; i += 2) cx.lineTo(l[i], l[i + 1]); if (l.length === 2) cx.lineTo(l[0] + 0.1, l[1]); cx.stroke(); } };
+    const at = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); cur = at(e); paths.push(cur); paint(); };
+    cv.onpointermove = (e) => { if (!cur) return; cur.push(...at(e)); paint(); };
+    cv.onpointerup = () => { cur = null; };
+    paint();
+    $("#pdPadClear").onclick = () => { paths = []; paint(); };
+    $("#pdPadCancel").onclick = closePanel;
+    $("#pdPadUse").onclick = () => {
+      if (!paths.length) return;
+      const xs = paths.flatMap((l) => l.filter((_, i) => i % 2 === 0)), ys = paths.flatMap((l) => l.filter((_, i) => i % 2 === 1));
+      const x0 = Math.min(...xs), y0 = Math.min(...ys);
+      P.sig = { w: Math.max(...xs) - x0, h: Math.max(...ys) - y0, paths: paths.map((l) => l.map((v, i) => Math.round((v - (i % 2 ? y0 : x0)) * 10) / 10)) };
+      try { localStorage.setItem("ondura.pdfsig", JSON.stringify(P.sig)); } catch (e) {}
+      closePanel(); P.tool = "sign"; draw(); toast(t("pdSignPlace"));
+    };
+  }
+  // ---- toolbar
+  document.querySelectorAll("#pdEditor [data-tool]").forEach((b) => b.onclick = () => {
+    P.tool = b.dataset.tool; P.sel = null;
+    if (P.tool === "sign") { signPad(); return; }
+    draw();
+  });
+  const colorEl = $("#pdColor");
+  if (colorEl) colorEl.oninput = () => {
+    const a = P.sel && annot(P.sel);
+    if (a) { P.colors[a.k] = colorEl.value; setAnnot({ ...a, c: colorEl.value }); }
+    else { P.colors[P.tool] = colorEl.value; draw(); }
+  };
+  const widthEl = $("#pdWidth");
+  if (widthEl) widthEl.onchange = () => { P.width = +widthEl.value; const a = P.sel && annot(P.sel); if (a && a.k === "ink") setAnnot({ ...a, w: P.width }); };
+  function pageOp(k) {
+    const ps = pages(), i = P.cur, p = ps[i]; if (!p) return;
+    if (k === "rotl" || k === "rotr") { ps[i] = { ...p, r: (rot(p) + (k === "rotr" ? 90 : 270)) % 360 }; setPages(ps); }
+    else if (k === "delpage") { if (ps.length < 2) { toast(t("pdLastPage"), true); return; } ps.splice(i, 1); setPages(ps); }
+    else if (k === "up" && i > 0) { [ps[i - 1], ps[i]] = [ps[i], ps[i - 1]]; P.cur = i - 1; setPages(ps); showPage(P.cur); }
+    else if (k === "down" && i < ps.length - 1) { [ps[i + 1], ps[i]] = [ps[i], ps[i + 1]]; P.cur = i + 1; setPages(ps); showPage(P.cur); }
+  }
+  function showPage(i) { const el = pagesEl.querySelector(`.pdpage[data-i="${i}"]`); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }
+  function deleteSel() { if (P.sel && annot(P.sel)) { commit([{ key: "A:" + P.sel, raw: null }]); P.sel = null; draw(); } }
+  document.querySelectorAll("#pdEditor [data-pd]").forEach((b) => b.onclick = () => {
+    const k = b.dataset.pd;
+    if (k === "undo") undo(false); else if (k === "redo") undo(true);
+    else if (k === "del") deleteSel();
+    else if (k === "zin" || k === "zout") { const at = scroll.scrollTop / Math.max(1, scroll.scrollHeight); P.zoom = Math.min(4, Math.max(0.25, P.zoom * (k === "zin" ? 1.25 : 0.8))); draw(); scroll.scrollTop = at * scroll.scrollHeight; }
+    else pageOp(k);
+  });
+  // ---- page list
+  thumbs.addEventListener("click", (ev) => { const el = ev.target.closest(".pdthumb"); if (!el) return; P.cur = +el.dataset.i; draw(); showPage(P.cur); });
+  let dragFrom = null;
+  thumbs.addEventListener("dragstart", (ev) => { const el = ev.target.closest(".pdthumb"); if (!el) return; dragFrom = +el.dataset.i; ev.dataTransfer.effectAllowed = "move"; });
+  thumbs.addEventListener("dragover", (ev) => { if (dragFrom != null) { ev.preventDefault(); const el = ev.target.closest(".pdthumb"); thumbs.querySelectorAll(".pdthumb").forEach((x) => x.classList.toggle("drop", x === el)); } });
+  thumbs.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    const el = ev.target.closest(".pdthumb"); thumbs.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop"));
+    if (!el || dragFrom == null) return;
+    const to = +el.dataset.i, ps = pages();
+    if (to !== dragFrom) { const [m] = ps.splice(dragFrom, 1); ps.splice(to, 0, m); P.cur = to; setPages(ps); }
+    dragFrom = null;
+  });
+  thumbs.addEventListener("dragend", () => { dragFrom = null; });
+  // ---- keys
+  const onKey = (e) => {
+    if (view !== "docview" || !$("#pdEditor")) return;
+    if (e.target.closest && e.target.closest("input, textarea, select")) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undo(e.shiftKey); }
+    else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undo(true); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && P.sel && W) { e.preventDefault(); deleteSel(); }
+    else if (e.key === "Escape") { P.sel = null; P.tool = "sel"; draw(); }
+  };
+  document.addEventListener("keydown", onKey);
+  const onResize = () => { if ($("#pdEditor")) draw(); };
+  window.addEventListener("resize", onResize);
+  // ---- saving
+  function scheduleSave() { clearTimeout(P.saveTimer); P.saveTimer = setTimeout(() => save(), 1500); }
+  async function save(keepalive) {
+    if (!P.dirty || P.conflict || !docState) return;
+    if (docState.state !== "sync") { if (!keepalive) P.saveTimer = setTimeout(() => save(), 700); return; }
+    P.saving = true; P.dirty = false; setStatus();
+    try {
+      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || res.statusText);
+      if (r.conflict) { P.conflict = true; $("#pdConflict").classList.remove("hidden"); }
+    } catch (e) { P.dirty = true; if (!keepalive) { toast(e.message, true); P.saveTimer = setTimeout(() => save(), 5000); } }
+    P.saving = false; setStatus(P.conflict ? "shNotSaved" : null);
+  }
+  $("#pdDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#pdHist").onclick = () => openVersions(it);
+  const leave = () => {
+    if (P.dirty) save(true);
+    clearTimeout(P.saveTimer);
+    document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); window.removeEventListener("beforeunload", P.onUnload);
+    if (docWs) { try { docWs.close(); } catch (e) {} }
+    docHooks.onText = docHooks.onComments = docHooks.onCursor = null; curDoc = null; docState = null;
+  };
+  $("#pdReload").onclick = () => { leave(); openPdf(it); };
+  window.addEventListener("beforeunload", P.onUnload = () => { if (P.dirty) save(true); });
+  $("#pdBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  // ---- the document connection
+  docHooks.onText = (remote) => {
+    if (!docState) return;
+    if (P.act) return;
+    const was = P.text;
+    P.text = docState.docText;
+    if (P.text === was && remote !== undefined) return;
+    P.lines = pdParse(P.text);
+    if (P.sel && !annot(P.sel)) P.sel = null;
+    if (!P.inited) { P.inited = true; if (info.unsaved && W) { P.dirty = true; scheduleSave(); } }
+    draw(); setStatus();
+  };
+  docHooks.onComments = null; docHooks.onCursor = null;
+  connectDoc(info.doc, W);
+  const ws = docWs;
+  ws.addEventListener("open", () => setStatus());
+  ws.addEventListener("close", () => setStatus());
+}
 
 function openDriveDoc(docId) { openCloudDoc(docId); }
 
@@ -9013,6 +9553,7 @@ function itemMenu(ev, it) {
   const items = [];
   if (isSheetItem(it)) items.push({ ic: "sheet", label: t("shOpenInBrowser"), fn: () => openSheet(it) });
   if (isTextItem(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openText(it) });
+  if (isPdfFile(it)) items.push({ ic: "paperclip", label: t("pdView"), fn: () => previewItem(it) });
   if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });
   if (it.kind === "file") items.push({ ic: "clock", label: t("versionHistory"), fn: () => openVersions(it) });
