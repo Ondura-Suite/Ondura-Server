@@ -333,6 +333,23 @@ create a site and becomes its owner.
   back to three years ahead, read-only, with all-day events in the server's time
   zone. The link stops working when the person leaves the site; *New link*
   replaces it.
+  To edit site events from a phone or desktop calendar app, the same panel
+  shows CalDAV details: server `https://<host>/caldav/` (found from the host
+  name through `/.well-known/caldav`), the account's address and its
+  password or an app password. Every site the person belongs to is one
+  calendar (`/caldav/sites/<site>/`); each event is one calendar object, a
+  series with its rule and single changes. Editors and owners add, change
+  and delete events (with `If-Match`/`If-None-Match`), viewers only read.
+  Changes go through the same code as the web app: invited people get
+  updates, a series whose time or rule changes loses its single changes,
+  and single changes the app sends are taken over. Events a client creates
+  keep the address and UID it gave them. Invitations themselves are managed
+  in the web app; attendees sent by a calendar app are ignored. Supported:
+  `PROPFIND` (depth 0 and 1; principal, calendar home, `getctag`,
+  `getetag`, privileges, colour), `REPORT` `calendar-multiget` and
+  `calendar-query` (time ranges; series are always listed), `GET`, `PUT`,
+  `DELETE`. Shared and room accounts can't sign in; accounts without a
+  mailbox can.
 - **Pages and news** are written in Markdown with a live preview; pictures
   can be pasted, dropped or picked like in notes. A page marked as news shows
   as a card with a short plain-text excerpt in the *News* section of the

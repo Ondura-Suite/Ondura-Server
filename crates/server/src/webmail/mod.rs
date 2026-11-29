@@ -26,7 +26,7 @@ pub(crate) mod drive_api;
 pub(crate) mod mail_api;
 mod pim_api;
 mod plan_api;
-mod site_api;
+pub(crate) mod site_api;
 pub(crate) mod smime_api;
 mod notebook_api;
 mod settings_api;

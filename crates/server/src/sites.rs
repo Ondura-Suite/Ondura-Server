@@ -1019,7 +1019,9 @@ impl Store {
     }
 
     pub fn delete_site_event(&self, id: i64) -> Result<()> {
-        self.db().execute("DELETE FROM site_events WHERE id = ?1", [id])?;
+        let db = self.db();
+        db.execute("DELETE FROM caldav_site_events WHERE event_id = ?1", [id])?;
+        db.execute("DELETE FROM site_events WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -1151,7 +1153,9 @@ impl Store {
     /// Remove a site and its lists; its libraries stay (with their members).
     pub fn delete_site(&self, id: i64) -> Result<()> {
         self.delete_site_notebooks(id)?;
-        self.db().execute("DELETE FROM sites WHERE id = ?1", [id])?;
+        let db = self.db();
+        db.execute("DELETE FROM caldav_site_events WHERE site_id = ?1", [id])?;
+        db.execute("DELETE FROM sites WHERE id = ?1", [id])?;
         Ok(())
     }
 

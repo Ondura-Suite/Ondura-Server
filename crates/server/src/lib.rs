@@ -9,6 +9,7 @@ pub mod collab;
 pub mod audit;
 pub mod auth;
 pub mod autodiscover;
+pub mod caldav;
 pub mod calendar;
 pub mod cloud;
 pub mod library;
