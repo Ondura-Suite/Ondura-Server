@@ -185,6 +185,20 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         if method == Method::POST && sub == "upload" {
             return security_headers(drive_api::shared_upload(&app, token, query, headers, &body));
         }
+        // Files opened in the browser's editors through the link.
+        if let Some(op) = sub.strip_prefix("office/") {
+            let who = office_api::Who::Guest(token);
+            return match (&method, op) {
+                (&Method::POST, "open") => security_headers(json_response(office_api::open(&app, &who, &body))),
+                (&Method::POST, "save") => security_headers(json_response(office_api::save(&app, &who, &body))),
+                (&Method::POST, "upload") => security_headers(json_response(office_api::upload(&app, &who, query, &body))),
+                (&Method::GET, "media") => security_headers(office_api::media(&app, &who, query)),
+                (&Method::GET, "sheetextras") => security_headers(json_response(office_api::sheet_extras(&app, &who, query))),
+                (&Method::GET, "pdfpage") => keep_cache(office_api::pdf_page(&app, &who, query).await),
+                (&Method::GET, "pdfwords") => keep_cache(office_api::pdf_words(&app, &who, query).await),
+                _ => json_response(Err((StatusCode::NOT_FOUND, "Not found".into()))),
+            };
+        }
         if method == Method::GET {
             return match sub {
                 "" => security_headers(json_response(drive_api::shared_meta(&app, token))),
@@ -336,19 +350,19 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
             return security_headers(drive_api::download(&app, &user, id));
         }
         if method == Method::POST && api == "/cloud/office/upload" {
-            return security_headers(json_response(office_api::upload(&app, &user, query, &body)));
+            return security_headers(json_response(office_api::upload(&app, &office_api::Who::User(&user), query, &body)));
         }
         if method == Method::GET && api == "/cloud/office/media" {
-            return security_headers(office_api::media(&app, &user, query));
+            return security_headers(office_api::media(&app, &office_api::Who::User(&user), query));
         }
         if method == Method::GET && api == "/cloud/office/sheetextras" {
-            return security_headers(json_response(office_api::sheet_extras(&app, &user, query)));
+            return security_headers(json_response(office_api::sheet_extras(&app, &office_api::Who::User(&user), query)));
         }
         if method == Method::GET && api == "/cloud/office/pdfpage" {
-            return keep_cache(office_api::pdf_page(&app, &user, query).await);
+            return keep_cache(office_api::pdf_page(&app, &office_api::Who::User(&user), query).await);
         }
         if method == Method::GET && api == "/cloud/office/pdfwords" {
-            return keep_cache(office_api::pdf_words(&app, &user, query).await);
+            return keep_cache(office_api::pdf_words(&app, &office_api::Who::User(&user), query).await);
         }
         if method == Method::GET && api == "/cloud/version/download" {
             return security_headers(drive_api::download_version(&app, &user, query));
@@ -423,8 +437,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/cloud/wait") => drive_api::wait(app, user, query).await,
         (&Method::POST, "/cloud/folder") => drive_api::create_folder(app, user, body),
         (&Method::POST, "/cloud/doc") => drive_api::create_doc(app, user, body),
-        (&Method::POST, "/cloud/office/open") => office_api::open(app, user, body),
-        (&Method::POST, "/cloud/office/save") => office_api::save(app, user, body),
+        (&Method::POST, "/cloud/office/open") => office_api::open(app, &office_api::Who::User(user), body),
+        (&Method::POST, "/cloud/office/save") => office_api::save(app, &office_api::Who::User(user), body),
         (&Method::POST, "/cloud/office/new") => office_api::create(app, user, body),
         (&Method::POST, "/cloud/rename") => drive_api::rename_item(app, user, body),
         (&Method::POST, "/cloud/move") => drive_api::move_item(app, user, body),

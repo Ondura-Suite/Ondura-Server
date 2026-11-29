@@ -1067,6 +1067,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    guestEditFile: "Edit in the browser",
     chatThread: "Thread", chatThreadOne: "1 reply", chatThreadN: "{n} replies", chatThreadWrite: "Reply in the thread",
     inkTitle: "Drawing", inkDraw: "Draw (or change the drawing at the cursor)", inkMarker: "Highlighter", inkEraser: "Eraser", inkClear: "Clear", inkClearAsk: "Remove everything drawn?", inkInsert: "Insert", inkName: "Drawing", fmt_draw: "Drawing",
     shFilter: "Filter (only in this window)", shFilterAll: "Select all", shFilterBlank: "(empty)",
@@ -1344,6 +1345,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    guestEditFile: "Im Browser bearbeiten",
     chatThread: "Unterhaltung", chatThreadOne: "1 Antwort", chatThreadN: "{n} Antworten", chatThreadWrite: "In der Unterhaltung antworten",
     inkTitle: "Zeichnung", inkDraw: "Zeichnen (oder die Zeichnung am Cursor ändern)", inkMarker: "Textmarker", inkEraser: "Radierer", inkClear: "Leeren", inkClearAsk: "Alles Gezeichnete entfernen?", inkInsert: "Einfügen", inkName: "Zeichnung", fmt_draw: "Zeichnung",
     shFilter: "Filter (nur in diesem Fenster)", shFilterAll: "Alle auswählen", shFilterBlank: "(leer)",
@@ -2015,8 +2017,21 @@ async function openGuestDoc(token) {
   setInterval(draw, 1500);
 }
 
-// Open a file or folder share link without an account (read-only guest view).
+// Open a file or folder share link without an account.
 const gs = { token: null, root: null, parent: null };
+// Office files opened from a share link: the editors use the link's own endpoints.
+function guestOffice() { return !!(me && me.guest && gs.token); }
+function offPath(p) { return (guestOffice() ? `/cloud/shared/${encodeURIComponent(gs.token)}/office` : "/cloud/office") + p; }
+function fileUrl(item, inline) { return guestOffice() ? `/mail/api/cloud/shared/${encodeURIComponent(gs.token)}/download?item=${item}` + (inline ? "&inline=1" : "") : `/mail/api/cloud/download/${item}`; }
+function guestBack() { if (gs.root && gs.root.kind === "folder") { $("#app").classList.add("norail"); renderGuestFolder(); } else openGuestShare(gs.token); }
+function guestEditable(it) { return isSheetItem(it) || isTextItem(it) || isSlidesItem(it) || isPdfFile(it); }
+function openGuestEditor(it) {
+  $("#app").classList.add("norail");
+  $("#app").innerHTML = `<div id="top" style="display:flex;gap:10px;align-items:center;padding:0 18px"><img src="/mail/logo.svg" style="height:22px" alt=""><strong style="font-size:15px">Ondura</strong><div class="search hidden"></div><span class="sp" style="flex:1"></span><button id="composeBtn" class="hidden"></button>
+    <span class="pill" style="font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:999px;color:var(--muted)">${esc(t("guestBadge"))}</span></div><div id="body"><div id="rail"></div><div id="view"></div></div>`;
+  view = "files";
+  if (isSheetItem(it)) openSheet(it); else if (isTextItem(it)) openText(it); else if (isSlidesItem(it)) openSlides(it); else openPdf(it);
+}
 async function openGuestShare(token) {
   gs.token = token;
   let meta;
@@ -2060,15 +2075,18 @@ function guestChrome(inner) {
 
 function renderGuestFile(meta, url) {
   const prev = canPreview(meta.contentType) ? previewHtml(meta.contentType, url + (url.includes("?") ? "&" : "?") + "inline=1", meta.name) : "";
+  const file = { id: meta.root, kind: "file", name: meta.name, contentType: meta.contentType, size: meta.size };
+  const edit = guestEditable(file) ? `<button class="btn primary" id="gEdit">${icon(isSheetItem(file) ? "sheet" : "doc")}<span>${esc(t(meta.canWrite && !isPdfFile(file) ? "guestEditFile" : "shOpenInBrowser"))}</span></button>` : "";
   const replace = meta.canWrite ? `<button class="btn" id="gReplace">${icon("paperclip")}<span>${esc(t("replaceFile"))}</span></button><input type="file" id="gFile" style="display:none">` : "";
   guestChrome(`<div style="flex:1;overflow:auto;display:grid;place-items:center;padding:24px">
     <div style="max-width:720px;width:100%;text-align:center">
       <div style="color:var(--muted);display:flex;justify-content:center;margin-bottom:10px">${icon(meta.kind === "doc" ? "doc" : "paperclip")}</div>
       <h2 style="margin:0 0 4px;font-size:18px">${esc(meta.name)}</h2>
       <div style="color:var(--muted);font-size:13px;margin-bottom:16px">${esc(fmtSize(meta.size || 0))}</div>
-      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><a class="btn" href="${esc(url)}" download style="display:inline-flex;text-decoration:none">${icon("inbox")}<span>${esc(t("download"))}</span></a>${replace}</div>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><a class="btn" href="${esc(url)}" download style="display:inline-flex;text-decoration:none">${icon("inbox")}<span>${esc(t("download"))}</span></a>${edit}${replace}</div>
       ${prev ? `<div style="margin-top:20px">${prev}</div>` : ""}
     </div></div>`);
+  const ge = $("#gEdit"); if (ge) ge.onclick = () => openGuestEditor(file);
   const gr = $("#gReplace"), gfi = $("#gFile");
   if (gr && gfi) { gr.onclick = () => gfi.click(); gfi.onchange = async () => { if (!gfi.files.length) return; toast(t("uploading")); try { const f = gfi.files[0]; const res = await fetch(`/mail/api/cloud/shared/${gs.token}/upload`, { method: "POST", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f }); if (!res.ok) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || res.statusText); } toast(t("saved")); openGuestShare(gs.token); } catch (e) { toast(e.message, true); } }; }
 }
@@ -2094,7 +2112,11 @@ async function renderGuestFolder() {
   $("#app").querySelectorAll("[data-gopen]").forEach((el) => el.onclick = () => {
     const id = +el.dataset.gopen, kind = el.dataset.gkind;
     if (kind === "folder") { gs.parent = id; renderGuestFolder(); }
-    else if (kind === "file") location.href = `/mail/api/cloud/shared/${gs.token}/download?item=${id}`;
+    else if (kind === "file") {
+      const it = items.find((x) => x.id === id);
+      if (guestEditable(it)) openGuestEditor(it);
+      else location.href = `/mail/api/cloud/shared/${gs.token}/download?item=${id}`;
+    }
   });
   const gu = $("#gUpload"), gfi = $("#gFile");
   if (gu && gfi) { gu.onclick = () => gfi.click(); gfi.onchange = () => guestUpload(gfi.files); }
@@ -5685,7 +5707,7 @@ const docHooks = { onText: null, onComments: null, onCursor: null };
 function connectDoc(id, canWrite, linkToken) {
   if (docWs) { try { docWs.close(); } catch (e) {} }
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const q = `doc=${id}` + (linkToken ? `&link=${encodeURIComponent(linkToken)}` : "");
+  const q = `doc=${id}` + (linkToken ? `&link=${encodeURIComponent(linkToken)}` : guestOffice() ? `&share=${encodeURIComponent(gs.token)}` : "");
   const ws = new WebSocket(`${proto}://${location.host}/collab/ws?${q}`);
   docWs = ws;
   const ta = $("#docArea");
@@ -7822,7 +7844,7 @@ const SH_FORMATS = [["", "shGeneral"], ["0", "shNumber0"], ["#,##0.00", "shNumbe
 
 async function openSheet(it) {
   let info;
-  try { info = await api("POST", "/cloud/office/open", { item: it.id }); } catch (e) { toast(e.message, true); return; }
+  try { info = await api("POST", offPath("/open"), { item: it.id }); } catch (e) { toast(e.message, true); return; }
   const back = (view === "sharepoint") ? "sharepoint" : "files";
   view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
   $("#composeBtn").style.display = "none";
@@ -7834,7 +7856,7 @@ async function openSheet(it) {
   $("#view").innerHTML = `<div class="editor sheetwrap" id="shEditor">
     <div class="eh"><button class="iconbtn" id="shBack" title="${esc(t(back))}">${icon("folder")}</button><span class="shicon">▦</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="shStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="shPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="shPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}${tb("merge", "⊞", "shMerge")}<span class="shsep"></span>
       <select id="shNf" title="${esc(t("shNumberFormat"))}">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}</select>${tb("dec-", ".0←", "shLessDecimals")}${tb("dec+", ".00→", "shMoreDecimals")}<span class="shsep"></span>
@@ -7882,7 +7904,7 @@ async function openSheet(it) {
   }
   // ---- charts, conditional formats and filters (shown, from the file as opened)
   S.extras = null; S.filters = {};
-  if (info.format === "xlsx") api("GET", `/cloud/office/sheetextras?item=${info.item}`).then((x) => { S.extras = x; for (const [sid, v] of Object.entries(x.sheets || {})) if (v.filter) S.filters[sid] = { r1: v.filter[0], c1: v.filter[1], r2: v.filter[2], c2: v.filter[3], hide: {}, mapped: true }; S.tops = null; draw(); }).catch(() => {});
+  if (info.format === "xlsx") api("GET", offPath(`/sheetextras?item=${info.item}`)).then((x) => { S.extras = x; for (const [sid, v] of Object.entries(x.sheets || {})) if (v.filter) S.filters[sid] = { r1: v.filter[0], c1: v.filter[1], r2: v.filter[2], c2: v.filter[3], hide: {}, mapped: true }; S.tops = null; draw(); }).catch(() => {});
   // A place of the file as opened, moved along with the rows and columns inserted or deleted since.
   function mapPos(sid, r, c, end) {
     for (const x of S.book.shifts || []) {
@@ -8495,7 +8517,7 @@ async function openSheet(it) {
     const body = { item: info.item, doc: info.doc, rev: docState.rev };
     if (info.format === "csv") body.text = csvText(); else body.values = valuesForFile();
     try {
-      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify(body) });
+      const res = await fetch("/mail/api" + offPath("/save"), { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify(body) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || res.statusText);
       if (r.conflict) { S.conflict = true; $("#shConflict").classList.remove("hidden"); }
@@ -8653,7 +8675,7 @@ async function openSheet(it) {
   const fg = $("#shFg"); if (fg) fg.oninput = () => { styleSel((st) => { st.fg = fg.value.slice(1).toUpperCase(); }); };
   const bg = $("#shBg"); if (bg) bg.oninput = () => { styleSel((st) => { st.bg = bg.value.slice(1).toUpperCase(); }); };
   const nfs = $("#shNf"); if (nfs) nfs.onchange = () => { styleSel((st) => { if (nfs.value) st.nf = nfs.value; else delete st.nf; }); grid.focus(); };
-  $("#shDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#shDl").onclick = () => { location.href = fileUrl(info.item); };
   $("#shHist").onclick = () => openVersions(it);
   // Printing: the selection when more than one cell is chosen, else everything used on the sheet.
   $("#shPrint").onclick = () => {
@@ -8694,7 +8716,7 @@ async function openSheet(it) {
     docHooks.onText = docHooks.onComments = docHooks.onCursor = null; curDoc = null; docState = null;
   };
   window.addEventListener("beforeunload", S.onUnload = () => { if (S.dirty) save(true); });
-  $("#shBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  $("#shBack").onclick = () => { leave(); if (guestOffice()) return guestBack(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
   // ---- the document connection
   docHooks.onText = (remote) => {
     if (!docState) return;
@@ -8796,7 +8818,7 @@ function txFmtNum(n, fmt) {
 
 async function openText(it) {
   let info;
-  try { info = await api("POST", "/cloud/office/open", { item: it.id }); } catch (e) { toast(e.message, true); return; }
+  try { info = await api("POST", offPath("/open"), { item: it.id }); } catch (e) { toast(e.message, true); return; }
   const back = (view === "sharepoint") ? "sharepoint" : "files";
   view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
   $("#composeBtn").style.display = "none";
@@ -8810,7 +8832,7 @@ async function openText(it) {
   $("#view").innerHTML = `<div class="editor txwrap" id="txEditor">
     <div class="eh"><button class="iconbtn" id="txBack" title="${esc(t(back))}">${icon("folder")}</button><span class="txicon">W</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="txStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="txPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="txPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
       <select id="txStyle" title="${esc(t("txStyle"))}"></select>
       <select id="txFont" title="${esc(t("txFont"))}"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select>
@@ -8862,7 +8884,7 @@ async function openText(it) {
   }
   function objHtml(p) {
     const k = p.k || "obj";
-    if (k === "img" && p.src) { const w = Math.min(+p.w || 100, 600), h = +p.w ? Math.round((+p.hh || 50) * w / (+p.w)) : (+p.hh || 50); return `<img src="/mail/api/cloud/office/media?item=${info.item}&path=${encodeURIComponent(p.src)}" width="${w}" height="${h}" alt="" draggable="false">`; }
+    if (k === "img" && p.src) { const w = Math.min(+p.w || 100, 600), h = +p.w ? Math.round((+p.hh || 50) * w / (+p.w)) : (+p.hh || 50); return `<img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(p.src)}" width="${w}" height="${h}" alt="" draggable="false">`; }
     if (k === "fn") return `<sup class="txfn">*</sup>`;
     if (k === "page") return `<span class="txpb">${esc(t("txPageBreak"))}</span>`;
     if (k === "mark") return "";
@@ -9303,7 +9325,7 @@ async function openText(it) {
   async function insertPicture(file) {
     if (!file) return;
     try {
-      const res = await fetch(`/mail/api/cloud/office/upload?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: file });
+      const res = await fetch(`/mail/api${offPath("/upload")}?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: file });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || res.statusText);
       const url = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(""); fr.readAsDataURL(file); });
@@ -9433,14 +9455,14 @@ async function openText(it) {
     if (docState.state !== "sync") { if (!keepalive) T.saveTimer = setTimeout(() => save(), 700); return; }
     T.saving = true; T.dirty = false; setStatus();
     try {
-      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
+      const res = await fetch("/mail/api" + offPath("/save"), { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || res.statusText);
       if (r.conflict) { T.conflict = true; $("#txConflict").classList.remove("hidden"); }
     } catch (e) { T.dirty = true; if (!keepalive) { toast(e.message, true); T.saveTimer = setTimeout(() => save(), 5000); } }
     T.saving = false; setStatus(T.conflict ? "shNotSaved" : null);
   }
-  $("#txDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#txDl").onclick = () => { location.href = fileUrl(info.item); };
   $("#txHist").onclick = () => openVersions(it);
   $("#txPrint").onclick = () => {
     const pg = T.m.page;
@@ -9456,7 +9478,7 @@ async function openText(it) {
   };
   $("#txReload").onclick = () => { leave(); openText(it); };
   window.addEventListener("beforeunload", T.onUnload = () => { if (T.dirty) save(true); });
-  $("#txBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  $("#txBack").onclick = () => { leave(); if (guestOffice()) return guestBack(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
   // ---- the document connection
   docHooks.onText = (remote) => {
     if (!docState) return;
@@ -9509,7 +9531,7 @@ function psGeomPath(g) {
 }
 async function openSlides(it) {
   let info;
-  try { info = await api("POST", "/cloud/office/open", { item: it.id }); } catch (e) { toast(e.message, true); return; }
+  try { info = await api("POST", offPath("/open"), { item: it.id }); } catch (e) { toast(e.message, true); return; }
   const back = (view === "sharepoint") ? "sharepoint" : "files";
   view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
   $("#composeBtn").style.display = "none";
@@ -9523,7 +9545,7 @@ async function openSlides(it) {
     <div class="eh"><button class="iconbtn" id="psBack" title="${esc(t(back))}">${icon("folder")}</button><span class="psicon">P</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="psStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
       <button class="btn primary" id="psShow">▶ ${esc(t("psPresent"))}</button>
-      <button class="iconbtn" id="psPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="psHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="psDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="psPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="psHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="psDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
       <select id="psNew" title="${esc(t("psNewSlide"))}"></select>${tb("dup", "⧉", "psDuplicate")}${tb("delslide", "✕", "psDeleteSlide")}<span class="shsep"></span>
       ${tb("text", "T", "psTextBox")}<select id="psShape" title="${esc(t("psShape"))}"><option value="">${esc(t("psShape"))}</option>${psGeoms.map((g) => `<option value="${g}">${esc(t("psG_" + g))}</option>`).join("")}<option value="line">${esc(t("psG_line"))}</option></select>
@@ -9613,7 +9635,7 @@ async function openSlides(it) {
     const st = `left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;` + ((e.rot || e.fh || e.fv) ? `transform:rotate(${e.rot || 0}deg) scale(${e.fh ? -1 : 1},${e.fv ? -1 : 1});` : "");
     const ro = opts.ro ? " psro" : "";
     const id = opts.ro ? "" : ` data-id="${esc(e.id)}"`;
-    if (e.k === "pic") return `<div class="psel${ro}"${id} style="${st}"><img src="/mail/api/cloud/office/media?item=${info.item}&path=${encodeURIComponent(e.src || "")}" alt="" draggable="false"></div>`;
+    if (e.k === "pic") return `<div class="psel${ro}"${id} style="${st}"><img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(e.src || "")}" alt="" draggable="false"></div>`;
     if (e.k === "line") { const c = e.line && e.line !== "none" ? e.line : e.sl || "#000"; const w = Math.max(1, (e.lw || 0.75) * s); return `<div class="psel${ro}"${id} style="${st}"><svg viewBox="0 0 ${Math.max(e.w * s, 1)} ${Math.max(e.h * s, 1)}" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><line x1="0" y1="0" x2="${e.w * s}" y2="${e.h * s}" stroke="${esc(c)}" stroke-width="${w}"/></svg></div>`; }
     if (e.k === "obj") {
       if (e.tbl) {
@@ -9641,7 +9663,7 @@ async function openSlides(it) {
   function slideHtml(sl, s, opts) {
     const lay = layoutOf(sl);
     const bg = sl.bg || lay.bg || {};
-    const bgCss = bg.img ? `background:#fff url('/mail/api/cloud/office/media?item=${info.item}&path=${encodeURIComponent(bg.img)}') center/cover` : `background:${esc(bg.c || "#fff")}`;
+    const bgCss = bg.img ? `background:#fff url('/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(bg.img)}') center/cover` : `background:${esc(bg.c || "#fff")}`;
     const sz = size();
     const kids = (list) => list.flatMap((e) => e.kids && e.kids.length ? e.kids : []);
     const base = [...(sl.nm ? [] : lay.master || []), ...(lay.items || [])];
@@ -9728,7 +9750,7 @@ async function openSlides(it) {
   async function addPicture(file) {
     if (!file) return;
     try {
-      const res = await fetch(`/mail/api/cloud/office/upload?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: file });
+      const res = await fetch(`/mail/api${offPath("/upload")}?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: file });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || res.statusText);
       const url = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(""); fr.readAsDataURL(file); });
@@ -10016,14 +10038,14 @@ async function openSlides(it) {
     if (docState.state !== "sync") { if (!keepalive) P.saveTimer = setTimeout(() => save(), 700); return; }
     P.saving = true; P.dirty = false; setStatus();
     try {
-      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
+      const res = await fetch("/mail/api" + offPath("/save"), { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || res.statusText);
       if (r.conflict) { P.conflict = true; $("#psConflict").classList.remove("hidden"); }
     } catch (e) { P.dirty = true; if (!keepalive) { toast(e.message, true); P.saveTimer = setTimeout(() => save(), 5000); } }
     P.saving = false; setStatus(P.conflict ? "shNotSaved" : null);
   }
-  $("#psDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#psDl").onclick = () => { location.href = fileUrl(info.item); };
   $("#psHist").onclick = () => openVersions(it);
   $("#psPrint").onclick = () => {
     const sz = size(), s = 96 / 72;
@@ -10040,7 +10062,7 @@ async function openSlides(it) {
   };
   $("#psReload").onclick = () => { leave(); openSlides(it); };
   window.addEventListener("beforeunload", P.onUnload = () => { if (P.dirty) save(true); });
-  $("#psBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  $("#psBack").onclick = () => { leave(); if (guestOffice()) return guestBack(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
   // ---- the document connection
   docHooks.onText = (remote) => {
     if (!docState || P.act) return;
@@ -10072,7 +10094,7 @@ function pdLine(raw) {
 function pdParse(text) { return text.split("\n").map(pdLine).filter(Boolean); }
 async function openPdf(it) {
   let info;
-  try { info = await api("POST", "/cloud/office/open", { item: it.id }); }
+  try { info = await api("POST", offPath("/open"), { item: it.id }); }
   catch (e) { if (canPreview(it.contentType || "application/pdf")) previewItem(it); else toast(e.message, true); return; }
   const back = (view === "sharepoint") ? "sharepoint" : "files";
   view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
@@ -10088,7 +10110,7 @@ async function openPdf(it) {
   $("#view").innerHTML = `<div class="editor pdwrap" id="pdEditor">
     <div class="eh"><button class="iconbtn" id="pdBack" title="${esc(t(back))}">${icon("folder")}</button><span class="pdicon">PDF</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="pdStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="pdPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="pdHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="pdDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="pdPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="pdHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="pdDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     <div class="shtools">${W ? `${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
       ${tool("sel", "↖", "pdSelect")}${tool("highlight", '<span style="background:#ffd400;padding:0 3px">ab</span>', "pdHighlight")}${tool("underline", "<u>ab</u>", "pdUnderline")}${tool("strike", "<s>ab</s>", "pdStrike")}${tool("ink", "✎", "pdPen")}${tool("text", "T", "pdText")}${tool("note", "🗨", "pdNote")}${tool("sign", "✍", "pdSign")}
       <label class="shb shcolor" title="${esc(t("pdColor"))}"><span id="pdSwatch" class="pdswatch"></span><input type="color" id="pdColor"></label>
@@ -10173,7 +10195,7 @@ async function openPdf(it) {
     const del = document.querySelector('#pdEditor [data-pd="del"]'); if (del) del.disabled = !P.sel;
   }
   function curColor() { const a = P.sel && annot(P.sel); return (a && a.c) || P.colors[P.tool] || "#000000"; }
-  function pageImg(o, w) { return `/mail/api/cloud/office/pdfpage?item=${info.item}&page=${o}&w=${Math.round(w * (window.devicePixelRatio || 1))}`; }
+  function pageImg(o, w) { return `/mail/api${offPath("/pdfpage")}?item=${info.item}&page=${o}&w=${Math.round(w * (window.devicePixelRatio || 1))}`; }
   function buildPages(ps) {
     pagesEl.innerHTML = ps.map((p, i) => {
       const b = box(p), w = b.w * P.scale, h = b.h * P.scale, r = rot(p);
@@ -10302,7 +10324,7 @@ async function openPdf(it) {
   // ---- words, for marking text
   async function words(o) {
     if (P.words[o]) return P.words[o];
-    try { const r = await fetch(`/mail/api/cloud/office/pdfwords?item=${info.item}&page=${o}`, { credentials: "same-origin" }); P.words[o] = r.ok ? await r.json() : { words: [] }; }
+    try { const r = await fetch(`/mail/api${offPath("/pdfwords")}?item=${info.item}&page=${o}`, { credentials: "same-origin" }); P.words[o] = r.ok ? await r.json() : { words: [] }; }
     catch (e) { P.words[o] = { words: [] }; }
     return P.words[o];
   }
@@ -10520,17 +10542,17 @@ async function openPdf(it) {
     if (docState.state !== "sync") { if (!keepalive) P.saveTimer = setTimeout(() => save(), 700); return; }
     P.saving = true; P.dirty = false; setStatus();
     try {
-      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
+      const res = await fetch("/mail/api" + offPath("/save"), { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || res.statusText);
       if (r.conflict) { P.conflict = true; $("#pdConflict").classList.remove("hidden"); }
     } catch (e) { P.dirty = true; if (!keepalive) { toast(e.message, true); P.saveTimer = setTimeout(() => save(), 5000); } }
     P.saving = false; setStatus(P.conflict ? "shNotSaved" : null);
   }
-  $("#pdDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#pdDl").onclick = () => { location.href = fileUrl(info.item); };
   $("#pdHist").onclick = () => openVersions(it);
   // The file as saved opens in the browser's own PDF viewer, which prints it.
-  $("#pdPrint").onclick = async () => { if (P.dirty) await save(); window.open(`/mail/api/cloud/download/${info.item}`, "_blank", "noopener"); };
+  $("#pdPrint").onclick = async () => { if (P.dirty) await save(); window.open(fileUrl(info.item, true), "_blank", "noopener"); };
   const leave = () => {
     if (P.dirty) save(true);
     clearTimeout(P.saveTimer);
@@ -10540,7 +10562,7 @@ async function openPdf(it) {
   };
   $("#pdReload").onclick = () => { leave(); openPdf(it); };
   window.addEventListener("beforeunload", P.onUnload = () => { if (P.dirty) save(true); });
-  $("#pdBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  $("#pdBack").onclick = () => { leave(); if (guestOffice()) return guestBack(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
   // ---- the document connection
   docHooks.onText = (remote) => {
     if (!docState) return;

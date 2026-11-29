@@ -72,19 +72,49 @@ struct ItemRef {
     item: i64,
 }
 
+/// Who is working on a file: an account, or a guest on a share link
+/// (`/cloud/shared/<token>/office/…`), whose changes count as the link
+/// creator's.
+pub enum Who<'a> {
+    User(&'a User),
+    Guest(&'a str),
+}
+
+impl Who<'_> {
+    /// Whether the file may be opened (`Some`) and changed (`true`).
+    fn may(&self, app: &Shared, item: i64, doc: i64) -> Option<bool> {
+        match self {
+            Who::User(u) => app.store.doc_access(u.id, doc).ok().flatten().map(|a| a.write),
+            Who::Guest(token) => super::drive_api::link_file_access(app, token, item).map(|(w, _)| w),
+        }
+    }
+    fn user(&self) -> Option<&User> {
+        match self {
+            Who::User(u) => Some(u),
+            Who::Guest(_) => None,
+        }
+    }
+}
+
 fn file_stem(name: &str) -> &str {
     name.rsplit_once('.').map(|(s, _)| s).filter(|s| !s.is_empty()).unwrap_or(name)
 }
 
 /// `POST /cloud/office/open {item}` — the document to edit a file in,
 /// read from the file unless it is already open and unchanged.
-pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let b: ItemRef = parse(body)?;
     let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
     if it.kind != "file" || app.store.is_trashed(it.id).map_err(internal)? {
         return Err(not_found());
     }
-    role_at(app, user, it.drive_id, Some(it.id))?;
+    let by = match who {
+        Who::User(user) => {
+            role_at(app, user, it.drive_id, Some(it.id))?;
+            user.id
+        }
+        Who::Guest(token) => super::drive_api::link_file_access(app, token, it.id).ok_or_else(not_found)?.1,
+    };
     let Some(format) = format_of(&it.name) else { return Err(bad("This kind of file can't be edited in the browser.")) };
     if format == "pdf" && !crate::thumbs::have_pdftoppm() {
         return Err(bad("PDF files can't be shown here: poppler-utils is not installed on the server."));
@@ -122,7 +152,7 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             if text.encode_utf16().count() > MAX_TEXT {
                 return Err(bad("The file is too large to edit in the browser."));
             }
-            let doc = app.store.start_office_session(it.id, user.id, &it.name, &text, &sig).map_err(internal)?;
+            let doc = app.store.start_office_session(it.id, by, &it.name, &text, &sig).map_err(internal)?;
             if let Some(old) = before {
                 forget_originals(app, &[old.doc_id]);
             }
@@ -135,12 +165,12 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             doc
         }
     };
-    let access = app.store.doc_access(user.id, doc).map_err(internal)?.ok_or_else(not_found)?;
+    let write = who.may(app, it.id, doc).ok_or_else(not_found)?;
     // Changes not in the file yet (someone left before they were written):
     // the editor writes them right away.
     let sess = app.store.office_session(it.id).map_err(internal)?;
     let unsaved = sess.is_some_and(|s| app.store.doc(doc).ok().flatten().is_some_and(|d| d.revision > s.saved_rev));
-    Ok(json!({ "doc": doc, "item": it.id, "drive": it.drive_id, "parent": it.parent_id, "name": it.name, "format": format, "canWrite": access.write, "unsaved": unsaved }))
+    Ok(json!({ "doc": doc, "item": it.id, "drive": it.drive_id, "parent": it.parent_id, "name": it.name, "format": format, "canWrite": write, "unsaved": unsaved }))
 }
 
 #[derive(Deserialize)]
@@ -159,16 +189,20 @@ struct SaveBody {
 /// `POST /cloud/office/save` — write a revision of the document to the file.
 /// Answers `saved`, or `stale` (the document moved on; the newest revision
 /// gets saved later) or `conflict` (the file was changed elsewhere).
-pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+pub fn save(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let b: SaveBody = parse(body)?;
     let sess = app.store.office_session(b.item).map_err(internal)?.ok_or_else(not_found)?;
     if sess.doc_id != b.doc {
         return Ok(json!({ "saved": false, "conflict": true }));
     }
-    if !app.store.doc_access(user.id, b.doc).map_err(internal)?.is_some_and(|a| a.write) {
+    if who.may(app, b.item, b.doc) != Some(true) {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
-    write_back(app, Some(user), user.id, b.item, b.doc, b.rev, &b.values, b.text)
+    let by = match who {
+        Who::User(u) => u.id,
+        Who::Guest(token) => super::drive_api::link_file_access(app, token, b.item).map(|(_, by)| by).unwrap_or(0),
+    };
+    write_back(app, who.user(), by, b.item, b.doc, b.rev, &b.values, b.text)
 }
 
 /// Write revision `rev` of a file's document to the file. Answers `saved`,
@@ -226,9 +260,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
         },
         None => return Err(bad("This kind of file can't be edited in the browser.")),
     };
-    if let Some(u) = user
-        && over_quota(app, u, it.drive_id, old.len() as i64, data.len() as i64)
-    {
+    if user.map_or_else(|| super::drive_api::guest_over_quota(app, it.drive_id, old.len() as i64, data.len() as i64), |u| over_quota(app, u, it.drive_id, old.len() as i64, data.len() as i64)) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
     // Keep what was there before a round of editing as a version.
@@ -335,14 +367,14 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// `GET /cloud/office/media?item=&path=` — a picture inside an open file
 /// (from the copy kept when it was opened), for the editor.
-pub fn media(app: &Shared, user: &User, query: &str) -> axum::response::Response {
+pub fn media(app: &Shared, who: &Who, query: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
     let q = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| super::mail_api::decode(v));
     let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
     let Some(item) = q("item").and_then(|v| v.parse::<i64>().ok()) else { return nf() };
     let Some(path) = q("path") else { return nf() };
     let Ok(Some(sess)) = app.store.office_session(item) else { return nf() };
-    if !matches!(app.store.doc_access(user.id, sess.doc_id), Ok(Some(_))) {
+    if who.may(app, item, sess.doc_id).is_none() {
         return nf();
     }
     let found = match path.strip_prefix("upload:") {
@@ -361,12 +393,12 @@ pub fn media(app: &Shared, user: &User, query: &str) -> axum::response::Response
 
 /// The open PDF a page or word request is for: its document and kept copy,
 /// when the user may open it.
-fn pdf_session(app: &Shared, user: &User, query: &str) -> Option<(i64, usize)> {
+fn pdf_session(app: &Shared, who: &Who, query: &str) -> Option<(i64, usize)> {
     let q = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| super::mail_api::decode(v));
     let item = q("item")?.parse::<i64>().ok()?;
     let page = q("page")?.parse::<usize>().ok()?;
     let sess = app.store.office_session(item).ok()??;
-    app.store.doc_access(user.id, sess.doc_id).ok()??;
+    who.may(app, item, sess.doc_id)?;
     Some((sess.doc_id, page))
 }
 
@@ -408,10 +440,10 @@ fn cached(bytes: Vec<u8>, ct: &'static str) -> axum::response::Response {
 /// `GET /cloud/office/pdfpage?item=&page=&w=` — a page of an open PDF as a
 /// PNG picture `w` pixels wide (rounded up to 100), without what the editor
 /// draws itself.
-pub async fn pdf_page(app: &Shared, user: &User, query: &str) -> axum::response::Response {
+pub async fn pdf_page(app: &Shared, who: &Who<'_>, query: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
     let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
-    let Some((doc, page)) = pdf_session(app, user, query) else { return nf() };
+    let Some((doc, page)) = pdf_session(app, who, query) else { return nf() };
     let w = query.split('&').find_map(|p| p.strip_prefix("w=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(800).clamp(100, 3000).div_ceil(100) * 100;
     let cache = app.cfg.data_dir.join("office").join(format!("{doc}-p{page}-{w}.png"));
     if let Ok(b) = std::fs::read(&cache) {
@@ -437,10 +469,10 @@ pub async fn pdf_page(app: &Shared, user: &User, query: &str) -> axum::response:
 /// `GET /cloud/office/pdfwords?item=&page=` — the words on a page with their
 /// boxes (points from the top left of the visible page), for marking text:
 /// `{"w":width,"h":height,"words":[[x0,y0,x1,y1,"text"],…]}`.
-pub async fn pdf_words(app: &Shared, user: &User, query: &str) -> axum::response::Response {
+pub async fn pdf_words(app: &Shared, who: &Who<'_>, query: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
     let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
-    let Some((doc, page)) = pdf_session(app, user, query) else { return nf() };
+    let Some((doc, page)) = pdf_session(app, who, query) else { return nf() };
     let cache = app.cfg.data_dir.join("office").join(format!("{doc}-w{page}.json"));
     if let Ok(b) = std::fs::read(&cache) {
         return cached(b, "application/json");
@@ -491,10 +523,10 @@ fn image_type(b: &[u8]) -> Option<&'static str> {
 /// `POST /cloud/office/upload?item=` (picture bytes) — a picture to put into
 /// an open file; answers `{src}` for the editor (`upload:<name>`). Kept beside
 /// the session and added to the file when it is written.
-pub fn upload(app: &Shared, user: &User, query: &str, body: &Bytes) -> ApiResult {
+pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
     let item = query.split('&').find_map(|p| p.strip_prefix("item=")).and_then(|v| v.parse::<i64>().ok()).ok_or_else(|| bad("item required"))?;
     let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
-    if !app.store.doc_access(user.id, sess.doc_id).map_err(internal)?.is_some_and(|a| a.write) {
+    if who.may(app, item, sess.doc_id) != Some(true) {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
     if body.len() > 15 * 1024 * 1024 {
@@ -514,10 +546,10 @@ pub fn upload(app: &Shared, user: &User, query: &str, body: &Bytes) -> ApiResult
 
 /// `GET /cloud/office/sheetextras?item=` — charts, conditional formats and
 /// filter ranges of an open xlsx file as it was opened (see `sheetlook`).
-pub fn sheet_extras(app: &Shared, user: &User, query: &str) -> ApiResult {
+pub fn sheet_extras(app: &Shared, who: &Who, query: &str) -> ApiResult {
     let item = query.split('&').find_map(|p| p.strip_prefix("item=")).and_then(|v| v.parse::<i64>().ok()).ok_or_else(|| bad("item required"))?;
     let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
-    app.store.doc_access(user.id, sess.doc_id).map_err(internal)?.ok_or_else(not_found)?;
+    who.may(app, item, sess.doc_id).ok_or_else(not_found)?;
     let Ok(orig) = std::fs::read(original_path(app, sess.doc_id)) else { return Ok(json!({ "sheets": {} })) };
     Ok(crate::sheetlook::extras(&orig).unwrap_or_else(|_| json!({ "sheets": {} })))
 }

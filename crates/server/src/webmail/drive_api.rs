@@ -994,6 +994,19 @@ impl LinkScope {
     }
 }
 
+/// What a guest on share link `token` may do with file `item`: `None` when
+/// the link doesn't reach it, else whether they may change it (an edit link,
+/// and nobody has it checked out) and the account their changes count as.
+pub(crate) fn link_file_access(app: &Shared, token: &str, item: i64) -> Option<(bool, i64)> {
+    let sc = link_scope(app, token)?;
+    let it = app.store.drive_item(item).ok()??;
+    if it.kind != "file" || !sc.reaches(app, item) {
+        return None;
+    }
+    let write = sc.can_write && !app.store.locked_for(item, None).unwrap_or(true);
+    Some((write, sc.by))
+}
+
 /// Metadata for a shared link, with no account required. For a folder or a
 /// library the guest can browse the contents; a file can be previewed or
 /// downloaded.
@@ -1053,7 +1066,7 @@ pub fn shared_items(app: &Shared, token: &str, query: &str) -> ApiResult {
 }
 
 /// Would storing `new` bytes (replacing `old`) push a metered drive over quota?
-fn guest_over_quota(app: &Shared, drive_id: i64, old: i64, new: i64) -> bool {
+pub(crate) fn guest_over_quota(app: &Shared, drive_id: i64, old: i64, new: i64) -> bool {
     match app.store.drive_quota(drive_id) {
         Ok(Some(q)) if q > 0 => app.store.drive_total_size(drive_id).unwrap_or(0) - old + new > q,
         _ => false,
@@ -1459,8 +1472,12 @@ pub fn unlock_link(app: &Shared, token: &str, body: &Bytes, secure: bool) -> Res
         unlock_cookie_value(&hash, token),
         if secure { " Secure;" } else { "" }
     );
-    if let Ok(v) = HeaderValue::from_str(&cookie) {
-        r.headers_mut().insert(header::SET_COOKIE, v);
+    // The same again for the editors' connection to a file opened through the link.
+    let ws = cookie.replacen(&format!("Path=/mail/api/cloud/shared/{token}"), "Path=/collab/ws", 1);
+    for c in [cookie, ws] {
+        if let Ok(v) = HeaderValue::from_str(&c) {
+            r.headers_mut().append(header::SET_COOKIE, v);
+        }
     }
     r
 }
