@@ -1945,3 +1945,40 @@ fn saved_site_templates_are_shared_but_owned() {
     site_api::delete_template(&app, &user, &body(serde_json::json!({ "id": t }))).unwrap();
     assert!(app.store.saved_site_templates().unwrap().is_empty());
 }
+
+#[test]
+fn site_pages_embed_documents_and_pdfs() {
+    use super::site_api;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let outsider = app.store.create_user("max@example.com", "Max", "pw", "user").unwrap();
+    let site = app.store.create_site(user.id, "Team", "").unwrap();
+    let lib = app.store.create_library(user.id, "Docs").unwrap();
+    app.store.add_site_drive(site, lib).unwrap();
+    app.store.set_site_member(site, anna.id, crate::cloud::Role::Viewer).unwrap();
+    let folder = app.store.create_drive_folder(lib, None, "Handbuch", user.id).unwrap();
+    let (doc_item, doc) = app.store.create_drive_doc(lib, Some(folder), "Leitfaden", user.id).unwrap();
+    app.store.apply_op(doc, user.id, 0, &serde_json::json!(["# Willkommen"])).unwrap();
+    let pdf = app.store.create_drive_file(lib, None, "Plan.pdf", 10, "application/pdf", user.id).unwrap();
+    let txt = app.store.create_drive_file(lib, None, "notes.txt", 1, "text/plain", user.id).unwrap();
+    let other = app.store.create_library(user.id, "Privat").unwrap();
+    let foreign = app.store.create_drive_file(other, None, "x.pdf", 1, "application/pdf", user.id).unwrap();
+
+    let list = site_api::documents(&app, &anna, &format!("site={site}")).unwrap();
+    let items: Vec<(String, String)> = list["items"].as_array().unwrap().iter().map(|i| (i["name"].as_str().unwrap().into(), i["path"].as_str().unwrap().into())).collect();
+    assert_eq!(items, [("Plan.pdf".to_string(), String::new()), ("Leitfaden".into(), "Handbuch".into())]);
+    assert!(site_api::documents(&app, &outsider, &format!("site={site}")).is_err());
+
+    let page = |item: i64, drive: i64| body(serde_json::json!({ "site": site, "title": "Handbuch", "body": "", "layout": { "sections": [{ "kind": "one", "columns": [[{ "kind": "document", "drive": drive, "item": item }]] }] } }));
+    assert!(site_api::save_page(&app, &user, &page(txt, lib)).is_err());
+    assert!(site_api::save_page(&app, &user, &page(foreign, lib)).is_err());
+    assert!(site_api::save_page(&app, &user, &page(foreign, other)).is_err());
+    site_api::save_page(&app, &user, &page(pdf, lib)).unwrap();
+    site_api::save_page(&app, &user, &page(doc_item, lib)).unwrap();
+
+    let d = site_api::document(&app, &anna, &format!("site={site}&item={doc_item}")).unwrap();
+    assert_eq!(d["content"], "# Willkommen");
+    assert_eq!(site_api::document(&app, &anna, &format!("site={site}&item={pdf}")).unwrap()["contentType"], "application/pdf");
+    assert!(site_api::document(&app, &anna, &format!("site={site}&item={foreign}")).is_err());
+    assert!(site_api::document(&app, &outsider, &format!("site={site}&item={pdf}")).is_err());
+}

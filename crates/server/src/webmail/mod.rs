@@ -399,6 +399,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/view/delete") => drive_api::delete_view(app, user, body),
         (&Method::GET, "/sites") => site_api::list(app, user),
         (&Method::GET, "/site/page") => site_api::get_page(app, user, query),
+        (&Method::GET, "/site/documents") => site_api::documents(app, user, query),
+        (&Method::GET, "/site/document") => site_api::document(app, user, query),
         (&Method::POST, "/site/page") => site_api::save_page(app, user, body),
         (&Method::POST, "/site/page/delete") => site_api::delete_page(app, user, body),
         (&Method::GET, "/site") => site_api::get(app, user, query),

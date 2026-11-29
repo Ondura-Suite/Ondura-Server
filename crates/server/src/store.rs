@@ -2980,6 +2980,10 @@ fn postgres_backend_smoke() {
     let tcopy = crate::site_templates::create_from_blueprint(&s, u.id, "PG", &bp, "Kopie", "").unwrap();
     assert_eq!(s.site_pages(tcopy).unwrap().len(), bp.pages.len());
     s.delete_site_template(tid).unwrap();
+    let pdf_folder = s.create_drive_folder(lib, None, "Pläne", u.id).unwrap();
+    s.create_drive_file(lib, Some(pdf_folder), "Lageplan.PDF", 3, "application/octet-stream", u.id).unwrap();
+    let emb = s.embeddable_items(lib).unwrap();
+    assert_eq!(emb.iter().map(|(i, p)| (i.name.as_str(), p.as_str())).collect::<Vec<_>>(), [("Bleibt", ""), ("Lageplan.PDF", "Pläne")]);
     let page = s.save_site_page(site, None, &crate::sites::PageInput { title: "News", body: "Hello", news: true, layout: None }, "PG").unwrap();
     s.save_site_page(site, Some(page), &crate::sites::PageInput { title: "News 2", body: "Hello again", news: true, layout: None }, "PG").unwrap();
     let mut part = crate::sites::WebPart { kind: "text".into(), text: "Laid out".into(), ..Default::default() };

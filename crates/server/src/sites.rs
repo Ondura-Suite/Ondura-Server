@@ -361,6 +361,10 @@ pub struct WebPart {
     pub links: Vec<PageLink>,
     pub people: Vec<String>,
     pub notebook: i64,
+    /// The library item a document part shows.
+    pub item: i64,
+    /// Height in pixels of an embedded PDF.
+    pub height: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -413,7 +417,9 @@ impl PageLayout {
                     let text = std::mem::take(&mut part.text);
                     let links = std::mem::take(&mut part.links);
                     let people = std::mem::take(&mut part.people);
-                    let (list, view, drive, folder, notebook) = (part.list, part.view, part.drive, part.folder, part.notebook);
+                    let (list, view, drive, folder, notebook, item, height) = (part.list, part.view, part.drive, part.folder, part.notebook, part.item, part.height);
+                    part.item = 0;
+                    part.height = 0;
                     part.list = 0;
                     part.view = 0;
                     part.drive = 0;
@@ -459,6 +465,14 @@ impl PageLayout {
                                 bail!("A files web part shows a library that isn't part of this site.");
                             }
                             (part.drive, part.folder) = (drive, folder.max(0));
+                        }
+                        "document" => {
+                            if !drives.contains(&drive) || item <= 0 {
+                                bail!("A document web part shows a file that isn't part of this site.");
+                            }
+                            (part.drive, part.item) = (drive, item);
+                            part.height = if height == 0 { 600 } else { height.clamp(200, 2000) };
+                            part.limit = 0;
                         }
                         "links" => {
                             if links.len() > MAX_LINKS {
@@ -1511,6 +1525,13 @@ mod tests {
         let one = |p: WebPart| PageLayout { sections: vec![PageSection { kind: "one".into(), columns: vec![vec![p]], ..Default::default() }] };
         assert!(one(files.clone()).cleaned(&[], &[2], &[]).is_err());
         assert_eq!(one(files).cleaned(&[], &[3], &[]).unwrap().sections[0].columns[0][0].drive, 3);
+        let mut doc = part("document");
+        (doc.drive, doc.item, doc.height, doc.list) = (3, 0, 5000, 4);
+        assert!(one(doc.clone()).cleaned(&[4], &[3], &[]).is_err());
+        doc.item = 17;
+        let d = one(doc.clone()).cleaned(&[4], &[3], &[]).unwrap().sections[0].columns[0][0].clone();
+        assert_eq!((d.drive, d.item, d.height, d.list), (3, 17, 2000, 0));
+        assert!(one(doc).cleaned(&[4], &[2], &[]).is_err());
         let mut bad = part("links");
         bad.links = vec![PageLink { title: "x".into(), url: "javascript:alert(1)".into() }];
         assert!(one(bad).cleaned(&[], &[], &[]).is_err());

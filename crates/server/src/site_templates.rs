@@ -379,10 +379,11 @@ pub fn create_from_blueprint(store: &Store, owner: i64, owner_name: &str, bp: &B
                     part.drive = pick(&drives, part.drive);
                     part.notebook = pick(&books, part.notebook);
                 }
-                // Parts whose target didn't come along are dropped.
+                // Parts whose target didn't come along are dropped; files
+                // (and so embedded documents) never do.
                 for s in &mut l.sections {
                     for col in &mut s.columns {
-                        col.retain(|w| !((w.kind == "list" && w.list == 0) || ((w.kind == "files" || w.kind == "gallery") && w.drive == 0) || (w.kind == "notebook" && w.notebook == 0)));
+                        col.retain(|w| !((w.kind == "list" && w.list == 0) || ((w.kind == "files" || w.kind == "gallery") && w.drive == 0) || (w.kind == "notebook" && w.notebook == 0) || w.kind == "document"));
                     }
                 }
                 Some(l.cleaned(&lists, &drives, &books)?)
