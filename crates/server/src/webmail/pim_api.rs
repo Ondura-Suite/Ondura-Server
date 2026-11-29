@@ -235,7 +235,7 @@ pub fn notes(app: &Shared, user: &User) -> ApiResult {
     let folders = app.store.folders(user.id).map_err(internal)?;
     let mut out = Vec::new();
     // Copies of shared notebooks for mail apps stay out; the notebooks show themselves.
-    for f in folders.iter().filter(|f| matches!(f.class, FolderClass::Notes) && !app.store.is_notebook_mirror(f.id).unwrap_or(false)) {
+    for f in folders.iter().filter(|f| matches!(f.class, FolderClass::Notes) && !app.store.is_mirror_folder(f.id).unwrap_or(false)) {
         for item in app.store.items(f.id, 0, 5000).map_err(internal)? {
             if let Some(n) = item.note() {
                 out.push(json!({ "id": item.id, "folder": f.id, "subject": n.subject, "body": n.body, "notebook": n.notebook, "section": n.section, "pinned": n.pinned, "date": item.received, "note": n }));

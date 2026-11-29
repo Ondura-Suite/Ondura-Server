@@ -12,7 +12,8 @@ use crate::store::User;
 
 fn calendar_folders(app: &Shared, owner: i64) -> Result<Vec<i64>, (axum::http::StatusCode, String)> {
     let folders = app.store.folders(owner).map_err(internal)?;
-    Ok(folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Calendar)).map(|f| f.id).collect())
+    // Copies of site calendars for mail apps stay out; site calendars show themselves.
+    Ok(folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Calendar) && !app.store.is_mirror_folder(f.id).unwrap_or(false)).map(|f| f.id).collect())
 }
 
 /// The calendar owner a request is about: `owner=<id>` or the caller, with the

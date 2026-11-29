@@ -611,7 +611,7 @@ async fn put(app: &Shared, user: &User, site: i64, name: &str, headers: &HeaderM
 
 /// Bring a series' single changes in line with what the client sent;
 /// true when something changed.
-fn sync_exceptions(app: &Shared, id: i64, wanted: &[crate::model::Exception]) -> bool {
+pub(crate) fn sync_exceptions(app: &Shared, id: i64, wanted: &[crate::model::Exception]) -> bool {
     let Some(e) = app.store.site_event(id).ok().flatten() else { return false };
     let key = |x: &crate::model::Exception| (x.deleted, x.subject.clone(), x.location.clone(), x.body.clone(), x.start, x.end);
     let have: HashMap<i64, _> = e.exceptions.iter().map(|x| (x.original_start, key(x))).collect();

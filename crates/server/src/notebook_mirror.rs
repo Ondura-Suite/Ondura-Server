@@ -9,7 +9,7 @@
 //!   people who may edit the notebook; for viewers the notes are put back.
 //!
 //! The run happens when a mail app talks to the server and every 30 seconds
-//! for everyone with such folders. The web app keeps these folders out of its
+//! for everyone with such folders (see [`crate::calendar_mirror::mirror_soon`]). The web app keeps these folders out of its
 //! own notes, where the notebooks show themselves.
 
 use anyhow::Result;
@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use crate::db::params;
 use crate::model::{FolderClass, ItemKind, Note};
-use crate::store::{Store, now};
+use crate::store::Store;
 
 /// Who changes notes here, so own writes are told apart from the apps'.
 const WRITER: &str = "notebook";
@@ -202,27 +202,6 @@ impl Store {
     pub fn is_notebook_mirror(&self, folder_id: i64) -> Result<bool> {
         use crate::db::OptionalExtension;
         Ok(self.db().query_row("SELECT 1 FROM notebook_mirror_folders WHERE folder_id = ?1", [folder_id], |r| r.get::<_, i64>(0)).optional()?.is_some())
-    }
-}
-
-/// Run the mirror for someone at most every 15 seconds (called on each
-/// request of their mail apps).
-pub fn mirror_soon(store: &Store, user_id: i64) {
-    use std::sync::{Mutex, OnceLock};
-    static LAST: OnceLock<Mutex<HashMap<(usize, i64), i64>>> = OnceLock::new();
-    let t = now();
-    // Per store as well, so servers in one process (tests) don't mix.
-    let key = (std::ptr::from_ref(store) as usize, user_id);
-    {
-        let mut last = LAST.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
-        if last.get(&key).is_some_and(|l| t - l < 15) {
-            return;
-        }
-        last.insert(key, t);
-        last.retain(|_, l| t - *l < 3600);
-    }
-    if let Err(e) = store.mirror_notebooks(user_id) {
-        tracing::debug!("notebook copies for {user_id}: {e:#}");
     }
 }
 

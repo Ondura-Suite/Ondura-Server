@@ -628,6 +628,18 @@ comes back. The copies are made when a mail app connects and refreshed every
 30 seconds; the web app keeps them out of its personal notes. Comments,
 history and pictures stay with the page in the web app.
 
+**Site calendars over EWS and ActiveSync.** Every site someone belongs to
+appears in their mailbox as a calendar folder under *Calendar*, named after
+the site, with each site event (series and their single changes) as an event
+shown as *free*, so it doesn't block anyone, and without a reminder. Like the
+notebook copies they are kept in step both ways: site events reach the
+copies; events changed, added or deleted in a mail app change the site
+calendar for editors of the site, through the same steps as the web app
+(invitations of site events go out as usual), while a reminder or other
+personal change set on the phone stays on the phone; for viewers the copies
+are put back. Leaving the site removes the folder. The web app, CalDAV and
+free/busy leave these copies out (they show the site calendars themselves).
+
 **Room lists over EWS.** `GetRoomLists` returns one list per domain
 (`rooms@<domain>`) and one per building set in the room details
 (`rooms-<building>@<domain>`, e.g. `rooms-haus-sued@example.com`), so Outlook's

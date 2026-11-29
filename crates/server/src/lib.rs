@@ -40,6 +40,7 @@ pub mod images;
 pub mod mime;
 pub mod plans;
 pub mod qr;
+pub mod calendar_mirror;
 pub mod calls;
 pub mod retention;
 pub mod rooms;
@@ -728,17 +729,15 @@ async fn serve(cfg: Config) -> Result<()> {
             let until = store::now();
             webpush::run(&later, pushed_until, until).await;
             pushed_until = until;
-            // Shared notebooks in mail apps, for those who use them there.
-            if later.collab_enabled() {
-                let store = later.store.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    for u in store.notebook_mirror_users().unwrap_or_default() {
-                        if let Err(e) = store.mirror_notebooks(u) {
-                            tracing::debug!("notebook copies for {u}: {e:#}");
-                        }
-                    }
-                })
-                .await;
+            // Shared notebooks and site calendars in mail apps, for those who use them there.
+            let mut people = later.store.notebook_mirror_users().unwrap_or_default();
+            people.extend(later.store.site_calendar_mirror_users().unwrap_or_default());
+            people.sort_unstable();
+            people.dedup();
+            for u in people {
+                if let Ok(Some(user)) = later.store.user(u) {
+                    calendar_mirror::mirror_now(&later, &user).await;
+                }
             }
         }
     });
