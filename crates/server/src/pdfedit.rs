@@ -974,11 +974,11 @@ const PDFDOC_HIGH: [u16; 33] = [
 /// A text string (UTF-16 with byte order mark, UTF-8 with mark, or PDFDocEncoding).
 fn text_of(s: &[u8]) -> String {
     if s.starts_with(&[0xfe, 0xff]) {
-        let u: Vec<u16> = s[2..].chunks_exact(2).map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
+        let u: Vec<u16> = s[2..].as_chunks::<2>().0.iter().map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
         return String::from_utf16_lossy(&u);
     }
     if s.starts_with(&[0xff, 0xfe]) {
-        let u: Vec<u16> = s[2..].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+        let u: Vec<u16> = s[2..].as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
         return String::from_utf16_lossy(&u);
     }
     if let Some(rest) = s.strip_prefix(&[0xef, 0xbb, 0xbf]) {
@@ -1623,7 +1623,7 @@ fn bbox_of(points: impl Iterator<Item = (f64, f64)>, pad: f64) -> Option<[f64; 4
 
 /// Quads as (upper left, upper right, lower left, lower right) corners.
 fn quads(q: &[f64]) -> Vec<[(f64, f64); 4]> {
-    q.chunks_exact(8).map(|c| [(c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7])]).collect()
+    q.as_chunks::<8>().0.iter().map(|c| [(c[0], c[1]), (c[2], c[3]), (c[4], c[5]), (c[6], c[7])]).collect()
 }
 
 /// The annotation's box and its appearance stream.
@@ -1633,7 +1633,7 @@ fn appearance(a: &Annot, ch: &mut Changes) -> Option<([f64; 4], Obj)> {
     match a.k.as_str() {
         "highlight" | "underline" | "strike" => {
             let qs = quads(&a.q);
-            let rect = bbox_of(a.q.chunks_exact(2).map(|p| (p[0], p[1])), 1.0)?;
+            let rect = bbox_of(a.q.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])), 1.0)?;
             let [r, g, b] = rgb(&a.c, if a.k == "highlight" { [1.0, 0.92, 0.23] } else { [0.85, 0.1, 0.1] });
             if a.k == "highlight" {
                 gs.set("GS0", Obj::Dict(Dict::default().with("BM", Obj::name_of("Multiply")).with("ca", real(a.op.unwrap_or(1.0)))));
@@ -1655,7 +1655,7 @@ fn appearance(a: &Annot, ch: &mut Changes) -> Option<([f64; 4], Obj)> {
         }
         "ink" => {
             let w = a.w.unwrap_or(1.0).max(0.1);
-            let rect = bbox_of(a.ink.iter().flat_map(|p| p.chunks_exact(2).map(|c| (c[0], c[1]))), w + 1.0)?;
+            let rect = bbox_of(a.ink.iter().flat_map(|p| p.as_chunks::<2>().0.iter().map(|c| (c[0], c[1]))), w + 1.0)?;
             let [r, g, b] = rgb(&a.c, [0.0, 0.0, 0.0]);
             if let Some(op) = a.op {
                 gs.set("GS0", Obj::Dict(Dict::default().with("CA", real(op))));
@@ -1663,7 +1663,7 @@ fn appearance(a: &Annot, ch: &mut Changes) -> Option<([f64; 4], Obj)> {
             }
             s.push_str(&format!("{} {} {} RG {} w 1 J 1 j\n", n(r), n(g), n(b), n(w)));
             for p in &a.ink {
-                let pts: Vec<(f64, f64)> = p.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+                let pts: Vec<(f64, f64)> = p.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect();
                 let Some(first) = pts.first() else { continue };
                 s.push_str(&format!("{} {} m", n(first.0), n(first.1)));
                 if pts.len() == 1 {
