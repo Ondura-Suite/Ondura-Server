@@ -224,6 +224,13 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - **Pictures** are inserted at the cursor (PNG, JPEG, GIF; sized to fit the
   page, see `POST …/office/upload`): a run `o=n;k=img;src=upload:<name>`
   becomes an inline drawing with the picture in `word/media/`.
+- **Comments** from the file are shown beside the page (`K` lines; marks
+  `k=cs|ce|cr;c=<id>` in the paragraphs), with the text they're about
+  highlighted. People who can edit add comments to selected text, reply,
+  resolve or reopen and delete them (with their replies); deleting the text a
+  comment is about deletes the comment. They're written into the file's
+  comments part, replies and done marks into the extended part Word uses
+  (both made when the file has none), so Word and LibreOffice show them.
 - **Pasting** formatted text (from web pages, Word, LibreOffice) keeps bold,
   italic, underline, strike-through, super/subscript and colours,
   paragraphs, headings (as the file's heading styles) and bulleted and
@@ -233,7 +240,7 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   underline, strikethrough, super/subscript, text colour, highlight, clear
   formatting, alignment, bulleted and numbered lists with levels (Tab /
   Shift+Tab), links (Ctrl+K), pictures shown and inserted, tables inserted
-  and changed, undo/redo of one's own edits, formatted paste, others'
+  and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live.
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
