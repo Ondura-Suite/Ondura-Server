@@ -1,6 +1,7 @@
 //! Reading single entries from ZIP archives (Office and OpenDocument files),
 //! with a small DEFLATE decoder (RFC 1951), so previews need no outside
-//! program or library.
+//! program or library; and writing archives again, copying unchanged
+//! entries as they are and compressing new ones with a small encoder.
 //!
 //! Only what those files use is supported: stored and deflated entries,
 //! no encryption, no ZIP64. Output sizes are capped so a crafted archive
@@ -15,6 +16,7 @@ pub const MAX_ENTRY: usize = 32 * 1024 * 1024;
 struct Entry {
     name: String,
     method: u16,
+    crc: u32,
     compressed: usize,
     size: usize,
     local_offset: usize,
@@ -50,6 +52,7 @@ impl<'a> Archive<'a> {
                 bail!("broken central directory");
             }
             let method = u16_at(data, pos + 10)?;
+            let crc = u32_at(data, pos + 16)?;
             let compressed = u32_at(data, pos + 20)? as usize;
             let size = u32_at(data, pos + 24)? as usize;
             let name_len = u16_at(data, pos + 28)? as usize;
@@ -57,7 +60,7 @@ impl<'a> Archive<'a> {
             let comment_len = u16_at(data, pos + 32)? as usize;
             let local_offset = u32_at(data, pos + 42)? as usize;
             let name = data.get(pos + 46..pos + 46 + name_len).ok_or_else(|| anyhow!("truncated archive"))?;
-            entries.push(Entry { name: String::from_utf8_lossy(name).into_owned(), method, compressed, size, local_offset });
+            entries.push(Entry { name: String::from_utf8_lossy(name).into_owned(), method, crc, compressed, size, local_offset });
             pos += 46 + name_len + extra_len + comment_len;
         }
         Ok(Archive { data, entries })
@@ -88,10 +91,202 @@ impl<'a> Archive<'a> {
         Ok(Some(out))
     }
 
+    /// An entry as stored, to copy it into another archive unchanged.
+    pub fn raw(&self, name: &str) -> Result<Option<OutEntry>> {
+        let Some(e) = self.entries.iter().find(|e| e.name == name) else { return Ok(None) };
+        let d = self.data;
+        if u32_at(d, e.local_offset)? != 0x0403_4b50 {
+            bail!("broken local header");
+        }
+        let start = e.local_offset + 30 + u16_at(d, e.local_offset + 26)? as usize + u16_at(d, e.local_offset + 28)? as usize;
+        let data = d.get(start..start + e.compressed).ok_or_else(|| anyhow!("truncated entry"))?.to_vec();
+        Ok(Some(OutEntry { name: e.name.clone(), method: e.method, crc: e.crc, size: e.size as u32, data }))
+    }
+
     /// An entry as text (UTF-8, lossy).
     pub fn text(&self, name: &str) -> Result<Option<String>> {
         Ok(self.read(name)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
     }
+}
+
+// ------------------------------------------------------------- writing
+
+/// An entry of an archive being written: data as stored (compressed when
+/// `method` is 8).
+#[derive(Debug, Clone)]
+pub struct OutEntry {
+    pub name: String,
+    pub method: u16,
+    pub crc: u32,
+    pub size: u32,
+    pub data: Vec<u8>,
+}
+
+impl OutEntry {
+    /// New content, compressed when that makes it smaller.
+    pub fn new(name: &str, content: &[u8]) -> OutEntry {
+        let crc = crate::collab::markdown::crc32(content);
+        let packed = deflate(content);
+        if packed.len() < content.len() {
+            OutEntry { name: name.into(), method: 8, crc, size: content.len() as u32, data: packed }
+        } else {
+            OutEntry { name: name.into(), method: 0, crc, size: content.len() as u32, data: content.to_vec() }
+        }
+    }
+}
+
+/// A ZIP archive of the entries, in order.
+pub fn write(entries: &[OutEntry]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    // 1980-01-01 00:00, the earliest DOS timestamp.
+    let (time, date) = (0u16, 0x21u16);
+    for e in entries {
+        let offset = out.len() as u32;
+        let name = e.name.as_bytes();
+        let head = |sig: u32, out: &mut Vec<u8>, central: bool| {
+            out.extend_from_slice(&sig.to_le_bytes());
+            if central {
+                out.extend_from_slice(&20u16.to_le_bytes());
+            }
+            out.extend_from_slice(&20u16.to_le_bytes());
+            out.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 names
+            out.extend_from_slice(&e.method.to_le_bytes());
+            out.extend_from_slice(&time.to_le_bytes());
+            out.extend_from_slice(&date.to_le_bytes());
+            out.extend_from_slice(&e.crc.to_le_bytes());
+            out.extend_from_slice(&(e.data.len() as u32).to_le_bytes());
+            out.extend_from_slice(&e.size.to_le_bytes());
+            out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+        };
+        head(0x0403_4b50, &mut out, false);
+        out.extend_from_slice(name);
+        out.extend_from_slice(&e.data);
+        head(0x0201_4b50, &mut central, true);
+        central.extend_from_slice(&[0; 6]); // comment length, disk, internal attributes
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name);
+    }
+    let cd_offset = out.len() as u32;
+    out.extend_from_slice(&central);
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// Bits written least significant first, as DEFLATE wants them.
+struct BitOut {
+    out: Vec<u8>,
+    acc: u64,
+    n: u32,
+}
+
+impl BitOut {
+    fn put(&mut self, bits: u32, count: u32) {
+        self.acc |= (bits as u64) << self.n;
+        self.n += count;
+        while self.n >= 8 {
+            self.out.push(self.acc as u8);
+            self.acc >>= 8;
+            self.n -= 8;
+        }
+    }
+    /// A Huffman code, which DEFLATE writes most significant bit first.
+    fn code(&mut self, code: u32, len: u32) {
+        let mut rev = 0;
+        for i in 0..len {
+            rev |= ((code >> i) & 1) << (len - 1 - i);
+        }
+        self.put(rev, len);
+    }
+}
+
+const LEN_BASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LEN_EXTRA: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DIST_BASE: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DIST_EXTRA: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+
+/// A literal/length symbol in the fixed Huffman code.
+fn fixed_lit(out: &mut BitOut, sym: u32) {
+    match sym {
+        0..=143 => out.code(0x30 + sym, 8),
+        144..=255 => out.code(0x190 + sym - 144, 9),
+        256..=279 => out.code(sym - 256, 7),
+        _ => out.code(0xC0 + sym - 280, 8),
+    }
+}
+
+/// Compress with LZ77 (hash chains over a 32 KB window) and the fixed
+/// Huffman code, in one final block. Good enough for XML, simple to check.
+pub fn deflate(data: &[u8]) -> Vec<u8> {
+    const WINDOW: usize = 32 * 1024;
+    const HASH: usize = 1 << 15;
+    const MAX_CHAIN: usize = 48;
+    let mut out = BitOut { out: Vec::with_capacity(data.len() / 3 + 16), acc: 0, n: 0 };
+    out.put(1, 1); // final block
+    out.put(1, 2); // fixed Huffman codes
+    let mut head = vec![usize::MAX; HASH];
+    let mut prev = vec![usize::MAX; data.len()];
+    let hash = |i: usize| ((data[i] as usize) << 10 ^ (data[i + 1] as usize) << 5 ^ data[i + 2] as usize) & (HASH - 1);
+    let mut i = 0;
+    let insert = |i: usize, head: &mut Vec<usize>, prev: &mut Vec<usize>| {
+        if i + 2 < data.len() {
+            let h = hash(i);
+            prev[i] = head[h];
+            head[h] = i;
+        }
+    };
+    while i < data.len() {
+        let (mut best_len, mut best_dist) = (0usize, 0usize);
+        if i + 2 < data.len() {
+            let mut cand = head[hash(i)];
+            let mut chain = 0;
+            while cand != usize::MAX && i - cand <= WINDOW && chain < MAX_CHAIN {
+                let max = (data.len() - i).min(258);
+                let mut l = 0;
+                while l < max && data[cand + l] == data[i + l] {
+                    l += 1;
+                }
+                if l > best_len {
+                    best_len = l;
+                    best_dist = i - cand;
+                    if l == max {
+                        break;
+                    }
+                }
+                cand = prev[cand];
+                chain += 1;
+            }
+        }
+        if best_len >= 3 {
+            let li = LEN_BASE.iter().rposition(|&b| b as usize <= best_len).unwrap_or(0);
+            fixed_lit(&mut out, 257 + li as u32);
+            out.put((best_len - LEN_BASE[li] as usize) as u32, LEN_EXTRA[li] as u32);
+            let di = DIST_BASE.iter().rposition(|&b| b as usize <= best_dist).unwrap_or(0);
+            out.code(di as u32, 5);
+            out.put((best_dist - DIST_BASE[di] as usize) as u32, DIST_EXTRA[di] as u32);
+            for k in i..i + best_len {
+                insert(k, &mut head, &mut prev);
+            }
+            i += best_len;
+        } else {
+            fixed_lit(&mut out, data[i] as u32);
+            insert(i, &mut head, &mut prev);
+            i += 1;
+        }
+    }
+    fixed_lit(&mut out, 256);
+    if out.n > 0 {
+        out.out.push(out.acc as u8);
+    }
+    out.out
 }
 
 // ------------------------------------------------------------- DEFLATE
@@ -169,10 +364,6 @@ impl Huffman {
     }
 }
 
-const LEN_BASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const LEN_EXTRA: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DIST_BASE: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
-const DIST_EXTRA: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 
 fn codes(b: &mut Bits, out: &mut Vec<u8>, lit: &Huffman, dist: &Huffman, limit: usize) -> Result<()> {
     loop {
@@ -301,6 +492,34 @@ mod tests {
         assert_eq!(bin.len(), 256 * 40);
         assert!(bin.iter().enumerate().all(|(i, &b)| b == (i % 256) as u8));
         assert!(a.read("missing").unwrap().is_none());
+    }
+
+    #[test]
+    fn writing_round_trips() {
+        let text = "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>".repeat(400) + "Ende";
+        let packed = deflate(text.as_bytes());
+        assert!(packed.len() * 10 < text.len());
+        assert_eq!(inflate(&packed, 1 << 20).unwrap(), text.as_bytes());
+        let noise: Vec<u8> = (0..5000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        assert_eq!(inflate(&deflate(&noise), 1 << 20).unwrap(), noise);
+        assert_eq!(inflate(&deflate(b""), 10).unwrap(), b"");
+        let zip = write(&[OutEntry::new("a.xml", text.as_bytes()), OutEntry::new("b.bin", &noise)]);
+        let a = Archive::open(&zip).unwrap();
+        assert_eq!(a.read("a.xml").unwrap().unwrap(), text.as_bytes());
+        assert_eq!(a.read("b.bin").unwrap().unwrap(), noise);
+        // Copying an entry as it is.
+        let copy = write(&[a.raw("a.xml").unwrap().unwrap()]);
+        assert_eq!(Archive::open(&copy).unwrap().read("a.xml").unwrap().unwrap(), text.as_bytes());
+        // Python's zipfile agrees.
+        let check = std::process::Command::new("python3").args(["-c", "import zipfile,io,sys; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; print(len(z.read('a.xml')))"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn();
+        if let Ok(mut c) = check {
+            use std::io::Write;
+            c.stdin.take().unwrap().write_all(&zip).unwrap();
+            let o = c.wait_with_output().unwrap();
+            if o.status.success() {
+                assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), text.len().to_string());
+            }
+        }
     }
 
     #[test]

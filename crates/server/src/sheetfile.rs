@@ -9,11 +9,20 @@
 //! S <tab> sheet id <tab> name [<tab> frozen rows]
 //! C <tab> sheet id <tab> A1 <tab> input <tab> style
 //! W <tab> sheet id <tab> column letters <tab> width in px
+//! M <tab> sheet id <tab> A1:B2                       (merged cells)
+//! X <tab> sheet id <tab> row|col <tab> at <tab> count <tab> tag
 //! ```
 //!
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
 //! `;`-separated flags: `b`, `i`, `u`, `s` (strike), `w` (wrap), `bd`
-//! (thin borders), `a=l|c|r`, `fg=RRGGBB`, `bg=RRGGBB`, `nf=<number format>`.
+//! (thin borders), `a=l|c|r`, `fg=RRGGBB`, `bg=RRGGBB`, `nf=<number format>`,
+//! and `x=<n>`: the cell format of the file the cell came with, which keeps
+//! what the editor doesn't show (fonts, sizes, theme colours, …).
+//!
+//! `X` lines record rows and columns inserted (count > 0) or deleted
+//! (count < 0) at a zero-based index, in order. Cells, widths and merges are
+//! already moved in the text; the log lets the file writer move what the
+//! editor doesn't hold (charts, comments, conditional formats, …).
 //! Tabs, line breaks and backslashes in fields are written as `\t`, `\n`
 //! and `\\`. Line order doesn't matter; for a cell the last line wins.
 
@@ -31,6 +40,7 @@ pub const MAX_CELLS: usize = 200_000;
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Book {
     pub sheets: Vec<Sheet>,
+    pub shifts: Vec<Shift>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -42,6 +52,18 @@ pub struct Sheet {
     pub cells: BTreeMap<(u32, u32), Cell>,
     /// Column → width in px.
     pub widths: BTreeMap<u32, u32>,
+    /// Merged areas (first row, first column, last row, last column).
+    pub merges: Vec<(u32, u32, u32, u32)>,
+}
+
+/// Rows or columns inserted (n > 0) or deleted (n < 0) on a sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shift {
+    pub sheet: String,
+    pub rows: bool,
+    pub at: u32,
+    pub n: i64,
+    pub tag: String,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -227,6 +249,22 @@ impl Book {
                     let i = sheet(&mut book, id);
                     book.sheets[i].widths.insert(c, w.clamp(16, 1000));
                 }
+                ["M", id, area, ..] => {
+                    let Some((a, b)) = area.split_once(':') else { continue };
+                    let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) else { continue };
+                    let m = (r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2));
+                    let i = sheet(&mut book, id);
+                    if !book.sheets[i].merges.contains(&m) {
+                        book.sheets[i].merges.push(m);
+                    }
+                }
+                ["X", id, axis, at, n, rest @ ..] => {
+                    let (Ok(at), Ok(n)) = (at.parse::<u32>(), n.parse::<i64>()) else { continue };
+                    if n == 0 || n.abs() > 1_048_576 {
+                        continue;
+                    }
+                    book.shifts.push(Shift { sheet: id.to_string(), rows: *axis == "row", at, n, tag: rest.first().unwrap_or(&"").to_string() });
+                }
                 _ => {}
             }
         }
@@ -244,9 +282,15 @@ impl Book {
             for (c, w) in &s.widths {
                 out.push_str(&format!("W\t{}\t{}\t{w}\n", s.id, col_name(*c)));
             }
+            for (r1, c1, r2, c2) in &s.merges {
+                out.push_str(&format!("M\t{}\t{}:{}\n", s.id, cell_name(*r1, *c1), cell_name(*r2, *c2)));
+            }
             for ((r, c), cell) in &s.cells {
                 out.push_str(&format!("C\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(&cell.raw), esc(&cell.style)));
             }
+        }
+        for x in &self.shifts {
+            out.push_str(&format!("X\t{}\t{}\t{}\t{}\t{}\n", x.sheet, if x.rows { "row" } else { "col" }, x.at, x.n, x.tag));
         }
         out
     }
@@ -257,28 +301,28 @@ impl Book {
 
     /// A workbook with one empty sheet.
     pub fn empty(sheet_name: &str) -> Book {
-        Book { sheets: vec![Sheet { id: "1".into(), name: sheet_name.into(), ..Default::default() }] }
+        Book { sheets: vec![Sheet { id: "1".into(), name: sheet_name.into(), ..Default::default() }], shifts: Vec::new() }
     }
 }
 
 // ------------------------------------------------------------ styles
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
-struct Style {
-    bold: bool,
-    italic: bool,
-    underline: bool,
-    strike: bool,
-    wrap: bool,
-    border: bool,
-    align: Option<char>,
-    fg: Option<String>,
-    bg: Option<String>,
-    numfmt: Option<String>,
+pub(crate) struct Style {
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
+    pub(crate) underline: bool,
+    pub(crate) strike: bool,
+    pub(crate) wrap: bool,
+    pub(crate) border: bool,
+    pub(crate) align: Option<char>,
+    pub(crate) fg: Option<String>,
+    pub(crate) bg: Option<String>,
+    pub(crate) numfmt: Option<String>,
 }
 
 impl Style {
-    fn parse(s: &str) -> Style {
+    pub(crate) fn parse(s: &str) -> Style {
         let mut st = Style::default();
         for part in s.split(';').filter(|p| !p.is_empty()) {
             match part.split_once('=') {
@@ -301,7 +345,7 @@ impl Style {
         st
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let mut p: Vec<String> = Vec::new();
         for (on, k) in [(self.bold, "b"), (self.italic, "i"), (self.underline, "u"), (self.strike, "s"), (self.wrap, "w"), (self.border, "bd")] {
             if on {
@@ -332,7 +376,7 @@ fn hex6(v: &str) -> Option<String> {
 }
 
 /// Number formats Excel knows by number.
-const BUILTIN_FORMATS: [(u32, &str); 18] = [
+pub(crate) const BUILTIN_FORMATS: [(u32, &str); 18] = [
     (1, "0"),
     (2, "0.00"),
     (3, "#,##0"),
@@ -370,7 +414,7 @@ fn all_text(n: &Node) -> String {
     n.children.iter().map(all_text).collect()
 }
 
-fn part_path(base: &str, target: &str) -> String {
+pub(crate) fn part_path(base: &str, target: &str) -> String {
     if let Some(abs) = target.strip_prefix('/') {
         return abs.to_string();
     }
@@ -388,7 +432,7 @@ fn part_path(base: &str, target: &str) -> String {
     parts.join("/")
 }
 
-fn parse_xml(zip: &Archive, name: &str) -> Result<Option<Node>> {
+pub(crate) fn parse_xml(zip: &Archive, name: &str) -> Result<Option<Node>> {
     match zip.text(name)? {
         Some(t) => Ok(Some(Node::parse(&t).map_err(|e| anyhow!("{name}: {e}"))?)),
         None => Ok(None),
@@ -396,7 +440,7 @@ fn parse_xml(zip: &Archive, name: &str) -> Result<Option<Node>> {
 }
 
 /// Styles of an xlsx file, as style strings by cell format index.
-fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
+pub(crate) fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
     let Some(doc) = parse_xml(zip, "xl/styles.xml")? else { return Ok(Vec::new()) };
     let Some(root) = doc.child("styleSheet") else { return Ok(Vec::new()) };
     let mut fmts: HashMap<u32, String> = BUILTIN_FORMATS.iter().map(|(i, f)| (*i, f.to_string())).collect();
@@ -504,6 +548,14 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                 }
             }
         }
+        if let Some(mc) = ws.child("mergeCells") {
+            for m in mc.children_named("mergeCell") {
+                let Some((a, b)) = attr(m, "ref").and_then(|r| r.split_once(':')) else { continue };
+                if let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) {
+                    sheet.merges.push((r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)));
+                }
+            }
+        }
         // Shared formulas: index → (row, column, formula of the first cell).
         let mut masters: HashMap<String, (u32, u32, String)> = HashMap::new();
         let Some(data) = ws.child("sheetData") else {
@@ -513,7 +565,11 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
         for row in data.children_named("row") {
             for c in row.children_named("c") {
                 let Some((r, col)) = attr(c, "r").and_then(parse_ref) else { continue };
-                let style = attr(c, "s").and_then(|v| v.parse::<usize>().ok()).and_then(|i| styles.get(i)).cloned().unwrap_or_default();
+                let style = match attr(c, "s").and_then(|v| v.parse::<usize>().ok()).filter(|i| *i > 0 && *i < styles.len()) {
+                    Some(i) if styles[i].is_empty() => format!("x={i}"),
+                    Some(i) => format!("{};x={i}", styles[i]),
+                    None => String::new(),
+                };
                 let mut formula = None;
                 if let Some(f) = c.child("f") {
                     let text = f.text.trim().to_string();
@@ -728,31 +784,21 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
                 s.push_str(&format!("<row r=\"{}\">", r + 1));
                 cur_row = Some(*r);
             }
-            let name = cell_name(*r, *c);
             let st = idx_of(&cell.style);
-            let sa = if st > 0 { format!(" s=\"{st}\"") } else { String::new() };
-            if let Some(f) = cell.raw.strip_prefix('=') {
-                let f = x(f);
-                match vals.and_then(|v| v.get(&name)) {
-                    Some(Value::Number(n)) => s.push_str(&format!("<c r=\"{name}\"{sa}><f>{f}</f><v>{}</v></c>", num_text(n))),
-                    Some(Value::Bool(b)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"b\"><f>{f}</f><v>{}</v></c>", *b as u8)),
-                    Some(Value::String(t)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"str\"><f>{f}</f><v>{}</v></c>", x(t))),
-                    Some(Value::Object(o)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"e\"><f>{f}</f><v>{}</v></c>", x(o.get("e").and_then(|e| e.as_str()).unwrap_or("#VALUE!")))),
-                    _ => s.push_str(&format!("<c r=\"{name}\"{sa}><f>{f}</f></c>")),
-                }
-                continue;
-            }
-            match typed_value(&cell.raw) {
-                None => s.push_str(&format!("<c r=\"{name}\"{sa}/>")),
-                Some(Value::Number(n)) => s.push_str(&format!("<c r=\"{name}\"{sa}><v>{}</v></c>", num_text(&n))),
-                Some(Value::Bool(b)) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"b\"><v>{}</v></c>", b as u8)),
-                Some(v) => s.push_str(&format!("<c r=\"{name}\"{sa} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", x(v.as_str().unwrap_or("")))),
-            }
+            s.push_str(&cell_xml(*r, *c, cell, st, vals));
         }
         if cur_row.is_some() {
             s.push_str("</row>");
         }
-        s.push_str("</sheetData><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>");
+        s.push_str("</sheetData>");
+        if !sh.merges.is_empty() {
+            s.push_str(&format!("<mergeCells count=\"{}\">", sh.merges.len()));
+            for (r1, c1, r2, c2) in &sh.merges {
+                s.push_str(&format!("<mergeCell ref=\"{}:{}\"/>", cell_name(*r1, *c1), cell_name(*r2, *c2)));
+            }
+            s.push_str("</mergeCells>");
+        }
+        s.push_str("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>");
         sheet_xml.push(s);
     }
     // Styles part.
@@ -854,6 +900,29 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
     crate::collab::markdown::zip_stored(&files)
 }
 
+/// A cell as a worksheet stores it, with cell format `st` and, for a
+/// formula, its result from `vals`.
+pub(crate) fn cell_xml(r: u32, c: u32, cell: &Cell, st: usize, vals: Option<&HashMap<String, Value>>) -> String {
+    let name = cell_name(r, c);
+    let sa = if st > 0 { format!(" s=\"{st}\"") } else { String::new() };
+    if let Some(f) = cell.raw.strip_prefix('=') {
+        let f = x(f);
+        return match vals.and_then(|v| v.get(&name)) {
+            Some(Value::Number(n)) => format!("<c r=\"{name}\"{sa}><f>{f}</f><v>{}</v></c>", num_text(n)),
+            Some(Value::Bool(b)) => format!("<c r=\"{name}\"{sa} t=\"b\"><f>{f}</f><v>{}</v></c>", *b as u8),
+            Some(Value::String(t)) => format!("<c r=\"{name}\"{sa} t=\"str\"><f>{f}</f><v>{}</v></c>", x(t)),
+            Some(Value::Object(o)) => format!("<c r=\"{name}\"{sa} t=\"e\"><f>{f}</f><v>{}</v></c>", x(o.get("e").and_then(|e| e.as_str()).unwrap_or("#VALUE!"))),
+            _ => format!("<c r=\"{name}\"{sa}><f>{f}</f></c>"),
+        };
+    }
+    match typed_value(&cell.raw) {
+        None => format!("<c r=\"{name}\"{sa}/>"),
+        Some(Value::Number(n)) => format!("<c r=\"{name}\"{sa}><v>{}</v></c>", num_text(&n)),
+        Some(Value::Bool(b)) => format!("<c r=\"{name}\"{sa} t=\"b\"><v>{}</v></c>", b as u8),
+        Some(v) => format!("<c r=\"{name}\"{sa} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", x(v.as_str().unwrap_or(""))),
+    }
+}
+
 /// A number as a file stores it: whole numbers without a fraction.
 fn num_text(n: &serde_json::Number) -> String {
     match n.as_f64() {
@@ -935,19 +1004,21 @@ mod tests {
         let bytes = write_xlsx(&book, &values);
         let back = read_xlsx(&bytes).unwrap();
         assert_eq!(back.sheets.len(), 2);
+        // The file's own cell format (x=) isn't part of what is compared.
+        let plain = |c: &Cell| Cell { raw: c.raw.clone(), style: c.style.split(';').filter(|p| !p.starts_with("x=")).collect::<Vec<_>>().join(";") };
         let k = &back.sheets[0];
         assert_eq!(k.name, "Kosten");
         assert_eq!(k.frozen, 1);
         assert_eq!(k.widths.get(&0), Some(&180));
-        assert_eq!(k.cells[&(0, 0)], Cell { raw: "Posten".into(), style: "b;a=c;bg=DDEEFF".into() });
-        assert_eq!(k.cells[&(1, 0)].raw, "Miete & Strom <Büro>");
-        assert_eq!(k.cells[&(1, 1)], Cell { raw: "1200.5".into(), style: "nf=#,##0.00 €".into() });
-        assert_eq!(k.cells[&(2, 0)].raw, "'0815");
-        assert_eq!(k.cells[&(2, 1)], Cell { raw: "=B2*2".into(), style: "bd;nf=#,##0.00 €".into() });
-        assert_eq!(k.cells[&(3, 0)], Cell { raw: "46357".into(), style: "nf=dd.mm.yyyy".into() });
-        assert_eq!(k.cells[&(3, 1)], Cell { raw: "TRUE".into(), style: "i;u;fg=C00000".into() });
+        assert_eq!(plain(&k.cells[&(0, 0)]), Cell { raw: "Posten".into(), style: "b;a=c;bg=DDEEFF".into() });
+        assert_eq!(plain(&k.cells[&(1, 0)]).raw, "Miete & Strom <Büro>");
+        assert_eq!(plain(&k.cells[&(1, 1)]), Cell { raw: "1200.5".into(), style: "nf=#,##0.00 €".into() });
+        assert_eq!(plain(&k.cells[&(2, 0)]).raw, "'0815");
+        assert_eq!(plain(&k.cells[&(2, 1)]), Cell { raw: "=B2*2".into(), style: "bd;nf=#,##0.00 €".into() });
+        assert_eq!(plain(&k.cells[&(3, 0)]), Cell { raw: "46357".into(), style: "nf=dd.mm.yyyy".into() });
+        assert_eq!(plain(&k.cells[&(3, 1)]), Cell { raw: "TRUE".into(), style: "i;u;fg=C00000".into() });
         assert_eq!(back.sheets[1].name, "Zweites Blatt");
-        assert_eq!(back.sheets[1].cells[&(4, 3)], Cell { raw: "=Kosten!B3".into(), style: "w".into() });
+        assert_eq!(plain(&back.sheets[1].cells[&(4, 3)]), Cell { raw: "=Kosten!B3".into(), style: "w".into() });
         // The cached value is in the file for readers that don't calculate.
         let zip = Archive::open(&bytes).unwrap();
         assert!(zip.text("xl/worksheets/sheet1.xml").unwrap().unwrap().contains("<f>B2*2</f><v>2401</v>"));

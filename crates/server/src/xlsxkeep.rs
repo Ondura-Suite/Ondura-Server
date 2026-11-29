@@ -1,0 +1,1619 @@
+//! Writing an edited workbook back onto the xlsx file it was read from, so
+//! everything the browser editor doesn't hold stays in the file: charts,
+//! pictures, comments, conditional formats, data validation, hyperlinks,
+//! named ranges, tables, print settings, row heights, hidden rows and
+//! columns, fonts and theme colours, and any part this server doesn't know.
+//!
+//! Only what the editor owns is written new: the cells of each sheet, the
+//! column widths, merged cells and frozen rows, the list of sheets, and cell
+//! formats for cells whose formatting changed (added to the file's own
+//! formats). Rows and columns inserted or deleted in the editor (the `X`
+//! log of the text form) move everything else on that sheet along: ranges
+//! in comments, conditional formats, validation, hyperlinks, filters,
+//! tables, picture and chart anchors, and references in charts and named
+//! ranges. A renamed sheet is renamed in those references too. The
+//! calculation chain is dropped and Excel calculates on opening.
+//!
+//! Unchanged parts are copied byte for byte (still compressed); changed XML
+//! is edited in place, keeping the rest of each part as it was.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use anyhow::{anyhow, Result};
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::Reader;
+use serde_json::Value;
+
+use crate::sheetfile::{cell_name, cell_xml, col_index, col_name, parse_ref, part_path, Book, Shift, Style, BUILTIN_FORMATS};
+use crate::xml::escape as x;
+use crate::zipread::{write, Archive, OutEntry};
+
+// ------------------------------------------------------------ positions
+
+/// Where a row or column index goes after a shift; `None` when deleted.
+fn shift_pos(p: u32, at: u32, n: i64) -> Option<u32> {
+    if p < at {
+        return Some(p);
+    }
+    if n >= 0 {
+        return Some(p.saturating_add(n as u32));
+    }
+    let del = n.unsigned_abs() as u32;
+    if p < at.saturating_add(del) { None } else { Some(p - del) }
+}
+
+/// A span after a shift: ends that were deleted move inwards; `None` when
+/// nothing of it is left.
+fn shift_span(a: u32, b: u32, at: u32, n: i64) -> Option<(u32, u32)> {
+    let na = shift_pos(a, at, n).unwrap_or(at);
+    let nb = match shift_pos(b, at, n) {
+        Some(v) => v,
+        None => at.checked_sub(1)?,
+    };
+    (nb >= na).then_some((na, nb))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    r1: u32,
+    c1: u32,
+    r2: u32,
+    c2: u32,
+}
+
+fn shift_area(mut a: Area, shifts: &[&Shift]) -> Option<Area> {
+    for s in shifts {
+        if s.rows {
+            (a.r1, a.r2) = shift_span(a.r1, a.r2, s.at, s.n)?;
+        } else {
+            (a.c1, a.c2) = shift_span(a.c1, a.c2, s.at, s.n)?;
+        }
+    }
+    Some(a)
+}
+
+/// A point (an anchor): a deleted row or column moves it to where the
+/// deletion was.
+fn shift_point(mut r: u32, mut c: u32, shifts: &[&Shift]) -> (u32, u32) {
+    for s in shifts {
+        if s.rows {
+            r = shift_pos(r, s.at, s.n).unwrap_or(s.at);
+        } else {
+            c = shift_pos(c, s.at, s.n).unwrap_or(s.at);
+        }
+    }
+    (r, c)
+}
+
+fn area_text(a: Area) -> String {
+    if a.r1 == a.r2 && a.c1 == a.c2 { cell_name(a.r1, a.c1) } else { format!("{}:{}", cell_name(a.r1, a.c1), cell_name(a.r2, a.c2)) }
+}
+
+fn parse_area(s: &str) -> Option<Area> {
+    let (a, b) = s.split_once(':').unwrap_or((s, s));
+    let (r1, c1) = parse_ref(a)?;
+    let (r2, c2) = parse_ref(b)?;
+    Some(Area { r1: r1.min(r2), c1: c1.min(c2), r2: r1.max(r2), c2: c1.max(c2) })
+}
+
+/// A space-separated list of areas (`sqref`) after the shifts; areas that
+/// are gone are left out (`None` when none is left).
+fn shift_sqref(list: &str, shifts: &[&Shift]) -> Option<String> {
+    let out: Vec<String> = list.split_whitespace().filter_map(|t| parse_area(t).map_or(Some(t.to_string()), |a| shift_area(a, shifts).map(area_text))).collect();
+    (!out.is_empty()).then(|| out.join(" "))
+}
+
+// ------------------------------------------------------------ formulas
+
+/// A sheet name as formulas write it.
+fn sheet_ref_name(name: &str) -> String {
+    let plain = name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        && parse_ref(name).is_none();
+    if plain { name.to_string() } else { format!("'{}'", name.replace('\'', "''")) }
+}
+
+/// What a workbook's sheets were called and became, and how they moved.
+struct Names {
+    /// Original name (upper case) → (sheet id, current name), for sheets still there.
+    by_name: HashMap<String, (String, String)>,
+    /// Sheet id → its shifts, in order.
+    shifts: HashMap<String, Vec<Shift>>,
+}
+
+impl Names {
+    fn shifts_of(&self, sheet_id: &str) -> Vec<&Shift> {
+        self.shifts.get(sheet_id).map(|v| v.iter().collect()).unwrap_or_default()
+    }
+}
+
+/// Rewrite the references of a formula from the original file: references
+/// to a sheet follow its shifts (an unqualified one belongs to `own`, an
+/// original sheet name) and sheet names follow renames. A reference into
+/// deleted cells or a deleted sheet becomes `#REF!`.
+fn rewrite_formula(f: &str, own: Option<&str>, names: &Names) -> String {
+    let b: Vec<char> = f.chars().collect();
+    let mut out = String::with_capacity(f.len() + 8);
+    let mut i = 0;
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '.' || c == '$';
+    // Read [$]letters[$]digits at j: (row, col, $col, $row, end).
+    let read_ref = |j: usize| -> Option<(u32, u32, bool, bool, usize)> {
+        let mut k = j;
+        let ac = b.get(k) == Some(&'$');
+        if ac {
+            k += 1;
+        }
+        let ls = k;
+        while k < b.len() && b[k].is_ascii_alphabetic() {
+            k += 1;
+        }
+        let letters: String = b[ls..k].iter().collect();
+        let ar = b.get(k) == Some(&'$');
+        if ar {
+            k += 1;
+        }
+        let ds = k;
+        while k < b.len() && b[k].is_ascii_digit() {
+            k += 1;
+        }
+        if letters.is_empty() || k == ds || (k < b.len() && (is_word(b[k]) || b[k] == '(' || b[k] == '!')) {
+            return None;
+        }
+        let col = col_index(&letters)?;
+        let row: u32 = b[ds..k].iter().collect::<String>().parse().ok()?;
+        Some((row.checked_sub(1)?, col, ac, ar, k))
+    };
+    let fmt = |r: u32, c: u32, ac: bool, ar: bool| format!("{}{}{}{}", if ac { "$" } else { "" }, col_name(c), if ar { "$" } else { "" }, r + 1);
+    while i < b.len() {
+        let ch = b[i];
+        if ch == '"' {
+            let s = i;
+            i += 1;
+            while i < b.len() {
+                if b[i] == '"' {
+                    if b.get(i + 1) == Some(&'"') {
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.extend(&b[s..i]);
+            continue;
+        }
+        let prev_word = i > 0 && is_word(b[i - 1]);
+        // A sheet name before '!'.
+        let mut sheet: Option<String> = None;
+        let mut j = i;
+        if ch == '\'' {
+            let mut name = String::new();
+            let mut k = i + 1;
+            while k < b.len() {
+                if b[k] == '\'' {
+                    if b.get(k + 1) == Some(&'\'') {
+                        name.push('\'');
+                        k += 2;
+                        continue;
+                    }
+                    break;
+                }
+                name.push(b[k]);
+                k += 1;
+            }
+            if b.get(k + 1) == Some(&'!') {
+                sheet = Some(name);
+                j = k + 2;
+            }
+        } else if !prev_word && (ch.is_alphabetic() || ch == '_') {
+            let mut k = i;
+            while k < b.len() && is_word(b[k]) {
+                k += 1;
+            }
+            if b.get(k) == Some(&'!') {
+                sheet = Some(b[i..k].iter().collect());
+                j = k + 1;
+            }
+        }
+        if sheet.is_none() && (prev_word || !(ch == '$' || ch.is_ascii_alphabetic())) {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        let target = sheet.as_deref().or(own);
+        let entry = target.and_then(|t| names.by_name.get(&t.to_uppercase()));
+        if let Some(name) = &sheet {
+            match entry {
+                Some((_, now)) => out.push_str(&sheet_ref_name(now)),
+                None => out.push_str(&sheet_ref_name(name)),
+            }
+            out.push('!');
+        }
+        let Some((r1, c1, ac1, ar1, e1)) = read_ref(j) else {
+            if sheet.is_some() {
+                i = j;
+            } else {
+                // A name or function: copy the word.
+                let mut k = i;
+                while k < b.len() && is_word(b[k]) {
+                    k += 1;
+                }
+                out.extend(&b[i..k.max(i + 1)]);
+                i = k.max(i + 1);
+            }
+            continue;
+        };
+        let second = if b.get(e1) == Some(&':') { read_ref(e1 + 1) } else { None };
+        let shifts = match (entry, target) {
+            (Some((id, _)), _) => names.shifts_of(id),
+            // A sheet that no longer exists.
+            (None, Some(t)) if !t.is_empty() && sheet.is_some() && !names.by_name.contains_key(&t.to_uppercase()) => Vec::new(),
+            _ => Vec::new(),
+        };
+        let gone = sheet.is_some() && entry.is_none();
+        match second {
+            Some((r2, c2, ac2, ar2, e2)) => {
+                let a = Area { r1: r1.min(r2), c1: c1.min(c2), r2: r1.max(r2), c2: c1.max(c2) };
+                match shift_area(a, &shifts).filter(|_| !gone) {
+                    Some(n) => out.push_str(&format!("{}:{}", fmt(n.r1, n.c1, ac1, ar1), fmt(n.r2, n.c2, ac2, ar2))),
+                    None => out.push_str("#REF!"),
+                }
+                i = e2;
+            }
+            None => {
+                match shift_area(Area { r1, c1, r2: r1, c2: c1 }, &shifts).filter(|_| !gone) {
+                    Some(n) => out.push_str(&fmt(n.r1, n.c1, ac1, ar1)),
+                    None => out.push_str("#REF!"),
+                }
+                i = e1;
+            }
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------ XML editing
+
+fn local(name: &[u8]) -> String {
+    let s = String::from_utf8_lossy(name);
+    s.rsplit_once(':').map(|(_, l)| l.to_string()).unwrap_or_else(|| s.into_owned())
+}
+
+/// The prefix of a qualified name, with its colon ("" when none).
+fn prefix_of(name: &[u8]) -> String {
+    let s = String::from_utf8_lossy(name);
+    s.rsplit_once(':').map(|(p, _)| format!("{p}:")).unwrap_or_default()
+}
+
+/// Attributes of a tag as written (values still escaped).
+fn raw_attrs(e: &BytesStart) -> Vec<(String, String)> {
+    e.attributes().flatten().map(|a| (a.key.as_ref().to_string(), a.value.to_string())).collect()
+}
+
+fn get_attr<'a>(attrs: &'a [(String, String)], local_name: &str) -> Option<&'a str> {
+    attrs.iter().find(|(k, _)| k.rsplit(':').next() == Some(local_name)).map(|(_, v)| v.as_str())
+}
+
+fn set_attr(attrs: &mut Vec<(String, String)>, key: &str, value: &str) {
+    match attrs.iter_mut().find(|(k, _)| k == key) {
+        Some(a) => a.1 = value.to_string(),
+        None => attrs.push((key.to_string(), value.to_string())),
+    }
+}
+
+fn tag(name: &str, attrs: &[(String, String)], empty: bool) -> String {
+    let mut s = format!("<{name}");
+    for (k, v) in attrs {
+        s.push_str(&format!(" {k}=\"{v}\""));
+    }
+    s.push_str(if empty { "/>" } else { ">" });
+    s
+}
+
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let Some(end) = rest[i..].find(';') else {
+            out.push_str(&rest[i..]);
+            return out;
+        };
+        let ent = &rest[i + 1..i + end];
+        let ch = match ent {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            e if e.starts_with("#x") => u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32),
+            e if e.starts_with('#') => e[1..].parse().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        match ch {
+            Some(c) => out.push(c),
+            None => out.push_str(&rest[i..i + end + 1]),
+        }
+        rest = &rest[i + end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// One parsed event with its place in the source.
+struct Ev {
+    start: usize,
+    end: usize,
+    kind: EvKind,
+}
+
+enum EvKind {
+    Open { name: String, attrs: Vec<(String, String)> },
+    Empty { name: String, attrs: Vec<(String, String)> },
+    Close { name: String },
+    Other,
+}
+
+fn events(xml: &str) -> Result<Vec<Ev>> {
+    let mut r = Reader::from_str(xml);
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    loop {
+        let ev = r.read_event().map_err(|e| anyhow!("XML: {e}"))?;
+        let end = r.buffer_position() as usize;
+        let kind = match &ev {
+            Event::Eof => break,
+            Event::Start(e) => EvKind::Open { name: e.name().as_ref().to_string(), attrs: raw_attrs(e) },
+            Event::Empty(e) => EvKind::Empty { name: e.name().as_ref().to_string(), attrs: raw_attrs(e) },
+            Event::End(e) => EvKind::Close { name: e.name().as_ref().to_string() },
+            _ => EvKind::Other,
+        };
+        out.push(Ev { start: pos, end, kind });
+        pos = end;
+    }
+    Ok(out)
+}
+
+/// Index of the event closing the element opened at `i`.
+fn close_of(evs: &[Ev], i: usize) -> usize {
+    let mut depth = 0i32;
+    for (k, e) in evs.iter().enumerate().skip(i) {
+        match e.kind {
+            EvKind::Open { .. } => depth += 1,
+            EvKind::Close { .. } => {
+                depth -= 1;
+                if depth == 0 {
+                    return k;
+                }
+            }
+            _ => {}
+        }
+    }
+    evs.len() - 1
+}
+
+/// Rewrite what lies in and around a sheet's other parts when rows or
+/// columns moved: `ref`/`sqref` attributes, anchors (drawing `from`/`to`
+/// row and column, VML `Row`/`Column`/`Anchor`), and formula texts (`f`,
+/// `formula`, `formula1`, `formula2`, `sqref`).
+fn rewrite_part(xml: &str, own: Option<&str>, names: &Names, shifts: &[&Shift]) -> Result<String> {
+    let evs = events(xml)?;
+    let mut out = String::with_capacity(xml.len() + 64);
+    let mut stack: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < evs.len() {
+        let e = &evs[i];
+        match &e.kind {
+            EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } => {
+                let empty = matches!(e.kind, EvKind::Empty { .. });
+                let l = local(name.as_bytes());
+                let mut attrs = attrs.clone();
+                let mut changed = false;
+                if !shifts.is_empty() {
+                    for key in ["ref", "sqref"] {
+                        if let Some(v) = get_attr(&attrs, key).map(str::to_string)
+                            && attrs.iter().any(|(k, _)| k == key)
+                        {
+                            let nv = shift_sqref(&unescape(&v), shifts).unwrap_or_else(|| unescape(&v));
+                            set_attr(&mut attrs, key, &x(&nv));
+                            changed = true;
+                        }
+                    }
+                }
+                if l == "worksheetSource"
+                    && let Some(sheet) = get_attr(&attrs, "sheet").map(unescape)
+                    && let Some((id, now)) = names.by_name.get(&sheet.to_uppercase())
+                {
+                    let sh = names.shifts_of(id);
+                    if let Some(r) = get_attr(&attrs, "ref").map(unescape) {
+                        let nr = shift_sqref(&r, &sh).unwrap_or(r);
+                        set_attr(&mut attrs, "ref", &x(&nr));
+                    }
+                    let key = attrs.iter().find(|(k, _)| k.rsplit(':').next() == Some("sheet")).map(|(k, _)| k.clone()).unwrap_or_else(|| "sheet".into());
+                    set_attr(&mut attrs, &key, &x(now));
+                    changed = true;
+                }
+                // Text-bearing elements whose content we rewrite.
+                let parent = stack.last().map(String::as_str).unwrap_or("");
+                let anchor_num = !shifts.is_empty() && (((l == "row" || l == "col") && (parent == "from" || parent == "to")) || l == "Row" || l == "Column" || l == "Anchor");
+                let formula = matches!(l.as_str(), "f" | "formula" | "formula1" | "formula2") || (l == "sqref" && !shifts.is_empty());
+                if !empty && (anchor_num || formula) {
+                    let close = close_of(&evs, i);
+                    let inner_start = e.end;
+                    let inner_end = evs[close].start;
+                    let inner = &xml[inner_start..inner_end];
+                    let only_text = evs[i + 1..close].iter().all(|v| matches!(v.kind, EvKind::Other));
+                    if only_text {
+                        let text = unescape(inner);
+                        let new = if l == "sqref" {
+                            shift_sqref(&text, shifts).unwrap_or(text)
+                        } else if formula {
+                            rewrite_formula(&text, own, names)
+                        } else {
+                            rewrite_anchor(&l, parent, &text, shifts)
+                        };
+                        out.push_str(&if changed { tag(name, &attrs, false) } else { xml[e.start..e.end].to_string() });
+                        out.push_str(&x(&new));
+                        out.push_str(&xml[evs[close].start..evs[close].end]);
+                        i = close + 1;
+                        continue;
+                    }
+                }
+                if changed {
+                    out.push_str(&tag(name, &attrs, empty));
+                } else {
+                    out.push_str(&xml[e.start..e.end]);
+                }
+                if !empty {
+                    stack.push(l);
+                }
+            }
+            EvKind::Close { .. } => {
+                stack.pop();
+                out.push_str(&xml[e.start..e.end]);
+            }
+            EvKind::Other => out.push_str(&xml[e.start..e.end]),
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+/// Drawing anchors keep their cell when rows or columns move.
+fn rewrite_anchor(l: &str, _parent: &str, text: &str, shifts: &[&Shift]) -> String {
+    let t = text.trim();
+    match l {
+        "row" | "Row" => t.parse::<u32>().map(|r| shift_point(r, 0, shifts).0.to_string()).unwrap_or_else(|_| text.to_string()),
+        "col" | "Column" => t.parse::<u32>().map(|c| shift_point(0, c, shifts).1.to_string()).unwrap_or_else(|_| text.to_string()),
+        _ => {
+            // VML: left column, offset, top row, offset, right column, offset, bottom row, offset.
+            let mut v: Vec<i64> = t.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+            if v.len() != 8 {
+                return text.to_string();
+            }
+            for (ci, ri) in [(0, 2), (4, 6)] {
+                let (r, c) = shift_point(v[ri].max(0) as u32, v[ci].max(0) as u32, shifts);
+                v[ri] = r as i64;
+                v[ci] = c as i64;
+            }
+            v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+        }
+    }
+}
+
+// ------------------------------------------------------------ styles
+
+/// The file's cell formats, with new ones added for cells whose formatting
+/// changed in the editor.
+struct Styles {
+    xml: String,
+    prefix: String,
+    decoded: Vec<String>,
+    xfs: Vec<String>,
+    fonts: Vec<String>,
+    font_count: usize,
+    fill_count: usize,
+    border_count: usize,
+    numfmts: Vec<(u32, String)>,
+    new_xfs: Vec<String>,
+    new_fonts: Vec<String>,
+    new_fills: Vec<String>,
+    new_borders: Vec<String>,
+    new_numfmts: Vec<(u32, String)>,
+    thin_border: Option<usize>,
+    cache: HashMap<String, usize>,
+}
+
+/// Raw child elements of the first element named `parent`.
+fn children(xml: &str, evs: &[Ev], parent: &str, child: &str) -> Vec<String> {
+    let Some(p) = evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == parent)) else { return Vec::new() };
+    let close = close_of(evs, p);
+    let mut out = Vec::new();
+    let mut i = p + 1;
+    while i < close {
+        match &evs[i].kind {
+            EvKind::Empty { name, .. } if local(name.as_bytes()) == child => out.push(xml[evs[i].start..evs[i].end].to_string()),
+            EvKind::Open { name, .. } => {
+                let c = close_of(evs, i);
+                if local(name.as_bytes()) == child {
+                    out.push(xml[evs[i].start..evs[c].end].to_string());
+                }
+                i = c;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
+}
+
+impl Styles {
+    fn new(xml: Option<String>, decoded: Vec<String>) -> Result<Styles> {
+        let xml = xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs></styleSheet>".to_string());
+        let evs = events(&xml)?;
+        let prefix = evs.iter().find_map(|e| match &e.kind {
+            EvKind::Open { name, .. } if local(name.as_bytes()) == "styleSheet" => Some(prefix_of(name.as_bytes())),
+            _ => None,
+        }).unwrap_or_default();
+        let numfmts = children(&xml, &evs, "numFmts", "numFmt")
+            .iter()
+            .filter_map(|n| {
+                let e = events(n).ok()?;
+                let (EvKind::Empty { attrs, .. } | EvKind::Open { attrs, .. }) = &e.first()?.kind else { return None };
+                Some((get_attr(attrs, "numFmtId")?.parse().ok()?, unescape(get_attr(attrs, "formatCode")?)))
+            })
+            .collect();
+        let fonts = children(&xml, &evs, "fonts", "font");
+        let fill_count = children(&xml, &evs, "fills", "fill").len();
+        let border_count = children(&xml, &evs, "borders", "border").len();
+        let xfs = children(&xml, &evs, "cellXfs", "xf");
+        Ok(Styles {
+            font_count: fonts.len(),
+            fonts,
+            fill_count,
+            border_count,
+            numfmts,
+            xfs,
+            decoded,
+            prefix,
+            xml,
+            new_xfs: Vec::new(),
+            new_fonts: Vec::new(),
+            new_fills: Vec::new(),
+            new_borders: Vec::new(),
+            new_numfmts: Vec::new(),
+            thin_border: None,
+            cache: HashMap::new(),
+        })
+    }
+
+    /// The cell format index for a style string of the editor.
+    fn index(&mut self, style: &str) -> usize {
+        if style.is_empty() {
+            return 0;
+        }
+        if let Some(&i) = self.cache.get(style) {
+            return i;
+        }
+        let base = style.split(';').find_map(|p| p.strip_prefix("x=")).and_then(|v| v.parse::<usize>().ok()).filter(|i| *i < self.xfs.len()).unwrap_or(0);
+        let want = Style::parse(style);
+        let have = Style::parse(self.decoded.get(base).map(String::as_str).unwrap_or(""));
+        let i = if want == have { base } else { self.derive(base, &want, &have) };
+        self.cache.insert(style.to_string(), i);
+        i
+    }
+
+    fn derive(&mut self, base: usize, want: &Style, have: &Style) -> usize {
+        let p = self.prefix.clone();
+        let xf_raw = self.xfs.get(base).cloned().unwrap_or_else(|| format!("<{p}xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"));
+        let Ok(evs) = events(&xf_raw) else { return base };
+        let (name, mut attrs) = match &evs[0].kind {
+            EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } => (name.clone(), attrs.clone()),
+            _ => return base,
+        };
+        let num = |a: &[(String, String)], k: &str| get_attr(a, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        if (want.bold, want.italic, want.underline, want.strike, &want.fg) != (have.bold, have.italic, have.underline, have.strike, &have.fg) {
+            let font = self.fonts.get(num(&attrs, "fontId")).cloned().unwrap_or_else(|| format!("<{p}font/>"));
+            let id = self.font_count + self.new_fonts.len();
+            self.new_fonts.push(edit_font(&font, want, have));
+            set_attr(&mut attrs, "fontId", &id.to_string());
+            set_attr(&mut attrs, "applyFont", "1");
+        }
+        if want.bg != have.bg {
+            let id = match &want.bg {
+                Some(c) => {
+                    self.new_fills.push(format!("<{p}fill><{p}patternFill patternType=\"solid\"><{p}fgColor rgb=\"FF{c}\"/><{p}bgColor indexed=\"64\"/></{p}patternFill></{p}fill>"));
+                    self.fill_count + self.new_fills.len() - 1
+                }
+                None => 0,
+            };
+            set_attr(&mut attrs, "fillId", &id.to_string());
+            set_attr(&mut attrs, "applyFill", "1");
+        }
+        if want.border != have.border {
+            let id = if want.border {
+                match self.thin_border {
+                    Some(b) => b,
+                    None => {
+                        self.new_borders.push(format!("<{p}border><{p}left style=\"thin\"><{p}color auto=\"1\"/></{p}left><{p}right style=\"thin\"><{p}color auto=\"1\"/></{p}right><{p}top style=\"thin\"><{p}color auto=\"1\"/></{p}top><{p}bottom style=\"thin\"><{p}color auto=\"1\"/></{p}bottom><{p}diagonal/></{p}border>"));
+                        let b = self.border_count + self.new_borders.len() - 1;
+                        self.thin_border = Some(b);
+                        b
+                    }
+                }
+            } else {
+                0
+            };
+            set_attr(&mut attrs, "borderId", &id.to_string());
+            set_attr(&mut attrs, "applyBorder", "1");
+        }
+        if want.numfmt != have.numfmt {
+            let id = match &want.numfmt {
+                None => 0,
+                Some(code) => match BUILTIN_FORMATS.iter().find(|(id, f)| f == code && *id != 14 && *id != 22) {
+                    Some((id, _)) => *id,
+                    None => match self.numfmts.iter().chain(self.new_numfmts.iter()).find(|(_, f)| f == code) {
+                        Some((id, _)) => *id,
+                        None => {
+                            let id = self.numfmts.iter().chain(self.new_numfmts.iter()).map(|(i, _)| *i + 1).max().unwrap_or(164).max(164);
+                            self.new_numfmts.push((id, code.clone()));
+                            id
+                        }
+                    },
+                },
+            };
+            set_attr(&mut attrs, "numFmtId", &id.to_string());
+            set_attr(&mut attrs, "applyNumberFormat", "1");
+        }
+        // Children: keep all but the alignment, which is rebuilt when it changed.
+        let mut inner = String::new();
+        let mut align_attrs: Vec<(String, String)> = Vec::new();
+        let mut align_name = format!("{p}alignment");
+        if let EvKind::Open { .. } = evs[0].kind {
+            let close = close_of(&evs, 0);
+            let mut i = 1;
+            while i < close {
+                let e = &evs[i];
+                let (is_align, end) = match &e.kind {
+                    EvKind::Open { name, attrs } if local(name.as_bytes()) == "alignment" => {
+                        align_attrs = attrs.clone();
+                        align_name = name.clone();
+                        (true, close_of(&evs, i))
+                    }
+                    EvKind::Empty { name, attrs } if local(name.as_bytes()) == "alignment" => {
+                        align_attrs = attrs.clone();
+                        align_name = name.clone();
+                        (true, i)
+                    }
+                    EvKind::Open { .. } => (false, close_of(&evs, i)),
+                    _ => (false, i),
+                };
+                if !is_align {
+                    inner.push_str(&xf_raw[e.start..evs[end].end]);
+                }
+                i = end + 1;
+            }
+        }
+        if want.align != have.align || want.wrap != have.wrap {
+            match want.align {
+                Some(a) => set_attr(&mut align_attrs, "horizontal", match a { 'c' => "center", 'r' => "right", _ => "left" }),
+                None => align_attrs.retain(|(k, _)| k != "horizontal"),
+            }
+            if want.wrap {
+                set_attr(&mut align_attrs, "wrapText", "1");
+            } else {
+                align_attrs.retain(|(k, _)| k != "wrapText");
+            }
+            set_attr(&mut attrs, "applyAlignment", "1");
+        }
+        let align = if align_attrs.is_empty() { String::new() } else { tag(&align_name, &align_attrs, true) };
+        let xf = if align.is_empty() && inner.is_empty() { tag(&name, &attrs, true) } else { format!("{}{align}{inner}</{name}>", tag(&name, &attrs, false)) };
+        self.new_xfs.push(xf);
+        self.xfs.len() + self.new_xfs.len() - 1
+    }
+
+    /// The styles part with the added formats.
+    fn finish(self) -> Result<Option<String>> {
+        if self.new_xfs.is_empty() {
+            return Ok(None);
+        }
+        let mut xml = self.xml;
+        let p = &self.prefix;
+        let add = |xml: &mut String, parent: &str, items: &[String], total: usize| -> Result<()> {
+            if items.is_empty() {
+                return Ok(());
+            }
+            let evs = events(xml)?;
+            let Some(i) = evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == parent)) else {
+                return Err(anyhow!("no {parent} in the styles"));
+            };
+            let close = close_of(&evs, i);
+            let (name, mut attrs) = match &evs[i].kind {
+                EvKind::Open { name, attrs } => (name.clone(), attrs.clone()),
+                _ => unreachable!(),
+            };
+            set_attr(&mut attrs, "count", &total.to_string());
+            let mut out = String::with_capacity(xml.len() + 256);
+            out.push_str(&xml[..evs[i].start]);
+            out.push_str(&tag(&name, &attrs, false));
+            out.push_str(&xml[evs[i].end..evs[close].start]);
+            out.push_str(&items.concat());
+            out.push_str(&xml[evs[close].start..]);
+            *xml = out;
+            Ok(())
+        };
+        add(&mut xml, "fonts", &self.new_fonts, self.font_count + self.new_fonts.len())?;
+        add(&mut xml, "fills", &self.new_fills, self.fill_count + self.new_fills.len())?;
+        add(&mut xml, "borders", &self.new_borders, self.border_count + self.new_borders.len())?;
+        add(&mut xml, "cellXfs", &self.new_xfs, self.xfs.len() + self.new_xfs.len())?;
+        if !self.new_numfmts.is_empty() {
+            let items: Vec<String> = self.new_numfmts.iter().map(|(i, f)| format!("<{p}numFmt numFmtId=\"{i}\" formatCode=\"{}\"/>", x(f))).collect();
+            if xml.contains(&format!("<{p}numFmts")) {
+                add(&mut xml, "numFmts", &items, self.numfmts.len() + items.len())?;
+            } else {
+                // numFmts comes first in the styles.
+                let evs = events(&xml)?;
+                let root = evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "styleSheet")).ok_or_else(|| anyhow!("no styleSheet"))?;
+                let at = evs[root].end;
+                xml.insert_str(at, &format!("<{p}numFmts count=\"{}\">{}</{p}numFmts>", items.len(), items.concat()));
+            }
+        }
+        Ok(Some(xml))
+    }
+}
+
+/// A font with bold, italic, underline, strike and colour as wanted; what
+/// didn't change stays as it was.
+fn edit_font(font: &str, want: &Style, have: &Style) -> String {
+    let Ok(evs) = events(font) else { return font.to_string() };
+    let (name, attrs) = match &evs[0].kind {
+        EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } => (name.clone(), attrs.clone()),
+        _ => return font.to_string(),
+    };
+    let p = prefix_of(name.as_bytes());
+    let mut drop: HashSet<&str> = HashSet::new();
+    let mut add = String::new();
+    for (on, was, k) in [(want.bold, have.bold, "b"), (want.italic, have.italic, "i"), (want.underline, have.underline, "u"), (want.strike, have.strike, "strike")] {
+        if on != was {
+            drop.insert(k);
+            if on {
+                add.push_str(&format!("<{p}{k}/>"));
+            }
+        }
+    }
+    if want.fg != have.fg {
+        drop.insert("color");
+        if let Some(c) = &want.fg {
+            add.push_str(&format!("<{p}color rgb=\"FF{c}\"/>"));
+        }
+    }
+    let mut kept = String::new();
+    if let EvKind::Open { .. } = evs[0].kind {
+        let close = close_of(&evs, 0);
+        let mut i = 1;
+        while i < close {
+            let e = &evs[i];
+            let (l, end) = match &e.kind {
+                EvKind::Open { name, .. } => (local(name.as_bytes()), close_of(&evs, i)),
+                EvKind::Empty { name, .. } => (local(name.as_bytes()), i),
+                _ => (String::new(), i),
+            };
+            if !drop.contains(l.as_str()) {
+                kept.push_str(&font[e.start..evs[end].end]);
+            }
+            i = end + 1;
+        }
+    }
+    format!("{}{add}{kept}</{name}>", tag(&name, &attrs, false))
+}
+
+// ------------------------------------------------------------ sheets
+
+/// Attributes as written: (name, escaped value).
+type Attrs = Vec<(String, String)>;
+/// Columns first..=last with their attributes.
+type ColRange = (u32, u32, Attrs);
+/// A sheet of the original workbook: name, its `sheet` attributes, its part.
+type OrigSheet = (String, Attrs, Option<String>);
+
+/// What the original file's sheet holds that the cells are written into.
+struct SheetParts {
+    /// Original row index → attributes of the row element (without `r`, `spans`).
+    rows: BTreeMap<u32, Vec<(String, String)>>,
+    /// Column elements: (first, last, attributes without min/max).
+    cols: Vec<ColRange>,
+    frozen: u32,
+}
+
+fn sheet_parts(xml: &str) -> Result<SheetParts> {
+    let evs = events(xml)?;
+    let mut parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0 };
+    for e in &evs {
+        if let EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } = &e.kind {
+            match local(name.as_bytes()).as_str() {
+                "row" => {
+                    let Some(r) = get_attr(attrs, "r").and_then(|v| v.parse::<u32>().ok()).and_then(|r| r.checked_sub(1)) else { continue };
+                    let keep: Vec<_> = attrs.iter().filter(|(k, _)| k != "r" && k != "spans").cloned().collect();
+                    if !keep.is_empty() {
+                        parts.rows.insert(r, keep);
+                    }
+                }
+                "col" => {
+                    let (Some(a), Some(b)) = (get_attr(attrs, "min").and_then(|v| v.parse::<u32>().ok()), get_attr(attrs, "max").and_then(|v| v.parse::<u32>().ok())) else { continue };
+                    if a >= 1 && b >= a {
+                        parts.cols.push((a - 1, b - 1, attrs.iter().filter(|(k, _)| k != "min" && k != "max").cloned().collect()));
+                    }
+                }
+                "pane" if get_attr(attrs, "state").is_some_and(|s| s.starts_with("frozen")) => {
+                    parts.frozen = get_attr(attrs, "ySplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(parts)
+}
+
+/// Column width in px the way the reader turns file widths into px.
+fn width_px(attrs: &[(String, String)]) -> Option<u32> {
+    let w: f64 = get_attr(attrs, "width")?.parse().ok()?;
+    Some(((w * 7.0 + 5.0).round() as u32).clamp(16, 1000))
+}
+
+/// The `cols` element: the file's columns (moved along with inserted or
+/// deleted columns) with the editor's widths.
+fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, shifts: &[&Shift]) -> String {
+    const SPLIT: u32 = 1024;
+    let col_shifts: Vec<&Shift> = shifts.iter().copied().filter(|s| !s.rows).collect();
+    let mut per: BTreeMap<u32, Vec<(String, String)>> = BTreeMap::new();
+    let mut tail: Vec<ColRange> = Vec::new();
+    for (a, b, attrs) in orig {
+        if *b - *a > SPLIT {
+            if let Some((na, nb)) = col_shifts.iter().try_fold((*a, *b), |(a, b), s| shift_span(a, b, s.at, s.n)) {
+                tail.push((na, nb, attrs.clone()));
+            }
+            continue;
+        }
+        for c in *a..=*b {
+            let mut c2 = Some(c);
+            for s in &col_shifts {
+                c2 = c2.and_then(|v| shift_pos(v, s.at, s.n));
+            }
+            if let Some(c2) = c2 {
+                per.insert(c2, attrs.clone());
+            }
+        }
+    }
+    for (c, px) in widths {
+        // A column inside a long range starts from that range's settings.
+        let base = tail.iter().find(|(a, b, _)| a <= c && c <= b).map(|(_, _, at)| at.clone()).unwrap_or_default();
+        let entry = per.entry(*c).or_insert(base);
+        if width_px(entry) != Some(*px) {
+            set_attr(entry, "width", &format!("{:.2}", (*px as f64 - 5.0).max(1.0) / 7.0));
+            set_attr(entry, "customWidth", "1");
+        }
+    }
+    if per.is_empty() && tail.is_empty() {
+        return String::new();
+    }
+    // Long ranges, split around the single columns (in column order).
+    let mut items: Vec<ColRange> = per.into_iter().map(|(c, a)| (c, c, a)).collect();
+    for (a, b, attrs) in &tail {
+        let mut start = *a;
+        let singles: Vec<u32> = items.iter().filter(|(x, y, _)| x == y && *x >= *a && *x <= *b).map(|(x, _, _)| *x).collect();
+        for c in singles {
+            if c > start {
+                items.push((start, c - 1, attrs.clone()));
+            }
+            start = c + 1;
+        }
+        if start <= *b {
+            items.push((start, *b, attrs.clone()));
+        }
+    }
+    items.sort_by_key(|(a, _, _)| *a);
+    let mut s = format!("<{p}cols>");
+    for (a, b, attrs) in &items {
+        let mut at = vec![("min".to_string(), (a + 1).to_string()), ("max".to_string(), (b + 1).to_string())];
+        at.extend(attrs.iter().cloned());
+        s.push_str(&tag(&format!("{p}col"), &at, true));
+    }
+    s.push_str(&format!("</{p}cols>"));
+    s
+}
+
+/// Elements of a worksheet that come after `mergeCells`.
+const AFTER_MERGES: [&str; 24] = [
+    "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
+    "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
+    "webPublishItems", "tableParts", "extLst",
+];
+
+/// A sheet of the original file with the editor's content.
+#[allow(clippy::too_many_arguments)]
+fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, styles: &mut Styles, vals: Option<&HashMap<String, Value>>, own: &str, names: &Names, shifts: &[&Shift]) -> Result<String> {
+    let evs = events(xml)?;
+    let p = evs.iter().find_map(|e| match &e.kind {
+        EvKind::Open { name, .. } if local(name.as_bytes()) == "worksheet" => Some(prefix_of(name.as_bytes())),
+        _ => None,
+    }).unwrap_or_default();
+    // Rows: the file's row attributes, moved, and the cells.
+    let row_shifts: Vec<&Shift> = shifts.iter().copied().filter(|s| s.rows).collect();
+    let mut rows: BTreeMap<u32, Vec<(String, String)>> = BTreeMap::new();
+    for (r, attrs) in &parts.rows {
+        let mut r2 = Some(*r);
+        for s in &row_shifts {
+            r2 = r2.and_then(|v| shift_pos(v, s.at, s.n));
+        }
+        if let Some(r2) = r2 {
+            rows.insert(r2, attrs.clone());
+        }
+    }
+    let mut by_row: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+    for ((r, c), cell) in &sheet.cells {
+        let st = styles.index(&cell.style);
+        by_row.entry(*r).or_default().push(cell_xml(*r, *c, cell, st, vals));
+    }
+    let mut data = format!("<{p}sheetData>");
+    let all: std::collections::BTreeSet<u32> = rows.keys().chain(by_row.keys()).copied().collect();
+    for r in all {
+        let mut a = vec![("r".to_string(), (r + 1).to_string())];
+        if let Some(extra) = rows.get(&r) {
+            a.extend(extra.iter().cloned());
+        }
+        match by_row.get(&r) {
+            Some(cells) => {
+                data.push_str(&tag(&format!("{p}row"), &a, false));
+                for c in cells {
+                    data.push_str(&if p.is_empty() { c.clone() } else { c.replace("<c ", &format!("<{p}c ")).replace("</c>", &format!("</{p}c>")).replace("<f>", &format!("<{p}f>")).replace("</f>", &format!("</{p}f>")).replace("<v>", &format!("<{p}v>")).replace("</v>", &format!("</{p}v>")).replace("<is>", &format!("<{p}is>")).replace("</is>", &format!("</{p}is>")).replace("<t ", &format!("<{p}t ")).replace("</t>", &format!("</{p}t>")) });
+                }
+                data.push_str(&format!("</{p}row>"));
+            }
+            None => data.push_str(&tag(&format!("{p}row"), &a, true)),
+        }
+    }
+    data.push_str(&format!("</{p}sheetData>"));
+    let cols = cols_xml(&p, &parts.cols, &sheet.widths, shifts);
+    let merges = if sheet.merges.is_empty() {
+        String::new()
+    } else {
+        format!("<{p}mergeCells count=\"{}\">{}</{p}mergeCells>", sheet.merges.len(), sheet.merges.iter().map(|(r1, c1, r2, c2)| format!("<{p}mergeCell ref=\"{}:{}\"/>", cell_name(*r1, *c1), cell_name(*r2, *c2))).collect::<String>())
+    };
+    let (mut mr, mut mc) = (0u32, 0u32);
+    for (r, c) in sheet.cells.keys() {
+        mr = mr.max(*r);
+        mc = mc.max(*c);
+    }
+    let dimension = format!("A1:{}", cell_name(mr, mc));
+    let frozen_changed = sheet.frozen != parts.frozen;
+    let pane = if sheet.frozen > 0 {
+        format!("<{p}pane ySplit=\"{0}\" topLeftCell=\"A{1}\" activePane=\"bottomLeft\" state=\"frozen\"/>", sheet.frozen, sheet.frozen + 1)
+    } else {
+        String::new()
+    };
+
+    let mut out = String::with_capacity(xml.len() + data.len());
+    let (mut cols_done, mut merges_done) = (false, false);
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < evs.len() {
+        let e = &evs[i];
+        let (l, open) = match &e.kind {
+            EvKind::Open { name, .. } => (local(name.as_bytes()), true),
+            EvKind::Empty { name, .. } => (local(name.as_bytes()), false),
+            EvKind::Close { name } => {
+                let l = local(name.as_bytes());
+                if l == "worksheet" && !merges_done {
+                    out.push_str(&merges);
+                    merges_done = true;
+                }
+                depth = depth.saturating_sub(1);
+                out.push_str(&xml[e.start..e.end]);
+                i += 1;
+                continue;
+            }
+            EvKind::Other => {
+                out.push_str(&xml[e.start..e.end]);
+                i += 1;
+                continue;
+            }
+        };
+        let end = if open { close_of(&evs, i) } else { i };
+        let top = depth == 1;
+        if top && l == "cols" {
+            out.push_str(&cols);
+            cols_done = true;
+            i = end + 1;
+            continue;
+        }
+        if top && l == "sheetData" {
+            if !cols_done {
+                out.push_str(&cols);
+                cols_done = true;
+            }
+            out.push_str(&data);
+            i = end + 1;
+            continue;
+        }
+        if top && l == "dimension" {
+            out.push_str(&format!("<{p}dimension ref=\"{dimension}\"/>"));
+            i = end + 1;
+            continue;
+        }
+        if top && l == "mergeCells" {
+            out.push_str(&merges);
+            merges_done = true;
+            i = end + 1;
+            continue;
+        }
+        if top && !merges_done && AFTER_MERGES.contains(&l.as_str()) {
+            out.push_str(&merges);
+            merges_done = true;
+        }
+        if frozen_changed && l == "sheetView" {
+            // The view without its pane and selections, with the new pane.
+            let (EvKind::Open { name, attrs } | EvKind::Empty { name, attrs }) = &e.kind else { unreachable!() };
+            out.push_str(&tag(name, attrs, false));
+            out.push_str(&pane);
+            if open {
+                let mut k = i + 1;
+                while k < end {
+                    let (cl, ce) = match &evs[k].kind {
+                        EvKind::Open { name, .. } => (local(name.as_bytes()), close_of(&evs, k)),
+                        EvKind::Empty { name, .. } => (local(name.as_bytes()), k),
+                        _ => (String::new(), k),
+                    };
+                    if cl != "pane" && cl != "selection" {
+                        out.push_str(&xml[evs[k].start..evs[ce].end]);
+                    }
+                    k = ce + 1;
+                }
+            }
+            out.push_str(&format!("</{name}>"));
+            i = end + 1;
+            continue;
+        }
+        // Everything else: moved and renamed where needed.
+        if depth >= 1 && (!shifts.is_empty() || matches!(l.as_str(), "conditionalFormatting" | "dataValidations" | "extLst" | "hyperlinks")) {
+            let part = &xml[e.start..evs[end].end];
+            out.push_str(&rewrite_part(part, Some(own), names, shifts)?);
+            i = end + 1;
+            continue;
+        }
+        out.push_str(&xml[e.start..e.end]);
+        if open {
+            depth += 1;
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+/// A table part with its column names taken from the header cells.
+fn table_names(xml: &str, sheet: &crate::sheetfile::Sheet) -> Result<String> {
+    let evs = events(xml)?;
+    let mut area = None;
+    let mut header = true;
+    let mut col = 0u32;
+    let mut used: HashSet<String> = HashSet::new();
+    let mut out = String::with_capacity(xml.len());
+    for e in &evs {
+        match &e.kind {
+            EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } => {
+                let l = local(name.as_bytes());
+                if l == "table" {
+                    area = get_attr(attrs, "ref").and_then(|r| parse_area(&unescape(r)));
+                    header = get_attr(attrs, "headerRowCount") != Some("0");
+                }
+                if l == "tableColumn"
+                    && header
+                    && let Some(a) = area
+                {
+                    let c = a.c1 + col;
+                    col += 1;
+                    let text = sheet.cells.get(&(a.r1, c)).map(|v| v.raw.strip_prefix('\'').unwrap_or(&v.raw).to_string()).filter(|v| !v.is_empty() && !v.starts_with('='));
+                    let mut name_now = text.unwrap_or_else(|| format!("Column{col}"));
+                    // Names must differ within a table.
+                    let base = name_now.clone();
+                    let mut k = 2;
+                    while !used.insert(name_now.to_uppercase()) {
+                        name_now = format!("{base}{k}");
+                        k += 1;
+                    }
+                    let mut attrs = attrs.clone();
+                    set_attr(&mut attrs, "name", &x(&name_now));
+                    out.push_str(&tag(name, &attrs, matches!(e.kind, EvKind::Empty { .. })));
+                    continue;
+                }
+                out.push_str(&xml[e.start..e.end]);
+            }
+            _ => out.push_str(&xml[e.start..e.end]),
+        }
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------ the package
+
+/// Relationships of a part: id → (type, target).
+fn rels_of(xml: &str) -> Vec<(String, String, String)> {
+    let Ok(evs) = events(xml) else { return Vec::new() };
+    evs.iter()
+        .filter_map(|e| match &e.kind {
+            EvKind::Empty { name, attrs } | EvKind::Open { name, attrs } if local(name.as_bytes()) == "Relationship" => Some((
+                unescape(get_attr(attrs, "Id")?),
+                unescape(get_attr(attrs, "Type").unwrap_or("")),
+                unescape(get_attr(attrs, "Target").unwrap_or("")),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn rels_path(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+/// Write `book` onto the original xlsx file `orig`.
+pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<String, Value>>) -> Result<Vec<u8>> {
+    let zip = Archive::open(orig)?;
+    let text = |n: &str| -> Result<Option<String>> { zip.text(n) };
+    let wb_xml = text("xl/workbook.xml")?.ok_or_else(|| anyhow!("not a spreadsheet"))?;
+    let wb_rels_xml = text("xl/_rels/workbook.xml.rels")?.unwrap_or_default();
+    let wb_rels = rels_of(&wb_rels_xml);
+    let target_of = |id: &str| wb_rels.iter().find(|(i, _, _)| i == id).map(|(_, _, t)| part_path("xl/workbook.xml", t));
+    // The original sheets, in order: (name, sheet element attributes, part).
+    let wb_evs = events(&wb_xml)?;
+    let mut orig_sheets: Vec<OrigSheet> = Vec::new();
+    let mut sheet_name_tag = String::from("sheet");
+    for e in &wb_evs {
+        if let EvKind::Empty { name, attrs } | EvKind::Open { name, attrs } = &e.kind
+            && local(name.as_bytes()) == "sheet"
+        {
+            sheet_name_tag = name.clone();
+            let n = unescape(get_attr(attrs, "name").unwrap_or(""));
+            let part = get_attr(attrs, "id").and_then(|id| target_of(&unescape(id)));
+            orig_sheets.push((n, attrs.clone(), part));
+        }
+    }
+    // Sheet ids of the text form: "1".."n" are the original sheets in order.
+    let orig_index = |id: &str| id.parse::<usize>().ok().filter(|k| *k >= 1 && *k <= orig_sheets.len()).map(|k| k - 1);
+    let mut names = Names { by_name: HashMap::new(), shifts: HashMap::new() };
+    for s in &book.shifts {
+        names.shifts.entry(s.sheet.clone()).or_default().push(s.clone());
+    }
+    for sh in &book.sheets {
+        if let Some(k) = orig_index(&sh.id) {
+            names.by_name.insert(orig_sheets[k].0.to_uppercase(), (sh.id.clone(), sh.name.clone()));
+        }
+    }
+    let kept: HashSet<usize> = book.sheets.iter().filter_map(|s| orig_index(&s.id)).collect();
+    let decoded = crate::sheetfile::xlsx_styles(&zip).unwrap_or_default();
+    let mut styles = Styles::new(text("xl/styles.xml")?, decoded)?;
+
+    let mut changed: BTreeMap<String, String> = BTreeMap::new();
+    let mut dropped: HashSet<String> = HashSet::new();
+    dropped.insert("xl/calcChain.xml".into());
+    // Sheets.
+    let mut new_rels: Vec<(String, String)> = Vec::new(); // (rId, target)
+    let mut sheet_tags: Vec<String> = Vec::new();
+    let used_ids: HashSet<String> = wb_rels.iter().map(|(i, _, _)| i.clone()).collect();
+    let mut next_rid = 1;
+    let mut next_sheet_id = orig_sheets.iter().filter_map(|(_, a, _)| get_attr(a, "sheetId")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let mut next_part = 1;
+    let rid_key = orig_sheets.first().and_then(|(_, a, _)| a.iter().find(|(k, _)| k.ends_with(":id")).map(|(k, _)| k.clone())).unwrap_or_else(|| "r:id".into());
+    for sh in &book.sheets {
+        let vals = values.get(&sh.id);
+        let shifts = names.shifts_of(&sh.id);
+        match orig_index(&sh.id).and_then(|k| orig_sheets[k].2.clone().map(|p| (k, p))) {
+            Some((k, part)) => {
+                let xml = text(&part)?.unwrap_or_default();
+                let parts = sheet_parts(&xml)?;
+                let own = orig_sheets[k].0.clone();
+                changed.insert(part.clone(), patch_sheet(&xml, sh, &parts, &mut styles, vals, &own, &names, &shifts)?);
+                // Parts belonging to the sheet follow moved rows and columns;
+                // tables keep their column names equal to their header cells
+                // (Excel repairs the file otherwise).
+                if let Some(rx) = text(&rels_path(&part))? {
+                    for (_, ty, target) in rels_of(&rx) {
+                        let tp = part_path(&part, &target);
+                        let table = ty.ends_with("/table");
+                        if !(table || (!shifts.is_empty() && ["/comments", "/drawing", "/vmlDrawing"].iter().any(|t| ty.ends_with(t)))) {
+                            continue;
+                        }
+                        let Some(px) = text(&tp)? else { continue };
+                        // A part that can't be read (VML isn't always well-formed) stays as it was.
+                        let Ok(mut nx) = (if shifts.is_empty() { Ok(px.clone()) } else { rewrite_part(&px, Some(&own), &names, &shifts) }) else { continue };
+                        if table && let Ok(t) = table_names(&nx, sh) {
+                            nx = t;
+                        }
+                        if nx != px {
+                            changed.insert(tp, nx);
+                        }
+                    }
+                }
+                let mut attrs = orig_sheets[k].1.clone();
+                set_attr(&mut attrs, "name", &x(&sh.name));
+                sheet_tags.push(tag(&sheet_name_tag, &attrs, true));
+            }
+            None => {
+                // A new sheet.
+                while zip.names().any(|n| n == format!("xl/worksheets/sheet{next_part}.xml")) || changed.contains_key(&format!("xl/worksheets/sheet{next_part}.xml")) {
+                    next_part += 1;
+                }
+                let part = format!("xl/worksheets/sheet{next_part}.xml");
+                let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0 };
+                let skeleton: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/><sheetData/><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>";
+                changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, &mut styles, vals, &sh.name, &names, &[])?);
+                while used_ids.contains(&format!("rIdK{next_rid}")) {
+                    next_rid += 1;
+                }
+                let rid = format!("rIdK{next_rid}");
+                next_rid += 1;
+                new_rels.push((rid.clone(), format!("worksheets/sheet{next_part}.xml")));
+                next_part += 1;
+                let attrs = vec![("name".to_string(), x(&sh.name)), ("sheetId".to_string(), next_sheet_id.to_string()), (rid_key.clone(), rid)];
+                next_sheet_id += 1;
+                sheet_tags.push(tag(&sheet_name_tag, &attrs, true));
+            }
+        }
+    }
+    // Deleted sheets: their parts and relationships go.
+    let mut dropped_rids: HashSet<String> = HashSet::new();
+    for (k, (_, attrs, part)) in orig_sheets.iter().enumerate() {
+        if kept.contains(&k) {
+            continue;
+        }
+        if let Some(id) = get_attr(attrs, "id") {
+            dropped_rids.insert(unescape(id));
+        }
+        if let Some(p) = part {
+            dropped.insert(p.clone());
+            dropped.insert(rels_path(p));
+        }
+    }
+    for (id, ty, _) in &wb_rels {
+        if ty.ends_with("/calcChain") {
+            dropped_rids.insert(id.clone());
+        }
+    }
+    // Old sheet position → new position (for sheet-local names).
+    let new_pos: HashMap<usize, usize> = book.sheets.iter().enumerate().filter_map(|(i, s)| orig_index(&s.id).map(|k| (k, i))).collect();
+
+    // Workbook: sheets, names, views, calculation.
+    let mut out = String::with_capacity(wb_xml.len() + 512);
+    let mut i = 0;
+    let mut calc_seen = false;
+    let mut insert_calc_after: Option<usize> = None;
+    let root_prefix = wb_evs.iter().find_map(|e| match &e.kind {
+        EvKind::Open { name, .. } if local(name.as_bytes()) == "workbook" => Some(prefix_of(name.as_bytes())),
+        _ => None,
+    }).unwrap_or_default();
+    while i < wb_evs.len() {
+        let e = &wb_evs[i];
+        let (name, attrs, open) = match &e.kind {
+            EvKind::Open { name, attrs } => (name.clone(), attrs.clone(), true),
+            EvKind::Empty { name, attrs } => (name.clone(), attrs.clone(), false),
+            EvKind::Close { name } => {
+                let l = local(name.as_bytes());
+                if matches!(l.as_str(), "sheets" | "definedNames" | "externalReferences") {
+                    insert_calc_after = Some(out.len() + (e.end - e.start));
+                }
+                if l == "workbook" && !calc_seen
+                    && let Some(at) = insert_calc_after
+                {
+                    out.insert_str(at, &format!("<{root_prefix}calcPr fullCalcOnLoad=\"1\"/>"));
+                    calc_seen = true;
+                }
+                out.push_str(&wb_xml[e.start..e.end]);
+                i += 1;
+                continue;
+            }
+            EvKind::Other => {
+                out.push_str(&wb_xml[e.start..e.end]);
+                i += 1;
+                continue;
+            }
+        };
+        let end = if open { close_of(&wb_evs, i) } else { i };
+        match local(name.as_bytes()).as_str() {
+            "sheets" => {
+                out.push_str(&tag(&name, &attrs, false));
+                out.push_str(&sheet_tags.concat());
+                out.push_str(&format!("</{name}>"));
+                insert_calc_after = Some(out.len());
+                i = end + 1;
+                continue;
+            }
+            "definedName" if open => {
+                let mut attrs = attrs;
+                if let Some(k) = get_attr(&attrs, "localSheetId").and_then(|v| v.parse::<usize>().ok()) {
+                    match new_pos.get(&k) {
+                        Some(n) => set_attr(&mut attrs, "localSheetId", &n.to_string()),
+                        None => {
+                            i = end + 1;
+                            continue;
+                        }
+                    }
+                }
+                let inner = unescape(&wb_xml[e.end..wb_evs[end].start]);
+                out.push_str(&tag(&name, &attrs, false));
+                out.push_str(&x(&rewrite_formula(&inner, None, &names)));
+                out.push_str(&wb_xml[wb_evs[end].start..wb_evs[end].end]);
+                i = end + 1;
+                continue;
+            }
+            "workbookView" => {
+                let mut attrs = attrs;
+                for k in ["activeTab", "firstSheet"] {
+                    if get_attr(&attrs, k).and_then(|v| v.parse::<usize>().ok()).is_some_and(|v| v >= book.sheets.len()) {
+                        set_attr(&mut attrs, k, "0");
+                    }
+                }
+                out.push_str(&tag(&name, &attrs, !open));
+            }
+            "calcPr" => {
+                let mut attrs = attrs;
+                set_attr(&mut attrs, "fullCalcOnLoad", "1");
+                out.push_str(&tag(&name, &attrs, !open));
+                calc_seen = true;
+            }
+            _ => out.push_str(&wb_xml[e.start..e.end]),
+        }
+        i += 1;
+    }
+    changed.insert("xl/workbook.xml".into(), out);
+
+    // Workbook relationships.
+    if !new_rels.is_empty() || !dropped_rids.is_empty() {
+        let evs = events(&wb_rels_xml)?;
+        let mut out = String::new();
+        let mut i = 0;
+        while i < evs.len() {
+            let e = &evs[i];
+            match &e.kind {
+                EvKind::Empty { name, attrs } | EvKind::Open { name, attrs } if local(name.as_bytes()) == "Relationship" => {
+                    let end = if matches!(e.kind, EvKind::Open { .. }) { close_of(&evs, i) } else { i };
+                    if !get_attr(attrs, "Id").is_some_and(|id| dropped_rids.contains(&unescape(id))) {
+                        out.push_str(&wb_rels_xml[e.start..evs[end].end]);
+                    }
+                    i = end + 1;
+                    continue;
+                }
+                EvKind::Close { name } if local(name.as_bytes()) == "Relationships" => {
+                    for (rid, target) in &new_rels {
+                        out.push_str(&format!("<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"{target}\"/>"));
+                    }
+                    out.push_str(&wb_rels_xml[e.start..e.end]);
+                }
+                _ => out.push_str(&wb_rels_xml[e.start..e.end]),
+            }
+            i += 1;
+        }
+        changed.insert("xl/_rels/workbook.xml.rels".into(), out);
+    }
+    // Content types.
+    if let Some(ct) = text("[Content_Types].xml")? {
+        let evs = events(&ct)?;
+        let mut out = String::new();
+        let new_parts: Vec<String> = new_rels.iter().map(|(_, t)| format!("/xl/{t}")).collect();
+        for e in &evs {
+            match &e.kind {
+                EvKind::Empty { name, attrs } if local(name.as_bytes()) == "Override" => {
+                    let part = unescape(get_attr(attrs, "PartName").unwrap_or(""));
+                    if !dropped.contains(part.trim_start_matches('/')) {
+                        out.push_str(&ct[e.start..e.end]);
+                    }
+                }
+                EvKind::Close { name } if local(name.as_bytes()) == "Types" => {
+                    for p in &new_parts {
+                        out.push_str(&format!("<Override PartName=\"{p}\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"));
+                    }
+                    out.push_str(&ct[e.start..e.end]);
+                }
+                _ => out.push_str(&ct[e.start..e.end]),
+            }
+        }
+        changed.insert("[Content_Types].xml".into(), out);
+    }
+    // Charts and pivot caches refer to sheets by name and cell.
+    let renamed = book.sheets.iter().any(|s| orig_index(&s.id).is_some_and(|k| orig_sheets[k].0 != s.name));
+    if renamed || !book.shifts.is_empty() || kept.len() < orig_sheets.len() {
+        for n in zip.names().map(str::to_string).collect::<Vec<_>>() {
+            if (n.starts_with("xl/charts/chart") || n.starts_with("xl/pivotCache/pivotCacheDefinition")) && n.ends_with(".xml") && !changed.contains_key(&n)
+                && let Some(px) = text(&n)?
+                && let Ok(nx) = rewrite_part(&px, None, &names, &[])
+            {
+                changed.insert(n, nx);
+            }
+        }
+    }
+    if let Some(st) = styles.finish()? {
+        changed.insert("xl/styles.xml".into(), st);
+    }
+    // The package: unchanged entries as they were, changed ones new.
+    let mut entries = Vec::new();
+    let mut written: HashSet<String> = HashSet::new();
+    for n in zip.names().map(str::to_string).collect::<Vec<_>>() {
+        if dropped.contains(&n) || !written.insert(n.clone()) {
+            continue;
+        }
+        match changed.get(&n) {
+            Some(c) => entries.push(OutEntry::new(&n, c.as_bytes())),
+            None => {
+                if let Some(raw) = zip.raw(&n)? {
+                    entries.push(raw);
+                }
+            }
+        }
+    }
+    for (n, c) in &changed {
+        if !written.contains(n) {
+            entries.push(OutEntry::new(n, c.as_bytes()));
+        }
+    }
+    Ok(write(&entries))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(pairs: &[(&str, &str, &str)], shifts: Vec<Shift>) -> Names {
+        let mut n = Names { by_name: HashMap::new(), shifts: HashMap::new() };
+        for (orig, id, now) in pairs {
+            n.by_name.insert(orig.to_uppercase(), (id.to_string(), now.to_string()));
+        }
+        for s in shifts {
+            n.shifts.entry(s.sheet.clone()).or_default().push(s);
+        }
+        n
+    }
+
+    fn shift(sheet: &str, rows: bool, at: u32, n: i64) -> Shift {
+        Shift { sheet: sheet.into(), rows, at, n, tag: String::new() }
+    }
+
+    #[test]
+    fn table_columns_follow_header_cells() {
+        let mut sh = crate::sheetfile::Sheet::default();
+        sh.cells.insert((1, 1), crate::sheetfile::Cell { raw: "Menge".into(), style: String::new() });
+        sh.cells.insert((1, 2), crate::sheetfile::Cell { raw: "Menge".into(), style: String::new() });
+        let xml = r#"<table xmlns="x" id="1" name="T" ref="B2:D5"><autoFilter ref="B2:D5"/><tableColumns count="3"><tableColumn id="1" name="A"/><tableColumn id="2" name="B"/><tableColumn id="3" name="C"/></tableColumns></table>"#;
+        let out = table_names(xml, &sh).unwrap();
+        assert!(out.contains(r#"<tableColumn id="1" name="Menge"/><tableColumn id="2" name="Menge2"/><tableColumn id="3" name="Column3"/>"#), "{out}");
+    }
+
+    #[test]
+    fn positions_and_formulas() {
+        assert_eq!(shift_pos(3, 2, 2), Some(5));
+        assert_eq!(shift_pos(1, 2, 2), Some(1));
+        assert_eq!(shift_pos(2, 2, -2), None);
+        assert_eq!(shift_pos(4, 2, -2), Some(2));
+        assert_eq!(shift_span(1, 5, 2, -2), Some((1, 3)));
+        assert_eq!(shift_span(2, 3, 2, -2), None);
+        assert_eq!(shift_span(1, 5, 3, 1), Some((1, 6)));
+        let n = names(&[("Umsatz", "1", "Verkauf"), ("Notizen", "2", "Notizen")], vec![shift("1", true, 2, 1)]);
+        assert_eq!(rewrite_formula("Umsatz!$B$2:$B$5", None, &n), "Verkauf!$B$2:$B$6");
+        assert_eq!(rewrite_formula("SUM('Umsatz'!A1:A2)+Notizen!A3", None, &n), "SUM(Verkauf!A1:A2)+Notizen!A3");
+        assert_eq!(rewrite_formula("B4>110", Some("Umsatz"), &n), "B5>110");
+        assert_eq!(rewrite_formula("\"Umsatz!A5\"&LOG10(A1)", Some("Umsatz"), &n), "\"Umsatz!A5\"&LOG10(A1)");
+        assert_eq!(rewrite_formula("Gone!A1", None, &n), "Gone!#REF!");
+        let d = names(&[("My Sheet", "1", "My Sheet")], vec![shift("1", true, 1, -2)]);
+        assert_eq!(rewrite_formula("'My Sheet'!A2+'My Sheet'!A5", None, &d), "'My Sheet'!#REF!+'My Sheet'!A3");
+        assert_eq!(shift_sqref("A1:B3 D2", &[&shift("1", false, 0, 1)]).as_deref(), Some("B1:C3 E2"));
+        assert_eq!(rewrite_anchor("Anchor", "", "1, 23, 0, 8, 2, 47, 1, -4", &[&shift("1", true, 0, 3)]), "1, 23, 3, 8, 2, 47, 4, -4");
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use crate::sheetfile::{read_xlsx, Cell, Sheet};
+    use crate::xml::Node;
+
+    /// A workbook saved by LibreOffice: a chart, a comment, merged cells, a
+    /// conditional format, validation, a hidden column, a tall first row, a
+    /// named range and a second sheet with a formula into the first.
+    const FILE: &[u8] = include_bytes!("testdata/libreoffice-chart.xlsx");
+
+    /// Insert rows like the editor does: cells and merges move, the shift is logged.
+    fn insert_rows(book: &mut Book, sid: &str, at: u32, n: u32) {
+        let sh = book.sheets.iter_mut().find(|s| s.id == sid).unwrap();
+        sh.cells = std::mem::take(&mut sh.cells).into_iter().map(|((r, c), v)| ((if r >= at { r + n } else { r }, c), v)).collect();
+        for m in &mut sh.merges {
+            if m.0 >= at {
+                m.0 += n;
+                m.2 += n;
+            }
+        }
+        book.shifts.push(Shift { sheet: sid.into(), rows: true, at, n: n as i64, tag: "t1".into() });
+    }
+
+    #[test]
+    fn keeps_what_the_editor_does_not_hold() {
+        let mut book = read_xlsx(FILE).unwrap();
+        assert_eq!(book.sheets[0].merges, vec![(0, 4, 0, 6)]);
+        assert!(book.sheets[0].cells[&(0, 4)].style.contains("x="));
+        // Edits: a value, a row inserted at row 3, bold on B1, a renamed
+        // sheet (the other sheet's formula follows, as the editor does it),
+        // and a new sheet.
+        book.sheets[0].cells.insert((1, 1), Cell { raw: "105".into(), style: String::new() });
+        insert_rows(&mut book, "1", 2, 1);
+        book.sheets[0].cells.insert((2, 0), Cell { raw: "Neu".into(), style: String::new() });
+        book.sheets[0].cells.insert((2, 1), Cell { raw: "50".into(), style: String::new() });
+        // The editor moves references in cells itself.
+        book.sheets[0].cells.get_mut(&(6, 1)).unwrap().raw = "=SUM(B2:B6)".into();
+        let b1 = book.sheets[0].cells[&(0, 1)].style.clone();
+        book.sheets[0].cells.get_mut(&(0, 1)).unwrap().style = if b1.is_empty() { "b".into() } else { format!("b;{b1}") };
+        book.sheets[0].name = "Verkauf".into();
+        book.sheets[1].cells.insert((0, 0), Cell { raw: "=Verkauf!B7*2".into(), style: String::new() });
+        book.sheets.push(Sheet { id: "k2x".into(), name: "Neu".into(), cells: [((0, 0), Cell { raw: "hallo".into(), style: "i".into() })].into(), ..Default::default() });
+        let values = HashMap::from([("2".to_string(), HashMap::from([("A1".to_string(), serde_json::json!(1030))]))]);
+        let out = write_onto(FILE, &book, &values).unwrap();
+        if let Ok(path) = std::env::var("ONDURA_XLSX_OUT") {
+            std::fs::write(path, &out).unwrap();
+        }
+
+        let back = read_xlsx(&out).unwrap();
+        assert_eq!(back.sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Verkauf", "Notizen", "Neu"]);
+        let v = &back.sheets[0];
+        assert_eq!(v.cells[&(1, 1)].raw, "105");
+        assert_eq!(v.cells[&(2, 0)].raw, "Neu");
+        assert_eq!(v.cells[&(6, 1)].raw, "=SUM(B2:B6)");
+        assert!(Style::parse(&v.cells[&(0, 1)].style).bold);
+        assert_eq!(v.merges, vec![(0, 4, 0, 6)]);
+        assert_eq!(back.sheets[1].cells[&(0, 0)].raw, "=Verkauf!B7*2");
+        assert!(Style::parse(&back.sheets[2].cells[&(0, 0)].style).italic);
+
+        let zip = Archive::open(&out).unwrap();
+        let names: Vec<&str> = zip.names().collect();
+        for part in ["xl/charts/chart1.xml", "xl/drawings/drawing1.xml", "xl/comments1.xml", "xl/drawings/vmlDrawing1.vml", "xl/theme/theme1.xml", "docProps/core.xml"] {
+            assert!(names.contains(&part), "{part} kept");
+        }
+        // Every XML part is well-formed.
+        for n in &names {
+            if n.ends_with(".xml") || n.ends_with(".rels") {
+                Node::parse(&zip.text(n).unwrap().unwrap()).unwrap_or_else(|e| panic!("{n}: {e}"));
+            }
+        }
+        let sheet = zip.text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert!(sheet.contains("<mergeCell ref=\"E1:G1\"/>"));
+        assert!(sheet.contains("sqref=\"B2:B6\""), "conditional format moved");
+        assert!(sheet.contains("sqref=\"C2:C6\""), "validation moved");
+        assert!(sheet.contains("hidden=\"true\""), "hidden column kept");
+        assert!(sheet.contains("ht=\"25.5\""), "row height kept");
+        assert!(sheet.contains("<drawing r:id=\"rId2\"/>") && sheet.contains("<legacyDrawing r:id=\"rId3\"/>"));
+        assert!(sheet.find("<mergeCells").unwrap() < sheet.find("<conditionalFormatting").unwrap());
+        let chart = zip.text("xl/charts/chart1.xml").unwrap().unwrap();
+        assert!(chart.contains("<c:f>Verkauf!$B$2:$B$6</c:f>") && !chart.contains("Umsatz!"));
+        let drawing = zip.text("xl/drawings/drawing1.xml").unwrap().unwrap();
+        assert!(drawing.contains("<xdr:row>3</xdr:row>") && drawing.contains("<xdr:row>18</xdr:row>"), "chart anchor moved");
+        let wb = zip.text("xl/workbook.xml").unwrap().unwrap();
+        assert!(wb.contains(">Verkauf!$B$2:$B$6</definedName>"));
+        assert!(wb.contains("fullCalcOnLoad=\"1\""));
+        assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("/xl/worksheets/sheet3.xml"));
+        assert!(zip.text("xl/comments1.xml").unwrap().unwrap().contains("ref=\"A2\""));
+
+        // Deleting the second sheet takes its part and relationship along.
+        let mut less = read_xlsx(&out).unwrap();
+        less.sheets.retain(|s| s.name != "Notizen");
+        // Ids of the text form are positions in the file read.
+        let out2 = write_onto(&out, &less, &HashMap::new()).unwrap();
+        let z2 = Archive::open(&out2).unwrap();
+        assert!(!z2.names().any(|n| n == "xl/worksheets/sheet2.xml"));
+        assert!(!z2.text("[Content_Types].xml").unwrap().unwrap().contains("sheet2.xml"));
+        assert_eq!(read_xlsx(&out2).unwrap().sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Verkauf", "Neu"]);
+        // A cell format nobody changed is used as it is.
+        let mut same = read_xlsx(FILE).unwrap();
+        same.sheets[0].cells.insert((9, 0), Cell { raw: "x".into(), style: String::new() });
+        let out3 = write_onto(FILE, &same, &HashMap::new()).unwrap();
+        let z3 = Archive::open(&out3).unwrap();
+        assert_eq!(z3.read("xl/styles.xml").unwrap(), Archive::open(FILE).unwrap().read("xl/styles.xml").unwrap());
+        assert!(z3.text("xl/worksheets/sheet1.xml").unwrap().unwrap().contains("<c r=\"E1\" s=\"1\""));
+    }
+}

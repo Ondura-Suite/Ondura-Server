@@ -73,6 +73,7 @@ pub mod webpush;
 pub mod zipread;
 pub mod webmail;
 pub mod xml;
+pub mod xlsxkeep;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -689,10 +690,16 @@ async fn serve(cfg: Config) -> Result<()> {
                 }
             }
             // Every hour: documents of opened files that were deleted.
-            if rounds % 12 == 4
-                && let Err(e) = feeds.store.prune_office_sessions()
+            if rounds % 12 == 4 {
+                match feeds.store.prune_office_sessions() {
+                    Ok(gone) => webmail::office_api::forget_originals(&feeds, &gone),
+                    Err(e) => tracing::warn!("clean-up of opened files failed: {e:#}"),
+                }
+            }
+            // Edits in the browser nobody wrote to the file yet.
             {
-                tracing::warn!("clean-up of opened files failed: {e:#}");
+                let app = feeds.clone();
+                let _ = tokio::task::spawn_blocking(move || webmail::office_api::save_idle(&app)).await;
             }
             // Monday mornings: the weekly site digest.
             digest::run(&feeds).await;

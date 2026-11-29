@@ -2409,3 +2409,38 @@ fn spreadsheets_open_and_save_in_place() {
     let txt = drive_api::store_new_file(&app, &user, drive, None, "a.txt", "text/plain", b"x").unwrap();
     assert!(office_api::open(&app, &user, &body(serde_json::json!({ "item": txt }))).is_err());
 }
+
+#[test]
+fn spreadsheets_keep_what_the_editor_does_not_hold() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let file = include_bytes!("../testdata/libreoffice-chart.xlsx");
+    let item = drive_api::store_new_file(&app, &user, drive, None, "Bericht.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file).unwrap();
+    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    let doc = o["doc"].as_i64().unwrap();
+    assert_eq!(o["unsaved"], false);
+    let content = app.store.doc(doc).unwrap().unwrap().content;
+    assert!(content.contains("M\t1\tE1:G1\n"));
+    let len = content.encode_utf16().count();
+    let (rev, _) = app.store.apply_op(doc, user.id, 0, &serde_json::json!([len, "C\t1\tB2\t111\t\n"])).unwrap();
+    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev, "values": {} }))).unwrap()["saved"], true);
+    let path = drive_api::file_path(&app, drive, item);
+    let written = std::fs::read(&path).unwrap();
+    let zip = crate::zipread::Archive::open(&written).unwrap();
+    assert!(zip.names().any(|n| n == "xl/charts/chart1.xml"), "the chart stays");
+    assert!(zip.names().any(|n| n == "xl/comments1.xml"), "the comment stays");
+    assert_eq!(crate::sheetfile::read_xlsx(&written).unwrap().sheets[0].cells[&(1, 1)].raw, "111");
+    // An edit nobody wrote (the editor was closed first) is written by the
+    // server once quiet, and opening tells the editor about unwritten edits.
+    let len = app.store.doc(doc).unwrap().unwrap().content.encode_utf16().count();
+    app.store.apply_op(doc, user.id, rev, &serde_json::json!([len, "C\t1\tB3\t222\t\n"])).unwrap();
+    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], true);
+    office_api::save_idle(&app);
+    assert_eq!(crate::sheetfile::read_xlsx(&std::fs::read(&path).unwrap()).unwrap().sheets[0].cells[&(2, 1)].raw, "120", "too recent");
+    app.store.db().execute("UPDATE collab_docs SET updated = updated - 1000 WHERE id = ?1", [doc]).unwrap();
+    office_api::save_idle(&app);
+    let after = std::fs::read(&path).unwrap();
+    assert_eq!(crate::sheetfile::read_xlsx(&after).unwrap().sheets[0].cells[&(2, 1)].raw, "222");
+    assert!(crate::zipread::Archive::open(&after).unwrap().names().any(|n| n == "xl/charts/chart1.xml"));
+    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], false);
+}

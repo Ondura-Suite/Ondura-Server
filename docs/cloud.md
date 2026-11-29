@@ -113,13 +113,33 @@ content.
   written (uploaded over, changed over WebDAV), nothing is written; the
   editor shows a notice and reopening reads the file again into a new
   document.
-- **What is kept from xlsx:** sheets and their names, values, formulas
-  (shared formulas expanded, `_xlfn.` prefixes dropped), bold, italic,
-  underline, strikethrough, text and fill colours (RGB), thin borders,
-  horizontal alignment, wrapping, number formats, column widths and frozen
-  top rows. Charts, pictures, merged cells, comments, conditional formats,
-  data validation, named ranges and macros are not read and are lost when an
-  edited file is written. Files over 50 MB or 200,000 cells are not opened.
+- **Everything else in an xlsx stays.** When a file is opened, a copy is
+  kept beside the session (`<data_dir>/office/<doc>.xlsx`), and every write
+  starts from that copy (`xlsxkeep.rs`): only the cells, column widths,
+  merged cells, frozen rows, the list of sheets and changed cell formats are
+  written new; charts, pictures, comments, conditional formats, data
+  validation, hyperlinks, named ranges, tables, filters, print settings, row
+  heights, hidden rows and columns, fonts and theme colours, and parts the
+  server doesn't know are kept. Unchanged parts are copied as they were;
+  changed XML is edited in place. A cell keeps the file's own format
+  (`x=<n>` in its style) unless its formatting was changed in the editor; a
+  changed one gets a new format built from the old one, so its font size,
+  theme colour and the like stay too.
+- **Rows and columns inserted or deleted** in the editor are logged in the
+  document (`X` lines). The writer moves what it doesn't hold along with
+  them: comment, conditional format, validation, hyperlink, filter and table
+  ranges, picture and chart anchors, and references in charts, named ranges
+  and pivot caches. A renamed sheet is renamed in those references; a
+  deleted one takes its parts along. Table column names follow their header
+  cells. The calculation chain is dropped and `fullCalcOnLoad` set.
+- Not kept: rich text inside a cell (one format per cell), array and dynamic
+  array formulas become ordinary formulas. Files over 50 MB or 200,000 cells
+  are not opened.
+- **Nothing gets lost when the editor closes early:** opening a file whose
+  document has edits not yet in the file (`unsaved`) makes the editor write
+  them at once, and the 5-minute job writes documents quiet for two minutes
+  that nobody wrote (without formula results; Excel and LibreOffice
+  calculate them on opening).
 - **Formulas** are calculated in the browser: arithmetic, comparisons, `&`,
   `%`, ranges (also whole columns, other sheets), and SUM, AVERAGE, MIN, MAX,
   MEDIAN, LARGE, SMALL, RANK, COUNT, COUNTA, COUNTBLANK, PRODUCT, ROUND,
@@ -131,7 +151,8 @@ content.
   HLOOKUP, MATCH, INDEX, XLOOKUP, ISBLANK, ISNUMBER, ISTEXT, ISERROR, NA.
   German function names and `;` are accepted when typing and stored in
   English with `,`.
-- Sessions of deleted files are removed hourly.
+- Merged cells are shown and can be made or undone (*Merge and center*).
+- Sessions of deleted files and their kept copies are removed hourly.
 
 Endpoints: `POST /mail/api/cloud/office/open { item }` → `{ doc, format,
 canWrite, … }`; `POST /mail/api/cloud/office/save { item, doc, rev, values |
