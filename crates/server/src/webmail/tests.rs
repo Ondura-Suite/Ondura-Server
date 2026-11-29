@@ -1363,3 +1363,51 @@ fn library_views_personal_and_shared() {
     drive_api::delete_view(&app, &owner, &body(serde_json::json!({ "id": shared }))).unwrap();
     assert_eq!(names(&bob), ["Meine Dateien"]);
 }
+
+#[tokio::test]
+async fn mail_merge_personalises_each_message() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna Becker", "pw", "user").unwrap();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    super::contacts_api::save(&app, &user, &body(serde_json::json!({ "contact": { "first_name": "Annie", "last_name": "Becker", "company": "Becker & Söhne", "emails": ["anna@example.com"] } }))).unwrap();
+    let req = |extra: serde_json::Value| {
+        let mut v = serde_json::json!({ "to": "anna@example.com, Bob <bob@example.com>, anna@example.com", "subject": "Angebot für {{Firma}}", "text": "Hallo {{Vorname}},\nanbei.", "html": "<p>Hallo {{Vorname}} – {{Firma}}</p>" });
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        body(v)
+    };
+    // Preview for one recipient.
+    let p = mail_api::merge(&app, &user, &req(serde_json::json!({ "preview": "anna@example.com" }))).unwrap();
+    assert_eq!((p["subject"].as_str(), p["count"].as_i64()), (Some("Angebot für Becker & Söhne"), Some(2)));
+    assert_eq!(p["html"], "<p>Hallo Annie – Becker &amp; Söhne</p>");
+    assert!(mail_api::merge(&app, &user, &req(serde_json::json!({ "cc": "x@example.com" }))).is_err());
+    // Sending: one message each, through the queue.
+    let r = mail_api::merge(&app, &user, &req(serde_json::json!({}))).unwrap();
+    assert_eq!(r["count"], 2);
+    let sched = mail_api::scheduled(&app, &user).unwrap();
+    assert_eq!(sched["items"].as_array().unwrap().len(), 2);
+    app.store.db().execute("UPDATE scheduled_mail SET send_at = 0", crate::db::params![]).unwrap();
+    mail_api::send_due(&app).await;
+    let first = |u: &crate::store::User| {
+        let inbox = app.store.folder_by_role(u.id, "inbox").unwrap().unwrap();
+        app.store.items(inbox.id, 0, 10).unwrap().into_iter().map(|i| i.subject).collect::<Vec<_>>()
+    };
+    for _ in 0..50 {
+        if first(&anna).len() == 1 && first(&bob).len() == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(first(&anna), ["Angebot für Becker & Söhne"]);
+    assert_eq!(first(&bob), ["Angebot für"]);
+    let inbox = app.store.folder_by_role(bob.id, "inbox").unwrap().unwrap();
+    let raw = app.store.mime(app.store.items(inbox.id, 0, 1).unwrap()[0].id).unwrap().unwrap();
+    let (text, _) = crate::mime::bodies(&raw);
+    assert!(text.unwrap_or_default().starts_with("Hallo Bob,"));
+    assert!(!String::from_utf8_lossy(&raw).contains("anna@example.com"));
+    // A test goes to the sender only.
+    mail_api::merge(&app, &user, &req(serde_json::json!({ "test": true }))).unwrap();
+    let s = mail_api::scheduled(&app, &user).unwrap();
+    assert!(s["items"][0]["subject"].as_str().unwrap().starts_with("[Test] "));
+}
