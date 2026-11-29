@@ -1,6 +1,12 @@
 //! Opening, saving and creating files edited in the browser (see `office`).
+//!
+//! When an xlsx file is opened, a copy of it is kept beside the session
+//! (`<data_dir>/office/<doc>.xlsx`); writing back starts from that copy, so
+//! everything the editor doesn't hold stays in the file (see `xlsxkeep`).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 use axum::body::Bytes;
 use axum::http::StatusCode;
@@ -12,7 +18,23 @@ use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
 use crate::office::{format_of, signature};
 use crate::sheetfile::{read_csv, read_xlsx, write_xlsx, Book};
+use crate::xlsxkeep::write_onto;
 use crate::store::User;
+
+/// One write-back at a time, so two people's saves don't interleave.
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// The copy of the file as it was when the session started.
+fn original_path(app: &Shared, doc: i64) -> PathBuf {
+    app.cfg.data_dir.join("office").join(format!("{doc}.xlsx"))
+}
+
+/// Remove the kept copies of documents that are gone.
+pub(crate) fn forget_originals(app: &Shared, docs: &[i64]) {
+    for d in docs {
+        let _ = std::fs::remove_file(original_path(app, *d));
+    }
+}
 
 /// Largest file opened for editing.
 const MAX_FILE: u64 = 50 * 1024 * 1024;
@@ -48,7 +70,8 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let data = std::fs::read(&path).unwrap_or_default();
     let sig = signature(&data);
-    let current = app.store.office_session(it.id).map_err(internal)?.filter(|s| s.sig == sig && app.store.doc(s.doc_id).ok().flatten().is_some());
+    let before = app.store.office_session(it.id).map_err(internal)?;
+    let current = before.clone().filter(|s| s.sig == sig && app.store.doc(s.doc_id).ok().flatten().is_some());
     let doc = match current {
         Some(s) => s.doc_id,
         None => {
@@ -63,11 +86,25 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             if text.encode_utf16().count() > MAX_TEXT {
                 return Err(bad("The file is too large to edit in the browser."));
             }
-            app.store.start_office_session(it.id, user.id, &it.name, &text, &sig).map_err(internal)?
+            let doc = app.store.start_office_session(it.id, user.id, &it.name, &text, &sig).map_err(internal)?;
+            if let Some(old) = before {
+                forget_originals(app, &[old.doc_id]);
+            }
+            if format == "xlsx" && !data.is_empty() {
+                let path = original_path(app, doc);
+                if std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, &data)).is_err() {
+                    tracing::warn!("could not keep a copy of {} for writing back", it.name);
+                }
+            }
+            doc
         }
     };
     let access = app.store.doc_access(user.id, doc).map_err(internal)?.ok_or_else(not_found)?;
-    Ok(json!({ "doc": doc, "item": it.id, "drive": it.drive_id, "parent": it.parent_id, "name": it.name, "format": format, "canWrite": access.write }))
+    // Changes not in the file yet (someone left before they were written):
+    // the editor writes them right away.
+    let sess = app.store.office_session(it.id).map_err(internal)?;
+    let unsaved = sess.is_some_and(|s| app.store.doc(doc).ok().flatten().is_some_and(|d| d.revision > s.saved_rev));
+    Ok(json!({ "doc": doc, "item": it.id, "drive": it.drive_id, "parent": it.parent_id, "name": it.name, "format": format, "canWrite": access.write, "unsaved": unsaved }))
 }
 
 #[derive(Deserialize)]
@@ -95,12 +132,24 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !app.store.doc_access(user.id, b.doc).map_err(internal)?.is_some_and(|a| a.write) {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
-    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
-    let doc = app.store.doc(b.doc).map_err(internal)?.ok_or_else(not_found)?;
-    if b.rev != doc.revision {
+    write_back(app, Some(user), user.id, b.item, b.doc, b.rev, &b.values, b.text)
+}
+
+/// Write revision `rev` of a file's document to the file. Answers `saved`,
+/// `stale` (the document moved on) or `conflict` (the file changed elsewhere).
+#[allow(clippy::too_many_arguments)]
+fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, rev: i64, values: &HashMap<String, HashMap<String, Value>>, text: Option<String>) -> ApiResult {
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
+    if sess.doc_id != doc {
+        return Ok(json!({ "saved": false, "conflict": true }));
+    }
+    let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
+    let doc = app.store.doc(sess.doc_id).map_err(internal)?.ok_or_else(not_found)?;
+    if rev != doc.revision {
         return Ok(json!({ "saved": false, "stale": true }));
     }
-    if b.rev == sess.saved_rev {
+    if rev == sess.saved_rev {
         return Ok(json!({ "saved": true }));
     }
     let path = file_path(app, it.drive_id, it.id);
@@ -108,24 +157,90 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if signature(&old) != sess.sig {
         return Ok(json!({ "saved": false, "conflict": true }));
     }
+    let book = Book::parse(&doc.content);
     let data = match format_of(&it.name) {
-        Some("csv") => b.text.ok_or_else(|| bad("text required"))?.into_bytes(),
-        Some(_) => write_xlsx(&Book::parse(&doc.content), &b.values),
+        Some("csv") => match text {
+            Some(t) => t.into_bytes(),
+            None => csv_from_inputs(&book, &old).into_bytes(),
+        },
+        Some(_) => match std::fs::read(original_path(app, doc.id)) {
+            Ok(orig) => match write_onto(&orig, &book, values) {
+                Ok(d) => d,
+                Err(e) => {
+                    // Never lose the edit: without the file's extras rather than not at all.
+                    tracing::warn!("writing {} onto the original failed ({e:#}); writing it plain", it.name);
+                    write_xlsx(&book, values)
+                }
+            },
+            Err(_) => write_xlsx(&book, values),
+        },
         None => return Err(bad("This kind of file can't be edited in the browser.")),
     };
-    if over_quota(app, user, it.drive_id, old.len() as i64, data.len() as i64) {
+    if let Some(u) = user
+        && over_quota(app, u, it.drive_id, old.len() as i64, data.len() as i64)
+    {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
     // Keep what was there before a round of editing as a version.
     if sess.saved_at < crate::store::now() - VERSION_GAP {
-        snapshot_version(app, it.drive_id, it.id, user.id);
+        snapshot_version(app, it.drive_id, it.id, by);
     }
     let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { if format_of(&it.name) == Some("xlsx") { XLSX_TYPE } else { "text/csv" } } else { it.content_type.as_str() };
-    app.store.set_file_meta(it.id, data.len() as i64, ctype, user.id).map_err(internal)?;
+    app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
     std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
-    app.store.office_saved(it.id, &signature(&data), b.rev).map_err(internal)?;
-    file_changed(app, it.id, Some(user));
+    app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
+    file_changed(app, it.id, user);
     Ok(json!({ "saved": true }))
+}
+
+/// A csv file from the typed inputs of the first sheet (formulas as typed),
+/// with the separator the file had.
+fn csv_from_inputs(book: &Book, old: &[u8]) -> String {
+    let first = String::from_utf8_lossy(old).lines().next().unwrap_or("").to_string();
+    let sep = if first.matches(';').count() > first.matches(',').count() { ';' } else { ',' };
+    let Some(sh) = book.sheets.first() else { return String::new() };
+    let (mut mr, mut mc) = (None::<u32>, 0u32);
+    for (r, c) in sh.cells.keys() {
+        mr = Some(mr.map_or(*r, |m| m.max(*r)));
+        mc = mc.max(*c);
+    }
+    let Some(mr) = mr else { return String::new() };
+    let mut out = String::new();
+    for r in 0..=mr {
+        let row: Vec<String> = (0..=mc)
+            .map(|c| {
+                let v = sh.cells.get(&(r, c)).map(|x| x.raw.strip_prefix('\'').unwrap_or(&x.raw).to_string()).unwrap_or_default();
+                if v.contains(sep) || v.contains('"') || v.contains('\n') { format!("\"{}\"", v.replace('"', "\"\"")) } else { v }
+            })
+            .collect();
+        out.push_str(&row.join(&sep.to_string()));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// Write documents nobody saved (the editor was closed before its write)
+/// once they've been quiet for two minutes. Formula results aren't known
+/// here; Excel and LibreOffice calculate them on opening.
+pub(crate) fn save_idle(app: &Shared) {
+    let Ok(sessions) = app.store.office_sessions() else { return };
+    let now = crate::store::now();
+    for s in sessions {
+        let Ok(Some((rev, updated, owner))) = app.store.doc(s.doc_id).map(|d| d.map(|d| (d.revision, doc_updated(app, d.id), d.owner_id))) else { continue };
+        if rev <= s.saved_rev || updated > now - 120 {
+            continue;
+        }
+        let user = app.store.user(owner).ok().flatten();
+        match write_back(app, None, user.as_ref().map(|u| u.id).unwrap_or(0), s.item_id, s.doc_id, rev, &HashMap::new(), None) {
+            Ok(v) if v["saved"] == true => tracing::info!(item = s.item_id, "unsaved changes written to the file"),
+            Ok(v) => tracing::debug!(item = s.item_id, "not written: {v}"),
+            Err((_, e)) => tracing::warn!(item = s.item_id, "writing unsaved changes failed: {e}"),
+        }
+    }
+}
+
+fn doc_updated(app: &Shared, doc: i64) -> i64 {
+    app.store.doc_updated(doc).ok().flatten().unwrap_or(0)
 }
 
 #[derive(Deserialize)]

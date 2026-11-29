@@ -3251,7 +3251,8 @@ fn postgres_backend_smoke() {
     s.office_saved(px, "2-0", 1).unwrap();
     assert_eq!(s.office_session(px).unwrap().unwrap().saved_rev, 1);
     assert!(s.doc_access(u.id, od).unwrap().unwrap().write);
-    assert_eq!(s.prune_office_sessions().unwrap(), 0);
+    assert!(s.prune_office_sessions().unwrap().is_empty());
+    assert_eq!(s.office_sessions().unwrap().len(), 1);
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

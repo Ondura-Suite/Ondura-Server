@@ -80,8 +80,22 @@ impl Store {
         Ok(())
     }
 
-    /// Drop the sessions (and documents) of files that no longer exist.
-    pub fn prune_office_sessions(&self) -> Result<usize> {
+    /// When a document last changed.
+    pub fn doc_updated(&self, doc: i64) -> Result<Option<i64>> {
+        self.db().query_row("SELECT updated FROM collab_docs WHERE id = ?1", [doc], |r| r.get(0)).optional()
+    }
+
+    /// Every open file's session.
+    pub fn office_sessions(&self) -> Result<Vec<Session>> {
+        let db = self.db();
+        let st = db.prepare("SELECT item_id, doc_id, sig, saved_rev, saved_at FROM office_sessions")?;
+        let rows = st.query_map([] as [i64; 0], |r| Ok(Session { item_id: r.get(0)?, doc_id: r.get(1)?, sig: r.get(2)?, saved_rev: r.get(3)?, saved_at: r.get(4)? }))?;
+        Ok(rows)
+    }
+
+    /// Drop the sessions (and documents) of files that no longer exist;
+    /// returns the documents that went.
+    pub fn prune_office_sessions(&self) -> Result<Vec<i64>> {
         let gone: Vec<(i64, i64)> = {
             let db = self.db();
             let st = db.prepare("SELECT item_id, doc_id FROM office_sessions WHERE item_id NOT IN (SELECT id FROM drive_items)")?;
@@ -91,7 +105,7 @@ impl Store {
             self.db().execute("DELETE FROM office_sessions WHERE item_id = ?1", [item])?;
             self.delete_doc(*doc)?;
         }
-        Ok(gone.len())
+        Ok(gone.into_iter().map(|(_, d)| d).collect())
     }
 }
 
@@ -122,7 +136,7 @@ mod tests {
         assert_eq!(s.office_session(item).unwrap().unwrap().saved_rev, 0);
         s.delete_drive_item(item).unwrap();
         assert!(s.doc_access(user.id, doc2).unwrap().is_none());
-        assert_eq!(s.prune_office_sessions().unwrap(), 1);
+        assert_eq!(s.prune_office_sessions().unwrap(), vec![doc2]);
         assert!(s.doc(doc2).unwrap().is_none());
     }
 }
