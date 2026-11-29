@@ -907,7 +907,7 @@ fn apply_row_size(attrs: &mut Attrs, sheet: &crate::sheetfile::Sheet, r: u32) {
         None if custom => attrs.retain(|(k, _)| k != "ht" && k != "customHeight"),
         None => {}
     }
-    let hidden = sheet.hidden_rows.contains(&r);
+    let hidden = sheet.row_hidden(r);
     if hidden != get_attr(attrs, "hidden").is_some_and(crate::sheetfile::truthy) {
         if hidden {
             set_attr(attrs, "hidden", "1");
@@ -1013,6 +1013,13 @@ fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, hidden: &st
     s
 }
 
+/// Elements of a worksheet that come after `autoFilter`.
+const AFTER_FILTER: [&str; 28] = [
+    "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
+    "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
+    "webPublishItems", "tableParts", "extLst",
+];
+
 /// Elements of a worksheet that come after `mergeCells`.
 const AFTER_MERGES: [&str; 24] = [
     "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
@@ -1063,7 +1070,7 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         by_row.entry(*r).or_default().push(out);
     }
     let mut data = format!("<{p}sheetData>");
-    let all: std::collections::BTreeSet<u32> = rows.keys().chain(by_row.keys()).chain(sheet.heights.keys()).chain(sheet.hidden_rows.iter()).copied().collect();
+    let all: std::collections::BTreeSet<u32> = rows.keys().chain(by_row.keys()).chain(sheet.heights.keys()).copied().chain(sheet.all_hidden_rows()).collect();
     for r in all {
         let mut a = vec![("r".to_string(), (r + 1).to_string())];
         let mut extra = rows.get(&r).cloned().unwrap_or_default();
@@ -1100,8 +1107,9 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         String::new()
     };
 
+    let filter = sheet.filter.as_ref().map(|f| f.xml(&p)).unwrap_or_default();
     let mut out = String::with_capacity(xml.len() + data.len());
-    let (mut cols_done, mut merges_done) = (false, false);
+    let (mut cols_done, mut merges_done, mut filter_done) = (false, false, false);
     let mut depth = 0usize;
     let mut i = 0;
     while i < evs.len() {
@@ -1111,6 +1119,10 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
             EvKind::Empty { name, .. } => (local(name.as_bytes()), false),
             EvKind::Close { name } => {
                 let l = local(name.as_bytes());
+                if l == "worksheet" && !filter_done {
+                    out.push_str(&filter);
+                    filter_done = true;
+                }
                 if l == "worksheet" && !merges_done {
                     out.push_str(&merges);
                     merges_done = true;
@@ -1147,6 +1159,17 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
             out.push_str(&format!("<{p}dimension ref=\"{dimension}\"/>"));
             i = end + 1;
             continue;
+        }
+        // The filter: the editor's (or none), where the file had one or in its place.
+        if top && l == "autoFilter" {
+            out.push_str(&filter);
+            filter_done = true;
+            i = end + 1;
+            continue;
+        }
+        if top && !filter_done && AFTER_FILTER.contains(&l.as_str()) {
+            out.push_str(&filter);
+            filter_done = true;
         }
         if top && l == "mergeCells" {
             out.push_str(&merges);

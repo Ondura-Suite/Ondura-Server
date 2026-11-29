@@ -7336,11 +7336,19 @@ function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); retur
 // The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
 function shParse(text) {
   const book = { sheets: [], shifts: [] }, byId = {};
-  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [] });
+  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null });
   const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push(blank(id, "Sheet" + (book.sheets.length + 1))), book.sheets[book.sheets.length - 1]));
   for (const line of text.split("\n")) {
     const f = line.split("\t");
     if (f[0] === "S" && f.length >= 3) { const s = sheet(f[1]); s.name = shUnesc(f[2]); s.frozen = +(f[3] || 0) || 0; }
+    else if (f[0] === "A" && f.length >= 3) {
+      // The sheet's filter: area, shown values per column (offset from the first), hidden rows.
+      const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || ""); if (!p || !q) continue;
+      const fl = { line, r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c), show: {}, rows: new Set() };
+      for (const part of shUnesc(f[3] || "").split("\u001e")) { const i = part.indexOf("="); if (i > 0) fl.show[fl.c1 + (+part.slice(0, i) || 0)] = new Set(part.slice(i + 1).split("\u001f")); }
+      for (const r of (f[4] || "").split(",")) if (+r > 0) fl.rows.add(+r - 1);
+      sheet(f[1]).filter = fl;
+    }
     else if (f[0] === "X" && f.length >= 5) book.shifts.push({ sheet: f[1], rows: f[2] === "row", at: +f[3] || 0, n: +f[4] || 0 });
     else if (f[0] === "C" && f.length >= 4) {
       const p = shParseRef(f[2]); if (!p) continue;
@@ -7367,7 +7375,7 @@ const shCellLine = (sid, r, c, raw, style) => `C\t${sid}\t${shRef(r, c)}\t${shEs
 // Change lines of the text: `keyed` maps a line key ("C\tsid\tA1", "S\tsid",
 // "W\tsid\tA") to its new line (or "" to drop it); new keys are appended.
 function shEditText(text, keyed) {
-  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" ? "S\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H") ? f.slice(0, 3).join("\t") : null; };
+  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" || f[0] === "A" ? f[0] + "\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H") ? f.slice(0, 3).join("\t") : null; };
   const lines = text ? text.split("\n") : [];
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
   const seen = new Set(), out = [];
@@ -7914,6 +7922,15 @@ async function openSheet(it) {
   const display = (s, r, c) => { const cl = s.cells.get(r + "," + c); if (!cl) return ""; const st = shStyle(cl.style); const v = valueAt(s, r, c); return shFormat(v, st.nf || shTypedFormat(cl.raw)); };
   function recalc() {
     S.book = shParse(S.text);
+    // Filters saved in the file (A lines) take over when they change.
+    S.filterSeen = S.filterSeen || {};
+    for (const sh of S.book.sheets) {
+      const line = sh.filter ? sh.filter.line : "";
+      if ((S.filterSeen[sh.id] || "") === line) continue;
+      S.filterSeen[sh.id] = line;
+      if (sh.filter) S.filters[sh.id] = { r1: sh.filter.r1, c1: sh.filter.c1, r2: sh.filter.r2, c2: sh.filter.c2, show: sh.filter.show, mapped: false };
+      else delete S.filters[sh.id];
+    }
     if (!S.book.sheets.some((s) => s.id === S.sid)) S.sid = S.book.sheets[0].id;
     S.calc = shCalc(S.book);
     let mr = 0, mc = 0; for (const k of sheet().cells.keys()) { const [r, c] = k.split(",").map(Number); mr = Math.max(mr, r); mc = Math.max(mc, c); }
@@ -7923,7 +7940,7 @@ async function openSheet(it) {
   }
   // ---- charts, conditional formats and filters (shown, from the file as opened)
   S.extras = null; S.filters = {};
-  if (info.format === "xlsx") api("GET", offPath(`/sheetextras?item=${info.item}`)).then((x) => { S.extras = x; for (const [sid, v] of Object.entries(x.sheets || {})) if (v.filter) S.filters[sid] = { r1: v.filter[0], c1: v.filter[1], r2: v.filter[2], c2: v.filter[3], hide: {}, mapped: true }; S.tops = null; draw(); }).catch(() => {});
+  if (info.format === "xlsx") api("GET", offPath(`/sheetextras?item=${info.item}`)).then((x) => { S.extras = x; S.tops = null; draw(); }).catch(() => {});
   // A place of the file as opened, moved along with the rows and columns inserted or deleted since.
   function mapPos(sid, r, c, end) {
     for (const x of S.book.shifts || []) {
@@ -8005,18 +8022,18 @@ async function openSheet(it) {
   }
   // Rows a filter hides on the current sheet.
   function filtered(r) {
-    const f = S.filters[sheet().id]; if (!f || !Object.keys(f.hide).length) return false;
+    const f = S.filters[sheet().id]; if (!f || !Object.keys(f.show).length) return false;
     const a = f.mapped ? mapArea(sheet().id, [f.r1, f.c1, f.r2, f.c2]) : [f.r1, f.c1, f.r2, f.c2]; if (!a || r <= a[0]) return false;
     const last = Math.max(a[2], lastRow(a[1], a[3]));
     if (r > last) return false;
-    for (const [c, set] of Object.entries(f.hide)) if (set.size && set.has(display(sheet(), r, +c))) return true;
+    for (const [c, set] of Object.entries(f.show)) if (set && !set.has(display(sheet(), r, +c))) return true;
     return false;
   }
   function lastRow(c1, c2) { let m = 0; for (const k of sheet().cells.keys()) { const [r, c] = k.split(",").map(Number); if (c >= c1 && c <= c2) m = Math.max(m, r); } return m; }
   function filterArea() { const f = S.filters[sheet().id]; if (!f) return null; const a = f.mapped ? mapArea(sheet().id, [f.r1, f.c1, f.r2, f.c2]) : [f.r1, f.c1, f.r2, f.c2]; return a; }
   function toggleFilter() {
     const sid = sheet().id;
-    if (S.filters[sid]) { delete S.filters[sid]; S.tops = null; draw(); return; }
+    if (S.filters[sid]) { delete S.filters[sid]; S.tops = null; saveFilter(); draw(); return; }
     const n = norm(S.sel);
     let { r1, c1, r2, c2 } = n;
     if (r1 === r2 && c1 === c2) {
@@ -8024,21 +8041,35 @@ async function openSheet(it) {
       c1 = c2 = n.c1; while (c1 > 0 && cell(r1, c1 - 1)) c1--; while (cell(r1, c2 + 1)) c2++;
       while (r1 > 0 && cell(r1 - 1, c1)) r1--; r2 = lastRow(c1, c2);
     }
-    S.filters[sid] = { r1, c1, r2, c2, hide: {}, mapped: false };
-    draw();
+    S.filters[sid] = { r1, c1, r2, c2, show: {}, mapped: false };
+    saveFilter(); draw();
+  }
+  // Editors save the filter into the file (an A line); readers keep theirs to themselves.
+  function saveFilter() {
+    if (!W) return;
+    const sid = sheet().id, f = S.filters[sid];
+    let line = "";
+    if (f) {
+      const a = filterArea(), last = Math.max(a[2], lastRow(a[1], a[3]));
+      const cols = Object.entries(f.show).filter(([, set]) => set).map(([c, set]) => `${+c - a[1]}=${[...set].map((v) => String(v).replace(/[\u001e\u001f]/g, " ")).join("\u001f")}`).join("\u001e");
+      const rows = []; for (let r = a[0] + 1; r <= last; r++) if (filtered(r)) rows.push(r + 1);
+      line = `A\t${sid}\t${shRef(a[0], a[1])}:${shRef(Math.max(a[2], last), a[3])}\t${shEsc(cols)}\t${rows.join(",")}`;
+    }
+    S.filterSeen = S.filterSeen || {}; S.filterSeen[sid] = line;
+    submit(shEditText(S.text, new Map([["A\t" + sid, line]])));
   }
   function filterMenu(c, x, y) {
     const a = filterArea(); if (!a) return;
     const f = S.filters[sheet().id], last = Math.max(a[2], lastRow(a[1], a[3]));
     const vals = [...new Set(Array.from({ length: Math.max(0, last - a[0]) }, (_, i) => display(sheet(), a[0] + 1 + i, c)))].sort((p, q) => p.localeCompare(q, undefined, { numeric: true }));
-    const hide = f.hide[c] || new Set();
+    const shown = f.show[c] || null, hide = new Set(shown ? vals.filter((v) => !shown.has(v)) : []);
     document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
     const m = document.createElement("div"); m.className = "shfmenu";
     m.style.left = x + "px"; m.style.top = y + "px";
     m.innerHTML = `<label><input type="checkbox" data-all ${hide.size ? "" : "checked"}> <b>${esc(t("shFilterAll"))}</b></label><div class="shflist">${vals.map((v, i) => `<label><input type="checkbox" data-v="${i}" ${hide.has(v) ? "" : "checked"}> ${esc(v === "" ? t("shFilterBlank") : v)}</label>`).join("")}</div><div class="shfact"><button class="btn" data-sort="a">A↓Z</button><button class="btn" data-sort="z">Z↓A</button><span style="flex:1"></span><button class="btn primary" data-ok>OK</button></div>`;
     document.body.appendChild(m);
     m.querySelector("[data-all]").onchange = (e) => m.querySelectorAll("[data-v]").forEach((b) => { b.checked = e.target.checked; });
-    m.querySelector("[data-ok]").onclick = () => { const h = new Set(); m.querySelectorAll("[data-v]").forEach((b) => { if (!b.checked) h.add(vals[+b.dataset.v]); }); f.hide[c] = h; S.tops = null; m.remove(); draw(); };
+    m.querySelector("[data-ok]").onclick = () => { const h = new Set(); m.querySelectorAll("[data-v]").forEach((b) => { if (!b.checked) h.add(vals[+b.dataset.v]); }); if (h.size) f.show[c] = new Set(vals.filter((v) => !h.has(v))); else delete f.show[c]; S.tops = null; m.remove(); saveFilter(); draw(); };
     m.querySelectorAll("[data-sort]").forEach((b) => b.onclick = () => { m.remove(); if (!W) return; S.sel = { r: a[0] + 1, c: a[1], r2: last, c2: a[3] }; S.sortKey = c; sortSel(b.dataset.sort === "z"); S.sortKey = null; });
     setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
   }
@@ -8145,7 +8176,7 @@ async function openSheet(it) {
       if (st.fg) css.push(`color:#${st.fg}`); if (st.bg) css.push(`background:#${st.bg}`);
       const cf = S.extras ? cfLook(r, c, v) : null;
       if (cf) { if (cf.fill) css.push(`background:${cf.fill}`); if (cf.font) css.push(`color:${cf.font}`); if (cf.b) css.push("font-weight:600"); if (cf.bar) css.push(`background:linear-gradient(90deg, ${cf.bar}aa ${cf.pct}%, transparent ${cf.pct}%)`); }
-      const fa = filterArea(), fbtn = fa && r === fa[0] && c >= fa[1] && c <= fa[3] ? `<span class="shfbtn${(S.filters[s.id].hide[c] || new Set()).size ? " on" : ""}" data-fcol="${c}">▾</span>` : "";
+      const fa = filterArea(), fbtn = fa && r === fa[0] && c >= fa[1] && c <= fa[3] ? `<span class="shfbtn${S.filters[s.id].show[c] ? " on" : ""}" data-fcol="${c}">▾</span>` : "";
       return `<div class="shc${fzc}${extra}${st.bd ? " bd" : ""}${st.w ? " wr" : ""}${shIsErr(v) ? " err" : ""}" style="${css.join(";")}">${esc(txt)}${fbtn}</div>`;
     };
     for (const r of rows) {
@@ -8404,6 +8435,13 @@ async function openSheet(it) {
         const c = shColIndex(f[2]); const q = mapPos(0, c); if (q) out.push([f[0], f[1], shColName(q.c), ...f.slice(3)].join("\t"));
       } else if (f[0] === "H" && f[1] === s.id && axis === "row") {
         const q = mapPos((+f[2] || 1) - 1, 0); if (q) out.push([f[0], f[1], q.r + 1, ...f.slice(3)].join("\t"));
+      } else if (f[0] === "A" && f[1] === s.id) {
+        // The filter's area and hidden rows move; shown values stay with their columns.
+        const fl = shParse(l).sheets[0].filter; if (!fl) continue;
+        const m = mapArea(fl.r1, fl.c1, fl.r2, fl.c2); if (!m) continue;
+        const cols = Object.entries(fl.show).map(([c, set]) => { const q = mapPos(0, +c); return q && q.c >= m[1] && q.c <= m[3] ? `${q.c - m[1]}=${[...set].join("\u001f")}` : null; }).filter(Boolean).join("\u001e");
+        const rows = [...fl.rows].map((r) => mapPos(r, 0)).filter((q) => q && q.r > m[0]).map((q) => q.r + 1).join(",");
+        out.push(`A\t${s.id}\t${shRef(m[0], m[1])}:${shRef(m[2], m[3])}\t${shEsc(cols)}\t${rows}`);
       } else if (f[0] === "M" && f[1] === s.id) {
         // A merged area grows or shrinks; it goes when nothing of it is left.
         const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || ""); if (!p || !q) continue;
