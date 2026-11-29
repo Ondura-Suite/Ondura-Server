@@ -522,13 +522,46 @@ impl Reader<'_> {
         }
         if locked {
             pp.insert("lk".into(), "1".into());
-            runs = vec![format!("{US}{}", esc(&self.all_text(i, end)))];
+            // Shown with its tracked changes: inserted text `rv=i`, deleted `rv=d`.
+            let mut parts: Vec<(&str, String)> = Vec::new();
+            self.rev_text(i, "", &mut parts);
+            let mut merged: Vec<(&str, String)> = Vec::new();
+            for (m, t) in parts {
+                match merged.last_mut() {
+                    Some((lm, lt)) if *lm == m => lt.push_str(&t),
+                    _ => merged.push((m, t)),
+                }
+            }
+            runs = merged.iter().filter(|(_, t)| !t.is_empty()).map(|(m, t)| format!("{}{US}{}", if m.is_empty() { String::new() } else { format!("rv={m}") }, esc(t))).collect();
+            if runs.is_empty() {
+                runs.push(US.to_string());
+            }
         }
         let line = format!("P\t{pid}\t{}\t{}", props_text(&pp, &PARA_KEYS), runs.join(&RS.to_string()));
         let open = name_of(&self.evs[i]).map(|(n, a)| tag(n, a, false)).unwrap_or_default();
         self.out.paras.insert(pid.clone(), ParaSrc { xml: self.span(i, end).to_string(), open, ppr, line: line.clone() });
         self.out.lines.push(line);
         pid
+    }
+
+    /// The text below an element with its tracked changes: `i` inserted,
+    /// `d` deleted, `` neither.
+    fn rev_text<'m>(&self, i: usize, mode: &'m str, out: &mut Vec<(&'m str, String)>) {
+        for (c, e) in self.children(i) {
+            match self.l(c).as_str() {
+                "t" | "delText" | "instrText" if matches!(self.evs[c].kind, EvKind::Open { .. }) => {
+                    if self.l(c) != "instrText" {
+                        out.push((mode, self.text_of(c, e)));
+                    }
+                }
+                "tab" => out.push((mode, "\t".into())),
+                "br" | "cr" => out.push((mode, "\n".into())),
+                "ins" | "moveTo" => self.rev_text(c, "i", out),
+                "del" | "moveFrom" => self.rev_text(c, "d", out),
+                "pPr" | "rPr" | "fldChar" => {}
+                _ => self.rev_text(c, mode, out),
+            }
+        }
     }
 
     fn opaque(&mut self, i: usize, end: usize, look: &str) -> String {
@@ -968,6 +1001,82 @@ fn read_comments(xml: &str, ext: Option<&str>) -> Result<(Vec<CommentSrc>, Strin
         })
         .collect();
     Ok((out, open, w))
+}
+
+/// Tracked changes of a Word file accepted (or rejected): inserted text
+/// stays (goes), deleted text goes (stays), moves and formatting changes
+/// are settled. In the document, its headers, footers and notes. Rejected
+/// formatting changes keep the new formatting.
+pub fn resolve_revisions(data: &[u8], accept: bool) -> Result<Vec<u8>> {
+    let zip = Archive::open(data)?;
+    let main = main_part(&zip)?;
+    let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
+    let mut entries = Vec::new();
+    for n in zip.names().map(str::to_string).collect::<Vec<_>>() {
+        let part = n == main || (n.starts_with(&dir) && n.ends_with(".xml") && ["header", "footer", "footnotes", "endnotes"].iter().any(|k| n[dir.len()..].starts_with(k)));
+        match (part, zip.text(&n)?) {
+            (true, Some(xml)) => entries.push(OutEntry::new(&n, settle(&xml, accept)?.as_bytes())),
+            _ => {
+                if let Some(raw) = zip.raw(&n)? {
+                    entries.push(raw);
+                }
+            }
+        }
+    }
+    Ok(write(&entries))
+}
+
+fn settle(xml: &str, accept: bool) -> Result<String> {
+    let evs = events(xml)?;
+    let (keep, drop) = if accept { (["ins", "moveTo"], ["del", "moveFrom"]) } else { (["del", "moveFrom"], ["ins", "moveTo"]) };
+    let changes = ["pPrChange", "rPrChange", "sectPrChange", "tblPrChange", "trPrChange", "tcPrChange", "tblGridChange", "tblPrExChange", "numberingChange", "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd"];
+    let mut out = String::with_capacity(xml.len());
+    let mut skip_close: HashSet<usize> = HashSet::new();
+    let mut rename: HashMap<usize, String> = HashMap::new();
+    let mut k = 0;
+    while k < evs.len() {
+        let e = &evs[k];
+        match &e.kind {
+            EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } => {
+                let l = local(name.as_bytes());
+                let open = matches!(e.kind, EvKind::Open { .. });
+                let end = if open { close_of(&evs, k) } else { k };
+                if drop.contains(&l.as_str()) || changes.contains(&l.as_str()) {
+                    k = end + 1;
+                    continue;
+                }
+                if keep.contains(&l.as_str()) {
+                    // The change's content stays, without the change around it.
+                    if open {
+                        skip_close.insert(end);
+                    }
+                    k += 1;
+                    continue;
+                }
+                if !accept && (l == "delText" || l == "delInstrText") {
+                    let new = format!("{}{}", prefix_of(name.as_bytes()), if l == "delText" { "t" } else { "instrText" });
+                    out.push_str(&tag(&new, attrs, !open));
+                    if open {
+                        rename.insert(end, new);
+                    }
+                    k += 1;
+                    continue;
+                }
+                out.push_str(&xml[e.start..e.end]);
+            }
+            EvKind::Close { .. } => {
+                if skip_close.contains(&k) {
+                } else if let Some(n) = rename.get(&k) {
+                    out.push_str(&format!("</{n}>"));
+                } else {
+                    out.push_str(&xml[e.start..e.end]);
+                }
+            }
+            EvKind::Other => out.push_str(&xml[e.start..e.end]),
+        }
+        k += 1;
+    }
+    Ok(out)
 }
 
 /// The main document part of a package.
@@ -2207,6 +2316,26 @@ mod tests {
         assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("comments+xml"));
         assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("relationships/comments\""));
         assert!(read_docx(&out).unwrap().contains("K\t0\tAnna\t2026-11-29T00:00:00Z\t\t\tGut"));
+    }
+
+    /// Saved by LibreOffice with tracked changes: "100" replaced by "120" in
+    /// the first paragraph, text added to the second.
+    const REVISIONS: &[u8] = include_bytes!("testdata/revisions.docx");
+
+    #[test]
+    fn tracked_changes_are_shown_and_settled() {
+        let text = read_docx(REVISIONS).unwrap();
+        let p: Vec<&str> = text.lines().filter(|l| l.starts_with("P\t")).collect();
+        assert_eq!(p[0], format!("P\tp1\ts=Normal;lk=1\t{US}Der Preis beträgt {RS}rv=i{US}120{RS}rv=d{US}100{RS}{US} Euro."));
+        assert!(p[1].ends_with(&format!("{US}Unveränderter Absatz.{RS}rv=i{US} Neu hinzugefügt.")));
+        let accepted = read_docx(&resolve_revisions(REVISIONS, true).unwrap()).unwrap();
+        let p: Vec<&str> = accepted.lines().filter(|l| l.starts_with("P\t")).collect();
+        assert!(p[0].contains("Der Preis beträgt ") && p[0].contains("120") && !p[0].contains("100") && !p[0].contains("lk=1"), "{}", p[0]);
+        assert!(p[1].contains(" Neu hinzugefügt."));
+        let rejected = read_docx(&resolve_revisions(REVISIONS, false).unwrap()).unwrap();
+        let p: Vec<&str> = rejected.lines().filter(|l| l.starts_with("P\t")).collect();
+        assert!(p[0].contains("100") && !p[0].contains("120") && !p[0].contains("lk=1"), "{}", p[0]);
+        assert!(!p[1].contains("Neu hinzugefügt"));
     }
 
     #[test]

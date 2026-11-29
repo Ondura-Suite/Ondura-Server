@@ -251,6 +251,14 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   comment is about deletes the comment. They're written into the file's
   comments part, replies and done marks into the extended part Word uses
   (both made when the file has none), so Word and LibreOffice show them.
+- **Tracked changes** are shown in colour (inserted text underlined green,
+  deleted text struck through red: runs `rv=i` / `rv=d` of the locked
+  paragraphs that hold them). *Accept all* / *Reject all*
+  (`POST …/office/revisions` with `{ item, doc, rev, accept }`) writes what
+  was edited so far, settles every change in the document, its headers,
+  footers and notes (moves too; rejected formatting changes keep the new
+  formatting), keeps the file before as a version and answers the new
+  session, which the editor reopens; others are asked to reopen.
 - **Pasting** formatted text (from web pages, Word, LibreOffice) keeps bold,
   italic, underline, strike-through, super/subscript and colours,
   paragraphs, headings (as the file's heading styles) and bulleted and

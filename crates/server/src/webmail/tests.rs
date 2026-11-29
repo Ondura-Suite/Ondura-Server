@@ -2365,6 +2365,23 @@ fn site_digest_and_language_settings() {
 }
 
 #[test]
+fn tracked_changes_are_accepted_for_everyone() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let item = drive_api::store_new_file(&app, &user, drive, None, "a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", include_bytes!("../testdata/revisions.docx")).unwrap();
+    let o = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
+    let doc = o["doc"].as_i64().unwrap();
+    assert!(app.store.doc(doc).unwrap().unwrap().content.contains("lk=1"));
+    let r = office_api::revisions(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": 0, "accept": true }))).unwrap();
+    let new_doc = r["doc"].as_i64().unwrap();
+    assert_ne!(new_doc, doc);
+    let text = app.store.doc(new_doc).unwrap().unwrap().content;
+    assert!(!text.contains("lk=1") && text.contains("120") && !text.contains("100"), "{text}");
+    // The file before is a version.
+    assert_eq!(app.store.item_versions(item).unwrap().len(), 1);
+}
+
+#[test]
 fn uploads_grow_by_appending_to_ones_own_files() {
     let (app, user) = App::test();
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
