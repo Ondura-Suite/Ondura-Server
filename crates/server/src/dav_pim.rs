@@ -8,8 +8,15 @@
 //! `/carddav/books/<folder>/` (found through `/.well-known/carddav`). Each event or contact is one object;
 //! an object a client created keeps the name it was given. Changes are saved
 //! like those from other mail apps (ActiveSync, EWS and IMAP clients see
-//! them); invitations are not sent by the server, calendar apps send them
-//! themselves.
+//! them).
+//!
+//! Meetings are scheduled by the server (RFC 6638, `calendar-auto-schedule`):
+//! when a meeting the person organizes is put into one of their own
+//! calendars, the attendees get the invitation (again when what matters
+//! changed: time, place, title, description, repetition or the people;
+//! removed people get a cancellation); deleting it cancels it. When the
+//! person is an attendee and their answer changes, or they delete the
+//! meeting, the organizer gets the reply (unless `Schedule-Reply: F`).
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -326,7 +333,7 @@ pub(crate) async fn collection(app: &Shared, method: &Method, c: &Coll, name: Op
             None => status(StatusCode::NOT_FOUND),
         },
         ("PUT", Some(_)) if !c.write => status(StatusCode::FORBIDDEN),
-        ("PUT", Some(n)) => put(app, c, n, headers, body),
+        ("PUT", Some(n)) => put(app, c, n, headers, body).await,
         ("DELETE", Some(n)) => match object(app, c, n) {
             Some(o) if !c.may_change(&o.item) => status(StatusCode::FORBIDDEN),
             Some(o) => {
@@ -336,9 +343,13 @@ pub(crate) async fn collection(app: &Shared, method: &Method, c: &Coll, name: Op
                 {
                     return status(StatusCode::PRECONDITION_FAILED);
                 }
+                let was = (kind == Kind::Calendar && !c.shared).then(|| o.item.event()).flatten();
                 match app.store.delete_item(o.item.id, WRITER) {
                     Ok(()) => {
                         let _ = app.store.delete_dav_name(o.item.id);
+                        if let Some(e) = was {
+                            schedule_delete(app, c, &e, headers).await;
+                        }
                         status(StatusCode::NO_CONTENT)
                     }
                     Err(_) => status(StatusCode::INTERNAL_SERVER_ERROR),
@@ -393,13 +404,14 @@ fn vcard_uid(text: &str) -> Option<String> {
     })
 }
 
-fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+async fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     let (folder, kind) = (&c.folder, c.kind);
     if body.len() > MAX_BODY {
         return status(StatusCode::PAYLOAD_TOO_LARGE);
     }
     let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
-    let (uid, data) = match kind {
+    let mut new_event: Option<crate::model::Event> = None;
+    let (uid, mut data) = match kind {
         Kind::Calendar => {
             let Some(mut e) = crate::ical::parse(text).events.into_iter().next() else { return status(StatusCode::BAD_REQUEST) };
             if e.tz.is_empty() {
@@ -411,6 +423,7 @@ fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Bytes) ->
             if c.shared && !e.attendees.is_empty() {
                 return status(StatusCode::FORBIDDEN);
             }
+            new_event = Some(e.clone());
             (e.uid.clone(), serde_json::to_string(&e).unwrap_or_default())
         }
         Kind::Contacts => {
@@ -432,6 +445,14 @@ fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Bytes) ->
         None if if_match.is_some() => return status(StatusCode::PRECONDITION_FAILED),
         _ => {}
     }
+    // Meetings the person organizes: what changed decides whether attendees hear of it.
+    let plan = match (&new_event, c.shared) {
+        (Some(e), false) => schedule_plan(app, c, existing.as_ref().and_then(|o| o.item.event()), e),
+        _ => None,
+    };
+    if let Some(p) = &plan {
+        data = serde_json::to_string(&p.event).unwrap_or(data);
+    }
     let id = match &existing {
         Some(o) => match app.store.update_pim(o.item.id, &data, WRITER) {
             Ok(()) => o.item.id,
@@ -445,6 +466,9 @@ fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Bytes) ->
     if name != format!("{id}.{}", kind.ext()) {
         let _ = app.store.set_dav_name(id, folder.id, name);
     }
+    if let Some(p) = plan {
+        schedule_send(app, c, p, headers).await;
+    }
     let mut r = status(if existing.is_some() { StatusCode::NO_CONTENT } else { StatusCode::CREATED });
     if let Some(o) = object(app, c, name)
         && let Ok(v) = HeaderValue::from_str(&o.etag())
@@ -452,6 +476,97 @@ fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Bytes) ->
         r.headers_mut().insert(header::ETAG, v);
     }
     r
+}
+
+// ------------------------------------------------------------ scheduling
+
+/// What a put meeting needs sent.
+struct Plan {
+    user: User,
+    event: crate::model::Event,
+    /// Invitations to everyone (new meeting or something that matters changed).
+    request: bool,
+    /// People taken off the meeting.
+    removed: Vec<crate::model::Person>,
+    /// The person's own new answer, as an attendee.
+    reply: Option<crate::model::Response>,
+}
+
+/// What matters to attendees of a meeting.
+fn significant(e: &crate::model::Event) -> String {
+    let mut people: Vec<String> = e.attendees.iter().map(|a| a.person.email.to_ascii_lowercase()).collect();
+    people.sort();
+    serde_json::to_string(&(e.start, e.end, e.all_day, &e.subject, &e.location, e.body.trim(), &e.recurrence, &e.exceptions, people)).unwrap_or_default()
+}
+
+fn schedule_plan(app: &Shared, c: &Coll, old: Option<crate::model::Event>, new: &crate::model::Event) -> Option<Plan> {
+    if c.kind != Kind::Calendar || (new.attendees.is_empty() && old.as_ref().is_none_or(|o| o.attendees.is_empty())) {
+        return None;
+    }
+    let user = app.store.user(c.folder.user_id).ok().flatten()?;
+    let mut event = new.clone();
+    if crate::calendar::user_is_organizer(app, &user, &event) {
+        if event.organizer.is_none() && !event.attendees.is_empty() {
+            event.organizer = Some(user.person());
+        }
+        let changed = old.as_ref().is_none_or(|o| significant(o) != significant(&event));
+        if let Some(o) = &old
+            && changed
+            && event.sequence <= o.sequence
+        {
+            event.sequence = o.sequence + 1;
+        }
+        let removed = old
+            .map(|o| o.attendees.into_iter().filter(|a| !event.attendees.iter().any(|n| n.person.email.eq_ignore_ascii_case(&a.person.email))).map(|a| a.person).collect())
+            .unwrap_or_default();
+        return Some(Plan { request: changed && !event.attendees.is_empty(), removed, reply: None, event, user });
+    }
+    // An attendee: their answer changed.
+    let now = crate::calendar::own_answer(app, &user, &event)?;
+    let before = old.as_ref().and_then(|o| crate::calendar::own_answer(app, &user, o));
+    let answered = matches!(now, crate::model::Response::Accepted | crate::model::Response::Tentative | crate::model::Response::Declined);
+    (answered && before != Some(now)).then(|| Plan { request: false, removed: vec![], reply: Some(now), event, user })
+}
+
+fn replies_wanted(headers: &HeaderMap) -> bool {
+    headers.get("Schedule-Reply").and_then(|v| v.to_str().ok()).is_none_or(|v| !v.trim().eq_ignore_ascii_case("F"))
+}
+
+async fn schedule_send(app: &Shared, c: &Coll, p: Plan, headers: &HeaderMap) {
+    let _ = c;
+    if !p.removed.is_empty()
+        && let Err(e) = crate::calendar::send_invitations(app, &p.user, &p.event, "CANCEL", Some(&p.removed), None).await
+    {
+        tracing::warn!("CalDAV meeting cancellation failed: {e:#}");
+    }
+    if p.request
+        && let Err(e) = crate::calendar::send_invitations(app, &p.user, &p.event, "REQUEST", None, None).await
+    {
+        tracing::warn!("CalDAV meeting request failed: {e:#}");
+    }
+    if let Some(r) = p.reply
+        && replies_wanted(headers)
+        && let Err(e) = crate::calendar::send_reply(app, &p.user, &p.event, r, None, "").await
+    {
+        tracing::warn!("CalDAV meeting reply failed: {e:#}");
+    }
+}
+
+async fn schedule_delete(app: &Shared, c: &Coll, e: &crate::model::Event, headers: &HeaderMap) {
+    if e.attendees.is_empty() {
+        return;
+    }
+    let Some(user) = app.store.user(c.folder.user_id).ok().flatten() else { return };
+    let res = if crate::calendar::user_is_organizer(app, &user, e) {
+        crate::calendar::send_invitations(app, &user, e, "CANCEL", None, None).await
+    } else if replies_wanted(headers) && crate::calendar::own_answer(app, &user, e).is_some_and(|r| r != crate::model::Response::Declined) {
+        crate::calendar::send_reply(app, &user, e, crate::model::Response::Declined, None, "").await
+    } else {
+        Ok(())
+    };
+    if let Err(err) = res {
+        tracing::warn!("CalDAV meeting update on delete failed: {err:#}");
+    }
 }
 
 // ------------------------------------------------------------ CardDAV

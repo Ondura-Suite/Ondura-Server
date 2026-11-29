@@ -271,6 +271,9 @@ enum Loc {
     Mine(i64, Option<String>),
     /// A calendar folder someone shares with the person (`of-<folder>`).
     Theirs(i64, Option<String>),
+    /// Scheduling inbox and outbox (RFC 6638).
+    Inbox,
+    Outbox,
 }
 
 fn locate(path: &str) -> Option<Loc> {
@@ -279,6 +282,8 @@ fn locate(path: &str) -> Option<Loc> {
     match parts.as_slice() {
         [] => Some(Loc::Root),
         ["principal"] => Some(Loc::Principal),
+        ["inbox"] => Some(Loc::Inbox),
+        ["outbox"] => Some(Loc::Outbox),
         ["sites"] => Some(Loc::Home),
         ["sites", id] if id.starts_with("me-") => Some(Loc::Mine(id[3..].parse().ok()?, None)),
         ["sites", id] if id.starts_with("of-") => Some(Loc::Theirs(id[3..].parse().ok()?, None)),
@@ -320,8 +325,21 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
             let Some(c) = user.mailbox.then(|| crate::dav_pim::shared_folder(&app, &user, folder)).flatten() else { return status(StatusCode::NOT_FOUND) };
             crate::dav_pim::collection(&app, &method, &c, name.as_deref(), headers, &body).await
         }
-        ("PROPFIND", Loc::Root) => propfind_root(&user, &body, "/caldav/"),
-        ("PROPFIND", Loc::Principal) => propfind_root(&user, &body, "/caldav/principal/"),
+        ("PROPFIND", Loc::Root) => propfind_root(&app, &user, &body, "/caldav/"),
+        ("PROPFIND", Loc::Principal) => propfind_root(&app, &user, &body, "/caldav/principal/"),
+        ("PROPFIND", place @ (Loc::Inbox | Loc::Outbox)) => {
+            let inbox = matches!(place, Loc::Inbox);
+            let (href, kind) = if inbox { ("/caldav/inbox/", "schedule-inbox") } else { ("/caldav/outbox/", "schedule-outbox") };
+            let found = vec![
+                ("resourcetype", format!("<d:resourcetype><d:collection /><c:{kind} /></d:resourcetype>")),
+                ("displayname", format!("<d:displayname>{}</d:displayname>", if inbox { "Inbox" } else { "Outbox" })),
+                ("current-user-privilege-set", privileges(false)),
+                ("owner", "<d:owner><d:href>/caldav/principal/</d:href></d:owner>".to_string()),
+            ];
+            multistatus(&response(href, &found, &requested(&body)))
+        }
+        ("REPORT", Loc::Inbox) => multistatus(""),
+        ("POST", Loc::Outbox) if user.mailbox => free_busy(&app, &user, &body),
         ("PROPFIND", Loc::Home) => propfind_home(&app, &user, headers, &body),
         ("PROPFIND", Loc::Calendar(id)) => match site(id) {
             Some((s, role)) => propfind_calendar(&app, &s, role.can_write(), headers, &body),
@@ -387,16 +405,94 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
     }
 }
 
+/// A free/busy request posted to the outbox (RFC 6638): when each asked-for
+/// person of this server is busy, as far as the caller may see.
+fn free_busy(app: &Shared, user: &User, body: &Bytes) -> Response {
+    let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
+    // Unfolded lines of the VFREEBUSY.
+    let unfolded = text.replace("\r\n ", "").replace("\r\n\t", "").replace("\n ", "").replace("\n\t", "");
+    let mut from = None;
+    let mut to = None;
+    let mut people: Vec<String> = Vec::new();
+    let mut uid = String::new();
+    let mut organizer = String::new();
+    let value = |l: &str| l.split_once(':').map(|(_, v)| v.trim().to_string()).unwrap_or_default();
+    for l in unfolded.lines() {
+        let key = l.split([';', ':']).next().unwrap_or("").to_ascii_uppercase();
+        match key.as_str() {
+            "DTSTART" => from = parse_utc(&value(l)),
+            "DTEND" => to = parse_utc(&value(l)),
+            "UID" => uid = value(l),
+            "ORGANIZER" => organizer = value(l),
+            "ATTENDEE" => people.push(value(l).trim_start_matches("mailto:").trim_start_matches("MAILTO:").to_string()),
+            _ => {}
+        }
+    }
+    let (Some(from), Some(to)) = (from, to) else { return status(StatusCode::BAD_REQUEST) };
+    if to <= from || to - from > 62 * 86_400 || people.len() > 50 {
+        return status(StatusCode::BAD_REQUEST);
+    }
+    let stamp = |t: i64| chrono_like(t);
+    let mut out = String::new();
+    for email in people {
+        let owner = app.store.resolve_address(&email).ok().flatten().and_then(|(id, _)| app.store.user(id).ok().flatten()).filter(|u| u.enabled && u.mailbox);
+        let (code, data) = match owner {
+            None => ("3.7;Invalid calendar user", String::new()),
+            Some(o) => {
+                let busy = crate::calendar::busy_times(app, o.id, from, to).unwrap_or_default();
+                let mut ics = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Ondura//CalDAV//EN\r\nMETHOD:REPLY\r\nBEGIN:VFREEBUSY\r\nUID:{uid}\r\nDTSTAMP:{}\r\nDTSTART:{}\r\nDTEND:{}\r\nORGANIZER:{organizer}\r\nATTENDEE:mailto:{email}\r\n", stamp(crate::store::now()), stamp(from), stamp(to));
+                for b in busy.iter().filter(|b| b.end > from && b.start < to) {
+                    let kind = match b.status {
+                        crate::model::BusyStatus::Free => continue,
+                        crate::model::BusyStatus::Tentative => "BUSY-TENTATIVE",
+                        crate::model::BusyStatus::Oof => "BUSY-UNAVAILABLE",
+                        _ => "BUSY",
+                    };
+                    ics.push_str(&format!("FREEBUSY;FBTYPE={kind}:{}/{}\r\n", stamp(b.start.max(from)), stamp(b.end.min(to))));
+                }
+                ics.push_str("END:VFREEBUSY\r\nEND:VCALENDAR\r\n");
+                ("2.0;Success", ics)
+            }
+        };
+        let _ = user;
+        out.push_str(&format!(
+            "<c:response><c:recipient><d:href>mailto:{}</d:href></c:recipient><c:request-status>{code}</c:request-status>{}</c:response>",
+            escape(&email),
+            if data.is_empty() { String::new() } else { format!("<c:calendar-data>{}</c:calendar-data>", escape(&data)) }
+        ));
+    }
+    let body = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:schedule-response xmlns:d=\"{DAV}\" xmlns:c=\"{CALDAV}\">{out}</c:schedule-response>");
+    let mut r = (StatusCode::OK, body).into_response();
+    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/xml; charset=utf-8"));
+    r
+}
+
+/// A UTC time as iCalendar writes it (20261130T090000Z).
+fn chrono_like(t: i64) -> String {
+    let days = t.div_euclid(86400);
+    let secs = t.rem_euclid(86400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}{m:02}{d:02}T{:02}{:02}{:02}Z", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
 fn options() -> Response {
     let mut r = status(StatusCode::OK);
     let h = r.headers_mut();
-    h.insert("DAV", HeaderValue::from_static("1, 3, calendar-access, addressbook"));
-    h.insert(header::ALLOW, HeaderValue::from_static("OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, REPORT"));
+    h.insert("DAV", HeaderValue::from_static("1, 3, calendar-access, calendar-auto-schedule, addressbook"));
+    h.insert(header::ALLOW, HeaderValue::from_static("OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, REPORT, POST"));
     r
 }
 
 /// The root and the principal: who is signed in and where the calendars are.
-fn propfind_root(user: &User, body: &Bytes, href: &str) -> Response {
+fn propfind_root(app: &Shared, user: &User, body: &Bytes, href: &str) -> Response {
     let wanted = requested(body);
     let name = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
     let principal = href == "/caldav/principal/";
@@ -408,7 +504,22 @@ fn propfind_root(user: &User, body: &Bytes, href: &str) -> Response {
         ("principal-collection-set", "<d:principal-collection-set><d:href>/caldav/</d:href></d:principal-collection-set>".to_string()),
         ("calendar-home-set", "<c:calendar-home-set><d:href>/caldav/sites/</d:href></c:calendar-home-set>".to_string()),
         ("addressbook-home-set", "<card:addressbook-home-set><d:href>/carddav/books/</d:href></card:addressbook-home-set>".to_string()),
-        ("calendar-user-address-set", format!("<c:calendar-user-address-set><d:href>mailto:{}</d:href></c:calendar-user-address-set>", escape(&user.email))),
+        (
+            "calendar-user-address-set",
+            {
+                let mut addrs = vec![user.email.clone()];
+                for a in app.store.send_as_addresses(user.id).unwrap_or_default() {
+                    if !addrs.iter().any(|x| x.eq_ignore_ascii_case(&a)) {
+                        addrs.push(a);
+                    }
+                }
+                let hrefs: String = addrs.iter().map(|a| format!("<d:href>mailto:{}</d:href>", escape(a))).collect();
+                format!("<c:calendar-user-address-set>{hrefs}<d:href>/caldav/principal/</d:href></c:calendar-user-address-set>")
+            },
+        ),
+        ("calendar-user-type", "<c:calendar-user-type>INDIVIDUAL</c:calendar-user-type>".to_string()),
+        ("schedule-inbox-URL", "<c:schedule-inbox-URL><d:href>/caldav/inbox/</d:href></c:schedule-inbox-URL>".to_string()),
+        ("schedule-outbox-URL", "<c:schedule-outbox-URL><d:href>/caldav/outbox/</d:href></c:schedule-outbox-URL>".to_string()),
         ("current-user-privilege-set", privileges(false)),
     ];
     multistatus(&response(href, &found, &wanted))
@@ -672,6 +783,50 @@ mod tests {
     }
 
     const SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nBEGIN:VEVENT\r\nUID:client-uid-1\r\nDTSTAMP:20261101T000000Z\r\nDTSTART:20261202T090000Z\r\nDTEND:20261202T100000Z\r\nSUMMARY:Standup\r\nLOCATION:Raum 1\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:client-uid-1\r\nDTSTAMP:20261101T000000Z\r\nRECURRENCE-ID:20261209T090000Z\r\nDTSTART:20261209T130000Z\r\nDTEND:20261209T140000Z\r\nSUMMARY:Standup (später)\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    #[tokio::test]
+    async fn meetings_put_over_caldav_are_scheduled() {
+        let (app, niklas) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let cal = crate::calendar::default_calendar(&app, niklas.id).unwrap();
+        let (_, h, _) = call(&app, &niklas, "OPTIONS", "/caldav/", &[], "").await;
+        assert!(h.get("DAV").unwrap().to_str().unwrap().contains("calendar-auto-schedule"));
+        let (_, _, xml) = call(&app, &niklas, "PROPFIND", "/caldav/principal/", &[("Depth", "0")], "<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><c:schedule-outbox-URL/><c:calendar-user-address-set/></d:prop></d:propfind>").await;
+        assert!(xml.contains("/caldav/outbox/") && xml.contains(&format!("mailto:{}", niklas.email)));
+        let ev = |seq: u32, summary: &str, partstat: &str| format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nBEGIN:VEVENT\r\nUID:dav-meet-1\r\nDTSTAMP:20261101T000000Z\r\nSEQUENCE:{seq}\r\nDTSTART:20261202T090000Z\r\nDTEND:20261202T100000Z\r\nSUMMARY:{summary}\r\nORGANIZER:mailto:{}\r\nATTENDEE;PARTSTAT={partstat};CN=Anna:mailto:anna@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", niklas.email);
+        let path = format!("/caldav/sites/me-{}/meet.ics", cal.id);
+        let (st, _, _) = call(&app, &niklas, "PUT", &path, &[], &ev(0, "Planung", "NEEDS-ACTION")).await;
+        assert_eq!(st, StatusCode::CREATED);
+        // Anna got the invitation, and the meeting is in her calendar.
+        let item = crate::calendar::find_by_uid(&app, anna.id, "dav-meet-1").unwrap().expect("invited");
+        assert_eq!(item.event().unwrap().subject, "Planung");
+        let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+        assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 1);
+        // Putting it again unchanged (an alarm, say) sends nothing; a new title does.
+        call(&app, &niklas, "PUT", &path, &[], &ev(0, "Planung", "NEEDS-ACTION")).await;
+        assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 1);
+        call(&app, &niklas, "PUT", &path, &[], &ev(0, "Planung neu", "NEEDS-ACTION")).await;
+        assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 2);
+        assert_eq!(crate::calendar::find_by_uid(&app, anna.id, "dav-meet-1").unwrap().unwrap().event().unwrap().subject, "Planung neu");
+        // Anna accepts in her calendar app: Niklas's meeting shows it.
+        let acal = crate::calendar::default_calendar(&app, anna.id).unwrap();
+        let aitem = crate::calendar::find_by_uid(&app, anna.id, "dav-meet-1").unwrap().unwrap();
+        let (_, _, list) = call(&app, &anna, "PROPFIND", &format!("/caldav/sites/me-{}/", acal.id), &[("Depth", "1")], "").await;
+        let name = list.split("<d:href>").filter_map(|x| x.split_once("</d:href>").map(|(h, _)| h.to_string())).find(|h| h.ends_with(".ics")).unwrap_or(format!("/caldav/sites/me-{}/{}.ics", acal.id, aitem.id));
+        let (st, _, _) = call(&app, &anna, "PUT", &name, &[], &ev(1, "Planung neu", "ACCEPTED")).await;
+        assert!(st.is_success(), "{st}");
+        let own = crate::calendar::find_by_uid(&app, niklas.id, "dav-meet-1").unwrap().unwrap();
+        assert_eq!(own.event().unwrap().attendees[0].status, crate::model::Response::Accepted);
+        // Free/busy through the outbox.
+        let fb = format!("BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VFREEBUSY\r\nUID:fb1\r\nDTSTART:20261202T000000Z\r\nDTEND:20261203T000000Z\r\nORGANIZER:mailto:{}\r\nATTENDEE:mailto:anna@example.com\r\nATTENDEE:mailto:nobody@else.example\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n", niklas.email);
+        let (st, _, xml) = call(&app, &niklas, "POST", "/caldav/outbox/", &[], &fb).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(xml.contains("2.0;Success") && xml.contains("FREEBUSY;FBTYPE=BUSY:20261202T090000Z/20261202T100000Z") && xml.contains("3.7;"), "{xml}");
+        // Deleting it cancels it.
+        let (st, _, _) = call(&app, &niklas, "DELETE", &path, &[], "").await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        assert!(crate::calendar::find_by_uid(&app, anna.id, "dav-meet-1").unwrap().unwrap().event().unwrap().cancelled);
+    }
 
     #[tokio::test]
     async fn site_calendars_over_caldav() {
