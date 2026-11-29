@@ -80,7 +80,20 @@ fn occurrence_json(item_id: i64, folder: i64, e: &Event, times: (i64, i64, i64),
         "response": format!("{:?}", e.response).to_ascii_lowercase(),
         "cancelled": e.cancelled,
         "reminder": reminder,
+        "meetUrl": meeting_link(&e.body),
     })
+}
+
+/// The first Ondura Meet link in a description (`…/meet/join/<token>`).
+pub(crate) fn meeting_link(text: &str) -> Option<String> {
+    let at = text.find("/meet/join/")?;
+    let start = text[..at].rfind(|c: char| c.is_whitespace() || c == '<' || c == '"' || c == '(').map_or(0, |i| i + 1);
+    let token: String = text[at + 11..].chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+    let prefix = &text[start..at];
+    if !crate::meetings::is_token(&token) || !(prefix.starts_with("https://") || prefix.starts_with("http://")) {
+        return None;
+    }
+    Some(format!("{prefix}/meet/join/{token}"))
 }
 
 /// GET /calendar?from=<ts>&to=<ts>[&owner=<id>] — the caller's calendar, or a
@@ -116,7 +129,7 @@ pub fn list(app: &Shared, user: &User, query: &str) -> ApiResult {
                 v["canEdit"] = json!(editable);
                 if blocks_only {
                     // Only that the time is taken, not what for.
-                    for k in ["subject", "location", "organizer", "uid", "reminder"] {
+                    for k in ["subject", "location", "organizer", "uid", "reminder", "meetUrl"] {
                         v[k] = Value::Null;
                     }
                     v["blocksOnly"] = json!(true);

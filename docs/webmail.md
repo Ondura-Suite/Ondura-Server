@@ -586,7 +586,8 @@ phones and closed tabs through push notifications; after 45 seconds it stops
 ringing, and a call nobody answered shows as a missed call in the bell. A
 conversation with a call running shows *Join*. In the call people can mute
 themselves, turn the camera on and off, share their screen, raise their hand
-(✋ on their picture, a notice for the others), write in a chat beside the
+(✋ on their picture, a notice for the others), see who is speaking (a green
+ring, from the audio level in the browser), write in a chat beside the
 call (only for those in the call, from when they joined, gone when it ends;
 sent directly between the browsers like the connection messages), shrink the call to
 a small window while they keep working, and leave; it ends when the last one
@@ -614,7 +615,11 @@ link opens a join page with a camera preview and microphone/camera switches.
 People signed in to the server join the meeting's call directly. Guests enter
 their name and wait in the lobby; anyone signed in who is in the meeting lets
 them in or declines (the lobby shows in the call). Admissions last as long as
-the meeting runs. In the call the link can be copied for others. Meetings are
+the meeting runs. In the call the link can be copied for others. Ondura Meet lists
+the meetings with a link from now to the end of the day above the
+conversations, with *Join* (the calendar list carries the link as `meetUrl`).
+A connection that drops (new network, laptop waking up) is reconnected with
+fresh network paths without leaving the call. Meetings are
 calls like those in conversations (same limits, up to 8 people); guests are
 known only while they are there. Endpoints: `POST /mail/api/meet` (`{ "title"
 }` → `{ "token", "url" }`), and for accounts and guests (header
