@@ -1667,6 +1667,23 @@ fn repeating_site_events() {
     let text = String::from_utf8(futures::executor::block_on(axum::body::to_bytes(resp.into_body(), 1 << 20)).unwrap().to_vec()).unwrap();
     assert_eq!(text.matches("BEGIN:VEVENT").count(), 1);
     assert!(text.contains("RRULE:FREQ=WEEKLY") && text.contains("COUNT=4"), "{text}");
+    // One occurrence moved and renamed, another cancelled.
+    let second = start + 7 * 86_400;
+    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": second, "title": "Jour fixe (verschoben)", "start": second + 3600, "end": second + 5400 }))).unwrap();
+    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 14 * 86_400, "delete": true }))).unwrap();
+    assert!(sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 3600, "delete": true }))).is_err());
+    let r = sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap();
+    let list = r["events"].as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    assert_eq!((list[1]["title"].as_str(), list[1]["start"].as_i64(), list[1]["occurrenceStart"].as_i64()), (Some("Jour fixe (verschoben)"), Some(second + 3600), Some(second)));
+    let resp = sa::feed_ics(&app, path.rsplit('/').next().unwrap());
+    let text = String::from_utf8(futures::executor::block_on(axum::body::to_bytes(resp.into_body(), 1 << 20)).unwrap().to_vec()).unwrap();
+    assert!(text.contains("EXDATE") && text.contains("RECURRENCE-ID"), "{text}");
+    // Taking a change back, and changing the series' time, restore the pattern.
+    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 14 * 86_400, "reset": true }))).unwrap();
+    assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 4);
+    sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "id": ev, "title": "Jour fixe", "start": start + 600, "end": start + 2400, "recurrence": { "freq": "weekly", "interval": 1, "count": 4 } }))).unwrap();
+    assert!(app.store.site_event(ev).unwrap().unwrap().exceptions.is_empty());
     // Saving without a rule makes it a single event again.
     sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "id": ev, "title": "Jour fixe", "start": start, "end": start + 1800 }))).unwrap();
     assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 1);

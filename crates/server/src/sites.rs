@@ -414,13 +414,39 @@ pub struct SiteEvent {
     pub series_start: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series_end: Option<i64>,
+    /// For an occurrence: its start as the pattern gives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence_start: Option<i64>,
+    /// Single occurrences that were moved, changed or cancelled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exceptions: Vec<crate::model::Exception>,
 }
+
+/// Changed or cancelled occurrences kept per series.
+pub const MAX_EXCEPTIONS: usize = 500;
 
 /// Events per site and the longest an event may last.
 pub const MAX_EVENTS: i64 = 5000;
 pub const MAX_EVENT_DAYS: i64 = 366;
 
-const EVENT_COLS: &str = "e.id, e.site_id, e.title, e.location, e.notes, e.start_at, e.end_at, e.all_day, e.created_by, e.updated, e.updated_by, r.data";
+const EVENT_COLS: &str = "e.id, e.site_id, e.title, e.location, e.notes, e.start_at, e.end_at, e.all_day, e.created_by, e.updated, e.updated_by, r.data, x.data";
+const EVENT_FROM: &str = "site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id LEFT JOIN site_event_exceptions x ON x.event_id = e.id";
+
+/// A series as a calendar event, to expand it the calendar's way.
+pub fn series_model(e: &SiteEvent, rule: crate::model::Recurrence) -> crate::model::Event {
+    crate::model::Event {
+        subject: e.title.clone(),
+        location: e.location.clone(),
+        body: e.notes.clone(),
+        start: e.start,
+        end: e.end,
+        all_day: e.all_day,
+        tz: crate::model::default_tz().name().to_string(),
+        recurrence: Some(rule),
+        exceptions: e.exceptions.clone(),
+        ..Default::default()
+    }
+}
 
 fn event_row(r: &crate::db::Row) -> Result<SiteEvent> {
     Ok(SiteEvent {
@@ -438,6 +464,8 @@ fn event_row(r: &crate::db::Row) -> Result<SiteEvent> {
         recurrence: r.get::<_, Option<String>>(11)?.and_then(|d| serde_json::from_str(&d).ok()),
         series_start: None,
         series_end: None,
+        occurrence_start: None,
+        exceptions: r.get::<_, Option<String>>(12)?.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default(),
     })
 }
 
@@ -583,7 +611,7 @@ impl Store {
     pub fn site_event_series(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
         let db = self.db();
         let st = db.prepare(&format!(
-            "SELECT {EVENT_COLS} FROM site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id \
+            "SELECT {EVENT_COLS} FROM {EVENT_FROM} \
              WHERE e.site_id = ?1 AND e.start_at < ?3 AND (e.end_at > ?2 OR r.data IS NOT NULL) ORDER BY e.start_at, e.id"
         ))?;
         st.query_map(params![site_id, from, to], event_row)
@@ -598,9 +626,22 @@ impl Store {
                 out.push(e);
                 continue;
             };
-            let model = crate::model::Event { start: e.start, end: e.end, all_day: e.all_day, tz: crate::model::default_tz().name().to_string(), recurrence: Some(rule), ..Default::default() };
+            let model = series_model(&e, rule);
             for o in model.occurrences(from, to) {
-                out.push(SiteEvent { start: o.start, end: o.end, series_start: Some(e.start), series_end: Some(e.end), ..e.clone() });
+                let x = o.exception.as_ref();
+                out.push(SiteEvent {
+                    start: o.start,
+                    end: o.end,
+                    title: x.and_then(|x| x.subject.clone()).unwrap_or_else(|| e.title.clone()),
+                    location: x.and_then(|x| x.location.clone()).unwrap_or_else(|| e.location.clone()),
+                    notes: x.and_then(|x| x.body.clone()).unwrap_or_else(|| e.notes.clone()),
+                    series_start: Some(e.start),
+                    series_end: Some(e.end),
+                    occurrence_start: Some(o.original_start),
+                    // Only this occurrence's own change, if any.
+                    exceptions: o.exception.clone().into_iter().collect(),
+                    ..e.clone()
+                });
             }
         }
         out.sort_by_key(|e| (e.start, e.id));
@@ -610,7 +651,7 @@ impl Store {
     pub fn site_event(&self, id: i64) -> Result<Option<SiteEvent>> {
         let found = self
             .db()
-            .query_row(&format!("SELECT {EVENT_COLS} FROM site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id WHERE e.id = ?1"), [id], event_row)
+            .query_row(&format!("SELECT {EVENT_COLS} FROM {EVENT_FROM} WHERE e.id = ?1"), [id], event_row)
             .optional()?;
         Ok(found)
     }
@@ -644,7 +685,13 @@ impl Store {
             }
             None => None,
         };
+        // A series whose time or pattern changes loses its single changes.
+        let reset = e.id > 0
+            && self.site_event(e.id)?.is_some_and(|old| old.start != e.start || old.end != e.end || old.recurrence.as_ref().map(serde_json::to_string).transpose().ok().flatten() != rule);
         let db = self.db();
+        if reset || rule.is_none() {
+            db.execute("DELETE FROM site_event_exceptions WHERE event_id = ?1", [e.id])?;
+        }
         let id = if e.id > 0 {
             db.execute(
                 "UPDATE site_events SET title = ?3, location = ?4, notes = ?5, start_at = ?6, end_at = ?7, all_day = ?8, updated = ?9, updated_by = ?10 WHERE id = ?1 AND site_id = ?2",
@@ -667,6 +714,42 @@ impl Store {
             db.execute("INSERT INTO site_event_rules (event_id, data) VALUES (?1, ?2)", params![id, rule])?;
         }
         Ok(id)
+    }
+
+    /// Change or cancel one occurrence of a series (`original_start` as the
+    /// pattern gives it). `None` takes back an earlier change.
+    pub fn set_site_occurrence(&self, id: i64, original_start: i64, change: Option<crate::model::Exception>) -> Result<()> {
+        let Some(e) = self.site_event(id)? else { bail!("The event no longer exists.") };
+        let Some(rule) = e.recurrence.clone() else { bail!("This event doesn't repeat.") };
+        // The occurrence must be one the pattern makes.
+        let plain = crate::model::Event { exceptions: Vec::new(), ..series_model(&e, rule) };
+        if !plain.occurrences(original_start - 1, original_start + 1).iter().any(|o| o.original_start == original_start) {
+            bail!("There is no such occurrence.");
+        }
+        let mut list = e.exceptions;
+        list.retain(|x| x.original_start != original_start);
+        if let Some(mut x) = change {
+            x.original_start = original_start;
+            if let (Some(s), Some(en)) = (x.start, x.end)
+                && en <= s
+            {
+                bail!("The end is before the start.");
+            }
+            x.subject = x.subject.map(|t| t.trim().chars().take(255).collect::<String>()).filter(|t| !t.is_empty());
+            x.location = x.location.map(|t| t.trim().chars().take(255).collect());
+            x.body = x.body.map(|t| t.chars().take(10_000).collect());
+            list.push(x);
+        }
+        if list.len() > MAX_EXCEPTIONS {
+            bail!("This series has too many changed occurrences.");
+        }
+        list.sort_by_key(|x| x.original_start);
+        let db = self.db();
+        db.execute("DELETE FROM site_event_exceptions WHERE event_id = ?1", [id])?;
+        if !list.is_empty() {
+            db.execute("INSERT INTO site_event_exceptions (event_id, data) VALUES (?1, ?2)", params![id, serde_json::to_string(&list)?])?;
+        }
+        Ok(())
     }
 
     pub fn delete_site_event(&self, id: i64) -> Result<()> {

@@ -689,6 +689,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    siteOccurrenceHint: "Only the occurrence of {d} changes; the rest of the series stays as it is.", cancelOccurrence: "Cancel this occurrence", resetOccurrence: "Undo the change", cancelOccurrenceConfirm: "Cancel only this occurrence?",
     moveUp: "Move up", moveDown: "Move down", formOptions: "Form", formSection: "Section heading", formSectionHint: "Starts a new section above this field", formDefault: "Default for new items", formHelp: "Help text below the field", formShowIf: "Show only when", formAlways: "Always",
     waitsFor: "Waits for", waitsForNone: "Nothing — the task can start any time.", waitsForAdd: "Add a task it waits for",
     siteSeriesHint: "This event repeats; changes apply to every occurrence.", deleteSeriesConfirm: "Delete the event “{n}” with all its occurrences?",
@@ -926,6 +927,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    siteOccurrenceHint: "Nur das Vorkommen vom {d} ändert sich; der Rest der Serie bleibt, wie er ist.", cancelOccurrence: "Vorkommen absagen", resetOccurrence: "Änderung zurücknehmen", cancelOccurrenceConfirm: "Nur dieses Vorkommen absagen?",
     moveUp: "Nach oben", moveDown: "Nach unten", formOptions: "Formular", formSection: "Abschnittsüberschrift", formSectionHint: "Beginnt über diesem Feld einen neuen Abschnitt", formDefault: "Standardwert für neue Einträge", formHelp: "Hilfetext unter dem Feld", formShowIf: "Nur zeigen, wenn", formAlways: "Immer",
     waitsFor: "Wartet auf", waitsForNone: "Nichts – die Aufgabe kann jederzeit beginnen.", waitsForAdd: "Aufgabe hinzufügen, auf die sie wartet",
     siteSeriesHint: "Dieser Termin wiederholt sich; Änderungen gelten für alle Vorkommen.", deleteSeriesConfirm: "Den Termin „{n}“ mit allen Vorkommen löschen?",
@@ -5431,7 +5433,15 @@ function siteEventWhen(e) {
   return `${new Date(e.start * 1000).toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" })} ${hhmm(e.start)} – ${hhmm(e.end)}`;
 }
 // An event of a site's calendar: editors change it, everyone else reads it.
-function editSiteEvent(siteId, e, canEdit, after) {
+// An occurrence of a series asks first whether to change only it.
+function editSiteEvent(siteId, e, canEdit, after, mode) {
+  if (e && e.occurrenceStart != null && canEdit && !mode) {
+    panel(e.title, `<p style="margin:0 0 6px;color:var(--muted)">${esc(t("occurrenceOrSeries"))}</p>`,
+      `<div style="flex:1"></div><button class="btn" id="seSeries">${esc(t("openSeries"))}</button><button class="btn primary" id="seOcc">${esc(t("openOccurrence"))}</button>`);
+    $("#seSeries").onclick = guard(async () => editSiteEvent(siteId, (await api("GET", "/site/event?id=" + e.id)).event, canEdit, after, "series"));
+    $("#seOcc").onclick = () => editSiteOccurrence(siteId, e, after);
+    return;
+  }
   const site = (sp.sites || []).find((x) => x.id === siteId);
   const now = new Date(); now.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0);
   // An occurrence of a series is edited as the whole series.
@@ -5527,6 +5537,28 @@ async function drawSmime() {
   const ss = $("#smSign"), se = $("#smEnc");
   if (ss) ss.onchange = guard(async () => { await api("POST", "/smime/settings", { signDefault: ss.checked }); await refreshMe(); });
   if (se) se.onchange = guard(async () => { await api("POST", "/smime/settings", { encryptDefault: se.checked }); await refreshMe(); });
+}
+// One occurrence of a site series: other time, title, place or notes, or
+// cancelled; a change can be taken back.
+function editSiteOccurrence(siteId, e, after) {
+  const changed = (e.exceptions || []).length > 0;
+  const dates = e.allDay;
+  panel(e.title, `<p class="dm" style="margin:0 0 10px;font-size:12.5px">${esc(t("siteOccurrenceHint").replace("{d}", fmtDate(e.occurrenceStart).split(",")[0]))}</p>
+    <div class="field"><label>${esc(t("title"))}</label><input id="soTitle" value="${esc(e.title)}"></div>
+    <div class="field"><label>${esc(t("location"))}</label><input id="soLoc" value="${esc(e.location || "")}"></div>
+    <div class="row2"><div class="field"><label>${esc(t("start"))}</label><input id="soStart" type="${dates ? "date" : "datetime-local"}" value="${dates ? toLocalDate(e.start) : toLocalInput(e.start)}"></div>
+      <div class="field"><label>${esc(t("end"))}</label><input id="soEnd" type="${dates ? "date" : "datetime-local"}" value="${dates ? toLocalDate(Math.max(e.start, e.end - 86400)) : toLocalInput(e.end)}"></div></div>
+    <div class="field"><label>${esc(t("description"))}</label><textarea id="soNotes" style="min-height:80px">${esc(e.notes || "")}</textarea></div>`,
+    `<button class="btn danger" id="soCancel">${esc(t("cancelOccurrence"))}</button>${changed ? `<button class="btn" id="soReset">${esc(t("resetOccurrence"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="soSave">${esc(t("save"))}</button>`);
+  const send = (extra) => guard(async () => { await api("POST", "/site/event/occurrence", Object.assign({ id: e.id, occurrence: e.occurrenceStart }, extra)); closePanel(); after && after(); });
+  $("#soSave").onclick = () => {
+    let s, en;
+    if (dates) { s = fromLocalDate($("#soStart").value); en = addDays(Math.max(s, fromLocalDate($("#soEnd").value || $("#soStart").value)), 1); }
+    else { s = fromLocalInput($("#soStart").value); en = fromLocalInput($("#soEnd").value); }
+    send({ title: $("#soTitle").value, location: $("#soLoc").value, notes: $("#soNotes").value, start: s, end: en })();
+  };
+  $("#soCancel").onclick = () => { if (confirm(t("cancelOccurrenceConfirm"))) send({ delete: true })(); };
+  if (changed) $("#soReset").onclick = send({ reset: true });
 }
 // Comments and change history below an item.
 async function itemExtras(L, it, tab, canEdit) {

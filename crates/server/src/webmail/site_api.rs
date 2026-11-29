@@ -493,6 +493,50 @@ pub fn save_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "id": id }))
 }
 
+/// GET /site/event?id= — one event as saved (a series with its rule).
+pub fn get_event(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let e = app.store.site_event(id_param(query, "id")?).map_err(internal)?.ok_or_else(not_found)?;
+    let role = site_role(app, user, e.site_id)?;
+    Ok(json!({ "event": e, "canEdit": role.can_write() }))
+}
+
+/// POST /site/event/occurrence { id, occurrence, delete?, reset?, title?,
+/// location?, notes?, start?, end? } — change, cancel or restore one
+/// occurrence of a series.
+pub fn save_occurrence(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        occurrence: i64,
+        #[serde(default)]
+        delete: bool,
+        #[serde(default)]
+        reset: bool,
+        title: Option<String>,
+        location: Option<String>,
+        notes: Option<String>,
+        start: Option<i64>,
+        end: Option<i64>,
+    }
+    let b: B = parse(body)?;
+    let e = app.store.site_event(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    if !site_role(app, user, e.site_id)?.can_write() {
+        return Err(forbidden("You can only read this site."));
+    }
+    let change = (!b.reset).then(|| crate::model::Exception {
+        original_start: b.occurrence,
+        deleted: b.delete,
+        subject: b.title,
+        location: b.location,
+        body: b.notes,
+        start: b.start,
+        end: b.end,
+        ..Default::default()
+    });
+    app.store.set_site_occurrence(e.id, b.occurrence, change).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "ok": true }))
+}
+
 /// POST /site/event/delete { id }
 pub fn delete_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: Id = parse(body)?;
@@ -547,6 +591,7 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
             all_day: e.all_day,
             tz: app.cfg.time_zone.clone(),
             recurrence: e.recurrence.clone(),
+            exceptions: e.exceptions.clone(),
             ..Default::default()
         })
         .collect();
