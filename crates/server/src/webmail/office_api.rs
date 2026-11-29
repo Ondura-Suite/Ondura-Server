@@ -376,6 +376,49 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "item": id }))
 }
 
+#[derive(Deserialize)]
+struct RevisionsBody {
+    item: i64,
+    doc: i64,
+    rev: i64,
+    accept: bool,
+}
+
+/// `POST /cloud/office/revisions {item, doc, rev, accept}` — accept or
+/// reject all tracked changes of an open Word file: what was edited so far
+/// is written first, the file before keeps as a version, and the answer is
+/// the new session (as `open`), which everyone then reopens.
+pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: RevisionsBody = parse(body)?;
+    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    if format_of(&it.name) != Some("docx") {
+        return Err(bad("Only Word files have tracked changes here."));
+    }
+    let sess = app.store.office_session(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    if sess.doc_id != b.doc {
+        return Ok(json!({ "saved": false, "conflict": true }));
+    }
+    if Who::User(user).may(app, b.item, b.doc) != Some(true) {
+        return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
+    }
+    let saved = write_back(app, Some(user), user.id, b.item, b.doc, b.rev, &HashMap::new(), None)?;
+    if saved["saved"] != json!(true) {
+        return Ok(saved);
+    }
+    let path = file_path(app, it.drive_id, it.id);
+    let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
+    let out = crate::docxfile::resolve_revisions(&data, b.accept).map_err(|e| bad(format!("The file can't be read: {e}")))?;
+    if over_quota(app, user, it.drive_id, data.len() as i64, out.len() as i64) {
+        return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
+    }
+    snapshot_version(app, it.drive_id, it.id, user.id);
+    app.store.set_file_meta(it.id, out.len() as i64, &it.content_type, user.id).map_err(internal)?;
+    std::fs::write(&path, &out).map_err(|e| internal(e.into()))?;
+    file_changed(app, it.id, Some(user));
+    app.store.audit(&user.email, if b.accept { "office.revisions.accept" } else { "office.revisions.reject" }, &format!("{} (#{})", it.name, it.id));
+    open(app, &Who::User(user), &Bytes::from(json!({ "item": it.id }).to_string()))
+}
+
 /// `POST /cloud/office/convert {item}` — an OpenDocument spreadsheet or text
 /// document (ods, odt) copied as an xlsx or docx file beside it, for the
 /// editors (see `odf`); answers the new item. The original stays as it is.

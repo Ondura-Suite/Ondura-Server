@@ -566,6 +566,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txcmt { background: rgba(255, 204, 0, .28); border-bottom: 2px solid rgba(230, 170, 0, .7); }
 .txcmt.on { background: rgba(255, 190, 0, .5); }
 .txp.txlk { background: rgba(255, 196, 0, .12); cursor: not-allowed; }
+.txrevbar { display: flex; gap: 8px; align-items: center; padding: 6px 14px; background: color-mix(in srgb, #f5b83d 18%, var(--bg)); border-bottom: 1px solid var(--border); font-size: 13px; }
+.txrevbar span { flex: 1; } .txrevbar .btn { padding: 3px 10px; font-size: 12.5px; }
 .txmark { position: absolute; top: 0; user-select: none; }
 .txo { display: inline; }
 .txo img { vertical-align: bottom; max-width: 100%; height: auto; }
@@ -1089,6 +1091,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
     shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
@@ -1372,6 +1375,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
     shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
@@ -9012,6 +9016,7 @@ async function openText(it) {
       ${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("aj", "☰", "txJustify")}<span class="shsep"></span>
       ${tb("ul", "•", "fmt_ul")}${tb("ol", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>${tb("link", "🔗", "fmt_link")}${tb("cmt", "💬", "txAddComment")}${tb("pic", "🖼", "psPicture")}<input type="file" id="txFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>${tb("tbl", "▦", "txTable")}${tb("rowa", "⤒", "txRowAbove")}${tb("rowb", "⤓", "txRowBelow")}${tb("cola", "⇤▮", "txColLeft")}${tb("colb", "▮⇥", "txColRight")}${tb("rowd", "⊟", "txRowDelete")}${tb("cold", "⊠", "txColDelete")}</div>` : ""}
     <div class="shconflict hidden" id="txConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="txReload">${esc(t("shReload"))}</button></div>
+    <div class="txrevbar hidden" id="txRev"><span>${esc(t("txRevisions"))}</span>${W ? `<button class="btn" data-rev="1">${esc(t("txAcceptAll"))}</button><button class="btn" data-rev="0">${esc(t("txRejectAll"))}</button>` : ""}</div>
     <div class="txbody"><div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div><aside class="txcomments hidden" id="txComments"></aside></div>
     ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
   const page = $("#txPage"), scroll = $("#txScroll");
@@ -9048,6 +9053,8 @@ async function openText(it) {
     if (p.fg) css.push(`color:#${p.fg}`); if (p.hl) css.push(`background:#${p.hl}`);
     if (p.sz) css.push(`font-size:${(+p.sz / 2)}pt`); if (p.f) css.push(`font-family:'${p.f.replace(/'/g, "")}'`);
     if (has("sup")) css.push("vertical-align:super;font-size:70%"); if (has("sub")) css.push("vertical-align:sub;font-size:70%");
+    // Tracked changes: inserted underlined in green, deleted struck through in red.
+    if (p.rv === "i") css.push("text-decoration:underline;color:#1a7f37"); else if (p.rv === "d") css.push("text-decoration:line-through;color:#c62828");
     if (p.cs) { const cs = T.m.styles.get(p.cs); if (cs) { if ("u" in cs.look && !has("u")) css.push("text-decoration:underline"); if (cs.look.fg && !p.fg) css.push(`color:#${cs.look.fg}`); if ("sup" in cs.look) css.push("vertical-align:super;font-size:70%"); } }
     void look;
     return css.join(";");
@@ -9185,6 +9192,7 @@ async function openText(it) {
     drawCarets();
     updateTools();
     drawComments();
+    $("#txRev").classList.toggle("hidden", !T.m.blocks.some((b) => b.runs.some((r) => r.p.rv)));
   }
   // ---- positions: (paragraph id, character offset)
   const charLen = (n) => n.nodeType === 3 ? n.data.length : n.nodeType !== 1 ? 0 : n.classList.contains("txmark") ? 0 : n.dataset.o != null ? 1 : [...n.childNodes].reduce((s, c) => s + charLen(c), 0);
@@ -9721,6 +9729,13 @@ async function openText(it) {
     docHooks.onText = docHooks.onComments = docHooks.onCursor = null; curDoc = null; docState = null;
   };
   $("#txReload").onclick = () => { leave(); openText(it); };
+  document.querySelectorAll("#txRev [data-rev]").forEach((b) => b.onclick = guard(async () => {
+    const accept = b.dataset.rev === "1";
+    if (!confirm(t(accept ? "txAcceptAsk" : "txRejectAsk"))) return;
+    const r = await api("POST", "/cloud/office/revisions", { item: info.item, doc: info.doc, rev: docState ? docState.rev : 0, accept });
+    if (r.conflict || r.stale) { toast(t("txTryAgain"), true); return; }
+    T.dirty = false; leave(); openText(it); toast(t(accept ? "txAccepted" : "txRejected"));
+  }));
   window.addEventListener("beforeunload", T.onUnload = () => { if (T.dirty) save(true); });
   $("#txBack").onclick = () => { leave(); if (guestOffice()) return guestBack(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
   // ---- the document connection
