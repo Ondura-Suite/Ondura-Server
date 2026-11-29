@@ -1899,3 +1899,29 @@ async fn attendees_propose_new_times() {
     let mine = crate::calendar::find_by_uid(&app, anna.id, "mtg-p").unwrap().unwrap().event().unwrap();
     assert_eq!((mine.start, mine.response), (1_800_007_200, crate::model::Response::NotResponded));
 }
+
+#[tokio::test]
+async fn shared_mailboxes_have_their_own_smime_certificate() {
+    use base64::Engine;
+    let (app, user) = App::test();
+    let shared = app.store.create_user("ec@example.com", "Team", "pw", "shared").unwrap();
+    let p12 = base64::engine::general_purpose::STANDARD.encode(crate::smime::testdata::ec_p12());
+    // Only for one of the mailbox's addresses.
+    assert!(super::smime_api::import_into(&app, &user, &p12, "demo123").is_err());
+    super::smime_api::import_into(&app, &shared, &p12, "demo123").unwrap();
+    app.store.grant(shared.id, user.id, true, true).unwrap();
+    // Sending as the shared address signs with its certificate; encrypting
+    // to it uses that certificate too.
+    mail_api::send(&app, &user, &body(serde_json::json!({ "from": "ec@example.com", "to": "ec@example.com", "subject": "Vertraulich", "text": "Nur fürs Team", "sign": true, "encrypt": true }))).await.unwrap();
+    let inbox = app.store.folder_by_role(shared.id, "inbox").unwrap().unwrap();
+    let id = app.store.items(inbox.id, 0, 10).unwrap()[0].id;
+    // Full access to the shared mailbox opens it with the mailbox's key.
+    let m = mail_api::message(&app, &shared, &id.to_string(), true).unwrap();
+    assert_eq!(m["smime"]["encrypted"], true);
+    assert!(m["smime"]["problem"].is_null(), "{}", m["smime"]);
+    assert!(m["text"].as_str().unwrap().contains("Nur fürs Team"));
+    assert_eq!(m["smime"]["valid"], true);
+    // Without the keys it stays closed.
+    let closed = mail_api::message(&app, &shared, &id.to_string(), false).unwrap();
+    assert!(!closed["text"].as_str().unwrap_or_default().contains("Nur fürs Team"));
+}

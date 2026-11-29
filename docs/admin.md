@@ -388,6 +388,8 @@ Actions: put a text in front of the subject (once), append a notice (disclaimer)
 
 Below, *Revocation lists* shows the certificate revocation lists the server has fetched for signed mail: issuer, address, number of entries, when it was fetched (with a note when the last fetch failed) and when the next list is due. The server fetches them by itself; see [webmail.md](webmail.md). Endpoint: `GET /admin/api/smime-crls`.
 
+A shared mailbox's own S/MIME certificate is imported on its *Signature* tab (PKCS#12 with its password, or PEM; it must be for one of the mailbox's addresses). See [webmail.md](webmail.md) for how it is used. Endpoints: `POST /admin/api/mailboxes/<id>/smime` (`{ "data": <base64>, "password" }`), `DELETE /admin/api/mailboxes/<id>/smime/<certificate id>`; recorded as `mailbox.smime.import` / `mailbox.smime.delete`.
+
 ### Audit log
 
 The *Audit log* page records who did what and when:

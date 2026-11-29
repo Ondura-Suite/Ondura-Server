@@ -27,7 +27,7 @@ pub(crate) mod mail_api;
 mod pim_api;
 mod plan_api;
 mod site_api;
-mod smime_api;
+pub(crate) mod smime_api;
 mod notebook_api;
 mod settings_api;
 #[cfg(test)]
@@ -202,14 +202,16 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         Err(e) => return security_headers(json_response(Err(e))),
     };
     // Attachment downloads return binary, handled before the JSON router.
-    // S/MIME keys are only used in one's own mailbox, never by delegates.
+    // S/MIME keys are used in one's own mailbox and, by those with full
+    // access, in a shared mailbox (its own keys); never in another person's.
+    let use_keys = !delegated || user.kind == "shared";
     if method == Method::GET
         && let Some(rest) = api.strip_prefix("/message/")
     {
         if let Some((id, idx)) = rest.split_once("/attachment/") {
-            return security_headers(mail_api::attachment(&app, &user, id, idx, !delegated));
+            return security_headers(mail_api::attachment(&app, &user, id, idx, use_keys));
         }
-        return security_headers(json_response(mail_api::message(&app, &user, rest, !delegated)));
+        return security_headers(json_response(mail_api::message(&app, &user, rest, use_keys)));
     }
     if method == Method::GET
         && let Some(id) = api.strip_prefix("/smime/cert/")
@@ -649,6 +651,27 @@ fn activity_read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// Identity plus the folder tree with unread counts.
 /// Mailboxes the account may open besides its own, with unread counts.
+/// Addresses that can sign: the account's own certificates, and those of
+/// shared mailboxes it may send as.
+fn smime_addresses(app: &Shared, user: &User) -> Vec<String> {
+    let now = crate::store::now();
+    let of = |id: i64| -> Vec<String> {
+        app.store.smime_certs_own(id).unwrap_or_default().iter().filter(|c| c.not_after > now).flat_map(|c| c.email.split(',').map(str::to_string).collect::<Vec<_>>()).collect()
+    };
+    let mut out = of(user.id);
+    for addr in app.store.send_as_addresses(user.id).unwrap_or_default() {
+        if let Ok(Some((owner, _))) = app.store.resolve_address(&addr)
+            && owner != user.id
+            && app.store.user(owner).ok().flatten().is_some_and(|o| o.kind == "shared")
+        {
+            out.extend(of(owner).into_iter().filter(|a| a.eq_ignore_ascii_case(&addr)));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 fn delegated_list(app: &Shared, user: &User) -> Vec<Value> {
     let mut out: Vec<Value> = app
         .store
@@ -713,7 +736,7 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "signatureNewOnly": settings.signature_new_only,
         // S/MIME addresses with a usable certificate, and the defaults.
         "smime": {
-            "addresses": app.store.smime_certs_own(user.id).unwrap_or_default().iter().filter(|c| c.not_after > crate::store::now()).flat_map(|c| c.email.split(',').map(str::to_string).collect::<Vec<_>>()).collect::<Vec<_>>(),
+            "addresses": smime_addresses(app, user),
             "sign": settings.smime_sign,
             "encrypt": settings.smime_encrypt,
         },

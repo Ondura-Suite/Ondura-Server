@@ -193,7 +193,13 @@ included); each can be downloaded as a `.cer` file to hand to others.
   arithmetic is our own (constant-time ladder, peer points checked to lie on
   the curve), tested against `ring` and OpenSSL. One message can go to RSA
   and EC recipients together.
-- Not supported yet: certificates of shared mailboxes.
+- **Shared mailboxes** have their own certificate, imported by an
+  administrator (Admin Center → the mailbox → *Signature*, section S/MIME).
+  People with full access read the mailbox's encrypted mail with it in the
+  web app; people who send as the mailbox (from it, or as its address from
+  their own mailbox) sign with it, and its certificate is added when they
+  encrypt, so the shared Sent Items stay readable. Personal keys are still
+  never used in another person's mailbox.
 
 Endpoints: `GET /mail/api/smime`, `POST /mail/api/smime/import` (`{ "data":
 <base64 of the file>, "password" }`), `POST /mail/api/smime/delete`, `POST
