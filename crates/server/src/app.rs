@@ -24,6 +24,9 @@ pub struct SettingsOverrides {
     /// How many days audit entries are kept; `0` keeps them forever.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit_retention_days: Option<u32>,
+    /// How long mail is kept (see [`crate::retention`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retention: Option<crate::retention::Retention>,
 }
 
 /// Key under which the overrides are stored in `meta`.
@@ -77,6 +80,11 @@ impl App {
         self.overrides().audit_retention_days.unwrap_or(365)
     }
 
+    /// The mail retention policy (off unless set).
+    pub fn retention(&self) -> crate::retention::Retention {
+        self.overrides().retention.unwrap_or_default()
+    }
+
     /// Load persisted overrides from the store into memory (called at startup).
     pub fn load_settings(&self) {
         if let Ok(Some(raw)) = self.store.get_meta(SETTINGS_KEY)
@@ -103,6 +111,9 @@ impl App {
             if patch.audit_retention_days.is_some() {
                 g.audit_retention_days = patch.audit_retention_days;
             }
+            if patch.retention.is_some() {
+                g.retention = patch.retention;
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -118,6 +129,7 @@ impl App {
                 "activesyncRequirePassword": self.activesync_require_password(),
                 "collabEnabled": self.collab_enabled(),
                 "auditRetentionDays": self.audit_retention_days(),
+                "retention": self.retention(),
             },
             "readonly": {
                 "hostname": self.cfg.hostname,
