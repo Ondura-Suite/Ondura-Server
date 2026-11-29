@@ -149,6 +149,164 @@ pub fn count(text: &str, kinds: &[String]) -> usize {
         .sum()
 }
 
+// ------------------------------------------------------------ attachments
+
+/// Attachments larger than this are not searched.
+const MAX_ATTACHMENT: usize = 25 * 1024 * 1024;
+/// Text taken from all attachments of a message.
+const MAX_TEXT: usize = 8 * 1024 * 1024;
+
+/// The text of an XML part: text in runs (`t`, `r`, `span`, …) joins up,
+/// other elements are separated by a space.
+fn xml_text(xml: &str) -> String {
+    use quick_xml::events::Event;
+    let mut r = quick_xml::Reader::from_str(xml);
+    let mut out = String::new();
+    loop {
+        match r.read_event() {
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Text(t)) => out.push_str(&t.into_inner()),
+            Ok(Event::CData(t)) => out.push_str(&t.into_inner()),
+            Ok(Event::GeneralRef(g)) => match g.resolve_char_ref().ok().flatten() {
+                Some(c) => out.push(c),
+                None => out.push_str(match g.as_ref() {
+                    "amp" => "&",
+                    "lt" => "<",
+                    "gt" => ">",
+                    "quot" => "\"",
+                    "apos" => "'",
+                    _ => "",
+                }),
+            },
+            Ok(Event::End(e)) => {
+                let n = e.local_name();
+                let local: &str = n.as_ref();
+                if !matches!(local, "t" | "r" | "span" | "s") {
+                    out.push(' ');
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let n = e.local_name();
+                let local: &str = n.as_ref();
+                if matches!(local, "tab" | "br" | "line-break") {
+                    out.push(' ');
+                }
+            }
+            _ => {}
+        }
+        if out.len() > MAX_TEXT {
+            break;
+        }
+    }
+    out
+}
+
+/// Text of an Office or OpenDocument file (all pages, sheets and slides).
+fn office_text(data: &[u8]) -> Option<String> {
+    let zip = crate::zipread::Archive::open(data).ok()?;
+    let names: Vec<String> = zip
+        .names()
+        .filter(|n| {
+            matches!(*n, "word/document.xml" | "xl/sharedStrings.xml" | "content.xml")
+                || n.starts_with("word/header") && n.ends_with(".xml")
+                || n.starts_with("word/footer") && n.ends_with(".xml")
+                || n.starts_with("xl/worksheets/") && n.ends_with(".xml")
+                || n.starts_with("ppt/slides/slide") && n.ends_with(".xml")
+        })
+        .map(str::to_string)
+        .take(500)
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for n in names {
+        if let Ok(Some(xml)) = zip.text(&n) {
+            out.push_str(&xml_text(&xml));
+            out.push('\n');
+        }
+        if out.len() > MAX_TEXT {
+            break;
+        }
+    }
+    Some(out)
+}
+
+/// Text of a PDF with `pdftotext` (poppler-utils), at most 20 seconds.
+fn pdf_text(data: &[u8]) -> Option<String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("pdftotext").args(["-q", "-enc", "UTF-8", "-", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let input = data.to_vec();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut stdout, MAX_TEXT as u64), &mut buf);
+        buf
+    });
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < std::time::Duration::from_secs(20) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+    let _ = writer.join();
+    let out = reader.join().ok()?;
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
+/// The text of one attachment, when its kind can be read.
+pub fn attachment_text(name: &str, content_type: &str, data: &[u8]) -> Option<String> {
+    if data.len() > MAX_ATTACHMENT {
+        return None;
+    }
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let ct = content_type.to_ascii_lowercase();
+    if ct == "application/pdf" || ext == "pdf" {
+        return pdf_text(data);
+    }
+    if matches!(ext.as_str(), "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "docm" | "xlsm") {
+        return office_text(data);
+    }
+    if ext == "rtf" {
+        return Some(crate::officeprev::rtf_paragraphs(data).into_iter().map(|(t, _)| t).collect::<Vec<_>>().join("\n"));
+    }
+    if ct.starts_with("text/html") || ext == "html" || ext == "htm" {
+        return Some(crate::mime::html_to_text(&String::from_utf8_lossy(data)));
+    }
+    if ct.starts_with("text/") || matches!(ext.as_str(), "txt" | "csv" | "tsv" | "md" | "log" | "json" | "xml" | "vcf" | "ics") {
+        return Some(String::from_utf8_lossy(data).into_owned());
+    }
+    None
+}
+
+/// The text of all readable attachments of a message.
+pub fn attachments_text(raw: &[u8]) -> String {
+    let mut out = String::new();
+    for a in crate::mime::attachments(raw).iter().filter(|a| !a.inline).take(50) {
+        if let Some((info, data)) = crate::mime::attachment_data(raw, a.index)
+            && let Some(t) = attachment_text(&info.name, &info.content_type, &data)
+        {
+            out.push_str(&t);
+            out.push('\n');
+        }
+        if out.len() > MAX_TEXT {
+            break;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +331,29 @@ mod tests {
         assert!(cards("4111 1111-1111 1111").is_empty());
         assert!(cards("ID4111111111111111").is_empty());
         assert_eq!(count("4111111111111111 DE89370400440532013000", &["iban".into(), "card".into()]), 2);
+    }
+
+    #[test]
+    fn reads_attachments() {
+        // A small Word file made in memory: the number is split over runs.
+        let doc = "<w:document xmlns:w=\"w\"><w:body><w:p><w:r><w:t>Karte 4111 </w:t></w:r><w:r><w:t>1111 1111 1111</w:t></w:r></w:p><w:p><w:r><w:t>IBAN DE89 3704 0044 0532 0130 00</w:t></w:r></w:p></w:body></w:document>";
+        let zip = crate::zipread::tests_support::stored_zip(&[("word/document.xml", doc.as_bytes())]);
+        let t = attachment_text("Bestellung.docx", "application/octet-stream", &zip).unwrap();
+        assert_eq!((cards(&t).len(), ibans(&t).len()), (1, 1), "{t}");
+        // Cells of a sheet stay apart.
+        let sheet = "<worksheet><sheetData><row><c><v>4111111111111111</v></c><c><v>42</v></c></row></sheetData></worksheet>";
+        let zip = crate::zipread::tests_support::stored_zip(&[("xl/worksheets/sheet1.xml", sheet.as_bytes())]);
+        assert_eq!(cards(&attachment_text("Liste.xlsx", "", &zip).unwrap()).len(), 1);
+        assert_eq!(attachment_text("a.csv", "text/csv", b"Name;Karte\nMax;5555 5555 5555 4444").map(|t| cards(&t).len()), Some(1));
+        assert!(attachment_text("bild.png", "image/png", b"\x89PNG").is_none());
+        // A PDF, when pdftotext is there.
+        use base64::Engine;
+        let pdf = base64::engine::general_purpose::STANDARD.decode("JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTAwXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA1NSA+PgpzdHJlYW0KQlQgL0YxIDEyIFRmIDEwIDUwIFRkIChLYXJ0ZSA0MTExIDExMTEgMTExMSAxMTExKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDM0NiAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjQxNgolJUVPRgo=").unwrap();
+        if std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
+            assert_eq!(attachment_text("k.pdf", "application/pdf", &pdf).map(|t| cards(&t).len()), Some(1));
+        }
+        // A message with a text attachment.
+        let raw = b"From: a@x.de\r\nSubject: Liste\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nAnbei.\r\n--b\r\nContent-Type: text/csv; name=k.csv\r\nContent-Disposition: attachment; filename=k.csv\r\n\r\nMax;4111111111111111\r\n--b--\r\n";
+        assert_eq!(cards(&attachments_text(raw)).len(), 1);
     }
 }

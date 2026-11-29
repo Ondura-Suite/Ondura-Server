@@ -48,6 +48,9 @@ pub struct Conditions {
     pub sensitive: Vec<String>,
     /// How many such items it takes (0 counts as 1).
     pub sensitive_min: u32,
+    /// Text words and sensitive data also count in attachments (text,
+    /// PDF, Office and OpenDocument files).
+    pub in_attachments: bool,
     /// Exceptions: the rule doesn't apply when the sender, a recipient or
     /// the subject matches one of these.
     pub except_senders: Vec<String>,
@@ -357,8 +360,10 @@ impl Store {
         let subject_lc = meta.subject.to_lowercase();
         let outside = |a: &str| !self.is_local_domain(a.rsplit_once('@').map(|(_, d)| d).unwrap_or_default());
         let mut attachment: Option<bool> = None;
-        // Subject and body text, made once when a rule needs it.
+        // Subject and body text (and the attachments' text), made once when
+        // a rule needs it.
         let mut text: Option<String> = None;
+        let mut with_files: Option<String> = None;
         let mut body_text = || -> String {
             text.get_or_insert_with(|| {
                 let (plain, html) = mime::bodies(raw);
@@ -394,13 +399,20 @@ impl Store {
             if !c.header_name.is_empty() && !header_values(raw, &c.header_name).iter().any(|v| v.to_lowercase().contains(c.header_contains.as_str())) {
                 continue;
             }
+            let mut searched = |files: bool| -> String {
+                let base = body_text();
+                if !files {
+                    return base;
+                }
+                with_files.get_or_insert_with(|| format!("{base}\n{}", crate::dlp::attachments_text(raw))).clone()
+            };
             if !c.body_words.is_empty() {
-                let t = body_text().to_lowercase();
+                let t = searched(c.in_attachments).to_lowercase();
                 if !c.body_words.iter().any(|w| t.contains(w.as_str())) {
                     continue;
                 }
             }
-            if !c.sensitive.is_empty() && crate::dlp::count(&body_text(), &c.sensitive) < c.sensitive_min.max(1) as usize {
+            if !c.sensitive.is_empty() && crate::dlp::count(&searched(c.in_attachments), &c.sensitive) < c.sensitive_min.max(1) as usize {
                 continue;
             }
             if (!c.except_senders.is_empty() && matches_entry(sender, &c.except_senders))
@@ -586,6 +598,14 @@ mod content_tests {
             let raw = format!("From: n@news.example\r\nTo: chef@{local}\r\nList-Id: <weekly.{list}>\r\nSubject: Neu\r\n\r\n{body}\r\n");
             s.apply_transport_rules(Direction::Incoming, "n@news.example", &[format!("chef@{local}")], raw.as_bytes()).unwrap().junk
         };
+        // Card numbers in an attachment count only when the rule looks there.
+        let with_file = format!("From: a@{local}\r\nTo: x@partner.org\r\nSubject: Liste\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nAnbei.\r\n--b\r\nContent-Type: text/csv; name=k.csv\r\nContent-Disposition: attachment; filename=k.csv\r\n\r\nMax;4111111111111111\r\n--b--\r\n");
+        let run = || s.apply_transport_rules(Direction::Outgoing, &format!("a@{local}"), &["x@partner.org".into()], with_file.as_bytes()).unwrap();
+        assert!(run().reject.is_none());
+        let rules = s.transport_rules().unwrap();
+        let card = rules.iter().find(|r| r.name == "Keine Kartendaten").unwrap();
+        s.save_transport_rule(Some(card.id), &card.name, true, false, &Conditions { in_attachments: true, ..card.conditions.clone() }, &card.actions).unwrap();
+        assert!(run().reject.is_some());
         assert!(incoming("news.example", "Hier abmelden"));
         assert!(!incoming("other.org", "Hier abmelden"));
         assert!(!incoming("news.example", "Nur Text"));
