@@ -673,6 +673,12 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 #shCharts { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
 .shchartbox { position: absolute; box-shadow: 0 1px 4px rgba(0,0,0,.18); pointer-events: none; }
 .shchartbox svg.shchart { display: block; width: 100%; height: 100%; }
+.shchartbox.own { pointer-events: auto; cursor: move; }
+.shchartbox.own.on { outline: 2px solid var(--tint); }
+.shctools { position: absolute; top: 4px; right: 4px; display: none; gap: 4px; }
+.shchartbox.own:hover .shctools, .shchartbox.own.on .shctools { display: flex; }
+.shctools select, .shctools button { font-size: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 6px; padding: 2px 6px; cursor: pointer; }
+.shcsize { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--tint) 50%); }
 .shfbtn { position: absolute; right: 1px; top: 1px; width: 15px; height: 15px; font-size: 10px; line-height: 14px; text-align: center; border: 1px solid #b6bcc6; border-radius: 3px; background: #fff; color: #333; cursor: pointer; font-weight: 400; font-style: normal; }
 .shfbtn.on { background: #dfe7fb; border-color: var(--tint); color: var(--tint); }
 .shfmenu { position: fixed; z-index: 500; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.2); padding: 8px; min-width: 200px; font-size: 13px; }
@@ -1081,6 +1087,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
     odfAsk: "This is an OpenDocument file. The browser edits Excel and Word files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
@@ -1362,6 +1369,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
     odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel- und Word-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
@@ -7338,7 +7346,7 @@ function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); retur
 // The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
 function shParse(text) {
   const book = { sheets: [], shifts: [] }, byId = {};
-  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null });
+  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [] });
   const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push(blank(id, "Sheet" + (book.sheets.length + 1))), book.sheets[book.sheets.length - 1]));
   for (const line of text.split("\n")) {
     const f = line.split("\t");
@@ -7350,6 +7358,11 @@ function shParse(text) {
       for (const part of shUnesc(f[3] || "").split("\u001e")) { const i = part.indexOf("="); if (i > 0) fl.show[fl.c1 + (+part.slice(0, i) || 0)] = new Set(part.slice(i + 1).split("\u001f")); }
       for (const r of (f[4] || "").split(",")) if (+r > 0) fl.rows.add(+r - 1);
       sheet(f[1]).filter = fl;
+    }
+    else if (f[0] === "G" && f.length >= 4) {
+      // A chart made in the editor (see the server's sheetchart.rs).
+      let spec = null; try { spec = JSON.parse(shUnesc(f.slice(3).join("\t"))); } catch (e) {}
+      if (spec && typeof spec === "object") { const s = sheet(f[1]); s.charts = s.charts.filter((c) => c.id !== f[2]); s.charts.push({ id: f[2], spec, line }); }
     }
     else if (f[0] === "X" && f.length >= 5) book.shifts.push({ sheet: f[1], rows: f[2] === "row", at: +f[3] || 0, n: +f[4] || 0 });
     else if (f[0] === "C" && f.length >= 4) {
@@ -7377,7 +7390,7 @@ const shCellLine = (sid, r, c, raw, style) => `C\t${sid}\t${shRef(r, c)}\t${shEs
 // Change lines of the text: `keyed` maps a line key ("C\tsid\tA1", "S\tsid",
 // "W\tsid\tA") to its new line (or "" to drop it); new keys are appended.
 function shEditText(text, keyed) {
-  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" || f[0] === "A" ? f[0] + "\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H") ? f.slice(0, 3).join("\t") : null; };
+  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" || f[0] === "A" ? f[0] + "\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H" || f[0] === "G") ? f.slice(0, 3).join("\t") : null; };
   const lines = text ? text.split("\n") : [];
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
   const seen = new Set(), out = [];
@@ -7869,6 +7882,7 @@ function shFormat(v, nf) {
 
 // ---- the editor
 const SH_ROW_H = 24, SH_HEAD_W = 46, SH_COL_W = 100;
+const SH_CHART_KINDS = [["col", "shChartCol"], ["bar", "shChartBar"], ["line", "shChartLine"], ["area", "shChartArea"], ["pie", "shChartPie"]];
 const SH_FORMATS = [["", "shGeneral"], ["0", "shNumber0"], ["#,##0.00", "shNumber"], ["#,##0.00 €", "shCurrency"], ["0%", "shPercent"], ["0.00%", "shPercent2"], ["dd.mm.yyyy", "shDate"], ["hh:mm", "shTime"], ["dd.mm.yyyy hh:mm", "shDateTime"], ["@", "shText"]];
 
 async function openSheet(it) {
@@ -7889,7 +7903,7 @@ async function openSheet(it) {
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}${tb("merge", "⊞", "shMerge")}<span class="shsep"></span>
       <select id="shNf" title="${esc(t("shNumberFormat"))}">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}</select>${tb("dec-", ".0←", "shLessDecimals")}${tb("dec+", ".00→", "shMoreDecimals")}<span class="shsep"></span>
-      ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}${tb("filter", "⏷", "shFilter")}</div>` : ""}
+      ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}${tb("filter", "⏷", "shFilter")}${tb("chart", "📊", "shChart")}</div>` : ""}
     <div class="shbar"><input id="shName" class="shname" spellcheck="false"><span class="shfx">fx</span><input id="shFormula" spellcheck="false" ${W ? "" : "readonly"}></div>
     <div class="shconflict hidden" id="shConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="shReload">${esc(t("shReload"))}</button></div>
     <div class="shgrid" id="shGrid" tabindex="0"><div class="shsizer" id="shSizer"></div><div class="shcorner"></div><div class="shcolhead" id="shColHead"></div><div class="shrowhead" id="shRowHead"></div><div class="shcells" id="shCells"></div><div id="shCharts"></div><div class="shsel" id="shSel"></div><div id="shRemote"></div><textarea class="shedit hidden" id="shEdit" spellcheck="false"></textarea></div>
@@ -7959,7 +7973,7 @@ async function openSheet(it) {
   const sheetById = (id) => S.book.sheets.find((x) => x.id === id);
   function refCells(ref) {
     const s = sheetById(ref.sheet); if (!s) return [];
-    const a = mapArea(ref.sheet, [ref.r1, ref.c1, ref.r2, ref.c2]); if (!a) return [];
+    const a = ref.cur ? [ref.r1, ref.c1, ref.r2, ref.c2] : mapArea(ref.sheet, [ref.r1, ref.c1, ref.r2, ref.c2]); if (!a) return [];
     const out = []; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) out.push([s, r, c]);
     return out;
   }
@@ -8135,16 +8149,88 @@ async function openSheet(it) {
     out.push("</svg>");
     return out.join("");
   }
+  // ---- charts made here (G lines)
+  function setChart(id, spec) {
+    if (!W) return;
+    const sid = sheet().id;
+    submit(shEditText(S.text, new Map([[`G\t${sid}\t${id}`, spec ? `G\t${sid}\t${id}\t${shEsc(JSON.stringify(spec))}` : ""]])));
+  }
+  function newChart(kind) {
+    const s = sheet(); let { r1, c1, r2, c2 } = norm(S.sel);
+    if (r1 === r2 && c1 === c2) {
+      // The block of filled cells around the selection.
+      while (c1 > 0 && cell(r1, c1 - 1)) c1--; while (cell(r1, c2 + 1)) c2++;
+      while (r1 > 0 && cell(r1 - 1, c1)) r1--; r2 = lastRow(c1, c2);
+    }
+    if (r2 <= r1 && c2 <= c1) { toast(t("shChartSelect"), true); return; }
+    const isText = (r, c) => { const v = valueAt(s, r, c); return typeof v === "string" && v !== ""; };
+    const head = c2 > c1 ? [...Array(c2 - c1)].some((_, i) => isText(r1, c1 + 1 + i)) : isText(r1, c1);
+    const catCol = c2 > c1 && [...Array(r2 - r1 + (head ? 0 : 1))].map((_, i) => r1 + (head ? 1 : 0) + i).some((r) => isText(r, c1));
+    const d1 = head ? r1 + 1 : r1, v1 = catCol ? c1 + 1 : c1;
+    const ref = (ra, ca, rb, cb) => ({ sheet: s.id, r1: ra, c1: ca, r2: rb, c2: cb });
+    const series = [];
+    for (let c = v1; c <= c2; c++) series.push({ ...(head ? { nameRef: ref(r1, c, r1, c) } : { name: shColName(c) }), ...(catCol ? { cat: ref(d1, c1, r2, c1) } : {}), val: ref(d1, c, r2, c) });
+    if (!series.length || d1 > r2) { toast(t("shChartSelect"), true); return; }
+    const title = series.length === 1 && head ? display(s, r1, v1) : "";
+    const id = "k" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    S.chartSel = id;
+    setChart(id, { kind, title, from: [r1, c2 + 2, 0, 0], w: 480, h: 288, series: kind === "pie" ? series.slice(0, 1) : series });
+  }
+  function chartMenu(btn) {
+    document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
+    const r = btn.getBoundingClientRect(), m = document.createElement("div"); m.className = "shfmenu";
+    m.style.left = r.left + "px"; m.style.top = r.bottom + 4 + "px";
+    m.innerHTML = SH_CHART_KINDS.map(([k, label]) => `<button class="row" data-nk="${k}" style="display:block;width:100%;text-align:left;border:0;background:none;padding:6px 10px;cursor:pointer">${esc(t(label))}</button>`).join("");
+    document.body.appendChild(m);
+    m.querySelectorAll("[data-nk]").forEach((b) => b.onclick = () => { m.remove(); newChart(b.dataset.nk); });
+    setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
+  }
+  const chartById = (id) => (sheet().charts || []).find((c) => c.id === id);
+  $("#shCharts").addEventListener("change", (e) => { const id = e.target.dataset.ck; const c = id && chartById(id); if (c) setChart(id, { ...c.spec, kind: e.target.value, series: e.target.value === "pie" ? c.spec.series.slice(0, 1) : c.spec.series }); });
+  $("#shCharts").addEventListener("click", (e) => {
+    const tb = e.target.closest("[data-ct]"), xb = e.target.closest("[data-cx]");
+    if (tb) { const c = chartById(tb.dataset.ct); if (!c) return; const v = prompt(t("shChartTitle"), c.spec.title || ""); if (v !== null) setChart(c.id, { ...c.spec, title: v.trim() }); return; }
+    if (xb) { if (S.chartSel === xb.dataset.cx) S.chartSel = null; setChart(xb.dataset.cx, null); }
+  });
+  $("#shCharts").addEventListener("mousedown", (e) => { if (e.target.closest(".shchartbox.own")) e.stopPropagation(); });
+  $("#shCharts").addEventListener("dblclick", (e) => e.stopPropagation());
+  // Dragging a chart moves it; its corner resizes it.
+  $("#shCharts").addEventListener("pointerdown", (e) => {
+    const boxEl = e.target.closest(".shchartbox.own"); if (!boxEl || e.target.closest("select,button")) return;
+    const id = boxEl.dataset.chart, c = chartById(id); if (!c) return;
+    S.chartSel = id; $("#shCharts").querySelectorAll(".shchartbox.own").forEach((x) => x.classList.toggle("on", x === boxEl));
+    if (!W) return;
+    e.preventDefault(); e.stopPropagation();
+    const sizing = !!e.target.closest("[data-cz]"), x0 = e.clientX, y0 = e.clientY, l0 = boxEl.offsetLeft, t0 = boxEl.offsetTop, w0 = boxEl.offsetWidth, h0 = boxEl.offsetHeight;
+    const move = (ev) => { const dx = ev.clientX - x0, dy = ev.clientY - y0; if (sizing) { boxEl.style.width = Math.max(120, w0 + dx) + "px"; boxEl.style.height = Math.max(90, h0 + dy) + "px"; } else { boxEl.style.left = Math.max(SH_HEAD_W, l0 + dx) + "px"; boxEl.style.top = Math.max(SH_ROW_H, t0 + dy) + "px"; } };
+    const up = (ev) => {
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
+      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 3) return;
+      if (sizing) { setChart(id, { ...c.spec, w: boxEl.offsetWidth, h: boxEl.offsetHeight }); return; }
+      const col = colAt(boxEl.offsetLeft), row = rowIndex(boxEl.offsetTop - SH_ROW_H);
+      setChart(id, { ...c.spec, from: [row, col, Math.max(0, boxEl.offsetTop - rowY(row)), Math.max(0, boxEl.offsetLeft - colX(col))] });
+    };
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
+  });
   function drawCharts() {
     const box = $("#shCharts"); if (!box) return;
-    const x = extrasOf(); if (!x || !x.charts || !x.charts.length) { box.innerHTML = ""; return; }
-    const sid = sheet().id;
-    box.innerHTML = x.charts.map((ch) => {
-      const [r1, c1] = mapPos(sid, ch.from[0], ch.from[1], false), [r2, c2] = mapPos(sid, ch.to[0], ch.to[1], true);
+    const x = extrasOf(), sid = sheet().id;
+    const fileCharts = (x && x.charts) || [];
+    const html = fileCharts.map((ch) => {
+      const [r1, c1] = mapPos(sid, ch.from[0], ch.from[1], false), [r2, c2] = ch.to ? mapPos(sid, ch.to[0], ch.to[1], true) : [r1, c1];
       const l = colX(c1) + ch.from[3], tp = rowY(r1) + ch.from[2];
-      const w = Math.max(60, colX(c2) + ch.to[3] - l), h = Math.max(40, rowY(r2) + ch.to[2] - tp);
+      const w = ch.to ? Math.max(60, colX(c2) + ch.to[3] - l) : Math.max(60, ch.w || 480), h = ch.to ? Math.max(40, rowY(r2) + ch.to[2] - tp) : Math.max(40, ch.h || 288);
       return `<div class="shchartbox" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${chartSvg(ch, w, h)}</div>`;
-    }).join("");
+    });
+    // Charts made here: moved, resized, changed and deleted by editors.
+    for (const nc of sheet().charts || []) {
+      const sp = nc.spec, f = sp.from || [0, 0, 0, 0];
+      const ch = { ...sp, series: (sp.series || []).map((se) => ({ ...se, val: se.val && { ...se.val, cur: true }, cat: se.cat && { ...se.cat, cur: true }, nameRef: se.nameRef && { ...se.nameRef, cur: true } })) };
+      const l = colX(f[1]) + (f[3] || 0), tp = rowY(f[0]) + (f[2] || 0), w = Math.max(60, sp.w || 480), h = Math.max(40, sp.h || 288);
+      const tools = W ? `<div class="shctools"><select data-ck="${esc(nc.id)}">${SH_CHART_KINDS.map(([k, label]) => `<option value="${k}"${(sp.kind || "col") === k ? " selected" : ""}>${esc(t(label))}</option>`).join("")}</select><button data-ct="${esc(nc.id)}" title="${esc(t("shChartTitle"))}">T</button><button data-cx="${esc(nc.id)}" title="${esc(t("delete"))}">✕</button></div><div class="shcsize" data-cz="${esc(nc.id)}"></div>` : "";
+      html.push(`<div class="shchartbox own${S.chartSel === nc.id ? " on" : ""}" data-chart="${esc(nc.id)}" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${chartSvg(ch, w, h)}${tools}</div>`);
+    }
+    box.innerHTML = html.join("");
   }
   // ---- drawing
   function draw() {
@@ -8397,7 +8483,7 @@ async function openSheet(it) {
   }
   function deleteSheet(sid) {
     if (S.book.sheets.length < 2 || !confirm(t("shConfirmDeleteSheet"))) return;
-    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "H", "M", "X"].includes(f[0])); });
+    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "H", "M", "X", "A", "G"].includes(f[0])); });
     if (S.sid === sid) S.sid = S.book.sheets.find((s) => s.id !== sid).id;
     S.undo = []; S.redo = [];
     submit(lines.join("\n"));
@@ -8437,6 +8523,15 @@ async function openSheet(it) {
         const c = shColIndex(f[2]); const q = mapPos(0, c); if (q) out.push([f[0], f[1], shColName(q.c), ...f.slice(3)].join("\t"));
       } else if (f[0] === "H" && f[1] === s.id && axis === "row") {
         const q = mapPos((+f[2] || 1) - 1, 0); if (q) out.push([f[0], f[1], q.r + 1, ...f.slice(3)].join("\t"));
+      } else if (f[0] === "G") {
+        // A chart: its place (on this sheet) and the data it shows (from this sheet) move along.
+        const c = shParse(l).sheets[0].charts[0]; if (!c) continue;
+        const sp = { ...c.spec };
+        if (f[1] === s.id && Array.isArray(sp.from)) { const q = mapPos(sp.from[0], sp.from[1]) || (axis === "row" ? { r: at, c: sp.from[1] } : { r: sp.from[0], c: at }); sp.from = [q.r, q.c, sp.from[2] || 0, sp.from[3] || 0]; }
+        const mref = (r) => { if (!r || r.sheet !== s.id) return r; const m = mapArea(r.r1, r.c1, r.r2, r.c2); return m ? { sheet: r.sheet, r1: m[0], c1: m[1], r2: m[2], c2: m[3] } : null; };
+        sp.series = (sp.series || []).map((se) => ({ ...se, val: mref(se.val), cat: mref(se.cat), nameRef: mref(se.nameRef) })).filter((se) => se.val);
+        for (const se of sp.series) { if (!se.cat) delete se.cat; if (!se.nameRef) delete se.nameRef; }
+        if (sp.series.length) out.push(`G\t${f[1]}\t${f[2]}\t${shEsc(JSON.stringify(sp))}`);
       } else if (f[0] === "A" && f[1] === s.id) {
         // The filter's area and hidden rows move; shown values stay with their columns.
         const fl = shParse(l).sheets[0].filter; if (!fl) continue;
@@ -8728,6 +8823,7 @@ async function openSheet(it) {
     else if (k === "merge") toggleMerge();
     else if (k === "sortA" || k === "sortZ") sortSel(k === "sortZ");
     else if (k === "filter") toggleFilter();
+    else if (k === "chart") chartMenu(b);
     else if (k === "freeze") { const s = sheet(); const fz = s.frozen ? 0 : Math.max(1, Math.min(S.sel.r, 20)) ; submit(shEditText(S.text, new Map([["S\t" + s.id, `S\t${s.id}\t${shEsc(s.name)}${fz ? "\t" + fz : ""}`]]))); }
     grid.focus();
   });

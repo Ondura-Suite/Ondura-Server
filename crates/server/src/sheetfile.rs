@@ -13,6 +13,7 @@
 //! M <tab> sheet id <tab> A1:B2                       (merged cells)
 //! X <tab> sheet id <tab> row|col <tab> at <tab> count <tab> tag
 //! A <tab> sheet id <tab> A1:D9 <tab> shown values <tab> hidden rows   (filter)
+//! G <tab> sheet id <tab> chart id <tab> JSON          (a chart made in the editor, see `sheetchart`)
 //! ```
 //!
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
@@ -69,6 +70,15 @@ pub struct Sheet {
     /// Merged areas (first row, first column, last row, last column).
     pub merges: Vec<(u32, u32, u32, u32)>,
     pub filter: Option<Filter>,
+    /// Charts made in the editor.
+    pub charts: Vec<NewChart>,
+}
+
+/// A chart made in the editor (see `sheetchart`).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct NewChart {
+    pub id: String,
+    pub spec: Value,
 }
 
 /// A sheet's filter (autoFilter).
@@ -399,6 +409,15 @@ impl Book {
                     let i = sheet(&mut book, id);
                     book.sheets[i].filter = Filter::parse(area, rest.first().unwrap_or(&""), rest.get(1).unwrap_or(&""));
                 }
+                ["G", id, chart, json, ..] => {
+                    let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
+                    let i = sheet(&mut book, id);
+                    let charts = &mut book.sheets[i].charts;
+                    charts.retain(|c| c.id != *chart);
+                    if charts.len() < 100 {
+                        charts.push(NewChart { id: chart.to_string(), spec });
+                    }
+                }
                 ["X", id, axis, at, n, rest @ ..] => {
                     let (Ok(at), Ok(n)) = (at.parse::<u32>(), n.parse::<i64>()) else { continue };
                     if n == 0 || n.abs() > 1_048_576 {
@@ -436,6 +455,9 @@ impl Book {
             if let Some(f) = &s.filter {
                 out.push_str(&f.line(&s.id));
                 out.push('\n');
+            }
+            for c in &s.charts {
+                out.push_str(&format!("G\t{}\t{}\t{}\n", s.id, c.id, esc(&c.spec.to_string())));
             }
             for ((r, c), cell) in &s.cells {
                 out.push_str(&format!("C\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(&cell.raw), esc(&cell.style)));

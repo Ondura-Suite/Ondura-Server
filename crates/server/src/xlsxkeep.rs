@@ -1338,11 +1338,13 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
     let mut next_sheet_id = orig_sheets.iter().filter_map(|(_, a, _)| get_attr(a, "sheetId")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
     let mut next_part = 1;
     let rid_key = orig_sheets.first().and_then(|(_, a, _)| a.iter().find(|(k, _)| k.ends_with(":id")).map(|(k, _)| k.clone())).unwrap_or_else(|| "r:id".into());
+    let mut sheet_parts_out: Vec<(String, String)> = Vec::new();
     for sh in &book.sheets {
         let vals = values.get(&sh.id);
         let shifts = names.shifts_of(&sh.id);
         match orig_index(&sh.id).and_then(|k| orig_sheets[k].2.clone().map(|p| (k, p))) {
             Some((k, part)) => {
+                sheet_parts_out.push((sh.id.clone(), part.clone()));
                 let xml = text(&part)?.unwrap_or_default();
                 let parts = sheet_parts(&xml)?;
                 let own = orig_sheets[k].0.clone();
@@ -1379,6 +1381,7 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
                     next_part += 1;
                 }
                 let part = format!("xl/worksheets/sheet{next_part}.xml");
+                sheet_parts_out.push((sh.id.clone(), part.clone()));
                 let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, cells: HashMap::new() };
                 let skeleton: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/><sheetData/><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>";
                 changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, None, &mut styles, vals, &sh.name, &names, &[])?);
@@ -1568,6 +1571,7 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
     if let Some(st) = styles.finish()? {
         changed.insert("xl/styles.xml".into(), st);
     }
+    crate::sheetchart::add_charts(&zip, &mut changed, book, &sheet_parts_out)?;
     // The package: unchanged entries as they were, changed ones new.
     let mut entries = Vec::new();
     let mut written: HashSet<String> = HashSet::new();
