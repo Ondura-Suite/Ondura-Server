@@ -45,7 +45,7 @@ fn tool_available(cmd: &str, arg: &str) -> bool {
     std::process::Command::new(cmd).arg(arg).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok()
 }
 
-fn have_pdftoppm() -> bool {
+pub(crate) fn have_pdftoppm() -> bool {
     static V: OnceLock<bool> = OnceLock::new();
     *V.get_or_init(|| tool_available("pdftoppm", "-v"))
 }

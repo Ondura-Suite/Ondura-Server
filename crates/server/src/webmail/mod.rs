@@ -77,6 +77,17 @@ pub(crate) fn json_response(r: ApiResult) -> Response {
     }
 }
 
+/// `security_headers`, keeping the caching header the response brought
+/// (previews and page pictures).
+fn keep_cache(r: Response) -> Response {
+    let cache = r.headers().get(header::CACHE_CONTROL).cloned();
+    let mut r = security_headers(r);
+    if let Some(c) = cache {
+        r.headers_mut().insert(header::CACHE_CONTROL, c);
+    }
+    r
+}
+
 fn security_headers(mut r: Response) -> Response {
     let h = r.headers_mut();
     // A response may bring stricter or narrower rules of its own (stored
@@ -319,20 +330,19 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
             return security_headers(drive_api::upload(&app, &user, query, headers, &body));
         }
         if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/thumb/") {
-            // Keeps the caching header the preview brought.
-            let r = drive_api::thumb(&app, &user, id).await;
-            let cache = r.headers().get(header::CACHE_CONTROL).cloned();
-            let mut r = security_headers(r);
-            if let Some(c) = cache {
-                r.headers_mut().insert(header::CACHE_CONTROL, c);
-            }
-            return r;
+            return keep_cache(drive_api::thumb(&app, &user, id).await);
         }
         if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/download/") {
             return security_headers(drive_api::download(&app, &user, id));
         }
         if method == Method::GET && api == "/cloud/office/media" {
             return security_headers(office_api::media(&app, &user, query));
+        }
+        if method == Method::GET && api == "/cloud/office/pdfpage" {
+            return keep_cache(office_api::pdf_page(&app, &user, query).await);
+        }
+        if method == Method::GET && api == "/cloud/office/pdfwords" {
+            return keep_cache(office_api::pdf_words(&app, &user, query).await);
         }
         if method == Method::GET && api == "/cloud/version/download" {
             return security_headers(drive_api::download_version(&app, &user, query));

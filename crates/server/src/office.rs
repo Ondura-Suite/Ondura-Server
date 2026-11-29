@@ -1,9 +1,9 @@
-//! Files opened in the browser for editing: spreadsheets (xlsx, csv) and
-//! Word documents (docx).
+//! Files opened in the browser for editing: spreadsheets (xlsx, csv), Word
+//! documents (docx) and PDF files (pages, annotations, forms; see `pdfedit`).
 //!
 //! While a file is open, its content lives in a collaborative document (the
-//! text form of `sheetfile`), so several people edit it at once through the
-//! usual document connection. Editors write the file back as they go; the
+//! text form of `sheetfile`, `docxfile` or `pdfedit`), so several people
+//! edit it at once through the usual document connection. Editors write the file back as they go; the
 //! file in the drive stays the real thing, so other apps, WebDAV and mail
 //! apps see the same content.
 //!
@@ -41,6 +41,7 @@ pub fn format_of(name: &str) -> Option<&'static str> {
         "xlsx" => Some("xlsx"),
         "docx" => Some("docx"),
         "csv" => Some("csv"),
+        "pdf" => Some("pdf"),
         _ => None,
     }
 }

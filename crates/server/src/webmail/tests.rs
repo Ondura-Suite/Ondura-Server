@@ -2475,3 +2475,40 @@ fn word_documents_open_and_save_in_place() {
     assert_eq!(it.name, "Brief.docx");
     assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": it.id }))).unwrap()["format"], "docx");
 }
+
+#[tokio::test]
+async fn pdf_files_open_and_save_in_place() {
+    if std::process::Command::new("pdftoppm").arg("-v").output().is_err() {
+        return;
+    }
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let file = include_bytes!("../testdata/forms.pdf");
+    let item = drive_api::store_new_file(&app, &user, drive, None, "Formular.pdf", "application/pdf", file).unwrap();
+    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    assert_eq!(o["format"], "pdf");
+    let doc = o["doc"].as_i64().unwrap();
+    let content = app.store.doc(doc).unwrap().unwrap().content;
+    assert!(content.starts_with("F ") && content.contains("\"n\":\"name\""));
+    let add = "A {\"id\":\"x1\",\"p\":0,\"k\":\"text\",\"r\":[72,400,300,460],\"t\":\"Aus dem Browser\",\"fs\":12}\n";
+    let op = serde_json::json!([content.encode_utf16().count(), add]);
+    let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
+    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
+    let written = std::fs::read(drive_api::file_path(&app, drive, item)).unwrap();
+    assert!(written.starts_with(file), "appended, the original stays as it was");
+    assert!(crate::pdfedit::read_pdf(&written).unwrap().contains("Aus dem Browser"));
+    // Page pictures and words for the editor.
+    let r = office_api::pdf_page(&app, &user, &format!("item={item}&page=0&w=300")).await;
+    assert_eq!(r.status(), axum::http::StatusCode::OK);
+    let png = axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    let r = office_api::pdf_words(&app, &user, &format!("item={item}&page=0")).await;
+    if r.status() == axum::http::StatusCode::OK {
+        let w: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
+        assert_eq!(w["words"][0][4], "Hello");
+    }
+    assert_eq!(office_api::pdf_page(&app, &user, &format!("item={item}&page=9&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
+    // Someone without access to the file gets nothing.
+    let other = app.store.create_user("fremd@example.com", "Fremd", "pw", "user").unwrap();
+    assert_eq!(office_api::pdf_page(&app, &other, &format!("item={item}&page=0&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
+}
