@@ -2299,3 +2299,43 @@ async fn chat_typing_reading_and_reacting() {
     let reads = app.calls.poll(anna.id, 0, crate::store::now()).0.into_iter().filter(|s| s.kind == "read").count();
     assert_eq!(reads, 1);
 }
+
+#[tokio::test]
+async fn site_channels_in_meet() {
+    use super::calls_api as calls;
+    use super::chat_api as chat;
+    use crate::cloud::Role;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let viewer = app.store.create_user("vera@example.com", "Vera", "pw", "user").unwrap();
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    let site = app.store.create_site(user.id, "Messe", "").unwrap();
+    app.store.set_site_member(site, anna.id, Role::Editor).unwrap();
+    app.store.set_site_member(site, viewer.id, Role::Viewer).unwrap();
+    // Editors add channels; viewers and outsiders don't.
+    assert!(chat::create_channel(&app, &viewer, &body(serde_json::json!({ "site": site, "name": "X" }))).is_err());
+    assert!(chat::create_channel(&app, &out, &body(serde_json::json!({ "site": site, "name": "X" }))).is_err());
+    let ch = chat::create_channel(&app, &anna, &body(serde_json::json!({ "site": site, "name": "Allgemein" }))).unwrap()["id"].as_i64().unwrap();
+    // Everyone in the site has it in Ondura Meet, with the site named.
+    let l = chat::list(&app, &viewer).unwrap();
+    let row = l["chats"].as_array().unwrap().iter().find(|c| c["id"] == ch).unwrap().clone();
+    assert_eq!((row["kind"].as_str(), row["site"]["name"].as_str()), (Some("channel"), Some("Messe")));
+    assert!(chat::get(&app, &out, &format!("id={ch}")).is_err());
+    let m = chat::post(&app, &viewer, &body(serde_json::json!({ "chat": ch, "body": "Hallo @anna" }))).unwrap();
+    assert!(m["message"]["id"].as_i64().is_some());
+    assert_eq!(app.store.activities(anna.id, 5).unwrap()[0].kind, "chat_mention");
+    assert_eq!(chat::site_channels(&app, &anna, &format!("site={site}")).unwrap()["channels"][0]["unread"], 1);
+    // Channels can't be left or added to; only editors rename them.
+    assert!(chat::leave(&app, &viewer, &body(serde_json::json!({ "chat": ch }))).is_err());
+    assert!(chat::add_member(&app, &anna, &body(serde_json::json!({ "chat": ch, "email": "out@example.com" }))).is_err());
+    assert!(chat::rename(&app, &viewer, &body(serde_json::json!({ "chat": ch, "name": "Y" }))).is_err());
+    chat::rename(&app, &anna, &body(serde_json::json!({ "chat": ch, "name": "General" }))).unwrap();
+    // Calls in a channel ring nobody.
+    let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": ch }))).await.unwrap();
+    assert!(c["call"]["ringing"].as_array().unwrap().is_empty());
+    calls::leave(&app, &user, &body(serde_json::json!({ "call": c["call"]["id"] }))).unwrap();
+    // Only owners delete channels.
+    assert!(chat::delete_channel(&app, &anna, &body(serde_json::json!({ "chat": ch }))).is_err());
+    chat::delete_channel(&app, &user, &body(serde_json::json!({ "chat": ch }))).unwrap();
+    assert!(chat::get(&app, &anna, &format!("id={ch}")).is_err());
+}

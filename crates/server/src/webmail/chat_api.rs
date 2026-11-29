@@ -15,6 +15,9 @@ use crate::store::User;
 /// The caller's conversation and when they joined it (404 for others).
 fn joined(app: &Shared, user: &User, chat: i64) -> Result<(crate::chat::Chat, i64), (StatusCode, String)> {
     let c = app.store.chat(chat).map_err(internal)?.ok_or_else(not_found)?;
+    if c.kind == "channel" {
+        app.store.sync_channels(user.id).map_err(internal)?;
+    }
     let j = app.store.chat_joined(chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
     Ok((c, j))
 }
@@ -33,10 +36,78 @@ fn person(app: &Shared, user: &User, email: &str) -> Result<User, (StatusCode, S
 /// GET /chats — the caller's conversations, unread messages and the change
 /// counter for /chat/wait.
 pub fn list(app: &Shared, user: &User) -> ApiResult {
+    app.store.sync_channels(user.id).map_err(internal)?;
     let seq = crate::chat::seq();
     let chats = app.store.chats_for(user.id).map_err(internal)?;
     let unread: i64 = chats.iter().map(|c| c.unread).sum();
-    Ok(json!({ "chats": chats, "unread": unread, "seq": seq, "me": user.id }))
+    // Channels carry their site.
+    let list: Vec<serde_json::Value> = chats
+        .iter()
+        .map(|c| {
+            let mut v = serde_json::to_value(c).unwrap_or_default();
+            if c.chat.kind == "channel" {
+                v["site"] = channel_site_json(app, c.chat.id);
+            }
+            v
+        })
+        .collect();
+    Ok(json!({ "chats": list, "unread": unread, "seq": seq, "me": user.id }))
+}
+
+fn channel_site_json(app: &Shared, chat: i64) -> serde_json::Value {
+    app.store.channel_site(chat).ok().flatten().and_then(|s| app.store.site(s).ok().flatten()).map(|s| json!({ "id": s.id, "name": s.name })).unwrap_or_default()
+}
+
+/// The caller's role in a channel's site.
+fn channel_role(app: &Shared, user: &User, chat: i64) -> Result<crate::cloud::Role, (StatusCode, String)> {
+    let site = app.store.channel_site(chat).map_err(internal)?.ok_or_else(not_found)?;
+    app.store.site_role(site, user.id).map_err(internal)?.ok_or_else(not_found)
+}
+
+/// GET /site/channels?site= — a site's channels.
+pub fn site_channels(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let site: i64 = query_param(query, "site").and_then(|v| v.parse().ok()).ok_or_else(|| bad("site missing"))?;
+    app.store.site_role(site, user.id).map_err(internal)?.ok_or_else(not_found)?;
+    app.store.sync_channels(user.id).map_err(internal)?;
+    let mine = app.store.chats_for(user.id).map_err(internal)?;
+    let list: Vec<serde_json::Value> = app
+        .store
+        .site_channels(site)
+        .map_err(internal)?
+        .into_iter()
+        .map(|(id, name)| {
+            let s = mine.iter().find(|c| c.chat.id == id);
+            json!({ "id": id, "name": name, "unread": s.map_or(0, |c| c.unread), "last": s.and_then(|c| c.last.clone()) })
+        })
+        .collect();
+    Ok(json!({ "channels": list }))
+}
+
+/// POST /site/channel { site, name } — site editors and owners.
+pub fn create_channel(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        name: String,
+    }
+    let b: B = parse(body)?;
+    let role = app.store.site_role(b.site, user.id).map_err(internal)?.ok_or_else(not_found)?;
+    if !role.can_write() {
+        return Err((StatusCode::FORBIDDEN, "Only editors of the site add channels.".into()));
+    }
+    let id = app.store.create_site_channel(b.site, user.id, &b.name).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /site/channel/delete { chat } — site owners.
+pub fn delete_channel(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: ChatRef = parse(body)?;
+    if !matches!(channel_role(app, user, b.chat)?, crate::cloud::Role::Owner) {
+        return Err((StatusCode::FORBIDDEN, "Only owners of the site delete channels.".into()));
+    }
+    app.store.delete_chat(b.chat).map_err(internal)?;
+    let _ = std::fs::remove_dir_all(files_dir(app, b.chat));
+    Ok(json!({ "ok": true }))
 }
 
 /// GET /chat/unread — just the number, for the badge.
@@ -115,7 +186,7 @@ fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str) {
         return;
     }
     let Ok(Some(c)) = app.store.chat(chat) else { return };
-    if c.kind != "group" {
+    if c.kind == "direct" {
         return;
     }
     let by = crate::activity::display_name(user);
@@ -260,7 +331,10 @@ pub fn add_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// POST /chat/leave { chat }
 pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
-    joined(app, user, b.chat)?;
+    let (chat, _) = joined(app, user, b.chat)?;
+    if chat.kind == "channel" {
+        return Err(bad("Channels belong to the site; leave the site to leave them."));
+    }
     app.store.leave_chat(b.chat, user.id).map_err(internal)?;
     // The last one out takes the files with them.
     if app.store.chat(b.chat).map_err(internal)?.is_none() {
@@ -269,7 +343,7 @@ pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
-/// POST /chat/rename { chat, name } — groups only.
+/// POST /chat/rename { chat, name } — groups, and channels by site editors.
 pub fn rename(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {
@@ -278,8 +352,11 @@ pub fn rename(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let (chat, _) = joined(app, user, b.chat)?;
-    if chat.kind != "group" {
-        return Err(bad("Only group conversations have a name."));
+    match chat.kind.as_str() {
+        "group" => {}
+        "channel" if channel_role(app, user, chat.id)?.can_write() => {}
+        "channel" => return Err((StatusCode::FORBIDDEN, "Only editors of the site rename channels.".into())),
+        _ => return Err(bad("Only group conversations have a name.")),
     }
     app.store.rename_chat(chat.id, &b.name).map_err(internal)?;
     Ok(json!({ "ok": true }))

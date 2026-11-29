@@ -565,6 +565,19 @@ as `Content-Type`), `GET /mail/api/chat/file/<id>`, `POST
 `…/leave` (`{ "chat" }`). At most 250 people per group and 2000
 conversations per person.
 
+**Channels** — sites have channels in Ondura Meet: conversations of everyone
+in the site, shown with `#` and the site's name. Editors of the site add them
+(*Channels → New channel* on the site's home page, which also lists them with
+unread counts), editors rename them, owners delete them. Joining a site adds
+its channels with their whole history (all marked read); leaving it takes
+them away; channels can't be left or have people added on their own. Posts
+work like other messages (files, reactions, replies, @mentions). Channel
+posts reach phones as push notifications only when they mention someone; a
+call in a channel rings nobody — the others join from the channel.
+Endpoints: `GET /mail/api/site/channels?site=`, `POST /mail/api/site/channel`
+(`{ "site", "name" }`), `POST /mail/api/site/channel/delete` (`{ "chat" }`);
+everything else through the chat endpoints.
+
 **Calls** — the phone and camera buttons above a conversation start an audio
 or video call with its people (groups of up to 8 ring everyone; in larger
 groups people join from the conversation). It rings in every open Ondura window

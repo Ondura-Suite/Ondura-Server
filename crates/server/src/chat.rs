@@ -94,6 +94,8 @@ pub struct ChatNotice {
     /// Name of the conversation (empty for most direct ones).
     pub name: String,
     pub direct: bool,
+    /// A site's channel.
+    pub channel: bool,
 }
 
 /// Largest file sent in a conversation.
@@ -138,6 +140,13 @@ static SEQ: AtomicI64 = AtomicI64::new(0);
 fn bell() -> &'static tokio::sync::Notify {
     static N: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
     N.get_or_init(tokio::sync::Notify::new)
+}
+
+impl Store {
+    /// Wake those waiting for changes in conversations.
+    pub(crate) fn chat_changed(&self) {
+        ring();
+    }
 }
 
 /// Something changed in some conversation.
@@ -277,16 +286,26 @@ impl Store {
 
     /// Someone leaves; a conversation nobody is in goes away.
     pub fn leave_chat(&self, chat_id: i64, user_id: i64) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id])?;
-        let left: i64 = db.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
+        let left: i64 = {
+            let db = self.db();
+            db.execute("DELETE FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id])?;
+            db.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1", [chat_id], |r| r.get(0))?
+        };
         if left == 0 {
-            db.execute("DELETE FROM chat_files WHERE chat_id = ?1", [chat_id])?;
-            db.execute("DELETE FROM chat_reactions WHERE chat_id = ?1", [chat_id])?;
-            db.execute("DELETE FROM chat_replies WHERE chat_id = ?1", [chat_id])?;
-            db.execute("DELETE FROM chat_messages WHERE chat_id = ?1", [chat_id])?;
-            db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
+            self.delete_chat(chat_id)?;
         }
+        ring();
+        Ok(())
+    }
+
+    /// Remove a conversation with everything in it (the caller removes its
+    /// files from disk).
+    pub fn delete_chat(&self, chat_id: i64) -> Result<()> {
+        let db = self.db();
+        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_messages", "site_channels"] {
+            db.execute(&format!("DELETE FROM {table} WHERE chat_id = ?1"), [chat_id])?;
+        }
+        db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
         drop(db);
         ring();
         Ok(())
@@ -294,7 +313,7 @@ impl Store {
 
     pub fn rename_chat(&self, chat_id: i64, name: &str) -> Result<()> {
         let name: String = name.trim().chars().take(100).collect();
-        self.db().execute("UPDATE chats SET name = ?2 WHERE id = ?1 AND kind = 'group'", params![chat_id, &name])?;
+        self.db().execute("UPDATE chats SET name = ?2 WHERE id = ?1 AND kind IN ('group', 'channel')", params![chat_id, &name])?;
         ring();
         Ok(())
     }
@@ -501,7 +520,7 @@ impl Store {
             "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, ''), x.body, c.name, c.kind FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id \
              WHERE x.id > ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined ORDER BY x.id LIMIT 200",
         )?;
-        st.query_map(params![user_id, after], |r| Ok(ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: r.get(3)?, name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct" }))
+        st.query_map(params![user_id, after], |r| Ok(ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: r.get(3)?, name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct", channel: r.get::<_, String>(5)? == "channel" }))
     }
 
     /// The newest message id of all conversations.

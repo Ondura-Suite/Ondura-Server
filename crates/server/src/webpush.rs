@@ -378,8 +378,12 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
             if let Some(mark) = mark {
                 let mut per_chat: Vec<(i64, String, String, usize)> = Vec::new();
                 let me = app.store.user(uid).ok().flatten();
-                for crate::chat::ChatNotice { chat, author, text, name, direct, .. } in app.store.chat_to_notify(uid, mark).unwrap_or_default() {
+                for crate::chat::ChatNotice { chat, author, text, name, direct, channel, .. } in app.store.chat_to_notify(uid, mark).unwrap_or_default() {
                     let mentioned = !direct && me.as_ref().is_some_and(|u| crate::chat::mentions(&text, &u.name, &u.email));
+                    // Channel posts reach phones only when they mention someone.
+                    if channel && !mentioned {
+                        continue;
+                    }
                     let who = if mentioned { format!("@ {author}") } else { author.clone() };
                     let title = if direct || name.is_empty() { who } else { format!("{who} · {name}") };
                     let text = if text.is_empty() { "📎".to_string() } else { text.chars().take(200).collect() };

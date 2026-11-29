@@ -325,6 +325,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .chatreplybar { display: flex; align-items: center; gap: 10px; margin: 0 18px; padding: 6px 10px; border-left: 3px solid var(--tint); background: var(--tint-soft); border-radius: 8px; }
 .chatreplybar div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
 .chatreplybar span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar.chan, .sci.chan { font-weight: 700; font-size: 18px; color: var(--tint-strong); }
 .chatcompose textarea { flex: 1; resize: none; min-height: 38px; max-height: 160px; }
 .appicon { position: relative; } .appbadge { position: absolute; top: -6px; right: -8px; background: var(--danger); color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 6px; font-style: normal; }
 #appLauncher.hasbadge::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); } #appLauncher { position: relative; }
@@ -887,6 +888,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    chatPeopleOne: "1 person", channels: "Channels", newChannel: "New channel", channelName: "Name of the channel", channelOf: "Channel of", channelOpenSite: "Open the site", channelDelete: "Delete channel", channelDeleteConfirm: "Delete the channel “{n}” with all posts for everyone?", channelEmpty: "No posts yet", noChannelsYet: "No channels yet. Channels are conversations of everyone in the site, in Ondura Meet.",
     callRaiseHand: "Raise hand", callLowerHand: "Lower hand", callHandUp: "{n} raised their hand", callChatTitle: "Chat in the call", callChatHint: "Message to everyone in the call", callChatEmpty: "Messages here go to everyone in the call and are gone when it ends.",
     chatReply: "Reply", chatReplyTo: "Replying to {n}", chatSeen: "Seen", chatSeenBy: "Seen by {n}", chatTypingOne: "{n} is typing…", chatTypingMany: "{n} are typing…",
     meetNotFound: "This meeting link doesn't exist (any more).", meetUntitled: "Meeting", meetBy: "Organized by {n}", meetRunning: "{n} in the meeting", meetLeft: "You left the meeting.", meetAs: "You join as {n}.", meetYourName: "Your name", meetJoin: "Join now", meetRejoin: "Join again", meetHaveAccount: "Have an account here?", meetWaiting: "Someone in the meeting will let you in shortly.", meetNameNeeded: "Please enter your name.", meetDenied: "You were not let into the meeting.", meetLobby: "Waiting in the lobby", meetAdmit: "Let in", meetDeny: "Decline", meetKnock: "{n} is waiting in the lobby", meetCopyLink: "Copy meeting link", meetAdd: "Ondura Meet meeting", meetJoinBtn: "Join meeting", meetBodyLine: "Join the Ondura Meet meeting:", meetNow: "Meet now", meetAlone: "Waiting for others…",
@@ -1153,6 +1155,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    chatPeopleOne: "1 Person", channels: "Kanäle", newChannel: "Neuer Kanal", channelName: "Name des Kanals", channelOf: "Kanal von", channelOpenSite: "Website öffnen", channelDelete: "Kanal löschen", channelDeleteConfirm: "Den Kanal „{n}“ mit allen Beiträgen für alle löschen?", channelEmpty: "Noch keine Beiträge", noChannelsYet: "Noch keine Kanäle. Kanäle sind Unterhaltungen aller Mitglieder der Website, in Ondura Meet.",
     callRaiseHand: "Hand heben", callLowerHand: "Hand senken", callHandUp: "{n} hat die Hand gehoben", callChatTitle: "Chat im Anruf", callChatHint: "Nachricht an alle im Anruf", callChatEmpty: "Nachrichten hier gehen an alle im Anruf und sind weg, wenn er endet.",
     chatReply: "Antworten", chatReplyTo: "Antwort an {n}", chatSeen: "Gesehen", chatSeenBy: "Gesehen von {n}", chatTypingOne: "{n} schreibt…", chatTypingMany: "{n} schreiben…",
     meetNotFound: "Diesen Besprechungslink gibt es nicht (mehr).", meetUntitled: "Besprechung", meetBy: "Organisiert von {n}", meetRunning: "{n} in der Besprechung", meetLeft: "Du hast die Besprechung verlassen.", meetAs: "Du nimmst als {n} teil.", meetYourName: "Dein Name", meetJoin: "Jetzt teilnehmen", meetRejoin: "Erneut teilnehmen", meetHaveAccount: "Du hast hier ein Konto?", meetWaiting: "Gleich lässt dich jemand aus der Besprechung herein.", meetNameNeeded: "Bitte gib deinen Namen ein.", meetDenied: "Du wurdest nicht in die Besprechung gelassen.", meetLobby: "Im Wartebereich", meetAdmit: "Zulassen", meetDeny: "Ablehnen", meetKnock: "{n} wartet im Wartebereich", meetCopyLink: "Besprechungslink kopieren", meetAdd: "Ondura Meet-Besprechung", meetJoinBtn: "An Besprechung teilnehmen", meetBodyLine: "An der Ondura Meet-Besprechung teilnehmen:", meetNow: "Jetzt besprechen", meetAlone: "Wartet auf andere…",
@@ -5559,6 +5562,8 @@ async function renderSite() {
   let d;
   try { d = await api("GET", "/site?id=" + sp.siteId); } catch (e) { sp.siteId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   sp.site = d;
+  let channels = [];
+  try { channels = (await api("GET", "/site/channels?site=" + sp.siteId)).channels || []; } catch (e) {}
   let books = [];
   if (me && me.collab !== false) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === d.site.id); } catch (e) {} }
   if (!fs.drives || !fs.drives.length) { try { fs.drives = (await api("GET", "/cloud/drives")).drives || []; } catch (e) {} }
@@ -5583,6 +5588,8 @@ async function renderSite() {
         <section><div class="sechead"><h2>${esc(t("sitePages"))}</h2>${canWrite ? `<button class="btn" id="siteNewPage">${icon("plus")}<span>${esc(t("newPage"))}</span></button>` : ""}</div>
         <div class="sitecards">${pages.length ? pages.map((x) => card("doc", x.title, `${x.updatedBy} · ${fmtShort(x.updated)}`, `data-page="${x.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noPagesYet"))}</div>`}</div></section>`;
     })()}
+    <section><div class="sechead"><h2>${esc(t("channels"))}</h2>${d.role !== "viewer" ? `<button class="btn" id="siteNewChannel">${icon("plus")}<span>${esc(t("newChannel"))}</span></button>` : ""}</div>
+      <div class="sitecards">${channels.length ? channels.map((ch) => `<div class="sitecard" data-channel="${ch.id}"><span class="sci chan">#</span><div style="min-width:0"><div class="sct">${esc(ch.name)}${ch.unread ? ` <span class="chatunread" style="position:static;display:inline-block">${ch.unread}</span>` : ""}</div><div class="scs">${esc(ch.last ? (ch.last.author.split(" ")[0] + ": " + (ch.last.deleted ? t("chatDeleted") : ch.last.body || "📎")).slice(0, 80) : t("channelEmpty"))}</div></div></div>`).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noChannelsYet"))}</div>`}</div></section>
     <section><div class="sechead"><h2>${esc(t("libraries"))}</h2>${own ? `<button class="btn" id="siteNewLib">${icon("plus")}<span>${esc(t("newLibrary"))}</span></button><button class="btn" id="siteAddLib">${esc(t("addExistingLibrary"))}</button>` : ""}</div>
       <div class="sitecards">${d.libraries.length ? d.libraries.map((l) => card("share", l.name, roleLabel(l.role), `data-lib="${l.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noLibrariesYet"))}</div>`}</div></section>
     <section><div class="sechead"><h2>${esc(t("lists"))}</h2>${own ? `<button class="btn" id="siteNewList">${icon("plus")}<span>${esc(t("newList"))}</span></button>` : ""}</div>
@@ -5592,6 +5599,9 @@ async function renderSite() {
   </div>`;
   $("#view").querySelectorAll("[data-lib]").forEach((c) => c.onclick = () => { sp.siteId = null; fs.driveId = +c.dataset.lib; fs.parent = null; fs.fromSite = d.site.id; history.pushState({}, "", appPath("sharepoint", { drive: fs.driveId })); renderFiles(); });
   $("#view").querySelectorAll("[data-list]").forEach((c) => c.onclick = () => openList(+c.dataset.list));
+  const openChannel = (cid) => { chatState.current = cid; history.pushState({}, "", appPath("chat", { chat: cid })); view = "chat"; render(); };
+  $("#view").querySelectorAll("[data-channel]").forEach((c) => c.onclick = () => openChannel(+c.dataset.channel));
+  const nch = $("#siteNewChannel"); if (nch) nch.onclick = guard(async () => { const name = prompt(t("channelName")); if (!name || !name.trim()) return; const r = await api("POST", "/site/channel", { site: d.site.id, name }); openChannel(r.id); });
   $("#view").querySelectorAll("[data-page]").forEach((c) => c.onclick = () => openPage(+c.dataset.page));
   const openBook = (id) => { notesState.sharedId = id; navTo("notes"); };
   $("#view").querySelectorAll("[data-book]").forEach((c) => c.onclick = () => openBook(+c.dataset.book));
@@ -7311,6 +7321,7 @@ async function checkReminders() {
 // the right. A long poll (/chat/wait) brings new messages in right away.
 const chatState = { list: [], unread: 0, seq: -1, current: null, data: null, me: null, watching: false, editing: null };
 function chatTitle(c) {
+  if (c.kind === "channel") return c.name || t("chatNoName");
   if (c.kind === "group") return c.name || c.members.filter((m) => m.userId !== chatState.me).map((m) => (m.name || m.email).split(" ")[0]).join(", ") || t("chatNoName");
   const o = c.members.find((m) => m.userId !== chatState.me) || c.members[0] || {};
   return o.name || o.email || t("chatNoName");
@@ -7385,7 +7396,7 @@ function drawChatList() {
   const list = chatState.list.filter((c) => !q || chatTitle(c).toLowerCase().includes(q) || c.members.some((m) => m.email.includes(q)));
   box.innerHTML = list.length ? list.map((c) => {
     const o = c.kind === "direct" ? c.members.find((m) => m.userId !== chatState.me) || {} : { name: chatTitle(c) };
-    return `<div class="chatrow ${c.id === chatState.current ? "on" : ""}" data-chat="${c.id}">${c.kind === "group" ? `<div class="avatar grp" style="width:38px;height:38px">${icon("contacts")}</div>` : dirAvatar(o, 38)}
+    return `<div class="chatrow ${c.id === chatState.current ? "on" : ""}" data-chat="${c.id}">${c.kind === "channel" ? `<div class="avatar grp chan" style="width:38px;height:38px">#</div>` : c.kind === "group" ? `<div class="avatar grp" style="width:38px;height:38px">${icon("contacts")}</div>` : dirAvatar(o, 38)}
       <div class="chatrowtx"><div class="chatrowtop"><b>${esc(chatTitle(c))}</b><span>${c.last ? esc(fmtShort(c.last.created)) : ""}</span></div>
       <div class="chatrowlast">${c.last ? esc((c.last.userId === chatState.me ? t("you") + ": " : c.kind === "group" ? c.last.author.split(" ")[0] + ": " : "") + (c.last.deleted ? t("chatDeleted") : c.last.body.replace(/\s+/g, " ") || "📎 " + ((c.last.file || {}).name || ""))) : `<i>${esc(t("chatEmpty"))}</i>`}</div></div>
       ${c.unread ? `<span class="chatunread">${c.unread}</span>` : ""}</div>`;
@@ -7428,7 +7439,8 @@ async function openChat(id, quiet) {
       ${seenLine(c, m)}</div>`;
   }).join("");
   const others = c.members.filter((m) => m.userId !== chatState.me);
-  main.innerHTML = `<div class="chattop"><div style="min-width:0;flex:1"><b>${esc(chatTitle(c))}</b><div class="dm">${esc(c.kind === "group" ? t("chatPeople").replace("{n}", c.members.length) : (others[0] || {}).email || "")}</div></div>
+  const site = c.kind === "channel" ? ((chatState.list.find((x) => x.id === id) || {}).site || null) : null;
+  main.innerHTML = `<div class="chattop"><div style="min-width:0;flex:1"><b>${c.kind === "channel" ? "# " : ""}${esc(chatTitle(c))}</b><div class="dm">${c.kind === "channel" ? `${esc(t("channelOf"))} <a href="#" id="chatSite">${esc(site ? site.name : "")}</a> · ${esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))}` : esc(c.kind === "group" ? t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length) : (others[0] || {}).email || "")}</div></div>
       ${window.RTCPeerConnection ? `<button class="iconbtn" id="chatCallVideo" title="${esc(t("callVideo"))}">${icon("video")}</button><button class="iconbtn" id="chatCall" title="${esc(t("callAudio"))}">${icon("phone")}</button>` : ""}${c.kind === "group" ? `<button class="iconbtn" id="chatAdd" title="${esc(t("chatAdd"))}">${icon("plus")}</button>` : ""}<button class="iconbtn" id="chatMenu" title="${esc(t("more"))}">${icon("dots")}</button></div>
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     <div class="chattyping" id="chatTyping"></div>
@@ -7474,15 +7486,19 @@ async function openChat(id, quiet) {
     const older = await api("GET", `/chat?id=${id}&before=${d.messages[0].id}`);
     d.messages = older.messages.concat(d.messages); d.more = older.more; openChatWith(d);
   });
+  if ($("#chatSite")) $("#chatSite").onclick = (e) => { e.preventDefault(); navTo("sharepoint"); openSite(site.id); };
   if ($("#chatCall")) { $("#chatCall").onclick = guard(() => startCall(id, false)); $("#chatCallVideo").onclick = guard(() => startCall(id, true)); }
   showCallBanner(id);
   if ($("#chatAdd")) $("#chatAdd").onclick = guard(async () => { const email = prompt(t("chatAddPrompt")); if (!email) return; await api("POST", "/chat/member", { chat: id, email }); });
   $("#chatMenu").onclick = (ev) => {
     ev.stopPropagation();
     openMenu(ev, [
-      c.kind === "group" ? { ic: "note", label: t("chatRename"), fn: guard(async () => { const name = prompt(t("chatName"), c.name); if (name === null) return; await api("POST", "/chat/rename", { chat: id, name }); }) } : null,
+      c.kind !== "direct" ? { ic: "note", label: t("chatRename"), fn: guard(async () => { const name = prompt(t("chatName"), c.name); if (name === null) return; await api("POST", "/chat/rename", { chat: id, name }); }) } : null,
       c.kind === "direct" && others[0] ? { ic: "mail", label: t("chatMail"), fn: () => { navTo("mail"); setTimeout(() => openCompose({ to: others[0].email }), 300); } } : null,
-      { ic: "close", label: t("chatLeave"), danger: true, fn: guard(async () => { if (!confirm(t("chatLeaveConfirm"))) return; await api("POST", "/chat/leave", { chat: id }); chatState.current = null; history.pushState({}, "", "/meet"); renderChat(); }) },
+      site ? { ic: "share", label: t("channelOpenSite"), fn: () => { navTo("sharepoint"); openSite(site.id); } } : null,
+      c.kind === "channel"
+        ? { ic: "trash", label: t("channelDelete"), danger: true, fn: guard(async () => { if (!confirm(t("channelDeleteConfirm").replace("{n}", c.name))) return; await api("POST", "/site/channel/delete", { chat: id }); chatState.current = null; history.pushState({}, "", "/meet"); renderChat(); }) }
+        : { ic: "close", label: t("chatLeave"), danger: true, fn: guard(async () => { if (!confirm(t("chatLeaveConfirm"))) return; await api("POST", "/chat/leave", { chat: id }); chatState.current = null; history.pushState({}, "", "/meet"); renderChat(); }) },
     ]);
   };
   main.querySelectorAll("[data-mmenu]").forEach((b) => b.onclick = (ev) => {
