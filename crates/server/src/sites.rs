@@ -544,8 +544,9 @@ fn view_row(r: &crate::db::Row) -> Result<ListView> {
     })
 }
 
-/// An event in a site's calendar (no attendees). A repeating event is one
-/// series; occurrences can't be changed one by one.
+/// An event in a site's calendar. A repeating event is one series with
+/// single changes in `exceptions`. Attendees get invitations by mail (see
+/// [`SiteInvite`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteEvent {
@@ -582,6 +583,36 @@ pub struct SiteEvent {
     /// Single occurrences that were moved, changed or cancelled.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exceptions: Vec<crate::model::Exception>,
+    /// People invited by mail, with their answers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attendees: Vec<crate::model::Attendee>,
+    /// Who sent the invitations (replies go there).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organizer: Option<crate::model::Person>,
+}
+
+/// The invitations of a site event: organizer, attendees and the iTIP
+/// sequence number of the last invitation sent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SiteInvite {
+    pub organizer: crate::model::Person,
+    pub attendees: Vec<crate::model::Attendee>,
+    pub sequence: u32,
+}
+
+/// Most people invited to one site event.
+pub const MAX_ATTENDEES: usize = 200;
+
+/// The iCalendar UID of a site event (also used by the subscription feed).
+pub fn site_event_uid(site_id: i64, id: i64, host: &str) -> String {
+    format!("site-{site_id}-{id}@{host}")
+}
+
+/// The site event a UID made by [`site_event_uid`] names: (site, event).
+pub fn parse_site_event_uid(uid: &str) -> Option<(i64, i64)> {
+    let rest = uid.strip_prefix("site-")?.split('@').next()?;
+    let (site, id) = rest.split_once('-')?;
+    Some((site.parse().ok()?, id.parse().ok()?))
 }
 
 /// Changed or cancelled occurrences kept per series.
@@ -591,8 +622,8 @@ pub const MAX_EXCEPTIONS: usize = 500;
 pub const MAX_EVENTS: i64 = 5000;
 pub const MAX_EVENT_DAYS: i64 = 366;
 
-const EVENT_COLS: &str = "e.id, e.site_id, e.title, e.location, e.notes, e.start_at, e.end_at, e.all_day, e.created_by, e.updated, e.updated_by, r.data, x.data";
-const EVENT_FROM: &str = "site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id LEFT JOIN site_event_exceptions x ON x.event_id = e.id";
+const EVENT_COLS: &str = "e.id, e.site_id, e.title, e.location, e.notes, e.start_at, e.end_at, e.all_day, e.created_by, e.updated, e.updated_by, r.data, x.data, i.data";
+const EVENT_FROM: &str = "site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id LEFT JOIN site_event_exceptions x ON x.event_id = e.id LEFT JOIN site_event_invites i ON i.event_id = e.id";
 
 /// A series as a calendar event, to expand it the calendar's way.
 pub fn series_model(e: &SiteEvent, rule: crate::model::Recurrence) -> crate::model::Event {
@@ -611,7 +642,11 @@ pub fn series_model(e: &SiteEvent, rule: crate::model::Recurrence) -> crate::mod
 }
 
 fn event_row(r: &crate::db::Row) -> Result<SiteEvent> {
+    let invite: Option<SiteInvite> = r.get::<_, Option<String>>(13)?.and_then(|d| serde_json::from_str(&d).ok());
+    let (organizer, attendees) = invite.map_or((None, Vec::new()), |i| (Some(i.organizer), i.attendees));
     Ok(SiteEvent {
+        attendees,
+        organizer,
         id: r.get(0)?,
         site_id: r.get(1)?,
         title: r.get(2)?,
@@ -913,6 +948,31 @@ impl Store {
             db.execute("INSERT INTO site_event_exceptions (event_id, data) VALUES (?1, ?2)", params![id, serde_json::to_string(&list)?])?;
         }
         Ok(())
+    }
+
+    pub fn site_invite(&self, event_id: i64) -> Result<Option<SiteInvite>> {
+        let data: Option<String> = self.db().query_row("SELECT data FROM site_event_invites WHERE event_id = ?1", [event_id], |r| r.get(0)).optional()?;
+        Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
+    }
+
+    /// Keep (or with `None` drop) a site event's invitations.
+    pub fn set_site_invite(&self, event_id: i64, invite: Option<&SiteInvite>) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM site_event_invites WHERE event_id = ?1", [event_id])?;
+        if let Some(i) = invite {
+            db.execute("INSERT INTO site_event_invites (event_id, data) VALUES (?1, ?2)", params![event_id, serde_json::to_string(i)?])?;
+        }
+        Ok(())
+    }
+
+    /// Record an attendee's answer to a site event's invitation; false when
+    /// the address wasn't invited.
+    pub fn site_invite_reply(&self, event_id: i64, email: &str, status: crate::model::Response) -> Result<bool> {
+        let Some(mut inv) = self.site_invite(event_id)? else { return Ok(false) };
+        let Some(a) = inv.attendees.iter_mut().find(|a| a.person.email.eq_ignore_ascii_case(email)) else { return Ok(false) };
+        a.status = status;
+        self.set_site_invite(event_id, Some(&inv))?;
+        Ok(true)
     }
 
     pub fn delete_site_event(&self, id: i64) -> Result<()> {

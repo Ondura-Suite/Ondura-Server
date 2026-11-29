@@ -720,6 +720,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    inviteByMail: "Invite by mail", siteInviteHint: "Invited people get an invitation they can answer in Outlook, on their phone or here; answers show below. Changes go out to them.", invitationsSent: "Saved; invitations sent",
     notebooks: "Notebooks", newNotebook: "New notebook", nPages: "{n} pages", onePage: "1 page", noNotebooksYet: "No notebooks yet.",
     sharedNotebook: "Shared notebook", siteNotebook: "Site notebook", sharedNotebookShort: "Shared", newSharedNotebook: "New shared notebook", newSiteNotebook: "New notebook for {s}", notebookName: "Name of the notebook", selectPage: "Pick a page or add one with +.", siteNotebookOf: "Notebook of the site {s}", sharedWithN: "Shared with {n} people", sharedWithOne: "Shared with 1 person", nbSharedBy: "Shared by {n}", shareNotebook: "Share notebook", renameNotebook: "Rename notebook", renameSection: "Rename section", leaveNotebook: "Leave notebook", leaveNotebookConfirm: "Leave this notebook? You can no longer open its pages.", deleteNotebook: "Delete notebook", deleteNotebookConfirm: "Delete the notebook “{n}” with all its pages for everyone?", noPagesAdd: "No pages yet. Add one with +.", renamePage: "Rename", moveToSection: "Move to section…", unpin: "Unpin", moveToNotebook: "Move to notebook", notebookShareLead: "Everyone here edits the pages together; viewers only read them.", notSharedYet: "Not shared with anyone yet.", shareNotebookLead: "The notes of “{n}” move into a shared notebook. Its pages are edited together in real time.", shareWithPeople: "New notebook, shared with people", shareWithSite: "New notebook of the site", addToNotebook: "Into the notebook", shareNotebookNote: "Sections and pinned notes stay; attached files stay in your Files and are linked on the page.", notebookMoved: "{n} notes moved", moveToSharedNotebook: "Move to a shared notebook", movedToNotebook: "Moved to “{n}”", act_notebook_shared: "{a} shared the notebook “{s}” with you",
     smimeRevoked: "certificate revoked", smimeRevocationRow: "Revocation", smimeRevokedOn: "The issuer revoked this certificate on {d}.", smimeRev_good: "Not revoked (checked against the issuer\u2019s revocation list).", smimeRev_pending: "Not checked yet: the revocation list is being fetched. Open the message again in a moment.", smimeRev_nolist: "The certificate names no revocation list.",
@@ -962,6 +963,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    inviteByMail: "Per Mail einladen", siteInviteHint: "Eingeladene bekommen eine Einladung, die sie in Outlook, auf dem Handy oder hier beantworten; die Antworten stehen darunter. Änderungen gehen ihnen zu.", invitationsSent: "Gespeichert; Einladungen verschickt",
     notebooks: "Notizbücher", newNotebook: "Neues Notizbuch", nPages: "{n} Seiten", onePage: "1 Seite", noNotebooksYet: "Noch keine Notizbücher.",
     sharedNotebook: "Geteiltes Notizbuch", siteNotebook: "Notizbuch einer Website", sharedNotebookShort: "Geteilt", newSharedNotebook: "Neues geteiltes Notizbuch", newSiteNotebook: "Neues Notizbuch für {s}", notebookName: "Name des Notizbuchs", selectPage: "Wähle eine Seite oder lege mit + eine an.", siteNotebookOf: "Notizbuch der Website {s}", sharedWithN: "Mit {n} Personen geteilt", sharedWithOne: "Mit 1 Person geteilt", nbSharedBy: "Geteilt von {n}", shareNotebook: "Notizbuch teilen", renameNotebook: "Notizbuch umbenennen", renameSection: "Abschnitt umbenennen", leaveNotebook: "Notizbuch verlassen", leaveNotebookConfirm: "Dieses Notizbuch verlassen? Du kannst seine Seiten dann nicht mehr öffnen.", deleteNotebook: "Notizbuch löschen", deleteNotebookConfirm: "Das Notizbuch „{n}“ mit allen Seiten für alle löschen?", noPagesAdd: "Noch keine Seiten. Lege mit + eine an.", renamePage: "Umbenennen", moveToSection: "In Abschnitt verschieben…", unpin: "Nicht mehr anheften", moveToNotebook: "In Notizbuch verschieben", notebookShareLead: "Alle hier bearbeiten die Seiten gemeinsam; Leser können sie nur lesen.", notSharedYet: "Noch mit niemandem geteilt.", shareNotebookLead: "Die Notizen aus „{n}“ wandern in ein geteiltes Notizbuch. Seine Seiten werden gemeinsam in Echtzeit bearbeitet.", shareWithPeople: "Neues Notizbuch, mit Personen geteilt", shareWithSite: "Neues Notizbuch der Website", addToNotebook: "In das Notizbuch", shareNotebookNote: "Abschnitte und angeheftete Notizen bleiben erhalten; angehängte Dateien bleiben in deinen Dateien und werden auf der Seite verlinkt.", notebookMoved: "{n} Notizen verschoben", moveToSharedNotebook: "In geteiltes Notizbuch verschieben", movedToNotebook: "Nach „{n}“ verschoben", act_notebook_shared: "{a} hat das Notizbuch „{s}“ mit dir geteilt",
     smimeRevoked: "Zertifikat widerrufen", smimeRevocationRow: "Widerruf", smimeRevokedOn: "Der Aussteller hat dieses Zertifikat am {d} widerrufen.", smimeRev_good: "Nicht widerrufen (mit der Sperrliste des Ausstellers geprüft).", smimeRev_pending: "Noch nicht geprüft: Die Sperrliste wird geladen. Öffne die Nachricht gleich noch einmal.", smimeRev_nolist: "Das Zertifikat nennt keine Sperrliste.",
@@ -5812,6 +5814,7 @@ function siteEventWhen(e) {
 }
 // An event of a site's calendar: editors change it, everyone else reads it.
 // An occurrence of a series asks first whether to change only it.
+const rsvpLabel = (st) => ({ accepted: t("accepted"), declined: t("declined"), tentative: t("tentative") }[st] || t("noResponse"));
 function editSiteEvent(siteId, e, canEdit, after, mode) {
   if (e && e.occurrenceStart != null && canEdit && !mode) {
     panel(e.title, `<p style="margin:0 0 6px;color:var(--muted)">${esc(t("occurrenceOrSeries"))}</p>`,
@@ -5827,6 +5830,7 @@ function editSiteEvent(siteId, e, canEdit, after, mode) {
   const dis = canEdit ? "" : "disabled";
   const repeat = e ? recurToUi(e.recurrence, start) : "none";
   const untilVal = e && e.recurrence && e.recurrence.until ? toLocalDate(e.recurrence.until) : "";
+  const atts = e ? (e.attendees || []) : [];
   panel(e ? e.title : t("newEvent"), `<div class="field"><label>${esc(t("title"))} *</label><input id="seTitle" ${dis} value="${esc(e ? e.title : "")}"></div>
     <div class="field"><label>${esc(t("location"))}</label><input id="seLoc" ${dis} value="${esc(e ? e.location : "")}"></div>
     <div class="row2" id="seTimes"><div class="field"><label>${esc(t("start"))}</label><input id="seStart" ${dis} type="datetime-local" value="${toLocalInput(start)}"></div>
@@ -5838,6 +5842,8 @@ function editSiteEvent(siteId, e, canEdit, after, mode) {
       <div class="field" id="seUntilF"><label>${esc(t("until"))}</label><input type="date" id="seUntil" ${dis} value="${untilVal}"></div></div>
     ${e && e.recurrence ? `<p style="font-size:12px;color:var(--muted);margin-top:-4px">${esc(t("siteSeriesHint"))}</p>` : ""}
     <div class="field"><label>${esc(t("description"))}</label><textarea id="seNotes" ${dis} style="min-height:90px">${esc(e ? e.notes : "")}</textarea></div>
+    ${canEdit ? `<div class="field"><label>${esc(t("inviteByMail"))}</label><input id="seAtt" placeholder="${esc(t("attendeesHint"))}" value="${esc(atts.map((a) => a.email).join(", "))}"><div style="font-size:12px;color:var(--muted);margin-top:4px">${esc(t("siteInviteHint"))}</div></div>` : ""}
+    ${atts.length ? `<div class="field"><label>${esc(t("responses"))}${e.organizer ? " · " + esc(t("organizer")) + ": " + esc(e.organizer.name || e.organizer.email) : ""}</label>${atts.map((a) => `<div style="display:flex;gap:8px;font-size:12.5px;padding:2px 0"><span style="flex:1">${esc(a.name || a.email)}</span><span style="color:var(--muted)">${esc(rsvpLabel(a.status))}</span></div>`).join("")}</div>` : ""}
     <p style="font-size:12px;color:var(--muted)">${esc(t("siteCalendarOf").replace("{s}", site ? site.name : ""))}${e ? " · " + esc(t("eventMeta").replace("{u}", e.updatedBy).replace("{ud}", fmtDate(e.updated))) : ""}</p>`,
     canEdit ? `${e ? `<button class="btn danger" id="seDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="seSave">${esc(t("save"))}</button>` : `<div style="flex:1"></div><button class="btn" id="seClose">${esc(t("close"))}</button>`);
   const sync = () => { const a = $("#seAllDay").checked; $("#seTimes").style.display = a ? "none" : ""; $("#seDates").style.display = a ? "" : "none"; };
@@ -5852,7 +5858,9 @@ function editSiteEvent(siteId, e, canEdit, after, mode) {
     if (ad) { s = fromLocalDate($("#seStartD").value); const last = fromLocalDate($("#seEndD").value || $("#seStartD").value); en = addDays(Math.max(s, last), 1); }
     else { s = fromLocalInput($("#seStart").value); en = fromLocalInput($("#seEnd").value); }
     const recurrence = uiToRecur($("#seRepeat").value, s, $("#seUntil").value, e && e.recurrence) || undefined;
-    await api("POST", "/site/event", { site: siteId, id: e ? e.id : undefined, title: $("#seTitle").value, location: $("#seLoc").value, notes: $("#seNotes").value, start: s, end: en, allDay: ad, recurrence });
+    const attendees = $("#seAtt").value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean).map((email) => ({ email }));
+    await api("POST", "/site/event", { site: siteId, id: e ? e.id : undefined, title: $("#seTitle").value, location: $("#seLoc").value, notes: $("#seNotes").value, start: s, end: en, allDay: ad, recurrence, attendees });
+    if (attendees.length) toast(t("invitationsSent"));
     closePanel(); after && after();
   });
   if (e) $("#seDel").onclick = guard(async () => { if (!confirm(t(e.recurrence ? "deleteSeriesConfirm" : "deleteEventConfirm").replace("{n}", e.title))) return; await api("POST", "/site/event/delete", { id: e.id }); closePanel(); after && after(); });

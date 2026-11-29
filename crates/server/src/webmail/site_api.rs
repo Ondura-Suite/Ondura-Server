@@ -12,7 +12,7 @@ use super::mail_api::query_param;
 use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
 use crate::cloud::Role;
-use crate::sites::ListColumn;
+use crate::sites::{ListColumn, SiteInvite};
 use crate::store::User;
 
 fn forbidden(msg: &str) -> (StatusCode, String) {
@@ -472,9 +472,115 @@ pub fn events(app: &Shared, user: &User, query: &str) -> ApiResult {
     Ok(json!({ "events": app.store.site_events(site, from, to).map_err(internal)?, "canEdit": role.can_write() }))
 }
 
-/// POST /site/event { site, id?, title, location, notes, start, end, allDay } —
-/// editors keep the site's calendar.
-pub fn save_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+// ------------------------------------------------------------ invitations
+
+/// A site event as the calendar event its invitations carry.
+fn invite_event(app: &Shared, e: &crate::sites::SiteEvent, inv: &SiteInvite) -> crate::model::Event {
+    crate::model::Event {
+        uid: crate::sites::site_event_uid(e.site_id, e.id, app.hostname()),
+        subject: e.title.clone(),
+        location: e.location.clone(),
+        body: e.notes.clone(),
+        start: e.start,
+        end: e.end,
+        all_day: e.all_day,
+        tz: app.cfg.time_zone.clone(),
+        recurrence: e.recurrence.clone(),
+        exceptions: e.exceptions.clone(),
+        organizer: Some(inv.organizer.clone()),
+        attendees: inv.attendees.clone(),
+        sequence: inv.sequence,
+        ..Default::default()
+    }
+}
+
+/// The attendees asked for, checked: addresses only, each once, answers kept
+/// from before.
+fn clean_attendees(wanted: &[crate::model::Attendee], old: Option<&SiteInvite>) -> Result<Vec<crate::model::Attendee>, (StatusCode, String)> {
+    let mut out: Vec<crate::model::Attendee> = Vec::new();
+    for a in wanted {
+        let email = a.person.email.trim().to_ascii_lowercase();
+        if email.is_empty() {
+            continue;
+        }
+        if email.len() > 254 || email.contains(char::is_whitespace) || !email.split_once('@').is_some_and(|(l, d)| !l.is_empty() && d.contains('.')) {
+            return Err(bad(format!("“{email}” is not an e-mail address.")));
+        }
+        if out.iter().any(|x| x.person.email == email) {
+            continue;
+        }
+        let before = old.and_then(|o| o.attendees.iter().find(|x| x.person.email.eq_ignore_ascii_case(&email)));
+        out.push(crate::model::Attendee {
+            person: crate::model::Person::new(before.map(|b| b.person.name.clone()).unwrap_or_else(|| a.person.name.trim().chars().take(100).collect()), email),
+            kind: crate::model::AttendeeKind::Required,
+            status: before.map_or(crate::model::Response::NotResponded, |b| b.status),
+        });
+    }
+    if out.len() > crate::sites::MAX_ATTENDEES {
+        return Err(bad("Too many people invited."));
+    }
+    Ok(out)
+}
+
+/// Send what changed to the invited people: invitations to new ones (to
+/// everyone when the event itself changed), cancellations to removed ones.
+async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sites::SiteEvent>, after: &crate::sites::SiteEvent, wanted: Vec<crate::model::Attendee>) -> Result<(), (StatusCode, String)> {
+    let old = app.store.site_invite(after.id).map_err(internal)?;
+    let fail = |e: anyhow::Error| bad(format!("Saved, but the invitations could not be sent: {e}"));
+    if wanted.is_empty() {
+        if let Some(mut inv) = old {
+            inv.sequence += 1;
+            crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", None, None).await.map_err(fail)?;
+            app.store.set_site_invite(after.id, None).map_err(internal)?;
+        }
+        return Ok(());
+    }
+    if !user.mailbox {
+        return Err(bad("Invitations are sent by mail; your account has no mailbox."));
+    }
+    let changed = match (before, &old) {
+        (Some(b), Some(_)) => (&b.title, &b.location, &b.notes, b.start, b.end, b.all_day, &b.recurrence, &b.exceptions) != (&after.title, &after.location, &after.notes, after.start, after.end, after.all_day, &after.recurrence, &after.exceptions),
+        _ => true,
+    };
+    let times_changed = before.is_some_and(|b| (b.start, b.end, b.all_day, &b.recurrence, &b.exceptions) != (after.start, after.end, after.all_day, &after.recurrence, &after.exceptions));
+    let mut inv = old.clone().unwrap_or_else(|| SiteInvite { organizer: user.person(), attendees: Vec::new(), sequence: 0 });
+    let is_new = |a: &crate::model::Attendee| !inv.attendees.iter().any(|x| x.person.email.eq_ignore_ascii_case(&a.person.email));
+    let added: Vec<crate::model::Person> = wanted.iter().filter(|a| is_new(a)).map(|a| a.person.clone()).collect();
+    let removed: Vec<crate::model::Person> = inv.attendees.iter().filter(|x| !wanted.iter().any(|a| a.person.email.eq_ignore_ascii_case(&x.person.email))).map(|a| a.person.clone()).collect();
+    if !removed.is_empty() {
+        crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", Some(&removed), None).await.map_err(fail)?;
+    }
+    if changed && old.is_some() {
+        inv.sequence += 1;
+    }
+    inv.attendees = wanted;
+    if times_changed {
+        for a in &mut inv.attendees {
+            a.status = crate::model::Response::NotResponded;
+        }
+    }
+    app.store.set_site_invite(after.id, Some(&inv)).map_err(internal)?;
+    let ev = invite_event(app, after, &inv);
+    let to = if changed { None } else { Some(added.as_slice()) };
+    crate::calendar::send_invitations(app, user, &ev, "REQUEST", to, None).await.map_err(fail)?;
+    Ok(())
+}
+
+/// After a single occurrence changed: everyone gets the series again.
+async fn resend_site_invites(app: &Shared, user: &User, event_id: i64) -> Result<(), (StatusCode, String)> {
+    let Some(mut inv) = app.store.site_invite(event_id).map_err(internal)? else { return Ok(()) };
+    let e = app.store.site_event(event_id).map_err(internal)?.ok_or_else(not_found)?;
+    inv.sequence += 1;
+    app.store.set_site_invite(event_id, Some(&inv)).map_err(internal)?;
+    crate::calendar::send_invitations(app, user, &invite_event(app, &e, &inv), "REQUEST", None, None)
+        .await
+        .map_err(|e| bad(format!("Saved, but the invitations could not be sent: {e}")))
+}
+
+/// POST /site/event { site, id?, title, location, notes, start, end, allDay,
+/// recurrence?, attendees? } — editors keep the site's calendar; attendees
+/// get invitations by mail.
+pub async fn save_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {
         site: i64,
@@ -485,11 +591,19 @@ pub fn save_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !site_role(app, user, b.site)?.can_write() {
         return Err(forbidden("You can only read this site."));
     }
-    if b.event.id > 0 && app.store.site_event(b.event.id).map_err(internal)?.is_none_or(|e| e.site_id != b.site) {
-        return Err(not_found());
+    let before = if b.event.id > 0 { Some(app.store.site_event(b.event.id).map_err(internal)?.filter(|e| e.site_id == b.site).ok_or_else(not_found)?) } else { None };
+    let old_inv = match &before {
+        Some(e) => app.store.site_invite(e.id).map_err(internal)?,
+        None => None,
+    };
+    let wanted = clean_attendees(&b.event.attendees, old_inv.as_ref())?;
+    if !wanted.is_empty() && !user.mailbox {
+        return Err(bad("Invitations are sent by mail; your account has no mailbox."));
     }
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
     let id = app.store.save_site_event(b.site, &b.event, &by).map_err(|e| bad(e.to_string()))?;
+    let after = app.store.site_event(id).map_err(internal)?.ok_or_else(not_found)?;
+    send_site_invites(app, user, before.as_ref(), &after, wanted).await?;
     Ok(json!({ "id": id }))
 }
 
@@ -503,7 +617,7 @@ pub fn get_event(app: &Shared, user: &User, query: &str) -> ApiResult {
 /// POST /site/event/occurrence { id, occurrence, delete?, reset?, title?,
 /// location?, notes?, start?, end? } — change, cancel or restore one
 /// occurrence of a series.
-pub fn save_occurrence(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+pub async fn save_occurrence(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {
         id: i64,
@@ -534,15 +648,22 @@ pub fn save_occurrence(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         ..Default::default()
     });
     app.store.set_site_occurrence(e.id, b.occurrence, change).map_err(|e| bad(e.to_string()))?;
+    resend_site_invites(app, user, e.id).await?;
     Ok(json!({ "ok": true }))
 }
 
-/// POST /site/event/delete { id }
-pub fn delete_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+/// POST /site/event/delete { id } — invited people get a cancellation.
+pub async fn delete_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: Id = parse(body)?;
     let e = app.store.site_event(b.id).map_err(internal)?.ok_or_else(not_found)?;
     if !site_role(app, user, e.site_id)?.can_write() {
         return Err(forbidden("You can only read this site."));
+    }
+    if let Some(mut inv) = app.store.site_invite(e.id).map_err(internal)? {
+        inv.sequence += 1;
+        if let Err(err) = crate::calendar::send_invitations(app, user, &invite_event(app, &e, &inv), "CANCEL", None, None).await {
+            tracing::warn!(event = e.id, "site event cancellations not sent: {err:#}");
+        }
     }
     app.store.delete_site_event(b.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
@@ -582,7 +703,7 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
     let list: Vec<crate::model::Event> = events
         .iter()
         .map(|e| crate::model::Event {
-            uid: format!("site-{}-{}@{host}", site_id, e.id),
+            uid: crate::sites::site_event_uid(site_id, e.id, &host),
             subject: e.title.clone(),
             location: e.location.clone(),
             body: e.notes.clone(),

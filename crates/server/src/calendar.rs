@@ -144,7 +144,10 @@ pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option
                 }
             }
             "REPLY" => {
-                let Some(item) = existing else { continue };
+                let Some(item) = existing else {
+                    reply_to_site_event(app, user, &incoming, from)?;
+                    continue;
+                };
                 let mut e = item.event().ok_or_else(|| anyhow!("broken calendar item"))?;
                 for a in &incoming.attendees {
                     let email = if a.person.email.is_empty() { from.map(|f| f.email.clone()).unwrap_or_default() } else { a.person.email.clone() };
@@ -156,6 +159,29 @@ pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option
                 app.store.update_pim(item.id, &serde_json::to_string(&e)?, "itip")?;
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// An answer to a site event's invitation, received by whoever sent it (or
+/// another member of the site): it is recorded on the site event.
+fn reply_to_site_event(app: &Shared, user: &User, incoming: &Event, from: Option<&Person>) -> Result<()> {
+    let Some((site, id)) = crate::sites::parse_site_event_uid(&incoming.uid) else { return Ok(()) };
+    if !incoming.uid.ends_with(&format!("@{}", app.hostname())) || app.store.site_role(site, user.id)?.is_none() {
+        return Ok(());
+    }
+    if !app.store.site_event(id)?.is_some_and(|e| e.site_id == site) {
+        return Ok(());
+    }
+    for a in &incoming.attendees {
+        let email = if a.person.email.is_empty() { from.map(|f| f.email.clone()).unwrap_or_default() } else { a.person.email.clone() };
+        // Only the person answering may set their own answer.
+        if from.is_some_and(|f| !f.email.eq_ignore_ascii_case(&email)) {
+            continue;
+        }
+        if app.store.site_invite_reply(id, &email, a.status)? {
+            debug!(site, event = id, %email, "site event reply recorded");
         }
     }
     Ok(())

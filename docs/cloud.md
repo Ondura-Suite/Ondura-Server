@@ -303,7 +303,7 @@ create a site and becomes its owner.
   At most 500 comments of 4000 characters per item; the newest 200 changes are
   kept, plus the entry that records when the item was created.
 - **Calendar**: a site has a calendar of events (title, place, start and end
-  or whole days, description, no invitations). An event can repeat daily, on
+  or whole days, description). An event can repeat daily, on
   weekdays, weekly, monthly or yearly, until a date (marked ↻). Opening an
   occurrence asks whether to change only it or the whole series: a single
   occurrence can get another time, title, place or notes, or be cancelled,
@@ -316,6 +316,17 @@ create a site and becomes its owner.
   (remembered in the browser). Editors and owners add, change and delete
   events, there or in the calendar; viewers read them. At most 5000 events
   per site, each at most a year long.
+  *Invite by mail* sends an event to people inside or outside the
+  organization as an ordinary meeting invitation (iTIP), from the editor who
+  saves it, who becomes the organizer. Their answers (from Outlook, phones or
+  the web app) are recorded on the site event and listed in its window,
+  whichever site member's mailbox they reach. Changing the event sends the
+  update to everyone (a new time asks for answers again), a changed or
+  cancelled single occurrence sends the series again, removing someone sends
+  them a cancellation, and deleting the event cancels it for all. Sending
+  needs a mailbox. At most 200 people per event. People inside the
+  organization find the invitation in their own calendar as well, beside the
+  site's calendar.
   *Subscribe* gives each member a personal link (`webcal://…/site/feed/<token>.ics`)
   to add the site calendar to a phone (iPhone: subscribed calendar; Android: an
   app such as ICSx⁵), Outlook or Thunderbird. It shows the events from a year
@@ -366,7 +377,9 @@ shared, isDefault, spec: { sort, descending, q, filter, columns, group } }`),
 history), `POST /site/list/item/comment` (`{ item, body }`), `POST
 /site/list/item/comment/delete`, `GET /site/events?site=&from=&to=` (at
 most 62 days), `POST /site/event` (`{ site, id?, title, location, notes,
-start, end, allDay, recurrence? }` — `recurrence` as for calendar events), `POST /site/event/delete`, `GET /site/event?id=` (as saved), `POST
+start, end, allDay, recurrence?, attendees?: [{ email }] }` — `recurrence` as
+for calendar events; the event comes back with `attendees` (with `status`) and
+`organizer`), `POST /site/event/delete`, `GET /site/event?id=` (as saved), `POST
 /site/event/occurrence` (`{ id, occurrence, delete?, reset?, title?, location?,
 notes?, start?, end? }`), `POST /site/feed` (`{ site, renew? }` → `path`),
 `GET /site/feed/<token>.ics` (no sign-in), `GET /site/page?id=`, `POST /site/page`
