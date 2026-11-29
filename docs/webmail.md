@@ -454,7 +454,7 @@ The list is `GET /mail/api/activity` (`items`, `unread`); `POST
 /mail/api/activity/read` with `{ "id": N }` marks one as read, with `{}` all.
 
 **Push notifications** — Settings → *Push notifications* → *Turn on for this
-device* lets the browser show notices from the bell and calendar and task
+device* lets the browser show notices from the bell, chat messages and calendar and task
 reminders as system notifications, also when no Ondura tab is open (Web Push;
 the page must be served over HTTPS). Each browser is turned on separately and
 receives messages in the web app's language; clicking a notification opens the
@@ -535,11 +535,22 @@ Shift+Enter starts a new line; authors can edit or delete their own
 messages. The list shows the newest message and unread counts; new messages
 arrive right away (a long poll, `/mail/api/chat/wait`), and unread ones show
 as a dot on the app launcher, a badge on the Chat tile and in the window
-title while the web app is open. Shared and room accounts can't be chatted
+title while the web app is open. With push notifications turned on, unread
+messages also arrive as system notifications, one per conversation (it
+replaces the previous one and counts the further messages). The paperclip
+sends a file of up to 25 MB with the text typed so far: pictures show in
+the conversation, other files as a download card. Files are kept under
+`chat-files/` in the files directory and go with their message; only people
+in the conversation can open them. `@` and a first name, the part of an
+address before the `@` or a whole address mentions someone in a group: the
+mention is highlighted, put in their notification bell and marks the push
+notification with `@`. Shared and room accounts can't be chatted
 with. Endpoints: `GET /mail/api/chats`, `GET /mail/api/chat/unread`, `GET
 /mail/api/chat/wait?seq=`, `GET /mail/api/chat?id=&before=`, `POST
 /mail/api/chat` (`{ "email" }` or `{ "emails", "name" }`), `POST
 /mail/api/chat/message` (`{ "chat", "body" }`), `POST
+/mail/api/chat/file?chat=&name=&text=` (the file as request body, its type
+as `Content-Type`), `GET /mail/api/chat/file/<id>`, `POST
 /mail/api/chat/message/edit` / `…/delete` (`{ "id", "body"? }`), `POST
 /mail/api/chat/read`, `…/member` (`{ "chat", "email" }`), `…/rename`,
 `…/leave` (`{ "chat" }`). At most 250 people per group and 2000

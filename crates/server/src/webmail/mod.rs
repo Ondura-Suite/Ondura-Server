@@ -280,6 +280,13 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             _ => {}
         }
     }
+    // Files in chat conversations (binary upload / download).
+    if method == Method::POST && api == "/chat/file" {
+        return security_headers(json_response(chat_api::upload(&app, &user, query, headers, &body)));
+    }
+    if method == Method::GET && let Some(id) = api.strip_prefix("/chat/file/") {
+        return security_headers(chat_api::download(&app, &user, id));
+    }
     // Cloud file upload / download (binary), when the module is enabled.
     if app.cfg.cloud.enabled {
         if method == Method::POST && api == "/site/list/file" {

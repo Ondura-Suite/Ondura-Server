@@ -103,7 +103,79 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     joined(app, user, b.chat)?;
     let m = app.store.post_chat_message(b.chat, user.id, &b.body).map_err(|e| bad(e.to_string()))?;
+    note_mentions(app, user, b.chat, &b.body);
     Ok(json!({ "message": m }))
+}
+
+/// Puts a notice in the bell of everyone a group message mentions.
+fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str) {
+    if !text.contains('@') {
+        return;
+    }
+    let Ok(Some(c)) = app.store.chat(chat) else { return };
+    if c.kind != "group" {
+        return;
+    }
+    let by = crate::activity::display_name(user);
+    let detail: String = text.chars().take(200).collect();
+    for m in app.store.chat_members(chat).unwrap_or_default() {
+        if m.user_id != user.id && crate::chat::mentions(text, &m.name, &m.email) {
+            let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/chat/{chat}"));
+        }
+    }
+}
+
+/// Where a conversation's files are kept.
+fn files_dir(app: &Shared, chat: i64) -> std::path::PathBuf {
+    app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(chat.to_string())
+}
+
+/// POST /chat/file?chat=&name=&text= — send the request body as a file.
+pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::HeaderMap, body: &Bytes) -> ApiResult {
+    let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).ok_or_else(|| bad("chat missing"))?;
+    let name = query_param(query, "name").map(super::mail_api::decode).unwrap_or_default();
+    let text = query_param(query, "text").map(super::mail_api::decode).unwrap_or_default();
+    joined(app, user, chat)?;
+    if body.is_empty() || body.len() > crate::chat::MAX_FILE {
+        return Err(bad("Files can be up to 25 MB."));
+    }
+    let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
+    let (m, fid) = app.store.post_chat_file(chat, user.id, &name, ct, body.len() as i64, &text).map_err(|e| bad(e.to_string()))?;
+    note_mentions(app, user, chat, &text);
+    let dir = files_dir(app, chat);
+    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), body)).is_err() {
+        let _ = app.store.edit_chat_message(m.id, None);
+        return Err(internal(anyhow::anyhow!("could not store the file")));
+    }
+    Ok(json!({ "message": m }))
+}
+
+/// GET /chat/file/<id> — for people in the conversation. Pictures and PDFs
+/// open in the browser (sandboxed), anything else downloads.
+pub fn download(app: &Shared, user: &User, id: &str) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    use axum::response::IntoResponse;
+    let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
+    let Ok(id) = id.parse::<i64>() else { return nf() };
+    let Ok(Some((chat, _, name, ct))) = app.store.chat_file(id) else { return nf() };
+    if joined(app, user, chat).is_err() {
+        return nf();
+    }
+    let Ok(data) = std::fs::read(files_dir(app, chat).join(id.to_string())) else { return nf() };
+    let ct = ct.to_ascii_lowercase();
+    let inline = matches!(ct.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf");
+    let mut r = data.into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_str(if inline { &ct } else { "application/octet-stream" }).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+    let safe: String = name.chars().filter(|c| c.is_ascii() && !c.is_ascii_control() && *c != '"' && *c != '\\').collect();
+    let star: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    if let Ok(v) = HeaderValue::from_str(&format!("{}; filename=\"{safe}\"; filename*=UTF-8''{star}", if inline { "inline" } else { "attachment" })) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    h.insert("Content-Security-Policy", HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"));
+    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    r
 }
 
 /// POST /chat/message/edit { id, body } and /chat/message/delete { id } —
@@ -121,7 +193,11 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
     if m.user_id != user.id {
         return Err((StatusCode::FORBIDDEN, "Only its author can change a message.".into()));
     }
+    let files = if delete { app.store.chat_message_files(m.id).map_err(internal)? } else { Vec::new() };
     app.store.edit_chat_message(m.id, (!delete).then_some(b.body.as_str())).map_err(|e| bad(e.to_string()))?;
+    for f in files {
+        let _ = std::fs::remove_file(files_dir(app, m.chat_id).join(f.to_string()));
+    }
     Ok(json!({ "ok": true }))
 }
 
@@ -155,6 +231,10 @@ pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
     joined(app, user, b.chat)?;
     app.store.leave_chat(b.chat, user.id).map_err(internal)?;
+    // The last one out takes the files with them.
+    if app.store.chat(b.chat).map_err(internal)?.is_none() {
+        let _ = std::fs::remove_dir_all(files_dir(app, b.chat));
+    }
     Ok(json!({ "ok": true }))
 }
 

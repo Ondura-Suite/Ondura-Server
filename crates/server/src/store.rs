@@ -738,6 +738,19 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     deleted INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat_id, id);
+CREATE TABLE IF NOT EXISTS chat_files (
+    id INTEGER PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files (message_id);
+CREATE TABLE IF NOT EXISTS chat_push (
+    user_id INTEGER PRIMARY KEY,
+    last_id INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -3083,6 +3096,14 @@ fn postgres_backend_smoke() {
     s.add_chat_member(gc, chat_peer.id).unwrap();
     assert_eq!(s.chats_for(u.id).unwrap().len(), 2);
     s.mark_chat_read(dc, u.id).unwrap();
+    let (fm, fid) = s.post_chat_file(gc, chat_peer.id, "a.pdf", "application/pdf", 3, "@niklas").unwrap();
+    assert_eq!(s.chat_file(fid).unwrap().map(|f| f.1), Some(fm.id));
+    assert_eq!(s.chat_messages(gc, 0, 0, 10).unwrap()[0].file.as_ref().map(|f| f.size), Some(3));
+    assert_eq!(s.chat_to_notify(u.id, 0).unwrap().iter().filter(|x| x.chat == gc).count(), 1);
+    assert_eq!(s.chat_message_files(fm.id).unwrap(), [fid]);
+    s.set_chat_push_mark(u.id, 1).unwrap();
+    s.set_chat_push_mark(u.id, s.chat_last_id().unwrap()).unwrap();
+    assert!(s.chat_push_mark(u.id).unwrap().unwrap() >= fm.id);
     s.leave_chat(gc, u.id).unwrap();
     s.leave_chat(gc, chat_peer.id).unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
