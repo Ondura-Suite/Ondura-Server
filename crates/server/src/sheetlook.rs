@@ -9,13 +9,16 @@
 //! ```json
 //! { "sheets": { "<sheet id>": {
 //!     "charts": [{ "from": [row, col, dy, dx], "to": [row, col, dy, dx], "kind": "col|bar|line|area|pie|doughnut|scatter",
-//!                  "stacked": bool, "title": "…",
+//!                  "stacked": bool, "title": "…", "x": "<drawing part>#<anchor>", "edit": bool,
 //!                  "series": [{ "name": "…", "nameRef": REF, "cat": REF, "val": REF, "color": "#rrggbb" }] }],
 //!     "cf": [{ "ranges": [[r1, c1, r2, c2]], "rules": [RULE] }],
 //!     "filter": [r1, c1, r2, c2] } } }
 //! ```
 //!
-//! A REF is `{ "sheet": id, "r1", "c1", "r2", "c2" }` (zero-based). Rules have
+//! A REF is `{ "sheet": id, "r1", "c1", "r2", "c2" }` (zero-based). Charts
+//! with `edit` are ones the editor can take over (simple kinds, every series
+//! with its values on a sheet): they come into the document as `G` lines
+//! (see `sheetchart`) and are left out of what is only shown. Rules have
 //! `type` (`cellIs`, `containsText`, `notContainsText`, `beginsWith`,
 //! `endsWith`, `top10`, `aboveAverage`, `duplicateValues`, `colorScale`,
 //! `dataBar`), `op`, `f` (formulas as text), `text`, `rank`, `percent`,
@@ -181,7 +184,7 @@ pub fn extras(data: &[u8]) -> Result<Value> {
         {
             let drels = rels(&zip, dpath);
             let root = dd.children.first();
-            for anchor in root.map(|r| r.children.iter().filter(|a| a.name.ends_with("Anchor")).collect::<Vec<_>>()).unwrap_or_default() {
+            for (ai, anchor) in root.map(|r| r.children.iter().filter(|a| a.name.ends_with("Anchor")).collect::<Vec<_>>()).unwrap_or_default().into_iter().enumerate() {
                 // Row, column, and the offsets into them in pixels.
                 let pos = |n: Option<&Node>| -> Option<[f64; 4]> {
                     let n = n?;
@@ -203,6 +206,10 @@ pub fn extras(data: &[u8]) -> Result<Value> {
                 if let Some(mut c) = chart_json(&cd, &names, &id) {
                     c["from"] = json!(from);
                     c["to"] = json!(to);
+                    c["x"] = json!(format!("{dpath}#{ai}"));
+                    let simple = matches!(c["kind"].as_str(), Some("col" | "bar" | "line" | "area" | "pie"));
+                    let series = c["series"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+                    c["edit"] = json!(simple && !series.is_empty() && series.iter().all(|s| s.get("val").is_some()));
                     charts.push(c);
                 }
             }
@@ -222,6 +229,26 @@ pub fn extras(data: &[u8]) -> Result<Value> {
         }
     }
     Ok(json!({ "sheets": out }))
+}
+
+/// The charts of an xlsx file the editor takes over, by sheet id: as `G`
+/// lines' charts (see `sheetchart`), keeping where they came from (`x`).
+pub fn editable_charts(data: &[u8]) -> HashMap<String, Vec<crate::sheetfile::NewChart>> {
+    let mut out: HashMap<String, Vec<crate::sheetfile::NewChart>> = HashMap::new();
+    let Ok(v) = extras(data) else { return out };
+    for (sid, sh) in v["sheets"].as_object().into_iter().flatten() {
+        for (k, c) in sh["charts"].as_array().into_iter().flatten().enumerate() {
+            if c["edit"] != json!(true) {
+                continue;
+            }
+            let mut spec = c.clone();
+            if let Some(o) = spec.as_object_mut() {
+                o.remove("edit");
+            }
+            out.entry(sid.clone()).or_default().push(crate::sheetfile::NewChart { id: format!("f{sid}x{k}"), spec });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

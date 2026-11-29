@@ -147,6 +147,16 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
                 } else {
                     read_xlsx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
                 };
+                // Charts the editor can change come in as its own.
+                let mut book = book;
+                if format == "xlsx" {
+                    book.own_charts = true;
+                    for (sid, charts) in crate::sheetlook::editable_charts(&data) {
+                        if let Some(sh) = book.sheets.iter_mut().find(|s| s.id == sid) {
+                            sh.charts = charts;
+                        }
+                    }
+                }
                 book.to_text()
             };
             if text.encode_utf16().count() > MAX_TEXT {
