@@ -25,6 +25,7 @@ pub mod db;
 pub mod directory;
 pub mod digest;
 pub mod dlp;
+pub mod drive_changes;
 pub mod dns;
 pub mod docxfile;
 pub mod pdfedit;

@@ -413,6 +413,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/library/rename") => drive_api::rename_drive(app, user, body),
         (&Method::POST, "/cloud/library/delete") => drive_api::delete_library(app, user, body),
         (&Method::GET, "/cloud/items") => drive_api::items(app, user, query),
+        (&Method::GET, "/cloud/tree") => drive_api::tree(app, user, query),
+        (&Method::GET, "/cloud/wait") => drive_api::wait(app, user, query).await,
         (&Method::POST, "/cloud/folder") => drive_api::create_folder(app, user, body),
         (&Method::POST, "/cloud/doc") => drive_api::create_doc(app, user, body),
         (&Method::POST, "/cloud/office/open") => office_api::open(app, user, body),

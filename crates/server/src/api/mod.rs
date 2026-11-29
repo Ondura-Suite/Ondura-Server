@@ -450,6 +450,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sync_clients_learn_about_changes() {
+        let (app, user) = App::test();
+        let mut h = HeaderMap::new();
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, "secret")).unwrap());
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        let json = |r: Response| async move { serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap() };
+        let drives = json(handle(app.clone(), Method::GET, "/api/v1/cloud/drives", "", &h, Bytes::new(), ip()).await).await;
+        let drive = drives["drives"][0]["id"].as_i64().unwrap();
+        let r = handle(app.clone(), Method::POST, "/api/v1/cloud/folder", "", &h, Bytes::from(format!("{{\"drive\":{drive},\"name\":\"A\"}}")), ip()).await;
+        let folder = json(r).await["id"].as_i64().unwrap();
+        handle(app.clone(), Method::POST, "/api/v1/cloud/upload", &format!("drive={drive}&parent={folder}&name=b.txt"), &h, Bytes::from_static(b"x"), ip()).await;
+        // The whole tree in one answer.
+        let tree = json(handle(app.clone(), Method::GET, "/api/v1/cloud/tree", &format!("drive={drive}"), &h, Bytes::new(), ip()).await).await;
+        let names: Vec<&str> = tree["items"].as_array().unwrap().iter().filter_map(|i| i["name"].as_str()).collect();
+        assert!(names.contains(&"A") && names.contains(&"b.txt"), "{names:?}");
+        let seq = tree["seq"].as_u64().unwrap();
+        // Nothing new: the wait returns the same number (shortened here by a change).
+        let (app2, h2) = (app.clone(), h.clone());
+        let waiter = tokio::spawn(async move { handle(app2, Method::GET, "/api/v1/cloud/wait", &format!("drives={drive}&known={drive}:{seq}"), &h2, Bytes::new(), ip()).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!waiter.is_finished());
+        handle(app.clone(), Method::POST, "/api/v1/cloud/upload", &format!("drive={drive}&name=c.txt"), &h, Bytes::from_static(b"y"), ip()).await;
+        let r = tokio::time::timeout(std::time::Duration::from_secs(5), waiter).await.unwrap().unwrap();
+        let now = json(r).await["seq"][drive.to_string()].as_u64().unwrap();
+        assert_ne!(now, seq);
+    }
+
+    #[tokio::test]
     async fn avatar_upload_fetch_delete() {
         let (app, user) = App::test();
         let mut h = HeaderMap::new();
