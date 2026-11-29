@@ -400,6 +400,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/site/list/item/delete") => site_api::delete_item(app, user, body),
         (&Method::GET, "/site/list/item") => site_api::get_item(app, user, query),
         (&Method::GET, "/site/events") => site_api::events(app, user, query),
+        (&Method::POST, "/site/list/view") => site_api::save_view(app, user, body),
+        (&Method::POST, "/site/list/view/delete") => site_api::delete_view(app, user, body),
         (&Method::POST, "/site/event") => site_api::save_event(app, user, body),
         (&Method::POST, "/site/event/delete") => site_api::delete_event(app, user, body),
         (&Method::POST, "/site/list/item/comment") => site_api::add_comment(app, user, body),

@@ -273,6 +273,15 @@ create a site and becomes its owner.
   read them. The list view sorts by any column, searches all values and shows
   who changed an item when. At most 30 columns, 5000 items per list and 100
   lists per site.
+- **Views and export**: above a list, *Filter* keeps the items with one value
+  in a column, *Group by* collects them under headings by a column (choice,
+  person, yes/no, text or date; groups fold away with a click) and *Columns*
+  picks the columns shown. *Save view…* keeps sorting, search, filter, grouping
+  and columns under a name; views are personal, and owners can show a view to
+  everyone on the site and make it the one the list opens with (👥 and ★ in the
+  view menu). *Export (CSV)* downloads the items shown, with the columns shown
+  (UTF-8, semicolons in German, commas otherwise; cells that start like a
+  formula get a leading apostrophe). At most 50 views per list and person.
 - **Comments and history**: every member, viewers included, can comment on an
   item; when someone comments, the others who commented on that item before
   get a notice that opens the item. Authors delete their own comments, owners
@@ -305,7 +314,9 @@ for an existing one), `POST /site/library/remove`, `POST /site/list` (`{ site,
 id?, name, columns: [{ id?, name, kind, choices, required }] }`), `POST
 /site/list/delete`, `GET /site/list?id=` (list and items), `POST
 /site/list/item` (`{ list, id?, title, values: { <column id>: value } }`),
-`POST /site/list/item/delete`, `GET /site/list/item?id=` (comments and
+`POST /site/list/item/delete`, `POST /site/list/view` (`{ list, id?, name,
+shared, isDefault, spec: { sort, descending, q, filter, columns, group } }`),
+`POST /site/list/view/delete`, `GET /site/list/item?id=` (comments and
 history), `POST /site/list/item/comment` (`{ item, body }`), `POST
 /site/list/item/comment/delete`, `GET /site/events?site=&from=&to=` (at
 most 62 days), `POST /site/event` (`{ site, id?, title, location, notes,

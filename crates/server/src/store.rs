@@ -588,6 +588,16 @@ CREATE TABLE IF NOT EXISTS smime_known (
     seen INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS smime_known_user ON smime_known(user_id, email);
+CREATE TABLE IF NOT EXISTS site_list_views (
+    id INTEGER PRIMARY KEY,
+    list_id INTEGER NOT NULL REFERENCES site_lists(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    shared INTEGER NOT NULL,
+    is_default INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2751,6 +2761,9 @@ fn postgres_backend_smoke() {
     assert_eq!(s.list_item(it).unwrap().unwrap().comments, 1);
     assert_eq!(s.item_comment_owner(c).unwrap(), Some((it, u.id)));
     s.delete_item_comment(c).unwrap();
+    let lv = s.save_list_view(None, list, u.id, ("V", true, true), &crate::sites::ListViewSpec { sort: "title".into(), ..Default::default() }).unwrap();
+    assert!(s.list_views(list, u.id).unwrap()[0].is_default);
+    s.delete_list_view(lv).unwrap();
     let smdir = std::env::temp_dir().join(format!("ondura-pg-smime-{}", uuid::Uuid::new_v4().simple()));
     let ident = crate::smime::Identity { cert: crate::smime::Cert::parse(&crate::smime::testdata::cert_der()).unwrap(), chain: vec![], key_der: crate::smime::testdata::key_der() };
     let smid = s.add_smime_identity(&smdir, u.id, &ident).unwrap();
