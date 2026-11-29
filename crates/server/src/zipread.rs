@@ -1,0 +1,316 @@
+//! Reading single entries from ZIP archives (Office and OpenDocument files),
+//! with a small DEFLATE decoder (RFC 1951), so previews need no outside
+//! program or library.
+//!
+//! Only what those files use is supported: stored and deflated entries,
+//! no encryption, no ZIP64. Output sizes are capped so a crafted archive
+//! can't exhaust memory.
+
+use anyhow::{anyhow, bail, Result};
+
+/// Most bytes one entry may expand to.
+pub const MAX_ENTRY: usize = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone)]
+struct Entry {
+    name: String,
+    method: u16,
+    compressed: usize,
+    size: usize,
+    local_offset: usize,
+}
+
+/// A ZIP archive held in memory.
+pub struct Archive<'a> {
+    data: &'a [u8],
+    entries: Vec<Entry>,
+}
+
+fn u16_at(d: &[u8], i: usize) -> Result<u16> {
+    d.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).ok_or_else(|| anyhow!("truncated archive"))
+}
+
+fn u32_at(d: &[u8], i: usize) -> Result<u32> {
+    d.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or_else(|| anyhow!("truncated archive"))
+}
+
+impl<'a> Archive<'a> {
+    pub fn open(data: &'a [u8]) -> Result<Archive<'a>> {
+        // End of central directory: the last 22..(22 + 65535) bytes.
+        let min = data.len().saturating_sub(22 + 65_535);
+        let eocd = (min..data.len().saturating_sub(21)).rev().find(|&i| data[i..].starts_with(b"PK\x05\x06")).ok_or_else(|| anyhow!("not a ZIP archive"))?;
+        let count = u16_at(data, eocd + 10)? as usize;
+        let mut pos = u32_at(data, eocd + 16)? as usize;
+        if count > 20_000 {
+            bail!("too many entries");
+        }
+        let mut entries = Vec::with_capacity(count);
+        for _ in 0..count {
+            if u32_at(data, pos)? != 0x0201_4b50 {
+                bail!("broken central directory");
+            }
+            let method = u16_at(data, pos + 10)?;
+            let compressed = u32_at(data, pos + 20)? as usize;
+            let size = u32_at(data, pos + 24)? as usize;
+            let name_len = u16_at(data, pos + 28)? as usize;
+            let extra_len = u16_at(data, pos + 30)? as usize;
+            let comment_len = u16_at(data, pos + 32)? as usize;
+            let local_offset = u32_at(data, pos + 42)? as usize;
+            let name = data.get(pos + 46..pos + 46 + name_len).ok_or_else(|| anyhow!("truncated archive"))?;
+            entries.push(Entry { name: String::from_utf8_lossy(name).into_owned(), method, compressed, size, local_offset });
+            pos += 46 + name_len + extra_len + comment_len;
+        }
+        Ok(Archive { data, entries })
+    }
+
+    /// Entry names, in archive order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|e| e.name.as_str())
+    }
+
+    /// The contents of an entry, or `None` when there is no such entry.
+    pub fn read(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        let Some(e) = self.entries.iter().find(|e| e.name == name) else { return Ok(None) };
+        if e.size > MAX_ENTRY {
+            bail!("entry too large");
+        }
+        let d = self.data;
+        if u32_at(d, e.local_offset)? != 0x0403_4b50 {
+            bail!("broken local header");
+        }
+        let start = e.local_offset + 30 + u16_at(d, e.local_offset + 26)? as usize + u16_at(d, e.local_offset + 28)? as usize;
+        let raw = d.get(start..start + e.compressed).ok_or_else(|| anyhow!("truncated entry"))?;
+        let out = match e.method {
+            0 => raw.to_vec(),
+            8 => inflate(raw, e.size.min(MAX_ENTRY))?,
+            m => bail!("unsupported compression method {m}"),
+        };
+        Ok(Some(out))
+    }
+
+    /// An entry as text (UTF-8, lossy).
+    pub fn text(&self, name: &str) -> Result<Option<String>> {
+        Ok(self.read(name)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+}
+
+// ------------------------------------------------------------- DEFLATE
+
+struct Bits<'a> {
+    data: &'a [u8],
+    pos: usize,
+    bit: u32,
+    bits: u32,
+}
+
+impl Bits<'_> {
+    fn need(&mut self, n: u32) -> Result<u32> {
+        while self.bits < n {
+            let b = *self.data.get(self.pos).ok_or_else(|| anyhow!("unexpected end of compressed data"))?;
+            self.pos += 1;
+            self.bit |= u32::from(b) << self.bits;
+            self.bits += 8;
+        }
+        let v = self.bit & ((1u32 << n) - 1);
+        self.bit >>= n;
+        self.bits -= n;
+        Ok(v)
+    }
+}
+
+/// A canonical Huffman code: symbol counts per length and symbols in order.
+struct Huffman {
+    counts: [u16; 16],
+    symbols: Vec<u16>,
+}
+
+impl Huffman {
+    fn new(lengths: &[u8]) -> Result<Huffman> {
+        let mut counts = [0u16; 16];
+        for &l in lengths {
+            counts[l as usize] += 1;
+        }
+        counts[0] = 0;
+        let mut left: i32 = 1;
+        for &c in &counts[1..] {
+            left = left * 2 - i32::from(c);
+            if left < 0 {
+                bail!("over-subscribed code");
+            }
+        }
+        let mut offs = [0u16; 16];
+        for i in 1..15 {
+            offs[i + 1] = offs[i] + counts[i];
+        }
+        let mut symbols = vec![0u16; lengths.len()];
+        for (sym, &l) in lengths.iter().enumerate() {
+            if l != 0 {
+                symbols[offs[l as usize] as usize] = sym as u16;
+                offs[l as usize] += 1;
+            }
+        }
+        Ok(Huffman { counts, symbols })
+    }
+
+    fn decode(&self, b: &mut Bits) -> Result<u16> {
+        let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
+        for len in 1..16 {
+            code |= b.need(1)? as i32;
+            let count = i32::from(self.counts[len]);
+            if code - count < first {
+                return self.symbols.get((index + (code - first)) as usize).copied().ok_or_else(|| anyhow!("bad code"));
+            }
+            index += count;
+            first += count;
+            first <<= 1;
+            code <<= 1;
+        }
+        bail!("bad code")
+    }
+}
+
+const LEN_BASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LEN_EXTRA: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DIST_BASE: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DIST_EXTRA: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+
+fn codes(b: &mut Bits, out: &mut Vec<u8>, lit: &Huffman, dist: &Huffman, limit: usize) -> Result<()> {
+    loop {
+        let sym = lit.decode(b)?;
+        match sym {
+            0..=255 => out.push(sym as u8),
+            256 => return Ok(()),
+            257..=285 => {
+                let i = (sym - 257) as usize;
+                let len = LEN_BASE[i] as usize + b.need(u32::from(LEN_EXTRA[i]))? as usize;
+                let d = dist.decode(b)? as usize;
+                if d >= 30 {
+                    bail!("bad distance code");
+                }
+                let back = DIST_BASE[d] as usize + b.need(u32::from(DIST_EXTRA[d]))? as usize;
+                if back > out.len() {
+                    bail!("distance too far back");
+                }
+                let from = out.len() - back;
+                for k in 0..len {
+                    let c = out[from + k];
+                    out.push(c);
+                }
+            }
+            _ => bail!("bad literal/length code"),
+        }
+        if out.len() > limit {
+            bail!("data larger than stated");
+        }
+    }
+}
+
+/// Decompress raw DEFLATE data, expecting at most `limit` bytes.
+pub fn inflate(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let mut b = Bits { data, pos: 0, bit: 0, bits: 0 };
+    let mut out = Vec::with_capacity(limit.min(1 << 20));
+    loop {
+        let last = b.need(1)?;
+        match b.need(2)? {
+            0 => {
+                b.bit = 0;
+                b.bits = 0;
+                let len = u16_at(data, b.pos)? as usize;
+                let nlen = u16_at(data, b.pos + 2)? as usize;
+                if len != (!nlen & 0xffff) {
+                    bail!("bad stored block");
+                }
+                b.pos += 4;
+                out.extend_from_slice(data.get(b.pos..b.pos + len).ok_or_else(|| anyhow!("truncated stored block"))?);
+                b.pos += len;
+            }
+            1 => {
+                let mut l = [0u8; 288];
+                l[..144].fill(8);
+                l[144..256].fill(9);
+                l[256..280].fill(7);
+                l[280..].fill(8);
+                let lit = Huffman::new(&l)?;
+                let dist = Huffman::new(&[5u8; 30])?;
+                codes(&mut b, &mut out, &lit, &dist, limit)?;
+            }
+            2 => {
+                let nlen = b.need(5)? as usize + 257;
+                let ndist = b.need(5)? as usize + 1;
+                let ncode = b.need(4)? as usize + 4;
+                const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+                let mut cl = [0u8; 19];
+                for &o in ORDER.iter().take(ncode) {
+                    cl[o] = b.need(3)? as u8;
+                }
+                let clh = Huffman::new(&cl)?;
+                let mut lengths = vec![0u8; nlen + ndist];
+                let mut i = 0;
+                while i < nlen + ndist {
+                    let sym = clh.decode(&mut b)?;
+                    let (val, rep) = match sym {
+                        0..=15 => (sym as u8, 1),
+                        16 => (*lengths.get(i.wrapping_sub(1)).ok_or_else(|| anyhow!("repeat without length"))?, 3 + b.need(2)? as usize),
+                        17 => (0, 3 + b.need(3)? as usize),
+                        _ => (0, 11 + b.need(7)? as usize),
+                    };
+                    if i + rep > lengths.len() {
+                        bail!("too many lengths");
+                    }
+                    lengths[i..i + rep].fill(val);
+                    i += rep;
+                }
+                let lit = Huffman::new(&lengths[..nlen])?;
+                let dist = Huffman::new(&lengths[nlen..])?;
+                codes(&mut b, &mut out, &lit, &dist, limit)?;
+            }
+            _ => bail!("bad block type"),
+        }
+        if out.len() > limit {
+            bail!("data larger than stated");
+        }
+        if last == 1 {
+            return Ok(out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_deflated_and_stored_entries() {
+        // Made with Python's zipfile: "a.txt" deflated, "b.txt" stored.
+        let zip = std::process::Command::new("python3")
+            .args([
+                "-c",
+                "import zipfile,io,sys\nb=io.BytesIO()\nz=zipfile.ZipFile(b,'w')\nz.writestr('a.txt',('Hallo Welt! '*500)+'Ende',compress_type=zipfile.ZIP_DEFLATED)\nz.writestr('b.txt','gespeichert',compress_type=zipfile.ZIP_STORED)\nz.writestr('c.bin',bytes(range(256))*40,compress_type=zipfile.ZIP_DEFLATED)\nz.close()\nsys.stdout.buffer.write(b.getvalue())",
+            ])
+            .output();
+        let Ok(out) = zip else { return };
+        if !out.status.success() {
+            return;
+        }
+        let a = Archive::open(&out.stdout).unwrap();
+        assert_eq!(a.names().collect::<Vec<_>>(), ["a.txt", "b.txt", "c.bin"]);
+        let text = a.text("a.txt").unwrap().unwrap();
+        assert!(text.starts_with("Hallo Welt! Hallo") && text.ends_with("Ende") && text.len() == 6004);
+        assert_eq!(a.text("b.txt").unwrap().unwrap(), "gespeichert");
+        let bin = a.read("c.bin").unwrap().unwrap();
+        assert_eq!(bin.len(), 256 * 40);
+        assert!(bin.iter().enumerate().all(|(i, &b)| b == (i % 256) as u8));
+        assert!(a.read("missing").unwrap().is_none());
+    }
+
+    #[test]
+    fn fixed_huffman_and_bad_input() {
+        // "Ondura" compressed with fixed Huffman codes (zlib level 1, raw).
+        let raw = [0xf3, 0xcf, 0x4b, 0x29, 0x2d, 0x4a, 0x04, 0x00];
+        assert_eq!(inflate(&raw, 100).unwrap(), b"Ondura");
+        assert!(inflate(&[0xff, 0xff], 100).is_err());
+        assert!(Archive::open(b"not a zip").is_err());
+        // Output caps hold.
+        assert!(inflate(&raw, 3).is_err());
+    }
+}

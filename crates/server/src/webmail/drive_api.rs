@@ -592,12 +592,14 @@ pub async fn thumb(app: &Shared, user: &User, item_id: &str) -> Response {
     if it.kind != "file" || !visible(app, user, &it) {
         return not_found();
     }
-    let Some(png) = crate::thumbs::thumbnail(app, &it, &file_path(app, it.drive_id, it.id)).await else { return not_found() };
-    let Ok(data) = std::fs::read(png) else { return not_found() };
+    let Some((path, ct)) = crate::thumbs::thumbnail(app, &it, &file_path(app, it.drive_id, it.id)).await else { return not_found() };
+    let Ok(data) = std::fs::read(path) else { return not_found() };
     let mut r = data.into_response();
     let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(ct));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    // A preview is only ever a picture, even when opened on its own.
+    h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"));
     r
 }
 
