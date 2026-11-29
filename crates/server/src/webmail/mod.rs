@@ -254,6 +254,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     // Cloud file upload / download (binary), when the module is enabled.
     if app.cfg.cloud.enabled {
+        if method == Method::POST && api == "/site/list/file" {
+            return security_headers(json_response(site_api::upload_file(&app, &user, query, headers, &body)));
+        }
+        if method == Method::GET && let Some(id) = api.strip_prefix("/site/list/file/") {
+            return security_headers(site_api::download_file(&app, &user, id));
+        }
         if method == Method::POST && api == "/note/upload" {
             return security_headers(json_response(pim_api::upload_note_file(&app, &user, query, headers, &body)));
         }
@@ -412,6 +418,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/site/event/delete") => site_api::delete_event(app, user, body),
         (&Method::POST, "/site/feed") => site_api::feed(app, user, body),
         (&Method::POST, "/site/list/item/comment") => site_api::add_comment(app, user, body),
+        (&Method::POST, "/site/list/file/delete") => site_api::delete_file(app, user, body),
         (&Method::POST, "/site/list/item/comment/delete") => site_api::delete_comment(app, user, body),
         (&Method::GET, "/plans") => plan_api::list(app, user),
         (&Method::GET, "/plan") => plan_api::get(app, user, query),
