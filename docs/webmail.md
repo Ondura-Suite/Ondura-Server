@@ -526,6 +526,26 @@ ActiveSync). Endpoints: `GET /mail/api/notebooks`, `GET
 `POST /mail/api/note/to-notebook` (`{ "id", "notebook", "section"? }`). A page
 is opened with `/collab/api/docs/<docId>`.
 
+**Calendars and contacts in other apps (CalDAV, CardDAV)** — besides
+ActiveSync and EWS, calendar and contacts apps can use the open standards:
+Thunderbird, iPhone/iPad (*Other → CalDAV / CardDAV account*) and Android
+with DAVx⁵. Most find everything from the server name through
+`/.well-known/caldav` and `/.well-known/carddav`; otherwise the addresses
+are `https://<host>/caldav/` and `https://<host>/carddav/`, with the account's
+address and its password or an app password. The calendar home lists the
+person's own calendar folders (`/caldav/sites/me-<folder>/`) and the
+calendars of their sites (see [cloud.md](cloud.md)); the address book home
+`/carddav/books/` lists the contact folders. Events and contacts can be
+read, created, changed and deleted (ETags with `If-Match`/`If-None-Match`);
+an object created by an app keeps the name it was given, and changes show up
+everywhere else (web app, ActiveSync, EWS). The server doesn't send
+invitations for events changed this way — calendar apps send them
+themselves. Contact groups and the directory stay in the web app. Settings
+shows the addresses. Supported: `PROPFIND` (depth 0 and 1, `getctag`,
+`getetag`), `REPORT` (`calendar-multiget`, `calendar-query` with time
+ranges, `addressbook-multiget`, `addressbook-query`), `GET`, `PUT`,
+`DELETE`; vCard 3.0. Accounts without a mailbox only see site calendars.
+
 **Page templates** — ＋ in Notes (for a note or a shared notebook page)
 first offers templates: a blank page, *Meeting notes* (attendees, agenda,
 notes, decisions, action items), *Project page* (goal, scope, milestones,

@@ -26,7 +26,7 @@ use crate::store::{Store, User};
 use crate::xml::{Node, escape};
 
 const DAV: &str = "DAV:";
-const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
+pub(crate) const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
 const CS: &str = "http://calendarserver.org/ns/";
 const APPLE: &str = "http://apple.com/ns/ical/";
 
@@ -78,7 +78,7 @@ impl Store {
 
 // ------------------------------------------------------------------ helpers
 
-fn pct_decode(s: &str) -> String {
+pub(crate) fn pct_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -97,7 +97,7 @@ fn pct_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn pct_encode(s: &str) -> String {
+pub(crate) fn pct_encode(s: &str) -> String {
     s.bytes()
         .map(|c| match c {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'@' => (c as char).to_string(),
@@ -106,13 +106,13 @@ fn pct_encode(s: &str) -> String {
         .collect()
 }
 
-fn status(code: StatusCode) -> Response {
+pub(crate) fn status(code: StatusCode) -> Response {
     code.into_response()
 }
 
-fn multistatus(responses: &str) -> Response {
+pub(crate) fn multistatus(responses: &str) -> Response {
     let body = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"{DAV}\" xmlns:c=\"{CALDAV}\" xmlns:cs=\"{CS}\" xmlns:a=\"{APPLE}\">{responses}</d:multistatus>"
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"{DAV}\" xmlns:c=\"{CALDAV}\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:cs=\"{CS}\" xmlns:a=\"{APPLE}\">{responses}</d:multistatus>"
     );
     let mut r = (StatusCode::MULTI_STATUS, body).into_response();
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/xml; charset=utf-8"));
@@ -121,7 +121,7 @@ fn multistatus(responses: &str) -> Response {
 
 /// The properties a PROPFIND or REPORT asks for (local names); `None` for
 /// all of them.
-fn requested(body: &Bytes) -> Option<Vec<String>> {
+pub(crate) fn requested(body: &Bytes) -> Option<Vec<String>> {
     let text = std::str::from_utf8(body).ok()?.trim();
     if text.is_empty() {
         return None;
@@ -133,7 +133,7 @@ fn requested(body: &Bytes) -> Option<Vec<String>> {
 
 /// One `<d:response>` with the properties found; the rest are reported as
 /// not found.
-fn response(href: &str, found: &[(&str, String)], wanted: &Option<Vec<String>>) -> String {
+pub(crate) fn response(href: &str, found: &[(&str, String)], wanted: &Option<Vec<String>>) -> String {
     let mut ok = String::new();
     let mut missing = String::new();
     match wanted {
@@ -162,14 +162,14 @@ fn response(href: &str, found: &[(&str, String)], wanted: &Option<Vec<String>>) 
     out
 }
 
-fn depth(headers: &HeaderMap) -> u8 {
+pub(crate) fn depth(headers: &HeaderMap) -> u8 {
     match headers.get("depth").and_then(|v| v.to_str().ok()).map(str::trim) {
         Some("0") => 0,
         _ => 1,
     }
 }
 
-fn privileges(write: bool) -> String {
+pub(crate) fn privileges(write: bool) -> String {
     let mut p = String::from("<d:current-user-privilege-set><d:privilege><d:read /></d:privilege><d:privilege><d:read-current-user-privilege-set /></d:privilege>");
     if write {
         p.push_str("<d:privilege><d:write /></d:privilege><d:privilege><d:write-content /></d:privilege><d:privilege><d:bind /></d:privilege><d:privilege><d:unbind /></d:privilege>");
@@ -178,7 +178,7 @@ fn privileges(write: bool) -> String {
     p
 }
 
-fn digest_hex(data: &[u8]) -> String {
+pub(crate) fn digest_hex(data: &[u8]) -> String {
     ring::digest::digest(&ring::digest::SHA256, data).as_ref()[..12].iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -267,6 +267,8 @@ enum Loc {
     Home,
     Calendar(i64),
     Object(i64, String),
+    /// One of the person's own calendar folders (`me-<folder>`).
+    Mine(i64, Option<String>),
 }
 
 fn locate(path: &str) -> Option<Loc> {
@@ -276,11 +278,15 @@ fn locate(path: &str) -> Option<Loc> {
         [] => Some(Loc::Root),
         ["principal"] => Some(Loc::Principal),
         ["sites"] => Some(Loc::Home),
+        ["sites", id] if id.starts_with("me-") => Some(Loc::Mine(id[3..].parse().ok()?, None)),
         ["sites", id] => Some(Loc::Calendar(id.parse().ok()?)),
         ["sites", id, name] => {
             let name = pct_decode(name);
             if name.is_empty() || name.len() > 200 || name.contains(['/', '\\']) {
                 return None;
+            }
+            if let Some(f) = id.strip_prefix("me-") {
+                return Some(Loc::Mine(f.parse().ok()?, Some(name)));
             }
             Some(Loc::Object(id.parse().ok()?, name))
         }
@@ -300,6 +306,10 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
     };
     match (method.as_str(), loc) {
         ("OPTIONS", _) => options(),
+        (_, Loc::Mine(folder, name)) => {
+            let Some(f) = user.mailbox.then(|| crate::dav_pim::own_folder(&app, &user, folder, crate::dav_pim::Kind::Calendar)).flatten() else { return status(StatusCode::NOT_FOUND) };
+            crate::dav_pim::collection(&app, &method, &f, crate::dav_pim::Kind::Calendar, name.as_deref(), headers, &body).await
+        }
         ("PROPFIND", Loc::Root) => propfind_root(&user, &body, "/caldav/"),
         ("PROPFIND", Loc::Principal) => propfind_root(&user, &body, "/caldav/principal/"),
         ("PROPFIND", Loc::Home) => propfind_home(&app, &user, headers, &body),
@@ -370,7 +380,7 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
 fn options() -> Response {
     let mut r = status(StatusCode::OK);
     let h = r.headers_mut();
-    h.insert("DAV", HeaderValue::from_static("1, 3, calendar-access"));
+    h.insert("DAV", HeaderValue::from_static("1, 3, calendar-access, addressbook"));
     h.insert(header::ALLOW, HeaderValue::from_static("OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, REPORT"));
     r
 }
@@ -387,6 +397,7 @@ fn propfind_root(user: &User, body: &Bytes, href: &str) -> Response {
         ("principal-URL", "<d:principal-URL><d:href>/caldav/principal/</d:href></d:principal-URL>".to_string()),
         ("principal-collection-set", "<d:principal-collection-set><d:href>/caldav/</d:href></d:principal-collection-set>".to_string()),
         ("calendar-home-set", "<c:calendar-home-set><d:href>/caldav/sites/</d:href></c:calendar-home-set>".to_string()),
+        ("addressbook-home-set", "<card:addressbook-home-set><d:href>/carddav/books/</d:href></card:addressbook-home-set>".to_string()),
         ("calendar-user-address-set", format!("<c:calendar-user-address-set><d:href>mailto:{}</d:href></c:calendar-user-address-set>", escape(&user.email))),
         ("current-user-privilege-set", privileges(false)),
     ];
@@ -418,12 +429,17 @@ fn propfind_home(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -
     let wanted = requested(body);
     let home = vec![
         ("resourcetype", "<d:resourcetype><d:collection /></d:resourcetype>".to_string()),
-        ("displayname", "<d:displayname>Sites</d:displayname>".to_string()),
+        ("displayname", "<d:displayname>Calendars</d:displayname>".to_string()),
         ("current-user-principal", "<d:current-user-principal><d:href>/caldav/principal/</d:href></d:current-user-principal>".to_string()),
         ("owner", "<d:owner><d:href>/caldav/principal/</d:href></d:owner>".to_string()),
         ("current-user-privilege-set", privileges(false)),
     ];
     let mut out = response("/caldav/sites/", &home, &wanted);
+    if depth(headers) > 0 && user.mailbox {
+        for f in crate::dav_pim::own_folders(app, user, crate::dav_pim::Kind::Calendar) {
+            out.push_str(&response(&format!("/caldav/sites/me-{}/", f.id), &crate::dav_pim::collection_props(app, &f, crate::dav_pim::Kind::Calendar), &wanted));
+        }
+    }
     if depth(headers) > 0 {
         for (s, role) in app.store.sites_for(user.id).unwrap_or_default() {
             let objs = objects(app, s.id);
@@ -506,7 +522,7 @@ fn report(app: &Shared, site: i64, body: &Bytes) -> Response {
 }
 
 /// `20261129T120000Z` as Unix seconds.
-fn parse_utc(s: &str) -> Option<i64> {
+pub(crate) fn parse_utc(s: &str) -> Option<i64> {
     chrono::NaiveDateTime::parse_from_str(s.trim().trim_end_matches('Z'), "%Y%m%dT%H%M%S").ok().map(|d| d.and_utc().timestamp())
 }
 
