@@ -679,7 +679,7 @@ async fn serve(cfg: Config) -> Result<()> {
                     _ => {}
                 }
             }
-            // Once a day: mail retention.
+            // Once a day: retention of mail and files.
             if rounds % 288 == 3 {
                 let policy = feeds.retention();
                 if !policy.is_off() {
@@ -690,6 +690,18 @@ async fn serve(cfg: Config) -> Result<()> {
                             feeds.store.audit("system", "retention.purge", &n.to_string());
                         }
                         Ok(Err(e)) => tracing::warn!("retention failed: {e:#}"),
+                        _ => {}
+                    }
+                    let store = feeds.store.clone();
+                    match tokio::task::spawn_blocking(move || store.apply_file_retention(&policy, store::now())).await {
+                        Ok(Ok(r)) => {
+                            webmail::drive_api::purge_retained(&feeds, &r);
+                            if r.items > 0 || !r.versions.is_empty() {
+                                tracing::info!(items = r.items, versions = r.versions.len(), "files removed by the retention policy");
+                                feeds.store.audit("system", "retention.files", &format!("{} items, {} versions", r.items, r.versions.len()));
+                            }
+                        }
+                        Ok(Err(e)) => tracing::warn!("file retention failed: {e:#}"),
                         _ => {}
                     }
                 }
