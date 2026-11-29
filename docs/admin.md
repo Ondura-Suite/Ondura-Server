@@ -405,7 +405,7 @@ Sessions last eight hours. Sign-ins are rate limited per user name and address. 
 | Text | the subject or the message text contains one of the words (case-insensitive) |
 | Sensitive data | the subject and text hold at least the given number of IBANs and/or credit card numbers |
 
-IBANs are recognized by their country's length and the mod-97 check digits, card numbers by a known issuer prefix (Visa, Mastercard, American Express, Discover, Diners, JCB, Maestro, UnionPay), a fitting length and the Luhn check; both may be written with single spaces (cards also with hyphens) between groups. Attachments are not searched. A rule such as "sent, to outside, contains a credit card number → reject" keeps card data from leaving by mail.
+IBANs are recognized by their country's length and the mod-97 check digits, card numbers by a known issuer prefix (Visa, Mastercard, American Express, Discover, Diners, JCB, Maestro, UnionPay), a fitting length and the Luhn check; both may be written with single spaces (cards also with hyphens) between groups. With *Also look in attachments*, text words and sensitive data are also searched in attachments: plain text (txt, csv, md, html and the like), PDF (with `pdftotext` from poppler-utils, at most 20 seconds), Word, Excel and PowerPoint (docx, xlsx, pptx), OpenDocument (odt, ods, odp) and RTF — all pages, sheets and slides; files over 25 MB, pictures and archives are skipped. A rule such as "sent, to outside, contains a credit card number → reject" keeps card data from leaving by mail.
 
 Exceptions — sender, recipient or subject words — keep a rule from applying even when its conditions match.
 
