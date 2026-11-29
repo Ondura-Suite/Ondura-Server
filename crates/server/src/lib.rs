@@ -48,6 +48,7 @@ pub mod totp;
 pub mod transport;
 pub mod tzinfo;
 pub mod usage;
+pub mod views;
 pub mod webpush;
 pub mod zipread;
 pub mod webmail;

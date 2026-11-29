@@ -1442,3 +1442,65 @@ pub fn favorites(app: &Shared, user: &User) -> ApiResult {
         }).collect::<Vec<_>>(),
     }))
 }
+
+// ------------------------------------------------------------- saved views
+
+/// `GET /cloud/views?drive=` — the library's shared views and the caller's own.
+pub fn views(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let drive: i64 = super::mail_api::query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
+    let role = role_at(app, user, drive, None)?;
+    let list = app.store.library_views(drive, user.id).map_err(internal)?;
+    Ok(json!({ "views": list, "canShare": role.can_admin() }))
+}
+
+/// May the caller change this view: their own, or a shared one as library owner.
+fn view_writable(app: &Shared, user: &User, v: &crate::views::View) -> Result<(), (StatusCode, String)> {
+    let role = role_at(app, user, v.drive_id, None)?;
+    if (v.owner_id == user.id && !v.shared) || (v.shared && role.can_admin()) {
+        Ok(())
+    } else {
+        Err(forbidden())
+    }
+}
+
+/// `POST /cloud/view` `{ id?, drive, name, shared, isDefault, spec }` — save a view.
+pub fn save_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct B {
+        id: Option<i64>,
+        drive: i64,
+        name: String,
+        #[serde(default)]
+        shared: bool,
+        #[serde(default)]
+        is_default: bool,
+        #[serde(default)]
+        spec: crate::views::ViewSpec,
+    }
+    let b: B = parse(body)?;
+    let role = role_at(app, user, b.drive, None)?;
+    if (b.shared || b.is_default) && !role.can_admin() {
+        return Err((StatusCode::FORBIDDEN, "Only the library's owners can share views.".into()));
+    }
+    if let Some(id) = b.id {
+        let v = app.store.library_view(id).map_err(internal)?.filter(|v| v.drive_id == b.drive).ok_or_else(not_found)?;
+        view_writable(app, user, &v)?;
+    }
+    let spec = b.spec.cleaned().map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_library_view(b.id, b.drive, user.id, crate::views::ViewMeta { name: &b.name, shared: b.shared, is_default: b.is_default }, &spec).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id, "views": app.store.library_views(b.drive, user.id).map_err(internal)? }))
+}
+
+/// `POST /cloud/view/delete` `{ id }`
+pub fn delete_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    let v = app.store.library_view(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    view_writable(app, user, &v)?;
+    app.store.delete_library_view(v.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
