@@ -224,6 +224,15 @@ otherwise. Endpoint: `GET
 (returns `rooms`, each with `bookable` and `refusal`, plus all `buildings` and
 `equipment`).
 
+**People view** — the calendar's *People* view shows the free/busy of several
+people (and rooms) for one day side by side, from 7:00 to 20:00, with a row
+*Everyone free* that marks the times nobody is busy. People are added by name
+or address (the list is remembered in the browser) and removed with ✕. Under
+the grid, start times every half hour that suit everyone for the chosen length
+(30 to 120 minutes) are offered; clicking one, or any time in a row, opens a
+new meeting at that time with these people invited. Times of people whose
+free/busy can't be seen are left out.
+
 **Room requests** — booking delegates of a room see *Room requests* in the
 calendar's side bar when requests wait for them, and approve or decline each
 with an optional comment; the organizer gets the room's answer. Endpoints:
