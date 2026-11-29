@@ -365,6 +365,38 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "item": id }))
 }
 
+/// `POST /cloud/office/convert {item}` — an OpenDocument spreadsheet or text
+/// document (ods, odt) copied as an xlsx or docx file beside it, for the
+/// editors (see `odf`); answers the new item. The original stays as it is.
+pub fn convert(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: ItemRef = parse(body)?;
+    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    if it.kind != "file" || app.store.is_trashed(it.id).map_err(internal)? {
+        return Err(not_found());
+    }
+    role_at(app, user, it.drive_id, Some(it.id))?;
+    let path = file_path(app, it.drive_id, it.id);
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
+        return Err(bad("The file is too large to edit in the browser."));
+    }
+    let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
+    let ext = it.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let (name, ctype, out) = match ext.as_str() {
+        "ods" => {
+            let (book, values) = crate::odf::read_ods(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?;
+            (format!("{}.xlsx", file_stem(&it.name)), XLSX_TYPE, write_xlsx(&book, &values))
+        }
+        "odt" => (format!("{}.docx", file_stem(&it.name)), DOCX_TYPE, crate::odf::odt_to_docx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?),
+        _ => return Err(bad("Only OpenDocument spreadsheets and text documents are copied this way.")),
+    };
+    // Beside the file, or in one's own files when one can only read there.
+    let here = role_at(app, user, it.drive_id, it.parent_id).is_ok_and(|r| r.can_write());
+    let (drive, parent) = if here { (it.drive_id, it.parent_id) } else { (app.store.ensure_personal_drive(user.id).map_err(internal)?, None) };
+    let id = store_new_file(app, user, drive, parent, &name, ctype, &out)?;
+    let made = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
+    Ok(json!({ "item": id, "name": made.name, "drive": drive, "parent": parent, "elsewhere": !here }))
+}
+
 /// `GET /cloud/office/media?item=&path=` — a picture inside an open file
 /// (from the copy kept when it was opened), for the editor.
 pub fn media(app: &Shared, who: &Who, query: &str) -> axum::response::Response {

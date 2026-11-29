@@ -2365,6 +2365,28 @@ fn site_digest_and_language_settings() {
 }
 
 #[test]
+fn opendocument_files_are_copied_for_the_editors() {
+    let (app, owner) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let lib = app.store.create_library(owner.id, "Team").unwrap();
+    app.store.set_drive_member(lib, anna.id, crate::cloud::Role::Viewer).unwrap();
+    let ods = drive_api::store_new_file(&app, &owner, lib, None, "Plan.ods", "application/vnd.oasis.opendocument.spreadsheet", include_bytes!("../testdata/libreoffice.ods")).unwrap();
+    let odt = drive_api::store_new_file(&app, &owner, lib, None, "Brief.odt", "application/vnd.oasis.opendocument.text", include_bytes!("../testdata/libreoffice.odt")).unwrap();
+    // Beside the original for those who may add files there.
+    let r = office_api::convert(&app, &owner, &body(serde_json::json!({ "item": ods }))).unwrap();
+    assert_eq!((r["name"].as_str(), r["drive"].as_i64(), r["elsewhere"].as_bool()), (Some("Plan.xlsx"), Some(lib), Some(false)));
+    let o = office_api::open(&app, &office_api::Who::User(&owner), &body(serde_json::json!({ "item": r["item"] }))).unwrap();
+    assert!(app.store.doc(o["doc"].as_i64().unwrap()).unwrap().unwrap().content.contains("=SUM(B2:B4)"));
+    // A reader's copy goes to their own files.
+    let r2 = office_api::convert(&app, &anna, &body(serde_json::json!({ "item": odt }))).unwrap();
+    assert_eq!((r2["name"].as_str(), r2["elsewhere"].as_bool()), (Some("Brief.docx"), Some(true)));
+    assert_eq!(r2["drive"].as_i64(), Some(app.store.ensure_personal_drive(anna.id).unwrap()));
+    // Other files aren't.
+    let txt = drive_api::store_new_file(&app, &owner, lib, None, "a.txt", "text/plain", b"x").unwrap();
+    assert!(office_api::convert(&app, &owner, &body(serde_json::json!({ "item": txt }))).is_err());
+}
+
+#[test]
 fn files_open_in_the_editors_through_share_links() {
     use office_api::Who;
     let (app, owner) = App::test();

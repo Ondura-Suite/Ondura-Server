@@ -1067,6 +1067,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    odfAsk: "This is an OpenDocument file. The browser edits Excel and Word files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
     guestEditFile: "Edit in the browser",
     chatThread: "Thread", chatThreadOne: "1 reply", chatThreadN: "{n} replies", chatThreadWrite: "Reply in the thread",
     inkTitle: "Drawing", inkDraw: "Draw (or change the drawing at the cursor)", inkMarker: "Highlighter", inkEraser: "Eraser", inkClear: "Clear", inkClearAsk: "Remove everything drawn?", inkInsert: "Insert", inkName: "Drawing", fmt_draw: "Drawing",
@@ -1345,6 +1346,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel- und Word-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
     guestEditFile: "Im Browser bearbeiten",
     chatThread: "Unterhaltung", chatThreadOne: "1 Antwort", chatThreadN: "{n} Antworten", chatThreadWrite: "In der Unterhaltung antworten",
     inkTitle: "Zeichnung", inkDraw: "Zeichnen (oder die Zeichnung am Cursor ändern)", inkMarker: "Textmarker", inkEraser: "Radierer", inkClear: "Leeren", inkClearAsk: "Alles Gezeichnete entfernen?", inkInsert: "Einfügen", inkName: "Zeichnung", fmt_draw: "Zeichnung",
@@ -7252,6 +7254,7 @@ function openItem(it) {
   else if (isTextItem(it)) openText(it);
   else if (isPdfFile(it)) openPdf(it);
   else if (isSlidesItem(it)) openSlides(it);
+  else if (isOdfItem(it)) openOdfCopy(it);
   else if (canPreview(it.contentType)) previewItem(it);
   else downloadItem(it);
 }
@@ -10082,6 +10085,17 @@ async function openSlides(it) {
   ws.addEventListener("open", () => setStatus());
   ws.addEventListener("close", () => setStatus());
 }
+// OpenDocument spreadsheets and text documents are edited as an xlsx or docx copy.
+function isOdfItem(it) { return !!it && it.kind === "file" && /\.(ods|odt)$/i.test(it.name || ""); }
+async function openOdfCopy(it, asked) {
+  const fmt = /\.ods$/i.test(it.name) ? "xlsx" : "docx";
+  if (!asked && !confirm(t("odfAsk").replace("{f}", fmt))) return;
+  let r;
+  try { r = await api("POST", "/cloud/office/convert", { item: it.id }); } catch (e) { toast(e.message, true); return; }
+  if (r.elsewhere) { toast(t("odfElsewhere")); view = "files"; fs.driveId = null; fs.parent = null; }
+  const copy = { id: r.item, kind: "file", name: r.name, driveId: r.drive };
+  if (fmt === "xlsx") openSheet(copy); else openText(copy);
+}
 function isPdfFile(it) { return !!it && it.kind === "file" && /\.pdf$/i.test(it.name || ""); }
 function pdLine(raw) {
   const sp = raw.indexOf(" "); if (sp < 0) return null;
@@ -10730,6 +10744,7 @@ function itemMenu(ev, it) {
   if (isSheetItem(it)) items.push({ ic: "sheet", label: t("shOpenInBrowser"), fn: () => openSheet(it) });
   if (isTextItem(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openText(it) });
   if (isSlidesItem(it)) items.push({ ic: "layout", label: t("shOpenInBrowser"), fn: () => openSlides(it) });
+  if (isOdfItem(it)) items.push({ ic: /\.ods$/i.test(it.name) ? "sheet" : "doc", label: t("odfCopy").replace("{f}", /\.ods$/i.test(it.name) ? "xlsx" : "docx"), fn: () => openOdfCopy(it, true) });
   if (isPdfFile(it)) items.push({ ic: "paperclip", label: t("pdView"), fn: () => previewItem(it) });
   if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });

@@ -654,6 +654,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                         formula = Some(text);
                     }
                 }
+                let is_formula = formula.is_some();
                 let raw = if let Some(f) = formula {
                     format!("={}", f.replace("_xlfn._xlws.", "").replace("_xlfn.", ""))
                 } else {
@@ -667,7 +668,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                     }
                 };
                 // Text that would read as a number or formula stays text.
-                let raw = if attr(c, "t").is_some_and(|t| t == "s" || t == "inlineStr" || t == "str") && !raw.is_empty() && reads_as_value(&raw) { format!("'{raw}") } else { raw };
+                let raw = if !is_formula && attr(c, "t").is_some_and(|t| t == "s" || t == "inlineStr" || t == "str") && !raw.is_empty() && reads_as_value(&raw) { format!("'{raw}") } else { raw };
                 if raw.is_empty() && style.is_empty() {
                     continue;
                 }
