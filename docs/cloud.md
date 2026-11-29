@@ -329,6 +329,26 @@ create a site and becomes its owner.
   has its own address (`/sharepoint/page/<id>`) and shows who wrote and last
   changed it. Editors and owners write and delete pages; viewers read them. At
   most 500 pages per site and 200 KiB of text per page.
+- **Sections and web parts**: *Sections & web parts* in the page editor turns
+  a page into sections of one, two or three columns (or a wide left or right
+  column), optionally highlighted with a tinted background. Each column holds
+  web parts:
+  - *Text*: Markdown with pictures;
+  - *News*: the site's newest news cards;
+  - *Events*: the next events of the coming two months;
+  - *List*: a list of the site in one of its views (its default view, all
+    items or a saved view), with up to four columns and *Show all*;
+  - *Files*: the newest files of a library of the site, or of a folder in it,
+    opened like in the library;
+  - *Quick links*: links to web pages, mail addresses or pages of this server.
+
+  Every web part can have a heading and, where it lists things, a maximum
+  number (1–50). Sections and web parts are moved with ↑/↓; *Preview* shows
+  the page as readers will see it. What a web part shows follows the reader's
+  own access: a library or folder they can't open shows as not available.
+  *Plain page* turns the page back into Markdown, keeping only its text. At
+  most 20 sections and 10 web parts per column; news excerpts and search use
+  the text parts.
 
 Endpoints under `/mail/api`: `GET /sites`, `GET /site?id=`, `POST /site`
 (`{ id?, name, description }`), `POST /site/delete`, `POST /site/member`
@@ -350,7 +370,12 @@ start, end, allDay, recurrence? }` — `recurrence` as for calendar events), `PO
 /site/event/occurrence` (`{ id, occurrence, delete?, reset?, title?, location?,
 notes?, start?, end? }`), `POST /site/feed` (`{ site, renew? }` → `path`),
 `GET /site/feed/<token>.ics` (no sign-in), `GET /site/page?id=`, `POST /site/page`
-(`{ site, id?, title, body, news }`), `POST /site/page/delete`.
+(`{ site, id?, title, body, news, layout? }` — `layout` as `{ sections: [{
+kind, emphasis, columns: [[{ kind, title, text, list, view, drive, folder,
+limit, links: [{ title, url }] }]] }] }`, section kinds `one`, `two`, `three`,
+`left`, `right`; web part kinds `text`, `news`, `events`, `list`, `files`,
+`links`; `view` 0 for the list's default view and -1 for all items), `POST
+/site/page/delete`.
 
 **Saved views** — in a library, *Save view…* keeps the current sorting (up or
 down), filter, list or tile view and the columns shown under a name. Views are

@@ -612,6 +612,31 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .newsgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .newscard { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); cursor: pointer; border-top: 4px solid var(--tint); }
 .newscard:hover { box-shadow: var(--shadow); } .newscard h3 { margin: 0 0 6px; font-size: 15.5px; } .newscard p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.pagebody.wide { max-width: 1180px; }
+.psec { display: grid; gap: 18px; margin: 0 -14px 14px; padding: 14px; border-radius: 14px; }
+.psec.k-one { grid-template-columns: 1fr; } .psec.k-two { grid-template-columns: 1fr 1fr; } .psec.k-three { grid-template-columns: 1fr 1fr 1fr; }
+.psec.k-left { grid-template-columns: 2fr 1fr; } .psec.k-right { grid-template-columns: 1fr 2fr; }
+.psec.emph { background: color-mix(in srgb, var(--tint) 7%, transparent); }
+@media (max-width: 760px) { .psec { grid-template-columns: 1fr !important; } }
+.secol { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.wpart .empty { display: block; height: auto; text-align: left; padding: 8px 0; }
+.wpart .newsgrid, .wpart .sevents { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.wptitle { font-size: 15px; margin: 0 0 8px; } .wpmore { margin-top: 8px; }
+.wpfiles { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.wpfile { display: flex; gap: 8px; align-items: center; padding: 8px 10px; cursor: pointer; font-size: 13.5px; border-bottom: 1px solid var(--border); } .wpfile:last-child { border-bottom: 0; }
+.wpfile:hover { background: color-mix(in srgb, var(--tint) 6%, transparent); } .wpfile svg { width: 16px; height: 16px; flex: none; color: var(--tint); } .wpfn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wplinks { display: flex; flex-direction: column; gap: 6px; } .wplinks a { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; font-size: 13.5px; }
+.wplinks a:hover { border-color: color-mix(in srgb, var(--tint) 40%, var(--border)); } .wplinks svg { width: 15px; height: 15px; color: var(--tint); flex: none; }
+.lyed { display: flex; flex-direction: column; gap: 12px; } .lyed > .btn { align-self: flex-start; }
+.lysec { border: 1px dashed var(--border); border-radius: 14px; padding: 10px; } .lysec.emph { background: color-mix(in srgb, var(--tint) 7%, transparent); }
+.lysec .psec { margin: 0; padding: 4px 0 0; }
+.lysechead { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; } .lysechead select { width: auto; height: 30px; }
+.lycol { border-radius: 10px; padding: 6px; background: color-mix(in srgb, var(--surface) 60%, transparent); gap: 8px; } .lycol > .btn { align-self: flex-start; }
+.wpedit { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.wpedit textarea { min-height: 110px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; } .wpedit > .btn { align-self: flex-start; }
+.wpehead { display: flex; gap: 6px; align-items: center; font-size: 13px; } .wpehead svg { width: 15px; height: 15px; color: var(--tint); }
+.wplim { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; } .wplim input { width: 70px; height: 28px; }
+.wplinkrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 6px; } .wplinkrow input { min-width: 0; }
 .pagebody { max-width: 860px; margin: 0 auto; padding: 28px 34px; border-radius: 16px; } .pagebody h1 { margin: 0 0 4px; font-size: 26px; }
 .newsbadge { display: inline-block; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--tint); margin-bottom: 6px; }
 .pageedit { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0; min-height: 420px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
@@ -689,6 +714,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    useSections: "Sections & web parts", addSection: "Add section", addWebPart: "Web part", sectionEmphasis: "Highlighted", sec_one: "One column", sec_two: "Two columns", sec_three: "Three columns", sec_left: "Wide left column", sec_right: "Wide right column", wp_text: "Text", wp_news: "News", wp_events: "Events", wp_list: "List", wp_files: "Files", wp_links: "Quick links", webPartTitle: "Heading (optional)", showAtMost: "Show at most", listDefaultView: "Default view", topFolder: "Top folder", linkText: "Text", removeSectionConfirm: "Remove this section with its web parts?", removeWebPartConfirm: "Remove this text?", plainPage: "Plain page", plainPageConfirm: "A plain page keeps only the text. Remove the other web parts?", editLayout: "Edit", showAllN: "Show all ({n})", openLibrary: "Open library", webPartUnavailable: "This content isn't available.",
     siteOccurrenceHint: "Only the occurrence of {d} changes; the rest of the series stays as it is.", cancelOccurrence: "Cancel this occurrence", resetOccurrence: "Undo the change", cancelOccurrenceConfirm: "Cancel only this occurrence?",
     moveUp: "Move up", moveDown: "Move down", formOptions: "Form", formSection: "Section heading", formSectionHint: "Starts a new section above this field", formDefault: "Default for new items", formHelp: "Help text below the field", formShowIf: "Show only when", formAlways: "Always",
     waitsFor: "Waits for", waitsForNone: "Nothing — the task can start any time.", waitsForAdd: "Add a task it waits for",
@@ -927,6 +953,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    useSections: "Abschnitte & Webparts", addSection: "Abschnitt hinzufügen", addWebPart: "Webpart", sectionEmphasis: "Hervorgehoben", sec_one: "Eine Spalte", sec_two: "Zwei Spalten", sec_three: "Drei Spalten", sec_left: "Breite linke Spalte", sec_right: "Breite rechte Spalte", wp_text: "Text", wp_news: "Neuigkeiten", wp_events: "Termine", wp_list: "Liste", wp_files: "Dateien", wp_links: "Schnelllinks", webPartTitle: "Überschrift (optional)", showAtMost: "Höchstens zeigen", listDefaultView: "Standardansicht", topFolder: "Oberster Ordner", linkText: "Text", removeSectionConfirm: "Diesen Abschnitt mit seinen Webparts entfernen?", removeWebPartConfirm: "Diesen Text entfernen?", plainPage: "Einfache Seite", plainPageConfirm: "Eine einfache Seite behält nur den Text. Die übrigen Webparts entfernen?", editLayout: "Bearbeiten", showAllN: "Alle anzeigen ({n})", openLibrary: "Bibliothek öffnen", webPartUnavailable: "Dieser Inhalt ist nicht verfügbar.",
     siteOccurrenceHint: "Nur das Vorkommen vom {d} ändert sich; der Rest der Serie bleibt, wie er ist.", cancelOccurrence: "Vorkommen absagen", resetOccurrence: "Änderung zurücknehmen", cancelOccurrenceConfirm: "Nur dieses Vorkommen absagen?",
     moveUp: "Nach oben", moveDown: "Nach unten", formOptions: "Formular", formSection: "Abschnittsüberschrift", formSectionHint: "Beginnt über diesem Feld einen neuen Abschnitt", formDefault: "Standardwert für neue Einträge", formHelp: "Hilfetext unter dem Feld", formShowIf: "Nur zeigen, wenn", formAlways: "Immer",
     waitsFor: "Wartet auf", waitsForNone: "Nichts – die Aufgabe kann jederzeit beginnen.", waitsForAdd: "Aufgabe hinzufügen, auf die sie wartet",
@@ -1223,6 +1250,8 @@ const ICON = {
   snoozed: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   lock: '<rect x="5.5" y="10.5" width="13" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  layout: '<rect x="3.5" y="4" width="17" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 10h17M12 10v10" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   clock: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICON[n] || ICON.folder) + "</svg>";
@@ -5143,13 +5172,16 @@ async function renderPage() {
   const P = d.page; sp.siteId = P.siteId;
   loadSites();
   const site = (sp.sites || []).find((x) => x.id === P.siteId);
-  let html = ""; try { html = (await capi("POST", "/render", { text: P.body })).html || ""; } catch (e) { html = `<pre>${esc(P.body)}</pre>`; }
+  let html = "";
+  if (P.layout) html = layoutHtml(P.layout);
+  else try { html = `<div class="md">${(await capi("POST", "/render", { text: P.body })).html || ""}</div>`; } catch (e) { html = `<pre>${esc(P.body)}</pre>`; }
   $("#view").innerHTML = `<div class="sitepage"><div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap">
       <button class="btn" id="pgBack">← ${esc(site ? site.name : t("sites"))}</button><span style="flex:1"></span>
       ${d.canEdit ? `<button class="btn" id="pgEdit">${icon("note")}<span>${esc(t("editPage"))}</span></button><button class="btn" id="pgDel">${icon("trash")}<span>${esc(t("delete"))}</span></button>` : ""}</div>
-    <article class="pagebody glass">${P.news ? `<div class="newsbadge">${esc(t("siteNews"))}</div>` : ""}<h1>${esc(P.title)}</h1>
+    <article class="pagebody glass${P.layout ? " wide" : ""}">${P.news ? `<div class="newsbadge">${esc(t("siteNews"))}</div>` : ""}<h1>${esc(P.title)}</h1>
       <div class="scs" style="margin-bottom:16px">${esc(t("pageMeta").replace("{c}", P.createdBy).replace("{cd}", fmtDate(P.created)).replace("{u}", P.updatedBy).replace("{ud}", fmtDate(P.updated)))}</div>
-      <div class="md">${html}</div></article></div>`;
+      ${html}</article></div>`;
+  if (P.layout) fillLayout($("#view"), P.siteId, P.layout);
   $("#pgBack").onclick = () => openSite(P.siteId);
   if (d.canEdit) {
     $("#pgEdit").onclick = () => editPage(P);
@@ -5159,11 +5191,13 @@ async function renderPage() {
 }
 // Write a page: Markdown with a live preview and pictures.
 function editPage(P) {
+  if (P.layout) { editPageLayout(P, P.layout); return; }
   $("#view").innerHTML = `<div class="sitepage" style="display:flex;flex-direction:column;gap:10px">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <span class="field" style="flex:1;min-width:220px;margin:0"><input id="peTitle" placeholder="${esc(t("pageTitle"))}" value="${esc(P.title)}" style="font-size:17px;font-weight:600;height:38px"></span>
       <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="peNews" ${P.news ? "checked" : ""}> ${esc(t("showAsNews"))}</label>
       <button class="btn" id="peImg">${icon("image")}<span>${esc(t("addPicture"))}</span></button>
+      <button class="btn" id="peLayout">${icon("layout")}<span>${esc(t("useSections"))}</span></button>
       <button class="btn" id="peCancel">${esc(t("cancel"))}</button><button class="btn primary" id="peSave">${esc(t("save"))}</button></div>
     <div class="pageedit"><textarea id="peBody" placeholder="${esc(t("pageBodyHint"))}">${esc(P.body)}</textarea><div class="docprev md" id="pePrev"></div></div></div>`;
   const ta = $("#peBody"), prev = $("#pePrev");
@@ -5172,12 +5206,205 @@ function editPage(P) {
   const insert = (md) => { const p = ta.selectionStart || ta.value.length; ta.value = ta.value.slice(0, p) + (p && ta.value[p - 1] !== "\n" ? "\n" : "") + md + "\n" + ta.value.slice(p); render(); };
   const add = wireImages(ta, insert);
   $("#peImg").onclick = () => pickImage(add);
+  $("#peLayout").onclick = () => {
+    const text = { kind: "text", title: "", text: ta.value, list: 0, view: 0, drive: 0, folder: 0, limit: 0, links: [] };
+    editPageLayout({ ...P, title: $("#peTitle").value, news: $("#peNews").checked }, { sections: [{ kind: "one", emphasis: false, columns: [[text]] }] });
+  };
   $("#peCancel").onclick = () => P.id ? openPage(P.id) : openSite(P.siteId);
   $("#peSave").onclick = guard(async () => {
     const r = await api("POST", "/site/page", { site: P.siteId, id: P.id, title: $("#peTitle").value, body: ta.value, news: $("#peNews").checked });
     openPage(r.id);
   });
   setTimeout(() => (P.title ? ta : $("#peTitle")).focus(), 0);
+}
+// ---- Page layouts: sections of one to three columns holding web parts.
+const SECTION_KINDS = ["one", "two", "three", "left", "right"];
+const PART_KINDS = ["text", "news", "events", "list", "files", "links"];
+const partIcon = (k) => ({ text: "note", news: "inbox", events: "calendar", list: "tasks", files: "folder", links: "link" })[k] || "doc";
+function listViewItems(d, st) {
+  const colById = (id) => d.list.columns.find((c) => c.id === id);
+  const val = (it, k) => k === "title" ? it.title : k === "updated" ? it.updated : it.values[k];
+  const q = (st.q || "").toLowerCase();
+  const [fCol, fVal] = st.filter ? [st.filter.slice(0, st.filter.indexOf(":")), st.filter.slice(st.filter.indexOf(":") + 1)] : ["", ""];
+  const cmp = (x, y) => { if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); };
+  return d.items
+    .filter((it) => !q || [it.title].concat(Object.values(it.values).map(String)).some((x) => String(x).toLowerCase().includes(q)))
+    .filter((it) => !fCol || listFilterValue(colById(fCol), it.values[fCol]) === fVal)
+    .sort((a, b) => { const r = cmp(val(a, st.key), val(b, st.key)); return st.desc ? -r : r; });
+}
+function layoutHtml(layout) {
+  return layout.sections.map((s, si) => `<div class="psec k-${esc(s.kind)}${s.emphasis ? " emph" : ""}">${s.columns.map((col, ci) =>
+    `<div class="secol">${col.map((p, pi) => `<div class="wpart" data-wp="${si}-${ci}-${pi}"><div class="dm">…</div></div>`).join("")}</div>`).join("")}</div>`).join("");
+}
+// Fill the web parts of a rendered layout. Data is loaded once per page.
+async function fillLayout(root, siteId, layout) {
+  const cache = {};
+  const once = (k, fn) => cache[k] || (cache[k] = fn());
+  const site = () => once("site", () => api("GET", "/site?id=" + siteId));
+  const head = (p, fallback) => (p.title || fallback) ? `<h3 class="wptitle">${esc(p.title || fallback)}</h3>` : "";
+  const jobs = [];
+  layout.sections.forEach((s, si) => s.columns.forEach((col, ci) => col.forEach((p, pi) => {
+    const el = root.querySelector(`[data-wp="${si}-${ci}-${pi}"]`);
+    if (!el) return;
+    jobs.push((async () => {
+      try {
+        if (p.kind === "text") {
+          let html = ""; try { html = (await capi("POST", "/render", { text: p.text })).html || ""; } catch (e) { html = `<pre>${esc(p.text)}</pre>`; }
+          el.innerHTML = head(p) + `<div class="md">${html}</div>`;
+        } else if (p.kind === "news") {
+          const d = await site();
+          const news = d.pages.filter((x) => x.news).sort((a, b) => b.created - a.created).slice(0, p.limit || 3);
+          el.innerHTML = head(p, t("siteNews")) + (news.length ? `<div class="newsgrid">${news.map((n) => `<article class="newscard" data-page="${n.id}"><h3>${esc(n.title)}</h3><p>${esc(n.excerpt)}</p><div class="scs">${esc(n.createdBy)} · ${esc(fmtShort(n.created))}</div></article>`).join("")}</div>` : `<div class="empty" style="padding:8px 0">${esc(t("noNewsYet"))}</div>`);
+          el.querySelectorAll("[data-page]").forEach((c) => c.onclick = () => openPage(+c.dataset.page));
+        } else if (p.kind === "events") {
+          const from = Math.floor(Date.now() / 1000), to = from + 60 * 86400;
+          const r = await once("events", () => api("GET", `/site/events?site=${siteId}&from=${from}&to=${to}`));
+          const ev = r.events.filter((e) => e.end > from).sort((a, b) => a.start - b.start).slice(0, p.limit || 5);
+          el.innerHTML = head(p, t("siteEvents")) + (ev.length ? `<div class="sevents">${ev.map((e, i) => `<div class="sevent" data-sev="${i}"><div class="sedate"><b>${new Date(e.start * 1000).getDate()}</b><span>${esc(new Date(e.start * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { month: "short" }))}</span></div><div style="min-width:0"><div class="sct">${e.recurrence ? "↻ " : ""}${esc(e.title)}</div><div class="scs">${esc(siteEventWhen(e))}${e.location ? " · " + esc(e.location) : ""}</div></div></div>`).join("")}</div>` : `<div class="empty" style="padding:8px 0">${esc(t("noUpcomingEvents"))}</div>`);
+          el.querySelectorAll("[data-sev]").forEach((c) => c.onclick = () => editSiteEvent(siteId, ev[+c.dataset.sev], r.canEdit, renderPage));
+        } else if (p.kind === "list") {
+          const d = await once("list" + p.list, () => api("GET", "/site/list?id=" + p.list));
+          const st = { key: "title", desc: false, q: "", filter: "", cols: [], group: "" };
+          const v = p.view > 0 ? d.views.find((x) => x.id === p.view) : p.view === 0 ? d.views.find((x) => x.isDefault) : null;
+          if (v) listApplyView(st, v);
+          const all = listViewItems(d, st), items = all.slice(0, p.limit || 5);
+          const shown = (st.cols.length ? d.list.columns.filter((c) => st.cols.includes(c.id)) : d.list.columns).filter((c) => c.kind !== "note").slice(0, 4);
+          el.innerHTML = head(p, d.list.name) + (items.length ? `<div style="overflow:auto"><table class="ltable"><thead><tr><th>${esc(t("title"))}</th>${shown.map((c) => `<th>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${items.map((it) => `<tr data-item="${it.id}"><td><b>${esc(it.title)}</b></td>${shown.map((c) => `<td class="${c.kind === "number" ? "num" : ""}">${c.kind === "choice" && it.values[c.id] ? `<span class="lchip">${esc(it.values[c.id])}</span>` : esc(listCell(c, it.values[c.id]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<div class="empty" style="padding:8px 0">${esc(d.items.length ? t("noMatches") : t("listEmpty"))}</div>`)
+            + `<button class="btn wpmore" data-all>${esc(t("showAllN").replace("{n}", all.length))}</button>`;
+          el.querySelectorAll("[data-item]").forEach((tr) => tr.onclick = () => { sp.openItem = +tr.dataset.item; openList(p.list); });
+          el.querySelector("[data-all]").onclick = () => openList(p.list);
+        } else if (p.kind === "files") {
+          const d = await site();
+          const lib = d.libraries.find((x) => x.id === p.drive);
+          const r = await api("GET", `/cloud/items?drive=${p.drive}` + (p.folder ? `&parent=${p.folder}` : ""));
+          const items = (r.items || []).slice().sort((a, b) => (b.kind === "folder") - (a.kind === "folder") || b.updated - a.updated).slice(0, p.limit || 8);
+          const where = (r.path || []).map((x) => x.name).join(" / ");
+          el.innerHTML = head(p, where || (lib ? lib.name : t("libraries"))) + (items.length ? `<div class="wpfiles">${items.map((it, i) => `<div class="wpfile" data-fi="${i}">${icon(it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip")}<span class="wpfn">${esc(it.name)}</span><span class="dm">${esc(fmtShort(it.updated))}</span></div>`).join("")}</div>` : `<div class="empty" style="padding:8px 0">${esc(t("emptyFolder"))}</div>`)
+            + `<button class="btn wpmore" data-open>${esc(t("openLibrary"))}</button>`;
+          const go = (parent) => { sp.siteId = null; sp.pageId = null; fs.driveId = p.drive; fs.parent = parent || null; fs.fromSite = siteId; history.pushState({}, "", appPath("sharepoint", { drive: p.drive, parent: fs.parent })); renderFiles(); };
+          el.querySelector("[data-open]").onclick = () => go(p.folder);
+          el.querySelectorAll("[data-fi]").forEach((c) => c.onclick = () => {
+            const it = items[+c.dataset.fi];
+            if (it.kind === "folder") go(it.id);
+            else if (it.kind === "doc") openDriveDoc(it.doc);
+            else if (canPreview(it.contentType)) previewItem(it, items.filter((x) => x.kind === "file" && canPreview(x.contentType)));
+            else downloadItem(it);
+          });
+        } else if (p.kind === "links") {
+          el.innerHTML = head(p) + `<div class="wplinks">${p.links.map((l) => `<a href="${esc(l.url)}" ${l.url.startsWith("/") ? "" : 'target="_blank" rel="noopener noreferrer"'}>${icon("link")}<span>${esc(l.title || l.url)}</span></a>`).join("")}</div>`;
+        }
+      } catch (e) {
+        el.innerHTML = head(p) + `<div class="empty" style="padding:8px 0">${esc(t("webPartUnavailable"))}</div>`;
+      }
+    })());
+  })));
+  await Promise.all(jobs);
+}
+// The layout editor: sections and their web parts, with a preview.
+async function editPageLayout(P, layout) {
+  let d;
+  try { d = await api("GET", "/site?id=" + P.siteId); } catch (e) { toast(e.message, true); return; }
+  const L = JSON.parse(JSON.stringify(layout));
+  let previewing = false;
+  const views = {}, folders = {};
+  const loadViews = async (id) => { if (!id || views[id]) return; try { views[id] = (await api("GET", "/site/list?id=" + id)).views; } catch (e) { views[id] = []; } };
+  const loadFolders = async (id) => { if (!id || folders[id]) return; try { folders[id] = ((await api("GET", "/cloud/items?drive=" + id)).items || []).filter((x) => x.kind === "folder"); } catch (e) { folders[id] = []; } };
+  const newPart = (kind) => {
+    const p = { kind, title: "", text: "", list: 0, view: 0, drive: 0, folder: 0, limit: kind === "files" ? 8 : kind === "list" || kind === "events" ? 5 : 3, links: [] };
+    if (kind === "list") p.list = (d.lists[0] || {}).id || 0;
+    if (kind === "files") p.drive = (d.libraries[0] || {}).id || 0;
+    if (kind === "links") p.links = [{ title: "", url: "" }];
+    return p;
+  };
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? "selected" : ""}>${esc(label)}</option>`;
+  const limitField = (p, at) => `<label class="wplim">${esc(t("showAtMost"))} <input type="number" min="1" max="50" data-plimit="${at}" value="${p.limit}"></label>`;
+  const partEd = (p, at) => {
+    let body = "";
+    if (p.kind === "text") body = `<textarea data-ptext="${at}" rows="7" placeholder="${esc(t("pageBodyHint"))}">${esc(p.text)}</textarea><button class="btn" data-pimg="${at}">${icon("image")}<span>${esc(t("addPicture"))}</span></button>`;
+    else if (p.kind === "news" || p.kind === "events") body = limitField(p, at);
+    else if (p.kind === "list") body = d.lists.length ? `<select data-plist="${at}">${d.lists.map((x) => opt(x.id, x.name, p.list)).join("")}</select>
+        <select data-pview="${at}">${opt(0, t("listDefaultView"), p.view)}${opt(-1, t("allItems"), p.view)}${(views[p.list] || []).map((v) => opt(v.id, v.name, p.view)).join("")}</select>${limitField(p, at)}` : `<div class="dm">${esc(t("noListsYet"))}</div>`;
+    else if (p.kind === "files") body = d.libraries.length ? `<select data-pdrive="${at}">${d.libraries.map((x) => opt(x.id, x.name, p.drive)).join("")}</select>
+        <select data-pfolder="${at}">${opt(0, t("topFolder"), p.folder)}${(folders[p.drive] || []).map((f) => opt(f.id, f.name, p.folder)).join("")}</select>${limitField(p, at)}` : `<div class="dm">${esc(t("noLibrariesYet"))}</div>`;
+    else if (p.kind === "links") body = p.links.map((l, li) => `<div class="wplinkrow"><input data-ltitle="${at}-${li}" placeholder="${esc(t("linkText"))}" value="${esc(l.title)}"><input data-lurl="${at}-${li}" placeholder="https://…" value="${esc(l.url)}"><button class="iconbtn" data-ldel="${at}-${li}" title="${esc(t("remove"))}">×</button></div>`).join("") + `<button class="btn" data-ladd="${at}">${icon("plus")}<span>${esc(t("addLink"))}</span></button>`;
+    return `<div class="wpedit"><div class="wpehead">${icon(partIcon(p.kind))}<b>${esc(t("wp_" + p.kind))}</b><span style="flex:1"></span>
+      <button class="iconbtn" data-pmove="${at}:-1" title="${esc(t("moveUp"))}">↑</button><button class="iconbtn" data-pmove="${at}:1" title="${esc(t("moveDown"))}">↓</button><button class="iconbtn" data-pdel="${at}" title="${esc(t("remove"))}">×</button></div>
+      <input data-ptitle="${at}" placeholder="${esc(t("webPartTitle"))}" value="${esc(p.title)}">${body}</div>`;
+  };
+  const partAt = (at) => { const [si, ci, pi] = at.split("-").map(Number); return [L.sections[si].columns[ci], pi]; };
+  const draw = async () => {
+    await Promise.all(L.sections.flatMap((s) => s.columns.flat()).map((p) => p.kind === "list" ? loadViews(p.list) : p.kind === "files" ? loadFolders(p.drive) : null));
+    const box = $("#lyBox");
+    if (previewing) {
+      box.innerHTML = `<article class="pagebody glass wide"><h1>${esc($("#peTitle").value)}</h1>${layoutHtml(L)}</article>`;
+      fillLayout(box, P.siteId, L);
+      return;
+    }
+    box.innerHTML = L.sections.map((s, si) => `<div class="lysec${s.emphasis ? " emph" : ""}"><div class="lysechead">
+        <select data-skind="${si}">${SECTION_KINDS.map((k) => opt(k, t("sec_" + k), s.kind)).join("")}</select>
+        <label><input type="checkbox" data-semph="${si}" ${s.emphasis ? "checked" : ""}> ${esc(t("sectionEmphasis"))}</label><span style="flex:1"></span>
+        <button class="iconbtn" data-smove="${si}:-1" title="${esc(t("moveUp"))}">↑</button><button class="iconbtn" data-smove="${si}:1" title="${esc(t("moveDown"))}">↓</button><button class="iconbtn" data-sdel="${si}" title="${esc(t("remove"))}">×</button></div>
+      <div class="psec k-${esc(s.kind)}">${s.columns.map((col, ci) => `<div class="secol lycol">${col.map((p, pi) => partEd(p, `${si}-${ci}-${pi}`)).join("")}
+        <button class="btn" data-padd="${si}-${ci}">${icon("plus")}<span>${esc(t("addWebPart"))}</span></button></div>`).join("")}</div></div>`).join("")
+      + `<button class="btn" id="lyAddSec">${icon("plus")}<span>${esc(t("addSection"))}</span></button>`;
+    const q = (sel, fn) => box.querySelectorAll(sel).forEach(fn);
+    q("[data-skind]", (el) => el.onchange = () => { const s = L.sections[+el.dataset.skind], n = { one: 1, three: 3 }[el.value] || 2; s.kind = el.value; while (s.columns.length < n) s.columns.push([]); if (s.columns.length > n) { const extra = s.columns.splice(n).flat(); s.columns[n - 1].push(...extra); } draw(); });
+    q("[data-semph]", (el) => el.onchange = () => { L.sections[+el.dataset.semph].emphasis = el.checked; draw(); });
+    q("[data-smove]", (el) => el.onclick = () => { const [si, dir] = el.dataset.smove.split(":").map(Number), j = si + dir; if (j < 0 || j >= L.sections.length) return; [L.sections[si], L.sections[j]] = [L.sections[j], L.sections[si]]; draw(); });
+    q("[data-sdel]", (el) => el.onclick = () => { const s = L.sections[+el.dataset.sdel]; if (s.columns.flat().length && !confirm(t("removeSectionConfirm"))) return; L.sections.splice(+el.dataset.sdel, 1); draw(); });
+    q("[data-padd]", (el) => el.onclick = (ev) => { ev.stopPropagation(); const [si, ci] = el.dataset.padd.split("-").map(Number); openMenu(ev, PART_KINDS.filter((k) => (k !== "list" || d.lists.length) && (k !== "files" || d.libraries.length)).map((k) => ({ ic: partIcon(k), label: t("wp_" + k), fn: () => { L.sections[si].columns[ci].push(newPart(k)); draw(); } }))); });
+    q("[data-pmove]", (el) => el.onclick = () => {
+      const [at, dir] = el.dataset.pmove.split(":"), [si, ci, pi] = at.split("-").map(Number), s = L.sections[si], col = s.columns[ci], p = col[pi], j = pi + Number(dir);
+      if (j >= 0 && j < col.length) [col[pi], col[j]] = [col[j], col[pi]];
+      else { // Past the end of a column: on to the next column (or section).
+        const nc = ci + Number(dir);
+        if (nc >= 0 && nc < s.columns.length) { col.splice(pi, 1); if (Number(dir) > 0) s.columns[nc].unshift(p); else s.columns[nc].push(p); }
+        else { const ns = L.sections[si + Number(dir)]; if (!ns) return; col.splice(pi, 1); if (Number(dir) > 0) ns.columns[0].unshift(p); else ns.columns[ns.columns.length - 1].push(p); }
+      }
+      draw();
+    });
+    q("[data-pdel]", (el) => el.onclick = () => { const [col, pi] = partAt(el.dataset.pdel); if (col[pi].kind === "text" && col[pi].text.trim() && !confirm(t("removeWebPartConfirm"))) return; col.splice(pi, 1); draw(); });
+    q("[data-ptitle]", (el) => el.oninput = () => { const [col, pi] = partAt(el.dataset.ptitle); col[pi].title = el.value; });
+    q("[data-plimit]", (el) => el.oninput = () => { const [col, pi] = partAt(el.dataset.plimit); col[pi].limit = Math.max(1, Math.min(50, +el.value || 1)); });
+    q("[data-plist]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.plist); col[pi].list = +el.value; col[pi].view = 0; draw(); });
+    q("[data-pview]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.pview); col[pi].view = +el.value; });
+    q("[data-pdrive]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.pdrive); col[pi].drive = +el.value; col[pi].folder = 0; draw(); });
+    q("[data-pfolder]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.pfolder); col[pi].folder = +el.value; });
+    q("[data-ptext]", (ta) => {
+      const [col, pi] = partAt(ta.dataset.ptext);
+      ta.oninput = () => { col[pi].text = ta.value; };
+      const insert = (md) => { const p = ta.selectionStart || ta.value.length; ta.value = ta.value.slice(0, p) + (p && ta.value[p - 1] !== "\n" ? "\n" : "") + md + "\n" + ta.value.slice(p); col[pi].text = ta.value; };
+      const add = wireImages(ta, insert);
+      box.querySelector(`[data-pimg="${ta.dataset.ptext}"]`).onclick = () => pickImage(add);
+    });
+    const link = (attr) => { const k = attr.split("-"); const [col, pi] = partAt(k.slice(0, 3).join("-")); return [col[pi], +k[3]]; };
+    q("[data-ltitle]", (el) => el.oninput = () => { const [p, li] = link(el.dataset.ltitle); p.links[li].title = el.value; });
+    q("[data-lurl]", (el) => el.oninput = () => { const [p, li] = link(el.dataset.lurl); p.links[li].url = el.value; });
+    q("[data-ldel]", (el) => el.onclick = () => { const [p, li] = link(el.dataset.ldel); p.links.splice(li, 1); draw(); });
+    q("[data-ladd]", (el) => el.onclick = () => { const [col, pi] = partAt(el.dataset.ladd); col[pi].links.push({ title: "", url: "" }); draw(); });
+    $("#lyAddSec").onclick = () => { L.sections.push({ kind: "one", emphasis: false, columns: [[]] }); draw(); };
+  };
+  $("#view").innerHTML = `<div class="sitepage" style="display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span class="field" style="flex:1;min-width:220px;margin:0"><input id="peTitle" placeholder="${esc(t("pageTitle"))}" value="${esc(P.title)}" style="font-size:17px;font-weight:600;height:38px"></span>
+      <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="peNews" ${P.news ? "checked" : ""}> ${esc(t("showAsNews"))}</label>
+      <button class="btn" id="lyPrev">${icon("eye")}<span>${esc(t("preview"))}</span></button>
+      <button class="btn" id="lyPlain">${esc(t("plainPage"))}</button>
+      <button class="btn" id="peCancel">${esc(t("cancel"))}</button><button class="btn primary" id="peSave">${esc(t("save"))}</button></div>
+    <div id="lyBox" class="lyed"></div></div>`;
+  $("#lyPrev").onclick = () => { previewing = !previewing; $("#lyPrev").querySelector("span").textContent = t(previewing ? "editLayout" : "preview"); draw(); };
+  $("#lyPlain").onclick = () => {
+    const parts = L.sections.flatMap((s) => s.columns.flat());
+    if (parts.some((p) => p.kind !== "text") && !confirm(t("plainPageConfirm"))) return;
+    editPage({ ...P, title: $("#peTitle").value, news: $("#peNews").checked, layout: null, body: parts.filter((p) => p.kind === "text").map((p) => (p.title ? "## " + p.title + "\n\n" : "") + p.text.trim()).filter(Boolean).join("\n\n") });
+  };
+  $("#peCancel").onclick = () => P.id ? openPage(P.id) : openSite(P.siteId);
+  $("#peSave").onclick = guard(async () => {
+    const r = await api("POST", "/site/page", { site: P.siteId, id: P.id, title: $("#peTitle").value, news: $("#peNews").checked, layout: L });
+    openPage(r.id);
+  });
+  await draw();
+  if (!P.title) $("#peTitle").focus();
 }
 const LIST_KINDS = ["text", "note", "number", "date", "choice", "person", "yesno"];
 function editList(list) {
@@ -5253,14 +5480,8 @@ async function renderList() {
   }
   const colById = (id) => L.columns.find((c) => c.id === id);
   const shown = st.cols.length ? L.columns.filter((c) => st.cols.includes(c.id)) : L.columns;
-  const val = (it, k) => k === "title" ? it.title : k === "updated" ? it.updated : it.values[k];
-  const q = (st.q || "").toLowerCase();
   const [fCol, fVal] = st.filter ? [st.filter.slice(0, st.filter.indexOf(":")), st.filter.slice(st.filter.indexOf(":") + 1)] : ["", ""];
-  const cmp = (x, y) => { if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); };
-  const items = d.items
-    .filter((it) => !q || [it.title].concat(Object.values(it.values).map(String)).some((x) => String(x).toLowerCase().includes(q)))
-    .filter((it) => !fCol || listFilterValue(colById(fCol), it.values[fCol]) === fVal)
-    .sort((a, b) => { const r = cmp(val(a, st.key), val(b, st.key)); return st.desc ? -r : r; });
+  const items = listViewItems(d, st);
   const gCol = st.group ? colById(st.group) : null;
   const groups = [];
   if (gCol) {
@@ -5325,7 +5546,8 @@ async function renderList() {
   $("#lsCsv").onclick = () => listCsv(L, shown, items);
   if (canEdit) $("#lsNew").onclick = () => editItem(L, null, true);
   if (own) $("#lsEdit").onclick = () => editList(L);
-  const fromLink = +((location.hash.match(/#item=(\d+)/) || [])[1] || 0);
+  const fromLink = sp.openItem || +((location.hash.match(/#item=(\d+)/) || [])[1] || 0);
+  sp.openItem = null;
   if (fromLink) { history.replaceState({}, "", location.pathname); const it = d.items.find((x) => x.id === fromLink); if (it) editItem(L, it, canEdit); }
   renderRail();
 }
