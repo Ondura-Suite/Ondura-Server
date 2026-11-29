@@ -63,7 +63,27 @@ text in the database like any collab document.
 enabled = true
 # Where uploaded file contents are stored. Defaults to <data_dir>/cloud.
 # files_dir = "/var/lib/ondura/cloud"
+# Preview pictures of Word, Excel, PowerPoint and OpenDocument files, made
+# with LibreOffice. Off by default.
+# office_previews = false
 ```
+
+### Preview pictures
+
+The tile view shows a picture of the first page of PDFs and, with
+`office_previews = true`, of Office and OpenDocument files (docx, doc, odt,
+rtf, xlsx, xls, ods, pptx, ppt, odp). PDFs are rendered with `pdftoppm`
+(package `poppler-utils`, recommended by the Debian package); Office files are
+first converted to PDF by `soffice --headless` (package `libreoffice-core` or
+`libreoffice`) in a private temporary directory with its own profile and a
+time limit. Without the tools, files keep their icon. At most two previews are
+made at a time; files over 100 MB get none.
+
+Previews are cached under `<data_dir>/thumbs/<item>-<changed>.png`; a new
+version of a file gets a new picture, a failed attempt is not repeated until
+the file changes, and the pictures go when the file is deleted for good.
+Endpoint: `GET /mail/api/cloud/thumb/<item>` (PNG, `404` when there is none);
+`GET /mail/api/me` returns `previews: { pdf, office }`.
 
 ## Authentication
 
@@ -216,7 +236,8 @@ with me** list of documents other people have shared directly, with folder
 browsing, drag-free breadcrumb navigation, file upload and download, inline
 previews in a full-window viewer (pictures, PDFs, text, Markdown rendered,
 CSV as a table; arrow keys move through the folder's files), a list or tile
-view (tiles show pictures as thumbnails; the choice is remembered), new folders
+view (tiles show pictures as thumbnails and PDF and Office files as a picture
+of their first page; the choice is remembered), new folders
 and new documents, rename, share
 links, version history, a **Recycle bin** that restores or permanently removes
 deleted items, a search box that finds items by name across every drive, and —
