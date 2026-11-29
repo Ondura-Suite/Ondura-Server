@@ -762,6 +762,10 @@ CREATE TABLE IF NOT EXISTS chat_replies (
     reply_to INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_replies_chat ON chat_replies (chat_id);
+CREATE TABLE IF NOT EXISTS site_digests (
+    user_id INTEGER PRIMARY KEY,
+    last_sent INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS plan_mirror_folders (
     user_id INTEGER PRIMARY KEY,
     folder_id INTEGER NOT NULL
@@ -997,6 +1001,10 @@ impl User {
     }
 }
 
+/// Folders holding copies of shared things for mail apps (notebooks, site
+/// calendars, plan tasks); they don't count as the person's own storage.
+pub(crate) const MIRROR_FOLDERS: &str = "SELECT folder_id FROM notebook_mirror_folders UNION SELECT folder_id FROM site_calendar_mirror_folders UNION SELECT folder_id FROM plan_mirror_folders";
+
 /// Per-mailbox settings stored as JSON.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -1028,6 +1036,10 @@ pub struct UserSettings {
     /// S/MIME: encrypt new messages by default (when every recipient can
     /// get encrypted mail).
     pub smime_encrypt: bool,
+    /// No weekly site digest by mail (see [`crate::digest`]).
+    pub no_site_digest: bool,
+    /// The web app's language (`de`, `en`), for mails the server writes.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -1557,6 +1569,7 @@ impl Store {
         tx.execute("DELETE FROM site_calendar_mirror_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM plan_mirror_items WHERE folder_id IN (SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1)", [id])?;
         tx.execute("DELETE FROM plan_mirror_folders WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM site_digests WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
         tx.commit()?;
         crate::auth::forget(id);
@@ -1830,12 +1843,12 @@ impl Store {
     }
 
     pub fn used_bytes(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1", [user_id], |r| r.get(0))
+        self.db().query_row(&format!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1 AND folder_id NOT IN ({MIRROR_FOLDERS})"), [user_id], |r| r.get(0))
     }
 
     pub fn user_stats(&self) -> Result<HashMap<i64, (i64, i64)>> {
         let db = self.db();
-        let st = db.prepare("SELECT user_id, COUNT(*), CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items GROUP BY user_id")?;
+        let st = db.prepare(&format!("SELECT user_id, COUNT(*), CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE folder_id NOT IN ({MIRROR_FOLDERS}) GROUP BY user_id"))?;
         let rows = st.query_map(params![], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
         Ok(rows.into_iter().collect())
     }
@@ -3220,6 +3233,9 @@ fn postgres_backend_smoke() {
     let _ = s.cards_for_copies(u.id, 0).unwrap();
     assert!(s.plan_mirror_folder(u.id).unwrap().is_none());
     assert!(s.plan_mirror_users().unwrap().is_empty());
+    s.set_digest_sent(u.id, 100).unwrap();
+    s.set_digest_sent(u.id, 200).unwrap();
+    assert_eq!(s.digest_sent(u.id).unwrap(), Some(200));
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

@@ -23,6 +23,7 @@ pub mod contacts;
 pub mod dav_pim;
 pub mod db;
 pub mod directory;
+pub mod digest;
 pub mod dlp;
 pub mod dns;
 pub mod eas;
@@ -628,7 +629,7 @@ async fn serve(cfg: Config) -> Result<()> {
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
-    let app = Arc::new(App { cfg: cfg.clone(), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default() });
+    let app = Arc::new(App { cfg: cfg.clone(), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default() });
     app.load_settings();
     if app.store.users()?.is_empty() {
         warn!("no mailboxes yet: run `ondura-server bootstrap` to create your mail domain and an admin mailbox in one step");
@@ -685,6 +686,8 @@ async fn serve(cfg: Config) -> Result<()> {
                     _ => {}
                 }
             }
+            // Monday mornings: the weekly site digest.
+            digest::run(&feeds).await;
             // Once a day: retention of mail and files.
             if rounds % 288 == 3 {
                 let policy = feeds.retention();

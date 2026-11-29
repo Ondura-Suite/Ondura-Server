@@ -34,6 +34,8 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "focusedInbox": s.focused_inbox,
         "undoSend": s.undo_send,
         "signatureNewOnly": s.signature_new_only,
+        "siteDigest": !s.no_site_digest,
+        "language": s.language,
         "signatures": app.store.signatures(user.id).map_err(internal)?,
         "cloudEnabled": app.cfg.cloud.enabled,
         "host": app.cfg.hostname,
@@ -78,6 +80,10 @@ struct SettingsBody {
     undo_send: Option<u32>,
     #[serde(default)]
     signature_new_only: Option<bool>,
+    #[serde(default)]
+    site_digest: Option<bool>,
+    #[serde(default)]
+    language: Option<String>,
 }
 
 /// POST /settings
@@ -101,6 +107,15 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     if let Some(v) = b.signature_new_only {
         s.signature_new_only = v;
+    }
+    if let Some(v) = b.site_digest {
+        s.no_site_digest = !v;
+    }
+    if let Some(l) = b.language {
+        if !["de", "en"].contains(&l.as_str()) {
+            return Err(bad("unknown language"));
+        }
+        s.language = Some(l);
     }
     if let Some(o) = b.oof {
         if !["Disabled", "Enabled", "Scheduled"].contains(&o.state.as_str()) {

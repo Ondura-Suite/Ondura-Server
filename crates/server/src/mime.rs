@@ -374,7 +374,7 @@ pub fn rfc2822_now() -> String {
     Utc::now().to_rfc2822()
 }
 
-fn wrap_base64(data: &[u8]) -> String {
+pub(crate) fn wrap_base64(data: &[u8]) -> String {
     let enc = B64.encode(data);
     let mut out = String::with_capacity(enc.len() + enc.len() / 76 * 2);
     for chunk in enc.as_bytes().chunks(76) {
