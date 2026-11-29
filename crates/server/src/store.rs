@@ -604,6 +604,14 @@ CREATE TABLE IF NOT EXISTS site_feeds (
     site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
     created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS plan_templates (
+    id INTEGER PRIMARY KEY,
+    drive_id INTEGER NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    created_by INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2770,6 +2778,14 @@ fn postgres_backend_smoke() {
     let lv = s.save_list_view(None, list, u.id, ("V", true, true), &crate::sites::ListViewSpec { sort: "title".into(), ..Default::default() }).unwrap();
     assert!(s.list_views(list, u.id).unwrap()[0].is_default);
     s.delete_list_view(lv).unwrap();
+    let tpl = crate::plans::Template { labels: vec![], buckets: vec![crate::plans::TemplateBucket { name: "B".into(), cards: vec![crate::plans::TemplateCard { title: "C".into(), due_day: Some(2), ..Default::default() }] }] };
+    let tid = s.save_plan_template(lib, "T", &tpl, u.id).unwrap();
+    assert_eq!(s.plan_templates(&[lib]).unwrap()[0].template, tpl);
+    let tp = s.create_plan_from_template(lib, "P", &tpl, 1000, u.id).unwrap();
+    assert_eq!(s.cards(tp).unwrap()[0].due, Some(1000 + 2 * 86_400));
+    assert_eq!(s.plan_as_template(tp).unwrap().buckets[0].cards[0].due_day, Some(0));
+    assert_eq!(s.plans_libraries(u.id).unwrap().len(), 1);
+    s.delete_plan_template(tid).unwrap();
     let smdir = std::env::temp_dir().join(format!("ondura-pg-smime-{}", uuid::Uuid::new_v4().simple()));
     let ident = crate::smime::Identity { cert: crate::smime::Cert::parse(&crate::smime::testdata::cert_der()).unwrap(), chain: vec![], key_der: crate::smime::testdata::key_der() };
     let smid = s.add_smime_identity(&smdir, u.id, &ident).unwrap();
