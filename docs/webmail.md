@@ -122,8 +122,10 @@ server restart during the hold still sends it.
 **Signatures** — Settings has a formatted signature editor (bold, italic,
 underline, colour, links, pictures). Each sending address can have its own
 signature; for a shared mailbox's address without one of your own, the
-shared mailbox's signature (set in the Admin Center) is used, and otherwise
-your default. The composer inserts the
+shared mailbox's signature is used, and otherwise your default. The shared
+mailbox's signature is set in the Admin Center or, by anyone who may send as or
+on behalf of the mailbox, in Settings (the mailbox appears in the address list
+under *Shared mailboxes*). The composer inserts the
 signature for the selected From address, above the quoted text in replies and
 forwards, and swaps it when the From address changes; *Only add the signature
 to new messages* leaves it out of replies and forwards. Signature HTML is
@@ -133,7 +135,9 @@ inline data). Pictures from the picture store are sent as inline parts of the
 message, so recipients see them without access to the server. Endpoint: `POST
 /mail/api/signature` (`{ "address", "html" }`, `""` for the default, empty
 `html` removes it); `GET /mail/api/me` returns `signatures`,
-`mailboxSignatures` (by address), `undoSend` and `signatureNewOnly`.
+`mailboxSignatures` (by address), `undoSend` and `signatureNewOnly`; `GET
+/mail/api/mailbox-signatures` and `POST /mail/api/mailbox-signature` (`{ "id",
+"html" }`) read and change the shared mailboxes' signatures.
 
 **E-mail to task** — **Task** in the reading pane (or the message's context
 menu) opens a new task with the subject, the sender and the start of the text,

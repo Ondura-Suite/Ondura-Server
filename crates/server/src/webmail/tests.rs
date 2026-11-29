@@ -1323,4 +1323,15 @@ fn shared_mailbox_signature_reaches_its_senders() {
     assert!(me(&app, &user).unwrap()["mailboxSignatures"].as_object().unwrap().is_empty());
     app.store.grant(shared.id, user.id, true, true).unwrap();
     assert_eq!(me(&app, &user).unwrap()["mailboxSignatures"]["vertrieb@example.com"], "<b>Ihr Vertriebsteam</b>");
+
+    // People who send from it may change it; others may not.
+    use super::settings_api as st;
+    let list = st::mailbox_signatures(&app, &user).unwrap();
+    assert_eq!(list["mailboxes"][0]["html"], "<b>Ihr Vertriebsteam</b>");
+    st::save_mailbox_signature(&app, &user, &body(serde_json::json!({ "id": shared.id, "html": "<i>Vertrieb</i><img src=x onerror=y>" }))).unwrap();
+    assert_eq!(app.store.signatures(shared.id).unwrap()[""], "<i>Vertrieb</i><img>");
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    app.store.grant(shared.id, anna.id, true, false).unwrap();
+    assert!(st::mailbox_signatures(&app, &anna).unwrap()["mailboxes"].as_array().unwrap().is_empty());
+    assert!(st::save_mailbox_signature(&app, &anna, &body(serde_json::json!({ "id": shared.id, "html": "x" }))).is_err());
 }

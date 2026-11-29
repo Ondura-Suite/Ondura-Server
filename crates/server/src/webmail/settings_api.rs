@@ -370,3 +370,48 @@ pub fn save_signature(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     app.store.set_signature(user.id, &address, &b.html).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "ok": true, "signatures": app.store.signatures(user.id).map_err(internal)? }))
 }
+
+/// Shared mailboxes the account sends from (send as or on behalf).
+fn signable_mailboxes(app: &Shared, user: &User) -> Result<Vec<User>, (axum::http::StatusCode, String)> {
+    let mut ids: Vec<i64> = {
+        let db = app.store.db();
+        let st = db.prepare("SELECT owner_id FROM permissions WHERE grantee_id = ?1 AND send_as = 1 UNION SELECT owner_id FROM send_on_behalf WHERE grantee_id = ?1").map_err(internal)?;
+        st.query_map([user.id], |r| r.get(0)).map_err(internal)?
+    };
+    ids.sort_unstable();
+    ids.dedup();
+    let mut out: Vec<User> = ids.into_iter().filter_map(|id| app.store.user(id).ok().flatten()).filter(|u| u.kind == "shared" && u.enabled).collect();
+    out.sort_by_key(|u| u.name.to_lowercase());
+    Ok(out)
+}
+
+/// GET /mailbox-signatures — the signatures of the shared mailboxes the
+/// account sends from, which it may edit.
+pub fn mailbox_signatures(app: &Shared, user: &User) -> ApiResult {
+    let list: Vec<serde_json::Value> = signable_mailboxes(app, user)?
+        .into_iter()
+        .map(|m| {
+            let html = app.store.signatures(m.id).ok().and_then(|s| s.get("").cloned()).unwrap_or_default();
+            json!({ "id": m.id, "email": m.email, "name": m.name, "html": html })
+        })
+        .collect();
+    Ok(json!({ "mailboxes": list }))
+}
+
+/// POST /mailbox-signature { id, html } — set the signature of a shared
+/// mailbox the account sends from (empty removes it).
+pub fn save_mailbox_signature(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        #[serde(default)]
+        html: String,
+    }
+    let b: B = parse(body)?;
+    let Some(m) = signable_mailboxes(app, user)?.into_iter().find(|m| m.id == b.id) else {
+        return Err((axum::http::StatusCode::FORBIDDEN, "You don't send from that mailbox.".into()));
+    };
+    app.store.set_signature(m.id, "", &b.html).map_err(|e| bad(e.to_string()))?;
+    app.store.audit(&user.email, "mailbox.signature", &m.email);
+    Ok(json!({ "html": app.store.signatures(m.id).map_err(internal)?.get("").cloned().unwrap_or_default() }))
+}

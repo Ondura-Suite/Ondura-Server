@@ -582,6 +582,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    sharedMailboxes: "Shared mailboxes", sharedSignature: "shared signature", sharedSigNote: "Everyone sending from this mailbox without a signature of their own for its address gets this one.",
     roomNotBookable: "not bookable", otherRooms: "Other rooms", roomMaxLen: "at most {n} min",
     allSections: "All sections", section: "Section", attachFile: "Attach file", uploadFile: "Upload file",
     floorN: "floor {n}", nSeats: "{n} seats", allBuildings: "All buildings", people: "People", noRoomFits: "No room matches",
@@ -796,6 +797,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    sharedMailboxes: "Geteilte Postfächer", sharedSignature: "gemeinsame Signatur", sharedSigNote: "Diese Signatur bekommt jeder, der aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
     roomNotBookable: "nicht buchbar", otherRooms: "Weitere Räume", roomMaxLen: "höchstens {n} Min.",
     allSections: "Alle Abschnitte", section: "Abschnitt", attachFile: "Datei anhängen", uploadFile: "Datei hochladen",
     floorN: "{n}. OG", nSeats: "{n} Plätze", allBuildings: "Alle Gebäude", people: "Personen", noRoomFits: "Kein Raum passt",
@@ -4028,6 +4030,7 @@ async function openSettings() {
      <div style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px">${esc(t("profileHint"))}</div>
      <h3 style="margin:22px 0 10px">${esc(t("signature"))}</h3>
      <div class="field"><select id="stSigAddr"><option value="">${esc(t("defaultSignature"))}</option>${((me && me.addresses) || []).map((a) => `<option value="${esc(a.toLowerCase())}">${esc(a)}</option>`).join("")}</select></div>
+     <div id="stSigShared" style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px;display:none">${esc(t("sharedSigNote"))}</div>
      <div class="rte-toolbar" id="stSigBar">
        <button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button><button type="button" data-cmd="underline"><span style="text-decoration:underline">U</span></button>
        <input type="color" id="stSigColor" title="${esc(t("textColor"))}" value="#304bb4" style="width:28px;height:24px;padding:0;border:0;background:none">
@@ -4072,7 +4075,14 @@ async function openSettings() {
   const ed = $("#stSigEd");
   ed.innerHTML = sigs[""] || "";
   ed.addEventListener("input", () => sigDirty.add(sigAddr));
-  $("#stSigAddr").onchange = () => { sigs[sigAddr] = ed.innerHTML; sigAddr = $("#stSigAddr").value; ed.innerHTML = sigs[sigAddr] || ""; };
+  $("#stSigAddr").onchange = () => { sigs[sigAddr] = ed.innerHTML; sigAddr = $("#stSigAddr").value; ed.innerHTML = sigs[sigAddr] || ""; $("#stSigShared").style.display = sigAddr.startsWith("mbox:") ? "" : "none"; };
+  // Shared mailboxes this account sends from: their common signature.
+  api("GET", "/mailbox-signatures").then((r) => {
+    const list = (r && r.mailboxes) || [];
+    if (!list.length) return;
+    list.forEach((m) => { sigs["mbox:" + m.id] = m.html || ""; });
+    $("#stSigAddr").insertAdjacentHTML("beforeend", `<optgroup label="${esc(t("sharedMailboxes"))}">${list.map((m) => `<option value="mbox:${m.id}">${esc(m.name || m.email)} – ${esc(t("sharedSignature"))}</option>`).join("")}</optgroup>`);
+  }).catch(() => {});
   const sfmt = (cmd, val) => { ed.focus(); document.execCommand(cmd, false, val || null); sigDirty.add(sigAddr); };
   $("#stSigBar").querySelectorAll("button").forEach((b) => b.onmousedown = (e) => {
     e.preventDefault();
@@ -4091,7 +4101,10 @@ async function openSettings() {
   $("#stSave").onclick = guard(async () => {
     const pf = {}; pfFields.forEach(([id, k]) => { pf[k] = $("#" + id).value.replace(/,\s*$/, ""); });
     sigs[sigAddr] = ed.innerHTML;
-    for (const a of sigDirty) await api("POST", "/signature", { address: a, html: sigs[a] || "" });
+    for (const a of sigDirty) {
+      if (a.startsWith("mbox:")) await api("POST", "/mailbox-signature", { id: +a.slice(5), html: sigs[a] || "" });
+      else await api("POST", "/signature", { address: a, html: sigs[a] || "" });
+    }
     await api("POST", "/profile", pf);
     directoryCache = null;
     await api("POST", "/settings", {

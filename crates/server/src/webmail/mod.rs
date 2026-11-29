@@ -405,6 +405,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/template") => mail_api::save_template(app, user, body),
         (&Method::POST, "/template/delete") => mail_api::delete_template(app, user, body),
         (&Method::POST, "/signature") => settings_api::save_signature(app, user, body),
+        (&Method::GET, "/mailbox-signatures") => settings_api::mailbox_signatures(app, user),
+        (&Method::POST, "/mailbox-signature") => settings_api::save_mailbox_signature(app, user, body),
         (&Method::POST, "/scheduled/cancel") => mail_api::cancel_scheduled(app, user, body),
         (&Method::POST, "/draft") => mail_api::draft(app, user, body),
         (&Method::POST, "/flag") => mail_api::flag(app, user, body),
