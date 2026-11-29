@@ -170,10 +170,56 @@ async fn auto_answer_room(app: &Shared, room: &User, item_id: i64) -> Result<()>
         busy_times(app, room.id, o.start, o.end).map(|b| b.iter().any(|x| x.item_id != item_id)).unwrap_or(false)
     });
     let organizer = e.organizer.as_ref().map(|p| p.email.clone()).unwrap_or_default();
-    let refusal = app.store.room_info(room.id)?.refusal(&organizer, e.start, e.end, crate::store::now());
+    let info = app.store.room_info(room.id)?;
+    let refusal = info.refusal(&organizer, e.start, e.end, crate::store::now());
+    if !conflict && refusal.is_none() && info.needs_approval(&organizer) {
+        // Held tentatively until a booking delegate decides.
+        info!(room = %room.email, uid = %e.uid, "room booking waits for approval");
+        app.store.add_room_request(room.id, item_id, &organizer)?;
+        for a in &info.approvers {
+            if let Ok(Some((uid, _))) = app.store.resolve_address(a) {
+                let _ = app.store.add_activity(uid, (room.id, &room.name), "room_request", &e.subject, &room.name, "/mail/calendar");
+            }
+        }
+        return respond(app, room, item_id, Response::Tentative, None, true, "This room needs approval; the booking delegate has been asked.").await;
+    }
     let answer = if conflict || refusal.is_some() { Response::Declined } else { Response::Accepted };
     info!(room = %room.email, uid = %e.uid, ?answer, "room booking");
     respond(app, room, item_id, answer, None, true, refusal.as_deref().unwrap_or("")).await
+}
+
+/// Rooms `user` is a booking delegate for.
+pub fn approver_rooms(app: &Shared, user: &User) -> Result<Vec<User>> {
+    let mine: Vec<String> = app.store.send_as_addresses(user.id)?.into_iter().map(|a| a.to_ascii_lowercase()).collect();
+    let infos = app.store.room_infos()?;
+    let mut out = Vec::new();
+    for (id, info) in infos {
+        if info.approvers.iter().any(|a| mine.contains(a))
+            && let Some(r) = app.store.user(id)?
+            && r.kind == "room"
+        {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+/// A booking delegate approves or declines a waiting room request. An
+/// approval is turned into a decline when the room has been booked in the
+/// meantime.
+pub async fn decide_room_request(app: &Shared, user: &User, item_id: i64, approve: bool, comment: &str) -> Result<Response> {
+    let req = app.store.room_request(item_id)?.ok_or_else(|| anyhow!("no such request"))?;
+    let room = approver_rooms(app, user)?.into_iter().find(|r| r.id == req.room).ok_or_else(|| anyhow!("not a booking delegate of this room"))?;
+    let item = app.store.item(item_id)?.ok_or_else(|| anyhow!("item vanished"))?;
+    let e = item.event().ok_or_else(|| anyhow!("broken calendar item"))?;
+    let conflict = approve
+        && e.occurrences(e.start, e.start + 366 * 86_400).iter().any(|o| busy_times(app, room.id, o.start, o.end).map(|b| b.iter().any(|x| x.item_id != item_id && app.store.room_request(x.item_id).ok().flatten().is_none())).unwrap_or(false));
+    let answer = if approve && !conflict { Response::Accepted } else { Response::Declined };
+    let note = if approve && conflict { "The room has been booked in the meantime." } else { comment };
+    app.store.remove_room_request(item_id)?;
+    app.store.audit(&user.email, if answer == Response::Accepted { "room.approve" } else { "room.decline" }, &format!("{} {}", room.email, e.subject));
+    respond(app, &room, item_id, answer, None, true, note).await?;
+    Ok(answer)
 }
 
 pub fn method_subject(method: &str, subject: &str, response: Option<Response>) -> String {
@@ -421,5 +467,36 @@ mod tests {
         long.end += 86_400;
         send_invitations(&app, &niklas, &long, "REQUEST", None, None).await.unwrap();
         assert!(find_by_uid(&app, room.id, "c").unwrap().is_none());
+
+        // With a booking delegate, requests wait for a decision.
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        app.store.set_room_info(room.id, &crate::rooms::RoomInfo { approvers: vec!["anna@example.com".into()], ..Default::default() }).unwrap();
+        let mut d = mk("d");
+        d.start += 2 * 86_400;
+        d.end += 2 * 86_400;
+        send_invitations(&app, &niklas, &d, "REQUEST", None, None).await.unwrap();
+        let held = find_by_uid(&app, room.id, "d").unwrap().unwrap();
+        assert_eq!(held.event().unwrap().response, Response::Tentative);
+        assert_eq!(approver_rooms(&app, &anna).unwrap().len(), 1);
+        assert!(approver_rooms(&app, &niklas).unwrap().is_empty());
+        assert!(decide_room_request(&app, &niklas, held.id, true, "").await.is_err());
+        assert_eq!(decide_room_request(&app, &anna, held.id, true, "").await.unwrap(), Response::Accepted);
+        assert_eq!(find_by_uid(&app, room.id, "d").unwrap().unwrap().event().unwrap().response, Response::Accepted);
+        assert!(app.store.room_request(held.id).unwrap().is_none());
+        // Declined: the booking is gone.
+        let mut f = mk("f");
+        f.start += 3 * 86_400;
+        f.end += 3 * 86_400;
+        send_invitations(&app, &niklas, &f, "REQUEST", None, None).await.unwrap();
+        let held = find_by_uid(&app, room.id, "f").unwrap().unwrap();
+        assert_eq!(decide_room_request(&app, &anna, held.id, false, "Renovation").await.unwrap(), Response::Declined);
+        assert!(find_by_uid(&app, room.id, "f").unwrap().is_none());
+        // The delegate's own requests go through at once.
+        let mut g = mk("g");
+        g.start += 4 * 86_400;
+        g.end += 4 * 86_400;
+        g.organizer = Some(anna.person());
+        send_invitations(&app, &anna, &g, "REQUEST", None, None).await.unwrap();
+        assert_eq!(find_by_uid(&app, room.id, "g").unwrap().unwrap().event().unwrap().response, Response::Accepted);
     }
 }

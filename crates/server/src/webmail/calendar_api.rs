@@ -686,6 +686,47 @@ pub fn subscriptions(app: &Shared, user: &User) -> ApiResult {
 /// POST /calendar/subscription { url, name? } — subscribe to a published
 /// calendar (an .ics address, `webcal://` too). It is fetched right away and
 /// then every hour; its events are shown read-only.
+/// GET /calendar/room-requests — meeting requests waiting for the caller as
+/// booking delegate of a room.
+pub fn room_requests(app: &Shared, user: &User) -> ApiResult {
+    let rooms = crate::calendar::approver_rooms(app, user).map_err(internal)?;
+    let ids: Vec<i64> = rooms.iter().map(|r| r.id).collect();
+    let mut out = Vec::new();
+    for req in app.store.room_requests(&ids).map_err(internal)? {
+        let Some(e) = app.store.item(req.item).map_err(internal)?.and_then(|i| i.event()) else { continue };
+        let room = rooms.iter().find(|r| r.id == req.room);
+        out.push(json!({
+            "item": req.item,
+            "room": room.map(|r| r.name.clone()).unwrap_or_default(),
+            "roomEmail": room.map(|r| r.email.clone()).unwrap_or_default(),
+            "organizer": e.organizer.as_ref().map(|p| if p.name.is_empty() { p.email.clone() } else { p.name.clone() }).unwrap_or(req.organizer.clone()),
+            "subject": e.subject,
+            "start": e.start,
+            "end": e.end,
+            "allDay": e.all_day,
+            "recurring": e.recurrence.is_some(),
+            "requested": req.created,
+        }));
+    }
+    Ok(json!({ "requests": out, "delegate": !rooms.is_empty() }))
+}
+
+/// POST /calendar/room-request { item, approve, comment } — approve or
+/// decline a waiting room request.
+pub async fn decide_room_request(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        item: i64,
+        approve: bool,
+        #[serde(default)]
+        comment: String,
+    }
+    let b: B = parse(body)?;
+    let comment: String = b.comment.chars().take(500).collect();
+    let answer = crate::calendar::decide_room_request(app, user, b.item, b.approve, &comment).await.map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "ok": true, "accepted": answer == crate::model::Response::Accepted }))
+}
+
 pub async fn subscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {

@@ -290,11 +290,16 @@ list such as "Beamer, Video conference"). The mailbox list shows building and
 seats under the type, and people booking a meeting filter rooms by them.
 The same tab holds the room's **booking policy**: the longest meeting it
 accepts (minutes), how many days ahead it can be booked, and who may book it
-(addresses or `@domain`s; empty means everyone). The room declines requests
+(addresses or `@domain`s; empty means everyone), plus optional **booking
+delegates** (addresses). With booking delegates, requests from anyone else are
+accepted tentatively and wait in the delegates' *Room requests* list in the
+calendar (they also get a notice); a delegate approves or declines with an
+optional comment, and an approval turns into a decline if the room has been
+booked in the meantime. Delegates' own requests go through at once. The room declines requests
 outside the policy with the reason as the reply's comment, and the room finder
 shows such rooms as not bookable. Endpoint: `POST
 /admin/api/mailboxes/{id}/room` (`{ "building", "floor", "capacity",
-"equipment": [], "maxMinutes", "windowDays", "bookers": [] }`).
+"equipment": [], "maxMinutes", "windowDays", "bookers": [], "approvers": [] }`).
 
 ### Accounts without a mailbox
 

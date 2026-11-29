@@ -455,6 +455,13 @@ CREATE TABLE IF NOT EXISTS room_info (
     updated INTEGER NOT NULL,
     PRIMARY KEY (user_id)
 );
+CREATE TABLE IF NOT EXISTS room_requests (
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    room_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    organizer TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (item_id)
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2577,6 +2584,12 @@ fn postgres_backend_smoke() {
     s.set_room_info(u.id, &crate::rooms::RoomInfo { capacity: 8, ..Default::default() }).unwrap();
     assert_eq!(s.room_info(u.id).unwrap().capacity, 8);
     assert_eq!(s.room_infos().unwrap().len(), 1);
+    let ev = s.insert_pim(u.id, s.folder_by_role(u.id, "calendar").unwrap().map(|f| f.id).unwrap_or(1), crate::model::ItemKind::Event, "{}", Some("pg-room"), "test").unwrap();
+    s.add_room_request(u.id, ev, "a@b.c").unwrap();
+    s.add_room_request(u.id, ev, "a@b.c").unwrap();
+    assert_eq!(s.room_requests(&[u.id]).unwrap().len(), 1);
+    s.remove_room_request(ev).unwrap();
+    assert!(s.room_request(ev).unwrap().is_none());
     s.domains().unwrap();
     s.users().unwrap();
     s.permissions().unwrap();
