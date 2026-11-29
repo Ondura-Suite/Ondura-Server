@@ -587,6 +587,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    pushTitle: "Push notifications", pushOn: "Turn on for this device", pushOff: "Turn off on this device", pushIsOn: "Notices and reminders arrive on this device, also with Ondura closed.", pushHint: "Get notices and calendar and task reminders on this device, also with Ondura closed.", pushNotSupported: "This browser doesn't support push notifications.", pushUnavailable: "Push notifications are not available on this server.", pushDenied: "The browser doesn't allow notifications for this site.", pushEnabled: "Push notifications are on", pushDisabled: "Push notifications are off",
     roomRequests: "Room requests", roomRequestsLead: "Requests for rooms you approve as booking delegate", requestedBy: "Requested by {n}", commentOptional: "Comment (optional)", approve: "Approve", noRoomRequests: "No requests are waiting.", roomApproved: "Booking approved", roomTakenMeanwhile: "The room was booked in the meantime – declined.", roomDeclined: "Request declined", act_room_request: "{a}: “{s}” waits for your approval",
     sharedMailboxes: "Shared mailboxes", sharedSignature: "shared signature", sharedSigNote: "Everyone sending from this mailbox without a signature of their own for its address gets this one.",
     roomNotBookable: "not bookable", otherRooms: "Other rooms", roomMaxLen: "at most {n} min",
@@ -803,7 +804,8 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
-    roomRequests: "Raumanfragen", roomRequestsLead: "Anfragen für Räume, die Sie als Buchungsdelegierte(r) freigeben", requestedBy: "Angefragt von {n}", commentOptional: "Kommentar (optional)", approve: "Zustimmen", noRoomRequests: "Keine offenen Anfragen.", roomApproved: "Buchung bestätigt", roomTakenMeanwhile: "Der Raum wurde inzwischen gebucht – abgelehnt.", roomDeclined: "Anfrage abgelehnt", act_room_request: "{a}: „{s}“ wartet auf Ihre Freigabe",
+    pushTitle: "Push-Benachrichtigungen", pushOn: "Auf diesem Gerät einschalten", pushOff: "Auf diesem Gerät ausschalten", pushIsOn: "Hinweise und Erinnerungen kommen auf diesem Gerät an, auch wenn Ondura geschlossen ist.", pushHint: "Hinweise sowie Kalender- und Aufgabenerinnerungen auf diesem Gerät erhalten, auch wenn Ondura geschlossen ist.", pushNotSupported: "Dieser Browser unterstützt keine Push-Benachrichtigungen.", pushUnavailable: "Push-Benachrichtigungen sind auf diesem Server nicht verfügbar.", pushDenied: "Der Browser erlaubt für diese Seite keine Benachrichtigungen.", pushEnabled: "Push-Benachrichtigungen sind an", pushDisabled: "Push-Benachrichtigungen sind aus",
+    roomRequests: "Raumanfragen", roomRequestsLead: "Anfragen für Räume, die du als Buchungsdelegierte(r) freigibst", requestedBy: "Angefragt von {n}", commentOptional: "Kommentar (optional)", approve: "Zustimmen", noRoomRequests: "Keine offenen Anfragen.", roomApproved: "Buchung bestätigt", roomTakenMeanwhile: "Der Raum wurde inzwischen gebucht – abgelehnt.", roomDeclined: "Anfrage abgelehnt", act_room_request: "{a}: „{s}“ wartet auf deine Freigabe",
     sharedMailboxes: "Geteilte Postfächer", sharedSignature: "gemeinsame Signatur", sharedSigNote: "Diese Signatur bekommt jeder, der aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
     roomNotBookable: "nicht buchbar", otherRooms: "Weitere Räume", roomMaxLen: "höchstens {n} Min.",
     allSections: "Alle Abschnitte", section: "Abschnitt", attachFile: "Datei anhängen", uploadFile: "Datei hochladen",
@@ -1167,7 +1169,11 @@ $("#loginForm").addEventListener("submit", async (e) => {
     $("#loginError").textContent = err.message;
   }
 });
-function setLang(l) { lang = l; try { localStorage.setItem("ondura-mail-lang", l); } catch (e) {} applyTexts(); if (!$("#app").classList.contains("hidden")) render(); }
+function setLang(l) {
+  lang = l; try { localStorage.setItem("ondura-mail-lang", l); } catch (e) {} applyTexts(); if (!$("#app").classList.contains("hidden")) render();
+  // Push messages follow the language too.
+  pushSubscription().then((sub) => { if (sub) { const j = sub.toJSON(); api("POST", "/push/subscribe", { endpoint: j.endpoint, keys: j.keys, lang }).catch(() => {}); } }).catch(() => {});
+}
 $("#langToggle").addEventListener("click", (e) => { e.preventDefault(); setLang(lang === "de" ? "en" : "de"); });
 $("#langBtn").addEventListener("click", () => setLang(lang === "de" ? "en" : "de"));
 $("#composeBtn").addEventListener("click", () => openCompose());
@@ -2551,6 +2557,43 @@ function openCompose(opt) {
   };
   $("#cdraft").onclick = guard(async () => { clearTimeout(saveTimer); await autosave(); closeCompose(); toast(t("saved")); if (view === "mail") loadMessages(); refreshFolders(); });
 }
+// ---- Web Push: notifications on this device, also with no tab open.
+function pushSupported() { return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; }
+async function pushSubscription() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration("/");
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+function b64urlBytes(s) { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); }
+async function enablePush() {
+  const key = (await api("GET", "/push/key")).key;
+  if (!key) throw new Error(t("pushUnavailable"));
+  if ((await Notification.requestPermission()) !== "granted") throw new Error(t("pushDenied"));
+  const reg = await navigator.serviceWorker.register("/mail/sw.js", { scope: "/" });
+  if (!reg.active) {
+    const sw = reg.installing || reg.waiting;
+    if (sw) await new Promise((ok) => { sw.addEventListener("statechange", () => { if (sw.state === "activated") ok(); }); setTimeout(ok, 5000); });
+  }
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(key) });
+  const j = sub.toJSON();
+  await api("POST", "/push/subscribe", { endpoint: j.endpoint, keys: j.keys, lang });
+}
+async function disablePush() {
+  const sub = await pushSubscription();
+  if (sub) { await api("POST", "/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+}
+async function drawPushSetting() {
+  const el = $("#stPush"); if (!el) return;
+  if (!pushSupported()) { el.innerHTML = `<span style="color:var(--muted);font-size:13px">${esc(t("pushNotSupported"))}</span>`; return; }
+  let on = false; try { on = !!(await pushSubscription()); } catch (e) {}
+  el.innerHTML = `<button type="button" class="btn ${on ? "" : "primary"}" id="stPushBtn">${esc(on ? t("pushOff") : t("pushOn"))}</button><span style="color:var(--muted);font-size:12.5px">${esc(on ? t("pushIsOn") : t("pushHint"))}</span>`;
+  $("#stPushBtn").onclick = guard(async () => { if (on) await disablePush(); else await enablePush(); toast(on ? t("pushDisabled") : t("pushEnabled")); drawPushSetting(); });
+}
+// A clicked notification asks an open tab to show its page.
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
+  const d = e.data || {};
+  if (d.type === "open" && typeof d.url === "string" && d.url.startsWith(location.origin + "/")) location.href = d.url;
+});
 function textToHtml(s) { return esc(s || "").replace(/\n/g, "<br>"); }
 // The signature for a sending address: the person's own for it, else the
 // shared mailbox's (set by an admin), else the person's default.
@@ -4074,6 +4117,7 @@ async function openSettings() {
      <div id="stSigEd" class="rte" contenteditable="true" style="min-height:90px"></div>
      <div style="color:var(--muted);font-size:12.5px;margin:4px 0 8px">${esc(t("signatureHint"))}</div>
      <div class="field"><label><input type="checkbox" id="stSigNew" ${s.signatureNewOnly ? "checked" : ""}> ${esc(t("signatureNewOnly"))}</label></div>
+     <div class="field"><label>${esc(t("pushTitle"))}</label><div id="stPush" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"></div></div>
      ${me && me.mail !== false ? `<div class="field"><label>${esc(t("undoSend"))}</label><select id="stUndo">${[0, 5, 10, 30].map((n) => `<option value="${n}" ${(s.undoSend || 0) === n ? "selected" : ""}>${esc(n ? t("nSeconds").replace("{n}", n) : t("off"))}</option>`).join("")}</select></div>` : ""}
      <h3 style="margin:22px 0 10px">${esc(t("storage"))}</h3>
      <div id="stStorage" class="dm">…</div>
@@ -4101,6 +4145,7 @@ async function openSettings() {
   api("GET", "/profile").then((p) => pfFields.forEach(([id, k]) => { $("#" + id).value = p[k] || ""; })).catch(() => {});
   attachAutocomplete($("#stPfMgr"));
   drawStorage();
+  drawPushSetting();
   // Signature editor: one per sending address, edited in place.
   const sigs = Object.assign({}, s.signatures || {});
   if (!sigs[""] && s.signature) sigs[""] = textToHtml(s.signature);
