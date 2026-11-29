@@ -533,6 +533,8 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .toast.undo i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--brand-gradient, var(--tint)); transform-origin: left; animation: undoBar linear forwards; }
 .rreq { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .rreq .dm { color: var(--muted); font-size: 12.5px; }
+.mergebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--tint) 8%, transparent); font-size: 12.5px; }
+.mergebar .btn { height: 28px; font-size: 12.5px; }
 .roomfilt { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; }
 .roomfilt select, .roomfilt input { width: auto; padding: 4px 8px; font-size: 12.5px; }
 @keyframes undoBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
@@ -587,6 +589,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    mailMerge: "Mail merge", mergeTitle: "Send a personal copy to every recipient", mergeHint: "One message per recipient. Insert:", mergeField_Vorname: "First name", mergeField_Nachname: "Last name", mergeField_Name: "Name", mergeField_Firma: "Company", mergeField_Position: "Position", "mergeField_E-Mail": "E-mail", mergeTest: "Test to me", mergeTestSent: "Test message sent to you", mergeSend: "Send {n} messages", mergeConfirm: "Send a personal message to each of the {n} recipients?", mergeQueued: "{n} messages are on their way", mergePreviewFor: "Message for {to} (one of {n})",
     views: "Views", viewName: "Name of the view", saveView: "Save view…", deleteView: "Delete view", deleteViewConfirm: "Delete the view “{n}”?", saveAsNewView: "Save as a new view", viewShared: "Show to everyone in the library", viewDefault: "Open the library with this view", viewColumns: "Columns shown", saveViewHint: "The view keeps the current sorting, filter and list or tile view.", viewSaved: "View saved", sortAscending: "Ascending", sortDescending: "Descending",
     pushTitle: "Push notifications", pushOn: "Turn on for this device", pushOff: "Turn off on this device", pushIsOn: "Notices and reminders arrive on this device, also with Ondura closed.", pushHint: "Get notices and calendar and task reminders on this device, also with Ondura closed.", pushNotSupported: "This browser doesn't support push notifications.", pushUnavailable: "Push notifications are not available on this server.", pushDenied: "The browser doesn't allow notifications for this site.", pushEnabled: "Push notifications are on", pushDisabled: "Push notifications are off",
     roomRequests: "Room requests", roomRequestsLead: "Requests for rooms you approve as booking delegate", requestedBy: "Requested by {n}", commentOptional: "Comment (optional)", approve: "Approve", noRoomRequests: "No requests are waiting.", roomApproved: "Booking approved", roomTakenMeanwhile: "The room was booked in the meantime – declined.", roomDeclined: "Request declined", act_room_request: "{a}: “{s}” waits for your approval",
@@ -805,6 +808,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    mailMerge: "Serienmail", mergeTitle: "Jedem Empfänger eine persönliche Nachricht schicken", mergeHint: "Eine Nachricht je Empfänger. Einfügen:", mergeField_Vorname: "Vorname", mergeField_Nachname: "Nachname", mergeField_Name: "Name", mergeField_Firma: "Firma", mergeField_Position: "Position", "mergeField_E-Mail": "E-Mail", mergeTest: "Test an mich", mergeTestSent: "Testnachricht an dich gesendet", mergeSend: "{n} Nachrichten senden", mergeConfirm: "Jedem der {n} Empfänger eine persönliche Nachricht senden?", mergeQueued: "{n} Nachrichten werden gesendet", mergePreviewFor: "Nachricht für {to} (einer von {n})",
     views: "Ansichten", viewName: "Name der Ansicht", saveView: "Ansicht speichern…", deleteView: "Ansicht löschen", deleteViewConfirm: "Die Ansicht „{n}“ löschen?", saveAsNewView: "Als neue Ansicht speichern", viewShared: "Für alle in der Bibliothek", viewDefault: "Bibliothek mit dieser Ansicht öffnen", viewColumns: "Angezeigte Spalten", saveViewHint: "Die Ansicht merkt sich Sortierung, Filter und Listen- oder Kachelansicht.", viewSaved: "Ansicht gespeichert", sortAscending: "Aufsteigend", sortDescending: "Absteigend",
     pushTitle: "Push-Benachrichtigungen", pushOn: "Auf diesem Gerät einschalten", pushOff: "Auf diesem Gerät ausschalten", pushIsOn: "Hinweise und Erinnerungen kommen auf diesem Gerät an, auch wenn Ondura geschlossen ist.", pushHint: "Hinweise sowie Kalender- und Aufgabenerinnerungen auf diesem Gerät erhalten, auch wenn Ondura geschlossen ist.", pushNotSupported: "Dieser Browser unterstützt keine Push-Benachrichtigungen.", pushUnavailable: "Push-Benachrichtigungen sind auf diesem Server nicht verfügbar.", pushDenied: "Der Browser erlaubt für diese Seite keine Benachrichtigungen.", pushEnabled: "Push-Benachrichtigungen sind an", pushDisabled: "Push-Benachrichtigungen sind aus",
     roomRequests: "Raumanfragen", roomRequestsLead: "Anfragen für Räume, die du als Buchungsdelegierte(r) freigibst", requestedBy: "Angefragt von {n}", commentOptional: "Kommentar (optional)", approve: "Zustimmen", noRoomRequests: "Keine offenen Anfragen.", roomApproved: "Buchung bestätigt", roomTakenMeanwhile: "Der Raum wurde inzwischen gebucht – abgelehnt.", roomDeclined: "Anfrage abgelehnt", act_room_request: "{a}: „{s}“ wartet auf deine Freigabe",
@@ -2401,7 +2405,10 @@ function openCompose(opt) {
       `<div class="rh"><h1>${esc(title)}</h1><button class="iconbtn" id="cClose" title="${esc(t("discard"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>` +
       `<div class="cform">${mbox && !mbox.sendAs ? (mbox.onBehalf ? `<div class="notice" style="margin-bottom:8px">${esc(t("sendsOnBehalf").replace("{m}", mbox.email))}</div>` : `<div class="notice warn" style="margin-bottom:8px">${esc(t("noSendAs").replace("{m}", mbox.email))}</div>`) : ""}${fromField}` +
         `<div class="field acfield"><label>${esc(t("to"))}</label><input id="cto" autocomplete="off" value="${esc(to)}"><button type="button" id="bccToggle" class="bcctoggle">${esc(t("showBcc"))}</button></div>` +
-        `<div class="field acfield"><label>${esc(t("cc"))}</label><input id="ccc" autocomplete="off" value="${esc(cc)}"></div>` +
+        `<div class="mergebar" id="mergeBar" style="display:none"><span>${esc(t("mergeHint"))}</span>` +
+          ["Vorname", "Nachname", "Name", "Firma", "Position", "E-Mail"].map((k) => `<button type="button" class="fchip" data-ph="${k}">{{${esc(t("mergeField_" + k))}}}</button>`).join("") +
+          `<span style="flex:1"></span><button type="button" class="btn" id="mergePreview">${esc(t("preview"))}</button><button type="button" class="btn" id="mergeTest">${esc(t("mergeTest"))}</button></div>` +
+        `<div class="field acfield" id="ccRow"><label>${esc(t("cc"))}</label><input id="ccc" autocomplete="off" value="${esc(cc)}"></div>` +
         `<div class="field acfield" id="bccRow" style="${bcc ? "" : "display:none"}"><label>${esc(t("bcc"))}</label><input id="cbcc" autocomplete="off" value="${esc(bcc)}"></div>` +
         `<div class="field"><label>${esc(t("subject"))}</label><input id="csub" value="${esc(subject)}"></div>` +
         `<div class="field" style="flex:1"><label>${esc(t("message") || "")}</label>` +
@@ -2424,6 +2431,7 @@ function openCompose(opt) {
         `<button class="btn" id="cdiscard">${esc(t("discard"))}</button>` +
         `<button class="btn" id="cdraft">${esc(t("saveDraft"))}</button>` +
         `<button class="btn" id="ctpl">${icon("doc")}<span>${esc(t("templates"))}</span></button>` +
+        (!mbox && !opt.mode ? `<button class="btn" id="cmerge" title="${esc(t("mergeTitle"))}">${icon("contacts")}<span>${esc(t("mailMerge"))}</span></button>` : "") +
         `<button class="btn" id="clater" title="${esc(t("sendLater"))}">${icon("clock")}<span>${esc(t("sendLater"))}</span></button>` +
         `<button class="btn primary" id="csend">${esc(t("send"))}</button></div>` +
     `</div>`;
@@ -2505,8 +2513,43 @@ function openCompose(opt) {
     }
     scheduleSave();
   });
+  // Mail merge: one message per recipient with {{placeholders}} filled in.
+  let mergeMode = false;
+  const mergeBody = (extra) => Object.assign({ to: $("#cto").value, subject: $("#csub").value, text: $("#cbody").innerText, html: $("#cbody").innerHTML, attachments: pendingFiles }, $("#cfrom") ? { from: $("#cfrom").value } : {}, draftId ? { draftId } : {}, extra || {});
+  const mergeCount = () => new Set($("#cto").value.split(/[,;]/).map((x) => (x.match(/<([^>]+)>/) || [null, x])[1].trim().toLowerCase()).filter((x) => x.includes("@"))).size;
+  const drawMerge = () => {
+    $("#mergeBar").style.display = mergeMode ? "" : "none";
+    $("#ccRow").style.display = mergeMode ? "none" : ""; if (mergeMode) $("#bccRow").style.display = "none";
+    $("#bccToggle").style.display = mergeMode ? "none" : "";
+    $("#cmerge").classList.toggle("primary", mergeMode);
+    $("#csend").textContent = mergeMode ? t("mergeSend").replace("{n}", mergeCount()) : t("send");
+  };
+  if ($("#cmerge")) {
+    $("#cmerge").onclick = () => { mergeMode = !mergeMode; if (mergeMode) { $("#ccc").value = ""; $("#cbcc").value = ""; } drawMerge(); };
+    $("#cto").addEventListener("input", () => { if (mergeMode) drawMerge(); });
+    $("#mergeBar").querySelectorAll("[data-ph]").forEach((b) => b.onmousedown = (e) => {
+      e.preventDefault();
+      const tag = `{{${t("mergeField_" + b.dataset.ph)}}}`;
+      if (document.activeElement === $("#csub")) { const i = $("#csub"); const p = i.selectionStart || i.value.length; i.value = i.value.slice(0, p) + tag + i.value.slice(i.selectionEnd || p); }
+      else { $("#cbody").focus(); document.execCommand("insertText", false, tag); }
+    });
+    $("#mergePreview").onclick = guard(async () => {
+      if (!mergeCount()) { toast(t("recipientRequired"), true); return; }
+      const r = await api("POST", "/merge", mergeBody({ preview: "" }));
+      panel(t("preview"), `<div class="dm" style="color:var(--muted);margin-bottom:8px">${esc(t("mergePreviewFor").replace("{to}", r.to).replace("{n}", r.count))}</div><h3 style="margin:0 0 10px">${esc(r.subject)}</h3><iframe sandbox style="width:100%;height:60vh;border:1px solid var(--border);border-radius:8px;background:#fff" srcdoc="${esc(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><body style="font:14px system-ui">${safeHtml(r.html || esc(r.text))}</body>`)}"></iframe>`, "");
+    });
+    $("#mergeTest").onclick = guard(async () => { if (!mergeCount()) { toast(t("recipientRequired"), true); return; } await api("POST", "/merge", mergeBody({ test: true })); toast(t("mergeTestSent")); });
+  }
   const doSend = async (sendAt) => {
     clearTimeout(saveTimer);
+    if (mergeMode) {
+      const n = mergeCount();
+      if (!n) { toast(t("recipientRequired"), true); $("#cto").focus(); return; }
+      if (!confirm(t("mergeConfirm").replace("{n}", n))) return;
+      const r = await api("POST", "/merge", mergeBody(sendAt ? { sendAt } : {}));
+      closeCompose(); toast(t("mergeQueued").replace("{n}", r.count)); refreshFolders(); loadScheduled();
+      return;
+    }
     if (!$("#cto").value.trim() && !$("#ccc").value.trim() && !$("#cbcc").value.trim()) { toast(t("recipientRequired"), true); $("#cto").focus(); return; }
     const body = { to: $("#cto").value, cc: $("#ccc").value, bcc: $("#cbcc").value, subject: $("#csub").value, text: $("#cbody").innerText, html: $("#cbody").innerHTML, attachments: pendingFiles };
     if ($("#cfrom")) body.from = $("#cfrom").value;

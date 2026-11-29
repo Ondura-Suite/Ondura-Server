@@ -939,3 +939,177 @@ impl crate::store::Store {
         Ok(())
     }
 }
+
+// ------------------------------------------------------------- mail merge
+
+/// Most recipients of one mail merge.
+const MAX_MERGE: usize = 500;
+
+/// What a placeholder can stand for, per recipient.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct MergeFields {
+    pub first_name: String,
+    pub last_name: String,
+    pub name: String,
+    pub company: String,
+    pub job_title: String,
+    pub email: String,
+}
+
+/// The fields of a recipient: from the caller's contacts, else from the
+/// directory (accounts on this server), else from the address itself.
+fn merge_fields(app: &Shared, user: &User, person: &Person, contacts: &[crate::model::Contact]) -> MergeFields {
+    let email = person.email.trim().to_string();
+    if let Some(c) = contacts.iter().find(|c| c.emails.iter().any(|e| e.eq_ignore_ascii_case(&email))) {
+        let name = if !c.display_name.is_empty() { c.display_name.clone() } else { format!("{} {}", c.first_name, c.last_name).trim().to_string() };
+        return MergeFields { first_name: c.first_name.clone(), last_name: c.last_name.clone(), name, company: c.company.clone(), job_title: c.job_title.clone(), email };
+    }
+    if let Ok(Some((id, _))) = app.store.resolve_address(&email)
+        && let Ok(Some(u)) = app.store.user(id)
+        && u.kind == "user"
+    {
+        let profile = app.store.profile(id).unwrap_or_default();
+        let mut parts = u.name.split_whitespace();
+        let first = parts.next().unwrap_or_default().to_string();
+        let last = parts.collect::<Vec<_>>().join(" ");
+        return MergeFields { first_name: first, last_name: last, name: u.name.clone(), company: String::new(), job_title: profile.title, email };
+    }
+    let _ = user;
+    let mut parts = person.name.split_whitespace();
+    let first = parts.next().unwrap_or_default().to_string();
+    let last = parts.collect::<Vec<_>>().join(" ");
+    MergeFields { first_name: first, last_name: last, name: person.name.clone(), company: String::new(), job_title: String::new(), email }
+}
+
+/// Replace `{{placeholders}}` (German or English names, any case) with a
+/// recipient's fields; `escape` for HTML. Unknown placeholders stay.
+pub(crate) fn fill_placeholders(template: &str, f: &MergeFields, escape: bool) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(i) = rest.find("{{") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 2..];
+        let Some(j) = after.find("}}").filter(|j| *j <= 40) else {
+            out.push_str("{{");
+            rest = after;
+            continue;
+        };
+        let key = after[..j].trim().to_lowercase().replace([' ', '_', '-'], "");
+        let value = match key.as_str() {
+            "vorname" | "firstname" => Some(&f.first_name),
+            "nachname" | "lastname" => Some(&f.last_name),
+            "name" => Some(&f.name),
+            "firma" | "company" => Some(&f.company),
+            "position" | "jobtitle" | "title" => Some(&f.job_title),
+            "email" | "e-mail" => Some(&f.email),
+            _ => None,
+        };
+        match value {
+            Some(v) if escape => out.push_str(&v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")),
+            Some(v) => out.push_str(v),
+            None => out.push_str(&rest[i..i + 2 + j + 2]),
+        }
+        rest = &after[j + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Merge {
+    #[serde(flatten)]
+    compose: Compose,
+    /// Only build the message for this recipient (preview), don't send.
+    #[serde(default)]
+    preview: Option<String>,
+    /// Send the first recipient's message to the sender only.
+    #[serde(default)]
+    test: bool,
+}
+
+/// POST /merge — one message per address in `to`, with `{{placeholders}}`
+/// filled from the recipient's contact (first name, last name, name,
+/// company, position, e-mail). Messages go out through the scheduled-mail
+/// queue, a few seconds apart; `sendAt` starts them later. Cc and Bcc are
+/// not allowed (every message would carry them).
+pub fn merge(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let m: Merge = parse(body)?;
+    let c = &m.compose;
+    if !c.cc.trim().is_empty() || !c.bcc.trim().is_empty() {
+        return Err(bad("A mail merge has no Cc or Bcc."));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let recipients: Vec<Person> = parse_addresses(&c.to).into_iter().filter(|p| seen.insert(p.email.to_ascii_lowercase())).collect();
+    if recipients.is_empty() {
+        return Err(bad("at least one recipient is required"));
+    }
+    if recipients.len() > MAX_MERGE {
+        return Err(bad(format!("A mail merge goes to at most {MAX_MERGE} recipients.")));
+    }
+    let contacts: Vec<crate::model::Contact> = app
+        .store
+        .folders(user.id)
+        .map_err(internal)?
+        .iter()
+        .filter(|f| matches!(f.class, crate::model::FolderClass::Contacts))
+        .flat_map(|f| app.store.items(f.id, 0, 5000).unwrap_or_default())
+        .filter_map(|i| i.contact())
+        .collect();
+    let render = |p: &Person| -> serde_json::Value {
+        let f = merge_fields(app, user, p, &contacts);
+        let mut v: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+        for k in ["preview", "test", "draftId", "hold", "sendAt", "answering", "inReplyTo"] {
+            v.as_object_mut().map(|o| o.remove(k));
+        }
+        v["to"] = json!(if p.name.is_empty() { p.email.clone() } else { format!("\"{}\" <{}>", p.name.replace('"', ""), p.email) });
+        v["subject"] = json!(fill_placeholders(&c.subject, &f, false));
+        v["text"] = json!(fill_placeholders(&c.text, &f, false));
+        if let Some(h) = &c.html {
+            v["html"] = json!(fill_placeholders(h, &f, true));
+        }
+        v
+    };
+    if let Some(addr) = &m.preview {
+        let p = recipients.iter().find(|p| p.email.eq_ignore_ascii_case(addr)).unwrap_or(&recipients[0]);
+        let v = render(p);
+        return Ok(json!({ "to": v["to"], "subject": v["subject"], "text": v["text"], "html": v["html"], "count": recipients.len() }));
+    }
+    // Every message must be one the account may send (From address etc.).
+    let first = render(&recipients[0]);
+    let check: Compose = serde_json::from_value(first.clone()).map_err(|e| bad(e.to_string()))?;
+    build_outgoing(app, user, &check)?;
+    let start = c.send_at.filter(|t| *t > crate::store::now()).unwrap_or_else(crate::store::now);
+    if m.test {
+        let mut v = first;
+        v["to"] = json!(user.email);
+        v["subject"] = json!(format!("[Test] {}", v["subject"].as_str().unwrap_or_default()));
+        app.store.schedule_mail(user.id, crate::store::now(), v["subject"].as_str().unwrap_or_default(), &user.email, &v.to_string()).map_err(internal)?;
+        return Ok(json!({ "ok": true, "test": true }));
+    }
+    for (i, p) in recipients.iter().enumerate() {
+        let v = render(p);
+        // Two seconds apart, so a large merge doesn't arrive as one burst.
+        let at = start + (i as i64) * 2;
+        app.store.schedule_mail(user.id, at, v["subject"].as_str().unwrap_or_default(), &p.email, &v.to_string()).map_err(internal)?;
+    }
+    if let Some(did) = c.draft_id
+        && let Ok(item) = own_item(app, user, did)
+    {
+        let _ = app.store.delete_item(item.id, WRITER);
+    }
+    app.store.audit(&user.email, "mail.merge", &format!("{} recipients", recipients.len()));
+    Ok(json!({ "ok": true, "count": recipients.len(), "first": start, "last": start + (recipients.len() as i64 - 1) * 2 }))
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    #[test]
+    fn placeholders() {
+        let f = MergeFields { first_name: "Anna".into(), last_name: "Becker".into(), name: "Anna Becker".into(), company: "A&B <GmbH>".into(), job_title: "CEO".into(), email: "anna@example.com".into() };
+        assert_eq!(fill_placeholders("Hallo {{Vorname}} {{ nachname }}, {{Firma}} / {{company}} {{x}} {{", &f, false), "Hallo Anna Becker, A&B <GmbH> / A&B <GmbH> {{x}} {{");
+        assert_eq!(fill_placeholders("<b>{{Firma}}</b> {{E-Mail}} {{first_name}}", &f, true), "<b>A&amp;B &lt;GmbH&gt;</b> anna@example.com Anna");
+    }
+}

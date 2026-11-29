@@ -420,6 +420,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/calendar") => calendar_api::list(app, user, query),
         (&Method::GET, "/contacts") => contacts_api::list(app, user),
         (&Method::POST, "/send") => mail_api::send(app, user, body).await,
+        (&Method::POST, "/merge") => mail_api::merge(app, user, body),
         (&Method::GET, "/scheduled") => mail_api::scheduled(app, user),
         (&Method::POST, "/snooze") => mail_api::snooze(app, user, body),
         (&Method::POST, "/unsnooze") => mail_api::unsnooze(app, user, body),

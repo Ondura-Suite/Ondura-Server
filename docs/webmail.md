@@ -113,6 +113,18 @@ even with the browser closed; a message that can't be sent goes back to Drafts
 with a notice. Endpoints: `POST /mail/api/send` with `"sendAt"`, `GET
 /mail/api/scheduled`, `POST /mail/api/scheduled/cancel`.
 
+**Mail merge** — *Mail merge* in a new message sends every address in *To*
+its own copy (contact groups can be used; Cc and Bcc are not available).
+Placeholders such as `{{Vorname}}`/`{{First name}}`, `{{Nachname}}`/`{{Last
+name}}`, `{{Name}}`, `{{Firma}}`/`{{Company}}`, `{{Position}}` and
+`{{E-Mail}}` are filled from the recipient's contact, otherwise from the
+directory, otherwise from the name typed in *To*; in the formatted message the
+values are escaped. *Preview* shows the message for the first recipient, *Test
+to me* sends that message to yourself. The messages go through the
+scheduled-mail queue two seconds apart (with *Send later*, starting then) and
+show under *Scheduled* until they are out; at most 500 recipients. Endpoint:
+`POST /mail/api/merge` (the fields of `/send` plus `preview` or `test`).
+
 **Undo send** — with *Undo send* set in Settings (5, 10 or 30 seconds), a sent
 message is held on the server for that long and a "Sending… Undo" notice
 appears; **Undo** turns it back into an open draft. The hold is a scheduled
