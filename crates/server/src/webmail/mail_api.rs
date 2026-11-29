@@ -546,7 +546,16 @@ async fn send_now(app: &Shared, user: &User, c: &Compose, out: Outgoing) -> ApiR
 fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>) -> Result<Vec<u8>, (StatusCode, String)> {
     let dir = &app.cfg.data_dir;
     let from = out.from.email.to_ascii_lowercase();
-    let own = app.store.smime_signer(dir, user.id, &from).map_err(internal)?;
+    let mut own = app.store.smime_signer(dir, user.id, &from).map_err(internal)?;
+    // Sending as a shared mailbox: its own certificate.
+    if own.is_none()
+        && app.store.send_as_addresses(user.id).map_err(internal)?.iter().any(|a| a.eq_ignore_ascii_case(&from))
+        && let Some((owner, _)) = app.store.resolve_address(&from).map_err(internal)?
+        && owner != user.id
+        && app.store.user(owner).map_err(internal)?.is_some_and(|o| o.kind == "shared")
+    {
+        own = app.store.smime_signer(dir, owner, &from).map_err(internal)?;
+    }
     let mut raw = raw;
     if c.sign {
         let Some(id) = &own else { return Err(bad(format!("You have no valid S/MIME certificate for {from}. Add one in Settings → Security."))) };
@@ -574,8 +583,8 @@ fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>)
     Ok(raw)
 }
 
-/// The message with S/MIME layers removed, and what they said. Keys are only
-/// used in the account's own mailbox, never by delegates.
+/// The message with S/MIME layers removed, and what they said. Keys are
+/// used only with `use_keys` (the own mailbox, or a shared one).
 fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, use_keys: bool) -> (Vec<u8>, Option<crate::smime::Status>) {
     if !crate::smime::is_smime(&raw) {
         return (raw, None);

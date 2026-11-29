@@ -358,6 +358,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             }
             if u.kind == "shared" {
                 v["signature"] = json!(store.signatures(u.id).map_err(internal)?.get("").cloned().unwrap_or_default());
+                v["smime"] = json!(store.smime_certs_own(u.id).map_err(internal)?);
             }
             v["storage"] = json!(store.storage_usage(u.id, u.quota).map_err(internal)?);
             let users = store.users().map_err(internal)?;
@@ -457,6 +458,31 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             store.set_signature(u.id, "", &b.html).map_err(|e| bad(e.to_string()))?;
             audit("mailbox.signature", &u.email);
             Ok(json!({ "signature": store.signatures(u.id).map_err(internal)?.get("").cloned().unwrap_or_default() }))
+        }
+        ("POST", ["mailboxes", id, "smime"]) => {
+            // A shared mailbox's own certificate: those with full access read
+            // its encrypted mail, those who send as it sign with it.
+            let u = find_user(app, id)?;
+            if u.kind != "shared" {
+                return Err(bad("People import their certificates themselves in the web app."));
+            }
+            #[derive(Deserialize)]
+            struct B {
+                data: String,
+                #[serde(default)]
+                password: String,
+            }
+            let b: B = parse(body)?;
+            let imported = crate::webmail::smime_api::import_into(app, &u, &b.data, &b.password).map_err(|e| bad(e.to_string()))?;
+            audit("mailbox.smime.import", &format!("{} {}", u.email, imported.cert.fingerprint()));
+            Ok(json!({ "smime": store.smime_certs_own(u.id).map_err(internal)? }))
+        }
+        ("DELETE", ["mailboxes", id, "smime", cert]) => {
+            let u = find_user(app, id)?;
+            let cert: i64 = cert.parse().map_err(|_| not_found())?;
+            store.delete_smime_identity(u.id, cert).map_err(internal)?;
+            audit("mailbox.smime.delete", &u.email);
+            Ok(json!({ "smime": store.smime_certs_own(u.id).map_err(internal)? }))
         }
         ("POST", ["mailboxes", id, "room"]) => {
             let u = find_user(app, id)?;

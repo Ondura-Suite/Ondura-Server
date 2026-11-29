@@ -28,6 +28,29 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
     }))
 }
 
+/// Import a certificate with its key for `account` (a person, or a shared
+/// mailbox from the Admin Center): it must be for one of the account's
+/// addresses, valid, and have a key S/MIME can use.
+pub(crate) fn import_into(app: &Shared, account: &User, data_b64: &str, password: &str) -> anyhow::Result<crate::smime::Identity> {
+    let data = STANDARD.decode(data_b64.trim()).map_err(|_| anyhow::anyhow!("invalid file"))?;
+    if data.len() > MAX_FILE {
+        anyhow::bail!("The file is too large for a certificate.");
+    }
+    let id = crate::smime::import(&data, password)?;
+    let mine: Vec<String> = app.store.send_as_addresses(account.id)?.into_iter().map(|a| a.to_ascii_lowercase()).collect();
+    if !id.cert.emails.iter().any(|e| mine.contains(e)) {
+        anyhow::bail!("The certificate is for {}, not for one of the addresses of {}.", id.cert.emails.join(", "), account.email);
+    }
+    if id.cert.not_after < crate::store::now() {
+        anyhow::bail!("The certificate has expired.");
+    }
+    if !crate::smime::key::usable(&id.cert) {
+        anyhow::bail!("Only certificates with an RSA key or an EC key on P-256 or P-384 are supported.");
+    }
+    app.store.add_smime_identity(&app.cfg.data_dir, account.id, &id)?;
+    Ok(id)
+}
+
 /// POST /smime/import { data (base64 of a .p12/.pfx or PEM file), password }
 pub fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
@@ -37,23 +60,7 @@ pub fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         password: String,
     }
     let b: B = parse(body)?;
-    let data = STANDARD.decode(b.data.trim()).map_err(|_| bad("invalid file"))?;
-    if data.len() > MAX_FILE {
-        return Err(bad("The file is too large for a certificate."));
-    }
-    let id = crate::smime::import(&data, &b.password).map_err(|e| bad(e.to_string()))?;
-    // Only addresses of this account may be used.
-    let mine: Vec<String> = app.store.send_as_addresses(user.id).map_err(internal)?.into_iter().map(|a| a.to_ascii_lowercase()).collect();
-    if !id.cert.emails.iter().any(|e| mine.contains(e)) {
-        return Err(bad(format!("The certificate is for {}, not for one of your addresses.", id.cert.emails.join(", "))));
-    }
-    if id.cert.not_after < crate::store::now() {
-        return Err(bad("The certificate has expired."));
-    }
-    if !crate::smime::key::usable(&id.cert) {
-        return Err(bad("Only certificates with an RSA key or an EC key on P-256 or P-384 are supported."));
-    }
-    app.store.add_smime_identity(&app.cfg.data_dir, user.id, &id).map_err(|e| bad(e.to_string()))?;
+    let id = import_into(app, user, &b.data, &b.password).map_err(|e| bad(e.to_string()))?;
     app.store.audit(&user.email, "smime.import", &format!("{} {}", id.cert.emails.join(","), id.cert.fingerprint()));
     get(app, user)
 }
