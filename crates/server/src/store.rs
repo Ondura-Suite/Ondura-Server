@@ -762,6 +762,18 @@ CREATE TABLE IF NOT EXISTS chat_replies (
     reply_to INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_replies_chat ON chat_replies (chat_id);
+CREATE TABLE IF NOT EXISTS plan_mirror_folders (
+    user_id INTEGER PRIMARY KEY,
+    folder_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_mirror_items (
+    item_id INTEGER PRIMARY KEY,
+    folder_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    sig TEXT NOT NULL,
+    item_modseq INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS plan_mirror_items_folder ON plan_mirror_items (folder_id);
 CREATE TABLE IF NOT EXISTS site_calendar_mirror_folders (
     site_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
@@ -1543,6 +1555,8 @@ impl Store {
         tx.execute("DELETE FROM notebook_mirror_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM site_calendar_mirror_items WHERE folder_id IN (SELECT folder_id FROM site_calendar_mirror_folders WHERE user_id = ?1)", [id])?;
         tx.execute("DELETE FROM site_calendar_mirror_folders WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM plan_mirror_items WHERE folder_id IN (SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1)", [id])?;
+        tx.execute("DELETE FROM plan_mirror_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
         tx.commit()?;
         crate::auth::forget(id);
@@ -3203,6 +3217,9 @@ fn postgres_backend_smoke() {
     assert!(s.site_calendar_mirror_users().unwrap().is_empty());
     assert!(s.is_mirror_folder(mf).unwrap());
     assert!(s.site_calendar_mirror_folders(u.id).unwrap().is_empty());
+    let _ = s.cards_for_copies(u.id, 0).unwrap();
+    assert!(s.plan_mirror_folder(u.id).unwrap().is_none());
+    assert!(s.plan_mirror_users().unwrap().is_empty());
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

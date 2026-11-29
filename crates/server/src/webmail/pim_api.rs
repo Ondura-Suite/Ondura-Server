@@ -18,7 +18,8 @@ fn task_json(id: i64, folder: i64, tk: &Task) -> Value {
 pub fn tasks(app: &Shared, user: &User) -> ApiResult {
     let folders = app.store.folders(user.id).map_err(internal)?;
     let mut out = Vec::new();
-    for f in folders.iter().filter(|f| matches!(f.class, FolderClass::Tasks)) {
+    // The copies of assigned plan tasks for mail apps stay out (My Day shows plan tasks itself).
+    for f in folders.iter().filter(|f| matches!(f.class, FolderClass::Tasks) && !app.store.is_mirror_folder(f.id).unwrap_or(false)) {
         for item in app.store.items(f.id, 0, 5000).map_err(internal)? {
             if let Some(tk) = item.task() {
                 out.push(task_json(item.id, f.id, &tk));

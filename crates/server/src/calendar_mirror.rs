@@ -68,12 +68,12 @@ impl Store {
         st.query_map(params![], |r| r.get(0))
     }
 
-    /// Whether a folder holds a copy of a site calendar or a notebook.
+    /// Whether a folder holds a copy of a site calendar, notebook or plan tasks.
     pub fn is_mirror_folder(&self, folder_id: i64) -> Result<bool> {
         use crate::db::OptionalExtension;
         let found: Option<i64> = self
             .db()
-            .query_row("SELECT 1 FROM site_calendar_mirror_folders WHERE folder_id = ?1 UNION SELECT 1 FROM notebook_mirror_folders WHERE folder_id = ?1", [folder_id], |r| r.get(0))
+            .query_row("SELECT 1 FROM site_calendar_mirror_folders WHERE folder_id = ?1 UNION SELECT 1 FROM notebook_mirror_folders WHERE folder_id = ?1 UNION SELECT 1 FROM plan_mirror_folders WHERE folder_id = ?1", [folder_id], |r| r.get(0))
             .optional()?;
         Ok(found.is_some())
     }
@@ -194,7 +194,7 @@ async fn mirror_site(app: &Shared, user: &User, site: i64, folder: i64, can_writ
     let mut kept: Vec<Row> = Vec::new();
     for row in rows {
         let current = store.site_event(row.event_id)?.filter(|e| e.site_id == site);
-        match (items.get(&row.item_id), current) {
+        match (items.get(&row.item_id).filter(|i| crate::notebook_mirror::same_item(i, row.item_modseq)), current) {
             (None, Some(e)) if can_write => {
                 let _ = crate::webmail::site_api::delete_event(app, user, &Bytes::from(json!({ "id": e.id }).to_string())).await;
                 store.forget_mirror_row(row.item_id)?;
@@ -260,7 +260,7 @@ async fn mirror_site(app: &Shared, user: &User, site: i64, folder: i64, can_writ
     Ok(())
 }
 
-/// Notebook and site calendar copies for someone, at most every 15 seconds
+/// Notebook, site calendar and plan task copies for someone, at most every 15 seconds
 /// (called on each request of their mail apps).
 pub async fn mirror_soon(app: &Shared, user: &User) {
     use std::sync::{Mutex, OnceLock};
@@ -279,17 +279,20 @@ pub async fn mirror_soon(app: &Shared, user: &User) {
     mirror_now(app, user).await;
 }
 
-/// Run both kinds of copies for someone now.
+/// Run all kinds of copies for someone now.
 pub async fn mirror_now(app: &Shared, user: &User) {
     if app.collab_enabled()
         && let Err(e) = app.store.mirror_notebooks(user.id)
     {
         tracing::debug!("notebook copies for {}: {e:#}", user.email);
     }
-    if app.cfg.cloud.enabled
-        && let Err(e) = mirror_site_calendars(app, user).await
-    {
-        tracing::debug!("site calendar copies for {}: {e:#}", user.email);
+    if app.cfg.cloud.enabled {
+        if let Err(e) = mirror_site_calendars(app, user).await {
+            tracing::debug!("site calendar copies for {}: {e:#}", user.email);
+        }
+        if let Err(e) = crate::plan_mirror::mirror_plan_tasks(app, user).await {
+            tracing::debug!("plan task copies for {}: {e:#}", user.email);
+        }
     }
 }
 

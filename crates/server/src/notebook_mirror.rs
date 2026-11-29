@@ -22,6 +22,13 @@ use crate::store::Store;
 /// Who changes notes here, so own writes are told apart from the apps'.
 const WRITER: &str = "notebook";
 
+/// Whether a mail item is still the one a copy row was written to: ids of
+/// deleted items can be handed out again, and such a newer item was created
+/// after the last own write.
+pub(crate) fn same_item(item: &crate::store::Item, written_modseq: i64) -> bool {
+    written_modseq == 0 || item.created_modseq <= written_modseq
+}
+
 struct Row {
     item_id: i64,
     page_id: i64,
@@ -118,7 +125,7 @@ impl Store {
         let mut kept: Vec<Row> = Vec::new();
         for row in rows {
             let page = self.notebook_page(row.page_id)?.filter(|p| p.notebook_id == notebook_id);
-            match (items.get(&row.item_id), page) {
+            match (items.get(&row.item_id).filter(|i| same_item(i, row.item_modseq)), page) {
                 (None, Some(p)) if can_write => {
                     // Deleted in the app.
                     self.delete_notebook_page(p.id)?;
@@ -278,5 +285,24 @@ mod tests {
         s.mirror_notebooks(anna.id).unwrap();
         assert!(s.notebook_mirror_folders(anna.id).unwrap().is_empty());
         assert!(s.folder(folder.id).unwrap().is_none_or(|f| f.deleted));
+    }
+
+    #[test]
+    fn a_reused_item_id_is_a_new_note() {
+        let (s, u) = crate::store::test_store();
+        let nb = s.create_notebook(u.id, "Wiki", 0).unwrap();
+        let p = s.add_notebook_page(nb, "", "Alt", "Text", u.id).unwrap();
+        s.mirror_notebooks(u.id).unwrap();
+        let folder = s.notebook_mirror_folders(u.id).unwrap()[0].1;
+        let old = s.items(folder, 0, 10).unwrap()[0].id;
+        // Deleted and a new note added before the next run (it may get the same id).
+        s.delete_item(old, "eas").unwrap();
+        let n = Note { subject: "Neu".into(), body: "Inhalt".into(), ..Default::default() };
+        s.insert_pim(u.id, folder, ItemKind::Note, &serde_json::to_string(&n).unwrap(), None, "eas").unwrap();
+        s.mirror_notebooks(u.id).unwrap();
+        let pages = s.notebook_pages(nb).unwrap();
+        assert_eq!(pages.iter().map(|x| x.title.as_str()).collect::<Vec<_>>(), ["Neu"]);
+        assert_eq!(s.doc(pages[0].doc_id).unwrap().unwrap().content, "Inhalt");
+        assert_ne!(p.title, pages[0].title);
     }
 }

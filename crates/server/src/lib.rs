@@ -15,6 +15,7 @@ pub mod channels;
 pub mod chat;
 pub mod meetings;
 pub mod notebook_mirror;
+pub mod plan_mirror;
 pub mod cloud;
 pub mod library;
 pub mod config;
@@ -732,6 +733,7 @@ async fn serve(cfg: Config) -> Result<()> {
             // Shared notebooks and site calendars in mail apps, for those who use them there.
             let mut people = later.store.notebook_mirror_users().unwrap_or_default();
             people.extend(later.store.site_calendar_mirror_users().unwrap_or_default());
+            people.extend(later.store.plan_mirror_users().unwrap_or_default());
             people.sort_unstable();
             people.dedup();
             for u in people {
