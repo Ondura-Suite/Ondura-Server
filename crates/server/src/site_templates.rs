@@ -150,3 +150,297 @@ mod tests {
         assert!(create(&s, owner.id, "N", "nope", "X", "", true).is_err());
     }
 }
+
+// ------------------------------------------------------------ saved templates
+
+use serde::{Deserialize, Serialize};
+
+use crate::db::{OptionalExtension, params};
+
+/// What a saved template keeps of a site. Web parts refer to the site's
+/// libraries, lists, views and notebooks by position (1-based) in these
+/// lists, so a new site gets its own copies.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Blueprint {
+    pub libraries: Vec<LibrarySpec>,
+    pub lists: Vec<ListSpec>,
+    pub notebooks: Vec<NotebookSpec>,
+    pub pages: Vec<PageSpec>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibrarySpec {
+    pub name: String,
+    /// Top-level folders.
+    pub folders: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListSpec {
+    pub name: String,
+    pub columns: Vec<ListColumn>,
+    /// Shared views: (name, default, spec).
+    pub views: Vec<(String, bool, crate::sites::ListViewSpec)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotebookSpec {
+    pub name: String,
+    /// (section, title, text, pinned)
+    pub pages: Vec<(String, String, String, bool)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageSpec {
+    pub title: String,
+    pub body: String,
+    pub news: bool,
+    pub layout: Option<PageLayout>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTemplate {
+    pub id: i64,
+    pub name: String,
+    pub description: String,
+    pub created_by: i64,
+    pub created_by_name: String,
+    pub created: i64,
+    /// What it holds, for the picker: libraries, lists, notebooks, pages.
+    pub counts: [usize; 4],
+}
+
+/// Most saved templates on a server, and the largest one.
+pub const MAX_SAVED: i64 = 200;
+pub const MAX_BLUEPRINT_BYTES: usize = 2 * 1024 * 1024;
+
+fn position(ids: &[i64], id: i64) -> i64 {
+    ids.iter().position(|x| *x == id).map_or(0, |i| i as i64 + 1)
+}
+
+impl Store {
+    /// What a site is made of, as a blueprint. With `notebook_pages` the
+    /// notebooks keep their pages' text.
+    pub fn site_blueprint(&self, site: i64, viewer: i64, notebook_pages: bool) -> Result<Blueprint> {
+        let mut bp = Blueprint::default();
+        let drives = self.site_drives(site)?;
+        for d in &drives {
+            let name: String = self.db().query_row("SELECT name FROM drives WHERE id = ?1", [d], |r| r.get(0)).optional()?.unwrap_or_default();
+            let folders = self.drive_items(*d, None)?.into_iter().filter(|i| i.kind == "folder").map(|i| i.name).collect();
+            bp.libraries.push(LibrarySpec { name, folders });
+        }
+        let lists = self.site_lists(site)?;
+        let mut view_ids: Vec<Vec<i64>> = Vec::new();
+        for l in &lists {
+            let views: Vec<crate::sites::ListView> = self.list_views(l.id, viewer)?.into_iter().filter(|v| v.shared).collect();
+            view_ids.push(views.iter().map(|v| v.id).collect());
+            bp.lists.push(ListSpec { name: l.name.clone(), columns: l.columns.clone(), views: views.into_iter().map(|v| (v.name, v.is_default, v.spec)).collect() });
+        }
+        let list_ids: Vec<i64> = lists.iter().map(|l| l.id).collect();
+        let books = self.site_notebook_ids(site)?;
+        for b in &books {
+            let Some(nb) = self.notebook(*b)? else { continue };
+            let mut pages = Vec::new();
+            if notebook_pages {
+                for p in self.notebook_pages(*b)? {
+                    let text = self.doc(p.doc_id)?.map(|d| d.content).unwrap_or_default();
+                    pages.push((p.section, p.title, text, p.pinned));
+                }
+            }
+            bp.notebooks.push(NotebookSpec { name: nb.name, pages });
+        }
+        for p in self.site_pages(site)? {
+            if p.news {
+                continue;
+            }
+            let full = self.site_page(p.id)?.unwrap_or(p);
+            let layout = full.layout.map(|mut l| {
+                for part in l.sections.iter_mut().flat_map(|s| s.columns.iter_mut().flatten()) {
+                    if part.list > 0 {
+                        let li = position(&list_ids, part.list);
+                        if part.view > 0 {
+                            part.view = view_ids.get((li - 1).max(0) as usize).map_or(0, |v| position(v, part.view));
+                        }
+                        part.list = li;
+                    }
+                    if part.drive > 0 {
+                        part.drive = position(&drives, part.drive);
+                        part.folder = 0;
+                    }
+                    if part.notebook > 0 {
+                        part.notebook = position(&books, part.notebook);
+                    }
+                }
+                l
+            });
+            bp.pages.push(PageSpec { title: full.title, body: full.body, news: false, layout });
+        }
+        Ok(bp)
+    }
+
+    pub fn save_site_template(&self, name: &str, description: &str, bp: &Blueprint, by: i64) -> Result<i64> {
+        let name: String = name.trim().chars().take(100).collect();
+        if name.is_empty() {
+            bail!("A template needs a name.");
+        }
+        let data = serde_json::to_string(bp)?;
+        if data.len() > MAX_BLUEPRINT_BYTES {
+            bail!("This site is too large for a template.");
+        }
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_templates", params![], |r| r.get(0))?;
+        if n >= MAX_SAVED {
+            bail!("There are too many site templates.");
+        }
+        db.query_row(
+            "INSERT INTO site_templates (name, description, data, created_by, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            params![&name, description.trim().chars().take(500).collect::<String>(), &data, by, crate::store::now()],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn saved_site_templates(&self) -> Result<Vec<SavedTemplate>> {
+        let db = self.db();
+        let st = db.prepare("SELECT t.id, t.name, t.description, t.created_by, COALESCE(NULLIF(u.name, ''), u.email, ''), t.created, t.data FROM site_templates t LEFT JOIN users u ON u.id = t.created_by ORDER BY LOWER(t.name)")?;
+        st.query_map(params![], |r| {
+            let bp: Blueprint = serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default();
+            Ok(SavedTemplate {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                description: r.get(2)?,
+                created_by: r.get(3)?,
+                created_by_name: r.get(4)?,
+                created: r.get(5)?,
+                counts: [bp.libraries.len(), bp.lists.len(), bp.notebooks.len(), bp.pages.len()],
+            })
+        })
+    }
+
+    pub fn saved_site_template(&self, id: i64) -> Result<Option<(i64, Blueprint)>> {
+        let row: Option<(i64, String)> = self.db().query_row("SELECT created_by, data FROM site_templates WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        Ok(row.map(|(by, d)| (by, serde_json::from_str(&d).unwrap_or_default())))
+    }
+
+    pub fn delete_site_template(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_templates WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+/// Make a site from a blueprint for `owner`; returns its id.
+pub fn create_from_blueprint(store: &Store, owner: i64, owner_name: &str, bp: &Blueprint, name: &str, description: &str) -> Result<i64> {
+    let site = store.create_site(owner, name, description)?;
+    let mut drives = Vec::new();
+    for l in &bp.libraries {
+        let d = store.create_library(owner, &l.name)?;
+        store.add_site_drive(site, d)?;
+        for f in l.folders.iter().take(100) {
+            store.create_drive_folder(d, None, f, owner)?;
+        }
+        drives.push(d);
+    }
+    let mut lists = Vec::new();
+    let mut views: Vec<Vec<i64>> = Vec::new();
+    for l in &bp.lists {
+        let id = store.save_site_list(site, None, &l.name, l.columns.clone())?;
+        let mut vs = Vec::new();
+        for (vname, default, spec) in &l.views {
+            vs.push(store.save_list_view(None, id, owner, (vname, true, *default), spec)?);
+        }
+        lists.push(id);
+        views.push(vs);
+    }
+    let mut books = Vec::new();
+    for nb in &bp.notebooks {
+        let id = store.create_notebook(owner, &nb.name, site)?;
+        for (section, title, text, pinned) in &nb.pages {
+            let p = store.add_notebook_page(id, section, title, text, owner)?;
+            if *pinned {
+                store.update_notebook_page(p.id, None, None, Some(true), None)?;
+            }
+        }
+        books.push(id);
+    }
+    let pick = |ids: &[i64], pos: i64| if pos > 0 { ids.get(pos as usize - 1).copied().unwrap_or(0) } else { 0 };
+    for p in &bp.pages {
+        let layout = match &p.layout {
+            Some(l) => {
+                let mut l = l.clone();
+                for part in l.sections.iter_mut().flat_map(|s| s.columns.iter_mut().flatten()) {
+                    let li = part.list;
+                    part.list = pick(&lists, li);
+                    part.view = if part.view > 0 && li > 0 { views.get(li as usize - 1).map_or(0, |v| pick(v, part.view)) } else { part.view.min(0) };
+                    part.drive = pick(&drives, part.drive);
+                    part.notebook = pick(&books, part.notebook);
+                }
+                // Parts whose target didn't come along are dropped.
+                for s in &mut l.sections {
+                    for col in &mut s.columns {
+                        col.retain(|w| !((w.kind == "list" && w.list == 0) || ((w.kind == "files" || w.kind == "gallery") && w.drive == 0) || (w.kind == "notebook" && w.notebook == 0)));
+                    }
+                }
+                Some(l.cleaned(&lists, &drives, &books)?)
+            }
+            None => None,
+        };
+        store.save_site_page(site, None, &PageInput { title: &p.title, body: &p.body, news: false, layout: layout.as_ref() }, owner_name)?;
+    }
+    Ok(site)
+}
+
+#[cfg(test)]
+mod saved_tests {
+    use super::*;
+
+    #[test]
+    fn a_site_becomes_a_template_and_a_new_site() {
+        let (s, owner) = crate::store::test_store();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let site = create(&s, owner.id, "Niklas", "project", "Messe", "", true).unwrap();
+        let lib = s.site_drives(site).unwrap()[0];
+        s.create_drive_folder(lib, None, "Verträge", owner.id).unwrap();
+        let list = s.site_lists(site).unwrap()[0].id;
+        let view = s.save_list_view(None, list, owner.id, ("Offen", true, true), &crate::sites::ListViewSpec { filter: "state:Offen".into(), ..Default::default() }).unwrap();
+        // The overview shows the list in that view.
+        let page = s.site_pages(site).unwrap()[0].id;
+        let mut layout = s.site_page(page).unwrap().unwrap().layout.unwrap();
+        for p in layout.sections.iter_mut().flat_map(|x| x.columns.iter_mut().flatten()).filter(|p| p.list == list) {
+            p.view = view;
+        }
+        s.save_site_page(site, Some(page), &PageInput { title: "Übersicht", body: "", news: false, layout: Some(&layout) }, "N").unwrap();
+        let nb = s.site_notebook_ids(site).unwrap()[0];
+        s.add_notebook_page(nb, "Start", "Checkliste", "- Stand buchen", owner.id).unwrap();
+        s.save_site_page(site, None, &PageInput { title: "News", body: "x", news: true, layout: None }, "N").unwrap();
+
+        let bp = s.site_blueprint(site, owner.id, true).unwrap();
+        assert_eq!((bp.libraries.len(), bp.lists.len(), bp.notebooks.len(), bp.pages.len()), (1, 2, 1, 1));
+        assert_eq!(bp.libraries[0].folders, ["Verträge"]);
+        let id = s.save_site_template("Messeprojekt", "Für Messen", &bp, owner.id).unwrap();
+        assert_eq!(s.saved_site_templates().unwrap()[0].counts, [1, 2, 1, 1]);
+
+        // Someone else makes a site from it: own copies, references fixed.
+        let (_, bp) = s.saved_site_template(id).unwrap().unwrap();
+        let copy = create_from_blueprint(&s, anna.id, "Anna", &bp, "Messe 2028", "").unwrap();
+        let new_list = s.site_lists(copy).unwrap()[0].id;
+        assert_ne!(new_list, list);
+        let new_view = s.list_views(new_list, anna.id).unwrap()[0].clone();
+        assert!(new_view.is_default && new_view.spec.filter == "state:Offen");
+        let new_page = s.site_page(s.site_pages(copy).unwrap()[0].id).unwrap().unwrap();
+        let parts: Vec<WebPart> = new_page.layout.unwrap().sections.into_iter().flat_map(|x| x.columns.into_iter().flatten()).collect();
+        assert!(parts.iter().any(|p| p.list == new_list && p.view == new_view.id));
+        assert!(parts.iter().filter(|p| p.kind == "files").all(|p| s.site_drives(copy).unwrap().contains(&p.drive)));
+        let new_nb = s.site_notebook_ids(copy).unwrap()[0];
+        assert_eq!(s.notebook_pages(new_nb).unwrap()[0].title, "Checkliste");
+        let new_lib = s.site_drives(copy).unwrap()[0];
+        assert_eq!(s.drive_items(new_lib, None).unwrap()[0].name, "Verträge");
+        assert_eq!(s.site_role(copy, anna.id).unwrap(), Some(crate::cloud::Role::Owner));
+        s.delete_site_template(id).unwrap();
+        assert!(s.saved_site_templates().unwrap().is_empty());
+    }
+}

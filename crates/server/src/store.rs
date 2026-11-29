@@ -663,6 +663,14 @@ CREATE TABLE IF NOT EXISTS site_event_invites (
     event_id INTEGER PRIMARY KEY REFERENCES site_events(id) ON DELETE CASCADE,
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_templates (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_by INTEGER NOT NULL,
+    created INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -2964,6 +2972,14 @@ fn postgres_backend_smoke() {
     assert_eq!(s.site_events(site, 0, 10 * 86_400).unwrap().len(), 3);
     s.delete_site_event(sid2).unwrap();
     s.delete_site_event(evid).unwrap();
+    let tsite = crate::site_templates::create(&s, u.id, "PG", "project", "Vorlage", "", true).unwrap();
+    let bp = s.site_blueprint(tsite, u.id, true).unwrap();
+    let tid = s.save_site_template("Projekt", "", &bp, u.id).unwrap();
+    assert_eq!(s.saved_site_templates().unwrap()[0].counts[0], bp.libraries.len());
+    let (_, bp) = s.saved_site_template(tid).unwrap().unwrap();
+    let tcopy = crate::site_templates::create_from_blueprint(&s, u.id, "PG", &bp, "Kopie", "").unwrap();
+    assert_eq!(s.site_pages(tcopy).unwrap().len(), bp.pages.len());
+    s.delete_site_template(tid).unwrap();
     let page = s.save_site_page(site, None, &crate::sites::PageInput { title: "News", body: "Hello", news: true, layout: None }, "PG").unwrap();
     s.save_site_page(site, Some(page), &crate::sites::PageInput { title: "News 2", body: "Hello again", news: true, layout: None }, "PG").unwrap();
     let mut part = crate::sites::WebPart { kind: "text".into(), text: "Laid out".into(), ..Default::default() };

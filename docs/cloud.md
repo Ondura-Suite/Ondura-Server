@@ -382,9 +382,23 @@ people, files, notebook, the lists; the event page shows the material's
 pictures). Names follow the language of the web app (German or English);
 everything can be renamed and changed afterwards.
 
+Site owners can also keep their own site as a template (*Site settings →
+Save as template*). A saved template holds the libraries with their
+top-level folders, the lists with their columns and shared views, the
+notebooks (optionally with the text of their pages) and the pages with
+their layouts; files, list items, news, events and members stay behind.
+Saved templates are offered to everyone next to the built-in ones; a new
+site gets its own copies, and web parts point at the copies (a list part
+keeps its view, a files part starts at the library's top). Only the person
+who saved a template or an admin can delete it; sites made from it are not
+affected. A server keeps at most 200 saved templates of up to 2 MB each.
+
 Endpoints under `/mail/api`: `GET /sites`, `GET /site?id=`, `POST /site`
 (`{ id?, name, description }`), `POST /site/from-template` (`{ template:
-"team" | "project" | "event", name, description, lang }`), `POST /site/delete`, `POST /site/member`
+"team" | "project" | "event" | "saved:<id>", name, description, lang }`),
+`GET /site/templates` (saved templates with counts and `canDelete`), `POST
+/site/save-template` (`{ site, name, description, notebookPages }`), `POST
+/site/template/delete` (`{ id }`), `POST /site/delete`, `POST /site/member`
 (`{ site, email, role }`), `POST /site/member/delete` (`{ site, user }`),
 `POST /site/library` (`{ site, name }` for a new library or `{ site, drive }`
 for an existing one), `POST /site/library/remove`, `POST /site/list` (`{ site,
