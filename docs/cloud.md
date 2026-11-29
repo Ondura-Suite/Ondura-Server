@@ -298,6 +298,12 @@ create a site and becomes its owner.
   (remembered in the browser). Editors and owners add, change and delete
   events, there or in the calendar; viewers read them. At most 5000 events
   per site, each at most a year long.
+  *Subscribe* gives each member a personal link (`webcal://…/site/feed/<token>.ics`)
+  to add the site calendar to a phone (iPhone: subscribed calendar; Android: an
+  app such as ICSx⁵), Outlook or Thunderbird. It shows the events from a year
+  back to three years ahead, read-only, with all-day events in the server's time
+  zone. The link stops working when the person leaves the site; *New link*
+  replaces it.
 - **Pages and news** are written in Markdown with a live preview; pictures
   can be pasted, dropped or picked like in notes. A page marked as news shows
   as a card with a short plain-text excerpt in the *News* section of the
@@ -320,7 +326,8 @@ shared, isDefault, spec: { sort, descending, q, filter, columns, group } }`),
 history), `POST /site/list/item/comment` (`{ item, body }`), `POST
 /site/list/item/comment/delete`, `GET /site/events?site=&from=&to=` (at
 most 62 days), `POST /site/event` (`{ site, id?, title, location, notes,
-start, end, allDay }`), `POST /site/event/delete`, `GET /site/page?id=`, `POST /site/page`
+start, end, allDay }`), `POST /site/event/delete`, `POST /site/feed` (`{ site, renew? }` → `path`),
+`GET /site/feed/<token>.ics` (no sign-in), `GET /site/page?id=`, `POST /site/page`
 (`{ site, id?, title, body, news }`), `POST /site/page/delete`.
 
 **Saved views** — in a library, *Save view…* keeps the current sorting (up or
