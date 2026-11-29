@@ -238,6 +238,72 @@ pub struct Page {
     pub updated_by: String,
 }
 
+/// What a saved list view shows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ListViewSpec {
+    /// `title`, `updated` or a column id.
+    pub sort: String,
+    pub descending: bool,
+    /// Words to search for in every value.
+    pub q: String,
+    /// `<column id>:<value>`, or empty.
+    pub filter: String,
+    /// Column ids shown; empty shows all.
+    pub columns: Vec<String>,
+    /// Column id to group by, or empty.
+    pub group: String,
+}
+
+impl ListViewSpec {
+    /// Check the view against the list's columns.
+    pub fn cleaned(mut self, cols: &[ListColumn]) -> Result<Self> {
+        let known = |id: &str| cols.iter().any(|c| c.id == id);
+        if !(matches!(self.sort.as_str(), "" | "title" | "updated") || known(&self.sort)) {
+            bail!("unknown sort order");
+        }
+        if !self.filter.is_empty() && !self.filter.split_once(':').is_some_and(|(c, _)| known(c)) {
+            bail!("invalid filter");
+        }
+        if !self.group.is_empty() && !known(&self.group) {
+            bail!("unknown column to group by");
+        }
+        self.q = self.q.chars().take(200).collect();
+        self.filter = self.filter.chars().take(300).collect();
+        self.columns.retain(|c| known(c));
+        self.columns.dedup();
+        Ok(self)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListView {
+    pub id: i64,
+    pub list_id: i64,
+    pub owner_id: i64,
+    pub name: String,
+    pub shared: bool,
+    pub is_default: bool,
+    pub spec: ListViewSpec,
+}
+
+/// Views per list and person.
+pub const MAX_LIST_VIEWS: i64 = 50;
+
+fn view_row(r: &crate::db::Row) -> Result<ListView> {
+    let data: String = r.get(6)?;
+    Ok(ListView {
+        id: r.get(0)?,
+        list_id: r.get(1)?,
+        owner_id: r.get(2)?,
+        name: r.get(3)?,
+        shared: r.get::<_, i64>(4)? != 0,
+        is_default: r.get::<_, i64>(5)? != 0,
+        spec: serde_json::from_str(&data).unwrap_or_default(),
+    })
+}
+
 /// An event in a site's calendar (no repeats, no attendees).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -366,6 +432,54 @@ fn item_row(r: &crate::db::Row) -> Result<ListItem> {
 }
 
 impl Store {
+    // ----------------------------------------------------------- list views
+
+    /// The views someone sees in a list: shared ones, then their own.
+    pub fn list_views(&self, list_id: i64, user_id: i64) -> Result<Vec<ListView>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, list_id, owner_id, name, shared, is_default, data FROM site_list_views WHERE list_id = ?1 AND (shared = 1 OR owner_id = ?2) ORDER BY shared DESC, name")?;
+        st.query_map(params![list_id, user_id], view_row)
+    }
+
+    pub fn list_view(&self, id: i64) -> Result<Option<ListView>> {
+        let found = self.db().query_row("SELECT id, list_id, owner_id, name, shared, is_default, data FROM site_list_views WHERE id = ?1", [id], view_row).optional()?;
+        Ok(found)
+    }
+
+    /// Create (`id` None) or change a view; a new default replaces the old.
+    /// `meta` is (name, shared, default).
+    pub fn save_list_view(&self, id: Option<i64>, list_id: i64, owner_id: i64, meta: (&str, bool, bool), spec: &ListViewSpec) -> Result<i64> {
+        let (name, shared, is_default) = meta;
+        let name: String = name.trim().chars().take(80).collect();
+        if name.is_empty() {
+            bail!("A view needs a name.");
+        }
+        let data = serde_json::to_string(spec)?;
+        let is_default = is_default && shared;
+        let db = self.db();
+        if is_default {
+            db.execute("UPDATE site_list_views SET is_default = 0 WHERE list_id = ?1", [list_id])?;
+        }
+        if let Some(id) = id {
+            db.execute("UPDATE site_list_views SET name = ?2, shared = ?3, is_default = ?4, data = ?5 WHERE id = ?1", params![id, &name, shared as i64, is_default as i64, &data])?;
+            return Ok(id);
+        }
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_list_views WHERE list_id = ?1 AND owner_id = ?2", params![list_id, owner_id], |r| r.get(0))?;
+        if n >= MAX_LIST_VIEWS {
+            bail!("Too many views in this list.");
+        }
+        db.query_row(
+            "INSERT INTO site_list_views (list_id, owner_id, name, shared, is_default, data, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+            params![list_id, owner_id, &name, shared as i64, is_default as i64, &data, now()],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn delete_list_view(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_list_views WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     // --------------------------------------------------------------- events
 
     /// A site's events that overlap `from..to`, by start.

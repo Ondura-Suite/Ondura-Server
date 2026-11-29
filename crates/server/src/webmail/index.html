@@ -563,6 +563,11 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .ich { display: flex; gap: 8px; align-items: center; } .ich span { color: var(--muted); font-size: 12px; flex: 1; }
 .ich .iconbtn { width: 24px; height: 24px; } .icb { white-space: pre-wrap; margin-top: 3px; word-break: break-word; }
 .ihc { margin-top: 3px; color: var(--text); } .ihc span { color: var(--muted); } .ihc i { color: var(--muted); }
+.lbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.lbar select { height: 32px; max-width: 220px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-solid); padding: 0 8px; font: inherit; font-size: 13px; } .lbar .btn { height: 32px; }
+.lfchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 12%, transparent); color: var(--tint); font-size: 12.5px; }
+.lfchip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
+.ltable tr.lgroup td { background: var(--hover); font-size: 13px; cursor: pointer; padding: 7px 10px; }
 .lcount { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-left: 4px; }
 .sevents { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .sevent { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; }
@@ -649,6 +654,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    editListBtn: "Edit list", listView: "View", allItems: "All items", listFilter: "Filter", groupBy: "Group by", shownColumns: "Columns", noGrouping: "No grouping", apply: "Apply", listViewShared: "Show to everyone on the site", listViewDefault: "Open the list with this view", viewSavesHint: "Saves the sorting, search, filter, grouping and columns shown now.", saveAsNew: "Save as new view", exportCsv: "Export (CSV)", modifiedBy: "Changed by", remove: "Remove",
     smimeEncrypted: "Encrypted", smimeEncryptedClosed: "Encrypted – can't be opened", smimeBadSig: "Signature not valid", smimeSignedBy: "Signed by {n}", smimeSelfSigned: "self-signed certificate", smimeOtherAddress: "for another address", smimeExpired: "certificate not valid at signing", smimeDetails: "S/MIME details", smimeEncryptedHint: "This message was encrypted; only you (and the other recipients) can read it.", smimeSigner: "Signed by", smimeIssuer: "Issued by", smimeIssuerMissing: "issuer certificate not included", smimeValidity: "Valid", smimeSigned: "Signed at", smimeFingerprint: "Fingerprint (SHA-256)", smimeTrustHint: "The signature proves that the message wasn't changed and was signed with this certificate. Whether the certificate belongs to the person isn't checked against root certificates; compare the fingerprint if in doubt.",
     smimeHint: "Sign your mail and read and send encrypted mail with an S/MIME certificate. Import it as a .p12/.pfx file (with its password) or as PEM with certificate and key. Certificates of others are collected from signed mail they send you.", smimeNone: "No certificate yet.", smimeFilePassword: "Password of the file", smimeImport: "Import certificate", smimeImported: "Certificate imported", smimeDeleteConfirm: "Remove this certificate? Encrypted mail for it can then no longer be read here.", smimeSignDefault: "Sign new messages", smimeEncryptDefault: "Encrypt new messages when every recipient has a certificate", smimeKnown: "Certificates of others ({n})", smimeForget: "Forget", smimeValidUntil: "valid until", smimeExpiredOn: "expired on", smimeDownload: "Download certificate (.cer)",
     smimeSign: "Sign", smimeEncrypt: "Encrypt", smimeSignTitle: "Sign with your S/MIME certificate", smimeEncryptTitle: "Encrypt with S/MIME", smimeMissingConfirm: "No certificate is known for {a}, so the message can't be encrypted. Send it unencrypted?",
@@ -877,6 +883,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    editListBtn: "Liste bearbeiten", listView: "Ansicht", allItems: "Alle Einträge", listFilter: "Filter", groupBy: "Gruppieren nach", shownColumns: "Spalten", noGrouping: "Keine Gruppierung", apply: "Übernehmen", listViewShared: "Für alle in der Website", listViewDefault: "Liste mit dieser Ansicht öffnen", viewSavesHint: "Speichert Sortierung, Suche, Filter, Gruppierung und die jetzt gezeigten Spalten.", saveAsNew: "Als neue Ansicht speichern", exportCsv: "Exportieren (CSV)", modifiedBy: "Geändert von", remove: "Entfernen",
     smimeEncrypted: "Verschlüsselt", smimeEncryptedClosed: "Verschlüsselt – kann nicht geöffnet werden", smimeBadSig: "Signatur ungültig", smimeSignedBy: "Signiert von {n}", smimeSelfSigned: "selbst ausgestelltes Zertifikat", smimeOtherAddress: "für eine andere Adresse", smimeExpired: "Zertifikat beim Signieren nicht gültig", smimeDetails: "S/MIME-Details", smimeEncryptedHint: "Diese Nachricht war verschlüsselt; nur du (und die anderen Empfänger) können sie lesen.", smimeSigner: "Signiert von", smimeIssuer: "Ausgestellt von", smimeIssuerMissing: "Aussteller-Zertifikat nicht enthalten", smimeValidity: "Gültig", smimeSigned: "Signiert am", smimeFingerprint: "Fingerabdruck (SHA-256)", smimeTrustHint: "Die Signatur belegt, dass die Nachricht nicht verändert und mit diesem Zertifikat signiert wurde. Ob das Zertifikat wirklich der Person gehört, wird nicht gegen Stammzertifikate geprüft; vergleiche im Zweifel den Fingerabdruck.",
     smimeHint: "Signiere deine Mails und lies und sende verschlüsselte Mails mit einem S/MIME-Zertifikat. Importiere es als .p12/.pfx-Datei (mit Passwort) oder als PEM mit Zertifikat und Schlüssel. Zertifikate anderer werden aus signierten Mails gesammelt, die sie dir schicken.", smimeNone: "Noch kein Zertifikat.", smimeFilePassword: "Passwort der Datei", smimeImport: "Zertifikat importieren", smimeImported: "Zertifikat importiert", smimeDeleteConfirm: "Dieses Zertifikat entfernen? Damit verschlüsselte Mails können hier dann nicht mehr gelesen werden.", smimeSignDefault: "Neue Nachrichten signieren", smimeEncryptDefault: "Neue Nachrichten verschlüsseln, wenn alle Empfänger ein Zertifikat haben", smimeKnown: "Zertifikate anderer ({n})", smimeForget: "Vergessen", smimeValidUntil: "gültig bis", smimeExpiredOn: "abgelaufen am", smimeDownload: "Zertifikat herunterladen (.cer)",
     smimeSign: "Signieren", smimeEncrypt: "Verschlüsseln", smimeSignTitle: "Mit deinem S/MIME-Zertifikat signieren", smimeEncryptTitle: "Mit S/MIME verschlüsseln", smimeMissingConfirm: "Für {a} ist kein Zertifikat bekannt, daher kann die Nachricht nicht verschlüsselt werden. Unverschlüsselt senden?",
@@ -4962,33 +4969,133 @@ async function renderList() {
   sp.list = d; sp.siteId = d.list.siteId;
   loadSites();
   const L = d.list, canEdit = d.role !== "viewer", own = d.role === "owner";
-  const st = sp.listSort && sp.listSort.list === L.id ? sp.listSort : (sp.listSort = { list: L.id, key: "title", desc: false, q: "" });
+  // The list's state; opening a list starts with its default view.
+  let st = sp.listSort && sp.listSort.list === L.id ? sp.listSort : null;
+  if (!st) {
+    st = sp.listSort = { list: L.id, view: 0, key: "title", desc: false, q: "", filter: "", cols: [], group: "", collapsed: new Set() };
+    const dv = d.views.find((v) => v.isDefault);
+    if (dv) listApplyView(st, dv);
+  }
+  const colById = (id) => L.columns.find((c) => c.id === id);
+  const shown = st.cols.length ? L.columns.filter((c) => st.cols.includes(c.id)) : L.columns;
   const val = (it, k) => k === "title" ? it.title : k === "updated" ? it.updated : it.values[k];
   const q = (st.q || "").toLowerCase();
-  const items = d.items.filter((it) => !q || [it.title].concat(Object.values(it.values).map(String)).some((x) => String(x).toLowerCase().includes(q)))
-    .sort((a, b) => { const x = val(a, st.key), y = val(b, st.key); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; const r = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); return st.desc ? -r : r; });
+  const [fCol, fVal] = st.filter ? [st.filter.slice(0, st.filter.indexOf(":")), st.filter.slice(st.filter.indexOf(":") + 1)] : ["", ""];
+  const cmp = (x, y) => { if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true }); };
+  const items = d.items
+    .filter((it) => !q || [it.title].concat(Object.values(it.values).map(String)).some((x) => String(x).toLowerCase().includes(q)))
+    .filter((it) => !fCol || listFilterValue(colById(fCol), it.values[fCol]) === fVal)
+    .sort((a, b) => { const r = cmp(val(a, st.key), val(b, st.key)); return st.desc ? -r : r; });
+  const gCol = st.group ? colById(st.group) : null;
+  const groups = [];
+  if (gCol) {
+    const by = new Map();
+    for (const it of items) { const k = listFilterValue(gCol, it.values[gCol.id]); if (!by.has(k)) by.set(k, []); by.get(k).push(it); }
+    const keys = [...by.keys()].sort((a, b) => a === "" ? 1 : b === "" ? -1 : gCol.kind === "choice" ? gCol.choices.indexOf(a) - gCol.choices.indexOf(b) : a.localeCompare(b, undefined, { numeric: true }));
+    for (const k of keys) groups.push([k, by.get(k)]);
+  } else groups.push([null, items]);
   const site = (sp.sites || []).find((x) => x.id === L.siteId);
   const head = (k, label) => `<th data-sort="${esc(k)}">${esc(label)}${st.key === k ? (st.desc ? " ↓" : " ↑") : ""}</th>`;
+  const row = (it) => `<tr data-item="${it.id}"><td><b>${esc(it.title)}</b>${it.comments ? ` <span class="lcount" title="${esc(t("comments"))}">💬 ${it.comments}</span>` : ""}</td>${shown.map((c) => `<td class="${c.kind === "number" ? "num" : ""}">${c.kind === "choice" && it.values[c.id] ? `<span class="lchip">${esc(it.values[c.id])}</span>` : esc(listCell(c, it.values[c.id]))}</td>`).join("")}<td class="dm">${esc(fmtShort(it.updated))} · ${esc(it.updatedBy)}</td></tr>`;
+  const span = shown.length + 2;
+  const body = groups.map(([k, list]) => k === null ? list.map(row).join("")
+    : `<tr class="lgroup" data-grp="${esc(k)}"><td colspan="${span}">${st.collapsed.has(k) ? "▸" : "▾"} ${esc(gCol.name)}: <b>${esc(k === "" ? t("emptyValue") : listCell(gCol, k === "true" ? true : k === "false" ? false : k))}</b> <span class="lcount">${list.length}</span></td></tr>` + (st.collapsed.has(k) ? "" : list.map(row).join(""))).join("");
+  const view = d.views.find((v) => v.id === st.view);
+  const chip = (label, attr) => `<span class="lfchip">${esc(label)}<button ${attr} title="${esc(t("remove"))}">×</button></span>`;
   $("#view").innerHTML = `<div style="display:flex;flex-direction:column;height:100%">
     <div class="glass" style="display:flex;gap:8px;align-items:center;padding:10px 16px;flex-wrap:wrap;border-radius:0">
       <button class="btn" id="lsBack">← ${esc(site ? site.name : t("sites"))}</button>
       <h2 style="font-size:16px;margin:0">${esc(L.name)}</h2>
       <input id="lsFind" type="search" placeholder="${esc(t("searchList"))}" value="${esc(st.q || "")}" style="flex:1;min-width:140px;height:32px">
       ${canEdit ? `<button class="btn primary" id="lsNew">${icon("plus")}<span>${esc(t("newItem"))}</span></button>` : ""}
-      ${own ? `<button class="btn" id="lsEdit">${icon("settings")}<span>${esc(t("columns"))}</span></button>` : ""}
+      ${own ? `<button class="btn" id="lsEdit">${icon("settings")}<span>${esc(t("editListBtn"))}</span></button>` : ""}
     </div>
-    <div style="flex:1;overflow:auto;padding:10px 16px 16px"><table class="ltable"><thead><tr>${head("title", t("title"))}${L.columns.map((c) => head(c.id, c.name)).join("")}${head("updated", t("sortModified"))}</tr></thead>
-      <tbody>${items.map((it) => `<tr data-item="${it.id}"><td><b>${esc(it.title)}</b>${it.comments ? ` <span class="lcount" title="${esc(t("comments"))}">💬 ${it.comments}</span>` : ""}</td>${L.columns.map((c) => `<td class="${c.kind === "number" ? "num" : ""}">${c.kind === "choice" && it.values[c.id] ? `<span class="lchip">${esc(it.values[c.id])}</span>` : esc(listCell(c, it.values[c.id]))}</td>`).join("")}<td class="dm">${esc(fmtShort(it.updated))} · ${esc(it.updatedBy)}</td></tr>`).join("")}</tbody></table>
+    <div class="lbar">
+      <select id="lsView" title="${esc(t("listView"))}"><option value="0">${esc(t("allItems"))}</option>${d.views.map((v) => `<option value="${v.id}" ${v.id === st.view ? "selected" : ""}>${v.shared ? "👥 " : ""}${esc(v.name)}${v.isDefault ? " ★" : ""}</option>`).join("")}</select>
+      <button class="btn" id="lsFilter">${icon("tag")}<span>${esc(t("listFilter"))}</span></button>
+      <button class="btn" id="lsGroup">${icon("threads")}<span>${esc(t("groupBy"))}</span></button>
+      <button class="btn" id="lsCols">${icon("doc")}<span>${esc(t("shownColumns"))}</span></button>
+      ${fCol && colById(fCol) ? chip(`${colById(fCol).name}: ${fVal === "" ? t("emptyValue") : fVal === "true" ? t("yes") : fVal === "false" ? t("no") : fVal}`, 'data-clear="filter"') : ""}
+      ${gCol ? chip(`${t("groupBy")}: ${gCol.name}`, 'data-clear="group"') : ""}
+      <span style="flex:1"></span>
+      <span class="dm">${esc(t("nItems").replace("{n}", items.length))}</span>
+      <button class="btn" id="lsSaveView">${icon("star")}<span>${esc(t("saveView"))}</span></button>
+      <button class="btn" id="lsCsv">${icon("inbox")}<span>${esc(t("exportCsv"))}</span></button>
+    </div>
+    <div style="flex:1;overflow:auto;padding:10px 16px 16px"><table class="ltable"><thead><tr>${head("title", t("title"))}${shown.map((c) => head(c.id, c.name)).join("")}${head("updated", t("sortModified"))}</tr></thead>
+      <tbody>${body}</tbody></table>
       ${items.length ? "" : `<div class="empty">${esc(d.items.length ? t("noMatches") : t("listEmpty"))}</div>`}</div></div>`;
   $("#lsBack").onclick = () => openSite(L.siteId);
   const f = $("#lsFind"); f.oninput = () => { st.q = f.value; clearTimeout(sp.findTimer); sp.findTimer = setTimeout(() => { renderList().then(() => { const g = $("#lsFind"); if (g) { g.focus(); g.setSelectionRange(g.value.length, g.value.length); } }); }, 250); };
   $("#view").querySelectorAll("[data-sort]").forEach((th) => th.onclick = () => { if (st.key === th.dataset.sort) st.desc = !st.desc; else { st.key = th.dataset.sort; st.desc = false; } renderList(); });
   $("#view").querySelectorAll("[data-item]").forEach((tr) => tr.onclick = () => editItem(L, d.items.find((x) => x.id === +tr.dataset.item), canEdit));
+  $("#view").querySelectorAll("[data-grp]").forEach((tr) => tr.onclick = () => { const k = tr.dataset.grp; if (st.collapsed.has(k)) st.collapsed.delete(k); else st.collapsed.add(k); renderList(); });
+  $("#view").querySelectorAll("[data-clear]").forEach((b) => b.onclick = () => { st[b.dataset.clear] = ""; renderList(); });
+  $("#lsView").onchange = () => { const v = d.views.find((x) => x.id === +$("#lsView").value); if (v) listApplyView(st, v); else Object.assign(st, { view: 0, key: "title", desc: false, q: "", filter: "", cols: [], group: "" }); renderList(); };
+  $("#lsFilter").onclick = (ev) => {
+    ev.stopPropagation();
+    const cols = L.columns.filter((c) => c.kind !== "note");
+    openMenu(ev, cols.map((c) => ({ ic: "tag", label: c.name, fn: () => {
+      const values = [...new Set(d.items.map((it) => listFilterValue(c, it.values[c.id])))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).slice(0, 40);
+      const r = $("#lsFilter").getBoundingClientRect();
+      setTimeout(() => openMenu({ clientX: r.left, clientY: r.bottom + 4 }, values.map((v) => ({ ic: "check", label: v === "" ? t("emptyValue") : v === "true" ? t("yes") : v === "false" ? t("no") : listCell(c, v), fn: () => { st.filter = c.id + ":" + v; renderList(); } }))), 0);
+    } })));
+  };
+  $("#lsGroup").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [{ ic: "dots", label: t("noGrouping"), fn: () => { st.group = ""; renderList(); } }].concat(L.columns.filter((c) => ["choice", "person", "yesno", "text", "date"].includes(c.kind)).map((c) => ({ ic: "threads", label: c.name, fn: () => { st.group = c.id; st.collapsed = new Set(); renderList(); } })))); };
+  $("#lsCols").onclick = () => {
+    panel(t("shownColumns"), L.columns.map((c) => `<label class="field" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" style="width:auto" data-col="${esc(c.id)}" ${!st.cols.length || st.cols.includes(c.id) ? "checked" : ""}> ${esc(c.name)}</label>`).join(""), `<div style="flex:1"></div><button class="btn primary" id="lcOk">${esc(t("apply"))}</button>`);
+    $("#lcOk").onclick = () => { const on = [...document.querySelectorAll("[data-col]")].filter((x) => x.checked).map((x) => x.dataset.col); st.cols = on.length === L.columns.length ? [] : on; closePanel(); renderList(); };
+  };
+  $("#lsSaveView").onclick = () => listSaveView(L, d, st, own);
+  $("#lsCsv").onclick = () => listCsv(L, shown, items);
   if (canEdit) $("#lsNew").onclick = () => editItem(L, null, true);
   if (own) $("#lsEdit").onclick = () => editList(L);
   const fromLink = +((location.hash.match(/#item=(\d+)/) || [])[1] || 0);
   if (fromLink) { history.replaceState({}, "", location.pathname); const it = d.items.find((x) => x.id === fromLink); if (it) editItem(L, it, canEdit); }
   renderRail();
+}
+// The value an item has for filtering and grouping, as text.
+function listFilterValue(c, v) {
+  if (!c || v == null || v === "") return "";
+  if (c.kind === "yesno") return v ? "true" : "false";
+  return String(v);
+}
+function listApplyView(st, v) {
+  const s = v.spec || {};
+  Object.assign(st, { view: v.id, key: s.sort || "title", desc: !!s.descending, q: s.q || "", filter: s.filter || "", cols: s.columns || [], group: s.group || "", collapsed: new Set() });
+}
+function listSaveView(L, d, st, own) {
+  const cur = d.views.find((v) => v.id === st.view);
+  const mine = cur && (cur.ownerId === d.me || (cur.shared && own));
+  panel(t("saveView"), `<div class="field"><label>${esc(t("viewName"))}</label><input id="lvName" value="${esc(cur ? cur.name : "")}"></div>
+    ${own ? `<label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lvShared" style="width:auto" ${cur && cur.shared ? "checked" : ""}> ${esc(t("listViewShared"))}</label>
+    <label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lvDefault" style="width:auto" ${cur && cur.isDefault ? "checked" : ""}> ${esc(t("listViewDefault"))}</label>` : ""}
+    <p style="font-size:12px;color:var(--muted)">${esc(t("viewSavesHint"))}</p>`,
+    `${mine ? `<button class="btn danger" id="lvDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div>${mine ? `<button class="btn" id="lvNew">${esc(t("saveAsNew"))}</button>` : ""}<button class="btn primary" id="lvSave">${esc(t("save"))}</button>`);
+  const spec = { sort: st.key, descending: st.desc, q: st.q, filter: st.filter, columns: st.cols, group: st.group };
+  const save = (id) => guard(async () => {
+    const shared = $("#lvShared") ? $("#lvShared").checked : false, isDefault = $("#lvDefault") ? $("#lvDefault").checked : false;
+    const r = await api("POST", "/site/list/view", { list: L.id, id, name: $("#lvName").value, shared: shared || isDefault, isDefault, spec });
+    st.view = r.id; closePanel(); toast(t("saved")); renderList();
+  });
+  $("#lvSave").onclick = save(mine ? cur.id : undefined);
+  if (mine) {
+    $("#lvNew").onclick = save(undefined);
+    $("#lvDel").onclick = guard(async () => { if (!confirm(t("deleteViewConfirm").replace("{n}", cur.name))) return; await api("POST", "/site/list/view/delete", { id: cur.id }); st.view = 0; closePanel(); renderList(); });
+  }
+  setTimeout(() => $("#lvName").focus(), 0);
+}
+// The rows shown as a CSV file (semicolons for German Excel), with cells
+// that look like formulas made harmless.
+function listCsv(L, cols, items) {
+  const sep = lang === "de" ? ";" : ",";
+  const cell = (v) => { let s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[";,\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const raw = (c, v) => v == null || v === "" ? "" : c.kind === "yesno" ? (v ? t("yes") : t("no")) : c.kind === "number" && lang === "de" ? String(v).replace(".", ",") : v;
+  const lines = [[t("title")].concat(cols.map((c) => c.name), [t("sortModified"), t("modifiedBy")]).map(cell).join(sep)];
+  for (const it of items) lines.push([it.title].concat(cols.map((c) => raw(c, it.values[c.id])), [new Date(it.updated * 1000).toISOString().slice(0, 16).replace("T", " "), it.updatedBy]).map(cell).join(sep));
+  const blob = new Blob(["\ufeff" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = L.name.replace(/[\\/:*?"<>|]+/g, "_") + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function editItem(L, it, canEdit) {
   const v = it ? it.values : {};

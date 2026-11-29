@@ -241,7 +241,8 @@ pub fn delete_list(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn get_list(app: &Shared, user: &User, query: &str) -> ApiResult {
     let (list, role) = list_role(app, user, id_param(query, "id")?)?;
     let items = app.store.list_items(list.id).map_err(internal)?;
-    Ok(json!({ "list": list, "items": items, "role": role.as_str() }))
+    let views = app.store.list_views(list.id, user.id).map_err(internal)?;
+    Ok(json!({ "list": list, "items": items, "role": role.as_str(), "views": views, "me": user.id }))
 }
 
 /// POST /site/list/item { list, id?, title, values } — editors add and change items.
@@ -337,6 +338,50 @@ pub fn delete_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     app.store.delete_item_comment(b.id).map_err(internal)?;
     Ok(json!({ "comments": app.store.item_comments(it.id).map_err(internal)? }))
+}
+
+/// POST /site/list/view { list, id?, name, shared, isDefault, spec } — members
+/// save personal views; owners also shared ones and the default.
+pub fn save_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct B {
+        list: i64,
+        id: Option<i64>,
+        name: String,
+        #[serde(default)]
+        shared: bool,
+        #[serde(default)]
+        is_default: bool,
+        #[serde(default)]
+        spec: crate::sites::ListViewSpec,
+    }
+    let b: B = parse(body)?;
+    let (list, role) = list_role(app, user, b.list)?;
+    if (b.shared || b.is_default) && !role.can_admin() {
+        return Err(forbidden("Only the site's owners can share views."));
+    }
+    if let Some(id) = b.id {
+        let v = app.store.list_view(id).map_err(internal)?.filter(|v| v.list_id == list.id).ok_or_else(not_found)?;
+        if v.owner_id != user.id && !(v.shared && role.can_admin()) {
+            return Err(forbidden("You can only change your own views."));
+        }
+    }
+    let spec = b.spec.cleaned(&list.columns).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_list_view(b.id, list.id, user.id, (&b.name, b.shared, b.is_default), &spec).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id, "views": app.store.list_views(list.id, user.id).map_err(internal)? }))
+}
+
+/// POST /site/list/view/delete { id }
+pub fn delete_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let v = app.store.list_view(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (list, role) = list_role(app, user, v.list_id)?;
+    if v.owner_id != user.id && !(v.shared && role.can_admin()) {
+        return Err(forbidden("You can only delete your own views."));
+    }
+    app.store.delete_list_view(v.id).map_err(internal)?;
+    Ok(json!({ "views": app.store.list_views(list.id, user.id).map_err(internal)? }))
 }
 
 /// GET /site/events?site=&from=&to= — a site's events in a range (at most

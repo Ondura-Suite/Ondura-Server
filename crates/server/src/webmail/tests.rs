@@ -1463,6 +1463,18 @@ fn sites_with_libraries_and_lists() {
     assert!(sa::get_list(&app, &mallory, &format!("id={list}")).is_err());
     assert!(sa::delete_item(&app, &mallory, &body(serde_json::json!({ "id": item }))).is_err());
     sa::delete_item(&app, &bob, &body(serde_json::json!({ "id": item }))).unwrap();
+    // Views: everyone saves personal ones; only owners share and set the default.
+    let spec = serde_json::json!({ "sort": "c2", "descending": true, "filter": "c1:Läuft", "group": "c1", "columns": ["c2", "nope"] });
+    let mine = sa::save_view(&app, &eve, &body(serde_json::json!({ "list": list, "name": "Meine", "spec": spec }))).unwrap()["id"].as_i64().unwrap();
+    assert!(sa::save_view(&app, &eve, &body(serde_json::json!({ "list": list, "name": "Alle", "shared": true }))).is_err());
+    assert!(sa::save_view(&app, &eve, &body(serde_json::json!({ "list": list, "name": "X", "spec": { "sort": "c99" } }))).is_err());
+    sa::save_view(&app, &owner, &body(serde_json::json!({ "list": list, "name": "Standard", "shared": true, "isDefault": true }))).unwrap();
+    let l = sa::get_list(&app, &eve, &format!("id={list}")).unwrap();
+    let views = l["views"].as_array().unwrap();
+    assert_eq!((views.len(), views[0]["isDefault"].as_bool(), views[1]["spec"]["columns"].clone()), (2, Some(true), serde_json::json!(["c2"])));
+    assert_eq!(sa::get_list(&app, &bob, &format!("id={list}")).unwrap()["views"].as_array().unwrap().len(), 1);
+    assert!(sa::delete_view(&app, &bob, &body(serde_json::json!({ "id": mine }))).is_err());
+    sa::delete_view(&app, &eve, &body(serde_json::json!({ "id": mine }))).unwrap();
     // Calendar: editors add events, viewers see them; upcoming ones show on the home.
     let t0 = crate::store::now() + 86_400;
     let ev = sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Kickoff", "location": "Raum 1", "start": t0, "end": t0 + 3600 }))).unwrap()["id"].as_i64().unwrap();
