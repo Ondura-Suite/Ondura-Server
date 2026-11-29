@@ -2339,3 +2339,14 @@ async fn site_channels_in_meet() {
     chat::delete_channel(&app, &user, &body(serde_json::json!({ "chat": ch }))).unwrap();
     assert!(chat::get(&app, &anna, &format!("id={ch}")).is_err());
 }
+
+#[test]
+fn meeting_links_in_descriptions() {
+    use super::calendar_api::meeting_link;
+    let t = "a".repeat(32);
+    assert_eq!(meeting_link(&format!("Join:\nhttps://mail.example.com/meet/join/{t}\n")), Some(format!("https://mail.example.com/meet/join/{t}")));
+    assert_eq!(meeting_link(&format!("(http://127.0.0.1:8099/meet/join/{t})")), Some(format!("http://127.0.0.1:8099/meet/join/{t}")));
+    assert_eq!(meeting_link("https://x.example/meet/join/abc"), None);
+    assert_eq!(meeting_link(&format!("ftp://x/meet/join/{t}")), None);
+    assert_eq!(meeting_link("nothing here"), None);
+}

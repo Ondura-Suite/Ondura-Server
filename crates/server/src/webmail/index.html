@@ -261,6 +261,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callview .callhd #callLink { display: none; }
 .callview.inroom .callhd #callLink { display: inline-flex; }
 .callview.inroom #callChat, .callview.inroom #callMini { display: none; }
+.calltile.speaking { outline: 3px solid #35c27a; outline-offset: -3px; }
 .calltile.hand { outline: 3px solid #f5b83d; outline-offset: -3px; }
 .callview.talking .callgrid[data-n="2"] .calltile.me { right: 368px; }
 #callHand { font-size: 20px; }
@@ -325,6 +326,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .chatreplybar { display: flex; align-items: center; gap: 10px; margin: 0 18px; padding: 6px 10px; border-left: 3px solid var(--tint); background: var(--tint-soft); border-radius: 8px; }
 .chatreplybar div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
 .chatreplybar span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meettoday { margin: 8px 0; padding: 8px 10px; border-radius: 12px; background: var(--tint-soft); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.mtrow { display: flex; align-items: center; gap: 8px; }
+.mttime { font-variant-numeric: tabular-nums; color: var(--muted); }
+.mtsub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtrow .btn { padding: 3px 10px; font-size: 12.5px; text-decoration: none; }
 .avatar.chan, .sci.chan { font-weight: 700; font-size: 18px; color: var(--tint-strong); }
 .chatcompose textarea { flex: 1; resize: none; min-height: 38px; max-height: 160px; }
 .appicon { position: relative; } .appbadge { position: absolute; top: -6px; right: -8px; background: var(--danger); color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 6px; font-style: normal; }
@@ -891,7 +897,7 @@ const T = {
     chatPeopleOne: "1 person", channels: "Channels", newChannel: "New channel", channelName: "Name of the channel", channelOf: "Channel of", channelOpenSite: "Open the site", channelDelete: "Delete channel", channelDeleteConfirm: "Delete the channel “{n}” with all posts for everyone?", channelEmpty: "No posts yet", noChannelsYet: "No channels yet. Channels are conversations of everyone in the site, in Ondura Meet.",
     callRaiseHand: "Raise hand", callLowerHand: "Lower hand", callHandUp: "{n} raised their hand", callChatTitle: "Chat in the call", callChatHint: "Message to everyone in the call", callChatEmpty: "Messages here go to everyone in the call and are gone when it ends.",
     chatReply: "Reply", chatReplyTo: "Replying to {n}", chatSeen: "Seen", chatSeenBy: "Seen by {n}", chatTypingOne: "{n} is typing…", chatTypingMany: "{n} are typing…",
-    meetNotFound: "This meeting link doesn't exist (any more).", meetUntitled: "Meeting", meetBy: "Organized by {n}", meetRunning: "{n} in the meeting", meetLeft: "You left the meeting.", meetAs: "You join as {n}.", meetYourName: "Your name", meetJoin: "Join now", meetRejoin: "Join again", meetHaveAccount: "Have an account here?", meetWaiting: "Someone in the meeting will let you in shortly.", meetNameNeeded: "Please enter your name.", meetDenied: "You were not let into the meeting.", meetLobby: "Waiting in the lobby", meetAdmit: "Let in", meetDeny: "Decline", meetKnock: "{n} is waiting in the lobby", meetCopyLink: "Copy meeting link", meetAdd: "Ondura Meet meeting", meetJoinBtn: "Join meeting", meetBodyLine: "Join the Ondura Meet meeting:", meetNow: "Meet now", meetAlone: "Waiting for others…",
+    meetNotFound: "This meeting link doesn't exist (any more).", meetUntitled: "Meeting", meetBy: "Organized by {n}", meetRunning: "{n} in the meeting", meetLeft: "You left the meeting.", meetAs: "You join as {n}.", meetYourName: "Your name", meetJoin: "Join now", meetRejoin: "Join again", meetHaveAccount: "Have an account here?", meetWaiting: "Someone in the meeting will let you in shortly.", meetNameNeeded: "Please enter your name.", meetDenied: "You were not let into the meeting.", meetLobby: "Waiting in the lobby", meetAdmit: "Let in", meetDeny: "Decline", meetKnock: "{n} is waiting in the lobby", meetCopyLink: "Copy meeting link", meetAdd: "Ondura Meet meeting", meetJoinBtn: "Join meeting", meetBodyLine: "Join the Ondura Meet meeting:", meetNow: "Meet now", meetToday: "Meetings today", meetAlone: "Waiting for others…",
     call: "Call", callAudio: "Call", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
     binKeptDays: "Items are deleted for good {n} days after they were moved here.",
     chatAttach: "Send a file", chatFileTooBig: "Files can be up to 25 MB.",
@@ -1158,7 +1164,7 @@ const T = {
     chatPeopleOne: "1 Person", channels: "Kanäle", newChannel: "Neuer Kanal", channelName: "Name des Kanals", channelOf: "Kanal von", channelOpenSite: "Website öffnen", channelDelete: "Kanal löschen", channelDeleteConfirm: "Den Kanal „{n}“ mit allen Beiträgen für alle löschen?", channelEmpty: "Noch keine Beiträge", noChannelsYet: "Noch keine Kanäle. Kanäle sind Unterhaltungen aller Mitglieder der Website, in Ondura Meet.",
     callRaiseHand: "Hand heben", callLowerHand: "Hand senken", callHandUp: "{n} hat die Hand gehoben", callChatTitle: "Chat im Anruf", callChatHint: "Nachricht an alle im Anruf", callChatEmpty: "Nachrichten hier gehen an alle im Anruf und sind weg, wenn er endet.",
     chatReply: "Antworten", chatReplyTo: "Antwort an {n}", chatSeen: "Gesehen", chatSeenBy: "Gesehen von {n}", chatTypingOne: "{n} schreibt…", chatTypingMany: "{n} schreiben…",
-    meetNotFound: "Diesen Besprechungslink gibt es nicht (mehr).", meetUntitled: "Besprechung", meetBy: "Organisiert von {n}", meetRunning: "{n} in der Besprechung", meetLeft: "Du hast die Besprechung verlassen.", meetAs: "Du nimmst als {n} teil.", meetYourName: "Dein Name", meetJoin: "Jetzt teilnehmen", meetRejoin: "Erneut teilnehmen", meetHaveAccount: "Du hast hier ein Konto?", meetWaiting: "Gleich lässt dich jemand aus der Besprechung herein.", meetNameNeeded: "Bitte gib deinen Namen ein.", meetDenied: "Du wurdest nicht in die Besprechung gelassen.", meetLobby: "Im Wartebereich", meetAdmit: "Zulassen", meetDeny: "Ablehnen", meetKnock: "{n} wartet im Wartebereich", meetCopyLink: "Besprechungslink kopieren", meetAdd: "Ondura Meet-Besprechung", meetJoinBtn: "An Besprechung teilnehmen", meetBodyLine: "An der Ondura Meet-Besprechung teilnehmen:", meetNow: "Jetzt besprechen", meetAlone: "Wartet auf andere…",
+    meetNotFound: "Diesen Besprechungslink gibt es nicht (mehr).", meetUntitled: "Besprechung", meetBy: "Organisiert von {n}", meetRunning: "{n} in der Besprechung", meetLeft: "Du hast die Besprechung verlassen.", meetAs: "Du nimmst als {n} teil.", meetYourName: "Dein Name", meetJoin: "Jetzt teilnehmen", meetRejoin: "Erneut teilnehmen", meetHaveAccount: "Du hast hier ein Konto?", meetWaiting: "Gleich lässt dich jemand aus der Besprechung herein.", meetNameNeeded: "Bitte gib deinen Namen ein.", meetDenied: "Du wurdest nicht in die Besprechung gelassen.", meetLobby: "Im Wartebereich", meetAdmit: "Zulassen", meetDeny: "Ablehnen", meetKnock: "{n} wartet im Wartebereich", meetCopyLink: "Besprechungslink kopieren", meetAdd: "Ondura Meet-Besprechung", meetJoinBtn: "An Besprechung teilnehmen", meetBodyLine: "An der Ondura Meet-Besprechung teilnehmen:", meetNow: "Jetzt besprechen", meetToday: "Besprechungen heute", meetAlone: "Wartet auf andere…",
     call: "Anruf", callAudio: "Anrufen", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
     binKeptDays: "Elemente werden {n} Tage, nachdem sie hier gelandet sind, endgültig gelöscht.",
     chatAttach: "Datei senden", chatFileTooBig: "Dateien dürfen höchstens 25 MB groß sein.",
@@ -7382,13 +7388,23 @@ async function startChatWatch() {
 }
 async function renderChat() {
   $("#view").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>Ondura Meet</h2><button class="btn" id="meetNow" title="${esc(t("meetNow"))}">${icon("video")}</button><button class="btn primary" id="chatNew" title="${esc(t("newChat"))}">${icon("plus")}</button></div>
-      <input id="chatFind" placeholder="${esc(t("chatSearch"))}"><div id="chatList"></div></aside><section class="chatmain" id="chatMain"><div class="empty">${esc(t("chatPick"))}</div></section></div>`;
+      <input id="chatFind" placeholder="${esc(t("chatSearch"))}"><div id="meetToday"></div><div id="chatList"></div></aside><section class="chatmain" id="chatMain"><div class="empty">${esc(t("chatPick"))}</div></section></div>`;
   $("#chatNew").onclick = () => newChat();
+  drawMeetToday();
   $("#meetNow").onclick = guard(async () => { const url = await newMeetingLink(t("meetNow")); navigator.clipboard.writeText(url).catch(() => {}); window.open(url, "_blank", "noopener"); });
   $("#chatFind").oninput = drawChatList;
   await loadChats();
   drawChatList();
   if (chatState.current) openChat(chatState.current);
+}
+// Meetings with an Ondura Meet link from now to the end of today.
+async function drawMeetToday() {
+  if (!me || me.mail === false) return;
+  const now = Math.floor(Date.now() / 1000), end = new Date(); end.setHours(23, 59, 59, 0);
+  let list = [];
+  try { list = ((await api("GET", `/calendar?from=${now - 3600}&to=${Math.floor(end / 1000)}`)).events || []).filter((e) => e.meetUrl && e.end > now && !e.cancelled).sort((a, b) => a.start - b.start).slice(0, 5); } catch (e) { return; }
+  const box = $("#meetToday"); if (!box) return;
+  box.innerHTML = list.length ? `<div class="meettoday"><b>${esc(t("meetToday"))}</b>${list.map((e) => `<div class="mtrow"><span class="mttime">${hhmm(e.start)}</span><span class="mtsub">${esc(e.subject || t("meetUntitled"))}</span><a class="btn ${e.start - now < 600 ? "primary" : ""}" href="${esc(e.meetUrl)}" target="_blank" rel="noopener">${esc(t("callJoin"))}</a></div>`).join("")}</div>` : "";
 }
 function drawChatList() {
   const box = $("#chatList"); if (!box) return;
@@ -7639,8 +7655,9 @@ async function enterCall(c, video, opts) {
   const myName = ((chat && chat.members.find((m) => m.userId === chatState.me)) || {}).name || "";
   const lobby = {};
   (c.lobby || []).forEach((p) => lobby[p.id] = p.name);
-  callState.cur = { talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve() };
+  callState.cur = { levels: {}, talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve() };
   if (opts.mic === false) { const a = local.getAudioTracks()[0]; if (a) a.enabled = false; }
+  listenLevel("me", new MediaStream(local.getAudioTracks()));
   drawCall(); drawLobby();
   for (const m of c.members) if (m.id !== chatState.me) await connectPeer(m.id);
 }
@@ -7658,9 +7675,54 @@ function makePeer(uid) {
   const p = { pc, stream: new MediaStream(), pending: [] };
   cur.peers[uid] = p;
   pc.onicecandidate = (e) => { if (e.candidate) sendSignal(uid, { ice: e.candidate.toJSON() }); };
-  pc.ontrack = (e) => { p.stream.addTrack(e.track); e.track.onmute = e.track.onunmute = () => drawCall(); drawCall(); };
-  pc.onconnectionstatechange = () => drawCall();
+  pc.ontrack = (e) => { p.stream.addTrack(e.track); if (e.track.kind === "audio") listenLevel(uid, new MediaStream([e.track])); e.track.onmute = e.track.onunmute = () => drawCall(); drawCall(); };
+  pc.onconnectionstatechange = () => {
+    drawCall();
+    // A dropped connection (new network, sleep) is reconnected by the side
+    // that called first, with fresh ICE candidates.
+    const st = pc.connectionState;
+    clearTimeout(p.retry);
+    if (p.initiator && (st === "failed" || st === "disconnected")) p.retry = setTimeout(() => restartPeer(uid, pc), st === "failed" ? 0 : 4000);
+  };
   return p;
+}
+async function restartPeer(uid, pc) {
+  const cur = callState.cur, p = cur && cur.peers[uid];
+  if (!p || p.pc !== pc || ["connected", "closed"].includes(pc.connectionState)) return;
+  try {
+    if (pc.restartIce) pc.restartIce();
+    await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }));
+    sendSignal(uid, { sdp: pc.localDescription.toJSON(), restart: true });
+  } catch (e) {}
+}
+// How loud someone is, for the speaking highlight.
+function listenLevel(uid, stream) {
+  const cur = callState.cur;
+  if (!cur || !window.AudioContext) return;
+  try {
+    cur.audio = cur.audio || new AudioContext();
+    const an = cur.audio.createAnalyser();
+    an.fftSize = 512;
+    cur.audio.createMediaStreamSource(stream).connect(an);
+    cur.levels[uid] = { an, buf: new Uint8Array(an.fftSize), on: false };
+    if (!cur.levelTimer) cur.levelTimer = setInterval(drawLevels, 200);
+  } catch (e) {}
+}
+function drawLevels() {
+  const cur = callState.cur, v = $("#callView");
+  if (!cur || !v) return;
+  if (cur.audio && cur.audio.state === "suspended") cur.audio.resume().catch(() => {});
+  for (const [uid, l] of Object.entries(cur.levels)) {
+    l.an.getByteTimeDomainData(l.buf);
+    let sum = 0;
+    for (const x of l.buf) sum += (x - 128) * (x - 128);
+    const rms = Math.sqrt(sum / l.buf.length) / 128;
+    const muted = uid === "me" ? !callMyState().mic : (cur.states[uid] || {}).mic === false;
+    // A little hysteresis so the ring doesn't flicker.
+    l.on = !muted && (l.on ? rms > 0.02 : rms > 0.045);
+    const tile = v.querySelector(`[data-tile="${uid}"]`);
+    if (tile) tile.classList.toggle("speaking", l.on);
+  }
 }
 async function flushPending(uid) {
   const cur = callState.cur, p = cur.peers[uid];
@@ -7669,6 +7731,7 @@ async function flushPending(uid) {
 }
 async function connectPeer(uid) {
   const cur = callState.cur, p = makePeer(uid);
+  p.initiator = true;
   p.pc.addTransceiver(cur.local.getAudioTracks()[0], { direction: "sendrecv" });
   p.pc.addTransceiver(callVideo() || "video", { direction: "sendrecv" });
   await p.pc.setLocalDescription(await p.pc.createOffer());
@@ -7685,7 +7748,13 @@ async function onPeerMessage(uid, d) {
     if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1;
     drawTalk();
   }
-  if (d.sdp && d.sdp.type === "offer") {
+  if (d.sdp && d.sdp.type === "offer" && d.restart && cur.peers[uid]) {
+    // Reconnecting: the same connection, new network paths.
+    const pc = cur.peers[uid].pc;
+    await pc.setRemoteDescription(d.sdp);
+    await pc.setLocalDescription(await pc.createAnswer());
+    sendSignal(uid, { sdp: pc.localDescription.toJSON() });
+  } else if (d.sdp && d.sdp.type === "offer") {
     // A new offer from someone replaces any earlier connection with them.
     if (cur.peers[uid]) cur.peers[uid].pc.close();
     const p = makePeer(uid);
@@ -7761,6 +7830,9 @@ function endCall() {
   if (cur.cam) cur.cam.stop();
   if (cur.screen) cur.screen.stop();
   clearInterval(cur.clock);
+  clearInterval(cur.levelTimer);
+  Object.values(cur.peers).forEach((p) => clearTimeout(p.retry));
+  if (cur.audio) cur.audio.close().catch(() => {});
   drawCall();
   if (cur.room) meetAfterCall();
 }
