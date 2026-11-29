@@ -603,6 +603,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/chat/message/edit") => chat_api::edit(app, user, body, false),
         (&Method::POST, "/chat/message/delete") => chat_api::edit(app, user, body, true),
         (&Method::POST, "/chat/read") => chat_api::read(app, user, body),
+        (&Method::POST, "/chat/typing") => chat_api::typing(app, user, body),
+        (&Method::POST, "/chat/react") => chat_api::react(app, user, body),
         (&Method::POST, "/chat/member") => chat_api::add_member(app, user, body),
         (&Method::POST, "/chat/leave") => chat_api::leave(app, user, body),
         (&Method::POST, "/chat/rename") => chat_api::rename(app, user, body),

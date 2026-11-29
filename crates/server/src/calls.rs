@@ -254,6 +254,18 @@ impl Hub {
         self.lock().calls.values().find(|c| c.chat == chat).cloned()
     }
 
+    /// A notice about a conversation (`typing`, `read`) for some people,
+    /// outside any call.
+    pub fn tell(&self, to: &[i64], chat: i64, from: i64, kind: &str, data: Value, now: i64) {
+        let mut s = self.lock();
+        let place = Call { id: 0, chat, started_by: from, started: now, video: false, members: Vec::new(), ringing: Vec::new() };
+        for t in to.iter().filter(|t| **t != from) {
+            s.send(*t, &place, from, kind, data.clone(), now);
+        }
+        drop(s);
+        self.wake();
+    }
+
     /// Calls ringing for `user` right now.
     pub fn ringing_for(&self, user: i64) -> Vec<Call> {
         self.lock().calls.values().filter(|c| c.ringing.contains(&user)).cloned().collect()

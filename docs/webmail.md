@@ -545,11 +545,19 @@ the conversation, other files as a download card. Files are kept under
 in the conversation can open them. `@` and a first name, the part of an
 address before the `@` or a whole address mentions someone in a group: the
 mention is highlighted, put in their notification bell and marks the push
-notification with `@`. Shared and room accounts can't be chatted
-with. Endpoints: `GET /mail/api/chats`, `GET /mail/api/chat/unread`, `GET
+notification with `@`. Hovering a message shows reactions (👍 ❤️ 😂 😮 😢 🙏;
+counts under the message, names on hover, clicking again takes one back),
+*Reply* (the answer quotes the start of the message; clicking the quote jumps
+to it) and, for one's own, edit and delete. While someone writes, the others
+see "… is typing"; under one's newest message *Seen* (one-to-one) or *Seen by
+n* (groups) shows who has read it. Typing and reading go only to the people
+in the conversation, over the same per-person message queue as calls. Shared
+and room accounts can't be chatted with. Endpoints: `GET /mail/api/chats`, `GET /mail/api/chat/unread`, `GET
 /mail/api/chat/wait?seq=`, `GET /mail/api/chat?id=&before=`, `POST
 /mail/api/chat` (`{ "email" }` or `{ "emails", "name" }`), `POST
-/mail/api/chat/message` (`{ "chat", "body" }`), `POST
+/mail/api/chat/message` (`{ "chat", "body", "reply_to"? }`), `POST
+/mail/api/chat/react` (`{ "id", "emoji" }`, toggles), `POST
+/mail/api/chat/typing` (`{ "chat" }`), `POST
 /mail/api/chat/file?chat=&name=&text=` (the file as request body, its type
 as `Content-Type`), `GET /mail/api/chat/file/<id>`, `POST
 /mail/api/chat/message/edit` / `…/delete` (`{ "id", "body"? }`), `POST

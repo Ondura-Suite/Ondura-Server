@@ -747,6 +747,21 @@ CREATE TABLE IF NOT EXISTS chat_files (
     size INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files (message_id);
+CREATE TABLE IF NOT EXISTS chat_reactions (
+    message_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    emoji TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id, emoji)
+);
+CREATE INDEX IF NOT EXISTS chat_reactions_chat ON chat_reactions (chat_id);
+CREATE TABLE IF NOT EXISTS chat_replies (
+    message_id INTEGER PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    reply_to INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_replies_chat ON chat_replies (chat_id);
 CREATE TABLE IF NOT EXISTS chat_push (
     user_id INTEGER PRIMARY KEY,
     last_id INTEGER NOT NULL
@@ -3104,10 +3119,16 @@ fn postgres_backend_smoke() {
     s.add_chat_member(gc, chat_peer.id).unwrap();
     assert_eq!(s.chats_for(u.id).unwrap().len(), 2);
     s.mark_chat_read(dc, u.id).unwrap();
+    let rq = s.post_chat_message(gc, u.id, "Frage").unwrap();
+    let ra = s.post_chat_reply(gc, chat_peer.id, "Antwort", Some(rq.id)).unwrap();
+    assert_eq!(ra.reply.map(|q| q.id), Some(rq.id));
+    assert!(s.toggle_chat_reaction(rq.id, chat_peer.id, "👍").unwrap());
+    assert_eq!(s.chat_messages(gc, 0, 0, 50).unwrap().iter().find(|m| m.id == rq.id).map(|m| m.reactions.len()), Some(1));
+    assert!(!s.toggle_chat_reaction(rq.id, chat_peer.id, "👍").unwrap());
     let (fm, fid) = s.post_chat_file(gc, chat_peer.id, "a.pdf", "application/pdf", 3, "@niklas").unwrap();
     assert_eq!(s.chat_file(fid).unwrap().map(|f| f.1), Some(fm.id));
-    assert_eq!(s.chat_messages(gc, 0, 0, 10).unwrap()[0].file.as_ref().map(|f| f.size), Some(3));
-    assert_eq!(s.chat_to_notify(u.id, 0).unwrap().iter().filter(|x| x.chat == gc).count(), 1);
+    assert_eq!(s.chat_messages(gc, 0, 0, 10).unwrap().iter().find(|m| m.id == fm.id).and_then(|m| m.file.as_ref()).map(|f| f.size), Some(3));
+    assert_eq!(s.chat_to_notify(u.id, 0).unwrap().iter().filter(|x| x.chat == gc).count(), 2);
     assert_eq!(s.chat_message_files(fm.id).unwrap(), [fid]);
     s.set_chat_push_mark(u.id, 1).unwrap();
     s.set_chat_push_mark(u.id, s.chat_last_id().unwrap()).unwrap();

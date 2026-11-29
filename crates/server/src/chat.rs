@@ -45,7 +45,35 @@ pub struct ChatMessage {
     /// A file sent with the message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<ChatFile>,
+    /// The message this one answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<ChatQuote>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<ChatReaction>,
 }
+
+/// The start of an answered message.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatQuote {
+    pub id: i64,
+    pub author: String,
+    /// Up to 200 characters (empty when deleted).
+    pub text: String,
+    pub deleted: bool,
+    pub file: bool,
+}
+
+/// One kind of reaction to a message and who gave it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatReaction {
+    pub emoji: String,
+    pub users: Vec<i64>,
+}
+
+/// The reactions people can give.
+pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,6 +184,8 @@ fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
             Some(id) if deleted == 0 => Some(ChatFile { id, name: r.get(9)?, content_type: r.get(10)?, size: r.get(11)? }),
             _ => None,
         },
+        reply: None,
+        reactions: Vec::new(),
     })
 }
 
@@ -252,6 +282,8 @@ impl Store {
         let left: i64 = db.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
         if left == 0 {
             db.execute("DELETE FROM chat_files WHERE chat_id = ?1", [chat_id])?;
+            db.execute("DELETE FROM chat_reactions WHERE chat_id = ?1", [chat_id])?;
+            db.execute("DELETE FROM chat_replies WHERE chat_id = ?1", [chat_id])?;
             db.execute("DELETE FROM chat_messages WHERE chat_id = ?1", [chat_id])?;
             db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
         }
@@ -268,6 +300,16 @@ impl Store {
     }
 
     pub fn post_chat_message(&self, chat_id: i64, user_id: i64, body: &str) -> Result<ChatMessage> {
+        self.post_chat_reply(chat_id, user_id, body, None)
+    }
+
+    /// A message, possibly answering another one of the same conversation.
+    pub fn post_chat_reply(&self, chat_id: i64, user_id: i64, body: &str, reply_to: Option<i64>) -> Result<ChatMessage> {
+        if let Some(r) = reply_to
+            && self.chat_message(r)?.is_none_or(|m| m.chat_id != chat_id)
+        {
+            bail!("The message you answer is not in this conversation.");
+        }
         let body = body.trim_end();
         if body.trim().is_empty() {
             bail!("The message is empty.");
@@ -281,10 +323,15 @@ impl Store {
             let id = db.query_row("INSERT INTO chat_messages (chat_id, user_id, body, created, edited, deleted) VALUES (?1, ?2, ?3, ?4, 0, 0) RETURNING id", params![chat_id, user_id, body, t], |r| r.get(0))?;
             // Writing reads everything before.
             db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, id])?;
+            if let Some(r) = reply_to {
+                db.execute("INSERT INTO chat_replies (message_id, chat_id, reply_to) VALUES (?1, ?2, ?3)", params![id, chat_id, r])?;
+            }
             id
         };
         ring();
-        self.chat_message(id)?.ok_or_else(|| anyhow::anyhow!("message vanished"))
+        let mut v = vec![self.chat_message(id)?.ok_or_else(|| anyhow::anyhow!("message vanished"))?];
+        self.add_extras(chat_id, &mut v)?;
+        Ok(v.remove(0))
     }
 
     /// A message carrying a file (stored by the caller under the returned
@@ -344,6 +391,7 @@ impl Store {
                 let db = self.db();
                 db.execute("UPDATE chat_messages SET body = '', deleted = 1, edited = ?2 WHERE id = ?1", params![id, now()])?;
                 db.execute("DELETE FROM chat_files WHERE message_id = ?1", [id])?;
+                db.execute("DELETE FROM chat_reactions WHERE message_id = ?1", [id])?;
             }
         }
         ring();
@@ -358,15 +406,69 @@ impl Store {
             "SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.chat_id = ?1 AND m.created >= ?2 AND (?3 = 0 OR m.id < ?3) ORDER BY m.id DESC LIMIT ?4"
         ))?;
         let mut v = st.query_map(params![chat_id, joined, before, limit], msg_row)?;
+        drop(st);
+        drop(db);
         v.reverse();
+        self.add_extras(chat_id, &mut v)?;
         Ok(v)
     }
 
-    pub fn mark_chat_read(&self, chat_id: i64, user_id: i64) -> Result<()> {
+    /// Fill in replies and reactions of messages of one conversation.
+    fn add_extras(&self, chat_id: i64, v: &mut [ChatMessage]) -> Result<()> {
+        let (Some(lo), Some(hi)) = (v.iter().map(|m| m.id).min(), v.iter().map(|m| m.id).max()) else { return Ok(()) };
+        let quotes: Vec<(i64, ChatQuote)> = {
+            let db = self.db();
+            let st = db.prepare(&format!(
+                "SELECT r.message_id, {MSG_COLS} FROM chat_replies r JOIN chat_messages m ON m.id = r.reply_to LEFT JOIN users u ON u.id = m.user_id LEFT JOIN chat_files f ON f.message_id = m.id WHERE r.chat_id = ?1 AND r.message_id BETWEEN ?2 AND ?3"
+            ))?;
+            st.query_map(params![chat_id, lo, hi], |r| {
+                let id: i64 = r.get(0)?;
+                let deleted: i64 = r.get(8)?;
+                let text: String = if deleted != 0 { String::new() } else { r.get::<_, String>(5)?.chars().take(200).collect() };
+                Ok((id, ChatQuote { id: r.get(1)?, author: r.get(4)?, text, deleted: deleted != 0, file: deleted == 0 && r.get::<_, Option<i64>>(9)?.is_some() }))
+            })?
+        };
+        let reactions: Vec<(i64, String, i64)> = {
+            let db = self.db();
+            let st = db.prepare("SELECT message_id, emoji, user_id FROM chat_reactions WHERE chat_id = ?1 AND message_id BETWEEN ?2 AND ?3 ORDER BY created, user_id")?;
+            st.query_map(params![chat_id, lo, hi], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        };
+        for m in v.iter_mut() {
+            m.reply = quotes.iter().find(|(id, _)| *id == m.id).map(|(_, q)| q.clone());
+            if m.deleted {
+                continue;
+            }
+            for (_, emoji, user) in reactions.iter().filter(|(id, ..)| *id == m.id) {
+                match m.reactions.iter_mut().find(|r| &r.emoji == emoji) {
+                    Some(r) => r.users.push(*user),
+                    None => m.reactions.push(ChatReaction { emoji: emoji.clone(), users: vec![*user] }),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Give or take back a reaction; returns whether it is now given.
+    pub fn toggle_chat_reaction(&self, message_id: i64, user_id: i64, emoji: &str) -> Result<bool> {
+        if !REACTIONS.contains(&emoji) {
+            bail!("Unknown reaction.");
+        }
+        let m = self.chat_message(message_id)?.filter(|m| !m.deleted).ok_or_else(|| anyhow::anyhow!("The message is gone."))?;
+        let db = self.db();
+        let gone = db.execute("DELETE FROM chat_reactions WHERE message_id = ?1 AND user_id = ?2 AND emoji = ?3", params![message_id, user_id, emoji])?;
+        if gone == 0 {
+            db.execute("INSERT INTO chat_reactions (message_id, chat_id, user_id, emoji, created) VALUES (?1, ?2, ?3, ?4, ?5)", params![message_id, m.chat_id, user_id, emoji, now()])?;
+        }
+        drop(db);
+        ring();
+        Ok(gone == 0)
+    }
+
+    /// Mark everything read; returns whether anything was unread.
+    pub fn mark_chat_read(&self, chat_id: i64, user_id: i64) -> Result<bool> {
         let db = self.db();
         let last: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
-        db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2 AND last_read < ?3", params![chat_id, user_id, last])?;
-        Ok(())
+        Ok(db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2 AND last_read < ?3", params![chat_id, user_id, last])? > 0)
     }
 
     /// Someone's conversations, the latest first.
@@ -497,6 +599,41 @@ mod tests {
         assert_eq!(s.chat_message_files(m.id).unwrap(), [fid]);
         s.edit_chat_message(m.id, None).unwrap();
         assert!(s.chat_file(fid).unwrap().is_none());
+    }
+
+    #[test]
+    fn replies_and_reactions() {
+        let (s, u) = crate::store::test_store();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let d = s.direct_chat(u.id, anna.id).unwrap();
+        let other = s.group_chat("X", u.id, &[anna.id]).unwrap();
+        let q = s.post_chat_message(d, u.id, "Hast du die Folien fertig?").unwrap();
+        let elsewhere = s.post_chat_message(other, u.id, "x").unwrap();
+        // Answers stay in their conversation.
+        assert!(s.post_chat_reply(d, anna.id, "Ja", Some(elsewhere.id)).is_err());
+        assert!(s.post_chat_reply(d, anna.id, "Ja", Some(999_999)).is_err());
+        let r = s.post_chat_reply(d, anna.id, "Ja, gleich", Some(q.id)).unwrap();
+        assert_eq!(r.reply, Some(ChatQuote { id: q.id, author: "Niklas Linz".into(), text: "Hast du die Folien fertig?".into(), deleted: false, file: false }));
+        // Reactions: a fixed set, given and taken back.
+        assert!(s.toggle_chat_reaction(q.id, anna.id, "🤖").is_err());
+        assert!(s.toggle_chat_reaction(q.id, anna.id, "👍").unwrap());
+        assert!(s.toggle_chat_reaction(q.id, u.id, "👍").unwrap());
+        assert!(s.toggle_chat_reaction(q.id, u.id, "❤️").unwrap());
+        let mut list = s.chat_messages(d, 0, 0, 50).unwrap();
+        list[0].reactions[0].users.sort_unstable();
+        assert_eq!(list[0].reactions, [ChatReaction { emoji: "👍".into(), users: vec![u.id, anna.id] }, ChatReaction { emoji: "❤️".into(), users: vec![u.id] }]);
+        assert_eq!(list[1].reply.as_ref().map(|x| x.id), Some(q.id));
+        assert!(!s.toggle_chat_reaction(q.id, u.id, "❤️").unwrap());
+        assert_eq!(s.chat_messages(d, 0, 0, 50).unwrap()[0].reactions.len(), 1);
+        // A deleted message shows as such in answers and loses its reactions.
+        s.edit_chat_message(q.id, None).unwrap();
+        let list = s.chat_messages(d, 0, 0, 50).unwrap();
+        assert!(list[0].reactions.is_empty() && list[1].reply.as_ref().is_some_and(|x| x.deleted && x.text.is_empty()));
+        assert!(s.toggle_chat_reaction(q.id, u.id, "👍").is_err());
+        // Reading tells whether there was anything new.
+        assert!(!s.mark_chat_read(d, anna.id).unwrap());
+        s.post_chat_message(d, u.id, "Danke").unwrap();
+        assert!(s.mark_chat_read(d, anna.id).unwrap());
     }
 
     #[test]
