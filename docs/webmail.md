@@ -666,9 +666,20 @@ Free/busy sharing doesn't show a calendar. The address book home
 `/carddav/books/` lists the contact folders. Events and contacts can be
 read, created, changed and deleted (ETags with `If-Match`/`If-None-Match`);
 an object created by an app keeps the name it was given, and changes show up
-everywhere else (web app, ActiveSync, EWS). The server doesn't send
-invitations for events changed this way — calendar apps send them
-themselves. Contact groups and the directory stay in the web app. Settings
+everywhere else (web app, ActiveSync, EWS). Meetings are scheduled by the
+server (RFC 6638, `calendar-auto-schedule`, so Apple Calendar, Thunderbird
+and DAVx⁵ leave it to the server): a meeting the person organizes, put into
+one of their own calendars, sends its invitations — again only when time,
+place, title, description, repetition or the people changed (the sequence
+goes up), with cancellations for people taken off; deleting it cancels it.
+As an attendee, a changed answer (accepted, tentative, declined) or
+deleting the meeting sends the reply to the organizer, unless the app asks
+otherwise (`Schedule-Reply: F`). The principal names `schedule-inbox-URL`
+(`/caldav/inbox/`, empty: invitations arrive by mail and in the calendar)
+and `schedule-outbox-URL` (`/caldav/outbox/`), and the person's addresses
+(`calendar-user-address-set`); a `VFREEBUSY` request `POST`ed to the outbox
+answers with the busy times of people on this server (`schedule-response`).
+Contact groups and the directory stay in the web app. Settings
 shows the addresses. Supported: `PROPFIND` (depth 0 and 1, `getctag`,
 `getetag`), `REPORT` (`calendar-multiget`, `calendar-query` with time
 ranges, `addressbook-multiget`, `addressbook-query`), `GET`, `PUT`,

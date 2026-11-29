@@ -320,24 +320,36 @@ pub async fn respond(app: &Shared, user: &User, item_id: i64, response: Response
             }
         }
     }
-    if send
-        && let Some(org) = organizer.filter(|o| !is_me(app, user, &o.email) && !o.email.is_empty())
-    {
-        let me = e.attendees.iter().find(|a| is_me(app, user, &a.person.email)).map(|a| a.person.clone()).unwrap_or_else(|| user.person());
-        let ics = ical::write(&e, &WriteOptions { method: "REPLY", reply_from: Some((&me, response)), occurrence });
-        let text = if comment.trim().is_empty() { ical::summary_text(&e) } else { comment.to_string() };
-        let out = Outgoing {
-            from: user.person(),
-            to: vec![org],
-            subject: method_subject("REPLY", &e.subject, Some(response)),
-            html: Some(mime::text_to_html(&text)),
-            text,
-            calendar: Some(("REPLY".into(), ics)),
-            ..Default::default()
-        };
-        submit::send_generated(app, user, &out, false).await?;
+    if send {
+        let mut e = e;
+        e.organizer = organizer;
+        send_reply(app, user, &e, response, occurrence, comment).await?;
     }
     Ok(())
+}
+
+/// Send `user`'s answer to a meeting to its organizer (nothing when the
+/// user organizes it or there is no organizer to write to).
+pub async fn send_reply(app: &Shared, user: &User, e: &Event, response: Response, occurrence: Option<i64>, comment: &str) -> Result<()> {
+    let Some(org) = e.organizer.clone().filter(|o| !is_me(app, user, &o.email) && !o.email.is_empty()) else { return Ok(()) };
+    let me = e.attendees.iter().find(|a| is_me(app, user, &a.person.email)).map(|a| a.person.clone()).unwrap_or_else(|| user.person());
+    let ics = ical::write(e, &WriteOptions { method: "REPLY", reply_from: Some((&me, response)), occurrence });
+    let text = if comment.trim().is_empty() { ical::summary_text(e) } else { comment.to_string() };
+    let out = Outgoing {
+        from: user.person(),
+        to: vec![org],
+        subject: method_subject("REPLY", &e.subject, Some(response)),
+        html: Some(mime::text_to_html(&text)),
+        text,
+        calendar: Some(("REPLY".into(), ics)),
+        ..Default::default()
+    };
+    submit::send_generated(app, user, &out, false).await
+}
+
+/// `user`'s own answer as an attendee of a meeting, if they are one.
+pub fn own_answer(app: &Shared, user: &User, e: &Event) -> Option<Response> {
+    e.attendees.iter().find(|a| is_me(app, user, &a.person.email)).map(|a| a.status)
 }
 
 /// Propose another time for a meeting (iTIP COUNTER to the organizer). The
