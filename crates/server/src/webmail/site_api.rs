@@ -1,0 +1,277 @@
+//! Sites in the web app: a team's home with several libraries and lists
+//! (see `sites.rs`).
+
+use std::collections::BTreeMap;
+
+use axum::body::Bytes;
+use axum::http::StatusCode;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::mail_api::query_param;
+use super::{bad, internal, not_found, parse, ApiResult};
+use crate::app::Shared;
+use crate::cloud::Role;
+use crate::sites::ListColumn;
+use crate::store::User;
+
+fn forbidden(msg: &str) -> (StatusCode, String) {
+    (StatusCode::FORBIDDEN, msg.into())
+}
+
+/// The caller's role in a site (404 for non-members).
+fn site_role(app: &Shared, user: &User, site: i64) -> Result<Role, (StatusCode, String)> {
+    app.store.site_role(site, user.id).map_err(internal)?.ok_or_else(not_found)
+}
+
+fn owner(app: &Shared, user: &User, site: i64) -> Result<(), (StatusCode, String)> {
+    if site_role(app, user, site)?.can_admin() { Ok(()) } else { Err(forbidden("Only the site's owners can do that.")) }
+}
+
+fn id_param(query: &str, k: &str) -> Result<i64, (StatusCode, String)> {
+    query_param(query, k).and_then(|v| v.parse().ok()).ok_or_else(|| bad(format!("{k} required")))
+}
+
+/// GET /sites
+pub fn list(app: &Shared, user: &User) -> ApiResult {
+    let sites: Vec<Value> = app
+        .store
+        .sites_for(user.id)
+        .map_err(internal)?
+        .into_iter()
+        .map(|(s, r)| json!({ "id": s.id, "name": s.name, "description": s.description, "role": r.as_str(), "libraries": app.store.site_drives(s.id).unwrap_or_default() }))
+        .collect();
+    Ok(json!({ "sites": sites }))
+}
+
+/// GET /site?id= — the site with its members, the libraries the caller can
+/// open, and its lists.
+pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let id = id_param(query, "id")?;
+    let role = site_role(app, user, id)?;
+    let site = app.store.site(id).map_err(internal)?.ok_or_else(not_found)?;
+    let mut libraries = Vec::new();
+    for d in app.store.site_drives(id).map_err(internal)? {
+        if let (Some(r), Some(name)) = (app.store.role_in_drive(user.id, d).map_err(internal)?, app.store.drive_name(d).map_err(internal)?) {
+            libraries.push(json!({ "id": d, "name": name, "role": r.as_str() }));
+        }
+    }
+    Ok(json!({
+        "site": site,
+        "role": role.as_str(),
+        "members": app.store.site_members(id).map_err(internal)?,
+        "libraries": libraries,
+        "lists": app.store.site_lists(id).map_err(internal)?,
+    }))
+}
+
+/// POST /site { id?, name, description }
+pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: Option<i64>,
+        name: String,
+        #[serde(default)]
+        description: String,
+    }
+    let b: B = parse(body)?;
+    let id = match b.id {
+        Some(id) => {
+            owner(app, user, id)?;
+            app.store.update_site(id, &b.name, &b.description).map_err(|e| bad(e.to_string()))?;
+            id
+        }
+        None => app.store.create_site(user.id, &b.name, &b.description).map_err(|e| bad(e.to_string()))?,
+    };
+    Ok(json!({ "id": id }))
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: i64,
+}
+
+/// POST /site/delete { id } — the libraries stay.
+pub fn delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    owner(app, user, b.id)?;
+    app.store.delete_site(b.id).map_err(internal)?;
+    app.store.audit(&user.email, "site.delete", &b.id.to_string());
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /site/member { site, email, role } — add or change a member.
+pub fn set_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        email: String,
+        role: String,
+    }
+    let b: B = parse(body)?;
+    owner(app, user, b.site)?;
+    let target = match app.store.resolve_address(b.email.trim()).map_err(internal)? {
+        Some((id, _)) => app.store.user(id).map_err(internal)?.filter(|u| u.kind == "user" && u.enabled),
+        None => None,
+    }
+    .ok_or_else(|| bad("No account with that address."))?;
+    let role = match b.role.as_str() {
+        "owner" => Role::Owner,
+        "editor" => Role::Editor,
+        "viewer" => Role::Viewer,
+        _ => return Err(bad("unknown role")),
+    };
+    if target.id == user.id && role != Role::Owner {
+        // Lowering one's own role could leave the site without an owner.
+        let owners = app.store.site_members(b.site).map_err(internal)?.iter().filter(|m| m.role == "owner").count();
+        if owners < 2 {
+            return Err(bad("A site needs at least one owner."));
+        }
+    }
+    app.store.set_site_member(b.site, target.id, role).map_err(internal)?;
+    let name = app.store.site(b.site).map_err(internal)?.map(|s| s.name).unwrap_or_default();
+    let _ = app.store.add_activity(target.id, (user.id, &user.name), "site_member", &name, "", &format!("/sharepoint/site/{}", b.site));
+    app.store.audit(&user.email, "share.site", &format!("{} {} {}", name, target.email, role.as_str()));
+    Ok(json!({ "members": app.store.site_members(b.site).map_err(internal)? }))
+}
+
+/// POST /site/member/delete { site, user }
+pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        user: i64,
+    }
+    let b: B = parse(body)?;
+    owner(app, user, b.site)?;
+    app.store.remove_site_member(b.site, b.user).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "members": app.store.site_members(b.site).map_err(internal)? }))
+}
+
+/// POST /site/library { site, name?, drive? } — make a new library in the
+/// site, or add an existing one the caller owns.
+pub fn add_library(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        #[serde(default)]
+        name: String,
+        drive: Option<i64>,
+    }
+    let b: B = parse(body)?;
+    owner(app, user, b.site)?;
+    let drive = match b.drive {
+        Some(d) => {
+            if app.store.drive_kind(d).map_err(internal)?.as_deref() != Some("library") || app.store.role_in_drive(user.id, d).map_err(internal)? != Some(Role::Owner) {
+                return Err(forbidden("You can only add libraries you own."));
+            }
+            d
+        }
+        None => {
+            let name = b.name.trim();
+            if name.is_empty() {
+                return Err(bad("A library needs a name."));
+            }
+            app.store.create_library(user.id, name).map_err(internal)?
+        }
+    };
+    app.store.add_site_drive(b.site, drive).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "drive": drive }))
+}
+
+/// POST /site/library/remove { site, drive } — the library itself stays.
+pub fn remove_library(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        drive: i64,
+    }
+    let b: B = parse(body)?;
+    owner(app, user, b.site)?;
+    app.store.remove_site_drive(b.site, b.drive).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /site/list { site, id?, name, columns } — owners create and change lists.
+pub fn save_list(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        id: Option<i64>,
+        name: String,
+        #[serde(default)]
+        columns: Vec<ListColumn>,
+    }
+    let b: B = parse(body)?;
+    owner(app, user, b.site)?;
+    if let Some(id) = b.id
+        && app.store.site_list(id).map_err(internal)?.is_none_or(|l| l.site_id != b.site)
+    {
+        return Err(not_found());
+    }
+    let id = app.store.save_site_list(b.site, b.id, &b.name, b.columns).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id, "list": app.store.site_list(id).map_err(internal)? }))
+}
+
+/// The list and the caller's role in its site.
+fn list_role(app: &Shared, user: &User, id: i64) -> Result<(crate::sites::List, Role), (StatusCode, String)> {
+    let list = app.store.site_list(id).map_err(internal)?.ok_or_else(not_found)?;
+    let role = site_role(app, user, list.site_id)?;
+    Ok((list, role))
+}
+
+/// POST /site/list/delete { id }
+pub fn delete_list(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let (list, role) = list_role(app, user, b.id)?;
+    if !role.can_admin() {
+        return Err(forbidden("Only the site's owners can delete lists."));
+    }
+    app.store.delete_site_list(list.id).map_err(internal)?;
+    app.store.audit(&user.email, "site.list.delete", &list.name);
+    Ok(json!({ "ok": true }))
+}
+
+/// GET /site/list?id= — the list with its items.
+pub fn get_list(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let (list, role) = list_role(app, user, id_param(query, "id")?)?;
+    let items = app.store.list_items(list.id).map_err(internal)?;
+    Ok(json!({ "list": list, "items": items, "role": role.as_str() }))
+}
+
+/// POST /site/list/item { list, id?, title, values } — editors add and change items.
+pub fn save_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        list: i64,
+        id: Option<i64>,
+        title: String,
+        #[serde(default)]
+        values: BTreeMap<String, Value>,
+    }
+    let b: B = parse(body)?;
+    let (list, role) = list_role(app, user, b.list)?;
+    if !role.can_write() {
+        return Err(forbidden("You can only view this list."));
+    }
+    if let Some(id) = b.id
+        && app.store.list_item_list(id).map_err(internal)? != Some(list.id)
+    {
+        return Err(not_found());
+    }
+    let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    let id = app.store.save_list_item(&list, b.id, &b.title, b.values, &by).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /site/list/item/delete { id }
+pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let list = app.store.list_item_list(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (_, role) = list_role(app, user, list)?;
+    if !role.can_write() {
+        return Err(forbidden("You can only view this list."));
+    }
+    app.store.delete_list_item(b.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}

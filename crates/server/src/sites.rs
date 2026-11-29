@@ -1,0 +1,447 @@
+//! Sites: a home for a team with several document libraries and simple
+//! lists (SharePoint style).
+//!
+//! A site has members with the same roles as libraries (owner, editor,
+//! viewer). Its libraries are ordinary libraries; the site's members are
+//! kept as members of each of them (a library can have extra members of its
+//! own). Lists are tables with typed columns whose rows (items) the site's
+//! editors keep.
+
+use std::collections::BTreeMap;
+
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::cloud::Role;
+use crate::db::{params, OptionalExtension};
+use crate::store::{now, Store};
+
+/// Lists per site, columns per list and items per list.
+pub const MAX_LISTS: i64 = 100;
+pub const MAX_COLUMNS: usize = 30;
+pub const MAX_ITEMS: i64 = 5000;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Site {
+    pub id: i64,
+    pub name: String,
+    pub description: String,
+    pub created: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteMember {
+    pub user_id: i64,
+    pub email: String,
+    pub name: String,
+    pub role: String,
+}
+
+/// A column of a list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ListColumn {
+    /// Stable within the list; values are stored under it.
+    pub id: String,
+    pub name: String,
+    /// `text`, `note`, `number`, `date`, `choice`, `person` or `yesno`.
+    pub kind: String,
+    /// Choices of a `choice` column.
+    pub choices: Vec<String>,
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct List {
+    pub id: i64,
+    pub site_id: i64,
+    pub name: String,
+    pub columns: Vec<ListColumn>,
+    pub items: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListItem {
+    pub id: i64,
+    pub title: String,
+    pub values: BTreeMap<String, Value>,
+    pub created: i64,
+    pub created_by: String,
+    pub updated: i64,
+    pub updated_by: String,
+}
+
+const KINDS: &[&str] = &["text", "note", "number", "date", "choice", "person", "yesno"];
+
+/// Check and tidy a list's columns: known kinds, names, ids (made from the
+/// position when missing), choices for choice columns.
+pub fn clean_columns(cols: Vec<ListColumn>) -> Result<Vec<ListColumn>> {
+    if cols.len() > MAX_COLUMNS {
+        bail!("A list has at most {MAX_COLUMNS} columns.");
+    }
+    let mut out: Vec<ListColumn> = Vec::new();
+    for (i, mut c) in cols.into_iter().enumerate() {
+        c.name = c.name.trim().chars().take(60).collect();
+        if c.name.is_empty() {
+            bail!("Every column needs a name.");
+        }
+        if !KINDS.contains(&c.kind.as_str()) {
+            bail!("Unknown column type “{}”.", c.kind);
+        }
+        c.id = c.id.chars().filter(|ch| ch.is_ascii_alphanumeric()).take(16).collect();
+        if c.id.is_empty() || out.iter().any(|o| o.id == c.id) {
+            let mut n = i + 1;
+            while out.iter().any(|o| o.id == format!("c{n}")) {
+                n += 1;
+            }
+            c.id = format!("c{n}");
+        }
+        if c.kind == "choice" {
+            c.choices = c.choices.iter().map(|x| x.trim().chars().take(60).collect::<String>()).filter(|x| !x.is_empty()).take(50).collect();
+            c.choices.dedup();
+            if c.choices.is_empty() {
+                bail!("The choice column “{}” needs choices.", c.name);
+            }
+        } else {
+            c.choices.clear();
+        }
+        out.push(c);
+    }
+    Ok(out)
+}
+
+/// Check an item's values against the columns; unknown columns are dropped,
+/// empty values removed.
+pub fn clean_values(cols: &[ListColumn], values: BTreeMap<String, Value>) -> Result<BTreeMap<String, Value>> {
+    let mut out = BTreeMap::new();
+    for c in cols {
+        let v = values.get(&c.id).cloned().unwrap_or(Value::Null);
+        let empty = v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty());
+        if empty {
+            if c.required {
+                bail!("“{}” is required.", c.name);
+            }
+            continue;
+        }
+        let v = match c.kind.as_str() {
+            "text" | "person" => Value::String(v.as_str().map(|s| s.trim().chars().take(255).collect()).unwrap_or_else(|| v.to_string())),
+            "note" => Value::String(v.as_str().map(|s| s.chars().take(10_000).collect()).unwrap_or_default()),
+            "number" => {
+                let n = v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().replace(',', ".").parse().ok()));
+                match n {
+                    Some(n) if n.is_finite() => serde_json::json!(n),
+                    _ => bail!("“{}” must be a number.", c.name),
+                }
+            }
+            "date" => {
+                let s = v.as_str().unwrap_or_default().trim();
+                if chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_err() {
+                    bail!("“{}” must be a date.", c.name);
+                }
+                Value::String(s.to_string())
+            }
+            "choice" => {
+                let s = v.as_str().unwrap_or_default().trim();
+                if !c.choices.iter().any(|x| x == s) {
+                    bail!("“{s}” is not a choice of “{}”.", c.name);
+                }
+                Value::String(s.to_string())
+            }
+            "yesno" => Value::Bool(v.as_bool().unwrap_or_else(|| matches!(v.as_str(), Some("true" | "1" | "yes" | "ja")))),
+            _ => continue,
+        };
+        out.insert(c.id.clone(), v);
+    }
+    Ok(out)
+}
+
+fn list_row(r: &crate::db::Row) -> Result<List> {
+    let cols: String = r.get(3)?;
+    Ok(List { id: r.get(0)?, site_id: r.get(1)?, name: r.get(2)?, columns: serde_json::from_str(&cols).unwrap_or_default(), items: r.get(4)? })
+}
+
+const LIST_COLS: &str = "l.id, l.site_id, l.name, l.columns, (SELECT COUNT(*) FROM site_list_items i WHERE i.list_id = l.id)";
+
+impl Store {
+    // ---------------------------------------------------------------- sites
+
+    pub fn create_site(&self, owner: i64, name: &str, description: &str) -> Result<i64> {
+        let name: String = name.trim().chars().take(80).collect();
+        if name.is_empty() {
+            bail!("A site needs a name.");
+        }
+        let description: String = description.trim().chars().take(2000).collect();
+        let db = self.db();
+        let id: i64 = db.query_row(
+            "INSERT INTO sites (name, description, created_by, created) VALUES (?1, ?2, ?3, ?4) RETURNING id",
+            params![&name, &description, owner, now()],
+            |r| r.get(0),
+        )?;
+        db.execute("INSERT INTO site_members (site_id, user_id, role) VALUES (?1, ?2, 'owner')", params![id, owner])?;
+        Ok(id)
+    }
+
+    pub fn update_site(&self, id: i64, name: &str, description: &str) -> Result<()> {
+        let name: String = name.trim().chars().take(80).collect();
+        if name.is_empty() {
+            bail!("A site needs a name.");
+        }
+        let description: String = description.trim().chars().take(2000).collect();
+        self.db().execute("UPDATE sites SET name = ?2, description = ?3 WHERE id = ?1", params![id, &name, &description])?;
+        Ok(())
+    }
+
+    /// Remove a site and its lists; its libraries stay (with their members).
+    pub fn delete_site(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM sites WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn site(&self, id: i64) -> Result<Option<Site>> {
+        let found = self
+            .db()
+            .query_row("SELECT id, name, description, created FROM sites WHERE id = ?1", [id], |r| Ok(Site { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, created: r.get(3)? }))
+            .optional()?;
+        Ok(found)
+    }
+
+    /// The sites someone is a member of, with their role.
+    pub fn sites_for(&self, user_id: i64) -> Result<Vec<(Site, Role)>> {
+        let db = self.db();
+        let st = db.prepare("SELECT s.id, s.name, s.description, s.created, m.role FROM sites s JOIN site_members m ON m.site_id = s.id WHERE m.user_id = ?1 ORDER BY LOWER(s.name)")?;
+        st.query_map([user_id], |r| Ok((Site { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, created: r.get(3)? }, Role::parse(&r.get::<_, String>(4)?))))
+    }
+
+    pub fn site_role(&self, site_id: i64, user_id: i64) -> Result<Option<Role>> {
+        let role: Option<String> = self.db().query_row("SELECT role FROM site_members WHERE site_id = ?1 AND user_id = ?2", params![site_id, user_id], |r| r.get(0)).optional()?;
+        Ok(role.map(|r| Role::parse(&r)))
+    }
+
+    pub fn site_members(&self, site_id: i64) -> Result<Vec<SiteMember>> {
+        let db = self.db();
+        let st = db.prepare(
+            "SELECT u.id, u.email, u.name, m.role FROM site_members m JOIN users u ON u.id = m.user_id WHERE m.site_id = ?1 \
+             ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, LOWER(u.email)",
+        )?;
+        st.query_map([site_id], |r| Ok(SiteMember { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, role: r.get(3)? }))
+    }
+
+    /// Add or change a member; the role carries over to the site's libraries.
+    pub fn set_site_member(&self, site_id: i64, user_id: i64, role: Role) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO site_members (site_id, user_id, role) VALUES (?1, ?2, ?3) ON CONFLICT (site_id, user_id) DO UPDATE SET role = excluded.role",
+            params![site_id, user_id, role.as_str()],
+        )?;
+        for d in self.site_drives(site_id)? {
+            self.set_drive_member(d, user_id, role)?;
+        }
+        Ok(())
+    }
+
+    /// Remove a member from the site and its libraries. The last owner stays.
+    pub fn remove_site_member(&self, site_id: i64, user_id: i64) -> Result<()> {
+        let owners: i64 = self.db().query_row("SELECT COUNT(*) FROM site_members WHERE site_id = ?1 AND role = 'owner' AND user_id <> ?2", params![site_id, user_id], |r| r.get(0))?;
+        if owners == 0 {
+            bail!("A site needs at least one owner.");
+        }
+        self.db().execute("DELETE FROM site_members WHERE site_id = ?1 AND user_id = ?2", params![site_id, user_id])?;
+        for d in self.site_drives(site_id)? {
+            self.remove_drive_member(d, user_id)?;
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ libraries
+
+    pub fn site_drives(&self, site_id: i64) -> Result<Vec<i64>> {
+        let db = self.db();
+        let st = db.prepare("SELECT drive_id FROM site_drives WHERE site_id = ?1 ORDER BY pos, drive_id")?;
+        st.query_map([site_id], |r| r.get(0))
+    }
+
+    /// The site a library belongs to, if any.
+    pub fn drive_site(&self, drive_id: i64) -> Result<Option<i64>> {
+        let found = self.db().query_row("SELECT site_id FROM site_drives WHERE drive_id = ?1", [drive_id], |r| r.get(0)).optional()?;
+        Ok(found)
+    }
+
+    /// Put a library into a site; the site's members become its members.
+    pub fn add_site_drive(&self, site_id: i64, drive_id: i64) -> Result<()> {
+        if self.drive_site(drive_id)?.is_some_and(|s| s != site_id) {
+            bail!("This library already belongs to another site.");
+        }
+        let pos: i64 = self.db().query_row("SELECT COALESCE(MAX(pos), 0) + 1 FROM site_drives WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+        self.db().execute("INSERT INTO site_drives (site_id, drive_id, pos) VALUES (?1, ?2, ?3) ON CONFLICT (drive_id) DO NOTHING", params![site_id, drive_id, pos])?;
+        for m in self.site_members(site_id)? {
+            // A library owner stays owner.
+            if self.role_in_drive(m.user_id, drive_id)? != Some(Role::Owner) {
+                self.set_drive_member(drive_id, m.user_id, Role::parse(&m.role))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Take a library out of a site (its members stay).
+    pub fn remove_site_drive(&self, site_id: i64, drive_id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_drives WHERE site_id = ?1 AND drive_id = ?2", params![site_id, drive_id])?;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- lists
+
+    pub fn site_lists(&self, site_id: i64) -> Result<Vec<List>> {
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT {LIST_COLS} FROM site_lists l WHERE l.site_id = ?1 ORDER BY LOWER(l.name)"))?;
+        st.query_map([site_id], list_row)
+    }
+
+    pub fn site_list(&self, id: i64) -> Result<Option<List>> {
+        let found = self.db().query_row(&format!("SELECT {LIST_COLS} FROM site_lists l WHERE l.id = ?1"), [id], list_row).optional()?;
+        Ok(found)
+    }
+
+    /// Create or change a list. Values of removed columns stay stored but
+    /// aren't shown.
+    pub fn save_site_list(&self, site_id: i64, id: Option<i64>, name: &str, columns: Vec<ListColumn>) -> Result<i64> {
+        let name: String = name.trim().chars().take(80).collect();
+        if name.is_empty() {
+            bail!("A list needs a name.");
+        }
+        let columns = serde_json::to_string(&clean_columns(columns)?)?;
+        let db = self.db();
+        match id {
+            Some(id) => {
+                db.execute("UPDATE site_lists SET name = ?2, columns = ?3 WHERE id = ?1", params![id, &name, &columns])?;
+                Ok(id)
+            }
+            None => {
+                let n: i64 = db.query_row("SELECT COUNT(*) FROM site_lists WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+                if n >= MAX_LISTS {
+                    bail!("This site has too many lists.");
+                }
+                db.query_row("INSERT INTO site_lists (site_id, name, columns, created) VALUES (?1, ?2, ?3, ?4) RETURNING id", params![site_id, &name, &columns, now()], |r| r.get(0))
+            }
+        }
+    }
+
+    pub fn delete_site_list(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_lists WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn list_items(&self, list_id: i64) -> Result<Vec<ListItem>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, title, data, created, created_by, updated, updated_by FROM site_list_items WHERE list_id = ?1 ORDER BY id")?;
+        st.query_map([list_id], |r| {
+            let data: String = r.get(2)?;
+            Ok(ListItem { id: r.get(0)?, title: r.get(1)?, values: serde_json::from_str(&data).unwrap_or_default(), created: r.get(3)?, created_by: r.get(4)?, updated: r.get(5)?, updated_by: r.get(6)? })
+        })
+    }
+
+    /// The list an item belongs to.
+    pub fn list_item_list(&self, item_id: i64) -> Result<Option<i64>> {
+        let found = self.db().query_row("SELECT list_id FROM site_list_items WHERE id = ?1", [item_id], |r| r.get(0)).optional()?;
+        Ok(found)
+    }
+
+    /// Add (`id` None) or change an item; values are checked against the
+    /// list's columns.
+    pub fn save_list_item(&self, list: &List, id: Option<i64>, title: &str, values: BTreeMap<String, Value>, by: &str) -> Result<i64> {
+        let title: String = title.trim().chars().take(255).collect();
+        if title.is_empty() {
+            bail!("An item needs a title.");
+        }
+        let values = serde_json::to_string(&clean_values(&list.columns, values)?)?;
+        let db = self.db();
+        match id {
+            Some(id) => {
+                db.execute(
+                    "UPDATE site_list_items SET title = ?3, data = ?4, updated = ?5, updated_by = ?6 WHERE id = ?1 AND list_id = ?2",
+                    params![id, list.id, &title, &values, now(), by],
+                )?;
+                Ok(id)
+            }
+            None => {
+                if list.items >= MAX_ITEMS {
+                    bail!("This list is full.");
+                }
+                db.query_row(
+                    "INSERT INTO site_list_items (list_id, title, data, created, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?4, ?5) RETURNING id",
+                    params![list.id, &title, &values, now(), by],
+                    |r| r.get(0),
+                )
+            }
+        }
+    }
+
+    pub fn delete_list_item(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_list_items WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn col(name: &str, kind: &str) -> ListColumn {
+        ListColumn { name: name.into(), kind: kind.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn columns_and_values_are_checked() {
+        let cols = clean_columns(vec![col("Status", "choice"), col("Menge", "number")]);
+        assert!(cols.is_err());
+        let mut status = col("Status", "choice");
+        status.choices = vec!["Offen".into(), " Erledigt ".into(), "".into()];
+        status.required = true;
+        let cols = clean_columns(vec![status, col("Menge", "number"), col("Fällig", "date"), col("Bezahlt", "yesno"), col("x", "html")]);
+        assert!(cols.is_err());
+        let mut status = col("Status", "choice");
+        status.choices = vec!["Offen".into(), " Erledigt ".into()];
+        status.required = true;
+        let cols = clean_columns(vec![status, col("Menge", "number"), col("Fällig", "date"), col("Bezahlt", "yesno")]).unwrap();
+        assert_eq!(cols.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["c1", "c2", "c3", "c4"]);
+        assert_eq!(cols[0].choices, ["Offen", "Erledigt"]);
+        let v = |x: Value| serde_json::from_value::<BTreeMap<String, Value>>(x).unwrap();
+        let ok = clean_values(&cols, v(json!({ "c1": "Erledigt", "c2": "3,5", "c3": "2027-01-31", "c4": true, "zz": "dropped" }))).unwrap();
+        assert_eq!(serde_json::to_value(&ok).unwrap(), json!({ "c1": "Erledigt", "c2": 3.5, "c3": "2027-01-31", "c4": true }));
+        assert!(clean_values(&cols, v(json!({ "c2": 1 }))).is_err());
+        assert!(clean_values(&cols, v(json!({ "c1": "Vielleicht" }))).is_err());
+        assert!(clean_values(&cols, v(json!({ "c1": "Offen", "c2": "viel" }))).is_err());
+        assert!(clean_values(&cols, v(json!({ "c1": "Offen", "c3": "31.01.2027" }))).is_err());
+    }
+
+    #[test]
+    fn site_members_carry_over_to_libraries() {
+        let (app, owner) = crate::app::App::test();
+        let s = &app.store;
+        let bob = s.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+        let site = s.create_site(owner.id, "Marketing", "Alles rund um Marketing").unwrap();
+        let lib = s.create_library(owner.id, "Kampagnen").unwrap();
+        s.add_site_drive(site, lib).unwrap();
+        s.set_site_member(site, bob.id, Role::Editor).unwrap();
+        assert_eq!(s.role_in_drive(bob.id, lib).unwrap(), Some(Role::Editor));
+        // A library added later gets the members too.
+        let lib2 = s.create_library(owner.id, "Logos").unwrap();
+        s.add_site_drive(site, lib2).unwrap();
+        assert_eq!(s.role_in_drive(bob.id, lib2).unwrap(), Some(Role::Editor));
+        assert_eq!(s.site_drives(site).unwrap(), vec![lib, lib2]);
+        // Not in two sites.
+        let other = s.create_site(owner.id, "Vertrieb", "").unwrap();
+        assert!(s.add_site_drive(other, lib).is_err());
+        s.remove_site_member(site, bob.id).unwrap();
+        assert_eq!(s.role_in_drive(bob.id, lib).unwrap(), None);
+        assert!(s.remove_site_member(site, owner.id).is_err());
+        // Deleting the site keeps its libraries.
+        s.delete_site(site).unwrap();
+        assert!(s.drive_site(lib).unwrap().is_none());
+        assert_eq!(s.role_in_drive(owner.id, lib).unwrap(), Some(Role::Owner));
+    }
+}
