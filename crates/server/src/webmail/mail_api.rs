@@ -603,9 +603,13 @@ fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, 
     };
     let roots = app.store.smime_root_certs();
     let crl = |url: &str| app.store.smime_crl(url);
-    let u = crate::smime::unwrap(&raw, &keys, &crate::smime::Trust { roots: &roots, crl: &crl, now: crate::store::now() });
-    // Missing lists are fetched right away, so the next look has them.
-    if !u.crls_wanted.is_empty() && app.store.want_smime_crls(&u.crls_wanted).is_ok() && let Ok(rt) = tokio::runtime::Handle::try_current() {
+    let ocsp = |url: &str| app.store.smime_ocsp(url);
+    let u = crate::smime::unwrap(&raw, &keys, &crate::smime::Trust { roots: &roots, crl: &crl, ocsp: &ocsp, now: crate::store::now() });
+    // Missing lists and answers are fetched right away, so the next look has
+    // them.
+    let w = &u.wanted;
+    let noted = (!w.crls.is_empty() && app.store.want_smime_crls(&w.crls).is_ok()) | (!w.ocsp.is_empty() && app.store.want_smime_ocsp(&w.ocsp).is_ok());
+    if noted && let Ok(rt) = tokio::runtime::Handle::try_current() {
         let app = app.clone();
         rt.spawn(async move { crate::smime::refresh_crls(&app.store).await });
     }

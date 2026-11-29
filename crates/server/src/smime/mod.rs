@@ -12,6 +12,7 @@ pub mod asn1;
 pub mod cert;
 pub mod cms;
 pub mod crl;
+pub mod ocsp;
 pub mod ec;
 pub mod key;
 pub mod pkcs12;
@@ -71,6 +72,8 @@ pub mod oids {
     pub const BASIC_CONSTRAINTS: &str = "2.5.29.19";
     pub const EXT_KEY_USAGE: &str = "2.5.29.37";
     pub const CRL_DISTRIBUTION_POINTS: &str = "2.5.29.31";
+    pub const AUTHORITY_INFO_ACCESS: &str = "1.3.6.1.5.5.7.1.1";
+    pub const AD_OCSP: &str = "1.3.6.1.5.5.7.48.1";
     pub const ECDH_SHA1_KDF: &str = "1.3.133.16.840.63.0.2";
     pub const ECDH_SHA256_KDF: &str = "1.3.132.1.11.1";
     pub const ECDH_SHA384_KDF: &str = "1.3.132.1.11.2";
@@ -516,7 +519,89 @@ impl Store {
     }
 }
 
-/// Fetch the revocation lists that are due. Runs one at a time.
+// ------------------------------------------------------------- OCSP answers
+
+/// A stored OCSP answer, for the Admin Center.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcspInfo {
+    pub responder: String,
+    pub subject: String,
+    /// `good`, `revoked`, `unknown` or empty before the first answer.
+    pub status: String,
+    pub this_update: i64,
+    pub next_update: i64,
+    pub fetched: i64,
+    pub error: String,
+}
+
+/// The largest OCSP response fetched.
+pub const MAX_OCSP_BYTES: usize = 64 * 1024;
+
+impl Store {
+    /// The stored response for a request address (DER).
+    pub fn smime_ocsp(&self, url: &str) -> Option<Vec<u8>> {
+        let db = self.db();
+        let (data, used): (String, i64) = db.query_row("SELECT data, used FROM smime_ocsp WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
+        if used < now() - 86_400 {
+            let _ = db.execute("UPDATE smime_ocsp SET used = ?2 WHERE url = ?1", params![url, now()]);
+        }
+        if data.is_empty() { None } else { STANDARD.decode(data).ok() }
+    }
+
+    /// Note request addresses whose answer is needed (fetched by
+    /// [`refresh_crls`]); `subject` names the certificate for the Admin Center.
+    pub fn want_smime_ocsp(&self, urls: &[(String, String)]) -> Result<()> {
+        let db = self.db();
+        for (url, subject) in urls.iter().take(8) {
+            if url.len() > 2000 {
+                continue;
+            }
+            db.execute(
+                "INSERT INTO smime_ocsp (url, subject, data, status, this_update, next_update, fetched, tried, error, used) VALUES (?1, ?2, '', '', 0, 0, 0, 0, '', ?3) ON CONFLICT (url) DO UPDATE SET used = excluded.used",
+                params![url, subject, now()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Request addresses due for a fetch, like revocation lists.
+    pub fn smime_ocsp_due(&self, at: i64) -> Result<Vec<String>> {
+        let db = self.db();
+        db.execute("DELETE FROM smime_ocsp WHERE used < ?1", [at - CRL_UNUSED])?;
+        let st = db.prepare("SELECT url FROM smime_ocsp WHERE tried < ?1 AND (fetched = 0 OR next_update < ?2 OR fetched < ?3) ORDER BY tried LIMIT 20")?;
+        st.query_map(params![at - CRL_RETRY, at + 3600, at - CRL_MAX_AGE], |r| r.get(0))
+    }
+
+    pub fn save_smime_ocsp(&self, url: &str, der: &[u8], status: &str, this_update: i64, next_update: Option<i64>) -> Result<()> {
+        self.db().execute(
+            "UPDATE smime_ocsp SET data = ?2, status = ?3, this_update = ?4, next_update = ?5, fetched = ?6, tried = ?6, error = '' WHERE url = ?1",
+            params![url, STANDARD.encode(der), status, this_update, next_update.unwrap_or(this_update + 86_400), now()],
+        )?;
+        Ok(())
+    }
+
+    /// A failed fetch keeps the previous answer.
+    pub fn smime_ocsp_failed(&self, url: &str, error: &str) -> Result<()> {
+        let error: String = error.chars().take(300).collect();
+        self.db().execute("UPDATE smime_ocsp SET tried = ?2, error = ?3 WHERE url = ?1", params![url, now(), error])?;
+        Ok(())
+    }
+
+    pub fn smime_ocsp_list(&self) -> Result<Vec<OcspInfo>> {
+        let db = self.db();
+        let st = db.prepare("SELECT url, subject, status, this_update, next_update, fetched, error FROM smime_ocsp ORDER BY LOWER(subject), url")?;
+        st.query_map(params![], |r| {
+            let url: String = r.get(0)?;
+            // The responder is the address without the encoded request.
+            let responder = url.rsplit_once('/').map_or(url.clone(), |(b, _)| format!("{b}/"));
+            Ok(OcspInfo { responder, subject: r.get(1)?, status: r.get(2)?, this_update: r.get(3)?, next_update: r.get(4)?, fetched: r.get(5)?, error: r.get(6)? })
+        })
+    }
+}
+
+/// Fetch the revocation lists and OCSP answers that are due. Runs one at a
+/// time.
 pub async fn refresh_crls(store: &Store) {
     static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -537,6 +622,22 @@ pub async fn refresh_crls(store: &Store) {
         };
         if let Err(e) = r {
             tracing::warn!("storing a revocation list failed: {e:#}");
+        }
+    }
+    for url in store.smime_ocsp_due(now()).unwrap_or_default() {
+        let got = crate::fetch::get_bytes(&url, MAX_OCSP_BYTES, "application/ocsp-response").await.and_then(|d| ocsp::Response::parse(&d).map(|r| (d, r)));
+        let r = match got {
+            Ok((der, resp)) => {
+                let (status, this_update, next_update) = resp.summary();
+                store.save_smime_ocsp(&url, &der, status, this_update, next_update)
+            }
+            Err(e) => {
+                tracing::info!(url, "OCSP answer not fetched: {e:#}");
+                store.smime_ocsp_failed(&url, &format!("{e:#}"))
+            }
+        };
+        if let Err(e) = r {
+            tracing::warn!("storing an OCSP answer failed: {e:#}");
         }
     }
     RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -723,49 +824,52 @@ pub struct Trust<'a> {
     pub roots: &'a [Cert],
     /// The stored revocation list (DER) for an address, if there is one.
     pub crl: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    /// The stored OCSP response (DER) for a request address, if there is one.
+    pub ocsp: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     pub now: i64,
 }
 
-fn no_crl(_: &str) -> Option<Vec<u8>> {
+fn nothing(_: &str) -> Option<Vec<u8>> {
     None
 }
 
 impl<'a> Trust<'a> {
-    /// Roots only, without revocation lists.
+    /// Roots only, without revocation lists or OCSP.
     pub fn roots(roots: &'a [Cert]) -> Self {
-        Self { roots, crl: &no_crl, now: now() }
+        Self { roots, crl: &nothing, ocsp: &nothing, now: now() }
     }
 }
 
+/// Addresses whose answer is missing or out of date.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    /// Revocation lists.
+    pub crls: Vec<String>,
+    /// OCSP requests (GET addresses) with the certificate's subject.
+    pub ocsp: Vec<(String, String)>,
+}
+
 /// Check each certificate of a trusted path (see [`cert::chain_path`])
-/// against its issuer's revocation list. Addresses whose list is missing or
-/// out of date go to `wanted`.
-pub fn check_revocation(path: &[Cert], trust: &Trust, wanted: &mut Vec<String>) -> (Revocation, Option<i64>) {
+/// against its issuer's revocation list, or, when it names none, with its
+/// OCSP responder. Addresses whose answer is missing or out of date go to
+/// `wanted`.
+pub fn check_revocation(path: &[Cert], trust: &Trust, wanted: &mut Wanted) -> (Revocation, Option<i64>) {
     let mut result = Revocation::NoList;
     for pair in path.windows(2) {
         let (c, issuer) = (&pair[0], &pair[1]);
-        if c.crl_urls.is_empty() {
+        let state = if !c.crl_urls.is_empty() {
+            match crl_state(c, issuer, trust, &mut wanted.crls) {
+                Err(at) => return (Revocation::Revoked, Some(at)),
+                Ok(s) => s,
+            }
+        } else if !c.ocsp_urls.is_empty() {
+            match ocsp_state(c, issuer, trust, &mut wanted.ocsp) {
+                Err(at) => return (Revocation::Revoked, Some(at)),
+                Ok(s) => s,
+            }
+        } else {
             continue;
-        }
-        let mut state = Revocation::Pending;
-        for url in &c.crl_urls {
-            let Some(list) = (trust.crl)(url).and_then(|d| crl::Crl::parse(&d).ok()) else {
-                wanted.push(url.clone());
-                continue;
-            };
-            if list.issuer_raw != c.issuer_raw || !list.signed_by(issuer) {
-                continue;
-            }
-            if !list.current_at(trust.now) {
-                wanted.push(url.clone());
-                continue;
-            }
-            if let Some(at) = list.revoked_at(&c.serial) {
-                return (Revocation::Revoked, Some(at));
-            }
-            state = Revocation::Good;
-            break;
-        }
+        };
         result = match (result, state) {
             (Revocation::Pending, _) | (_, Revocation::Pending) => Revocation::Pending,
             _ => Revocation::Good,
@@ -774,14 +878,61 @@ pub fn check_revocation(path: &[Cert], trust: &Trust, wanted: &mut Vec<String>) 
     (result, None)
 }
 
+/// Good or pending by the issuer's revocation list; `Err` with the date when
+/// the certificate is revoked.
+fn crl_state(c: &Cert, issuer: &Cert, trust: &Trust, wanted: &mut Vec<String>) -> Result<Revocation, i64> {
+    for url in &c.crl_urls {
+        let Some(list) = (trust.crl)(url).and_then(|d| crl::Crl::parse(&d).ok()) else {
+            wanted.push(url.clone());
+            continue;
+        };
+        if list.issuer_raw != c.issuer_raw || !list.signed_by(issuer) {
+            continue;
+        }
+        if !list.current_at(trust.now) {
+            wanted.push(url.clone());
+            continue;
+        }
+        if let Some(at) = list.revoked_at(&c.serial) {
+            return Err(at);
+        }
+        return Ok(Revocation::Good);
+    }
+    Ok(Revocation::Pending)
+}
+
+/// The same by the certificate's OCSP responders.
+fn ocsp_state(c: &Cert, issuer: &Cert, trust: &Trust, wanted: &mut Vec<(String, String)>) -> Result<Revocation, i64> {
+    let Some(req) = ocsp::request(c, issuer) else { return Ok(Revocation::Pending) };
+    for base in &c.ocsp_urls {
+        let url = ocsp::request_url(base, &req);
+        let Some(data) = (trust.ocsp)(&url) else {
+            wanted.push((url, c.subject.clone()));
+            continue;
+        };
+        // An answer the issuer doesn't stand behind decides nothing.
+        let Some(a) = ocsp::Response::parse(&data).ok().and_then(|r| r.answer(c, issuer, trust.now)) else { continue };
+        if !a.current_at(trust.now) {
+            wanted.push((url, c.subject.clone()));
+            continue;
+        }
+        match a.status {
+            ocsp::CertStatus::Revoked(at) => return Err(at),
+            ocsp::CertStatus::Good => return Ok(Revocation::Good),
+            ocsp::CertStatus::Unknown => {}
+        }
+    }
+    Ok(Revocation::Pending)
+}
+
 pub struct Unwrapped {
     /// The message with S/MIME layers removed (headers kept).
     pub raw: Vec<u8>,
     pub status: Status,
     /// A certificate worth remembering (valid signature, matching From).
     pub signer_cert: Option<Cert>,
-    /// Revocation lists to fetch (missing or out of date).
-    pub crls_wanted: Vec<String>,
+    /// Revocation lists and OCSP answers to fetch (missing or out of date).
+    pub wanted: Wanted,
 }
 
 /// Remove signing and encryption layers so the message can be shown.
@@ -791,7 +942,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
     let mut cur = raw.to_vec();
     let mut status = Status { roots_checked: !trust.roots.is_empty(), ..Default::default() };
     let mut signer_cert = None;
-    let mut crls_wanted = Vec::new();
+    let mut wanted = Wanted::default();
     let mut key_cache: Option<Vec<(Cert, PrivateKey)>> = None;
     for _ in 0..4 {
         let (head, body) = split(&cur);
@@ -802,7 +953,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
                 let b = param(&ct, "boundary").ok_or_else(|| anyhow!("no boundary"))?;
                 let (content, p7) = signed_parts(body, &b)?;
                 let v = cms::verify(&p7, Some(content))?;
-                record(&mut status, &mut signer_cert, &mut crls_wanted, &v, from.as_deref(), trust);
+                record(&mut status, &mut signer_cert, &mut wanted, &v, from.as_deref(), trust);
                 let (outer, _) = entity_of(&cur);
                 let mut next = outer;
                 next.extend_from_slice(content);
@@ -815,7 +966,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
                 let inner = match cms::content_type(&p7).as_deref() {
                     Some(oids::SIGNED_DATA) => {
                         let v = cms::verify(&p7, None)?;
-                        record(&mut status, &mut signer_cert, &mut crls_wanted, &v, from.as_deref(), trust);
+                        record(&mut status, &mut signer_cert, &mut wanted, &v, from.as_deref(), trust);
                         v.content
                     }
                     Some(oids::ENVELOPED_DATA | oids::AUTH_ENVELOPED_DATA) => {
@@ -845,12 +996,14 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
             }
         }
     }
-    crls_wanted.sort();
-    crls_wanted.dedup();
-    Unwrapped { raw: cur, status, signer_cert, crls_wanted }
+    wanted.crls.sort();
+    wanted.crls.dedup();
+    wanted.ocsp.sort();
+    wanted.ocsp.dedup();
+    Unwrapped { raw: cur, status, signer_cert, wanted }
 }
 
-fn record(status: &mut Status, keep: &mut Option<Cert>, wanted: &mut Vec<String>, v: &cms::Verified, from: Option<&str>, trust: &Trust) {
+fn record(status: &mut Status, keep: &mut Option<Cert>, wanted: &mut Wanted, v: &cms::Verified, from: Option<&str>, trust: &Trust) {
     status.signed = true;
     status.valid = v.valid;
     if v.problem.is_some() {
@@ -1054,9 +1207,9 @@ mod tests {
         const URL: &str = "http://crl.example.com/int.crl";
         let run = |list: Option<Vec<u8>>, now: i64| {
             let lookup = move |u: &str| if u == URL { list.clone() } else { None };
-            let u = unwrap(&msg, &Vec::new, &Trust { roots: &roots, crl: &lookup, now });
+            let u = unwrap(&msg, &Vec::new, &Trust { roots: &roots, crl: &lookup, ocsp: &nothing, now });
             let s = u.status.signer.unwrap();
-            (s.trusted, s.revocation, s.revoked_at, u.crls_wanted)
+            (s.trusted, s.revocation, s.revoked_at, u.wanted.crls)
         };
         let now = now();
         // No list yet: still trusted, the list is asked for.
@@ -1075,10 +1228,58 @@ mod tests {
         // Without trusted roots there is nothing to check.
         let u = unwrap(&msg, &Vec::new, &Trust::roots(&[]));
         assert_eq!(u.status.signer.unwrap().revocation, Revocation::Unchecked);
-        assert!(u.crls_wanted.is_empty());
+        assert_eq!(u.wanted, Wanted::default());
         // Certificates without a list address.
         let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &Trust::roots(&roots));
         assert_eq!(u.status.signer.unwrap().revocation, Revocation::NoList);
+    }
+
+    #[test]
+    fn ocsp_answers_are_checked() {
+        let msg = testdata::OCSP_SIGNED.replace('\n', "\r\n").into_bytes();
+        let roots = [Cert::parse(&testdata::root_der()).unwrap()];
+        let url = ocsp::request_url("http://ocsp.example.com/", &testdata::ocsp_request());
+        let run = |answer: Option<Vec<u8>>, now: i64| {
+            let u0 = url.clone();
+            let lookup = move |u: &str| if u == u0 { answer.clone() } else { None };
+            let u = unwrap(&msg, &Vec::new, &Trust { roots: &roots, crl: &nothing, ocsp: &lookup, now });
+            let s = u.status.signer.unwrap();
+            (s.trusted, s.revocation, s.revoked_at, u.wanted)
+        };
+        let now = now();
+        let asked = Wanted { crls: vec![], ocsp: vec![(url.clone(), "Ocsp Tester".into())] };
+        // No answer yet: still trusted, the answer is asked for.
+        assert_eq!(run(None, now), (true, Revocation::Pending, None, asked.clone()));
+        assert_eq!(run(Some(testdata::ocsp_good()), now), (true, Revocation::Good, None, Wanted::default()));
+        assert_eq!(run(Some(testdata::ocsp_revoked()), now), (false, Revocation::Revoked, Some(1_773_993_600), Wanted::default()));
+        // Out of date: asked for again, decides nothing.
+        let later = now + 11 * 365 * 86_400;
+        let r = run(Some(testdata::ocsp_revoked()), later);
+        assert_eq!((r.1, r.3), (Revocation::Pending, asked));
+        // An answer the issuer doesn't stand behind is ignored.
+        let r = run(Some(testdata::ocsp_wrong_signer()), now);
+        assert_eq!((r.0, r.1), (true, Revocation::Pending));
+    }
+
+    #[test]
+    fn ocsp_answers_are_stored() {
+        let (s, _) = crate::store::test_store();
+        let url = "http://ocsp.example.com/MEMw".to_string();
+        assert_eq!(s.smime_ocsp(&url), None);
+        s.want_smime_ocsp(&[(url.clone(), "Ocsp Tester".into())]).unwrap();
+        let t = now();
+        assert_eq!(s.smime_ocsp_due(t).unwrap(), vec![url.clone()]);
+        s.smime_ocsp_failed(&url, "connect timeout").unwrap();
+        assert!(s.smime_ocsp_due(t).unwrap().is_empty());
+        let der = testdata::ocsp_revoked();
+        let (status, this, next) = ocsp::Response::parse(&der).unwrap().summary();
+        s.save_smime_ocsp(&url, &der, status, this, next).unwrap();
+        assert_eq!(s.smime_ocsp(&url), Some(der));
+        let info = &s.smime_ocsp_list().unwrap()[0];
+        assert_eq!((info.responder.as_str(), info.subject.as_str(), info.status.as_str(), info.error.as_str()), ("http://ocsp.example.com/", "Ocsp Tester", "revoked", ""));
+        assert_eq!(s.smime_ocsp_due(t + CRL_MAX_AGE + 1).unwrap().len(), 1);
+        assert!(s.smime_ocsp_due(t + CRL_UNUSED + 1).unwrap().is_empty());
+        assert!(s.smime_ocsp_list().unwrap().is_empty());
     }
 
     #[test]
