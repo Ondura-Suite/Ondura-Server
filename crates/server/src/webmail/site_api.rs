@@ -838,7 +838,11 @@ pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             let lists: Vec<i64> = app.store.site_lists(b.site).map_err(internal)?.iter().map(|l| l.id).collect();
             let drives = app.store.site_drives(b.site).map_err(internal)?;
             let notebooks: Vec<i64> = app.store.site_notebook_ids(b.site).map_err(internal)?;
-            Some(l.cleaned(&lists, &drives, &notebooks).map_err(|e| bad(e.to_string()))?)
+            let l = l.cleaned(&lists, &drives, &notebooks).map_err(|e| bad(e.to_string()))?;
+            for p in l.sections.iter().flat_map(|s| s.columns.iter().flatten()).filter(|p| p.kind == "document") {
+                embeddable(app, user, p.drive, p.item)?;
+            }
+            Some(l)
         }
         None => None,
     };
@@ -855,4 +859,54 @@ pub fn delete_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     app.store.delete_site_page(page.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
+}
+
+/// A library item a document web part may show: a collaborative document or
+/// a PDF in `drive` that the caller can see.
+fn embeddable(app: &Shared, user: &User, drive: i64, item: i64) -> Result<crate::cloud::Item, (StatusCode, String)> {
+    let it = app.store.drive_item(item).map_err(internal)?.filter(|it| it.drive_id == drive).ok_or_else(|| bad("This file isn't in the chosen library."))?;
+    let pdf = it.kind == "file" && (it.content_type.eq_ignore_ascii_case("application/pdf") || it.name.to_ascii_lowercase().ends_with(".pdf"));
+    if !(it.kind == "doc" || pdf) {
+        return Err(bad("Only documents and PDFs can be shown on a page."));
+    }
+    if !super::drive_api::visible(app, user, &it) || app.store.is_trashed(it.id).map_err(internal)? {
+        return Err(not_found());
+    }
+    Ok(it)
+}
+
+/// GET /site/documents?site= — documents and PDFs in the site's libraries,
+/// for the document web part.
+pub fn documents(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let site = query_param(query, "site").and_then(|v| v.parse().ok()).ok_or_else(|| bad("site missing"))?;
+    site_role(app, user, site)?;
+    let mut out = Vec::new();
+    for d in app.store.site_drives(site).map_err(internal)? {
+        for (it, path) in app.store.embeddable_items(d).map_err(internal)?.into_iter().take(500) {
+            if super::drive_api::visible(app, user, &it) {
+                let mut v = super::drive_api::item_json(&it);
+                v["path"] = json!(path);
+                out.push(v);
+            }
+        }
+    }
+    Ok(json!({ "items": out }))
+}
+
+/// GET /site/document?site=&item= — one embedded item; a collaborative
+/// document comes with its text.
+pub fn document(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let num = |k: &str| query_param(query, k).and_then(|v| v.parse::<i64>().ok()).ok_or_else(|| bad("missing parameter"));
+    let (site, item) = (num("site")?, num("item")?);
+    site_role(app, user, site)?;
+    let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
+    if !app.store.site_drives(site).map_err(internal)?.contains(&it.drive_id) {
+        return Err(not_found());
+    }
+    let it = embeddable(app, user, it.drive_id, item)?;
+    let mut v = super::drive_api::item_json(&it);
+    if let Some(doc) = it.doc_id.and_then(|d| app.store.doc(d).ok().flatten()) {
+        v["content"] = json!(doc.content);
+    }
+    Ok(v)
 }

@@ -351,6 +351,10 @@ create a site and becomes its owner.
     items or a saved view), with up to four columns and *Show all*;
   - *Files*: the newest files of a library of the site, or of a folder in it,
     opened like in the library;
+  - *Document or PDF*: a collaborative document of one of the site's
+    libraries, shown as formatted text with *Open* for the editor, or a PDF
+    shown in the browser's viewer at a chosen height (200–2000 px) with
+    *Open* and *Download*;
   - *Picture gallery*: the newest pictures of a library of the site (or a
     folder in it), opened in the viewer;
   - *People*: cards with picture, name, title and department of chosen
@@ -389,7 +393,8 @@ notebooks (optionally with the text of their pages) and the pages with
 their layouts; files, list items, news, events and members stay behind.
 Saved templates are offered to everyone next to the built-in ones; a new
 site gets its own copies, and web parts point at the copies (a list part
-keeps its view, a files part starts at the library's top). Only the person
+keeps its view, a files part starts at the library's top; embedded documents
+are left out, as files don't come along). Only the person
 who saved a template or an admin can delete it; sites made from it are not
 affected. A server keeps at most 200 saved templates of up to 2 MB each.
 
@@ -424,8 +429,11 @@ kind, emphasis, columns: [[{ kind, title, text, list, view, drive, folder,
 limit, links: [{ title, url }] }]] }] }`, section kinds `one`, `two`, `three`,
 `left`, `right`; web part kinds `text`, `news`, `events`, `list`, `files`,
 `gallery`, `people` (with `people`: addresses), `notebook` (with `notebook`),
-`links`; `view` 0 for the list's default view and -1 for all items), `POST
-/site/page/delete`.
+`document` (with `drive`, `item` and for PDFs `height`), `links`; `view` 0 for the list's default view and -1 for all items), `POST
+/site/page/delete`, `GET /site/documents?site=` (the documents and PDFs in
+the site's libraries the caller can see, with their folder `path`), `GET
+/site/document?site=&item=` (one of them; a document comes with its
+`content`).
 
 **Saved views** — in a library, *Save view…* keeps the current sorting (up or
 down), filter, list or tile view and the columns shown under a name. Views are

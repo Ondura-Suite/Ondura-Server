@@ -283,6 +283,39 @@ impl Store {
         }
     }
 
+    /// Collaborative documents and PDFs in a drive (not in the recycle bin),
+    /// with the folder path they sit in, for embedding on site pages.
+    pub fn embeddable_items(&self, drive_id: i64) -> Result<Vec<(Item, String)>> {
+        let db = self.db();
+        let st = db.prepare(&format!(
+            "SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND (kind = 'doc' OR kind = 'folder' OR (kind = 'file' AND (LOWER(content_type) = 'application/pdf' OR LOWER(name) LIKE '%.pdf')))"
+        ))?;
+        let all = st.query_map([drive_id], item_from_row)?;
+        drop(db);
+        let folders: std::collections::HashMap<i64, (Option<i64>, String)> = all.iter().filter(|i| i.kind == "folder").map(|i| (i.id, (i.parent_id, i.name.clone()))).collect();
+        let mut out: Vec<(Item, String)> = all
+            .into_iter()
+            .filter(|i| i.kind != "folder")
+            .filter_map(|i| {
+                let mut path = Vec::new();
+                let mut at = i.parent_id;
+                while let Some(id) = at {
+                    // A folder that is missing here is in the recycle bin.
+                    let (up, name) = folders.get(&id)?;
+                    path.push(name.clone());
+                    at = *up;
+                    if path.len() > 64 {
+                        break;
+                    }
+                }
+                path.reverse();
+                Some((i, path.join(" / ")))
+            })
+            .collect();
+        out.sort_by_cached_key(|(i, p)| (p.to_lowercase(), i.name.to_lowercase()));
+        Ok(out)
+    }
+
     pub fn drive_item(&self, id: i64) -> Result<Option<Item>> {
         let db = self.db();
         db.query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE id = ?1"), [id], item_from_row).optional()
