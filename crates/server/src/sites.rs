@@ -167,7 +167,136 @@ fn list_row(r: &crate::db::Row) -> Result<List> {
 
 const LIST_COLS: &str = "l.id, l.site_id, l.name, l.columns, (SELECT COUNT(*) FROM site_list_items i WHERE i.list_id = l.id)";
 
+/// A page of a site (Markdown); news pages show on the site's home.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub id: i64,
+    pub site_id: i64,
+    pub title: String,
+    pub news: bool,
+    pub body: String,
+    pub created: i64,
+    pub created_by: String,
+    pub updated: i64,
+    pub updated_by: String,
+}
+
+/// Plain text from the start of a Markdown page for news cards: headings,
+/// pictures and markup are left out, links keep their text.
+pub fn excerpt(body: &str, max: usize) -> String {
+    let mut words = Vec::new();
+    for line in body.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') || l.starts_with("![") || l.starts_with("```") || l.starts_with('|') {
+            continue;
+        }
+        let l = l.trim_start_matches(['-', '*', '+', '>', ' ']);
+        let l = l.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches(['.', ')', ' ']);
+        // [text](url) -> text
+        let mut out = String::new();
+        let mut rest = l;
+        while let Some(i) = rest.find('[') {
+            out.push_str(&rest[..i]);
+            let after = &rest[i + 1..];
+            match (after.find("]("), after.find(')')) {
+                (Some(a), Some(b)) if a < b => {
+                    out.push_str(&after[..a]);
+                    rest = &after[b + 1..];
+                }
+                _ => {
+                    out.push('[');
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        let clean: String = out.chars().filter(|c| !matches!(c, '*' | '_' | '`' | '~')).collect();
+        words.extend(clean.split_whitespace().map(str::to_string));
+        if words.iter().map(|w| w.len() + 1).sum::<usize>() > max {
+            break;
+        }
+    }
+    let text = words.join(" ");
+    if text.chars().count() <= max {
+        return text;
+    }
+    let cut: String = text.chars().take(max).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a).to_string();
+    cut + "…"
+}
+
+/// Pages per site and the longest page body.
+pub const MAX_PAGES: i64 = 500;
+pub const MAX_PAGE_BYTES: usize = 200 * 1024;
+
+const PAGE_COLS: &str = "id, site_id, title, news, body, created, created_by, updated, updated_by";
+
+fn page_row(r: &crate::db::Row) -> Result<Page> {
+    Ok(Page {
+        id: r.get(0)?,
+        site_id: r.get(1)?,
+        title: r.get(2)?,
+        news: r.get::<_, i64>(3)? != 0,
+        body: r.get(4)?,
+        created: r.get(5)?,
+        created_by: r.get(6)?,
+        updated: r.get(7)?,
+        updated_by: r.get(8)?,
+    })
+}
+
 impl Store {
+    // ---------------------------------------------------------------- pages
+
+    /// A site's pages, newest change first.
+    pub fn site_pages(&self, site_id: i64) -> Result<Vec<Page>> {
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT {PAGE_COLS} FROM site_pages WHERE site_id = ?1 ORDER BY updated DESC"))?;
+        st.query_map([site_id], page_row)
+    }
+
+    pub fn site_page(&self, id: i64) -> Result<Option<Page>> {
+        let found = self.db().query_row(&format!("SELECT {PAGE_COLS} FROM site_pages WHERE id = ?1"), [id], page_row).optional()?;
+        Ok(found)
+    }
+
+    pub fn save_site_page(&self, site_id: i64, id: Option<i64>, title: &str, body: &str, news: bool, by: &str) -> Result<i64> {
+        let title: String = title.trim().chars().take(150).collect();
+        if title.is_empty() {
+            bail!("A page needs a title.");
+        }
+        if body.len() > MAX_PAGE_BYTES {
+            bail!("The page is too long.");
+        }
+        let db = self.db();
+        match id {
+            Some(id) => {
+                db.execute(
+                    "UPDATE site_pages SET title = ?3, body = ?4, news = ?5, updated = ?6, updated_by = ?7 WHERE id = ?1 AND site_id = ?2",
+                    params![id, site_id, &title, body, news as i64, now(), by],
+                )?;
+                Ok(id)
+            }
+            None => {
+                let n: i64 = db.query_row("SELECT COUNT(*) FROM site_pages WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+                if n >= MAX_PAGES {
+                    bail!("This site has too many pages.");
+                }
+                db.query_row(
+                    "INSERT INTO site_pages (site_id, title, body, news, created, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6) RETURNING id",
+                    params![site_id, &title, body, news as i64, now(), by],
+                    |r| r.get(0),
+                )
+            }
+        }
+    }
+
+    pub fn delete_site_page(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_pages WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- sites
 
     pub fn create_site(&self, owner: i64, name: &str, description: &str) -> Result<i64> {
@@ -392,6 +521,15 @@ mod tests {
 
     fn col(name: &str, kind: &str) -> ListColumn {
         ListColumn { name: name.into(), kind: kind.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn news_excerpt_is_plain_text() {
+        let body = "# Title\n\nWe are at **booth 7** with [Anna](mailto:a@b.c).\n\n![pic](/x.png)\n- `one`\n- two";
+        assert_eq!(excerpt(body, 200), "We are at booth 7 with Anna. one two");
+        let long = "word ".repeat(100);
+        let e = excerpt(&long, 30);
+        assert!(e.ends_with('…') && e.chars().count() <= 31, "{e}");
     }
 
     #[test]

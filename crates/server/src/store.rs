@@ -522,6 +522,32 @@ CREATE TABLE IF NOT EXISTS site_list_items (
     updated INTEGER NOT NULL,
     updated_by TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_pages (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    news INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_list_comments (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
+    author_id INTEGER NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_list_history (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
+    by_name TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    changes TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2673,6 +2699,11 @@ fn postgres_backend_smoke() {
     assert_eq!(s.list_items(list).unwrap()[0].values["c1"], 5.0);
     assert_eq!(s.list_item_list(it).unwrap(), Some(list));
     assert_eq!(s.sites_for(u.id).unwrap().len(), 1);
+    let page = s.save_site_page(site, None, "News", "Hello", true, "PG").unwrap();
+    s.save_site_page(site, Some(page), "News 2", "Hello again", true, "PG").unwrap();
+    assert_eq!(s.site_page(page).unwrap().unwrap().title, "News 2");
+    assert_eq!(s.site_pages(site).unwrap().len(), 1);
+    s.delete_site_page(page).unwrap();
     s.delete_site(site).unwrap();
     assert!(s.room_request(ev).unwrap().is_none());
     s.domains().unwrap();

@@ -62,6 +62,10 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
         "members": app.store.site_members(id).map_err(internal)?,
         "libraries": libraries,
         "lists": app.store.site_lists(id).map_err(internal)?,
+        "pages": app.store.site_pages(id).map_err(internal)?.into_iter().map(|p| {
+            let excerpt = crate::sites::excerpt(&p.body, 220);
+            json!({ "id": p.id, "title": p.title, "news": p.news, "excerpt": excerpt, "updated": p.updated, "updatedBy": p.updated_by, "created": p.created, "createdBy": p.created_by })
+        }).collect::<Vec<_>>(),
     }))
 }
 
@@ -273,5 +277,49 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(forbidden("You can only view this list."));
     }
     app.store.delete_list_item(b.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// GET /site/page?id=
+pub fn get_page(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let page = app.store.site_page(id_param(query, "id")?).map_err(internal)?.ok_or_else(not_found)?;
+    let role = site_role(app, user, page.site_id)?;
+    Ok(json!({ "page": page, "canEdit": role.can_write() }))
+}
+
+/// POST /site/page { site, id?, title, body, news } — editors write pages.
+pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        id: Option<i64>,
+        title: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        news: bool,
+    }
+    let b: B = parse(body)?;
+    if !site_role(app, user, b.site)?.can_write() {
+        return Err(forbidden("You can only read this site."));
+    }
+    if let Some(id) = b.id
+        && app.store.site_page(id).map_err(internal)?.is_none_or(|p| p.site_id != b.site)
+    {
+        return Err(not_found());
+    }
+    let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    let id = app.store.save_site_page(b.site, b.id, &b.title, &b.body, b.news, &by).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /site/page/delete { id }
+pub fn delete_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let page = app.store.site_page(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    if !site_role(app, user, page.site_id)?.can_write() {
+        return Err(forbidden("You can only read this site."));
+    }
+    app.store.delete_site_page(page.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
