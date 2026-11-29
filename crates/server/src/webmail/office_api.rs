@@ -45,6 +45,17 @@ pub(crate) fn forget_originals(app: &Shared, docs: &[i64]) {
     }
 }
 
+/// Pictures added to a document in the editor (see `upload`), by name.
+fn uploads_of(app: &Shared, doc: i64) -> impl Fn(&str) -> Option<Vec<u8>> + use<> {
+    let dir = app.cfg.data_dir.join("office");
+    move |name: &str| {
+        if name.contains(['/', '\\']) || name.starts_with('.') {
+            return None;
+        }
+        std::fs::read(dir.join(format!("{doc}-{name}"))).ok()
+    }
+}
+
 /// Largest file opened for editing.
 const MAX_FILE: u64 = 50 * 1024 * 1024;
 /// A file written within this many seconds isn't kept as a version again.
@@ -186,18 +197,12 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     let data = match format_of(&it.name) {
         Some("docx") => {
             let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::docxfile::empty_docx());
-            crate::docxfile::write_onto(&orig, &doc.content).map_err(|e| internal(e.context("writing the document")))?
+            let uploads = uploads_of(app, doc.id);
+            crate::docxfile::write_with(&orig, &doc.content, &uploads).map_err(|e| internal(e.context("writing the document")))?
         }
         Some("pptx") => {
             let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::pptxfile::empty_pptx());
-            let dir = app.cfg.data_dir.join("office");
-            let id = doc.id;
-            let uploads = move |name: &str| -> Option<Vec<u8>> {
-                if name.contains(['/', '\\']) || name.starts_with('.') {
-                    return None;
-                }
-                std::fs::read(dir.join(format!("{id}-{name}"))).ok()
-            };
+            let uploads = uploads_of(app, doc.id);
             crate::pptxfile::write_onto(&orig, &doc.content, &uploads).map_err(|e| bad(format!("The file can't be written: {e}")))?
         }
         Some("pdf") => {

@@ -928,9 +928,38 @@ struct Writer<'a> {
     bullet_num: Option<String>,
     number_num: Option<String>,
     want_lists: (bool, bool),
+    /// Pictures added in the editor: upload name → relationship id.
+    new_images: Vec<(String, String)>,
 }
 
+/// Media added by the editor (`upload:<name>` sources), by name.
+pub type Uploads<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
+
 impl Writer<'_> {
+    /// A picture added in the editor, `w` × `h` pixels.
+    fn new_picture(&mut self, name: &str, w: f64, h: f64) -> String {
+        let id = match self.new_images.iter().find(|(n, _)| n == name) {
+            Some((_, id)) => id.clone(),
+            None => {
+                let mut n = self.new_images.len() + 1;
+                while self.used_rids.contains(&format!("rIdOI{n}")) {
+                    n += 1;
+                }
+                let id = format!("rIdOI{n}");
+                self.used_rids.insert(id.clone());
+                self.new_images.push((name.to_string(), id.clone()));
+                id
+            }
+        };
+        let (cx, cy) = ((w.max(1.0) * 9525.0).round() as i64, (h.max(1.0) * 9525.0).round() as i64);
+        let doc_pr = 4000 + self.new_images.len();
+        let w_ = &self.w;
+        format!(
+            "<{w_}r><{w_}drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{doc_pr}\" name=\"Picture {doc_pr}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{doc_pr}\" name=\"{}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:embed=\"{id}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></{w_}drawing></{w_}r>",
+            x(name)
+        )
+    }
+
     fn rid(&mut self, url: &str) -> String {
         if let Some((_, id)) = self.new_links.iter().find(|(u, _)| u == url) {
             return id.clone();
@@ -1149,6 +1178,14 @@ impl Writer<'_> {
                 out.push_str(o);
                 continue;
             }
+            if look.get("k").map(String::as_str) == Some("img")
+                && let Some(name) = look.get("src").and_then(|s| s.strip_prefix("upload:"))
+            {
+                let num = |k: &str| look.get(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(100.0);
+                let pic = self.new_picture(name, num("w"), num("hh"));
+                out.push_str(&pic);
+                continue;
+            }
             let text = unesc(t);
             if text.is_empty() {
                 continue;
@@ -1169,6 +1206,71 @@ impl Writer<'_> {
     }
 
     /// A cell's paragraphs or kept content; an empty cell gets an empty paragraph.
+    /// A table of the file whose rows or columns changed: each row and cell
+    /// keeps the settings of the one it came from; new ones copy their neighbours.
+    fn restructured(&mut self, src: &TableSrc, by_cell: &BTreeMap<(usize, usize), Vec<&Line>>) -> String {
+        let source = |ls: &[&Line]| -> Option<(usize, usize)> {
+            ls.iter().find_map(|l| {
+                let (r, c) = l.props.get("tc")?.split_once(':')?;
+                Some((r.parse().ok()?, c.parse().ok()?))
+            })
+        };
+        let rows = by_cell.keys().map(|(r, _)| r + 1).max().unwrap_or(0);
+        let mut body = String::new();
+        let mut prev_row = 0usize;
+        // Columns of the widest row, by where they came from (for the grid).
+        let mut grid_cols: Vec<Option<usize>> = Vec::new();
+        for r in 0..rows {
+            let cells: Vec<usize> = by_cell.keys().filter(|(rr, _)| *rr == r).map(|(_, c)| *c).collect();
+            if cells.is_empty() || src.rows.is_empty() {
+                continue;
+            }
+            let src_row = cells.iter().find_map(|c| source(&by_cell[&(r, *c)])).map(|(sr, _)| sr).filter(|sr| *sr < src.rows.len()).unwrap_or(prev_row.min(src.rows.len() - 1));
+            prev_row = src_row;
+            let row = &src.rows[src_row];
+            body.push_str(&row.open);
+            body.push_str(&row.pre);
+            let spans = cells.iter().any(|c| by_cell[&(r, *c)].iter().any(|l| l.props.contains_key("cs")));
+            if !spans && cells.len() > grid_cols.len() {
+                grid_cols = cells.iter().map(|c| source(&by_cell[&(r, *c)]).map(|(_, sc)| sc)).collect();
+            }
+            for c in &cells {
+                let ls = &by_cell[&(r, *c)];
+                let from = source(ls);
+                let cell = from.and_then(|(sr, sc)| src.rows.get(sr).and_then(|row| row.cells.get(sc))).or_else(|| row.cells.get(*c)).or(row.cells.last());
+                let Some(cell) = cell else { continue };
+                let mut tcpr = cell.tcpr.clone();
+                if from.is_none() {
+                    // A new cell doesn't continue a merge.
+                    tcpr = strip_tag(&tcpr, "vMerge");
+                }
+                body.push_str(&cell.open);
+                body.push_str(&tcpr);
+                body.push_str(&self.cell_content(ls));
+                body.push_str(&cell.close);
+            }
+            body.push_str(&row.close);
+        }
+        // The column grid follows the columns.
+        let widths = grid_widths(&src.pre);
+        let pre = if widths.is_empty() || grid_cols.is_empty() {
+            src.pre.clone()
+        } else {
+            let mut last = widths[0].clone();
+            let cols: String = grid_cols
+                .iter()
+                .map(|sc| {
+                    if let Some(w) = sc.and_then(|i| widths.get(i)) {
+                        last = w.clone();
+                    }
+                    format!("<{0}gridCol {0}w=\"{last}\"/>", self.w)
+                })
+                .collect();
+            replace_grid(&src.pre, &format!("<{0}tblGrid>{cols}</{0}tblGrid>", self.w))
+        };
+        format!("{}{pre}{body}{}", src.open, src.close)
+    }
+
     fn cell_content(&mut self, lines: &[&Line]) -> String {
         let mut out = String::new();
         let mut has_p = false;
@@ -1199,6 +1301,12 @@ impl Writer<'_> {
         let mut by_cell: BTreeMap<(usize, usize), Vec<&Line>> = BTreeMap::new();
         for l in lines {
             by_cell.entry(pos(l)).or_default().push(l);
+        }
+        // Rows or columns added or removed in the editor: cells say where they came from (`tc`).
+        if let Some(src) = self.src.tables.get(tid)
+            && lines.iter().any(|l| l.props.contains_key("tc"))
+        {
+            return self.restructured(src, &by_cell);
         }
         if let Some(src) = self.src.tables.get(tid) {
             let mut out = format!("{}{}", src.open, src.pre);
@@ -1321,6 +1429,11 @@ fn add_lists(xml: Option<String>, w: &str, bullets: bool, numbers: bool) -> Resu
 
 /// Write the text form onto the docx file it was read from.
 pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
+    write_with(orig, text, &|_| None)
+}
+
+/// `write_onto`, with pictures the editor added.
+pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> {
     let zip = Archive::open(orig)?;
     let src = parse(orig)?;
     let main = main_part(&zip)?;
@@ -1328,7 +1441,7 @@ pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
     let rels_xml = zip.text(&rels_name)?;
     let used: HashSet<String> = rels_xml.as_deref().map(rels_of).unwrap_or_default().into_iter().map(|(id, _, _)| id).collect();
     let lines = lines_of(text);
-    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false) };
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new() };
     // Two passes when new lists need ids: the first finds out.
     let mut body = build_body(&mut wr, &lines);
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
@@ -1343,17 +1456,33 @@ pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
         wr.bullet_num = b;
         wr.number_num = n;
         wr.new_links.clear();
+        wr.new_images.clear();
         wr.used_rids = used;
         body = build_body(&mut wr, &lines);
     }
     changed.insert(main.clone(), format!("{}{body}{}{}", src.head, src.sect, src.tail));
     // Relationships for new links and a new numbering part.
-    if !wr.new_links.is_empty() || new_numbering {
+    // Pictures added in the editor go into the media folder.
+    let mut media: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut images: Vec<(String, String)> = Vec::new();
+    for (name, id) in &wr.new_images {
+        if name.contains(['/', '\\']) || name.starts_with('.') {
+            continue;
+        }
+        if let Some(bytes) = uploads(name) {
+            images.push((name.clone(), id.clone()));
+            media.push((format!("{dir}media/{name}"), bytes));
+        }
+    }
+    if !wr.new_links.is_empty() || new_numbering || !images.is_empty() {
         let mut rx = rels_xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".into());
         let at = rx.rfind("</Relationships>").ok_or_else(|| anyhow!("broken relationships"))?;
         let mut add = String::new();
         for (url, id) in &wr.new_links {
             add.push_str(&format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"{}\" TargetMode=\"External\"/>", x(url)));
+        }
+        for (name, id) in &images {
+            add.push_str(&format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{}\"/>", x(name)));
         }
         if new_numbering {
             add.push_str("<Relationship Id=\"rIdONum\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>");
@@ -1361,11 +1490,25 @@ pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
         rx.insert_str(at, &add);
         changed.insert(rels_name, rx);
     }
-    if new_numbering
+    if (new_numbering || !media.is_empty())
         && let Some(mut ct) = zip.text("[Content_Types].xml")?
         && let Some(at) = ct.rfind("</Types>")
     {
-        ct.insert_str(at, &format!("<Override PartName=\"/{dir}numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"));
+        let mut add = String::new();
+        if new_numbering {
+            add.push_str(&format!("<Override PartName=\"/{dir}numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"));
+        }
+        let lower = ct.to_ascii_lowercase();
+        let mut exts: Vec<String> = media.iter().filter_map(|(p, _)| p.rsplit('.').next().map(str::to_ascii_lowercase)).collect();
+        exts.sort();
+        exts.dedup();
+        for e in exts {
+            if !lower.contains(&format!("extension=\"{e}\"")) {
+                let mime = match e.as_str() { "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", _ => "image/png" };
+                add.push_str(&format!("<Default Extension=\"{e}\" ContentType=\"{mime}\"/>"));
+            }
+        }
+        ct.insert_str(at, &add);
         changed.insert("[Content_Types].xml".into(), ct);
     }
     let mut entries = Vec::new();
@@ -1381,6 +1524,11 @@ pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
     }
     for (n, c) in changed {
         entries.push(OutEntry::new(&n, c.as_bytes()));
+    }
+    for (n, b) in media {
+        if !entries.iter().any(|e| e.name == n) {
+            entries.push(OutEntry::new(&n, &b));
+        }
     }
     Ok(write(&entries))
 }
@@ -1438,6 +1586,58 @@ fn build_body(wr: &mut Writer, lines: &[Line]) -> String {
         out.push_str(&rest.concat());
     }
     out
+}
+
+/// Remove an element (with its content) from a piece of XML, by local name.
+fn strip_tag(xml: &str, local_name: &str) -> String {
+    let Ok(evs) = events(xml) else { return xml.to_string() };
+    let mut out = String::new();
+    let mut skip_until: Option<usize> = None;
+    for (i, e) in evs.iter().enumerate() {
+        if let Some(end) = skip_until {
+            if i <= end {
+                continue;
+            }
+            skip_until = None;
+        }
+        match &e.kind {
+            EvKind::Open { name, .. } if local(name.as_bytes()) == local_name => {
+                skip_until = Some(close_of(&evs, i));
+                continue;
+            }
+            EvKind::Empty { name, .. } if local(name.as_bytes()) == local_name => continue,
+            _ => {}
+        }
+        out.push_str(&xml[e.start..e.end]);
+    }
+    out
+}
+
+/// Column widths of a table's grid (as written).
+fn grid_widths(pre: &str) -> Vec<String> {
+    let Ok(evs) = events(pre) else { return Vec::new() };
+    evs.iter()
+        .filter_map(|e| match &e.kind {
+            EvKind::Empty { name, attrs } | EvKind::Open { name, attrs } if local(name.as_bytes()) == "gridCol" => Some(get_attr(attrs, "w").unwrap_or("0").to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A table's settings with its grid replaced.
+fn replace_grid(pre: &str, grid: &str) -> String {
+    let Ok(evs) = events(pre) else { return pre.to_string() };
+    for (i, e) in evs.iter().enumerate() {
+        match &e.kind {
+            EvKind::Open { name, .. } if local(name.as_bytes()) == "tblGrid" => {
+                let end = close_of(&evs, i);
+                return format!("{}{grid}{}", &pre[..e.start], &pre[evs[end].end..]);
+            }
+            EvKind::Empty { name, .. } if local(name.as_bytes()) == "tblGrid" => return format!("{}{grid}{}", &pre[..e.start], &pre[e.end..]),
+            _ => {}
+        }
+    }
+    pre.to_string()
 }
 
 // ------------------------------------------------------------ new files
@@ -1503,6 +1703,59 @@ mod tests {
         assert!(p[5].contains(&format!("h=k0{US}MirraNET")));
         assert!(p[6].contains("k=img;src=word/media/image1.png") && p[6].contains("w=75"));
         assert!(p.iter().any(|l| l.contains("t=t1:1:2") && l.ends_with("950")));
+    }
+
+    #[test]
+    fn table_rows_and_columns_change() {
+        let text = read_docx(FILE).unwrap();
+        let mut out_lines = Vec::new();
+        for l in text.lines() {
+            // Column 1 goes; the others keep where they came from.
+            if l.contains("t=t1:") {
+                let (head, rest) = l.split_once("t=t1:").unwrap();
+                let (pos, tail) = rest.split_once('\t').unwrap();
+                let (r, c) = pos.split_once(':').unwrap();
+                let c: usize = c.parse().unwrap();
+                if c == 1 {
+                    continue;
+                }
+                out_lines.push(format!("{head}t=t1:{r}:{};tc={r}:{c}\t{tail}", if c > 1 { c - 1 } else { c }));
+                continue;
+            }
+            out_lines.push(l.to_string());
+        }
+        // A new third row after the second.
+        let at = out_lines.iter().rposition(|l| l.contains("t=t1:1:")).unwrap();
+        out_lines.insert(at + 1, "P\tn1\ts=TableContents;t=t1:2:0\t\u{1f}Messe".into());
+        out_lines.insert(at + 2, "P\tn2\ts=TableContents;t=t1:2:1\t\u{1f}1200".into());
+        let out = write_onto(FILE, &(out_lines.join("\n") + "\n")).unwrap();
+        let back = read_docx(&out).unwrap();
+        let cells: Vec<&str> = back.lines().filter(|l| l.contains("t=t1:")).collect();
+        assert_eq!(cells.len(), 6, "{back}");
+        assert!(cells[1].contains("t=t1:0:1") && cells[1].ends_with("Preis"));
+        assert!(cells[4].contains("t=t1:2:0") && cells[4].ends_with("Messe"));
+        assert!(cells[4].contains("s=TableContents"));
+        let xml = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        let tbl = &xml[xml.find("<w:tbl>").unwrap()..];
+        assert_eq!(tbl.matches("<w:gridCol").count(), 2, "the grid follows the columns");
+        assert_eq!(tbl.matches("<w:tr").count() - tbl.matches("<w:trPr").count(), 3);
+    }
+
+    #[test]
+    fn pictures_added_in_the_editor() {
+        let text = read_docx(FILE).unwrap();
+        let png = Archive::open(FILE).unwrap().read("word/media/image1.png").unwrap().unwrap();
+        let line = format!("P\tn9\ts=Normal\to=n;k=img;src=upload:u1.png;w=120;hh=60{US}\u{fffc}");
+        let text = text.replacen("\nP\tp3\t", &format!("\n{line}\nP\tp3\t"), 1);
+        let png2 = png.clone();
+        let out = write_with(FILE, &text, &move |n| (n == "u1.png").then(|| png2.clone())).unwrap();
+        let zip = Archive::open(&out).unwrap();
+        assert_eq!(zip.read("word/media/u1.png").unwrap().unwrap(), png);
+        let doc = zip.text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("r:embed=\"rIdOI1\"") && doc.contains("cx=\"1143000\""));
+        assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("Target=\"media/u1.png\""));
+        let back = read_docx(&out).unwrap();
+        assert!(back.lines().any(|l| l.contains("k=img") && l.contains("src=word/media/u1.png")), "{back}");
     }
 
     #[test]
