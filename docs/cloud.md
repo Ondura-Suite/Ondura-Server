@@ -351,13 +351,24 @@ create a site and becomes its owner.
     items or a saved view), with up to four columns and *Show all*;
   - *Files*: the newest files of a library of the site, or of a folder in it,
     opened like in the library;
+  - *Picture gallery*: the newest pictures of a library of the site (or a
+    folder in it), opened in the viewer;
+  - *People*: cards with picture, name, title and department of chosen
+    people, or of the site's members;
+  - *Notebook*: the pages of one of the site's notebooks, opened in the
+    editor;
   - *Quick links*: links to web pages, mail addresses or pages of this server.
 
   Every web part can have a heading and, where it lists things, a maximum
   number (1–50). Sections and web parts are moved with ↑/↓; *Preview* shows
   the page as readers will see it. What a web part shows follows the reader's
   own access: a library or folder they can't open shows as not available.
-  *Plain page* turns the page back into Markdown, keeping only its text. At
+  *Plain page* turns the page back into Markdown, keeping only its text.
+  A new page or news item starts from a template: a blank Markdown page, a
+  team home (welcome, news, events, links, people, files, notebook), a project
+  page (goal, task list, events, files, team), a knowledge page (text with
+  links and a notebook) or a picture page; templates use the site's first
+  list, library and notebook and leave out what the site doesn't have. At
   most 20 sections and 10 web parts per column; news excerpts and search use
   the text parts.
 
@@ -387,6 +398,7 @@ notes?, start?, end? }`), `POST /site/feed` (`{ site, renew? }` → `path`),
 kind, emphasis, columns: [[{ kind, title, text, list, view, drive, folder,
 limit, links: [{ title, url }] }]] }] }`, section kinds `one`, `two`, `three`,
 `left`, `right`; web part kinds `text`, `news`, `events`, `list`, `files`,
+`gallery`, `people` (with `people`: addresses), `notebook` (with `notebook`),
 `links`; `view` 0 for the list's default view and -1 for all items), `POST
 /site/page/delete`.
 

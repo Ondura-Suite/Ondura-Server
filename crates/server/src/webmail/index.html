@@ -637,6 +637,15 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .wpfile:hover { background: color-mix(in srgb, var(--tint) 6%, transparent); } .wpfile svg { width: 16px; height: 16px; flex: none; color: var(--tint); } .wpfn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wplinks { display: flex; flex-direction: column; gap: 6px; } .wplinks a { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; font-size: 13.5px; }
 .wplinks a:hover { border-color: color-mix(in srgb, var(--tint) 40%, var(--border)); } .wplinks svg { width: 15px; height: 15px; color: var(--tint); flex: none; }
+.wpgallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.wpgimg { padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; cursor: zoom-in; background: var(--surface); }
+.wpgimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wppeople { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.wpperson { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }
+.wpperson:hover { border-color: color-mix(in srgb, var(--tint) 40%, var(--border)); }
+.tplgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tplcard { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.tplcard:hover { border-color: color-mix(in srgb, var(--tint) 45%, var(--border)); box-shadow: var(--shadow); } .tplcard svg { width: 22px; height: 22px; color: var(--tint); } .tplcard span { font-size: 12.5px; color: var(--muted); }
 .lyed { display: flex; flex-direction: column; gap: 12px; } .lyed > .btn { align-self: flex-start; }
 .lysec { border: 1px dashed var(--border); border-radius: 14px; padding: 10px; } .lysec.emph { background: color-mix(in srgb, var(--tint) 7%, transparent); }
 .lysec .psec { margin: 0; padding: 4px 0 0; }
@@ -724,6 +733,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    wp_gallery: "Picture gallery", wp_people: "People", wp_notebook: "Notebook", peopleHint: "Addresses; empty shows the site's members", noPictures: "No pictures here yet.", noPeople: "Nobody to show.", openNotebook: "Open notebook", pickTemplate: "Start with a template; you can change everything afterwards.", tplBlank: "Blank page", tplBlankHint: "Just text, in Markdown", tpl_team: "Team home", tpl_team_hint: "Welcome, news, events, people, files and notes", tpl_project: "Project page", tpl_project_hint: "Goals, task list, dates, files and the team", tpl_wiki: "Knowledge page", tpl_wiki_hint: "Long text with links and a notebook beside it", tpl_gallery: "Picture page", tpl_gallery_hint: "A short text and the pictures of a library", tplLinks: "Links", tplTeamText: "## Welcome\n\nWhat this team does, who to ask and where things are.", tplProjectText: "## Goal\n\nWhat the project should achieve and by when.\n\n## Status\n\n- ", tplWikiText: "## Overview\n\n## Steps\n\n1. \n\n## Questions\n\n", tplGalleryText: "Pictures from …",
     recurringMeeting: "repeats", mtAnswerAccepted: "{n} accepted.", mtAnswerDeclined: "{n} declined.", mtAnswerTentative: "{n} answered tentatively.", mtCancelled: "This meeting was cancelled.", mtRemove: "Remove from calendar", mtRemoved: "Removed from the calendar", mtYouAccepted: "You accepted.", mtYouTentative: "You answered tentatively.", mtYouDeclined: "You declined.", mtOutdated: "There is a newer version of this meeting; answer that one.", mtShowInCalendar: "Calendar", mtComment: "Comment for the organizer", mtWithComment_accepted: "Accept with a comment…", mtWithComment_tentative: "Tentative with a comment…", mtWithComment_declined: "Decline with a comment…", mtNoReply_accepted: "Accept without replying", mtNoReply_tentative: "Tentative without replying", mtNoReply_declined: "Decline without replying",
     inviteByMail: "Invite by mail", siteInviteHint: "Invited people get an invitation they can answer in Outlook, on their phone or here; answers show below. Changes go out to them.", invitationsSent: "Saved; invitations sent",
     notebooks: "Notebooks", newNotebook: "New notebook", nPages: "{n} pages", onePage: "1 page", noNotebooksYet: "No notebooks yet.",
@@ -968,6 +978,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    wp_gallery: "Bildergalerie", wp_people: "Personen", wp_notebook: "Notizbuch", peopleHint: "Adressen; leer zeigt die Mitglieder der Website", noPictures: "Hier gibt es noch keine Bilder.", noPeople: "Niemand zu zeigen.", openNotebook: "Notizbuch öffnen", pickTemplate: "Beginne mit einer Vorlage; danach lässt sich alles ändern.", tplBlank: "Leere Seite", tplBlankHint: "Nur Text, in Markdown", tpl_team: "Team-Startseite", tpl_team_hint: "Begrüßung, Neuigkeiten, Termine, Personen, Dateien und Notizen", tpl_project: "Projektseite", tpl_project_hint: "Ziele, Aufgabenliste, Termine, Dateien und das Team", tpl_wiki: "Wissensseite", tpl_wiki_hint: "Langer Text mit Links und einem Notizbuch daneben", tpl_gallery: "Bilderseite", tpl_gallery_hint: "Ein kurzer Text und die Bilder einer Bibliothek", tplLinks: "Links", tplTeamText: "## Willkommen\n\nWas dieses Team macht, wen man fragt und wo was liegt.", tplProjectText: "## Ziel\n\nWas das Projekt erreichen soll und bis wann.\n\n## Stand\n\n- ", tplWikiText: "## Überblick\n\n## Schritte\n\n1. \n\n## Fragen\n\n", tplGalleryText: "Bilder von …",
     recurringMeeting: "wiederholt sich", mtAnswerAccepted: "{n} hat zugesagt.", mtAnswerDeclined: "{n} hat abgesagt.", mtAnswerTentative: "{n} hat mit Vorbehalt geantwortet.", mtCancelled: "Diese Besprechung wurde abgesagt.", mtRemove: "Aus dem Kalender entfernen", mtRemoved: "Aus dem Kalender entfernt", mtYouAccepted: "Du hast zugesagt.", mtYouTentative: "Du hast mit Vorbehalt geantwortet.", mtYouDeclined: "Du hast abgesagt.", mtOutdated: "Es gibt eine neuere Version dieser Besprechung; beantworte diese.", mtShowInCalendar: "Kalender", mtComment: "Kommentar für den Organisator", mtWithComment_accepted: "Zusagen mit Kommentar…", mtWithComment_tentative: "Mit Vorbehalt mit Kommentar…", mtWithComment_declined: "Absagen mit Kommentar…", mtNoReply_accepted: "Zusagen ohne Antwort", mtNoReply_tentative: "Mit Vorbehalt ohne Antwort", mtNoReply_declined: "Absagen ohne Antwort",
     inviteByMail: "Per Mail einladen", siteInviteHint: "Eingeladene bekommen eine Einladung, die sie in Outlook, auf dem Handy oder hier beantworten; die Antworten stehen darunter. Änderungen gehen ihnen zu.", invitationsSent: "Gespeichert; Einladungen verschickt",
     notebooks: "Notizbücher", newNotebook: "Neues Notizbuch", nPages: "{n} Seiten", onePage: "1 Seite", noNotebooksYet: "Noch keine Notizbücher.",
@@ -5282,8 +5293,8 @@ async function renderSite() {
   const ne = $("#siteNewEvent"); if (ne) ne.onclick = () => editSiteEvent(d.site.id, null, true, renderSite);
   $("#siteSub").onclick = () => siteFeedPanel(d.site);
   $("#siteCal").onclick = () => { cal.siteHidden.delete(d.site.id); saveCalVisible(); calRef = d.upcoming.length ? new Date(Math.max(Date.now(), d.upcoming[0].start * 1000)) : new Date(); navTo("calendar"); };
-  const nn = $("#siteNewNews"); if (nn) nn.onclick = () => editPage({ siteId: d.site.id, news: true, title: "", body: "" });
-  const np = $("#siteNewPage"); if (np) np.onclick = () => editPage({ siteId: d.site.id, news: false, title: "", body: "" });
+  const nn = $("#siteNewNews"); if (nn) nn.onclick = () => newSitePage({ siteId: d.site.id, news: true, title: "", body: "" });
+  const np = $("#siteNewPage"); if (np) np.onclick = () => newSitePage({ siteId: d.site.id, news: false, title: "", body: "" });
   $("#siteMembers").onclick = () => siteMembers(d);
   if (own) {
     $("#siteEdit").onclick = () => editSite(d.site);
@@ -5384,8 +5395,8 @@ function editPage(P) {
 }
 // ---- Page layouts: sections of one to three columns holding web parts.
 const SECTION_KINDS = ["one", "two", "three", "left", "right"];
-const PART_KINDS = ["text", "news", "events", "list", "files", "links"];
-const partIcon = (k) => ({ text: "note", news: "inbox", events: "calendar", list: "tasks", files: "folder", links: "link" })[k] || "doc";
+const PART_KINDS = ["text", "news", "events", "list", "files", "gallery", "people", "notebook", "links"];
+const partIcon = (k) => ({ text: "note", news: "inbox", events: "calendar", list: "tasks", files: "folder", gallery: "image", people: "contacts", notebook: "note", links: "link" })[k] || "doc";
 function listViewItems(d, st) {
   const colById = (id) => d.list.columns.find((c) => c.id === id);
   const val = (it, k) => k === "title" ? it.title : k === "updated" ? it.updated : it.values[k];
@@ -5455,6 +5466,25 @@ async function fillLayout(root, siteId, layout) {
             else if (canPreview(it.contentType)) previewItem(it, items.filter((x) => x.kind === "file" && canPreview(x.contentType)));
             else downloadItem(it);
           });
+        } else if (p.kind === "gallery") {
+          const r = await api("GET", `/cloud/items?drive=${p.drive}` + (p.folder ? `&parent=${p.folder}` : ""));
+          const pics = (r.items || []).filter(isThumb).sort((a, b) => b.updated - a.updated).slice(0, p.limit || 12);
+          el.innerHTML = head(p) + (pics.length ? `<div class="wpgallery">${pics.map((it, i) => `<button class="wpgimg" data-gi="${i}" title="${esc(it.name)}"><img src="/mail/api/cloud/download/${it.id}" alt="${esc(it.name)}" loading="lazy"></button>`).join("")}</div>` : `<div class="empty">${esc(t("noPictures"))}</div>`);
+          el.querySelectorAll("[data-gi]").forEach((b) => b.onclick = () => previewItem(pics[+b.dataset.gi], pics));
+        } else if (p.kind === "people") {
+          const dir = await loadDirectory();
+          let emails = p.people;
+          if (!emails.length) emails = (await site()).members.map((m) => (m.email || "").toLowerCase());
+          const people = emails.map((em) => dir.find((x) => x.email.toLowerCase() === em) || { email: em, name: "" }).slice(0, p.limit || 12);
+          el.innerHTML = head(p, t("wp_people")) + (people.length ? `<div class="wppeople">${people.map((x) => `<a class="wpperson" href="mailto:${esc(x.email)}">${dirAvatar(x, 40)}<div style="min-width:0"><div class="sct">${esc(x.name || x.email)}</div><div class="scs">${esc([x.title, x.department].filter(Boolean).join(" · ") || x.email)}</div></div></a>`).join("")}</div>` : `<div class="empty">${esc(t("noPeople"))}</div>`);
+        } else if (p.kind === "notebook") {
+          const d = await api("GET", "/notebook?id=" + p.notebook);
+          const pages = d.pages.slice().sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated)).slice(0, p.limit || 6);
+          el.innerHTML = head(p, d.notebook.name) + (pages.length ? `<div class="wpfiles">${pages.map((pg, i) => `<div class="wpfile" data-np="${i}">${icon("note")}<span class="wpfn">${pg.pinned ? "📌 " : ""}${esc(pg.title)}</span><span class="dm">${esc(fmtShort(pg.updated))}</span></div>`).join("")}</div>` : `<div class="empty">${esc(t("noPagesYet"))}</div>`)
+            + `<button class="btn wpmore" data-nbopen>${esc(t("openNotebook"))}</button>`;
+          const pageId = sp.pageId;
+          el.querySelectorAll("[data-np]").forEach((c) => c.onclick = () => openCloudDoc(pages[+c.dataset.np].docId, () => { view = "sharepoint"; openPage(pageId); }));
+          el.querySelector("[data-nbopen]").onclick = () => { notesState.sharedId = p.notebook; navTo("notes"); };
         } else if (p.kind === "links") {
           el.innerHTML = head(p) + `<div class="wplinks">${p.links.map((l) => `<a href="${esc(l.url)}" ${l.url.startsWith("/") ? "" : 'target="_blank" rel="noopener noreferrer"'}>${icon("link")}<span>${esc(l.title || l.url)}</span></a>`).join("")}</div>`;
         }
@@ -5465,19 +5495,58 @@ async function fillLayout(root, siteId, layout) {
   })));
   await Promise.all(jobs);
 }
+// Page templates: a start for new pages, filled with the site's own lists,
+// libraries and notebooks where there are any.
+function pageTemplates(d, books) {
+  const part = (kind, extra) => Object.assign({ kind, title: "", text: "", list: 0, view: 0, drive: 0, folder: 0, limit: { files: 8, gallery: 12, people: 12, notebook: 6, list: 5, events: 5 }[kind] || 3, links: [], people: [], notebook: 0 }, extra || {});
+  const lib = (d.libraries[0] || {}).id, list = (d.lists[0] || {}).id, book = (books[0] || {}).id;
+  const has = (p) => !((p.kind === "files" || p.kind === "gallery") && !lib) && !(p.kind === "list" && !list) && !(p.kind === "notebook" && !book);
+  const fill = (p) => Object.assign(p, p.kind === "files" || p.kind === "gallery" ? { drive: lib } : p.kind === "list" ? { list } : p.kind === "notebook" ? { notebook: book } : {});
+  const sec = (kind, cols, emphasis) => ({ kind, emphasis: !!emphasis, columns: cols.map((c) => c.filter(has).map(fill)) });
+  return [
+    { id: "team", icon: "contacts", layout: { sections: [
+      sec("left", [[part("text", { text: t("tplTeamText") }), part("news")], [part("events"), part("links", { title: t("tplLinks"), links: [{ title: t("calendar"), url: "/mail/calendar" }, { title: t("files"), url: "/files" }] })]]),
+      sec("three", [[part("people", { limit: 6 })], [part("files", { limit: 6 })], [part("notebook")]], true) ] } },
+    { id: "project", icon: "tasks", layout: { sections: [
+      sec("one", [[part("text", { text: t("tplProjectText") })]]),
+      sec("two", [[part("list", { limit: 8 })], [part("events"), part("files", { limit: 5 })]]),
+      sec("one", [[part("people")]], true) ] } },
+    { id: "wiki", icon: "note", layout: { sections: [
+      sec("left", [[part("text", { text: t("tplWikiText") })], [part("links", { title: t("tplLinks"), links: [{ title: "", url: "" }] }), part("notebook")]]) ] } },
+    { id: "gallery", icon: "image", layout: { sections: [
+      sec("one", [[part("text", { text: t("tplGalleryText") }), part("gallery", { limit: 24 })]]) ] } },
+  ].filter((x) => x.layout.sections.some((s) => s.columns.flat().length));
+}
+async function newSitePage(P) {
+  let d; try { d = await api("GET", "/site?id=" + P.siteId); } catch (e) { editPage(P); return; }
+  let books = [];
+  if (me && me.collab !== false) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === P.siteId); } catch (e) {} }
+  const tpls = pageTemplates(d, books);
+  panel(t(P.news ? "newNews" : "newPage"), `<p style="margin-top:0">${esc(t("pickTemplate"))}</p><div class="tplgrid">
+      <button class="tplcard" data-tpl="">${icon("doc")}<b>${esc(t("tplBlank"))}</b><span>${esc(t("tplBlankHint"))}</span></button>
+      ${tpls.map((x) => `<button class="tplcard" data-tpl="${x.id}">${icon(x.icon)}<b>${esc(t("tpl_" + x.id))}</b><span>${esc(t("tpl_" + x.id + "_hint"))}</span></button>`).join("")}</div>`, "");
+  document.querySelectorAll("[data-tpl]").forEach((b) => b.onclick = () => {
+    closePanel();
+    const tpl = tpls.find((x) => x.id === b.dataset.tpl);
+    if (tpl) editPageLayout(P, tpl.layout); else editPage(P);
+  });
+}
 // The layout editor: sections and their web parts, with a preview.
 async function editPageLayout(P, layout) {
   let d;
   try { d = await api("GET", "/site?id=" + P.siteId); } catch (e) { toast(e.message, true); return; }
+  let books = [];
+  if (me && me.collab !== false) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === P.siteId); } catch (e) {} }
   const L = JSON.parse(JSON.stringify(layout));
   let previewing = false;
   const views = {}, folders = {};
   const loadViews = async (id) => { if (!id || views[id]) return; try { views[id] = (await api("GET", "/site/list?id=" + id)).views; } catch (e) { views[id] = []; } };
   const loadFolders = async (id) => { if (!id || folders[id]) return; try { folders[id] = ((await api("GET", "/cloud/items?drive=" + id)).items || []).filter((x) => x.kind === "folder"); } catch (e) { folders[id] = []; } };
   const newPart = (kind) => {
-    const p = { kind, title: "", text: "", list: 0, view: 0, drive: 0, folder: 0, limit: kind === "files" ? 8 : kind === "list" || kind === "events" ? 5 : 3, links: [] };
+    const p = { kind, title: "", text: "", list: 0, view: 0, drive: 0, folder: 0, limit: { files: 8, gallery: 12, people: 12, notebook: 6, list: 5, events: 5 }[kind] || 3, links: [], people: [], notebook: 0 };
     if (kind === "list") p.list = (d.lists[0] || {}).id || 0;
-    if (kind === "files") p.drive = (d.libraries[0] || {}).id || 0;
+    if (kind === "files" || kind === "gallery") p.drive = (d.libraries[0] || {}).id || 0;
+    if (kind === "notebook") p.notebook = (books[0] || {}).id || 0;
     if (kind === "links") p.links = [{ title: "", url: "" }];
     return p;
   };
@@ -5489,7 +5558,9 @@ async function editPageLayout(P, layout) {
     else if (p.kind === "news" || p.kind === "events") body = limitField(p, at);
     else if (p.kind === "list") body = d.lists.length ? `<select data-plist="${at}">${d.lists.map((x) => opt(x.id, x.name, p.list)).join("")}</select>
         <select data-pview="${at}">${opt(0, t("listDefaultView"), p.view)}${opt(-1, t("allItems"), p.view)}${(views[p.list] || []).map((v) => opt(v.id, v.name, p.view)).join("")}</select>${limitField(p, at)}` : `<div class="dm">${esc(t("noListsYet"))}</div>`;
-    else if (p.kind === "files") body = d.libraries.length ? `<select data-pdrive="${at}">${d.libraries.map((x) => opt(x.id, x.name, p.drive)).join("")}</select>
+    else if (p.kind === "people") body = `<input data-ppeople="${at}" placeholder="${esc(t("peopleHint"))}" value="${esc(p.people.join(", "))}">${limitField(p, at)}`;
+    else if (p.kind === "notebook") body = `<select data-pnb="${at}">${books.map((b) => opt(b.id, b.name, p.notebook)).join("")}</select>${limitField(p, at)}`;
+    else if (p.kind === "files" || p.kind === "gallery") body = d.libraries.length ? `<select data-pdrive="${at}">${d.libraries.map((x) => opt(x.id, x.name, p.drive)).join("")}</select>
         <select data-pfolder="${at}">${opt(0, t("topFolder"), p.folder)}${(folders[p.drive] || []).map((f) => opt(f.id, f.name, p.folder)).join("")}</select>${limitField(p, at)}` : `<div class="dm">${esc(t("noLibrariesYet"))}</div>`;
     else if (p.kind === "links") body = p.links.map((l, li) => `<div class="wplinkrow"><input data-ltitle="${at}-${li}" placeholder="${esc(t("linkText"))}" value="${esc(l.title)}"><input data-lurl="${at}-${li}" placeholder="https://…" value="${esc(l.url)}"><button class="iconbtn" data-ldel="${at}-${li}" title="${esc(t("remove"))}">×</button></div>`).join("") + `<button class="btn" data-ladd="${at}">${icon("plus")}<span>${esc(t("addLink"))}</span></button>`;
     return `<div class="wpedit"><div class="wpehead">${icon(partIcon(p.kind))}<b>${esc(t("wp_" + p.kind))}</b><span style="flex:1"></span>
@@ -5498,7 +5569,7 @@ async function editPageLayout(P, layout) {
   };
   const partAt = (at) => { const [si, ci, pi] = at.split("-").map(Number); return [L.sections[si].columns[ci], pi]; };
   const draw = async () => {
-    await Promise.all(L.sections.flatMap((s) => s.columns.flat()).map((p) => p.kind === "list" ? loadViews(p.list) : p.kind === "files" ? loadFolders(p.drive) : null));
+    await Promise.all(L.sections.flatMap((s) => s.columns.flat()).map((p) => p.kind === "list" ? loadViews(p.list) : p.kind === "files" || p.kind === "gallery" ? loadFolders(p.drive) : null));
     const box = $("#lyBox");
     if (previewing) {
       box.innerHTML = `<article class="pagebody glass wide"><h1>${esc($("#peTitle").value)}</h1>${layoutHtml(L)}</article>`;
@@ -5517,7 +5588,7 @@ async function editPageLayout(P, layout) {
     q("[data-semph]", (el) => el.onchange = () => { L.sections[+el.dataset.semph].emphasis = el.checked; draw(); });
     q("[data-smove]", (el) => el.onclick = () => { const [si, dir] = el.dataset.smove.split(":").map(Number), j = si + dir; if (j < 0 || j >= L.sections.length) return; [L.sections[si], L.sections[j]] = [L.sections[j], L.sections[si]]; draw(); });
     q("[data-sdel]", (el) => el.onclick = () => { const s = L.sections[+el.dataset.sdel]; if (s.columns.flat().length && !confirm(t("removeSectionConfirm"))) return; L.sections.splice(+el.dataset.sdel, 1); draw(); });
-    q("[data-padd]", (el) => el.onclick = (ev) => { ev.stopPropagation(); const [si, ci] = el.dataset.padd.split("-").map(Number); openMenu(ev, PART_KINDS.filter((k) => (k !== "list" || d.lists.length) && (k !== "files" || d.libraries.length)).map((k) => ({ ic: partIcon(k), label: t("wp_" + k), fn: () => { L.sections[si].columns[ci].push(newPart(k)); draw(); } }))); });
+    q("[data-padd]", (el) => el.onclick = (ev) => { ev.stopPropagation(); const [si, ci] = el.dataset.padd.split("-").map(Number); openMenu(ev, PART_KINDS.filter((k) => (k !== "list" || d.lists.length) && (k !== "files" && k !== "gallery" || d.libraries.length) && (k !== "notebook" || books.length)).map((k) => ({ ic: partIcon(k), label: t("wp_" + k), fn: () => { L.sections[si].columns[ci].push(newPart(k)); draw(); } }))); });
     q("[data-pmove]", (el) => el.onclick = () => {
       const [at, dir] = el.dataset.pmove.split(":"), [si, ci, pi] = at.split("-").map(Number), s = L.sections[si], col = s.columns[ci], p = col[pi], j = pi + Number(dir);
       if (j >= 0 && j < col.length) [col[pi], col[j]] = [col[j], col[pi]];
@@ -5535,6 +5606,8 @@ async function editPageLayout(P, layout) {
     q("[data-pview]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.pview); col[pi].view = +el.value; });
     q("[data-pdrive]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.pdrive); col[pi].drive = +el.value; col[pi].folder = 0; draw(); });
     q("[data-pfolder]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.pfolder); col[pi].folder = +el.value; });
+    q("[data-ppeople]", (el) => el.oninput = () => { const [col, pi] = partAt(el.dataset.ppeople); col[pi].people = el.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean); });
+    q("[data-pnb]", (el) => el.onchange = () => { const [col, pi] = partAt(el.dataset.pnb); col[pi].notebook = +el.value; });
     q("[data-ptext]", (ta) => {
       const [col, pi] = partAt(ta.dataset.ptext);
       ta.oninput = () => { col[pi].text = ta.value; };
