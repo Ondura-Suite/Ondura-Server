@@ -342,8 +342,11 @@ pub struct PageSection {
 /// - `text`: `text` (Markdown)
 /// - `list`: `list`, `view` (0 = the list's default view, -1 = all items), `limit`
 /// - `news`, `events`: `limit`
-/// - `files`: `drive` (a library of the site), `folder` (0 = top), `limit`
+/// - `files`, `gallery` (its pictures): `drive` (a library of the site),
+///   `folder` (0 = top), `limit`
 /// - `links`: `links`
+/// - `people`: `people` (addresses; empty = the site's members), `limit`
+/// - `notebook`: `notebook` (one of the site's notebooks), `limit`
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WebPart {
@@ -356,6 +359,8 @@ pub struct WebPart {
     pub folder: i64,
     pub limit: i64,
     pub links: Vec<PageLink>,
+    pub people: Vec<String>,
+    pub notebook: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -368,6 +373,7 @@ pub struct PageLink {
 pub const MAX_SECTIONS: usize = 20;
 pub const MAX_PARTS_PER_COLUMN: usize = 10;
 pub const MAX_LINKS: usize = 30;
+pub const MAX_PEOPLE: usize = 50;
 
 fn columns_of(kind: &str) -> Option<usize> {
     match kind {
@@ -385,9 +391,9 @@ fn link_ok(url: &str) -> bool {
 }
 
 impl PageLayout {
-    /// Check the layout's shape and limits. `lists` and `drives` are the
-    /// site's own; parts may only show those.
-    pub fn cleaned(mut self, lists: &[i64], drives: &[i64]) -> Result<Self> {
+    /// Check the layout's shape and limits. `lists`, `drives` and
+    /// `notebooks` are the site's own; parts may only show those.
+    pub fn cleaned(mut self, lists: &[i64], drives: &[i64], notebooks: &[i64]) -> Result<Self> {
         if self.sections.is_empty() {
             bail!("A page needs at least one section.");
         }
@@ -406,11 +412,13 @@ impl PageLayout {
                     part.title = part.title.trim().chars().take(150).collect();
                     let text = std::mem::take(&mut part.text);
                     let links = std::mem::take(&mut part.links);
-                    let (list, view, drive, folder) = (part.list, part.view, part.drive, part.folder);
+                    let people = std::mem::take(&mut part.people);
+                    let (list, view, drive, folder, notebook) = (part.list, part.view, part.drive, part.folder, part.notebook);
                     part.list = 0;
                     part.view = 0;
                     part.drive = 0;
                     part.folder = 0;
+                    part.notebook = 0;
                     part.limit = part.limit.clamp(1, 50);
                     match part.kind.as_str() {
                         "text" => {
@@ -425,7 +433,28 @@ impl PageLayout {
                             (part.list, part.view) = (list, view.max(-1));
                         }
                         "news" | "events" => {}
-                        "files" => {
+                        "people" => {
+                            if people.len() > MAX_PEOPLE {
+                                bail!("A people web part can show at most {MAX_PEOPLE} people.");
+                            }
+                            for p in people {
+                                let p = p.trim().to_ascii_lowercase();
+                                if p.is_empty() || part.people.contains(&p) {
+                                    continue;
+                                }
+                                if p.len() > 254 || !p.contains('@') || p.contains(char::is_whitespace) {
+                                    bail!("“{p}” is not an e-mail address.");
+                                }
+                                part.people.push(p);
+                            }
+                        }
+                        "notebook" => {
+                            if !notebooks.contains(&notebook) {
+                                bail!("A notebook web part shows a notebook that isn't part of this site.");
+                            }
+                            part.notebook = notebook;
+                        }
+                        "files" | "gallery" => {
                             if !drives.contains(&drive) {
                                 bail!("A files web part shows a library that isn't part of this site.");
                             }
@@ -1465,7 +1494,7 @@ mod tests {
                 PageSection { kind: "three".into(), columns: vec![vec![], vec![], vec![text2]], ..Default::default() },
             ],
         };
-        let c = l.clone().cleaned(&[4], &[]).unwrap();
+        let c = l.clone().cleaned(&[4], &[], &[]).unwrap();
         // Columns follow the section kind: a missing one is added, an extra one dropped.
         assert_eq!(c.sections.iter().map(|s| s.columns.len()).collect::<Vec<_>>(), [2, 1, 3]);
         let lp = &c.sections[0].columns[0][1];
@@ -1476,22 +1505,35 @@ mod tests {
         assert_eq!(lk[0].title, "Wiki");
         assert_eq!(c.text(), "Hallo **Team**\n\nZweiter Teil");
         // Parts may only show the site's own lists and libraries.
-        assert!(l.clone().cleaned(&[5], &[]).is_err());
+        assert!(l.clone().cleaned(&[5], &[], &[]).is_err());
         let mut files = part("files");
         files.drive = 3;
         let one = |p: WebPart| PageLayout { sections: vec![PageSection { kind: "one".into(), columns: vec![vec![p]], ..Default::default() }] };
-        assert!(one(files.clone()).cleaned(&[], &[2]).is_err());
-        assert_eq!(one(files).cleaned(&[], &[3]).unwrap().sections[0].columns[0][0].drive, 3);
+        assert!(one(files.clone()).cleaned(&[], &[2], &[]).is_err());
+        assert_eq!(one(files).cleaned(&[], &[3], &[]).unwrap().sections[0].columns[0][0].drive, 3);
         let mut bad = part("links");
         bad.links = vec![PageLink { title: "x".into(), url: "javascript:alert(1)".into() }];
-        assert!(one(bad).cleaned(&[], &[]).is_err());
+        assert!(one(bad).cleaned(&[], &[], &[]).is_err());
         let mut proto = part("links");
         proto.links = vec![PageLink { title: "x".into(), url: "//evil.example".into() }];
-        assert!(one(proto).cleaned(&[], &[]).is_err());
-        assert!(one(part("iframe")).cleaned(&[], &[]).is_err());
-        assert!(PageLayout::default().cleaned(&[], &[]).is_err());
+        assert!(one(proto).cleaned(&[], &[], &[]).is_err());
+        assert!(one(part("iframe")).cleaned(&[], &[], &[]).is_err());
+        assert!(PageLayout::default().cleaned(&[], &[], &[]).is_err());
+        let mut people = part("people");
+        people.people = vec![" Anna@Example.com".into(), "anna@example.com".into(), "".into()];
+        assert_eq!(one(people).cleaned(&[], &[], &[]).unwrap().sections[0].columns[0][0].people, ["anna@example.com"]);
+        let mut nobody = part("people");
+        nobody.people = vec!["kein mail".into()];
+        assert!(one(nobody).cleaned(&[], &[], &[]).is_err());
+        let mut nb = part("notebook");
+        nb.notebook = 9;
+        assert!(one(nb.clone()).cleaned(&[], &[], &[8]).is_err());
+        assert_eq!(one(nb).cleaned(&[], &[], &[9]).unwrap().sections[0].columns[0][0].notebook, 9);
+        let mut g = part("gallery");
+        g.drive = 3;
+        assert!(one(g).cleaned(&[], &[3], &[]).is_ok());
         let wide = PageLayout { sections: vec![PageSection { kind: "four".into(), ..Default::default() }] };
-        assert!(wide.cleaned(&[], &[]).is_err());
+        assert!(wide.cleaned(&[], &[], &[]).is_err());
     }
 
     #[test]

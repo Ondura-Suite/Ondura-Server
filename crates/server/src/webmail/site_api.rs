@@ -760,7 +760,8 @@ pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         Some(l) => {
             let lists: Vec<i64> = app.store.site_lists(b.site).map_err(internal)?.iter().map(|l| l.id).collect();
             let drives = app.store.site_drives(b.site).map_err(internal)?;
-            Some(l.cleaned(&lists, &drives).map_err(|e| bad(e.to_string()))?)
+            let notebooks: Vec<i64> = app.store.site_notebook_ids(b.site).map_err(internal)?;
+            Some(l.cleaned(&lists, &drives, &notebooks).map_err(|e| bad(e.to_string()))?)
         }
         None => None,
     };

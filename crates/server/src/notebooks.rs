@@ -154,6 +154,10 @@ impl Store {
         Ok(())
     }
 
+    pub fn site_notebook_ids(&self, site_id: i64) -> Result<Vec<i64>> {
+        self.db().prepare("SELECT id FROM notebooks WHERE site_id = ?1")?.query_map([site_id], |r| r.get(0))
+    }
+
     /// Remove the notebooks of a site (when the site goes).
     pub fn delete_site_notebooks(&self, site_id: i64) -> Result<()> {
         let ids: Vec<i64> = self.db().prepare("SELECT id FROM notebooks WHERE site_id = ?1")?.query_map([site_id], |r| r.get(0))?;
