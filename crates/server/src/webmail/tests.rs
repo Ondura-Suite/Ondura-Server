@@ -1729,3 +1729,71 @@ fn plan_task_dependencies() {
     plan_api::delete_card(&app, &user, &body(serde_json::json!({ "id": a }))).unwrap();
     assert_eq!(app.store.card(c).unwrap().unwrap().depends_on, vec![b]);
 }
+
+#[test]
+fn notebooks_are_shared_and_take_personal_notes() {
+    use super::notebook_api as nb;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+    // A personal notebook with two notes moves into a new shared notebook.
+    for (s, sec, text) in [("Agenda", "Treffen", "- Punkt 1"), ("Ideen", "", "Viel")] {
+        pim_api::save_note(&app, &user, &body(serde_json::json!({ "note": { "subject": s, "body": text, "notebook": "Projekt", "section": sec } }))).unwrap();
+    }
+    pim_api::save_note(&app, &user, &body(serde_json::json!({ "note": { "subject": "Privat", "body": "x", "notebook": "Andere" } }))).unwrap();
+    let r = nb::from_notes(&app, &user, &body(serde_json::json!({ "notebook": "Projekt" }))).unwrap();
+    let id = r["id"].as_i64().unwrap();
+    assert_eq!(r["pages"], 2);
+    let notes = pim_api::notes(&app, &user).unwrap();
+    assert_eq!(notes["notes"].as_array().unwrap().len(), 1);
+    let got = nb::get(&app, &user, &format!("id={id}")).unwrap();
+    assert_eq!(got["notebook"]["name"], "Projekt");
+    let agenda = got["pages"].as_array().unwrap().iter().find(|p| p["title"] == "Agenda").unwrap().clone();
+    assert_eq!(agenda["section"], "Treffen");
+    let doc = agenda["docId"].as_i64().unwrap();
+    assert_eq!(app.store.doc(doc).unwrap().unwrap().content, "- Punkt 1");
+
+    // Others see nothing until it is shared.
+    assert!(nb::get(&app, &anna, &format!("id={id}")).is_err());
+    nb::set_member(&app, &user, &body(serde_json::json!({ "notebook": id, "email": "anna@example.com", "role": "editor" }))).unwrap();
+    nb::set_member(&app, &user, &body(serde_json::json!({ "notebook": id, "email": "ben@example.com", "role": "viewer" }))).unwrap();
+    assert!(nb::set_member(&app, &anna, &body(serde_json::json!({ "notebook": id, "email": "x@example.com" }))).is_err());
+    assert_eq!(app.store.activities(anna.id, 10).unwrap()[0].kind, "notebook_shared");
+    assert_eq!(nb::list(&app, &anna).unwrap()["notebooks"][0]["role"], "editor");
+    // Editors add and change pages; viewers only read.
+    let p = nb::save_page(&app, &anna, &body(serde_json::json!({ "notebook": id, "title": "Protokoll", "section": "Treffen" }))).unwrap();
+    let pid = p["page"]["id"].as_i64().unwrap();
+    assert!(nb::save_page(&app, &ben, &body(serde_json::json!({ "notebook": id, "title": "Nein" }))).is_err());
+    assert!(nb::delete_page(&app, &ben, &body(serde_json::json!({ "id": pid }))).is_err());
+    nb::save_page(&app, &anna, &body(serde_json::json!({ "notebook": id, "id": pid, "pinned": true, "title": "Protokoll 1" }))).unwrap();
+    assert_eq!(app.store.notebook_page(pid).unwrap().unwrap().title, "Protokoll 1");
+    nb::rename_section(&app, &anna, &body(serde_json::json!({ "notebook": id, "from": "Treffen", "to": "Meetings" }))).unwrap();
+    assert_eq!(app.store.notebook_page(pid).unwrap().unwrap().section, "Meetings");
+    // Only the owner renames or deletes it; a member can leave.
+    assert!(nb::save(&app, &anna, &body(serde_json::json!({ "id": id, "name": "Neu" }))).is_err());
+    nb::remove_member(&app, &ben, &body(serde_json::json!({ "notebook": id, "user": ben.id }))).unwrap();
+    assert!(nb::get(&app, &ben, &format!("id={id}")).is_err());
+    // A personal note becomes a page of a notebook the caller can write in.
+    let n = pim_api::notes(&app, &user).unwrap()["notes"][0]["id"].as_i64().unwrap();
+    nb::note_to_notebook(&app, &user, &body(serde_json::json!({ "id": n, "notebook": id, "section": "Sonstiges" }))).unwrap();
+    assert!(pim_api::notes(&app, &user).unwrap()["notes"].as_array().unwrap().is_empty());
+    assert_eq!(app.store.notebook_pages(id).unwrap().len(), 4);
+    nb::delete(&app, &user, &body(serde_json::json!({ "id": id }))).unwrap();
+    assert!(app.store.doc(doc).unwrap().is_none());
+}
+
+#[test]
+fn site_notebooks_need_write_access_to_the_site() {
+    use super::notebook_api as nb;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let site = app.store.create_site(user.id, "Team", "").unwrap();
+    app.store.set_site_member(site, anna.id, crate::cloud::Role::Viewer).unwrap();
+    assert!(nb::save(&app, &anna, &body(serde_json::json!({ "name": "Notizen", "site": site }))).is_err());
+    let id = nb::save(&app, &user, &body(serde_json::json!({ "name": "Notizen", "site": site }))).unwrap()["id"].as_i64().unwrap();
+    assert_eq!(nb::list(&app, &anna).unwrap()["notebooks"][0]["siteName"], "Team");
+    assert!(nb::set_member(&app, &user, &body(serde_json::json!({ "notebook": id, "email": "anna@example.com" }))).is_err());
+    let p = nb::save_page(&app, &user, &body(serde_json::json!({ "notebook": id, "title": "Wiki" }))).unwrap();
+    let doc = p["page"]["docId"].as_i64().unwrap();
+    assert!(app.store.doc_access(anna.id, doc).unwrap().is_some_and(|a| a.read && !a.write));
+}

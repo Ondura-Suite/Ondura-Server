@@ -367,6 +367,10 @@ fn owned_or_shared(app: &Shared, user: &User, id: &str) -> Result<i64, (StatusCo
 }
 
 fn require_owner(app: &Shared, user: &User, id: i64) -> Result<(), (StatusCode, String)> {
+    // A notebook page is managed through its notebook, not by whoever made it.
+    if app.store.notebook_for_doc(id).map_err(ise)?.is_some() {
+        return Err((StatusCode::FORBIDDEN, "This page belongs to a notebook; it is shared, renamed and deleted there.".into()));
+    }
     let doc = app.store.doc(id).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
     if doc.owner_id != user.id {
         return Err((StatusCode::FORBIDDEN, "Only the owner can do that.".into()));
@@ -551,7 +555,8 @@ fn get_doc(app: &Shared, user: &User, id: &str) -> ApiResult {
         .iter()
         .map(|(_, email, name, w)| json!({ "email": email, "name": name, "canWrite": w }))
         .collect();
-    let owned = doc.owner_id == user.id;
+    let notebook = app.store.notebook_for_doc(id).map_err(ise)?;
+    let owned = doc.owner_id == user.id && notebook.is_none();
     // Only the owner manages and sees the share links.
     let links: Vec<Value> = if owned {
         app.store.doc_links(id).map_err(ise)?.iter().map(|(token, w, _)| json!({ "token": token, "canWrite": w })).collect()
@@ -560,7 +565,7 @@ fn get_doc(app: &Shared, user: &User, id: &str) -> ApiResult {
     };
     Ok(json!({
         "id": doc.id, "name": doc.name, "revision": doc.revision, "content": doc.content,
-        "owned": owned, "canWrite": access.write, "shares": shares, "links": links
+        "owned": owned, "canWrite": access.write, "shares": shares, "links": links, "notebook": notebook
     }))
 }
 
