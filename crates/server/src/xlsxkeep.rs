@@ -5,9 +5,11 @@
 //! columns, fonts and theme colours, and any part this server doesn't know.
 //!
 //! Only what the editor owns is written new: the cells of each sheet, the
-//! column widths, merged cells and frozen rows, the list of sheets, and cell
-//! formats for cells whose formatting changed (added to the file's own
-//! formats). Rows and columns inserted or deleted in the editor (the `X`
+//! column widths, row heights, hidden rows and columns, merged cells and
+//! frozen rows, the list of sheets, and cell formats for cells whose
+//! formatting changed (added to the file's own formats). A cell whose value
+//! and format didn't change is copied as the file had it (rich text, shared
+//! strings); array formulas keep their area. Rows and columns inserted or deleted in the editor (the `X`
 //! log of the text form) move everything else on that sheet along: ranges
 //! in comments, conditional formats, validation, hyperlinks, filters,
 //! tables, picture and chart anchors, and references in charts and named
@@ -824,14 +826,38 @@ struct SheetParts {
     /// Column elements: (first, last, attributes without min/max).
     cols: Vec<ColRange>,
     frozen: u32,
+    /// Cells as written in the file, by position.
+    cells: HashMap<(u32, u32), OrigCell>,
+}
+
+/// A cell of the original file.
+struct OrigCell {
+    xml: String,
+    formula: bool,
+    /// The `cm` attribute (dynamic arrays).
+    cm: Option<String>,
 }
 
 fn sheet_parts(xml: &str) -> Result<SheetParts> {
     let evs = events(xml)?;
-    let mut parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0 };
-    for e in &evs {
+    let mut parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, cells: HashMap::new() };
+    for (i, e) in evs.iter().enumerate() {
         if let EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } = &e.kind {
             match local(name.as_bytes()).as_str() {
+                "c" => {
+                    let Some(pos) = get_attr(attrs, "r").and_then(parse_ref) else { continue };
+                    let end = if matches!(e.kind, EvKind::Open { .. }) { close_of(&evs, i) } else { i };
+                    let mut formula = false;
+                    for f in evs.get(i + 1..end).unwrap_or(&[]) {
+                        if let EvKind::Open { name, .. } | EvKind::Empty { name, .. } = &f.kind
+                            && local(name.as_bytes()) == "f"
+                        {
+                            formula = true;
+                        }
+                    }
+                    let cm = get_attr(attrs, "cm").map(str::to_string);
+                    parts.cells.insert(pos, OrigCell { xml: xml[e.start..evs[end].end].to_string(), formula, cm });
+                }
                 "row" => {
                     let Some(r) = get_attr(attrs, "r").and_then(|v| v.parse::<u32>().ok()).and_then(|r| r.checked_sub(1)) else { continue };
                     let keep: Vec<_> = attrs.iter().filter(|(k, _)| k != "r" && k != "spans").cloned().collect();
@@ -855,6 +881,52 @@ fn sheet_parts(xml: &str) -> Result<SheetParts> {
     Ok(parts)
 }
 
+/// Where a cell goes after the shifts; `None` when it was deleted.
+fn move_point(mut r: u32, mut c: u32, shifts: &[&Shift]) -> Option<(u32, u32)> {
+    for s in shifts {
+        if s.rows {
+            r = shift_pos(r, s.at, s.n)?;
+        } else {
+            c = shift_pos(c, s.at, s.n)?;
+        }
+    }
+    Some((r, c))
+}
+
+/// A row's attributes with the editor's height and hidden state.
+fn apply_row_size(attrs: &mut Attrs, sheet: &crate::sheetfile::Sheet, r: u32) {
+    let custom = get_attr(attrs, "customHeight").is_some_and(crate::sheetfile::truthy);
+    match sheet.heights.get(&r) {
+        Some(px) => {
+            let had = get_attr(attrs, "ht").and_then(|v| v.parse::<f64>().ok()).map(|ht| ((ht * 4.0 / 3.0).round() as u32).clamp(4, 1000));
+            if !(custom && had == Some(*px)) {
+                set_attr(attrs, "ht", &crate::sheetfile::px_to_pt(*px));
+                set_attr(attrs, "customHeight", "1");
+            }
+        }
+        None if custom => attrs.retain(|(k, _)| k != "ht" && k != "customHeight"),
+        None => {}
+    }
+    let hidden = sheet.hidden_rows.contains(&r);
+    if hidden != get_attr(attrs, "hidden").is_some_and(crate::sheetfile::truthy) {
+        if hidden {
+            set_attr(attrs, "hidden", "1");
+        } else {
+            attrs.retain(|(k, _)| k != "hidden");
+        }
+    }
+}
+
+/// A cell's XML with another position.
+fn with_ref(xml: &str, r: u32, c: u32) -> String {
+    let head_end = xml.find('>').unwrap_or(xml.len());
+    let head = &xml[..head_end];
+    match head.find(" r=\"").and_then(|i| head[i + 4..].find('"').map(|j| (i + 4, i + 4 + j))) {
+        Some((a, b)) => format!("{}{}{}", &xml[..a], cell_name(r, c), &xml[b..]),
+        None => xml.to_string(),
+    }
+}
+
 /// Column width in px the way the reader turns file widths into px.
 fn width_px(attrs: &[(String, String)]) -> Option<u32> {
     let w: f64 = get_attr(attrs, "width")?.parse().ok()?;
@@ -863,7 +935,7 @@ fn width_px(attrs: &[(String, String)]) -> Option<u32> {
 
 /// The `cols` element: the file's columns (moved along with inserted or
 /// deleted columns) with the editor's widths.
-fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, shifts: &[&Shift]) -> String {
+fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, hidden: &std::collections::BTreeSet<u32>, shifts: &[&Shift]) -> String {
     const SPLIT: u32 = 1024;
     let col_shifts: Vec<&Shift> = shifts.iter().copied().filter(|s| !s.rows).collect();
     let mut per: BTreeMap<u32, Vec<(String, String)>> = BTreeMap::new();
@@ -892,6 +964,24 @@ fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, shifts: &[&
         if width_px(entry) != Some(*px) {
             set_attr(entry, "width", &format!("{:.2}", (*px as f64 - 5.0).max(1.0) / 7.0));
             set_attr(entry, "customWidth", "1");
+        }
+    }
+    for c in hidden {
+        let base = tail.iter().find(|(a, b, _)| a <= c && c <= b).map(|(_, _, at)| at.clone()).unwrap_or_default();
+        let entry = per.entry(*c).or_insert(base);
+        if get_attr(entry, "width").is_none() {
+            set_attr(entry, "width", "8.43");
+        }
+    }
+    // Hidden as the editor has it.
+    for (c, attrs) in per.iter_mut() {
+        let want = hidden.contains(c);
+        if want != get_attr(attrs, "hidden").is_some_and(crate::sheetfile::truthy) {
+            if want {
+                set_attr(attrs, "hidden", "1");
+            } else {
+                attrs.retain(|(k, _)| k != "hidden");
+            }
         }
     }
     if per.is_empty() && tail.is_empty() {
@@ -932,7 +1022,7 @@ const AFTER_MERGES: [&str; 24] = [
 
 /// A sheet of the original file with the editor's content.
 #[allow(clippy::too_many_arguments)]
-fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, styles: &mut Styles, vals: Option<&HashMap<String, Value>>, own: &str, names: &Names, shifts: &[&Shift]) -> Result<String> {
+fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, read: Option<&crate::sheetfile::Sheet>, styles: &mut Styles, vals: Option<&HashMap<String, Value>>, own: &str, names: &Names, shifts: &[&Shift]) -> Result<String> {
     let evs = events(xml)?;
     let p = evs.iter().find_map(|e| match &e.kind {
         EvKind::Open { name, .. } if local(name.as_bytes()) == "worksheet" => Some(prefix_of(name.as_bytes())),
@@ -950,23 +1040,40 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, s
             rows.insert(r2, attrs.clone());
         }
     }
+    // The file's cells where they are now, with what the editor read from them.
+    let mut was: HashMap<(u32, u32), (&OrigCell, Option<&crate::sheetfile::Cell>)> = HashMap::new();
+    for (pos, oc) in &parts.cells {
+        if let Some(np) = move_point(pos.0, pos.1, shifts) {
+            was.insert(np, (oc, read.and_then(|s| s.cells.get(pos))));
+        }
+    }
+    let prefixed = |c: String| if p.is_empty() { c } else { c.replace("<c ", &format!("<{p}c ")).replace("</c>", &format!("</{p}c>")).replace("<f>", &format!("<{p}f>")).replace("<f ", &format!("<{p}f ")).replace("</f>", &format!("</{p}f>")).replace("<v>", &format!("<{p}v>")).replace("</v>", &format!("</{p}v>")).replace("<is>", &format!("<{p}is>")).replace("</is>", &format!("</{p}is>")).replace("<t ", &format!("<{p}t ")).replace("</t>", &format!("</{p}t>")) };
     let mut by_row: BTreeMap<u32, Vec<String>> = BTreeMap::new();
-    for ((r, c), cell) in &sheet.cells {
+    for ((r, c), cell) in &crate::sheetfile::cells_with_array_fill(sheet) {
         let st = styles.index(&cell.style);
-        by_row.entry(*r).or_default().push(cell_xml(*r, *c, cell, st, vals));
+        let out = match was.get(&(*r, *c)) {
+            // Unchanged values stay exactly as the file had them (rich text,
+            // shared strings, phonetic hints, …); not cells an array formula
+            // fills, whose values the browser calculated.
+            Some((oc, Some(read))) if !oc.formula && read.raw == cell.raw && read.style == cell.style && !vals.is_some_and(|v| v.contains_key(&cell_name(*r, *c))) => with_ref(&oc.xml, *r, *c),
+            // Dynamic arrays keep their marker.
+            Some((oc, _)) if oc.cm.is_some() && cell.raw.starts_with('=') => prefixed(cell_xml(*r, *c, cell, st, vals).replacen("<c ", &format!("<c cm=\"{}\" ", oc.cm.as_deref().unwrap_or("1")), 1)),
+            _ => prefixed(cell_xml(*r, *c, cell, st, vals)),
+        };
+        by_row.entry(*r).or_default().push(out);
     }
     let mut data = format!("<{p}sheetData>");
-    let all: std::collections::BTreeSet<u32> = rows.keys().chain(by_row.keys()).copied().collect();
+    let all: std::collections::BTreeSet<u32> = rows.keys().chain(by_row.keys()).chain(sheet.heights.keys()).chain(sheet.hidden_rows.iter()).copied().collect();
     for r in all {
         let mut a = vec![("r".to_string(), (r + 1).to_string())];
-        if let Some(extra) = rows.get(&r) {
-            a.extend(extra.iter().cloned());
-        }
+        let mut extra = rows.get(&r).cloned().unwrap_or_default();
+        apply_row_size(&mut extra, sheet, r);
+        a.extend(extra);
         match by_row.get(&r) {
             Some(cells) => {
                 data.push_str(&tag(&format!("{p}row"), &a, false));
                 for c in cells {
-                    data.push_str(&if p.is_empty() { c.clone() } else { c.replace("<c ", &format!("<{p}c ")).replace("</c>", &format!("</{p}c>")).replace("<f>", &format!("<{p}f>")).replace("</f>", &format!("</{p}f>")).replace("<v>", &format!("<{p}v>")).replace("</v>", &format!("</{p}v>")).replace("<is>", &format!("<{p}is>")).replace("</is>", &format!("</{p}is>")).replace("<t ", &format!("<{p}t ")).replace("</t>", &format!("</{p}t>")) });
+                    data.push_str(c);
                 }
                 data.push_str(&format!("</{p}row>"));
             }
@@ -974,7 +1081,7 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, s
         }
     }
     data.push_str(&format!("</{p}sheetData>"));
-    let cols = cols_xml(&p, &parts.cols, &sheet.widths, shifts);
+    let cols = cols_xml(&p, &parts.cols, &sheet.widths, &sheet.hidden_cols, shifts);
     let merges = if sheet.merges.is_empty() {
         String::new()
     } else {
@@ -1193,6 +1300,8 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
     }
     let kept: HashSet<usize> = book.sheets.iter().filter_map(|s| orig_index(&s.id)).collect();
     let decoded = crate::sheetfile::xlsx_styles(&zip).unwrap_or_default();
+    // The file as the editor read it, to know which cells are unchanged.
+    let read = crate::sheetfile::read_xlsx(orig).ok();
     let mut styles = Styles::new(text("xl/styles.xml")?, decoded)?;
 
     let mut changed: BTreeMap<String, String> = BTreeMap::new();
@@ -1214,7 +1323,8 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
                 let xml = text(&part)?.unwrap_or_default();
                 let parts = sheet_parts(&xml)?;
                 let own = orig_sheets[k].0.clone();
-                changed.insert(part.clone(), patch_sheet(&xml, sh, &parts, &mut styles, vals, &own, &names, &shifts)?);
+                let read_sheet = read.as_ref().and_then(|b| b.sheets.iter().find(|s| s.id == sh.id));
+                changed.insert(part.clone(), patch_sheet(&xml, sh, &parts, read_sheet, &mut styles, vals, &own, &names, &shifts)?);
                 // Parts belonging to the sheet follow moved rows and columns;
                 // tables keep their column names equal to their header cells
                 // (Excel repairs the file otherwise).
@@ -1246,9 +1356,9 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
                     next_part += 1;
                 }
                 let part = format!("xl/worksheets/sheet{next_part}.xml");
-                let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0 };
+                let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, cells: HashMap::new() };
                 let skeleton: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/><sheetData/><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>";
-                changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, &mut styles, vals, &sh.name, &names, &[])?);
+                changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, None, &mut styles, vals, &sh.name, &names, &[])?);
                 while used_ids.contains(&format!("rIdK{next_rid}")) {
                     next_rid += 1;
                 }
@@ -1615,5 +1725,45 @@ mod file_tests {
         let z3 = Archive::open(&out3).unwrap();
         assert_eq!(z3.read("xl/styles.xml").unwrap(), Archive::open(FILE).unwrap().read("xl/styles.xml").unwrap());
         assert!(z3.text("xl/worksheets/sheet1.xml").unwrap().unwrap().contains("<c r=\"E1\" s=\"1\""));
+    }
+
+    /// LibreOffice: rich text in D1, an array formula over C2:C4, a tall
+    /// row 6 and a hidden row 7.
+    const RICH: &[u8] = include_bytes!("testdata/libreoffice-rich.xlsx");
+
+    #[test]
+    fn rich_text_array_formulas_and_row_sizes() {
+        let mut book = read_xlsx(RICH).unwrap();
+        let sh = &book.sheets[0];
+        assert_eq!(sh.cells[&(0, 3)].raw, "Wichtig: rot");
+        assert_eq!(sh.cells[&(1, 2)].raw, "=A2:A4*B2:B4");
+        assert!(sh.cells[&(1, 2)].style.contains("ar=C2:C4"));
+        assert_eq!(sh.heights.get(&5), Some(&57));
+        assert!(sh.hidden_rows.contains(&6));
+        // An edit elsewhere: rich text, the array formula and the rows stay.
+        book.sheets[0].cells.get_mut(&(1, 1)).unwrap().raw = "11".into();
+        let values = HashMap::from([("1".to_string(), HashMap::from([("C2".to_string(), serde_json::json!(11)), ("C3".to_string(), serde_json::json!(40)), ("C4".to_string(), serde_json::json!(90))]))]);
+        let out = write_onto(RICH, &book, &values).unwrap();
+        let xml = Archive::open(&out).unwrap().text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert!(xml.contains(r#"<c r="D1" s="1" t="s"><v>2</v></c>"#), "rich text kept as it was");
+        assert!(xml.contains(r#"<f t="array" ref="C2:C4">A2:A4*B2:B4</f><v>11</v>"#), "{xml}");
+        assert!(xml.contains(r#"<c r="C3"><v>40</v></c>"#));
+        assert!(xml.contains(r#"ht="42.5" hidden="false" customHeight="true""#));
+        assert!(xml.contains(r#"<row r="7" customFormat="false" ht="12.8" hidden="true""#));
+        let back = read_xlsx(&out).unwrap();
+        assert!(back.sheets[0].cells[&(1, 2)].style.contains("ar=C2:C4"));
+        // Sizes changed in the editor: a lower row 6, row 7 shown, column B hidden.
+        let mut b2 = back.clone();
+        b2.sheets[0].heights.insert(5, 40);
+        b2.sheets[0].hidden_rows.clear();
+        b2.sheets[0].hidden_cols.insert(1);
+        let out2 = write_onto(&out, &b2, &HashMap::new()).unwrap();
+        let x2 = Archive::open(&out2).unwrap().text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert!(x2.contains(r#"<row r="6" customFormat="false" ht="30" hidden="false" customHeight="1""#), "{x2}");
+        assert!(x2.contains(r#"<row r="7" customFormat="false" ht="12.8" customHeight="false""#));
+        assert!(x2.contains(r#"<col min="2" max="2" hidden="1" width="8.43"/>"#) || x2.contains(r#"hidden="1""#));
+        let b3 = read_xlsx(&out2).unwrap();
+        assert!(b3.sheets[0].hidden_cols.contains(&1) && b3.sheets[0].hidden_rows.is_empty());
+        assert_eq!(b3.sheets[0].heights.get(&5), Some(&40));
     }
 }

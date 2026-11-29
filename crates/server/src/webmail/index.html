@@ -570,7 +570,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .shc.wr { white-space: normal; line-height: 1.15; font-size: 12px; }
 .shc.bd { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 70%, transparent); }
 .shc.err { color: var(--danger); }
-.shgrid { background-image: linear-gradient(var(--border) 1px, transparent 1px); background-size: 100% 24px; background-position: 0 23px; }
+.shhl { position: absolute; height: 1px; background: var(--border); }
 .shvl { position: absolute; width: 1px; background: var(--border); }
 .shrc span { opacity: .9; }
 .shcolhead { position: absolute; left: 0; height: 24px; z-index: 5; }
@@ -579,6 +579,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .shch { top: 0; height: 24px; line-height: 23px; background: color-mix(in srgb, var(--surface-solid) 90%, var(--text)); }
 .shrh { left: 0; width: 46px; height: 24px; line-height: 23px; background: color-mix(in srgb, var(--surface-solid) 90%, var(--text)); }
 .shch.on, .shrh.on { color: var(--tint); font-weight: 600; background: color-mix(in srgb, var(--surface-solid) 80%, var(--tint)); }
+.shrzr { position: absolute; left: 0; bottom: -3px; height: 6px; width: 100%; cursor: row-resize; z-index: 2; }
+.shch.afterhid { box-shadow: inset 2px 0 0 var(--tint); }
+.shrh.afterhid { box-shadow: inset 0 2px 0 var(--tint); }
 .shrz { position: absolute; right: -3px; top: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 2; }
 .shcorner { position: absolute; width: 46px; height: 24px; z-index: 6; background: color-mix(in srgb, var(--surface-solid) 85%, var(--text)); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); box-sizing: border-box; }
 .shsel { position: absolute; z-index: 4; box-sizing: border-box; border: 2px solid var(--tint); pointer-events: none; margin: -1px 0 0 -1px; }
@@ -943,6 +946,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    shHideRows: "Hide rows", shShowRows: "Show hidden rows", shHideCols: "Hide columns", shShowCols: "Show hidden columns", shArrayPart: "This is part of an array formula; change the formula in its first cell (Ctrl+Shift+Enter).",
     shMerge: "Merge and center",
     shNew: "New spreadsheet", shBookName: "Book", shOpenInBrowser: "Open in the browser", shUndo: "Undo (Ctrl+Z)", shRedo: "Redo (Ctrl+Y)", shUnderline: "Underline", shStrike: "Strikethrough", shAlignLeft: "Align left", shAlignCenter: "Center", shAlignRight: "Align right", shWrap: "Wrap text", shTextColor: "Text colour", shFill: "Fill colour", shNoColor: "No colours", shBorders: "Borders", shNumberFormat: "Number format", shLessDecimals: "Fewer decimals", shMoreDecimals: "More decimals", shAutoSum: "Sum", shSortAsc: "Sort A to Z", shSortDesc: "Sort Z to A", shFreeze: "Freeze top rows", shConflict: "This file was changed somewhere else. Your latest changes were not saved to it.", shReload: "Open the current file", shReadOnly: "You can view this file but not change it.", shSum: "Sum", shAverage: "Average", shCount: "Count", shAddSheet: "New sheet", shDeleteSheet: "Delete sheet", shConfirmDeleteSheet: "Delete this sheet and everything on it?", shNameTaken: "Another sheet already has this name.", shCut: "Cut", shCopy: "Copy", shPaste: "Paste", shPasteKeys: "Use Ctrl+V to paste.", shInsertRowAbove: "Insert rows above", shInsertRowBelow: "Insert rows below", shInsertColLeft: "Insert columns left", shInsertColRight: "Insert columns right", shDeleteRows: "Delete rows", shDeleteCols: "Delete columns", shClear: "Clear contents and formatting", shSaving: "Saving…", shSaved: "Saved", shNotSaved: "Not saved", shGeneral: "General", shNumber0: "Number (0)", shNumber: "Number (1,234.00)", shCurrency: "Currency (€)", shPercent: "Percent", shPercent2: "Percent (0.00%)", shDate: "Date", shTime: "Time", shDateTime: "Date and time", shText: "Text",
     chatPeopleOne: "1 person", channels: "Channels", newChannel: "New channel", channelName: "Name of the channel", channelOf: "Channel of", channelOpenSite: "Open the site", channelDelete: "Delete channel", channelDeleteConfirm: "Delete the channel “{n}” with all posts for everyone?", channelEmpty: "No posts yet", noChannelsYet: "No channels yet. Channels are conversations of everyone in the site, in Ondura Meet.",
@@ -1212,6 +1216,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    shHideRows: "Zeilen ausblenden", shShowRows: "Ausgeblendete Zeilen einblenden", shHideCols: "Spalten ausblenden", shShowCols: "Ausgeblendete Spalten einblenden", shArrayPart: "Das gehört zu einer Matrixformel; ändere die Formel in ihrer ersten Zelle (Strg+Umschalt+Enter).",
     shMerge: "Verbinden und zentrieren",
     shNew: "Neue Tabelle", shBookName: "Mappe", shOpenInBrowser: "Im Browser öffnen", shUndo: "Rückgängig (Strg+Z)", shRedo: "Wiederholen (Strg+Y)", shUnderline: "Unterstrichen", shStrike: "Durchgestrichen", shAlignLeft: "Linksbündig", shAlignCenter: "Zentriert", shAlignRight: "Rechtsbündig", shWrap: "Zeilenumbruch", shTextColor: "Schriftfarbe", shFill: "Füllfarbe", shNoColor: "Keine Farben", shBorders: "Rahmenlinien", shNumberFormat: "Zahlenformat", shLessDecimals: "Weniger Dezimalstellen", shMoreDecimals: "Mehr Dezimalstellen", shAutoSum: "Summe", shSortAsc: "Von A bis Z sortieren", shSortDesc: "Von Z bis A sortieren", shFreeze: "Obere Zeilen fixieren", shConflict: "Diese Datei wurde an anderer Stelle geändert. Deine letzten Änderungen wurden nicht darin gespeichert.", shReload: "Aktuelle Datei öffnen", shReadOnly: "Du kannst diese Datei ansehen, aber nicht ändern.", shSum: "Summe", shAverage: "Mittelwert", shCount: "Anzahl", shAddSheet: "Neues Blatt", shDeleteSheet: "Blatt löschen", shConfirmDeleteSheet: "Dieses Blatt samt Inhalt löschen?", shNameTaken: "Ein anderes Blatt heißt schon so.", shCut: "Ausschneiden", shCopy: "Kopieren", shPaste: "Einfügen", shPasteKeys: "Zum Einfügen Strg+V verwenden.", shInsertRowAbove: "Zeilen oberhalb einfügen", shInsertRowBelow: "Zeilen unterhalb einfügen", shInsertColLeft: "Spalten links einfügen", shInsertColRight: "Spalten rechts einfügen", shDeleteRows: "Zeilen löschen", shDeleteCols: "Spalten löschen", shClear: "Inhalt und Formate löschen", shSaving: "Speichert…", shSaved: "Gespeichert", shNotSaved: "Nicht gespeichert", shGeneral: "Standard", shNumber0: "Zahl (0)", shNumber: "Zahl (1.234,00)", shCurrency: "Währung (€)", shPercent: "Prozent", shPercent2: "Prozent (0,00 %)", shDate: "Datum", shTime: "Uhrzeit", shDateTime: "Datum und Uhrzeit", shText: "Text",
     chatPeopleOne: "1 Person", channels: "Kanäle", newChannel: "Neuer Kanal", channelName: "Name des Kanals", channelOf: "Kanal von", channelOpenSite: "Website öffnen", channelDelete: "Kanal löschen", channelDeleteConfirm: "Den Kanal „{n}“ mit allen Beiträgen für alle löschen?", channelEmpty: "Noch keine Beiträge", noChannelsYet: "Noch keine Kanäle. Kanäle sind Unterhaltungen aller Mitglieder der Website, in Ondura Meet.",
@@ -7034,7 +7039,8 @@ function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); retur
 // The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
 function shParse(text) {
   const book = { sheets: [] }, byId = {};
-  const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push({ id, name: "Sheet" + (book.sheets.length + 1), frozen: 0, cells: new Map(), widths: new Map(), merges: [] }), book.sheets[book.sheets.length - 1]));
+  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [] });
+  const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push(blank(id, "Sheet" + (book.sheets.length + 1))), book.sheets[book.sheets.length - 1]));
   for (const line of text.split("\n")) {
     const f = line.split("\t");
     if (f[0] === "S" && f.length >= 3) { const s = sheet(f[1]); s.name = shUnesc(f[2]); s.frozen = +(f[3] || 0) || 0; }
@@ -7042,20 +7048,28 @@ function shParse(text) {
       const p = shParseRef(f[2]); if (!p) continue;
       const s = sheet(f[1]), raw = shUnesc(f[3]), style = shUnesc(f[4] || ""), k = p.r + "," + p.c;
       if (!raw && !style) s.cells.delete(k); else s.cells.set(k, { raw, style });
-    } else if (f[0] === "W" && f.length >= 4) { const s = sheet(f[1]); s.widths.set(shColIndex(f[2]), Math.max(16, Math.min(1000, +f[3] || 0))); }
+    } else if (f[0] === "W" && f.length >= 4) {
+      const s = sheet(f[1]), c = shColIndex(f[2]);
+      if (f[3] !== "" && +f[3] > 0) s.widths.set(c, Math.max(16, Math.min(1000, +f[3]))); else s.widths.delete(c);
+      if (f[4] === "h") s.hiddenCols.add(c); else s.hiddenCols.delete(c);
+    } else if (f[0] === "H" && f.length >= 4) {
+      const s = sheet(f[1]), rr = (+f[2] || 0) - 1; if (rr < 0) continue;
+      if (f[3] !== "" && +f[3] > 0) s.heights.set(rr, Math.max(4, Math.min(1000, +f[3]))); else s.heights.delete(rr);
+      if (f[4] === "h") s.hiddenRows.add(rr); else s.hiddenRows.delete(rr);
+    }
     else if (f[0] === "M" && f.length >= 3) {
       const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || "");
       if (p && q) { const m = { r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) }; const s = sheet(f[1]); if (!s.merges.some((x) => x.r1 === m.r1 && x.c1 === m.c1 && x.r2 === m.r2 && x.c2 === m.c2)) s.merges.push(m); }
     }
   }
-  if (!book.sheets.length) book.sheets.push({ id: "1", name: "Sheet1", frozen: 0, cells: new Map(), widths: new Map(), merges: [] });
+  if (!book.sheets.length) book.sheets.push(blank("1", "Sheet1"));
   return book;
 }
 const shCellLine = (sid, r, c, raw, style) => `C\t${sid}\t${shRef(r, c)}\t${shEsc(raw)}\t${shEsc(style)}`;
 // Change lines of the text: `keyed` maps a line key ("C\tsid\tA1", "S\tsid",
 // "W\tsid\tA") to its new line (or "" to drop it); new keys are appended.
 function shEditText(text, keyed) {
-  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" ? "S\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M") ? f.slice(0, 3).join("\t") : null; };
+  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" ? "S\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H") ? f.slice(0, 3).join("\t") : null; };
   const lines = text ? text.split("\n") : [];
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
   const seen = new Set(), out = [];
@@ -7203,24 +7217,49 @@ function shParseFormula(src) {
   return e;
 }
 
+// The areas array formulas fill: [{ r, c (the formula's cell), r1, c1, r2, c2 }].
+function shArrayAreas(s) {
+  const out = [];
+  for (const [k, cl] of s.cells) {
+    if (!/(^|;)ar=/.test(cl.style) || cl.raw[0] !== "=") continue;
+    const [r, c] = k.split(",").map(Number), [a, b] = String(shStyle(cl.style).ar).split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || "");
+    if (p && q) out.push({ r, c, r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) });
+  }
+  return out;
+}
+
 // Evaluation over a parsed book. Cell values are cached per calculation.
 function shCalc(book) {
   const cache = new Map(), busy = new Set(), trees = new Map();
   const byName = new Map(book.sheets.map((s) => [s.name.toUpperCase(), s]));
   const used = new Map(book.sheets.map((s) => { let mr = 0; for (const k of s.cells.keys()) mr = Math.max(mr, +k.split(",")[0]); return [s.id, mr]; }));
   function sheetOf(base, name) { if (!name) return base; return byName.get(name.toUpperCase()) || null; }
+  // Array formulas (style ar=<area>) fill their area with their result.
+  const arrays = new Map(book.sheets.map((s) => [s.id, shArrayAreas(s)]));
+  const matrices = new Map();
   function value(s, r, c) {
     const key = s.id + "!" + r + "," + c;
     if (cache.has(key)) return cache.get(key);
     if (busy.has(key)) return SH_ERR("#CIRC!");
     const cell = s.cells.get(r + "," + c);
     let v = null;
+    const part = (arrays.get(s.id) || []).find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2 && (a.r !== r || a.c !== c));
+    if (part) {
+      value(s, part.r, part.c);
+      const m = matrices.get(s.id + "!" + part.r + "," + part.c);
+      v = m ? (m[r - part.r1] || [])[c - part.c1] : null;
+      if (v === undefined) v = SH_ERR("#N/A");
+      cache.set(key, v);
+      return v;
+    }
     if (cell && cell.raw[0] === "=" && cell.raw.length > 1) {
       busy.add(key);
       try {
         let tree = trees.get(cell.raw);
         if (!tree) { try { tree = shParseFormula(cell.raw.slice(1)); } catch (e) { throw new Error(cell.raw.includes("#REF!") ? "#REF!" : e.message); } trees.set(cell.raw, tree); }
-        v = scalar(ev(tree, s));
+        const res = ev(tree, s);
+        if (res && res.range && /(^|;)ar=/.test(cell.style)) { matrices.set(key, res.range); v = (res.range[0] || [])[0]; }
+        else v = scalar(res);
         if (v == null) v = 0;
       } catch (e) { v = SH_ERR(/^#/.test(e.message) ? e.message : "#VALUE!"); }
       busy.delete(key);
@@ -7354,11 +7393,32 @@ function shCalc(book) {
       case "err": throw new Error(n.v);
       case "ref": { const s = sheetOf(base, n.s); if (!s) throw new Error("#REF!"); const v = value(s, n.r, n.c); return v; }
       case "range": { const v = rangeVals(n, base); if (shIsErr(v)) throw new Error(v.e); return v; }
-      case "neg": return -num(ev(n.a, base));
-      case "pct": return num(ev(n.a, base)) / 100;
+      case "neg": { const a = ev(n.a, base); return a && a.range ? lift(a, null, (x) => -num(x)) : -num(a); }
+      case "pct": { const a = ev(n.a, base); return a && a.range ? lift(a, null, (x) => num(x) / 100) : num(a) / 100; }
       case "fn": { const f = F[n.n]; if (!f) throw new Error("#NAME?"); const v = f(n.args, base); if (shIsErr(v)) throw new Error(v.e); return v; }
       case "bin": {
         const x = ev(n.a, base), y = ev(n.b, base);
+        // Ranges work element by element (array formulas).
+        if ((x && x.range) || (y && y.range)) return lift(x, y, (p, q) => binop(n.op, p, q));
+        return binop(n.op, x, y);
+      }
+    }
+    throw new Error("#VALUE!");
+  }
+  // Apply fn to each element of one or two ranges (a single value or a
+  // single row/column is spread over the other's size).
+  function lift(x, y, fn) {
+    const gx = x && x.range ? x.range : [[x]], gy = y && y.range ? y.range : [[y]];
+    const rows = Math.max(gx.length, gy.length), cols = Math.max((gx[0] || []).length, (gy[0] || []).length);
+    const at = (g, i, j) => { const row = g.length === 1 ? g[0] : g[i]; if (!row) return SH_ERR("#N/A"); const v = row.length === 1 ? row[0] : row[j]; return v === undefined ? SH_ERR("#N/A") : v; };
+    const out = [];
+    for (let i = 0; i < rows; i++) { const row = []; for (let j = 0; j < cols; j++) { try { const a = at(gx, i, j), b = at(gy, i, j); if (shIsErr(a)) throw new Error(a.e); if (y && shIsErr(b)) throw new Error(b.e); row.push(fn(a, b)); } catch (e) { row.push(SH_ERR(/^#/.test(e.message) ? e.message : "#VALUE!")); } } out.push(row); }
+    return { range: out };
+  }
+  function binop(op, x, y) {
+    {
+      {
+        const n = { op };
         if (n.op === "&") return str(x) + str(y);
         if ("+-*/^".includes(n.op)) {
           const p = num(x), q = num(y);
@@ -7530,17 +7590,26 @@ async function openSheet(it) {
   const grid = $("#shGrid"), cellsEl = $("#shCells"), colHead = $("#shColHead"), rowHead = $("#shRowHead"), selEl = $("#shSel"), edit = $("#shEdit"), fbar = $("#shFormula"), nameBox = $("#shName");
   const sheet = () => S.book.sheets.find((s) => s.id === S.sid) || S.book.sheets[0];
   const cell = (r, c) => sheet().cells.get(r + "," + c);
-  const width = (c) => sheet().widths.get(c) || SH_COL_W;
+  const width = (c) => sheet().hiddenCols.has(c) ? 0 : (sheet().widths.get(c) || SH_COL_W);
+  const rowH = (r) => sheet().hiddenRows.has(r) ? 0 : (sheet().heights.get(r) || SH_ROW_H);
+  // Tops of the rows (from the first row), worked out after each change.
+  const tops = () => {
+    if (!S.tops || S.tops.length < S.rows + 2) { const t = [0]; for (let i = 0; i <= S.rows + 1; i++) t.push(t[i] + rowH(i)); S.tops = t; }
+    return S.tops;
+  };
+  const rowTop = (r) => { const t = tops(); return r < t.length ? t[r] : t[t.length - 1] + (r - t.length + 1) * SH_ROW_H; };
+  // The row at a distance from the first row's top (hidden rows are skipped).
+  const rowIndex = (v) => { const t = tops(); let lo = 0, hi = t.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t[m] <= v) lo = m; else hi = m - 1; } return Math.max(0, lo); };
   const colX = (c) => { let x = SH_HEAD_W; for (let i = 0; i < c; i++) x += width(i); return x; };
   const colAt = (x) => { let p = SH_HEAD_W; for (let c = 0; c < S.cols + 200; c++) { const w = width(c); if (x < p + w) return c; p += w; } return S.cols - 1; };
-  const rowY = (r) => SH_ROW_H + r * SH_ROW_H;
+  const rowY = (r) => SH_ROW_H + rowTop(r);
   // Frozen rows stay at the top of the view.
   const yOf = (r) => r < sheet().frozen ? grid.scrollTop + rowY(r) : rowY(r);
   const rowAt = (y) => {
     const fz = sheet().frozen, top = grid.scrollTop;
-    const yy = y - SH_ROW_H; // below the header, in view coordinates
-    if (yy < fz * SH_ROW_H) return Math.max(0, Math.floor(yy / SH_ROW_H));
-    return Math.max(0, Math.floor((yy + top) / SH_ROW_H));
+    const yy = Math.max(0, y - SH_ROW_H); // below the header, in view coordinates
+    if (yy < rowTop(fz)) return rowIndex(yy);
+    return rowIndex(yy + top);
   };
   const setStatus = (k) => { const el = $("#shStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (S.dirty || S.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
   const valueAt = (s, r, c) => S.calc.value(s, r, c);
@@ -7551,6 +7620,7 @@ async function openSheet(it) {
     S.calc = shCalc(S.book);
     let mr = 0, mc = 0; for (const k of sheet().cells.keys()) { const [r, c] = k.split(",").map(Number); mr = Math.max(mr, r); mc = Math.max(mc, c); }
     for (const c of sheet().widths.keys()) mc = Math.max(mc, c);
+    S.tops = null;
     S.rows = Math.max(S.rows, mr + 60, Math.max(S.sel.r, S.sel.r2) + 40); S.cols = Math.max(26, S.cols, mc + 4, Math.max(S.sel.c, S.sel.c2) + 3);
   }
   // ---- drawing
@@ -7558,24 +7628,28 @@ async function openSheet(it) {
     const s = sheet(), vw = grid.clientWidth, vh = grid.clientHeight, top = grid.scrollTop, left = grid.scrollLeft;
     $("#shSizer").style.cssText = `width:${colX(S.cols) + 40}px;height:${rowY(S.rows) + 40}px`;
     const c0 = Math.max(0, colAt(left + SH_HEAD_W) - 1), c1 = Math.min(S.cols - 1, colAt(left + vw) + 1);
-    const fz = s.frozen, r0 = Math.max(fz, Math.floor(top / SH_ROW_H) + fz - 1), r1 = Math.min(S.rows - 1, Math.floor((top + vh) / SH_ROW_H) + 1);
-    const rows = []; for (let r = 0; r < fz; r++) rows.push(r); for (let r = r0; r <= r1; r++) rows.push(r);
+    const fz = s.frozen, r0 = Math.max(fz, rowIndex(top + rowTop(fz)) - 1), r1 = Math.min(S.rows - 1, rowIndex(top + vh) + 1);
+    const rows = []; for (let r = 0; r < fz; r++) if (rowH(r)) rows.push(r); for (let r = r0; r <= r1; r++) if (rowH(r)) rows.push(r);
     const sel = norm(S.sel);
     colHead.style.top = top + "px";
     const corner = grid.querySelector(".shcorner"); corner.style.top = top + "px"; corner.style.left = left + "px";
-    colHead.innerHTML = Array.from({ length: c1 - c0 + 1 }, (_, i) => { const c = c0 + i; return `<div class="shch${c >= sel.c1 && c <= sel.c2 ? " on" : ""}" data-col="${c}" style="left:${colX(c)}px;width:${width(c)}px">${shColName(c)}<span class="shrz" data-rz="${c}"></span></div>`; }).join("");
+    colHead.innerHTML = Array.from({ length: c1 - c0 + 1 }, (_, i) => { const c = c0 + i; if (!width(c)) return ""; return `<div class="shch${c >= sel.c1 && c <= sel.c2 ? " on" : ""}${c > 0 && !width(c - 1) ? " afterhid" : ""}" data-col="${c}" style="left:${colX(c)}px;width:${width(c)}px">${shColName(c)}<span class="shrz" data-rz="${c}"></span></div>`; }).join("");
     rowHead.style.left = left + "px";
-    rowHead.innerHTML = rows.map((r) => `<div class="shrh${r >= sel.r1 && r <= sel.r2 ? " on" : ""}${r < fz ? " fz" : ""}" data-row="${r}" style="top:${yOf(r)}px">${r + 1}</div>`).join("");
+    rowHead.innerHTML = rows.map((r) => `<div class="shrh${r >= sel.r1 && r <= sel.r2 ? " on" : ""}${r < fz ? " fz" : ""}${r > 0 && !rowH(r - 1) ? " afterhid" : ""}" data-row="${r}" style="top:${yOf(r)}px;height:${rowH(r)}px;line-height:${rowH(r) - 1}px">${r + 1}<span class="shrzr" data-rzr="${r}"></span></div>`).join("");
     const html = [];
-    for (let c = c0; c <= c1; c++) html.push(`<div class="shvl" style="left:${colX(c + 1) - 1}px;top:${top}px;height:${vh}px"></div>`);
+    for (let c = c0; c <= c1; c++) if (width(c)) html.push(`<div class="shvl" style="left:${colX(c + 1) - 1}px;top:${top}px;height:${vh}px"></div>`);
+    for (const r of rows) html.push(`<div class="shhl" style="left:${left}px;top:${yOf(r) + rowH(r) - 1}px;width:${vw}px"></div>`);
+    const areas = shArrayAreas(s);
     const cellDiv = (r, c, w, h, extra) => {
-      const cl = s.cells.get(r + "," + c), fzc = r < fz ? " fz" : "";
+      // Cells an array formula fills show its result, in its format.
+      const part = !s.cells.has(r + "," + c) && areas.find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2);
+      const cl = s.cells.get(r + "," + c) || (part ? { raw: "", style: s.cells.get(part.r + "," + part.c).style } : null), fzc = r < fz ? " fz" : "";
       if (!cl) return extra || fzc ? `<div class="shc${fzc}${extra}" style="left:${colX(c)}px;top:${yOf(r)}px;width:${w}px;height:${h}px"></div>` : "";
       const st = shStyle(cl.style), v = valueAt(s, r, c);
       const txt = shFormat(v, st.nf || shTypedFormat(cl.raw));
       const al = st.a || (typeof v === "number" ? "r" : typeof v === "boolean" || shIsErr(v) ? "c" : "l");
       const css = [`left:${colX(c)}px`, `top:${yOf(r)}px`, `width:${w}px`, `height:${h}px`, `text-align:${al === "r" ? "right" : al === "c" ? "center" : "left"}`];
-      if (h > SH_ROW_H) css.push(`line-height:${h - 1}px`);
+      if (h !== SH_ROW_H) css.push(`line-height:${h - 1}px`);
       if (st.b) css.push("font-weight:600"); if (st.i) css.push("font-style:italic");
       if (st.u || st.s) css.push(`text-decoration:${[st.u ? "underline" : "", st.s ? "line-through" : ""].join(" ").trim()}`);
       if (st.fg) css.push(`color:#${st.fg}`); if (st.bg) css.push(`background:#${st.bg}`);
@@ -7583,18 +7657,19 @@ async function openSheet(it) {
     };
     for (const r of rows) {
       for (let c = c0; c <= c1; c++) {
-        if (mergeAt(r, c)) continue;
-        html.push(cellDiv(r, c, width(c), SH_ROW_H, ""));
+        if (mergeAt(r, c) || !width(c)) continue;
+        html.push(cellDiv(r, c, width(c), rowH(r), ""));
       }
     }
     // Merged areas: one cell over all of them, from their first cell.
     for (const m of s.merges || []) {
       if (m.c2 < c0 || m.c1 > c1 || (m.r2 < r0 && m.r1 >= fz) || m.r1 > r1) continue;
-      html.push(cellDiv(m.r1, m.c1, colX(m.c2 + 1) - colX(m.c1), (m.r2 - m.r1 + 1) * SH_ROW_H, " mg"));
+      html.push(cellDiv(m.r1, m.c1, colX(m.c2 + 1) - colX(m.c1), rowTop(m.r2 + 1) - rowTop(m.r1), " mg"));
     }
     cellsEl.innerHTML = html.join("");
     drawSel(); drawRemote();
   }
+  const inArray = (r, c) => shArrayAreas(sheet()).find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2);
   const mergeAt = (r, c) => (sheet().merges || []).find((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2);
   // A selection takes in the merged areas it touches.
   const norm = (x) => {
@@ -7609,8 +7684,8 @@ async function openSheet(it) {
     return n;
   };
   function boxCss(r1, c1, r2, c2) {
-    const y1 = yOf(r1), y2 = yOf(r2) + SH_ROW_H;
-    return `left:${colX(c1)}px;top:${y1}px;width:${colX(c2 + 1) - colX(c1)}px;height:${Math.max(SH_ROW_H, y2 - y1)}px`;
+    const y1 = yOf(r1), y2 = yOf(r2) + rowH(r2);
+    return `left:${colX(c1)}px;top:${y1}px;width:${colX(c2 + 1) - colX(c1)}px;height:${Math.max(4, y2 - y1)}px`;
   }
   function drawSel() {
     const n = norm(S.sel);
@@ -7619,9 +7694,9 @@ async function openSheet(it) {
     const am = mergeAt(S.sel.r, S.sel.c) || { r1: S.sel.r, c1: S.sel.c, r2: S.sel.r, c2: S.sel.c };
     const single = am.r1 === n.r1 && am.r2 === n.r2 && am.c1 === n.c1 && am.c2 === n.c2;
     selEl.classList.toggle("multi", !single);
-    selEl.innerHTML = !single ? `<div class="shact" style="left:${colX(am.c1) - colX(n.c1) - 2}px;top:${yOf(am.r1) - yOf(n.r1) - 2}px;width:${colX(am.c2 + 1) - colX(am.c1)}px;height:${(am.r2 - am.r1 + 1) * SH_ROW_H}px"></div>` : "";
+    selEl.innerHTML = !single ? `<div class="shact" style="left:${colX(am.c1) - colX(n.c1) - 2}px;top:${yOf(am.r1) - yOf(n.r1) - 2}px;width:${colX(am.c2 + 1) - colX(am.c1)}px;height:${rowTop(am.r2 + 1) - rowTop(am.r1)}px"></div>` : "";
     nameBox.value = single ? shRef(am.r1, am.c1) : `${shRef(n.r1, n.c1)}:${shRef(n.r2, n.c2)}`;
-    if (!S.editing) { const cl = cell(S.sel.r, S.sel.c); fbar.value = cl ? cl.raw : ""; }
+    if (!S.editing) { const a = inArray(S.sel.r, S.sel.c), cl = a ? cell(a.r, a.c) : cell(S.sel.r, S.sel.c); fbar.value = cl ? (a ? `{${cl.raw}}` : cl.raw) : ""; }
     const nf = $("#shNf"); if (nf) { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); nf.value = SH_FORMATS.some(([f]) => f === (st.nf || "")) ? (st.nf || "") : ""; }
     document.querySelectorAll("[data-sh]").forEach((b) => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), k = b.dataset.sh; b.classList.toggle("on", ["b", "i", "u", "s", "w", "bd"].includes(k) ? !!st[k] : k === "al" ? st.a === "l" : k === "ac" ? st.a === "c" : k === "ar" ? st.a === "r" : k === "freeze" ? sheet().frozen > 0 : k === "merge" ? !!mergeAt(S.sel.r, S.sel.c) : false); });
     // Sum, average and count of the selection.
@@ -7712,14 +7787,27 @@ async function openSheet(it) {
     else draw();
     grid.focus();
   }
+  // Ctrl+Shift+Enter: an array formula over the selection (or the cell).
+  function commitArray() {
+    const v = normalizeInput(edit.value); S.editing = false; edit.classList.add("hidden");
+    if (v[0] !== "=") { setCells([{ r: S.sel.r, c: S.sel.c, raw: v }]); draw(); grid.focus(); return; }
+    const n = norm(S.sel), st = shStyle((cell(n.r1, n.c1) || {}).style);
+    st.ar = n.r1 === n.r2 && n.c1 === n.c2 ? shRef(n.r1, n.c1) : `${shRef(n.r1, n.c1)}:${shRef(n.r2, n.c2)}`;
+    const list = [{ r: n.r1, c: n.c1, raw: v, style: shStyleStr(st) }];
+    // The other cells of the area hold no input of their own.
+    for (let r = n.r1; r <= n.r2; r++) for (let c = n.c1; c <= n.c2; c++) if ((r !== n.r1 || c !== n.c1) && cell(r, c)) list.push({ r, c, raw: "" });
+    setCells(list); S.sel = { r: n.r1, c: n.c1, r2: n.r2, c2: n.c2 }; draw(); grid.focus();
+  }
   function cancelEdit() { S.editing = false; edit.classList.add("hidden"); drawSel(); grid.focus(); }
   function startEdit(initial) {
     if (!W) return;
+    const a = inArray(S.sel.r, S.sel.c);
+    if (a && (a.r !== S.sel.r || a.c !== S.sel.c)) { toast(t("shArrayPart"), true); return; }
     const cl = cell(S.sel.r, S.sel.c);
     S.editing = true; S.editFormulaPick = false;
     edit.value = initial != null ? initial : cl ? cl.raw : "";
     const em = mergeAt(S.sel.r, S.sel.c) || { c1: S.sel.c, c2: S.sel.c };
-    edit.style.cssText = `left:${colX(S.sel.c)}px;top:${yOf(S.sel.r)}px;min-width:${colX(em.c2 + 1) - colX(em.c1)}px;height:${SH_ROW_H}px`;
+    edit.style.cssText = `left:${colX(S.sel.c)}px;top:${yOf(S.sel.r)}px;min-width:${colX(em.c2 + 1) - colX(em.c1)}px;height:${Math.max(SH_ROW_H, rowH(S.sel.r))}px`;
     edit.classList.remove("hidden"); edit.focus();
     const n = edit.value.length; edit.setSelectionRange(n, n);
     fbar.value = edit.value;
@@ -7735,6 +7823,10 @@ async function openSheet(it) {
     const from = !extend && mergeAt(S.sel.r, S.sel.c);
     if (from && !back) { if (dr > 0) dr += from.r2 - S.sel.r; if (dr < 0) dr -= S.sel.r - from.r1; if (dc > 0) dc += from.c2 - S.sel.c; if (dc < 0) dc -= S.sel.c - from.c1; }
     let r = Math.max(0, (extend ? S.sel.r2 : S.sel.r) + dr), c = Math.max(0, (extend ? S.sel.c2 : S.sel.c) + dc);
+    // Hidden rows and columns are stepped over.
+    const sr = dr < 0 ? -1 : 1, sc = dc < 0 ? -1 : 1;
+    for (let k = 0; k < 10000 && !rowH(r); k++) { if (r + sr < 0) { r = Math.max(0, r - sr); break; } r += sr; }
+    for (let k = 0; k < 2000 && !width(c); k++) { if (c + sc < 0) { c = Math.max(0, c - sc); break; } c += sc; }
     const into = !extend && mergeAt(r, c); if (into) { r = into.r1; c = into.c1; }
     if (extend) { S.sel.r2 = r; S.sel.c2 = c; } else S.sel = { r, c, r2: r, c2: c };
     if (r >= S.rows - 20) S.rows = r + 60; if (c >= S.cols - 2) S.cols = c + 4;
@@ -7744,8 +7836,8 @@ async function openSheet(it) {
   function scrollInto(r, c) {
     const fz = sheet().frozen;
     if (r >= fz) {
-      const y = rowY(r) - SH_ROW_H - fz * SH_ROW_H, h = grid.clientHeight - SH_ROW_H - fz * SH_ROW_H - 16;
-      if (y < grid.scrollTop) grid.scrollTop = y; else if (y + SH_ROW_H > grid.scrollTop + h) grid.scrollTop = y + SH_ROW_H - h;
+      const fzH = rowTop(fz), y = rowTop(r) - fzH, h = grid.clientHeight - SH_ROW_H - fzH - 16;
+      if (y < grid.scrollTop) grid.scrollTop = y; else if (y + rowH(r) > grid.scrollTop + h) grid.scrollTop = y + rowH(r) - h;
     }
     const x = colX(c) - SH_HEAD_W, w = grid.clientWidth - SH_HEAD_W - 16;
     if (x < grid.scrollLeft) grid.scrollLeft = x; else if (x + width(c) > grid.scrollLeft + w) grid.scrollLeft = x + width(c) - w;
@@ -7778,7 +7870,7 @@ async function openSheet(it) {
   }
   function deleteSheet(sid) {
     if (S.book.sheets.length < 2 || !confirm(t("shConfirmDeleteSheet"))) return;
-    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "M", "X"].includes(f[0])); });
+    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "H", "M", "X"].includes(f[0])); });
     if (S.sid === sid) S.sid = S.book.sheets.find((s) => s.id !== sid).id;
     S.undo = []; S.redo = [];
     submit(lines.join("\n"));
@@ -7793,24 +7885,35 @@ async function openSheet(it) {
       if (n < 0 && v < at - n) return null;
       return axis === "row" ? { r: r + n, c } : { r, c: c + n };
     };
+    // An area after the change; ends that were deleted move inwards.
+    const mapArea = (r1, c1, r2, c2) => {
+      const span = (x, y) => { const lo = mapPos(axis === "row" ? x : 0, axis === "row" ? 0 : x), hi = mapPos(axis === "row" ? y : 0, axis === "row" ? 0 : y); const g = (o) => o && (axis === "row" ? o.r : o.c); const nx = lo ? g(lo) : at, ny = hi ? g(hi) : at - 1; return ny >= nx ? [nx, ny] : null; };
+      const sp = axis === "row" ? span(r1, r2) : span(c1, c2); if (!sp) return null;
+      return axis === "row" ? [sp[0], c1, sp[1], c2] : [r1, sp[0], r2, sp[1]];
+    };
     const out = [];
     for (const l of S.text.split("\n")) {
       const f = l.split("\t");
       if (f[0] === "C") {
         const p = shParseRef(f[2]); if (!p) continue;
-        let raw = shUnesc(f[3]);
+        let raw = shUnesc(f[3]), cst = shUnesc(f[4] || "");
+        // The area an array formula fills moves too.
+        if (f[1] === s.id && /(^|;)ar=/.test(cst)) {
+          const st = shStyle(cst), [a, b] = String(st.ar).split(":"), pa = shParseRef(a || ""), pb = shParseRef(b || a || "");
+          if (pa && pb) { const m = mapArea(pa.r, pa.c, pb.r, pb.c); if (m) { st.ar = m[0] === m[2] && m[1] === m[3] ? shRef(m[0], m[1]) : `${shRef(m[0], m[1])}:${shRef(m[2], m[3])}`; cst = shStyleStr(st); } }
+        }
         const sh = S.book.sheets.find((x) => x.id === f[1]);
         if (raw[0] === "=") raw = shMapRefs(raw, (sn, r, c) => ((sn ? sn.toUpperCase() === name : sh && sh.id === s.id) ? mapPos(r, c) : { r, c }));
-        if (f[1] === s.id) { const q = mapPos(p.r, p.c); if (!q) continue; out.push(shCellLine(f[1], q.r, q.c, raw, shUnesc(f[4] || ""))); }
-        else out.push(shCellLine(f[1], p.r, p.c, raw, shUnesc(f[4] || "")));
+        if (f[1] === s.id) { const q = mapPos(p.r, p.c); if (!q) continue; out.push(shCellLine(f[1], q.r, q.c, raw, cst)); }
+        else out.push(shCellLine(f[1], p.r, p.c, raw, cst));
       } else if (f[0] === "W" && f[1] === s.id && axis === "col") {
-        const c = shColIndex(f[2]); const q = mapPos(0, c); if (q) out.push(`W\t${f[1]}\t${shColName(q.c)}\t${f[3]}`);
+        const c = shColIndex(f[2]); const q = mapPos(0, c); if (q) out.push([f[0], f[1], shColName(q.c), ...f.slice(3)].join("\t"));
+      } else if (f[0] === "H" && f[1] === s.id && axis === "row") {
+        const q = mapPos((+f[2] || 1) - 1, 0); if (q) out.push([f[0], f[1], q.r + 1, ...f.slice(3)].join("\t"));
       } else if (f[0] === "M" && f[1] === s.id) {
         // A merged area grows or shrinks; it goes when nothing of it is left.
         const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || ""); if (!p || !q) continue;
-        const span = (x, y) => { const lo = mapPos(axis === "row" ? x : 0, axis === "row" ? 0 : x), hi = mapPos(axis === "row" ? y : 0, axis === "row" ? 0 : y); const g = (o) => o && (axis === "row" ? o.r : o.c); let nx = lo ? g(lo) : at, ny = hi ? g(hi) : at - 1; return ny >= nx ? [nx, ny] : null; };
-        const sp = axis === "row" ? span(p.r, q.r) : span(p.c, q.c); if (!sp) continue;
-        const m = axis === "row" ? [sp[0], p.c, sp[1], q.c] : [p.r, sp[0], q.r, sp[1]];
+        const m = mapArea(p.r, p.c, q.r, q.c); if (!m) continue;
         if (m[0] === m[2] && m[1] === m[3]) continue;
         out.push(`M\t${s.id}\t${shRef(m[0], m[1])}:${shRef(m[2], m[3])}`);
       } else if (l) out.push(l);
@@ -7838,6 +7941,24 @@ async function openSheet(it) {
     const list = [];
     rows.forEach((x, i) => x.cells.forEach((cl, j) => list.push({ r: n.r1 + i, c: n.c1 + j, raw: shShift(cl.raw, n.r1 + i - x.r, 0), style: cl.style })));
     setCells(list);
+  }
+  // A W (column) or H (row) line: size (or empty for the default) and hidden.
+  function sizeLine(kind, i, px, hidden) {
+    const key = kind === "W" ? shColName(i) : String(i + 1);
+    if (!px && !hidden) return "";
+    return `${kind}\t${S.sid}\t${key}\t${px || ""}${hidden ? "\th" : ""}`;
+  }
+  function hideShow(kind, hide) {
+    const s = sheet(), n = norm(S.sel), keyed = new Map();
+    const [a, b] = kind === "H" ? [n.r1, n.r2] : [n.c1, n.c2];
+    for (let i = a; i <= b; i++) {
+      const sizes = kind === "H" ? s.heights : s.widths, set = kind === "H" ? s.hiddenRows : s.hiddenCols;
+      if (set.has(i) === hide) continue;
+      keyed.set(`${kind}\t${s.id}\t${kind === "W" ? shColName(i) : i + 1}`, sizeLine(kind, i, sizes.get(i), hide));
+    }
+    if (keyed.size) { S.undo = []; S.redo = []; submit(shEditText(S.text, keyed)); }
+    // The selection moves off what was hidden.
+    if (hide) { if (kind === "H") moveSel(0, 0, false); else moveSel(0, 0, false); }
   }
   // Merge the selection (and centre its first cell), or undo the merges it touches.
   function toggleMerge() {
@@ -7899,7 +8020,12 @@ async function openSheet(it) {
   function scheduleSave() { clearTimeout(S.saveTimer); S.saveTimer = setTimeout(() => save(), 1500); }
   function valuesForFile() {
     const out = {};
-    for (const s of S.book.sheets) { const o = {}; for (const [k, cl] of s.cells) if (cl.raw[0] === "=") { const [r, c] = k.split(",").map(Number); const v = valueAt(s, r, c); o[shRef(r, c)] = shIsErr(v) ? { e: v.e } : v; } out[s.id] = o; }
+    for (const s of S.book.sheets) {
+      const o = {}, put = (r, c) => { const v = valueAt(s, r, c); o[shRef(r, c)] = shIsErr(v) ? { e: v.e } : v; };
+      for (const [k, cl] of s.cells) if (cl.raw[0] === "=") { const [r, c] = k.split(",").map(Number); put(r, c); }
+      for (const a of shArrayAreas(s)) for (let r = a.r1; r <= a.r2; r++) for (let c = a.c1; c <= a.c2; c++) put(r, c);
+      out[s.id] = o;
+    }
     return out;
   }
   function csvText() {
@@ -7930,11 +8056,18 @@ async function openSheet(it) {
   let dragging = null;
   grid.addEventListener("mousedown", (ev) => {
     if (ev.target === edit || ev.button !== 0) return;
+    const rzr = ev.target.dataset && ev.target.dataset.rzr;
+    if (rzr != null && W) { // row height
+      const rr = +rzr, y0 = ev.clientY, h0 = rowH(rr); ev.preventDefault();
+      const mv = (e) => { sheet().heights.set(rr, Math.max(8, h0 + e.clientY - y0)); S.tops = null; draw(); };
+      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const h = Math.max(8, Math.round(h0 + e.clientY - y0)); submit(shEditText(S.text, new Map([[`H\t${S.sid}\t${rr + 1}`, sizeLine("H", rr, h, sheet().hiddenRows.has(rr))]]))); };
+      document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
+    }
     const rz = ev.target.dataset && ev.target.dataset.rz;
     if (rz != null && W) { // column width
       const c = +rz, x0 = ev.clientX, w0 = width(c); ev.preventDefault();
       const mv = (e) => { sheet().widths.set(c, Math.max(24, w0 + e.clientX - x0)); draw(); };
-      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + e.clientX - x0)); submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, `W\t${S.sid}\t${shColName(c)}\t${w}`]]))); };
+      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + e.clientX - x0)); submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, w, false)]]))); };
       document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
     }
     const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
@@ -7979,6 +8112,11 @@ async function openSheet(it) {
       { sep: true },
       { ic: "trash", label: t("shDeleteRows"), danger: true, fn: () => shiftLines("row", n.r1, -rows) },
       { ic: "trash", label: t("shDeleteCols"), danger: true, fn: () => shiftLines("col", n.c1, -cols) },
+      { sep: true },
+      { ic: "eye", label: t("shHideRows"), fn: () => hideShow("H", true) },
+      { ic: "eye", label: t("shShowRows"), fn: () => hideShow("H", false) },
+      { ic: "eye", label: t("shHideCols"), fn: () => hideShow("W", true) },
+      { ic: "eye", label: t("shShowCols"), fn: () => hideShow("W", false) },
       { ic: "close", label: t("shClear"), fn: () => setCells(eachSel((r, c) => cell(r, c) && { r, c, raw: "", style: "" })) },
     ]);
   });
@@ -7998,7 +8136,14 @@ async function openSheet(it) {
     if (k === "Home") { ev.preventDefault(); S.sel = mod ? { r: 0, c: 0, r2: 0, c2: 0 } : { r: S.sel.r, c: 0, r2: S.sel.r, c2: 0 }; scrollInto(S.sel.r, 0); draw(); return; }
     if (!W) return;
     if (k === "F2") { ev.preventDefault(); startEdit(); return; }
-    if (k === "Delete" || k === "Backspace") { ev.preventDefault(); setCells(eachSel((r, c) => cell(r, c) && cell(r, c).raw && { r, c, raw: "" })); return; }
+    if (k === "Delete" || k === "Backspace") {
+      ev.preventDefault();
+      const n = norm(S.sel), part = shArrayAreas(sheet()).find((a) => !(a.r >= n.r1 && a.r <= n.r2 && a.c >= n.c1 && a.c <= n.c2) && !(a.r2 < n.r1 || a.r1 > n.r2 || a.c2 < n.c1 || a.c1 > n.c2));
+      if (part) { toast(t("shArrayPart"), true); return; }
+      // Clearing an array formula takes its area marker along.
+      setCells(eachSel((r, c) => cell(r, c) && (cell(r, c).raw || /(^|;)ar=/.test(cell(r, c).style)) && { r, c, raw: "", style: (() => { const st = shStyle(cell(r, c).style); delete st.ar; return shStyleStr(st); })() }));
+      return;
+    }
     if (mod && !ev.altKey) {
       const lk = k.toLowerCase();
       if (lk === "z") { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
@@ -8015,7 +8160,8 @@ async function openSheet(it) {
   grid.addEventListener("cut", (ev) => { if (S.editing || !W) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", copySel(true)); });
   grid.addEventListener("paste", (ev) => { if (S.editing || !W) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); });
   edit.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && !ev.altKey) { ev.preventDefault(); commit(ev.shiftKey ? [-1, 0] : [1, 0, "enter"]); }
+    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey) && ev.shiftKey) { ev.preventDefault(); commitArray(); }
+    else if (ev.key === "Enter" && !ev.altKey) { ev.preventDefault(); commit(ev.shiftKey ? [-1, 0] : [1, 0, "enter"]); }
     else if (ev.key === "Enter" && ev.altKey) { ev.preventDefault(); const a = edit.selectionStart; edit.value = edit.value.slice(0, a) + "\n" + edit.value.slice(edit.selectionEnd); edit.setSelectionRange(a + 1, a + 1); }
     else if (ev.key === "Tab") { ev.preventDefault(); commit([0, ev.shiftKey ? -1 : 1, "tab"]); }
     else if (ev.key === "Escape") { ev.preventDefault(); cancelEdit(); }

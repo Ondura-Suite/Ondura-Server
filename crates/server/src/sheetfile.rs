@@ -8,7 +8,8 @@
 //! ```text
 //! S <tab> sheet id <tab> name [<tab> frozen rows]
 //! C <tab> sheet id <tab> A1 <tab> input <tab> style
-//! W <tab> sheet id <tab> column letters <tab> width in px
+//! W <tab> sheet id <tab> column letters <tab> width in px [<tab> h]
+//! H <tab> sheet id <tab> row number <tab> height in px [<tab> h]
 //! M <tab> sheet id <tab> A1:B2                       (merged cells)
 //! X <tab> sheet id <tab> row|col <tab> at <tab> count <tab> tag
 //! ```
@@ -19,6 +20,9 @@
 //! and `x=<n>`: the cell format of the file the cell came with, which keeps
 //! what the editor doesn't show (fonts, sizes, theme colours, …).
 //!
+//! A width or height may be empty (the default); `h` marks a hidden column
+//! or row, which keeps its size for when it is shown again.
+//!
 //! `X` lines record rows and columns inserted (count > 0) or deleted
 //! (count < 0) at a zero-based index, in order. Cells, widths and merges are
 //! already moved in the text; the log lets the file writer move what the
@@ -26,7 +30,7 @@
 //! Tabs, line breaks and backslashes in fields are written as `\t`, `\n`
 //! and `\\`. Line order doesn't matter; for a cell the last line wins.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
@@ -52,6 +56,10 @@ pub struct Sheet {
     pub cells: BTreeMap<(u32, u32), Cell>,
     /// Column → width in px.
     pub widths: BTreeMap<u32, u32>,
+    /// Row → height in px (rows with their own height).
+    pub heights: BTreeMap<u32, u32>,
+    pub hidden_rows: BTreeSet<u32>,
+    pub hidden_cols: BTreeSet<u32>,
     /// Merged areas (first row, first column, last row, last column).
     pub merges: Vec<(u32, u32, u32, u32)>,
 }
@@ -244,10 +252,41 @@ impl Book {
                         book.sheets[i].cells.insert(pos, Cell { raw, style });
                     }
                 }
-                ["W", id, col, px, ..] => {
-                    let (Some(c), Ok(w)) = (col_index(col), px.parse::<u32>()) else { continue };
+                ["W", id, col, px, rest @ ..] => {
+                    let Some(c) = col_index(col) else { continue };
                     let i = sheet(&mut book, id);
-                    book.sheets[i].widths.insert(c, w.clamp(16, 1000));
+                    let sh = &mut book.sheets[i];
+                    match px.parse::<u32>() {
+                        Ok(w) => {
+                            sh.widths.insert(c, w.clamp(16, 1000));
+                        }
+                        Err(_) => {
+                            sh.widths.remove(&c);
+                        }
+                    }
+                    if rest.first() == Some(&"h") {
+                        sh.hidden_cols.insert(c);
+                    } else {
+                        sh.hidden_cols.remove(&c);
+                    }
+                }
+                ["H", id, row, px, rest @ ..] => {
+                    let Some(r) = row.parse::<u32>().ok().and_then(|r| r.checked_sub(1)) else { continue };
+                    let i = sheet(&mut book, id);
+                    let sh = &mut book.sheets[i];
+                    match px.parse::<u32>() {
+                        Ok(h) => {
+                            sh.heights.insert(r, h.clamp(4, 1000));
+                        }
+                        Err(_) => {
+                            sh.heights.remove(&r);
+                        }
+                    }
+                    if rest.first() == Some(&"h") {
+                        sh.hidden_rows.insert(r);
+                    } else {
+                        sh.hidden_rows.remove(&r);
+                    }
                 }
                 ["M", id, area, ..] => {
                     let Some((a, b)) = area.split_once(':') else { continue };
@@ -279,8 +318,15 @@ impl Book {
                 out.push_str(&format!("\t{}", s.frozen));
             }
             out.push('\n');
-            for (c, w) in &s.widths {
-                out.push_str(&format!("W\t{}\t{}\t{w}\n", s.id, col_name(*c)));
+            let cols: BTreeSet<u32> = s.widths.keys().chain(s.hidden_cols.iter()).copied().collect();
+            for c in cols {
+                let w = s.widths.get(&c).map(|w| w.to_string()).unwrap_or_default();
+                out.push_str(&format!("W\t{}\t{}\t{w}{}\n", s.id, col_name(c), if s.hidden_cols.contains(&c) { "\th" } else { "" }));
+            }
+            let rows: BTreeSet<u32> = s.heights.keys().chain(s.hidden_rows.iter()).copied().collect();
+            for r in rows {
+                let h = s.heights.get(&r).map(|h| h.to_string()).unwrap_or_default();
+                out.push_str(&format!("H\t{}\t{}\t{h}{}\n", s.id, r + 1, if s.hidden_rows.contains(&r) { "\th" } else { "" }));
             }
             for (r1, c1, r2, c2) in &s.merges {
                 out.push_str(&format!("M\t{}\t{}:{}\n", s.id, cell_name(*r1, *c1), cell_name(*r2, *c2)));
@@ -539,12 +585,20 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
         }
         if let Some(cols) = ws.child("cols") {
             for c in cols.children_named("col") {
-                let (Some(min), Some(max), Some(w)) = (attr(c, "min").and_then(|v| v.parse::<u32>().ok()), attr(c, "max").and_then(|v| v.parse::<u32>().ok()), attr(c, "width").and_then(|v| v.parse::<f64>().ok())) else { continue };
-                if attr(c, "customWidth").is_none() && (w - 8.43).abs() < 0.5 {
+                let (Some(min), Some(max)) = (attr(c, "min").and_then(|v| v.parse::<u32>().ok()), attr(c, "max").and_then(|v| v.parse::<u32>().ok())) else { continue };
+                let w = attr(c, "width").and_then(|v| v.parse::<f64>().ok());
+                let hidden = attr(c, "hidden").is_some_and(truthy);
+                let custom = w.filter(|w| attr(c, "customWidth").is_some_and(truthy) || (w - 8.43).abs() >= 0.5);
+                if custom.is_none() && !hidden {
                     continue;
                 }
                 for col in min.max(1)..=max.min(min.max(1) + 200) {
-                    sheet.widths.insert(col - 1, ((w * 7.0 + 5.0).round() as u32).clamp(16, 1000));
+                    if let Some(w) = custom {
+                        sheet.widths.insert(col - 1, ((w * 7.0 + 5.0).round() as u32).clamp(16, 1000));
+                    }
+                    if hidden {
+                        sheet.hidden_cols.insert(col - 1);
+                    }
                 }
             }
         }
@@ -563,9 +617,19 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
             continue;
         };
         for row in data.children_named("row") {
+            if let Some(r) = attr(row, "r").and_then(|v| v.parse::<u32>().ok()).and_then(|r| r.checked_sub(1)) {
+                if attr(row, "customHeight").is_some_and(truthy)
+                    && let Some(ht) = attr(row, "ht").and_then(|v| v.parse::<f64>().ok())
+                {
+                    sheet.heights.insert(r, ((ht * 4.0 / 3.0).round() as u32).clamp(4, 1000));
+                }
+                if attr(row, "hidden").is_some_and(truthy) {
+                    sheet.hidden_rows.insert(r);
+                }
+            }
             for c in row.children_named("c") {
                 let Some((r, col)) = attr(c, "r").and_then(parse_ref) else { continue };
-                let style = match attr(c, "s").and_then(|v| v.parse::<usize>().ok()).filter(|i| *i > 0 && *i < styles.len()) {
+                let mut style = match attr(c, "s").and_then(|v| v.parse::<usize>().ok()).filter(|i| *i > 0 && *i < styles.len()) {
                     Some(i) if styles[i].is_empty() => format!("x={i}"),
                     Some(i) => format!("{};x={i}", styles[i]),
                     None => String::new(),
@@ -582,6 +646,11 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                             formula = Some(shift_formula(mt, r as i64 - *mr as i64, col as i64 - *mc as i64));
                         }
                     } else if !text.is_empty() {
+                        // An array formula keeps the area it fills.
+                        if attr(f, "t") == Some("array") {
+                            let area = attr(f, "ref").filter(|a| !a.contains(';') && !a.contains('\t')).unwrap_or(attr(c, "r").unwrap_or(""));
+                            style = if style.is_empty() { format!("ar={area}") } else { format!("{style};ar={area}") };
+                        }
                         formula = Some(text);
                     }
                 }
@@ -615,6 +684,11 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
         book = Book::empty("Sheet1");
     }
     Ok(book)
+}
+
+/// An XML truth value.
+pub(crate) fn truthy(v: &str) -> bool {
+    v == "1" || v.eq_ignore_ascii_case("true")
 }
 
 /// Would this text be read as a number, truth value or formula when typed?
@@ -767,28 +841,34 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
             s.push_str(&format!("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"{0}\" topLeftCell=\"A{1}\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>", sh.frozen, sh.frozen + 1));
         }
         s.push_str("<sheetFormatPr defaultRowHeight=\"15\"/>");
-        if !sh.widths.is_empty() {
+        let cols: BTreeSet<u32> = sh.widths.keys().chain(sh.hidden_cols.iter()).copied().collect();
+        if !cols.is_empty() {
             s.push_str("<cols>");
-            for (c, w) in &sh.widths {
-                s.push_str(&format!("<col min=\"{0}\" max=\"{0}\" width=\"{1:.2}\" customWidth=\"1\"/>", c + 1, (*w as f64 - 5.0).max(1.0) / 7.0));
+            for c in cols {
+                let w = sh.widths.get(&c).copied().unwrap_or(64);
+                s.push_str(&format!(
+                    "<col min=\"{0}\" max=\"{0}\" width=\"{1:.2}\"{2}{3}/>",
+                    c + 1,
+                    (w as f64 - 5.0).max(1.0) / 7.0,
+                    if sh.widths.contains_key(&c) { " customWidth=\"1\"" } else { "" },
+                    if sh.hidden_cols.contains(&c) { " hidden=\"1\"" } else { "" }
+                ));
             }
             s.push_str("</cols>");
         }
         s.push_str("<sheetData>");
-        let mut cur_row = None;
-        for ((r, c), cell) in &sh.cells {
-            if cur_row != Some(*r) {
-                if cur_row.is_some() {
-                    s.push_str("</row>");
-                }
-                s.push_str(&format!("<row r=\"{}\">", r + 1));
-                cur_row = Some(*r);
-            }
+        let mut by_row: BTreeMap<u32, String> = BTreeMap::new();
+        for ((r, c), cell) in &cells_with_array_fill(sh) {
             let st = idx_of(&cell.style);
-            s.push_str(&cell_xml(*r, *c, cell, st, vals));
+            by_row.entry(*r).or_default().push_str(&cell_xml(*r, *c, cell, st, vals));
         }
-        if cur_row.is_some() {
-            s.push_str("</row>");
+        let rows: BTreeSet<u32> = by_row.keys().chain(sh.heights.keys()).chain(sh.hidden_rows.iter()).copied().collect();
+        for r in rows {
+            s.push_str(&format!("<row r=\"{}\"{}", r + 1, row_size_attrs(sh, r)));
+            match by_row.get(&r) {
+                Some(cells) => s.push_str(&format!(">{cells}</row>")),
+                None => s.push_str("/>"),
+            }
         }
         s.push_str("</sheetData>");
         if !sh.merges.is_empty() {
@@ -900,6 +980,45 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
     crate::collab::markdown::zip_stored(&files)
 }
 
+/// The sheet's cells plus the cells array formulas fill (with the formula's
+/// format), so their values go into the file too.
+pub(crate) fn cells_with_array_fill(sh: &Sheet) -> BTreeMap<(u32, u32), Cell> {
+    let mut out = sh.cells.clone();
+    for cell in sh.cells.values().filter(|c| c.raw.starts_with('=')) {
+        let Some(area) = cell.style.split(';').find_map(|p| p.strip_prefix("ar=")) else { continue };
+        let (a, b) = area.split_once(':').unwrap_or((area, area));
+        let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) else { continue };
+        if (r2.saturating_sub(r1) as u64 + 1) * (c2.saturating_sub(c1) as u64 + 1) > 100_000 {
+            continue;
+        }
+        let style: String = cell.style.split(';').filter(|p| !p.starts_with("ar=")).collect::<Vec<_>>().join(";");
+        for r in r1.min(r2)..=r1.max(r2) {
+            for c in c1.min(c2)..=c1.max(c2) {
+                out.entry((r, c)).or_insert_with(|| Cell { raw: String::new(), style: style.clone() });
+            }
+        }
+    }
+    out
+}
+
+/// Height and hidden attributes of a row element.
+pub(crate) fn row_size_attrs(sh: &Sheet, r: u32) -> String {
+    let mut a = String::new();
+    if let Some(h) = sh.heights.get(&r) {
+        a.push_str(&format!(" ht=\"{}\" customHeight=\"1\"", px_to_pt(*h)));
+    }
+    if sh.hidden_rows.contains(&r) {
+        a.push_str(" hidden=\"1\"");
+    }
+    a
+}
+
+/// px → points, as row heights are stored.
+pub(crate) fn px_to_pt(px: u32) -> String {
+    let pt = (px as f64 * 0.75 * 100.0).round() / 100.0;
+    format!("{pt}")
+}
+
 /// A cell as a worksheet stores it, with cell format `st` and, for a
 /// formula, its result from `vals`.
 pub(crate) fn cell_xml(r: u32, c: u32, cell: &Cell, st: usize, vals: Option<&HashMap<String, Value>>) -> String {
@@ -907,14 +1026,39 @@ pub(crate) fn cell_xml(r: u32, c: u32, cell: &Cell, st: usize, vals: Option<&Has
     let sa = if st > 0 { format!(" s=\"{st}\"") } else { String::new() };
     if let Some(f) = cell.raw.strip_prefix('=') {
         let f = x(f);
-        return match vals.and_then(|v| v.get(&name)) {
-            Some(Value::Number(n)) => format!("<c r=\"{name}\"{sa}><f>{f}</f><v>{}</v></c>", num_text(n)),
-            Some(Value::Bool(b)) => format!("<c r=\"{name}\"{sa} t=\"b\"><f>{f}</f><v>{}</v></c>", *b as u8),
-            Some(Value::String(t)) => format!("<c r=\"{name}\"{sa} t=\"str\"><f>{f}</f><v>{}</v></c>", x(t)),
-            Some(Value::Object(o)) => format!("<c r=\"{name}\"{sa} t=\"e\"><f>{f}</f><v>{}</v></c>", x(o.get("e").and_then(|e| e.as_str()).unwrap_or("#VALUE!"))),
-            _ => format!("<c r=\"{name}\"{sa}><f>{f}</f></c>"),
+        // An array formula (style `ar=<area>`) fills its area.
+        let f_open = match cell.style.split(';').find_map(|p| p.strip_prefix("ar=")).filter(|a| a.split(':').all(|p| parse_ref(p).is_some())) {
+            Some(area) => format!("<f t=\"array\" ref=\"{area}\">"),
+            None => "<f>".to_string(),
+        };
+        return cell_formula_xml(&name, &sa, &f_open, &f, vals);
+    }
+    // A cell filled by an array formula: its value as the browser calculated it.
+    if let Some(v) = vals.and_then(|v| v.get(&name)) {
+        return match v {
+            Value::Number(n) => format!("<c r=\"{name}\"{sa}><v>{}</v></c>", num_text(n)),
+            Value::Bool(b) => format!("<c r=\"{name}\"{sa} t=\"b\"><v>{}</v></c>", *b as u8),
+            Value::String(t) => format!("<c r=\"{name}\"{sa} t=\"str\"><v>{}</v></c>", x(t)),
+            Value::Object(o) => format!("<c r=\"{name}\"{sa} t=\"e\"><v>{}</v></c>", x(o.get("e").and_then(|e| e.as_str()).unwrap_or("#VALUE!"))),
+            _ => format!("<c r=\"{name}\"{sa}/>"),
         };
     }
+    typed_cell_xml(&name, &sa, cell)
+}
+
+fn cell_formula_xml(name: &str, sa: &str, f_open: &str, f: &str, vals: Option<&HashMap<String, Value>>) -> String {
+    {
+        match vals.and_then(|v| v.get(name)) {
+            Some(Value::Number(n)) => format!("<c r=\"{name}\"{sa}>{f_open}{f}</f><v>{}</v></c>", num_text(n)),
+            Some(Value::Bool(b)) => format!("<c r=\"{name}\"{sa} t=\"b\">{f_open}{f}</f><v>{}</v></c>", *b as u8),
+            Some(Value::String(t)) => format!("<c r=\"{name}\"{sa} t=\"str\">{f_open}{f}</f><v>{}</v></c>", x(t)),
+            Some(Value::Object(o)) => format!("<c r=\"{name}\"{sa} t=\"e\">{f_open}{f}</f><v>{}</v></c>", x(o.get("e").and_then(|e| e.as_str()).unwrap_or("#VALUE!"))),
+            _ => format!("<c r=\"{name}\"{sa}>{f_open}{f}</f></c>"),
+        }
+    }
+}
+
+fn typed_cell_xml(name: &str, sa: &str, cell: &Cell) -> String {
     match typed_value(&cell.raw) {
         None => format!("<c r=\"{name}\"{sa}/>"),
         Some(Value::Number(n)) => format!("<c r=\"{name}\"{sa}><v>{}</v></c>", num_text(&n)),
@@ -963,7 +1107,12 @@ mod tests {
         book.sheets[0].cells.insert((0, 0), Cell { raw: "Name\twith tab\nand line \\".into(), style: "b;bg=FFEE00".into() });
         book.sheets[0].cells.insert((1, 2), Cell { raw: "=SUM(A1:A3)".into(), style: String::new() });
         book.sheets[0].widths.insert(2, 140);
+        book.sheets[0].hidden_cols.insert(3);
+        book.sheets[0].heights.insert(4, 40);
+        book.sheets[0].hidden_rows.insert(4);
+        book.sheets[0].hidden_rows.insert(6);
         let text = book.to_text();
+        assert!(text.contains("W\t1\tD\t\th\n") && text.contains("H\t1\t5\t40\th\n") && text.contains("H\t1\t7\t\th\n"));
         assert_eq!(Book::parse(&text), book);
         // Later lines win, and an empty cell line removes the cell.
         let edited = format!("{text}C\t1\tC2\t5\t\nC\t1\tA1\t\t\n");
