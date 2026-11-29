@@ -182,10 +182,13 @@ everything out from the cells it holds, so they follow every edit:
 - **Conditional formats:** cell value comparisons, text contains / begins /
   ends, top/bottom N or %, above/below average, duplicate and unique values
   (fill, font colour, bold), colour scales and data bars.
-- **Filters:** the file's filter range (or one made with the toolbar's
-  filter button) gets ▾ buttons with the column's values to show or hide and
-  sorting; what is hidden this way applies to the person's own window only
-  and isn't written to the file.
+- **Filters:** the file's filter (or one made with the toolbar's filter
+  button) gets ▾ buttons with the column's values to show or hide and
+  sorting. For people who can edit, the filter is part of the document (an
+  `A` line: area, shown values per column, hidden rows), so everyone sees it
+  and it is written to the file as its `autoFilter` with the rows it hides;
+  Excel and LibreOffice open the file filtered. Readers' filters stay in
+  their own window.
 
 ### Word documents in the browser
 

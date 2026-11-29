@@ -12,6 +12,7 @@
 //! H <tab> sheet id <tab> row number <tab> height in px [<tab> h]
 //! M <tab> sheet id <tab> A1:B2                       (merged cells)
 //! X <tab> sheet id <tab> row|col <tab> at <tab> count <tab> tag
+//! A <tab> sheet id <tab> A1:D9 <tab> shown values <tab> hidden rows   (filter)
 //! ```
 //!
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
@@ -27,6 +28,11 @@
 //! (count < 0) at a zero-based index, in order. Cells, widths and merges are
 //! already moved in the text; the log lets the file writer move what the
 //! editor doesn't hold (charts, comments, conditional formats, …).
+//! An `A` line is a sheet's filter: its area (header row first), for each
+//! filtered column the values still shown (`<column offset>=<value>` with
+//! values separated by U+001F, columns by U+001E; values as displayed) and
+//! the rows the filter hides (row numbers, comma-separated).
+//!
 //! Tabs, line breaks and backslashes in fields are written as `\t`, `\n`
 //! and `\\`. Line order doesn't matter; for a cell the last line wins.
 
@@ -62,6 +68,98 @@ pub struct Sheet {
     pub hidden_cols: BTreeSet<u32>,
     /// Merged areas (first row, first column, last row, last column).
     pub merges: Vec<(u32, u32, u32, u32)>,
+    pub filter: Option<Filter>,
+}
+
+/// A sheet's filter (autoFilter).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Filter {
+    /// Area: first row (the headers), first column, last row, last column.
+    pub area: (u32, u32, u32, u32),
+    /// Column offset in the area → the values shown.
+    pub shown: BTreeMap<u32, Vec<String>>,
+    /// Rows the filter hides (zero-based).
+    pub hidden: BTreeSet<u32>,
+}
+
+const FRS: char = '\u{1e}';
+const FUS: char = '\u{1f}';
+
+impl Sheet {
+    /// Hidden by hand or by the filter.
+    pub(crate) fn row_hidden(&self, r: u32) -> bool {
+        self.hidden_rows.contains(&r) || self.filter.as_ref().is_some_and(|f| f.hidden.contains(&r))
+    }
+
+    /// Rows hidden by hand or by the filter.
+    pub(crate) fn all_hidden_rows(&self) -> BTreeSet<u32> {
+        let mut out = self.hidden_rows.clone();
+        if let Some(f) = &self.filter {
+            out.extend(f.hidden.iter().copied());
+        }
+        out
+    }
+}
+
+impl Filter {
+    fn parse(area: &str, cols: &str, rows: &str) -> Option<Filter> {
+        let (a, b) = area.split_once(':')?;
+        let ((r1, c1), (r2, c2)) = (parse_ref(a)?, parse_ref(b)?);
+        let shown = unesc(cols)
+            .split(FRS)
+            .filter_map(|c| c.split_once('='))
+            .filter_map(|(k, v)| Some((k.parse::<u32>().ok()?, v.split(FUS).map(str::to_string).collect())))
+            .collect();
+        let hidden = rows.split(',').filter_map(|r| r.trim().parse::<u32>().ok()?.checked_sub(1)).filter(|r| *r > r1.min(r2) && *r <= 1_048_575).take(1_048_576).collect();
+        Some(Filter { area: (r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)), shown, hidden })
+    }
+
+    fn line(&self, sheet: &str) -> String {
+        let (r1, c1, r2, c2) = self.area;
+        let cols: Vec<String> = self.shown.iter().map(|(c, v)| format!("{c}={}", v.iter().map(|x| x.replace([FRS, FUS], " ")).collect::<Vec<_>>().join(&FUS.to_string()))).collect();
+        let rows: Vec<String> = self.hidden.iter().map(|r| (r + 1).to_string()).collect();
+        format!("A\t{sheet}\t{}:{}\t{}\t{}", cell_name(r1, c1), cell_name(r2, c2), esc(&cols.join(&FRS.to_string())), rows.join(","))
+    }
+
+    /// The `autoFilter` element (with prefix `p`).
+    pub(crate) fn xml(&self, p: &str) -> String {
+        let (r1, c1, r2, c2) = self.area;
+        let mut out = format!("<{p}autoFilter ref=\"{}:{}\"", cell_name(r1, c1), cell_name(r2, c2));
+        if self.shown.is_empty() {
+            return out + "/>";
+        }
+        out.push('>');
+        for (c, vals) in &self.shown {
+            out.push_str(&format!("<{p}filterColumn colId=\"{c}\"><{p}filters{}>", if vals.iter().any(String::is_empty) { " blank=\"1\"" } else { "" }));
+            for v in vals.iter().filter(|v| !v.is_empty()) {
+                out.push_str(&format!("<{p}filter val=\"{}\"/>", x(v)));
+            }
+            out.push_str(&format!("</{p}filters></{p}filterColumn>"));
+        }
+        out + &format!("</{p}autoFilter>")
+    }
+
+    /// The file's filter of a worksheet, taking the rows it hides from `hidden_rows`.
+    fn read(ws: &Node, hidden_rows: &mut BTreeSet<u32>) -> Option<Filter> {
+        let af = ws.child("autoFilter")?;
+        let (a, b) = attr(af, "ref")?.split_once(':').or_else(|| attr(af, "ref").map(|r| (r, r)))?;
+        let ((r1, c1), (r2, c2)) = (parse_ref(a)?, parse_ref(b)?);
+        let mut f = Filter { area: (r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)), ..Default::default() };
+        for fc in af.children_named("filterColumn") {
+            let Some(col) = attr(fc, "colId").and_then(|v| v.parse::<u32>().ok()) else { continue };
+            let Some(fl) = fc.child("filters") else { continue };
+            let mut vals: Vec<String> = fl.children_named("filter").filter_map(|v| attr(v, "val").map(str::to_string)).collect();
+            if attr(fl, "blank").is_some_and(truthy) {
+                vals.push(String::new());
+            }
+            f.shown.insert(col, vals);
+        }
+        if !f.shown.is_empty() {
+            f.hidden = hidden_rows.iter().copied().filter(|r| *r > f.area.0).collect();
+            hidden_rows.retain(|r| !f.hidden.contains(r));
+        }
+        Some(f)
+    }
 }
 
 /// Rows or columns inserted (n > 0) or deleted (n < 0) on a sheet.
@@ -297,6 +395,10 @@ impl Book {
                         book.sheets[i].merges.push(m);
                     }
                 }
+                ["A", id, area, rest @ ..] => {
+                    let i = sheet(&mut book, id);
+                    book.sheets[i].filter = Filter::parse(area, rest.first().unwrap_or(&""), rest.get(1).unwrap_or(&""));
+                }
                 ["X", id, axis, at, n, rest @ ..] => {
                     let (Ok(at), Ok(n)) = (at.parse::<u32>(), n.parse::<i64>()) else { continue };
                     if n == 0 || n.abs() > 1_048_576 {
@@ -330,6 +432,10 @@ impl Book {
             }
             for (r1, c1, r2, c2) in &s.merges {
                 out.push_str(&format!("M\t{}\t{}:{}\n", s.id, cell_name(*r1, *c1), cell_name(*r2, *c2)));
+            }
+            if let Some(f) = &s.filter {
+                out.push_str(&f.line(&s.id));
+                out.push('\n');
             }
             for ((r, c), cell) in &s.cells {
                 out.push_str(&format!("C\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(&cell.raw), esc(&cell.style)));
@@ -613,6 +719,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
         // Shared formulas: index → (row, column, formula of the first cell).
         let mut masters: HashMap<String, (u32, u32, String)> = HashMap::new();
         let Some(data) = ws.child("sheetData") else {
+            sheet.filter = Filter::read(ws, &mut sheet.hidden_rows);
             book.sheets.push(sheet);
             continue;
         };
@@ -679,6 +786,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                 sheet.cells.insert((r, col), Cell { raw, style });
             }
         }
+        sheet.filter = Filter::read(ws, &mut sheet.hidden_rows);
         book.sheets.push(sheet);
     }
     if book.sheets.is_empty() {
@@ -863,7 +971,7 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
             let st = idx_of(&cell.style);
             by_row.entry(*r).or_default().push_str(&cell_xml(*r, *c, cell, st, vals));
         }
-        let rows: BTreeSet<u32> = by_row.keys().chain(sh.heights.keys()).chain(sh.hidden_rows.iter()).copied().collect();
+        let rows: BTreeSet<u32> = by_row.keys().chain(sh.heights.keys()).copied().chain(sh.all_hidden_rows()).collect();
         for r in rows {
             s.push_str(&format!("<row r=\"{}\"{}", r + 1, row_size_attrs(sh, r)));
             match by_row.get(&r) {
@@ -872,6 +980,9 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
             }
         }
         s.push_str("</sheetData>");
+        if let Some(f) = &sh.filter {
+            s.push_str(&f.xml(""));
+        }
         if !sh.merges.is_empty() {
             s.push_str(&format!("<mergeCells count=\"{}\">", sh.merges.len()));
             for (r1, c1, r2, c2) in &sh.merges {
@@ -1008,7 +1119,7 @@ pub(crate) fn row_size_attrs(sh: &Sheet, r: u32) -> String {
     if let Some(h) = sh.heights.get(&r) {
         a.push_str(&format!(" ht=\"{}\" customHeight=\"1\"", px_to_pt(*h)));
     }
-    if sh.hidden_rows.contains(&r) {
+    if sh.row_hidden(r) {
         a.push_str(" hidden=\"1\"");
     }
     a
@@ -1120,6 +1231,34 @@ mod tests {
         let b2 = Book::parse(&edited);
         assert_eq!(b2.sheets[0].cells[&(1, 2)].raw, "5");
         assert!(!b2.sheets[0].cells.contains_key(&(0, 0)));
+    }
+
+    #[test]
+    fn filters_are_kept() {
+        let text = "S\t1\tDaten\nA\t1\tA1:B5\t1=Nord\u{1f}a&b<c\u{1e}0=x\u{1f}\t3,5\nC\t1\tA1\tName\t\nC\t1\tB1\tRegion\t\nC\t1\tA2\ta\t\nC\t1\tB2\tNord\t\nC\t1\tA3\tb\t\nC\t1\tB3\tSüd\t\nC\t1\tB4\tNord\t\nC\t1\tB5\tSüd\t\n";
+        let book = Book::parse(text);
+        let f = book.sheets[0].filter.clone().unwrap();
+        assert_eq!(f.area, (0, 0, 4, 1));
+        assert_eq!(f.shown[&1], ["Nord", "a&b<c"]);
+        assert_eq!(f.shown[&0], ["x", ""]);
+        assert_eq!(f.hidden, [2, 4].into());
+        // Into a file and back: the filter, and its rows hidden by it (not by hand).
+        let back = read_xlsx(&write_xlsx(&book, &Default::default())).unwrap();
+        assert_eq!(back.sheets[0].filter, Some(f.clone()));
+        assert!(back.sheets[0].hidden_rows.is_empty());
+        assert_eq!(Book::parse(&back.to_text()).sheets[0].filter, Some(f));
+        // Onto the original: changed, then removed.
+        let orig = write_xlsx(&book, &Default::default());
+        let mut changed = back.clone();
+        changed.sheets[0].filter = Some(Filter { area: (0, 0, 4, 1), shown: [(1, vec!["Süd".to_string()])].into(), hidden: [1, 3].into() });
+        let out = crate::xlsxkeep::write_onto(&orig, &changed, &Default::default()).unwrap();
+        let again = read_xlsx(&out).unwrap();
+        assert_eq!(again.sheets[0].filter, changed.sheets[0].filter);
+        let mut none = back.clone();
+        none.sheets[0].filter = None;
+        let out = crate::xlsxkeep::write_onto(&orig, &none, &Default::default()).unwrap();
+        let sheet = String::from_utf8(crate::zipread::Archive::open(&out).unwrap().read("xl/worksheets/sheet1.xml").unwrap().unwrap()).unwrap();
+        assert!(!sheet.contains("autoFilter") && !sheet.contains("hidden=\"1\""), "{sheet}");
     }
 
     #[test]
