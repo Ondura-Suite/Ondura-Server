@@ -41,6 +41,7 @@ pub mod notebooks;
 pub mod officeprev;
 pub mod setup;
 pub mod signatures;
+pub mod site_templates;
 pub mod sites;
 pub mod thumbs;
 pub mod smime;

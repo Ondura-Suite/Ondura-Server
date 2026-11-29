@@ -402,6 +402,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/site") => site_api::get(app, user, query),
         (&Method::POST, "/site") => site_api::save(app, user, body),
         (&Method::POST, "/site/delete") => site_api::delete(app, user, body),
+        (&Method::POST, "/site/from-template") => site_api::from_template(app, user, body),
         (&Method::POST, "/site/member") => site_api::set_member(app, user, body),
         (&Method::POST, "/site/member/delete") => site_api::remove_member(app, user, body),
         (&Method::POST, "/site/library") => site_api::add_library(app, user, body),

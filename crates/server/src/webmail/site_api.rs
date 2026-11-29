@@ -91,6 +91,24 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "id": id }))
 }
 
+/// POST /site/from-template { template, name, description, lang } — a new
+/// site with libraries, lists, a notebook and a first page.
+pub fn from_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        template: String,
+        name: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        lang: String,
+    }
+    let b: B = parse(body)?;
+    let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    let id = crate::site_templates::create(&app.store, user.id, &by, &b.template, &b.name, &b.description, b.lang != "en").map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
 #[derive(Deserialize)]
 pub(super) struct Id {
     pub(super) id: i64,
