@@ -53,6 +53,39 @@ pub struct ListColumn {
     /// Choices of a `choice` column.
     pub choices: Vec<String>,
     pub required: bool,
+    /// Form: a heading shown above this field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    /// Form: a hint below the field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub help: String,
+    /// Form: the value new items start with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    /// Form: show the field only when another (choice or yes/no) column has
+    /// a value — `<column id>:<value>`, `true`/`false` for yes/no.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub show_if: String,
+}
+
+/// The value of a column as text, for conditions and filters.
+pub fn value_text(c: &ListColumn, v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) if c.kind == "yesno" => (other.as_bool() == Some(true)).to_string(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// Whether a field is shown in the form for these values.
+pub fn field_shown(cols: &[ListColumn], c: &ListColumn, values: &BTreeMap<String, Value>) -> bool {
+    let Some((col, want)) = c.show_if.split_once(':') else { return true };
+    match cols.iter().find(|o| o.id == col) {
+        Some(o) => value_text(o, values.get(col)) == want,
+        None => true,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -188,7 +221,30 @@ pub fn clean_columns(cols: Vec<ListColumn>) -> Result<Vec<ListColumn>> {
         } else {
             c.choices.clear();
         }
+        c.section = c.section.trim().chars().take(80).collect();
+        c.help = c.help.trim().chars().take(300).collect();
         out.push(c);
+    }
+    // Defaults and conditions once all ids are known.
+    let snapshot = out.clone();
+    for c in out.iter_mut() {
+        if let Some(d) = c.default.take() {
+            let mut probe = c.clone();
+            probe.required = false;
+            let vals = clean_values(std::slice::from_ref(&probe), BTreeMap::from([(c.id.clone(), d)])).map_err(|e| anyhow::anyhow!("Default value: {e}"))?;
+            c.default = vals.get(&c.id).cloned();
+        }
+        if !c.show_if.is_empty() {
+            let ok = c.show_if.split_once(':').is_some_and(|(col, val)| {
+                col != c.id
+                    && snapshot.iter().any(|o| {
+                        o.id == col && ((o.kind == "choice" && o.choices.iter().any(|x| x == val)) || (o.kind == "yesno" && (val == "true" || val == "false")))
+                    })
+            });
+            if !ok {
+                bail!("The condition of “{}” must name a choice or yes/no column and one of its values.", c.name);
+            }
+        }
     }
     Ok(out)
 }
@@ -201,7 +257,7 @@ pub fn clean_values(cols: &[ListColumn], values: BTreeMap<String, Value>) -> Res
         let v = values.get(&c.id).cloned().unwrap_or(Value::Null);
         let empty = v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty());
         if empty {
-            if c.required {
+            if c.required && field_shown(cols, c, &values) {
                 bail!("“{}” is required.", c.name);
             }
             continue;
@@ -1051,6 +1107,33 @@ mod tests {
 
     fn col(name: &str, kind: &str) -> ListColumn {
         ListColumn { name: name.into(), kind: kind.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn form_options_are_checked() {
+        let mut kind = col("Art", "choice");
+        kind.choices = vec!["Messe".into(), "Online".into()];
+        kind.default = Some(json!("Online"));
+        let mut hall = col("Halle", "text");
+        hall.required = true;
+        hall.show_if = "c1:Messe".into();
+        hall.section = "  Vor Ort  ".into();
+        let cols = clean_columns(vec![kind.clone(), hall.clone()]).unwrap();
+        assert_eq!((cols[0].default.clone(), cols[1].section.as_str()), (Some(json!("Online")), "Vor Ort"));
+        // A hidden required field may stay empty; a shown one may not.
+        assert!(clean_values(&cols, BTreeMap::from([("c1".to_string(), json!("Online"))])).is_ok());
+        assert!(clean_values(&cols, BTreeMap::from([("c1".to_string(), json!("Messe"))])).is_err());
+        assert!(clean_values(&cols, BTreeMap::from([("c1".to_string(), json!("Messe")), ("c2".to_string(), json!("7"))])).is_ok());
+        // Defaults must fit the column; conditions must name a choice and one of its values.
+        let mut bad = kind.clone();
+        bad.default = Some(json!("Vielleicht"));
+        assert!(clean_columns(vec![bad, hall.clone()]).is_err());
+        let mut cond = hall.clone();
+        cond.show_if = "c1:Nie".into();
+        assert!(clean_columns(vec![kind.clone(), cond]).is_err());
+        let mut own = hall;
+        own.show_if = "c2:x".into();
+        assert!(clean_columns(vec![kind, own]).is_err());
     }
 
     #[test]

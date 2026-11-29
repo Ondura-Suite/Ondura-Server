@@ -273,6 +273,11 @@ create a site and becomes its owner.
   read them. The list view sorts by any column, searches all values and shows
   who changed an item when. At most 30 columns, 5000 items per list and 100
   lists per site.
+- **Form**: in the list settings the columns can be moved up and down (that is
+  their order in the list and in the item form), and under *Form* each column
+  can start a section with a heading, show a help text below the field, give
+  new items a default value, and appear only when a choice or yes/no column
+  has a certain value. A required field only counts while it is shown.
 - **Views and export**: above a list, *Filter* keeps the items with one value
   in a column, *Group by* collects them under headings by a column (choice,
   person, yes/no, text or date; groups fold away with a click) and *Columns*
@@ -327,7 +332,8 @@ Endpoints under `/mail/api`: `GET /sites`, `GET /site?id=`, `POST /site`
 (`{ site, email, role }`), `POST /site/member/delete` (`{ site, user }`),
 `POST /site/library` (`{ site, name }` for a new library or `{ site, drive }`
 for an existing one), `POST /site/library/remove`, `POST /site/list` (`{ site,
-id?, name, columns: [{ id?, name, kind, choices, required }] }`), `POST
+id?, name, columns: [{ id?, name, kind, choices, required, section, help,
+default, showIf }] }` — `showIf` as `<column id>:<value>`), `POST
 /site/list/delete`, `GET /site/list?id=` (list and items), `POST
 /site/list/item` (`{ list, id?, title, values: { <column id>: value } }`),
 `POST /site/list/item/delete`, `POST /site/list/file?item=&name=` (the file

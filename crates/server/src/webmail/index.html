@@ -596,6 +596,9 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .tlh { width: 6px; align-self: stretch; cursor: ew-resize; } 
 .tlms { position: absolute; top: 8px; width: 16px; height: 16px; transform: rotate(45deg); border-radius: 3px; cursor: grab; touch-action: none; } .tlms.done { opacity: .5; }
 .tlout { position: absolute; top: 7px; left: 6px; font-size: 11.5px; }
+.lsection { font-size: 14px; margin: 18px 0 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.fhelp { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.lsform summary { cursor: pointer; font-size: 12.5px; color: var(--muted); margin: 4px 0; } .lsform[open] { padding: 6px 0 4px; }
 .ifile { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 10px; background: var(--hover); font-size: 13px; }
 .ifile a { display: flex; gap: 6px; align-items: center; color: inherit; text-decoration: none; flex: 1; min-width: 0; } .ifile a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ifile a svg { width: 15px; height: 15px; flex: none; } .ifile .dm { font-size: 11.5px; white-space: nowrap; }
@@ -686,6 +689,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    moveUp: "Move up", moveDown: "Move down", formOptions: "Form", formSection: "Section heading", formSectionHint: "Starts a new section above this field", formDefault: "Default for new items", formHelp: "Help text below the field", formShowIf: "Show only when", formAlways: "Always",
     waitsFor: "Waits for", waitsForNone: "Nothing — the task can start any time.", waitsForAdd: "Add a task it waits for",
     siteSeriesHint: "This event repeats; changes apply to every occurrence.", deleteSeriesConfirm: "Delete the event “{n}” with all its occurrences?",
     planTimeline: "Timeline", timelineHint: "Drag a bar to move it, its ends to change start or due date.", planEmptyTimeline: "No tasks yet.",
@@ -922,6 +926,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    moveUp: "Nach oben", moveDown: "Nach unten", formOptions: "Formular", formSection: "Abschnittsüberschrift", formSectionHint: "Beginnt über diesem Feld einen neuen Abschnitt", formDefault: "Standardwert für neue Einträge", formHelp: "Hilfetext unter dem Feld", formShowIf: "Nur zeigen, wenn", formAlways: "Immer",
     waitsFor: "Wartet auf", waitsForNone: "Nichts – die Aufgabe kann jederzeit beginnen.", waitsForAdd: "Aufgabe hinzufügen, auf die sie wartet",
     siteSeriesHint: "Dieser Termin wiederholt sich; Änderungen gelten für alle Vorkommen.", deleteSeriesConfirm: "Den Termin „{n}“ mit allen Vorkommen löschen?",
     planTimeline: "Zeitachse", timelineHint: "Balken ziehen verschiebt die Aufgabe, die Enden ändern Beginn oder Fälligkeit.", planEmptyTimeline: "Noch keine Aufgaben.",
@@ -5175,7 +5180,7 @@ function editPage(P) {
 const LIST_KINDS = ["text", "note", "number", "date", "choice", "person", "yesno"];
 function editList(list) {
   let listName = list ? list.name : "";
-  let cols = list ? JSON.parse(JSON.stringify(list.columns)) : [{ id: "", name: t("colStatus"), kind: "choice", choices: [t("colStatusNew"), t("colStatusActive"), t("colStatusDone")] }];
+  let cols = list ? JSON.parse(JSON.stringify(list.columns)) : [{ id: "c1", name: t("colStatus"), kind: "choice", choices: [t("colStatusNew"), t("colStatusActive"), t("colStatusDone")] }];
   const draw = () => {
     $("#overlay .cont").innerHTML = `<div class="field"><label>${esc(t("listName"))}</label><input id="lsName" value="${esc(listName)}"></div>
       <label style="font-size:13px;font-weight:600">${esc(t("columns"))}</label>
@@ -5183,13 +5188,29 @@ function editList(list) {
       ${cols.map((c, i) => `<div class="lscol"><input data-cn="${i}" value="${esc(c.name)}" placeholder="${esc(t("columnName"))}">
         <select data-ck="${i}">${LIST_KINDS.map((k) => `<option value="${k}" ${c.kind === k ? "selected" : ""}>${esc(t("kind_" + k))}</option>`).join("")}</select>
         <label title="${esc(t("required"))}"><input type="checkbox" data-cr="${i}" ${c.required ? "checked" : ""}> ${esc(t("required"))}</label>
-        <button class="iconbtn" data-cx="${i}">✕</button>
-        ${c.kind === "choice" ? `<input data-cc="${i}" value="${esc((c.choices || []).join(", "))}" placeholder="${esc(t("listChoicesHint"))}" style="grid-column:1/-1">` : ""}</div>`).join("")}
+        <span style="display:flex;gap:2px"><button class="iconbtn" data-cup="${i}" ${i ? "" : "disabled"} title="${esc(t("moveUp"))}">↑</button><button class="iconbtn" data-cdn="${i}" ${i < cols.length - 1 ? "" : "disabled"} title="${esc(t("moveDown"))}">↓</button><button class="iconbtn" data-cx="${i}">✕</button></span>
+        ${c.kind === "choice" ? `<input data-cc="${i}" value="${esc((c.choices || []).join(", "))}" placeholder="${esc(t("listChoicesHint"))}" style="grid-column:1/-1">` : ""}
+        <details class="lsform" style="grid-column:1/-1" ${c.section || c.help || c.default != null || c.showIf ? "open" : ""}><summary>${esc(t("formOptions"))}</summary>
+          <div class="row2"><div class="field"><label>${esc(t("formSection"))}</label><input data-cs="${i}" value="${esc(c.section || "")}" placeholder="${esc(t("formSectionHint"))}"></div>
+          <div class="field"><label>${esc(t("formDefault"))}</label>${listDefaultInput(c, i)}</div></div>
+          <div class="field"><label>${esc(t("formHelp"))}</label><input data-ch="${i}" value="${esc(c.help || "")}"></div>
+          <div class="field"><label>${esc(t("formShowIf"))}</label><select data-cw="${i}"><option value="">${esc(t("formAlways"))}</option>${cols.filter((o, j) => j !== i && (o.kind === "choice" || o.kind === "yesno") && o.name).flatMap((o) => (o.kind === "choice" ? o.choices || [] : ["true", "false"]).map((v) => [`${o.id}:${v}`, `${o.name} = ${o.kind === "yesno" ? t(v === "true" ? "yes" : "no") : v}`])).map(([v, l]) => `<option value="${esc(v)}" ${c.showIf === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+        </details></div>`).join("")}
       <button class="btn" id="lsAddCol">${icon("plus")}<span>${esc(t("addColumn"))}</span></button>`;
-    const sync = () => { listName = $("#lsName").value; cols.forEach((c, i) => { c.name = $(`[data-cn="${i}"]`).value; c.required = $(`[data-cr="${i}"]`).checked; const cc = $(`[data-cc="${i}"]`); if (cc) c.choices = cc.value.split(",").map((x) => x.trim()).filter(Boolean); }); };
+    const sync = () => { listName = $("#lsName").value; cols.forEach((c, i) => {
+      c.name = $(`[data-cn="${i}"]`).value; c.required = $(`[data-cr="${i}"]`).checked; const cc = $(`[data-cc="${i}"]`); if (cc) c.choices = cc.value.split(",").map((x) => x.trim()).filter(Boolean);
+      c.section = $(`[data-cs="${i}"]`).value; c.help = $(`[data-ch="${i}"]`).value; c.showIf = $(`[data-cw="${i}"]`).value;
+      const dv = $(`[data-cd="${i}"]`); c.default = !dv ? undefined : dv.type === "checkbox" ? (dv.checked ? true : undefined) : dv.value === "" ? undefined : dv.value;
+    }); };
+    // New columns get their id right away, so conditions can name them.
+    const newId = () => "c" + (Math.max(0, ...cols.map((c) => +((c.id || "").match(/^c(\d+)$/) || [0, 0])[1])) + 1);
+    document.querySelectorAll("[data-cup]").forEach((b) => b.onclick = () => { sync(); const i = +b.dataset.cup; [cols[i - 1], cols[i]] = [cols[i], cols[i - 1]]; draw(); });
+    document.querySelectorAll("[data-cdn]").forEach((b) => b.onclick = () => { sync(); const i = +b.dataset.cdn; [cols[i + 1], cols[i]] = [cols[i], cols[i + 1]]; draw(); });
     document.querySelectorAll("[data-ck]").forEach((s) => s.onchange = () => { sync(); cols[+s.dataset.ck].kind = s.value; draw(); });
+    // Names and choices feed the condition lists of the other columns.
+    document.querySelectorAll("[data-cn], [data-cc]").forEach((x) => x.addEventListener("change", () => { sync(); draw(); }));
     document.querySelectorAll("[data-cx]").forEach((b) => b.onclick = () => { sync(); cols.splice(+b.dataset.cx, 1); draw(); });
-    $("#lsAddCol").onclick = () => { sync(); cols.push({ id: "", name: "", kind: "text", choices: [] }); draw(); };
+    $("#lsAddCol").onclick = () => { sync(); cols.push({ id: newId(), name: "", kind: "text", choices: [] }); draw(); };
     $("#lsSave").onclick = guard(async () => {
       sync();
       const r = await api("POST", "/site/list", { site: list ? list.siteId : sp.siteId, id: list ? list.id : undefined, name: $("#lsName").value, columns: cols });
@@ -5199,6 +5220,14 @@ function editList(list) {
   panel(list ? t("listSettings") : t("newList"), "", `${list ? `<button class="btn danger" id="lsDel">${esc(t("deleteList"))}</button><div style="flex:1"></div>` : ""}<button class="btn primary" id="lsSave">${esc(t("save"))}</button>`);
   draw();
   if (list) $("#lsDel").onclick = guard(async () => { if (!confirm(t("deleteListConfirm").replace("{n}", list.name))) return; await api("POST", "/site/list/delete", { id: list.id }); closePanel(); openSite(list.siteId); });
+}
+// The default-value input of a column in the list editor.
+function listDefaultInput(c, i) {
+  const v = c.default;
+  if (c.kind === "choice") return `<select data-cd="${i}"><option value=""></option>${(c.choices || []).map((o) => `<option ${v === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  if (c.kind === "yesno") return `<label style="font-weight:400"><input type="checkbox" data-cd="${i}" ${v ? "checked" : ""}> ${esc(t("yes"))}</label>`;
+  const type = c.kind === "number" ? "number" : c.kind === "date" ? "date" : "text";
+  return `<input type="${type}" step="any" data-cd="${i}" value="${esc(v == null ? "" : v)}">`;
 }
 function listCell(c, v) {
   if (v == null || v === "") return "";
@@ -5342,7 +5371,8 @@ function listCsv(L, cols, items) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function editItem(L, it, canEdit) {
-  const v = it ? it.values : {};
+  // New items start with the columns' default values.
+  const v = it ? it.values : Object.fromEntries(L.columns.filter((c) => c.default != null).map((c) => [c.id, c.default]));
   const input = (c) => {
     const x = v[c.id], dis = canEdit ? "" : "disabled";
     if (c.kind === "note") return `<textarea data-iv="${c.id}" ${dis} style="min-height:80px">${esc(x || "")}</textarea>`;
@@ -5352,9 +5382,24 @@ function editItem(L, it, canEdit) {
     return `<input type="${type}" step="any" data-iv="${c.id}" value="${esc(x == null ? "" : x)}" ${dis}>`;
   };
   panel(it ? it.title : t("newItem"), `<div class="field"><label>${esc(t("title"))} *</label><input id="liTitle" value="${esc(it ? it.title : "")}" ${canEdit ? "" : "disabled"}></div>
-    ${L.columns.map((c) => `<div class="field"><label>${esc(c.name)}${c.required ? " *" : ""}</label>${input(c)}</div>`).join("")}
+    ${L.columns.map((c) => `${c.section ? `<h3 class="lsection" data-fsec="${esc(c.id)}">${esc(c.section)}</h3>` : ""}<div class="field" data-fcol="${esc(c.id)}"><label>${esc(c.name)}${c.required ? " *" : ""}</label>${input(c)}${c.help ? `<div class="fhelp">${esc(c.help)}</div>` : ""}</div>`).join("")}
     ${it ? `<div style="color:var(--muted);font-size:12px">${esc(t("itemMeta").replace("{c}", it.createdBy).replace("{cd}", fmtDate(it.created)).replace("{u}", it.updatedBy).replace("{ud}", fmtDate(it.updated)))}</div><div id="liExtra"></div>` : ""}`,
     canEdit ? `${it ? `<button class="btn danger" id="liDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="liSave">${esc(t("save"))}</button>` : "");
+  // Fields that depend on another field's value come and go with it.
+  const cur = () => { const o = {}; document.querySelectorAll("[data-iv]").forEach((el) => { o[el.dataset.iv] = el.type === "checkbox" ? el.checked : el.value; }); return o; };
+  const applyConds = () => {
+    const vals = cur();
+    for (const c of L.columns) {
+      if (!c.showIf) continue;
+      const [col, want] = [c.showIf.slice(0, c.showIf.indexOf(":")), c.showIf.slice(c.showIf.indexOf(":") + 1)];
+      const o = L.columns.find((x) => x.id === col);
+      const shown = !o || listFilterValue(o, vals[col]) === want;
+      const f = document.querySelector(`[data-fcol="${c.id}"]`); if (f) f.style.display = shown ? "" : "none";
+      const h = document.querySelector(`[data-fsec="${c.id}"]`); if (h) h.style.display = shown ? "" : "none";
+    }
+  };
+  document.querySelectorAll("[data-iv]").forEach((el) => el.addEventListener("change", applyConds));
+  applyConds();
   if (it) itemExtras(L, it, it.files ? "files" : "comments", canEdit);
   if (!canEdit) return;
   if (L.columns.length === 0 || !it) setTimeout(() => $("#liTitle") && $("#liTitle").focus(), 0);
