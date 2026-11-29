@@ -75,6 +75,18 @@ On top, for a client that renders and composes messages itself:
 | `POST /api/v1/categories` | `{ "id", "categories": [..] }` |
 | `POST /api/v1/destroy` | `{ "id" }` — delete permanently (`/delete` moves to Deleted Items) |
 
+## Everything else
+
+Every other path under `/api/v1` is the web app's API (`/mail/api`, see
+`webmail.md`, `cloud.md` and `collab.md`) with HTTP Basic instead of the
+session cookie: files and libraries (`/api/v1/cloud/…`, including the binary
+`/cloud/upload` and `/cloud/download/<id>`), sites, plans, notebooks, Ondura
+Meet (`/api/v1/chats`, `/chat/…`, `/chat/file`, `/chat/wait`), calls
+(`/api/v1/call/…`) and meetings (`/api/v1/meet/<token>/…`). Mutating calls
+need no `X-Ondura-Mail` header here; `X-Ondura-Client` serves the same purpose.
+App passwords work like the account password, so accounts with two-step
+sign-in use an app password.
+
 ## Incremental sync
 
 The mailbox uses a per-user monotonic change counter (*modseq*). The client
