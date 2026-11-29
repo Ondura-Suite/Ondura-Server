@@ -2099,3 +2099,42 @@ async fn single_sign_on_endpoints_fail_safely() {
     assert_eq!(app.settings_json()["editable"]["oidc"]["secretSet"], true);
     assert!(!app.settings_json().to_string().contains("s3cr3t"));
 }
+
+#[tokio::test]
+async fn chat_between_accounts() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    app.store.create_user("team@example.com", "Team", "pw", "shared").unwrap();
+    assert!(chat::open(&app, &user, &body(serde_json::json!({ "email": "team@example.com" }))).is_err());
+    assert!(chat::open(&app, &user, &body(serde_json::json!({ "email": "niemand@example.com" }))).is_err());
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "Anna@example.com" }))).unwrap()["id"].as_i64().unwrap();
+    chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": "Hast du kurz Zeit?" }))).unwrap();
+    let l = chat::list(&app, &anna).unwrap();
+    assert_eq!((l["unread"].as_i64(), l["chats"][0]["last"]["body"].as_str()), (Some(1), Some("Hast du kurz Zeit?")));
+    // Outsiders see nothing and can't write.
+    assert!(chat::get(&app, &out, &format!("id={d}")).is_err());
+    assert!(chat::post(&app, &out, &body(serde_json::json!({ "chat": d, "body": "x" }))).is_err());
+    // Only the author edits; direct chats take no more people.
+    let m = chat::get(&app, &anna, &format!("id={d}")).unwrap()["messages"][0]["id"].as_i64().unwrap();
+    assert!(chat::edit(&app, &anna, &body(serde_json::json!({ "id": m, "body": "x" })), false).is_err());
+    chat::edit(&app, &user, &body(serde_json::json!({ "id": m, "body": "Hast du gleich Zeit?" })), false).unwrap();
+    assert!(chat::add_member(&app, &user, &body(serde_json::json!({ "chat": d, "email": "out@example.com" }))).is_err());
+    chat::read(&app, &anna, &body(serde_json::json!({ "chat": d }))).unwrap();
+    assert_eq!(chat::unread(&app, &anna).unwrap()["unread"], 0);
+    // A group, with someone added later.
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Messe" }))).unwrap()["id"].as_i64().unwrap();
+    chat::add_member(&app, &anna, &body(serde_json::json!({ "chat": g, "email": "out@example.com" }))).unwrap();
+    assert_eq!(chat::get(&app, &out, &format!("id={g}")).unwrap()["members"].as_array().unwrap().len(), 3);
+    chat::rename(&app, &out, &body(serde_json::json!({ "chat": g, "name": "Messe 2027" }))).unwrap();
+    chat::leave(&app, &out, &body(serde_json::json!({ "chat": g }))).unwrap();
+    assert!(chat::get(&app, &out, &format!("id={g}")).is_err());
+    // Waiting returns once something happens.
+    let seq = chat::list(&app, &user).unwrap()["seq"].as_i64().unwrap();
+    let app2 = app.clone();
+    let waiter = tokio::spawn(async move { chat::wait(&format!("seq={seq}")).await.unwrap()["seq"].as_i64().unwrap() });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    chat::post(&app2, &anna, &body(serde_json::json!({ "chat": d, "body": "Ja" }))).unwrap();
+    assert!(waiter.await.unwrap() > seq);
+}

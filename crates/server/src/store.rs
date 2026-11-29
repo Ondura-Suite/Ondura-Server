@@ -713,6 +713,31 @@ CREATE TABLE IF NOT EXISTS dav_names (
     name TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS dav_names_name ON dav_names (folder_id, name);
+CREATE TABLE IF NOT EXISTS chats (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_by INTEGER NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_members (
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    last_read INTEGER NOT NULL,
+    joined INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS chat_members_user ON chat_members (user_id);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    edited INTEGER NOT NULL,
+    deleted INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat_id, id);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -1441,6 +1466,7 @@ impl Store {
         }
         tx.execute("DELETE FROM permissions WHERE owner_id = ?1 OR grantee_id = ?1", [id])?;
         tx.execute("DELETE FROM page_templates WHERE owner_id = ?1 AND notebook_id = 0", [id])?;
+        tx.execute("DELETE FROM chat_members WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
         tx.commit()?;
         crate::auth::forget(id);
@@ -3048,6 +3074,17 @@ fn postgres_backend_smoke() {
     assert_eq!(s.dav_item_by_name(7, "y.ics").unwrap(), Some(901));
     assert_eq!(s.dav_names(7).unwrap().len(), 1);
     s.delete_dav_name(901).unwrap();
+    let chat_peer = s.create_user("chat@example.com", "Chat", "pw", "user").unwrap();
+    let dc = s.direct_chat(u.id, chat_peer.id).unwrap();
+    assert_eq!(s.direct_chat(chat_peer.id, u.id).unwrap(), dc);
+    s.post_chat_message(dc, chat_peer.id, "Hallo").unwrap();
+    assert_eq!(s.chat_unread(u.id).unwrap(), 1);
+    let gc = s.group_chat("G", u.id, &[chat_peer.id]).unwrap();
+    s.add_chat_member(gc, chat_peer.id).unwrap();
+    assert_eq!(s.chats_for(u.id).unwrap().len(), 2);
+    s.mark_chat_read(dc, u.id).unwrap();
+    s.leave_chat(gc, u.id).unwrap();
+    s.leave_chat(gc, chat_peer.id).unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));
