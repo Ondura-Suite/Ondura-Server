@@ -1081,6 +1081,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
     odfAsk: "This is an OpenDocument file. The browser edits Excel and Word files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
     guestEditFile: "Edit in the browser",
@@ -1361,6 +1362,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
     odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel- und Word-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
     guestEditFile: "Im Browser bearbeiten",
@@ -10260,7 +10262,7 @@ async function openPdf(it) {
       <label class="shb shcolor" title="${esc(t("pdColor"))}"><span id="pdSwatch" class="pdswatch"></span><input type="color" id="pdColor"></label>
       <select id="pdWidth" title="${esc(t("pdWidth"))}">${[1, 2, 3, 5, 8].map((w) => `<option value="${w}" ${w === 2 ? "selected" : ""}>${w} pt</option>`).join("")}</select>
       ${tb("del", "🗑", "pdDelete")}<span class="shsep"></span>
-      ${tb("rotl", "⟲", "pdRotL")}${tb("rotr", "⟳", "pdRotR")}${tb("up", "▲", "pdUp")}${tb("down", "▼", "pdDown")}${tb("delpage", "✕", "pdDelPage")}<span class="shsep"></span>` : ""}
+      ${tb("rotl", "⟲", "pdRotL")}${tb("rotr", "⟳", "pdRotR")}${tb("up", "▲", "pdUp")}${tb("down", "▼", "pdDown")}${tb("delpage", "✕", "pdDelPage")}${tb("blank", "□+", "pdInsertBlank")}${tb("addpdf", "📄+", "pdInsertPdf")}<input type="file" id="pdFile" accept="application/pdf,.pdf" hidden><span class="shsep"></span>` : ""}
       ${tb("zout", "−", "pdZoomOut")}<span id="pdZoom" class="pdzoom">100 %</span>${tb("zin", "+", "pdZoomIn")}</div>
     <div class="shconflict hidden" id="pdConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="pdReload">${esc(t("shReload"))}</button></div>
     <div class="pdsigned hidden" id="pdSigned">${esc(t("pdSigned"))}</div>
@@ -10339,13 +10341,15 @@ async function openPdf(it) {
     const del = document.querySelector('#pdEditor [data-pd="del"]'); if (del) del.disabled = !P.sel;
   }
   function curColor() { const a = P.sel && annot(P.sel); return (a && a.c) || P.colors[P.tool] || "#000000"; }
-  function pageImg(o, w) { return `/mail/api${offPath("/pdfpage")}?item=${info.item}&page=${o}&w=${Math.round(w * (window.devicePixelRatio || 1))}`; }
+  // A page's picture: of the file, or of a PDF whose pages were put in (blank pages have none).
+  function pageImg(p, w) { return p.s === "blank" ? "" : `/mail/api${offPath("/pdfpage")}?item=${info.item}&page=${p.s ? p.i : p.o}${p.s ? "&src=" + encodeURIComponent(p.s) : ""}&w=${Math.round(w * (window.devicePixelRatio || 1))}`; }
+  const imgTag = (p, w, attrs) => p.s === "blank" ? "" : `<img src="${pageImg(p, w)}" loading="lazy" draggable="false" alt="" ${attrs}>`;
   function buildPages(ps) {
     pagesEl.innerHTML = ps.map((p, i) => {
       const b = box(p), w = b.w * P.scale, h = b.h * P.scale, r = rot(p);
       const ow = r % 180 ? h : w, oh = r % 180 ? w : h;
       return `<div class="pdpage" data-i="${i}" data-o="${p.o}" style="width:${ow}px;height:${oh}px"><div class="pdinner" style="width:${w}px;height:${h}px;left:${(ow - w) / 2}px;top:${(oh - h) / 2}px;transform:rotate(${r}deg)">
-        <img src="${pageImg(p.o, w)}" loading="lazy" draggable="false" alt="" width="${w}" height="${h}">
+        ${imgTag(p, w, `width="${w}" height="${h}"`)}
         <svg class="pdsvg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"></svg><div class="pdhtml"></div><div class="pdforms">${formsHtml(p)}</div></div><span class="pdnum">${i + 1} / ${ps.length}</span></div>`;
     }).join("");
   }
@@ -10353,7 +10357,7 @@ async function openPdf(it) {
     thumbs.innerHTML = ps.map((p, i) => {
       const b = box(p), r = rot(p), s = 110 / Math.max(b.w, b.h), w = b.w * s, h = b.h * s;
       const ow = r % 180 ? h : w, oh = r % 180 ? w : h;
-      return `<div class="pdthumb" data-i="${i}" ${W ? 'draggable="true"' : ""}><div class="pdtbox" style="width:${ow}px;height:${oh}px"><img src="${pageImg(p.o, 160)}" loading="lazy" draggable="false" alt="" style="width:${w}px;height:${h}px;left:${(ow - w) / 2}px;top:${(oh - h) / 2}px;transform:rotate(${r}deg)"></div><span>${i + 1}</span></div>`;
+      return `<div class="pdthumb" data-i="${i}" ${W ? 'draggable="true"' : ""}><div class="pdtbox" style="width:${ow}px;height:${oh}px">${imgTag(p, 160, `style="width:${w}px;height:${h}px;left:${(ow - w) / 2}px;top:${(oh - h) / 2}px;transform:rotate(${r}deg)"`)}</div><span>${i + 1}</span></div>`;
     }).join("");
   }
   function formsHtml(p) {
@@ -10468,7 +10472,10 @@ async function openPdf(it) {
   // ---- words, for marking text
   async function words(o) {
     if (P.words[o]) return P.words[o];
-    try { const r = await fetch(`/mail/api${offPath("/pdfwords")}?item=${info.item}&page=${o}`, { credentials: "same-origin" }); P.words[o] = r.ok ? await r.json() : { words: [] }; }
+    const pg = pageOf(o);
+    if (pg && pg.s === "blank") return (P.words[o] = { words: [] });
+    const q = pg && pg.s ? `page=${pg.i}&src=${encodeURIComponent(pg.s)}` : `page=${o}`;
+    try { const r = await fetch(`/mail/api${offPath("/pdfwords")}?item=${info.item}&${q}`, { credentials: "same-origin" }); P.words[o] = r.ok ? await r.json() : { words: [] }; }
     catch (e) { P.words[o] = { words: [] }; }
     return P.words[o];
   }
@@ -10642,7 +10649,26 @@ async function openPdf(it) {
     else if (k === "delpage") { if (ps.length < 2) { toast(t("pdLastPage"), true); return; } ps.splice(i, 1); setPages(ps); }
     else if (k === "up" && i > 0) { [ps[i - 1], ps[i]] = [ps[i], ps[i - 1]]; P.cur = i - 1; setPages(ps); showPage(P.cur); }
     else if (k === "down" && i < ps.length - 1) { [ps[i + 1], ps[i]] = [ps[i], ps[i + 1]]; P.cur = i + 1; setPages(ps); showPage(P.cur); }
+    else if (k === "blank") { ps.splice(i + 1, 0, { o: nextO(ps), r: 0, b: [0, 0, box(p).w, box(p).h], s: "blank" }); P.cur = i + 1; setPages(ps); showPage(P.cur); }
+    else if (k === "addpdf") $("#pdFile").click();
   }
+  // Pages put in get numbers past any the file has.
+  const nextO = (ps) => Math.max(99999, ...ps.map((x) => x.o)) + 1;
+  async function insertPdf(file) {
+    if (!file) return;
+    toast(t("uploading"));
+    try {
+      const res = await fetch(`/mail/api${offPath("/upload")}?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/pdf", "X-Ondura-Mail": "1" }, body: file });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok || !r.pages) throw new Error(r.error || res.statusText);
+      const ps = pages(), at = Math.min(P.cur + 1, ps.length);
+      let o = nextO(ps);
+      ps.splice(at, 0, ...r.pages.map((pg, i) => ({ o: o++, r: pg.r || 0, b: pg.b, s: r.src, i })));
+      P.cur = at; setPages(ps); showPage(P.cur);
+      toast(t("pdInserted").replace("{n}", r.pages.length));
+    } catch (e) { toast(e.message, true); }
+  }
+  const pdFile = $("#pdFile"); if (pdFile) pdFile.onchange = () => { insertPdf(pdFile.files[0]); pdFile.value = ""; };
   function showPage(i) { const el = pagesEl.querySelector(`.pdpage[data-i="${i}"]`); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }
   function deleteSel() { if (P.sel && annot(P.sel)) { commit([{ key: "A:" + P.sel, raw: null }]); P.sel = null; draw(); } }
   document.querySelectorAll("#pdEditor [data-pd]").forEach((b) => b.onclick = () => {

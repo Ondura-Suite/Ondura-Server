@@ -11,7 +11,10 @@
 //! - `F {"signed":bool}` — about the file (it holds a filled signature field).
 //! - `P {"o":i,"r":deg,"b":[x0,y0,x1,y1]}` — a page, in the order shown: `o`
 //!   is its index in the file, `r` its rotation, `b` its visible box. A page
-//!   without a line is removed.
+//!   without a line is removed. Pages put in from elsewhere have an `o`
+//!   past the file's pages (any number not in use) and `s`: the name of a
+//!   PDF added in the editor (see `write_with`) with `i`, the page there,
+//!   or `"blank"` for an empty page of size `b`.
 //! - `V {"n":name,"t":"tx|cb|rb|ch","v":value,...}` — a form field with its
 //!   widgets (`w`: page and box, `on` the checked state), choices `o`,
 //!   `ml` (several lines), `ro` (read-only) and `fs` (font size).
@@ -1136,6 +1139,10 @@ struct PageLine {
     r: i64,
     #[serde(default)]
     b: [f64; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    s: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    i: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -1370,7 +1377,7 @@ impl Model {
     fn state(&self) -> State {
         let mut s = State { file: FileLine { signed: self.signed }, ..Default::default() };
         for (i, p) in self.pages.iter().enumerate() {
-            s.pages.push(PageLine { o: i, r: p.rotate, b: p.crop.map(round2) });
+            s.pages.push(PageLine { o: i, r: p.rotate, b: p.crop.map(round2), s: None, i: None });
         }
         s.fields = self.fields.iter().map(|f| f.field.clone()).collect();
         s.annots = self.annots.values().cloned().collect();
@@ -1807,24 +1814,116 @@ fn parse_ref(s: &str) -> Option<u32> {
 }
 
 /// What to change in the file for an edited state.
+/// Copy a page of another file into this one with everything it uses: its
+/// content, resources and annotations (not form fields, which belong to that
+/// file's form, nor links to its other pages). `map` takes the other file's
+/// object numbers to new ones here, so what several pages share is copied
+/// once. Answers the new page's number and its annotations.
+fn import_page(src: &Pdf, page: &Page, ch: &mut Changes, map: &mut HashMap<u32, u32>) -> (u32, Vec<Obj>) {
+    let num = *map.entry(page.num).or_insert_with(|| {
+        ch.next += 1;
+        ch.next - 1
+    });
+    let mut d = page.dict.clone();
+    for k in ["Parent", "Annots", "B", "StructParents", "Thumb", "PieceInfo"] {
+        d.remove(k);
+    }
+    if let Some(r) = &page.resources {
+        d.set("Resources", r.clone());
+    }
+    d.set("MediaBox", Obj::reals(&page.media));
+    if page.crop != page.media {
+        d.set("CropBox", Obj::reals(&page.crop));
+    }
+    let annots: Vec<Obj> = page.annots.iter().filter(|a| src.rdict(Some(a)).get("Subtype").and_then(Obj::name) != Some("Widget")).cloned().collect();
+    let mut queue: Vec<u32> = Vec::new();
+    let skip = |n: u32| -> bool {
+        n != page.num && matches!(src.get(n).dict().and_then(|d| d.get("Type")).and_then(Obj::name), Some("Page" | "Pages" | "Catalog"))
+    };
+    fn remap(o: &Obj, map: &mut HashMap<u32, u32>, ch: &mut Changes, queue: &mut Vec<u32>, skip: &dyn Fn(u32) -> bool) -> Obj {
+        match o {
+            Obj::Ref(n, _) => {
+                if skip(*n) {
+                    return Obj::Null;
+                }
+                let k = *map.entry(*n).or_insert_with(|| {
+                    queue.push(*n);
+                    ch.next += 1;
+                    ch.next - 1
+                });
+                Obj::Ref(k, 0)
+            }
+            Obj::Array(a) => Obj::Array(a.iter().map(|x| remap(x, map, ch, queue, skip)).collect()),
+            Obj::Dict(d) => Obj::Dict(Dict(d.0.iter().map(|(k, v)| (k.clone(), remap(v, map, ch, queue, skip))).collect())),
+            Obj::Stream(d, data) => Obj::Stream(Dict(d.0.iter().map(|(k, v)| (k.clone(), remap(v, map, ch, queue, skip))).collect()), data.clone()),
+            other => other.clone(),
+        }
+    }
+    let page_obj = remap(&Obj::Dict(d), map, ch, &mut queue, &skip);
+    let annots: Vec<Obj> = annots.iter().map(|a| remap(a, map, ch, &mut queue, &skip)).collect();
+    ch.objects.insert(num, (0, page_obj));
+    let mut copied = 0usize;
+    while let Some(n) = queue.pop() {
+        copied += 1;
+        if copied > 200_000 {
+            break;
+        }
+        let o = src.get(n);
+        let o = remap(&o, map, ch, &mut queue, &skip);
+        if let Some(k) = map.get(&n) {
+            ch.objects.insert(*k, (0, o));
+        }
+    }
+    (num, annots)
+}
+
+/// A PDF pages are put in from: its bytes and its objects already copied.
+type Source = (Vec<u8>, HashMap<u32, u32>);
+
 struct Plan {
     changes: Changes,
     /// Pages left out (for writing the file anew).
     dropped: HashSet<u32>,
 }
 
-fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool) -> Result<Plan> {
+fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool, sources: Sources) -> Result<Plan> {
     let mut ch = Changes::new(pdf);
     let npages = model.pages.len();
-    // Pages in their new order (each page once).
+    // Pages in their new order (each page once); pages put in from elsewhere
+    // become objects of this file first.
     let mut order: Vec<(usize, i64)> = Vec::new();
     let mut used = HashSet::new();
+    let mut added: HashMap<usize, (u32, Vec<Obj>)> = HashMap::new();
     if view {
         order = (0..npages).map(|i| (i, 0)).collect();
     } else {
+        let mut loaded: HashMap<String, Option<Source>> = HashMap::new();
         for p in &state.pages {
-            if p.o < npages && used.insert(p.o) {
-                order.push((p.o, p.r.rem_euclid(360) / 90 * 90));
+            if !used.insert(p.o) {
+                continue;
+            }
+            let rot = p.r.rem_euclid(360) / 90 * 90;
+            match p.s.as_deref() {
+                None if p.o < npages => order.push((p.o, rot)),
+                None => {}
+                Some("blank") => {
+                    let b = if p.b[2] > p.b[0] && p.b[3] > p.b[1] { p.b } else { [0.0, 0.0, 595.28, 841.89] };
+                    let contents = ch.add(Obj::Stream(Dict::default(), Vec::new()));
+                    let d = Dict::default().with("Type", Obj::name_of("Page")).with("MediaBox", Obj::reals(&b)).with("Resources", Obj::Dict(Dict::default())).with("Contents", contents);
+                    let Obj::Ref(num, _) = ch.add(Obj::Dict(d)) else { continue };
+                    added.insert(p.o, (num, Vec::new()));
+                    order.push((p.o, rot));
+                }
+                Some(name) => {
+                    let entry = loaded.entry(name.to_string()).or_insert_with(|| sources(name).map(|d| (d, HashMap::new())));
+                    let Some((data, map)) = entry else { continue };
+                    let Ok(src) = Pdf::load(data) else { continue };
+                    let Ok(sm) = Model::read(&src) else { continue };
+                    let Some(page) = p.i.and_then(|i| sm.pages.get(i)) else { continue };
+                    let (num, annots) = import_page(&src, page, &mut ch, map);
+                    added.insert(p.o, (num, annots));
+                    order.push((p.o, rot));
+                }
             }
         }
         if order.is_empty() {
@@ -1834,6 +1933,8 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool) -> Result<Plan> {
     let kept: HashSet<usize> = order.iter().map(|(o, _)| *o).collect();
     let dropped: HashSet<u32> = (0..npages).filter(|i| !kept.contains(i)).map(|i| model.pages[i].num).collect();
     let reordered = order.iter().enumerate().any(|(i, (o, _))| i != *o) || order.len() != npages;
+    // The page object a page of the text form is now.
+    let page_num = |o: usize| -> Option<u32> { if o < npages { Some(model.pages[o].num) } else { added.get(&o).map(|(n, _)| *n) } };
 
     // Annotations: what stays, changes, goes and comes, by page.
     let mut new_annots: HashMap<usize, Vec<Obj>> = HashMap::new();
@@ -1848,10 +1949,8 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool) -> Result<Plan> {
     } else {
         let mut present: HashSet<u32> = HashSet::new();
         for a in &state.annots {
-            if a.p >= npages || subtype_of(&a.k).is_none() {
-                continue;
-            }
-            let page_ref = Obj::Ref(model.pages[a.p].num, pdf.generation(model.pages[a.p].num));
+            let Some(pnum) = page_num(a.p).filter(|_| subtype_of(&a.k).is_some()) else { continue };
+            let page_ref = Obj::Ref(pnum, if a.p < npages { pdf.generation(pnum) } else { 0 });
             let existing = a.reference.as_deref().and_then(parse_ref).filter(|n| model.annots.contains_key(n));
             match existing {
                 Some(num) => {
@@ -1938,8 +2037,23 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool) -> Result<Plan> {
     let flat = model.pages.iter().all(|p| matches!(p.dict.get("Parent"), Some(Obj::Ref(n, _)) if *n == model.pages_root));
     // A flat page tree only needs its list of pages changed; deeper trees
     // become flat, each page taking along what it inherited.
-    let restructure = reordered && !flat;
+    let restructure = (reordered && !flat) || (!added.is_empty() && !flat);
     for (o, rot) in &order {
+        if let Some((num, annots)) = added.get(o) {
+            // A page put in: in the flat tree, with its annotations and the new ones.
+            let mut d = ch.current(pdf, *num).dict().cloned().unwrap_or_default();
+            d.set("Parent", root_ref.clone());
+            d.set("Rotate", Obj::Int(*rot));
+            let mut list = annots.clone();
+            list.extend(new_annots.remove(o).unwrap_or_default());
+            if list.is_empty() {
+                d.remove("Annots");
+            } else {
+                d.set("Annots", Obj::Array(list));
+            }
+            ch.objects.insert(*num, (0, Obj::Dict(d)));
+            continue;
+        }
         let page = &model.pages[*o];
         let rotate_changed = *rot != page.rotate;
         if !(restructure || rotate_changed || touched_pages.contains(o)) {
@@ -1978,7 +2092,7 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool) -> Result<Plan> {
         if restructure {
             root = Dict::default().with("Type", Obj::name_of("Pages"));
         }
-        root.set("Kids", Obj::Array(order.iter().map(|(o, _)| Obj::Ref(model.pages[*o].num, pdf.generation(model.pages[*o].num))).collect()));
+        root.set("Kids", Obj::Array(order.iter().filter_map(|(o, _)| page_num(*o).map(|n| Obj::Ref(n, if *o < npages { pdf.generation(n) } else { 0 }))).collect()));
         root.set("Count", Obj::Int(order.len() as i64));
         ch.set(pdf, model.pages_root, Obj::Dict(root));
     }
@@ -2134,12 +2248,25 @@ fn refs_in(o: &Obj, out: &mut Vec<u32>) {
     }
 }
 
+/// PDF files added in the editor (pages to put in), by name.
+pub type Sources<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
+
+fn no_sources(_: &str) -> Option<Vec<u8>> {
+    None
+}
+
 /// Write the edited state (text form) onto the original file.
 pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
+    write_with(orig, text, &no_sources)
+}
+
+/// Write the edited state onto the original file, with pages from the PDF
+/// files `sources` gives by name.
+pub fn write_with(orig: &[u8], text: &str, sources: Sources) -> Result<Vec<u8>> {
     let pdf = Pdf::load(orig).context("reading the PDF")?;
     let model = Model::read(&pdf)?;
     let state = State::parse(text);
-    let p = plan(&pdf, &model, &state, false)?;
+    let p = plan(&pdf, &model, &state, false, sources)?;
     if p.dropped.is_empty() && !pdf.rebuilt {
         Ok(incremental(&pdf, &p.changes))
     } else {
@@ -2147,12 +2274,20 @@ pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
     }
 }
 
+/// The pages of a PDF file: visible box (PDF points) and rotation, for
+/// putting them into another one.
+pub fn page_boxes(data: &[u8]) -> Result<Vec<([f64; 4], i64)>> {
+    let pdf = Pdf::load(data)?;
+    let model = Model::read(&pdf)?;
+    Ok(model.pages.iter().map(|p| (p.crop.map(round2), p.rotate)).collect())
+}
+
 /// The file as the editor shows it underneath its own drawing: without the
 /// annotations and form fields the editor draws itself, and unrotated.
 pub fn view_copy(orig: &[u8]) -> Result<Vec<u8>> {
     let pdf = Pdf::load(orig)?;
     let model = Model::read(&pdf)?;
-    let ch = plan(&pdf, &model, &model.state(), true)?.changes;
+    let ch = plan(&pdf, &model, &model.state(), true, &no_sources)?.changes;
     Ok(if pdf.rebuilt { rewrite(&pdf, &ch, &HashSet::new()) } else { incremental(&pdf, &ch) })
 }
 
@@ -2165,6 +2300,39 @@ mod tests {
 
     fn state(data: &[u8]) -> State {
         State::parse(&read_pdf(data).unwrap())
+    }
+
+    #[test]
+    fn pages_put_in_from_other_files_and_blank_ones() {
+        for (orig, other) in [(FORMS, FORMS_OBJSTM), (FORMS_OBJSTM, FORMS)] {
+            let mut st = state(orig);
+            let n = st.pages.len();
+            let other_pages = page_boxes(other).unwrap();
+            assert!(other_pages.len() >= 2);
+            // The other file's second page first, a blank page last; a note on the blank page.
+            st.pages.insert(0, PageLine { o: 100_000, r: 0, b: other_pages[1].0, s: Some("other.pdf".into()), i: Some(1) });
+            st.pages.push(PageLine { o: 100_001, r: 90, b: [0.0, 0.0, 300.0, 200.0], s: Some("blank".into()), i: None });
+            st.annots.push(Annot { id: "n1".into(), p: 100_001, k: "note".into(), r: Some([10.0, 10.0, 30.0, 30.0]), t: "Neu".into(), ..Default::default() });
+            let sources = |name: &str| (name == "other.pdf").then(|| other.to_vec());
+            let out = write_with(orig, &st.text(), &sources).unwrap();
+            let back = state(&out);
+            assert_eq!(back.pages.len(), n + 2);
+            assert_eq!(back.pages[n + 1].b, [0.0, 0.0, 300.0, 200.0]);
+            assert_eq!(back.pages[n + 1].r, 90);
+            assert!(back.annots.iter().any(|a| a.p == n + 1 && a.t == "Neu"));
+            // The page came with its content, but without the other file's form.
+            let pdf = Pdf::load(&out).unwrap();
+            let model = Model::read(&pdf).unwrap();
+            assert!(model.pages[0].dict.get("Contents").is_some());
+            assert_eq!(model.fields.len(), Model::read(&Pdf::load(orig).unwrap()).unwrap().fields.len());
+            // Only the other file's one page came along.
+            let kids = pdf.rdict(Some(&Obj::Ref(model.pages_root, 0))).get("Kids").and_then(Obj::array).map(<[Obj]>::len);
+            assert_eq!(kids, Some(n + 2));
+            // Unknown files and pages are left out.
+            let mut bad = state(orig);
+            bad.pages.push(PageLine { o: 100_000, r: 0, b: [0.0; 4], s: Some("missing.pdf".into()), i: Some(0) });
+            assert_eq!(state(&write_with(orig, &bad.text(), &sources).unwrap()).pages.len(), n);
+        }
     }
 
     #[test]
