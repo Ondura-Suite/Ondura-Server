@@ -1,0 +1,330 @@
+//! Charts made in the spreadsheet editor, written into the xlsx file.
+//!
+//! In the text form a chart is a `G` line: sheet id, chart id and a JSON
+//! object (see `sheetfile`):
+//!
+//! ```json
+//! { "kind": "col|bar|line|area|pie", "stacked": false, "title": "…",
+//!   "from": [row, col, dy, dx], "w": px, "h": px,
+//!   "series": [{ "name": "…", "nameRef": REF, "cat": REF, "val": REF }] }
+//! ```
+//!
+//! A REF is `{ "sheet": id, "r1", "c1", "r2", "c2" }` (zero-based, as the
+//! sheet is now). Writing puts each chart into its own chart part, anchored
+//! in the sheet's drawing (made when the sheet has none).
+
+use std::collections::BTreeMap;
+
+use anyhow::Result;
+use serde_json::Value;
+
+use crate::sheetfile::{col_name, Book};
+use crate::xlsxkeep::{close_of, events, get_attr, local, prefix_of, rels_of, rels_path, EvKind};
+use crate::xml::escape as x;
+use crate::zipread::Archive;
+
+const COLORS: [&str; 8] = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "264478", "9E480E"];
+const CHART_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+const REL_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+fn num(v: &Value, k: &str) -> i64 {
+    v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as i64
+}
+
+/// A REF as a formula (`'Sheet 1'!$A$2:$A$5`), when its sheet exists.
+fn formula(r: &Value, book: &Book) -> Option<String> {
+    let sheet = book.sheets.iter().find(|s| Some(s.id.as_str()) == r.get("sheet").and_then(Value::as_str))?;
+    let (r1, c1, r2, c2) = (num(r, "r1").max(0) as u32, num(r, "c1").max(0) as u32, num(r, "r2").max(0) as u32, num(r, "c2").max(0) as u32);
+    let name = if sheet.name.chars().all(|c| c.is_alphanumeric() || c == '_') && !sheet.name.starts_with(|c: char| c.is_ascii_digit()) {
+        sheet.name.clone()
+    } else {
+        format!("'{}'", sheet.name.replace('\'', "''"))
+    };
+    let cell = |r: u32, c: u32| format!("${}${}", col_name(c), r + 1);
+    Some(if (r1, c1) == (r2, c2) { format!("{name}!{}", cell(r1, c1)) } else { format!("{name}!{}:{}", cell(r1.min(r2), c1.min(c2)), cell(r1.max(r2), c1.max(c2))) })
+}
+
+/// The chart part for a chart's JSON.
+pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
+    let kind = spec.get("kind").and_then(Value::as_str).unwrap_or("col");
+    let stacked = spec.get("stacked").and_then(Value::as_bool).unwrap_or(false);
+    let title = spec.get("title").and_then(Value::as_str).unwrap_or("").trim();
+    let series = spec.get("series").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pie = kind == "pie";
+    let mut sers = String::new();
+    for (i, s) in series.iter().take(32).enumerate() {
+        let Some(val) = s.get("val").and_then(|v| formula(v, book)) else { continue };
+        let tx = match (s.get("nameRef").and_then(|v| formula(v, book)), s.get("name").and_then(Value::as_str).filter(|n| !n.is_empty())) {
+            (Some(f), _) => format!("<c:tx><c:strRef><c:f>{}</c:f></c:strRef></c:tx>", x(&f)),
+            (None, Some(n)) => format!("<c:tx><c:v>{}</c:v></c:tx>", x(n)),
+            _ => String::new(),
+        };
+        let color = s.get("color").and_then(Value::as_str).map(|c| c.trim_start_matches('#').to_ascii_uppercase()).filter(|c| c.len() == 6 && c.chars().all(|h| h.is_ascii_hexdigit())).unwrap_or_else(|| COLORS[i % COLORS.len()].to_string());
+        let sp = if pie {
+            // Each slice its own colour (without, some readers draw nothing).
+            let v = s.get("val").cloned().unwrap_or_default();
+            let n = ((num(&v, "r2") - num(&v, "r1")).abs() + 1) * ((num(&v, "c2") - num(&v, "c1")).abs() + 1);
+            (0..n.clamp(0, 64)).map(|k| format!("<c:dPt><c:idx val=\"{k}\"/><c:bubble3D val=\"0\"/><c:spPr><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill><a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:ln></c:spPr></c:dPt>", COLORS[k as usize % COLORS.len()])).collect()
+        } else if kind == "line" {
+            format!("<c:spPr><a:ln w=\"28575\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>")
+        } else {
+            format!("<c:spPr><a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill></c:spPr>")
+        };
+        let extra = if matches!(kind, "col" | "bar") { "<c:invertIfNegative val=\"0\"/>" } else { "" };
+        let cat = s.get("cat").and_then(|v| formula(v, book)).map(|f| format!("<c:cat><c:strRef><c:f>{}</c:f></c:strRef></c:cat>", x(&f))).unwrap_or_default();
+        let smooth = if kind == "line" { "<c:smooth val=\"0\"/>" } else { "" };
+        sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{extra}{cat}<c:val><c:numRef><c:f>{}</c:f></c:numRef></c:val>{smooth}</c:ser>", x(&val)));
+    }
+    let grouping = if stacked { "stacked" } else if matches!(kind, "line" | "area") { "standard" } else { "clustered" };
+    let axes_ids = "<c:axId val=\"500000001\"/><c:axId val=\"500000002\"/>";
+    let plot = match kind {
+        "pie" => format!("<c:pieChart><c:varyColors val=\"1\"/>{sers}<c:firstSliceAng val=\"0\"/></c:pieChart>"),
+        "line" => format!("<c:lineChart><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{sers}<c:marker val=\"1\"/>{axes_ids}</c:lineChart>"),
+        "area" => format!("<c:areaChart><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{sers}{axes_ids}</c:areaChart>"),
+        k => format!(
+            "<c:barChart><c:barDir val=\"{}\"/><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{sers}<c:gapWidth val=\"150\"/>{}{axes_ids}</c:barChart>",
+            if k == "bar" { "bar" } else { "col" },
+            if stacked { "<c:overlap val=\"100\"/>" } else { "" }
+        ),
+    };
+    let axes = if pie {
+        String::new()
+    } else {
+        let (cat_pos, val_pos) = if kind == "bar" { ("l", "b") } else { ("b", "l") };
+        format!(
+            "<c:catAx><c:axId val=\"500000001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{cat_pos}\"/><c:numFmt formatCode=\"General\" sourceLinked=\"1\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"500000002\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>\
+             <c:valAx><c:axId val=\"500000002\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{val_pos}\"/><c:majorGridlines><c:spPr><a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"D9D9D9\"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode=\"General\" sourceLinked=\"1\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"500000001\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"between\"/></c:valAx>"
+        )
+    };
+    let title_xml = if title.is_empty() {
+        "<c:autoTitleDeleted val=\"1\"/>".to_string()
+    } else {
+        format!("<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"1400\" b=\"0\"/></a:pPr><a:r><a:rPr lang=\"de-DE\" sz=\"1400\" b=\"0\"/><a:t>{}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/></c:title><c:autoTitleDeleted val=\"0\"/>", x(title))
+    };
+    let legend = if series.len() > 1 || pie { "<c:legend><c:legendPos val=\"b\"/><c:overlay val=\"0\"/></c:legend>" } else { "" };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<c:chartSpace xmlns:c=\"{CHART_NS}\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"{REL_NS}\"><c:roundedCorners val=\"0\"/><c:chart>{title_xml}<c:plotArea><c:layout/>{plot}{axes}</c:plotArea>{legend}<c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart></c:chartSpace>"
+    )
+}
+
+/// The anchor of a chart in a drawing (prefixes `xdr:` and `a:` given).
+fn anchor_xml(spec: &Value, rid: &str, id: u32, xdr: &str, a: &str) -> String {
+    let from = spec.get("from").and_then(Value::as_array).cloned().unwrap_or_default();
+    let at = |i: usize| from.get(i).and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
+    let w = spec.get("w").and_then(Value::as_f64).unwrap_or(480.0).clamp(60.0, 4000.0) as u64;
+    let h = spec.get("h").and_then(Value::as_f64).unwrap_or(288.0).clamp(40.0, 4000.0) as u64;
+    let name = spec.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| format!("Chart {id}"));
+    format!(
+        "<{xdr}oneCellAnchor><{xdr}from><{xdr}col>{}</{xdr}col><{xdr}colOff>{}</{xdr}colOff><{xdr}row>{}</{xdr}row><{xdr}rowOff>{}</{xdr}rowOff></{xdr}from><{xdr}ext cx=\"{}\" cy=\"{}\"/>\
+         <{xdr}graphicFrame macro=\"\"><{xdr}nvGraphicFramePr><{xdr}cNvPr id=\"{id}\" name=\"{}\"/><{xdr}cNvGraphicFramePr/></{xdr}nvGraphicFramePr><{xdr}xfrm><{a}off x=\"0\" y=\"0\"/><{a}ext cx=\"0\" cy=\"0\"/></{xdr}xfrm>\
+         <{a}graphic><{a}graphicData uri=\"{CHART_NS}\"><c:chart xmlns:c=\"{CHART_NS}\" xmlns:r=\"{REL_NS}\" r:id=\"{rid}\"/></{a}graphicData></{a}graphic></{xdr}graphicFrame><{xdr}clientData/></{xdr}oneCellAnchor>",
+        at(1),
+        at(3) * 9525,
+        at(0),
+        at(2) * 9525,
+        w * 9525,
+        h * 9525,
+        x(&name)
+    )
+}
+
+/// Elements of a worksheet that come after `drawing`.
+const AFTER_DRAWING: [&str; 9] = ["legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"];
+
+fn free_name(zip: &Archive, changed: &BTreeMap<String, String>, stem: &str, ext: &str) -> String {
+    let mut n = 1;
+    loop {
+        let name = format!("{stem}{n}.{ext}");
+        if !zip.names().any(|z| z == name) && !changed.contains_key(&name) {
+            return name;
+        }
+        n += 1;
+    }
+}
+
+fn add_rel(rels: Option<String>, id: &str, ty: &str, target: &str) -> String {
+    let rel = format!("<Relationship Id=\"{id}\" Type=\"{REL_NS}/{ty}\" Target=\"{}\"/>", x(target));
+    match rels {
+        Some(mut r) if r.contains("</Relationships>") => {
+            let at = r.rfind("</Relationships>").unwrap_or(r.len());
+            r.insert_str(at, &rel);
+            r
+        }
+        _ => format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{rel}</Relationships>"),
+    }
+}
+
+fn free_rid(rels: Option<&str>, stem: &str) -> String {
+    let used: Vec<String> = rels.map(rels_of).unwrap_or_default().into_iter().map(|(id, _, _)| id).collect();
+    (1..).map(|n| format!("{stem}{n}")).find(|id| !used.contains(id)).unwrap_or_default()
+}
+
+/// Put the editor's charts of the sheets (`(sheet id, sheet part)`) into
+/// the package being written: chart parts, the sheets' drawings, their
+/// relationships and content types.
+pub(crate) fn add_charts(zip: &Archive, changed: &mut BTreeMap<String, String>, book: &Book, parts: &[(String, String)]) -> Result<()> {
+    let text = |changed: &BTreeMap<String, String>, n: &str| -> Result<Option<String>> {
+        Ok(match changed.get(n) {
+            Some(t) => Some(t.clone()),
+            None => zip.text(n)?,
+        })
+    };
+    let mut types: Vec<(String, &str)> = Vec::new();
+    for (sid, part) in parts {
+        let Some(sheet) = book.sheets.iter().find(|s| &s.id == sid) else { continue };
+        if sheet.charts.is_empty() {
+            continue;
+        }
+        let Some(mut sheet_xml) = text(changed, part)? else { continue };
+        let sheet_rels_name = rels_path(part);
+        let sheet_rels = text(changed, &sheet_rels_name)?;
+        // The sheet's drawing, or a new one.
+        let existing = sheet_rels.as_deref().map(rels_of).unwrap_or_default().into_iter().find(|(_, ty, _)| ty.ends_with("/drawing")).map(|(_, _, t)| crate::sheetfile::part_path(part, &t));
+        let drawing = match existing.clone().filter(|d| zip.names().any(|n| n == d) || changed.contains_key(d)) {
+            Some(d) => d,
+            None => {
+                let d = free_name(zip, changed, "xl/drawings/drawing", "xml");
+                let rid = free_rid(sheet_rels.as_deref(), "rIdG");
+                changed.insert(sheet_rels_name.clone(), add_rel(sheet_rels.clone(), &rid, "drawing", &format!("../drawings/{}", d.rsplit('/').next().unwrap_or(""))));
+                changed.insert(d.clone(), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"></xdr:wsDr>".into());
+                types.push((d.clone(), "application/vnd.openxmlformats-officedocument.drawing+xml"));
+                // The sheet points at it, in its place among the sheet's parts.
+                let evs = events(&sheet_xml)?;
+                let root = evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "worksheet"));
+                let p = root.and_then(|i| match &evs[i].kind {
+                    EvKind::Open { name, .. } => Some(prefix_of(name.as_bytes())),
+                    _ => None,
+                }).unwrap_or_default();
+                let mut at = None;
+                if let Some(r) = root {
+                    let end = close_of(&evs, r);
+                    let mut k = r + 1;
+                    while k < end {
+                        let (name, open) = match &evs[k].kind {
+                            EvKind::Open { name, .. } => (name.clone(), true),
+                            EvKind::Empty { name, .. } => (name.clone(), false),
+                            _ => {
+                                k += 1;
+                                continue;
+                            }
+                        };
+                        if AFTER_DRAWING.contains(&local(name.as_bytes()).as_str()) {
+                            at = Some(evs[k].start);
+                            break;
+                        }
+                        k = if open { close_of(&evs, k) } else { k } + 1;
+                    }
+                    at = at.or(Some(evs[end].start));
+                }
+                let el = format!("<{p}drawing xmlns:r=\"{REL_NS}\" r:id=\"{rid}\"/>");
+                if let Some(at) = at {
+                    sheet_xml.insert_str(at, &el);
+                    changed.insert(part.clone(), sheet_xml.clone());
+                }
+                d
+            }
+        };
+        let mut dxml = text(changed, &drawing)?.unwrap_or_default();
+        let drels_name = rels_path(&drawing);
+        let mut drels = text(changed, &drels_name)?;
+        // Prefixes the drawing uses, and the next shape id.
+        let devs = events(&dxml)?;
+        let (mut xdr, mut a) = ("xdr:".to_string(), "a:".to_string());
+        let mut next_id = 1u32;
+        for e in &devs {
+            if let EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } = &e.kind {
+                if local(name.as_bytes()) == "wsDr" {
+                    xdr = prefix_of(name.as_bytes());
+                    a = attrs.iter().find(|(k, v)| k.starts_with("xmlns:") && v == "http://schemas.openxmlformats.org/drawingml/2006/main").map(|(k, _)| format!("{}:", &k[6..])).unwrap_or_else(|| "a:".into());
+                }
+                if let Some(id) = get_attr(attrs, "id").and_then(|v| v.parse::<u32>().ok())
+                    && local(name.as_bytes()) == "cNvPr"
+                {
+                    next_id = next_id.max(id + 1);
+                }
+            }
+        }
+        if !dxml.contains(&format!("xmlns:{}", a.trim_end_matches(':'))) {
+            // The drawing's root lacks the drawing namespace the anchors use.
+            a = "a:".into();
+        }
+        let mut anchors = String::new();
+        for ch in &sheet.charts {
+            let cpart = free_name(zip, changed, "xl/charts/chart", "xml");
+            changed.insert(cpart.clone(), chart_xml(&ch.spec, book));
+            types.push((cpart.clone(), "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"));
+            let rid = free_rid(drels.as_deref(), "rIdC");
+            drels = Some(add_rel(drels, &rid, "chart", &format!("../charts/{}", cpart.rsplit('/').next().unwrap_or(""))));
+            anchors.push_str(&anchor_xml(&ch.spec, &rid, next_id, &xdr, &a));
+            next_id += 1;
+        }
+        let close = format!("</{xdr}wsDr>");
+        let at = dxml.rfind(&close).unwrap_or(dxml.len());
+        let anchors = if a == "a:" && !dxml.contains("xmlns:a=") { anchors.replace(&format!("<{xdr}graphicFrame "), &format!("<{xdr}graphicFrame xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" ")) } else { anchors };
+        dxml.insert_str(at, &anchors);
+        changed.insert(drawing.clone(), dxml);
+        if let Some(r) = drels {
+            changed.insert(drels_name, r);
+        }
+    }
+    if !types.is_empty()
+        && let Some(mut ct) = text(changed, "[Content_Types].xml")?
+        && let Some(at) = ct.rfind("</Types>")
+    {
+        let add: String = types.iter().map(|(p, t)| format!("<Override PartName=\"/{}\" ContentType=\"{t}\"/>", x(p))).collect();
+        ct.insert_str(at, &add);
+        changed.insert("[Content_Types].xml".into(), ct);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sheetfile::{read_xlsx, write_xlsx};
+
+    const CHART_FILE: &[u8] = include_bytes!("testdata/libreoffice-chart.xlsx");
+
+    fn book_with_chart(kind: &str) -> Book {
+        let text = format!(
+            "S\t1\tUmsatz 2026\nC\t1\tA1\tMonat\t\nC\t1\tB1\tNord\t\nC\t1\tC1\tSüd\t\nC\t1\tA2\tJan\t\nC\t1\tB2\t10\t\nC\t1\tC2\t7\t\nC\t1\tA3\tFeb\t\nC\t1\tB3\t12\t\nC\t1\tC3\t9\t\n\
+             G\t1\tk1\t{}\n",
+            serde_json::json!({ "kind": kind, "title": "Umsatz & Co", "from": [0, 4, 0, 0], "w": 480, "h": 288,
+                "series": [
+                    { "nameRef": { "sheet": "1", "r1": 0, "c1": 1, "r2": 0, "c2": 1 }, "cat": { "sheet": "1", "r1": 1, "c1": 0, "r2": 2, "c2": 0 }, "val": { "sheet": "1", "r1": 1, "c1": 1, "r2": 2, "c2": 1 } },
+                    { "nameRef": { "sheet": "1", "r1": 0, "c1": 2, "r2": 0, "c2": 2 }, "cat": { "sheet": "1", "r1": 1, "c1": 0, "r2": 2, "c2": 0 }, "val": { "sheet": "1", "r1": 1, "c1": 2, "r2": 2, "c2": 2 } }
+                ] })
+        );
+        Book::parse(&text)
+    }
+
+    #[test]
+    fn charts_made_in_the_editor_go_into_the_file() {
+        for kind in ["col", "bar", "line", "area", "pie"] {
+            let book = book_with_chart(kind);
+            assert_eq!(book.sheets[0].charts.len(), 1);
+            assert_eq!(Book::parse(&book.to_text()).sheets[0].charts, book.sheets[0].charts);
+            let orig = write_xlsx(&Book::parse("S\t1\tUmsatz 2026\n"), &Default::default());
+            let out = crate::xlsxkeep::write_onto(&orig, &book, &Default::default()).unwrap();
+            let zip = Archive::open(&out).unwrap();
+            let chart = zip.text("xl/charts/chart1.xml").unwrap().unwrap();
+            assert!(chart.contains("<c:f>&apos;Umsatz 2026&apos;!$B$2:$B$3</c:f>") && chart.contains("Umsatz &amp; Co"), "{chart}");
+            assert!(zip.text("xl/worksheets/sheet1.xml").unwrap().unwrap().contains("r:id=\"rIdG1\"/>"));
+            assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("/xl/charts/chart1.xml"));
+            // The file's own reader of charts finds it with its data.
+            let extras = crate::sheetlook::extras(&out).unwrap();
+            let ch = &extras["sheets"]["1"]["charts"][0];
+            assert_eq!(ch["kind"], if kind == "col" { "col" } else { kind }, "{extras}");
+            assert_eq!(ch["series"].as_array().unwrap().len(), 2);
+            assert_eq!(ch["from"][1].as_f64(), Some(4.0));
+            assert!(read_xlsx(&out).is_ok());
+        }
+        // A sheet that has a drawing already: the chart joins it.
+        let base = read_xlsx(CHART_FILE).unwrap();
+        let mut book = base.clone();
+        book.sheets[0].charts = book_with_chart("line").sheets[0].charts.clone();
+        let out = crate::xlsxkeep::write_onto(CHART_FILE, &book, &Default::default()).unwrap();
+        let extras = crate::sheetlook::extras(&out).unwrap();
+        assert_eq!(extras["sheets"]["1"]["charts"].as_array().unwrap().len(), 2, "{extras}");
+    }
+}

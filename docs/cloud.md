@@ -179,6 +179,15 @@ everything out from the cells it holds, so they follow every edit:
 
 - **Charts** (column, bar, line, area, pie, doughnut, scatter; clustered
   or stacked) are drawn over the cells where the file places them.
+- **New charts:** *📊* makes a column, bar, line, area or pie chart from
+  the selection (or the block of filled cells around it; headings in the
+  first row name the series, text in the first column gives the
+  categories). It sits beside the data; editors drag it to move it, drag
+  its corner to resize it and change its kind and title or delete it. It
+  is a `G` line in the document (`sheetchart.rs`: kind, title, place, size,
+  series ranges, which follow inserted and deleted rows and columns) and is
+  written into the file as a chart part in the sheet's drawing (made when
+  the sheet has none), so Excel and LibreOffice show it.
 - **Conditional formats:** cell value comparisons, text contains / begins /
   ends, top/bottom N or %, above/below average, duplicate and unique values
   (fill, font colour, bold), colour scales and data bars.
