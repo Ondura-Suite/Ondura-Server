@@ -39,6 +39,7 @@ pub mod netlimit;
 pub mod nextcloud;
 pub mod setup;
 pub mod signatures;
+pub mod thumbs;
 pub mod smtp;
 pub mod store;
 pub mod tls;

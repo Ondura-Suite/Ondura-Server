@@ -236,6 +236,16 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         if method == Method::POST && api == "/cloud/upload" {
             return security_headers(drive_api::upload(&app, &user, query, headers, &body));
         }
+        if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/thumb/") {
+            // Keeps the caching header the preview brought.
+            let r = drive_api::thumb(&app, &user, id).await;
+            let cache = r.headers().get(header::CACHE_CONTROL).cloned();
+            let mut r = security_headers(r);
+            if let Some(c) = cache {
+                r.headers_mut().insert(header::CACHE_CONTROL, c);
+            }
+            return r;
+        }
         if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/download/") {
             return security_headers(drive_api::download(&app, &user, id));
         }
@@ -614,6 +624,7 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "addresses": addresses,
         "collab": app.collab_enabled(),
         "cloud": app.cfg.cloud.enabled,
+        "previews": drive_api::thumb_support(app),
         "mail": user.mailbox,
         "admin": user.is_admin && app.cfg.http.admin_center,
         "avatar": app.store.avatar_updated(user.id).ok().flatten(),

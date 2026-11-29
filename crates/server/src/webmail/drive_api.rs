@@ -61,6 +61,7 @@ const KEEP_VERSIONS: i64 = 50;
 pub(crate) fn purge_item_disk(app: &Shared, drive_id: i64, item_id: i64) {
     let _ = std::fs::remove_file(file_path(app, drive_id, item_id));
     let _ = std::fs::remove_dir_all(versions_dir(app, drive_id, item_id));
+    crate::thumbs::forget(app, item_id);
 }
 
 /// Move a file's contents and its version history to another drive's directory
@@ -580,6 +581,29 @@ pub fn download(app: &Shared, user: &User, item_id: &str) -> Response {
         return not_found();
     }
     serve_file(app, &it, inline_wanted(&it))
+}
+
+/// `GET /mail/api/cloud/thumb/{item}` — a preview picture of a PDF or Office
+/// file (`404` when there is none; the web app then shows the icon).
+pub async fn thumb(app: &Shared, user: &User, item_id: &str) -> Response {
+    let not_found = || (StatusCode::NOT_FOUND, "Not found").into_response();
+    let Ok(id) = item_id.parse::<i64>() else { return not_found() };
+    let Ok(Some(it)) = app.store.drive_item(id) else { return not_found() };
+    if it.kind != "file" || !visible(app, user, &it) {
+        return not_found();
+    }
+    let Some(png) = crate::thumbs::thumbnail(app, &it, &file_path(app, it.drive_id, it.id)).await else { return not_found() };
+    let Ok(data) = std::fs::read(png) else { return not_found() };
+    let mut r = data.into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    r
+}
+
+/// Which preview kinds this server can make, for the web app.
+pub fn thumb_support(app: &Shared) -> serde_json::Value {
+    json!({ "pdf": crate::thumbs::supported(app, crate::thumbs::Source::Pdf), "office": crate::thumbs::supported(app, crate::thumbs::Source::Office) })
 }
 
 /// True for types a browser can safely render in place (images, PDFs); these are
