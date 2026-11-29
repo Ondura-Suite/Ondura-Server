@@ -681,10 +681,30 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 subject: String,
                 #[serde(default)]
                 direction: crate::transport::Direction,
+                #[serde(default)]
+                body: String,
+                #[serde(default)]
+                headers: String,
             }
             let b: B = parse(body)?;
+            // Extra header lines as typed (`Name: value`, one per line).
+            let extra: String = b
+                .headers
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .filter(|(k, _)| !k.trim().is_empty() && k.trim().bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'))
+                .take(20)
+                .map(|(k, v)| format!("{}: {}\r\n", k.trim(), crate::mime::strip_crlf(v.trim())))
+                .collect();
+            let text: String = b.body.replace("\r\n", "\n").replace('\n', "\r\n");
             let to: Vec<String> = b.to.split([',', ';', ' ']).map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
-            let raw = format!("From: {}\r\nTo: {}\r\nSubject: {}\r\n\r\n.\r\n", crate::mime::strip_crlf(&b.from), crate::mime::strip_crlf(&to.join(", ")), crate::mime::encode_word(&b.subject));
+            let raw = format!(
+                "From: {}\r\nTo: {}\r\nSubject: {}\r\n{extra}Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{}\r\n",
+                crate::mime::strip_crlf(&b.from),
+                crate::mime::strip_crlf(&to.join(", ")),
+                crate::mime::encode_word(&b.subject),
+                if text.is_empty() { "." } else { text.as_str() }
+            );
             let dir = if b.direction == crate::transport::Direction::Any { crate::transport::Direction::Incoming } else { b.direction };
             let o = store.apply_transport_rules(dir, b.from.trim(), &to, raw.as_bytes()).map_err(internal)?;
             Ok(json!({ "matched": o.matched, "reject": o.reject, "recipients": o.recipients, "junk": o.junk, "subject": crate::mime::parse_meta(&o.raw).subject }))

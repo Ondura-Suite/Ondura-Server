@@ -377,10 +377,15 @@ Sessions last eight hours. Sign-ins are rate limited per user name and address. 
 | Subject | the subject contains one of the words (case-insensitive) |
 | Attachment | the message has an attachment |
 | Size | the message is larger than the given number of KB |
+| Header | the message has this header; with a value, the header contains it (case-insensitive, as written) |
+| Text | the subject or the message text contains one of the words (case-insensitive) |
+| Sensitive data | the subject and text hold at least the given number of IBANs and/or credit card numbers |
+
+IBANs are recognized by their country's length and the mod-97 check digits, card numbers by a known issuer prefix (Visa, Mastercard, American Express, Discover, Diners, JCB, Maestro, UnionPay), a fitting length and the Luhn check; both may be written with single spaces (cards also with hyphens) between groups. Attachments are not searched. A rule such as "sent, to outside, contains a credit card number → reject" keeps card data from leaving by mail.
 
 Exceptions — sender, recipient or subject words — keep a rule from applying even when its conditions match.
 
-Actions: put a text in front of the subject (once), append a notice (disclaimer) as its own text part after the message (not on signed or encrypted mail, and only once per message), send a copy (Bcc) to addresses, redirect the message to addresses instead of its recipients, add a header (`X-…`; address, subject, date and authentication headers can't be set), deliver incoming mail to the junk folder, or reject the message with a reason (sent mail is refused with that reason; incoming mail gets `550 5.7.1`). *Don't apply further rules* ends the run after a matching rule. Rules can be switched off, reordered and tried out with *Test rules*, which shows which rules a message with a given sender, recipients and subject would hit, without sending anything. Copies and redirects to outside addresses go through the delivery queue. Creating, changing, switching and deleting rules is recorded in the audit log (`transport-rule.*`).
+Actions: put a text in front of the subject (once), append a notice (disclaimer) as its own text part after the message (not on signed or encrypted mail, and only once per message), send a copy (Bcc) to addresses, redirect the message to addresses instead of its recipients, add a header (`X-…`; address, subject, date and authentication headers can't be set), deliver incoming mail to the junk folder, or reject the message with a reason (sent mail is refused with that reason; incoming mail gets `550 5.7.1`). *Don't apply further rules* ends the run after a matching rule. Rules can be switched off, reordered and tried out with *Test rules*, which shows which rules a message with a given sender, recipients, subject, text and extra headers would hit, without sending anything. Copies and redirects to outside addresses go through the delivery queue. Creating, changing, switching and deleting rules is recorded in the audit log (`transport-rule.*`).
 
 ### S/MIME trust
 
