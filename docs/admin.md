@@ -427,7 +427,7 @@ ondura-server setup-postgres [--role ondura] [--dbname ondura] [--url …] [--dr
 ondura-server bootstrap [--domain …] [--email …] [--password …]   # first-run: domain + admin mailbox
 ```
 
-Deleting an account (here or in the Admin Center) removes its mail, calendar, personal files and personal notebooks. What it holds for others stays: libraries it owns pass to another member (a library owner first, else an editor or viewer, who becomes owner), its documents in libraries that stay pass to the library's owner, and notebooks it made for a site pass to another site member. A library nobody else is a member of is deleted with the account.
+Deleting an account (here or in the Admin Center) removes its mail, calendar, personal files and personal notebooks. What it holds for others stays: libraries it owns pass to another member (a library owner first, else an editor or viewer, who becomes owner), its documents in libraries that stay pass to the library's owner, notebooks it made for a site pass to another site member, and pictures it pasted into documents, site pages, signatures or notes of others pass to the owner of that content (so they keep showing). A library nobody else is a member of is deleted with the account.
 
 With the default PostgreSQL backend the database uses peer authentication, so admin commands only connect as the `ondura` service user. When run as root (e.g. `sudo ondura-server user add …`) the command automatically re-runs as that user, so it just works; the server itself must be started through systemd, which already runs as `ondura`.
 

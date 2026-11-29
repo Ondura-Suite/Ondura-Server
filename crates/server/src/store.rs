@@ -1400,7 +1400,8 @@ impl Store {
     /// isn't deleted with the account. Libraries it owns go to another
     /// member (an owner first, else an editor or viewer, who becomes owner);
     /// its documents in libraries that stay go to the library's owner; its
-    /// site notebooks stay with the site. A library without other members,
+    /// site notebooks stay with the site, and its pictures that such content
+    /// shows go to that content's owner. A library without other members,
     /// and the personal drive, go with the account.
     pub fn hand_over(&self, user_id: i64) -> Result<()> {
         {
@@ -1424,7 +1425,9 @@ impl Store {
                 [user_id],
             )?;
         }
-        self.hand_over_notebooks(user_id)
+        self.hand_over_notebooks(user_id)?;
+        self.hand_over_images(user_id)?;
+        Ok(())
     }
 
     pub fn settings(&self, id: i64) -> Result<UserSettings> {
