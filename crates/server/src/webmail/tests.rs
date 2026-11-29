@@ -1486,6 +1486,21 @@ fn sites_with_libraries_and_lists() {
     assert_eq!(sa::get(&app, &eve, &format!("id={site}")).unwrap()["upcoming"][0]["location"], "Raum 1");
     assert!(sa::events(&app, &mallory, &format!("site={site}&from={}&to={}", t0 - 10, t0 + 10)).is_err());
     sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "id": ev, "title": "Kickoff 2", "start": t0, "end": t0 + 7200, "allDay": false }))).unwrap();
+    // Calendar apps read it through a personal link.
+    let path = sa::feed(&app, &eve, &body(serde_json::json!({ "site": site }))).unwrap()["path"].as_str().unwrap().to_string();
+    let token = path.rsplit('/').next().unwrap().to_string();
+    let ics = |tok: &str| {
+        let r = sa::feed_ics(&app, tok);
+        let ok = r.status().is_success();
+        let b = futures::executor::block_on(axum::body::to_bytes(r.into_body(), 1 << 20)).unwrap();
+        (ok, String::from_utf8_lossy(&b).into_owned())
+    };
+    let (ok, text) = ics(&token);
+    assert!(ok && text.contains("SUMMARY:Kickoff 2") && text.contains("UID:site-") && text.contains("X-WR-CALNAME:Marketing"), "{text}");
+    assert!(!ics("0000.ics").0);
+    let renewed = sa::feed(&app, &eve, &body(serde_json::json!({ "site": site, "renew": true }))).unwrap()["path"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+    assert!(!ics(&token).0 && ics(&renewed).0);
+    assert!(sa::feed(&app, &mallory, &body(serde_json::json!({ "site": site }))).is_err());
     assert!(sa::delete_event(&app, &eve, &body(serde_json::json!({ "id": ev }))).is_err());
     sa::delete_event(&app, &bob, &body(serde_json::json!({ "id": ev }))).unwrap();
     // Pages: editors write, viewers read, news show on the home.

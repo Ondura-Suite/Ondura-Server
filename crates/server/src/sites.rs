@@ -532,6 +532,30 @@ impl Store {
         Ok(())
     }
 
+    // ---------------------------------------------------------------- feeds
+
+    /// Someone's subscription link to a site's calendar (made on first use;
+    /// `renew` replaces it, so the old link stops working).
+    pub fn site_feed_token(&self, user_id: i64, site_id: i64, renew: bool) -> Result<String> {
+        let db = self.db();
+        if renew {
+            db.execute("DELETE FROM site_feeds WHERE user_id = ?1 AND site_id = ?2", params![user_id, site_id])?;
+        } else if let Some(t) = db.query_row("SELECT token FROM site_feeds WHERE user_id = ?1 AND site_id = ?2", params![user_id, site_id], |r| r.get::<_, String>(0)).optional()? {
+            return Ok(t);
+        }
+        let mut bytes = [0u8; 24];
+        rand::fill(&mut bytes);
+        let token = hex::encode(bytes);
+        db.execute("INSERT INTO site_feeds (token, user_id, site_id, created) VALUES (?1, ?2, ?3, ?4)", params![&token, user_id, site_id, now()])?;
+        Ok(token)
+    }
+
+    /// The person and site a subscription link belongs to.
+    pub fn site_feed(&self, token: &str) -> Result<Option<(i64, i64)>> {
+        let found = self.db().query_row("SELECT user_id, site_id FROM site_feeds WHERE token = ?1", [token], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        Ok(found)
+    }
+
     // ---------------------------------------------------------------- pages
 
     /// A site's pages, newest change first.
