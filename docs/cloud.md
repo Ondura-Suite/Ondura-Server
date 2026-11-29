@@ -196,13 +196,26 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - **Kept, not edited:** paragraphs with tracked changes, content controls or
   similar are shown but locked; content controls between paragraphs (such
   as a table of contents), nested tables and cells with them are shown as
-  boxes and kept. Rows and columns of tables can't be added or removed yet.
+  boxes and kept.
+- **Tables:** rows and columns are added and removed in the editor (and new
+  3 × 3 tables inserted). Cells then carry `tc=<row>:<cell>`, the cell of
+  the file they came from, so rows and cells keep their settings (heights,
+  borders, shading, widths); new ones copy their neighbours' (without
+  continuing vertical merges) and the column grid follows.
+- **Pictures** are inserted at the cursor (PNG, JPEG, GIF; sized to fit the
+  page, see `POST …/office/upload`): a run `o=n;k=img;src=upload:<name>`
+  becomes an inline drawing with the picture in `word/media/`.
+- **Pasting** formatted text (from web pages, Word, LibreOffice) keeps bold,
+  italic, underline, strike-through, super/subscript and colours,
+  paragraphs, headings (as the file's heading styles) and bulleted and
+  numbered lists; plain text is pasted as before.
 - **Editor:** a page as wide as the document's, styles with their look
   (from the styles part), paragraph style, font, size, bold, italic,
   underline, strikethrough, super/subscript, text colour, highlight, clear
   formatting, alignment, bulleted and numbered lists with levels (Tab /
-  Shift+Tab), links (Ctrl+K), pictures shown, undo/redo of one's own edits,
-  plain-text paste, others' cursors live.
+  Shift+Tab), links (Ctrl+K), pictures shown and inserted, tables inserted
+  and changed, undo/redo of one's own edits, formatted paste, others'
+  cursors live.
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 
