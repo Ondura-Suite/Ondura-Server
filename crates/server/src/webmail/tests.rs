@@ -1412,8 +1412,8 @@ async fn mail_merge_personalises_each_message() {
     assert!(s["items"][0]["subject"].as_str().unwrap().starts_with("[Test] "));
 }
 
-#[test]
-fn sites_with_libraries_and_lists() {
+#[tokio::test]
+async fn sites_with_libraries_and_lists() {
     use super::site_api as sa;
     let (app, owner) = App::test();
     let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
@@ -1477,15 +1477,15 @@ fn sites_with_libraries_and_lists() {
     sa::delete_view(&app, &eve, &body(serde_json::json!({ "id": mine }))).unwrap();
     // Calendar: editors add events, viewers see them; upcoming ones show on the home.
     let t0 = crate::store::now() + 86_400;
-    let ev = sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Kickoff", "location": "Raum 1", "start": t0, "end": t0 + 3600 }))).unwrap()["id"].as_i64().unwrap();
-    assert!(sa::save_event(&app, &eve, &body(serde_json::json!({ "site": site, "title": "X", "start": t0, "end": t0 + 60 }))).is_err());
-    assert!(sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Backwards", "start": t0, "end": t0 - 60 }))).is_err());
+    let ev = sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Kickoff", "location": "Raum 1", "start": t0, "end": t0 + 3600 }))).await.unwrap()["id"].as_i64().unwrap();
+    assert!(sa::save_event(&app, &eve, &body(serde_json::json!({ "site": site, "title": "X", "start": t0, "end": t0 + 60 }))).await.is_err());
+    assert!(sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Backwards", "start": t0, "end": t0 - 60 }))).await.is_err());
     let r = sa::events(&app, &eve, &format!("site={site}&from={}&to={}", t0 - 10, t0 + 10)).unwrap();
     assert_eq!((r["events"][0]["title"].as_str(), r["canEdit"].as_bool()), (Some("Kickoff"), Some(false)));
     assert_eq!(sa::events(&app, &eve, &format!("site={site}&from={}&to={}", t0 + 3600, t0 + 7200)).unwrap()["events"].as_array().unwrap().len(), 0);
     assert_eq!(sa::get(&app, &eve, &format!("id={site}")).unwrap()["upcoming"][0]["location"], "Raum 1");
     assert!(sa::events(&app, &mallory, &format!("site={site}&from={}&to={}", t0 - 10, t0 + 10)).is_err());
-    sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "id": ev, "title": "Kickoff 2", "start": t0, "end": t0 + 7200, "allDay": false }))).unwrap();
+    sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "id": ev, "title": "Kickoff 2", "start": t0, "end": t0 + 7200, "allDay": false }))).await.unwrap();
     // Calendar apps read it through a personal link.
     let path = sa::feed(&app, &eve, &body(serde_json::json!({ "site": site }))).unwrap()["path"].as_str().unwrap().to_string();
     let token = path.rsplit('/').next().unwrap().to_string();
@@ -1501,8 +1501,8 @@ fn sites_with_libraries_and_lists() {
     let renewed = sa::feed(&app, &eve, &body(serde_json::json!({ "site": site, "renew": true }))).unwrap()["path"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
     assert!(!ics(&token).0 && ics(&renewed).0);
     assert!(sa::feed(&app, &mallory, &body(serde_json::json!({ "site": site }))).is_err());
-    assert!(sa::delete_event(&app, &eve, &body(serde_json::json!({ "id": ev }))).is_err());
-    sa::delete_event(&app, &bob, &body(serde_json::json!({ "id": ev }))).unwrap();
+    assert!(sa::delete_event(&app, &eve, &body(serde_json::json!({ "id": ev }))).await.is_err());
+    sa::delete_event(&app, &bob, &body(serde_json::json!({ "id": ev }))).await.unwrap();
     // Pages: editors write, viewers read, news show on the home.
     let page = sa::save_page(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Messe 2027 gebucht", "body": "# Messe\n\nWir sind **dabei**.", "news": true }))).unwrap()["id"].as_i64().unwrap();
     assert!(sa::save_page(&app, &eve, &body(serde_json::json!({ "site": site, "title": "X" }))).is_err());
@@ -1645,14 +1645,14 @@ fn list_item_files() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-#[test]
-fn repeating_site_events() {
+#[tokio::test]
+async fn repeating_site_events() {
     use super::site_api as sa;
     let (app, owner) = App::test();
     let site = sa::save(&app, &owner, &body(serde_json::json!({ "name": "Team" }))).unwrap()["id"].as_i64().unwrap();
     // Weekly on the start's weekday, four times.
     let start = 1_800_000_000;
-    let ev = sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "title": "Jour fixe", "start": start, "end": start + 1800, "recurrence": { "freq": "weekly", "interval": 1, "count": 4 } })))
+    let ev = sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "title": "Jour fixe", "start": start, "end": start + 1800, "recurrence": { "freq": "weekly", "interval": 1, "count": 4 } }))).await
         .unwrap()["id"].as_i64().unwrap();
     let r = sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap();
     let list = r["events"].as_array().unwrap();
@@ -1669,9 +1669,9 @@ fn repeating_site_events() {
     assert!(text.contains("RRULE:FREQ=WEEKLY") && text.contains("COUNT=4"), "{text}");
     // One occurrence moved and renamed, another cancelled.
     let second = start + 7 * 86_400;
-    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": second, "title": "Jour fixe (verschoben)", "start": second + 3600, "end": second + 5400 }))).unwrap();
-    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 14 * 86_400, "delete": true }))).unwrap();
-    assert!(sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 3600, "delete": true }))).is_err());
+    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": second, "title": "Jour fixe (verschoben)", "start": second + 3600, "end": second + 5400 }))).await.unwrap();
+    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 14 * 86_400, "delete": true }))).await.unwrap();
+    assert!(sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 3600, "delete": true }))).await.is_err());
     let r = sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap();
     let list = r["events"].as_array().unwrap();
     assert_eq!(list.len(), 3);
@@ -1680,14 +1680,14 @@ fn repeating_site_events() {
     let text = String::from_utf8(futures::executor::block_on(axum::body::to_bytes(resp.into_body(), 1 << 20)).unwrap().to_vec()).unwrap();
     assert!(text.contains("EXDATE") && text.contains("RECURRENCE-ID"), "{text}");
     // Taking a change back, and changing the series' time, restore the pattern.
-    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 14 * 86_400, "reset": true }))).unwrap();
+    sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 14 * 86_400, "reset": true }))).await.unwrap();
     assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 4);
-    sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "id": ev, "title": "Jour fixe", "start": start + 600, "end": start + 2400, "recurrence": { "freq": "weekly", "interval": 1, "count": 4 } }))).unwrap();
+    sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "id": ev, "title": "Jour fixe", "start": start + 600, "end": start + 2400, "recurrence": { "freq": "weekly", "interval": 1, "count": 4 } }))).await.unwrap();
     assert!(app.store.site_event(ev).unwrap().unwrap().exceptions.is_empty());
     // Saving without a rule makes it a single event again.
-    sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "id": ev, "title": "Jour fixe", "start": start, "end": start + 1800 }))).unwrap();
+    sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "id": ev, "title": "Jour fixe", "start": start, "end": start + 1800 }))).await.unwrap();
     assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 1);
-    assert!(sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "title": "X", "start": start, "end": start + 60, "recurrence": { "freq": "daily", "interval": 5000 } }))).is_err());
+    assert!(sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "title": "X", "start": start, "end": start + 60, "recurrence": { "freq": "daily", "interval": 5000 } }))).await.is_err());
 }
 
 #[test]
@@ -1796,4 +1796,50 @@ fn site_notebooks_need_write_access_to_the_site() {
     let p = nb::save_page(&app, &user, &body(serde_json::json!({ "notebook": id, "title": "Wiki" }))).unwrap();
     let doc = p["page"]["docId"].as_i64().unwrap();
     assert!(app.store.doc_access(anna.id, doc).unwrap().is_some_and(|a| a.read && !a.write));
+}
+
+#[tokio::test]
+async fn site_events_invite_people_and_collect_answers() {
+    use super::site_api;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let site = app.store.create_site(user.id, "Team", "").unwrap();
+    let ev = |extra: serde_json::Value| {
+        let mut v = serde_json::json!({ "site": site, "title": "Sommerfest", "location": "Hof", "start": 1_900_000_000i64, "end": 1_900_010_000i64 });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        body(v)
+    };
+    assert!(site_api::save_event(&app, &user, &ev(serde_json::json!({ "attendees": [{ "email": "kein Mail" }] }))).await.is_err());
+    let id = site_api::save_event(&app, &user, &ev(serde_json::json!({ "attendees": [{ "email": "Anna@example.com" }, { "email": "max@other.org" }, { "email": "anna@example.com" }] }))).await.unwrap()["id"].as_i64().unwrap();
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 1);
+    assert!(app.store.queue().unwrap().iter().any(|q| q.recipients.iter().any(|a| a == "max@other.org")));
+    let e = app.store.site_event(id).unwrap().unwrap();
+    assert_eq!(e.attendees.len(), 2);
+    assert_eq!(e.organizer.as_ref().unwrap().email, user.email);
+
+    // Anna accepts in her calendar; the answer lands on the site event.
+    let uid = crate::sites::site_event_uid(site, id, app.hostname());
+    let item = crate::calendar::find_by_uid(&app, anna.id, &uid).unwrap().expect("invitation in Anna's calendar");
+    crate::calendar::respond(&app, &anna, item.id, crate::model::Response::Accepted, None, true, "").await.unwrap();
+    let e = app.store.site_event(id).unwrap().unwrap();
+    assert_eq!(e.attendees.iter().find(|a| a.person.email == "anna@example.com").unwrap().status, crate::model::Response::Accepted);
+
+    // Saving without a change sends nothing; a new title goes to everyone and
+    // keeps the answers; dropping Max cancels for him.
+    site_api::save_event(&app, &user, &ev(serde_json::json!({ "id": id, "attendees": e.attendees }))).await.unwrap();
+    assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 1);
+    let queued = app.store.queue().unwrap().len();
+    site_api::save_event(&app, &user, &ev(serde_json::json!({ "id": id, "title": "Sommerfest 2030", "attendees": [{ "email": "anna@example.com" }] }))).await.unwrap();
+    assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 2);
+    assert_eq!(app.store.queue().unwrap().len(), queued + 1);
+    let inv = app.store.site_invite(id).unwrap().unwrap();
+    assert_eq!((inv.attendees.len(), inv.attendees[0].status, inv.sequence), (1, crate::model::Response::Accepted, 1));
+    // A new time asks again.
+    site_api::save_event(&app, &user, &ev(serde_json::json!({ "id": id, "start": 1_900_003_600i64, "end": 1_900_013_600i64, "attendees": [{ "email": "anna@example.com" }] }))).await.unwrap();
+    assert_eq!(app.store.site_invite(id).unwrap().unwrap().attendees[0].status, crate::model::Response::NotResponded);
+    // Deleting cancels.
+    site_api::delete_event(&app, &user, &body(serde_json::json!({ "id": id }))).await.unwrap();
+    assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 4);
+    assert!(app.store.site_invite(id).unwrap().is_none());
 }

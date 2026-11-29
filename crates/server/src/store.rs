@@ -659,6 +659,10 @@ CREATE TABLE IF NOT EXISTS notebook_pages (
     created_by INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS notebook_pages_doc ON notebook_pages(doc_id);
+CREATE TABLE IF NOT EXISTS site_event_invites (
+    event_id INTEGER PRIMARY KEY REFERENCES site_events(id) ON DELETE CASCADE,
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -2942,12 +2946,16 @@ fn postgres_backend_smoke() {
     let (_, kept) = s.create_drive_doc(lib, None, "Bleibt", other.id).unwrap();
     s.delete_user(other.id).unwrap();
     assert_eq!(s.doc(kept).unwrap().unwrap().owner_id, u.id);
-    let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None, occurrence_start: None, exceptions: vec![] };
+    let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None, occurrence_start: None, exceptions: vec![], attendees: vec![], organizer: None };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);
     assert!(s.site_event(evid).unwrap().unwrap().all_day);
     let rule = crate::model::Recurrence { freq: crate::model::Frequency::Daily, interval: 1, days: 0, day_of_month: 0, week_of_month: 0, month: 0, until: None, count: Some(3), first_day_of_week: 1 };
     let sid2 = s.save_site_event(site, &crate::sites::SiteEvent { recurrence: Some(rule), ..site_ev.clone() }, "PG").unwrap();
+    let invite = crate::sites::SiteInvite { organizer: crate::model::Person::new("PG", "pg@example.com"), attendees: vec![crate::model::Attendee { person: crate::model::Person::new("", "gast@other.org"), kind: Default::default(), status: crate::model::Response::NotResponded }], sequence: 0 };
+    s.set_site_invite(sid2, Some(&invite)).unwrap();
+    assert!(s.site_invite_reply(sid2, "GAST@other.org", crate::model::Response::Accepted).unwrap());
+    assert_eq!(s.site_event(sid2).unwrap().unwrap().attendees[0].status, crate::model::Response::Accepted);
     s.set_site_occurrence(sid2, 1000 + 86_400, Some(crate::model::Exception { deleted: true, ..Default::default() })).unwrap();
     // The single event from above plus two of the three occurrences.
     assert_eq!(s.site_events(site, 0, 10 * 86_400).unwrap().len(), 3);
