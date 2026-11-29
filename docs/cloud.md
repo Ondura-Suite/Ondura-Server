@@ -281,6 +281,14 @@ create a site and becomes its owner.
   adds nothing. The list shows the number of comments next to an item's title.
   At most 500 comments of 4000 characters per item; the newest 200 changes are
   kept, plus the entry that records when the item was created.
+- **Calendar**: a site has a calendar of simple events (title, place, start
+  and end or whole days, description; no repeats or invitations). The next
+  five events of the coming two months show under *Events* on the site's
+  home. Every member's calendar lists their sites under *Sites* in the side
+  bar and shows the events in the site's colour; unticking a site hides it
+  (remembered in the browser). Editors and owners add, change and delete
+  events, there or in the calendar; viewers read them. At most 5000 events
+  per site, each at most a year long.
 - **Pages and news** are written in Markdown with a live preview; pictures
   can be pasted, dropped or picked like in notes. A page marked as news shows
   as a card with a short plain-text excerpt in the *News* section of the
@@ -299,7 +307,9 @@ id?, name, columns: [{ id?, name, kind, choices, required }] }`), `POST
 /site/list/item` (`{ list, id?, title, values: { <column id>: value } }`),
 `POST /site/list/item/delete`, `GET /site/list/item?id=` (comments and
 history), `POST /site/list/item/comment` (`{ item, body }`), `POST
-/site/list/item/comment/delete`, `GET /site/page?id=`, `POST /site/page`
+/site/list/item/comment/delete`, `GET /site/events?site=&from=&to=` (at
+most 62 days), `POST /site/event` (`{ site, id?, title, location, notes,
+start, end, allDay }`), `POST /site/event/delete`, `GET /site/page?id=`, `POST /site/page`
 (`{ site, id?, title, body, news }`), `POST /site/page/delete`.
 
 **Saved views** — in a library, *Save view…* keeps the current sorting (up or

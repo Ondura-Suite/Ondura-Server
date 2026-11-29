@@ -558,6 +558,11 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .ich .iconbtn { width: 24px; height: 24px; } .icb { white-space: pre-wrap; margin-top: 3px; word-break: break-word; }
 .ihc { margin-top: 3px; color: var(--text); } .ihc span { color: var(--muted); } .ihc i { color: var(--muted); }
 .lcount { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.sevents { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.sevent { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; }
+.sevent:hover { box-shadow: var(--shadow); }
+.sedate { width: 44px; flex: none; text-align: center; border-radius: 10px; background: color-mix(in srgb, var(--tint) 12%, transparent); color: var(--tint); padding: 4px 0; line-height: 1.1; }
+.sedate b { display: block; font-size: 18px; } .sedate span { font-size: 11px; text-transform: uppercase; }
 .newsgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .newscard { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); cursor: pointer; border-top: 4px solid var(--tint); }
 .newscard:hover { box-shadow: var(--shadow); } .newscard h3 { margin: 0 0 6px; font-size: 15.5px; } .newscard p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -638,6 +643,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    eventMeta: "last changed by {u} on {ud}", siteEvents: "Events", openInCalendar: "Show in calendar", noUpcomingEvents: "Nothing planned in the next two months.", siteCalendarOf: "Calendar of the site “{s}”", deleteEventConfirm: "Delete the event “{n}”?",
     deleteCommentConfirm: "Delete this comment?", itemCreated: "Created the item", emptyValue: "empty", act_list_comment: "{a} commented on “{s}”",
     editPage: "Edit", siteNews: "News", newNews: "Add news", noNewsYet: "No news yet.", sitePages: "Pages", newPage: "New page", noPagesYet: "No pages yet.", pageMeta: "Written by {c} on {cd} · last changed by {u} on {ud}", deletePageConfirm: "Delete the page “{n}”?", pageTitle: "Title", showAsNews: "Show as news", pageBodyHint: "Write in Markdown: # heading, **bold**, - list, [link](https://…). Paste or drop pictures.",
     sites: "Sites", newSite: "New site", lists: "Lists", newList: "New list", addExistingLibrary: "Add a library", noLibrariesYet: "No libraries yet.", noListsYet: "No lists yet.", nItems: "{n} items", noLibraryToAdd: "You own no library outside a site.", siteSettings: "Site settings", siteName: "Name of the site", newSiteHint: "A site brings a team\u2019s libraries and lists together. Its members get the same access to all of its libraries.", deleteSite: "Delete site", deleteSiteConfirm: "Delete the site “{n}” and its lists? Its libraries stay.", siteMembersHint: "Members get the same role in all of the site\u2019s libraries.", roleOwner: "Owner", colStatus: "Status", colStatusNew: "New", colStatusActive: "In progress", colStatusDone: "Done", listName: "Name of the list", columns: "Columns", listTitleHint: "Every item has a title; add more columns here.", required: "Required", listChoicesHint: "Choices, separated by commas", listSettings: "List settings", deleteList: "Delete list", deleteListConfirm: "Delete the list “{n}” with all its items?", kind_text: "Text", kind_note: "Long text", kind_number: "Number", kind_date: "Date", kind_choice: "Choice", kind_person: "Person", kind_yesno: "Yes/No", searchList: "Search the list", newItem: "New item", noMatches: "Nothing matches.", listEmpty: "This list is empty.", itemMeta: "Created by {c} on {cd} · changed by {u} on {ud}", deleteItemConfirm: "Delete this item?",
@@ -862,6 +868,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    eventMeta: "zuletzt geändert von {u} am {ud}", siteEvents: "Termine", openInCalendar: "Im Kalender zeigen", noUpcomingEvents: "In den nächsten zwei Monaten ist nichts geplant.", siteCalendarOf: "Kalender der Website „{s}“", deleteEventConfirm: "Den Termin „{n}“ löschen?",
     deleteCommentConfirm: "Diesen Kommentar löschen?", itemCreated: "Hat das Element angelegt", emptyValue: "leer", act_list_comment: "{a} hat „{s}“ kommentiert",
     editPage: "Bearbeiten", siteNews: "Neuigkeiten", newNews: "Neuigkeit", noNewsYet: "Noch keine Neuigkeiten.", sitePages: "Seiten", newPage: "Neue Seite", noPagesYet: "Noch keine Seiten.", pageMeta: "Geschrieben von {c} am {cd} · zuletzt geändert von {u} am {ud}", deletePageConfirm: "Die Seite „{n}“ löschen?", pageTitle: "Titel", showAsNews: "Als Neuigkeit zeigen", pageBodyHint: "In Markdown schreiben: # Überschrift, **fett**, - Liste, [Link](https://…). Bilder einfügen oder hineinziehen.",
     sites: "Websites", newSite: "Neue Website", lists: "Listen", newList: "Neue Liste", addExistingLibrary: "Bibliothek hinzufügen", noLibrariesYet: "Noch keine Bibliotheken.", noListsYet: "Noch keine Listen.", nItems: "{n} Einträge", noLibraryToAdd: "Du besitzt keine Bibliothek außerhalb einer Website.", siteSettings: "Website-Einstellungen", siteName: "Name der Website", newSiteHint: "Eine Website bündelt die Bibliotheken und Listen eines Teams. Ihre Mitglieder bekommen in allen ihren Bibliotheken dieselben Rechte.", deleteSite: "Website löschen", deleteSiteConfirm: "Die Website „{n}“ mit ihren Listen löschen? Die Bibliotheken bleiben erhalten.", siteMembersHint: "Mitglieder bekommen in allen Bibliotheken der Website dieselbe Rolle.", roleOwner: "Besitzer", colStatus: "Status", colStatusNew: "Neu", colStatusActive: "In Arbeit", colStatusDone: "Erledigt", listName: "Name der Liste", columns: "Spalten", listTitleHint: "Jeder Eintrag hat einen Titel; weitere Spalten hier hinzufügen.", required: "Pflichtfeld", listChoicesHint: "Auswahlwerte, durch Kommas getrennt", listSettings: "Listeneinstellungen", deleteList: "Liste löschen", deleteListConfirm: "Die Liste „{n}“ mit allen Einträgen löschen?", kind_text: "Text", kind_note: "Langer Text", kind_number: "Zahl", kind_date: "Datum", kind_choice: "Auswahl", kind_person: "Person", kind_yesno: "Ja/Nein", searchList: "Liste durchsuchen", newItem: "Neuer Eintrag", noMatches: "Nichts gefunden.", listEmpty: "Diese Liste ist leer.", itemMeta: "Erstellt von {c} am {cd} · geändert von {u} am {ud}", deleteItemConfirm: "Diesen Eintrag löschen?",
@@ -1594,6 +1601,10 @@ function renderRail() {
         html += `<div class="raillabel" style="margin-top:8px">${esc(t("subscriptions"))}</div>`;
         html += cal.subs.map((c) => `<label class="folder calrow" title="${esc(c.error ? t("subError") + ": " + c.error : c.url)}"><input type="checkbox" data-calsub="${c.id}" ${cal.subVisible.has(c.id) ? "checked" : ""}><span class="caldot" style="background:${subColor(c.id)}"></span><span class="nm">${esc(c.name)}${c.error ? " ⚠" : ""}</span><button class="iconbtn fmenu" data-subdel="${c.id}" style="width:22px;height:22px">${icon("trash")}</button></label>`).join("");
       }
+      if ((sp.sites || []).length) {
+        html += `<div class="raillabel" style="margin-top:8px">${esc(t("sites"))}</div>`;
+        html += sp.sites.map((x) => `<label class="folder calrow"><input type="checkbox" data-calsite="${x.id}" ${cal.siteHidden.has(x.id) ? "" : "checked"}><span class="caldot" style="background:${siteColor(x.id)}"></span><span class="nm">${esc(x.name)}</span></label>`).join("");
+      }
       if ((cal.roomReq || []).length) html += `<div class="railsep"></div><div class="folder" id="calRoomReq">${icon("clock")}<span class="nm">${esc(t("roomRequests"))}</span><span class="ct">${cal.roomReq.length}</span></div>`;
       html += `<div class="folder" id="calShare" style="color:var(--muted)">${icon("share")}<span class="nm">${esc(t("shareCalendar"))}</span></div>`;
       html += `<div class="folder" id="calSubscribe" style="color:var(--muted)">${icon("link")}<span class="nm">${esc(t("subscribeCalendar"))}</span></div>`;
@@ -1625,6 +1636,7 @@ function renderRail() {
   $("#rail").querySelectorAll("[data-calsub]").forEach((c) => c.onchange = () => { const id = +c.dataset.calsub; if (c.checked) cal.subVisible.add(id); else cal.subVisible.delete(id); saveCalVisible(); renderCalendar(); });
   $("#rail").querySelectorAll("[data-subdel]").forEach((b) => b.onclick = guard(async (e) => { e.preventDefault(); e.stopPropagation(); if (!confirm(t("unsubscribeConfirm"))) return; await api("POST", "/calendar/subscription/delete", { id: +b.dataset.subdel }); cal.loadedAt = 0; renderCalendar(); }));
   const csub = $("#calSubscribe"); if (csub) csub.onclick = () => openSubscribe();
+  $("#rail").querySelectorAll("[data-calsite]").forEach((c) => c.onchange = () => { const id = +c.dataset.calsite; if (c.checked) cal.siteHidden.delete(id); else cal.siteHidden.add(id); saveCalVisible(); renderCalendar(); });
   const ci = $("#calImport"), cf = $("#calImportFile");
   if (ci && cf) { ci.onclick = () => cf.click(); cf.onchange = guard(async () => {
     const f = cf.files[0]; if (!f) return;
@@ -2858,8 +2870,12 @@ let calRef = new Date();
 const cal = { mode: (() => { try { return localStorage.getItem("ondura.calMode") || "month"; } catch (e) { return "month"; } })(), shared: null, loadedAt: 0, visible: new Set(), palette: ["#0ea5e9", "#16a34a", "#f59e0b", "#e11d48", "#8b5cf6", "#14b8a6", "#f97316"] };
 try { JSON.parse(localStorage.getItem("ondura.cal.visible") || "[]").forEach((id) => cal.visible.add(id)); } catch (e) {}
 cal.subVisible = new Set();
+// Site calendars show unless hidden.
+cal.siteHidden = new Set();
+try { JSON.parse(localStorage.getItem("ondura.cal.sitesHidden") || "[]").forEach((id) => cal.siteHidden.add(id)); } catch (e) {}
 try { JSON.parse(localStorage.getItem("ondura.cal.subs") || "[]").forEach((id) => cal.subVisible.add(id)); } catch (e) {}
-function saveCalVisible() { try { localStorage.setItem("ondura.cal.visible", JSON.stringify([...cal.visible])); localStorage.setItem("ondura.cal.subs", JSON.stringify([...cal.subVisible])); } catch (e) {} }
+function saveCalVisible() { try { localStorage.setItem("ondura.cal.visible", JSON.stringify([...cal.visible])); localStorage.setItem("ondura.cal.subs", JSON.stringify([...cal.subVisible])); localStorage.setItem("ondura.cal.sitesHidden", JSON.stringify([...cal.siteHidden])); } catch (e) {} }
+const siteColor = (id) => SUB_COLORS[(id + 3) % SUB_COLORS.length];
 const SUB_COLORS = ["#a855f7", "#0d9488", "#ca8a04", "#db2777", "#2563eb", "#65a30d"];
 function subColor(id) { return SUB_COLORS[id % SUB_COLORS.length]; }
 // Subscribe to a published calendar by its address (.ics or webcal://).
@@ -2939,6 +2955,7 @@ async function renderCalendar() {
     try { cal.shared = (await api("GET", "/calendar/shares")).received; } catch (e) { cal.shared = cal.shared || []; }
     try { cal.subs = (await api("GET", "/calendar/subscriptions")).subscriptions || []; } catch (e) { cal.subs = cal.subs || []; }
     try { cal.roomReq = (await api("GET", "/calendar/room-requests")).requests || []; } catch (e) { cal.roomReq = cal.roomReq || []; }
+    await loadSites(true);
     cal.loadedAt = Date.now();
     renderRail();
   }
@@ -2952,14 +2969,22 @@ async function renderCalendar() {
     if (!(cal.subs || []).some((c) => c.id === sid)) continue;
     try { events = events.concat((await api("GET", `/calendar/subscription/events?id=${sid}&from=${from}&to=${to}`)).events); } catch (e) {}
   }
+  for (const x of sp.sites || []) {
+    if (cal.siteHidden.has(x.id)) continue;
+    try {
+      const r = await api("GET", `/site/events?site=${x.id}&from=${from}&to=${to}`);
+      events = events.concat(r.events.map((e) => ({ ...e, subject: e.title, siteEvent: e, site: x.id, canEdit: r.canEdit })));
+    } catch (e) {}
+  }
   if (mode === "month") renderMonthGrid(events, from, calRef.getMonth());
   else renderTimeGrid(events, from, days);
-  $("#calGrid").querySelectorAll("[data-evi]").forEach((el) => el.onclick = (e) => { e.stopPropagation(); const ev = events[+el.dataset.evi]; if (!ev || ev.blocksOnly) return; if (ev.subscription) showSubEvent(ev); else openEvent(ev); });
+  $("#calGrid").querySelectorAll("[data-evi]").forEach((el) => el.onclick = (e) => { e.stopPropagation(); const ev = events[+el.dataset.evi]; if (!ev || ev.blocksOnly) return; if (ev.subscription) showSubEvent(ev); else if (ev.siteEvent) editSiteEvent(ev.site, ev.siteEvent, ev.canEdit, renderCalendar); else openEvent(ev); });
 }
 
 // How an event looks in the grid: label and, for other people's calendars,
 // their colour.
 function evLook(e) {
+  if (e.site) { const col = siteColor(e.site); return { label: e.subject, style: `color:${col};background:color-mix(in srgb, ${col} 14%, transparent);border-left:3px solid ${col}` }; }
   if (e.subscription) { const col = subColor(e.subscription); return { label: e.subject, style: `color:${col};background:color-mix(in srgb, ${col} 14%, transparent);border-left:3px solid ${col}` }; }
   const shared = me && e.owner && e.owner !== me.id;
   const label = (shared ? calName(e.owner) + ": " : "") + (e.blocksOnly ? t("busyBusy") : e.subject);
@@ -3002,7 +3027,7 @@ function renderMonthGrid(events, from, month) {
 
 const HOUR_PX = 48;
 // Own events (not free/busy blocks of others) can be moved by dragging.
-function canDrag(e) { return !e.blocksOnly && !e.subscription && (!e.owner || !me || e.owner === me.id); }
+function canDrag(e) { return !e.blocksOnly && !e.subscription && !e.site && (!e.owner || !me || e.owner === me.id); }
 // Save a dragged event: the whole event, or just this occurrence of a series.
 // Only the organizer (or the owner of a personal event) can move it.
 async function moveEvent(ev, start, end) {
@@ -4748,7 +4773,10 @@ async function renderSite() {
       const news = d.pages.filter((x) => x.news).sort((a, b) => b.created - a.created).slice(0, 6);
       const pages = d.pages.filter((x) => !x.news);
       const canWrite = d.role !== "viewer";
-      return `<section><div class="sechead"><h2>${esc(t("siteNews"))}</h2>${canWrite ? `<button class="btn" id="siteNewNews">${icon("plus")}<span>${esc(t("newNews"))}</span></button>` : ""}</div>
+      const ev = d.upcoming || [];
+      return `<section><div class="sechead"><h2>${esc(t("siteEvents"))}</h2><button class="btn" id="siteCal">${icon("calendar")}<span>${esc(t("openInCalendar"))}</span></button>${canWrite ? `<button class="btn" id="siteNewEvent">${icon("plus")}<span>${esc(t("newEvent"))}</span></button>` : ""}</div>
+        ${ev.length ? `<div class="sevents">${ev.map((e, i) => `<div class="sevent" data-sev="${i}"><div class="sedate"><b>${new Date(e.start * 1000).getDate()}</b><span>${esc(new Date(e.start * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { month: "short" }))}</span></div><div style="min-width:0"><div class="sct">${esc(e.title)}</div><div class="scs">${esc(siteEventWhen(e))}${e.location ? " · " + esc(e.location) : ""}</div></div></div>`).join("")}</div>` : `<div class="empty" style="padding:12px 0">${esc(t("noUpcomingEvents"))}</div>`}</section>
+        <section><div class="sechead"><h2>${esc(t("siteNews"))}</h2>${canWrite ? `<button class="btn" id="siteNewNews">${icon("plus")}<span>${esc(t("newNews"))}</span></button>` : ""}</div>
         ${news.length ? `<div class="newsgrid">${news.map((n) => `<article class="newscard" data-page="${n.id}"><h3>${esc(n.title)}</h3><p>${esc(n.excerpt)}</p><div class="scs">${esc(n.createdBy)} · ${esc(fmtShort(n.created))}</div></article>`).join("")}</div>` : `<div class="empty" style="padding:12px 0">${esc(t("noNewsYet"))}</div>`}</section>
         <section><div class="sechead"><h2>${esc(t("sitePages"))}</h2>${canWrite ? `<button class="btn" id="siteNewPage">${icon("plus")}<span>${esc(t("newPage"))}</span></button>` : ""}</div>
         <div class="sitecards">${pages.length ? pages.map((x) => card("doc", x.title, `${x.updatedBy} · ${fmtShort(x.updated)}`, `data-page="${x.id}"`)).join("") : `<div class="empty" style="padding:12px 0">${esc(t("noPagesYet"))}</div>`}</div></section>`;
@@ -4761,6 +4789,9 @@ async function renderSite() {
   $("#view").querySelectorAll("[data-lib]").forEach((c) => c.onclick = () => { sp.siteId = null; fs.driveId = +c.dataset.lib; fs.parent = null; fs.fromSite = d.site.id; history.pushState({}, "", appPath("sharepoint", { drive: fs.driveId })); renderFiles(); });
   $("#view").querySelectorAll("[data-list]").forEach((c) => c.onclick = () => openList(+c.dataset.list));
   $("#view").querySelectorAll("[data-page]").forEach((c) => c.onclick = () => openPage(+c.dataset.page));
+  $("#view").querySelectorAll("[data-sev]").forEach((c) => c.onclick = () => editSiteEvent(d.site.id, d.upcoming[+c.dataset.sev], d.role !== "viewer", renderSite));
+  const ne = $("#siteNewEvent"); if (ne) ne.onclick = () => editSiteEvent(d.site.id, null, true, renderSite);
+  $("#siteCal").onclick = () => { cal.siteHidden.delete(d.site.id); saveCalVisible(); calRef = d.upcoming.length ? new Date(Math.max(Date.now(), d.upcoming[0].start * 1000)) : new Date(); navTo("calendar"); };
   const nn = $("#siteNewNews"); if (nn) nn.onclick = () => editPage({ siteId: d.site.id, news: true, title: "", body: "" });
   const np = $("#siteNewPage"); if (np) np.onclick = () => editPage({ siteId: d.site.id, news: false, title: "", body: "" });
   $("#siteMembers").onclick = () => siteMembers(d);
@@ -4945,6 +4976,41 @@ function editItem(L, it, canEdit) {
     closePanel(); renderList();
   });
   if (it) $("#liDel").onclick = guard(async () => { if (!confirm(t("deleteItemConfirm"))) return; await api("POST", "/site/list/item/delete", { id: it.id }); closePanel(); renderList(); });
+}
+function siteEventWhen(e) {
+  const loc = lang === "de" ? "de-DE" : "en-GB";
+  if (e.allDay) { const last = addDays(e.end, -1); const f = (x) => new Date(x * 1000).toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" }); return last > e.start ? `${f(e.start)} – ${f(last)}` : `${f(e.start)} · ${t("allDay")}`; }
+  return `${new Date(e.start * 1000).toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" })} ${hhmm(e.start)} – ${hhmm(e.end)}`;
+}
+// An event of a site's calendar: editors change it, everyone else reads it.
+function editSiteEvent(siteId, e, canEdit, after) {
+  const site = (sp.sites || []).find((x) => x.id === siteId);
+  const now = new Date(); now.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0);
+  const start = e ? e.start : Math.floor(now.getTime() / 1000), end = e ? e.end : start + 3600, allDay = e ? e.allDay : false;
+  const dis = canEdit ? "" : "disabled";
+  panel(e ? e.title : t("newEvent"), `<div class="field"><label>${esc(t("title"))} *</label><input id="seTitle" ${dis} value="${esc(e ? e.title : "")}"></div>
+    <div class="field"><label>${esc(t("location"))}</label><input id="seLoc" ${dis} value="${esc(e ? e.location : "")}"></div>
+    <div class="row2" id="seTimes"><div class="field"><label>${esc(t("start"))}</label><input id="seStart" ${dis} type="datetime-local" value="${toLocalInput(start)}"></div>
+      <div class="field"><label>${esc(t("end"))}</label><input id="seEnd" ${dis} type="datetime-local" value="${toLocalInput(end)}"></div></div>
+    <div class="row2" id="seDates"><div class="field"><label>${esc(t("start"))}</label><input id="seStartD" ${dis} type="date" value="${toLocalDate(start)}"></div>
+      <div class="field"><label>${esc(t("end"))}</label><input id="seEndD" ${dis} type="date" value="${toLocalDate(allDay ? Math.max(start, end - 86400) : end)}"></div></div>
+    <div class="field"><label><input type="checkbox" id="seAllDay" ${dis} ${allDay ? "checked" : ""}> ${esc(t("allDay"))}</label></div>
+    <div class="field"><label>${esc(t("description"))}</label><textarea id="seNotes" ${dis} style="min-height:90px">${esc(e ? e.notes : "")}</textarea></div>
+    <p style="font-size:12px;color:var(--muted)">${esc(t("siteCalendarOf").replace("{s}", site ? site.name : ""))}${e ? " · " + esc(t("eventMeta").replace("{u}", e.updatedBy).replace("{ud}", fmtDate(e.updated))) : ""}</p>`,
+    canEdit ? `${e ? `<button class="btn danger" id="seDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="seSave">${esc(t("save"))}</button>` : `<div style="flex:1"></div><button class="btn" id="seClose">${esc(t("close"))}</button>`);
+  const sync = () => { const a = $("#seAllDay").checked; $("#seTimes").style.display = a ? "none" : ""; $("#seDates").style.display = a ? "" : "none"; };
+  $("#seAllDay").onchange = sync; sync();
+  if (!canEdit) { $("#seClose").onclick = closePanel; return; }
+  if (!e) setTimeout(() => $("#seTitle").focus(), 0);
+  $("#seStart").onchange = () => { const s = fromLocalInput($("#seStart").value), en = fromLocalInput($("#seEnd").value); if (!(en > s)) $("#seEnd").value = toLocalInput(s + 3600); };
+  $("#seSave").onclick = guard(async () => {
+    let s, en, ad = $("#seAllDay").checked;
+    if (ad) { s = fromLocalDate($("#seStartD").value); const last = fromLocalDate($("#seEndD").value || $("#seStartD").value); en = addDays(Math.max(s, last), 1); }
+    else { s = fromLocalInput($("#seStart").value); en = fromLocalInput($("#seEnd").value); }
+    await api("POST", "/site/event", { site: siteId, id: e ? e.id : undefined, title: $("#seTitle").value, location: $("#seLoc").value, notes: $("#seNotes").value, start: s, end: en, allDay: ad });
+    closePanel(); after && after();
+  });
+  if (e) $("#seDel").onclick = guard(async () => { if (!confirm(t("deleteEventConfirm").replace("{n}", e.title))) return; await api("POST", "/site/event/delete", { id: e.id }); closePanel(); after && after(); });
 }
 // Comments and change history below an item.
 async function itemExtras(L, it, tab) {

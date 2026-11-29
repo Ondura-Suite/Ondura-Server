@@ -5,7 +5,8 @@
 //! viewer). Its libraries are ordinary libraries; the site's members are
 //! kept as members of each of them (a library can have extra members of its
 //! own). Lists are tables with typed columns whose rows (items) the site's
-//! editors keep.
+//! editors keep. Sites also have Markdown pages (some shown as news) and a
+//! calendar of simple events.
 
 use std::collections::BTreeMap;
 
@@ -237,6 +238,53 @@ pub struct Page {
     pub updated_by: String,
 }
 
+/// An event in a site's calendar (no repeats, no attendees).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteEvent {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub site_id: i64,
+    pub title: String,
+    #[serde(default)]
+    pub location: String,
+    #[serde(default)]
+    pub notes: String,
+    pub start: i64,
+    pub end: i64,
+    #[serde(default)]
+    pub all_day: bool,
+    #[serde(default)]
+    pub created_by: String,
+    #[serde(default)]
+    pub updated: i64,
+    #[serde(default)]
+    pub updated_by: String,
+}
+
+/// Events per site and the longest an event may last.
+pub const MAX_EVENTS: i64 = 5000;
+pub const MAX_EVENT_DAYS: i64 = 366;
+
+const EVENT_COLS: &str = "id, site_id, title, location, notes, start_at, end_at, all_day, created_by, updated, updated_by";
+
+fn event_row(r: &crate::db::Row) -> Result<SiteEvent> {
+    Ok(SiteEvent {
+        id: r.get(0)?,
+        site_id: r.get(1)?,
+        title: r.get(2)?,
+        location: r.get(3)?,
+        notes: r.get(4)?,
+        start: r.get(5)?,
+        end: r.get(6)?,
+        all_day: r.get::<_, i64>(7)? != 0,
+        created_by: r.get(8)?,
+        updated: r.get(9)?,
+        updated_by: r.get(10)?,
+    })
+}
+
 /// Plain text from the start of a Markdown page for news cards: headings,
 /// pictures and markup are left out, links keep their text.
 pub fn excerpt(body: &str, max: usize) -> String {
@@ -318,6 +366,58 @@ fn item_row(r: &crate::db::Row) -> Result<ListItem> {
 }
 
 impl Store {
+    // --------------------------------------------------------------- events
+
+    /// A site's events that overlap `from..to`, by start.
+    pub fn site_events(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT {EVENT_COLS} FROM site_events WHERE site_id = ?1 AND start_at < ?3 AND end_at > ?2 ORDER BY start_at, id"))?;
+        st.query_map(params![site_id, from, to], event_row)
+    }
+
+    pub fn site_event(&self, id: i64) -> Result<Option<SiteEvent>> {
+        let found = self.db().query_row(&format!("SELECT {EVENT_COLS} FROM site_events WHERE id = ?1"), [id], event_row).optional()?;
+        Ok(found)
+    }
+
+    /// Add (`e.id` 0) or change an event of `site_id`.
+    pub fn save_site_event(&self, site_id: i64, e: &SiteEvent, by: &str) -> Result<i64> {
+        let title: String = e.title.trim().chars().take(255).collect();
+        if title.is_empty() {
+            bail!("An event needs a title.");
+        }
+        if e.end <= e.start {
+            bail!("The end is before the start.");
+        }
+        if e.end - e.start > MAX_EVENT_DAYS * 86_400 {
+            bail!("An event can last at most a year.");
+        }
+        let location: String = e.location.trim().chars().take(255).collect();
+        let notes: String = e.notes.chars().take(10_000).collect();
+        let db = self.db();
+        if e.id > 0 {
+            db.execute(
+                "UPDATE site_events SET title = ?3, location = ?4, notes = ?5, start_at = ?6, end_at = ?7, all_day = ?8, updated = ?9, updated_by = ?10 WHERE id = ?1 AND site_id = ?2",
+                params![e.id, site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, now(), by],
+            )?;
+            return Ok(e.id);
+        }
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_events WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+        if n >= MAX_EVENTS {
+            bail!("This site's calendar is full.");
+        }
+        db.query_row(
+            "INSERT INTO site_events (site_id, title, location, notes, start_at, end_at, all_day, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8) RETURNING id",
+            params![site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, by, now()],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn delete_site_event(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_events WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- pages
 
     /// A site's pages, newest change first.

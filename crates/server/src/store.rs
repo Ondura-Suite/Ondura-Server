@@ -548,6 +548,20 @@ CREATE TABLE IF NOT EXISTS site_list_history (
     at INTEGER NOT NULL,
     changes TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS site_events (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    start_at INTEGER NOT NULL,
+    end_at INTEGER NOT NULL,
+    all_day INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    updated_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS site_events_range ON site_events(site_id, start_at);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2706,6 +2720,11 @@ fn postgres_backend_smoke() {
     assert_eq!(s.list_item(it).unwrap().unwrap().comments, 1);
     assert_eq!(s.item_comment_owner(c).unwrap(), Some((it, u.id)));
     s.delete_item_comment(c).unwrap();
+    let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new() };
+    let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
+    assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);
+    assert!(s.site_event(evid).unwrap().unwrap().all_day);
+    s.delete_site_event(evid).unwrap();
     let page = s.save_site_page(site, None, "News", "Hello", true, "PG").unwrap();
     s.save_site_page(site, Some(page), "News 2", "Hello again", true, "PG").unwrap();
     assert_eq!(s.site_page(page).unwrap().unwrap().title, "News 2");
