@@ -283,19 +283,20 @@ impl Store {
         }
     }
 
-    /// Collaborative documents and PDFs in a drive (not in the recycle bin),
-    /// with the folder path they sit in, for embedding on site pages.
+    /// Collaborative documents, PDFs and Office files in a drive (not in the
+    /// recycle bin), with the folder path they sit in, for embedding on site
+    /// pages.
     pub fn embeddable_items(&self, drive_id: i64) -> Result<Vec<(Item, String)>> {
         let db = self.db();
         let st = db.prepare(&format!(
-            "SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND (kind = 'doc' OR kind = 'folder' OR (kind = 'file' AND (LOWER(content_type) = 'application/pdf' OR LOWER(name) LIKE '%.pdf')))"
+            "SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 "
         ))?;
         let all = st.query_map([drive_id], item_from_row)?;
         drop(db);
         let folders: std::collections::HashMap<i64, (Option<i64>, String)> = all.iter().filter(|i| i.kind == "folder").map(|i| (i.id, (i.parent_id, i.name.clone()))).collect();
         let mut out: Vec<(Item, String)> = all
             .into_iter()
-            .filter(|i| i.kind != "folder")
+            .filter(|i| i.kind == "doc" || (i.kind == "file" && crate::thumbs::source(&i.content_type, &i.name).is_some()))
             .filter_map(|i| {
                 let mut path = Vec::new();
                 let mut at = i.parent_id;

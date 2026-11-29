@@ -351,10 +351,12 @@ create a site and becomes its owner.
     items or a saved view), with up to four columns and *Show all*;
   - *Files*: the newest files of a library of the site, or of a folder in it,
     opened like in the library;
-  - *Document or PDF*: a collaborative document of one of the site's
-    libraries, shown as formatted text with *Open* for the editor, or a PDF
+  - *Document or file*: a collaborative document of one of the site's
+    libraries, shown as formatted text with *Open* for the editor; a PDF
     shown in the browser's viewer at a chosen height (200–2000 px) with
-    *Open* and *Download*;
+    *Open* and *Download*; or an Office file (docx, odt, rtf, xlsx, ods,
+    pptx, odp) shown as the server's preview picture of its first page,
+    sheet or slide, with *Download*;
   - *Picture gallery*: the newest pictures of a library of the site (or a
     folder in it), opened in the viewer;
   - *People*: cards with picture, name, title and department of chosen
@@ -430,7 +432,7 @@ limit, links: [{ title, url }] }]] }] }`, section kinds `one`, `two`, `three`,
 `left`, `right`; web part kinds `text`, `news`, `events`, `list`, `files`,
 `gallery`, `people` (with `people`: addresses), `notebook` (with `notebook`),
 `document` (with `drive`, `item` and for PDFs `height`), `links`; `view` 0 for the list's default view and -1 for all items), `POST
-/site/page/delete`, `GET /site/documents?site=` (the documents and PDFs in
+/site/page/delete`, `GET /site/documents?site=` (the documents, PDFs and Office files in
 the site's libraries the caller can see, with their folder `path`), `GET
 /site/document?site=&item=` (one of them; a document comes with its
 `content`).

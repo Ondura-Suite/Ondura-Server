@@ -1992,12 +1992,13 @@ fn site_pages_embed_documents_and_pdfs() {
     app.store.apply_op(doc, user.id, 0, &serde_json::json!(["# Willkommen"])).unwrap();
     let pdf = app.store.create_drive_file(lib, None, "Plan.pdf", 10, "application/pdf", user.id).unwrap();
     let txt = app.store.create_drive_file(lib, None, "notes.txt", 1, "text/plain", user.id).unwrap();
+    let xlsx = app.store.create_drive_file(lib, None, "Budget.xlsx", 10, "application/octet-stream", user.id).unwrap();
     let other = app.store.create_library(user.id, "Privat").unwrap();
     let foreign = app.store.create_drive_file(other, None, "x.pdf", 1, "application/pdf", user.id).unwrap();
 
     let list = site_api::documents(&app, &anna, &format!("site={site}")).unwrap();
     let items: Vec<(String, String)> = list["items"].as_array().unwrap().iter().map(|i| (i["name"].as_str().unwrap().into(), i["path"].as_str().unwrap().into())).collect();
-    assert_eq!(items, [("Plan.pdf".to_string(), String::new()), ("Leitfaden".into(), "Handbuch".into())]);
+    assert_eq!(items, [("Budget.xlsx".to_string(), String::new()), ("Plan.pdf".into(), String::new()), ("Leitfaden".into(), "Handbuch".into())]);
     assert!(site_api::documents(&app, &outsider, &format!("site={site}")).is_err());
 
     let page = |item: i64, drive: i64| body(serde_json::json!({ "site": site, "title": "Handbuch", "body": "", "layout": { "sections": [{ "kind": "one", "columns": [[{ "kind": "document", "drive": drive, "item": item }]] }] } }));
@@ -2005,6 +2006,7 @@ fn site_pages_embed_documents_and_pdfs() {
     assert!(site_api::save_page(&app, &user, &page(foreign, lib)).is_err());
     assert!(site_api::save_page(&app, &user, &page(foreign, other)).is_err());
     site_api::save_page(&app, &user, &page(pdf, lib)).unwrap();
+    site_api::save_page(&app, &user, &page(xlsx, lib)).unwrap();
     site_api::save_page(&app, &user, &page(doc_item, lib)).unwrap();
 
     let d = site_api::document(&app, &anna, &format!("site={site}&item={doc_item}")).unwrap();
