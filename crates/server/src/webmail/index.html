@@ -587,6 +587,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    views: "Views", viewName: "Name of the view", saveView: "Save view…", deleteView: "Delete view", deleteViewConfirm: "Delete the view “{n}”?", saveAsNewView: "Save as a new view", viewShared: "Show to everyone in the library", viewDefault: "Open the library with this view", viewColumns: "Columns shown", saveViewHint: "The view keeps the current sorting, filter and list or tile view.", viewSaved: "View saved", sortAscending: "Ascending", sortDescending: "Descending",
     pushTitle: "Push notifications", pushOn: "Turn on for this device", pushOff: "Turn off on this device", pushIsOn: "Notices and reminders arrive on this device, also with Ondura closed.", pushHint: "Get notices and calendar and task reminders on this device, also with Ondura closed.", pushNotSupported: "This browser doesn't support push notifications.", pushUnavailable: "Push notifications are not available on this server.", pushDenied: "The browser doesn't allow notifications for this site.", pushEnabled: "Push notifications are on", pushDisabled: "Push notifications are off",
     roomRequests: "Room requests", roomRequestsLead: "Requests for rooms you approve as booking delegate", requestedBy: "Requested by {n}", commentOptional: "Comment (optional)", approve: "Approve", noRoomRequests: "No requests are waiting.", roomApproved: "Booking approved", roomTakenMeanwhile: "The room was booked in the meantime – declined.", roomDeclined: "Request declined", act_room_request: "{a}: “{s}” waits for your approval",
     sharedMailboxes: "Shared mailboxes", sharedSignature: "shared signature", sharedSigNote: "Everyone sending from this mailbox without a signature of their own for its address gets this one.",
@@ -804,6 +805,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    views: "Ansichten", viewName: "Name der Ansicht", saveView: "Ansicht speichern…", deleteView: "Ansicht löschen", deleteViewConfirm: "Die Ansicht „{n}“ löschen?", saveAsNewView: "Als neue Ansicht speichern", viewShared: "Für alle in der Bibliothek", viewDefault: "Bibliothek mit dieser Ansicht öffnen", viewColumns: "Angezeigte Spalten", saveViewHint: "Die Ansicht merkt sich Sortierung, Filter und Listen- oder Kachelansicht.", viewSaved: "Ansicht gespeichert", sortAscending: "Aufsteigend", sortDescending: "Absteigend",
     pushTitle: "Push-Benachrichtigungen", pushOn: "Auf diesem Gerät einschalten", pushOff: "Auf diesem Gerät ausschalten", pushIsOn: "Hinweise und Erinnerungen kommen auf diesem Gerät an, auch wenn Ondura geschlossen ist.", pushHint: "Hinweise sowie Kalender- und Aufgabenerinnerungen auf diesem Gerät erhalten, auch wenn Ondura geschlossen ist.", pushNotSupported: "Dieser Browser unterstützt keine Push-Benachrichtigungen.", pushUnavailable: "Push-Benachrichtigungen sind auf diesem Server nicht verfügbar.", pushDenied: "Der Browser erlaubt für diese Seite keine Benachrichtigungen.", pushEnabled: "Push-Benachrichtigungen sind an", pushDisabled: "Push-Benachrichtigungen sind aus",
     roomRequests: "Raumanfragen", roomRequestsLead: "Anfragen für Räume, die du als Buchungsdelegierte(r) freigibst", requestedBy: "Angefragt von {n}", commentOptional: "Kommentar (optional)", approve: "Zustimmen", noRoomRequests: "Keine offenen Anfragen.", roomApproved: "Buchung bestätigt", roomTakenMeanwhile: "Der Raum wurde inzwischen gebucht – abgelehnt.", roomDeclined: "Anfrage abgelehnt", act_room_request: "{a}: „{s}“ wartet auf deine Freigabe",
     sharedMailboxes: "Geteilte Postfächer", sharedSignature: "gemeinsame Signatur", sharedSigNote: "Diese Signatur bekommt jeder, der aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
@@ -4566,6 +4568,13 @@ async function renderFiles() {
   fs.columns = data.columns || []; fs.canManage = !!data.canManage; fs.libOwner = !!data.libraryOwner; fs.requireApproval = !!data.requireApproval;
   const drive = fs.drives.find((d) => d.id === fs.driveId) || (fs.grant ? { id: fs.grant.drive, kind: "library", name: fs.grant.driveName, role: "" } : null);
   fs.isLibrary = !!drive && drive.kind === "library";
+  // Saved views of a library: loaded once per library; the default applies.
+  if (fs.isLibrary && !fs.grant && fs.viewsDrive !== fs.driveId) {
+    fs.viewsDrive = fs.driveId; fs.views = []; fs.viewId = null; fs.viewCols = []; fs.desc = false; fs.filter = ""; fs.sort = "name";
+    try { const r = await api("GET", `/cloud/views?drive=${fs.driveId}`); fs.views = r.views || []; fs.canShareViews = !!r.canShare; } catch (e) {}
+    const def = fs.views.find((v) => v.isDefault);
+    if (def) applyView(def, false);
+  } else if (!fs.isLibrary) { fs.views = []; fs.viewId = null; fs.viewCols = []; fs.viewsDrive = null; }
   // Keep the URL in step so the current library/folder can be linked.
   history.replaceState({}, "", appPath(view, { drive: view === "sharepoint" ? fs.driveId : null, parent: fs.parent }));
   const driveName = (d) => d.kind === "personal" ? t("myFiles") : d.name;
@@ -4595,10 +4604,18 @@ async function renderFiles() {
     const vals = [...new Set(fs.items.map((it) => it.fields && it.fields[c.id]).filter((v) => v != null && v !== ""))].sort();
     for (const v of vals) filterOpts.push([`${c.id}:${v}`, `${c.name}: ${fieldText(c, v)}`]);
   }
-  const viewCtl = `<span style="flex:1"></span>
+  const curView = (fs.views || []).find((v) => v.id === fs.viewId);
+  const viewSel = fs.isLibrary && !fs.grant ? `<select id="fView" style="width:auto;height:28px;font-size:12.5px" title="${esc(t("views"))}">
+      <option value="">${esc(t("filterAllItems"))}</option>
+      ${(fs.views || []).map((v) => `<option value="${v.id}" ${fs.viewId === v.id ? "selected" : ""}>${esc(v.name)}${v.shared ? " 👥" : ""}${v.isDefault ? " ★" : ""}</option>`).join("")}
+      <option value="save">${esc(t("saveView"))}</option>
+      ${curView && (curView.shared ? fs.canShareViews : true) ? `<option value="delete">${esc(t("deleteView"))}</option>` : ""}
+    </select>` : "";
+  const viewCtl = `<span style="flex:1"></span>${viewSel}
     <div class="segs" id="fViewMode"><button class="${fs.grid ? "" : "on"}" data-fv="list" title="${esc(t("viewList"))}">☰</button><button class="${fs.grid ? "on" : ""}" data-fv="grid" title="${esc(t("viewGrid"))}">▦</button></div>
     ${filterOpts.length || fs.filter ? `<select id="fFilter" style="width:auto;height:28px;font-size:12.5px"><option value="">${esc(t("filterAllItems"))}</option>${filterOpts.map(([v, l]) => `<option value="${esc(v)}" ${fs.filter === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
-    <select id="fSort" style="width:auto;height:28px;font-size:12.5px">${sortOpts.map(([v, l]) => `<option value="${esc(v)}" ${(fs.sort || "name") === v ? "selected" : ""}>${esc(t("sortBy"))} ${esc(l)}</option>`).join("")}</select>`;
+    <select id="fSort" style="width:auto;height:28px;font-size:12.5px">${sortOpts.map(([v, l]) => `<option value="${esc(v)}" ${(fs.sort || "name") === v ? "selected" : ""}>${esc(t("sortBy"))} ${esc(l)}</option>`).join("")}</select>
+    <button class="iconbtn" id="fDesc" title="${esc(t(fs.desc ? "sortDescending" : "sortAscending"))}" style="width:28px;height:28px">${fs.desc ? "↓" : "↑"}</button>`;
   const rows = shown.length
     ? (fs.grid ? `<div class="fgrid">${shown.map(fileTile).join("")}</div>` : shown.map((it) => fileRow(it, false)).join(""))
     : `<div class="empty">${esc(t("emptyFolder"))}</div>`;
@@ -4614,6 +4631,18 @@ async function renderFiles() {
   const sb = $("#fSearch");
   if (sb) sb.oninput = () => { clearTimeout(fs.searchTimer); const q = sb.value.trim(); fs.searchTimer = setTimeout(() => doFileSearch(q), 220); };
   const so = $("#fSort"); if (so) so.onchange = () => { fs.sort = so.value; renderFiles(); };
+  const fd = $("#fDesc"); if (fd) fd.onclick = () => { fs.desc = !fs.desc; renderFiles(); };
+  const fvs = $("#fView"); if (fvs) fvs.onchange = guard(async () => {
+    const v = fvs.value;
+    if (v === "save") { fvs.value = fs.viewId || ""; openSaveView(); return; }
+    if (v === "delete") {
+      const cv = fs.views.find((x) => x.id === fs.viewId);
+      if (cv && confirm(t("deleteViewConfirm").replace("{n}", cv.name))) { await api("POST", "/cloud/view/delete", { id: cv.id }); fs.views = fs.views.filter((x) => x.id !== cv.id); applyView(null, true); }
+      else fvs.value = fs.viewId || "";
+      return;
+    }
+    applyView(v ? fs.views.find((x) => x.id === +v) : null, true);
+  });
   document.querySelectorAll("#fViewMode [data-fv]").forEach((b) => b.onclick = () => { fs.grid = b.dataset.fv === "grid"; try { localStorage.setItem("ondura.filesGrid", fs.grid ? "1" : "0"); } catch (e) {} renderFiles(); });
   const fl = $("#fFilter"); if (fl) fl.onchange = () => { fs.filter = fl.value; renderFiles(); };
   $("#view").querySelectorAll("[data-crumb]").forEach((b) => b.onclick = () => { fs.parent = b.dataset.crumb ? +b.dataset.crumb : null; renderFiles(); });
@@ -4630,6 +4659,41 @@ async function renderFiles() {
   const ab = $("#fAccess"); if (ab) ab.onclick = () => openAccess({ id: fs.parent, name: (fs.path[fs.path.length - 1] || {}).name || "" });
   // Refresh the left nav (libraries) now that they are loaded.
   if (view === "sharepoint") renderRail();
+}
+
+// Show a saved view (or, with null, all items in name order).
+function applyView(v, redraw) {
+  const s = (v && v.spec) || {};
+  fs.viewId = v ? v.id : null;
+  fs.sort = s.sort || "name"; fs.desc = !!s.desc || !!s.descending; fs.filter = s.filter || ""; fs.viewCols = s.columns || [];
+  if (v) fs.grid = !!s.grid;
+  if (redraw) renderFiles();
+}
+// Save what is shown now as a view of the library.
+function openSaveView() {
+  const cur = (fs.views || []).find((v) => v.id === fs.viewId);
+  const mine = cur && (!cur.shared || fs.canShareViews);
+  const cols = fs.columns || [];
+  panel(t("saveView"), `
+    <div class="field"><label>${esc(t("viewName"))}</label><input id="svName" value="${esc(mine ? cur.name : "")}"></div>
+    ${mine ? `<div class="field"><label><input type="checkbox" id="svNew"> ${esc(t("saveAsNewView"))}</label></div>` : ""}
+    ${fs.canShareViews ? `<div class="field"><label><input type="checkbox" id="svShared" ${cur && cur.shared ? "checked" : ""}> ${esc(t("viewShared"))}</label></div>
+      <div class="field"><label><input type="checkbox" id="svDefault" ${cur && cur.isDefault ? "checked" : ""}> ${esc(t("viewDefault"))}</label></div>` : ""}
+    ${cols.length ? `<div class="field"><label>${esc(t("viewColumns"))}</label>${cols.map((c) => `<label style="display:block;font-weight:400"><input type="checkbox" data-vcol="${c.id}" ${!fs.viewCols.length || fs.viewCols.includes(c.id) ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}</div>` : ""}
+    <div style="color:var(--muted);font-size:12.5px">${esc(t("saveViewHint"))}</div>`,
+    `<button class="btn primary" id="svSave">${esc(t("save"))}</button>`);
+  $("#svSave").onclick = guard(async () => {
+    const name = $("#svName").value.trim(); if (!name) { $("#svName").focus(); return; }
+    const checked = [...document.querySelectorAll("[data-vcol]")].filter((x) => x.checked).map((x) => +x.dataset.vcol);
+    const columns = checked.length === cols.length ? [] : checked;
+    const shared = !!($("#svShared") && $("#svShared").checked);
+    const body = { drive: fs.driveId, name, shared, isDefault: shared && !!($("#svDefault") && $("#svDefault").checked),
+      spec: { sort: fs.sort || "name", descending: !!fs.desc, filter: fs.filter || "", grid: !!fs.grid, columns } };
+    if (mine && !($("#svNew") && $("#svNew").checked)) body.id = cur.id;
+    const r = await api("POST", "/cloud/view", body);
+    fs.views = r.views || []; fs.viewId = r.id; fs.viewCols = columns;
+    closePanel(); toast(t("viewSaved")); renderFiles();
+  });
 }
 
 // The current folder's items in the chosen order (folders first), narrowed to
@@ -4655,8 +4719,9 @@ function sortFilterItems(items) {
     }
     return byName(a, b);
   };
-  const folders = list.filter((x) => x.kind === "folder").sort(cmp);
-  return folders.concat(list.filter((x) => x.kind !== "folder").sort(cmp));
+  const ord = fs.desc ? (a, b) => cmp(b, a) : cmp;
+  const folders = list.filter((x) => x.kind === "folder").sort(ord);
+  return folders.concat(list.filter((x) => x.kind !== "folder").sort(ord));
 }
 
 // Attach open/menu handlers to the rows currently in #fRows against fs.items.
@@ -4688,7 +4753,7 @@ function fileRow(it, showLoc) {
   if (it.restricted) badges.push(`<span title="${esc(t("restrictedFolder"))}" style="display:inline-flex;vertical-align:-3px;color:var(--muted)">${icon("lock")}</span>`);
   const ap = it.approval && it.approval.status !== "approved" ? `<div style="font-size:11px;color:${it.approval.status === "rejected" ? "var(--danger)" : "var(--muted)"}">${esc(it.approval.status === "rejected" ? t("approvalRejected") + (it.approval.note ? ": " + it.approval.note : "") : t("approvalPending"))}</div>` : "";
   const co = it.checkedOut ? `<div style="font-size:11px;color:var(--accent)">${esc(it.checkedOut.mine ? t("checkedOutByYou") : `${t("checkedOutBy")} ${it.checkedOut.name || it.checkedOut.email}`)}</div>` : "";
-  const fv = (fs.columns || []).filter((c) => it.fields && it.fields[c.id] != null).map((c) => `${esc(c.name)}: ${esc(fieldText(c, it.fields[c.id]))}`).join(" · ");
+  const fv = (fs.columns || []).filter((c) => it.fields && it.fields[c.id] != null && (!(fs.viewCols || []).length || fs.viewCols.includes(c.id))).map((c) => `${esc(c.name)}: ${esc(fieldText(c, it.fields[c.id]))}`).join(" · ");
   const fields = fv && !showLoc ? `<div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${fv}</div>` : "";
   return `<div class="taskrow" data-open="${it.id}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)} ${badges.join("")}</div>${loc}${co}${ap}${fields}</div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div><button class="iconbtn" data-menu="${it.id}">${icon("dots")}</button></div>`;
 }

@@ -1335,3 +1335,31 @@ fn shared_mailbox_signature_reaches_its_senders() {
     assert!(st::mailbox_signatures(&app, &anna).unwrap()["mailboxes"].as_array().unwrap().is_empty());
     assert!(st::save_mailbox_signature(&app, &anna, &body(serde_json::json!({ "id": shared.id, "html": "x" }))).is_err());
 }
+
+#[test]
+fn library_views_personal_and_shared() {
+    use crate::cloud::Role;
+    let (app, owner) = App::test();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let eve = app.store.create_user("eve@example.com", "Eve", "pw", "user").unwrap();
+    let lib = app.store.create_library(owner.id, "Team").unwrap();
+    app.store.set_drive_member(lib, bob.id, Role::Editor).unwrap();
+    let save = |u: &crate::store::User, v: serde_json::Value| drive_api::save_view(&app, u, &body(v));
+    // The owner shares a default view; Bob keeps one for himself.
+    let shared = save(&owner, serde_json::json!({ "drive": lib, "name": "Offene", "shared": true, "isDefault": true, "spec": { "sort": "modified", "filter": "3:Offen", "grid": true } })).unwrap()["id"].as_i64().unwrap();
+    let mine = save(&bob, serde_json::json!({ "drive": lib, "name": "Meine", "spec": { "sort": "size", "descending": true } })).unwrap()["id"].as_i64().unwrap();
+    assert!(save(&bob, serde_json::json!({ "drive": lib, "name": "Für alle", "shared": true })).is_err());
+    assert!(save(&bob, serde_json::json!({ "drive": lib, "name": "Bad", "spec": { "sort": "x" } })).is_err());
+    let names = |u: &crate::store::User| drive_api::views(&app, u, &format!("drive={lib}")).unwrap()["views"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&bob), ["Offene", "Meine"]);
+    assert_eq!(names(&owner), ["Offene"]);
+    assert!(drive_api::views(&app, &eve, &format!("drive={lib}")).is_err());
+    let v = &drive_api::views(&app, &bob, &format!("drive={lib}")).unwrap()["views"][0];
+    assert_eq!((v["isDefault"].as_bool(), v["spec"]["grid"].as_bool()), (Some(true), Some(true)));
+    // Only the owner changes the shared view; only Bob his own.
+    assert!(drive_api::delete_view(&app, &bob, &body(serde_json::json!({ "id": shared }))).is_err());
+    assert!(drive_api::delete_view(&app, &owner, &body(serde_json::json!({ "id": mine }))).is_err());
+    save(&bob, serde_json::json!({ "id": mine, "drive": lib, "name": "Meine Dateien" })).unwrap();
+    drive_api::delete_view(&app, &owner, &body(serde_json::json!({ "id": shared }))).unwrap();
+    assert_eq!(names(&bob), ["Meine Dateien"]);
+}

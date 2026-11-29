@@ -476,6 +476,16 @@ CREATE TABLE IF NOT EXISTS push_state (
     last_activity INTEGER NOT NULL,
     PRIMARY KEY (user_id)
 );
+CREATE TABLE IF NOT EXISTS library_views (
+    id INTEGER PRIMARY KEY,
+    drive_id INTEGER NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    shared INTEGER NOT NULL,
+    is_default INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2609,6 +2619,13 @@ fn postgres_backend_smoke() {
     assert_eq!(s.push_subscriptions(u.id).unwrap().len(), 1);
     assert!(s.push_users().unwrap().contains(&u.id));
     s.remove_push_subscription(u.id, &sub.endpoint).unwrap();
+    let lib = s.create_library(u.id, "PG views").unwrap();
+    let spec = crate::views::ViewSpec { sort: "size".into(), ..Default::default() };
+    let v1 = s.save_library_view(None, lib, u.id, crate::views::ViewMeta { name: "A", shared: true, is_default: true }, &spec).unwrap();
+    let v2 = s.save_library_view(None, lib, u.id, crate::views::ViewMeta { name: "B", shared: true, is_default: true }, &spec).unwrap();
+    let list = s.library_views(lib, u.id).unwrap();
+    assert_eq!(list.iter().filter(|v| v.is_default).map(|v| v.id).collect::<Vec<_>>(), vec![v2]);
+    s.delete_library_view(v1).unwrap();
     assert!(s.room_request(ev).unwrap().is_none());
     s.domains().unwrap();
     s.users().unwrap();

@@ -254,6 +254,16 @@ folder someone was added to opens from **Shared with me** inside its library.
 Opening a document hands over to the
 collaborative editor described in `collab.md`.
 
+**Saved views** — in a library, *Save view…* keeps the current sorting (up or
+down), filter, list or tile view and the columns shown under a name. Views are
+personal; the library's owners can also show a view to everyone in the library
+and make one the default the library opens with (marked 👥 and ★ in the view
+list). People change and delete their own views, owners the shared ones.
+Endpoints: `GET /mail/api/cloud/views?drive=` (`views`, `canShare`), `POST
+/mail/api/cloud/view` (`{ id?, drive, name, shared, isDefault, spec: { sort,
+descending, filter, grid, columns } }`), `POST /mail/api/cloud/view/delete`
+(`{ id }`).
+
 Collaborative documents live **only** inside the cloud: they are created as items
 in a drive and opened from Files, with no separate documents section.
 
