@@ -1925,3 +1925,23 @@ async fn shared_mailboxes_have_their_own_smime_certificate() {
     let closed = mail_api::message(&app, &shared, &id.to_string(), false).unwrap();
     assert!(!closed["text"].as_str().unwrap_or_default().contains("Nur fürs Team"));
 }
+
+#[test]
+fn saved_site_templates_are_shared_but_owned() {
+    use super::site_api;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let site = site_api::from_template(&app, &user, &body(serde_json::json!({ "template": "team", "name": "Vertrieb", "lang": "de" }))).unwrap()["id"].as_i64().unwrap();
+    // Only site owners save templates.
+    assert!(site_api::save_template(&app, &anna, &body(serde_json::json!({ "site": site, "name": "X" }))).is_err());
+    let t = site_api::save_template(&app, &user, &body(serde_json::json!({ "site": site, "name": "Abteilung" }))).unwrap()["id"].as_i64().unwrap();
+    let list = site_api::saved_templates(&app, &anna).unwrap();
+    assert_eq!(list["templates"][0]["name"], "Abteilung");
+    assert_eq!(list["templates"][0]["canDelete"], false);
+    let copy = site_api::from_template(&app, &anna, &body(serde_json::json!({ "template": format!("saved:{t}"), "name": "Einkauf" }))).unwrap()["id"].as_i64().unwrap();
+    assert_eq!(app.store.site_drives(copy).unwrap().len(), app.store.site_drives(site).unwrap().len());
+    assert!(site_api::from_template(&app, &anna, &body(serde_json::json!({ "template": "saved:999", "name": "Y" }))).is_err());
+    assert!(site_api::delete_template(&app, &anna, &body(serde_json::json!({ "id": t }))).is_err());
+    site_api::delete_template(&app, &user, &body(serde_json::json!({ "id": t }))).unwrap();
+    assert!(app.store.saved_site_templates().unwrap().is_empty());
+}

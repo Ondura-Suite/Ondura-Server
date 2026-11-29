@@ -105,8 +105,67 @@ pub fn from_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
-    let id = crate::site_templates::create(&app.store, user.id, &by, &b.template, &b.name, &b.description, b.lang != "en").map_err(|e| bad(e.to_string()))?;
+    let id = match b.template.strip_prefix("saved:") {
+        Some(t) => {
+            let t: i64 = t.parse().map_err(|_| bad("Unknown template."))?;
+            let (_, bp) = app.store.saved_site_template(t).map_err(internal)?.ok_or_else(not_found)?;
+            crate::site_templates::create_from_blueprint(&app.store, user.id, &by, &bp, &b.name, &b.description)
+        }
+        None => crate::site_templates::create(&app.store, user.id, &by, &b.template, &b.name, &b.description, b.lang != "en"),
+    }
+    .map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "id": id }))
+}
+
+/// GET /site/templates — templates saved from sites, for everyone.
+pub fn saved_templates(app: &Shared, user: &User) -> ApiResult {
+    let list = app.store.saved_site_templates().map_err(internal)?;
+    let list: Vec<Value> = list
+        .into_iter()
+        .map(|t| {
+            let mine = t.created_by == user.id || user.is_admin;
+            let mut v = serde_json::to_value(&t).unwrap_or_default();
+            v["canDelete"] = json!(mine);
+            v
+        })
+        .collect();
+    Ok(json!({ "templates": list }))
+}
+
+/// POST /site/save-template { site, name, description, notebookPages } —
+/// keep a site's structure as a template (site owners).
+pub fn save_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct B {
+        site: i64,
+        name: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default = "yes")]
+        notebook_pages: bool,
+    }
+    fn yes() -> bool {
+        true
+    }
+    let b: B = parse(body)?;
+    owner(app, user, b.site)?;
+    let bp = app.store.site_blueprint(b.site, user.id, b.notebook_pages).map_err(internal)?;
+    let id = app.store.save_site_template(&b.name, &b.description, &bp, user.id).map_err(|e| bad(e.to_string()))?;
+    app.store.audit(&user.email, "site.template.save", &format!("{} -> {id}", b.site));
+    Ok(json!({ "id": id }))
+}
+
+/// POST /site/template/delete { id } — its creator or an admin.
+pub fn delete_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let (by, _) = app.store.saved_site_template(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    if by != user.id && !user.is_admin {
+        return Err((StatusCode::FORBIDDEN, "Only its creator or an admin can delete this template.".into()));
+    }
+    app.store.delete_site_template(b.id).map_err(internal)?;
+    app.store.audit(&user.email, "site.template.delete", &b.id.to_string());
+    Ok(json!({ "ok": true }))
 }
 
 #[derive(Deserialize)]

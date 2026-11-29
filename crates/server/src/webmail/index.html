@@ -644,6 +644,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .wpperson { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }
 .wpperson:hover { border-color: color-mix(in srgb, var(--tint) 40%, var(--border)); }
 .tplgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tplcard{position:relative}.tplcard .tpldel{position:absolute;top:4px;right:6px;font-style:normal;color:var(--muted);font-size:12px;padding:2px 4px;border-radius:4px}.tplcard .tpldel:hover{background:var(--border);color:var(--danger)}
 .tplcard { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
 .tplcard.on { border-color: var(--tint); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tint) 30%, transparent); }
 .tplcard:hover { border-color: color-mix(in srgb, var(--tint) 45%, var(--border)); box-shadow: var(--shadow); } .tplcard svg { width: 22px; height: 22px; color: var(--tint); } .tplcard span { font-size: 12.5px; color: var(--muted); }
@@ -734,6 +735,12 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    saveAsTemplateHint: "Keeps the libraries with their top-level folders, the lists with their columns and shared views, the notebooks and the pages. Files, list items and news stay behind. Everyone can then start a site from it.",
+    templateKeepNotes: "Keep the notebook pages' text",
+    siteTemplateSaved: "Template saved",
+    templateBy: "Saved by {n}",
+    templateCounts: "{l} libraries · {i} lists · {n} notebooks · {p} pages",
+    siteTemplateDeleteConfirm: "Delete the template \"{n}\"? Sites made from it stay.",
     siteTemplate: "Start with", siteTpl_blank: "Empty site", siteTpl_blank_hint: "Add libraries, lists and pages yourself", siteTpl_team: "Team", siteTpl_team_hint: "Documents, a task list, team notes and a home page", siteTpl_project: "Project", siteTpl_project_hint: "Documents, milestones, risks, notes and an overview page", siteTpl_event: "Event", siteTpl_event_hint: "Material, registrations, tasks and a page with pictures and dates",
     mtProposed: "{n} proposes another time:", mtCurrently: "Currently", mtTakeProposal: "Move the meeting to this time", mtProposalTaken: "Meeting moved; everyone got the update", mtPropose: "Propose a new time…", mtProposeHint: "The organizer gets your proposal; until they move the meeting, it stays at its time and you count as tentative.", mtSendProposal: "Send proposal", mtProposalSent: "Proposal sent",
     wp_gallery: "Picture gallery", wp_people: "People", wp_notebook: "Notebook", peopleHint: "Addresses; empty shows the site's members", noPictures: "No pictures here yet.", noPeople: "Nobody to show.", openNotebook: "Open notebook", pickTemplate: "Start with a template; you can change everything afterwards.", tplBlank: "Blank page", tplBlankHint: "Just text, in Markdown", tpl_team: "Team home", tpl_team_hint: "Welcome, news, events, people, files and notes", tpl_project: "Project page", tpl_project_hint: "Goals, task list, dates, files and the team", tpl_wiki: "Knowledge page", tpl_wiki_hint: "Long text with links and a notebook beside it", tpl_gallery: "Picture page", tpl_gallery_hint: "A short text and the pictures of a library", tplLinks: "Links", tplTeamText: "## Welcome\n\nWhat this team does, who to ask and where things are.", tplProjectText: "## Goal\n\nWhat the project should achieve and by when.\n\n## Status\n\n- ", tplWikiText: "## Overview\n\n## Steps\n\n1. \n\n## Questions\n\n", tplGalleryText: "Pictures from …",
@@ -981,6 +988,12 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    saveAsTemplateHint: "Übernimmt die Bibliotheken mit ihren Ordnern der ersten Ebene, die Listen mit Spalten und geteilten Ansichten, die Notizbücher und die Seiten. Dateien, Listeneinträge und News bleiben zurück. Danach kann jeder eine Site daraus anlegen.",
+    templateKeepNotes: "Text der Notizbuchseiten übernehmen",
+    siteTemplateSaved: "Vorlage gespeichert",
+    templateBy: "Gespeichert von {n}",
+    templateCounts: "{l} Bibliotheken · {i} Listen · {n} Notizbücher · {p} Seiten",
+    siteTemplateDeleteConfirm: "Vorlage „{n}“ löschen? Daraus angelegte Sites bleiben erhalten.",
     siteTemplate: "Beginnen mit", siteTpl_blank: "Leere Website", siteTpl_blank_hint: "Bibliotheken, Listen und Seiten selbst anlegen", siteTpl_team: "Team", siteTpl_team_hint: "Dokumente, Aufgabenliste, Teamnotizen und eine Startseite", siteTpl_project: "Projekt", siteTpl_project_hint: "Dokumente, Meilensteine, Risiken, Notizen und eine Übersichtsseite", siteTpl_event: "Veranstaltung", siteTpl_event_hint: "Material, Anmeldungen, Aufgaben und eine Seite mit Bildern und Terminen",
     mtProposed: "{n} schlägt eine andere Zeit vor:", mtCurrently: "Bisher", mtTakeProposal: "Besprechung auf diese Zeit verschieben", mtProposalTaken: "Besprechung verschoben; alle haben die Änderung bekommen", mtPropose: "Neue Zeit vorschlagen…", mtProposeHint: "Der Organisator bekommt deinen Vorschlag; bis er die Besprechung verschiebt, bleibt sie zur bisherigen Zeit und du giltst als vorläufig zugesagt.", mtSendProposal: "Vorschlag senden", mtProposalSent: "Vorschlag gesendet",
     wp_gallery: "Bildergalerie", wp_people: "Personen", wp_notebook: "Notizbuch", peopleHint: "Adressen; leer zeigt die Mitglieder der Website", noPictures: "Hier gibt es noch keine Bilder.", noPeople: "Niemand zu zeigen.", openNotebook: "Notizbuch öffnen", pickTemplate: "Beginne mit einer Vorlage; danach lässt sich alles ändern.", tplBlank: "Leere Seite", tplBlankHint: "Nur Text, in Markdown", tpl_team: "Team-Startseite", tpl_team_hint: "Begrüßung, Neuigkeiten, Termine, Personen, Dateien und Notizen", tpl_project: "Projektseite", tpl_project_hint: "Ziele, Aufgabenliste, Termine, Dateien und das Team", tpl_wiki: "Wissensseite", tpl_wiki_hint: "Langer Text mit Links und einem Notizbuch daneben", tpl_gallery: "Bilderseite", tpl_gallery_hint: "Ein kurzer Text und die Bilder einer Bibliothek", tplLinks: "Links", tplTeamText: "## Willkommen\n\nWas dieses Team macht, wen man fragt und wo was liegt.", tplProjectText: "## Ziel\n\nWas das Projekt erreichen soll und bis wann.\n\n## Stand\n\n- ", tplWikiText: "## Überblick\n\n## Schritte\n\n1. \n\n## Fragen\n\n", tplGalleryText: "Bilder von …",
@@ -5319,16 +5332,39 @@ function editSite(site) {
   panel(site ? t("siteSettings") : t("newSite"), `
     <div class="field"><label>${esc(t("siteName"))}</label><input id="stnName" value="${esc(site ? site.name : "")}"></div>
     <div class="field"><label>${esc(t("description"))}</label><textarea id="stnDesc" style="min-height:90px">${esc(site ? site.description : "")}</textarea></div>
-    ${site ? "" : `<label style="font-size:13px;font-weight:600">${esc(t("siteTemplate"))}</label><div class="tplgrid" style="margin:6px 0 10px">${["", "team", "project", "event"].map((k) => `<button class="tplcard ${k === "" ? "on" : ""}" data-stpl="${k}">${icon({ "": "doc", team: "contacts", project: "tasks", event: "calendar" }[k])}<b>${esc(t("siteTpl_" + (k || "blank")))}</b><span>${esc(t("siteTpl_" + (k || "blank") + "_hint"))}</span></button>`).join("")}</div>
+    ${site ? `<div class="secthd" style="font-size:13px;font-weight:600;margin:14px 0 6px">${esc(t("saveAsTemplate"))}</div>
+      <div style="color:var(--muted);font-size:12.5px;margin-bottom:8px">${esc(t("saveAsTemplateHint"))}</div>
+      <div class="row" style="gap:6px"><input id="stnTplName" placeholder="${esc(t("templateName"))}" value="${esc(site.name)}" style="flex:1"><button class="btn" id="stnTplSave">${esc(t("saveAsTemplate"))}</button></div>
+      <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:6px"><input type="checkbox" id="stnTplPages" checked style="width:auto">${esc(t("templateKeepNotes"))}</label>`
+    : `<label style="font-size:13px;font-weight:600">${esc(t("siteTemplate"))}</label><div class="tplgrid" id="stnTpls" style="margin:6px 0 10px">${["", "team", "project", "event"].map((k) => `<button class="tplcard ${k === "" ? "on" : ""}" data-stpl="${k}">${icon({ "": "doc", team: "contacts", project: "tasks", event: "calendar" }[k])}<b>${esc(t("siteTpl_" + (k || "blank")))}</b><span>${esc(t("siteTpl_" + (k || "blank") + "_hint"))}</span></button>`).join("")}</div>
       <div style="color:var(--muted);font-size:12.5px">${esc(t("newSiteHint"))}</div>`}`,
     `${site ? `<button class="btn danger" id="stnDel">${esc(t("deleteSite"))}</button><div style="flex:1"></div>` : ""}<button class="btn primary" id="stnSave">${esc(t("save"))}</button>`);
   let tpl = "";
-  document.querySelectorAll("[data-stpl]").forEach((b) => b.onclick = () => { tpl = b.dataset.stpl; document.querySelectorAll("[data-stpl]").forEach((x) => x.classList.toggle("on", x === b)); });
+  const bind = () => document.querySelectorAll("[data-stpl]").forEach((b) => b.onclick = () => { tpl = b.dataset.stpl; document.querySelectorAll("[data-stpl]").forEach((x) => x.classList.toggle("on", x === b)); });
+  bind();
+  if (!site) api("GET", "/site/templates").then((r) => {
+    const grid = $("#stnTpls");
+    if (!grid || !r.templates.length) return;
+    grid.insertAdjacentHTML("beforeend", r.templates.map((x) => `<button class="tplcard" data-stpl="saved:${x.id}" title="${esc(t("templateBy").replace("{n}", x.createdByName))}">${icon("star")}<b>${esc(x.name)}</b><span>${esc(x.description || t("templateCounts").replace("{l}", x.counts[0]).replace("{i}", x.counts[1]).replace("{n}", x.counts[2]).replace("{p}", x.counts[3]))}</span>${x.canDelete ? `<i class="tpldel" data-stdel="${x.id}" title="${esc(t("delete"))}">✕</i>` : ""}</button>`).join(""));
+    bind();
+    document.querySelectorAll("[data-stdel]").forEach((b) => b.onclick = guard(async (e) => {
+      e.stopPropagation();
+      const card = b.closest("[data-stpl]");
+      if (!confirm(t("siteTemplateDeleteConfirm").replace("{n}", card.querySelector("b").textContent))) return;
+      await api("POST", "/site/template/delete", { id: +b.dataset.stdel });
+      if (tpl === card.dataset.stpl) tpl = "";
+      card.remove();
+    }));
+  }).catch(() => {});
   $("#stnSave").onclick = guard(async () => {
     const r = !site && tpl
       ? await api("POST", "/site/from-template", { template: tpl, name: $("#stnName").value, description: $("#stnDesc").value, lang })
       : await api("POST", "/site", { id: site ? site.id : undefined, name: $("#stnName").value, description: $("#stnDesc").value });
     closePanel(); await loadSites(true); openSite(r.id);
+  });
+  if (site) $("#stnTplSave").onclick = guard(async () => {
+    await api("POST", "/site/save-template", { site: site.id, name: $("#stnTplName").value, description: site.description, notebookPages: $("#stnTplPages").checked });
+    toast(t("siteTemplateSaved"));
   });
   if (site) $("#stnDel").onclick = guard(async () => {
     if (!confirm(t("deleteSiteConfirm").replace("{n}", site.name))) return;
