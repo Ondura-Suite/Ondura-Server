@@ -29,7 +29,7 @@ fn forbidden() -> (StatusCode, String) {
 /// Whether storing `new` bytes (replacing `old`) would push the user's personal
 /// drive past their quota. Only personal drives are metered; a quota of 0 means
 /// unlimited.
-fn over_quota(app: &Shared, user: &User, drive_id: i64, old: i64, new: i64) -> bool {
+pub(crate) fn over_quota(app: &Shared, user: &User, drive_id: i64, old: i64, new: i64) -> bool {
     if user.quota <= 0 {
         return false;
     }
@@ -45,7 +45,7 @@ fn drive_dir(app: &Shared, drive_id: i64) -> PathBuf {
     app.cfg.cloud.files_dir(&app.cfg.data_dir).join(drive_id.to_string())
 }
 
-fn file_path(app: &Shared, drive_id: i64, item_id: i64) -> PathBuf {
+pub(crate) fn file_path(app: &Shared, drive_id: i64, item_id: i64) -> PathBuf {
     drive_dir(app, drive_id).join(item_id.to_string())
 }
 

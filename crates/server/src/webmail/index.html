@@ -544,6 +544,52 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .listscroll { overflow-y: auto; }
 .docgrid { height: 100%; display: grid; grid-template-columns: 1fr; min-height: 0; }
 .editor { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.sheetwrap { background: var(--bg); }
+.sheetwrap .shicon { color: #1e7b45; font-size: 18px; }
+.shtools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.shtools .shb { min-width: 30px; height: 28px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text); cursor: pointer; font: inherit; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; position: relative; }
+.shtools .shb:hover { background: var(--surface-hover); }
+.shtools .shb.on { background: var(--tint-soft); border-color: var(--tint); }
+.shtools .shcolor input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.shtools select { height: 28px; width: auto; font-size: 12.5px; padding: 0 6px; }
+.shsep { width: 1px; height: 18px; background: var(--border); margin: 0 6px; }
+.shbar { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--border); }
+.shbar .shname { width: 110px; height: 26px; font-size: 12.5px; padding: 0 6px; }
+.shbar .shfx { color: var(--muted); font-style: italic; font-size: 13px; }
+.shbar #shFormula { flex: 1; height: 26px; font-size: 13px; padding: 0 8px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.shconflict { display: flex; gap: 10px; align-items: center; padding: 8px 14px; background: color-mix(in srgb, var(--warn) 18%, transparent); font-size: 13px; }
+.shconflict span { flex: 1; }
+.shgrid { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; background: var(--surface-solid); font-size: 13px; user-select: none; }
+.shsizer { position: absolute; left: 0; top: 0; pointer-events: none; }
+.shcells, #shRemote { position: absolute; left: 0; top: 0; }
+.shc { position: absolute; height: 24px; line-height: 23px; padding: 0 4px; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: clip; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface-solid); z-index: 1; }
+.shc.fz { z-index: 3; border-bottom-color: color-mix(in srgb, var(--text) 25%, var(--border)); }
+.shc.wr { white-space: normal; line-height: 1.15; font-size: 12px; }
+.shc.bd { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 70%, transparent); }
+.shc.err { color: var(--danger); }
+.shgrid { background-image: linear-gradient(var(--border) 1px, transparent 1px); background-size: 100% 24px; background-position: 0 23px; }
+.shvl { position: absolute; width: 1px; background: var(--border); }
+.shrc span { opacity: .9; }
+.shcolhead { position: absolute; left: 0; height: 24px; z-index: 5; }
+.shrowhead { position: absolute; top: 0; width: 46px; z-index: 5; }
+.shch, .shrh { position: absolute; box-sizing: border-box; background: var(--surface); backdrop-filter: none; color: var(--muted); font-size: 12px; text-align: center; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); cursor: default; }
+.shch { top: 0; height: 24px; line-height: 23px; background: color-mix(in srgb, var(--surface-solid) 90%, var(--text)); }
+.shrh { left: 0; width: 46px; height: 24px; line-height: 23px; background: color-mix(in srgb, var(--surface-solid) 90%, var(--text)); }
+.shch.on, .shrh.on { color: var(--tint); font-weight: 600; background: color-mix(in srgb, var(--surface-solid) 80%, var(--tint)); }
+.shrz { position: absolute; right: -3px; top: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 2; }
+.shcorner { position: absolute; width: 46px; height: 24px; z-index: 6; background: color-mix(in srgb, var(--surface-solid) 85%, var(--text)); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); box-sizing: border-box; }
+.shsel { position: absolute; z-index: 4; box-sizing: border-box; border: 2px solid var(--tint); pointer-events: none; margin: -1px 0 0 -1px; }
+.shsel.multi { background: color-mix(in srgb, var(--tint) 12%, transparent); }
+.shsel .shact { position: absolute; box-sizing: border-box; border: 1px solid var(--tint); }
+.shrc { position: absolute; z-index: 4; box-sizing: border-box; border: 2px solid; pointer-events: none; }
+.shrc span { position: absolute; top: -16px; left: -2px; font-size: 10.5px; color: #fff; padding: 0 4px; border-radius: 3px 3px 3px 0; white-space: nowrap; }
+.shedit { position: absolute; z-index: 7; box-sizing: border-box; border: 2px solid var(--tint); padding: 1px 4px; font: inherit; font-size: 13px; resize: none; overflow: hidden; background: var(--surface-solid); color: var(--text); outline: none; box-shadow: var(--shadow); white-space: pre; }
+.shfoot { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding: 0 12px; min-height: 34px; }
+.shtabs { display: flex; gap: 2px; overflow-x: auto; flex: 1; }
+.shtab { border: 0; background: none; color: var(--muted); padding: 7px 14px; font: inherit; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.shtab.on { color: #1e7b45; border-bottom-color: #1e7b45; font-weight: 600; background: var(--surface-solid); }
+.shtab.add { font-size: 16px; padding: 4px 10px; }
+.shstat { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .editor .eh { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .editor .eh h2 { font-size: 16px; margin: 0; flex: 1; }
 .editor .status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
@@ -894,6 +940,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    shNew: "New spreadsheet", shBookName: "Book", shOpenInBrowser: "Open in the browser", shUndo: "Undo (Ctrl+Z)", shRedo: "Redo (Ctrl+Y)", shUnderline: "Underline", shStrike: "Strikethrough", shAlignLeft: "Align left", shAlignCenter: "Center", shAlignRight: "Align right", shWrap: "Wrap text", shTextColor: "Text colour", shFill: "Fill colour", shNoColor: "No colours", shBorders: "Borders", shNumberFormat: "Number format", shLessDecimals: "Fewer decimals", shMoreDecimals: "More decimals", shAutoSum: "Sum", shSortAsc: "Sort A to Z", shSortDesc: "Sort Z to A", shFreeze: "Freeze top rows", shConflict: "This file was changed somewhere else. Your latest changes were not saved to it.", shReload: "Open the current file", shReadOnly: "You can view this file but not change it.", shSum: "Sum", shAverage: "Average", shCount: "Count", shAddSheet: "New sheet", shDeleteSheet: "Delete sheet", shConfirmDeleteSheet: "Delete this sheet and everything on it?", shNameTaken: "Another sheet already has this name.", shCut: "Cut", shCopy: "Copy", shPaste: "Paste", shPasteKeys: "Use Ctrl+V to paste.", shInsertRowAbove: "Insert rows above", shInsertRowBelow: "Insert rows below", shInsertColLeft: "Insert columns left", shInsertColRight: "Insert columns right", shDeleteRows: "Delete rows", shDeleteCols: "Delete columns", shClear: "Clear contents and formatting", shSaving: "Saving…", shSaved: "Saved", shNotSaved: "Not saved", shGeneral: "General", shNumber0: "Number (0)", shNumber: "Number (1,234.00)", shCurrency: "Currency (€)", shPercent: "Percent", shPercent2: "Percent (0.00%)", shDate: "Date", shTime: "Time", shDateTime: "Date and time", shText: "Text",
     chatPeopleOne: "1 person", channels: "Channels", newChannel: "New channel", channelName: "Name of the channel", channelOf: "Channel of", channelOpenSite: "Open the site", channelDelete: "Delete channel", channelDeleteConfirm: "Delete the channel “{n}” with all posts for everyone?", channelEmpty: "No posts yet", noChannelsYet: "No channels yet. Channels are conversations of everyone in the site, in Ondura Meet.",
     callRaiseHand: "Raise hand", callLowerHand: "Lower hand", callHandUp: "{n} raised their hand", callChatTitle: "Chat in the call", callChatHint: "Message to everyone in the call", callChatEmpty: "Messages here go to everyone in the call and are gone when it ends.",
     chatReply: "Reply", chatReplyTo: "Replying to {n}", chatSeen: "Seen", chatSeenBy: "Seen by {n}", chatTypingOne: "{n} is typing…", chatTypingMany: "{n} are typing…",
@@ -1161,6 +1208,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    shNew: "Neue Tabelle", shBookName: "Mappe", shOpenInBrowser: "Im Browser öffnen", shUndo: "Rückgängig (Strg+Z)", shRedo: "Wiederholen (Strg+Y)", shUnderline: "Unterstrichen", shStrike: "Durchgestrichen", shAlignLeft: "Linksbündig", shAlignCenter: "Zentriert", shAlignRight: "Rechtsbündig", shWrap: "Zeilenumbruch", shTextColor: "Schriftfarbe", shFill: "Füllfarbe", shNoColor: "Keine Farben", shBorders: "Rahmenlinien", shNumberFormat: "Zahlenformat", shLessDecimals: "Weniger Dezimalstellen", shMoreDecimals: "Mehr Dezimalstellen", shAutoSum: "Summe", shSortAsc: "Von A bis Z sortieren", shSortDesc: "Von Z bis A sortieren", shFreeze: "Obere Zeilen fixieren", shConflict: "Diese Datei wurde an anderer Stelle geändert. Deine letzten Änderungen wurden nicht darin gespeichert.", shReload: "Aktuelle Datei öffnen", shReadOnly: "Du kannst diese Datei ansehen, aber nicht ändern.", shSum: "Summe", shAverage: "Mittelwert", shCount: "Anzahl", shAddSheet: "Neues Blatt", shDeleteSheet: "Blatt löschen", shConfirmDeleteSheet: "Dieses Blatt samt Inhalt löschen?", shNameTaken: "Ein anderes Blatt heißt schon so.", shCut: "Ausschneiden", shCopy: "Kopieren", shPaste: "Einfügen", shPasteKeys: "Zum Einfügen Strg+V verwenden.", shInsertRowAbove: "Zeilen oberhalb einfügen", shInsertRowBelow: "Zeilen unterhalb einfügen", shInsertColLeft: "Spalten links einfügen", shInsertColRight: "Spalten rechts einfügen", shDeleteRows: "Zeilen löschen", shDeleteCols: "Spalten löschen", shClear: "Inhalt und Formate löschen", shSaving: "Speichert…", shSaved: "Gespeichert", shNotSaved: "Nicht gespeichert", shGeneral: "Standard", shNumber0: "Zahl (0)", shNumber: "Zahl (1.234,00)", shCurrency: "Währung (€)", shPercent: "Prozent", shPercent2: "Prozent (0,00 %)", shDate: "Datum", shTime: "Uhrzeit", shDateTime: "Datum und Uhrzeit", shText: "Text",
     chatPeopleOne: "1 Person", channels: "Kanäle", newChannel: "Neuer Kanal", channelName: "Name des Kanals", channelOf: "Kanal von", channelOpenSite: "Website öffnen", channelDelete: "Kanal löschen", channelDeleteConfirm: "Den Kanal „{n}“ mit allen Beiträgen für alle löschen?", channelEmpty: "Noch keine Beiträge", noChannelsYet: "Noch keine Kanäle. Kanäle sind Unterhaltungen aller Mitglieder der Website, in Ondura Meet.",
     callRaiseHand: "Hand heben", callLowerHand: "Hand senken", callHandUp: "{n} hat die Hand gehoben", callChatTitle: "Chat im Anruf", callChatHint: "Nachricht an alle im Anruf", callChatEmpty: "Nachrichten hier gehen an alle im Anruf und sind weg, wenn er endet.",
     chatReply: "Antworten", chatReplyTo: "Antwort an {n}", chatSeen: "Gesehen", chatSeenBy: "Gesehen von {n}", chatTypingOne: "{n} schreibt…", chatTypingMany: "{n} schreiben…",
@@ -1448,6 +1496,7 @@ const fmtBytes = (b) => { if (!b) return "0 KB"; const u = ["B", "KB", "MB", "GB
 const personStr = (p) => p ? (p.name || p.email) : "";
 
 const ICON = {
+  sheet: '<rect x="4" y="4" width="16" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 9.5h16M4 14.5h16M9.5 4v16" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   shield: '<path d="M12 3l7 3v5.5c0 4.3-3 7.4-7 8.5-4-1.1-7-4.2-7-8.5V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   cloud: '<path d="M7 18a4 4 0 0 1-.4-7.98A5 5 0 0 1 16 9.5a3.5 3.5 0 0 1 .5 6.98" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   inbox: '<path d="M3 13l3-8h12l3 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 13h5l1 2h6l1-2h5" fill="none" stroke="currentColor" stroke-width="1.6"/>',
@@ -1886,7 +1935,7 @@ async function renderGuestFolder() {
   const crumbs = (data.path || []).map((p, i) => `<span style="color:var(--muted)">${i ? "/" : ""}</span><button style="background:none;border:0;color:var(--muted);cursor:pointer;padding:0 2px;font-size:13px" data-gcrumb="${p.id}">${esc(p.name)}</button>`).join("");
   const rows = items.length
     ? items.map((it) => {
-      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip";
+      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
       const meta = it.kind === "file" ? fmtSize(it.size) : "";
       return `<div class="taskrow" data-gopen="${it.id}" data-gkind="${it.kind}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div></div>`;
     }).join("")
@@ -5368,9 +5417,10 @@ function transformCursor(pos, op) {
 }
 
 // ------------------------------------------------------------ DOCUMENTS
-let curDoc = null, docWs = null;
-// Things the open editor wants to hear about: the text changed, the comments changed.
-const docHooks = { onText: null, onComments: null };
+let curDoc = null, docWs = null, docState = null;
+// Things the open editor wants to hear about: the text changed, the comments
+// changed, someone moved their cursor (editors without a text area).
+const docHooks = { onText: null, onComments: null, onCursor: null };
 function connectDoc(id, canWrite, linkToken) {
   if (docWs) { try { docWs.close(); } catch (e) {} }
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -5379,6 +5429,15 @@ function connectDoc(id, canWrite, linkToken) {
   docWs = ws;
   const ta = $("#docArea");
   const E = { ws, rev: 0, docText: "", state: "sync", pending: null, buffer: null, applying: false, canWrite };
+  docState = E;
+  // A whole new text from an editor that keeps its own view (spreadsheets).
+  E.submit = (nv) => {
+    const op = diffOp(E.docText, nv); if (!op) return;
+    E.docText = nv;
+    if (E.state === "sync") { E.pending = op; E.state = "await"; ws.send(JSON.stringify({ type: "op", rev: E.rev, op })); }
+    else if (E.state === "await") { E.buffer = op; E.state = "awaitBuf"; }
+    else { E.buffer = composeOp(E.buffer, op); }
+  };
   const remote = {}; // conn id -> { pos, name, color, ts }
   const setStatus = (live) => { const s = $("#docStatus"); if (s) s.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${live ? esc(t("online")) : esc(t("connecting"))}`; };
   function caretXY(pos) {
@@ -5431,6 +5490,8 @@ function connectDoc(id, canWrite, linkToken) {
       const box = $("#docPres"); if (box) box.innerHTML = (m.users || []).slice(0, 6).map((u) => `<span class="av" title="${esc(u.name)}" style="background:${esc(u.color)}">${esc((u.name || "?").trim()[0] || "?").toUpperCase()}</span>`).join("");
     } else if (m.type === "comments") {
       if (docHooks.onComments) docHooks.onComments();
+    } else if (m.type === "cursor" && docHooks.onCursor) {
+      docHooks.onCursor(m);
     } else if (m.type === "cursor") {
       remote[m.by] = { pos: m.pos || 0, name: m.name || "", color: m.color || "#888", ts: Date.now() };
       renderCursors();
@@ -6605,6 +6666,7 @@ async function renderFiles() {
   const rootName = drive ? driveName(drive) : (view === "sharepoint" ? t("sharepoint") : t("myFiles"));
   const tools = fs.canWrite ? `<button class="btn" id="fNewFolder">${icon("folder")}<span>${esc(t("newFolder"))}</span></button>
     <button class="btn" id="fNewDoc">${icon("doc")}<span>${esc(t("newDocument"))}</span></button>
+    <button class="btn" id="fNewSheet">${icon("sheet")}<span>${esc(t("shNew"))}</span></button>
     <button class="btn" id="fUpload">${icon("paperclip")}<span>${esc(t("upload"))}</span></button>
     <input type="file" id="fFile" multiple style="display:none">` : "";
   const member = fs.isLibrary && !fs.grant;
@@ -6674,6 +6736,7 @@ async function renderFiles() {
   $("#view").querySelectorAll("[data-crumb]").forEach((b) => b.onclick = () => { fs.parent = b.dataset.crumb ? +b.dataset.crumb : null; renderFiles(); });
   const nf = $("#fNewFolder"); if (nf) nf.onclick = guard(async () => { const name = prompt(t("folderName")); if (!name) return; await api("POST", "/cloud/folder", { drive: fs.driveId, parent: fs.parent, name: name.trim() }); renderFiles(); });
   const nd = $("#fNewDoc"); if (nd) nd.onclick = guard(async () => { const name = prompt(t("newDocument")); if (name === null) return; const r = await api("POST", "/cloud/doc", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("newDocument") }); openDriveDoc(r.doc); });
+  const ns = $("#fNewSheet"); if (ns) ns.onclick = guard(async () => { const name = prompt(t("shNew"), t("shBookName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("shBookName"), sheet: lang === "de" ? "Tabelle1" : "Sheet1" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSheet(it); });
   const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => fi.click(); fi.onchange = () => uploadFiles(fi.files); }
   const mb = $("#fMembers"); if (mb) mb.onclick = () => openMembers(fs.driveId);
   const pb = $("#fPlans"); if (pb) pb.onclick = () => { taskMode = "plans"; planOpen = null; navTo("tasks"); };
@@ -6760,7 +6823,7 @@ function wireFileRows() {
 
 // A tile for the grid view: a picture's own thumbnail, otherwise an icon.
 function fileTile(it) {
-  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip";
+  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
   const fallback = `<span class="fti">${icon(ic)}</span>`;
   // PDFs and Office files get a server-made preview when the server can;
   // until it loads (or if it fails) the icon shows.
@@ -6773,7 +6836,7 @@ function fileTile(it) {
 }
 // Render the markup for one item row (shared by the listing and search results).
 function fileRow(it, showLoc) {
-  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip";
+  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
   const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
   const loc = showLoc ? `<div style="font-size:11px;color:var(--muted)">${esc(it.driveKind === "personal" ? t("myFiles") : (it.driveName || ""))}</div>` : "";
   const badges = [];
@@ -6806,7 +6869,7 @@ async function renderTrash() {
   if (fs.driveId) { try { const r = await api("GET", `/cloud/trash?drive=${fs.driveId}`); items = r.items || []; binDays = r.binDays || 0; } catch (e) {} }
   const rows = items.length
     ? items.map((it) => {
-      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip";
+      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
       const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
       return `<div class="taskrow"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div><button class="btn" data-restore="${it.id}">${esc(t("restore"))}</button><button class="iconbtn" data-purge="${it.id}">${icon("trash")}</button></div>`;
     }).join("")
@@ -6844,7 +6907,7 @@ async function renderRecent() {
   try { items = (await api("GET", "/cloud/recent?limit=50")).items || []; } catch (e) {}
   const rows = items.length
     ? items.map((it) => {
-      const ic = it.kind === "doc" ? "doc" : "paperclip";
+      const ic = it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
       const meta = it.kind === "file" ? fmtSize(it.size) : t("documents");
       const loc = it.driveKind === "personal" ? t("myFiles") : it.driveName;
       return `<div class="taskrow" data-ropen="${it.id}" data-rkind="${it.kind}" data-rdoc="${it.doc || ""}" data-rct="${esc(it.contentType || "")}" data-rname="${esc(it.name)}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div><div style="font-size:11px;color:var(--muted)">${esc(loc)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div></div>`;
@@ -6900,6 +6963,7 @@ function openItem(it) {
   }
   if (it.kind === "folder") { fs.parent = it.id; fs.search = false; renderFiles(); }
   else if (it.kind === "doc") openDriveDoc(it.doc);
+  else if (isSheetItem(it)) openSheet(it);
   else if (canPreview(it.contentType)) previewItem(it);
   else downloadItem(it);
 }
@@ -6948,6 +7012,1009 @@ function previewItem(it, items) {
   document.addEventListener("keydown", onKey);
   show();
 }
+
+// ------------------------------------------------------------ SPREADSHEETS
+// Workbooks (xlsx, csv) are edited in the browser through a collaborative
+// document holding one line per sheet, column width and cell (see the
+// server's sheetfile.rs); this editor keeps its own view of that text and
+// sends whole new texts, which the document connection turns into edits.
+
+const shEsc = (s) => String(s).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\r/g, "").replace(/\n/g, "\\n");
+const shUnesc = (s) => String(s).replace(/\\(.)/g, (m, c) => c === "t" ? "\t" : c === "n" ? "\n" : c);
+function shColName(c) { let s = ""; c += 1; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; }
+function shColIndex(l) { let n = 0; for (const ch of l.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
+const shRef = (r, c) => shColName(c) + (r + 1);
+function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); return m ? { r: +m[2] - 1, c: shColIndex(m[1]) } : null; }
+
+// The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
+function shParse(text) {
+  const book = { sheets: [] }, byId = {};
+  const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push({ id, name: "Sheet" + (book.sheets.length + 1), frozen: 0, cells: new Map(), widths: new Map() }), book.sheets[book.sheets.length - 1]));
+  for (const line of text.split("\n")) {
+    const f = line.split("\t");
+    if (f[0] === "S" && f.length >= 3) { const s = sheet(f[1]); s.name = shUnesc(f[2]); s.frozen = +(f[3] || 0) || 0; }
+    else if (f[0] === "C" && f.length >= 4) {
+      const p = shParseRef(f[2]); if (!p) continue;
+      const s = sheet(f[1]), raw = shUnesc(f[3]), style = shUnesc(f[4] || ""), k = p.r + "," + p.c;
+      if (!raw && !style) s.cells.delete(k); else s.cells.set(k, { raw, style });
+    } else if (f[0] === "W" && f.length >= 4) { const s = sheet(f[1]); s.widths.set(shColIndex(f[2]), Math.max(16, Math.min(1000, +f[3] || 0))); }
+  }
+  if (!book.sheets.length) book.sheets.push({ id: "1", name: "Sheet1", frozen: 0, cells: new Map(), widths: new Map() });
+  return book;
+}
+const shCellLine = (sid, r, c, raw, style) => `C\t${sid}\t${shRef(r, c)}\t${shEsc(raw)}\t${shEsc(style)}`;
+// Change lines of the text: `keyed` maps a line key ("C\tsid\tA1", "S\tsid",
+// "W\tsid\tA") to its new line (or "" to drop it); new keys are appended.
+function shEditText(text, keyed) {
+  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" ? "S\t" + f[1] : (f[0] === "C" || f[0] === "W") ? f.slice(0, 3).join("\t") : null; };
+  const lines = text ? text.split("\n") : [];
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const seen = new Set(), out = [];
+  for (const l of lines) {
+    const k = keyOf(l);
+    if (k && keyed.has(k)) { if (!seen.has(k)) { seen.add(k); if (keyed.get(k)) out.push(keyed.get(k)); } continue; }
+    out.push(l);
+  }
+  for (const [k, v] of keyed) if (!seen.has(k) && v) out.push(v);
+  return out.length ? out.join("\n") + "\n" : "";
+}
+
+// ---- styles
+function shStyle(s) {
+  const st = {};
+  for (const p of (s || "").split(";")) { if (!p) continue; const i = p.indexOf("="); if (i < 0) st[p] = true; else st[p.slice(0, i)] = p.slice(i + 1); }
+  return st;
+}
+function shStyleStr(st) {
+  const out = [];
+  for (const k of ["b", "i", "u", "s", "w", "bd"]) if (st[k]) out.push(k);
+  for (const k of ["a", "fg", "bg", "nf"]) if (st[k]) out.push(k + "=" + st[k]);
+  return out.join(";");
+}
+
+// ---- values
+const SH_ERR = (e) => ({ e });
+const shIsErr = (v) => v && typeof v === "object" && "e" in v;
+function shDateSerial(y, m, d) { return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); }
+function shSerialDate(n) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), wd: d.getUTCDay() }; }
+function shNum(s) {
+  if (!/^[-+]?[\d.,]+([eE][-+]?\d+)?$/.test(s)) return null;
+  const t = s.includes(",") && !s.includes(".") ? s.replace(",", ".") : s.includes(",") && s.includes(".") ? (s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "")) : s;
+  const v = Number(t); return Number.isFinite(v) ? v : null;
+}
+// What typed text (not a formula) means.
+function shTyped(raw) {
+  if (raw === "" || raw == null) return null;
+  if (raw[0] === "'") return raw.slice(1);
+  const t = raw.trim(), up = t.toUpperCase();
+  if (up === "TRUE" || up === "WAHR") return true;
+  if (up === "FALSE" || up === "FALSCH") return false;
+  if (t.endsWith("%")) { const v = shNum(t.slice(0, -1)); if (v != null) return v / 100; }
+  const n = shNum(t); if (n != null) return n;
+  let m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t); if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return shDateSerial(+m[3], +m[2], +m[1]);
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t); if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return shDateSerial(+m[1], +m[2], +m[3]);
+  return raw;
+}
+// A format the typed text implies when the cell has none (dates, percent).
+function shTypedFormat(raw) {
+  const t = (raw || "").trim();
+  if (/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(t) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(t)) return "dd.mm.yyyy";
+  if (/^[-+]?[\d.,]+%$/.test(t)) return t.includes(",") || t.includes(".") ? "0.00%" : "0%";
+  return "";
+}
+
+// ---- formulas: tokens → tree → value
+const SH_DE = { SUMME: "SUM", MITTELWERT: "AVERAGE", ANZAHL: "COUNT", ANZAHL2: "COUNTA", ANZAHLLEEREZELLEN: "COUNTBLANK", PRODUKT: "PRODUCT", RUNDEN: "ROUND", AUFRUNDEN: "ROUNDUP", ABRUNDEN: "ROUNDDOWN", GANZZAHL: "INT", BETRAG: "ABS", WURZEL: "SQRT", POTENZ: "POWER", REST: "MOD", WENN: "IF", WENNFEHLER: "IFERROR", WENNS: "IFS", UND: "AND", ODER: "OR", NICHT: "NOT", VERKETTEN: "CONCATENATE", "TEXTVERKETTEN": "TEXTJOIN", "LÄNGE": "LEN", GROSS: "UPPER", KLEIN: "LOWER", "GROSS2": "PROPER", "GLÄTTEN": "TRIM", LINKS: "LEFT", RECHTS: "RIGHT", TEIL: "MID", FINDEN: "FIND", SUCHEN: "SEARCH", WECHSELN: "SUBSTITUTE", WIEDERHOLEN: "REPT", WERT: "VALUE", HEUTE: "TODAY", JETZT: "NOW", DATUM: "DATE", JAHR: "YEAR", MONAT: "MONTH", TAG: "DAY", WOCHENTAG: "WEEKDAY", STUNDE: "HOUR", MINUTE: "MINUTE", MONATSENDE: "EOMONTH", SUMMEWENN: "SUMIF", "ZÄHLENWENN": "COUNTIF", MITTELWERTWENN: "AVERAGEIF", SUMMEWENNS: "SUMIFS", "ZÄHLENWENNS": "COUNTIFS", SVERWEIS: "VLOOKUP", WVERWEIS: "HLOOKUP", INDEX: "INDEX", VERGLEICH: "MATCH", XVERWEIS: "XLOOKUP", ISTLEER: "ISBLANK", ISTZAHL: "ISNUMBER", ISTTEXT: "ISTEXT", ISTFEHLER: "ISERROR", NV: "NA", KGRÖSSTE: "LARGE", KKLEINSTE: "SMALL", OBERGRENZE: "CEILING", UNTERGRENZE: "FLOOR", VORZEICHEN: "SIGN", ZUFALLSZAHL: "RAND", RANG: "RANK", WAHR: "TRUE", FALSCH: "FALSE" };
+function shTokens(src) {
+  const out = []; let i = 0;
+  const isW = (ch) => /[A-Za-z0-9_.$ÄÖÜäöüß]/.test(ch);
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '"') { let s = ""; i++; while (i < src.length) { if (src[i] === '"') { if (src[i + 1] === '"') { s += '"'; i += 2; continue; } i++; break; } s += src[i++]; } out.push({ t: "str", v: s }); continue; }
+    if (ch === "'") { let s = ""; i++; while (i < src.length) { if (src[i] === "'") { if (src[i + 1] === "'") { s += "'"; i += 2; continue; } i++; break; } s += src[i++]; } out.push({ t: "sheet", v: s }); if (src[i] === "!") i++; continue; }
+    if (ch === "#") { const m = /^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|CIRC!)/.exec(src.slice(i)); if (m) { out.push({ t: "err", v: m[0] }); i += m[0].length; continue; } }
+    if (/[0-9.]/.test(ch) && !(ch === "." && !/[0-9]/.test(src[i + 1] || ""))) {
+      const m = /^(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/.exec(src.slice(i));
+      // A number directly followed by ':' and digits is a row range (1:3) — not supported, read as number.
+      out.push({ t: "num", v: Number(m[0]) }); i += m[0].length; continue;
+    }
+    if (isW(ch)) {
+      let j = i; while (j < src.length && isW(src[j])) j++;
+      const w = src.slice(i, j);
+      if (src[j] === "!") { out.push({ t: "sheet", v: w }); i = j + 1; continue; }
+      if (src[j] === "(") { out.push({ t: "fn", v: w.toUpperCase() }); i = j; continue; }
+      out.push({ t: "word", v: w }); i = j; continue;
+    }
+    const two = src.slice(i, i + 2);
+    if (two === "<=" || two === ">=" || two === "<>") { out.push({ t: "op", v: two }); i += 2; continue; }
+    if ("+-*/^&=<>%:(),;".includes(ch)) { out.push({ t: ch === "(" || ch === ")" ? ch : ch === "," || ch === ";" ? "," : "op", v: ch }); i++; continue; }
+    throw new Error("#NAME?");
+  }
+  return out;
+}
+function shParseFormula(src) {
+  const tk = shTokens(src); let p = 0;
+  const peek = () => tk[p], next = () => tk[p++];
+  const PREC = { "=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5 };
+  function refOf(word, sheet) {
+    const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(word);
+    if (m) return { t: "ref", s: sheet, r: +m[4] - 1, c: shColIndex(m[2]), ar: !!m[3], ac: !!m[1] };
+    const mc = /^(\$?)([A-Za-z]{1,3})$/.exec(word);
+    if (mc) return { t: "col", s: sheet, c: shColIndex(mc[2]), ac: !!mc[1] };
+    return null;
+  }
+  function primary() {
+    const x = next(); if (!x) throw new Error("#VALUE!");
+    if (x.t === "num") return { t: "num", v: x.v };
+    if (x.t === "str") return { t: "str", v: x.v };
+    if (x.t === "err") return { t: "err", v: x.v };
+    if (x.t === "op" && (x.v === "-" || x.v === "+")) { const a = unary(); return x.v === "-" ? { t: "neg", a } : a; }
+    if (x.t === "(") { const e = expr(0); if (!peek() || next().t !== ")") throw new Error("#VALUE!"); return e; }
+    if (x.t === "fn") {
+      next(); const name = SH_DE[x.v] || x.v.replace(/^_XLFN\./, ""), args = [];
+      if (peek() && peek().t === ")") { next(); return { t: "fn", n: name, args }; }
+      for (;;) {
+        if (peek() && (peek().t === "," || peek().t === ")")) args.push({ t: "blank" }); else args.push(expr(0));
+        const s = next(); if (!s) throw new Error("#VALUE!");
+        if (s.t === ")") break; if (s.t !== ",") throw new Error("#VALUE!");
+      }
+      return { t: "fn", n: name, args };
+    }
+    let sheet = null, w = x;
+    if (x.t === "sheet") { sheet = x.v; w = next(); if (!w || w.t !== "word") throw new Error("#REF!"); }
+    if (w.t === "word") {
+      const up = w.v.toUpperCase();
+      if (!sheet && (up === "TRUE" || up === "WAHR")) return { t: "bool", v: true };
+      if (!sheet && (up === "FALSE" || up === "FALSCH")) return { t: "bool", v: false };
+      const a = refOf(w.v, sheet); if (!a) throw new Error("#NAME?");
+      if (peek() && peek().t === "op" && peek().v === ":") {
+        next(); const y = next(); const b = y && y.t === "word" ? refOf(y.v, sheet) : (y && y.t === "num" && a.t === "ref" ? null : null);
+        if (!b || b.t !== a.t) throw new Error("#REF!");
+        return a.t === "col" ? { t: "range", s: sheet, r1: 0, c1: a.c, r2: Infinity, c2: b.c, a, b } : { t: "range", s: sheet, r1: a.r, c1: a.c, r2: b.r, c2: b.c, a, b };
+      }
+      if (a.t === "col") throw new Error("#NAME?");
+      return a;
+    }
+    throw new Error("#VALUE!");
+  }
+  function unary() { let e = primary(); while (peek() && peek().t === "op" && peek().v === "%") { next(); e = { t: "pct", a: e }; } return e; }
+  function expr(min) {
+    let left = unary();
+    for (;;) {
+      const o = peek(); if (!o || o.t !== "op" || !(o.v in PREC) || PREC[o.v] < min) break;
+      next(); const right = expr(PREC[o.v] + (o.v === "^" ? 0 : 1));
+      left = { t: "bin", op: o.v, a: left, b: right };
+    }
+    return left;
+  }
+  const e = expr(0); if (p !== tk.length) throw new Error("#VALUE!");
+  return e;
+}
+
+// Evaluation over a parsed book. Cell values are cached per calculation.
+function shCalc(book) {
+  const cache = new Map(), busy = new Set(), trees = new Map();
+  const byName = new Map(book.sheets.map((s) => [s.name.toUpperCase(), s]));
+  const used = new Map(book.sheets.map((s) => { let mr = 0; for (const k of s.cells.keys()) mr = Math.max(mr, +k.split(",")[0]); return [s.id, mr]; }));
+  function sheetOf(base, name) { if (!name) return base; return byName.get(name.toUpperCase()) || null; }
+  function value(s, r, c) {
+    const key = s.id + "!" + r + "," + c;
+    if (cache.has(key)) return cache.get(key);
+    if (busy.has(key)) return SH_ERR("#CIRC!");
+    const cell = s.cells.get(r + "," + c);
+    let v = null;
+    if (cell && cell.raw[0] === "=" && cell.raw.length > 1) {
+      busy.add(key);
+      try {
+        let tree = trees.get(cell.raw);
+        if (!tree) { try { tree = shParseFormula(cell.raw.slice(1)); } catch (e) { throw new Error(cell.raw.includes("#REF!") ? "#REF!" : e.message); } trees.set(cell.raw, tree); }
+        v = scalar(ev(tree, s));
+        if (v == null) v = 0;
+      } catch (e) { v = SH_ERR(/^#/.test(e.message) ? e.message : "#VALUE!"); }
+      busy.delete(key);
+    } else if (cell) v = shTyped(cell.raw);
+    cache.set(key, v);
+    return v;
+  }
+  function rangeVals(n, base) {
+    const s = sheetOf(base, n.s); if (!s) return SH_ERR("#REF!");
+    const r1 = Math.min(n.r1, n.r2), r2 = Math.min(Math.max(n.r1, n.r2), used.get(s.id)), c1 = Math.min(n.c1, n.c2), c2 = Math.max(n.c1, n.c2);
+    const rows = [];
+    for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) row.push(value(s, r, c)); rows.push(row); }
+    return { range: rows };
+  }
+  const scalar = (v) => v && typeof v === "object" && v.range ? (v.range.length === 1 && v.range[0].length === 1 ? v.range[0][0] : SH_ERR("#VALUE!")) : v;
+  const num = (v) => { v = scalar(v); if (shIsErr(v)) throw new Error(v.e); if (v == null || v === "") return 0; if (typeof v === "boolean") return v ? 1 : 0; if (typeof v === "number") return v; const n = shTyped(String(v)); if (typeof n === "number") return n; throw new Error("#VALUE!"); };
+  const str = (v) => { v = scalar(v); if (shIsErr(v)) throw new Error(v.e); if (v == null) return ""; if (typeof v === "boolean") return v ? "TRUE" : "FALSE"; if (typeof v === "number") return String(+v.toPrecision(15)); return String(v); };
+  const bool = (v) => { v = scalar(v); if (shIsErr(v)) throw new Error(v.e); if (typeof v === "string") { const u = v.toUpperCase(); if (u === "TRUE") return true; if (u === "FALSE") return false; throw new Error("#VALUE!"); } return !!v; };
+  // All values of the arguments, flattened (ranges skip text and blanks for number functions).
+  function flat(args, base) {
+    const out = [];
+    for (const a of args) { const v = ev(a, base); if (v && v.range) for (const row of v.range) for (const x of row) out.push({ x, ref: true }); else out.push({ x: v, ref: false }); }
+    return out;
+  }
+  function nums(args, base) {
+    const out = [];
+    for (const { x, ref } of flat(args, base)) {
+      if (shIsErr(x)) throw new Error(x.e);
+      if (typeof x === "number") out.push(x);
+      else if (!ref && x != null) out.push(num(x));
+    }
+    return out;
+  }
+  function crit(c) {
+    if (typeof c === "number" || typeof c === "boolean") return (x) => x === c || (typeof x === "string" && shTyped(x) === c);
+    let s = c == null ? "" : String(c), op = "=";
+    const m = /^(<=|>=|<>|<|>|=)/.exec(s); if (m) { op = m[1]; s = s.slice(m[1].length); }
+    const n = shTyped(s);
+    if (typeof n === "number" && op !== "=" && op !== "<>") return (x) => typeof x === "number" && (op === "<" ? x < n : op === ">" ? x > n : op === "<=" ? x <= n : x >= n);
+    let test;
+    if (typeof n === "number") test = (x) => x === n;
+    else if (s === "") test = (x) => x == null || x === "";
+    else { const re = new RegExp("^" + s.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i"); test = (x) => x != null && re.test(str(x)); }
+    return op === "<>" ? (x) => !test(x) : test;
+  }
+  const grid = (v) => v && v.range ? v.range : [[scalar(v)]];
+  const round = (x, d, mode) => { const f = Math.pow(10, d); const y = x * f; const r = mode === "up" ? Math.sign(y) * Math.ceil(Math.abs(y) - 1e-9) : mode === "down" ? Math.sign(y) * Math.floor(Math.abs(y) + 1e-9) : Math.sign(y) * Math.round(Math.abs(y) + 1e-9); return r / f; };
+  const today = () => { const d = new Date(); return shDateSerial(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+  const F = {
+    SUM: (a, b) => nums(a, b).reduce((x, y) => x + y, 0),
+    AVERAGE: (a, b) => { const n = nums(a, b); if (!n.length) throw new Error("#DIV/0!"); return n.reduce((x, y) => x + y, 0) / n.length; },
+    MIN: (a, b) => { const n = nums(a, b); return n.length ? Math.min(...n) : 0; },
+    MAX: (a, b) => { const n = nums(a, b); return n.length ? Math.max(...n) : 0; },
+    MEDIAN: (a, b) => { const n = nums(a, b).sort((x, y) => x - y); if (!n.length) throw new Error("#NUM!"); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; },
+    LARGE: (a, b) => { const n = nums([a[0]], b).sort((x, y) => y - x), k = num(ev(a[1], b)); if (k < 1 || k > n.length) throw new Error("#NUM!"); return n[k - 1]; },
+    SMALL: (a, b) => { const n = nums([a[0]], b).sort((x, y) => x - y), k = num(ev(a[1], b)); if (k < 1 || k > n.length) throw new Error("#NUM!"); return n[k - 1]; },
+    RANK: (a, b) => { const x = num(ev(a[0], b)), n = nums([a[1]], b), asc = a[2] ? bool(ev(a[2], b)) : false; if (!n.includes(x)) throw new Error("#N/A"); return 1 + n.filter((y) => asc ? y < x : y > x).length; },
+    COUNT: (a, b) => flat(a, b).filter(({ x, ref }) => typeof x === "number" || (!ref && typeof shTyped(String(x ?? "")) === "number")).length,
+    COUNTA: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").length,
+    COUNTBLANK: (a, b) => flat(a, b).filter(({ x }) => x == null || x === "").length,
+    PRODUCT: (a, b) => nums(a, b).reduce((x, y) => x * y, 1),
+    ROUND: (a, b) => round(num(ev(a[0], b)), a[1] ? num(ev(a[1], b)) : 0),
+    ROUNDUP: (a, b) => round(num(ev(a[0], b)), a[1] ? num(ev(a[1], b)) : 0, "up"),
+    ROUNDDOWN: (a, b) => round(num(ev(a[0], b)), a[1] ? num(ev(a[1], b)) : 0, "down"),
+    INT: (a, b) => Math.floor(num(ev(a[0], b))),
+    ABS: (a, b) => Math.abs(num(ev(a[0], b))),
+    SIGN: (a, b) => Math.sign(num(ev(a[0], b))),
+    SQRT: (a, b) => { const x = num(ev(a[0], b)); if (x < 0) throw new Error("#NUM!"); return Math.sqrt(x); },
+    POWER: (a, b) => Math.pow(num(ev(a[0], b)), num(ev(a[1], b))),
+    MOD: (a, b) => { const x = num(ev(a[0], b)), y = num(ev(a[1], b)); if (!y) throw new Error("#DIV/0!"); return x - y * Math.floor(x / y); },
+    CEILING: (a, b) => { const x = num(ev(a[0], b)), s = a[1] ? num(ev(a[1], b)) : 1; return s ? Math.ceil(x / s) * s : 0; },
+    FLOOR: (a, b) => { const x = num(ev(a[0], b)), s = a[1] ? num(ev(a[1], b)) : 1; return s ? Math.floor(x / s) * s : 0; },
+    PI: () => Math.PI,
+    RAND: () => Math.random(),
+    IF: (a, b) => { const c = bool(ev(a[0], b)); const x = c ? a[1] : a[2]; return x ? scalar(ev(x, b)) : c; },
+    IFS: (a, b) => { for (let i = 0; i + 1 < a.length; i += 2) if (bool(ev(a[i], b))) return scalar(ev(a[i + 1], b)); throw new Error("#N/A"); },
+    IFERROR: (a, b) => { try { const v = scalar(ev(a[0], b)); if (shIsErr(v)) return scalar(ev(a[1], b)); return v; } catch (e) { return scalar(ev(a[1], b)); } },
+    AND: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").every(({ x }) => bool(x)),
+    OR: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").some(({ x }) => bool(x)),
+    NOT: (a, b) => !bool(ev(a[0], b)),
+    TRUE: () => true, FALSE: () => false,
+    CONCAT: (a, b) => flat(a, b).map(({ x }) => str(x)).join(""),
+    CONCATENATE: (a, b) => a.map((x) => str(ev(x, b))).join(""),
+    TEXTJOIN: (a, b) => { const d = str(ev(a[0], b)), skip = bool(ev(a[1], b)); return flat(a.slice(2), b).map(({ x }) => str(x)).filter((x) => !skip || x !== "").join(d); },
+    LEN: (a, b) => str(ev(a[0], b)).length,
+    UPPER: (a, b) => str(ev(a[0], b)).toUpperCase(),
+    LOWER: (a, b) => str(ev(a[0], b)).toLowerCase(),
+    PROPER: (a, b) => str(ev(a[0], b)).toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (m, p, c) => p + c.toUpperCase()),
+    TRIM: (a, b) => str(ev(a[0], b)).trim().replace(/ +/g, " "),
+    LEFT: (a, b) => str(ev(a[0], b)).slice(0, a[1] ? num(ev(a[1], b)) : 1),
+    RIGHT: (a, b) => { const s = str(ev(a[0], b)), n = a[1] ? num(ev(a[1], b)) : 1; return n ? s.slice(-n) : ""; },
+    MID: (a, b) => { const s = str(ev(a[0], b)), st = num(ev(a[1], b)); return s.substr(st - 1, num(ev(a[2], b))); },
+    FIND: (a, b) => { const i = str(ev(a[1], b)).indexOf(str(ev(a[0], b)), (a[2] ? num(ev(a[2], b)) : 1) - 1); if (i < 0) throw new Error("#VALUE!"); return i + 1; },
+    SEARCH: (a, b) => { const i = str(ev(a[1], b)).toLowerCase().indexOf(str(ev(a[0], b)).toLowerCase(), (a[2] ? num(ev(a[2], b)) : 1) - 1); if (i < 0) throw new Error("#VALUE!"); return i + 1; },
+    SUBSTITUTE: (a, b) => str(ev(a[0], b)).split(str(ev(a[1], b))).join(str(ev(a[2], b))),
+    REPT: (a, b) => str(ev(a[0], b)).repeat(Math.max(0, Math.min(10000, num(ev(a[1], b))))),
+    VALUE: (a, b) => num(str(ev(a[0], b))),
+    TEXT: (a, b) => shFormat(scalar(ev(a[0], b)), str(ev(a[1], b))),
+    TODAY: () => today(),
+    NOW: () => { const d = new Date(); return today() + (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400; },
+    DATE: (a, b) => { const y = num(ev(a[0], b)), m = num(ev(a[1], b)), d = num(ev(a[2], b)); return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); },
+    YEAR: (a, b) => shSerialDate(num(ev(a[0], b))).y,
+    MONTH: (a, b) => shSerialDate(num(ev(a[0], b))).m,
+    DAY: (a, b) => shSerialDate(num(ev(a[0], b))).d,
+    WEEKDAY: (a, b) => { const wd = shSerialDate(num(ev(a[0], b))).wd, t = a[1] ? num(ev(a[1], b)) : 1; return t === 2 ? (wd + 6) % 7 + 1 : t === 3 ? (wd + 6) % 7 : wd + 1; },
+    HOUR: (a, b) => Math.floor((num(ev(a[0], b)) % 1) * 24 + 1e-9),
+    MINUTE: (a, b) => Math.floor(((num(ev(a[0], b)) % 1) * 1440 + 1e-9) % 60),
+    EOMONTH: (a, b) => { const d = shSerialDate(num(ev(a[0], b))), m = num(ev(a[1], b)); return Math.round((Date.UTC(d.y, d.m + m, 0) - Date.UTC(1899, 11, 30)) / 86400000); },
+    SUMIF: (a, b) => { const r = grid(ev(a[0], b)), t = crit(scalar(ev(a[1], b))), s = a[2] ? grid(ev(a[2], b)) : r; let sum = 0; r.forEach((row, i) => row.forEach((x, j) => { const y = (s[i] || [])[j]; if (t(x) && typeof y === "number") sum += y; })); return sum; },
+    AVERAGEIF: (a, b) => { const r = grid(ev(a[0], b)), t = crit(scalar(ev(a[1], b))), s = a[2] ? grid(ev(a[2], b)) : r; let sum = 0, n = 0; r.forEach((row, i) => row.forEach((x, j) => { const y = (s[i] || [])[j]; if (t(x) && typeof y === "number") { sum += y; n++; } })); if (!n) throw new Error("#DIV/0!"); return sum / n; },
+    COUNTIF: (a, b) => { const t = crit(scalar(ev(a[1], b))); return grid(ev(a[0], b)).flat().filter((x) => t(x)).length; },
+    SUMIFS: (a, b) => { const s = grid(ev(a[0], b)), cs = []; for (let i = 1; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]); let sum = 0; s.forEach((row, i) => row.forEach((y, j) => { if (typeof y === "number" && cs.every(([g, t]) => t((g[i] || [])[j]))) sum += y; })); return sum; },
+    COUNTIFS: (a, b) => { const cs = []; for (let i = 0; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]); if (!cs.length) return 0; let n = 0; cs[0][0].forEach((row, i) => row.forEach((_, j) => { if (cs.every(([g, t]) => t((g[i] || [])[j]))) n++; })); return n; },
+    VLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), g = grid(ev(a[1], b)), col = num(ev(a[2], b)), approx = a[3] ? bool(ev(a[3], b)) : true; const i = shLookup(g.map((r) => r[0]), k, approx); if (i < 0) throw new Error("#N/A"); if (col < 1 || col > g[0].length) throw new Error("#REF!"); return g[i][col - 1]; },
+    HLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), g = grid(ev(a[1], b)), row = num(ev(a[2], b)), approx = a[3] ? bool(ev(a[3], b)) : true; const i = shLookup(g[0], k, approx); if (i < 0) throw new Error("#N/A"); if (row < 1 || row > g.length) throw new Error("#REF!"); return g[row - 1][i]; },
+    MATCH: (a, b) => { const g = grid(ev(a[1], b)), line = g.length === 1 ? g[0] : g.map((r) => r[0]), t = a[2] ? num(ev(a[2], b)) : 1; const i = shLookup(line, scalar(ev(a[0], b)), t !== 0); if (i < 0) throw new Error("#N/A"); return i + 1; },
+    INDEX: (a, b) => { const g = grid(ev(a[0], b)); let r = num(ev(a[1], b)), c = a[2] ? num(ev(a[2], b)) : 1; if (g.length === 1 && !a[2]) { c = r; r = 1; } const v = (g[r - 1] || [])[c - 1]; if (v === undefined) throw new Error("#REF!"); return v; },
+    XLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), look = grid(ev(a[1], b)).flat(), ret = grid(ev(a[2], b)).flat(); const i = shLookup(look, k, false); if (i < 0) { if (a[3]) return scalar(ev(a[3], b)); throw new Error("#N/A"); } return ret[i]; },
+    ISBLANK: (a, b) => { const v = scalar(ev(a[0], b)); return v == null || v === ""; },
+    ISNUMBER: (a, b) => typeof scalar(ev(a[0], b)) === "number",
+    ISTEXT: (a, b) => typeof scalar(ev(a[0], b)) === "string",
+    ISERROR: (a, b) => { try { return shIsErr(scalar(ev(a[0], b))); } catch (e) { return true; } },
+    NA: () => { throw new Error("#N/A"); },
+  };
+  function ev(n, base) {
+    switch (n.t) {
+      case "num": return n.v;
+      case "str": return n.v;
+      case "bool": return n.v;
+      case "blank": return null;
+      case "err": throw new Error(n.v);
+      case "ref": { const s = sheetOf(base, n.s); if (!s) throw new Error("#REF!"); const v = value(s, n.r, n.c); return v; }
+      case "range": { const v = rangeVals(n, base); if (shIsErr(v)) throw new Error(v.e); return v; }
+      case "neg": return -num(ev(n.a, base));
+      case "pct": return num(ev(n.a, base)) / 100;
+      case "fn": { const f = F[n.n]; if (!f) throw new Error("#NAME?"); const v = f(n.args, base); if (shIsErr(v)) throw new Error(v.e); return v; }
+      case "bin": {
+        const x = ev(n.a, base), y = ev(n.b, base);
+        if (n.op === "&") return str(x) + str(y);
+        if ("+-*/^".includes(n.op)) {
+          const p = num(x), q = num(y);
+          if (n.op === "/" && q === 0) throw new Error("#DIV/0!");
+          const r = n.op === "+" ? p + q : n.op === "-" ? p - q : n.op === "*" ? p * q : n.op === "/" ? p / q : Math.pow(p, q);
+          if (!Number.isFinite(r)) throw new Error("#NUM!");
+          return r;
+        }
+        let p = scalar(x), q = scalar(y);
+        if (shIsErr(p)) throw new Error(p.e); if (shIsErr(q)) throw new Error(q.e);
+        if (p == null) p = typeof q === "string" ? "" : 0; if (q == null) q = typeof p === "string" ? "" : 0;
+        let cmp;
+        if (typeof p === typeof q) cmp = typeof p === "string" ? p.toLowerCase().localeCompare(q.toLowerCase()) : (p > q) - (p < q);
+        else cmp = ({ number: 0, string: 1, boolean: 2 })[typeof p] - ({ number: 0, string: 1, boolean: 2 })[typeof q];
+        return n.op === "=" ? cmp === 0 : n.op === "<>" ? cmp !== 0 : n.op === "<" ? cmp < 0 : n.op === ">" ? cmp > 0 : n.op === "<=" ? cmp <= 0 : cmp >= 0;
+      }
+    }
+    throw new Error("#VALUE!");
+  }
+  return { value, sheetOf: (name) => byName.get(String(name).toUpperCase()) };
+}
+// Position of a key in a line of values; approximate = last value ≤ key (sorted).
+function shLookup(line, key, approx) {
+  const eq = (x) => typeof key === "string" ? typeof x === "string" && x.toLowerCase() === key.toLowerCase() : x === key;
+  if (!approx) return line.findIndex(eq);
+  let best = -1;
+  for (let i = 0; i < line.length; i++) { const x = line[i]; if (x == null) continue; if (typeof x === typeof key && (typeof key === "string" ? x.toLowerCase() <= key.toLowerCase() : x <= key)) best = i; else if (typeof x === typeof key) break; }
+  return best;
+}
+
+// Adjust the references of a formula: `fn(sheetName|null, r, c)` → {r, c} or null (gone).
+function shMapRefs(formula, fn) {
+  let tk; try { tk = shTokens(formula.slice(1)); } catch (e) { return formula; }
+  // Re-scan the source to keep spacing: walk words that look like references.
+  const src = formula.slice(1); let out = "", i = 0, sheet = null;
+  const isW = (ch) => /[A-Za-z0-9_.$ÄÖÜäöüß]/.test(ch);
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '"') { let j = i + 1; while (j < src.length) { if (src[j] === '"') { if (src[j + 1] === '"') { j += 2; continue; } j++; break; } j++; } out += src.slice(i, j); i = j; continue; }
+    if (ch === "'") { let j = i + 1; while (j < src.length) { if (src[j] === "'") { if (src[j + 1] === "'") { j += 2; continue; } j++; break; } j++; } sheet = src.slice(i + 1, j - 1).replace(/''/g, "'"); out += src.slice(i, j); i = j; if (src[i] === "!") { out += "!"; i++; } continue; }
+    if (isW(ch) && !(i > 0 && isW(src[i - 1]))) {
+      let j = i; while (j < src.length && isW(src[j])) j++;
+      const w = src.slice(i, j);
+      if (src[j] === "!") { sheet = w; out += w + "!"; i = j + 1; continue; }
+      const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(w);
+      if (m && src[j] !== "(") {
+        const p = fn(sheet, +m[4] - 1, shColIndex(m[2]));
+        out += p ? m[1] + shColName(p.c) + m[3] + (p.r + 1) : "#REF!";
+        sheet = src[j] === ":" ? sheet : null; i = j; continue;
+      }
+      out += w; i = j; if (src[j] !== ":") sheet = null; continue;
+    }
+    out += ch; i++; if (ch !== ":") sheet = null;
+  }
+  void tk;
+  return "=" + out;
+}
+// Move the relative references of a formula (copying, filling).
+function shShift(raw, dr, dc) {
+  if (!raw || raw[0] !== "=") return raw;
+  let tk; try { tk = shTokens(raw.slice(1)); } catch (e) { return raw; }
+  void tk;
+  const src = raw.slice(1); let out = "", i = 0;
+  const isW = (ch) => /[A-Za-z0-9_.$ÄÖÜäöüß]/.test(ch);
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '"' || ch === "'") { const q = ch; let j = i + 1; while (j < src.length) { if (src[j] === q) { if (src[j + 1] === q) { j += 2; continue; } j++; break; } j++; } out += src.slice(i, j); i = j; continue; }
+    if (isW(ch) && !(i > 0 && isW(src[i - 1]))) {
+      let j = i; while (j < src.length && isW(src[j])) j++;
+      const w = src.slice(i, j), m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(w);
+      if (m && src[j] !== "(" && src[j] !== "!") {
+        const c = m[1] ? shColIndex(m[2]) : shColIndex(m[2]) + dc, r = m[3] ? +m[4] - 1 : +m[4] - 1 + dr;
+        out += c < 0 || r < 0 ? "#REF!" : m[1] + shColName(c) + m[3] + (r + 1);
+      } else out += w;
+      i = j; continue;
+    }
+    out += ch; i++;
+  }
+  return "=" + out;
+}
+
+// ---- display
+function shLocale() { return lang === "de" ? { dec: ",", grp: "." } : { dec: ".", grp: "," }; }
+function shFmtNum(v, decimals, group) {
+  const L = shLocale();
+  if (decimals == null && v !== 0 && (Math.abs(v) >= 1e11 || Math.abs(v) < 1e-9)) return v.toExponential(5).replace(/\.?0+e/, "e").replace("e", "E").replace(".", L.dec);
+  let s = decimals == null ? String(+v.toPrecision(11)) : Math.abs(v).toFixed(decimals);
+  if (decimals == null) { if (/e/.test(s)) return s.replace(".", L.dec); s = String(Math.abs(+v.toPrecision(11))); }
+  let [int, frac] = s.split(".");
+  if (group) int = int.replace(/\B(?=(\d{3})+(?!\d))/g, L.grp);
+  return (v < 0 && (decimals == null ? v !== 0 : +Math.abs(v).toFixed(decimals) !== 0) ? "-" : "") + int + (frac ? L.dec + frac : "");
+}
+const SH_MONTHS = { de: ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"], en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] };
+function shFormat(v, nf) {
+  if (v == null) return "";
+  if (shIsErr(v)) return v.e;
+  if (typeof v === "boolean") return lang === "de" ? (v ? "WAHR" : "FALSCH") : (v ? "TRUE" : "FALSE");
+  if (typeof v === "string") return v;
+  if (!nf || nf === "General" || nf === "@") return shFmtNum(v, null, false);
+  const code = nf.split(";")[0].replace(/\[[^\]]*\]/g, "");
+  if (/[dy]|m{3,}|h|s/i.test(code.replace(/"[^"]*"/g, "")) && !/0/.test(code)) {
+    const d = shSerialDate(v), frac = v - Math.floor(v), secs = Math.round(frac * 86400);
+    const hh = Math.floor(secs / 3600), mi = Math.floor(secs / 60) % 60, ss = secs % 60, pad = (x) => String(x).padStart(2, "0");
+    const ampm = /AM\/PM/i.test(code);
+    // Literal text ("…" or \x) is copied; the rest is read token by token.
+    const TOK = /^(yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM)/i;
+    let out = "", lastH = false;
+    for (let i = 0; i < code.length;) {
+      const ch = code[i];
+      if (ch === '"') { const j = code.indexOf('"', i + 1); out += code.slice(i + 1, j < 0 ? code.length : j); i = j < 0 ? code.length : j + 1; continue; }
+      if (ch === "\\") { out += code[i + 1] || ""; i += 2; continue; }
+      const m = TOK.exec(code.slice(i));
+      if (!m) { out += ch; i++; continue; }
+      const tk = m[0], lt = tk.toLowerCase(); i += tk.length;
+      // "m"/"mm" after hours or before seconds means minutes.
+      const minute = (lt === "mm" || lt === "m") && (lastH || /^[^dmy"]*s/i.test(code.slice(i)));
+      if (lt[0] === "h") lastH = true; else if (lt[0] !== "s" && !minute) lastH = false;
+      if (minute) { out += lt === "mm" ? pad(mi) : String(mi); continue; }
+      switch (lt) {
+        case "yyyy": out += String(d.y); break; case "yy": out += pad(d.y % 100); break;
+        case "mmmm": case "mmm": out += (SH_MONTHS[lang] || SH_MONTHS.en)[d.m - 1]; break; case "mm": out += pad(d.m); break; case "m": out += String(d.m); break;
+        case "dddd": case "ddd": out += new Date(Date.UTC(d.y, d.m - 1, d.d)).toLocaleDateString(lang, { weekday: lt === "dddd" ? "long" : "short", timeZone: "UTC" }); break;
+        case "dd": out += pad(d.d); break; case "d": out += String(d.d); break;
+        case "hh": out += pad(ampm ? (hh % 12 || 12) : hh); break; case "h": out += String(ampm ? (hh % 12 || 12) : hh); break;
+        case "ss": out += pad(ss); break; case "s": out += String(ss); break;
+        default: out += hh < 12 ? "AM" : "PM";
+      }
+    }
+    return out;
+  }
+  const pct = code.includes("%"), m = /[#0][#0,.]*/.exec(code);
+  if (!m) return shFmtNum(v, null, false);
+  if (/E\+/i.test(code)) { const dp = ((/\.(0+)/.exec(code) || [])[1] || "").length; return v.toExponential(dp).replace("e", "E").replace(".", shLocale().dec); }
+  const dec = ((/\.([0#]+)/.exec(m[0]) || [])[1] || "").length;
+  const body = shFmtNum(pct ? v * 100 : v, dec, m[0].includes(","));
+  const lit = (x) => x.replace(/"([^"]*)"/g, "$1").replace(/[_*]./g, "").replace(/\\(.)/g, "$1");
+  const before = lit(code.slice(0, m.index)), after = lit(code.slice(m.index + m[0].length));
+  return before + body + after;
+}
+
+// ---- the editor
+const SH_ROW_H = 24, SH_HEAD_W = 46, SH_COL_W = 100;
+const SH_FORMATS = [["", "shGeneral"], ["0", "shNumber0"], ["#,##0.00", "shNumber"], ["#,##0.00 €", "shCurrency"], ["0%", "shPercent"], ["0.00%", "shPercent2"], ["dd.mm.yyyy", "shDate"], ["hh:mm", "shTime"], ["dd.mm.yyyy hh:mm", "shDateTime"], ["@", "shText"]];
+
+async function openSheet(it) {
+  let info;
+  try { info = await api("POST", "/cloud/office/open", { item: it.id }); } catch (e) { toast(e.message, true); return; }
+  const back = (view === "sharepoint") ? "sharepoint" : "files";
+  view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
+  $("#composeBtn").style.display = "none";
+  const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
+  curDoc = info.doc;
+  const W = info.canWrite;
+  const S = { book: shParse(""), text: "", sid: null, sel: { r: 0, c: 0, r2: 0, c2: 0 }, editing: false, calc: null, undo: [], redo: [], remote: {}, dirty: false, saveTimer: null, saving: false, conflict: false, clip: null, cols: 26, rows: 200, scrollRaf: 0 };
+  const tb = (k, label, title) => `<button type="button" class="shb" data-sh="${k}" title="${esc(t(title))}">${label}</button>`;
+  $("#view").innerHTML = `<div class="editor sheetwrap" id="shEditor">
+    <div class="eh"><button class="iconbtn" id="shBack" title="${esc(t(back))}">${icon("folder")}</button><span class="shicon">▦</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
+      <span class="status" id="shStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
+      <button class="iconbtn" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+    ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
+      <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}<span class="shsep"></span>
+      <select id="shNf" title="${esc(t("shNumberFormat"))}">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}</select>${tb("dec-", ".0←", "shLessDecimals")}${tb("dec+", ".00→", "shMoreDecimals")}<span class="shsep"></span>
+      ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}</div>` : ""}
+    <div class="shbar"><input id="shName" class="shname" spellcheck="false"><span class="shfx">fx</span><input id="shFormula" spellcheck="false" ${W ? "" : "readonly"}></div>
+    <div class="shconflict hidden" id="shConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="shReload">${esc(t("shReload"))}</button></div>
+    <div class="shgrid" id="shGrid" tabindex="0"><div class="shsizer" id="shSizer"></div><div class="shcorner"></div><div class="shcolhead" id="shColHead"></div><div class="shrowhead" id="shRowHead"></div><div class="shcells" id="shCells"></div><div class="shsel" id="shSel"></div><div id="shRemote"></div><textarea class="shedit hidden" id="shEdit" spellcheck="false"></textarea></div>
+    <div class="shfoot"><div class="shtabs" id="shTabs"></div><div class="shstat" id="shStat"></div></div>
+    ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
+  const grid = $("#shGrid"), cellsEl = $("#shCells"), colHead = $("#shColHead"), rowHead = $("#shRowHead"), selEl = $("#shSel"), edit = $("#shEdit"), fbar = $("#shFormula"), nameBox = $("#shName");
+  const sheet = () => S.book.sheets.find((s) => s.id === S.sid) || S.book.sheets[0];
+  const cell = (r, c) => sheet().cells.get(r + "," + c);
+  const width = (c) => sheet().widths.get(c) || SH_COL_W;
+  const colX = (c) => { let x = SH_HEAD_W; for (let i = 0; i < c; i++) x += width(i); return x; };
+  const colAt = (x) => { let p = SH_HEAD_W; for (let c = 0; c < S.cols + 200; c++) { const w = width(c); if (x < p + w) return c; p += w; } return S.cols - 1; };
+  const rowY = (r) => SH_ROW_H + r * SH_ROW_H;
+  // Frozen rows stay at the top of the view.
+  const yOf = (r) => r < sheet().frozen ? grid.scrollTop + rowY(r) : rowY(r);
+  const rowAt = (y) => {
+    const fz = sheet().frozen, top = grid.scrollTop;
+    const yy = y - SH_ROW_H; // below the header, in view coordinates
+    if (yy < fz * SH_ROW_H) return Math.max(0, Math.floor(yy / SH_ROW_H));
+    return Math.max(0, Math.floor((yy + top) / SH_ROW_H));
+  };
+  const setStatus = (k) => { const el = $("#shStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (S.dirty || S.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
+  const valueAt = (s, r, c) => S.calc.value(s, r, c);
+  const display = (s, r, c) => { const cl = s.cells.get(r + "," + c); if (!cl) return ""; const st = shStyle(cl.style); const v = valueAt(s, r, c); return shFormat(v, st.nf || shTypedFormat(cl.raw)); };
+  function recalc() {
+    S.book = shParse(S.text);
+    if (!S.book.sheets.some((s) => s.id === S.sid)) S.sid = S.book.sheets[0].id;
+    S.calc = shCalc(S.book);
+    let mr = 0, mc = 0; for (const k of sheet().cells.keys()) { const [r, c] = k.split(",").map(Number); mr = Math.max(mr, r); mc = Math.max(mc, c); }
+    for (const c of sheet().widths.keys()) mc = Math.max(mc, c);
+    S.rows = Math.max(S.rows, mr + 60, Math.max(S.sel.r, S.sel.r2) + 40); S.cols = Math.max(26, S.cols, mc + 4, Math.max(S.sel.c, S.sel.c2) + 3);
+  }
+  // ---- drawing
+  function draw() {
+    const s = sheet(), vw = grid.clientWidth, vh = grid.clientHeight, top = grid.scrollTop, left = grid.scrollLeft;
+    $("#shSizer").style.cssText = `width:${colX(S.cols) + 40}px;height:${rowY(S.rows) + 40}px`;
+    const c0 = Math.max(0, colAt(left + SH_HEAD_W) - 1), c1 = Math.min(S.cols - 1, colAt(left + vw) + 1);
+    const fz = s.frozen, r0 = Math.max(fz, Math.floor(top / SH_ROW_H) + fz - 1), r1 = Math.min(S.rows - 1, Math.floor((top + vh) / SH_ROW_H) + 1);
+    const rows = []; for (let r = 0; r < fz; r++) rows.push(r); for (let r = r0; r <= r1; r++) rows.push(r);
+    const sel = norm(S.sel);
+    colHead.style.top = top + "px";
+    const corner = grid.querySelector(".shcorner"); corner.style.top = top + "px"; corner.style.left = left + "px";
+    colHead.innerHTML = Array.from({ length: c1 - c0 + 1 }, (_, i) => { const c = c0 + i; return `<div class="shch${c >= sel.c1 && c <= sel.c2 ? " on" : ""}" data-col="${c}" style="left:${colX(c)}px;width:${width(c)}px">${shColName(c)}<span class="shrz" data-rz="${c}"></span></div>`; }).join("");
+    rowHead.style.left = left + "px";
+    rowHead.innerHTML = rows.map((r) => `<div class="shrh${r >= sel.r1 && r <= sel.r2 ? " on" : ""}${r < fz ? " fz" : ""}" data-row="${r}" style="top:${yOf(r)}px">${r + 1}</div>`).join("");
+    const html = [];
+    for (let c = c0; c <= c1; c++) html.push(`<div class="shvl" style="left:${colX(c + 1) - 1}px;top:${top}px;height:${vh}px"></div>`);
+    for (const r of rows) {
+      for (let c = c0; c <= c1; c++) {
+        const cl = s.cells.get(r + "," + c);
+        const fzc = r < fz ? " fz" : "";
+        if (!cl) { if (fzc) html.push(`<div class="shc fz" style="left:${colX(c)}px;top:${yOf(r)}px;width:${width(c)}px"></div>`); continue; }
+        const st = shStyle(cl.style), v = valueAt(s, r, c);
+        const txt = shFormat(v, st.nf || shTypedFormat(cl.raw));
+        const al = st.a || (typeof v === "number" ? "r" : typeof v === "boolean" || shIsErr(v) ? "c" : "l");
+        const css = [`left:${colX(c)}px`, `top:${yOf(r)}px`, `width:${width(c)}px`, `text-align:${al === "r" ? "right" : al === "c" ? "center" : "left"}`];
+        if (st.b) css.push("font-weight:600"); if (st.i) css.push("font-style:italic");
+        if (st.u || st.s) css.push(`text-decoration:${[st.u ? "underline" : "", st.s ? "line-through" : ""].join(" ").trim()}`);
+        if (st.fg) css.push(`color:#${st.fg}`); if (st.bg) css.push(`background:#${st.bg}`);
+        html.push(`<div class="shc${fzc}${st.bd ? " bd" : ""}${st.w ? " wr" : ""}${shIsErr(v) ? " err" : ""}" style="${css.join(";")}">${esc(txt)}</div>`);
+      }
+    }
+    cellsEl.innerHTML = html.join("");
+    drawSel(); drawRemote();
+  }
+  const norm = (x) => ({ r1: Math.min(x.r, x.r2), r2: Math.max(x.r, x.r2), c1: Math.min(x.c, x.c2), c2: Math.max(x.c, x.c2) });
+  function boxCss(r1, c1, r2, c2) {
+    const y1 = yOf(r1), y2 = yOf(r2) + SH_ROW_H;
+    return `left:${colX(c1)}px;top:${y1}px;width:${colX(c2 + 1) - colX(c1)}px;height:${Math.max(SH_ROW_H, y2 - y1)}px`;
+  }
+  function drawSel() {
+    const n = norm(S.sel);
+    selEl.style.cssText = boxCss(n.r1, n.c1, n.r2, n.c2);
+    selEl.classList.toggle("multi", n.r1 !== n.r2 || n.c1 !== n.c2);
+    selEl.innerHTML = n.r1 !== n.r2 || n.c1 !== n.c2 ? `<div class="shact" style="left:${colX(S.sel.c) - colX(n.c1) - 2}px;top:${yOf(S.sel.r) - yOf(n.r1) - 2}px;width:${width(S.sel.c)}px;height:${SH_ROW_H}px"></div>` : "";
+    nameBox.value = n.r1 === n.r2 && n.c1 === n.c2 ? shRef(n.r1, n.c1) : `${shRef(n.r1, n.c1)}:${shRef(n.r2, n.c2)}`;
+    if (!S.editing) { const cl = cell(S.sel.r, S.sel.c); fbar.value = cl ? cl.raw : ""; }
+    const nf = $("#shNf"); if (nf) { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); nf.value = SH_FORMATS.some(([f]) => f === (st.nf || "")) ? (st.nf || "") : ""; }
+    document.querySelectorAll("[data-sh]").forEach((b) => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), k = b.dataset.sh; b.classList.toggle("on", ["b", "i", "u", "s", "w", "bd"].includes(k) ? !!st[k] : k === "al" ? st.a === "l" : k === "ac" ? st.a === "c" : k === "ar" ? st.a === "r" : k === "freeze" ? sheet().frozen > 0 : false); });
+    // Sum, average and count of the selection.
+    const s = sheet(), nums = []; let count = 0;
+    if ((n.r2 - n.r1 + 1) * (n.c2 - n.c1 + 1) > 1) for (const k of s.cells.keys()) { const [r, c] = k.split(",").map(Number); if (r < n.r1 || r > n.r2 || c < n.c1 || c > n.c2) continue; const v = valueAt(s, r, c); if (v != null && v !== "") count++; if (typeof v === "number") nums.push(v); }
+    $("#shStat").innerHTML = nums.length ? `${esc(t("shSum"))}: <b>${esc(shFmtNum(nums.reduce((a, b) => a + b, 0), null, true))}</b> · ${esc(t("shAverage"))}: <b>${esc(shFmtNum(nums.reduce((a, b) => a + b, 0) / nums.length, null, true))}</b> · ${esc(t("shCount"))}: <b>${count}</b>` : count > 1 ? `${esc(t("shCount"))}: <b>${count}</b>` : "";
+  }
+  function drawRemote() {
+    const now = Date.now(), out = [];
+    for (const [by, x] of Object.entries(S.remote)) {
+      if (now - x.ts > 60000 || x.s !== S.sid) continue;
+      const n = norm(x);
+      out.push(`<div class="shrc" style="${boxCss(n.r1, n.c1, n.r2, n.c2)};border-color:${esc(x.color)}"><span style="background:${esc(x.color)}">${esc(x.name)}</span></div>`);
+      void by;
+    }
+    $("#shRemote").innerHTML = out.join("");
+  }
+  function drawTabs() {
+    const tabs = S.book.sheets.map((s) => `<button class="shtab${s.id === S.sid ? " on" : ""}" data-sid="${esc(s.id)}">${esc(s.name)}</button>`).join("");
+    $("#shTabs").innerHTML = tabs + (W ? `<button class="shtab add" id="shAddSheet" title="${esc(t("shAddSheet"))}">+</button>` : "");
+    $("#shTabs").querySelectorAll("[data-sid]").forEach((b) => {
+      b.onclick = () => { if (S.editing) commit(); S.sid = b.dataset.sid; S.sel = { r: 0, c: 0, r2: 0, c2: 0 }; S.rows = 200; S.cols = 26; recalc(); grid.scrollTop = grid.scrollLeft = 0; drawTabs(); draw(); grid.focus(); };
+      if (W) {
+        b.ondblclick = () => renameSheet(b.dataset.sid);
+        b.oncontextmenu = (ev) => { ev.preventDefault(); openMenu(ev, [{ ic: "doc", label: t("rename"), fn: () => renameSheet(b.dataset.sid) }, S.book.sheets.length > 1 && { ic: "trash", label: t("shDeleteSheet"), danger: true, fn: () => deleteSheet(b.dataset.sid) }]); };
+      }
+    });
+    const add = $("#shAddSheet"); if (add) add.onclick = () => addSheet();
+  }
+  // ---- changes
+  function submit(text) {
+    if (!W || !docState) return;
+    S.text = text; docState.submit(text);
+    S.dirty = true; setStatus(); scheduleSave();
+    recalc(); draw(); drawTabs();
+  }
+  // Set cells: list of {r, c, raw?, style?} on the current sheet (or `sid`).
+  function setCells(list, opts = {}) {
+    if (!W || !list.length) return;
+    const s = opts.sid ? S.book.sheets.find((x) => x.id === opts.sid) : sheet();
+    const keyed = new Map(), undo = [];
+    for (const x of list) {
+      const old = s.cells.get(x.r + "," + x.c) || { raw: "", style: "" };
+      const raw = x.raw !== undefined ? x.raw : old.raw, style = x.style !== undefined ? x.style : old.style;
+      if (raw === old.raw && style === old.style) continue;
+      undo.push({ sid: s.id, r: x.r, c: x.c, before: old, after: { raw, style } });
+      keyed.set(`C\t${s.id}\t${shRef(x.r, x.c)}`, raw || style ? shCellLine(s.id, x.r, x.c, raw, style) : "");
+    }
+    if (!keyed.size) return;
+    if (!opts.noUndo) { S.undo.push(undo); if (S.undo.length > 200) S.undo.shift(); S.redo = []; }
+    submit(shEditText(S.text, keyed));
+  }
+  function applyUndo(entry, dir) {
+    const keyed = new Map();
+    for (const x of entry) { const v = dir === "undo" ? x.before : x.after; keyed.set(`C\t${x.sid}\t${shRef(x.r, x.c)}`, v.raw || v.style ? shCellLine(x.sid, x.r, x.c, v.raw, v.style) : ""); }
+    submit(shEditText(S.text, keyed));
+    const f = entry[0]; if (f && f.sid !== S.sid) { S.sid = f.sid; recalc(); drawTabs(); }
+    if (f) { S.sel = { r: f.r, c: f.c, r2: f.r, c2: f.c }; draw(); }
+  }
+  const undo = () => { const e = S.undo.pop(); if (e) { S.redo.push(e); applyUndo(e, "undo"); } };
+  const redo = () => { const e = S.redo.pop(); if (e) { S.undo.push(e); applyUndo(e, "redo"); } };
+  function eachSel(fn) { const n = norm(S.sel); const out = []; for (let r = n.r1; r <= n.r2; r++) for (let c = n.c1; c <= n.c2; c++) out.push(fn(r, c)); return out.filter(Boolean); }
+  function styleSel(change) {
+    // Toggles follow the active cell: on when it is off there.
+    const base = shStyle((cell(S.sel.r, S.sel.c) || {}).style);
+    setCells(eachSel((r, c) => { const st = shStyle((cell(r, c) || {}).style); change(st, base); return { r, c, style: shStyleStr(st) }; }));
+  }
+  function normalizeInput(v) {
+    if (v[0] !== "=") return v;
+    // Formulas use English function names and commas; German names and ';' are accepted.
+    let out = "", i = 0; const src = v;
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '"') { let j = i + 1; while (j < src.length && !(src[j] === '"' && src[j + 1] !== '"')) j += src[j] === '"' ? 2 : 1; out += src.slice(i, j + 1); i = j + 1; continue; }
+      if (ch === ";") { out += ","; i++; continue; }
+      const m = /^[A-Za-zÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß.]*(?=\()/.exec(src.slice(i));
+      if (m && !(i > 0 && /[A-Za-z0-9_]/.test(src[i - 1]))) { const up = m[0].toUpperCase(); out += SH_DE[up] || up; i += m[0].length; continue; }
+      out += ch; i++;
+    }
+    return out;
+  }
+  function commit(move) {
+    if (!S.editing) return;
+    const v = edit.value; S.editing = false; edit.classList.add("hidden");
+    const old = cell(S.sel.r, S.sel.c);
+    if ((old ? old.raw : "") !== v) setCells([{ r: S.sel.r, c: S.sel.c, raw: normalizeInput(v) }]);
+    if (move) moveSel(move[0], move[1], false, move[2]);
+    else draw();
+    grid.focus();
+  }
+  function cancelEdit() { S.editing = false; edit.classList.add("hidden"); drawSel(); grid.focus(); }
+  function startEdit(initial) {
+    if (!W) return;
+    const cl = cell(S.sel.r, S.sel.c);
+    S.editing = true; S.editFormulaPick = false;
+    edit.value = initial != null ? initial : cl ? cl.raw : "";
+    edit.style.cssText = `left:${colX(S.sel.c)}px;top:${yOf(S.sel.r)}px;min-width:${width(S.sel.c)}px;height:${SH_ROW_H}px`;
+    edit.classList.remove("hidden"); edit.focus();
+    const n = edit.value.length; edit.setSelectionRange(n, n);
+    fbar.value = edit.value;
+  }
+  function moveSel(dr, dc, extend, how) {
+    // Enter after a run of Tabs goes back to the column the run started in.
+    let back = 0;
+    if (how === "tab" && !extend) S.tabStart = S.tabStart != null ? S.tabStart : S.sel.c;
+    else if (how === "enter" && S.tabStart != null && dr > 0) { back = S.tabStart - S.sel.c; S.tabStart = null; }
+    else S.tabStart = null;
+    dc += back;
+    const r = Math.max(0, (extend ? S.sel.r2 : S.sel.r) + dr), c = Math.max(0, (extend ? S.sel.c2 : S.sel.c) + dc);
+    if (extend) { S.sel.r2 = r; S.sel.c2 = c; } else S.sel = { r, c, r2: r, c2: c };
+    if (r >= S.rows - 20) S.rows = r + 60; if (c >= S.cols - 2) S.cols = c + 4;
+    scrollInto(extend ? S.sel.r2 : r, extend ? S.sel.c2 : c);
+    draw(); sendCursor();
+  }
+  function scrollInto(r, c) {
+    const fz = sheet().frozen;
+    if (r >= fz) {
+      const y = rowY(r) - SH_ROW_H - fz * SH_ROW_H, h = grid.clientHeight - SH_ROW_H - fz * SH_ROW_H - 16;
+      if (y < grid.scrollTop) grid.scrollTop = y; else if (y + SH_ROW_H > grid.scrollTop + h) grid.scrollTop = y + SH_ROW_H - h;
+    }
+    const x = colX(c) - SH_HEAD_W, w = grid.clientWidth - SH_HEAD_W - 16;
+    if (x < grid.scrollLeft) grid.scrollLeft = x; else if (x + width(c) > grid.scrollLeft + w) grid.scrollLeft = x + width(c) - w;
+  }
+  let curTimer;
+  function sendCursor() { clearTimeout(curTimer); curTimer = setTimeout(() => { if (docWs && docWs.readyState === 1) docWs.send(JSON.stringify({ type: "cursor", pos: { s: S.sid, r: S.sel.r, c: S.sel.c, r2: S.sel.r2, c2: S.sel.c2 } })); }, 100); }
+  // ---- sheets, rows and columns
+  function addSheet() {
+    let n = S.book.sheets.length + 1; const base = lang === "de" ? "Tabelle" : "Sheet";
+    while (S.book.sheets.some((s) => s.name === base + n)) n++;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    S.sid = id; S.sel = { r: 0, c: 0, r2: 0, c2: 0 };
+    submit(shEditText(S.text, new Map([["S\t" + id, `S\t${id}\t${shEsc(base + n)}`]])));
+    grid.focus();
+  }
+  function renameSheet(sid) {
+    const s = S.book.sheets.find((x) => x.id === sid); if (!s) return;
+    const name = prompt(t("rename"), s.name); if (!name || !name.trim() || name.trim() === s.name) return;
+    const nn = name.trim().replace(/[[\]:*?/\\]/g, "").slice(0, 31);
+    if (S.book.sheets.some((x) => x.id !== sid && x.name.toUpperCase() === nn.toUpperCase())) { toast(t("shNameTaken"), true); return; }
+    // Formulas naming the sheet follow the new name.
+    const keyed = new Map([["S\t" + sid, `S\t${sid}\t${shEsc(nn)}${s.frozen ? "\t" + s.frozen : ""}`]]);
+    const q = (x) => /^[A-Za-z_][A-Za-z0-9_.]*$/.test(x) ? x : `'${x.replace(/'/g, "''")}'`;
+    for (const sh of S.book.sheets) for (const [k, cl] of sh.cells) {
+      if (cl.raw[0] !== "=" || !cl.raw.toUpperCase().includes(s.name.toUpperCase())) continue;
+      const nr = cl.raw.replace(/('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!/g, (m, n) => { const plain = n[0] === "'" ? n.slice(1, -1).replace(/''/g, "'") : n; return plain.toUpperCase() === s.name.toUpperCase() ? q(nn) + "!" : m; });
+      if (nr !== cl.raw) { const [r, c] = k.split(",").map(Number); keyed.set(`C\t${sh.id}\t${shRef(r, c)}`, shCellLine(sh.id, r, c, nr, cl.style)); }
+    }
+    submit(shEditText(S.text, keyed)); S.undo = []; S.redo = [];
+  }
+  function deleteSheet(sid) {
+    if (S.book.sheets.length < 2 || !confirm(t("shConfirmDeleteSheet"))) return;
+    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && (f[0] === "S" || f[0] === "C" || f[0] === "W")); });
+    if (S.sid === sid) S.sid = S.book.sheets.find((s) => s.id !== sid).id;
+    S.undo = []; S.redo = [];
+    submit(lines.join("\n"));
+  }
+  // Insert (n > 0) or delete (n < 0) rows or columns at `at` on the current
+  // sheet; references everywhere follow.
+  function shiftLines(axis, at, n) {
+    const s = sheet(), name = s.name.toUpperCase();
+    const mapPos = (r, c) => {
+      const v = axis === "row" ? r : c;
+      if (v < at) return { r, c };
+      if (n < 0 && v < at - n) return null;
+      return axis === "row" ? { r: r + n, c } : { r, c: c + n };
+    };
+    const out = [];
+    for (const l of S.text.split("\n")) {
+      const f = l.split("\t");
+      if (f[0] === "C") {
+        const p = shParseRef(f[2]); if (!p) continue;
+        let raw = shUnesc(f[3]);
+        const sh = S.book.sheets.find((x) => x.id === f[1]);
+        if (raw[0] === "=") raw = shMapRefs(raw, (sn, r, c) => ((sn ? sn.toUpperCase() === name : sh && sh.id === s.id) ? mapPos(r, c) : { r, c }));
+        if (f[1] === s.id) { const q = mapPos(p.r, p.c); if (!q) continue; out.push(shCellLine(f[1], q.r, q.c, raw, shUnesc(f[4] || ""))); }
+        else out.push(shCellLine(f[1], p.r, p.c, raw, shUnesc(f[4] || "")));
+      } else if (f[0] === "W" && f[1] === s.id && axis === "col") {
+        const c = shColIndex(f[2]); const q = mapPos(0, c); if (q) out.push(`W\t${f[1]}\t${shColName(q.c)}\t${f[3]}`);
+      } else if (l) out.push(l);
+    }
+    S.undo = []; S.redo = [];
+    submit(out.join("\n") + "\n");
+  }
+  function sortSel(desc) {
+    let n = norm(S.sel); const s = sheet();
+    if (n.r1 === n.r2) { // the block of filled rows around the cell
+      let r1 = n.r1, r2 = n.r1; while (r1 > 0 && s.cells.has((r1 - 1) + "," + n.c1)) r1--; while (s.cells.has((r2 + 1) + "," + n.c1)) r2++;
+      let c1 = n.c1, c2 = n.c1; const rowHas = (c) => { for (let r = r1; r <= r2; r++) if (s.cells.has(r + "," + c)) return true; return false; };
+      while (c1 > 0 && rowHas(c1 - 1)) c1--; while (rowHas(c2 + 1)) c2++;
+      n = { r1, r2, c1, c2 };
+      // A first row of text over numbers is a header and stays.
+      const h = valueAt(s, r1, S.sel.c), b = valueAt(s, r1 + 1, S.sel.c);
+      if (r2 > r1 && typeof h === "string" && typeof b === "number") n.r1++;
+    }
+    const key = S.sel.c, rows = [];
+    for (let r = n.r1; r <= n.r2; r++) rows.push({ r, v: valueAt(s, r, key), cells: Array.from({ length: n.c2 - n.c1 + 1 }, (_, i) => s.cells.get(r + "," + (n.c1 + i)) || { raw: "", style: "" }) });
+    const rank = (v) => v == null || v === "" ? 3 : typeof v === "number" ? 0 : typeof v === "string" ? 1 : 2;
+    rows.sort((a, b) => { const ra = rank(a.v), rb = rank(b.v); if (ra !== rb || ra === 3) return ra - rb; const d = typeof a.v === "string" ? a.v.localeCompare(b.v, lang, { numeric: true, sensitivity: "base" }) : a.v - b.v; return desc ? -d : d; });
+    const list = [];
+    rows.forEach((x, i) => x.cells.forEach((cl, j) => list.push({ r: n.r1 + i, c: n.c1 + j, raw: shShift(cl.raw, n.r1 + i - x.r, 0), style: cl.style })));
+    setCells(list);
+  }
+  function autoSum() {
+    const s = sheet(), n = norm(S.sel), r = n.r2, c = n.c1;
+    let r0 = r - 1; while (r0 >= 0 && typeof valueAt(s, r0, c) === "number") r0--;
+    const target = s.cells.has(r + "," + c) ? r + 1 : r;
+    const from = r0 + 1, to = target - 1;
+    if (to < from) { S.sel = { r: target, c, r2: target, c2: c }; startEdit("=SUM()"); edit.setSelectionRange(5, 5); return; }
+    setCells([{ r: target, c, raw: `=SUM(${shRef(from, c)}:${shRef(to, c)})` }]);
+    S.sel = { r: target, c, r2: target, c2: c }; draw();
+  }
+  // ---- clipboard
+  function copySel(cut) {
+    const n = norm(S.sel), s = sheet();
+    const rows = []; for (let r = n.r1; r <= n.r2; r++) { const row = []; for (let c = n.c1; c <= n.c2; c++) row.push(display(s, r, c)); rows.push(row.join("\t")); }
+    const text = rows.join("\n");
+    S.clip = { text, r: n.r1, c: n.c1, cells: Array.from({ length: n.r2 - n.r1 + 1 }, (_, i) => Array.from({ length: n.c2 - n.c1 + 1 }, (_, j) => s.cells.get((n.r1 + i) + "," + (n.c1 + j)) || { raw: "", style: "" })) };
+    if (cut) setCells(eachSel((r, c) => ({ r, c, raw: "", style: "" })));
+    return text;
+  }
+  function paste(text) {
+    const n = norm(S.sel), list = [];
+    if (S.clip && text.replace(/\r/g, "") === S.clip.text) {
+      const h = S.clip.cells.length, w = S.clip.cells[0].length;
+      // A copied block fills a larger selection by repeating.
+      const rh = Math.max(h, Math.floor((n.r2 - n.r1 + 1) / h) * h), rw = Math.max(w, Math.floor((n.c2 - n.c1 + 1) / w) * w);
+      for (let i = 0; i < rh; i++) for (let j = 0; j < rw; j++) { const cl = S.clip.cells[i % h][j % w]; list.push({ r: n.r1 + i, c: n.c1 + j, raw: shShift(cl.raw, n.r1 + i - (S.clip.r + i % h), n.c1 + j - (S.clip.c + j % w)), style: cl.style }); }
+    } else {
+      const rows = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+      rows.forEach((row, i) => row.forEach((v, j) => list.push({ r: n.r1 + i, c: n.c1 + j, raw: v })));
+    }
+    if (!list.length) return;
+    setCells(list);
+    const last = list[list.length - 1]; S.sel = { r: n.r1, c: n.c1, r2: last.r, c2: last.c }; draw();
+  }
+  function fill(dir) {
+    const n = norm(S.sel), list = [];
+    if (dir === "down") for (let r = n.r1 + 1; r <= n.r2; r++) for (let c = n.c1; c <= n.c2; c++) { const src = cell(n.r1, c) || { raw: "", style: "" }; list.push({ r, c, raw: shShift(src.raw, r - n.r1, 0), style: src.style }); }
+    else for (let c = n.c1 + 1; c <= n.c2; c++) for (let r = n.r1; r <= n.r2; r++) { const src = cell(r, n.c1) || { raw: "", style: "" }; list.push({ r, c, raw: shShift(src.raw, 0, c - n.c1), style: src.style }); }
+    setCells(list);
+  }
+  // ---- saving back to the file
+  function scheduleSave() { clearTimeout(S.saveTimer); S.saveTimer = setTimeout(() => save(), 1500); }
+  function valuesForFile() {
+    const out = {};
+    for (const s of S.book.sheets) { const o = {}; for (const [k, cl] of s.cells) if (cl.raw[0] === "=") { const [r, c] = k.split(",").map(Number); const v = valueAt(s, r, c); o[shRef(r, c)] = shIsErr(v) ? { e: v.e } : v; } out[s.id] = o; }
+    return out;
+  }
+  function csvText() {
+    const s = S.book.sheets[0], sep = lang === "de" ? ";" : ",";
+    let mr = -1, mc = -1; for (const k of s.cells.keys()) { const [r, c] = k.split(",").map(Number); mr = Math.max(mr, r); mc = Math.max(mc, c); }
+    const lines = [];
+    for (let r = 0; r <= mr; r++) { const row = []; for (let c = 0; c <= mc; c++) { const cl = s.cells.get(r + "," + c); let v = !cl ? "" : cl.raw[0] === "=" ? display(s, r, c) : cl.raw[0] === "'" ? cl.raw.slice(1) : cl.raw; if (/[";\n,\t]/.test(v)) v = '"' + v.replace(/"/g, '""') + '"'; row.push(v); } lines.push(row.join(sep)); }
+    return lines.join("\r\n") + (lines.length ? "\r\n" : "");
+  }
+  async function save(keepalive) {
+    if (!S.dirty || S.conflict || !docState) return;
+    if (docState.state !== "sync") { if (!keepalive) S.saveTimer = setTimeout(() => save(), 700); return; }
+    S.saving = true; S.dirty = false; setStatus();
+    const body = { item: info.item, doc: info.doc, rev: docState.rev };
+    if (info.format === "csv") body.text = csvText(); else body.values = valuesForFile();
+    try {
+      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify(body) });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || res.statusText);
+      if (r.conflict) { S.conflict = true; $("#shConflict").classList.remove("hidden"); }
+    } catch (e) { S.dirty = true; if (!keepalive) { toast(e.message, true); S.saveTimer = setTimeout(() => save(), 5000); } }
+    S.saving = false; setStatus(S.conflict ? "shNotSaved" : null);
+  }
+  // ---- events
+  grid.addEventListener("scroll", () => { if (S.scrollRaf) return; S.scrollRaf = requestAnimationFrame(() => { S.scrollRaf = 0; if (grid.scrollTop + grid.clientHeight > rowY(S.rows) - 200) S.rows += 100; if (grid.scrollLeft + grid.clientWidth > colX(S.cols) - 200) S.cols += 10; draw(); }); });
+  window.addEventListener("resize", draw);
+  const pointCell = (ev) => { const b = grid.getBoundingClientRect(); return { r: rowAt(ev.clientY - b.top), c: colAt(ev.clientX - b.left + grid.scrollLeft) }; };
+  let dragging = null;
+  grid.addEventListener("mousedown", (ev) => {
+    if (ev.target === edit || ev.button !== 0) return;
+    const rz = ev.target.dataset && ev.target.dataset.rz;
+    if (rz != null && W) { // column width
+      const c = +rz, x0 = ev.clientX, w0 = width(c); ev.preventDefault();
+      const mv = (e) => { sheet().widths.set(c, Math.max(24, w0 + e.clientX - x0)); draw(); };
+      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + e.clientX - x0)); submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, `W\t${S.sid}\t${shColName(c)}\t${w}`]]))); };
+      document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
+    }
+    const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+    if (y < SH_ROW_H && x > SH_HEAD_W) { const c = colAt(x + grid.scrollLeft); if (S.editing) commit(); S.sel = ev.shiftKey ? { ...S.sel, r2: S.rows - 1, c2: c } : { r: 0, c, r2: Math.max(S.rows - 1, 999), c2: c }; dragging = "col"; draw(); return; }
+    if (x < SH_HEAD_W && y > SH_ROW_H) { const r = rowAt(y); if (S.editing) commit(); S.sel = ev.shiftKey ? { ...S.sel, r2: r, c2: S.cols - 1 } : { r, c: 0, r2: r, c2: S.cols - 1 }; dragging = "row"; draw(); return; }
+    if (x < SH_HEAD_W || y < SH_ROW_H) return;
+    const p = pointCell(ev);
+    // While typing a formula, a click puts the cell's reference in it.
+    if (S.editing && /[=(,;+\-*/^&<>:]\s*$/.test(edit.value.slice(0, edit.selectionStart))) {
+      ev.preventDefault(); const at = edit.selectionStart; const ref = shRef(p.r, p.c);
+      edit.value = edit.value.slice(0, at) + ref + edit.value.slice(edit.selectionEnd); edit.setSelectionRange(at + ref.length, at + ref.length); fbar.value = edit.value; edit.focus(); return;
+    }
+    if (S.editing) commit();
+    S.tabStart = null;
+    if (ev.shiftKey) { S.sel.r2 = p.r; S.sel.c2 = p.c; } else S.sel = { r: p.r, c: p.c, r2: p.r, c2: p.c };
+    dragging = "cell"; draw(); sendCursor(); grid.focus(); ev.preventDefault();
+  });
+  document.addEventListener("mousemove", S.onMove = (ev) => {
+    if (!dragging) return;
+    const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+    if (dragging === "col") S.sel.c2 = colAt(Math.max(SH_HEAD_W, x) + grid.scrollLeft);
+    else if (dragging === "row") S.sel.r2 = rowAt(Math.max(SH_ROW_H, y));
+    else { S.sel.r2 = rowAt(Math.max(SH_ROW_H, y)); S.sel.c2 = colAt(Math.max(SH_HEAD_W, x) + grid.scrollLeft); }
+    drawSel();
+  });
+  document.addEventListener("mouseup", S.onUp = () => { if (dragging) { dragging = null; draw(); sendCursor(); } });
+  grid.addEventListener("dblclick", (ev) => { const b = grid.getBoundingClientRect(); if (ev.clientY - b.top > SH_ROW_H && ev.clientX - b.left > SH_HEAD_W && !S.editing) startEdit(); });
+  grid.addEventListener("contextmenu", (ev) => {
+    if (!W || ev.target === edit) return;
+    ev.preventDefault();
+    const n = norm(S.sel), rows = n.r2 - n.r1 + 1, cols = n.c2 - n.c1 + 1;
+    openMenu(ev, [
+      { ic: "copy", label: t("shCut"), fn: () => { const tx = copySel(true); if (navigator.clipboard) navigator.clipboard.writeText(tx).catch(() => {}); } },
+      { ic: "copy", label: t("shCopy"), fn: () => { const tx = copySel(false); if (navigator.clipboard) navigator.clipboard.writeText(tx).catch(() => {}); } },
+      navigator.clipboard && navigator.clipboard.readText && { ic: "doc", label: t("shPaste"), fn: async () => { try { paste(await navigator.clipboard.readText()); } catch (e) { toast(t("shPasteKeys"), true); } } },
+      { sep: true },
+      { ic: "plus", label: t("shInsertRowAbove"), fn: () => shiftLines("row", n.r1, rows) },
+      { ic: "plus", label: t("shInsertRowBelow"), fn: () => shiftLines("row", n.r2 + 1, rows) },
+      { ic: "plus", label: t("shInsertColLeft"), fn: () => shiftLines("col", n.c1, cols) },
+      { ic: "plus", label: t("shInsertColRight"), fn: () => shiftLines("col", n.c2 + 1, cols) },
+      { sep: true },
+      { ic: "trash", label: t("shDeleteRows"), danger: true, fn: () => shiftLines("row", n.r1, -rows) },
+      { ic: "trash", label: t("shDeleteCols"), danger: true, fn: () => shiftLines("col", n.c1, -cols) },
+      { ic: "close", label: t("shClear"), fn: () => setCells(eachSel((r, c) => cell(r, c) && { r, c, raw: "", style: "" })) },
+    ]);
+  });
+  grid.addEventListener("keydown", (ev) => {
+    if (ev.target === edit) return;
+    const k = ev.key, mod = ev.ctrlKey || ev.metaKey;
+    const mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
+    if (mv) { ev.preventDefault(); if (mod) { // to the edge of the data
+        const s = sheet(); let { r, c } = ev.shiftKey ? { r: S.sel.r2, c: S.sel.c2 } : S.sel; const filled = (rr, cc) => s.cells.has(rr + "," + cc);
+        const step = () => { const nr = r + mv[0], nc = c + mv[1]; if (nr < 0 || nc < 0) return false; r = nr; c = nc; return true; };
+        if (filled(r, c) && filled(r + mv[0], c + mv[1])) { while (filled(r + mv[0], c + mv[1]) && step()); } else { let guard2 = 0; while (step() && !filled(r, c) && guard2++ < 5000); }
+        moveSel(r - (ev.shiftKey ? S.sel.r2 : S.sel.r), c - (ev.shiftKey ? S.sel.c2 : S.sel.c), ev.shiftKey);
+      } else moveSel(mv[0], mv[1], ev.shiftKey); return; }
+    if (k === "Enter") { ev.preventDefault(); if (ev.shiftKey) moveSel(-1, 0, false); else moveSel(1, 0, false, "enter"); return; }
+    if (k === "Tab") { ev.preventDefault(); moveSel(0, ev.shiftKey ? -1 : 1, false, "tab"); return; }
+    if (k === "PageDown" || k === "PageUp") { ev.preventDefault(); moveSel((k === "PageDown" ? 1 : -1) * Math.max(1, Math.floor(grid.clientHeight / SH_ROW_H) - 2), 0, ev.shiftKey); return; }
+    if (k === "Home") { ev.preventDefault(); S.sel = mod ? { r: 0, c: 0, r2: 0, c2: 0 } : { r: S.sel.r, c: 0, r2: S.sel.r, c2: 0 }; scrollInto(S.sel.r, 0); draw(); return; }
+    if (!W) return;
+    if (k === "F2") { ev.preventDefault(); startEdit(); return; }
+    if (k === "Delete" || k === "Backspace") { ev.preventDefault(); setCells(eachSel((r, c) => cell(r, c) && cell(r, c).raw && { r, c, raw: "" })); return; }
+    if (mod && !ev.altKey) {
+      const lk = k.toLowerCase();
+      if (lk === "z") { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
+      if (lk === "y") { ev.preventDefault(); redo(); return; }
+      if (lk === "b" || lk === "i" || lk === "u") { ev.preventDefault(); styleSel((st, base) => { st[lk] = !base[lk]; }); return; }
+      if (lk === "d") { ev.preventDefault(); fill("down"); return; }
+      if (lk === "r") { ev.preventDefault(); fill("right"); return; }
+      if (lk === "a") { ev.preventDefault(); S.sel = { r: 0, c: 0, r2: S.rows - 1, c2: S.cols - 1 }; draw(); return; }
+      return;
+    }
+    if (k.length === 1 && !ev.altKey) { ev.preventDefault(); startEdit(k); }
+  });
+  grid.addEventListener("copy", (ev) => { if (S.editing) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", copySel(false)); });
+  grid.addEventListener("cut", (ev) => { if (S.editing || !W) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", copySel(true)); });
+  grid.addEventListener("paste", (ev) => { if (S.editing || !W) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); });
+  edit.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.altKey) { ev.preventDefault(); commit(ev.shiftKey ? [-1, 0] : [1, 0, "enter"]); }
+    else if (ev.key === "Enter" && ev.altKey) { ev.preventDefault(); const a = edit.selectionStart; edit.value = edit.value.slice(0, a) + "\n" + edit.value.slice(edit.selectionEnd); edit.setSelectionRange(a + 1, a + 1); }
+    else if (ev.key === "Tab") { ev.preventDefault(); commit([0, ev.shiftKey ? -1 : 1, "tab"]); }
+    else if (ev.key === "Escape") { ev.preventDefault(); cancelEdit(); }
+  });
+  edit.addEventListener("input", () => { fbar.value = edit.value; });
+  fbar.addEventListener("focus", () => { if (!W) return; if (!S.editing) { startEdit(); fbar.focus(); } });
+  fbar.addEventListener("input", () => { edit.value = fbar.value; });
+  fbar.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); edit.value = fbar.value; commit([1, 0]); } else if (ev.key === "Escape") { ev.preventDefault(); cancelEdit(); } });
+  nameBox.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return; ev.preventDefault();
+    const [a, b] = nameBox.value.trim().split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || "");
+    if (p && q) { S.sel = { r: p.r, c: p.c, r2: q.r, c2: q.c }; scrollInto(p.r, p.c); draw(); grid.focus(); }
+  });
+  document.querySelectorAll("[data-sh]").forEach((b) => b.onmousedown = (ev) => {
+    ev.preventDefault(); if (S.editing) commit();
+    const k = b.dataset.sh;
+    if (k === "undo") undo(); else if (k === "redo") redo();
+    else if (["b", "i", "u", "s", "w", "bd"].includes(k)) styleSel((st, base) => { st[k] = !base[k]; });
+    else if (k === "al" || k === "ac" || k === "ar") styleSel((st, base) => { st.a = base.a === k[1] ? "" : k[1]; });
+    else if (k === "nofill") styleSel((st) => { delete st.bg; delete st.fg; });
+    else if (k === "dec+" || k === "dec-") styleSel((st) => {
+      const v = valueAt(sheet(), S.sel.r, S.sel.c); let nf = st.nf || "";
+      if (!nf || nf === "General") { const d = typeof v === "number" ? Math.min(10, ((String(+v.toPrecision(10)).split(".")[1]) || "").length) : 0; nf = d ? "0." + "0".repeat(d) : "0"; }
+      const m = /0(\.0*)?/.exec(nf); if (!m) return;
+      const d = Math.max(0, (m[1] ? m[1].length - 1 : 0) + (k === "dec+" ? 1 : -1));
+      st.nf = nf.replace(/0(\.0*)?/, d ? "0." + "0".repeat(d) : "0");
+    });
+    else if (k === "sum") autoSum();
+    else if (k === "sortA" || k === "sortZ") sortSel(k === "sortZ");
+    else if (k === "freeze") { const s = sheet(); const fz = s.frozen ? 0 : Math.max(1, Math.min(S.sel.r, 20)) ; submit(shEditText(S.text, new Map([["S\t" + s.id, `S\t${s.id}\t${shEsc(s.name)}${fz ? "\t" + fz : ""}`]]))); }
+    grid.focus();
+  });
+  const fg = $("#shFg"); if (fg) fg.oninput = () => { styleSel((st) => { st.fg = fg.value.slice(1).toUpperCase(); }); };
+  const bg = $("#shBg"); if (bg) bg.oninput = () => { styleSel((st) => { st.bg = bg.value.slice(1).toUpperCase(); }); };
+  const nfs = $("#shNf"); if (nfs) nfs.onchange = () => { styleSel((st) => { if (nfs.value) st.nf = nfs.value; else delete st.nf; }); grid.focus(); };
+  $("#shDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#shHist").onclick = () => openVersions(it);
+  $("#shReload").onclick = () => { leave(); openSheet(it); };
+  const leave = () => {
+    if (S.editing) commit();
+    if (S.dirty) save(true);
+    clearTimeout(S.saveTimer);
+    document.removeEventListener("mousemove", S.onMove); document.removeEventListener("mouseup", S.onUp); window.removeEventListener("resize", draw); window.removeEventListener("beforeunload", S.onUnload);
+    if (docWs) { try { docWs.close(); } catch (e) {} }
+    docHooks.onText = docHooks.onComments = docHooks.onCursor = null; curDoc = null; docState = null;
+  };
+  window.addEventListener("beforeunload", S.onUnload = () => { if (S.dirty) save(true); });
+  $("#shBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  // ---- the document connection
+  docHooks.onText = (remote) => {
+    if (!docState) return;
+    const was = S.text;
+    S.text = docState.docText;
+    if (S.text === was && remote !== undefined) return;
+    recalc();
+    if (S.editing && !remote) { /* keep editing */ }
+    drawTabs(); draw(); setStatus();
+  };
+  docHooks.onCursor = (m) => { const p = m.pos || {}; if (p.s == null) return; S.remote[m.by] = { s: p.s, r: p.r | 0, c: p.c | 0, r2: p.r2 | 0, c2: p.c2 | 0, name: m.name || "", color: m.color || "#888", ts: Date.now() }; drawRemote(); };
+  docHooks.onComments = null;
+  connectDoc(info.doc, W);
+  const ws = docWs;
+  ws.addEventListener("open", () => { setStatus(); sendCursor(); });
+  ws.addEventListener("close", () => setStatus());
+  recalc(); drawTabs(); draw(); grid.focus();
+}
+function isSheetItem(it) { return !!it && it.kind === "file" && /\.(xlsx|csv)$/i.test(it.name || ""); }
 
 function openDriveDoc(docId) { openCloudDoc(docId); }
 
@@ -7093,6 +8160,7 @@ async function uploadFiles(files) {
 function itemMenu(ev, it) {
   if (!it) return;
   const items = [];
+  if (isSheetItem(it)) items.push({ ic: "sheet", label: t("shOpenInBrowser"), fn: () => openSheet(it) });
   if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });
   if (it.kind === "file") items.push({ ic: "clock", label: t("versionHistory"), fn: () => openVersions(it) });

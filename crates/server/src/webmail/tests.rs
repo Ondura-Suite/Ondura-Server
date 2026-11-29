@@ -3,7 +3,7 @@
 
 use axum::body::Bytes;
 
-use super::{calendar_api, contacts_api, drive_api, mail_api, me, pim_api, plan_api, settings_api};
+use super::{calendar_api, contacts_api, drive_api, mail_api, me, office_api, pim_api, plan_api, settings_api};
 use crate::app::App;
 
 fn body(v: serde_json::Value) -> Bytes {
@@ -2359,4 +2359,53 @@ fn site_digest_and_language_settings() {
     let s = app.store.settings(user.id).unwrap();
     assert!(s.no_site_digest && s.language.as_deref() == Some("de"));
     assert!(settings_api::save(&app, &user, &body(serde_json::json!({ "language": "xx" }))).is_err());
+}
+
+#[test]
+fn spreadsheets_open_and_save_in_place() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let r = office_api::create(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Budget", "sheet": "Tabelle1" }))).unwrap();
+    let item = r["item"].as_i64().unwrap();
+    assert_eq!(app.store.drive_item(item).unwrap().unwrap().name, "Budget.xlsx");
+    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    let doc = o["doc"].as_i64().unwrap();
+    assert_eq!(o["format"], "xlsx");
+    assert_eq!(o["canWrite"], true);
+    assert_eq!(app.store.doc(doc).unwrap().unwrap().content, "S\t1\tTabelle1\n");
+    // Opening again joins the same document; others without access can't.
+    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap()["doc"], doc);
+    assert!(office_api::open(&app, &anna, &body(serde_json::json!({ "item": item }))).is_err());
+    // An edit, then saving it writes the file.
+    let op = serde_json::json!([13, "C\t1\tA1\t5\t\nC\t1\tA2\t=A1*2\tb\n"]);
+    let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
+    let saved = office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev, "values": { "1": { "A2": 10 } } }))).unwrap();
+    assert_eq!(saved["saved"], true);
+    let path = drive_api::file_path(&app, drive, item);
+    let book = crate::sheetfile::read_xlsx(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(book.sheets[0].cells[&(1, 0)].raw, "=A1*2");
+    // The state before the first save of a round is kept as a version.
+    assert_eq!(app.store.item_versions(item).unwrap().len(), 1);
+    // An older revision isn't written.
+    let (rev2, _) = app.store.apply_op(doc, user.id, rev, &serde_json::json!([app.store.doc(doc).unwrap().unwrap().content.encode_utf16().count(), "C\t1\tB1\tx\t\n"])).unwrap();
+    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["stale"], true);
+    // A file changed elsewhere isn't overwritten, and opening reads it again.
+    std::fs::write(&path, crate::sheetfile::write_xlsx(&crate::sheetfile::Book::empty("Neu"), &Default::default())).unwrap();
+    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev2 }))).unwrap()["conflict"], true);
+    let o2 = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    assert_ne!(o2["doc"], doc);
+    assert_eq!(app.store.doc(o2["doc"].as_i64().unwrap()).unwrap().unwrap().content, "S\t1\tNeu\n");
+    assert!(app.store.doc(doc).unwrap().is_none());
+    // CSV files are written as the browser sends them.
+    let csv = drive_api::store_new_file(&app, &user, drive, None, "Liste.csv", "text/csv", b"Name;Wert\nA;1,5\n").unwrap();
+    let o3 = office_api::open(&app, &user, &body(serde_json::json!({ "item": csv }))).unwrap();
+    let d3 = o3["doc"].as_i64().unwrap();
+    assert!(app.store.doc(d3).unwrap().unwrap().content.contains("C\t1\tB2\t1,5\t"));
+    let (r3, _) = app.store.apply_op(d3, user.id, 0, &serde_json::json!([app.store.doc(d3).unwrap().unwrap().content.encode_utf16().count(), "C\t1\tA3\tB\t\n"])).unwrap();
+    office_api::save(&app, &user, &body(serde_json::json!({ "item": csv, "doc": d3, "rev": r3, "text": "Name;Wert\r\nA;1,5\r\nB;\r\n" }))).unwrap();
+    assert_eq!(std::fs::read_to_string(drive_api::file_path(&app, drive, csv)).unwrap(), "Name;Wert\r\nA;1,5\r\nB;\r\n");
+    // Other kinds of files aren't opened.
+    let txt = drive_api::store_new_file(&app, &user, drive, None, "a.txt", "text/plain", b"x").unwrap();
+    assert!(office_api::open(&app, &user, &body(serde_json::json!({ "item": txt }))).is_err());
 }

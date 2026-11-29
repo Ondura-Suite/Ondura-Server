@@ -32,6 +32,7 @@ mod chat_api;
 pub(crate) mod site_api;
 pub(crate) mod smime_api;
 mod notebook_api;
+pub(crate) mod office_api;
 mod settings_api;
 #[cfg(test)]
 mod tests;
@@ -401,6 +402,9 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/cloud/items") => drive_api::items(app, user, query),
         (&Method::POST, "/cloud/folder") => drive_api::create_folder(app, user, body),
         (&Method::POST, "/cloud/doc") => drive_api::create_doc(app, user, body),
+        (&Method::POST, "/cloud/office/open") => office_api::open(app, user, body),
+        (&Method::POST, "/cloud/office/save") => office_api::save(app, user, body),
+        (&Method::POST, "/cloud/office/new") => office_api::create(app, user, body),
         (&Method::POST, "/cloud/rename") => drive_api::rename_item(app, user, body),
         (&Method::POST, "/cloud/move") => drive_api::move_item(app, user, body),
         (&Method::POST, "/cloud/delete") => drive_api::delete_item(app, user, body),

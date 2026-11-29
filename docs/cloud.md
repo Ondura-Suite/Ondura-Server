@@ -87,6 +87,58 @@ Drawn previews are SVG pictures with all text escaped and are served with a
 sandboxing policy. Endpoint: `GET /mail/api/cloud/thumb/<item>` (`404` when
 there is none); `GET /mail/api/me` returns `previews: { pdf, office }`.
 
+### Spreadsheets in the browser
+
+xlsx and csv files open in the web app's spreadsheet editor (click the
+file, or *Open in the browser*; *New spreadsheet* creates an empty xlsx).
+The file stays the real thing: other apps, WebDAV and Nextcloud see the same
+content.
+
+- **While open**, the file's content lives in a collaborative document
+  (`office.rs`, table `office_sessions`: file, document, the file's size and
+  CRC when last read or written, last written revision and time). Everyone
+  who opens the file joins that document; access follows the role on the
+  file (viewers read, editors write, a file checked out by someone else is
+  read-only). The document's text has one line per sheet, column width and
+  cell (`sheetfile.rs`), so edits to different cells by different people
+  merge.
+- **Writing back:** the editor that made a change writes the file about 1.5 s
+  later (and when leaving the editor). xlsx is written by the server from the
+  document, with the results of formulas the browser calculated, so readers
+  that don't calculate still show values; Excel and LibreOffice calculate
+  again on opening. csv is written as the browser sends it (first sheet,
+  values of formulas, `;` in German, `,` otherwise). The first write after
+  ten minutes keeps the previous content as a version.
+- **Changed elsewhere:** if the file no longer matches what was read or last
+  written (uploaded over, changed over WebDAV), nothing is written; the
+  editor shows a notice and reopening reads the file again into a new
+  document.
+- **What is kept from xlsx:** sheets and their names, values, formulas
+  (shared formulas expanded, `_xlfn.` prefixes dropped), bold, italic,
+  underline, strikethrough, text and fill colours (RGB), thin borders,
+  horizontal alignment, wrapping, number formats, column widths and frozen
+  top rows. Charts, pictures, merged cells, comments, conditional formats,
+  data validation, named ranges and macros are not read and are lost when an
+  edited file is written. Files over 50 MB or 200,000 cells are not opened.
+- **Formulas** are calculated in the browser: arithmetic, comparisons, `&`,
+  `%`, ranges (also whole columns, other sheets), and SUM, AVERAGE, MIN, MAX,
+  MEDIAN, LARGE, SMALL, RANK, COUNT, COUNTA, COUNTBLANK, PRODUCT, ROUND,
+  ROUNDUP, ROUNDDOWN, INT, ABS, SIGN, SQRT, POWER, MOD, CEILING, FLOOR, PI,
+  RAND, IF, IFS, IFERROR, AND, OR, NOT, CONCAT, CONCATENATE, TEXTJOIN, LEN,
+  UPPER, LOWER, PROPER, TRIM, LEFT, RIGHT, MID, FIND, SEARCH, SUBSTITUTE,
+  REPT, VALUE, TEXT, TODAY, NOW, DATE, YEAR, MONTH, DAY, WEEKDAY, HOUR,
+  MINUTE, EOMONTH, SUMIF, SUMIFS, AVERAGEIF, COUNTIF, COUNTIFS, VLOOKUP,
+  HLOOKUP, MATCH, INDEX, XLOOKUP, ISBLANK, ISNUMBER, ISTEXT, ISERROR, NA.
+  German function names and `;` are accepted when typing and stored in
+  English with `,`.
+- Sessions of deleted files are removed hourly.
+
+Endpoints: `POST /mail/api/cloud/office/open { item }` → `{ doc, format,
+canWrite, … }`; `POST /mail/api/cloud/office/save { item, doc, rev, values |
+text }` → `{ saved }` or `{ stale }` / `{ conflict }`; `POST
+/mail/api/cloud/office/new { drive, parent, name, sheet }` → `{ item }`. The
+document itself is edited over the collaboration WebSocket like any other.
+
 ## Authentication
 
 The API lives under `/mail/api/cloud` and uses the webmail account, the same way
