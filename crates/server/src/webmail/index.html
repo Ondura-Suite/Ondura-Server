@@ -604,6 +604,44 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .pdfield.pdcheck { accent-color: #2b5797; }
 .pdfield:disabled { opacity: 1; background: rgba(230,230,230,.4); }
 .pdpad { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; touch-action: none; cursor: crosshair; }
+.pswrap { background: var(--bg); }
+.pswrap .psicon { color: #fff; background: #c4501c; font-weight: 700; font-size: 12px; width: 20px; height: 20px; border-radius: 4px; display: inline-grid; place-items: center; }
+.psbody { flex: 1; min-height: 0; display: flex; }
+.psthumbs { width: 190px; flex: none; overflow-y: auto; border-right: 1px solid var(--border); padding: 10px 8px; display: flex; flex-direction: column; gap: 10px; }
+.psthumb { position: relative; display: flex; gap: 6px; align-items: flex-start; cursor: pointer; padding: 3px; border-radius: 6px; border: 2px solid transparent; font-size: 11.5px; color: var(--muted); }
+.psthumb .psslide { box-shadow: 0 1px 3px rgba(0,0,0,.25); pointer-events: none; }
+.psthumb.cur { border-color: var(--tint); }
+.psthumb.drop { border-color: var(--tint); border-style: dashed; }
+.psthumb.hid .psslide { opacity: .45; }
+.psmain { flex: 1; min-width: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
+.psstage { flex: 1 1 0; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 16px 24px; }
+.psframe { position: relative; }
+.psslide { position: relative; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.psframe .psslide { cursor: default; }
+.psel { position: absolute; box-sizing: border-box; transform-origin: center; }
+.psro { pointer-events: none; }
+.psel img { width: 100%; height: 100%; display: block; user-select: none; }
+.psgeo { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pstext { position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow: visible; }
+.psflow { outline: none; line-height: 1.15; white-space: pre-wrap; overflow-wrap: break-word; position: relative; }
+.psflow[contenteditable] { cursor: text; }
+.pspara { margin: 0; position: relative; }
+.psbu { position: absolute; left: 0; margin-left: 0; user-select: none; }
+.psprompt { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8f99; pointer-events: none; font-family: Calibri, Arial, sans-serif; text-align: center; }
+.psframe .psempty { outline: 1px dashed #9aa3b5; }
+.psobj { display: grid; place-items: center; background: repeating-linear-gradient(45deg, rgba(120,130,150,.12) 0 8px, rgba(120,130,150,.2) 8px 16px); border: 1px dashed #8a93a6; color: #555; font-size: 12px; }
+.psgrp { outline: none; }
+.pstbl { border-collapse: collapse; table-layout: fixed; width: 100%; height: 100%; }
+.pstbl td { border: 1px solid #b8bfcc; vertical-align: top; padding: 2px 4px; overflow: hidden; }
+.pshandles { position: absolute; inset: 0; pointer-events: none; }
+.psselbox { position: absolute; outline: 1.5px solid var(--tint); pointer-events: none; transform-origin: center; }
+.pshd { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; background: #fff; border: 1.5px solid var(--tint); border-radius: 2px; pointer-events: auto; box-sizing: border-box; }
+.pshd[data-h="n"], .pshd[data-h="s"] { cursor: ns-resize; } .pshd[data-h="e"], .pshd[data-h="w"] { cursor: ew-resize; }
+.pshd[data-h="nw"], .pshd[data-h="se"] { cursor: nwse-resize; } .pshd[data-h="ne"], .pshd[data-h="sw"] { cursor: nesw-resize; }
+#psEditor .psmain .psnotes { height: 90px; min-height: 40px; max-height: 40%; flex: 0 0 auto; width: 100%; box-sizing: border-box; resize: vertical; border: 0; border-top: 1px solid var(--border); padding: 8px 12px; font: inherit; font-size: 13px; background: var(--bg); color: var(--text); border-radius: 0; }
+.psshow { position: fixed; inset: 0; z-index: 1000; background: #000; display: grid; place-items: center; cursor: none; }
+.psshow .psslide { box-shadow: none; }
+.psshownum { position: fixed; right: 14px; bottom: 10px; color: rgba(255,255,255,.35); font-size: 12px; }
 .sheetwrap { background: var(--bg); }
 .sheetwrap .shicon { color: #1e7b45; font-size: 18px; }
 .shtools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
@@ -1006,6 +1044,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    psNew: "New presentation", psName: "Presentation", psPresent: "Present", psNewSlide: "New slide", psDuplicate: "Duplicate slide", psDeleteSlide: "Delete slide", psHideSlide: "Hide slide", psShowSlide: "Show slide", psLastSlide: "A presentation needs at least one slide.", psTextBox: "Text box", psShape: "Shape", psPicture: "Picture", psLineColor: "Outline colour", psNoFill: "No fill", psFront: "Bring to front", psBackz: "Send to back", psDelete: "Delete (Del)", psNotes: "Speaker notes", psNoNotes: "This slide has no notes page in the file.", psAddTitle: "Click to add title", psAddText: "Click to add text", psLayout: "Layout", psObj_object: "Object", psObj_chart: "Chart", psObj_diagram: "SmartArt", psObj_group: "Group", psObj_table: "Table", psG_rect: "Rectangle", psG_roundRect: "Rounded rectangle", psG_ellipse: "Ellipse", psG_triangle: "Triangle", psG_rtTriangle: "Right triangle", psG_diamond: "Diamond", psG_pentagon: "Pentagon", psG_hexagon: "Hexagon", psG_rightArrow: "Arrow right", psG_leftArrow: "Arrow left", psG_upArrow: "Arrow up", psG_downArrow: "Arrow down", psG_star5: "Star", psG_chevron: "Chevron", psG_homePlate: "Pentagon arrow", psG_parallelogram: "Parallelogram", psG_trapezoid: "Trapezoid", psG_plus: "Plus", psG_cloud: "Cloud", psG_heart: "Heart", psG_line: "Line",
     pdView: "Preview", pdSelect: "Select and move", pdHighlight: "Highlight text", pdUnderline: "Underline text", pdStrike: "Strike through text", pdPen: "Draw", pdText: "Text box", pdNote: "Note", pdSign: "Signature", pdColor: "Colour", pdWidth: "Line width", pdDelete: "Delete annotation (Del)", pdRotL: "Turn page left", pdRotR: "Turn page right", pdUp: "Move page up", pdDown: "Move page down", pdDelPage: "Remove page", pdZoomIn: "Zoom in", pdZoomOut: "Zoom out", pdSigned: "This PDF is signed. Annotations and form entries keep the signature intact; turning, moving or removing pages breaks it.", pdSignTitle: "Your signature", pdSignHint: "Draw your signature below. It is kept in this browser for next time.", pdSignClear: "Clear", pdSignUse: "Use", pdSignPlace: "Click where the signature goes.", pdLastPage: "A PDF needs at least one page.", pdNoteText: "Note",
     txStyle: "Paragraph style", txFont: "Font", txSize: "Font size", txSup: "Superscript", txSub: "Subscript", txHighlight: "Highlight", txClear: "Clear formatting", txJustify: "Justify", txOutdent: "Decrease indent", txIndent: "Increase indent", txPageBreak: "Page break", txLocked: "This paragraph has tracked changes or other content edited only in Word.", txKept: "Content kept as it is", txHeading: "Heading {n}", txNormal: "Normal text", txTitle: "Title", txSubtitle: "Subtitle", txDocName: "Document",
     shHideRows: "Hide rows", shShowRows: "Show hidden rows", shHideCols: "Hide columns", shShowCols: "Show hidden columns", shArrayPart: "This is part of an array formula; change the formula in its first cell (Ctrl+Shift+Enter).",
@@ -1278,6 +1317,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    psNew: "Neue Präsentation", psName: "Präsentation", psPresent: "Vorführen", psNewSlide: "Neue Folie", psDuplicate: "Folie duplizieren", psDeleteSlide: "Folie löschen", psHideSlide: "Folie ausblenden", psShowSlide: "Folie einblenden", psLastSlide: "Eine Präsentation braucht mindestens eine Folie.", psTextBox: "Textfeld", psShape: "Form", psPicture: "Bild", psLineColor: "Linienfarbe", psNoFill: "Keine Füllung", psFront: "In den Vordergrund", psBackz: "In den Hintergrund", psDelete: "Löschen (Entf)", psNotes: "Notizen für den Vortrag", psNoNotes: "Diese Folie hat in der Datei keine Notizenseite.", psAddTitle: "Titel durch Klicken hinzufügen", psAddText: "Text durch Klicken hinzufügen", psLayout: "Layout", psObj_object: "Objekt", psObj_chart: "Diagramm", psObj_diagram: "SmartArt", psObj_group: "Gruppe", psObj_table: "Tabelle", psG_rect: "Rechteck", psG_roundRect: "Abgerundetes Rechteck", psG_ellipse: "Ellipse", psG_triangle: "Dreieck", psG_rtTriangle: "Rechtwinkliges Dreieck", psG_diamond: "Raute", psG_pentagon: "Fünfeck", psG_hexagon: "Sechseck", psG_rightArrow: "Pfeil nach rechts", psG_leftArrow: "Pfeil nach links", psG_upArrow: "Pfeil nach oben", psG_downArrow: "Pfeil nach unten", psG_star5: "Stern", psG_chevron: "Chevron", psG_homePlate: "Richtungspfeil", psG_parallelogram: "Parallelogramm", psG_trapezoid: "Trapez", psG_plus: "Plus", psG_cloud: "Wolke", psG_heart: "Herz", psG_line: "Linie",
     pdView: "Vorschau", pdSelect: "Auswählen und verschieben", pdHighlight: "Text markieren", pdUnderline: "Text unterstreichen", pdStrike: "Text durchstreichen", pdPen: "Zeichnen", pdText: "Textfeld", pdNote: "Notiz", pdSign: "Unterschrift", pdColor: "Farbe", pdWidth: "Strichstärke", pdDelete: "Anmerkung löschen (Entf)", pdRotL: "Seite nach links drehen", pdRotR: "Seite nach rechts drehen", pdUp: "Seite nach oben", pdDown: "Seite nach unten", pdDelPage: "Seite entfernen", pdZoomIn: "Vergrößern", pdZoomOut: "Verkleinern", pdSigned: "Dieses PDF ist signiert. Anmerkungen und Formulareinträge lassen die Signatur intakt; Seiten drehen, verschieben oder entfernen macht sie ungültig.", pdSignTitle: "Deine Unterschrift", pdSignHint: "Zeichne unten deine Unterschrift. Sie bleibt in diesem Browser für das nächste Mal gespeichert.", pdSignClear: "Löschen", pdSignUse: "Verwenden", pdSignPlace: "Klicke auf die Stelle, an der die Unterschrift stehen soll.", pdLastPage: "Ein PDF braucht mindestens eine Seite.", pdNoteText: "Notiz",
     txStyle: "Absatzformat", txFont: "Schriftart", txSize: "Schriftgröße", txSup: "Hochgestellt", txSub: "Tiefgestellt", txHighlight: "Hervorheben", txClear: "Formatierung löschen", txJustify: "Blocksatz", txOutdent: "Einzug verkleinern", txIndent: "Einzug vergrößern", txPageBreak: "Seitenumbruch", txLocked: "Dieser Absatz hat Änderungsverfolgung oder anderen Inhalt, der nur in Word bearbeitet wird.", txKept: "Inhalt bleibt unverändert", txHeading: "Überschrift {n}", txNormal: "Standardtext", txTitle: "Titel", txSubtitle: "Untertitel", txDocName: "Dokument",
     shHideRows: "Zeilen ausblenden", shShowRows: "Ausgeblendete Zeilen einblenden", shHideCols: "Spalten ausblenden", shShowCols: "Ausgeblendete Spalten einblenden", shArrayPart: "Das gehört zu einer Matrixformel; ändere die Formel in ihrer ersten Zelle (Strg+Umschalt+Enter).",
@@ -6741,6 +6781,7 @@ async function renderFiles() {
   const tools = fs.canWrite ? `<button class="btn" id="fNewFolder">${icon("folder")}<span>${esc(t("newFolder"))}</span></button>
     <button class="btn" id="fNewDoc">${icon("doc")}<span>${esc(t("newDocument"))}</span></button>
     <button class="btn" id="fNewSheet">${icon("sheet")}<span>${esc(t("shNew"))}</span></button>
+    <button class="btn" id="fNewSlides">${icon("layout")}<span>${esc(t("psNew"))}</span></button>
     <button class="btn" id="fUpload">${icon("paperclip")}<span>${esc(t("upload"))}</span></button>
     <input type="file" id="fFile" multiple style="display:none">` : "";
   const member = fs.isLibrary && !fs.grant;
@@ -6810,6 +6851,7 @@ async function renderFiles() {
   $("#view").querySelectorAll("[data-crumb]").forEach((b) => b.onclick = () => { fs.parent = b.dataset.crumb ? +b.dataset.crumb : null; renderFiles(); });
   const nf = $("#fNewFolder"); if (nf) nf.onclick = guard(async () => { const name = prompt(t("folderName")); if (!name) return; await api("POST", "/cloud/folder", { drive: fs.driveId, parent: fs.parent, name: name.trim() }); renderFiles(); });
   const nd = $("#fNewDoc"); if (nd) nd.onclick = guard(async () => { const name = prompt(t("newDocument"), t("txDocName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("txDocName"), kind: "text" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openText(it); });
+  const npp = $("#fNewSlides"); if (npp) npp.onclick = guard(async () => { const name = prompt(t("psNew"), t("psName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("psName"), kind: "slides" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSlides(it); });
   const ns = $("#fNewSheet"); if (ns) ns.onclick = guard(async () => { const name = prompt(t("shNew"), t("shBookName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("shBookName"), sheet: lang === "de" ? "Tabelle1" : "Sheet1" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSheet(it); });
   const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => fi.click(); fi.onchange = () => uploadFiles(fi.files); }
   const mb = $("#fMembers"); if (mb) mb.onclick = () => openMembers(fs.driveId);
@@ -7040,6 +7082,7 @@ function openItem(it) {
   else if (isSheetItem(it)) openSheet(it);
   else if (isTextItem(it)) openText(it);
   else if (isPdfFile(it)) openPdf(it);
+  else if (isSlidesItem(it)) openSlides(it);
   else if (canPreview(it.contentType)) previewItem(it);
   else downloadItem(it);
 }
@@ -8909,6 +8952,579 @@ async function openText(it) {
 }
 function isTextItem(it) { return !!it && it.kind === "file" && /\.docx$/i.test(it.name || ""); }
 // ---- PDF files in the browser (see pdfedit.rs for the text form)
+// ---- presentations in the browser (see pptxfile.rs for the text form)
+function isSlidesItem(it) { return !!it && it.kind === "file" && /\.pptx$/i.test(it.name || ""); }
+function psLine(raw) {
+  const sp = raw.indexOf(" "); if (sp < 0) return null;
+  const tag = raw.slice(0, sp); let v;
+  try { v = JSON.parse(raw.slice(sp + 1)); } catch (e) { return null; }
+  if (!v || typeof v !== "object") return null;
+  const key = tag === "F" ? "F" : tag + ":" + v.id;
+  return { tag, key, v, raw };
+}
+const psGeoms = ["rect", "roundRect", "ellipse", "triangle", "rtTriangle", "diamond", "pentagon", "hexagon", "rightArrow", "leftArrow", "upArrow", "downArrow", "star5", "chevron", "homePlate", "parallelogram", "trapezoid", "plus", "cloud", "heart"];
+// SVG paths of preset shapes in a 100×100 box (others are drawn as rectangles).
+function psGeomPath(g) {
+  return ({
+    triangle: "M50 0 L100 100 L0 100 Z", rtTriangle: "M0 0 L100 100 L0 100 Z", diamond: "M50 0 L100 50 L50 100 L0 50 Z",
+    pentagon: "M50 0 L100 38 L81 100 L19 100 L0 38 Z", hexagon: "M25 0 L75 0 L100 50 L75 100 L25 100 L0 50 Z",
+    rightArrow: "M0 25 L60 25 L60 0 L100 50 L60 100 L60 75 L0 75 Z", leftArrow: "M100 25 L40 25 L40 0 L0 50 L40 100 L40 75 L100 75 Z",
+    upArrow: "M25 100 L25 40 L0 40 L50 0 L100 40 L75 40 L75 100 Z", downArrow: "M25 0 L25 60 L0 60 L50 100 L100 60 L75 60 L75 0 Z",
+    star5: "M50 0 L61 35 L98 35 L68 57 L79 91 L50 70 L21 91 L32 57 L2 35 L39 35 Z", chevron: "M0 0 L75 0 L100 50 L75 100 L0 100 L25 50 Z",
+    homePlate: "M0 0 L75 0 L100 50 L75 100 L0 100 Z", parallelogram: "M25 0 L100 0 L75 100 L0 100 Z", trapezoid: "M25 0 L75 0 L100 100 L0 100 Z",
+    plus: "M35 0 L65 0 L65 35 L100 35 L100 65 L65 65 L65 100 L35 100 L35 65 L0 65 L0 35 L35 35 Z",
+    heart: "M50 95 C10 65 0 40 15 20 C30 0 50 15 50 25 C50 15 70 0 85 20 C100 40 90 65 50 95 Z",
+    cloud: "M25 85 C5 85 0 60 18 55 C10 30 40 20 50 35 C55 15 85 15 85 40 C100 42 100 75 80 80 C75 95 40 95 25 85 Z",
+  })[g] || null;
+}
+async function openSlides(it) {
+  let info;
+  try { info = await api("POST", "/cloud/office/open", { item: it.id }); } catch (e) { toast(e.message, true); return; }
+  const back = (view === "sharepoint") ? "sharepoint" : "files";
+  view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
+  $("#composeBtn").style.display = "none";
+  const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
+  curDoc = info.doc;
+  const W = info.canWrite;
+  const P = { lines: [], text: "", undo: [], redo: [], dirty: false, saving: false, conflict: false, saveTimer: null, inited: false, cur: 0, sel: null, editing: null, act: null, scale: 1, notesTimer: null, layoutKey: "" };
+  const tb = (k, label, title) => `<button type="button" class="shb" data-ps="${k}" title="${esc(t(title))}">${label}</button>`;
+  const sizes = [8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 54, 60, 72, 96];
+  $("#view").innerHTML = `<div class="editor pswrap" id="psEditor">
+    <div class="eh"><button class="iconbtn" id="psBack" title="${esc(t(back))}">${icon("folder")}</button><span class="psicon">P</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
+      <span class="status" id="psStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
+      <button class="btn primary" id="psShow">▶ ${esc(t("psPresent"))}</button>
+      <button class="iconbtn" id="psHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="psDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+    ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
+      <select id="psNew" title="${esc(t("psNewSlide"))}"></select>${tb("dup", "⧉", "psDuplicate")}${tb("delslide", "✕", "psDeleteSlide")}<span class="shsep"></span>
+      ${tb("text", "T", "psTextBox")}<select id="psShape" title="${esc(t("psShape"))}"><option value="">${esc(t("psShape"))}</option>${psGeoms.map((g) => `<option value="${g}">${esc(t("psG_" + g))}</option>`).join("")}<option value="line">${esc(t("psG_line"))}</option></select>
+      ${tb("pic", "🖼", "psPicture")}<input type="file" id="psFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>
+      <select id="psSize" title="${esc(t("txSize"))}" style="width:60px"><option value=""></option>${sizes.map((z) => `<option value="${z}">${z}</option>`).join("")}</select>
+      ${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}
+      <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="psFg" value="#c00000"></label>
+      ${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("bul", "•", "fmt_ul")}${tb("num", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>
+      <label class="shb shcolor" title="${esc(t("shFill"))}">▧<input type="color" id="psFill" value="#4a62d2"></label><label class="shb shcolor" title="${esc(t("psLineColor"))}">▢<input type="color" id="psLine" value="#1f2a44"></label>${tb("nofill", "⌀", "psNoFill")}
+      ${tb("front", "⬆", "psFront")}${tb("backz", "⬇", "psBackz")}${tb("del", "🗑", "psDelete")}</div>` : ""}
+    <div class="shconflict hidden" id="psConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="psReload">${esc(t("shReload"))}</button></div>
+    <div class="psbody"><div class="psthumbs" id="psThumbs"></div><div class="psmain"><div class="psstage" id="psStage"></div>
+      <textarea class="psnotes" id="psNotes" placeholder="${esc(t("psNotes"))}"></textarea></div></div>
+    ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
+  const stage = $("#psStage"), thumbs = $("#psThumbs");
+  const setStatus = (k) => { const el = $("#psStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (P.dirty || P.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
+  // ---- the model
+  const size = () => { const l = P.lines.find((x) => x.tag === "F"); return l ? l.v : { w: 960, h: 540 }; };
+  const slides = () => P.lines.filter((l) => l.tag === "S").map((l) => l.v);
+  const layouts = () => P.lines.filter((l) => l.tag === "L").map((l) => l.v);
+  const layoutOf = (s) => layouts().find((l) => l.id === s.l) || layouts()[0] || { bg: {}, items: [], master: [], ph: [] };
+  const elemsOf = (sid) => P.lines.filter((l) => l.tag === "E" && l.v.s === sid).map((l) => l.v);
+  const elem = (id) => { const l = P.lines.find((x) => x.key === "E:" + id); return l ? l.v : null; };
+  const curSlide = () => slides()[P.cur];
+  const raw = (tag, v) => tag + " " + JSON.stringify(v);
+  const newId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function apply(ops) {
+    const inv = [];
+    for (const op of ops) {
+      if (op.key === "S*") {
+        inv.push({ key: "S*", raw: P.lines.filter((l) => l.tag === "S").map((l) => l.raw) });
+        const at = P.lines.findIndex((l) => l.tag === "S");
+        const rest = P.lines.filter((l) => l.tag !== "S");
+        const pos = at < 0 ? rest.filter((l) => l.tag === "F" || l.tag === "L").length : at;
+        rest.splice(pos, 0, ...op.raw.map(psLine).filter(Boolean));
+        P.lines = rest;
+        continue;
+      }
+      if (op.key.startsWith("E@")) {
+        const sid = op.key.slice(2);
+        inv.push({ key: op.key, raw: P.lines.filter((l) => l.tag === "E" && l.v.s === sid).map((l) => l.raw) });
+        P.lines = P.lines.filter((l) => !(l.tag === "E" && l.v.s === sid)).concat(op.raw.map(psLine).filter(Boolean));
+        continue;
+      }
+      const i = P.lines.findIndex((l) => l.key === op.key);
+      inv.push({ key: op.key, raw: i >= 0 ? P.lines[i].raw : null });
+      const l = op.raw == null ? null : psLine(op.raw);
+      if (!l) { if (i >= 0) P.lines.splice(i, 1); }
+      else if (i >= 0) P.lines[i] = l;
+      else P.lines.push(l);
+    }
+    return inv.reverse();
+  }
+  function commit(ops) { if (!W || !ops.length) return; P.undo.push(apply(ops)); if (P.undo.length > 200) P.undo.shift(); P.redo = []; sync(); }
+  function sync() { P.text = P.lines.map((l) => l.raw).join("\n") + "\n"; if (docState) docState.submit(P.text); P.dirty = true; setStatus(); scheduleSave(); draw(); }
+  function undo(redo) { const from = redo ? P.redo : P.undo, to = redo ? P.undo : P.redo; const ops = from.pop(); if (!ops) return; to.push(apply(ops)); if (P.sel && !elem(P.sel)) P.sel = null; sync(); }
+  const setElem = (e) => commit([{ key: "E:" + e.id, raw: raw("E", e) }]);
+  // ---- drawing
+  const lvlOf = (e, p, k, dflt) => { const d = e.def || {}; const a = d[k] || []; return a[Math.min(p.lvl || 0, a.length - 1)] ?? dflt; };
+  function runCss(e, p, r, s) {
+    const d = e.def || {};
+    const css = [`font-size:${(r.sz || lvlOf(e, p, "sz", 18)) * s}px`, `font-family:'${String(r.f || d.f || "Calibri").replace(/'/g, "")}',Calibri,Arial,sans-serif`, `color:${r.c || d.c || "#000"}`];
+    if (r.b ?? d.b) css.push("font-weight:700"); if (r.i) css.push("font-style:italic");
+    const deco = [r.u ? "underline" : "", r.s ? "line-through" : ""].filter(Boolean).join(" "); if (deco) css.push(`text-decoration:${deco}`);
+    return css.join(";");
+  }
+  function parasHtml(e, s, edit) {
+    const ps = e.paras || [];
+    const counters = [];
+    return ps.map((p) => {
+      const a = p.a || lvlOf(e, p, "a", "l"), bu = p.bu ?? lvlOf(e, p, "bu", "");
+      const first = p.runs.find((r) => r.t && r.t !== "\n") || p.runs[0] || {};
+      const lv = p.lvl || 0; counters.length = lv + 1; counters[lv] = bu === "1." ? (counters[lv] || 0) + 1 : 0;
+      const mark = bu ? `<span class="psbu" contenteditable="false" style="left:${lv * 28 * s}px;${runCss(e, p, first, s)}">${esc(bu === "1." ? counters[lv] + "." : bu)}</span>` : "";
+      const runs = p.runs.map((r) => {
+        const props = { ...r }; delete props.t;
+        if (r.t === "\n") return `<br data-p='${esc(JSON.stringify(props))}'>`;
+        return `<span data-p='${esc(JSON.stringify(props))}' style="${runCss(e, p, r, s)}">${esc(r.t)}</span>`;
+      }).join("");
+      const pp = { ...p }; delete pp.runs;
+      const empty = !p.runs.some((r) => r.t);
+      return `<div class="pspara" data-pp='${esc(JSON.stringify(pp))}' style="text-align:${{ c: "center", r: "right", j: "justify" }[a] || "left"};padding-left:${(bu ? 18 : 0) * s * 1.33 + lv * 28 * s}px;font-size:${(first.sz || lvlOf(e, p, "sz", 18)) * s}px">${mark}${runs}${empty ? (edit ? "<br>" : "&#8203;") : ""}</div>`;
+    }).join("");
+  }
+  const phPrompt = (e) => t(/title|ctrTitle/i.test(e.ph || "") ? "psAddTitle" : "psAddText");
+  function elemHtml(e, s, opts) {
+    const st = `left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;` + ((e.rot || e.fh || e.fv) ? `transform:rotate(${e.rot || 0}deg) scale(${e.fh ? -1 : 1},${e.fv ? -1 : 1});` : "");
+    const ro = opts.ro ? " psro" : "";
+    const id = opts.ro ? "" : ` data-id="${esc(e.id)}"`;
+    if (e.k === "pic") return `<div class="psel${ro}"${id} style="${st}"><img src="/mail/api/cloud/office/media?item=${info.item}&path=${encodeURIComponent(e.src || "")}" alt="" draggable="false"></div>`;
+    if (e.k === "line") { const c = e.line && e.line !== "none" ? e.line : e.sl || "#000"; const w = Math.max(1, (e.lw || 0.75) * s); return `<div class="psel${ro}"${id} style="${st}"><svg viewBox="0 0 ${Math.max(e.w * s, 1)} ${Math.max(e.h * s, 1)}" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><line x1="0" y1="0" x2="${e.w * s}" y2="${e.h * s}" stroke="${esc(c)}" stroke-width="${w}"/></svg></div>`; }
+    if (e.k === "obj") {
+      if (e.tbl) {
+        const tb = e.tbl;
+        const rows = tb.cells.map((row, ri) => `<tr style="height:${(tb.rows[ri] || 20) * s}px">${row.map((c) => `<td style="background:${c.fill && c.fill !== "none" ? esc(c.fill) : "transparent"}">${parasHtml({ ...e, paras: c.paras }, s, false)}</td>`).join("")}</tr>`).join("");
+        return `<div class="psel${ro}"${id} style="${st}"><table class="pstbl"><colgroup>${tb.cols.map((w) => `<col style="width:${w * s}px">`).join("")}</colgroup>${rows}</table></div>`;
+      }
+      if (e.kids && e.kids.length) return `<div class="psel psgrp${ro}"${id} style="${st}"></div>`;
+      return `<div class="psel psobj${ro}"${id} style="${st}"><span>${esc(t("psObj_" + (e.what || "object")))}</span></div>`;
+    }
+    const fill = e.fill && e.fill !== "none" ? e.fill : (e.fill === "none" ? "transparent" : (e.sf || "transparent"));
+    const line = e.line && e.line !== "none" ? e.line : (e.line === "none" ? "" : (e.sl || ""));
+    const lw = line ? Math.max(1, (e.lw || 0.75) * s) : 0;
+    const path = psGeomPath(e.geom);
+    let shape = "";
+    if (path) shape = `<svg class="psgeo" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${path}" fill="${esc(fill)}" stroke="${esc(line || "none")}" stroke-width="${lw}" vector-effect="non-scaling-stroke"/></svg>`;
+    const box = path ? "" : `background:${esc(fill)};${line ? `border:${lw}px solid ${esc(line)};` : ""}${e.geom === "ellipse" ? "border-radius:50%;" : e.geom === "roundRect" ? `border-radius:${Math.min(e.w, e.h) * s * 0.16}px;` : ""}`;
+    const d = e.def || {}, ins = d.ins || [7.2, 3.6, 7.2, 3.6];
+    const has = (e.paras || []).some((p) => p.runs.some((r) => r.t));
+    const prompt = !has && e.ph && opts.prompts && P.editing !== e.id ? `<div class="psprompt" style="font-size:${lvlOf(e, { lvl: 0 }, "sz", 18) * s}px">${esc(phPrompt(e))}</div>` : "";
+    const just = { t: "flex-start", ctr: "center", b: "flex-end" }[d.anchor || "t"] || "flex-start";
+    const text = e.paras ? `<div class="pstext" style="padding:${ins[1] * s}px ${ins[2] * s}px ${ins[3] * s}px ${ins[0] * s}px;justify-content:${just}"><div class="psflow"${P.editing === e.id ? ' contenteditable="true" spellcheck="true"' : ""}>${parasHtml(e, s, P.editing === e.id)}</div>${prompt}</div>` : "";
+    return `<div class="psel${ro}${e.ph && !has && opts.prompts ? " psempty" : ""}"${id} style="${st}${box}">${shape}${text}</div>`;
+  }
+  function slideHtml(sl, s, opts) {
+    const lay = layoutOf(sl);
+    const bg = sl.bg || lay.bg || {};
+    const bgCss = bg.img ? `background:#fff url('/mail/api/cloud/office/media?item=${info.item}&path=${encodeURIComponent(bg.img)}') center/cover` : `background:${esc(bg.c || "#fff")}`;
+    const sz = size();
+    const kids = (list) => list.flatMap((e) => e.kids && e.kids.length ? e.kids : []);
+    const base = [...(sl.nm ? [] : lay.master || []), ...(lay.items || [])];
+    const els = elemsOf(sl.id);
+    const html = [...base.map((e) => elemHtml(e, s, { ro: true })), ...kids(base).map((e) => elemHtml(e, s, { ro: true })),
+      ...els.flatMap((e) => [elemHtml(e, s, opts), ...(e.kids || []).map((k) => elemHtml(k, s, { ro: true }))])].join("");
+    return `<div class="psslide" style="width:${sz.w * s}px;height:${sz.h * s}px;${bgCss}">${html}</div>`;
+  }
+  function fit() { const sz = size(); const w = Math.max(200, stage.clientWidth - 48), h = Math.max(150, stage.clientHeight - 32); return Math.min(w / sz.w, h / sz.h); }
+  function draw() {
+    const ss = slides();
+    P.cur = Math.max(0, Math.min(P.cur, ss.length - 1));
+    if (P.sel && !elem(P.sel)) P.sel = null;
+    drawStage(); drawThumbs(); drawNotes(); fillLayouts();
+    const del = document.querySelector('#psEditor [data-ps="del"]'); if (del) del.disabled = !P.sel;
+  }
+  function drawStage() {
+    if (P.editing) return;
+    const sl = curSlide(); if (!sl) { stage.innerHTML = ""; return; }
+    P.scale = fit();
+    stage.innerHTML = `<div class="psframe">${slideHtml(sl, P.scale, { prompts: true })}<div class="pshandles" id="psHandles"></div></div>`;
+    drawHandles();
+  }
+  function drawHandles() {
+    const h = $("#psHandles"); if (!h) return;
+    const e = P.sel && elem(P.sel);
+    if (!e || P.editing) { h.innerHTML = ""; return; }
+    const s = P.scale;
+    const pts = W ? [["nw", 0, 0], ["n", .5, 0], ["ne", 1, 0], ["e", 1, .5], ["se", 1, 1], ["s", .5, 1], ["sw", 0, 1], ["w", 0, .5]] : [];
+    h.innerHTML = `<div class="psselbox" style="left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;${e.rot ? `transform:rotate(${e.rot}deg)` : ""}">${pts.map(([k, fx, fy]) => `<span class="pshd" data-h="${k}" style="left:${fx * 100}%;top:${fy * 100}%"></span>`).join("")}</div>`;
+  }
+  function drawThumbs() {
+    const ss = slides(), sz = size(), s = 150 / sz.w;
+    const key = JSON.stringify([P.lines.filter((l) => l.tag !== "F").map((l) => l.raw), P.cur]);
+    if (key === P.layoutKey) return;
+    P.layoutKey = key;
+    thumbs.innerHTML = ss.map((sl, i) => `<div class="psthumb${i === P.cur ? " cur" : ""}${sl.hide ? " hid" : ""}" data-i="${i}" ${W ? 'draggable="true"' : ""}><span>${i + 1}</span>${slideHtml(sl, s, { ro: true })}</div>`).join("");
+  }
+  function drawNotes() {
+    const n = $("#psNotes"), sl = curSlide();
+    if (!n || !sl || document.activeElement === n) return;
+    n.value = sl.notes || "";
+    n.readOnly = !W || !sl.nz;
+    n.placeholder = t(sl.nz ? "psNotes" : "psNoNotes");
+  }
+  function fillLayouts() {
+    const sel = $("#psNew"); if (!sel || sel.options.length) return;
+    sel.innerHTML = `<option value="">＋ ${esc(t("psNewSlide"))}</option>` + layouts().map((l, i) => `<option value="${i}">${esc(l.name || t("psLayout") + " " + (i + 1))}</option>`).join("");
+  }
+  // ---- slide operations
+  function setSlides(list) { commit([{ key: "S*", raw: list.map((s) => raw("S", s)) }]); }
+  function newSlide(li) {
+    const lay = layouts()[li]; if (!lay) return;
+    const sid = newId("s"), ss = slides();
+    const els = (lay.ph || []).filter((p) => !["dt", "ftr", "sldNum", "hdr"].includes(p.type)).map((p) => ({ id: newId("e"), s: sid, k: "sp", x: p.x, y: p.y, w: p.w, h: p.h, ph: p.type, ...(p.idx ? { phi: p.idx } : {}), paras: [{ runs: [] }], def: p.def }));
+    ss.splice(P.cur + 1, 0, { id: sid, l: lay.id });
+    commit([{ key: "S*", raw: ss.map((s) => raw("S", s)) }, ...els.map((e) => ({ key: "E:" + e.id, raw: raw("E", e) }))]);
+    P.cur += 1; P.sel = null; draw();
+  }
+  function duplicate() {
+    const sl = curSlide(); if (!sl) return;
+    const sid = newId("s"), ss = slides();
+    const copy = { ...sl, id: sid, from: sl.o || sl.from }; delete copy.o; delete copy.nz; delete copy.notes;
+    if (!copy.from) delete copy.from;
+    ss.splice(P.cur + 1, 0, copy);
+    const els = elemsOf(sl.id).map((e) => ({ ...JSON.parse(JSON.stringify(e)), id: newId("e"), s: sid }));
+    commit([{ key: "S*", raw: ss.map((s) => raw("S", s)) }, ...els.map((e) => ({ key: "E:" + e.id, raw: raw("E", e) }))]);
+    P.cur += 1; draw();
+  }
+  function deleteSlide() {
+    const ss = slides(); if (ss.length < 2) { toast(t("psLastSlide"), true); return; }
+    const sl = ss[P.cur];
+    ss.splice(P.cur, 1);
+    commit([{ key: "S*", raw: ss.map((s) => raw("S", s)) }, { key: "E@" + sl.id, raw: [] }]);
+  }
+  // ---- elements
+  function addElem(e) { const sl = curSlide(); if (!sl) return; e.id = newId("e"); e.s = sl.id; setElem(e); P.sel = e.id; draw(); return e; }
+  function centerBox(w, h) { const sz = size(); return { x: Math.round((sz.w - w) / 2), y: Math.round((sz.h - h) / 2), w, h }; }
+  function addText() { const e = addElem({ k: "sp", geom: "rect", fill: "none", ...centerBox(320, 50), paras: [{ runs: [] }], def: { sz: [18, 18, 18, 18, 18], a: ["l", "l", "l", "l", "l"], bu: ["", "", "", "", ""], c: "#000000", f: "Calibri", anchor: "t", ins: [7.2, 3.6, 7.2, 3.6] } }); if (e) startEdit(e.id); }
+  function addShape(g) {
+    if (g === "line") { addElem({ k: "line", ...centerBox(200, 0), line: "#1f2a44", lw: 2 }); return; }
+    addElem({ k: "sp", geom: g, fill: "#4a62d2", line: "none", ...centerBox(180, 120), paras: [{ runs: [] }], def: { sz: [18, 18, 18, 18, 18], a: ["c", "c", "c", "c", "c"], bu: ["", "", "", "", ""], c: "#ffffff", f: "Calibri", anchor: "ctr", ins: [7.2, 3.6, 7.2, 3.6] } });
+  }
+  async function addPicture(file) {
+    if (!file) return;
+    try {
+      const res = await fetch(`/mail/api/cloud/office/upload?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: file });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || res.statusText);
+      const url = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(""); fr.readAsDataURL(file); });
+      const img = new Image(); img.src = url; await img.decode().catch(() => {});
+      const sz = size(), ratio = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : 0.75;
+      let w = Math.min(sz.w * 0.5, (img.naturalWidth || 400) * 0.75), h = w * ratio;
+      if (h > sz.h * 0.7) { h = sz.h * 0.7; w = h / ratio; }
+      addElem({ k: "pic", src: r.src, ...centerBox(Math.round(w), Math.round(h)) });
+    } catch (e) { toast(e.message, true); }
+  }
+  function zorder(front) {
+    const e = P.sel && elem(P.sel); if (!e) return;
+    const list = elemsOf(e.s).filter((x) => x.id !== e.id);
+    if (front) list.push(e); else list.unshift(e);
+    commit([{ key: "E@" + e.s, raw: list.map((x) => raw("E", x)) }]);
+  }
+  // ---- text editing (the model decides; the browser only types)
+  function flowOf(id) { return stage.querySelector(`.psel[data-id="${CSS.escape(id)}"] .psflow`); }
+  function parseFlow(flow) {
+    const paras = [];
+    const blocks = [...flow.children].filter((c) => c.classList.contains("pspara") || c.tagName === "DIV" || c.tagName === "P");
+    if (!blocks.length) blocks.push(flow);
+    for (const b of blocks) {
+      let pp = {}; try { pp = JSON.parse(b.dataset.pp || "{}"); } catch (e) {}
+      const p = { ...pp, runs: [] };
+      let last = {};
+      const walk = (n, props) => {
+        if (n.nodeType === 3) { const t2 = n.data.replace(/​/g, ""); if (t2) { const r = { ...props, t: t2 }; const prev = p.runs[p.runs.length - 1]; if (prev && prev.t !== "\n" && JSON.stringify({ ...prev, t: "" }) === JSON.stringify({ ...r, t: "" })) prev.t += t2; else p.runs.push(r); } return; }
+        if (n.nodeType !== 1 || n.classList.contains("psbu")) return;
+        let pr = props;
+        if (n.dataset && n.dataset.p) { try { pr = JSON.parse(n.dataset.p); last = pr; } catch (e) {} }
+        if (n.tagName === "BR") { if (n !== b.lastChild || b.childNodes.length === 1 && false) p.runs.push({ ...pr, t: "\n" }); return; }
+        for (const c of n.childNodes) walk(c, pr);
+      };
+      for (const c of b.childNodes) walk(c, last);
+      // A trailing line break is how browsers keep an empty line open.
+      while (p.runs.length && p.runs[p.runs.length - 1].t === "\n" && !p.runs.slice(0, -1).some((r) => r.t === "\n") && p.runs.length === 1) p.runs.pop();
+      if (p.runs.length && p.runs[p.runs.length - 1].t === "\n") p.runs.pop();
+      paras.push(p);
+    }
+    return paras;
+  }
+  function startEdit(id) {
+    if (!W) return;
+    const e = elem(id); if (!e || e.k !== "sp") return;
+    if (!e.paras) { e.paras = [{ runs: [] }]; }
+    P.editing = null; P.sel = id; drawStage();
+    P.editing = id;
+    P.editOrig = JSON.stringify(e.paras);
+    const el = stage.querySelector(`.psel[data-id="${CSS.escape(id)}"]`); if (!el) return;
+    el.outerHTML = elemHtml(e, P.scale, { prompts: true });
+    drawHandles();
+    const flow = flowOf(id); if (!flow) return;
+    flow.focus();
+    const r = document.createRange(); r.selectNodeContents(flow); r.collapse(false);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    flow.addEventListener("blur", () => setTimeout(() => { if (P.editing === id && !(document.activeElement && document.activeElement.closest && document.activeElement.closest(".shtools"))) endEdit(); }, 0));
+    flow.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); endEdit(); } ev.stopPropagation(); });
+  }
+  function endEdit() {
+    const id = P.editing; if (!id) return;
+    const flow = flowOf(id); const e = elem(id);
+    P.editing = null;
+    if (flow && e) {
+      const paras = parseFlow(flow);
+      if (JSON.stringify(paras) !== P.editOrig) { setElem({ ...e, paras }); return; }
+      // Put back what formatting changed in place but nothing came of.
+      const i = P.lines.findIndex((l) => l.key === "E:" + id); if (i >= 0) P.lines[i] = psLine(P.lines[i].raw) || P.lines[i];
+    }
+    draw();
+  }
+  // Selection inside the text being edited, as (paragraph, character) positions.
+  function selOffsets(flow) {
+    const s = getSelection(); if (!s.rangeCount || !flow.contains(s.anchorNode)) return null;
+    const blocks = [...flow.querySelectorAll(".pspara")];
+    const pos = (node, off) => {
+      const b = (node.nodeType === 1 ? node : node.parentElement).closest(".pspara"); const pi = Math.max(0, blocks.indexOf(b));
+      let n = 0; const w = document.createTreeWalker(b || flow, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      while (w.nextNode()) { const c = w.currentNode; if (c.nodeType === 1 && c.closest(".psbu")) continue; if (c === node) return [pi, n + (node.nodeType === 3 ? off : 0)]; if (c.nodeType === 3 && !c.parentElement.closest(".psbu")) n += c.data.replace(/​/g, "").length; else if (c.tagName === "BR") n += 1; }
+      return [pi, n];
+    };
+    let a = pos(s.anchorNode, s.anchorOffset), b = pos(s.focusNode, s.focusOffset);
+    if (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])) [a, b] = [b, a];
+    return { a, b, collapsed: s.isCollapsed };
+  }
+  function restoreSel(flow, o) {
+    const blocks = [...flow.querySelectorAll(".pspara")];
+    const at = ([pi, off]) => {
+      const b = blocks[Math.min(pi, blocks.length - 1)]; if (!b) return [flow, 0];
+      const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n = 0;
+      while (w.nextNode()) { const c = w.currentNode; if (c.parentElement.closest(".psbu")) continue; const l = c.data.length; if (n + l >= off) return [c, off - n]; n += l; }
+      return [b, b.childNodes.length];
+    };
+    try { const [an, ao] = at(o.a), [bn, bo] = at(o.b); const r = document.createRange(); r.setStart(an, ao); r.setEnd(bn, bo); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {}
+  }
+  // Split runs at a character position of a paragraph; answers the index of the run starting there.
+  function splitAt(p, off) {
+    let n = 0;
+    for (let i = 0; i < p.runs.length; i++) {
+      const r = p.runs[i], l = r.t.length;
+      if (off === n) return i;
+      if (off < n + l) { p.runs.splice(i, 1, { ...r, t: r.t.slice(0, off - n) }, { ...r, t: r.t.slice(off - n) }); return i + 1; }
+      n += l;
+    }
+    return p.runs.length;
+  }
+  // Apply a run setting (or a paragraph change) to the selection, or to the whole element.
+  function format(runFn, paraFn) {
+    const id = P.editing || P.sel; const e = id && elem(id); if (!e || !W) return;
+    if (P.editing) {
+      const flow = flowOf(id); if (!flow) return;
+      const o = selOffsets(flow);
+      const paras = parseFlow(flow);
+      const [ap, ao] = o ? o.a : [0, 0], [bp, bo] = o && !o.collapsed ? o.b : [paras.length - 1, Infinity];
+      for (let pi = ap; pi <= bp && pi < paras.length; pi++) {
+        const p = paras[pi];
+        if (paraFn) paraFn(p);
+        if (runFn) {
+          const whole = !o || o.collapsed;
+          const len = p.runs.reduce((n, r) => n + r.t.length, 0);
+          const s0 = whole ? 0 : (pi === ap ? ao : 0), s1 = whole ? len : (pi === bp ? Math.min(bo, len) : len);
+          if (s1 <= s0 && !whole) continue;
+          const i0 = splitAt(p, s0), i1 = splitAt(p, s1);
+          for (let i = i0; i < i1; i++) runFn(p.runs[i]);
+          if (!p.runs.length) { /* nothing to style */ }
+        }
+      }
+      e.paras = paras;
+      const lineIdx = P.lines.findIndex((l) => l.key === "E:" + id);
+      if (lineIdx >= 0) P.lines[lineIdx] = { ...P.lines[lineIdx], v: e };
+      flow.innerHTML = parasHtml(e, P.scale, true);
+      flow.focus();
+      if (o) restoreSel(flow, o);
+      return;
+    }
+    if (!e.paras) return;
+    const paras = JSON.parse(JSON.stringify(e.paras));
+    for (const p of paras) { if (paraFn) paraFn(p); if (runFn) p.runs.forEach(runFn); }
+    setElem({ ...e, paras });
+  }
+  const toggle = (k) => {
+    const id = P.editing || P.sel; const e = id && elem(id); if (!e) return;
+    const first = (e.paras || []).flatMap((p) => p.runs)[0] || {};
+    const on = !(first[k] ?? (k === "b" ? (e.def || {}).b : false));
+    format((r) => { r[k] = on; });
+  };
+  // ---- pointer work on the stage
+  stage.addEventListener("pointerdown", (ev) => {
+    if (P.editing) { if (!ev.target.closest(".psflow")) endEdit(); else return; }
+    const el = ev.target.closest(".psel[data-id]"), hd = ev.target.closest(".pshd");
+    const frame = stage.querySelector(".psslide"); if (!frame) return;
+    const r = frame.getBoundingClientRect();
+    const at = (e2) => ({ x: (e2.clientX - r.left) / P.scale, y: (e2.clientY - r.top) / P.scale });
+    if (hd && P.sel) {
+      const e = elem(P.sel); if (!e || !W) return;
+      ev.preventDefault(); stage.setPointerCapture(ev.pointerId);
+      P.act = { kind: "resize", h: hd.dataset.h, from: at(ev), e, at }; return;
+    }
+    P.sel = el ? el.dataset.id : null;
+    drawHandles();
+    const del = document.querySelector('#psEditor [data-ps="del"]'); if (del) del.disabled = !P.sel;
+    if (el && W) { ev.preventDefault(); P.act = { kind: "move", from: at(ev), e: elem(P.sel), at, moved: false, pid: ev.pointerId }; }
+  });
+  stage.addEventListener("pointermove", (ev) => {
+    const A = P.act; if (!A) return;
+    const p = A.at(ev), dx = p.x - A.from.x, dy = p.y - A.from.y;
+    let n = { ...A.e };
+    if (A.kind === "move") {
+      if (!A.moved && Math.hypot(dx, dy) * P.scale < 3) return;
+      if (!A.moved) { try { stage.setPointerCapture(A.pid); } catch (e) {} }
+      A.moved = true; n.x = Math.round((A.e.x + dx) * 4) / 4; n.y = Math.round((A.e.y + dy) * 4) / 4;
+    } else {
+      const h = A.h;
+      if (h.includes("e")) n.w = Math.max(4, A.e.w + dx);
+      if (h.includes("s")) n.h = Math.max(A.e.k === "line" ? 0 : 4, A.e.h + dy);
+      if (h.includes("w")) { n.w = Math.max(4, A.e.w - dx); n.x = A.e.x + A.e.w - n.w; }
+      if (h.includes("n")) { n.h = Math.max(4, A.e.h - dy); n.y = A.e.y + A.e.h - n.h; }
+      if (ev.shiftKey && A.e.w && A.e.h && h.length === 2) { const ratio = A.e.h / A.e.w; n.h = n.w * ratio; if (h.includes("n")) n.y = A.e.y + A.e.h - n.h; }
+      for (const k of ["x", "y", "w", "h"]) n[k] = Math.round(n[k] * 4) / 4;
+      A.moved = true;
+    }
+    A.now = n;
+    const el = stage.querySelector(`.psel[data-id="${CSS.escape(n.id)}"]`);
+    if (el) { el.style.left = n.x * P.scale + "px"; el.style.top = n.y * P.scale + "px"; el.style.width = n.w * P.scale + "px"; el.style.height = n.h * P.scale + "px"; }
+    const box = stage.querySelector(".psselbox");
+    if (box) { box.style.left = n.x * P.scale + "px"; box.style.top = n.y * P.scale + "px"; box.style.width = n.w * P.scale + "px"; box.style.height = n.h * P.scale + "px"; }
+  });
+  const finish = () => { const A = P.act; P.act = null; if (A && A.moved && A.now) setElem(A.now); };
+  stage.addEventListener("pointerup", finish);
+  stage.addEventListener("pointercancel", finish);
+  stage.addEventListener("dblclick", (ev) => { const at = document.elementFromPoint(ev.clientX, ev.clientY); const el = at && at.closest(".psel[data-id]"); if (el) startEdit(el.dataset.id); });
+  // ---- toolbar
+  document.querySelectorAll("#psEditor [data-ps]").forEach((b) => {
+    b.onmousedown = (ev) => ev.preventDefault();
+    b.onclick = () => {
+      const k = b.dataset.ps;
+      if (k === "undo") { if (P.editing) endEdit(); undo(false); }
+      else if (k === "redo") { if (P.editing) endEdit(); undo(true); }
+      else if (k === "dup") duplicate(); else if (k === "delslide") deleteSlide();
+      else if (k === "text") addText(); else if (k === "pic") $("#psFile").click();
+      else if (k === "b" || k === "i" || k === "u" || k === "s") toggle(k);
+      else if (k === "al" || k === "ac" || k === "ar") format(null, (p) => { p.a = k[1] === "l" ? "l" : k[1] === "c" ? "c" : "r"; });
+      else if (k === "bul" || k === "num") { const want = k === "bul" ? "•" : "1."; const e = elem(P.editing || P.sel); const cur = e && e.paras && e.paras[0] ? (e.paras[0].bu ?? lvlOf(e, e.paras[0], "bu", "")) : ""; format(null, (p) => { p.bu = cur === want ? "" : want; }); }
+      else if (k === "in" || k === "out") format(null, (p) => { p.lvl = Math.max(0, Math.min(4, (p.lvl || 0) + (k === "in" ? 1 : -1))); if (!p.lvl) delete p.lvl; });
+      else if (k === "nofill") { const e = P.sel && elem(P.sel); if (e && e.k === "sp") setElem({ ...e, fill: "none" }); }
+      else if (k === "front" || k === "backz") zorder(k === "front");
+      else if (k === "del") deleteSel();
+    };
+  });
+  function deleteSel() { const e = P.sel && elem(P.sel); if (!e || !W) return; P.sel = null; commit([{ key: "E:" + e.id, raw: null }]); }
+  const sizeEl = $("#psSize"); if (sizeEl) { sizeEl.onmousedown = () => {}; sizeEl.onchange = () => { const v = +sizeEl.value; if (v) format((r) => { r.sz = v; }); sizeEl.value = ""; }; }
+  const fgEl = $("#psFg"); if (fgEl) fgEl.oninput = () => format((r) => { r.c = fgEl.value; });
+  const fillEl = $("#psFill"); if (fillEl) fillEl.onchange = () => { const e = P.sel && elem(P.sel); if (e && e.k === "sp") setElem({ ...e, fill: fillEl.value }); };
+  const lineEl = $("#psLine"); if (lineEl) lineEl.onchange = () => { const e = P.sel && elem(P.sel); if (e && (e.k === "sp" || e.k === "line")) setElem({ ...e, line: lineEl.value, lw: e.lw || 1.5 }); };
+  const newEl = $("#psNew"); if (newEl) newEl.onchange = () => { if (newEl.value !== "") newSlide(+newEl.value); newEl.value = ""; };
+  const shapeEl = $("#psShape"); if (shapeEl) shapeEl.onchange = () => { if (shapeEl.value) addShape(shapeEl.value); shapeEl.value = ""; };
+  const fileEl = $("#psFile"); if (fileEl) fileEl.onchange = () => { addPicture(fileEl.files[0]); fileEl.value = ""; };
+  // ---- slide list
+  thumbs.addEventListener("click", (ev) => { const el = ev.target.closest(".psthumb"); if (!el) return; if (P.editing) endEdit(); P.cur = +el.dataset.i; P.sel = null; draw(); });
+  let dragFrom = null;
+  thumbs.addEventListener("dragstart", (ev) => { const el = ev.target.closest(".psthumb"); if (!el) return; dragFrom = +el.dataset.i; ev.dataTransfer.effectAllowed = "move"; });
+  thumbs.addEventListener("dragover", (ev) => { if (dragFrom == null) return; ev.preventDefault(); const el = ev.target.closest(".psthumb"); thumbs.querySelectorAll(".psthumb").forEach((x) => x.classList.toggle("drop", x === el)); });
+  thumbs.addEventListener("drop", (ev) => {
+    ev.preventDefault(); const el = ev.target.closest(".psthumb"); thumbs.querySelectorAll(".drop").forEach((x) => x.classList.remove("drop"));
+    if (!el || dragFrom == null) return; const to = +el.dataset.i, ss = slides();
+    if (to !== dragFrom) { const [m] = ss.splice(dragFrom, 1); ss.splice(to, 0, m); P.cur = to; setSlides(ss); }
+    dragFrom = null;
+  });
+  thumbs.addEventListener("dragend", () => { dragFrom = null; });
+  thumbs.addEventListener("contextmenu", (ev) => {
+    const el = ev.target.closest(".psthumb"); if (!el || !W) return; ev.preventDefault();
+    P.cur = +el.dataset.i; draw(); const sl = curSlide();
+    openMenu(ev, [
+      { ic: "doc", label: t("psDuplicate"), fn: duplicate },
+      { ic: "eye", label: t(sl.hide ? "psShowSlide" : "psHideSlide"), fn: () => { const ss = slides(); ss[P.cur] = { ...sl, hide: !sl.hide }; if (!ss[P.cur].hide) delete ss[P.cur].hide; setSlides(ss); } },
+      { ic: "trash", label: t("psDeleteSlide"), fn: deleteSlide },
+    ]);
+  });
+  // ---- notes
+  const notes = $("#psNotes");
+  notes.addEventListener("input", () => {
+    clearTimeout(P.notesTimer);
+    P.notesTimer = setTimeout(() => { const ss = slides(), sl = ss[P.cur]; if (!sl || !sl.nz || (sl.notes || "") === notes.value) return; ss[P.cur] = { ...sl, notes: notes.value }; setSlides(ss); }, 600);
+  });
+  // ---- presenting
+  function present() {
+    if (P.editing) endEdit();
+    const order = slides().map((s, i) => i).filter((i) => !slides()[i].hide);
+    if (!order.length) return;
+    let at = Math.max(0, order.indexOf(P.cur));
+    const ov = document.createElement("div"); ov.className = "psshow"; document.body.appendChild(ov);
+    const show = () => { const sz = size(), s = Math.min(innerWidth / sz.w, innerHeight / sz.h); ov.innerHTML = slideHtml(slides()[order[at]], s, { ro: true }) + `<span class="psshownum">${at + 1} / ${order.length}</span>`; };
+    const close = () => { document.removeEventListener("keydown", key, true); window.removeEventListener("resize", show); ov.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); P.cur = order[at]; draw(); };
+    const go = (d) => { const n = at + d; if (n < 0) return; if (n >= order.length) { close(); return; } at = n; show(); };
+    const key = (e) => { e.stopPropagation(); if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n"].includes(e.key)) { e.preventDefault(); go(1); } else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(e.key)) { e.preventDefault(); go(-1); } else if (e.key === "Escape") close(); else if (e.key === "Home") { at = 0; show(); } else if (e.key === "End") { at = order.length - 1; show(); } };
+    ov.onclick = (e) => go(e.clientX < innerWidth / 4 ? -1 : 1);
+    document.addEventListener("keydown", key, true); window.addEventListener("resize", show);
+    ov.requestFullscreen && ov.requestFullscreen().catch(() => {});
+    document.addEventListener("fullscreenchange", function fc() { if (!document.fullscreenElement && ov.isConnected) { document.removeEventListener("fullscreenchange", fc); close(); } });
+    show();
+  }
+  $("#psShow").onclick = present;
+  // ---- keys
+  const onKey = (e) => {
+    if (view !== "docview" || !$("#psEditor") || document.querySelector(".psshow")) return;
+    if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undo(e.shiftKey); }
+    else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undo(true); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && P.sel && W) { e.preventDefault(); deleteSel(); }
+    else if (e.key === "F5") { e.preventDefault(); present(); }
+    else if (e.key === "Enter" && P.sel) { e.preventDefault(); startEdit(P.sel); }
+    else if (e.key === "Escape") { P.sel = null; drawHandles(); }
+    else if (e.key.startsWith("Arrow") && P.sel && W) { const el = elem(P.sel); if (!el) return; e.preventDefault(); const d = e.shiftKey ? 10 : 1; setElem({ ...el, x: el.x + (e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0), y: el.y + (e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0) }); }
+    else if (!P.sel && (e.key === "PageDown" || e.key === "ArrowDown")) { e.preventDefault(); P.cur = Math.min(slides().length - 1, P.cur + 1); draw(); }
+    else if (!P.sel && (e.key === "PageUp" || e.key === "ArrowUp")) { e.preventDefault(); P.cur = Math.max(0, P.cur - 1); draw(); }
+  };
+  document.addEventListener("keydown", onKey);
+  const onResize = () => { if ($("#psEditor") && !P.editing) drawStage(); };
+  window.addEventListener("resize", onResize);
+  // ---- saving
+  function scheduleSave() { clearTimeout(P.saveTimer); P.saveTimer = setTimeout(() => save(), 1500); }
+  async function save(keepalive) {
+    if (!P.dirty || P.conflict || !docState) return;
+    if (docState.state !== "sync") { if (!keepalive) P.saveTimer = setTimeout(() => save(), 700); return; }
+    P.saving = true; P.dirty = false; setStatus();
+    try {
+      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || res.statusText);
+      if (r.conflict) { P.conflict = true; $("#psConflict").classList.remove("hidden"); }
+    } catch (e) { P.dirty = true; if (!keepalive) { toast(e.message, true); P.saveTimer = setTimeout(() => save(), 5000); } }
+    P.saving = false; setStatus(P.conflict ? "shNotSaved" : null);
+  }
+  $("#psDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#psHist").onclick = () => openVersions(it);
+  const leave = () => {
+    if (P.editing) endEdit();
+    if (P.dirty) save(true);
+    clearTimeout(P.saveTimer);
+    document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); window.removeEventListener("beforeunload", P.onUnload);
+    if (docWs) { try { docWs.close(); } catch (e) {} }
+    docHooks.onText = docHooks.onComments = docHooks.onCursor = null; curDoc = null; docState = null;
+  };
+  $("#psReload").onclick = () => { leave(); openSlides(it); };
+  window.addEventListener("beforeunload", P.onUnload = () => { if (P.dirty) save(true); });
+  $("#psBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  // ---- the document connection
+  docHooks.onText = (remote) => {
+    if (!docState || P.act) return;
+    const was = P.text;
+    P.text = docState.docText;
+    if (P.text === was && remote !== undefined) return;
+    const editing = P.editing && elem(P.editing);
+    P.lines = P.text.split("\n").map(psLine).filter(Boolean);
+    // Keep what is being typed; others' changes to other elements come in.
+    if (editing) { const i = P.lines.findIndex((l) => l.key === "E:" + editing.id); if (i >= 0) P.lines[i] = { ...P.lines[i], v: { ...P.lines[i].v, paras: editing.paras } }; }
+    if (!P.inited) { P.inited = true; if (info.unsaved && W) { P.dirty = true; scheduleSave(); } }
+    draw(); setStatus();
+  };
+  docHooks.onComments = null; docHooks.onCursor = null;
+  connectDoc(info.doc, W);
+  const ws = docWs;
+  ws.addEventListener("open", () => setStatus());
+  ws.addEventListener("close", () => setStatus());
+}
 function isPdfFile(it) { return !!it && it.kind === "file" && /\.pdf$/i.test(it.name || ""); }
 function pdLine(raw) {
   const sp = raw.indexOf(" "); if (sp < 0) return null;
@@ -9553,6 +10169,7 @@ function itemMenu(ev, it) {
   const items = [];
   if (isSheetItem(it)) items.push({ ic: "sheet", label: t("shOpenInBrowser"), fn: () => openSheet(it) });
   if (isTextItem(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openText(it) });
+  if (isSlidesItem(it)) items.push({ ic: "layout", label: t("shOpenInBrowser"), fn: () => openSlides(it) });
   if (isPdfFile(it)) items.push({ ic: "paperclip", label: t("pdView"), fn: () => previewItem(it) });
   if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });

@@ -2512,3 +2512,34 @@ async fn pdf_files_open_and_save_in_place() {
     let other = app.store.create_user("fremd@example.com", "Fremd", "pw", "user").unwrap();
     assert_eq!(office_api::pdf_page(&app, &other, &format!("item={item}&page=0&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
 }
+
+#[test]
+fn presentations_open_and_save_in_place() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let n = office_api::create(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Vortrag", "kind": "slides" }))).unwrap();
+    let item = n["item"].as_i64().unwrap();
+    assert_eq!(app.store.drive_item(item).unwrap().unwrap().name, "Vortrag.pptx");
+    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    assert_eq!(o["format"], "pptx");
+    let doc = o["doc"].as_i64().unwrap();
+    // A picture for the slide, then a line placing it.
+    let png = crate::zipread::Archive::open(include_bytes!("../testdata/libreoffice.pptx")).unwrap().read("ppt/media/image1.png").unwrap().unwrap();
+    let up = office_api::upload(&app, &user, &format!("item={item}"), &Bytes::from(png)).unwrap();
+    let src = up["src"].as_str().unwrap().to_string();
+    assert!(office_api::upload(&app, &user, &format!("item={item}"), &Bytes::from_static(b"<svg/>")).is_err(), "only pictures");
+    let r = office_api::media(&app, &user, &format!("item={item}&path={}", src.replace(':', "%3A")));
+    assert_eq!(r.status(), axum::http::StatusCode::OK);
+    let content = app.store.doc(doc).unwrap().unwrap().content;
+    let slide = content.lines().find(|l| l.starts_with("S ")).unwrap();
+    let sid: serde_json::Value = serde_json::from_str(&slide[2..]).unwrap();
+    let add = format!("E {}\n", serde_json::json!({ "id": "p1", "s": sid["id"], "k": "pic", "x": 10, "y": 10, "w": 40, "h": 20, "src": src }));
+    let op = serde_json::json!([content.encode_utf16().count(), add]);
+    let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
+    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
+    let written = std::fs::read(drive_api::file_path(&app, drive, item)).unwrap();
+    let text = crate::pptxfile::read_pptx(&written).unwrap();
+    assert!(text.contains("\"k\":\"pic\""));
+    let zip = crate::zipread::Archive::open(&written).unwrap();
+    assert!(zip.names().any(|n| n.starts_with("ppt/media/u")), "the picture is in the file");
+}

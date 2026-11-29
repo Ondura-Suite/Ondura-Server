@@ -54,6 +54,7 @@ const MAX_TEXT: usize = 1_900_000;
 
 const XLSX_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const DOCX_TYPE: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PPTX_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 #[derive(Deserialize)]
 struct ItemRef {
@@ -90,7 +91,10 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         None => {
             // An empty Word file (made elsewhere) starts as a new document.
             let data = if format == "docx" && data.is_empty() { crate::docxfile::empty_docx() } else { data };
-            let text = if format == "pdf" {
+            let data = if format == "pptx" && data.is_empty() { crate::pptxfile::empty_pptx() } else { data };
+            let text = if format == "pptx" {
+                crate::pptxfile::read_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
+            } else if format == "pdf" {
                 crate::pdfedit::read_pdf(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
             } else if format == "docx" {
                 crate::docxfile::read_docx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
@@ -184,6 +188,18 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::docxfile::empty_docx());
             crate::docxfile::write_onto(&orig, &doc.content).map_err(|e| internal(e.context("writing the document")))?
         }
+        Some("pptx") => {
+            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::pptxfile::empty_pptx());
+            let dir = app.cfg.data_dir.join("office");
+            let id = doc.id;
+            let uploads = move |name: &str| -> Option<Vec<u8>> {
+                if name.contains(['/', '\\']) || name.starts_with('.') {
+                    return None;
+                }
+                std::fs::read(dir.join(format!("{id}-{name}"))).ok()
+            };
+            crate::pptxfile::write_onto(&orig, &doc.content, &uploads).map_err(|e| bad(format!("The file can't be written: {e}")))?
+        }
         Some("pdf") => {
             let orig = std::fs::read(original_path(app, doc.id)).map_err(|e| internal(e.into()))?;
             crate::pdfedit::write_onto(&orig, &doc.content).map_err(|e| bad(format!("The file can't be written: {e}")))?
@@ -214,7 +230,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
     }
-    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", _ => "text/csv" } } else { it.content_type.as_str() };
+    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, _ => "text/csv" } } else { it.content_type.as_str() };
     app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
     std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
     app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
@@ -279,15 +295,23 @@ struct NewBody {
     name: String,
     #[serde(default)]
     sheet: Option<String>,
-    /// "sheet" (default) or "text".
+    /// "sheet" (default), "text" or "slides".
     #[serde(default)]
     kind: Option<String>,
 }
 
 /// `POST /cloud/office/new {drive, parent, name, sheet, kind}` — a new empty
-/// workbook (xlsx) or, with `kind: "text"`, Word document (docx) in a folder.
+/// workbook (xlsx) or, with `kind: "text"`, Word document (docx) or, with
+/// `kind: "slides"`, presentation (pptx) in a folder.
 pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: NewBody = parse(body)?;
+    if b.kind.as_deref() == Some("slides") {
+        let name = b.name.trim();
+        let name = if name.is_empty() { "Presentation" } else { name };
+        let name = if format_of(name) == Some("pptx") { name.to_string() } else { format!("{name}.pptx") };
+        let id = store_new_file(app, user, b.drive, b.parent, &name, PPTX_TYPE, &crate::pptxfile::empty_pptx())?;
+        return Ok(json!({ "item": id }));
+    }
     if b.kind.as_deref() == Some("text") {
         let name = b.name.trim();
         let name = if name.is_empty() { "Document" } else { name };
@@ -316,8 +340,12 @@ pub fn media(app: &Shared, user: &User, query: &str) -> axum::response::Response
     if !matches!(app.store.doc_access(user.id, sess.doc_id), Ok(Some(_))) {
         return nf();
     }
-    let Ok(orig) = std::fs::read(original_path(app, sess.doc_id)) else { return nf() };
-    let Some((bytes, ct)) = crate::docxfile::media(&orig, &path) else { return nf() };
+    let found = match path.strip_prefix("upload:") {
+        Some(name) if !name.contains(['/', '\\']) && !name.starts_with('.') => std::fs::read(app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id))).ok().and_then(|b| image_type(&b).map(|ct| (b, ct))),
+        Some(_) => None,
+        None => std::fs::read(original_path(app, sess.doc_id)).ok().and_then(|orig| crate::docxfile::media(&orig, &path)),
+    };
+    let Some((bytes, ct)) = found else { return nf() };
     let mut r = bytes.into_response();
     let h = r.headers_mut();
     h.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static(ct));
@@ -440,4 +468,41 @@ fn words_of(html: &str) -> Value {
         }
     }
     json!({ "w": size.0, "h": size.1, "words": words })
+}
+
+/// The kind of picture by its first bytes (only kinds browsers and Office show).
+fn image_type(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+/// `POST /cloud/office/upload?item=` (picture bytes) — a picture to put into
+/// an open file; answers `{src}` for the editor (`upload:<name>`). Kept beside
+/// the session and added to the file when it is written.
+pub fn upload(app: &Shared, user: &User, query: &str, body: &Bytes) -> ApiResult {
+    let item = query.split('&').find_map(|p| p.strip_prefix("item=")).and_then(|v| v.parse::<i64>().ok()).ok_or_else(|| bad("item required"))?;
+    let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
+    if !app.store.doc_access(user.id, sess.doc_id).map_err(internal)?.is_some_and(|a| a.write) {
+        return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
+    }
+    if body.len() > 15 * 1024 * 1024 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "The picture is too large (15 MB at most).".into()));
+    }
+    let ext = match image_type(body) {
+        Some("image/png") => "png",
+        Some("image/jpeg") => "jpeg",
+        Some("image/gif") => "gif",
+        _ => return Err(bad("Only PNG, JPEG and GIF pictures can be added.")),
+    };
+    let name = format!("u{}.{ext}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+    let path = app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id));
+    std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, body)).map_err(|e| internal(e.into()))?;
+    Ok(json!({ "src": format!("upload:{name}") }))
 }

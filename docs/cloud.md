@@ -206,6 +206,47 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 
+### Presentations in the browser
+
+pptx files open in the web app's slide editor (click the file, or *Open in
+the browser*; *New presentation* creates a 16:9 pptx with title, content,
+title-only and blank layouts). As with the other formats, the file stays the
+real thing and is written back as people edit, from the copy kept when it
+was opened (same sessions, versions, conflict handling, unsaved-edit writes
+and endpoints; `pptxfile.rs`).
+
+- **While open**, the document holds JSON lines: `F` (slide size), `L`
+  layouts (read only: background, what layout and master draw, placeholders
+  with their looks), `S` slides in order (part in the file, copied-from,
+  layout, hidden, speaker notes) and `E` elements per slide in drawing order
+  (shapes and text boxes, pictures, lines, kept objects). Text keeps only
+  what the file states per run (`b`, `i`, `u`, `s`, size, colour, font) and
+  paragraph (alignment, level, bullet), with `x` pointing at the file's run
+  or paragraph whose other settings stay; `def` carries the inherited look
+  (placeholder → layout → master → theme) for showing.
+- **Writing back:** unchanged elements keep their XML byte for byte; moved,
+  resized, recoloured or retyped ones are changed in place (position, fill,
+  outline, geometry, paragraphs with their original settings); new shapes,
+  text boxes, lines and pictures are added; placeholders on new slides
+  inherit the layout's position. Slides are added (from a layout), copied
+  (with everything on them, charts and tables included), removed (with their
+  notes page) and reordered in the presentation part; masters, layouts,
+  themes, transitions, animations and all other parts stay.
+- **Kept, not edited:** groups, tables, charts, SmartArt and other objects
+  are shown (groups and tables drawn, the rest as a box) and can be moved,
+  resized or deleted; their content stays. Speaker notes can be changed
+  where the file has a notes page for the slide.
+- **Editor:** slide list with drag-and-drop, hide/show, duplicate and
+  delete; selecting, moving and resizing (Shift keeps the aspect), arrow
+  keys; text editing in place (double-click or Enter) with size, bold,
+  italic, underline, strike-through, colour, alignment, bullets, numbering
+  and levels; shapes (20 presets and lines), text boxes, pictures (PNG,
+  JPEG, GIF), fill and outline colours, front/back; undo/redo; full-screen
+  presenting (F5; arrows, Space, click; hidden slides skipped).
+- `POST /mail/api/cloud/office/upload?item=` (picture bytes, 15 MB) →
+  `{ src: "upload:<name>" }`: a picture kept beside the session until the
+  file is written; `GET …/office/media?item=&path=upload:<name>` shows it.
+
 ### PDF files in the browser
 
 PDF files open in the web app's PDF editor (click the file; *Preview* in the

@@ -29,6 +29,7 @@ pub mod drive_changes;
 pub mod dns;
 pub mod docxfile;
 pub mod pdfedit;
+pub mod pptxfile;
 pub mod eas;
 pub mod fetch;
 pub mod focused;

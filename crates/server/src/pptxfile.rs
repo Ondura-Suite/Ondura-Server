@@ -1,0 +1,2138 @@
+//! PowerPoint presentations (pptx) edited in the browser.
+//!
+//! While a presentation is open its slides live in a collaborative document
+//! as text, one JSON line per entry (see `read_pptx`):
+//!
+//! - `F {"w","h"}` — slide size in points.
+//! - `L {"id","name","bg","items","ph"}` — a slide layout (read only): its
+//!   background, what it and its master draw on every slide (`items`), and
+//!   its placeholders (`ph`, for new slides).
+//! - `S {"id","o","from","l","bg","hide","nm","notes","nz"}` — a slide, in the
+//!   order shown: `o` its part in the file (none for new slides), `from` the
+//!   slide a new one was copied from, `l` its layout, `hide` hidden in the
+//!   show, `nm` without the master's drawings, `notes` the speaker notes
+//!   (`nz`: the file has a notes page for it, so they can be changed).
+//! - `E {"id","s","k",...}` — an element of slide `s`, in drawing order: `k`
+//!   is `sp` (shape or text box), `pic`, `line` or `obj` (groups, tables,
+//!   charts and other things kept as they are); position and size `x`, `y`,
+//!   `w`, `h` in points, `rot` degrees, `fh`/`fv` flips; for shapes `geom`,
+//!   `fill`, `line`, `lw`, text `paras` with runs; `src` of a picture; `ref`
+//!   the element's id on the slide it came from; `ph`/`phi` placeholder type
+//!   and index; `def` the text look it inherits (read only, for showing).
+//!
+//! Text keeps only what the file states: a run's `b`, `i`, `u`, `s`, `sz`
+//! (points), `c` (colour) and `f` (font) are set when the file sets them;
+//! `x` is the run (or paragraph) of the file it came from, whose other
+//! settings are kept when writing back.
+//!
+//! Writing back starts from the original package: unchanged elements keep
+//! their XML, changed ones get their position, fill, outline and text
+//! replaced in place, new ones are added; slides are added, copied, removed
+//! and reordered in the presentation part. Masters, layouts, themes,
+//! transitions, animations, charts and everything else stay.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use anyhow::{anyhow, bail, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::sheetfile::part_path;
+use crate::xlsxkeep::{events, rels_of, rels_path, unescape, EvKind};
+use crate::zipread::{write, Archive, OutEntry};
+
+const EMU: f64 = 12700.0;
+
+fn pt(emu: f64) -> f64 {
+    (emu / EMU * 100.0).round() / 100.0
+}
+
+fn emu(points: f64) -> i64 {
+    (points * EMU).round() as i64
+}
+
+fn r2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
+// ---------------------------------------------------------------------------
+// A small XML tree over the event list (with byte positions, for patching).
+
+#[derive(Debug, Clone, Default)]
+struct Node {
+    name: String,
+    attrs: Vec<(String, String)>,
+    kids: Vec<Node>,
+    text: String,
+    start: usize,
+    end: usize,
+}
+
+impl Node {
+    fn local(&self) -> &str {
+        self.name.rsplit(':').next().unwrap_or(&self.name)
+    }
+    fn attr(&self, l: &str) -> Option<String> {
+        self.attrs.iter().find(|(k, _)| k.rsplit(':').next() == Some(l) && !(l != "id" && k.starts_with("xmlns"))).map(|(_, v)| unescape(v))
+    }
+    fn child(&self, l: &str) -> Option<&Node> {
+        self.kids.iter().find(|k| k.local() == l)
+    }
+    fn children<'a>(&'a self, l: &'a str) -> impl Iterator<Item = &'a Node> + 'a {
+        self.kids.iter().filter(move |k| k.local() == l)
+    }
+    fn path(&self, p: &[&str]) -> Option<&Node> {
+        let mut n = self;
+        for s in p {
+            n = n.child(s)?;
+        }
+        Some(n)
+    }
+    /// All text below (a:t elements).
+    fn all_text(&self) -> String {
+        if self.local() == "t" {
+            return self.text.clone();
+        }
+        self.kids.iter().map(Node::all_text).collect()
+    }
+    fn num(&self, l: &str) -> Option<f64> {
+        self.attr(l)?.parse().ok()
+    }
+}
+
+fn tree(xml: &str) -> Result<Node> {
+    let evs = events(xml)?;
+    let mut stack: Vec<Node> = vec![Node { name: "#doc".into(), start: 0, end: xml.len(), ..Default::default() }];
+    for e in &evs {
+        match &e.kind {
+            EvKind::Open { name, attrs } => stack.push(Node { name: name.clone(), attrs: attrs.clone(), start: e.start, ..Default::default() }),
+            EvKind::Empty { name, attrs } => {
+                let n = Node { name: name.clone(), attrs: attrs.clone(), start: e.start, end: e.end, ..Default::default() };
+                if let Some(top) = stack.last_mut() {
+                    top.kids.push(n);
+                }
+            }
+            EvKind::Close { .. } => {
+                if stack.len() > 1 {
+                    let mut n = stack.pop().unwrap_or_default();
+                    n.end = e.end;
+                    if let Some(top) = stack.last_mut() {
+                        top.kids.push(n);
+                    }
+                }
+            }
+            EvKind::Other => {
+                let raw = &xml[e.start..e.end];
+                if !raw.starts_with('<')
+                    && let Some(top) = stack.last_mut()
+                {
+                    top.text.push_str(&unescape(raw));
+                }
+            }
+        }
+    }
+    let mut doc = stack.into_iter().next().unwrap_or_default();
+    doc.end = xml.len();
+    Ok(doc)
+}
+
+fn x(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+// ---------------------------------------------------------------------------
+// The text form
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Size {
+    w: f64,
+    h: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub(crate) struct Bg {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    c: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    img: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Run {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x: Option<usize>,
+    #[serde(default)]
+    t: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    b: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    i: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    u: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    s: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sz: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    c: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    f: Option<String>,
+    /// A field (slide number, date): its text is filled in by the viewer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fld: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Para {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x: Option<usize>,
+    /// Alignment `l`, `c`, `r`, `j` when the paragraph sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    a: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    lvl: u8,
+    /// Bullet when the paragraph sets one: "" none, a character, or "1." numbered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bu: Option<String>,
+    #[serde(default)]
+    runs: Vec<Run>,
+}
+
+fn is_zero(v: &u8) -> bool {
+    *v == 0
+}
+
+/// What text in an element looks like unless it says otherwise, per level.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Def {
+    sz: Vec<f64>,
+    a: Vec<String>,
+    bu: Vec<String>,
+    #[serde(default)]
+    c: String,
+    #[serde(default)]
+    f: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    b: bool,
+    /// Vertical anchor `t`, `ctr`, `b`, and insets (left, top, right, bottom).
+    #[serde(default)]
+    anchor: String,
+    #[serde(default)]
+    ins: [f64; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Cell {
+    #[serde(default)]
+    paras: Vec<Para>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fill: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Table {
+    cols: Vec<f64>,
+    rows: Vec<f64>,
+    cells: Vec<Vec<Cell>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Elem {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    s: String,
+    k: String,
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    reference: Option<u32>,
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
+    #[serde(default)]
+    w: f64,
+    #[serde(default)]
+    h: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    rot: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fh: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fv: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    geom: Option<String>,
+    /// "none" or a colour; unset when the element doesn't say (inherited).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fill: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    line: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lw: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ph: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    phi: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paras: Option<Vec<Para>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    def: Option<Def>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    src: Option<String>,
+    /// What a kept object is (group, table, chart, …), for showing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    what: Option<String>,
+    /// Fill and outline colours from the shape's theme style (read only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sf: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sl: Option<String>,
+    /// Drawings inside a group (read only, slide coordinates).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kids: Vec<Elem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tbl: Option<Table>,
+}
+
+fn is_zero_f(v: &f64) -> bool {
+    *v == 0.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Placeholder {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    idx: Option<String>,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    def: Def,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Layout {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    bg: Bg,
+    #[serde(default)]
+    items: Vec<Elem>,
+    #[serde(default)]
+    master: Vec<Elem>,
+    #[serde(default)]
+    ph: Vec<Placeholder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Slide {
+    id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    o: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
+    #[serde(default)]
+    l: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bg: Option<Bg>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    hide: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    nm: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    notes: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    nz: bool,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    size: Size,
+    layouts: Vec<Layout>,
+    slides: Vec<Slide>,
+    elems: Vec<Elem>,
+}
+
+impl State {
+    fn parse(text: &str) -> State {
+        let mut s = State::default();
+        for line in text.lines() {
+            let Some((tag, rest)) = line.split_once(' ') else { continue };
+            match tag {
+                "F" => s.size = serde_json::from_str(rest).unwrap_or_default(),
+                "L" => s.layouts.extend(serde_json::from_str::<Layout>(rest).ok()),
+                "S" => s.slides.extend(serde_json::from_str::<Slide>(rest).ok()),
+                "E" => s.elems.extend(serde_json::from_str::<Elem>(rest).ok()),
+                _ => {}
+            }
+        }
+        s
+    }
+    fn text(&self) -> String {
+        let mut out = format!("F {}\n", j(&self.size));
+        for l in &self.layouts {
+            out.push_str(&format!("L {}\n", j(l)));
+        }
+        for sl in &self.slides {
+            out.push_str(&format!("S {}\n", j(sl)));
+        }
+        for e in &self.elems {
+            out.push_str(&format!("E {}\n", j(e)));
+        }
+        out
+    }
+}
+
+fn j<T: Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Colours, fonts and inherited text looks
+
+#[derive(Debug, Clone, Default)]
+struct Theme {
+    scheme: HashMap<String, String>,
+    major: String,
+    minor: String,
+}
+
+/// A master's colour map applied to its theme.
+#[derive(Debug, Clone, Default)]
+struct Colors {
+    theme: Theme,
+    map: HashMap<String, String>,
+}
+
+fn read_theme(xml: Option<String>) -> Theme {
+    let mut t = Theme { major: "Calibri".into(), minor: "Calibri".into(), ..Default::default() };
+    let Some(root) = xml.and_then(|x| tree(&x).ok()) else { return t };
+    let Some(th) = root.child("theme") else { return t };
+    if let Some(cs) = th.path(&["themeElements", "clrScheme"]) {
+        for k in &cs.kids {
+            if let Some(c) = k.kids.first().and_then(|c| base_color(c, &Colors::default())) {
+                t.scheme.insert(k.local().to_string(), c);
+            }
+        }
+    }
+    if let Some(fs) = th.path(&["themeElements", "fontScheme"]) {
+        if let Some(f) = fs.path(&["majorFont", "latin"]).and_then(|l| l.attr("typeface")) {
+            t.major = f;
+        }
+        if let Some(f) = fs.path(&["minorFont", "latin"]).and_then(|l| l.attr("typeface")) {
+            t.minor = f;
+        }
+    }
+    t
+}
+
+impl Colors {
+    fn scheme(&self, name: &str) -> Option<String> {
+        let mapped = self.map.get(name).cloned().unwrap_or_else(|| match name {
+            "bg1" => "lt1".into(),
+            "bg2" => "lt2".into(),
+            "tx1" => "dk1".into(),
+            "tx2" => "dk2".into(),
+            other => other.into(),
+        });
+        self.theme.scheme.get(&mapped).cloned()
+    }
+    fn font(&self, f: &str) -> String {
+        match f {
+            "+mj-lt" | "+mj-ea" | "+mj-cs" => self.theme.major.clone(),
+            "+mn-lt" | "+mn-ea" | "+mn-cs" => self.theme.minor.clone(),
+            other => other.to_string(),
+        }
+    }
+}
+
+const PRESET: &[(&str, &str)] = &[("black", "000000"), ("white", "ffffff"), ("red", "ff0000"), ("green", "008000"), ("blue", "0000ff"), ("yellow", "ffff00"), ("gray", "808080"), ("grey", "808080"), ("orange", "ffa500"), ("darkBlue", "00008b"), ("darkRed", "8b0000"), ("darkGray", "a9a9a9"), ("lightGray", "d3d3d3")];
+
+/// A colour element (`srgbClr`, `schemeClr`, …) with its modifiers, as "#rrggbb".
+fn base_color(c: &Node, cx: &Colors) -> Option<String> {
+    let hex = match c.local() {
+        "srgbClr" => c.attr("val")?,
+        "schemeClr" => cx.scheme(&c.attr("val")?)?.trim_start_matches('#').to_string(),
+        "sysClr" => c.attr("lastClr").unwrap_or_else(|| if c.attr("val").as_deref() == Some("window") { "ffffff".into() } else { "000000".into() }),
+        "prstClr" => PRESET.iter().find(|(n, _)| Some(*n) == c.attr("val").as_deref()).map(|(_, v)| v.to_string())?,
+        "scrgbClr" => {
+            let p = |k: &str| ((c.num(k).unwrap_or(0.0) / 100000.0).clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+            format!("{:02x}{:02x}{:02x}", p("r"), p("g"), p("b"))
+        }
+        _ => return None,
+    };
+    let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
+    let mut rgb = [((v >> 16) & 255) as f64 / 255.0, ((v >> 8) & 255) as f64 / 255.0, (v & 255) as f64 / 255.0];
+    for m in &c.kids {
+        let val = m.num("val").unwrap_or(100000.0) / 100000.0;
+        match m.local() {
+            "lumMod" | "lumOff" => {
+                let (h, s, mut l) = to_hsl(rgb);
+                if m.local() == "lumMod" { l *= val } else { l += val }
+                rgb = from_hsl(h, s, l.clamp(0.0, 1.0));
+            }
+            "tint" => rgb = rgb.map(|x| x * val + (1.0 - val)),
+            "shade" => rgb = rgb.map(|x| x * val),
+            _ => {}
+        }
+    }
+    let b = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(format!("#{:02x}{:02x}{:02x}", b(rgb[0]), b(rgb[1]), b(rgb[2])))
+}
+
+fn to_hsl([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) / 2.0;
+    if max == min {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let h = if max == r { (g - b) / d + if g < b { 6.0 } else { 0.0 } } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    (h / 6.0, s, l)
+}
+
+fn from_hsl(h: f64, s: f64, l: f64) -> [f64; 3] {
+    if s == 0.0 {
+        return [l; 3];
+    }
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let p = 2.0 * l - q;
+    let f = |mut t: f64| {
+        if t < 0.0 { t += 1.0 }
+        if t > 1.0 { t -= 1.0 }
+        if t < 1.0 / 6.0 { p + (q - p) * 6.0 * t } else if t < 0.5 { q } else if t < 2.0 / 3.0 { p + (q - p) * (2.0 / 3.0 - t) * 6.0 } else { p }
+    };
+    [f(h + 1.0 / 3.0), f(h), f(h - 1.0 / 3.0)]
+}
+
+const FILLS: [&str; 6] = ["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"];
+
+/// The fill a node states: "none", a colour, or None when it says nothing.
+fn fill_of(n: &Node, cx: &Colors) -> Option<String> {
+    let f = n.kids.iter().find(|k| FILLS.contains(&k.local()))?;
+    match f.local() {
+        "noFill" => Some("none".into()),
+        "solidFill" => f.kids.first().and_then(|c| base_color(c, cx)),
+        "gradFill" => f.path(&["gsLst"]).and_then(|g| g.kids.first()).and_then(|gs| gs.kids.first()).and_then(|c| base_color(c, cx)),
+        "pattFill" => f.child("fgClr").and_then(|g| g.kids.first()).and_then(|c| base_color(c, cx)),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct Lvl {
+    algn: Option<String>,
+    sz: Option<f64>,
+    b: Option<bool>,
+    c: Option<String>,
+    f: Option<String>,
+    bu: Option<String>,
+}
+
+type Lvls = Vec<Lvl>;
+
+fn bullet_of(p: &Node) -> Option<String> {
+    if p.child("buNone").is_some() {
+        Some(String::new())
+    } else if let Some(c) = p.child("buChar") {
+        Some(c.attr("char").unwrap_or_else(|| "•".into()))
+    } else if p.child("buAutoNum").is_some() {
+        Some("1.".into())
+    } else {
+        None
+    }
+}
+
+fn algn_of(p: &Node) -> Option<String> {
+    p.attr("algn").map(|a| match a.as_str() {
+        "ctr" => "c".into(),
+        "r" => "r".into(),
+        "just" | "dist" => "j".into(),
+        _ => "l".into(),
+    })
+}
+
+fn bool_attr(n: &Node, k: &str) -> Option<bool> {
+    n.attr(k).map(|v| v == "1" || v == "true")
+}
+
+fn read_lvl(p: &Node, cx: &Colors) -> Lvl {
+    let r = p.child("defRPr");
+    Lvl {
+        algn: algn_of(p),
+        sz: r.and_then(|r| r.num("sz")).map(|s| s / 100.0),
+        b: r.and_then(|r| bool_attr(r, "b")),
+        c: r.and_then(|r| fill_of(r, cx)).filter(|c| c != "none"),
+        f: r.and_then(|r| r.child("latin")).and_then(|l| l.attr("typeface")).map(|f| cx.font(&f)),
+        bu: bullet_of(p),
+    }
+}
+
+/// Levels of a list style (`lstStyle`, `titleStyle`, `defaultTextStyle`).
+fn read_lvls(n: Option<&Node>, cx: &Colors) -> Lvls {
+    let mut out = vec![Lvl::default(); 9];
+    let Some(n) = n else { return out };
+    let base = n.child("defPPr").map(|d| read_lvl(d, cx));
+    for (i, l) in out.iter_mut().enumerate() {
+        if let Some(b) = &base {
+            overlay_one(l, b);
+        }
+        if let Some(p) = n.child(&format!("lvl{}pPr", i + 1)) {
+            overlay_one(l, &read_lvl(p, cx));
+        }
+    }
+    out
+}
+
+fn overlay_one(base: &mut Lvl, top: &Lvl) {
+    if top.algn.is_some() {
+        base.algn = top.algn.clone();
+    }
+    if top.sz.is_some() {
+        base.sz = top.sz;
+    }
+    if top.b.is_some() {
+        base.b = top.b;
+    }
+    if top.c.is_some() {
+        base.c = top.c.clone();
+    }
+    if top.f.is_some() {
+        base.f = top.f.clone();
+    }
+    if top.bu.is_some() {
+        base.bu = top.bu.clone();
+    }
+}
+
+fn overlay(base: &Lvls, top: &Lvls) -> Lvls {
+    let mut out = base.clone();
+    for (b, t) in out.iter_mut().zip(top) {
+        overlay_one(b, t);
+    }
+    out
+}
+
+#[derive(Debug, Clone, Default)]
+struct BodyLook {
+    anchor: Option<String>,
+    ins: [Option<f64>; 4],
+}
+
+fn body_look(b: Option<&Node>) -> BodyLook {
+    let Some(b) = b else { return BodyLook::default() };
+    BodyLook { anchor: b.attr("anchor"), ins: [b.num("lIns").map(pt), b.num("tIns").map(pt), b.num("rIns").map(pt), b.num("bIns").map(pt)] }
+}
+
+fn body_over(base: &BodyLook, top: &BodyLook) -> BodyLook {
+    let mut o = base.clone();
+    if top.anchor.is_some() {
+        o.anchor = top.anchor.clone();
+    }
+    for i in 0..4 {
+        if top.ins[i].is_some() {
+            o.ins[i] = top.ins[i];
+        }
+    }
+    o
+}
+
+fn def_of(lv: &Lvls, body: &BodyLook, cx: &Colors, color: Option<String>) -> Def {
+    let n = 5;
+    Def {
+        sz: lv.iter().take(n).map(|l| l.sz.unwrap_or(18.0)).collect(),
+        a: lv.iter().take(n).map(|l| l.algn.clone().unwrap_or_else(|| "l".into())).collect(),
+        bu: lv.iter().take(n).map(|l| l.bu.clone().unwrap_or_default()).collect(),
+        c: lv[0].c.clone().or(color).unwrap_or_else(|| cx.scheme("tx1").unwrap_or_else(|| "#000000".into())),
+        f: lv[0].f.clone().unwrap_or_else(|| cx.theme.minor.clone()),
+        b: lv[0].b.unwrap_or(false),
+        anchor: body.anchor.clone().unwrap_or_else(|| "t".into()),
+        ins: [body.ins[0].unwrap_or(7.2), body.ins[1].unwrap_or(3.6), body.ins[2].unwrap_or(7.2), body.ins[3].unwrap_or(3.6)],
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reading the package
+
+#[derive(Debug, Clone, Default)]
+struct PhInfo {
+    kind: String,
+    idx: Option<String>,
+    xfrm: Option<[f64; 4]>,
+    lvls: Lvls,
+    body: BodyLook,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Master {
+    colors: Colors,
+    title: Lvls,
+    body: Lvls,
+    other: Lvls,
+    ph: Vec<PhInfo>,
+    bg: Bg,
+    items: Vec<Elem>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct LayoutInfo {
+    part: String,
+    name: String,
+    master: String,
+    ph: Vec<PhInfo>,
+    bg: Option<Bg>,
+    items: Vec<Elem>,
+    show_master: bool,
+}
+
+/// Placeholder types that share a look ("obj" and no type are body text).
+fn ph_class(kind: &str) -> &str {
+    match kind {
+        "title" | "ctrTitle" => "title",
+        "dt" | "ftr" | "sldNum" | "hdr" => kind,
+        _ => "body",
+    }
+}
+
+fn find_ph<'a>(list: &'a [PhInfo], kind: &str, idx: Option<&str>) -> Option<&'a PhInfo> {
+    if let Some(i) = idx
+        && let Some(p) = list.iter().find(|p| p.idx.as_deref() == Some(i))
+    {
+        return Some(p);
+    }
+    list.iter().find(|p| p.kind == kind).or_else(|| list.iter().find(|p| ph_class(&p.kind) == ph_class(kind)))
+}
+
+fn ph_of(sp: &Node) -> Option<(String, Option<String>)> {
+    let nv = sp.kids.iter().find(|k| k.local().starts_with("nv"))?;
+    let ph = nv.path(&["nvPr", "ph"])?;
+    Some((ph.attr("type").unwrap_or_else(|| "obj".into()), ph.attr("idx")))
+}
+
+fn xfrm_of(x: Option<&Node>) -> Option<[f64; 4]> {
+    let x = x?;
+    let off = x.child("off")?;
+    let ext = x.child("ext")?;
+    Some([pt(off.num("x")?), pt(off.num("y")?), pt(ext.num("cx")?), pt(ext.num("cy")?)])
+}
+
+fn sp_pr(n: &Node) -> Option<&Node> {
+    n.child("spPr").or_else(|| n.child("grpSpPr"))
+}
+
+struct Ctx<'a> {
+    part: String,
+    rels: HashMap<String, String>,
+    colors: &'a Colors,
+    /// Placeholders to inherit from (layout, then master), and the master.
+    layout_ph: &'a [PhInfo],
+    master: Option<&'a Master>,
+    default_text: &'a Lvls,
+}
+
+impl Ctx<'_> {
+    /// The inherited look of a placeholder (or of free text when `ph` is None).
+    fn inherited(&self, ph: Option<&(String, Option<String>)>) -> (Option<[f64; 4]>, Lvls, BodyLook) {
+        let Some(m) = self.master else { return (None, self.default_text.clone(), BodyLook::default()) };
+        let Some((kind, idx)) = ph else {
+            return (None, overlay(self.default_text, &m.other), BodyLook::default());
+        };
+        let style = match ph_class(kind) {
+            "title" => &m.title,
+            "body" => &m.body,
+            _ => &m.other,
+        };
+        let mut lv = overlay(self.default_text, style);
+        let mut body = BodyLook::default();
+        let lay = find_ph(self.layout_ph, kind, idx.as_deref());
+        let mph = find_ph(&m.ph, lay.map(|l| l.kind.as_str()).unwrap_or(kind), None);
+        let mut xf = None;
+        for p in [mph, lay].into_iter().flatten() {
+            lv = overlay(&lv, &p.lvls);
+            body = body_over(&body, &p.body);
+            if p.xfrm.is_some() {
+                xf = p.xfrm;
+            }
+        }
+        (xf, lv, body)
+    }
+}
+
+fn read_paras(tx: &Node, cx: &Colors) -> Vec<Para> {
+    let mut paras = Vec::new();
+    let mut run_no = 0usize;
+    for (pi, p) in tx.children("p").enumerate() {
+        let ppr = p.child("pPr");
+        let mut para = Para { x: Some(pi), a: ppr.and_then(algn_of), lvl: ppr.and_then(|q| q.num("lvl")).unwrap_or(0.0) as u8, bu: ppr.and_then(bullet_of), runs: vec![] };
+        for r in &p.kids {
+            let (t, fld) = match r.local() {
+                "r" => (r.child("t").map(|t| t.text.clone()).unwrap_or_default(), false),
+                "fld" => (r.child("t").map(|t| t.text.clone()).unwrap_or_default(), true),
+                "br" => ("\n".to_string(), false),
+                _ => continue,
+            };
+            let rp = r.child("rPr");
+            let u = rp.and_then(|q| q.attr("u")).map(|u| u != "none");
+            let s = rp.and_then(|q| q.attr("strike")).map(|s| s != "noStrike");
+            para.runs.push(Run {
+                x: Some(run_no),
+                t,
+                b: rp.and_then(|q| bool_attr(q, "b")),
+                i: rp.and_then(|q| bool_attr(q, "i")),
+                u,
+                s,
+                sz: rp.and_then(|q| q.num("sz")).map(|v| v / 100.0),
+                c: rp.and_then(|q| fill_of(q, cx)).filter(|c| c != "none"),
+                f: rp.and_then(|q| q.child("latin")).and_then(|l| l.attr("typeface")).map(|f| cx.font(&f)),
+                fld,
+            });
+            run_no += 1;
+        }
+        paras.push(para);
+    }
+    paras
+}
+
+/// The colour a shape's style gives its text, fill and outline.
+fn style_colors(n: &Node, cx: &Colors) -> (Option<String>, Option<String>, Option<String>) {
+    let Some(st) = n.child("style") else { return (None, None, None) };
+    let c = |k: &str| st.child(k).filter(|r| k == "fontRef" || r.num("idx").unwrap_or(0.0) > 0.0).and_then(|r| r.kids.first()).and_then(|c| base_color(c, cx));
+    (c("fontRef"), c("fillRef"), c("lnRef"))
+}
+
+fn read_elem(n: &Node, cx: &Ctx, slide: &str) -> Option<Elem> {
+    // Markup compatibility: what an older reader would use is drawn; the whole is kept.
+    if n.local() == "AlternateContent" {
+        let inner = n.child("Choice").and_then(|c| c.kids.first()).or_else(|| n.child("Fallback").and_then(|c| c.kids.first()))?;
+        let shown = n.child("Fallback").and_then(|c| c.kids.first()).unwrap_or(inner);
+        let mut e = read_elem(shown, cx, slide)?;
+        let id = read_elem(inner, cx, slide).and_then(|i| i.reference).or(e.reference);
+        e.reference = id;
+        e.id = format!("{slide}-{}", id.unwrap_or(0));
+        if e.k != "pic" {
+            e.k = "obj".into();
+            e.paras = None;
+        }
+        e.what = e.what.or(Some("object".into()));
+        return Some(e);
+    }
+    let kind = n.local();
+    if !matches!(kind, "sp" | "pic" | "cxnSp" | "grpSp" | "graphicFrame") {
+        return None;
+    }
+    let nv = n.kids.iter().find(|k| k.local().starts_with("nv"))?;
+    let id: u32 = nv.child("cNvPr").and_then(|c| c.num("id")).unwrap_or(0.0) as u32;
+    let ph = ph_of(n);
+    let (inh_xf, lvls, inh_body) = cx.inherited(ph.as_ref());
+    let pr = sp_pr(n);
+    let xf_node = if kind == "graphicFrame" { n.child("xfrm") } else { pr.and_then(|p| p.child("xfrm")) };
+    let xf = xfrm_of(xf_node).or(inh_xf).unwrap_or([0.0, 0.0, 0.0, 0.0]);
+    let mut e = Elem {
+        id: format!("{slide}-{id}"),
+        s: slide.to_string(),
+        k: "sp".into(),
+        reference: Some(id),
+        x: xf[0],
+        y: xf[1],
+        w: xf[2],
+        h: xf[3],
+        rot: xf_node.and_then(|x| x.num("rot")).map(|r| r2(r / 60000.0)).unwrap_or(0.0),
+        fh: xf_node.and_then(|x| bool_attr(x, "flipH")).unwrap_or(false),
+        fv: xf_node.and_then(|x| bool_attr(x, "flipV")).unwrap_or(false),
+        ph: ph.as_ref().map(|p| p.0.clone()),
+        phi: ph.as_ref().and_then(|p| p.1.clone()),
+        ..Default::default()
+    };
+    let (font_c, fill_c, line_c) = style_colors(n, cx.colors);
+    match kind {
+        "sp" => {
+            e.geom = pr.and_then(|p| p.child("prstGeom")).and_then(|g| g.attr("prst")).or_else(|| pr.and_then(|p| p.child("custGeom")).map(|_| "custom".into()));
+            e.fill = pr.and_then(|p| fill_of(p, cx.colors));
+            let ln = pr.and_then(|p| p.child("ln"));
+            e.line = ln.and_then(|l| fill_of(l, cx.colors));
+            e.lw = ln.and_then(|l| l.num("w")).map(pt);
+            if let Some(tx) = n.child("txBody") {
+                let own = read_lvls(tx.child("lstStyle"), cx.colors);
+                let lv = overlay(&lvls, &own);
+                let body = body_over(&inh_body, &body_look(tx.child("bodyPr")));
+                e.def = Some(def_of(&lv, &body, cx.colors, font_c));
+                e.paras = Some(read_paras(tx, cx.colors));
+            }
+            // Fill and outline from the shape's style, for showing.
+            e.sf = fill_c;
+            e.sl = line_c;
+        }
+        "pic" => {
+            e.k = "pic".into();
+            let rid = n.path(&["blipFill", "blip"]).and_then(|b| b.attr("embed"));
+            e.src = rid.and_then(|r| cx.rels.get(&r)).map(|t| part_path(&cx.part, t));
+        }
+        "cxnSp" => {
+            e.k = "line".into();
+            let ln = pr.and_then(|p| p.child("ln"));
+            e.line = ln.and_then(|l| fill_of(l, cx.colors)).or(line_c);
+            e.lw = ln.and_then(|l| l.num("w")).map(pt);
+        }
+        "grpSp" => {
+            e.k = "obj".into();
+            e.what = Some("group".into());
+            let gx = pr.and_then(|p| p.child("xfrm"));
+            let ch = gx.and_then(|g| Some([pt(g.child("chOff")?.num("x")?), pt(g.child("chOff")?.num("y")?), pt(g.child("chExt")?.num("cx")?), pt(g.child("chExt")?.num("cy")?)])).unwrap_or([xf[0], xf[1], xf[2], xf[3]]);
+            let sx = if ch[2] > 0.0 { xf[2] / ch[2] } else { 1.0 };
+            let sy = if ch[3] > 0.0 { xf[3] / ch[3] } else { 1.0 };
+            for k in &n.kids {
+                if let Some(mut c) = read_elem(k, cx, slide) {
+                    let map = |c: &mut Elem| {
+                        c.x = r2(xf[0] + (c.x - ch[0]) * sx);
+                        c.y = r2(xf[1] + (c.y - ch[1]) * sy);
+                        c.w = r2(c.w * sx);
+                        c.h = r2(c.h * sy);
+                    };
+                    map(&mut c);
+                    for g in &mut c.kids {
+                        map(g);
+                    }
+                    c.reference = None;
+                    e.kids.push(c);
+                }
+            }
+        }
+        _ => {
+            e.k = "obj".into();
+            let gd = n.path(&["graphic", "graphicData"]);
+            let uri = gd.and_then(|g| g.attr("uri")).unwrap_or_default();
+            e.what = Some(if uri.ends_with("/table") { "table" } else if uri.contains("chart") { "chart" } else if uri.contains("diagram") { "diagram" } else { "object" }.into());
+            if let Some(tbl) = gd.and_then(|g| g.child("tbl")) {
+                let cols = tbl.path(&["tblGrid"]).map(|g| g.children("gridCol").map(|c| pt(c.num("w").unwrap_or(0.0))).collect()).unwrap_or_default();
+                let mut t = Table { cols, rows: vec![], cells: vec![] };
+                for tr in tbl.children("tr") {
+                    t.rows.push(pt(tr.num("h").unwrap_or(0.0)));
+                    t.cells.push(tr.children("tc").map(|tc| Cell { paras: tc.child("txBody").map(|b| read_paras(b, cx.colors)).unwrap_or_default(), fill: tc.child("tcPr").and_then(|p| fill_of(p, cx.colors)) }).collect());
+                }
+                e.tbl = Some(t);
+                e.def = Some(def_of(&lvls, &inh_body, cx.colors, None));
+            }
+        }
+    }
+    Some(e)
+}
+
+fn sp_tree(root: &Node) -> Option<&Node> {
+    root.kids.first()?.path(&["cSld", "spTree"])
+}
+
+fn bg_of(root: &Node, cx: &Colors, part: &str, rels: &HashMap<String, String>) -> Option<Bg> {
+    let bg = root.kids.first()?.path(&["cSld", "bg"])?;
+    if let Some(pr) = bg.child("bgPr") {
+        if let Some(b) = pr.child("blipFill").and_then(|f| f.child("blip")).and_then(|b| b.attr("embed")) {
+            return Some(Bg { img: rels.get(&b).map(|t| part_path(part, t)), c: None });
+        }
+        return fill_of(pr, cx).map(|c| Bg { c: Some(if c == "none" { "#ffffff".into() } else { c }), img: None });
+    }
+    let r = bg.child("bgRef")?;
+    r.kids.first().and_then(|c| base_color(c, cx)).map(|c| Bg { c: Some(c), img: None })
+}
+
+fn rel_map(zip: &Archive, part: &str) -> HashMap<String, String> {
+    zip.text(&rels_path(part)).ok().flatten().map(|x| rels_of(&x).into_iter().map(|(id, _, t)| (id, t)).collect()).unwrap_or_default()
+}
+
+fn rel_of_type(zip: &Archive, part: &str, kind: &str) -> Option<String> {
+    let x = zip.text(&rels_path(part)).ok()??;
+    rels_of(&x).into_iter().find(|(_, t, _)| t.ends_with(kind)).map(|(_, _, target)| part_path(part, &target))
+}
+
+fn read_phs(tree: &Node, cx: &Colors) -> Vec<PhInfo> {
+    let mut out = Vec::new();
+    for n in &tree.kids {
+        let Some((kind, idx)) = ph_of(n) else { continue };
+        let tx = n.child("txBody");
+        out.push(PhInfo { kind, idx, xfrm: xfrm_of(sp_pr(n).and_then(|p| p.child("xfrm"))), lvls: read_lvls(tx.and_then(|t| t.child("lstStyle")), cx), body: body_look(tx.and_then(|t| t.child("bodyPr"))) });
+    }
+    out
+}
+
+/// Everything the slides inherit from: masters and layouts.
+struct Package<'a> {
+    zip: &'a Archive<'a>,
+    pres: String,
+    size: Size,
+    /// Slide parts in order, with their relationship ids and slide ids.
+    slides: Vec<(String, String, u32)>,
+    default_text: Lvls,
+    masters: HashMap<String, Master>,
+    layouts: Vec<LayoutInfo>,
+}
+
+fn main_part(zip: &Archive) -> Result<String> {
+    let rels = zip.text("_rels/.rels")?.ok_or_else(|| anyhow!("not a presentation"))?;
+    rels_of(&rels).into_iter().find(|(_, t, _)| t.ends_with("/officeDocument")).map(|(_, _, t)| t.trim_start_matches('/').to_string()).ok_or_else(|| anyhow!("not a presentation"))
+}
+
+impl<'a> Package<'a> {
+    fn read(zip: &'a Archive<'a>) -> Result<Package<'a>> {
+        let pres = main_part(zip)?;
+        let xml = zip.text(&pres)?.ok_or_else(|| anyhow!("not a presentation"))?;
+        let root = tree(&xml)?;
+        let p = root.child("presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+        let sz = p.child("sldSz");
+        let size = Size { w: pt(sz.and_then(|s| s.num("cx")).unwrap_or(9144000.0)), h: pt(sz.and_then(|s| s.num("cy")).unwrap_or(6858000.0)) };
+        let rels = rel_map(zip, &pres);
+        let mut slides = Vec::new();
+        if let Some(list) = p.child("sldIdLst") {
+            for s in list.children("sldId") {
+                let rid = s.attr("id").filter(|_| false).or_else(|| s.attrs.iter().find(|(k, _)| k.ends_with(":id")).map(|(_, v)| v.clone())).unwrap_or_default();
+                if let Some(t) = rels.get(&rid) {
+                    slides.push((part_path(&pres, t), rid, s.num("id").unwrap_or(0.0) as u32));
+                }
+            }
+        }
+        let first_theme = zip.text(&rels_path(&pres)).ok().flatten().and_then(|x| rels_of(&x).into_iter().find(|(_, t, _)| t.ends_with("/theme")).map(|(_, _, t)| part_path(&pres, &t)));
+        let base_colors = Colors { theme: read_theme(first_theme.and_then(|t| zip.text(&t).ok().flatten())), map: HashMap::new() };
+        let default_text = read_lvls(p.child("defaultTextStyle"), &base_colors);
+        let mut pk = Package { zip, pres, size, slides, default_text, masters: HashMap::new(), layouts: Vec::new() };
+        let master_parts: Vec<String> = p.child("sldMasterIdLst").map(|l| l.children("sldMasterId").filter_map(|m| m.attrs.iter().find(|(k, _)| k.ends_with(":id")).and_then(|(_, v)| rels.get(v)).map(|t| part_path(&pk.pres, t))).collect()).unwrap_or_default();
+        for mp in master_parts {
+            pk.read_master(&mp)?;
+        }
+        Ok(pk)
+    }
+
+    fn read_master(&mut self, part: &str) -> Result<()> {
+        let Some(xml) = self.zip.text(part)? else { return Ok(()) };
+        let root = tree(&xml)?;
+        let m = root.child("sldMaster").ok_or_else(|| anyhow!("bad slide master"))?;
+        let theme = read_theme(rel_of_type(self.zip, part, "/theme").and_then(|t| self.zip.text(&t).ok().flatten()));
+        let map: HashMap<String, String> = m.child("clrMap").map(|c| c.attrs.iter().map(|(k, v)| (k.clone(), unescape(v))).collect()).unwrap_or_default();
+        let colors = Colors { theme, map };
+        let st = m.child("txStyles");
+        let rels = rel_map(self.zip, part);
+        let mut master = Master {
+            title: read_lvls(st.and_then(|s| s.child("titleStyle")), &colors),
+            body: read_lvls(st.and_then(|s| s.child("bodyStyle")), &colors),
+            other: read_lvls(st.and_then(|s| s.child("otherStyle")), &colors),
+            ph: sp_tree(&root).map(|t| read_phs(t, &colors)).unwrap_or_default(),
+            bg: bg_of(&root, &colors, part, &rels).unwrap_or(Bg { c: Some("#ffffff".into()), img: None }),
+            colors,
+            items: vec![],
+        };
+        {
+            let dt = self.default_text.clone();
+            let cx = Ctx { part: part.to_string(), rels: rels.clone(), colors: &master.colors, layout_ph: &[], master: Some(&master), default_text: &dt };
+            let items: Vec<Elem> = sp_tree(&root).map(|t| t.kids.iter().filter(|k| ph_of(k).is_none()).filter_map(|k| read_elem(k, &cx, "m")).collect()).unwrap_or_default();
+            master.items = items;
+        }
+        // Its layouts.
+        let layout_parts: Vec<String> = rels_of(&self.zip.text(&rels_path(part))?.unwrap_or_default()).into_iter().filter(|(_, t, _)| t.ends_with("/slideLayout")).map(|(_, _, t)| part_path(part, &t)).collect();
+        for lp in layout_parts {
+            let Some(lx) = self.zip.text(&lp)? else { continue };
+            let lroot = tree(&lx)?;
+            let Some(l) = lroot.child("sldLayout") else { continue };
+            let lrels = rel_map(self.zip, &lp);
+            let ph = sp_tree(&lroot).map(|t| read_phs(t, &master.colors)).unwrap_or_default();
+            let dt = self.default_text.clone();
+            let cx = Ctx { part: lp.clone(), rels: lrels.clone(), colors: &master.colors, layout_ph: &[], master: Some(&master), default_text: &dt };
+            let items = sp_tree(&lroot).map(|t| t.kids.iter().filter(|k| ph_of(k).is_none()).filter_map(|k| read_elem(k, &cx, "l")).collect()).unwrap_or_default();
+            self.layouts.push(LayoutInfo {
+                name: l.child("cSld").and_then(|c| c.attr("name")).unwrap_or_default(),
+                bg: bg_of(&lroot, &master.colors, &lp, &lrels),
+                show_master: l.attr("showMasterSp").is_none_or(|v| v != "0"),
+                part: lp,
+                master: part.to_string(),
+                ph,
+                items,
+            });
+        }
+        self.masters.insert(part.to_string(), master);
+        Ok(())
+    }
+
+    fn layout(&self, part: &str) -> Option<&LayoutInfo> {
+        self.layouts.iter().find(|l| l.part == part)
+    }
+
+    fn layout_line(&self, l: &LayoutInfo) -> Layout {
+        let m = self.masters.get(&l.master);
+        let mut ph = Vec::new();
+        if let Some(m) = m {
+            let dt = &self.default_text;
+            let cx = Ctx { part: l.part.clone(), rels: HashMap::new(), colors: &m.colors, layout_ph: &l.ph, master: Some(m), default_text: dt };
+            for p in &l.ph {
+                let (xf, lv, body) = cx.inherited(Some(&(p.kind.clone(), p.idx.clone())));
+                let xf = p.xfrm.or(xf).unwrap_or_default();
+                ph.push(Placeholder { kind: p.kind.clone(), idx: p.idx.clone(), x: xf[0], y: xf[1], w: xf[2], h: xf[3], def: def_of(&lv, &body, &m.colors, None) });
+            }
+        }
+        Layout {
+            id: l.part.clone(),
+            name: l.name.clone(),
+            bg: l.bg.clone().or_else(|| m.map(|m| m.bg.clone())).unwrap_or_default(),
+            items: l.items.clone(),
+            master: if l.show_master { m.map(|m| m.items.clone()).unwrap_or_default() } else { vec![] },
+            ph,
+        }
+    }
+
+    /// The elements and settings of a slide part.
+    fn read_slide(&self, part: &str, id: &str) -> Result<(Slide, Vec<Elem>)> {
+        let xml = self.zip.text(part)?.ok_or_else(|| anyhow!("slide {part} missing"))?;
+        let root = tree(&xml)?;
+        let s = root.child("sld").ok_or_else(|| anyhow!("bad slide {part}"))?;
+        let rels = rel_map(self.zip, part);
+        let layout = rel_of_type(self.zip, part, "/slideLayout").unwrap_or_default();
+        let li = self.layout(&layout);
+        let master = li.and_then(|l| self.masters.get(&l.master));
+        let fallback = Colors::default();
+        let colors = master.map(|m| &m.colors).unwrap_or(&fallback);
+        let cx = Ctx { part: part.to_string(), rels: rels.clone(), colors, layout_ph: li.map(|l| l.ph.as_slice()).unwrap_or(&[]), master, default_text: &self.default_text };
+        let elems = sp_tree(&root).map(|t| t.kids.iter().filter_map(|k| read_elem(k, &cx, id)).collect()).unwrap_or_default();
+        let (notes, nz) = match rel_of_type(self.zip, part, "/notesSlide").and_then(|n| self.zip.text(&n).ok().flatten()) {
+            Some(nx) => (notes_text(&nx), true),
+            None => (String::new(), false),
+        };
+        let slide = Slide {
+            id: id.to_string(),
+            o: Some(part.to_string()),
+            from: None,
+            l: layout,
+            bg: bg_of(&root, colors, part, &rels),
+            hide: s.attr("show").is_some_and(|v| v == "0"),
+            nm: s.attr("showMasterSp").is_some_and(|v| v == "0"),
+            notes,
+            nz,
+        };
+        Ok((slide, elems))
+    }
+}
+
+/// The text of a notes page's body placeholder.
+fn notes_text(xml: &str) -> String {
+    let Ok(root) = tree(xml) else { return String::new() };
+    let Some(t) = sp_tree(&root) else { return String::new() };
+    for n in &t.kids {
+        if ph_of(n).is_some_and(|(k, _)| ph_class(&k) == "body")
+            && let Some(tx) = n.child("txBody")
+        {
+            return tx.children("p").map(|p| p.all_text()).collect::<Vec<_>>().join("\n");
+        }
+    }
+    String::new()
+}
+
+/// The text form of a presentation (see the module comment).
+pub fn read_pptx(data: &[u8]) -> Result<String> {
+    let zip = Archive::open(data)?;
+    let pk = Package::read(&zip)?;
+    let mut st = State { size: pk.size.clone(), ..Default::default() };
+    for l in &pk.layouts {
+        st.layouts.push(pk.layout_line(l));
+    }
+    for (i, (part, _, _)) in pk.slides.iter().enumerate() {
+        let (s, e) = pk.read_slide(part, &format!("s{}", i + 1))?;
+        st.slides.push(s);
+        st.elems.extend(e);
+    }
+    Ok(st.text())
+}
+
+// ---------------------------------------------------------------------------
+// Editing XML in place
+
+/// An element as written: tag name, attributes (still escaped) and children as text.
+struct Elt {
+    name: String,
+    attrs: Vec<(String, String)>,
+    kids: Vec<(String, String)>,
+}
+
+impl Elt {
+    fn parse(raw: &str) -> Option<Elt> {
+        let t = tree(raw).ok()?;
+        let n = t.kids.first()?;
+        Some(Elt { name: n.name.clone(), attrs: n.attrs.clone(), kids: n.kids.iter().map(|k| (k.local().to_string(), raw[k.start..k.end].to_string())).collect() })
+    }
+    fn new(name: &str) -> Elt {
+        Elt { name: name.into(), attrs: vec![], kids: vec![] }
+    }
+    fn set(&mut self, k: &str, v: Option<String>) {
+        self.attrs.retain(|(n, _)| n != k);
+        if let Some(v) = v {
+            self.attrs.push((k.to_string(), x(&v)));
+        }
+    }
+    fn get(&self, k: &str) -> Option<String> {
+        self.attrs.iter().find(|(n, _)| n == k).map(|(_, v)| unescape(v))
+    }
+    fn remove_kids(&mut self, names: &[&str]) {
+        self.kids.retain(|(n, _)| !names.contains(&n.as_str()));
+    }
+    /// Add a child, keeping the schema order given.
+    fn insert(&mut self, local: &str, raw: String, order: &[&str]) {
+        let rank = |n: &str| order.iter().position(|o| *o == n).unwrap_or(order.len());
+        let r = rank(local);
+        let at = self.kids.iter().position(|(n, _)| rank(n) > r).unwrap_or(self.kids.len());
+        self.kids.insert(at, (local.to_string(), raw));
+    }
+    fn write(&self) -> String {
+        let mut s = format!("<{}", self.name);
+        for (k, v) in &self.attrs {
+            s.push_str(&format!(" {k}=\"{v}\""));
+        }
+        if self.kids.is_empty() {
+            s.push_str("/>");
+            return s;
+        }
+        s.push('>');
+        for (_, k) in &self.kids {
+            s.push_str(k);
+        }
+        s.push_str(&format!("</{}>", self.name));
+        s
+    }
+}
+
+const RPR_ORDER: &[&str] = &["ln", "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill", "effectLst", "effectDag", "highlight", "uLnTx", "uLn", "uFillTx", "uFill", "latin", "ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst"];
+const PPR_ORDER: &[&str] = &["lnSpc", "spcBef", "spcAft", "buClrTx", "buClr", "buSzTx", "buSzPct", "buSzPts", "buFontTx", "buFont", "buNone", "buAutoNum", "buChar", "buBlip", "tabLst", "defRPr", "extLst"];
+const SPPR_ORDER: &[&str] = &["xfrm", "custGeom", "prstGeom", "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill", "ln", "effectLst", "effectDag", "scene3d", "sp3d", "extLst"];
+
+fn solid(c: &str) -> String {
+    format!("<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>", x(c.trim_start_matches('#')))
+}
+
+fn fill_xml(f: &str) -> String {
+    if f == "none" { "<a:noFill/>".into() } else { solid(f) }
+}
+
+/// Run settings: the original's, with what changed from `was` to `now` applied.
+fn rpr_xml(orig: Option<&str>, was: &Run, now: &Run, tag: &str) -> String {
+    let mut e = orig.and_then(Elt::parse).unwrap_or_else(|| {
+        let mut e = Elt::new("a:rPr");
+        e.set("lang", Some("de-DE".into()));
+        e.set("dirty", Some("0".into()));
+        e
+    });
+    e.name = tag.to_string();
+    let flag = |v: Option<bool>| v.map(|b| if b { "1".to_string() } else { "0".to_string() });
+    if now.b != was.b {
+        e.set("b", flag(now.b));
+    }
+    if now.i != was.i {
+        e.set("i", flag(now.i));
+    }
+    if now.u != was.u {
+        e.set("u", now.u.map(|u| if u { "sng".into() } else { "none".into() }));
+    }
+    if now.s != was.s {
+        e.set("strike", now.s.map(|s| if s { "sngStrike".into() } else { "noStrike".into() }));
+    }
+    if now.sz != was.sz {
+        e.set("sz", now.sz.map(|s| ((s * 100.0).round() as i64).to_string()));
+    }
+    if now.c != was.c {
+        e.remove_kids(&FILLS);
+        if let Some(c) = &now.c {
+            e.insert("solidFill", solid(c), RPR_ORDER);
+        }
+    }
+    if now.f != was.f {
+        e.remove_kids(&["latin"]);
+        if let Some(f) = &now.f {
+            e.insert("latin", format!("<a:latin typeface=\"{}\"/>", x(f)), RPR_ORDER);
+        }
+    }
+    // Attributes before children is what the schema wants; order of attributes is free.
+    e.write()
+}
+
+/// The parts of an original text body: paragraph settings and runs, by index.
+#[derive(Default)]
+struct OrigText {
+    ppr: Vec<Option<String>>,
+    end: Vec<Option<String>>,
+    /// Run kind (r, fld, br), its whole XML, and its settings.
+    runs: Vec<(String, String, Option<String>)>,
+    other: Vec<String>,
+}
+
+fn orig_text(raw: &str, tx: &Node) -> OrigText {
+    let mut o = OrigText::default();
+    let sl = |n: &Node| raw[n.start..n.end].to_string();
+    for k in &tx.kids {
+        if k.local() != "p" {
+            o.other.push(sl(k));
+            continue;
+        }
+        o.ppr.push(k.child("pPr").map(sl));
+        o.end.push(k.child("endParaRPr").map(sl));
+        for r in &k.kids {
+            if matches!(r.local(), "r" | "fld" | "br") {
+                o.runs.push((r.local().to_string(), sl(r), r.child("rPr").map(sl)));
+            }
+        }
+    }
+    o
+}
+
+fn paras_xml(paras: &[Para], orig: &OrigText, was: &[Para]) -> String {
+    let was_runs: HashMap<usize, &Run> = was.iter().flat_map(|p| p.runs.iter()).filter_map(|r| r.x.map(|x| (x, r))).collect();
+    let was_paras: HashMap<usize, &Para> = was.iter().filter_map(|p| p.x.map(|x| (x, p))).collect();
+    let none = Run::default();
+    let mut out = String::new();
+    for p in paras {
+        out.push_str("<a:p>");
+        let wp = p.x.and_then(|i| was_paras.get(&i)).copied();
+        let base = p.x.and_then(|i| orig.ppr.get(i).cloned().flatten());
+        let changed = wp.is_none_or(|w| w.a != p.a || w.lvl != p.lvl || w.bu != p.bu);
+        if changed || base.is_some() {
+            let mut e = base.as_deref().and_then(Elt::parse).unwrap_or_else(|| Elt::new("a:pPr"));
+            if changed {
+                if wp.is_none_or(|w| w.a != p.a) {
+                    e.set("algn", p.a.as_ref().map(|a| match a.as_str() { "c" => "ctr", "r" => "r", "j" => "just", _ => "l" }.to_string()));
+                }
+                if wp.is_none_or(|w| w.lvl != p.lvl) {
+                    e.set("lvl", (p.lvl > 0).then(|| p.lvl.to_string()));
+                }
+                if wp.is_none_or(|w| w.bu != p.bu) {
+                    e.remove_kids(&["buNone", "buAutoNum", "buChar", "buBlip"]);
+                    match p.bu.as_deref() {
+                        None => {}
+                        Some("") => e.insert("buNone", "<a:buNone/>".into(), PPR_ORDER),
+                        Some("1.") => e.insert("buAutoNum", "<a:buAutoNum type=\"arabicPeriod\"/>".into(), PPR_ORDER),
+                        Some(c) => e.insert("buChar", format!("<a:buChar char=\"{}\"/>", x(c)), PPR_ORDER),
+                    }
+                    if p.bu.as_deref().is_some_and(|b| !b.is_empty()) && e.get("marL").is_none() {
+                        let m = 342900 + 457200 * p.lvl as i64;
+                        e.set("marL", Some(m.to_string()));
+                        e.set("indent", Some("-342900".into()));
+                    }
+                }
+            }
+            if !(e.attrs.is_empty() && e.kids.is_empty()) || base.is_some() {
+                out.push_str(&e.write());
+            }
+        }
+        for r in &p.runs {
+            let o = r.x.and_then(|i| orig.runs.get(i));
+            let was = r.x.and_then(|i| was_runs.get(&i).copied()).unwrap_or(&none);
+            let rpr = || rpr_xml(o.and_then(|o| o.2.as_deref()), was, r, "a:rPr");
+            if r.t == "\n" {
+                if let Some((k, raw, _)) = o
+                    && k == "br"
+                    && was == r
+                {
+                    out.push_str(raw);
+                } else {
+                    out.push_str(&format!("<a:br>{}</a:br>", rpr()));
+                }
+                continue;
+            }
+            match o {
+                Some((k, raw, _)) if was == r && k != "br" => out.push_str(raw),
+                Some((k, raw, _)) if k == "fld" => {
+                    let e = Elt::parse(raw);
+                    let attrs: String = e.map(|e| e.attrs.iter().map(|(k, v)| format!(" {k}=\"{v}\"")).collect()).unwrap_or_default();
+                    out.push_str(&format!("<a:fld{attrs}>{}<a:t>{}</a:t></a:fld>", rpr(), x(&r.t)));
+                }
+                _ => out.push_str(&format!("<a:r>{}<a:t>{}</a:t></a:r>", rpr(), x(&r.t))),
+            }
+        }
+        let end = p.x.and_then(|i| orig.end.get(i).cloned().flatten());
+        match end {
+            Some(e) => out.push_str(&e),
+            None => {
+                if let Some(r) = p.runs.iter().rev().find(|r| r.t != "\n") {
+                    let o = r.x.and_then(|i| orig.runs.get(i)).and_then(|o| o.2.as_deref());
+                    let was = r.x.and_then(|i| was_runs.get(&i).copied()).unwrap_or(&none);
+                    out.push_str(&rpr_xml(o, was, r, "a:endParaRPr"));
+                } else {
+                    out.push_str("<a:endParaRPr lang=\"de-DE\" dirty=\"0\"/>");
+                }
+            }
+        }
+        out.push_str("</a:p>");
+    }
+    out
+}
+
+fn xfrm_xml(tag: &str, e: &Elem, child_box: Option<&str>) -> String {
+    let mut a = String::new();
+    if e.rot != 0.0 {
+        a.push_str(&format!(" rot=\"{}\"", (e.rot * 60000.0).round() as i64));
+    }
+    if e.fh {
+        a.push_str(" flipH=\"1\"");
+    }
+    if e.fv {
+        a.push_str(" flipV=\"1\"");
+    }
+    format!("<{tag}{a}><a:off x=\"{}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/>{}</{tag}>", emu(e.x), emu(e.y), emu(e.w.max(0.0)), emu(e.h.max(0.0)), child_box.unwrap_or(""))
+}
+
+/// One element of the original slide, changed to match `now`.
+fn patch_shape(raw: &str, was: &Elem, now: &Elem) -> String {
+    let mut raw = raw.to_string();
+    let geo = (was.x, was.y, was.w, was.h, was.rot, was.fh, was.fv) != (now.x, now.y, now.w, now.h, now.rot, now.fh, now.fv);
+    // Markup compatibility blocks: change every alternative alike.
+    if let Ok(t) = tree(&raw)
+        && let Some(root) = t.kids.first()
+        && root.local() == "AlternateContent"
+    {
+        let mut out = raw.clone();
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        for alt in &root.kids {
+            if let Some(inner) = alt.kids.first() {
+                spans.push((inner.start, inner.end));
+            }
+        }
+        for (s, e) in spans.into_iter().rev() {
+            let piece = patch_shape(&raw[s..e], was, now);
+            out.replace_range(s..e, &piece);
+        }
+        return out;
+    }
+    if geo && let Ok(t) = tree(&raw) && let Some(root) = t.kids.first() {
+        let edit = match root.local() {
+            "graphicFrame" => root.child("xfrm").map(|xf| (xf.start, xf.end, xfrm_xml(&xf.name, now, None))),
+            "grpSp" => root.child("grpSpPr").and_then(|p| p.child("xfrm")).map(|xf| {
+                let ch: String = xf.kids.iter().filter(|k| k.local().starts_with("ch")).map(|k| raw[k.start..k.end].to_string()).collect();
+                (xf.start, xf.end, xfrm_xml(&xf.name, now, Some(&ch)))
+            }),
+            _ => sp_pr(root).map(|p| match p.child("xfrm") {
+                Some(xf) => (xf.start, xf.end, xfrm_xml(&xf.name, now, None)),
+                None => {
+                    let inner = raw[p.start..p.end].to_string();
+                    if inner.ends_with("/>") {
+                        (p.start, p.end, format!("<{0}>{1}</{0}>", p.name, xfrm_xml("a:xfrm", now, None)))
+                    } else {
+                        let open_end = p.start + inner.find('>').unwrap_or(0) + 1;
+                        (open_end, open_end, xfrm_xml("a:xfrm", now, None))
+                    }
+                }
+            }),
+        };
+        if let Some((s, e, r)) = edit {
+            raw.replace_range(s..e, &r);
+        }
+    }
+    let style = (&was.geom, &was.fill, &was.line, was.lw) != (&now.geom, &now.fill, &now.line, now.lw);
+    if style && now.k == "sp" && let Ok(t) = tree(&raw) && let Some(root) = t.kids.first() && let Some(p) = root.child("spPr") {
+        let mut e = Elt::parse(&raw[p.start..p.end]).unwrap_or_else(|| Elt::new(&p.name));
+        if was.geom != now.geom && let Some(g) = &now.geom && g != "custom" {
+            e.remove_kids(&["prstGeom", "custGeom"]);
+            e.insert("prstGeom", format!("<a:prstGeom prst=\"{}\"><a:avLst/></a:prstGeom>", x(g)), SPPR_ORDER);
+        }
+        if was.fill != now.fill {
+            e.remove_kids(&FILLS);
+            if let Some(f) = &now.fill {
+                e.insert("solidFill", fill_xml(f), SPPR_ORDER);
+            }
+        }
+        if was.line != now.line || was.lw != now.lw {
+            let old = e.kids.iter().find(|(n, _)| n == "ln").map(|(_, r)| r.clone());
+            let mut ln = old.as_deref().and_then(Elt::parse).unwrap_or_else(|| Elt::new("a:ln"));
+            if was.lw != now.lw {
+                ln.set("w", now.lw.map(|w| emu(w).to_string()));
+            }
+            if was.line != now.line {
+                ln.remove_kids(&FILLS);
+                if let Some(l) = &now.line {
+                    ln.insert("solidFill", fill_xml(l), &["noFill", "solidFill", "gradFill", "pattFill", "prstDash", "custDash", "round", "bevel", "miter", "headEnd", "tailEnd", "extLst"]);
+                }
+            }
+            e.remove_kids(&["ln"]);
+            e.insert("ln", ln.write(), SPPR_ORDER);
+        }
+        raw.replace_range(p.start..p.end, &e.write());
+    }
+    if was.paras != now.paras && let Some(paras) = &now.paras && let Ok(t) = tree(&raw) && let Some(root) = t.kids.first() {
+        let empty = Vec::new();
+        let was_p = was.paras.as_ref().unwrap_or(&empty);
+        match root.child("txBody") {
+            Some(tx) => {
+                let o = orig_text(&raw, tx);
+                let body = format!("<{0}>{1}{2}</{0}>", tx.name, o.other.concat(), paras_xml(paras, &o, was_p));
+                raw.replace_range(tx.start..tx.end, &body);
+            }
+            None if root.local() == "sp" => {
+                let body = format!("<p:txBody><a:bodyPr/><a:lstStyle/>{}</p:txBody>", paras_xml(paras, &OrigText::default(), &[]));
+                let at = root.child("extLst").map(|e| e.start).unwrap_or_else(|| raw.rfind("</").unwrap_or(raw.len()));
+                raw.insert_str(at, &body);
+            }
+            None => {}
+        }
+    }
+    raw
+}
+
+/// A new element's XML.
+fn new_shape(e: &Elem, id: u32, rid: Option<&str>, layout_xf: Option<[f64; 4]>) -> String {
+    let xf = xfrm_xml("a:xfrm", e, None);
+    match e.k.as_str() {
+        "pic" => format!(
+            "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture {id}\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"{}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{xf}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
+            rid.unwrap_or("")
+        ),
+        "line" => format!(
+            "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id=\"{id}\" name=\"Line {id}\"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xf}<a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"{}\">{}</a:ln></p:spPr></p:cxnSp>",
+            emu(e.lw.unwrap_or(1.5)),
+            fill_xml(e.line.as_deref().unwrap_or("#000000"))
+        ),
+        _ => {
+            let empty = Vec::new();
+            let paras = e.paras.as_ref().unwrap_or(&empty);
+            let body = if paras.is_empty() { "<a:p><a:endParaRPr lang=\"de-DE\" dirty=\"0\"/></a:p>".to_string() } else { paras_xml(paras, &OrigText::default(), &[]) };
+            if let Some(ph) = &e.ph {
+                let idx = e.phi.as_ref().map(|i| format!(" idx=\"{}\"", x(i))).unwrap_or_default();
+                let kind = if ph == "obj" { String::new() } else { format!(" type=\"{}\"", x(ph)) };
+                let same = layout_xf.is_some_and(|l| (l[0] - e.x).abs() < 0.5 && (l[1] - e.y).abs() < 0.5 && (l[2] - e.w).abs() < 0.5 && (l[3] - e.h).abs() < 0.5);
+                let sppr = if same { "<p:spPr/>".to_string() } else { format!("<p:spPr>{xf}</p:spPr>") };
+                return format!("<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"Placeholder {id}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph{kind}{idx}/></p:nvPr></p:nvSpPr>{sppr}<p:txBody><a:bodyPr/><a:lstStyle/>{body}</p:txBody></p:sp>");
+            }
+            let text_box = e.fill.as_deref().is_none_or(|f| f == "none") && e.geom.as_deref().is_none_or(|g| g == "rect") && e.line.as_deref().is_none_or(|l| l == "none");
+            let fill = fill_xml(e.fill.as_deref().unwrap_or("none"));
+            let ln = match &e.line {
+                Some(l) if l != "none" => format!("<a:ln w=\"{}\">{}</a:ln>", emu(e.lw.unwrap_or(1.0)), solid(l)),
+                _ => "<a:ln><a:noFill/></a:ln>".into(),
+            };
+            let anchor = if text_box { "t" } else { "ctr" };
+            format!(
+                "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{} {id}\"/><p:cNvSpPr{}/><p:nvPr/></p:nvSpPr><p:spPr>{xf}<a:prstGeom prst=\"{}\"><a:avLst/></a:prstGeom>{fill}{ln}</p:spPr><p:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\" anchor=\"{anchor}\"/><a:lstStyle/>{body}</p:txBody></p:sp>",
+                if text_box { "TextBox" } else { "Shape" },
+                if text_box { " txBox=\"1\"" } else { "" },
+                x(e.geom.as_deref().unwrap_or("rect"))
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Writing the package
+
+const SLIDE_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
+const REL_SLIDE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
+const REL_LAYOUT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
+const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const EMPTY_RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>";
+const BLANK_SLIDE: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<p:sld xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>";
+
+/// Media added by the editor (`upload:<name>` sources), by name.
+pub type Uploads<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
+
+fn shape_id(n: &Node) -> Option<u32> {
+    let target = if n.local() == "AlternateContent" { n.child("Choice").and_then(|c| c.kids.first())? } else { n };
+    let nv = target.kids.iter().find(|k| k.local().starts_with("nv"))?;
+    nv.child("cNvPr").and_then(|c| c.num("id")).map(|v| v as u32)
+}
+
+fn max_id(n: &Node) -> u32 {
+    let own = if n.local() == "cNvPr" { n.num("id").unwrap_or(0.0) as u32 } else { 0 };
+    n.kids.iter().map(max_id).max().unwrap_or(0).max(own)
+}
+
+fn add_rel(rels: &mut String, id: &str, kind: &str, target: &str) {
+    if let Some(at) = rels.rfind("</Relationships>") {
+        rels.insert_str(at, &format!("<Relationship Id=\"{id}\" Type=\"{kind}\" Target=\"{}\"/>", x(target)));
+    }
+}
+
+fn rel_ids(rels: &str) -> HashSet<String> {
+    rels_of(rels).into_iter().map(|(i, _, _)| i).collect()
+}
+
+fn free_rid(used: &mut HashSet<String>, stem: &str) -> String {
+    let mut n = 1;
+    loop {
+        let id = format!("{stem}{n}");
+        if used.insert(id.clone()) {
+            return id;
+        }
+        n += 1;
+    }
+}
+
+struct Out {
+    changed: BTreeMap<String, Vec<u8>>,
+    removed: HashSet<String>,
+    types: Vec<(String, String)>,
+    exts: HashSet<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&Elem], orig: &HashMap<u32, Elem>, uploads: Uploads, out: &mut Out) -> Result<()> {
+    let copy = base != part;
+    let base_xml = if base.is_empty() { BLANK_SLIDE.to_string() } else { pk.zip.text(base)?.ok_or_else(|| anyhow!("slide {base} missing"))? };
+    let mut rels = if base.is_empty() { EMPTY_RELS.to_string() } else { pk.zip.text(&rels_path(base))?.unwrap_or_else(|| EMPTY_RELS.to_string()) };
+    if copy && !base.is_empty() {
+        // A copy points at the same things, but not at the original's notes page.
+        let keep: Vec<(String, String, String)> = rels_of(&rels).into_iter().filter(|(_, t, _)| !t.ends_with("/notesSlide")).collect();
+        let mut r = EMPTY_RELS.to_string();
+        let ext = rels_of_raw(&rels);
+        for (id, t, target) in keep {
+            let mode = ext.get(&id).cloned().unwrap_or_default();
+            if let Some(at) = r.rfind("</Relationships>") {
+                r.insert_str(at, &format!("<Relationship Id=\"{}\" Type=\"{}\" Target=\"{}\"{mode}/>", x(&id), x(&t), x(&target)));
+            }
+        }
+        rels = r;
+    }
+    let mut used = rel_ids(&rels);
+    // The layout.
+    let cur_layout = rels_of(&rels).into_iter().find(|(_, t, _)| t.ends_with("/slideLayout"));
+    let want = pk.layout(&slide.l).map(|l| l.part.clone()).or_else(|| cur_layout.as_ref().map(|(_, _, t)| part_path(part, t))).or_else(|| pk.layouts.first().map(|l| l.part.clone()));
+    let rel_target = |p: &str| relative(part, p);
+    match (&cur_layout, &want) {
+        (Some((id, _, t)), Some(w)) if part_path(part, t) != *w => {
+            rels = rels.replace(&format!("Target=\"{}\"", x(t)), &format!("Target=\"{}\"", x(&rel_target(w))));
+            let _ = id;
+        }
+        (None, Some(w)) => {
+            let id = free_rid(&mut used, "rIdL");
+            add_rel(&mut rels, &id, REL_LAYOUT, &rel_target(w));
+        }
+        _ => {}
+    }
+    let layout_ph: Vec<Placeholder> = pk.layout(want.as_deref().unwrap_or("")).map(|l| pk.layout_line(l).ph).unwrap_or_default();
+
+    let root = tree(&base_xml)?;
+    let sld = root.kids.first().ok_or_else(|| anyhow!("empty slide"))?;
+    let tree_node = sp_tree(&root).ok_or_else(|| anyhow!("slide without shapes"))?;
+    let mut next_id = max_id(tree_node).max(1) + 1;
+    let shapes: HashMap<u32, &Node> = tree_node.kids.iter().filter_map(|k| shape_id(k).filter(|_| !k.local().starts_with("nvGrp") && k.local() != "grpSpPr").map(|i| (i, k))).collect();
+    let mut body = String::new();
+    let mut tail = String::new();
+    for k in &tree_node.kids {
+        match k.local() {
+            "nvGrpSpPr" | "grpSpPr" => body.push_str(&base_xml[k.start..k.end]),
+            "extLst" => tail.push_str(&base_xml[k.start..k.end]),
+            _ => {}
+        }
+    }
+    let shape_order: Vec<u32> = tree_node.kids.iter().filter(|k| shapes.values().any(|n| std::ptr::eq(*n, *k))).filter_map(shape_id).collect();
+    let mut kept_order: Vec<u32> = Vec::new();
+    let mut pristine = true;
+    for e in elems {
+        let raw_of = |id: u32| shapes.get(&id).map(|n| &base_xml[n.start..n.end]);
+        match e.reference.and_then(|r| raw_of(r).map(|raw| (r, raw))) {
+            Some((r, raw)) => {
+                kept_order.push(r);
+                match orig.get(&r) {
+                    Some(was) if strip(was) == strip(e) => body.push_str(raw),
+                    Some(was) => {
+                        pristine = false;
+                        body.push_str(&patch_shape(raw, was, e));
+                    }
+                    None => body.push_str(raw),
+                }
+            }
+            None if e.reference.is_some() => {}
+            None => {
+                pristine = false;
+                let id = next_id;
+                next_id += 1;
+                let mut rid = None;
+                if e.k == "pic" {
+                    let Some(src) = &e.src else { continue };
+                    let target = if let Some(name) = src.strip_prefix("upload:") {
+                        let Some(bytes) = uploads(name) else { continue };
+                        let ext = name.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+                        let media = format!("ppt/media/{}", name.replace(['/', '\\'], ""));
+                        out.exts.insert(ext);
+                        out.changed.insert(media.clone(), bytes);
+                        media
+                    } else {
+                        src.clone()
+                    };
+                    let r = free_rid(&mut used, "rIdOI");
+                    add_rel(&mut rels, &r, REL_IMAGE, &rel_target(&target));
+                    rid = Some(r);
+                }
+                let lxf = e.ph.as_ref().and_then(|k| layout_ph.iter().find(|p| e.phi.is_some() && p.idx == e.phi).or_else(|| layout_ph.iter().find(|p| p.kind == *k))).map(|p| [p.x, p.y, p.w, p.h]);
+                body.push_str(&new_shape(e, id, rid.as_deref(), lxf));
+            }
+        }
+    }
+    body.push_str(&tail);
+    let mut xml = String::with_capacity(base_xml.len() + body.len());
+    if pristine && kept_order == shape_order {
+        xml.push_str(&base_xml);
+    } else {
+    xml.push_str(&base_xml[..tree_node.start]);
+    let open_end = tree_node.start + base_xml[tree_node.start..].find('>').unwrap_or(0) + 1;
+    xml.push_str(&base_xml[tree_node.start..open_end]);
+    xml.push_str(&body);
+    xml.push_str(&format!("</{}>", tree_node.name));
+    xml.push_str(&base_xml[tree_node.end..]);
+    }
+    // Slide settings on the root tag.
+    let open = &xml[sld.start..sld.start + xml[sld.start..].find('>').unwrap_or(0) + 1];
+    let self_closing = open.ends_with("/>");
+    let flags_now = (slide.hide, slide.nm);
+    let flags_was = (sld.attr("show").is_some_and(|v| v == "0"), sld.attr("showMasterSp").is_some_and(|v| v == "0"));
+    if flags_now != flags_was && let Some(mut e) = Elt::parse(&format!("{}{}", open.trim_end_matches("/>").trim_end_matches('>'), "/>")) {
+        e.set("show", slide.hide.then(|| "0".to_string()));
+        e.set("showMasterSp", slide.nm.then(|| "0".to_string()));
+        let mut tag = e.write();
+        if !self_closing {
+            tag = tag.trim_end_matches("/>").to_string() + ">";
+        }
+        let len = open.len();
+        xml.replace_range(sld.start..sld.start + len, &tag);
+    }
+    if xml != base_xml || copy {
+        out.changed.insert(part.to_string(), xml.into_bytes());
+    }
+    let rels_name = rels_path(part);
+    let base_rels = if base.is_empty() { None } else { pk.zip.text(&rels_path(base))? };
+    if copy || base_rels.as_deref() != Some(rels.as_str()) {
+        out.changed.insert(rels_name, rels.into_bytes());
+    }
+    Ok(())
+}
+
+/// TargetMode attributes of relationships (for external links), by id.
+fn rels_of_raw(xml: &str) -> HashMap<String, String> {
+    let Ok(t) = tree(xml) else { return HashMap::new() };
+    t.kids.first().map(|r| r.kids.iter().filter_map(|k| Some((k.attr("Id")?, k.attr("TargetMode").map(|m| format!(" TargetMode=\"{}\"", x(&m))).unwrap_or_default()))).collect()).unwrap_or_default()
+}
+
+/// A path from one part to another, for relationship targets.
+fn relative(from: &str, to: &str) -> String {
+    let from_dir: Vec<&str> = from.split('/').collect::<Vec<_>>()[..from.split('/').count().saturating_sub(1)].to_vec();
+    let to_parts: Vec<&str> = to.split('/').collect();
+    let common = from_dir.iter().zip(&to_parts).take_while(|(a, b)| a == b).count();
+    let mut out: Vec<String> = vec!["..".to_string(); from_dir.len() - common];
+    out.extend(to_parts[common..].iter().map(|s| s.to_string()));
+    out.join("/")
+}
+
+/// What decides whether an element changed (not its id or slide).
+fn strip(e: &Elem) -> Elem {
+    Elem { id: String::new(), s: String::new(), ..e.clone() }
+}
+
+fn notes_part(pk: &Package, slide: &str) -> Option<String> {
+    rel_of_type(pk.zip, slide, "/notesSlide")
+}
+
+/// The notes page with its body text replaced.
+fn write_notes(xml: &str, text: &str) -> Option<String> {
+    let root = tree(xml).ok()?;
+    let t = sp_tree(&root)?;
+    let sp = t.kids.iter().find(|n| ph_of(n).is_some_and(|(k, _)| ph_class(&k) == "body"))?;
+    let tx = sp.child("txBody")?;
+    let keep: String = tx.kids.iter().filter(|k| k.local() != "p").map(|k| &xml[k.start..k.end]).collect();
+    let paras: String = text.split('\n').map(|l| if l.is_empty() { "<a:p><a:endParaRPr lang=\"de-DE\" dirty=\"0\"/></a:p>".to_string() } else { format!("<a:p><a:r><a:rPr lang=\"de-DE\" dirty=\"0\"/><a:t>{}</a:t></a:r></a:p>", x(l)) }).collect();
+    let mut out = xml.to_string();
+    out.replace_range(tx.start..tx.end, &format!("<{0}>{keep}{paras}</{0}>", tx.name));
+    Some(out)
+}
+
+/// Write the edited state (text form) onto the original presentation.
+pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> {
+    let zip = Archive::open(orig)?;
+    let pk = Package::read(&zip)?;
+    let st = State::parse(text);
+    if st.slides.is_empty() {
+        bail!("a presentation needs at least one slide");
+    }
+    let mut out = Out { changed: BTreeMap::new(), removed: HashSet::new(), types: vec![], exts: HashSet::new() };
+    let existing: HashSet<String> = pk.slides.iter().map(|(p, _, _)| p.clone()).collect();
+    let mut names: HashSet<String> = zip.names().map(str::to_string).collect();
+    // The original elements of every slide that is a base for one in the state.
+    let mut orig_elems: HashMap<String, HashMap<u32, Elem>> = HashMap::new();
+    let mut orig_slides: HashMap<String, Slide> = HashMap::new();
+    for s in &st.slides {
+        for b in [&s.o, &s.from].into_iter().flatten() {
+            if existing.contains(b) && !orig_elems.contains_key(b) {
+                let (sl, el) = pk.read_slide(b, "x")?;
+                orig_elems.insert(b.clone(), el.into_iter().filter_map(|e| e.reference.map(|r| (r, e))).collect());
+                orig_slides.insert(b.clone(), sl);
+            }
+        }
+    }
+    let mut by_slide: HashMap<&str, Vec<&Elem>> = HashMap::new();
+    for e in &st.elems {
+        by_slide.entry(e.s.as_str()).or_default().push(e);
+    }
+    // Slides in order: kept, copied and new ones.
+    let mut order: Vec<(String, Option<String>)> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut n = 1;
+    for s in &st.slides {
+        let (part, base) = match &s.o {
+            Some(o) if existing.contains(o) && seen.insert(o.clone()) => (o.clone(), o.clone()),
+            _ => {
+                let base = s.from.clone().filter(|f| existing.contains(f)).or_else(|| s.o.clone().filter(|o| existing.contains(o))).unwrap_or_default();
+                while names.contains(&format!("ppt/slides/slide{n}.xml")) {
+                    n += 1;
+                }
+                let part = format!("ppt/slides/slide{n}.xml");
+                names.insert(part.clone());
+                out.types.push((format!("/{part}"), SLIDE_TYPE.into()));
+                (part, base)
+            }
+        };
+        let empty = HashMap::new();
+        let orig = orig_elems.get(&base).unwrap_or(&empty);
+        let elems = by_slide.get(s.id.as_str()).cloned().unwrap_or_default();
+        write_slide(&pk, s, &part, &base, &elems, orig, uploads, &mut out)?;
+        if s.o.as_deref() == Some(part.as_str())
+            && let Some(was) = orig_slides.get(&part)
+            && was.notes != s.notes
+            && let Some(np) = notes_part(&pk, &part)
+            && let Some(nx) = zip.text(&np)?
+            && let Some(new) = write_notes(&nx, &s.notes)
+        {
+            out.changed.insert(np, new.into_bytes());
+        }
+        order.push((part.clone(), s.o.clone().filter(|o| *o == part)));
+    }
+    // Slides no longer there go, with their notes pages.
+    let kept: HashSet<&str> = order.iter().map(|(p, _)| p.as_str()).collect();
+    for (p, _, _) in &pk.slides {
+        if !kept.contains(p.as_str()) {
+            if let Some(np) = notes_part(&pk, p) {
+                out.removed.insert(rels_path(&np));
+                out.removed.insert(np);
+            }
+            out.removed.insert(rels_path(p));
+            out.removed.insert(p.clone());
+        }
+    }
+    // The presentation part: slide list and relationships.
+    let pres_xml = zip.text(&pk.pres)?.ok_or_else(|| anyhow!("presentation part missing"))?;
+    let mut pres_rels = zip.text(&rels_path(&pk.pres))?.unwrap_or_else(|| EMPTY_RELS.to_string());
+    let mut used = rel_ids(&pres_rels);
+    let by_part: HashMap<&str, (&str, u32)> = pk.slides.iter().map(|(p, r, i)| (p.as_str(), (r.as_str(), *i))).collect();
+    let mut next_sid = pk.slides.iter().map(|(_, _, i)| *i).max().unwrap_or(255).max(255) + 1;
+    let mut list = String::new();
+    for (part, kept) in &order {
+        match kept.as_deref().and_then(|k| by_part.get(k)) {
+            Some((rid, sid)) => list.push_str(&format!("<p:sldId id=\"{sid}\" r:id=\"{}\"/>", x(rid))),
+            None => {
+                let rid = free_rid(&mut used, "rIdOS");
+                add_rel(&mut pres_rels, &rid, REL_SLIDE, &relative(&pk.pres, part));
+                list.push_str(&format!("<p:sldId id=\"{next_sid}\" r:id=\"{rid}\"/>"));
+                next_sid += 1;
+            }
+        }
+    }
+    // Relationships to removed slides go.
+    for (p, rid, _) in &pk.slides {
+        if !kept.contains(p.as_str())
+            && let Ok(t) = tree(&pres_rels)
+            && let Some(r) = t.kids.first().and_then(|r| r.kids.iter().find(|k| k.attr("Id").as_deref() == Some(rid.as_str())))
+        {
+            pres_rels.replace_range(r.start..r.end, "");
+        }
+    }
+    let proot = tree(&pres_xml)?;
+    let pnode = proot.child("presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+    let mut new_pres = pres_xml.clone();
+    match pnode.child("sldIdLst") {
+        Some(l) => new_pres.replace_range(l.start..l.end, &format!("<p:sldIdLst>{list}</p:sldIdLst>")),
+        None => {
+            let at = pnode.child("sldMasterIdLst").map(|m| m.end).or_else(|| pnode.child("notesMasterIdLst").map(|m| m.end)).unwrap_or(pnode.start + pres_xml[pnode.start..].find('>').unwrap_or(0) + 1);
+            new_pres.insert_str(at, &format!("<p:sldIdLst>{list}</p:sldIdLst>"));
+        }
+    }
+    if new_pres != pres_xml {
+        out.changed.insert(pk.pres.clone(), new_pres.into_bytes());
+    }
+    if zip.text(&rels_path(&pk.pres))?.as_deref() != Some(pres_rels.as_str()) {
+        out.changed.insert(rels_path(&pk.pres), pres_rels.into_bytes());
+    }
+    // Content types.
+    let mut ct = zip.text("[Content_Types].xml")?.unwrap_or_default();
+    let before = ct.clone();
+    for r in &out.removed {
+        let tag_start = ct.find(&format!("PartName=\"/{r}\"")).and_then(|i| ct[..i].rfind('<'));
+        if let Some(s) = tag_start
+            && let Some(e) = ct[s..].find("/>")
+        {
+            ct.replace_range(s..s + e + 2, "");
+        }
+    }
+    if let Some(at) = ct.rfind("</Types>") {
+        let mut add = String::new();
+        for (p, t) in &out.types {
+            if !ct.contains(&format!("PartName=\"{p}\"")) {
+                add.push_str(&format!("<Override PartName=\"{p}\" ContentType=\"{t}\"/>"));
+            }
+        }
+        for e in &out.exts {
+            if !ct.to_ascii_lowercase().contains(&format!("extension=\"{e}\"")) {
+                let mime = match e.as_str() { "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => "image/png" };
+                add.push_str(&format!("<Default Extension=\"{e}\" ContentType=\"{mime}\"/>"));
+            }
+        }
+        ct.insert_str(at, &add);
+    }
+    if ct != before {
+        out.changed.insert("[Content_Types].xml".into(), ct.into_bytes());
+    }
+    // The package.
+    let mut entries = Vec::new();
+    for name in zip.names().map(str::to_string).collect::<Vec<_>>() {
+        if out.removed.contains(&name) {
+            continue;
+        }
+        match out.changed.remove(&name) {
+            Some(c) => entries.push(OutEntry::new(&name, &c)),
+            None => {
+                if let Some(raw) = zip.raw(&name)? {
+                    entries.push(raw);
+                }
+            }
+        }
+    }
+    for (name, c) in out.changed {
+        if !out.removed.contains(&name) {
+            entries.push(OutEntry::new(&name, &c));
+        }
+    }
+    Ok(write(&entries))
+}
+
+/// A picture inside the package (for the editor).
+pub fn media(data: &[u8], path: &str) -> Option<(Vec<u8>, &'static str)> {
+    crate::docxfile::media(data, path)
+}
+
+// ---------------------------------------------------------------------------
+// New presentations
+
+const NS: &str = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"";
+const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+const GROUP: &str = "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>";
+
+fn ph_sp(id: u32, name: &str, ph: &str, xf: Option<(i64, i64, i64, i64)>, body: &str) -> String {
+    let sppr = match xf {
+        Some((x0, y0, w, h)) => format!("<p:spPr><a:xfrm><a:off x=\"{x0}\" y=\"{y0}\"/><a:ext cx=\"{w}\" cy=\"{h}\"/></a:xfrm></p:spPr>"),
+        None => "<p:spPr/>".into(),
+    };
+    format!("<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr>{ph}</p:nvPr></p:nvSpPr>{sppr}<p:txBody>{body}<a:lstStyle/><a:p><a:endParaRPr lang=\"de-DE\"/></a:p></p:txBody></p:sp>")
+}
+
+fn level(n: u32, sz: u32, bullet: bool) -> String {
+    let mar = if bullet { 228600 + 457200 * (n as i64 - 1) } else { 0 };
+    let bu = if bullet { "<a:buFont typeface=\"Arial\"/><a:buChar char=\"•\"/>" } else { "<a:buNone/>" };
+    format!("<a:lvl{n}pPr marL=\"{mar}\" indent=\"{}\" algn=\"l\"><a:spcBef><a:spcPts val=\"1000\"/></a:spcBef>{bu}<a:defRPr sz=\"{sz}\" kern=\"1200\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/></a:defRPr></a:lvl{n}pPr>", if bullet { -228600 } else { 0 })
+}
+
+/// An empty 16:9 presentation with a title slide and the usual layouts.
+pub fn empty_pptx() -> Vec<u8> {
+    let theme = format!("{HEAD}<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Ondura\"><a:themeElements><a:clrScheme name=\"Ondura\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1><a:dk2><a:srgbClr val=\"1F2A44\"/></a:dk2><a:lt2><a:srgbClr val=\"E8EBF4\"/></a:lt2><a:accent1><a:srgbClr val=\"4A62D2\"/></a:accent1><a:accent2><a:srgbClr val=\"E07B39\"/></a:accent2><a:accent3><a:srgbClr val=\"2E9E6A\"/></a:accent3><a:accent4><a:srgbClr val=\"C43C5C\"/></a:accent4><a:accent5><a:srgbClr val=\"2A9DC4\"/></a:accent5><a:accent6><a:srgbClr val=\"8A5CC4\"/></a:accent6><a:hlink><a:srgbClr val=\"304BB4\"/></a:hlink><a:folHlink><a:srgbClr val=\"7A4BA0\"/></a:folHlink></a:clrScheme><a:fontScheme name=\"Ondura\"><a:majorFont><a:latin typeface=\"Calibri Light\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont><a:minorFont><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont></a:fontScheme><a:fmtScheme name=\"Ondura\"><a:fillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w=\"6350\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"12700\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"19050\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>");
+    let title_ph = "<p:ph type=\"title\"/>";
+    let body = "<a:bodyPr/>";
+    let master = format!(
+        "{HEAD}<p:sldMaster {NS}><p:cSld><p:bg><p:bgRef idx=\"1001\"><a:schemeClr val=\"bg1\"/></p:bgRef></p:bg><p:spTree>{GROUP}{}{}</p:spTree></p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/><p:sldLayoutId id=\"2147483650\" r:id=\"rId2\"/><p:sldLayoutId id=\"2147483651\" r:id=\"rId3\"/><p:sldLayoutId id=\"2147483652\" r:id=\"rId4\"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn=\"l\"><a:buNone/><a:defRPr sz=\"4400\" kern=\"1200\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mj-lt\"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>{}{}{}{}{}</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang=\"de-DE\"/></a:defPPr><a:lvl1pPr><a:defRPr sz=\"1800\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>",
+        ph_sp(2, "Title 1", title_ph, Some((838200, 365125, 10515600, 1325563)), "<a:bodyPr anchor=\"ctr\"/>"),
+        ph_sp(3, "Text 2", "<p:ph type=\"body\" idx=\"1\"/>", Some((838200, 1825625, 10515600, 4351338)), body),
+        level(1, 2800, true),
+        level(2, 2400, true),
+        level(3, 2000, true),
+        level(4, 1800, true),
+        level(5, 1800, true)
+    );
+    let layout = |name: &str, kind: &str, shapes: String| format!("{HEAD}<p:sldLayout {NS} type=\"{kind}\" preserve=\"1\"><p:cSld name=\"{name}\"><p:spTree>{GROUP}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>");
+    let l1 = layout(
+        "Titelfolie",
+        "title",
+        ph_sp(2, "Title 1", "<p:ph type=\"ctrTitle\"/>", Some((1524000, 1122363, 9144000, 2387600)), "<a:bodyPr anchor=\"b\"/>").replace("<a:lstStyle/>", "<a:lstStyle><a:lvl1pPr algn=\"ctr\"><a:defRPr sz=\"6000\"/></a:lvl1pPr></a:lstStyle>")
+            + &ph_sp(3, "Subtitle 2", "<p:ph type=\"subTitle\" idx=\"1\"/>", Some((1524000, 3602038, 9144000, 1655762)), body).replace("<a:lstStyle/>", "<a:lstStyle><a:lvl1pPr marL=\"0\" indent=\"0\" algn=\"ctr\"><a:buNone/><a:defRPr sz=\"2400\"/></a:lvl1pPr></a:lstStyle>"),
+    );
+    let l2 = layout("Titel und Inhalt", "obj", ph_sp(2, "Title 1", title_ph, None, body) + &ph_sp(3, "Content 2", "<p:ph idx=\"1\"/>", None, body));
+    let l3 = layout("Nur Titel", "titleOnly", ph_sp(2, "Title 1", title_ph, None, body));
+    let l4 = layout("Leer", "blank", String::new());
+    let slide = format!(
+        "{HEAD}<p:sld {NS}><p:cSld><p:spTree>{GROUP}{}{}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>",
+        ph_sp(2, "Title 1", "<p:ph type=\"ctrTitle\"/>", None, "<a:bodyPr/>"),
+        ph_sp(3, "Subtitle 2", "<p:ph type=\"subTitle\" idx=\"1\"/>", None, "<a:bodyPr/>")
+    );
+    let pres = format!("{HEAD}<p:presentation {NS} saveSubsetFonts=\"1\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst><p:sldSz cx=\"12192000\" cy=\"6858000\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/><p:defaultTextStyle><a:defPPr><a:defRPr lang=\"de-DE\"/></a:defPPr></p:defaultTextStyle></p:presentation>");
+    let rel = |items: &[(&str, &str, &str)]| {
+        let mut s = format!("{HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+        for (id, t, target) in items {
+            s.push_str(&format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{t}\" Target=\"{target}\"/>"));
+        }
+        s + "</Relationships>"
+    };
+    let ov = |p: &str, t: &str| format!("<Override PartName=\"/ppt/{p}\" ContentType=\"application/vnd.openxmlformats-officedocument.{t}+xml\"/>");
+    let types = format!(
+        "{HEAD}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>{}{}{}{}{}{}{}{}</Types>",
+        ov("presentation.xml", "presentationml.presentation.main"),
+        ov("slideMasters/slideMaster1.xml", "presentationml.slideMaster"),
+        ov("slideLayouts/slideLayout1.xml", "presentationml.slideLayout"),
+        ov("slideLayouts/slideLayout2.xml", "presentationml.slideLayout"),
+        ov("slideLayouts/slideLayout3.xml", "presentationml.slideLayout"),
+        ov("slideLayouts/slideLayout4.xml", "presentationml.slideLayout"),
+        ov("slides/slide1.xml", "presentationml.slide"),
+        ov("theme/theme1.xml", "theme")
+    );
+    let to_master = [("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")];
+    write(&[
+        OutEntry::new("[Content_Types].xml", types.as_bytes()),
+        OutEntry::new("_rels/.rels", rel(&[("rId1", "officeDocument", "ppt/presentation.xml")]).as_bytes()),
+        OutEntry::new("ppt/presentation.xml", pres.as_bytes()),
+        OutEntry::new("ppt/_rels/presentation.xml.rels", rel(&[("rId1", "slideMaster", "slideMasters/slideMaster1.xml"), ("rId2", "slide", "slides/slide1.xml"), ("rId3", "theme", "theme/theme1.xml")]).as_bytes()),
+        OutEntry::new("ppt/slideMasters/slideMaster1.xml", master.as_bytes()),
+        OutEntry::new("ppt/slideMasters/_rels/slideMaster1.xml.rels", rel(&[("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("rId2", "slideLayout", "../slideLayouts/slideLayout2.xml"), ("rId3", "slideLayout", "../slideLayouts/slideLayout3.xml"), ("rId4", "slideLayout", "../slideLayouts/slideLayout4.xml"), ("rId5", "theme", "../theme/theme1.xml")]).as_bytes()),
+        OutEntry::new("ppt/slideLayouts/slideLayout1.xml", l1.as_bytes()),
+        OutEntry::new("ppt/slideLayouts/slideLayout2.xml", l2.as_bytes()),
+        OutEntry::new("ppt/slideLayouts/slideLayout3.xml", l3.as_bytes()),
+        OutEntry::new("ppt/slideLayouts/slideLayout4.xml", l4.as_bytes()),
+        OutEntry::new("ppt/slideLayouts/_rels/slideLayout1.xml.rels", rel(&to_master).as_bytes()),
+        OutEntry::new("ppt/slideLayouts/_rels/slideLayout2.xml.rels", rel(&to_master).as_bytes()),
+        OutEntry::new("ppt/slideLayouts/_rels/slideLayout3.xml.rels", rel(&to_master).as_bytes()),
+        OutEntry::new("ppt/slideLayouts/_rels/slideLayout4.xml.rels", rel(&to_master).as_bytes()),
+        OutEntry::new("ppt/slides/slide1.xml", slide.as_bytes()),
+        OutEntry::new("ppt/slides/_rels/slide1.xml.rels", rel(&[("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")]).as_bytes()),
+        OutEntry::new("ppt/theme/theme1.xml", theme.as_bytes()),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Saved by LibreOffice Impress: a title slide; a slide with title,
+    /// three paragraphs, a filled rectangle with text and a picture; a slide
+    /// with an ellipse.
+    const DECK: &[u8] = include_bytes!("testdata/libreoffice.pptx");
+
+    fn no_uploads(_: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn texts(st: &State, slide: &str) -> Vec<String> {
+        st.elems.iter().filter(|e| e.s == slide).filter_map(|e| e.paras.as_ref()).map(|p| p.iter().map(|p| p.runs.iter().map(|r| r.t.as_str()).collect::<String>()).collect::<Vec<_>>().join("|")).collect()
+    }
+
+    #[test]
+    fn reads_slides_and_elements() {
+        let st = State::parse(&read_pptx(DECK).unwrap());
+        assert_eq!((st.size.w, st.size.h), (793.75, 446.5));
+        assert_eq!(st.slides.len(), 3);
+        assert_eq!(texts(&st, "s2"), vec!["Umsatz", "Plus 12 Prozent|Neue Kunden: 40|Marge stabil", "Kasten"]);
+        let rect = st.elems.iter().find(|e| texts(&State { elems: vec![(*e).clone()], ..Default::default() }, &e.s) == vec!["Kasten"]).unwrap();
+        assert_eq!((rect.fill.as_deref(), rect.geom.as_deref(), rect.x, rect.y), (Some("#2b5797"), Some("rect"), 510.24, 340.16));
+        let pic = st.elems.iter().find(|e| e.k == "pic").unwrap();
+        assert_eq!(pic.src.as_deref(), Some("ppt/media/image1.png"));
+        assert_eq!(st.elems.iter().find(|e| e.s == "s3" && e.geom.as_deref() == Some("ellipse")).unwrap().fill.as_deref(), Some("#e0a000"));
+    }
+
+    #[test]
+    fn unchanged_state_keeps_every_part() {
+        let out = write_onto(DECK, &read_pptx(DECK).unwrap(), &no_uploads).unwrap();
+        let (a, b) = (Archive::open(DECK).unwrap(), Archive::open(&out).unwrap());
+        for n in a.names() {
+            assert!(a.read(n).unwrap() == b.read(n).unwrap(), "{n} changed");
+        }
+        assert_eq!(a.names().count(), b.names().count());
+    }
+
+    #[test]
+    fn edits_are_written_back() {
+        let mut st = State::parse(&read_pptx(DECK).unwrap());
+        // Title text and a bold word.
+        let title = st.elems.iter_mut().find(|e| e.s == "s2" && e.ph.as_deref() == Some("title")).unwrap();
+        let p = &mut title.paras.as_mut().unwrap()[0];
+        p.runs[0].t = "Umsatz 2026".into();
+        p.runs.push(Run { t: " stark".into(), b: Some(true), sz: Some(40.0), c: Some("#c00000".into()), ..Default::default() });
+        // The rectangle moves and turns green; the picture goes.
+        let rect = st.elems.iter_mut().find(|e| e.s == "s2" && e.fill.as_deref() == Some("#2b5797")).unwrap();
+        rect.x = 100.0;
+        rect.fill = Some("#00a000".into());
+        st.elems.retain(|e| e.k != "pic");
+        // A new text box and an uploaded picture.
+        st.elems.push(Elem { id: "n1".into(), s: "s2".into(), k: "sp".into(), x: 50.0, y: 380.0, w: 300.0, h: 40.0, fill: Some("none".into()), paras: Some(vec![Para { runs: vec![Run { t: "Neu im Browser".into(), sz: Some(20.0), ..Default::default() }], ..Default::default() }]), ..Default::default() });
+        st.elems.push(Elem { id: "n2".into(), s: "s1".into(), k: "pic".into(), x: 10.0, y: 10.0, w: 40.0, h: 20.0, src: Some("upload:logo.png".into()), ..Default::default() });
+        // Slides: the third goes, the second is copied to the end, a new one from a layout comes first.
+        let layout = st.layouts[0].id.clone();
+        st.slides.retain(|s| s.id != "s3");
+        st.elems.retain(|e| e.s != "s3");
+        let mut copy = st.slides[1].clone();
+        copy.id = "c1".into();
+        copy.from = copy.o.take();
+        st.slides.push(copy);
+        let copied: Vec<Elem> = st.elems.iter().filter(|e| e.s == "s2").cloned().map(|mut e| { e.s = "c1".into(); e }).collect();
+        st.elems.extend(copied);
+        st.slides.insert(0, Slide { id: "n".into(), l: layout, ..Default::default() });
+        st.elems.push(Elem { id: "t".into(), s: "n".into(), k: "sp".into(), ph: Some("title".into()), x: 39.69, y: 17.8, w: 714.3, h: 74.52, paras: Some(vec![Para { runs: vec![Run { t: "Neue Folie".into(), ..Default::default() }], ..Default::default() }]), ..Default::default() });
+        let png = std::fs::read("src/testdata/libreoffice.pptx").ok().and_then(|d| Archive::open(&d).ok()?.read("ppt/media/image1.png").ok()?).unwrap();
+        let up = move |n: &str| (n == "logo.png").then(|| png.clone());
+        let out = write_onto(DECK, &st.text(), &up).unwrap();
+        let back = State::parse(&read_pptx(&out).unwrap());
+        assert_eq!(back.slides.len(), 4);
+        assert_eq!(texts(&back, "s1"), vec!["Neue Folie"]);
+        assert_eq!(texts(&back, "s3")[0], "Umsatz 2026 stark");
+        assert_eq!(texts(&back, "s3"), texts(&back, "s4"), "copied slide");
+        let t = back.elems.iter().find(|e| e.s == "s3" && e.ph.as_deref() == Some("title")).unwrap();
+        let r = &t.paras.as_ref().unwrap()[0].runs[1];
+        assert_eq!((r.b, r.sz, r.c.as_deref()), (Some(true), Some(40.0), Some("#c00000")));
+        // The first run kept its settings (Arial, 44 pt).
+        assert_eq!(t.paras.as_ref().unwrap()[0].runs[0].sz, Some(44.0));
+        let rect = back.elems.iter().find(|e| e.s == "s3" && e.fill.as_deref() == Some("#00a000")).unwrap();
+        assert_eq!((rect.x, rect.y), (100.0, 340.16));
+        assert!(back.elems.iter().any(|e| e.s == "s3" && texts(&State { elems: vec![e.clone()], ..Default::default() }, "s3") == vec!["Neu im Browser"]));
+        assert!(!back.elems.iter().any(|e| e.s == "s3" && e.k == "pic"));
+        let logo = back.elems.iter().find(|e| e.s == "s2" && e.k == "pic").unwrap();
+        assert!(Archive::open(&out).unwrap().read(logo.src.as_deref().unwrap()).unwrap().is_some());
+        let zip = Archive::open(&out).unwrap();
+        assert!(zip.read("ppt/slides/slide3.xml").unwrap().is_none(), "removed slides go");
+        assert!(zip.read("ppt/slides/slide4.xml").unwrap().is_some() && zip.read("ppt/slides/slide5.xml").unwrap().is_some());
+        let ct = zip.text("[Content_Types].xml").unwrap().unwrap();
+        assert!(ct.matches("presentationml.slide+xml").count() == 4, "{ct}");
+        // Writing the state read back changes nothing.
+        let again = write_onto(&out, &back.text(), &no_uploads).unwrap();
+        assert_eq!(read_pptx(&again).unwrap(), read_pptx(&out).unwrap());
+    }
+
+    #[test]
+    fn new_presentations_inherit_their_looks() {
+        let data = empty_pptx();
+        let st = State::parse(&read_pptx(&data).unwrap());
+        assert_eq!((st.size.w, st.size.h), (960.0, 540.0));
+        assert_eq!(st.layouts.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), vec!["Titelfolie", "Titel und Inhalt", "Nur Titel", "Leer"]);
+        let title = st.elems.iter().find(|e| e.ph.as_deref() == Some("ctrTitle")).unwrap();
+        // Position from the layout, size and alignment from its list style, font from the theme.
+        assert_eq!((title.x, title.y, title.w), (120.0, 88.38, 720.0));
+        let d = title.def.as_ref().unwrap();
+        assert_eq!((d.sz[0], d.a[0].as_str(), d.f.as_str(), d.anchor.as_str(), d.c.as_str()), (60.0, "c", "Calibri Light", "b", "#000000"));
+        let content = &st.layouts[1].ph[1];
+        assert_eq!((content.def.sz[0], content.def.sz[1], content.def.bu[0].as_str()), (28.0, 24.0, "•"));
+        assert_eq!(st.layouts[0].bg.c.as_deref(), Some("#ffffff"));
+        // Typing into the placeholders and adding a content slide.
+        let mut st = st;
+        for e in &mut st.elems {
+            e.paras = Some(vec![Para { runs: vec![Run { t: format!("Text {}", e.ph.clone().unwrap_or_default()), ..Default::default() }], ..Default::default() }]);
+        }
+        st.slides.push(Slide { id: "n".into(), l: st.layouts[1].id.clone(), ..Default::default() });
+        let ph = st.layouts[1].ph.clone();
+        for (i, p) in ph.iter().enumerate() {
+            st.elems.push(Elem { id: format!("p{i}"), s: "n".into(), k: "sp".into(), ph: Some(p.kind.clone()), phi: p.idx.clone(), x: p.x, y: p.y, w: p.w, h: p.h, paras: Some(vec![Para { runs: vec![Run { t: "Punkt".into(), ..Default::default() }], ..Default::default() }]), ..Default::default() });
+        }
+        let out = write_onto(&data, &st.text(), &no_uploads).unwrap();
+        let back = State::parse(&read_pptx(&out).unwrap());
+        assert_eq!(texts(&back, "s1"), vec!["Text ctrTitle", "Text subTitle"]);
+        assert_eq!(texts(&back, "s2"), vec!["Punkt", "Punkt"]);
+        let body = back.elems.iter().find(|e| e.s == "s2" && e.ph.as_deref() == Some("obj")).unwrap();
+        assert_eq!(body.def.as_ref().unwrap().bu[0], "•");
+        assert!(Archive::open(&out).unwrap().text("ppt/slides/slide2.xml").unwrap().unwrap().contains("<p:spPr/>"), "placeholders at the layout's place inherit it");
+    }
+
+    #[test]
+    fn colours_and_relative_paths() {
+        let cx = Colors { theme: Theme { scheme: [("dk1".to_string(), "#000000".to_string()), ("lt1".into(), "#ffffff".into()), ("accent1".into(), "#4472c4".into())].into_iter().collect(), ..Default::default() }, map: HashMap::new() };
+        let t = tree("<a:schemeClr val=\"tx1\"><a:lumMod val=\"75000\"/><a:lumOff val=\"25000\"/></a:schemeClr>").unwrap();
+        assert_eq!(base_color(&t.kids[0], &cx).as_deref(), Some("#404040"));
+        let t = tree("<a:schemeClr val=\"accent1\"/>").unwrap();
+        assert_eq!(base_color(&t.kids[0], &cx).as_deref(), Some("#4472c4"));
+        assert_eq!(relative("ppt/slides/slide1.xml", "ppt/media/a.png"), "../media/a.png");
+        assert_eq!(relative("ppt/presentation.xml", "ppt/slides/slide9.xml"), "slides/slide9.xml");
+        assert!(write_onto(DECK, "F {\"w\":1,\"h\":1}\n", &no_uploads).is_err(), "a presentation keeps a slide");
+    }
+}
