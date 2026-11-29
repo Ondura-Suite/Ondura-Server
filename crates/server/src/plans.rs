@@ -59,14 +59,19 @@ pub struct Card {
     pub updated: i64,
     pub completed_at: Option<i64>,
     pub completed_by: Option<i64>,
+    /// Tasks of the same plan this one waits for.
+    pub depends_on: Vec<i64>,
 }
+
+/// Most tasks one task can wait for.
+pub const MAX_DEPS: usize = 20;
 
 impl Default for Card {
     fn default() -> Self {
         Card {
             id: 0, plan_id: 0, bucket_id: 0, title: String::new(), notes: String::new(), assignees: Vec::new(), labels: Vec::new(),
             checklist: Vec::new(), priority: 2, progress: 0, start: None, due: None, pos: 0, created: 0, created_by: 0, updated: 0,
-            completed_at: None, completed_by: None,
+            completed_at: None, completed_by: None, depends_on: Vec::new(),
         }
     }
 }
@@ -131,6 +136,10 @@ pub struct TemplateCard {
     pub priority: u8,
     pub start_day: Option<i64>,
     pub due_day: Option<i64>,
+    /// Tasks it waits for, as positions in the template (buckets in order,
+    /// then tasks in order, counting from 0).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -194,6 +203,7 @@ fn card_from_row(r: &crate::db::Row) -> Result<Card> {
         updated: r.get(14)?,
         completed_at: r.get(15)?,
         completed_by: r.get(16)?,
+        depends_on: Vec::new(),
     })
 }
 
@@ -229,8 +239,11 @@ impl Store {
         let cards = self.cards(plan_id)?;
         let anchor = cards.iter().flat_map(|c| [c.start, c.due]).flatten().min();
         let day = |ts: Option<i64>| -> Option<i64> { Some(((ts? - anchor?) as f64 / 86_400.0).round() as i64) };
-        let buckets = self
-            .buckets(plan_id)?
+        let buckets_list = self.buckets(plan_id)?;
+        // Positions of the tasks in template order, for dependencies.
+        let order: Vec<i64> = buckets_list.iter().flat_map(|b| cards.iter().filter(|c| c.bucket_id == b.id).map(|c| c.id).collect::<Vec<_>>()).collect();
+        let pos = |id: &i64| order.iter().position(|x| x == id);
+        let buckets = buckets_list
             .into_iter()
             .map(|b| TemplateBucket {
                 cards: cards
@@ -244,6 +257,7 @@ impl Store {
                         priority: c.priority,
                         start_day: day(c.start),
                         due_day: day(c.due),
+                        after: c.depends_on.iter().filter_map(pos).collect(),
                     })
                     .collect(),
                 name: b.name,
@@ -261,10 +275,13 @@ impl Store {
         labels.resize(LABELS, String::new());
         self.set_plan_labels(id, &labels)?;
         let first = self.buckets(id)?.first().map(|b| b.id).ok_or_else(|| anyhow::anyhow!("no bucket"))?;
+        let total: usize = t.buckets.iter().map(|b| b.cards.len()).sum();
+        let mut new_ids: Vec<i64> = vec![0; total];
+        let mut offset = 0;
         for (i, b) in t.buckets.iter().enumerate() {
             let bucket = if i == 0 { first } else { self.add_bucket(id, &b.name)? };
             // Cards are put on top one by one, so add them bottom first.
-            for c in b.cards.iter().rev() {
+            for (j, c) in b.cards.iter().enumerate().rev() {
                 let card = Card {
                     plan_id: id,
                     bucket_id: bucket,
@@ -277,7 +294,20 @@ impl Store {
                     due: c.due_day.map(|d| start + d * 86_400),
                     ..Default::default()
                 };
-                self.save_card(&card, by)?;
+                new_ids[offset + j] = self.save_card(&card, by)?;
+            }
+            offset += b.cards.len();
+        }
+        // Dependencies once every task exists; broken ones are left out.
+        let all: Vec<&TemplateCard> = t.buckets.iter().flat_map(|b| &b.cards).collect();
+        for (i, c) in all.iter().enumerate() {
+            let deps: Vec<i64> = c.after.iter().filter(|p| **p != i).filter_map(|p| new_ids.get(*p).copied()).collect();
+            if deps.is_empty() {
+                continue;
+            }
+            if let Some(mut card) = self.card(new_ids[i])? {
+                card.depends_on = deps;
+                let _ = self.save_card(&card, by);
             }
         }
         Ok(id)
@@ -384,6 +414,7 @@ impl Store {
     pub fn delete_plan(&self, id: i64) -> Result<()> {
         let db = self.db();
         db.execute("DELETE FROM plan_assignees WHERE task_id IN (SELECT id FROM plan_tasks WHERE plan_id = ?1)", [id])?;
+        db.execute("DELETE FROM plan_task_deps WHERE task_id IN (SELECT id FROM plan_tasks WHERE plan_id = ?1)", [id])?;
         db.execute("DELETE FROM plan_tasks WHERE plan_id = ?1", [id])?;
         db.execute("DELETE FROM plan_buckets WHERE plan_id = ?1", [id])?;
         db.execute("DELETE FROM plans WHERE id = ?1", [id])?;
@@ -442,6 +473,10 @@ impl Store {
         }
         let db = self.db();
         db.execute("DELETE FROM plan_assignees WHERE task_id IN (SELECT id FROM plan_tasks WHERE bucket_id = ?1)", [id])?;
+        db.execute(
+            "DELETE FROM plan_task_deps WHERE task_id IN (SELECT id FROM plan_tasks WHERE bucket_id = ?1) OR depends_on IN (SELECT id FROM plan_tasks WHERE bucket_id = ?1)",
+            [id],
+        )?;
         db.execute("DELETE FROM plan_tasks WHERE bucket_id = ?1", [id])?;
         db.execute("DELETE FROM plan_buckets WHERE id = ?1", [id])?;
         Ok(())
@@ -466,10 +501,56 @@ impl Store {
     fn with_assignees(&self, mut cards: Vec<Card>) -> Result<Vec<Card>> {
         let ids: Vec<i64> = cards.iter().map(|c| c.id).collect();
         let map = self.assignees_of(&ids)?;
+        let deps = self.deps_of(&ids)?;
         for c in &mut cards {
             c.assignees = map.get(&c.id).cloned().unwrap_or_default();
+            c.depends_on = deps.get(&c.id).cloned().unwrap_or_default();
         }
         Ok(cards)
+    }
+
+    fn deps_of(&self, ids: &[i64]) -> Result<HashMap<i64, Vec<i64>>> {
+        let mut out: HashMap<i64, Vec<i64>> = HashMap::new();
+        if ids.is_empty() {
+            return Ok(out);
+        }
+        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT task_id, depends_on FROM plan_task_deps WHERE task_id IN ({list}) ORDER BY depends_on"))?;
+        for (t, d) in st.query_map(params![], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            out.entry(t).or_default().push(d);
+        }
+        Ok(out)
+    }
+
+    /// Check what a task should wait for: tasks of the same plan, not itself
+    /// and nothing that (through others) waits for it.
+    fn check_deps(&self, plan_id: i64, task_id: i64, deps: &[i64]) -> Result<()> {
+        if deps.len() > MAX_DEPS {
+            bail!("A task can wait for at most {MAX_DEPS} others.");
+        }
+        let cards = self.cards(plan_id)?;
+        for d in deps {
+            if *d == task_id || !cards.iter().any(|c| c.id == *d) {
+                bail!("A task can only wait for other tasks of the same plan.");
+            }
+        }
+        if task_id == 0 {
+            return Ok(());
+        }
+        // Follow what each dependency waits for; reaching the task is a loop.
+        let graph: HashMap<i64, &Vec<i64>> = cards.iter().map(|c| (c.id, &c.depends_on)).collect();
+        let mut stack: Vec<i64> = deps.to_vec();
+        let mut seen = std::collections::HashSet::new();
+        while let Some(n) = stack.pop() {
+            if n == task_id {
+                bail!("That would make tasks wait for each other in a loop.");
+            }
+            if seen.insert(n) {
+                stack.extend(graph.get(&n).map(|v| v.iter().copied()).into_iter().flatten());
+            }
+        }
+        Ok(())
     }
 
     pub fn cards(&self, plan_id: i64) -> Result<Vec<Card>> {
@@ -495,6 +576,9 @@ impl Store {
     pub fn save_card(&self, card: &Card, by: i64) -> Result<i64> {
         let mut c = card.clone();
         c.clean();
+        c.depends_on.sort_unstable();
+        c.depends_on.dedup();
+        self.check_deps(c.plan_id, c.id, &c.depends_on)?;
         if self.bucket_plan(c.bucket_id)? != Some(c.plan_id) {
             bail!("That bucket is not part of the plan.");
         }
@@ -540,6 +624,10 @@ impl Store {
         for u in &c.assignees {
             db.execute("INSERT INTO plan_assignees (task_id, user_id) VALUES (?1, ?2)", params![id, *u])?;
         }
+        db.execute("DELETE FROM plan_task_deps WHERE task_id = ?1", [id])?;
+        for d in &c.depends_on {
+            db.execute("INSERT INTO plan_task_deps (task_id, depends_on) VALUES (?1, ?2)", params![id, *d])?;
+        }
         Ok(id)
     }
 
@@ -563,6 +651,7 @@ impl Store {
     pub fn delete_card(&self, id: i64) -> Result<()> {
         let db = self.db();
         db.execute("DELETE FROM plan_assignees WHERE task_id = ?1", [id])?;
+        db.execute("DELETE FROM plan_task_deps WHERE task_id = ?1 OR depends_on = ?1", [id])?;
         db.execute("DELETE FROM plan_tasks WHERE id = ?1", [id])?;
         Ok(())
     }

@@ -635,6 +635,12 @@ CREATE TABLE IF NOT EXISTS site_event_rules (
     event_id INTEGER PRIMARY KEY REFERENCES site_events(id) ON DELETE CASCADE,
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS plan_task_deps (
+    task_id INTEGER NOT NULL REFERENCES plan_tasks(id) ON DELETE CASCADE,
+    depends_on INTEGER NOT NULL REFERENCES plan_tasks(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, depends_on)
+);
+CREATE INDEX IF NOT EXISTS plan_task_deps_on ON plan_task_deps(depends_on);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2814,6 +2820,11 @@ fn postgres_backend_smoke() {
     assert_eq!(s.plan_as_template(tp).unwrap().buckets[0].cards[0].due_day, Some(0));
     assert_eq!(s.plans_libraries(u.id).unwrap().len(), 1);
     s.delete_plan_template(tid).unwrap();
+    let pc = s.cards(tp).unwrap()[0].clone();
+    let pc2 = s.save_card(&crate::plans::Card { id: 0, title: "D".into(), depends_on: vec![pc.id], ..pc.clone() }, u.id).unwrap();
+    assert_eq!(s.card(pc2).unwrap().unwrap().depends_on, vec![pc.id]);
+    s.delete_card(pc.id).unwrap();
+    assert!(s.card(pc2).unwrap().unwrap().depends_on.is_empty());
     let smdir = std::env::temp_dir().join(format!("ondura-pg-smime-{}", uuid::Uuid::new_v4().simple()));
     let ident = crate::smime::Identity { cert: crate::smime::Cert::parse(&crate::smime::testdata::cert_der()).unwrap(), chain: vec![], key_der: crate::smime::testdata::key_der() };
     let smid = s.add_smime_identity(&smdir, u.id, &ident).unwrap();

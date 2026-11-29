@@ -438,7 +438,9 @@ a plan. A plan has buckets (columns, added, renamed, reordered by dragging
 their header, or deleted with their tasks) holding tasks. A task has a title,
 up to six coloured labels (named per plan under **⋯ → Labels**), a priority
 (urgent, important, medium, low), a progress (not started, in progress,
-completed), a start and a due date (a start after the due date moves to it), assignees from the library's members, a checklist,
+completed), a start and a due date (a start after the due date moves to it),
+the tasks of the same plan it waits for (*Waits for*; at most 20, no loops),
+assignees from the library's members, a checklist,
 notes, attachments and comments. Attachments are files and documents of the
 plan's library (picked in the task) or web links; files in folders a person may
 not open are not shown to them. Every member of the library can comment, also
@@ -454,7 +456,9 @@ length. **Timeline** lists the tasks by bucket with a bar from start to due
 date over six weeks (weekends shaded, today marked, tasks outside the window
 show their date with an arrow); dragging a bar moves the task, dragging its
 ends changes the start or the due date, and a task with only a due date is a
-diamond that can be moved. Clicking a task opens it. **Charts** shows the plan's tasks by status
+diamond that can be moved. Arrows lead from a task to the tasks waiting for
+it, red when a waiting task starts before the other is due. On the board a
+task that still waits for open tasks shows ⛓ with their number. Clicking a task opens it. **Charts** shows the plan's tasks by status
 (not started, in progress, late, completed), per bucket, per person and by
 priority. Plan tasks assigned to you that are due today or overdue also appear
 in **My Day** under *From plans*, where they can be completed or opened. The
@@ -465,7 +469,7 @@ you; a person gets a notice when assigned.
 event, onboarding, in the language of the web app) and editors save any plan
 under **⋯ → Save as template** in its library, where every member of the
 library can use it (editors delete it). A template keeps buckets, labels and
-tasks with title, notes, labels, priority, checklist and dates — not people,
+tasks with title, notes, labels, priority, checklist, dates and what they wait for — not people,
 progress, comments or attachments. Dates count in days from the plan's earliest
 date and are moved to the start day chosen for the new plan. At most 30 buckets,
 300 tasks, dates up to three years ahead and 100 templates per library.
@@ -474,7 +478,8 @@ A plan has its own address
 (`/tasks#plan=<id>`). Endpoints: `GET /mail/api/plans`, `GET
 /mail/api/plan?id=`, `POST /mail/api/plan` (`{ "drive", "name", "bucket" }`, or with `"template":
 <id>` or `"spec": { "labels", "buckets": [{ "name", "cards": [{ "title",
-"notes", "labels", "checklist", "priority", "startDay", "dueDay" }] }] }` and
+"notes", "labels", "checklist", "priority", "startDay", "dueDay", "after" }] }] }`
+— `after` lists positions of other tasks in the template — and
 `"start"`), `GET /mail/api/plan/templates`, `POST /mail/api/plan/template`
 (`{ "plan", "name" }`), `POST /mail/api/plan/template/delete`,
 `POST /mail/api/plan/update` (`{ "id", "name"?, "labels"? }`), `POST
@@ -482,7 +487,7 @@ A plan has its own address
 }`), `POST /mail/api/plan/bucket/move` (`{ "id", "index" }`), `POST
 /mail/api/plan/bucket/delete`, `POST /mail/api/plan/card` (`{ "card": {
 "id"?, "planId", "bucketId", "title", "notes", "assignees", "labels",
-"checklist", "priority", "progress", "start", "due" } }`), `POST
+"checklist", "priority", "progress", "start", "due", "dependsOn" } }`), `POST
 /mail/api/plan/card/move` (`{ "id", "bucket", "index" }`), `POST
 /mail/api/plan/card/delete`, `GET /mail/api/plan/card/detail?id=` (comments
 and attachments), `POST /mail/api/plan/card/comment` (`{ "id", "body" }`),
