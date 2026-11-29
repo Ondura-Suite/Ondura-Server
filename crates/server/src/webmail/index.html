@@ -574,6 +574,11 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .schip.span.named { position: relative; z-index: 1; overflow: visible; white-space: nowrap; }
 .sgap { height: 22px; margin-bottom: 3px; }
 .schedgrid .schip { height: 22px; box-sizing: border-box; }
+.tlarrows { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; overflow: visible; }
+.tlarrows path { fill: none; stroke: var(--muted); stroke-width: 1.4; } .tlarrows path.bad { stroke: var(--danger); }
+.depchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--hover); font-size: 12.5px; }
+.depchip.done { color: var(--muted); } .depchip button { border: 0; background: none; cursor: pointer; color: inherit; font-size: 14px; padding: 0 4px; }
+.pblocked { color: #b45309; font-weight: 600; }
 .tlwrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-top: 8px; }
 .tlgrid { --namew: 220px; position: relative; min-width: calc(var(--namew) + var(--w) * var(--n)); }
 .tlrow, .tlgroup { display: flex; border-bottom: 1px solid var(--border); min-height: 32px; }
@@ -681,6 +686,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    waitsFor: "Waits for", waitsForNone: "Nothing — the task can start any time.", waitsForAdd: "Add a task it waits for",
     siteSeriesHint: "This event repeats; changes apply to every occurrence.", deleteSeriesConfirm: "Delete the event “{n}” with all its occurrences?",
     planTimeline: "Timeline", timelineHint: "Drag a bar to move it, its ends to change start or due date.", planEmptyTimeline: "No tasks yet.",
     itemFiles: "Files", noItemFiles: "No files yet.", itemFilesHint: "Or drop files here; up to 25 MB each.", deleteFileConfirm: "Remove this file?",
@@ -916,6 +922,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    waitsFor: "Wartet auf", waitsForNone: "Nichts – die Aufgabe kann jederzeit beginnen.", waitsForAdd: "Aufgabe hinzufügen, auf die sie wartet",
     siteSeriesHint: "Dieser Termin wiederholt sich; Änderungen gelten für alle Vorkommen.", deleteSeriesConfirm: "Den Termin „{n}“ mit allen Vorkommen löschen?",
     planTimeline: "Zeitachse", timelineHint: "Balken ziehen verschiebt die Aufgabe, die Enden ändern Beginn oder Fälligkeit.", planEmptyTimeline: "Noch keine Aufgaben.",
     itemFiles: "Dateien", noItemFiles: "Noch keine Dateien.", itemFilesHint: "Oder Dateien hierher ziehen; je bis 25 MB.", deleteFileConfirm: "Diese Datei entfernen?",
@@ -3956,19 +3963,19 @@ function planBuiltinTemplates() {
   const card = (title, startDay, dueDay, extra) => Object.assign({ title, startDay, dueDay, priority: 2, labels: [], checklist: [], notes: "" }, extra || {});
   return [
     { name: de ? "Projekt" : "Project", spec: { labels: de ? ["Planung", "Umsetzung", "Abstimmung", "Risiko", "", ""] : ["Planning", "Delivery", "Alignment", "Risk", "", ""], buckets: [
-      { name: de ? "Start" : "Kick-off", cards: [card(de ? "Ziele und Umfang festlegen" : "Agree goals and scope", 0, 3, { labels: [0], priority: 1 }), card(de ? "Team und Rollen klären" : "Set up team and roles", 0, 5, { labels: [2] }), card(de ? "Kick-off-Termin" : "Kick-off meeting", 5, 5, { labels: [2] })] },
-      { name: de ? "Umsetzung" : "Delivery", cards: [card(de ? "Arbeitspaket 1" : "Work package 1", 7, 20, { labels: [1] }), card(de ? "Arbeitspaket 2" : "Work package 2", 14, 30, { labels: [1] }), card(de ? "Zwischenstand prüfen" : "Review progress", 21, 21, { labels: [2] })] },
-      { name: de ? "Abschluss" : "Wrap-up", cards: [card(de ? "Abnahme" : "Sign-off", 35, 38, { labels: [2], priority: 1 }), card(de ? "Rückblick" : "Retrospective", 40, 40, { labels: [2] })] },
+      { name: de ? "Start" : "Kick-off", cards: [card(de ? "Ziele und Umfang festlegen" : "Agree goals and scope", 0, 3, { labels: [0], priority: 1 }), card(de ? "Team und Rollen klären" : "Set up team and roles", 0, 5, { labels: [2] }), card(de ? "Kick-off-Termin" : "Kick-off meeting", 5, 5, { labels: [2], after: [0, 1] })] },
+      { name: de ? "Umsetzung" : "Delivery", cards: [card(de ? "Arbeitspaket 1" : "Work package 1", 7, 20, { labels: [1], after: [2] }), card(de ? "Arbeitspaket 2" : "Work package 2", 14, 30, { labels: [1], after: [2] }), card(de ? "Zwischenstand prüfen" : "Review progress", 21, 21, { labels: [2] })] },
+      { name: de ? "Abschluss" : "Wrap-up", cards: [card(de ? "Abnahme" : "Sign-off", 35, 38, { labels: [2], priority: 1, after: [3, 4] }), card(de ? "Rückblick" : "Retrospective", 40, 40, { labels: [2], after: [6] })] },
     ] } },
     { name: de ? "Veranstaltung" : "Event", spec: { labels: de ? ["Location", "Programm", "Marketing", "Catering", "", ""] : ["Venue", "Programme", "Marketing", "Catering", "", ""], buckets: [
-      { name: de ? "Vorbereitung" : "Preparation", cards: [card(de ? "Budget festlegen" : "Set the budget", 0, 3, { priority: 1 }), card(de ? "Location buchen" : "Book the venue", 0, 14, { labels: [0], priority: 1 }), card(de ? "Programm entwerfen" : "Draft the programme", 7, 21, { labels: [1] })] },
-      { name: "Marketing", cards: [card(de ? "Einladung versenden" : "Send invitations", 21, 24, { labels: [2] }), card(de ? "Anmeldungen nachhalten" : "Track sign-ups", 24, 50, { labels: [2] })] },
-      { name: de ? "Durchführung" : "On the day", cards: [card("Catering", 40, 52, { labels: [3], checklist: de ? ["Angebote einholen", "Menü wählen", "Teilnehmerzahl melden"] : ["Get quotes", "Choose the menu", "Confirm numbers"] }), card(de ? "Veranstaltung" : "Event day", 56, 56, { priority: 0 }), card(de ? "Nachbereitung und Dank" : "Follow-up and thanks", 57, 60)] },
+      { name: de ? "Vorbereitung" : "Preparation", cards: [card(de ? "Budget festlegen" : "Set the budget", 0, 3, { priority: 1 }), card(de ? "Location buchen" : "Book the venue", 3, 14, { labels: [0], priority: 1, after: [0] }), card(de ? "Programm entwerfen" : "Draft the programme", 7, 21, { labels: [1] })] },
+      { name: "Marketing", cards: [card(de ? "Einladung versenden" : "Send invitations", 21, 24, { labels: [2], after: [1, 2] }), card(de ? "Anmeldungen nachhalten" : "Track sign-ups", 24, 50, { labels: [2], after: [3] })] },
+      { name: de ? "Durchführung" : "On the day", cards: [card("Catering", 40, 52, { labels: [3], checklist: de ? ["Angebote einholen", "Menü wählen", "Teilnehmerzahl melden"] : ["Get quotes", "Choose the menu", "Confirm numbers"] }), card(de ? "Veranstaltung" : "Event day", 56, 56, { priority: 0, after: [1, 5] }), card(de ? "Nachbereitung und Dank" : "Follow-up and thanks", 57, 60, { after: [6] })] },
     ] } },
     { name: de ? "Onboarding" : "Onboarding", spec: { labels: de ? ["IT", "Personal", "Team", "", "", ""] : ["IT", "HR", "Team", "", "", ""], buckets: [
       { name: de ? "Vor dem ersten Tag" : "Before day one", cards: [card(de ? "Arbeitsplatz und Laptop" : "Desk and laptop", 0, 5, { labels: [0], checklist: de ? ["Laptop bestellen", "Konto anlegen", "Postfach einrichten"] : ["Order laptop", "Create account", "Set up mailbox"] }), card(de ? "Vertrag und Unterlagen" : "Contract and paperwork", 0, 5, { labels: [1] })] },
-      { name: de ? "Erste Woche" : "First week", cards: [card(de ? "Begrüßung im Team" : "Welcome in the team", 7, 7, { labels: [2] }), card(de ? "Einführung in die Werkzeuge" : "Introduction to the tools", 7, 9, { labels: [0] }), card(de ? "Paten zuordnen" : "Assign a buddy", 7, 7, { labels: [2] })] },
-      { name: de ? "Erste Monate" : "First months", cards: [card(de ? "Feedbackgespräch nach 30 Tagen" : "30-day check-in", 37, 37, { labels: [1] }), card(de ? "Ende der Probezeit" : "End of probation", 97, 97, { labels: [1], priority: 1 })] },
+      { name: de ? "Erste Woche" : "First week", cards: [card(de ? "Begrüßung im Team" : "Welcome in the team", 7, 7, { labels: [2] }), card(de ? "Einführung in die Werkzeuge" : "Introduction to the tools", 7, 9, { labels: [0], after: [0] }), card(de ? "Paten zuordnen" : "Assign a buddy", 7, 7, { labels: [2] })] },
+      { name: de ? "Erste Monate" : "First months", cards: [card(de ? "Feedbackgespräch nach 30 Tagen" : "30-day check-in", 37, 37, { labels: [1], after: [2] }), card(de ? "Ende der Probezeit" : "End of probation", 97, 97, { labels: [1], priority: 1, after: [5] })] },
     ] } },
   ];
 }
@@ -3979,6 +3986,8 @@ async function renderPlan(id) {
   const box = $("#taskList");
   const member = (uid) => b.members.find((m) => m.id === uid);
   const now = Date.now() / 1000;
+  // Open tasks a task still waits for.
+  const blockedBy = (c) => (c.dependsOn || []).map((id) => b.cards.find((k) => k.id === id)).filter((k) => k && k.progress < 100);
   const cardHtml = (c) => {
     const done = c.checklist.filter((x) => x.done).length;
     const late = c.progress < 100 && c.due && c.due < now;
@@ -3986,7 +3995,7 @@ async function renderPlan(id) {
     return `<div class="pcard ${c.progress === 100 ? "done" : ""}" data-card="${c.id}" draggable="${b.canWrite}">
       ${c.labels.length ? `<div class="plabels">${c.labels.map((l) => `<span style="background:${PLAN_COLORS[l]}" title="${esc(b.plan.labels[l] || "")}">${esc(b.plan.labels[l] || "")}</span>`).join("")}</div>` : ""}
       <div style="display:flex;gap:8px;align-items:flex-start"><button class="pstate" data-done="${c.id}" title="${esc(t(c.progress === 100 ? "completed" : "markComplete"))}">${state}</button><div class="pt">${c.priority < 2 ? `<b style="color:${c.priority ? "#f59e0b" : "var(--danger)"}">!</b> ` : ""}${esc(c.title)}</div></div>
-      <div class="pmeta">${c.due || c.start ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(c.start && c.due && localDay(new Date(c.start * 1000)) !== localDay(new Date(c.due * 1000)) ? fmtShortDate(c.start) + " – " + fmtShortDate(c.due) : c.due ? fmtShortDate(c.due) : t("startsOn").replace("{d}", fmtShortDate(c.start)))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}${(b.counts[c.id] || {}).attachments ? `<span>${icon("paperclip")}${b.counts[c.id].attachments}</span>` : ""}${(b.counts[c.id] || {}).comments ? `<span>${icon("threads")}${b.counts[c.id].comments}</span>` : ""}
+      <div class="pmeta">${c.due || c.start ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(c.start && c.due && localDay(new Date(c.start * 1000)) !== localDay(new Date(c.due * 1000)) ? fmtShortDate(c.start) + " – " + fmtShortDate(c.due) : c.due ? fmtShortDate(c.due) : t("startsOn").replace("{d}", fmtShortDate(c.start)))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${blockedBy(c).length && c.progress < 100 ? `<span class="pblocked" title="${esc(t("waitsFor") + ": " + blockedBy(c).map((x) => x.title).join(", "))}">⛓ ${blockedBy(c).length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}${(b.counts[c.id] || {}).attachments ? `<span>${icon("paperclip")}${b.counts[c.id].attachments}</span>` : ""}${(b.counts[c.id] || {}).comments ? `<span>${icon("threads")}${b.counts[c.id].comments}</span>` : ""}
         <span style="flex:1"></span>${c.assignees.map((a) => { const m = member(a); return `<span class="pav" title="${esc(m ? m.name || m.email : "")}">${esc(initials(m ? m.name || m.email : ""))}</span>`; }).join("")}</div></div>`;
   };
   const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
@@ -4169,6 +4178,27 @@ function planTimeline(b, cards, reload) {
       ${rows || `<div class="empty" style="padding:20px">${esc(t("planEmptyTimeline"))}</div>`}
       ${todayIdx >= 0 && todayIdx < DAYS ? `<div class="tltoday" style="left:calc(var(--namew) + ${todayIdx * W + W / 2}px)"></div>` : ""}
     </div></div>`;
+  // Arrows from each task's end to the tasks that wait for it; red when a
+  // waiting task starts before the other is due.
+  const grid = box.querySelector(".tlgrid");
+  const g = grid.getBoundingClientRect();
+  const paths = [];
+  for (const c of cards) {
+    const to = box.querySelector(`[data-tlcard="${c.id}"]`); if (!to) continue;
+    for (const d of c.dependsOn || []) {
+      const from = box.querySelector(`[data-tlcard="${d}"]`); if (!from) continue;
+      const pre = b.cards.find((k) => k.id === d);
+      const a = from.getBoundingClientRect(), z = to.getBoundingClientRect();
+      const x1 = a.right - g.left, y1 = a.top + a.height / 2 - g.top, x2 = z.left - g.left, y2 = z.top + z.height / 2 - g.top;
+      const bad = pre && pre.due && (c.start || c.due) && (c.start || c.due) < pre.due - 43200;
+      // Straight across when there is room; otherwise down along the row
+      // boundary and in from the left.
+      const route = x2 - x1 >= 16 ? `M${x1} ${y1} H${x2 - 8} V${y2} H${x2 - 2}`
+        : `M${x1} ${y1} H${x1 + 8} V${y2 + (y2 > y1 ? -16 : 16)} H${x2 - 8} V${y2} H${x2 - 2}`;
+      paths.push(`<path d="${route}" class="${bad ? "bad" : ""}" marker-end="url(#tlArrow${bad ? "Bad" : ""})"/>`);
+    }
+  }
+  if (paths.length) grid.insertAdjacentHTML("beforeend", `<svg class="tlarrows" width="${g.width}" height="${g.height}"><defs><marker id="tlArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8z" fill="var(--muted)"/></marker><marker id="tlArrowBad" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8z" fill="var(--danger)"/></marker></defs>${paths.join("")}</svg>`);
   const shift = (n) => { const d = new Date(first); d.setDate(d.getDate() + n); planState.tlStart = d.getTime(); reload(); };
   $("#tlPrev").onclick = () => shift(-14);
   $("#tlNext").onclick = () => shift(14);
@@ -4254,6 +4284,7 @@ function openCard(b, c, after) {
      <div class="row2"><div class="field"><label>${esc(t("startDate"))}</label><input type="date" id="pcStart" value="${dateVal(c.start)}" ${ro}></div>
      <div class="field"><label>${esc(t("dueDate"))}</label><input type="date" id="pcDue" value="${dateVal(c.due)}" ${ro}></div></div>
      <div class="field"><label>${esc(t("assignedTo"))}</label><div class="pmembers">${b.members.map((m) => `<label><input type="checkbox" data-as="${m.id}" ${c.assignees.includes(m.id) ? "checked" : ""} ${ro}><span class="pav">${esc(initials(m.name || m.email))}</span>${esc(m.name || m.email)}</label>`).join("")}</div></div>
+     <div class="field"><label>${esc(t("waitsFor"))}</label><div id="pcDeps"></div></div>
      <div class="field"><label>${esc(t("checklist"))}</label><div id="pcSteps"></div>${b.canWrite ? `<input id="pcStepAdd" placeholder="+ ${esc(t("addItem"))}">` : ""}</div>
      <div class="field"><label>${esc(t("notes"))}</label><textarea id="pcNotes" style="min-height:110px" ${ro}>${esc(c.notes)}</textarea></div>
      <div class="field"><label>${esc(t("attachments"))}</label><div id="pcAtt" class="dm">…</div>${b.canWrite ? `<div style="display:flex;gap:6px;margin-top:6px"><button class="btn" id="pcAttFile">${icon("paperclip")}<span>${esc(t("fromLibrary"))}</span></button><button class="btn" id="pcAttLink">${icon("link")}<span>${esc(t("addLink"))}</span></button></div>` : ""}</div>
@@ -4266,6 +4297,18 @@ function openCard(b, c, after) {
     $("#pcSteps").querySelectorAll("[data-strm]").forEach((x) => x.onclick = () => { steps.splice(+x.dataset.strm, 1); drawSteps(); });
   };
   drawSteps();
+  // What the task waits for: chips, and a list of the plan's other tasks.
+  let deps = (c.dependsOn || []).slice();
+  const drawDeps = () => {
+    const title = (id) => { const x = b.cards.find((k) => k.id === id); return x ? x.title : "?"; };
+    const done = (id) => { const x = b.cards.find((k) => k.id === id); return x && x.progress === 100; };
+    const others = b.cards.filter((k) => k.id !== c.id && !deps.includes(k.id));
+    $("#pcDeps").innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap">${deps.map((id) => `<span class="depchip ${done(id) ? "done" : ""}">${done(id) ? "✓ " : "⛓ "}${esc(title(id))}${b.canWrite ? `<button data-deprm="${id}" title="${esc(t("remove"))}">×</button>` : ""}</span>`).join("") || `<span class="dm" style="font-size:12.5px">${esc(t("waitsForNone"))}</span>`}</div>
+      ${b.canWrite && others.length ? `<select id="pcDepAdd" style="margin-top:6px"><option value="">+ ${esc(t("waitsForAdd"))}</option>${others.map((k) => `<option value="${k.id}">${esc(k.title)}</option>`).join("")}</select>` : ""}`;
+    $("#pcDeps").querySelectorAll("[data-deprm]").forEach((x) => x.onclick = () => { deps = deps.filter((d) => d !== +x.dataset.deprm); drawDeps(); });
+    const sel = $("#pcDepAdd"); if (sel) sel.onchange = () => { if (sel.value) { deps.push(+sel.value); drawDeps(); } };
+  };
+  drawDeps();
   // Attachments and comments are saved right away, apart from the form.
   let changed = false;
   const loadDetail = guard(async () => {
@@ -4305,6 +4348,7 @@ function openCard(b, c, after) {
       start: fromDate($("#pcStart").value), due: fromDate($("#pcDue").value), notes: $("#pcNotes").value, checklist: steps,
       labels: [...document.querySelectorAll("[data-lab].on")].map((x) => +x.dataset.lab),
       assignees: [...document.querySelectorAll("[data-as]:checked")].map((x) => +x.dataset.as),
+      dependsOn: deps,
     });
     await api("POST", "/plan/card", { card });
   };

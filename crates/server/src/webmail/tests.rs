@@ -1672,3 +1672,43 @@ fn repeating_site_events() {
     assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 1);
     assert!(sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "title": "X", "start": start, "end": start + 60, "recurrence": { "freq": "daily", "interval": 5000 } }))).is_err());
 }
+
+#[test]
+fn plan_task_dependencies() {
+    let (app, user) = App::test();
+    let lib = app.store.create_library(user.id, "Team").unwrap();
+    let id = plan_api::create(&app, &user, &body(serde_json::json!({ "drive": lib, "name": "P", "bucket": "To do" }))).unwrap()["id"].as_i64().unwrap();
+    let bucket = plan_api::get(&app, &user, &format!("id={id}")).unwrap()["buckets"][0]["id"].as_i64().unwrap();
+    let add = |title: &str, deps: Vec<i64>| {
+        plan_api::save_card(&app, &user, &body(serde_json::json!({ "card": { "planId": id, "bucketId": bucket, "title": title, "dependsOn": deps } }))).unwrap()["card"]["id"].as_i64().unwrap()
+    };
+    let a = add("A", vec![]);
+    let b = add("B", vec![a]);
+    let c = add("C", vec![b, a]);
+    let board = plan_api::get(&app, &user, &format!("id={id}")).unwrap();
+    let card = |x: i64| board["cards"].as_array().unwrap().iter().find(|k| k["id"] == x).unwrap().clone();
+    assert_eq!(card(c)["dependsOn"], serde_json::json!([a, b]));
+    // Loops and foreign tasks are refused.
+    let mut ca = card(a);
+    ca["dependsOn"] = serde_json::json!([c]);
+    assert!(plan_api::save_card(&app, &user, &body(serde_json::json!({ "card": ca }))).unwrap_err().1.contains("loop"));
+    ca["dependsOn"] = serde_json::json!([a]);
+    assert!(plan_api::save_card(&app, &user, &body(serde_json::json!({ "card": ca }))).is_err());
+    let other = plan_api::create(&app, &user, &body(serde_json::json!({ "drive": lib, "name": "Q", "bucket": "x" }))).unwrap()["id"].as_i64().unwrap();
+    let ob = plan_api::get(&app, &user, &format!("id={other}")).unwrap()["buckets"][0]["id"].as_i64().unwrap();
+    assert!(plan_api::save_card(&app, &user, &body(serde_json::json!({ "card": { "planId": other, "bucketId": ob, "title": "X", "dependsOn": [a] } }))).is_err());
+    // Templates keep them.
+    let t = app.store.plan_as_template(id).unwrap();
+    let all: Vec<_> = t.buckets.iter().flat_map(|b| &b.cards).collect();
+    let pos = |name: &str| all.iter().position(|c| c.title == name).unwrap();
+    assert_eq!(all[pos("C")].after.len(), 2);
+    let copy = app.store.create_plan_from_template(lib, "Copy", &t, 1_800_000_000, user.id).unwrap();
+    let cards = app.store.cards(copy).unwrap();
+    let cc = cards.iter().find(|k| k.title == "C").unwrap();
+    let names: Vec<_> = cc.depends_on.iter().map(|d| cards.iter().find(|k| k.id == *d).unwrap().title.clone()).collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"A".to_string()) && names.contains(&"B".to_string()));
+    // Deleting a task removes the links to it.
+    plan_api::delete_card(&app, &user, &body(serde_json::json!({ "id": a }))).unwrap();
+    assert_eq!(app.store.card(c).unwrap().unwrap().depends_on, vec![b]);
+}
