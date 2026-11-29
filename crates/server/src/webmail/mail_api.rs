@@ -140,7 +140,100 @@ pub fn message(app: &Shared, user: &User, id: &str, use_keys: bool) -> ApiResult
         "html": html,
         "attachments": attachments,
         "smime": smime,
+        "meeting": meeting_json(app, user, &item),
     }))
+}
+
+/// For a meeting message: what it is about and where the own calendar
+/// stands, so the reader can answer right there.
+fn meeting_json(app: &Shared, user: &User, item: &crate::store::Item) -> Value {
+    if !item.message_class.starts_with("IPM.Schedule.Meeting") {
+        return Value::Null;
+    }
+    let Some(ics) = item.data.as_deref() else { return Value::Null };
+    let cal = crate::ical::parse(ics);
+    let Some(e) = cal.events.first() else { return Value::Null };
+    let own = crate::calendar::find_by_uid(app, user.id, &e.uid).ok().flatten().and_then(|i| i.event().map(|ev| (i.id, ev)));
+    let lower = |r: crate::model::Response| serde_json::to_value(r).unwrap_or(Value::Null);
+    // A reply names the answering attendee.
+    let answer = (cal.method == "REPLY")
+        .then(|| {
+            e.attendees.first().map(|a| {
+                let mut p = a.person.clone();
+                // Replies often carry only the address; the sender's name fills in.
+                if p.name.is_empty()
+                    && let Some(f) = item.sender.as_ref().filter(|f| f.email.eq_ignore_ascii_case(&p.email))
+                {
+                    p.name = f.name.clone();
+                }
+                json!({ "person": person_json(&p), "status": lower(a.status) })
+            })
+        })
+        .flatten();
+    json!({
+        "method": cal.method,
+        "uid": e.uid,
+        "subject": e.subject,
+        "location": e.location,
+        "start": e.start,
+        "end": e.end,
+        "allDay": e.all_day,
+        "recurring": e.recurrence.is_some(),
+        "organizer": e.organizer.as_ref().map(person_json),
+        "eventId": own.as_ref().map(|(id, _)| *id),
+        "response": own.as_ref().map(|(_, ev)| lower(ev.response)),
+        "cancelled": own.as_ref().is_some_and(|(_, ev)| ev.cancelled),
+        // A newer version of the meeting already reached the calendar.
+        "outdated": own.as_ref().is_some_and(|(_, ev)| ev.sequence > e.sequence),
+        "answer": answer,
+    })
+}
+
+/// POST /message/meeting { id, response, comment?, send? } — answer the
+/// meeting request in a message (`accepted`, `tentative`, `declined`).
+pub async fn answer_meeting(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        response: String,
+        #[serde(default)]
+        comment: String,
+        #[serde(default = "crate::serde_true")]
+        send: bool,
+    }
+    let b: B = parse(body)?;
+    let response = match b.response.as_str() {
+        "accepted" => crate::model::Response::Accepted,
+        "tentative" => crate::model::Response::Tentative,
+        "declined" => crate::model::Response::Declined,
+        _ => return Err(bad("invalid response")),
+    };
+    let mail = own_item(app, user, b.id)?;
+    if !mail.message_class.starts_with("IPM.Schedule.Meeting.Request") {
+        return Err(bad("This message is not a meeting request."));
+    }
+    let event = crate::calendar::event_for_request(app, user, &mail).map_err(|e| bad(e.to_string()))?;
+    crate::calendar::respond(app, user, event.id, response, None, b.send, &b.comment).await.map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /message/meeting/remove { id } — take a cancelled meeting out of
+/// the calendar.
+pub fn remove_cancelled_meeting(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    let mail = own_item(app, user, b.id)?;
+    if !mail.message_class.starts_with("IPM.Schedule.Meeting.Canceled") {
+        return Err(bad("This message is not a cancellation."));
+    }
+    let uid = mail.data.as_deref().map(crate::ical::parse).and_then(|c| c.events.into_iter().next()).map(|e| e.uid).ok_or_else(|| bad("broken cancellation"))?;
+    if let Some(ev) = crate::calendar::find_by_uid(app, user.id, &uid).map_err(internal)? {
+        app.store.delete_item(ev.id, WRITER).map_err(internal)?;
+    }
+    Ok(json!({ "ok": true }))
 }
 
 /// GET /message/<id>/attachment/<idx> — binary download.

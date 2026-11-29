@@ -511,6 +511,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/calendar/share") => calendar_api::share(app, user, body),
         (&Method::POST, "/event/occurrence") => calendar_api::occurrence(app, user, body).await,
         (&Method::POST, "/event/respond") => calendar_api::respond(app, user, body).await,
+        (&Method::POST, "/message/meeting") => mail_api::answer_meeting(app, user, body).await,
+        (&Method::POST, "/message/meeting/remove") => mail_api::remove_cancelled_meeting(app, user, body),
         (&Method::POST, "/contact") => contacts_api::save(app, user, body),
         (&Method::POST, "/contact/delete") => contacts_api::delete(app, user, body),
         (&Method::POST, "/contacts/import") => contacts_api::import(app, user, body),
