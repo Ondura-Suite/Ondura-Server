@@ -1644,3 +1644,31 @@ fn list_item_files() {
     assert!(!path.exists());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn repeating_site_events() {
+    use super::site_api as sa;
+    let (app, owner) = App::test();
+    let site = sa::save(&app, &owner, &body(serde_json::json!({ "name": "Team" }))).unwrap()["id"].as_i64().unwrap();
+    // Weekly on the start's weekday, four times.
+    let start = 1_800_000_000;
+    let ev = sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "title": "Jour fixe", "start": start, "end": start + 1800, "recurrence": { "freq": "weekly", "interval": 1, "count": 4 } })))
+        .unwrap()["id"].as_i64().unwrap();
+    let r = sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap();
+    let list = r["events"].as_array().unwrap();
+    assert_eq!(list.len(), 4);
+    assert_eq!(list[1]["start"].as_i64(), Some(start + 7 * 86_400));
+    assert_eq!((list[1]["seriesStart"].as_i64(), list[1]["id"].as_i64()), (Some(start), Some(ev)));
+    // A range in the middle only has the occurrences there.
+    assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start + 6 * 86_400, start + 15 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 2);
+    // The feed has the series once, with its rule.
+    let path = sa::feed(&app, &owner, &body(serde_json::json!({ "site": site }))).unwrap()["path"].as_str().unwrap().to_string();
+    let resp = sa::feed_ics(&app, path.rsplit('/').next().unwrap());
+    let text = String::from_utf8(futures::executor::block_on(axum::body::to_bytes(resp.into_body(), 1 << 20)).unwrap().to_vec()).unwrap();
+    assert_eq!(text.matches("BEGIN:VEVENT").count(), 1);
+    assert!(text.contains("RRULE:FREQ=WEEKLY") && text.contains("COUNT=4"), "{text}");
+    // Saving without a rule makes it a single event again.
+    sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "id": ev, "title": "Jour fixe", "start": start, "end": start + 1800 }))).unwrap();
+    assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 1);
+    assert!(sa::save_event(&app, &owner, &body(serde_json::json!({ "site": site, "title": "X", "start": start, "end": start + 60, "recurrence": { "freq": "daily", "interval": 5000 } }))).is_err());
+}

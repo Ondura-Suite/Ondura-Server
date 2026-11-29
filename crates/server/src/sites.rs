@@ -326,7 +326,8 @@ fn view_row(r: &crate::db::Row) -> Result<ListView> {
     })
 }
 
-/// An event in a site's calendar (no repeats, no attendees).
+/// An event in a site's calendar (no attendees). A repeating event is one
+/// series; occurrences can't be changed one by one.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteEvent {
@@ -349,13 +350,21 @@ pub struct SiteEvent {
     pub updated: i64,
     #[serde(default)]
     pub updated_by: String,
+    /// How the event repeats (same format as calendar events).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurrence: Option<crate::model::Recurrence>,
+    /// For an occurrence of a series: the series' own start and end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_start: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_end: Option<i64>,
 }
 
 /// Events per site and the longest an event may last.
 pub const MAX_EVENTS: i64 = 5000;
 pub const MAX_EVENT_DAYS: i64 = 366;
 
-const EVENT_COLS: &str = "id, site_id, title, location, notes, start_at, end_at, all_day, created_by, updated, updated_by";
+const EVENT_COLS: &str = "e.id, e.site_id, e.title, e.location, e.notes, e.start_at, e.end_at, e.all_day, e.created_by, e.updated, e.updated_by, r.data";
 
 fn event_row(r: &crate::db::Row) -> Result<SiteEvent> {
     Ok(SiteEvent {
@@ -370,6 +379,9 @@ fn event_row(r: &crate::db::Row) -> Result<SiteEvent> {
         created_by: r.get(8)?,
         updated: r.get(9)?,
         updated_by: r.get(10)?,
+        recurrence: r.get::<_, Option<String>>(11)?.and_then(|d| serde_json::from_str(&d).ok()),
+        series_start: None,
+        series_end: None,
     })
 }
 
@@ -510,14 +522,40 @@ impl Store {
     // --------------------------------------------------------------- events
 
     /// A site's events that overlap `from..to`, by start.
-    pub fn site_events(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
+    /// A site's events that may touch `from..to`, series not expanded: single
+    /// events that overlap, and every series that starts before `to`.
+    pub fn site_event_series(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
         let db = self.db();
-        let st = db.prepare(&format!("SELECT {EVENT_COLS} FROM site_events WHERE site_id = ?1 AND start_at < ?3 AND end_at > ?2 ORDER BY start_at, id"))?;
+        let st = db.prepare(&format!(
+            "SELECT {EVENT_COLS} FROM site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id \
+             WHERE e.site_id = ?1 AND e.start_at < ?3 AND (e.end_at > ?2 OR r.data IS NOT NULL) ORDER BY e.start_at, e.id"
+        ))?;
         st.query_map(params![site_id, from, to], event_row)
     }
 
+    /// A site's events that overlap `from..to`, with series expanded into
+    /// their occurrences (in the server's time zone), by start.
+    pub fn site_events(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
+        let mut out = Vec::new();
+        for e in self.site_event_series(site_id, from, to)? {
+            let Some(rule) = e.recurrence.clone() else {
+                out.push(e);
+                continue;
+            };
+            let model = crate::model::Event { start: e.start, end: e.end, all_day: e.all_day, tz: crate::model::default_tz().name().to_string(), recurrence: Some(rule), ..Default::default() };
+            for o in model.occurrences(from, to) {
+                out.push(SiteEvent { start: o.start, end: o.end, series_start: Some(e.start), series_end: Some(e.end), ..e.clone() });
+            }
+        }
+        out.sort_by_key(|e| (e.start, e.id));
+        Ok(out)
+    }
+
     pub fn site_event(&self, id: i64) -> Result<Option<SiteEvent>> {
-        let found = self.db().query_row(&format!("SELECT {EVENT_COLS} FROM site_events WHERE id = ?1"), [id], event_row).optional()?;
+        let found = self
+            .db()
+            .query_row(&format!("SELECT {EVENT_COLS} FROM site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id WHERE e.id = ?1"), [id], event_row)
+            .optional()?;
         Ok(found)
     }
 
@@ -535,23 +573,44 @@ impl Store {
         }
         let location: String = e.location.trim().chars().take(255).collect();
         let notes: String = e.notes.chars().take(10_000).collect();
+        let rule = match &e.recurrence {
+            Some(r) => {
+                let mut r = r.clone();
+                let local = chrono::DateTime::from_timestamp(e.start, 0).unwrap_or_default().with_timezone(&crate::model::default_tz()).naive_local();
+                r.normalize(local);
+                if r.interval > 999 || r.count.is_some_and(|c| c > 1000) {
+                    bail!("The repeat pattern is out of range.");
+                }
+                if (e.end - e.start) > r.interval as i64 * 86_400 && r.freq == crate::model::Frequency::Daily {
+                    bail!("A daily event can't last longer than its interval.");
+                }
+                Some(serde_json::to_string(&r)?)
+            }
+            None => None,
+        };
         let db = self.db();
-        if e.id > 0 {
+        let id = if e.id > 0 {
             db.execute(
                 "UPDATE site_events SET title = ?3, location = ?4, notes = ?5, start_at = ?6, end_at = ?7, all_day = ?8, updated = ?9, updated_by = ?10 WHERE id = ?1 AND site_id = ?2",
                 params![e.id, site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, now(), by],
             )?;
-            return Ok(e.id);
+            e.id
+        } else {
+            let n: i64 = db.query_row("SELECT COUNT(*) FROM site_events WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+            if n >= MAX_EVENTS {
+                bail!("This site's calendar is full.");
+            }
+            db.query_row(
+                "INSERT INTO site_events (site_id, title, location, notes, start_at, end_at, all_day, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8) RETURNING id",
+                params![site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, by, now()],
+                |r| r.get(0),
+            )?
+        };
+        db.execute("DELETE FROM site_event_rules WHERE event_id = ?1", [id])?;
+        if let Some(rule) = rule {
+            db.execute("INSERT INTO site_event_rules (event_id, data) VALUES (?1, ?2)", params![id, rule])?;
         }
-        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_events WHERE site_id = ?1", [site_id], |r| r.get(0))?;
-        if n >= MAX_EVENTS {
-            bail!("This site's calendar is full.");
-        }
-        db.query_row(
-            "INSERT INTO site_events (site_id, title, location, notes, start_at, end_at, all_day, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8) RETURNING id",
-            params![site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, by, now()],
-            |r| r.get(0),
-        )
+        Ok(id)
     }
 
     pub fn delete_site_event(&self, id: i64) -> Result<()> {

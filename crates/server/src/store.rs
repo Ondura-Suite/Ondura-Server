@@ -631,6 +631,10 @@ CREATE TABLE IF NOT EXISTS site_list_files (
     created_by TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS site_list_files_item ON site_list_files(item_id);
+CREATE TABLE IF NOT EXISTS site_event_rules (
+    event_id INTEGER PRIMARY KEY REFERENCES site_events(id) ON DELETE CASCADE,
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2824,7 +2828,7 @@ fn postgres_backend_smoke() {
     assert_eq!(s.smime_root_certs().len(), 1);
     s.delete_smime_root(rid).unwrap();
     let _ = std::fs::remove_dir_all(&smdir);
-    let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new() };
+    let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);
     assert!(s.site_event(evid).unwrap().unwrap().all_day);

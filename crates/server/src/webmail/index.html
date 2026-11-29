@@ -681,6 +681,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    siteSeriesHint: "This event repeats; changes apply to every occurrence.", deleteSeriesConfirm: "Delete the event “{n}” with all its occurrences?",
     planTimeline: "Timeline", timelineHint: "Drag a bar to move it, its ends to change start or due date.", planEmptyTimeline: "No tasks yet.",
     itemFiles: "Files", noItemFiles: "No files yet.", itemFilesHint: "Or drop files here; up to 25 MB each.", deleteFileConfirm: "Remove this file?",
     smimeVerified: "verified", smimeUntrusted: "issuer not trusted", smimeTrustRow: "Trust", smimeTrustYes: "Verified: the certificate leads to a root certificate trusted on this server and is meant for e-mail.", smimeTrustNo: "Not verified: the certificate doesn\u2019t lead to a root certificate trusted on this server.", smimeTrustNone: "Not checked: no trusted root certificates are set up on this server.",
@@ -915,6 +916,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    siteSeriesHint: "Dieser Termin wiederholt sich; Änderungen gelten für alle Vorkommen.", deleteSeriesConfirm: "Den Termin „{n}“ mit allen Vorkommen löschen?",
     planTimeline: "Zeitachse", timelineHint: "Balken ziehen verschiebt die Aufgabe, die Enden ändern Beginn oder Fälligkeit.", planEmptyTimeline: "Noch keine Aufgaben.",
     itemFiles: "Dateien", noItemFiles: "Noch keine Dateien.", itemFilesHint: "Oder Dateien hierher ziehen; je bis 25 MB.", deleteFileConfirm: "Diese Datei entfernen?",
     smimeVerified: "geprüft", smimeUntrusted: "Aussteller nicht vertrauenswürdig", smimeTrustRow: "Vertrauen", smimeTrustYes: "Geprüft: Das Zertifikat führt zu einem auf diesem Server vertrauenswürdigen Stammzertifikat und ist für E-Mail gedacht.", smimeTrustNo: "Nicht geprüft: Das Zertifikat führt zu keinem auf diesem Server vertrauenswürdigen Stammzertifikat.", smimeTrustNone: "Nicht geprüft: Auf diesem Server sind keine vertrauenswürdigen Stammzertifikate eingerichtet.",
@@ -5017,7 +5019,7 @@ async function renderSite() {
       const canWrite = d.role !== "viewer";
       const ev = d.upcoming || [];
       return `<section><div class="sechead"><h2>${esc(t("siteEvents"))}</h2><button class="btn" id="siteCal">${icon("calendar")}<span>${esc(t("openInCalendar"))}</span></button><button class="btn" id="siteSub">${icon("link")}<span>${esc(t("subscribeOnPhone"))}</span></button>${canWrite ? `<button class="btn" id="siteNewEvent">${icon("plus")}<span>${esc(t("newEvent"))}</span></button>` : ""}</div>
-        ${ev.length ? `<div class="sevents">${ev.map((e, i) => `<div class="sevent" data-sev="${i}"><div class="sedate"><b>${new Date(e.start * 1000).getDate()}</b><span>${esc(new Date(e.start * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { month: "short" }))}</span></div><div style="min-width:0"><div class="sct">${esc(e.title)}</div><div class="scs">${esc(siteEventWhen(e))}${e.location ? " · " + esc(e.location) : ""}</div></div></div>`).join("")}</div>` : `<div class="empty" style="padding:12px 0">${esc(t("noUpcomingEvents"))}</div>`}</section>
+        ${ev.length ? `<div class="sevents">${ev.map((e, i) => `<div class="sevent" data-sev="${i}"><div class="sedate"><b>${new Date(e.start * 1000).getDate()}</b><span>${esc(new Date(e.start * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { month: "short" }))}</span></div><div style="min-width:0"><div class="sct">${e.recurrence ? "↻ " : ""}${esc(e.title)}</div><div class="scs">${esc(siteEventWhen(e))}${e.location ? " · " + esc(e.location) : ""}</div></div></div>`).join("")}</div>` : `<div class="empty" style="padding:12px 0">${esc(t("noUpcomingEvents"))}</div>`}</section>
         <section><div class="sechead"><h2>${esc(t("siteNews"))}</h2>${canWrite ? `<button class="btn" id="siteNewNews">${icon("plus")}<span>${esc(t("newNews"))}</span></button>` : ""}</div>
         ${news.length ? `<div class="newsgrid">${news.map((n) => `<article class="newscard" data-page="${n.id}"><h3>${esc(n.title)}</h3><p>${esc(n.excerpt)}</p><div class="scs">${esc(n.createdBy)} · ${esc(fmtShort(n.created))}</div></article>`).join("")}</div>` : `<div class="empty" style="padding:12px 0">${esc(t("noNewsYet"))}</div>`}</section>
         <section><div class="sechead"><h2>${esc(t("sitePages"))}</h2>${canWrite ? `<button class="btn" id="siteNewPage">${icon("plus")}<span>${esc(t("newPage"))}</span></button>` : ""}</div>
@@ -5343,8 +5345,11 @@ function siteEventWhen(e) {
 function editSiteEvent(siteId, e, canEdit, after) {
   const site = (sp.sites || []).find((x) => x.id === siteId);
   const now = new Date(); now.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0);
-  const start = e ? e.start : Math.floor(now.getTime() / 1000), end = e ? e.end : start + 3600, allDay = e ? e.allDay : false;
+  // An occurrence of a series is edited as the whole series.
+  const start = e ? (e.seriesStart || e.start) : Math.floor(now.getTime() / 1000), end = e ? (e.seriesEnd || e.end) : start + 3600, allDay = e ? e.allDay : false;
   const dis = canEdit ? "" : "disabled";
+  const repeat = e ? recurToUi(e.recurrence, start) : "none";
+  const untilVal = e && e.recurrence && e.recurrence.until ? toLocalDate(e.recurrence.until) : "";
   panel(e ? e.title : t("newEvent"), `<div class="field"><label>${esc(t("title"))} *</label><input id="seTitle" ${dis} value="${esc(e ? e.title : "")}"></div>
     <div class="field"><label>${esc(t("location"))}</label><input id="seLoc" ${dis} value="${esc(e ? e.location : "")}"></div>
     <div class="row2" id="seTimes"><div class="field"><label>${esc(t("start"))}</label><input id="seStart" ${dis} type="datetime-local" value="${toLocalInput(start)}"></div>
@@ -5352,11 +5357,16 @@ function editSiteEvent(siteId, e, canEdit, after) {
     <div class="row2" id="seDates"><div class="field"><label>${esc(t("start"))}</label><input id="seStartD" ${dis} type="date" value="${toLocalDate(start)}"></div>
       <div class="field"><label>${esc(t("end"))}</label><input id="seEndD" ${dis} type="date" value="${toLocalDate(allDay ? Math.max(start, end - 86400) : end)}"></div></div>
     <div class="field"><label><input type="checkbox" id="seAllDay" ${dis} ${allDay ? "checked" : ""}> ${esc(t("allDay"))}</label></div>
+    <div class="row2"><div class="field"><label>${esc(t("repeat"))}</label><select id="seRepeat" ${dis}>${[["none", t("repeatNone")], ["daily", t("repeatDaily")], ["weekdays", t("repeatWeekdays")], ["weekly", t("repeatWeekly")], ["monthly", t("repeatMonthly")], ["yearly", t("repeatYearly")]].concat(repeat === "custom" ? [["custom", t("repeatCustom")]] : []).map(([v, l]) => `<option value="${v}" ${v === repeat ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      <div class="field" id="seUntilF"><label>${esc(t("until"))}</label><input type="date" id="seUntil" ${dis} value="${untilVal}"></div></div>
+    ${e && e.recurrence ? `<p style="font-size:12px;color:var(--muted);margin-top:-4px">${esc(t("siteSeriesHint"))}</p>` : ""}
     <div class="field"><label>${esc(t("description"))}</label><textarea id="seNotes" ${dis} style="min-height:90px">${esc(e ? e.notes : "")}</textarea></div>
     <p style="font-size:12px;color:var(--muted)">${esc(t("siteCalendarOf").replace("{s}", site ? site.name : ""))}${e ? " · " + esc(t("eventMeta").replace("{u}", e.updatedBy).replace("{ud}", fmtDate(e.updated))) : ""}</p>`,
     canEdit ? `${e ? `<button class="btn danger" id="seDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="seSave">${esc(t("save"))}</button>` : `<div style="flex:1"></div><button class="btn" id="seClose">${esc(t("close"))}</button>`);
   const sync = () => { const a = $("#seAllDay").checked; $("#seTimes").style.display = a ? "none" : ""; $("#seDates").style.display = a ? "" : "none"; };
   $("#seAllDay").onchange = sync; sync();
+  const syncRep = () => { $("#seUntilF").style.visibility = $("#seRepeat").value === "none" ? "hidden" : ""; };
+  $("#seRepeat").onchange = syncRep; syncRep();
   if (!canEdit) { $("#seClose").onclick = closePanel; return; }
   if (!e) setTimeout(() => $("#seTitle").focus(), 0);
   $("#seStart").onchange = () => { const s = fromLocalInput($("#seStart").value), en = fromLocalInput($("#seEnd").value); if (!(en > s)) $("#seEnd").value = toLocalInput(s + 3600); };
@@ -5364,10 +5374,11 @@ function editSiteEvent(siteId, e, canEdit, after) {
     let s, en, ad = $("#seAllDay").checked;
     if (ad) { s = fromLocalDate($("#seStartD").value); const last = fromLocalDate($("#seEndD").value || $("#seStartD").value); en = addDays(Math.max(s, last), 1); }
     else { s = fromLocalInput($("#seStart").value); en = fromLocalInput($("#seEnd").value); }
-    await api("POST", "/site/event", { site: siteId, id: e ? e.id : undefined, title: $("#seTitle").value, location: $("#seLoc").value, notes: $("#seNotes").value, start: s, end: en, allDay: ad });
+    const recurrence = uiToRecur($("#seRepeat").value, s, $("#seUntil").value, e && e.recurrence) || undefined;
+    await api("POST", "/site/event", { site: siteId, id: e ? e.id : undefined, title: $("#seTitle").value, location: $("#seLoc").value, notes: $("#seNotes").value, start: s, end: en, allDay: ad, recurrence });
     closePanel(); after && after();
   });
-  if (e) $("#seDel").onclick = guard(async () => { if (!confirm(t("deleteEventConfirm").replace("{n}", e.title))) return; await api("POST", "/site/event/delete", { id: e.id }); closePanel(); after && after(); });
+  if (e) $("#seDel").onclick = guard(async () => { if (!confirm(t(e.recurrence ? "deleteSeriesConfirm" : "deleteEventConfirm").replace("{n}", e.title))) return; await api("POST", "/site/event/delete", { id: e.id }); closePanel(); after && after(); });
 }
 async function refreshMe() { try { me = await api("GET", "/me"); } catch (e) {} }
 // S/MIME: what the reading pane says about signature and encryption.

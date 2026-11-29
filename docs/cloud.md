@@ -297,8 +297,11 @@ create a site and becomes its owner.
   adds nothing. The list shows the number of comments next to an item's title.
   At most 500 comments of 4000 characters per item; the newest 200 changes are
   kept, plus the entry that records when the item was created.
-- **Calendar**: a site has a calendar of simple events (title, place, start
-  and end or whole days, description; no repeats or invitations). The next
+- **Calendar**: a site has a calendar of events (title, place, start and end
+  or whole days, description, no invitations). An event can repeat daily, on
+  weekdays, weekly, monthly or yearly, until a date; a series is changed and
+  deleted as a whole (marked ↻), and the subscription link gives calendar apps
+  the series with its rule. The next
   five events of the coming two months show under *Events* on the site's
   home. Every member's calendar lists their sites under *Sites* in the side
   bar and shows the events in the site's colour; unticking a site hides it
@@ -334,7 +337,7 @@ shared, isDefault, spec: { sort, descending, q, filter, columns, group } }`),
 history), `POST /site/list/item/comment` (`{ item, body }`), `POST
 /site/list/item/comment/delete`, `GET /site/events?site=&from=&to=` (at
 most 62 days), `POST /site/event` (`{ site, id?, title, location, notes,
-start, end, allDay }`), `POST /site/event/delete`, `POST /site/feed` (`{ site, renew? }` → `path`),
+start, end, allDay, recurrence? }` — `recurrence` as for calendar events), `POST /site/event/delete`, `POST /site/feed` (`{ site, renew? }` → `path`),
 `GET /site/feed/<token>.ics` (no sign-in), `GET /site/page?id=`, `POST /site/page`
 (`{ site, id?, title, body, news }`), `POST /site/page/delete`.
 
