@@ -133,12 +133,12 @@ impl App {
         })
     }
 
-    /// App for tests: in-memory store, no TLS, no DNS.
+    /// App for tests: in-memory store, no TLS, no DNS, and a data directory
+    /// of its own under the system's temp folder (so tests that write files
+    /// never touch the real one and run without special rights).
     #[cfg(test)]
     pub fn test() -> (Shared, crate::store::User) {
-        let (store, user) = crate::store::test_store();
-        let cfg: Config = toml::from_str("hostname = \"mail.example.com\"\n").expect("config");
-        (Arc::new(App { cfg, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new() }), user)
+        Self::test_in(std::env::temp_dir().join(format!("ondura-test-{}", uuid::Uuid::new_v4().simple())))
     }
 
     /// Like [`App::test`], but with a given data directory (so tests that store
