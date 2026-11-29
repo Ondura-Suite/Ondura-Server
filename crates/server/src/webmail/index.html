@@ -106,6 +106,21 @@ label.calrow { cursor: pointer; }
 .caldot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .evblock { font-style: italic; opacity: .8; cursor: default; }
 .fbrow { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.pgrid { overflow: auto; }
+.pvtop { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 16px 6px; }
+.pvgrid { padding: 6px 16px 10px; }
+.pvrow { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+.pvl { width: 170px; flex: none; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.pvl .iconbtn { width: 20px; height: 20px; font-size: 11px; opacity: .5; }
+.pvbar { position: relative; flex: 1; height: 30px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; cursor: pointer; }
+.pvbar i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.pvscale { position: relative; flex: 1; height: 16px; }
+.pvh { position: absolute; transform: translateX(-50%); font-size: 11px; color: var(--muted); }
+.pvb { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; opacity: .75; }
+.pvfree { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; background: #22a06b; opacity: .55; }
+.pvall .pvl { font-weight: 600; }
+.pvnone { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11.5px; color: var(--muted); }
+.pvsugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 16px 10px; font-size: 13px; }
 .fbl { width: 110px; flex: none; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fbbar { position: relative; flex: 1; height: 22px; background: var(--surface-hover); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
 .fbnone { display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
@@ -589,10 +604,11 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    calPeople: "People", pvAddPeople: "Add people or groups…", duration: "Length", everyoneFree: "Everyone free", suggestedTimes: "Free for everyone:", noFreeSlotDay: "No common free time this day.", peopleViewHint: "Click a time on any row, or a suggestion, to plan a meeting with these people.",
     mailMerge: "Mail merge", mergeTitle: "Send a personal copy to every recipient", mergeHint: "One message per recipient. Insert:", mergeField_Vorname: "First name", mergeField_Nachname: "Last name", mergeField_Name: "Name", mergeField_Firma: "Company", mergeField_Position: "Position", "mergeField_E-Mail": "E-mail", mergeTest: "Test to me", mergeTestSent: "Test message sent to you", mergeSend: "Send {n} messages", mergeConfirm: "Send a personal message to each of the {n} recipients?", mergeQueued: "{n} messages are on their way", mergePreviewFor: "Message for {to} (one of {n})",
     views: "Views", viewName: "Name of the view", saveView: "Save view…", deleteView: "Delete view", deleteViewConfirm: "Delete the view “{n}”?", saveAsNewView: "Save as a new view", viewShared: "Show to everyone in the library", viewDefault: "Open the library with this view", viewColumns: "Columns shown", saveViewHint: "The view keeps the current sorting, filter and list or tile view.", viewSaved: "View saved", sortAscending: "Ascending", sortDescending: "Descending",
     pushTitle: "Push notifications", pushOn: "Turn on for this device", pushOff: "Turn off on this device", pushIsOn: "Notices and reminders arrive on this device, also with Ondura closed.", pushHint: "Get notices and calendar and task reminders on this device, also with Ondura closed.", pushNotSupported: "This browser doesn't support push notifications.", pushUnavailable: "Push notifications are not available on this server.", pushDenied: "The browser doesn't allow notifications for this site.", pushEnabled: "Push notifications are on", pushDisabled: "Push notifications are off",
-    roomRequests: "Room requests", roomRequestsLead: "Requests for rooms you approve as booking delegate", requestedBy: "Requested by {n}", commentOptional: "Comment (optional)", approve: "Approve", noRoomRequests: "No requests are waiting.", roomApproved: "Booking approved", roomTakenMeanwhile: "The room was booked in the meantime – declined.", roomDeclined: "Request declined", act_room_request: "{a}: “{s}” waits for your approval",
+    roomRequests: "Room requests", roomRequestsLead: "Requests for rooms you approve as booking delegate", requestedBy: "Requested by {n}", commentOptional: "Comment (optional)", roomApprove: "Approve", noRoomRequests: "No requests are waiting.", roomApproved: "Booking approved", roomTakenMeanwhile: "The room was booked in the meantime – declined.", roomDeclined: "Request declined", act_room_request: "{a}: “{s}” waits for your approval",
     sharedMailboxes: "Shared mailboxes", sharedSignature: "shared signature", sharedSigNote: "Everyone sending from this mailbox without a signature of their own for its address gets this one.",
     roomNotBookable: "not bookable", otherRooms: "Other rooms", roomMaxLen: "at most {n} min",
     allSections: "All sections", section: "Section", attachFile: "Attach file", uploadFile: "Upload file",
@@ -808,10 +824,11 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    calPeople: "Personen", pvAddPeople: "Personen oder Gruppen hinzufügen…", duration: "Dauer", everyoneFree: "Alle frei", suggestedTimes: "Für alle frei:", noFreeSlotDay: "An diesem Tag keine gemeinsame freie Zeit.", peopleViewHint: "Auf eine Zeit in einer Zeile oder einen Vorschlag klicken, um mit diesen Personen einen Termin zu planen.",
     mailMerge: "Serienmail", mergeTitle: "Jedem Empfänger eine persönliche Nachricht schicken", mergeHint: "Eine Nachricht je Empfänger. Einfügen:", mergeField_Vorname: "Vorname", mergeField_Nachname: "Nachname", mergeField_Name: "Name", mergeField_Firma: "Firma", mergeField_Position: "Position", "mergeField_E-Mail": "E-Mail", mergeTest: "Test an mich", mergeTestSent: "Testnachricht an dich gesendet", mergeSend: "{n} Nachrichten senden", mergeConfirm: "Jedem der {n} Empfänger eine persönliche Nachricht senden?", mergeQueued: "{n} Nachrichten werden gesendet", mergePreviewFor: "Nachricht für {to} (einer von {n})",
     views: "Ansichten", viewName: "Name der Ansicht", saveView: "Ansicht speichern…", deleteView: "Ansicht löschen", deleteViewConfirm: "Die Ansicht „{n}“ löschen?", saveAsNewView: "Als neue Ansicht speichern", viewShared: "Für alle in der Bibliothek", viewDefault: "Bibliothek mit dieser Ansicht öffnen", viewColumns: "Angezeigte Spalten", saveViewHint: "Die Ansicht merkt sich Sortierung, Filter und Listen- oder Kachelansicht.", viewSaved: "Ansicht gespeichert", sortAscending: "Aufsteigend", sortDescending: "Absteigend",
     pushTitle: "Push-Benachrichtigungen", pushOn: "Auf diesem Gerät einschalten", pushOff: "Auf diesem Gerät ausschalten", pushIsOn: "Hinweise und Erinnerungen kommen auf diesem Gerät an, auch wenn Ondura geschlossen ist.", pushHint: "Hinweise sowie Kalender- und Aufgabenerinnerungen auf diesem Gerät erhalten, auch wenn Ondura geschlossen ist.", pushNotSupported: "Dieser Browser unterstützt keine Push-Benachrichtigungen.", pushUnavailable: "Push-Benachrichtigungen sind auf diesem Server nicht verfügbar.", pushDenied: "Der Browser erlaubt für diese Seite keine Benachrichtigungen.", pushEnabled: "Push-Benachrichtigungen sind an", pushDisabled: "Push-Benachrichtigungen sind aus",
-    roomRequests: "Raumanfragen", roomRequestsLead: "Anfragen für Räume, die du als Buchungsdelegierte(r) freigibst", requestedBy: "Angefragt von {n}", commentOptional: "Kommentar (optional)", approve: "Zustimmen", noRoomRequests: "Keine offenen Anfragen.", roomApproved: "Buchung bestätigt", roomTakenMeanwhile: "Der Raum wurde inzwischen gebucht – abgelehnt.", roomDeclined: "Anfrage abgelehnt", act_room_request: "{a}: „{s}“ wartet auf deine Freigabe",
+    roomRequests: "Raumanfragen", roomRequestsLead: "Anfragen für Räume, die du als Buchungsdelegierte(r) freigibst", requestedBy: "Angefragt von {n}", commentOptional: "Kommentar (optional)", roomApprove: "Zustimmen", noRoomRequests: "Keine offenen Anfragen.", roomApproved: "Buchung bestätigt", roomTakenMeanwhile: "Der Raum wurde inzwischen gebucht – abgelehnt.", roomDeclined: "Anfrage abgelehnt", act_room_request: "{a}: „{s}“ wartet auf deine Freigabe",
     sharedMailboxes: "Geteilte Postfächer", sharedSignature: "gemeinsame Signatur", sharedSigNote: "Diese Signatur bekommt jeder, der aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
     roomNotBookable: "nicht buchbar", otherRooms: "Weitere Räume", roomMaxLen: "höchstens {n} Min.",
     allSections: "Alle Abschnitte", section: "Abschnitt", attachFile: "Datei anhängen", uploadFile: "Datei hochladen",
@@ -2826,13 +2843,14 @@ async function renderCalendar() {
     const d = new Date(calRef.getFullYear(), calRef.getMonth(), calRef.getDate());
     if (mode === "week") d.setDate(d.getDate() - (d.getDay() + 6) % 7);
     from = Math.floor(d.getTime() / 1000); days = mode === "week" ? 7 : 1;
+    // The people view goes day by day too.
     const last = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days - 1);
-    title = mode === "day"
+    title = mode === "day" || mode === "people"
       ? d.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
       : `${d.toLocaleDateString(loc, { day: "numeric", month: "short" })} – ${last.toLocaleDateString(loc, { day: "numeric", month: "short", year: "numeric" })}`;
   }
   const to = addDays(from, days);
-  const modes = [["day", t("calDay")], ["week", t("calWeek")], ["month", t("calMonth")]];
+  const modes = [["day", t("calDay")], ["week", t("calWeek")], ["month", t("calMonth")], ["people", t("calPeople")]];
   $("#view").innerHTML = `<div class="cal"><div class="bar"><h2>${esc(title)}</h2>
     <div class="segs">${modes.map(([k, l]) => `<button class="${mode === k ? "on" : ""}" data-mode="${k}">${esc(l)}</button>`).join("")}</div>
     <button class="btn" id="calToday">${esc(t("today"))}</button>
@@ -2840,7 +2858,7 @@ async function renderCalendar() {
     <button class="iconbtn" id="calNext"><svg viewBox="0 0 24 24">${ICON.chev}</svg></button>
     ${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="calNotify">${icon("clock")}<span>${esc(t("enableReminders"))}</span></button>` : ""}
     <button class="btn primary" id="calNew">${icon("calendar")}<span>${esc(t("newEvent"))}</span></button></div>
-    <div class="${mode === "month" ? "grid" : "tg"}" id="calGrid"></div></div>`;
+    <div class="${mode === "month" ? "grid" : mode === "people" ? "pgrid" : "tg"}" id="calGrid"></div></div>`;
   const step = (n) => {
     if (mode === "month") calRef.setMonth(calRef.getMonth() + n);
     else calRef.setDate(calRef.getDate() + n * days);
@@ -2856,6 +2874,7 @@ async function renderCalendar() {
     if (mode === "month" && now.getMonth() === calRef.getMonth() && now.getFullYear() === calRef.getFullYear()) calRef = now;
     cal.mode = b.dataset.mode; try { localStorage.setItem("ondura.calMode", cal.mode); } catch (e) {} renderCalendar(); });
   const cn = $("#calNotify"); if (cn) cn.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} renderCalendar(); };
+  if (mode === "people") { await drawPeopleView(from); return; }
   // Refresh the list of shared calendars now and then; it feeds the rail.
   if (!cal.shared || Date.now() - cal.loadedAt > 60000) {
     try { cal.shared = (await api("GET", "/calendar/shares")).received; } catch (e) { cal.shared = cal.shared || []; }
@@ -3213,7 +3232,7 @@ function openRoomRequests() {
         <div><b>${esc(r.subject || t("noSubject"))}</b>${r.recurring ? " ↻" : ""}</div>
         <div class="dm">${esc(r.room)} · ${esc(r.allDay ? new Date(r.start * 1000).toLocaleDateString() : fmtDate(r.start) + " – " + new Date(r.end * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</div>
         <div class="dm">${esc(t("requestedBy").replace("{n}", r.organizer))}</div>
-        <div class="row" style="gap:8px;margin-top:8px"><input data-c placeholder="${esc(t("commentOptional"))}" style="flex:1"><button class="btn primary" data-ok>${esc(t("approve"))}</button><button class="btn" data-no>${esc(t("decline"))}</button></div>
+        <div class="row" style="gap:8px;margin-top:8px"><input data-c placeholder="${esc(t("commentOptional"))}" style="flex:1"><button class="btn primary" data-ok>${esc(t("roomApprove"))}</button><button class="btn" data-no>${esc(t("decline"))}</button></div>
       </div>`).join("") : `<div class="empty">${esc(t("noRoomRequests"))}</div>`);
     c.querySelectorAll(".rreq").forEach((el) => {
       const decide = (approve) => guard(async () => {
@@ -3339,6 +3358,77 @@ function scheduleAssist(times, selfId) {
   const later = () => { clearTimeout(timer); timer = setTimeout(draw, 300); };
   ["#evAtt", "#evStart", "#evEnd", "#evStartD", "#evAllDay"].forEach((id) => { const el = $(id); if (el) { el.addEventListener("input", later); el.addEventListener("change", later); } });
   draw();
+}
+
+// ---- People view: several people's free/busy side by side for one day,
+// with the times everyone is free, and a meeting from a click.
+const PV_H0 = 7, PV_H1 = 20;
+function peopleList() { try { return JSON.parse(localStorage.getItem("ondura.calPeople") || "[]"); } catch (e) { return []; } }
+function setPeopleList(l) { try { localStorage.setItem("ondura.calPeople", JSON.stringify(l)); } catch (e) {} }
+async function drawPeopleView(from) {
+  const box = $("#calGrid");
+  const list = peopleList();
+  const dur = +(localStorage.getItem("ondura.calPeopleDur") || 60) || 60;
+  const emails = [me.email].concat(list.filter((x) => x.toLowerCase() !== (me.email || "").toLowerCase()));
+  let data = { people: [] };
+  try { data = await api("GET", `/calendar/freebusy?from=${from}&to=${from + 86400}&emails=${encodeURIComponent(emails.join(","))}`); } catch (e) {}
+  const ws = from + PV_H0 * 3600, span = (PV_H1 - PV_H0) * 3600;
+  const pct = (x) => Math.max(0, Math.min(100, (x - ws) / span * 100));
+  const hm = (ts) => new Date(ts * 1000).toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  const busy = []; data.people.forEach((p) => (p.busy || []).forEach((b) => { if (b.status !== "free") busy.push([b.start, b.end]); }));
+  // Free stretches for everyone (with known free/busy) inside working hours.
+  const free = []; let x = ws;
+  for (const [a, b] of busy.slice().sort((p, q) => p[0] - q[0])) { if (a > x) free.push([x, Math.min(a, ws + span)]); x = Math.max(x, b); }
+  if (x < ws + span) free.push([x, ws + span]);
+  // Start times every half hour in those stretches, not in the past.
+  const fits = [];
+  const soon = Math.ceil(Date.now() / 1000 / 1800) * 1800;
+  for (const [a, b] of free) for (let t0 = Math.max(Math.ceil(a / 1800) * 1800, soon); t0 + dur * 60 <= b && fits.length < 8; t0 += 1800) fits.push([t0]);
+  const hours = []; for (let h = PV_H0; h <= PV_H1; h++) hours.push(`<span class="pvh" style="left:${pct(from + h * 3600)}%">${h}</span>`);
+  const lines = hours.map((_, i) => `<i style="left:${pct(from + (PV_H0 + i) * 3600)}%"></i>`).join("");
+  const row = (p, i) => {
+    const label = i === 0 ? t("me") : (p.name || p.email);
+    const blocks = p.known === false ? `<span class="pvnone">${esc(t("noFreeBusy"))}</span>` : (p.busy || []).filter((b) => b.status !== "free").map((b) => {
+      const bg = b.status === "tentative" ? "repeating-linear-gradient(45deg,var(--tint) 0 4px,transparent 4px 8px)" : b.status === "oof" ? "#8b5cf6" : "var(--tint)";
+      return `<div class="pvb" title="${esc((b.subject || t("busyBusy")) + " · " + hm(b.start) + "–" + hm(b.end))}" style="left:${pct(b.start)}%;width:${Math.max(0.4, pct(b.end) - pct(b.start))}%;background:${bg}"></div>`;
+    }).join("");
+    return `<div class="pvrow"><span class="pvl" title="${esc(p.email)}">${esc(label)}${i ? `<button class="iconbtn" data-pvrm="${esc(p.email)}" title="${esc(t("delete"))}">✕</button>` : ""}</span><span class="pvbar" data-pvbar>${lines}${blocks}</span></div>`;
+  };
+  const allRow = `<div class="pvrow pvall"><span class="pvl">${esc(t("everyoneFree"))}</span><span class="pvbar" data-pvbar>${lines}${free.map(([a, b]) => `<div class="pvfree" style="left:${pct(a)}%;width:${pct(b) - pct(a)}%"></div>`).join("")}</span></div>`;
+  box.innerHTML = `<div class="pvtop">
+      <input id="pvAdd" placeholder="${esc(t("pvAddPeople"))}" autocomplete="off" style="flex:1;min-width:200px">
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px">${esc(t("duration"))}<select id="pvDur" style="width:auto">${[30, 60, 90, 120].map((m) => `<option value="${m}" ${m === dur ? "selected" : ""}>${m} min</option>`).join("")}</select></label>
+    </div>
+    <div class="pvgrid"><div class="pvrow"><span class="pvl"></span><span class="pvscale">${hours.join("")}</span></div>${data.people.map(row).join("")}${allRow}</div>
+    <div class="pvsugg"><b>${esc(t("suggestedTimes"))}</b> ${fits.length ? fits.slice(0, 8).map(([a]) => `<button class="fchip" data-pvat="${a}">${hm(a)}–${hm(a + dur * 60)}</button>`).join("") : `<span style="color:var(--muted)">${esc(t("noFreeSlotDay"))}</span>`}</div>
+    <div style="color:var(--muted);font-size:12.5px;padding:0 16px 16px">${esc(t("peopleViewHint"))}</div>`;
+  attachAutocomplete($("#pvAdd"));
+  const add = () => {
+    const input = $("#pvAdd"); if (!input) return;
+    const v = input.value.split(/[,;]/).map((x) => (x.match(/<([^>]+)>/) || [null, x])[1].trim().toLowerCase()).filter((x) => x.includes("@"));
+    if (!v.length) return;
+    input.value = "";
+    setPeopleList([...new Set(peopleList().concat(v))].slice(0, 20)); renderCalendar();
+  };
+  $("#pvAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); setTimeout(add, 0); } });
+  $("#pvAdd").addEventListener("change", () => setTimeout(add, 0));
+  box.querySelectorAll("[data-pvrm]").forEach((b) => b.onclick = () => { setPeopleList(peopleList().filter((x) => x.toLowerCase() !== b.dataset.pvrm.toLowerCase())); renderCalendar(); });
+  $("#pvDur").onchange = () => { try { localStorage.setItem("ondura.calPeopleDur", $("#pvDur").value); } catch (e) {} renderCalendar(); };
+  const meet = (start) => {
+    openEvent(null, from, start);
+    setTimeout(() => {
+      if ($("#evStart")) { $("#evStart").value = toLocalInput(start); $("#evEnd").value = toLocalInput(start + dur * 60); $("#evStart").dispatchEvent(new Event("change")); }
+      const others = emails.slice(1);
+      if ($("#evAtt") && others.length) { $("#evAtt").value = others.join(", "); $("#evAtt").dispatchEvent(new Event("input")); }
+    }, 0);
+  };
+  box.querySelectorAll("[data-pvat]").forEach((b) => b.onclick = () => meet(+b.dataset.pvat));
+  box.querySelectorAll("[data-pvbar]").forEach((bar) => bar.onclick = (e) => {
+    if (e.target.closest("[data-pvrm]")) return;
+    const r = bar.getBoundingClientRect();
+    const at = ws + Math.round(((e.clientX - r.left) / r.width) * span / 1800) * 1800;
+    meet(at);
+  });
 }
 
 // ------------------------------------------------------------ CONTACTS
