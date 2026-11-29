@@ -68,6 +68,14 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             .into_response();
     }
 
+    // Sign-in through the browser (app_login.rs): before there is a password.
+    if method == Method::POST && rest == "/login/start" {
+        return crate::app_login::start(&app);
+    }
+    if method == Method::POST && rest == "/login/poll" {
+        return crate::app_login::poll(&app, &body);
+    }
+
     // Authenticate with the account (HTTP Basic), like EWS/ActiveSync.
     let user = match crate::http::basic_auth(&app, headers, ip).await {
         Ok(u) => u,
@@ -447,6 +455,36 @@ mod tests {
         // Ondura Meet.
         let r = handle(app.clone(), Method::GET, "/api/v1/chats", "", &h, Bytes::new(), ip()).await;
         assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn sign_in_through_the_browser() {
+        let (app, user) = App::test();
+        let mut h = HeaderMap::new();
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        let json = |r: Response| async move { (r.status(), serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap_or(Value::Null)) };
+        let (st, v) = json(handle(app.clone(), Method::POST, "/api/v1/login/start", "", &h, Bytes::new(), ip()).await).await;
+        assert_eq!(st, StatusCode::OK);
+        let (path, poll) = (v["path"].as_str().unwrap().to_string(), v["poll"].as_str().unwrap().to_string());
+        let body = Bytes::from(json!({ "poll": poll }).to_string());
+        let (st, _) = json(handle(app.clone(), Method::POST, "/api/v1/login/poll", "", &h, body.clone(), ip()).await).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "pending until granted");
+        // A wrong password shows the form again; the right one grants.
+        let form = |pw: &str| Bytes::from(format!("user={}&password={pw}&code=", user.email.replace('@', "%40")));
+        crate::app_login::handle(&app, &Method::POST, &path, &HeaderMap::new(), &form("nope"));
+        let (st, _) = json(handle(app.clone(), Method::POST, "/api/v1/login/poll", "", &h, body.clone(), ip()).await).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        crate::app_login::handle(&app, &Method::POST, &path, &HeaderMap::new(), &form("secret"));
+        let (st, v) = json(handle(app.clone(), Method::POST, "/api/v1/login/poll", "", &h, body.clone(), ip()).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["email"], user.email);
+        // The app password signs in; the request is used up.
+        let pw = v["appPassword"].as_str().unwrap();
+        let mut auth = h.clone();
+        auth.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, pw)).unwrap());
+        assert_eq!(handle(app.clone(), Method::GET, "/api/v1/me", "", &auth, Bytes::new(), ip()).await.status(), StatusCode::OK);
+        let (st, _) = json(handle(app.clone(), Method::POST, "/api/v1/login/poll", "", &h, body, ip()).await).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
