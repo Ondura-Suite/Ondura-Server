@@ -1,11 +1,8 @@
 //! Preview pictures (thumbnails) of PDF and Office files in Files.
 //!
 //! PDFs are rendered with `pdftoppm` (poppler-utils, optional). Office and
-//! OpenDocument files need nothing outside the server: the picture the file
-//! carries, or a drawing of the first page from its text (`officeprev`).
-//! With `[cloud] office_previews` on and LibreOffice installed, they are
-//! rendered by LibreOffice instead, which looks exactly like the file (and is
-//! the only way for the old binary formats doc, xls and ppt).
+//! OpenDocument files need nothing outside the server: a drawing of the first
+//! page from their text, or the picture the file carries (`officeprev`).
 //!
 //! Results are cached under `<data_dir>/thumbs/<item>-<updated>.<png|jpg|svg>`;
 //! a failed attempt leaves a `.fail` marker so it isn't retried until the
@@ -33,7 +30,7 @@ pub enum Source {
     Office,
 }
 
-const OFFICE_EXT: &[&str] = &["docx", "doc", "odt", "rtf", "xlsx", "xls", "ods", "pptx", "ppt", "odp"];
+const OFFICE_EXT: &[&str] = &["docx", "odt", "rtf", "xlsx", "ods", "pptx", "odp"];
 
 /// The kind of preview for a file, by its type and name.
 pub fn source(content_type: &str, name: &str) -> Option<Source> {
@@ -51,16 +48,6 @@ fn tool_available(cmd: &str, arg: &str) -> bool {
 fn have_pdftoppm() -> bool {
     static V: OnceLock<bool> = OnceLock::new();
     *V.get_or_init(|| tool_available("pdftoppm", "-v"))
-}
-
-fn have_soffice() -> bool {
-    static V: OnceLock<bool> = OnceLock::new();
-    *V.get_or_init(|| tool_available("soffice", "--version"))
-}
-
-/// Whether LibreOffice renders Office previews on this server.
-fn use_libreoffice(app: &Shared) -> bool {
-    app.cfg.cloud.office_previews && have_pdftoppm() && have_soffice()
 }
 
 /// Whether this server can make a preview for files of this kind.
@@ -105,9 +92,10 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
     }
     std::fs::create_dir_all(&dir).ok()?;
     let png = dir.join(format!("{}-{}.png", it.id, it.updated));
-    let mut ok = (kind == Source::Pdf || use_libreoffice(app)) && render(kind, it, source_file, &png).await;
-    if !ok && kind == Source::Office {
-        // Without LibreOffice (or when it failed): the server's own preview.
+    let mut ok = false;
+    if kind == Source::Pdf {
+        ok = render_pdf(it, source_file, &png).await;
+    } else {
         let ext = it.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
         let data = std::fs::read(source_file).ok()?;
         let pic = tokio::task::spawn_blocking(move || crate::officeprev::preview(&ext, &data)).await.ok().flatten();
@@ -154,43 +142,17 @@ async fn run(cmd: &mut Command, limit: Duration) -> bool {
     }
 }
 
-async fn render(kind: Source, it: &Item, source_file: &Path, png: &Path) -> bool {
-    // Work in a private temporary directory; the tools only ever see copies
-    // with a plain name.
+async fn render_pdf(it: &Item, source_file: &Path, png: &Path) -> bool {
+    // Work in a private temporary directory.
     let tmp = std::env::temp_dir().join(format!("ondura-thumb-{}-{}", it.id, uuid::Uuid::new_v4().simple()));
     if std::fs::create_dir_all(&tmp).is_err() {
         return false;
     }
-    let ok = async {
-        let pdf = match kind {
-            Source::Pdf => source_file.to_path_buf(),
-            Source::Office => {
-                let ext = it.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-                let input = tmp.join(format!("source.{ext}"));
-                std::fs::copy(source_file, &input).ok()?;
-                let profile = tmp.join("profile");
-                let mut c = Command::new("soffice");
-                c.arg(format!("-env:UserInstallation=file://{}", profile.display()))
-                    .args(["--headless", "--norestore", "--nolockcheck", "--convert-to", "pdf", "--outdir"])
-                    .arg(&tmp)
-                    .arg(&input)
-                    .env("HOME", &tmp);
-                if !run(&mut c, Duration::from_secs(60)).await {
-                    return None;
-                }
-                tmp.join("source.pdf")
-            }
-        };
-        let out = tmp.join("page");
-        let mut c = Command::new("pdftoppm");
-        c.args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", &SIZE.to_string()]).arg(&pdf).arg(&out);
-        if !run(&mut c, Duration::from_secs(20)).await {
-            return None;
-        }
-        std::fs::rename(tmp.join("page.png"), png).or_else(|_| std::fs::copy(tmp.join("page.png"), png).map(|_| ())).ok()
-    }
-    .await
-    .is_some();
+    let out = tmp.join("page");
+    let mut c = Command::new("pdftoppm");
+    c.args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", &SIZE.to_string()]).arg(source_file).arg(&out);
+    let ok = run(&mut c, Duration::from_secs(20)).await
+        && std::fs::rename(tmp.join("page.png"), png).or_else(|_| std::fs::copy(tmp.join("page.png"), png).map(|_| ())).is_ok();
     let _ = std::fs::remove_dir_all(&tmp);
     ok
 }
@@ -248,12 +210,10 @@ mod tests {
         let (path, ct) = thumbnail(&app, &it, &src).await.expect("preview");
         assert_eq!(ct, "image/svg+xml");
         assert!(std::fs::read_to_string(path).unwrap().contains(">Angebot</text>"));
-        // Old binary formats need LibreOffice.
+        // Old binary formats have no preview.
         std::fs::write(&src, b"\xd0\xcf\x11\xe0 binary").unwrap();
-        let doc = Item { id: 44, name: "alt.doc".into(), ..it };
-        if !use_libreoffice(&app) {
-            assert!(thumbnail(&app, &doc, &src).await.is_none());
-        }
+        let doc = Item { id: 44, name: "alt.doc".into(), content_type: "application/msword".into(), ..it };
+        assert!(thumbnail(&app, &doc, &src).await.is_none());
     }
 
     /// A one-page PDF with a line of text.
