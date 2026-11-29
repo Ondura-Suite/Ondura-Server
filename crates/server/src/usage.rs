@@ -66,11 +66,13 @@ impl Store {
     pub fn storage_usage(&self, user_id: i64, quota: i64) -> Result<StorageUsage> {
         let drive = self.personal_drive_id(user_id)?;
         let db = self.db();
-        let st = db.prepare(
+        // Copies of shared things for mail apps are not the person's own storage.
+        let st = db.prepare(&format!(
             "SELECT f.id, f.name, f.role, f.class, COUNT(i.id), CAST(COALESCE(SUM(i.size), 0) AS BIGINT) FROM folders f \
-             LEFT JOIN items i ON i.folder_id = f.id WHERE f.user_id = ?1 AND f.deleted = 0 \
+             LEFT JOIN items i ON i.folder_id = f.id WHERE f.user_id = ?1 AND f.deleted = 0 AND f.id NOT IN ({}) \
              GROUP BY f.id, f.name, f.role, f.class ORDER BY 6 DESC, f.name",
-        )?;
+            crate::store::MIRROR_FOLDERS
+        ))?;
         let folders: Vec<FolderUsage> = st.query_map([user_id], |r| {
             Ok(FolderUsage { id: r.get(0)?, name: r.get(1)?, role: r.get(2)?, class: r.get(3)?, items: r.get(4)?, bytes: r.get(5)? })
         })?;

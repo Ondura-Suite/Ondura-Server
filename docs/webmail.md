@@ -453,6 +453,15 @@ bell; clicking one opens what it is about. The newest 200 per account are kept.
 The list is `GET /mail/api/activity` (`items`, `unread`); `POST
 /mail/api/activity/read` with `{ "id": N }` marks one as read, with `{}` all.
 
+**Weekly site digest** — on Monday morning (07:00–12:00 in the person's time
+zone, or the server's) everyone with a mailbox who belongs to sites gets one
+mail "What's new in your sites": per site the news pages of the past week
+(title, author, start of the text, link), the events of the coming seven days
+and unread posts in its channels. Without anything new no mail is sent. It is
+delivered like other mail (inbox rules apply), in the web app's language
+(the web app tells the server when it changes), and turned off in Settings
+(*Weekly summary of my sites by e-mail*; `siteDigest` in `/mail/api/settings`).
+
 **Push notifications** — Settings → *Push notifications* → *Turn on for this
 device* lets the browser show notices from the bell, chat messages and calendar and task
 reminders as system notifications, also when no Ondura tab is open (Web Push;

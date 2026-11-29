@@ -2350,3 +2350,13 @@ fn meeting_links_in_descriptions() {
     assert_eq!(meeting_link(&format!("ftp://x/meet/join/{t}")), None);
     assert_eq!(meeting_link("nothing here"), None);
 }
+
+#[test]
+fn site_digest_and_language_settings() {
+    let (app, user) = App::test();
+    assert_eq!(settings_api::get(&app, &user).unwrap()["siteDigest"], true);
+    settings_api::save(&app, &user, &body(serde_json::json!({ "siteDigest": false, "language": "de" }))).unwrap();
+    let s = app.store.settings(user.id).unwrap();
+    assert!(s.no_site_digest && s.language.as_deref() == Some("de"));
+    assert!(settings_api::save(&app, &user, &body(serde_json::json!({ "language": "xx" }))).is_err());
+}

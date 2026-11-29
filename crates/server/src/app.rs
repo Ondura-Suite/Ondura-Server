@@ -53,6 +53,8 @@ pub struct App {
     pub queue_wake: Notify,
     /// Running audio and video calls.
     pub calls: crate::calls::Hub,
+    /// When copies for mail apps were last refreshed, per user.
+    pub mirrored: std::sync::Mutex<std::collections::HashMap<i64, i64>>,
 }
 
 pub type Shared = Arc<App>;
@@ -194,7 +196,7 @@ impl App {
     pub fn test_in(data_dir: std::path::PathBuf) -> (Shared, crate::store::User) {
         let (store, user) = crate::store::test_store();
         let cfg: Config = toml::from_str(&format!("hostname = \"mail.example.com\"\ndata_dir = {:?}\n", data_dir.to_string_lossy())).expect("config");
-        (Arc::new(App { cfg, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default() }), user)
+        (Arc::new(App { cfg, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default() }), user)
     }
 }
 

@@ -263,17 +263,13 @@ async fn mirror_site(app: &Shared, user: &User, site: i64, folder: i64, can_writ
 /// Notebook, site calendar and plan task copies for someone, at most every 15 seconds
 /// (called on each request of their mail apps).
 pub async fn mirror_soon(app: &Shared, user: &User) {
-    use std::sync::{Mutex, OnceLock};
-    static LAST: OnceLock<Mutex<HashMap<(usize, i64), i64>>> = OnceLock::new();
     let t = crate::store::now();
-    // Per server as well, so servers in one process (tests) don't mix.
-    let key = (std::sync::Arc::as_ptr(app) as usize, user.id);
     {
-        let mut last = LAST.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
-        if last.get(&key).is_some_and(|l| t - l < 15) {
+        let mut last = app.mirrored.lock().unwrap_or_else(|e| e.into_inner());
+        if last.get(&user.id).is_some_and(|l| t - l < 15) {
             return;
         }
-        last.insert(key, t);
+        last.insert(user.id, t);
         last.retain(|_, l| t - *l < 3600);
     }
     mirror_now(app, user).await;
