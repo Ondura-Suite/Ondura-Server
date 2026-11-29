@@ -298,6 +298,20 @@ bell; clicking one opens what it is about. The newest 200 per account are kept.
 The list is `GET /mail/api/activity` (`items`, `unread`); `POST
 /mail/api/activity/read` with `{ "id": N }` marks one as read, with `{}` all.
 
+**Push notifications** — Settings → *Push notifications* → *Turn on for this
+device* lets the browser show notices from the bell and calendar and task
+reminders as system notifications, also when no Ondura tab is open (Web Push;
+the page must be served over HTTPS). Each browser is turned on separately and
+receives messages in the web app's language; clicking a notification opens the
+page it is about. A service worker (`/mail/sw.js`, scope `/`) only shows the
+notifications and caches nothing. The server checks every 30 seconds for new
+notices and for reminders that are due (events with a reminder, tasks with a
+reminder time) and sends them to the browser's push service, signed with the
+server's VAPID key and encrypted for the browser (RFC 8291); subscriptions the
+push service reports as gone are removed. Endpoints: `GET /mail/api/push/key`,
+`POST /mail/api/push/subscribe` (`{ "endpoint", "keys": { "p256dh", "auth" },
+"lang" }`), `POST /mail/api/push/unsubscribe` (`{ "endpoint" }`).
+
 **Notes** — a list with search on the left and the note on the right; changes
 are saved as you type. Notes can be filed in **notebooks** and, within a
 notebook, in **sections** (chips above the list filter by notebook, then by

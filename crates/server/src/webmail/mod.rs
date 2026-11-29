@@ -32,6 +32,7 @@ mod tests;
 
 const INDEX: &str = include_str!("index.html");
 const LOGO: &str = include_str!("../admin/logo.svg");
+const SERVICE_WORKER: &str = include_str!("sw.js");
 const COOKIE: &str = "ondura_webmail";
 const SESSION_LIFETIME: i64 = 8 * 3600;
 /// Writer tag for changes made through webmail, so a user's own clients can tell
@@ -124,6 +125,13 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if !rest.starts_with("/api") {
         if rest.is_empty() {
             return security_headers(Redirect::temporary("/mail/").into_response());
+        }
+        if rest == "/sw.js" {
+            let mut r = (StatusCode::OK, SERVICE_WORKER).into_response();
+            r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/javascript; charset=utf-8"));
+            // Notifications open any page of the app, so the worker covers the whole site.
+            r.headers_mut().insert("Service-Worker-Allowed", HeaderValue::from_static("/"));
+            return security_headers(r);
         }
         if rest == "/logo.svg" {
             let mut r = (StatusCode::OK, LOGO).into_response();
@@ -417,6 +425,9 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/template") => mail_api::save_template(app, user, body),
         (&Method::POST, "/template/delete") => mail_api::delete_template(app, user, body),
         (&Method::POST, "/signature") => settings_api::save_signature(app, user, body),
+        (&Method::GET, "/push/key") => Ok(json!({ "key": crate::webpush::public_key(app) })),
+        (&Method::POST, "/push/subscribe") => settings_api::push_subscribe(app, user, body),
+        (&Method::POST, "/push/unsubscribe") => settings_api::push_unsubscribe(app, user, body),
         (&Method::GET, "/mailbox-signatures") => settings_api::mailbox_signatures(app, user),
         (&Method::POST, "/mailbox-signature") => settings_api::save_mailbox_signature(app, user, body),
         (&Method::POST, "/scheduled/cancel") => mail_api::cancel_scheduled(app, user, body),

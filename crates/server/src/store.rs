@@ -462,6 +462,20 @@ CREATE TABLE IF NOT EXISTS room_requests (
     created INTEGER NOT NULL,
     PRIMARY KEY (item_id)
 );
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_state (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_activity INTEGER NOT NULL,
+    PRIMARY KEY (user_id)
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2589,6 +2603,12 @@ fn postgres_backend_smoke() {
     s.add_room_request(u.id, ev, "a@b.c").unwrap();
     assert_eq!(s.room_requests(&[u.id]).unwrap().len(), 1);
     s.remove_room_request(ev).unwrap();
+    let sub = crate::webpush::Subscription { endpoint: "https://push.example.org/pg".into(), p256dh: "k".into(), auth: "a".into(), lang: "de".into() };
+    s.add_push_subscription(u.id, &sub).unwrap();
+    s.add_push_subscription(u.id, &sub).unwrap();
+    assert_eq!(s.push_subscriptions(u.id).unwrap().len(), 1);
+    assert!(s.push_users().unwrap().contains(&u.id));
+    s.remove_push_subscription(u.id, &sub.endpoint).unwrap();
     assert!(s.room_request(ev).unwrap().is_none());
     s.domains().unwrap();
     s.users().unwrap();

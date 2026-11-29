@@ -47,6 +47,7 @@ pub mod totp;
 pub mod transport;
 pub mod tzinfo;
 pub mod usage;
+pub mod webpush;
 pub mod webmail;
 pub mod xml;
 
@@ -672,10 +673,15 @@ async fn serve(cfg: Config) -> Result<()> {
     tokio::spawn(async move {
         // Messages scheduled with "send later", and snoozed messages coming back.
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+        // Web Push: notices and reminders since the previous run.
+        let mut pushed_until = store::now();
         loop {
             tick.tick().await;
             webmail::mail_api::send_due(&later).await;
             webmail::mail_api::wake_snoozed(&later);
+            let until = store::now();
+            webpush::run(&later, pushed_until, until).await;
+            pushed_until = until;
         }
     });
     let maintenance = app.clone();

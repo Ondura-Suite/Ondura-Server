@@ -415,3 +415,40 @@ pub fn save_mailbox_signature(app: &Shared, user: &User, body: &Bytes) -> ApiRes
     app.store.audit(&user.email, "mailbox.signature", &m.email);
     Ok(json!({ "html": app.store.signatures(m.id).map_err(internal)?.get("").cloned().unwrap_or_default() }))
 }
+
+/// POST /push/subscribe { endpoint, keys: { p256dh, auth }, lang } — this
+/// browser wants Web Push notifications.
+pub fn push_subscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct Keys {
+        p256dh: String,
+        auth: String,
+    }
+    #[derive(Deserialize)]
+    struct B {
+        endpoint: String,
+        keys: Keys,
+        #[serde(default)]
+        lang: String,
+    }
+    let b: B = parse(body)?;
+    let ok_key = |k: &str, len: usize| k.len() <= len && !k.is_empty() && k.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_=".contains(&c));
+    if !b.endpoint.starts_with("https://") || b.endpoint.len() > 1000 || b.endpoint.contains(char::is_whitespace) || !ok_key(&b.keys.p256dh, 120) || !ok_key(&b.keys.auth, 40) {
+        return Err(bad("Invalid push subscription."));
+    }
+    let lang: String = b.lang.chars().filter(|c| c.is_ascii_alphabetic()).take(5).collect();
+    let sub = crate::webpush::Subscription { endpoint: b.endpoint, p256dh: b.keys.p256dh, auth: b.keys.auth, lang };
+    app.store.add_push_subscription(user.id, &sub).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /push/unsubscribe { endpoint }
+pub fn push_unsubscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        endpoint: String,
+    }
+    let b: B = parse(body)?;
+    app.store.remove_push_subscription(user.id, &b.endpoint).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}

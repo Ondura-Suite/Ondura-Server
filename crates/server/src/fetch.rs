@@ -142,6 +142,44 @@ pub async fn get(url: &str, max_bytes: usize) -> Result<String> {
     bail!("too many redirects")
 }
 
+/// POST a body to an `https` URL on a public address (Web Push services).
+/// Returns the HTTP status; redirects are not followed.
+pub async fn post(url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<u16> {
+    let u = parse_url(url)?;
+    if !u.https || url.trim().starts_with("webcal://") {
+        bail!("only https addresses are supported");
+    }
+    let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
+    if addrs.is_empty() || addrs.iter().any(|a| !is_public(a.ip())) {
+        bail!("the address is not reachable from the internet");
+    }
+    let tcp = tokio::time::timeout(TIMEOUT, TcpStream::connect(addrs[0])).await.map_err(|_| anyhow!("connect timeout"))??;
+    let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
+    let mut tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??;
+    let mut req = format!("POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Ondura\r\nContent-Length: {}\r\nConnection: close\r\n", u.path, u.host, body.len());
+    for (k, v) in headers {
+        if v.contains(['\r', '\n']) || k.contains(['\r', '\n', ':']) {
+            bail!("invalid header");
+        }
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    tls.write_all(req.as_bytes()).await?;
+    tls.write_all(body).await?;
+    // Only the status line matters.
+    let mut head = Vec::new();
+    let mut tmp = [0u8; 1024];
+    while !head.windows(2).any(|w| w == b"\r\n") && head.len() < 8192 {
+        let n = tokio::time::timeout(TIMEOUT, tls.read(&mut tmp)).await.map_err(|_| anyhow!("read timeout"))??;
+        if n == 0 {
+            break;
+        }
+        head.extend_from_slice(&tmp[..n]);
+    }
+    let line = String::from_utf8_lossy(&head);
+    line.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).ok_or_else(|| anyhow!("no HTTP status"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +208,7 @@ mod tests {
     async fn refuses_internal_hosts() {
         assert!(get("http://127.0.0.1:1/x.ics", 1000).await.is_err());
         assert!(get("http://localhost/x.ics", 1000).await.unwrap_err().to_string().contains("not reachable"));
+        assert!(post("https://127.0.0.1/push", &[], b"x").await.is_err());
+        assert!(post("http://push.example.org/x", &[], b"x").await.unwrap_err().to_string().contains("https"));
     }
 }
