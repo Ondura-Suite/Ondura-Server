@@ -341,6 +341,9 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         if method == Method::GET && api == "/cloud/office/media" {
             return security_headers(office_api::media(&app, &user, query));
         }
+        if method == Method::GET && api == "/cloud/office/sheetextras" {
+            return security_headers(json_response(office_api::sheet_extras(&app, &user, query)));
+        }
         if method == Method::GET && api == "/cloud/office/pdfpage" {
             return keep_cache(office_api::pdf_page(&app, &user, query).await);
         }

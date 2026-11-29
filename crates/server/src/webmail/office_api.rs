@@ -511,3 +511,13 @@ pub fn upload(app: &Shared, user: &User, query: &str, body: &Bytes) -> ApiResult
     std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, body)).map_err(|e| internal(e.into()))?;
     Ok(json!({ "src": format!("upload:{name}") }))
 }
+
+/// `GET /cloud/office/sheetextras?item=` — charts, conditional formats and
+/// filter ranges of an open xlsx file as it was opened (see `sheetlook`).
+pub fn sheet_extras(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let item = query.split('&').find_map(|p| p.strip_prefix("item=")).and_then(|v| v.parse::<i64>().ok()).ok_or_else(|| bad("item required"))?;
+    let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
+    app.store.doc_access(user.id, sess.doc_id).map_err(internal)?.ok_or_else(not_found)?;
+    let Ok(orig) = std::fs::read(original_path(app, sess.doc_id)) else { return Ok(json!({ "sheets": {} })) };
+    Ok(crate::sheetlook::extras(&orig).unwrap_or_else(|_| json!({ "sheets": {} })))
+}

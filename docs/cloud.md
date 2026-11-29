@@ -168,6 +168,25 @@ text }` → `{ saved }` or `{ stale }` / `{ conflict }`; `POST
 /mail/api/cloud/office/new { drive, parent, name, sheet }` → `{ item }`. The
 document itself is edited over the collaboration WebSocket like any other.
 
+#### Charts, conditional formats and filters
+
+`GET /mail/api/cloud/office/sheetextras?item=` describes the charts
+(anchors, kind, series ranges, colours, title), conditional formats (ranges
+and rules with their colours) and filter ranges of an open xlsx file as
+opened (`sheetlook.rs`). The editor moves them along with the rows and
+columns inserted or deleted since (the document's `X` lines) and works
+everything out from the cells it holds, so they follow every edit:
+
+- **Charts** (column, bar, line, area, pie, doughnut, scatter; clustered
+  or stacked) are drawn over the cells where the file places them.
+- **Conditional formats:** cell value comparisons, text contains / begins /
+  ends, top/bottom N or %, above/below average, duplicate and unique values
+  (fill, font colour, bold), colour scales and data bars.
+- **Filters:** the file's filter range (or one made with the toolbar's
+  filter button) gets ▾ buttons with the column's values to show or hide and
+  sorting; what is hidden this way applies to the person's own window only
+  and isn't written to the file.
+
 ### Word documents in the browser
 
 docx files open in the web app's text editor (click the file, or *Open in

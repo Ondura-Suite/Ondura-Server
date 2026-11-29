@@ -1,0 +1,250 @@
+//! What the spreadsheet editor shows but doesn't edit: charts, conditional
+//! formats and filter ranges of an xlsx file, as JSON for the browser.
+//!
+//! Places are those of the file as opened; the editor moves them along with
+//! the rows and columns inserted or deleted since (the `X` lines of the
+//! document), and reads chart data and rule results from the cells it holds,
+//! so they follow every edit.
+//!
+//! ```json
+//! { "sheets": { "<sheet id>": {
+//!     "charts": [{ "from": [row, col, dy, dx], "to": [row, col, dy, dx], "kind": "col|bar|line|area|pie|doughnut|scatter",
+//!                  "stacked": bool, "title": "…",
+//!                  "series": [{ "name": "…", "nameRef": REF, "cat": REF, "val": REF, "color": "#rrggbb" }] }],
+//!     "cf": [{ "ranges": [[r1, c1, r2, c2]], "rules": [RULE] }],
+//!     "filter": [r1, c1, r2, c2] } } }
+//! ```
+//!
+//! A REF is `{ "sheet": id, "r1", "c1", "r2", "c2" }` (zero-based). Rules have
+//! `type` (`cellIs`, `containsText`, `notContainsText`, `beginsWith`,
+//! `endsWith`, `top10`, `aboveAverage`, `duplicateValues`, `colorScale`,
+//! `dataBar`), `op`, `f` (formulas as text), `text`, `rank`, `percent`,
+//! `bottom`, `below`, and the look: `fill`, `font`, `b`, or the scale's
+//! `colors` with their `kinds`/`vals`, or the bar's `color`.
+
+use std::collections::HashMap;
+
+use anyhow::{anyhow, Result};
+use serde_json::{json, Map, Value};
+
+use crate::sheetfile::{parse_ref, parse_xml, part_path};
+use crate::xml::Node;
+use crate::zipread::Archive;
+
+fn rels(zip: &Archive, part: &str) -> HashMap<String, String> {
+    let name = crate::xlsxkeep::rels_path(part);
+    parse_xml(zip, &name)
+        .ok()
+        .flatten()
+        .and_then(|d| d.child("Relationships").map(|r| r.children_named("Relationship").filter_map(|x| Some((x.attr("Id")?.to_string(), part_path(part, x.attr("Target")?)))).collect()))
+        .unwrap_or_default()
+}
+
+/// "#rrggbb" from an ARGB or RGB colour attribute.
+fn argb(n: Option<&Node>) -> Option<String> {
+    let v = n?.attr("rgb")?;
+    let v = if v.len() == 8 { &v[2..] } else { v };
+    (v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit())).then(|| format!("#{}", v.to_ascii_lowercase()))
+}
+
+fn srgb(n: Option<&Node>) -> Option<String> {
+    let mut found = Vec::new();
+    n?.find_all("srgbClr", &mut found);
+    found.first().and_then(|c| c.attr("val")).map(|v| format!("#{}", v.to_ascii_lowercase()))
+}
+
+/// A range like `B2:C9` or `Sheet 1!$A$1:$A$4` (sheet names from the workbook).
+fn range(text: &str, sheets: &HashMap<String, String>, here: &str) -> Option<Value> {
+    let (sheet, area) = match text.rsplit_once('!') {
+        Some((s, a)) => (sheets.get(s.trim_matches('\'').replace("''", "'").as_str())?.clone(), a),
+        None => (here.to_string(), text),
+    };
+    let clean = area.replace('$', "");
+    let (a, b) = clean.split_once(':').unwrap_or((&clean, &clean));
+    let (r1, c1) = parse_ref(a)?;
+    let (r2, c2) = parse_ref(b)?;
+    Some(json!({ "sheet": sheet, "r1": r1.min(r2), "c1": c1.min(c2), "r2": r1.max(r2), "c2": c1.max(c2) }))
+}
+
+fn area(text: &str) -> Option<[u32; 4]> {
+    let clean = text.replace('$', "");
+    let (a, b) = clean.split_once(':').unwrap_or((&clean, &clean));
+    let (r1, c1) = parse_ref(a)?;
+    let (r2, c2) = parse_ref(b)?;
+    Some([r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)])
+}
+
+fn chart_json(doc: &Node, sheets: &HashMap<String, String>, here: &str) -> Option<Value> {
+    let chart = doc.find("chart")?;
+    let plot = chart.child("plotArea")?;
+    let kinds = ["barChart", "bar3DChart", "lineChart", "line3DChart", "areaChart", "area3DChart", "pieChart", "pie3DChart", "doughnutChart", "scatterChart"];
+    let group = plot.children.iter().find(|c| kinds.contains(&c.name.as_str()))?;
+    let kind = match group.name.as_str() {
+        "barChart" | "bar3DChart" => if group.child("barDir").and_then(|d| d.attr("val")) == Some("bar") { "bar" } else { "col" },
+        "lineChart" | "line3DChart" => "line",
+        "areaChart" | "area3DChart" => "area",
+        "pieChart" | "pie3DChart" => "pie",
+        "doughnutChart" => "doughnut",
+        _ => "scatter",
+    };
+    let stacked = group.child("grouping").and_then(|g| g.attr("val")).is_some_and(|v| v.contains("tacked"));
+    let mut series = Vec::new();
+    for ser in group.children_named("ser") {
+        let f = |n: Option<&Node>| n.and_then(|n| n.find("f")).map(|f| f.text.trim().to_string());
+        let tx = ser.child("tx");
+        let name = tx.and_then(|t| t.find("v")).map(|v| v.text.clone()).unwrap_or_default();
+        let cat = f(ser.child("cat").or_else(|| ser.child("xVal")));
+        let val = f(ser.child("val").or_else(|| ser.child("yVal")));
+        let mut s = Map::new();
+        s.insert("name".into(), json!(name));
+        if let Some(r) = f(tx).and_then(|t| range(&t, sheets, here)) {
+            s.insert("nameRef".into(), r);
+        }
+        if let Some(r) = cat.and_then(|t| range(&t, sheets, here)) {
+            s.insert("cat".into(), r);
+        }
+        if let Some(r) = val.and_then(|t| range(&t, sheets, here)) {
+            s.insert("val".into(), r);
+        }
+        if let Some(c) = srgb(ser.child("spPr")) {
+            s.insert("color".into(), json!(c));
+        }
+        series.push(Value::Object(s));
+    }
+    let title = chart.child("title").map(|t| {
+        let mut ts = Vec::new();
+        t.find_all("t", &mut ts);
+        ts.iter().map(|x| x.text.as_str()).collect::<String>()
+    });
+    Some(json!({ "kind": kind, "stacked": stacked, "title": title.unwrap_or_default(), "series": series }))
+}
+
+fn rule_json(r: &Node, dxfs: &[Node]) -> Option<Value> {
+    let kind = r.attr("type")?;
+    let mut o = Map::new();
+    o.insert("type".into(), json!(kind));
+    for k in ["operator", "text", "rank", "percent", "bottom", "aboveAverage", "stopIfTrue"] {
+        if let Some(v) = r.attr(k) {
+            o.insert(if k == "operator" { "op".into() } else if k == "aboveAverage" { "above".into() } else { k.into() }, json!(v));
+        }
+    }
+    let f: Vec<String> = r.children_named("formula").map(|f| f.text.trim().to_string()).collect();
+    if !f.is_empty() {
+        o.insert("f".into(), json!(f));
+    }
+    match kind {
+        "colorScale" => {
+            let cs = r.child("colorScale")?;
+            o.insert("kinds".into(), json!(cs.children_named("cfvo").map(|c| c.attr("type").unwrap_or("min")).collect::<Vec<_>>()));
+            o.insert("vals".into(), json!(cs.children_named("cfvo").map(|c| c.attr("val").unwrap_or("")).collect::<Vec<_>>()));
+            o.insert("colors".into(), json!(cs.children_named("color").map(|c| argb(Some(c)).unwrap_or_else(|| "#ffffff".into())).collect::<Vec<_>>()));
+        }
+        "dataBar" => {
+            o.insert("color".into(), json!(argb(r.child("dataBar").and_then(|d| d.child("color"))).unwrap_or_else(|| "#638ec6".into())));
+        }
+        _ => {
+            let dxf = r.attr("dxfId").and_then(|d| d.parse::<usize>().ok()).and_then(|d| dxfs.get(d))?;
+            let fill = dxf.child("fill").and_then(|f| f.child("patternFill"));
+            if let Some(c) = argb(fill.and_then(|p| p.child("bgColor"))).or_else(|| argb(fill.and_then(|p| p.child("fgColor")))) {
+                o.insert("fill".into(), json!(c));
+            }
+            let font = dxf.child("font");
+            if let Some(c) = argb(font.and_then(|f| f.child("color"))) {
+                o.insert("font".into(), json!(c));
+            }
+            if font.and_then(|f| f.child("b")).is_some_and(|b| b.attr("val") != Some("0")) {
+                o.insert("b".into(), json!(true));
+            }
+        }
+    }
+    Some(Value::Object(o))
+}
+
+/// Charts, conditional formats and filters of an xlsx file (see the module comment).
+pub fn extras(data: &[u8]) -> Result<Value> {
+    let zip = Archive::open(data)?;
+    let wb = parse_xml(&zip, "xl/workbook.xml")?.ok_or_else(|| anyhow!("not a spreadsheet"))?;
+    let wb_rels = rels(&zip, "xl/workbook.xml");
+    let list: Vec<&Node> = wb.find("sheets").map(|s| s.children_named("sheet").collect()).unwrap_or_default();
+    let names: HashMap<String, String> = list.iter().enumerate().filter_map(|(n, s)| Some((s.attr("name")?.to_string(), (n + 1).to_string()))).collect();
+    let dxfs: Vec<Node> = parse_xml(&zip, "xl/styles.xml")?.and_then(|d| d.find("dxfs").map(|x| x.children_named("dxf").cloned().collect())).unwrap_or_default();
+    let mut out = Map::new();
+    for (n, sh) in list.iter().enumerate() {
+        let id = (n + 1).to_string();
+        let Some(path) = sh.attr("id").and_then(|r| wb_rels.get(r)) else { continue };
+        let Some(doc) = parse_xml(&zip, path)? else { continue };
+        let Some(ws) = doc.child("worksheet") else { continue };
+        let srels = rels(&zip, path);
+        let mut charts = Vec::new();
+        if let Some(dpath) = ws.child("drawing").and_then(|d| d.attr("id")).and_then(|r| srels.get(r))
+            && let Some(dd) = parse_xml(&zip, dpath)?
+        {
+            let drels = rels(&zip, dpath);
+            let root = dd.children.first();
+            for anchor in root.map(|r| r.children.iter().filter(|a| a.name.ends_with("Anchor")).collect::<Vec<_>>()).unwrap_or_default() {
+                // Row, column, and the offsets into them in pixels.
+                let pos = |n: Option<&Node>| -> Option<[f64; 4]> {
+                    let n = n?;
+                    let num = |k: &str| n.text_of(k).and_then(|v| v.parse::<f64>().ok());
+                    Some([num("row")?, num("col")?, (num("rowOff").unwrap_or(0.0) / 9525.0).round(), (num("colOff").unwrap_or(0.0) / 9525.0).round()])
+                };
+                let Some(from) = pos(anchor.child("from")) else { continue };
+                // A one-cell anchor has a size instead (in pixels, as offsets from its cell).
+                let to = pos(anchor.child("to")).or_else(|| {
+                    let ext = anchor.child("ext")?;
+                    let w = (ext.attr("cx")?.parse::<f64>().ok()? / 9525.0).round();
+                    let h = (ext.attr("cy")?.parse::<f64>().ok()? / 9525.0).round();
+                    Some([from[0], from[1], from[2] + h, from[3] + w])
+                });
+                let Some(to) = to else { continue };
+                let Some(cid) = anchor.find("chart").and_then(|c| c.attr("id")) else { continue };
+                let Some(cpath) = drels.get(cid) else { continue };
+                let Some(cd) = parse_xml(&zip, cpath)? else { continue };
+                if let Some(mut c) = chart_json(&cd, &names, &id) {
+                    c["from"] = json!(from);
+                    c["to"] = json!(to);
+                    charts.push(c);
+                }
+            }
+        }
+        let mut cf = Vec::new();
+        for f in ws.children_named("conditionalFormatting") {
+            let ranges: Vec<[u32; 4]> = f.attr("sqref").unwrap_or("").split_whitespace().filter_map(area).collect();
+            let mut rules: Vec<(i64, Value)> = f.children_named("cfRule").filter_map(|r| Some((r.attr("priority").and_then(|p| p.parse().ok()).unwrap_or(0), rule_json(r, &dxfs)?))).collect();
+            rules.sort_by_key(|(p, _)| *p);
+            if !ranges.is_empty() && !rules.is_empty() {
+                cf.push(json!({ "ranges": ranges, "rules": rules.into_iter().map(|(_, r)| r).collect::<Vec<_>>() }));
+            }
+        }
+        let filter = ws.child("autoFilter").and_then(|a| a.attr("ref")).and_then(area);
+        if !charts.is_empty() || !cf.is_empty() || filter.is_some() {
+            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter }));
+        }
+    }
+    Ok(json!({ "sheets": out }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chart_and_conditional_format_of_a_libreoffice_file() {
+        let v = extras(include_bytes!("testdata/libreoffice-chart.xlsx")).unwrap();
+        let s = &v["sheets"]["1"];
+        let c = &s["charts"][0];
+        assert_eq!(c["kind"], "col");
+        assert_eq!(c["from"], json!([2.0, 4.0, 6.0, 84.0]));
+        assert_eq!(c["series"].as_array().unwrap().len(), 2);
+        assert_eq!(c["series"][0]["name"], "Umsatz");
+        assert_eq!(c["series"][0]["val"], json!({ "sheet": "1", "r1": 1, "c1": 1, "r2": 4, "c2": 1 }));
+        assert_eq!(c["series"][0]["color"], "#004586");
+        let cf = &s["cf"][0];
+        assert_eq!(cf["ranges"], json!([[1, 1, 4, 1]]));
+        assert_eq!(cf["rules"][0]["type"], "cellIs");
+        assert_eq!(cf["rules"][0]["op"], "greaterThan");
+        assert_eq!(cf["rules"][0]["f"], json!(["110"]));
+        assert_eq!(cf["rules"][0]["fill"], "#ccffcc");
+        assert_eq!(cf["rules"][0]["font"], "#006600");
+    }
+}
