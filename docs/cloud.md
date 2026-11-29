@@ -238,6 +238,26 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 
+### OpenDocument files
+
+ods and odt files are edited as a copy: opening one in Files (or *Edit a copy
+as .xlsx/.docx* in its menu) asks, then `POST /mail/api/cloud/office/convert`
+(`{ "item" }`) writes `<name>.xlsx` or `<name>.docx` beside it — or into the
+person's own files when they can only read there (`elsewhere: true`) — and
+the editor opens the copy; the original stays unchanged (`odf.rs`).
+
+- Spreadsheets bring sheets, values, formulas (OpenFormula turned into the
+  editor's syntax, with the results the file holds), merged cells, column
+  widths, row heights, hidden rows and columns, bold, italic, underline,
+  strike-through, wrapping, borders, alignment, colours and number formats
+  (numbers, percentages, currencies, dates, times).
+- Text documents bring headings, alignment, bulleted and numbered lists with
+  levels, bold, italic, underline, strike-through, super/subscript, colours,
+  highlighting, font sizes and names, links, line breaks, tabs and tables
+  (columns spanned).
+- Pictures, charts, comments, notes, conditional formats and the like stay
+  only in the original.
+
 ### Printing
 
 The text, spreadsheet and slide editors have a *Print* button that prints

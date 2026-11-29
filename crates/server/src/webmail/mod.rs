@@ -440,6 +440,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/office/open") => office_api::open(app, &office_api::Who::User(user), body),
         (&Method::POST, "/cloud/office/save") => office_api::save(app, &office_api::Who::User(user), body),
         (&Method::POST, "/cloud/office/new") => office_api::create(app, user, body),
+        (&Method::POST, "/cloud/office/convert") => office_api::convert(app, user, body),
         (&Method::POST, "/cloud/rename") => drive_api::rename_item(app, user, body),
         (&Method::POST, "/cloud/move") => drive_api::move_item(app, user, body),
         (&Method::POST, "/cloud/delete") => drive_api::delete_item(app, user, body),
