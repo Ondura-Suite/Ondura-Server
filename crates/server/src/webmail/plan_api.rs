@@ -84,6 +84,14 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         name: String,
         #[serde(default)]
         bucket: String,
+        /// A saved template, or a template given in full (built-in ones).
+        #[serde(default)]
+        template: Option<i64>,
+        #[serde(default)]
+        spec: Option<crate::plans::Template>,
+        /// Day the template's dates count from (Unix time).
+        #[serde(default)]
+        start: Option<i64>,
     }
     let b: B = parse(body)?;
     if app.store.drive_kind(b.drive).map_err(internal)?.as_deref() != Some("library") {
@@ -93,8 +101,68 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role.can_write() {
         return Err(forbidden());
     }
-    let id = app.store.create_plan(b.drive, &b.name, &b.bucket, user.id).map_err(internal)?;
+    let template = match (b.template, b.spec) {
+        (Some(tid), _) => {
+            let t = app.store.plan_template(tid).map_err(internal)?.ok_or_else(not_found)?;
+            app.store.role_in_drive(user.id, t.drive_id).map_err(internal)?.ok_or_else(not_found)?;
+            Some(t.template)
+        }
+        (None, Some(spec)) => Some(spec),
+        (None, None) => None,
+    };
+    let id = match template {
+        Some(t) => {
+            let start = b.start.unwrap_or_else(crate::store::now);
+            app.store.create_plan_from_template(b.drive, &b.name, &t, start, user.id).map_err(|e| bad(e.to_string()))?
+        }
+        None => app.store.create_plan(b.drive, &b.name, &b.bucket, user.id).map_err(internal)?,
+    };
     Ok(json!({ "id": id }))
+}
+
+/// GET /plan/templates — saved templates of the caller's libraries.
+pub fn templates(app: &Shared, user: &User) -> ApiResult {
+    let drives: Vec<(i64, String, bool)> = app
+        .store
+        .plans_libraries(user.id)
+        .map_err(internal)?;
+    let ids: Vec<i64> = drives.iter().map(|d| d.0).collect();
+    let list = app.store.plan_templates(&ids).map_err(internal)?;
+    Ok(json!({ "templates": list.iter().map(|t| {
+        let lib = drives.iter().find(|d| d.0 == t.drive_id);
+        json!({
+            "id": t.id, "name": t.name, "library": lib.map(|d| d.1.clone()).unwrap_or_default(),
+            "canDelete": lib.is_some_and(|d| d.2), "hasDates": t.template.has_dates(),
+            "buckets": t.template.buckets.len(), "tasks": t.template.buckets.iter().map(|b| b.cards.len()).sum::<usize>(),
+        })
+    }).collect::<Vec<_>>() }))
+}
+
+/// POST /plan/template { plan, name } — save a plan's structure as a template
+/// of its library.
+pub fn save_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        plan: i64,
+        name: String,
+    }
+    let b: B = parse(body)?;
+    let plan = writable(app, user, b.plan)?;
+    let t = app.store.plan_as_template(plan.id).map_err(internal)?;
+    let id = app.store.save_plan_template(plan.drive_id, &b.name, &t, user.id).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /plan/template/delete { id } — editors of the template's library.
+pub fn delete_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let t = app.store.plan_template(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let role = app.store.role_in_drive(user.id, t.drive_id).map_err(internal)?.ok_or_else(not_found)?;
+    if !role.can_write() {
+        return Err(forbidden());
+    }
+    app.store.delete_plan_template(t.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
 }
 
 /// POST /plan/update — `{ "id", "name"?, "labels"? }`.

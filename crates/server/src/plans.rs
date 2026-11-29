@@ -96,6 +96,79 @@ impl Card {
         self.assignees.sort_unstable();
         self.assignees.dedup();
         self.assignees.truncate(20);
+        // A start after the due date moves to the due date.
+        if let (Some(s), Some(d)) = (self.start, self.due)
+            && s > d
+        {
+            self.start = Some(d);
+        }
+    }
+}
+
+/// A plan's structure without people or progress, to start new plans from.
+/// Dates are days counted from the plan's start.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Template {
+    pub labels: Vec<String>,
+    pub buckets: Vec<TemplateBucket>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TemplateBucket {
+    pub name: String,
+    pub cards: Vec<TemplateCard>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TemplateCard {
+    pub title: String,
+    pub notes: String,
+    pub labels: Vec<u8>,
+    pub checklist: Vec<String>,
+    pub priority: u8,
+    pub start_day: Option<i64>,
+    pub due_day: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTemplate {
+    pub id: i64,
+    pub drive_id: i64,
+    pub name: String,
+    pub template: Template,
+    pub created: i64,
+    pub created_by: i64,
+}
+
+/// Limits for templates: buckets, cards, days ahead, templates per library.
+pub const MAX_TEMPLATE_BUCKETS: usize = 30;
+pub const MAX_TEMPLATE_CARDS: usize = 300;
+pub const MAX_TEMPLATE_DAYS: i64 = 3 * 366;
+pub const MAX_TEMPLATES: i64 = 100;
+
+impl Template {
+    pub fn check(&self) -> Result<()> {
+        if self.buckets.is_empty() || self.buckets.len() > MAX_TEMPLATE_BUCKETS {
+            bail!("A template needs between 1 and {MAX_TEMPLATE_BUCKETS} buckets.");
+        }
+        let cards: usize = self.buckets.iter().map(|b| b.cards.len()).sum();
+        if cards > MAX_TEMPLATE_CARDS {
+            bail!("A template can have at most {MAX_TEMPLATE_CARDS} tasks.");
+        }
+        let days_ok = |d: Option<i64>| d.is_none_or(|d| (0..=MAX_TEMPLATE_DAYS).contains(&d));
+        if self.buckets.iter().flat_map(|b| &b.cards).any(|c| !days_ok(c.start_day) || !days_ok(c.due_day)) {
+            bail!("Template dates are out of range.");
+        }
+        Ok(())
+    }
+
+    /// Whether any task has a date (the new plan then needs a start day).
+    pub fn has_dates(&self) -> bool {
+        self.buckets.iter().flat_map(|b| &b.cards).any(|c| c.start_day.is_some() || c.due_day.is_some())
     }
 }
 
@@ -150,6 +223,126 @@ impl Store {
         Ok(id)
     }
 
+    /// A plan's structure as a template; dates count from its earliest one.
+    pub fn plan_as_template(&self, plan_id: i64) -> Result<Template> {
+        let plan = self.plan(plan_id)?.ok_or_else(|| anyhow::anyhow!("no such plan"))?;
+        let cards = self.cards(plan_id)?;
+        let anchor = cards.iter().flat_map(|c| [c.start, c.due]).flatten().min();
+        let day = |ts: Option<i64>| -> Option<i64> { Some(((ts? - anchor?) as f64 / 86_400.0).round() as i64) };
+        let buckets = self
+            .buckets(plan_id)?
+            .into_iter()
+            .map(|b| TemplateBucket {
+                cards: cards
+                    .iter()
+                    .filter(|c| c.bucket_id == b.id)
+                    .map(|c| TemplateCard {
+                        title: c.title.clone(),
+                        notes: c.notes.clone(),
+                        labels: c.labels.clone(),
+                        checklist: c.checklist.iter().map(|s| s.text.clone()).collect(),
+                        priority: c.priority,
+                        start_day: day(c.start),
+                        due_day: day(c.due),
+                    })
+                    .collect(),
+                name: b.name,
+            })
+            .collect();
+        Ok(Template { labels: plan.labels.to_vec(), buckets })
+    }
+
+    /// A new plan from a template; dates are counted from `start` (a Unix
+    /// time, usually noon of the chosen day).
+    pub fn create_plan_from_template(&self, drive_id: i64, name: &str, t: &Template, start: i64, by: i64) -> Result<i64> {
+        t.check()?;
+        let id = self.create_plan(drive_id, name, &t.buckets[0].name, by)?;
+        let mut labels: Vec<String> = t.labels.iter().map(|l| l.trim().chars().take(40).collect()).collect();
+        labels.resize(LABELS, String::new());
+        self.set_plan_labels(id, &labels)?;
+        let first = self.buckets(id)?.first().map(|b| b.id).ok_or_else(|| anyhow::anyhow!("no bucket"))?;
+        for (i, b) in t.buckets.iter().enumerate() {
+            let bucket = if i == 0 { first } else { self.add_bucket(id, &b.name)? };
+            // Cards are put on top one by one, so add them bottom first.
+            for c in b.cards.iter().rev() {
+                let card = Card {
+                    plan_id: id,
+                    bucket_id: bucket,
+                    title: c.title.clone(),
+                    notes: c.notes.clone(),
+                    labels: c.labels.clone(),
+                    checklist: c.checklist.iter().map(|s| TaskStep { text: s.clone(), done: false }).collect(),
+                    priority: c.priority,
+                    start: c.start_day.map(|d| start + d * 86_400),
+                    due: c.due_day.map(|d| start + d * 86_400),
+                    ..Default::default()
+                };
+                self.save_card(&card, by)?;
+            }
+        }
+        Ok(id)
+    }
+
+    pub fn save_plan_template(&self, drive_id: i64, name: &str, t: &Template, by: i64) -> Result<i64> {
+        t.check()?;
+        let name: String = name.trim().chars().take(120).collect();
+        if name.is_empty() {
+            bail!("A template needs a name.");
+        }
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM plan_templates WHERE drive_id = ?1", [drive_id], |r| r.get(0))?;
+        if n >= MAX_TEMPLATES {
+            bail!("This library has too many templates.");
+        }
+        db.query_row(
+            "INSERT INTO plan_templates (drive_id, name, data, created, created_by) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            params![drive_id, &name, serde_json::to_string(t)?, now(), by],
+            |r| r.get(0),
+        )
+    }
+
+    /// Templates of the given libraries.
+    pub fn plan_templates(&self, drive_ids: &[i64]) -> Result<Vec<SavedTemplate>> {
+        let mut out = Vec::new();
+        let db = self.db();
+        let st = db.prepare("SELECT id, drive_id, name, data, created, created_by FROM plan_templates WHERE drive_id = ?1 ORDER BY LOWER(name)")?;
+        for d in drive_ids {
+            out.extend(st.query_map([*d], |r| {
+                Ok(SavedTemplate {
+                    id: r.get(0)?,
+                    drive_id: r.get(1)?,
+                    name: r.get(2)?,
+                    template: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
+                    created: r.get(4)?,
+                    created_by: r.get(5)?,
+                })
+            })?);
+        }
+        Ok(out)
+    }
+
+    pub fn plan_template(&self, id: i64) -> Result<Option<SavedTemplate>> {
+        let found = self
+            .db()
+            .query_row("SELECT id, drive_id, name, data, created, created_by FROM plan_templates WHERE id = ?1", [id], |r| {
+                Ok(SavedTemplate {
+                    id: r.get(0)?,
+                    drive_id: r.get(1)?,
+                    name: r.get(2)?,
+                    template: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
+                    created: r.get(4)?,
+                    created_by: r.get(5)?,
+                })
+            })
+            .optional()?;
+        Ok(found)
+    }
+
+    pub fn delete_plan_template(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM plan_templates WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn plan(&self, id: i64) -> Result<Option<Plan>> {
         self.db().query_row("SELECT id, drive_id, name, labels, created, created_by FROM plans WHERE id = ?1", [id], plan_from_row).optional()
     }
@@ -164,6 +357,16 @@ impl Store {
              ORDER BY d.name, p.name, p.id",
         )?;
         st.query_map([user_id], |r| Ok((plan_from_row(r)?, r.get(6)?, r.get(7)?)))
+    }
+
+    /// Libraries the account belongs to: (id, name, may write).
+    pub fn plans_libraries(&self, user_id: i64) -> Result<Vec<(i64, String, bool)>> {
+        let db = self.db();
+        let st = db.prepare("SELECT d.id, d.name, m.role FROM drives d JOIN drive_members m ON m.drive_id = d.id AND m.user_id = ?1 WHERE d.kind = 'library' ORDER BY d.name")?;
+        st.query_map([user_id], |r| {
+            let role: String = r.get(2)?;
+            Ok((r.get(0)?, r.get(1)?, role == "owner" || role == "editor"))
+        })
     }
 
     pub fn rename_plan(&self, id: i64, name: &str) -> Result<()> {

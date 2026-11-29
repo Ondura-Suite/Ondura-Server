@@ -1562,3 +1562,52 @@ async fn smime_sign_encrypt_and_read() {
     assert!(closed["smime"]["problem"].as_str().unwrap().contains("Settings"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn plan_templates_and_start_dates() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let lib = app.store.create_library(user.id, "Team").unwrap();
+    app.store.set_drive_member(lib, anna.id, crate::cloud::Role::Viewer).unwrap();
+    // A plan from a given template: dates count from the start day.
+    let start = 1_800_000_000;
+    let spec = serde_json::json!({ "labels": ["Venue"], "buckets": [
+        { "name": "Prep", "cards": [{ "title": "Book venue", "startDay": 0, "dueDay": 14, "labels": [0], "checklist": ["Quotes", "Sign"] }, { "title": "Budget", "dueDay": 3 }] },
+        { "name": "Day", "cards": [{ "title": "Event", "dueDay": 56, "priority": 0 }] }
+    ] });
+    let id = plan_api::create(&app, &user, &body(serde_json::json!({ "drive": lib, "name": "Fest", "spec": spec, "start": start }))).unwrap()["id"].as_i64().unwrap();
+    let board = plan_api::get(&app, &user, &format!("id={id}")).unwrap();
+    assert_eq!(board["buckets"].as_array().unwrap().len(), 2);
+    let cards = board["cards"].as_array().unwrap();
+    let venue = cards.iter().find(|c| c["title"] == "Book venue").unwrap();
+    assert_eq!((venue["start"].as_i64(), venue["due"].as_i64()), (Some(start), Some(start + 14 * 86_400)));
+    assert_eq!(venue["checklist"][1]["text"], "Sign");
+    assert_eq!(board["plan"]["labels"][0], "Venue");
+    // Cards keep their order within a bucket.
+    let prep: Vec<_> = cards.iter().filter(|c| c["bucketId"] == board["buckets"][0]["id"]).map(|c| c["title"].as_str().unwrap()).collect();
+    assert_eq!(prep, vec!["Book venue", "Budget"]);
+    // A start after the due date moves to it.
+    let mut c = venue.clone();
+    c["start"] = serde_json::json!(start + 30 * 86_400);
+    plan_api::save_card(&app, &user, &body(serde_json::json!({ "card": c }))).unwrap();
+    let again = plan_api::get(&app, &user, &format!("id={id}")).unwrap();
+    let v = again["cards"].as_array().unwrap().iter().find(|c| c["title"] == "Book venue").unwrap().clone();
+    assert_eq!(v["start"], v["due"]);
+    // Saving as a template: library editors save, members see and use it.
+    assert!(plan_api::save_template(&app, &anna, &body(serde_json::json!({ "plan": id, "name": "T" }))).is_err());
+    let tid = plan_api::save_template(&app, &user, &body(serde_json::json!({ "plan": id, "name": "Sommerfest" }))).unwrap()["id"].as_i64().unwrap();
+    let list = plan_api::templates(&app, &anna).unwrap();
+    assert_eq!((list["templates"][0]["name"].as_str(), list["templates"][0]["tasks"].as_u64(), list["templates"][0]["canDelete"].as_bool()), (Some("Sommerfest"), Some(3), Some(false)));
+    let t = app.store.plan_template(tid).unwrap().unwrap().template;
+    // Dates count from the plan's earliest one (Budget, day 3, after the change above).
+    let ev = t.buckets[1].cards.iter().find(|c| c.title == "Event").unwrap();
+    assert_eq!(ev.due_day, Some(53));
+    let copy = plan_api::create(&app, &user, &body(serde_json::json!({ "drive": lib, "name": "Herbstfest", "template": tid, "start": start + 100 * 86_400 }))).unwrap()["id"].as_i64().unwrap();
+    let cb = plan_api::get(&app, &user, &format!("id={copy}")).unwrap();
+    let ev2 = cb["cards"].as_array().unwrap().iter().find(|c| c["title"] == "Event").unwrap().clone();
+    assert_eq!(ev2["due"].as_i64(), Some(start + 153 * 86_400));
+    // Bad templates are refused.
+    assert!(plan_api::create(&app, &user, &body(serde_json::json!({ "drive": lib, "name": "X", "spec": { "buckets": [] } }))).is_err());
+    assert!(plan_api::delete_template(&app, &anna, &body(serde_json::json!({ "id": tid }))).is_err());
+    plan_api::delete_template(&app, &user, &body(serde_json::json!({ "id": tid }))).unwrap();
+}

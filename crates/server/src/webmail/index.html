@@ -568,6 +568,12 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .lfchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 12%, transparent); color: var(--tint); font-size: 12.5px; }
 .lfchip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
 .ltable tr.lgroup td { background: var(--hover); font-size: 13px; cursor: pointer; padding: 7px 10px; }
+.schip.span { border-radius: 0; margin-left: -6px; margin-right: -6px; padding-left: 8px; }
+.schip.span.sfirst { border-radius: 6px 0 0 6px; margin-left: 0; }
+.schip.span.slast { border-radius: 0 6px 6px 0; margin-right: 0; }
+.schip.span.named { position: relative; z-index: 1; overflow: visible; white-space: nowrap; }
+.sgap { height: 22px; margin-bottom: 3px; }
+.schedgrid .schip { height: 22px; box-sizing: border-box; }
 .lcount { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-left: 4px; }
 .sevents { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .sevent { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; }
@@ -654,6 +660,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    startDate: "Start", startsOn: "from {d}", planTemplate: "Template", planEmpty: "Empty plan", planBuiltin: "Templates", planSaved: "Saved in libraries", planStart: "Plan starts on", planTplInfo: "{b} buckets, {n} tasks; dates are moved to the start day.", deleteTemplate: "Delete template", deleteTemplateConfirm: "Delete the template “{n}”?", templateSaved: "Saved as a template in “{l}”.",
     subscribeOnPhone: "Subscribe", siteFeedHint: "Add the calendar of “{s}” to your phone or another calendar app. It shows the site\u2019s events and updates by itself; changes are made here.", siteFeedLink: "Your link", siteFeedOpen: "Open in calendar app", siteFeedIphone: "iPhone/iPad: tap the button above, or Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar.", siteFeedAndroid: "Android: open the link with a subscription app such as ICSx⁵.", siteFeedOutlook: "Outlook and Thunderbird: add a calendar from the internet and paste the link.", siteFeedPrivate: "The link is personal; anyone who has it can read the calendar. It stops working when you leave the site.", siteFeedRenew: "New link", siteFeedRenewConfirm: "Make a new link? The old one stops working in every app it was added to.",
     editListBtn: "Edit list", listView: "View", allItems: "All items", listFilter: "Filter", groupBy: "Group by", shownColumns: "Columns", noGrouping: "No grouping", apply: "Apply", listViewShared: "Show to everyone on the site", listViewDefault: "Open the list with this view", viewSavesHint: "Saves the sorting, search, filter, grouping and columns shown now.", saveAsNew: "Save as new view", exportCsv: "Export (CSV)", modifiedBy: "Changed by", remove: "Remove",
     smimeEncrypted: "Encrypted", smimeEncryptedClosed: "Encrypted – can't be opened", smimeBadSig: "Signature not valid", smimeSignedBy: "Signed by {n}", smimeSelfSigned: "self-signed certificate", smimeOtherAddress: "for another address", smimeExpired: "certificate not valid at signing", smimeDetails: "S/MIME details", smimeEncryptedHint: "This message was encrypted; only you (and the other recipients) can read it.", smimeSigner: "Signed by", smimeIssuer: "Issued by", smimeIssuerMissing: "issuer certificate not included", smimeValidity: "Valid", smimeSigned: "Signed at", smimeFingerprint: "Fingerprint (SHA-256)", smimeTrustHint: "The signature proves that the message wasn't changed and was signed with this certificate. Whether the certificate belongs to the person isn't checked against root certificates; compare the fingerprint if in doubt.",
@@ -884,6 +891,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    startDate: "Beginn", startsOn: "ab {d}", planTemplate: "Vorlage", planEmpty: "Leerer Plan", planBuiltin: "Vorlagen", planSaved: "In Bibliotheken gespeichert", planStart: "Plan beginnt am", planTplInfo: "{b} Buckets, {n} Aufgaben; die Termine werden auf den Starttag verschoben.", deleteTemplate: "Vorlage löschen", deleteTemplateConfirm: "Die Vorlage „{n}“ löschen?", templateSaved: "Als Vorlage in „{l}“ gespeichert.",
     subscribeOnPhone: "Abonnieren", siteFeedHint: "Füge den Kalender von „{s}“ deinem Handy oder einer anderen Kalender-App hinzu. Er zeigt die Termine der Website und aktualisiert sich selbst; geändert wird hier.", siteFeedLink: "Dein Link", siteFeedOpen: "In Kalender-App öffnen", siteFeedIphone: "iPhone/iPad: Knopf oben antippen, oder Einstellungen → Kalender → Accounts → Account hinzufügen → Andere → Kalenderabo hinzufügen.", siteFeedAndroid: "Android: Link mit einer Abo-App wie ICSx⁵ öffnen.", siteFeedOutlook: "Outlook und Thunderbird: Kalender aus dem Internet hinzufügen und den Link einfügen.", siteFeedPrivate: "Der Link ist persönlich; wer ihn hat, kann den Kalender lesen. Er funktioniert nicht mehr, wenn du die Website verlässt.", siteFeedRenew: "Neuer Link", siteFeedRenewConfirm: "Einen neuen Link erzeugen? Der alte funktioniert dann in keiner App mehr.",
     editListBtn: "Liste bearbeiten", listView: "Ansicht", allItems: "Alle Einträge", listFilter: "Filter", groupBy: "Gruppieren nach", shownColumns: "Spalten", noGrouping: "Keine Gruppierung", apply: "Übernehmen", listViewShared: "Für alle in der Website", listViewDefault: "Liste mit dieser Ansicht öffnen", viewSavesHint: "Speichert Sortierung, Suche, Filter, Gruppierung und die jetzt gezeigten Spalten.", saveAsNew: "Als neue Ansicht speichern", exportCsv: "Exportieren (CSV)", modifiedBy: "Geändert von", remove: "Entfernen",
     smimeEncrypted: "Verschlüsselt", smimeEncryptedClosed: "Verschlüsselt – kann nicht geöffnet werden", smimeBadSig: "Signatur ungültig", smimeSignedBy: "Signiert von {n}", smimeSelfSigned: "selbst ausgestelltes Zertifikat", smimeOtherAddress: "für eine andere Adresse", smimeExpired: "Zertifikat beim Signieren nicht gültig", smimeDetails: "S/MIME-Details", smimeEncryptedHint: "Diese Nachricht war verschlüsselt; nur du (und die anderen Empfänger) können sie lesen.", smimeSigner: "Signiert von", smimeIssuer: "Ausgestellt von", smimeIssuerMissing: "Aussteller-Zertifikat nicht enthalten", smimeValidity: "Gültig", smimeSigned: "Signiert am", smimeFingerprint: "Fingerabdruck (SHA-256)", smimeTrustHint: "Die Signatur belegt, dass die Nachricht nicht verändert und mit diesem Zertifikat signiert wurde. Ob das Zertifikat wirklich der Person gehört, wird nicht gegen Stammzertifikate geprüft; vergleiche im Zweifel den Fingerabdruck.",
@@ -3869,19 +3877,72 @@ async function renderPlans() {
       : `<div class="empty" style="height:auto;padding:20px">${esc(t("nothingAssigned"))}</div>`);
   box.querySelectorAll("[data-plan]").forEach((e) => e.onclick = () => { planOpen = +e.dataset.plan; renderPlan(planOpen); });
   box.querySelectorAll("[data-goplan]").forEach((e) => e.onclick = () => { planOpen = +e.dataset.goplan; renderPlan(planOpen); });
-  if ($("#plNew")) $("#plNew").onclick = () => {
+  if ($("#plNew")) $("#plNew").onclick = guard(async () => {
+    let saved = [];
+    try { saved = (await api("GET", "/plan/templates")).templates || []; } catch (e) {}
+    const builtin = planBuiltinTemplates();
+    const today = localDay(new Date());
     panel(t("newPlan"), `<div class="field"><label>${esc(t("planName"))}</label><input id="plName"></div>
       <div class="field"><label>${esc(t("library"))}</label><select id="plLib">${libs.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select></div>
+      <div class="field"><label>${esc(t("planTemplate"))}</label><select id="plTpl"><option value="">${esc(t("planEmpty"))}</option>
+        <optgroup label="${esc(t("planBuiltin"))}">${builtin.map((x, i) => `<option value="b${i}">${esc(x.name)}</option>`).join("")}</optgroup>
+        ${saved.length ? `<optgroup label="${esc(t("planSaved"))}">${saved.map((x) => `<option value="s${x.id}">${esc(x.name)} (${esc(x.library)})</option>`).join("")}</optgroup>` : ""}</select>
+        <div id="plTplInfo" class="dm" style="font-size:12px;margin-top:4px"></div></div>
+      <div class="field" id="plStartRow" style="display:none"><label>${esc(t("planStart"))}</label><input type="date" id="plStart" value="${today}"></div>
       <div style="font-size:12.5px;color:var(--muted)">${esc(t("planHint"))}</div>`,
-      `<div style="flex:1"></div><button class="btn primary" id="plCreate">${esc(t("create"))}</button>`);
+      `<button class="btn danger" id="plTplDel" style="display:none">${esc(t("deleteTemplate"))}</button><div style="flex:1"></div><button class="btn primary" id="plCreate">${esc(t("create"))}</button>`);
+    const pick = () => {
+      const v = $("#plTpl").value;
+      const b = v.startsWith("b") ? builtin[+v.slice(1)] : null, s = v.startsWith("s") ? saved.find((x) => x.id === +v.slice(1)) : null;
+      const tasks = b ? b.spec.buckets.reduce((n, k) => n + k.cards.length, 0) : s ? s.tasks : 0;
+      const buckets = b ? b.spec.buckets.length : s ? s.buckets : 0;
+      $("#plTplInfo").textContent = b || s ? t("planTplInfo").replace("{b}", buckets).replace("{n}", tasks) : "";
+      $("#plStartRow").style.display = (b && b.spec.buckets.some((k) => k.cards.some((c) => c.dueDay != null))) || (s && s.hasDates) ? "" : "none";
+      $("#plTplDel").style.display = s && s.canDelete ? "" : "none";
+      if (!$("#plName").value.trim() || $("#plName").dataset.auto) { $("#plName").value = b ? b.name : s ? s.name : ""; $("#plName").dataset.auto = b || s ? "1" : ""; }
+    };
+    $("#plTpl").onchange = pick;
+    $("#plName").oninput = () => { $("#plName").dataset.auto = ""; };
     $("#plName").focus();
+    $("#plTplDel").onclick = guard(async () => {
+      const s = saved.find((x) => "s" + x.id === $("#plTpl").value); if (!s || !confirm(t("deleteTemplateConfirm").replace("{n}", s.name))) return;
+      await api("POST", "/plan/template/delete", { id: s.id }); saved = saved.filter((x) => x !== s); $("#plTpl").querySelector(`option[value="s${s.id}"]`).remove(); $("#plTpl").value = ""; pick();
+    });
     $("#plCreate").onclick = guard(async () => {
-      const r2 = await api("POST", "/plan", { drive: +$("#plLib").value, name: $("#plName").value, bucket: t("bucketTodo") });
+      const v = $("#plTpl").value;
+      const [y, m, d] = ($("#plStart").value || today).split("-").map(Number);
+      const body = { drive: +$("#plLib").value, name: $("#plName").value, bucket: t("bucketTodo"), start: Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000) };
+      if (v.startsWith("b")) body.spec = builtin[+v.slice(1)].spec;
+      if (v.startsWith("s")) body.template = +v.slice(1);
+      const r2 = await api("POST", "/plan", body);
       closePanel(); planOpen = r2.id; renderPlan(planOpen);
     });
-  };
+  });
 }
 const planState = { mine: false };
+// Templates that come with the server, in the user's language. Days count
+// from the plan's start.
+function planBuiltinTemplates() {
+  const de = lang === "de";
+  const card = (title, startDay, dueDay, extra) => Object.assign({ title, startDay, dueDay, priority: 2, labels: [], checklist: [], notes: "" }, extra || {});
+  return [
+    { name: de ? "Projekt" : "Project", spec: { labels: de ? ["Planung", "Umsetzung", "Abstimmung", "Risiko", "", ""] : ["Planning", "Delivery", "Alignment", "Risk", "", ""], buckets: [
+      { name: de ? "Start" : "Kick-off", cards: [card(de ? "Ziele und Umfang festlegen" : "Agree goals and scope", 0, 3, { labels: [0], priority: 1 }), card(de ? "Team und Rollen klären" : "Set up team and roles", 0, 5, { labels: [2] }), card(de ? "Kick-off-Termin" : "Kick-off meeting", 5, 5, { labels: [2] })] },
+      { name: de ? "Umsetzung" : "Delivery", cards: [card(de ? "Arbeitspaket 1" : "Work package 1", 7, 20, { labels: [1] }), card(de ? "Arbeitspaket 2" : "Work package 2", 14, 30, { labels: [1] }), card(de ? "Zwischenstand prüfen" : "Review progress", 21, 21, { labels: [2] })] },
+      { name: de ? "Abschluss" : "Wrap-up", cards: [card(de ? "Abnahme" : "Sign-off", 35, 38, { labels: [2], priority: 1 }), card(de ? "Rückblick" : "Retrospective", 40, 40, { labels: [2] })] },
+    ] } },
+    { name: de ? "Veranstaltung" : "Event", spec: { labels: de ? ["Location", "Programm", "Marketing", "Catering", "", ""] : ["Venue", "Programme", "Marketing", "Catering", "", ""], buckets: [
+      { name: de ? "Vorbereitung" : "Preparation", cards: [card(de ? "Budget festlegen" : "Set the budget", 0, 3, { priority: 1 }), card(de ? "Location buchen" : "Book the venue", 0, 14, { labels: [0], priority: 1 }), card(de ? "Programm entwerfen" : "Draft the programme", 7, 21, { labels: [1] })] },
+      { name: "Marketing", cards: [card(de ? "Einladung versenden" : "Send invitations", 21, 24, { labels: [2] }), card(de ? "Anmeldungen nachhalten" : "Track sign-ups", 24, 50, { labels: [2] })] },
+      { name: de ? "Durchführung" : "On the day", cards: [card("Catering", 40, 52, { labels: [3], checklist: de ? ["Angebote einholen", "Menü wählen", "Teilnehmerzahl melden"] : ["Get quotes", "Choose the menu", "Confirm numbers"] }), card(de ? "Veranstaltung" : "Event day", 56, 56, { priority: 0 }), card(de ? "Nachbereitung und Dank" : "Follow-up and thanks", 57, 60)] },
+    ] } },
+    { name: de ? "Onboarding" : "Onboarding", spec: { labels: de ? ["IT", "Personal", "Team", "", "", ""] : ["IT", "HR", "Team", "", "", ""], buckets: [
+      { name: de ? "Vor dem ersten Tag" : "Before day one", cards: [card(de ? "Arbeitsplatz und Laptop" : "Desk and laptop", 0, 5, { labels: [0], checklist: de ? ["Laptop bestellen", "Konto anlegen", "Postfach einrichten"] : ["Order laptop", "Create account", "Set up mailbox"] }), card(de ? "Vertrag und Unterlagen" : "Contract and paperwork", 0, 5, { labels: [1] })] },
+      { name: de ? "Erste Woche" : "First week", cards: [card(de ? "Begrüßung im Team" : "Welcome in the team", 7, 7, { labels: [2] }), card(de ? "Einführung in die Werkzeuge" : "Introduction to the tools", 7, 9, { labels: [0] }), card(de ? "Paten zuordnen" : "Assign a buddy", 7, 7, { labels: [2] })] },
+      { name: de ? "Erste Monate" : "First months", cards: [card(de ? "Feedbackgespräch nach 30 Tagen" : "30-day check-in", 37, 37, { labels: [1] }), card(de ? "Ende der Probezeit" : "End of probation", 97, 97, { labels: [1], priority: 1 })] },
+    ] } },
+  ];
+}
 async function renderPlan(id) {
   let b;
   try { b = await api("GET", "/plan?id=" + id); } catch (e) { toast(e.message, true); planOpen = null; return renderPlans(); }
@@ -3896,7 +3957,7 @@ async function renderPlan(id) {
     return `<div class="pcard ${c.progress === 100 ? "done" : ""}" data-card="${c.id}" draggable="${b.canWrite}">
       ${c.labels.length ? `<div class="plabels">${c.labels.map((l) => `<span style="background:${PLAN_COLORS[l]}" title="${esc(b.plan.labels[l] || "")}">${esc(b.plan.labels[l] || "")}</span>`).join("")}</div>` : ""}
       <div style="display:flex;gap:8px;align-items:flex-start"><button class="pstate" data-done="${c.id}" title="${esc(t(c.progress === 100 ? "completed" : "markComplete"))}">${state}</button><div class="pt">${c.priority < 2 ? `<b style="color:${c.priority ? "#f59e0b" : "var(--danger)"}">!</b> ` : ""}${esc(c.title)}</div></div>
-      <div class="pmeta">${c.due ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(fmtShortDate(c.due))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}${(b.counts[c.id] || {}).attachments ? `<span>${icon("paperclip")}${b.counts[c.id].attachments}</span>` : ""}${(b.counts[c.id] || {}).comments ? `<span>${icon("threads")}${b.counts[c.id].comments}</span>` : ""}
+      <div class="pmeta">${c.due || c.start ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(c.start && c.due && localDay(new Date(c.start * 1000)) !== localDay(new Date(c.due * 1000)) ? fmtShortDate(c.start) + " – " + fmtShortDate(c.due) : c.due ? fmtShortDate(c.due) : t("startsOn").replace("{d}", fmtShortDate(c.start)))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}${(b.counts[c.id] || {}).attachments ? `<span>${icon("paperclip")}${b.counts[c.id].attachments}</span>` : ""}${(b.counts[c.id] || {}).comments ? `<span>${icon("threads")}${b.counts[c.id].comments}</span>` : ""}
         <span style="flex:1"></span>${c.assignees.map((a) => { const m = member(a); return `<span class="pav" title="${esc(m ? m.name || m.email : "")}">${esc(initials(m ? m.name || m.email : ""))}</span>`; }).join("")}</div></div>`;
   };
   const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
@@ -3921,6 +3982,7 @@ async function renderPlan(id) {
   if ($("#plMenu")) $("#plMenu").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [
     { ic: "doc", label: t("rename"), fn: guard(async () => { const n = prompt(t("planName"), b.plan.name); if (n && n.trim()) { await api("POST", "/plan/update", { id, name: n }); reload(); } }) },
     { ic: "tag", label: t("planLabels"), fn: () => editPlanLabels(b, reload) },
+    { ic: "copy", label: t("saveAsTemplate"), fn: guard(async () => { const n = prompt(t("templateName"), b.plan.name); if (!n || !n.trim()) return; await api("POST", "/plan/template", { plan: id, name: n }); toast(t("templateSaved").replace("{l}", b.library)); }) },
   ].concat(b.canManage ? [{ ic: "trash", label: t("deletePlan"), danger: true, fn: guard(async () => { if (!confirm(t("deletePlanConfirm"))) return; await api("POST", "/plan/delete", { id }); planOpen = null; renderPlans(); }) }] : [])); };
   box.querySelectorAll("[data-add]").forEach((inp) => inp.onkeydown = guard(async (e) => {
     if (e.key !== "Enter" || !inp.value.trim()) return;
@@ -3979,15 +4041,36 @@ function planSchedule(b, cards, reload) {
   const days = []; for (let i = 0; i < 42; i++) { const d = new Date(first); d.setDate(first.getDate() + i); days.push(d); }
   const key = (d) => localDay(d);
   const byDay = {};
-  cards.filter((c) => c.due).forEach((c) => { (byDay[key(new Date(c.due * 1000))] = byDay[key(new Date(c.due * 1000))] || []).push(c); });
+  // A card shows on every day from its start to its due date, in a lane of
+  // its own so the bar lines up from day to day.
+  const dated = cards.filter((c) => c.due || c.start).map((c) => {
+    const from = new Date((c.start || c.due) * 1000), to = new Date((c.due || c.start) * 1000);
+    from.setHours(12, 0, 0, 0); to.setHours(12, 0, 0, 0);
+    return { c, from, to };
+  }).sort((a, b) => a.from - b.from || b.to - a.to);
+  const laneEnds = [];
+  for (const x of dated) {
+    let lane = laneEnds.findIndex((end) => end < x.from);
+    if (lane < 0) { lane = laneEnds.length; laneEnds.push(x.to); } else laneEnds[lane] = x.to;
+    let n = 0;
+    for (const d = new Date(x.from); d <= x.to && n < 400; d.setDate(d.getDate() + 1), n++) {
+      const k = key(d);
+      const row = (byDay[k] = byDay[k] || []);
+      row[lane] = { c: x.c, first: k === key(x.from), last: k === key(x.to), week: d.getDay() === 1 };
+    }
+  }
   const today = key(new Date());
   const now = Date.now() / 1000;
-  const chip = (c) => `<div class="schip ${c.progress === 100 ? "done" : c.due && c.due < now ? "late" : ""}" data-card="${c.id}" draggable="${b.canWrite}" title="${esc(c.title)}">${c.labels.length ? `<span class="sdot" style="background:${PLAN_COLORS[c.labels[0]]}"></span>` : ""}${esc(c.title)}</div>`;
-  const unscheduled = cards.filter((c) => !c.due && c.progress < 100);
+  const chip = (c, pos) => {
+    const span = pos && !(pos.first && pos.last);
+    const named = !span || pos.first || pos.week;
+    return `<div class="schip ${c.progress === 100 ? "done" : c.due && c.due < now ? "late" : ""} ${span ? "span" + (pos.first ? " sfirst" : "") + (pos.last ? " slast" : "") + (named ? " named" : "") : ""}" data-card="${c.id}" draggable="${b.canWrite}" title="${esc(c.title)}">${named && c.labels.length ? `<span class="sdot" style="background:${PLAN_COLORS[c.labels[0]]}"></span>` : ""}${named ? esc(c.title) : "&nbsp;"}</div>`;
+  };
+  const unscheduled = cards.filter((c) => !c.due && !c.start && c.progress < 100);
   const wdNames = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(lang, { weekday: "short" }));
   box.innerHTML = `<div class="schedwrap"><div class="schedmain">
       <div class="schedhead"><button class="iconbtn" id="smPrev">‹</button><b style="min-width:160px;text-align:center">${esc(ref.toLocaleDateString(lang, { month: "long", year: "numeric" }))}</b><button class="iconbtn" id="smNext">›</button><button class="btn" id="smToday">${esc(t("today"))}</button></div>
-      <div class="schedgrid">${wdNames.map((n) => `<div class="sdh">${esc(n)}</div>`).join("")}${days.map((d) => `<div class="sday ${d.getMonth() !== ref.getMonth() ? "out" : ""} ${key(d) === today ? "today" : ""}" data-day="${key(d)}"><div class="sn">${d.getDate()}</div>${(byDay[key(d)] || []).map(chip).join("")}</div>`).join("")}</div></div>
+      <div class="schedgrid">${wdNames.map((n) => `<div class="sdh">${esc(n)}</div>`).join("")}${days.map((d) => `<div class="sday ${d.getMonth() !== ref.getMonth() ? "out" : ""} ${key(d) === today ? "today" : ""}" data-day="${key(d)}"><div class="sn">${d.getDate()}</div>${Array.from(byDay[key(d)] || [], (x) => x ? chip(x.c, x) : `<div class="sgap"></div>`).join("")}</div>`).join("")}</div></div>
     <div class="schedside"><div class="clabel" style="padding:4px 0 8px">${esc(t("unscheduled"))} <span class="dm">${unscheduled.length}</span></div>${unscheduled.map(chip).join("") || `<div class="dm" style="font-size:12.5px">${esc(t("allScheduled"))}</div>`}</div></div>`;
   const shift = (n) => { const d = new Date(ref); d.setMonth(d.getMonth() + n); planState.month = d.getTime(); reload(); };
   $("#smPrev").onclick = () => shift(-1);
@@ -4004,8 +4087,12 @@ function planSchedule(b, cards, reload) {
       e.preventDefault(); cell.classList.remove("over");
       const c = b.cards.find((x) => x.id === (drag || +e.dataTransfer.getData("text/plain"))); if (!c) return;
       const [y, m, d] = cell.dataset.day.split("-").map(Number);
-      // Due dates are the local day (noon keeps the date in every time zone).
-      await api("POST", "/plan/card", { card: Object.assign({}, c, { due: Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000) }) });
+      // Due dates are the local day (noon keeps the date in every time zone);
+      // a card with a start date keeps its length.
+      const due = Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000);
+      const len = c.start && c.due ? Math.round((c.due - c.start) / 86400) : 0;
+      const start = c.start ? (c.due ? Math.floor(new Date(y, m - 1, d - len, 12).getTime() / 1000) : null) : null;
+      await api("POST", "/plan/card", { card: Object.assign({}, c, { due, start }) });
       drag = null; reload();
     });
   });
@@ -4054,7 +4141,8 @@ function openCard(b, c, after) {
      <div class="plabels big">${PLAN_COLORS.map((col, i) => `<button type="button" class="${c.labels.includes(i) ? "on" : ""}" data-lab="${i}" style="--c:${col}" ${ro}>${esc(b.plan.labels[i] || "")}</button>`).join("")}</div>
      <div class="row2"><div class="field"><label>${esc(t("bucket"))}</label><select id="pcBucket" ${ro}>${b.buckets.map((k) => `<option value="${k.id}" ${k.id === c.bucketId ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></div>
      <div class="field"><label>${esc(t("progress"))}</label><select id="pcProg" ${ro}>${[[0, "notStarted"], [50, "inProgress"], [100, "completed"]].map(([v, k]) => `<option value="${v}" ${c.progress === v ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div></div>
-     <div class="row2"><div class="field"><label>${esc(t("priority"))}</label><select id="pcPrio" ${ro}>${PRIO.map((k, i) => `<option value="${i}" ${c.priority === i ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div>
+     <div class="field"><label>${esc(t("priority"))}</label><select id="pcPrio" ${ro}>${PRIO.map((k, i) => `<option value="${i}" ${c.priority === i ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div>
+     <div class="row2"><div class="field"><label>${esc(t("startDate"))}</label><input type="date" id="pcStart" value="${dateVal(c.start)}" ${ro}></div>
      <div class="field"><label>${esc(t("dueDate"))}</label><input type="date" id="pcDue" value="${dateVal(c.due)}" ${ro}></div></div>
      <div class="field"><label>${esc(t("assignedTo"))}</label><div class="pmembers">${b.members.map((m) => `<label><input type="checkbox" data-as="${m.id}" ${c.assignees.includes(m.id) ? "checked" : ""} ${ro}><span class="pav">${esc(initials(m.name || m.email))}</span>${esc(m.name || m.email)}</label>`).join("")}</div></div>
      <div class="field"><label>${esc(t("checklist"))}</label><div id="pcSteps"></div>${b.canWrite ? `<input id="pcStepAdd" placeholder="+ ${esc(t("addItem"))}">` : ""}</div>
@@ -4105,7 +4193,7 @@ function openCard(b, c, after) {
   const saveForm = async () => {
     const card = Object.assign({}, c, {
       title: $("#pcTitle").value, bucketId: +$("#pcBucket").value, progress: +$("#pcProg").value, priority: +$("#pcPrio").value,
-      due: fromDate($("#pcDue").value), notes: $("#pcNotes").value, checklist: steps,
+      start: fromDate($("#pcStart").value), due: fromDate($("#pcDue").value), notes: $("#pcNotes").value, checklist: steps,
       labels: [...document.querySelectorAll("[data-lab].on")].map((x) => +x.dataset.lab),
       assignees: [...document.querySelectorAll("[data-as]:checked")].map((x) => +x.dataset.as),
     });
