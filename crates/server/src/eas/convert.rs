@@ -950,14 +950,16 @@ pub fn apply_task(d: &Element, mut t: Task) -> Task {
 
 // ------------------------------------------------------------------- notes
 
-pub fn note(n: &Note, prefs: &BodyPrefs, modified: i64) -> Element {
+/// A note for ActiveSync: notebook and section travel as categories, attached
+/// files as a list at the end of the body (`base`: the server's address).
+pub fn note(n: &Note, prefs: &BodyPrefs, modified: i64, base: &str) -> Element {
     let mut d = Element::new("AirSync:ApplicationData");
-    d.push(body(prefs, &n.body, None, None, false));
+    d.push(body(prefs, &n.body_with_attachments(base), None, None, false));
     d.push_text("Notes:Subject", n.subject.clone());
     d.push_text("Notes:MessageClass", "IPM.StickyNote");
     d.push_text("Notes:LastModifiedDate", iso(modified));
     let mut cats = Element::new("Notes:Categories");
-    for c in &n.categories {
+    for c in &n.categories_with_place() {
         cats.push_text("Notes:Category", c.clone());
     }
     d.push(cats);
@@ -969,13 +971,13 @@ pub fn apply_note(d: &Element, mut n: Note) -> Note {
         n.subject = v;
     }
     if let Some(v) = body_text(d) {
-        n.body = v;
+        n.body = Note::strip_attachment_list(&v);
     }
     if n.subject.is_empty() {
         n.subject = n.body.lines().next().unwrap_or_default().chars().take(80).collect();
     }
     if let Some(c) = d.child("Notes:Categories") {
-        n.categories = c.children_named("Notes:Category").map(|x| x.content()).collect();
+        n.set_categories_with_place(c.children_named("Notes:Category").map(|x| x.content()).collect());
     }
     n
 }

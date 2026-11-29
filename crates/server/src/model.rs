@@ -893,6 +893,76 @@ pub struct Note {
     pub attachments: Vec<NoteAttachment>,
 }
 
+/// Category labels that carry a note's notebook and section to clients
+/// that only know categories (EWS, ActiveSync).
+const NOTEBOOK_LABEL: &str = "Notebook: ";
+const SECTION_LABEL: &str = "Section: ";
+/// Start of the attachment list appended to a note's body for those clients.
+const ATTACHMENTS_MARK: &str = "\n\n— Attachments —\n";
+
+impl Note {
+    /// The note's categories plus its notebook and section as labels.
+    pub fn categories_with_place(&self) -> Vec<String> {
+        let mut out = self.categories.clone();
+        if !self.notebook.is_empty() {
+            out.push(format!("{NOTEBOOK_LABEL}{}", self.notebook));
+            if !self.section.is_empty() {
+                out.push(format!("{SECTION_LABEL}{}", self.section));
+            }
+        }
+        out
+    }
+
+    /// Take categories from a client: notebook and section labels move the
+    /// note (a client that drops the labels leaves notebook and section as
+    /// they were); the rest become its categories.
+    pub fn set_categories_with_place(&mut self, cats: Vec<String>) {
+        self.categories.clear();
+        let mut section = None;
+        for c in cats {
+            if let Some(v) = c.strip_prefix(NOTEBOOK_LABEL) {
+                self.notebook = v.trim().chars().take(80).collect();
+            } else if let Some(v) = c.strip_prefix(SECTION_LABEL) {
+                section = Some(v.trim().chars().take(80).collect());
+            } else {
+                self.categories.push(c);
+            }
+        }
+        if let Some(sec) = section {
+            self.section = sec;
+        }
+        if self.notebook.is_empty() {
+            self.section.clear();
+        }
+    }
+
+    /// The body with a list of the attached files (names and download
+    /// addresses under `base`, e.g. `https://mail.example.com`).
+    pub fn body_with_attachments(&self, base: &str) -> String {
+        if self.attachments.is_empty() {
+            return self.body.clone();
+        }
+        let mut out = format!("{}{ATTACHMENTS_MARK}", self.body);
+        for a in &self.attachments {
+            if a.kind == "doc" {
+                out.push_str(&format!("• {} (document)\n", a.name));
+            } else {
+                out.push_str(&format!("• {}: {base}/mail/api/cloud/download/{}\n", a.name, a.item));
+            }
+        }
+        out
+    }
+
+    /// A body coming back from a client, without the attachment list.
+    pub fn strip_attachment_list(body: &str) -> String {
+        let normalized = body.replace("\r\n", "\n");
+        match normalized.find(ATTACHMENTS_MARK) {
+            Some(i) => normalized[..i].to_string(),
+            None => normalized,
+        }
+    }
+}
+
 /// A file or document in Files that a note links to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -1000,5 +1070,29 @@ mod tests {
         let occ = e.occurrences(0, i64::MAX / 2);
         assert_eq!(occ.len(), 6);
         assert_eq!(utc(occ[1].start).with_timezone(&chrono_tz::Europe::Berlin).day(), 28);
+    }
+}
+
+#[cfg(test)]
+mod note_place_tests {
+    use super::*;
+
+    #[test]
+    fn notebook_and_attachments_for_clients() {
+        let mut n = Note { subject: "Messe".into(), body: "Stand buchen".into(), notebook: "Marketing".into(), section: "2027".into(), categories: vec!["Rot".into()], ..Default::default() };
+        n.attachments.push(NoteAttachment { item: 7, name: "plan.pdf".into(), kind: "file".into(), ..Default::default() });
+        n.attachments.push(NoteAttachment { item: 8, name: "Konzept".into(), kind: "doc".into(), doc: Some(3), ..Default::default() });
+        assert_eq!(n.categories_with_place(), ["Rot", "Notebook: Marketing", "Section: 2027"]);
+        let body = n.body_with_attachments("https://mail.example.com");
+        assert!(body.starts_with("Stand buchen\n\n— Attachments —\n• plan.pdf: https://mail.example.com/mail/api/cloud/download/7\n• Konzept (document)"));
+        // Back from a client: the list is dropped, the labels move the note.
+        assert_eq!(Note::strip_attachment_list(&body.replace('\n', "\r\n")), "Stand buchen");
+        n.set_categories_with_place(vec!["Blau".into(), "Notebook: Vertrieb".into()]);
+        assert_eq!((n.notebook.as_str(), n.section.as_str(), n.categories.clone()), ("Vertrieb", "2027", vec!["Blau".to_string()]));
+        n.set_categories_with_place(vec!["Notebook: Vertrieb".into(), "Section: Q1".into()]);
+        assert_eq!(n.section, "Q1");
+        // A client that drops the labels doesn't move the note.
+        n.set_categories_with_place(vec![]);
+        assert_eq!((n.notebook.as_str(), n.section.as_str()), ("Vertrieb", "Q1"));
     }
 }

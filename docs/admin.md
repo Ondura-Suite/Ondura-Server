@@ -548,6 +548,18 @@ Install the new package over the old one (`apt install ./ondura-server_<new>.deb
 | Autodiscover | POX (`/autodiscover/autodiscover.xml`, Outlook and mobile schema) and JSON (`/autodiscover/autodiscover.json`) |
 | iCalendar (iTIP) | Invitations, replies and cancellations by mail with other systems |
 
+**Notes over EWS and ActiveSync.** A note's notebook and section appear as
+the categories `Notebook: <name>` and `Section: <name>`; changing or adding
+those categories in a client moves the note (a client that drops them leaves
+the note where it is). Attached files are listed at the end of the body with
+their download address (`https://<hostname>/mail/api/cloud/download/<id>`);
+the list is removed again when a client sends the body back.
+
+**Room lists over EWS.** `GetRoomLists` returns one list per domain
+(`rooms@<domain>`) and one per building set in the room details
+(`rooms-<building>@<domain>`, e.g. `rooms-haus-sued@example.com`), so Outlook's
+room finder can pick a building; `GetRooms` returns the rooms of a list.
+
 Not supported: MAPI/HTTP (classic Outlook for Windows), IMAP/POP3, CalDAV/CardDAV, public folders.
 
 ## Legal notes

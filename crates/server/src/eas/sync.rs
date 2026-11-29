@@ -220,7 +220,7 @@ pub fn render(ctx: &Ctx, item: &Item, prefs: &BodyPrefs, full: bool) -> Element 
         ItemKind::Event => convert::event(&item.event().unwrap_or_default(), prefs, ctx.version, &ctx.me, &ctx.user.person()),
         ItemKind::Contact => convert::contact(&item.contact().unwrap_or_default(), prefs, ctx.version),
         ItemKind::Task => convert::task(&item.task().unwrap_or_default(), prefs),
-        ItemKind::Note => convert::note(&item.note().unwrap_or_default(), prefs, item.received),
+        ItemKind::Note => convert::note(&item.note().unwrap_or_default(), prefs, item.received, &format!("https://{}", ctx.app.cfg.hostname)),
     }
 }
 
