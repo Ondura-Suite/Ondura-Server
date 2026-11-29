@@ -5,6 +5,7 @@ pub mod activity;
 pub mod admin;
 pub mod api;
 pub mod app;
+pub mod app_login;
 pub mod collab;
 pub mod audit;
 pub mod auth;

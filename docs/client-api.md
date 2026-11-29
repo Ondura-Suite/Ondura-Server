@@ -87,6 +87,20 @@ need no `X-Ondura-Mail` header here; `X-Ondura-Client` serves the same purpose.
 App passwords work like the account password, so accounts with two-step
 sign-in use an app password.
 
+## Sign-in through the browser
+
+Like Office's "sign in with your browser", so single sign-on and two-step
+sign-in work without typing an app password into the app:
+
+| Request | Meaning |
+| --- | --- |
+| `POST /api/v1/login/start` (no authentication) | `{ "path": "/app-login/<token>", "poll": "<token>" }`; the app opens `<server><path>` in the browser |
+| `POST /api/v1/login/poll` `{ "poll": "<token>" }` | `404` while waiting; `{ "email", "appPassword" }` once the person allowed it (one time) |
+
+The page confirms with the web session (*Allow*) or asks for e-mail,
+password and code. The app gets an app password of its own, named
+"Ondura (browser sign-in)" in the account's list of app passwords.
+
 ## File sync (Ondura Drive)
 
 Sync clients don't poll folder by folder:

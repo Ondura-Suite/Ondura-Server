@@ -214,6 +214,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
                 StatusCode::NOT_FOUND.into_response()
             }
         }
+        p if p.starts_with("/app-login/") => crate::app_login::handle(&app, &method, &path, &headers, &body),
         p if p.starts_with("/admin") => {
             if !app.cfg.http.admin_center {
                 return StatusCode::NOT_FOUND.into_response();
