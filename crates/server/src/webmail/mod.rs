@@ -179,6 +179,15 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             };
         }
     }
+    // Guests on a document's share link see the pictures that document shows.
+    if method == Method::GET
+        && let Some(token) = api.strip_prefix("/image/")
+        && let Some(link) = mail_api::query_param(query, "link")
+    {
+        let shown = app.collab_enabled()
+            && app.store.link(link).ok().flatten().and_then(|(doc, _)| app.store.doc(doc).ok().flatten()).is_some_and(|d| d.content.contains(&format!("/mail/api/image/{token}")));
+        return if shown { image_response(&app, token) } else { StatusCode::NOT_FOUND.into_response() };
+    }
     // Site calendars for calendar apps, by their secret link.
     if method == Method::GET
         && let Some(token) = api.strip_prefix("/site/feed/")
@@ -228,19 +237,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if method == Method::GET
         && let Some(token) = api.strip_prefix("/image/")
     {
-        return match app.store.image(token) {
-            Ok(Some((ct, data))) => {
-                let mut r = security_headers((StatusCode::OK, data).into_response());
-                let h = r.headers_mut();
-                if let Ok(v) = HeaderValue::from_str(&ct) {
-                    h.insert(header::CONTENT_TYPE, v);
-                }
-                h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
-                r
-            }
-            Ok(None) => StatusCode::NOT_FOUND.into_response(),
-            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-        };
+        return image_response(&app, token);
     }
     // Avatars (binary / upload), shared with the native client API.
     if let Some(target) = api.strip_prefix("/avatar/") {
@@ -796,4 +793,21 @@ pub(crate) fn flag_bits(read: Option<bool>, flagged: Option<bool>) -> (i64, i64)
 /// Resolve a well-known destination folder, creating it if missing.
 pub(crate) fn role_folder(app: &Shared, user: &User, role: &str) -> Result<crate::store::Folder, (StatusCode, String)> {
     app.store.ensure_folder(user.id, role).map_err(internal)
+}
+
+/// A stored picture with long caching (its address never changes).
+fn image_response(app: &Shared, token: &str) -> Response {
+    match app.store.image(token) {
+        Ok(Some((ct, data))) => {
+            let mut r = security_headers((StatusCode::OK, data).into_response());
+            let h = r.headers_mut();
+            if let Ok(v) = HeaderValue::from_str(&ct) {
+                h.insert(header::CONTENT_TYPE, v);
+            }
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+            r
+        }
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
