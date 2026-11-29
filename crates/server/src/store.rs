@@ -3078,7 +3078,7 @@ fn postgres_backend_smoke() {
     assert_eq!(s.caldav_event_by_name(5, "b.ics").unwrap(), Some(777));
     assert_eq!(s.caldav_event_by_uid(5, "uid-b").unwrap(), Some(777));
     s.delete_caldav_name(777).unwrap();
-    let r = crate::retention::Retention { deleted_days: 1, junk_days: 1, mail_days: 36_500 };
+    let r = crate::retention::Retention { deleted_days: 1, junk_days: 1, mail_days: 36_500, ..Default::default() };
     s.apply_retention(&r, crate::store::now()).unwrap();
     s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap();
     assert_eq!(s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap(), 0);
@@ -3106,6 +3106,12 @@ fn postgres_backend_smoke() {
     assert!(s.chat_push_mark(u.id).unwrap().unwrap() >= fm.id);
     s.leave_chat(gc, u.id).unwrap();
     s.leave_chat(gc, chat_peer.id).unwrap();
+    let fr_drive = s.ensure_personal_drive(u.id).unwrap();
+    let fr_file = s.create_drive_file(fr_drive, None, "alt.txt", 1, "text/plain", u.id).unwrap();
+    let fr_v = s.snapshot_file_version(fr_file, u.id).unwrap().unwrap();
+    s.trash_item(fr_file, u.id).unwrap();
+    let fr = s.apply_file_retention(&crate::retention::Retention { bin_days: 1, version_days: 1, ..Default::default() }, now() + 2 * 86_400).unwrap();
+    assert!(fr.files.contains(&(fr_drive, fr_file)) && fr.versions.contains(&(fr_drive, fr_file, fr_v)));
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

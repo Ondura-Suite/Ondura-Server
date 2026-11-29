@@ -174,20 +174,24 @@ Version history:
 
 A file keeps its previous contents as a version whenever it is overwritten, over
 both the webmail upload and WebDAV. History is capped at the newest 50 versions
-per file; version data is removed with the file when it is permanently deleted.
+per file; version data is removed with the file when it is permanently deleted,
+and, with file retention set in the Admin Center, once a version is older than
+the set number of days (see [admin.md](admin.md)).
 
 Recycle bin (per drive):
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/mail/api/cloud/trash?drive=` | List the drive's trashed items, most recent first. |
+| GET | `/mail/api/cloud/trash?drive=` | List the drive's trashed items, most recent first, with `binDays` (days until items are removed for good, 0 = not automatically). |
 | POST | `/mail/api/cloud/trash/restore` | Restore an item (`{ "item" }`); orphaned items return to the drive root. |
 | POST | `/mail/api/cloud/trash/delete` | Permanently delete a trashed item and its subtree (`{ "item" }`). |
 | POST | `/mail/api/cloud/trash/empty` | Permanently delete everything in the drive's bin (`{ "drive" }`). |
 
 Deleting an item is a soft delete: it moves to the drive's recycle bin and stays
 out of the normal listings, but still counts toward the storage quota until the
-bin is emptied, matching OneDrive and SharePoint. Older versions of a file
+bin is emptied, matching OneDrive and SharePoint. With file retention set, the
+server removes items from every bin a number of days after they were deleted;
+the bin says so. Older versions of a file
 don't count toward it. Each person sees how much their drive, its bin and its
 versions take up, and their largest files, under *Settings → Storage* in the
 web app (`GET /mail/api/storage`). Deleting a library is a hard delete of the

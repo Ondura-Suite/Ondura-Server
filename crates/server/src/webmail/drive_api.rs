@@ -64,6 +64,16 @@ pub(crate) fn purge_item_disk(app: &Shared, drive_id: i64, item_id: i64) {
     crate::thumbs::forget(app, item_id);
 }
 
+/// Remove from disk what a retention run took out of Files.
+pub(crate) fn purge_retained(app: &Shared, r: &crate::retention::FilesRemoved) {
+    for (drive, item) in &r.files {
+        purge_item_disk(app, *drive, *item);
+    }
+    for (drive, item, version) in &r.versions {
+        let _ = std::fs::remove_file(versions_dir(app, *drive, *item).join(version.to_string()));
+    }
+}
+
 /// Move a file's contents and its version history to another drive's directory
 /// after the item itself was moved there.
 pub(crate) fn move_item_disk(app: &Shared, from_drive: i64, to_drive: i64, item_id: i64) {
@@ -383,7 +393,7 @@ pub fn trash(app: &Shared, user: &User, query: &str) -> ApiResult {
     let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
     role(app, user, drive_id)?;
     let items = app.store.trashed_items(drive_id).map_err(internal)?;
-    Ok(json!({ "items": items.iter().filter(|it| visible(app, user, it)).map(item_json).collect::<Vec<_>>() }))
+    Ok(json!({ "items": items.iter().filter(|it| visible(app, user, it)).map(item_json).collect::<Vec<_>>(), "binDays": app.retention().bin_days }))
 }
 
 pub fn restore_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {

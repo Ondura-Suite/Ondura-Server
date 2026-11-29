@@ -788,8 +788,8 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 o.validate().map_err(|e| bad(e.to_string()))?;
             }
             if let Some(r) = &p.retention {
-                if [r.deleted_days, r.junk_days, r.mail_days].iter().any(|d| *d > 36_500) {
-                    return Err(bad("Keep mail for at most 36500 days."));
+                if [r.deleted_days, r.junk_days, r.mail_days, r.bin_days, r.version_days].iter().any(|d| *d > 36_500) {
+                    return Err(bad("Keep mail and files for at most 36500 days."));
                 }
                 // A short limit for all mail is almost always a typo.
                 if r.mail_days > 0 && r.mail_days < 30 {

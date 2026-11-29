@@ -1,8 +1,9 @@
-//! Retention policies: how long mail stays before the server removes it.
-//! Deleted Items and Junk count from when a message is first seen there
-//! (the daily run notes it), every other mail folder from the date the
-//! message was received. Calendar, contacts, tasks and notes are not
-//! touched.
+//! Retention policies: how long mail and files stay before the server
+//! removes them. Deleted Items and Junk count from when a message is first
+//! seen there (the daily run notes it), every other mail folder from the date
+//! the message was received. Calendar, contacts, tasks and notes are not
+//! touched. In Files, items in a recycle bin count from when they were
+//! deleted, previous versions of a file from when they were replaced.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,10 @@ pub struct Retention {
     pub junk_days: u32,
     /// Mail in all other folders (inbox, sent, archive, own folders).
     pub mail_days: u32,
+    /// Items in the recycle bins of Files and libraries.
+    pub bin_days: u32,
+    /// Previous versions of files.
+    pub version_days: u32,
 }
 
 /// Most messages removed per folder kind and run, so a first run on a
@@ -26,8 +31,17 @@ const BATCH: i64 = 20_000;
 
 impl Retention {
     pub fn is_off(&self) -> bool {
-        self.deleted_days == 0 && self.junk_days == 0 && self.mail_days == 0
+        self.deleted_days == 0 && self.junk_days == 0 && self.mail_days == 0 && self.bin_days == 0 && self.version_days == 0
     }
+}
+
+/// What the file part of a run removed: (drive, item) of files whose
+/// contents are gone, and (drive, item, version) of versions.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct FilesRemoved {
+    pub items: usize,
+    pub files: Vec<(i64, i64)>,
+    pub versions: Vec<(i64, i64, i64)>,
 }
 
 impl Store {
@@ -78,6 +92,38 @@ impl Store {
         )?;
         Ok(removed)
     }
+
+    /// Apply the file part of a policy at `at`. The caller removes the
+    /// returned contents from disk.
+    pub fn apply_file_retention(&self, r: &Retention, at: i64) -> Result<FilesRemoved> {
+        let mut out = FilesRemoved::default();
+        if r.version_days > 0 {
+            out.versions = {
+                let db = self.db();
+                let st = db.prepare("SELECT i.drive_id, v.item_id, v.id FROM drive_file_versions v JOIN drive_items i ON i.id = v.item_id WHERE v.created < ?1 ORDER BY v.created LIMIT ?2")?;
+                st.query_map(params![at - r.version_days as i64 * 86_400, BATCH], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            };
+            for (_, _, v) in &out.versions {
+                self.delete_file_version(*v)?;
+            }
+        }
+        if r.bin_days > 0 {
+            let roots: Vec<(i64, i64)> = {
+                let db = self.db();
+                let st = db.prepare("SELECT drive_id, id FROM drive_items WHERE trashed = 1 AND trashed_at < ?1 ORDER BY trashed_at LIMIT ?2")?;
+                st.query_map(params![at - r.bin_days as i64 * 86_400, BATCH], |r| Ok((r.get(0)?, r.get(1)?)))?
+            };
+            for (drive, id) in roots {
+                // Gone already with a folder removed before it.
+                if self.drive_item(id)?.is_none() {
+                    continue;
+                }
+                out.items += 1;
+                out.files.extend(self.delete_drive_item(id)?.into_iter().map(|f| (drive, f)));
+            }
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -101,7 +147,7 @@ mod tests {
         // An old message that only now lands in Deleted Items stays its 30 days.
         let trashed = put(folder("deleteditems"), t0 - 400 * day);
         let junk = put(folder("junkemail"), t0 - day);
-        let r = Retention { deleted_days: 30, junk_days: 14, mail_days: 365 };
+        let r = Retention { deleted_days: 30, junk_days: 14, mail_days: 365, ..Default::default() };
         assert_eq!(s.apply_retention(&r, t0).unwrap(), 1);
         assert!(s.item(old_inbox).unwrap().is_none());
         assert!(s.item(new_inbox).unwrap().is_some() && s.item(old_draft).unwrap().is_some() && s.item(trashed).unwrap().is_some());
@@ -120,5 +166,36 @@ mod tests {
         s.db().execute("UPDATE items SET received = 0 WHERE id = ?1", [ev]).unwrap();
         s.apply_retention(&r, t0 + 400 * day).unwrap();
         assert!(s.item(ev).unwrap().is_some());
+    }
+
+    #[test]
+    fn files_go_after_their_time() {
+        let (s, u) = crate::store::test_store();
+        let d = s.ensure_personal_drive(u.id).unwrap();
+        let day = 86_400;
+        let t0 = 2_000_000_000;
+        let folder = s.create_drive_folder(d, None, "Alt", u.id).unwrap();
+        let inner = s.create_drive_file(d, Some(folder), "in.txt", 3, "text/plain", u.id).unwrap();
+        let fresh = s.create_drive_file(d, None, "neu.txt", 3, "text/plain", u.id).unwrap();
+        let kept = s.create_drive_file(d, None, "bleibt.txt", 3, "text/plain", u.id).unwrap();
+        s.trash_item(folder, u.id).unwrap();
+        s.trash_item(fresh, u.id).unwrap();
+        s.db().execute("UPDATE drive_items SET trashed_at = ?1 WHERE id = ?2", params![t0 - 40 * day, folder]).unwrap();
+        s.db().execute("UPDATE drive_items SET trashed_at = ?1 WHERE id = ?2", params![t0 - 5 * day, fresh]).unwrap();
+        let old_v = s.snapshot_file_version(kept, u.id).unwrap().unwrap();
+        let new_v = s.snapshot_file_version(kept, u.id).unwrap().unwrap();
+        s.db().execute("UPDATE drive_file_versions SET created = ?1 WHERE id = ?2", params![t0 - 100 * day, old_v]).unwrap();
+        s.db().execute("UPDATE drive_file_versions SET created = ?1 WHERE id = ?2", params![t0 - day, new_v]).unwrap();
+        // Off: nothing happens.
+        assert_eq!(s.apply_file_retention(&Retention::default(), t0).unwrap(), FilesRemoved::default());
+        let r = Retention { bin_days: 30, version_days: 90, ..Default::default() };
+        let out = s.apply_file_retention(&r, t0).unwrap();
+        assert_eq!((out.items, out.files, out.versions), (1, vec![(d, inner)], vec![(d, kept, old_v)]));
+        assert!(s.drive_item(folder).unwrap().is_none() && s.drive_item(inner).unwrap().is_none());
+        assert!(s.drive_item(fresh).unwrap().is_some() && s.drive_item(kept).unwrap().is_some());
+        assert_eq!(s.item_versions(kept).unwrap().iter().map(|v| v.id).collect::<Vec<_>>(), [new_v]);
+        // Mail retention leaves files alone, and the other way round.
+        assert!(!r.is_off());
+        assert_eq!(s.apply_retention(&r, t0 + 400 * day).unwrap(), 0);
     }
 }

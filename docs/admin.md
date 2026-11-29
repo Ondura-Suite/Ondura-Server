@@ -370,8 +370,17 @@ confirmation. The run happens once a day for every mailbox, removes at most
 20,000 messages per folder kind and run, and is recorded in the audit log as
 `retention.purge` with the number removed. Calendar, contacts, tasks and
 notes are never touched. Mail apps see the removals like any other deletion.
+
+**File retention** sets how many days recycle bins and previous versions in
+Files and libraries are kept (0 = until someone deletes them, the default):
+items in a recycle bin counted from when they were deleted, previous versions
+from when they were replaced; the current file always stays. It runs with
+mail retention once a day, at most 20,000 bin items and versions per run, and
+is recorded in the audit log as `retention.files`. The recycle bin in the web
+app tells people how long items stay.
+
 `PATCH /admin/api/settings` takes `{ "retention": { "deletedDays",
-"junkDays", "mailDays" } }`.
+"junkDays", "mailDays", "binDays", "versionDays" } }`.
 
 Each mailbox can have an **avatar** (profile picture), set in the Admin Center on
 the mailbox's General tab, or by the user through the Ondura client / webmail.
