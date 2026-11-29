@@ -351,6 +351,15 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   so the removed pages' content is really gone; references to them
   (outlines, links) become null. Files whose cross-references are damaged
   are read by scanning and also written anew.
+- **Putting pages in:** *□+* adds a blank page (the current page's size)
+  and *📄+* the pages of another PDF after the current page. The other PDF
+  is uploaded with `POST …/office/upload?item=` (PDF bytes; answers
+  `{ src, pages: [{ b, r }] }`) and kept beside the session; its pages get
+  lines `P {"o": <number past the file's pages>, "s": <src>, "i": <page>}`,
+  blank ones `"s": "blank"` with their box. Writing copies each such page
+  with what it uses (content, fonts, pictures, annotations — not that
+  file's form fields or links to its other pages) into the file, once per
+  shared object. `pdfpage`/`pdfwords` take `src=` for those pages.
 - **Not edited:** encrypted files can't be opened; existing annotations of
   other kinds (stamps, links, shapes…) and pushbuttons and signature fields
   stay and are shown as part of the page. Only Flate-compressed
@@ -361,7 +370,7 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   `pdftotext -bbox`; a box where a page has no text), freehand drawing, text
   boxes, notes, a drawn signature (kept in the browser for next time), form
   fields filled in place, selecting, moving, recolouring and deleting
-  annotations, undo/redo of one's own edits. A note says when the file is
+  annotations, blank pages and pages of other PDFs put in, undo/redo of one's own edits. A note says when the file is
   signed.
 - `GET /mail/api/cloud/office/pdfpage?item=&page=&w=` → a page as PNG,
   `w` pixels wide (rounded up to 100; cached beside the kept copy);

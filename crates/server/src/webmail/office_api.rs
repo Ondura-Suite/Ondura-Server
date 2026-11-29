@@ -241,7 +241,8 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
         }
         Some("pdf") => {
             let orig = std::fs::read(original_path(app, doc.id)).map_err(|e| internal(e.into()))?;
-            crate::pdfedit::write_onto(&orig, &doc.content).map_err(|e| bad(format!("The file can't be written: {e}")))?
+            let uploads = uploads_of(app, doc.id);
+            crate::pdfedit::write_with(&orig, &doc.content, &uploads).map_err(|e| bad(format!("The file can't be written: {e}")))?
         }
         Some("csv") => match text {
             Some(t) => t.into_bytes(),
@@ -423,24 +424,37 @@ pub fn media(app: &Shared, who: &Who, query: &str) -> axum::response::Response {
     r
 }
 
-/// The open PDF a page or word request is for: its document and kept copy,
-/// when the user may open it.
-fn pdf_session(app: &Shared, who: &Who, query: &str) -> Option<(i64, usize)> {
+/// The open PDF a page or word request is for: its document, the page and
+/// the PDF added in the editor it is from (`src`, or none for the file's
+/// own), when the user may open it.
+fn pdf_session(app: &Shared, who: &Who, query: &str) -> Option<(i64, usize, Option<String>)> {
     let q = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| super::mail_api::decode(v));
     let item = q("item")?.parse::<i64>().ok()?;
     let page = q("page")?.parse::<usize>().ok()?;
+    let src = q("src").map(|s| s.trim_start_matches("upload:").to_string());
+    if src.as_deref().is_some_and(|s| s.contains(['/', '\\']) || s.starts_with('.') || !s.ends_with(".pdf")) {
+        return None;
+    }
     let sess = app.store.office_session(item).ok()??;
     who.may(app, item, sess.doc_id)?;
-    Some((sess.doc_id, page))
+    Some((sess.doc_id, page, src))
 }
 
-/// The copy the pages are shown from (see `pdfedit::view_copy`), made once.
-async fn pdf_view(app: &Shared, doc: i64) -> Option<PathBuf> {
-    let path = app.cfg.data_dir.join("office").join(format!("{doc}-view.pdf"));
+/// The copy the pages are shown from (see `pdfedit::view_copy`), made once:
+/// of the file, or of a PDF added in the editor.
+async fn pdf_view(app: &Shared, doc: i64, src: Option<&str>) -> Option<PathBuf> {
+    let stem = match src {
+        Some(s) => format!("{doc}-{}", s.trim_end_matches(".pdf")),
+        None => doc.to_string(),
+    };
+    let path = app.cfg.data_dir.join("office").join(format!("{stem}-view.pdf"));
     if path.exists() {
         return Some(path);
     }
-    let orig = original_path(app, doc);
+    let orig = match src {
+        Some(s) => app.cfg.data_dir.join("office").join(format!("{doc}-{s}")),
+        None => original_path(app, doc),
+    };
     let made = tokio::task::spawn_blocking(move || std::fs::read(orig).ok().and_then(|d| crate::pdfedit::view_copy(&d).ok())).await.ok()??;
     let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
     std::fs::write(&tmp, made).ok()?;
@@ -475,13 +489,14 @@ fn cached(bytes: Vec<u8>, ct: &'static str) -> axum::response::Response {
 pub async fn pdf_page(app: &Shared, who: &Who<'_>, query: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
     let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
-    let Some((doc, page)) = pdf_session(app, who, query) else { return nf() };
+    let Some((doc, page, src)) = pdf_session(app, who, query) else { return nf() };
     let w = query.split('&').find_map(|p| p.strip_prefix("w=")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(800).clamp(100, 3000).div_ceil(100) * 100;
-    let cache = app.cfg.data_dir.join("office").join(format!("{doc}-p{page}-{w}.png"));
+    let tag = src.as_deref().map(|s| format!("{}-", s.trim_end_matches(".pdf"))).unwrap_or_default();
+    let cache = app.cfg.data_dir.join("office").join(format!("{doc}-{tag}p{page}-{w}.png"));
     if let Ok(b) = std::fs::read(&cache) {
         return cached(b, "image/png");
     }
-    let Some(view) = pdf_view(app, doc).await else { return nf() };
+    let Some(view) = pdf_view(app, doc, src.as_deref()).await else { return nf() };
     let n = (page + 1).to_string();
     // pdftoppm adds ".png" to the name it is given.
     let root = cache.with_file_name(format!("{doc}-r{}", uuid::Uuid::new_v4().simple()));
@@ -504,12 +519,13 @@ pub async fn pdf_page(app: &Shared, who: &Who<'_>, query: &str) -> axum::respons
 pub async fn pdf_words(app: &Shared, who: &Who<'_>, query: &str) -> axum::response::Response {
     use axum::response::IntoResponse;
     let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
-    let Some((doc, page)) = pdf_session(app, who, query) else { return nf() };
-    let cache = app.cfg.data_dir.join("office").join(format!("{doc}-w{page}.json"));
+    let Some((doc, page, src)) = pdf_session(app, who, query) else { return nf() };
+    let tag = src.as_deref().map(|s| format!("{}-", s.trim_end_matches(".pdf"))).unwrap_or_default();
+    let cache = app.cfg.data_dir.join("office").join(format!("{doc}-{tag}w{page}.json"));
     if let Ok(b) = std::fs::read(&cache) {
         return cached(b, "application/json");
     }
-    let Some(view) = pdf_view(app, doc).await else { return nf() };
+    let Some(view) = pdf_view(app, doc, src.as_deref()).await else { return nf() };
     let n = (page + 1).to_string();
     let Some(html) = run_tool(tokio::process::Command::new("pdftotext").args(["-bbox", "-f", &n, "-l", &n]).arg(&view).arg("-")).await else { return nf() };
     let body = serde_json::to_vec(&words_of(&String::from_utf8_lossy(&html))).unwrap_or_default();
@@ -560,6 +576,18 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
     let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
     if who.may(app, item, sess.doc_id) != Some(true) {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
+    }
+    // Into a PDF: pages of another PDF.
+    let into_pdf = app.store.drive_item(item).ok().flatten().is_some_and(|it| format_of(&it.name) == Some("pdf"));
+    if into_pdf && body.starts_with(b"%PDF") {
+        if body.len() as u64 > MAX_FILE {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()));
+        }
+        let pages = crate::pdfedit::page_boxes(body).map_err(|e| bad(format!("The file can't be read: {e}")))?;
+        let name = format!("u{}.pdf", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+        let path = app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id));
+        std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, body)).map_err(|e| internal(e.into()))?;
+        return Ok(json!({ "src": name, "pages": pages.iter().map(|(b, r)| json!({ "b": b, "r": r })).collect::<Vec<_>>() }));
     }
     if body.len() > 15 * 1024 * 1024 {
         return Err((StatusCode::PAYLOAD_TOO_LARGE, "The picture is too large (15 MB at most).".into()));
