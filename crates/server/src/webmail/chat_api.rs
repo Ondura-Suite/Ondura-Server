@@ -93,16 +93,18 @@ struct ChatRef {
     chat: i64,
 }
 
-/// POST /chat/message { chat, body }
+/// POST /chat/message { chat, body, reply_to? }
 pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {
         chat: i64,
         body: String,
+        #[serde(default)]
+        reply_to: Option<i64>,
     }
     let b: B = parse(body)?;
     joined(app, user, b.chat)?;
-    let m = app.store.post_chat_message(b.chat, user.id, &b.body).map_err(|e| bad(e.to_string()))?;
+    let m = app.store.post_chat_reply(b.chat, user.id, &b.body, b.reply_to).map_err(|e| bad(e.to_string()))?;
     note_mentions(app, user, b.chat, &b.body);
     Ok(json!({ "message": m }))
 }
@@ -205,8 +207,37 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
 pub fn read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
     joined(app, user, b.chat)?;
-    app.store.mark_chat_read(b.chat, user.id).map_err(internal)?;
+    if app.store.mark_chat_read(b.chat, user.id).map_err(internal)? {
+        // The others see that it was read.
+        app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "read", json!({}), crate::store::now());
+    }
     Ok(json!({ "ok": true }))
+}
+
+fn member_ids(app: &Shared, chat: i64) -> Vec<i64> {
+    app.store.chat_members(chat).unwrap_or_default().into_iter().map(|m| m.user_id).collect()
+}
+
+/// POST /chat/typing { chat } — tells the others someone is writing.
+pub fn typing(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: ChatRef = parse(body)?;
+    joined(app, user, b.chat)?;
+    app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "typing", json!({ "name": crate::activity::display_name(user) }), crate::store::now());
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /chat/react { id, emoji } — give or take back a reaction.
+pub fn react(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        emoji: String,
+    }
+    let b: B = parse(body)?;
+    let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    joined(app, user, m.chat_id)?;
+    let on = app.store.toggle_chat_reaction(b.id, user.id, &b.emoji).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "on": on }))
 }
 
 /// POST /chat/member { chat, email } — anyone in a group adds people.

@@ -288,6 +288,26 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callbanner span { flex: 1; }
 .callbanner svg { width: 18px; height: 18px; color: var(--tint-strong); }
 @media (max-width: 700px) { .callgrid[data-n="2"] .calltile.me { width: 120px; height: 170px; inset: auto 20px 96px auto; } .callgrid[data-n] { grid-template-columns: 1fr !important; } }
+.chatmsg { position: relative; }
+.chattools { position: absolute; top: -14px; right: 8px; display: none; gap: 2px; padding: 2px 4px; border-radius: 10px; background: var(--surface-solid); border: 1px solid var(--border); box-shadow: var(--shadow); z-index: 2; }
+.chatmsg:not(.mine) { align-self: flex-start; }
+.chatmsg:not(.mine) .chattools { right: auto; left: 8px; }
+.chatmsg:hover .chattools { display: flex; }
+.chattools button { border: 0; background: none; cursor: pointer; font-size: 16px; padding: 2px 4px; border-radius: 6px; line-height: 1; color: var(--muted); display: inline-flex; align-items: center; }
+.chattools button svg { width: 16px; height: 16px; }
+.chattools button:hover { background: var(--surface-hover); transform: scale(1.12); }
+.chatreacts { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.chatmsg.mine .chatreacts { justify-content: flex-end; }
+.chatreacts button { border: 1px solid var(--border); background: var(--surface-solid); border-radius: 999px; padding: 1px 8px; font-size: 13px; cursor: pointer; color: var(--text); }
+.chatreacts button.on { border-color: var(--tint); background: var(--tint-soft); }
+.chatquote { display: flex; flex-direction: column; gap: 1px; margin: -2px -4px 6px; padding: 5px 9px; border-left: 3px solid var(--tint); border-radius: 6px; background: color-mix(in srgb, currentColor 7%, transparent); font-size: 12.5px; cursor: pointer; max-width: 420px; }
+.chatquote span { opacity: .8; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.chatseen { font-size: 11.5px; color: var(--muted); margin-top: 2px; text-align: right; }
+.chatmsg.flash .chatbubble { box-shadow: 0 0 0 3px var(--tint-soft); }
+.chattyping { min-height: 18px; padding: 0 20px; font-size: 12px; color: var(--muted); font-style: italic; }
+.chatreplybar { display: flex; align-items: center; gap: 10px; margin: 0 18px; padding: 6px 10px; border-left: 3px solid var(--tint); background: var(--tint-soft); border-radius: 8px; }
+.chatreplybar div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; }
+.chatreplybar span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chatcompose textarea { flex: 1; resize: none; min-height: 38px; max-height: 160px; }
 .appicon { position: relative; } .appbadge { position: absolute; top: -6px; right: -8px; background: var(--danger); color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 6px; font-style: normal; }
 #appLauncher.hasbadge::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); } #appLauncher { position: relative; }
@@ -850,6 +870,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    chatReply: "Reply", chatReplyTo: "Replying to {n}", chatSeen: "Seen", chatSeenBy: "Seen by {n}", chatTypingOne: "{n} is typing…", chatTypingMany: "{n} are typing…",
     meetNotFound: "This meeting link doesn't exist (any more).", meetUntitled: "Meeting", meetBy: "Organized by {n}", meetRunning: "{n} in the meeting", meetLeft: "You left the meeting.", meetAs: "You join as {n}.", meetYourName: "Your name", meetJoin: "Join now", meetRejoin: "Join again", meetHaveAccount: "Have an account here?", meetWaiting: "Someone in the meeting will let you in shortly.", meetNameNeeded: "Please enter your name.", meetDenied: "You were not let into the meeting.", meetLobby: "Waiting in the lobby", meetAdmit: "Let in", meetDeny: "Decline", meetKnock: "{n} is waiting in the lobby", meetCopyLink: "Copy meeting link", meetAdd: "Ondura Meet meeting", meetJoinBtn: "Join meeting", meetBodyLine: "Join the Ondura Meet meeting:", meetNow: "Meet now", meetAlone: "Waiting for others…",
     call: "Call", callAudio: "Call", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
     binKeptDays: "Items are deleted for good {n} days after they were moved here.",
@@ -1114,6 +1135,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    chatReply: "Antworten", chatReplyTo: "Antwort an {n}", chatSeen: "Gesehen", chatSeenBy: "Gesehen von {n}", chatTypingOne: "{n} schreibt…", chatTypingMany: "{n} schreiben…",
     meetNotFound: "Diesen Besprechungslink gibt es nicht (mehr).", meetUntitled: "Besprechung", meetBy: "Organisiert von {n}", meetRunning: "{n} in der Besprechung", meetLeft: "Du hast die Besprechung verlassen.", meetAs: "Du nimmst als {n} teil.", meetYourName: "Dein Name", meetJoin: "Jetzt teilnehmen", meetRejoin: "Erneut teilnehmen", meetHaveAccount: "Du hast hier ein Konto?", meetWaiting: "Gleich lässt dich jemand aus der Besprechung herein.", meetNameNeeded: "Bitte gib deinen Namen ein.", meetDenied: "Du wurdest nicht in die Besprechung gelassen.", meetLobby: "Im Wartebereich", meetAdmit: "Zulassen", meetDeny: "Ablehnen", meetKnock: "{n} wartet im Wartebereich", meetCopyLink: "Besprechungslink kopieren", meetAdd: "Ondura Meet-Besprechung", meetJoinBtn: "An Besprechung teilnehmen", meetBodyLine: "An der Ondura Meet-Besprechung teilnehmen:", meetNow: "Jetzt besprechen", meetAlone: "Wartet auf andere…",
     call: "Anruf", callAudio: "Anrufen", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
     binKeptDays: "Elemente werden {n} Tage, nachdem sie hier gelandet sind, endgültig gelöscht.",
@@ -1427,6 +1449,7 @@ const ICON = {
   screen: '<rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 20h7M12 16.5V20M12 13V8m-2.5 2.3L12 7.8l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   hangup: '<path d="M3.2 13.6c4.9-4.3 12.7-4.3 17.6 0l-1.7 2.8-3.5-1.2v-2.3a10 10 0 0 0-7.2 0v2.3l-3.5 1.2Z" fill="currentColor"/>',
   minimize: '<path d="M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
   paperclip: '<path d="M8 12V7a4 4 0 0 1 8 0v9a2.5 2.5 0 0 1-5 0V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   link: '<path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 15V5a1 1 0 0 1 1-1h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
@@ -7273,6 +7296,20 @@ function chatTitle(c) {
   const o = c.members.find((m) => m.userId !== chatState.me) || c.members[0] || {};
   return o.name || o.email || t("chatNoName");
 }
+const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const personOf = (c, uid) => { const m = c.members.find((x) => x.userId === uid); return m ? m.name || m.email : "?"; };
+// Who is writing where: chat -> user -> { name, until }.
+const chatTyping = {};
+function onChatTyping(s) {
+  (chatTyping[s.chat] = chatTyping[s.chat] || {})[s.from] = { name: s.data.name, until: Date.now() + 5000 };
+  drawTyping();
+  setTimeout(drawTyping, 5100);
+}
+function drawTyping() {
+  const el = $("#chatTyping"); if (!el) return;
+  const now = Date.now(), list = Object.values(chatTyping[chatState.current] || {}).filter((x) => x.until > now).map((x) => x.name.split(" ")[0]);
+  el.textContent = list.length ? t(list.length === 1 ? "chatTypingOne" : "chatTypingMany").replace("{n}", list.join(", ")) : "";
+}
 function chatLinkify(text, me) {
   const mine = me ? [(me.name || "").split(/\s+/)[0], me.email.split("@")[0], me.email].filter(Boolean).map((w) => w.toLowerCase()) : [];
   return esc(text).replace(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
@@ -7346,8 +7383,19 @@ async function openChat(id, quiet) {
   const keep = main.querySelector("#chatText");
   const draft = keep ? keep.value : "";
   const atBottom = !quiet || (() => { const l = main.querySelector(".chatmsgs"); return !l || l.scrollHeight - l.scrollTop - l.clientHeight < 60; })();
+  // Whoever just wrote has stopped typing.
+  const newest = d.messages[d.messages.length - 1];
+  if (newest && chatTyping[id] && chatTyping[id][newest.userId] && newest.created * 1000 > chatTyping[id][newest.userId].until - 6000) delete chatTyping[id][newest.userId];
   let prev = null;
   const meMember = c.kind === "group" ? c.members.find((m) => m.userId === chatState.me) : null;
+  // Read receipts under my newest message.
+  const myLast = [...d.messages].reverse().find((m) => m.userId === chatState.me && !m.deleted);
+  const seenLine = (c, m) => {
+    if (!myLast || m.id !== myLast.id) return "";
+    const seen = c.members.filter((x) => x.userId !== chatState.me && x.lastRead >= m.id);
+    if (!seen.length) return "";
+    return `<div class="chatseen">${esc(c.kind === "direct" ? t("chatSeen") : t("chatSeenBy").replace("{n}", seen.length))}</div>`;
+  };
   const msgs = d.messages.map((m) => {
     const mine = m.userId === chatState.me, grouped = prev && prev.userId === m.userId && m.created - prev.created < 300;
     const day = !prev || new Date(prev.created * 1000).toDateString() !== new Date(m.created * 1000).toDateString();
@@ -7355,13 +7403,17 @@ async function openChat(id, quiet) {
     return `${day ? `<div class="chatday">${esc(new Date(m.created * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" }))}</div>` : ""}
       <div class="chatmsg ${mine ? "mine" : ""} ${grouped && !day ? "grouped" : ""}" data-mid="${m.id}">
       ${!mine && !(grouped && !day) && c.kind === "group" ? `<div class="chatauthor">${esc(m.author)}</div>` : ""}
-      <div class="chatbubble">${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
-      ${mine && !m.deleted ? `<button class="iconbtn chatmore" data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>`;
+      <div class="chatbubble">${m.reply ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? "📎" : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
+      ${m.deleted ? "" : `<div class="chattools">${CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}">${e}</button>`).join("")}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button>${mine ? `<button data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>`}
+      ${(m.reactions || []).length ? `<div class="chatreacts">${m.reactions.map((r) => `<button class="${r.users.includes(chatState.me) ? "on" : ""}" data-react="${r.emoji}" data-rid="${m.id}" title="${esc(r.users.map((u) => personOf(c, u)).join(", "))}">${r.emoji} ${r.users.length}</button>`).join("")}</div>` : ""}
+      ${seenLine(c, m)}</div>`;
   }).join("");
   const others = c.members.filter((m) => m.userId !== chatState.me);
   main.innerHTML = `<div class="chattop"><div style="min-width:0;flex:1"><b>${esc(chatTitle(c))}</b><div class="dm">${esc(c.kind === "group" ? t("chatPeople").replace("{n}", c.members.length) : (others[0] || {}).email || "")}</div></div>
       ${window.RTCPeerConnection ? `<button class="iconbtn" id="chatCallVideo" title="${esc(t("callVideo"))}">${icon("video")}</button><button class="iconbtn" id="chatCall" title="${esc(t("callAudio"))}">${icon("phone")}</button>` : ""}${c.kind === "group" ? `<button class="iconbtn" id="chatAdd" title="${esc(t("chatAdd"))}">${icon("plus")}</button>` : ""}<button class="iconbtn" id="chatMenu" title="${esc(t("more"))}">${icon("dots")}</button></div>
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
+    <div class="chattyping" id="chatTyping"></div>
+    ${chatState.replyTo && chatState.replyTo.chat === id ? `<div class="chatreplybar"><div><b>${esc(t("chatReplyTo").replace("{n}", chatState.replyTo.author))}</b><span>${esc(chatState.replyTo.text)}</span></div><button class="iconbtn" id="chatReplyX">${icon("close")}</button></div>` : ""}
     <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><textarea id="chatText" rows="1" placeholder="${esc(t("chatWrite"))}">${esc(draft)}</textarea><button class="btn primary" id="chatSend">${esc(t("send"))}</button></div>`;
   const list = main.querySelector(".chatmsgs");
   if (atBottom) list.scrollTop = list.scrollHeight;
@@ -7371,9 +7423,22 @@ async function openChat(id, quiet) {
   if (!quiet) ta.focus();
   const send = guard(async () => {
     const text = ta.value; if (!text.trim()) return;
-    ta.value = ""; grow();
-    await api("POST", "/chat/message", { chat: id, body: text });
+    const r = chatState.replyTo && chatState.replyTo.chat === id ? chatState.replyTo.id : undefined;
+    ta.value = ""; grow(); chatState.replyTo = null; chatState.typedAt = 0;
+    const rb = main.querySelector(".chatreplybar"); if (rb) rb.remove();
+    await api("POST", "/chat/message", { chat: id, body: text, reply_to: r });
   });
+  // Tell the others someone is writing, at most every three seconds.
+  ta.addEventListener("input", () => { if (ta.value.trim() && Date.now() - (chatState.typedAt || 0) > 3000) { chatState.typedAt = Date.now(); api("POST", "/chat/typing", { chat: id }).catch(() => {}); } });
+  if ($("#chatReplyX")) $("#chatReplyX").onclick = () => { chatState.replyTo = null; main.querySelector(".chatreplybar").remove(); };
+  main.querySelectorAll("[data-react]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/chat/react", { id: +b.dataset.rid, emoji: b.dataset.react }); }));
+  main.querySelectorAll("[data-reply]").forEach((b) => b.onclick = () => {
+    const m = d.messages.find((x) => x.id === +b.dataset.reply);
+    chatState.replyTo = { chat: id, id: m.id, author: m.author, text: (m.body || (m.file ? "📎 " + m.file.name : "")).replace(/\s+/g, " ").slice(0, 140) };
+    openChatWith(d); setTimeout(() => { const x = $("#chatText"); if (x) x.focus(); }, 0);
+  });
+  main.querySelectorAll("[data-goto]").forEach((q) => q.onclick = () => { const el = main.querySelector(`[data-mid="${q.dataset.goto}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); } });
+  drawTyping();
   ta.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
   $("#chatSend").onclick = send;
   $("#chatFile").onchange = guard(async (e) => {
@@ -7457,6 +7522,8 @@ async function startCallWatch() {
   }
 }
 async function onCallSignal(s) {
+  if (s.kind === "typing") { onChatTyping(s); return; }
+  if (s.kind === "read") { if (view === "chat" && chatState.current === s.chat) openChat(s.chat, true); return; }
   const cur = callState.cur, mine = cur && cur.id === s.call;
   if (s.kind === "admitted" && meetState.waiting) { await meetJoin(); return; }
   if (s.kind === "denied" && meetState.waiting) { meetState.waiting = false; const w = $("#meetWait"); if (w) w.innerHTML = `<p>${esc(t("meetDenied"))}</p>`; return; }

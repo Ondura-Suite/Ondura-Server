@@ -2273,3 +2273,29 @@ async fn meeting_rooms_with_guests() {
     // After the meeting, the guest has to be let in again.
     assert_eq!(call(None, Method::POST, "join", gh, serde_json::json!({})).await.unwrap()["waiting"], true);
 }
+
+#[tokio::test]
+async fn chat_typing_reading_and_reacting() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).unwrap()["id"].as_i64().unwrap();
+    // Typing reaches the others, not the writer; outsiders can't.
+    chat::typing(&app, &user, &body(serde_json::json!({ "chat": d }))).unwrap();
+    assert!(chat::typing(&app, &out, &body(serde_json::json!({ "chat": d }))).is_err());
+    let w = super::calls_api::wait_for(&app, anna.id, "after=0").await.unwrap();
+    assert_eq!((w["signals"][0]["kind"].as_str(), w["signals"][0]["chat"].as_i64(), w["signals"][0]["data"]["name"].as_str()), (Some("typing"), Some(d), Some("Niklas Linz")));
+    assert!(app.calls.poll(user.id, 0, crate::store::now()).0.is_empty());
+    // An answer with a reaction; reading tells the writer once.
+    let m = chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": "Frage" }))).unwrap()["message"]["id"].as_i64().unwrap();
+    let r = chat::post(&app, &anna, &body(serde_json::json!({ "chat": d, "body": "Antwort", "reply_to": m }))).unwrap();
+    assert_eq!(r["message"]["reply"]["text"], "Frage");
+    assert_eq!(chat::react(&app, &anna, &body(serde_json::json!({ "id": m, "emoji": "👍" }))).unwrap()["on"], true);
+    assert!(chat::react(&app, &out, &body(serde_json::json!({ "id": m, "emoji": "👍" }))).is_err());
+    assert_eq!(chat::get(&app, &user, &format!("id={d}")).unwrap()["messages"][0]["reactions"][0]["users"][0], anna.id);
+    chat::read(&app, &user, &body(serde_json::json!({ "chat": d }))).unwrap();
+    chat::read(&app, &user, &body(serde_json::json!({ "chat": d }))).unwrap();
+    let reads = app.calls.poll(anna.id, 0, crate::store::now()).0.into_iter().filter(|s| s.kind == "read").count();
+    assert_eq!(reads, 1);
+}
