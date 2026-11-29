@@ -450,7 +450,11 @@ at the end of their bucket. **Only mine** narrows the board to your tasks. **Sch
 grid, from start to due date as a bar in a lane of its own (the title repeats
 at the start of each week), with the open tasks without dates beside it; drag a
 task onto a day to make that its due date — a task with a start date keeps its
-length. **Charts** shows the plan's tasks by status
+length. **Timeline** lists the tasks by bucket with a bar from start to due
+date over six weeks (weekends shaded, today marked, tasks outside the window
+show their date with an arrow); dragging a bar moves the task, dragging its
+ends changes the start or the due date, and a task with only a due date is a
+diamond that can be moved. Clicking a task opens it. **Charts** shows the plan's tasks by status
 (not started, in progress, late, completed), per bucket, per person and by
 priority. Plan tasks assigned to you that are due today or overdue also appear
 in **My Day** under *From plans*, where they can be completed or opened. The

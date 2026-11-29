@@ -574,6 +574,23 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .schip.span.named { position: relative; z-index: 1; overflow: visible; white-space: nowrap; }
 .sgap { height: 22px; margin-bottom: 3px; }
 .schedgrid .schip { height: 22px; box-sizing: border-box; }
+.tlwrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-top: 8px; }
+.tlgrid { --namew: 220px; position: relative; min-width: calc(var(--namew) + var(--w) * var(--n)); }
+.tlrow, .tlgroup { display: flex; border-bottom: 1px solid var(--border); min-height: 32px; }
+.tlname { width: var(--namew); flex: none; padding: 6px 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--border); cursor: pointer; position: sticky; left: 0; background: var(--surface); z-index: 2; }
+.tlgroup { background: var(--hover); } .tlgroup .tlname { background: var(--hover); cursor: default; }
+.tllane { position: relative; flex: 1; background-image: linear-gradient(to right, var(--border) 1px, transparent 1px); background-size: var(--w) 100%; }
+.tlhead { height: 44px; background-image: none; } .tlheadrow { position: sticky; top: 0; z-index: 3; background: var(--surface); }
+.tlday { position: absolute; top: 0; bottom: 0; width: var(--w); text-align: center; font-size: 11px; color: var(--muted); padding-top: 4px; line-height: 1.25; }
+.tlday b { position: absolute; top: 2px; left: 3px; font-size: 10.5px; color: var(--text); white-space: nowrap; } .tlday span { display: block; margin-top: 12px; }
+.tlday.we { background: color-mix(in srgb, var(--muted) 8%, transparent); } .tlday.today { color: var(--tint); font-weight: 700; }
+.tltoday { position: absolute; top: 44px; bottom: 0; width: 2px; background: var(--tint); opacity: .6; pointer-events: none; z-index: 1; }
+.tlbar { position: absolute; top: 5px; height: 22px; border-radius: 6px; background: color-mix(in srgb, var(--c) 28%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); font-size: 12px; display: flex; align-items: center; cursor: grab; touch-action: none; user-select: none; box-sizing: border-box; }
+.tlbar.late { border-color: var(--danger); } .tlbar.done { opacity: .55; }
+.tlbar .tlt { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px; }
+.tlh { width: 6px; align-self: stretch; cursor: ew-resize; } 
+.tlms { position: absolute; top: 8px; width: 16px; height: 16px; transform: rotate(45deg); border-radius: 3px; cursor: grab; touch-action: none; } .tlms.done { opacity: .5; }
+.tlout { position: absolute; top: 7px; left: 6px; font-size: 11.5px; }
 .ifile { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 10px; background: var(--hover); font-size: 13px; }
 .ifile a { display: flex; gap: 6px; align-items: center; color: inherit; text-decoration: none; flex: 1; min-width: 0; } .ifile a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ifile a svg { width: 15px; height: 15px; flex: none; } .ifile .dm { font-size: 11.5px; white-space: nowrap; }
@@ -664,6 +681,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    planTimeline: "Timeline", timelineHint: "Drag a bar to move it, its ends to change start or due date.", planEmptyTimeline: "No tasks yet.",
     itemFiles: "Files", noItemFiles: "No files yet.", itemFilesHint: "Or drop files here; up to 25 MB each.", deleteFileConfirm: "Remove this file?",
     smimeVerified: "verified", smimeUntrusted: "issuer not trusted", smimeTrustRow: "Trust", smimeTrustYes: "Verified: the certificate leads to a root certificate trusted on this server and is meant for e-mail.", smimeTrustNo: "Not verified: the certificate doesn\u2019t lead to a root certificate trusted on this server.", smimeTrustNone: "Not checked: no trusted root certificates are set up on this server.",
     startDate: "Start", startsOn: "from {d}", planTemplate: "Template", planEmpty: "Empty plan", planBuiltin: "Templates", planSaved: "Saved in libraries", planStart: "Plan starts on", planTplInfo: "{b} buckets, {n} tasks; dates are moved to the start day.", deleteTemplate: "Delete template", deleteTemplateConfirm: "Delete the template “{n}”?", templateSaved: "Saved as a template in “{l}”.",
@@ -897,6 +915,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    planTimeline: "Zeitachse", timelineHint: "Balken ziehen verschiebt die Aufgabe, die Enden ändern Beginn oder Fälligkeit.", planEmptyTimeline: "Noch keine Aufgaben.",
     itemFiles: "Dateien", noItemFiles: "Noch keine Dateien.", itemFilesHint: "Oder Dateien hierher ziehen; je bis 25 MB.", deleteFileConfirm: "Diese Datei entfernen?",
     smimeVerified: "geprüft", smimeUntrusted: "Aussteller nicht vertrauenswürdig", smimeTrustRow: "Vertrauen", smimeTrustYes: "Geprüft: Das Zertifikat führt zu einem auf diesem Server vertrauenswürdigen Stammzertifikat und ist für E-Mail gedacht.", smimeTrustNo: "Nicht geprüft: Das Zertifikat führt zu keinem auf diesem Server vertrauenswürdigen Stammzertifikat.", smimeTrustNone: "Nicht geprüft: Auf diesem Server sind keine vertrauenswürdigen Stammzertifikate eingerichtet.",
     startDate: "Beginn", startsOn: "ab {d}", planTemplate: "Vorlage", planEmpty: "Leerer Plan", planBuiltin: "Vorlagen", planSaved: "In Bibliotheken gespeichert", planStart: "Plan beginnt am", planTplInfo: "{b} Buckets, {n} Aufgaben; die Termine werden auf den Starttag verschoben.", deleteTemplate: "Vorlage löschen", deleteTemplateConfirm: "Die Vorlage „{n}“ löschen?", templateSaved: "Als Vorlage in „{l}“ gespeichert.",
@@ -3971,7 +3990,7 @@ async function renderPlan(id) {
   const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
   box.innerHTML = `<div class="planhead"><button class="iconbtn" id="plBack" title="${esc(t("plans"))}"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:600">${esc(b.plan.name)}</div><div class="dm" style="font-size:12px">${esc(b.library)} · ${esc(t("membersN").replace("{n}", b.members.length))}</div></div>
-      <div class="segs" id="plView">${[["board", "board"], ["schedule", "schedule"], ["charts", "charts"]].map(([k, l]) => `<button class="${(planState.view || "board") === k ? "on" : ""}" data-pv="${k}">${esc(t(l))}</button>`).join("")}</div>
+      <div class="segs" id="plView">${[["board", "board"], ["schedule", "schedule"], ["timeline", "planTimeline"], ["charts", "charts"]].map(([k, l]) => `<button class="${(planState.view || "board") === k ? "on" : ""}" data-pv="${k}">${esc(t(l))}</button>`).join("")}</div>
       <label class="dm" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="plMine" ${planState.mine ? "checked" : ""}>${esc(t("onlyMine"))}</label>
       ${b.canWrite ? `<button class="iconbtn" id="plMenu" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>
     <div class="pboard">${b.buckets.map((k) => {
@@ -3985,6 +4004,7 @@ async function renderPlan(id) {
   document.querySelectorAll("#plView [data-pv]").forEach((x) => x.onclick = () => { planState.view = x.dataset.pv; reload(); });
   if (planState.view === "charts") $(".pboard").outerHTML = planCharts(b, cards);
   if (planState.view === "schedule") { $(".pboard").outerHTML = `<div id="plSched"></div>`; planSchedule(b, cards, reload); }
+  if (planState.view === "timeline") { $(".pboard").outerHTML = `<div id="plTl"></div>`; planTimeline(b, cards, reload); }
   $("#plBack").onclick = () => { planOpen = null; renderPlans(); };
   $("#plMine").onchange = () => { planState.mine = $("#plMine").checked; reload(); };
   if ($("#plMenu")) $("#plMenu").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [
@@ -4102,6 +4122,85 @@ function planSchedule(b, cards, reload) {
       const start = c.start ? (c.due ? Math.floor(new Date(y, m - 1, d - len, 12).getTime() / 1000) : null) : null;
       await api("POST", "/plan/card", { card: Object.assign({}, c, { due, start }) });
       drag = null; reload();
+    });
+  });
+}
+// Plan timeline: one row per task, grouped by bucket, with a bar from start
+// to due date over six weeks. Bars move by dragging; their ends change the
+// start or due date. Tasks with only a due date show as a diamond.
+function planTimeline(b, cards, reload) {
+  const box = $("#plTl");
+  const W = 24, DAYS = 42;
+  const noon = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); return x; };
+  const dayIndex = (ts) => Math.round((noon(new Date(ts * 1000)) - first) / 86400000);
+  // The window starts on a Monday; by default the week of the earliest open task, or this week.
+  let first;
+  if (planState.tlStart) first = noon(new Date(planState.tlStart));
+  else {
+    const open = cards.filter((c) => c.progress < 100 && (c.start || c.due)).map((c) => (c.start || c.due) * 1000);
+    first = noon(open.length ? new Date(Math.max(Math.min(...open), Date.now() - 7 * 86400000)) : new Date());
+  }
+  first.setDate(first.getDate() - (first.getDay() + 6) % 7);
+  const days = [...Array(DAYS)].map((_, i) => { const d = new Date(first); d.setDate(d.getDate() + i); return d; });
+  const todayIdx = Math.round((noon(new Date()) - first) / 86400000);
+  const now = Date.now() / 1000;
+  const loc = lang === "de" ? "de-DE" : "en-GB";
+  const head = days.map((d, i) => `<div class="tlday ${d.getDay() === 0 || d.getDay() === 6 ? "we" : ""} ${i === todayIdx ? "today" : ""}" style="left:${i * W}px">${d.getDate() === 1 || i === 0 ? `<b>${esc(d.toLocaleDateString(loc, { month: "short" }))}</b>` : ""}<span>${esc(d.toLocaleDateString(loc, { weekday: "narrow" }))}</span>${d.getDate()}</div>`).join("");
+  const bar = (c) => {
+    if (!c.start && !c.due) return "";
+    const s = dayIndex(c.start || c.due), e = dayIndex(c.due || c.start);
+    if (e < 0 || s >= DAYS) return `<span class="tlout dm">${esc(e < 0 ? "←" : "→")} ${esc(fmtShortDate(c.due || c.start))}</span>`;
+    const col = c.labels.length ? PLAN_COLORS[c.labels[0]] : "var(--tint)";
+    const late = c.progress < 100 && c.due && c.due < now;
+    if (!c.start) return `<div class="tlms ${c.progress === 100 ? "done" : ""}" data-tlcard="${c.id}" data-kind="ms" style="left:${e * W + W / 2 - 8}px;background:${col}" title="${esc(c.title)}"></div>`;
+    const l = Math.max(0, s), r = Math.min(DAYS - 1, e);
+    return `<div class="tlbar ${c.progress === 100 ? "done" : ""} ${late ? "late" : ""}" data-tlcard="${c.id}" style="left:${l * W + 2}px;width:${(r - l + 1) * W - 4}px;--c:${col}" title="${esc(c.title)} · ${esc(fmtShortDate(c.start))} – ${esc(fmtShortDate(c.due))}"><span class="tlh l"></span><span class="tlt">${c.progress === 50 ? "◐ " : c.progress === 100 ? "✓ " : ""}${esc(c.title)}</span><span class="tlh r"></span></div>`;
+  };
+  const rows = b.buckets.map((k) => {
+    const list = cards.filter((c) => c.bucketId === k.id).sort((x, y) => ((x.start || x.due || 9e9) - (y.start || y.due || 9e9)));
+    if (!list.length) return "";
+    return `<div class="tlgroup"><div class="tlname"><b>${esc(k.name)}</b> <span class="dm">${list.length}</span></div><div class="tllane"></div></div>` + list.map((c) => `<div class="tlrow"><div class="tlname" data-open="${c.id}" title="${esc(c.title)}">${esc(c.title)}</div><div class="tllane">${bar(c)}</div></div>`).join("");
+  }).join("");
+  box.innerHTML = `<div class="schedhead"><button class="iconbtn" id="tlPrev">‹</button><b style="min-width:200px;text-align:center">${esc(days[0].toLocaleDateString(loc, { day: "numeric", month: "short" }))} – ${esc(days[DAYS - 1].toLocaleDateString(loc, { day: "numeric", month: "short", year: "numeric" }))}</b><button class="iconbtn" id="tlNext">›</button><button class="btn" id="tlToday">${esc(t("today"))}</button><span class="dm" style="font-size:12px;margin-left:8px">${esc(b.canWrite ? t("timelineHint") : "")}</span></div>
+    <div class="tlwrap"><div class="tlgrid" style="--w:${W}px;--n:${DAYS}">
+      <div class="tlrow tlheadrow"><div class="tlname"></div><div class="tllane tlhead">${head}</div></div>
+      ${rows || `<div class="empty" style="padding:20px">${esc(t("planEmptyTimeline"))}</div>`}
+      ${todayIdx >= 0 && todayIdx < DAYS ? `<div class="tltoday" style="left:calc(var(--namew) + ${todayIdx * W + W / 2}px)"></div>` : ""}
+    </div></div>`;
+  const shift = (n) => { const d = new Date(first); d.setDate(d.getDate() + n); planState.tlStart = d.getTime(); reload(); };
+  $("#tlPrev").onclick = () => shift(-14);
+  $("#tlNext").onclick = () => shift(14);
+  $("#tlToday").onclick = () => { planState.tlStart = Date.now() - 7 * 86400000; reload(); };
+  box.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => openCard(b, b.cards.find((c) => c.id === +el.dataset.open), reload));
+  box.querySelectorAll("[data-tlcard]").forEach((el) => {
+    const c = b.cards.find((x) => x.id === +el.dataset.tlcard);
+    let drag = null;
+    el.onpointerdown = (e) => {
+      if (!b.canWrite) return;
+      const rect = el.getBoundingClientRect();
+      const mode = el.dataset.kind === "ms" ? "move" : e.clientX - rect.left < 8 ? "start" : rect.right - e.clientX < 8 ? "end" : "move";
+      drag = { x: e.clientX, mode, left: el.offsetLeft, width: el.offsetWidth, moved: false };
+      el.setPointerCapture(e.pointerId); e.preventDefault();
+    };
+    el.onpointermove = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+      const snap = Math.round(dx / W) * W;
+      if (drag.mode === "move") el.style.left = drag.left + snap + "px";
+      else if (drag.mode === "end") el.style.width = Math.max(W - 4, drag.width + snap) + "px";
+      else { const nw = drag.width - snap; if (nw >= W - 4) { el.style.left = drag.left + snap + "px"; el.style.width = nw + "px"; } }
+    };
+    el.onpointerup = guard(async (e) => {
+      if (!drag) return;
+      const d = Math.round((e.clientX - drag.x) / W), mode = drag.mode, moved = drag.moved; drag = null;
+      if (!moved || !d) { if (!moved) openCard(b, c, reload); else reload(); return; }
+      const add = (ts) => { const x = new Date(ts * 1000); x.setDate(x.getDate() + d); x.setHours(12, 0, 0, 0); return Math.floor(x.getTime() / 1000); };
+      const upd = {};
+      if (mode === "move") { if (c.start) upd.start = add(c.start); if (c.due) upd.due = add(c.due); }
+      if (mode === "end") upd.due = Math.max(add(c.due), c.start || 0);
+      if (mode === "start") upd.start = Math.min(add(c.start), c.due || 9e12);
+      await api("POST", "/plan/card", { card: Object.assign({}, c, upd) });
+      reload();
     });
   });
 }
