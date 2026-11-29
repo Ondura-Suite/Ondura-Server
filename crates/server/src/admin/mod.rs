@@ -777,8 +777,16 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 collab_enabled: Option<bool>,
                 audit_retention_days: Option<u32>,
                 retention: Option<crate::retention::Retention>,
+                oidc: Option<crate::oidc::OidcSettings>,
             }
-            let p: Patch = parse(body)?;
+            let mut p: Patch = parse(body)?;
+            if let Some(o) = p.oidc.as_mut() {
+                // An empty secret keeps the stored one.
+                if o.client_secret.trim().is_empty() {
+                    o.client_secret = app.oidc().client_secret;
+                }
+                o.validate().map_err(|e| bad(e.to_string()))?;
+            }
             if let Some(r) = &p.retention {
                 if [r.deleted_days, r.junk_days, r.mail_days].iter().any(|d| *d > 36_500) {
                     return Err(bad("Keep mail for at most 36500 days."));
@@ -797,8 +805,19 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 collab_enabled: p.collab_enabled,
                 audit_retention_days: p.audit_retention_days,
                 retention: p.retention,
+                oidc: p.oidc,
             };
-            audit("settings.change", &String::from_utf8_lossy(body));
+            // The client secret stays out of the audit log.
+            let logged = match serde_json::from_slice::<Value>(body) {
+                Ok(mut v) => {
+                    if let Some(o) = v.get_mut("oidc").and_then(|o| o.as_object_mut()) {
+                        o.remove("clientSecret");
+                    }
+                    v.to_string()
+                }
+                Err(_) => String::new(),
+            };
+            audit("settings.change", &logged);
             app.update_settings(&patch).map_err(internal)?;
             Ok(app.settings_json())
         }

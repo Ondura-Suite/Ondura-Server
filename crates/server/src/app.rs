@@ -27,6 +27,9 @@ pub struct SettingsOverrides {
     /// How long mail is kept (see [`crate::retention`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retention: Option<crate::retention::Retention>,
+    /// Single sign-on for the web app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc: Option<crate::oidc::OidcSettings>,
 }
 
 /// Key under which the overrides are stored in `meta`.
@@ -85,6 +88,11 @@ impl App {
         self.overrides().retention.unwrap_or_default()
     }
 
+    /// Single sign-on settings (off unless set).
+    pub fn oidc(&self) -> crate::oidc::OidcSettings {
+        self.overrides().oidc.unwrap_or_default()
+    }
+
     /// Load persisted overrides from the store into memory (called at startup).
     pub fn load_settings(&self) {
         if let Ok(Some(raw)) = self.store.get_meta(SETTINGS_KEY)
@@ -114,6 +122,9 @@ impl App {
             if patch.retention.is_some() {
                 g.retention = patch.retention;
             }
+            if patch.oidc.is_some() {
+                g.oidc = patch.oidc.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -130,6 +141,15 @@ impl App {
                 "collabEnabled": self.collab_enabled(),
                 "auditRetentionDays": self.audit_retention_days(),
                 "retention": self.retention(),
+                // The client secret never goes back out.
+                "oidc": {
+                    "enabled": self.oidc().enabled,
+                    "issuer": self.oidc().issuer,
+                    "clientId": self.oidc().client_id,
+                    "label": self.oidc().label,
+                    "secretSet": !self.oidc().client_secret.is_empty(),
+                    "redirectUri": crate::oidc::redirect_uri_for(&self.cfg.hostname),
+                },
             },
             "readonly": {
                 "hostname": self.cfg.hostname,
