@@ -156,7 +156,7 @@ fn meeting_json(app: &Shared, user: &User, item: &crate::store::Item) -> Value {
     let own = crate::calendar::find_by_uid(app, user.id, &e.uid).ok().flatten().and_then(|i| i.event().map(|ev| (i.id, ev)));
     let lower = |r: crate::model::Response| serde_json::to_value(r).unwrap_or(Value::Null);
     // A reply names the answering attendee.
-    let answer = (cal.method == "REPLY")
+    let answer = (cal.method == "REPLY" || cal.method == "COUNTER")
         .then(|| {
             e.attendees.first().map(|a| {
                 let mut p = a.person.clone();
@@ -186,7 +186,46 @@ fn meeting_json(app: &Shared, user: &User, item: &crate::store::Item) -> Value {
         // A newer version of the meeting already reached the calendar.
         "outdated": own.as_ref().is_some_and(|(_, ev)| ev.sequence > e.sequence),
         "answer": answer,
+        // For a proposal: the meeting's time in the own calendar now.
+        "current": own.as_ref().map(|(_, ev)| json!({ "start": ev.start, "end": ev.end })),
+        "comment": if cal.method == "COUNTER" { e.body.clone() } else { String::new() },
     })
+}
+
+/// POST /message/meeting/propose { id, start, end, comment? } — propose
+/// another time for the meeting request in a message.
+pub async fn propose_meeting_time(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        start: i64,
+        end: i64,
+        #[serde(default)]
+        comment: String,
+    }
+    let b: B = parse(body)?;
+    let mail = own_item(app, user, b.id)?;
+    if !mail.message_class.starts_with("IPM.Schedule.Meeting.Request") {
+        return Err(bad("This message is not a meeting request."));
+    }
+    let event = crate::calendar::event_for_request(app, user, &mail).map_err(|e| bad(e.to_string()))?;
+    crate::calendar::propose_time(app, user, event.id, b.start, b.end, &b.comment).await.map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /message/meeting/accept-proposal { id } — move the own meeting to
+/// the time proposed in a message.
+pub async fn accept_meeting_proposal(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    let mail = own_item(app, user, b.id)?;
+    let cal = mail.data.as_deref().map(crate::ical::parse).filter(|c| c.method == "COUNTER").ok_or_else(|| bad("This message is not a proposal."))?;
+    let e = cal.events.into_iter().next().ok_or_else(|| bad("broken proposal"))?;
+    crate::calendar::accept_proposal(app, user, &e.uid, e.start, e.end).await.map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "ok": true }))
 }
 
 /// POST /message/meeting { id, response, comment?, send? } — answer the

@@ -94,6 +94,8 @@ pub fn parse_meta(raw: &[u8]) -> MailMeta {
                         _ => "IPM.Schedule.Meeting.Resp.Tent".into(),
                     }
                 }
+                // A proposal for another time (Outlook files it as a tentative answer).
+                "COUNTER" => "IPM.Schedule.Meeting.Resp.Tent".into(),
                 _ => "IPM.Note".into(),
             }
         }
