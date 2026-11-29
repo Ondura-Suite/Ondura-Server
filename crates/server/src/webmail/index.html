@@ -730,6 +730,7 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .shrz { position: absolute; right: -3px; top: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 2; }
 .shcorner { position: absolute; width: 46px; height: 24px; z-index: 6; background: color-mix(in srgb, var(--surface-solid) 85%, var(--text)); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); box-sizing: border-box; }
 .shsel { position: absolute; z-index: 4; box-sizing: border-box; border: 2px solid var(--tint); pointer-events: none; margin: -1px 0 0 -1px; }
+.shdvbtn { position: absolute; right: -22px; top: -2px; width: 20px; height: calc(100% + 4px); min-height: 22px; pointer-events: auto; border: 1px solid var(--border); background: var(--bg); border-radius: 4px; cursor: pointer; font-size: 12px; padding: 0; }
 .shsel.multi { background: color-mix(in srgb, var(--tint) 12%, transparent); }
 .shsel .shact { position: absolute; box-sizing: border-box; border: 1px solid var(--tint); }
 .shrc { position: absolute; z-index: 4; box-sizing: border-box; border: 2px solid; pointer-events: none; }
@@ -1091,6 +1092,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
     shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
@@ -1375,6 +1377,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
     shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
@@ -7986,6 +7989,27 @@ async function openSheet(it) {
     const out = []; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) out.push([s, r, c]);
     return out;
   }
+  // Validation lists of the file: the values a cell offers (where they still are).
+  function dvAt(r, c) {
+    const x = extrasOf(); if (!x || !x.dv || !x.dv.length) return null;
+    const s = sheet();
+    for (const v of x.dv) {
+      if (!v.ranges.some((a) => { const m = mapArea(s.id, a); return m && r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3]; })) continue;
+      const values = v.list ? v.list.slice() : [...new Set(refCells(v.ref).map(([sh, rr, cc]) => display(sh, rr, cc)).filter((x) => x !== ""))];
+      return { values, strict: !!v.strict, error: v.error || "" };
+    }
+    return null;
+  }
+  function dvMenu(btn) {
+    const dv = dvAt(S.sel.r, S.sel.c); if (!dv) return;
+    document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
+    const r = btn.getBoundingClientRect(), m = document.createElement("div"); m.className = "shfmenu";
+    m.style.left = Math.max(8, r.right - 200) + "px"; m.style.top = r.bottom + 2 + "px";
+    m.innerHTML = `<div class="shflist">${dv.values.map((v, i) => `<button class="row" data-dv="${i}" style="display:block;width:100%;text-align:left;border:0;background:none;padding:5px 10px;cursor:pointer">${esc(v)}</button>`).join("") || `<div style="padding:6px 10px;color:var(--muted)">–</div>`}</div>`;
+    document.body.appendChild(m);
+    m.querySelectorAll("[data-dv]").forEach((b) => b.onclick = () => { m.remove(); setCells([{ r: S.sel.r, c: S.sel.c, raw: normalizeInput(dv.values[+b.dataset.dv]) }]); grid.focus(); });
+    setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
+  }
   // Conditional formats of the current sheet, prepared once per change.
   function cfPrepared() {
     const x = extrasOf(); if (!x || !x.cf || !x.cf.length) return null;
@@ -8322,7 +8346,8 @@ async function openSheet(it) {
     const am = mergeAt(S.sel.r, S.sel.c) || { r1: S.sel.r, c1: S.sel.c, r2: S.sel.r, c2: S.sel.c };
     const single = am.r1 === n.r1 && am.r2 === n.r2 && am.c1 === n.c1 && am.c2 === n.c2;
     selEl.classList.toggle("multi", !single);
-    selEl.innerHTML = !single ? `<div class="shact" style="left:${colX(am.c1) - colX(n.c1) - 2}px;top:${yOf(am.r1) - yOf(n.r1) - 2}px;width:${colX(am.c2 + 1) - colX(am.c1)}px;height:${rowTop(am.r2 + 1) - rowTop(am.r1)}px"></div>` : "";
+    selEl.innerHTML = !single ? `<div class="shact" style="left:${colX(am.c1) - colX(n.c1) - 2}px;top:${yOf(am.r1) - yOf(n.r1) - 2}px;width:${colX(am.c2 + 1) - colX(am.c1)}px;height:${rowTop(am.r2 + 1) - rowTop(am.r1)}px"></div>` : (W && dvAt(S.sel.r, S.sel.c) ? `<button class="shdvbtn" title="${esc(t("shChoose"))}">▾</button>` : "");
+    const dvb = selEl.querySelector(".shdvbtn"); if (dvb) dvb.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); dvMenu(dvb); };
     nameBox.value = single ? shRef(am.r1, am.c1) : `${shRef(n.r1, n.c1)}:${shRef(n.r2, n.c2)}`;
     if (!S.editing) { const a = inArray(S.sel.r, S.sel.c), cl = a ? cell(a.r, a.c) : cell(S.sel.r, S.sel.c); fbar.value = cl ? (a ? `{${cl.raw}}` : cl.raw) : ""; }
     const nf = $("#shNf"); if (nf) { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); nf.value = SH_FORMATS.some(([f]) => f === (st.nf || "")) ? (st.nf || "") : ""; }
@@ -8408,7 +8433,11 @@ async function openSheet(it) {
   }
   function commit(move) {
     if (!S.editing) return;
-    const v = edit.value; S.editing = false; edit.classList.add("hidden");
+    const v = edit.value;
+    // A value outside a strict validation list isn't taken (as in Excel).
+    const dv = dvAt(S.sel.r, S.sel.c);
+    if (dv && dv.strict && v.trim() && !dv.values.includes(v.trim())) { toast(dv.error || t("shNotInList"), true); return; }
+    S.editing = false; edit.classList.add("hidden");
     const old = cell(S.sel.r, S.sel.c);
     if ((old ? old.raw : "") !== v) setCells([{ r: S.sel.r, c: S.sel.c, raw: normalizeInput(v) }]);
     if (move) moveSel(move[0], move[1], false, move[2]);

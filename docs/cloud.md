@@ -199,6 +199,10 @@ everything out from the cells it holds, so they follow every edit:
 - **Conditional formats:** cell value comparisons, text contains / begins /
   ends, top/bottom N or %, above/below average, duplicate and unique values
   (fill, font colour, bold), colour scales and data bars.
+- **Validation lists:** a cell with a list validation of the file (values
+  written out, or from cells) shows ▾ when selected to choose a value; with
+  the file's error message on, other typed values aren't taken (the file's
+  message, if it has one, is shown).
 - **Filters:** the file's filter (or one made with the toolbar's filter
   button) gets ▾ buttons with the column's values to show or hide and
   sorting. For people who can edit, the filter is part of the document (an
