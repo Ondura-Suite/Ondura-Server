@@ -132,9 +132,17 @@ content.
   and pivot caches. A renamed sheet is renamed in those references; a
   deleted one takes its parts along. Table column names follow their header
   cells. The calculation chain is dropped and `fullCalcOnLoad` set.
-- Not kept: rich text inside a cell (one format per cell), array and dynamic
-  array formulas become ordinary formulas. Files over 50 MB or 200,000 cells
-  are not opened.
+- **Cells nobody changed** are copied exactly as the file had them, so rich
+  text (several formats inside one cell) stays; a cell edited in the browser
+  gets one format. **Array formulas** keep their area (`ar=<area>` in the
+  formula cell's style): the editor calculates ranges element by element and
+  fills the area, Ctrl+Shift+Enter enters one over the selection, parts of
+  an area can't be changed on their own, and the filled values are written
+  with the formula. Dynamic arrays keep their `cm` marker.
+- **Row heights and hidden rows and columns** are shown and edited: drag a
+  row's lower edge, *Hide/Show rows/columns* in the context menu (`H` lines
+  and an `h` flag on `W` lines in the text form; a hidden row or column keeps
+  its size). Files over 50 MB or 200,000 cells are not opened.
 - **Nothing gets lost when the editor closes early:** opening a file whose
   document has edits not yet in the file (`unsaved`) makes the editor write
   them at once, and the 5-minute job writes documents quiet for two minutes
