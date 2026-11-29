@@ -563,8 +563,13 @@ with DAVx⁵. Most find everything from the server name through
 `/.well-known/caldav` and `/.well-known/carddav`; otherwise the addresses
 are `https://<host>/caldav/` and `https://<host>/carddav/`, with the account's
 address and its password or an app password. The calendar home lists the
-person's own calendar folders (`/caldav/sites/me-<folder>/`) and the
-calendars of their sites (see [cloud.md](cloud.md)); the address book home
+person's own calendar folders (`/caldav/sites/me-<folder>/`), the calendars
+others share with them (`/caldav/sites/of-<folder>/`, named "<calendar> –
+<owner>") and the calendars of their sites (see [cloud.md](cloud.md)). A
+calendar shared for reading is read-only and leaves out private events; one
+shared for editing (or of a mailbox with full access) shows everything and
+takes new and changed events, except meetings, which stay with their owner.
+Free/busy sharing doesn't show a calendar. The address book home
 `/carddav/books/` lists the contact folders. Events and contacts can be
 read, created, changed and deleted (ETags with `If-Match`/`If-None-Match`);
 an object created by an app keeps the name it was given, and changes show up
