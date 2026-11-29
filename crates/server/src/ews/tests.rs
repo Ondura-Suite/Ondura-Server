@@ -187,3 +187,19 @@ async fn update_inbox_rules_create_and_delete() {
     call(&app, &format!(r#"<m:UpdateInboxRules><m:Operations><t:DeleteRuleOperation><t:RuleId>{id}</t:RuleId></t:DeleteRuleOperation></m:Operations></m:UpdateInboxRules>"#)).await;
     assert!(app.store.rules(user.id).unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn room_lists_by_building() {
+    let (app, _u) = App::test();
+    let saar = app.store.create_user("saar@example.com", "Raum Saar", "pw", "room").unwrap();
+    app.store.create_user("blies@example.com", "Raum Blies", "pw", "room").unwrap();
+    app.store.set_room_info(saar.id, &crate::rooms::RoomInfo { building: "Haus Süd".into(), ..Default::default() }).unwrap();
+    let doc = call(&app, "<m:GetRoomLists/>").await;
+    let lists: Vec<String> = all(&doc, "EmailAddress").iter().map(|n| n.text.clone()).collect();
+    assert_eq!(lists, ["rooms-haus-sued@example.com", "rooms@example.com"]);
+    let names = |doc: &Node| all(doc, "Name").iter().map(|n| n.text.clone()).collect::<Vec<_>>();
+    let doc = call(&app, "<m:GetRooms><m:RoomList><t:EmailAddress>rooms-haus-sued@example.com</t:EmailAddress></m:RoomList></m:GetRooms>").await;
+    assert_eq!(names(&doc), ["Raum Saar"]);
+    let doc = call(&app, "<m:GetRooms><m:RoomList><t:EmailAddress>rooms@example.com</t:EmailAddress></m:RoomList></m:GetRooms>").await;
+    assert_eq!(names(&doc).len(), 2);
+}

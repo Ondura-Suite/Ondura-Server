@@ -200,7 +200,8 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
     }
     if shape.wants("item:Body", !find) {
         if item.kind == ItemKind::Note {
-            s.push_str(&body_xml(shape, &item.note().unwrap_or_default().body, None));
+            let base = format!("https://{}", ctx.app.cfg.hostname);
+            s.push_str(&body_xml(shape, &item.note().unwrap_or_default().body_with_attachments(&base), None));
         } else if let Some(raw) = &raw {
             let (text, html) = mime::bodies(raw);
             s.push_str(&body_xml(shape, text.as_deref().unwrap_or_default(), html.as_deref()));
@@ -225,7 +226,16 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
         push(&mut s, "Size", &item.size.to_string());
     }
     if shape.wants("item:Categories", false) {
-        s.push_str(&categories(&item.categories));
+        // Notes also show their notebook and section as categories.
+        let cats = match item.note().filter(|_| item.kind == ItemKind::Note) {
+            Some(n) => {
+                let mut c = item.categories.clone();
+                c.extend(n.categories_with_place().into_iter().filter(|x| !item.categories.contains(x)));
+                c
+            }
+            None => item.categories.clone(),
+        };
+        s.push_str(&categories(&cats));
     }
     if shape.wants("item:Importance", true) {
         push(&mut s, "Importance", item.importance.ews());

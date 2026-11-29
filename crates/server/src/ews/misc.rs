@@ -339,10 +339,37 @@ fn address_xml(name: &str, email: &str, kind: &str) -> String {
     format!("<t:Name>{}</t:Name><t:EmailAddress>{}</t:EmailAddress><t:RoutingType>SMTP</t:RoutingType><t:MailboxType>{kind}</t:MailboxType>", escape(name), escape(email))
 }
 
+/// A building name as the local part of a room-list address.
+fn building_slug(b: &str) -> String {
+    let mut out = String::new();
+    for c in b.to_lowercase().chars() {
+        match c {
+            'a'..='z' | '0'..='9' => out.push(c),
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'ß' => out.push_str("ss"),
+            _ if !out.ends_with('-') && !out.is_empty() => out.push('-'),
+            _ => {}
+        }
+    }
+    out.trim_end_matches('-').to_string()
+}
+
+/// Room lists: one per building that rooms are in ("rooms-<building>@domain"),
+/// plus one per domain with all its rooms ("rooms@domain").
 pub fn room_lists(ctx: &Ctx) -> EwsResult<String> {
     let rooms: Vec<_> = ctx.app.store.users()?.into_iter().filter(|u| u.kind == "room" && u.enabled).collect();
-    let domains: Vec<String> = rooms.iter().map(|r| r.domain().to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-    let lists: String = domains.iter().map(|d| format!("<t:Address>{}</t:Address>", address_xml(&format!("Rooms ({d})"), &format!("rooms@{d}"), "PublicDL"))).collect();
+    let infos = ctx.app.store.room_infos()?;
+    let mut lists = std::collections::BTreeMap::new();
+    for r in &rooms {
+        let d = r.domain().to_string();
+        lists.entry(format!("rooms@{d}")).or_insert_with(|| format!("Rooms ({d})"));
+        if let Some(b) = infos.get(&r.id).map(|i| i.building.clone()).filter(|b| !building_slug(b).is_empty()) {
+            lists.entry(format!("rooms-{}@{d}", building_slug(&b))).or_insert(b);
+        }
+    }
+    let lists: String = lists.iter().map(|(email, name)| format!("<t:Address>{}</t:Address>", address_xml(name, email, "PublicDL"))).collect();
     Ok(format!(
         r#"<m:GetRoomListsResponse ResponseClass="Success" xmlns:m="{NS_M}" xmlns:t="{NS_T}"><m:ResponseCode>NoError</m:ResponseCode><m:RoomLists>{lists}</m:RoomLists></m:GetRoomListsResponse>"#
     ))
@@ -350,13 +377,17 @@ pub fn room_lists(ctx: &Ctx) -> EwsResult<String> {
 
 pub fn rooms(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let list = op.find("EmailAddress").map(|e| e.text.trim().to_ascii_lowercase()).unwrap_or_default();
-    let domain = list.strip_prefix("rooms@").unwrap_or_default().to_string();
+    let (local, domain) = list.split_once('@').unwrap_or_default();
+    let building = local.strip_prefix("rooms-").map(str::to_string);
+    let known = local == "rooms" || building.is_some();
+    let infos = ctx.app.store.room_infos()?;
     let rooms: String = ctx
         .app
         .store
         .users()?
         .into_iter()
-        .filter(|u| u.kind == "room" && u.enabled && u.domain() == domain)
+        .filter(|u| known && u.kind == "room" && u.enabled && u.domain() == domain)
+        .filter(|u| building.as_ref().is_none_or(|b| infos.get(&u.id).is_some_and(|i| building_slug(&i.building) == *b)))
         .map(|u| format!("<t:Room><t:Id>{}</t:Id></t:Room>", address_xml(if u.name.is_empty() { &u.email } else { &u.name }, &u.email, "Mailbox")))
         .collect();
     Ok(format!(r#"<m:GetRoomsResponse ResponseClass="Success" xmlns:m="{NS_M}" xmlns:t="{NS_T}"><m:ResponseCode>NoError</m:ResponseCode><m:Rooms>{rooms}</m:Rooms></m:GetRoomsResponse>"#))
