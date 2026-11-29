@@ -1571,7 +1571,7 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
     if let Some(st) = styles.finish()? {
         changed.insert("xl/styles.xml".into(), st);
     }
-    crate::sheetchart::add_charts(&zip, &mut changed, book, &sheet_parts_out)?;
+    crate::sheetchart::add_charts(&zip, orig, &mut changed, book, &sheet_parts_out)?;
     // The package: unchanged entries as they were, changed ones new.
     let mut entries = Vec::new();
     let mut written: HashSet<String> = HashSet::new();

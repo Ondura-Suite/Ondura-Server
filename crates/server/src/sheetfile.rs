@@ -13,7 +13,8 @@
 //! M <tab> sheet id <tab> A1:B2                       (merged cells)
 //! X <tab> sheet id <tab> row|col <tab> at <tab> count <tab> tag
 //! A <tab> sheet id <tab> A1:D9 <tab> shown values <tab> hidden rows   (filter)
-//! G <tab> sheet id <tab> chart id <tab> JSON          (a chart made in the editor, see `sheetchart`)
+//! G <tab> sheet id <tab> chart id <tab> JSON          (a chart, see `sheetchart`)
+//! O <tab> charts                                     (the file's charts are G lines)
 //! ```
 //!
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
@@ -52,6 +53,9 @@ pub const MAX_CELLS: usize = 200_000;
 pub struct Book {
     pub sheets: Vec<Sheet>,
     pub shifts: Vec<Shift>,
+    /// The file's charts the editor can change are `G` lines of the
+    /// document (`O <tab> charts`); without it they're left alone.
+    pub own_charts: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -409,6 +413,7 @@ impl Book {
                     let i = sheet(&mut book, id);
                     book.sheets[i].filter = Filter::parse(area, rest.first().unwrap_or(&""), rest.get(1).unwrap_or(&""));
                 }
+                ["O", "charts", ..] => book.own_charts = true,
                 ["G", id, chart, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
                     let i = sheet(&mut book, id);
@@ -433,6 +438,9 @@ impl Book {
 
     pub fn to_text(&self) -> String {
         let mut out = String::new();
+        if self.own_charts {
+            out.push_str("O\tcharts\n");
+        }
         for s in &self.sheets {
             out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
             if s.frozen > 0 {
@@ -475,7 +483,7 @@ impl Book {
 
     /// A workbook with one empty sheet.
     pub fn empty(sheet_name: &str) -> Book {
-        Book { sheets: vec![Sheet { id: "1".into(), name: sheet_name.into(), ..Default::default() }], shifts: Vec::new() }
+        Book { sheets: vec![Sheet { id: "1".into(), name: sheet_name.into(), ..Default::default() }], ..Default::default() }
     }
 }
 

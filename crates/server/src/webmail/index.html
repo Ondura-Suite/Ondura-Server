@@ -7359,6 +7359,7 @@ function shParse(text) {
       for (const r of (f[4] || "").split(",")) if (+r > 0) fl.rows.add(+r - 1);
       sheet(f[1]).filter = fl;
     }
+    else if (f[0] === "O" && f[1] === "charts") book.ownCharts = true;
     else if (f[0] === "G" && f.length >= 4) {
       // A chart made in the editor (see the server's sheetchart.rs).
       let spec = null; try { spec = JSON.parse(shUnesc(f.slice(3).join("\t"))); } catch (e) {}
@@ -8152,6 +8153,8 @@ async function openSheet(it) {
   // ---- charts made here (G lines)
   function setChart(id, spec) {
     if (!W) return;
+    // Changed by someone here: a chart of the file is then written anew.
+    if (spec) spec = { ...spec, edited: true };
     const sid = sheet().id;
     submit(shEditText(S.text, new Map([[`G\t${sid}\t${id}`, spec ? `G\t${sid}\t${id}\t${shEsc(JSON.stringify(spec))}` : ""]])));
   }
@@ -8206,16 +8209,18 @@ async function openSheet(it) {
     const up = (ev) => {
       document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
       if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 3) return;
-      if (sizing) { setChart(id, { ...c.spec, w: boxEl.offsetWidth, h: boxEl.offsetHeight }); return; }
+      const { to, ...rest } = c.spec; void to;
+      if (sizing) { setChart(id, { ...rest, w: boxEl.offsetWidth, h: boxEl.offsetHeight }); return; }
       const col = colAt(boxEl.offsetLeft), row = rowIndex(boxEl.offsetTop - SH_ROW_H);
-      setChart(id, { ...c.spec, from: [row, col, Math.max(0, boxEl.offsetTop - rowY(row)), Math.max(0, boxEl.offsetLeft - colX(col))] });
+      setChart(id, { ...rest, w: boxEl.offsetWidth, h: boxEl.offsetHeight, from: [row, col, Math.max(0, boxEl.offsetTop - rowY(row)), Math.max(0, boxEl.offsetLeft - colX(col))] });
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
   });
   function drawCharts() {
     const box = $("#shCharts"); if (!box) return;
     const x = extrasOf(), sid = sheet().id;
-    const fileCharts = (x && x.charts) || [];
+    // The file's charts the editor took over are drawn from their G lines.
+    const fileCharts = ((x && x.charts) || []).filter((ch) => !(ch.edit && S.book.ownCharts));
     const html = fileCharts.map((ch) => {
       const [r1, c1] = mapPos(sid, ch.from[0], ch.from[1], false), [r2, c2] = ch.to ? mapPos(sid, ch.to[0], ch.to[1], true) : [r1, c1];
       const l = colX(c1) + ch.from[3], tp = rowY(r1) + ch.from[2];
@@ -8226,7 +8231,9 @@ async function openSheet(it) {
     for (const nc of sheet().charts || []) {
       const sp = nc.spec, f = sp.from || [0, 0, 0, 0];
       const ch = { ...sp, series: (sp.series || []).map((se) => ({ ...se, val: se.val && { ...se.val, cur: true }, cat: se.cat && { ...se.cat, cur: true }, nameRef: se.nameRef && { ...se.nameRef, cur: true } })) };
-      const l = colX(f[1]) + (f[3] || 0), tp = rowY(f[0]) + (f[2] || 0), w = Math.max(60, sp.w || 480), h = Math.max(40, sp.h || 288);
+      const l = colX(f[1]) + (f[3] || 0), tp = rowY(f[0]) + (f[2] || 0);
+      const to = !sp.w && Array.isArray(sp.to) ? sp.to : null;
+      const w = Math.max(60, to ? colX(to[1]) + (to[3] || 0) - l : sp.w || 480), h = Math.max(40, to ? rowY(to[0]) + (to[2] || 0) - tp : sp.h || 288);
       const tools = W ? `<div class="shctools"><select data-ck="${esc(nc.id)}">${SH_CHART_KINDS.map(([k, label]) => `<option value="${k}"${(sp.kind || "col") === k ? " selected" : ""}>${esc(t(label))}</option>`).join("")}</select><button data-ct="${esc(nc.id)}" title="${esc(t("shChartTitle"))}">T</button><button data-cx="${esc(nc.id)}" title="${esc(t("delete"))}">✕</button></div><div class="shcsize" data-cz="${esc(nc.id)}"></div>` : "";
       html.push(`<div class="shchartbox own${S.chartSel === nc.id ? " on" : ""}" data-chart="${esc(nc.id)}" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${chartSvg(ch, w, h)}${tools}</div>`);
     }
@@ -8527,7 +8534,9 @@ async function openSheet(it) {
         // A chart: its place (on this sheet) and the data it shows (from this sheet) move along.
         const c = shParse(l).sheets[0].charts[0]; if (!c) continue;
         const sp = { ...c.spec };
-        if (f[1] === s.id && Array.isArray(sp.from)) { const q = mapPos(sp.from[0], sp.from[1]) || (axis === "row" ? { r: at, c: sp.from[1] } : { r: sp.from[0], c: at }); sp.from = [q.r, q.c, sp.from[2] || 0, sp.from[3] || 0]; }
+        const mpos = (a) => { const q = mapPos(a[0], a[1]) || (axis === "row" ? { r: at, c: a[1] } : { r: a[0], c: at }); return [q.r, q.c, a[2] || 0, a[3] || 0]; };
+        if (f[1] === s.id && Array.isArray(sp.from)) sp.from = mpos(sp.from);
+        if (f[1] === s.id && Array.isArray(sp.to)) sp.to = mpos(sp.to);
         const mref = (r) => { if (!r || r.sheet !== s.id) return r; const m = mapArea(r.r1, r.c1, r.r2, r.c2); return m ? { sheet: r.sheet, r1: m[0], c1: m[1], r2: m[2], c2: m[3] } : null; };
         sp.series = (sp.series || []).map((se) => ({ ...se, val: mref(se.val), cat: mref(se.cat), nameRef: mref(se.nameRef) })).filter((se) => se.val);
         for (const se of sp.series) { if (!se.cat) delete se.cat; if (!se.nameRef) delete se.nameRef; }

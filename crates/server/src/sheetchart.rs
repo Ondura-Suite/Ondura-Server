@@ -12,6 +12,12 @@
 //! A REF is `{ "sheet": id, "r1", "c1", "r2", "c2" }` (zero-based, as the
 //! sheet is now). Writing puts each chart into its own chart part, anchored
 //! in the sheet's drawing (made when the sheet has none).
+//!
+//! Charts of the file the editor can change come in as `G` lines too, with
+//! `x` (where they are in the file, see `sheetlook`) and `to` (their
+//! two-cell anchor). Until the editor marks one `edited`, the file's chart
+//! stays as it is (with its own look); an edited one is written anew in its
+//! place, and one whose line is gone is taken out of the drawing.
 
 use std::collections::BTreeMap;
 
@@ -111,21 +117,64 @@ pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
 fn anchor_xml(spec: &Value, rid: &str, id: u32, xdr: &str, a: &str) -> String {
     let from = spec.get("from").and_then(Value::as_array).cloned().unwrap_or_default();
     let at = |i: usize| from.get(i).and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
+    let to = spec.get("to").and_then(Value::as_array).filter(|t| t.len() == 4 && spec.get("w").is_none());
+    let name = spec.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| format!("Chart {id}"));
+    let frame = format!(
+        "<{xdr}graphicFrame macro=\"\"><{xdr}nvGraphicFramePr><{xdr}cNvPr id=\"{id}\" name=\"{}\"/><{xdr}cNvGraphicFramePr/></{xdr}nvGraphicFramePr><{xdr}xfrm><{a}off x=\"0\" y=\"0\"/><{a}ext cx=\"0\" cy=\"0\"/></{xdr}xfrm>\
+         <{a}graphic><{a}graphicData uri=\"{CHART_NS}\"><c:chart xmlns:c=\"{CHART_NS}\" xmlns:r=\"{REL_NS}\" r:id=\"{rid}\"/></{a}graphicData></{a}graphic></{xdr}graphicFrame><{xdr}clientData/>",
+        x(&name)
+    );
+    if let Some(to) = to {
+        let t = |i: usize| to[i].as_f64().unwrap_or(0.0).max(0.0) as u64;
+        return format!(
+            "<{xdr}twoCellAnchor><{xdr}from><{xdr}col>{}</{xdr}col><{xdr}colOff>{}</{xdr}colOff><{xdr}row>{}</{xdr}row><{xdr}rowOff>{}</{xdr}rowOff></{xdr}from><{xdr}to><{xdr}col>{}</{xdr}col><{xdr}colOff>{}</{xdr}colOff><{xdr}row>{}</{xdr}row><{xdr}rowOff>{}</{xdr}rowOff></{xdr}to>{frame}</{xdr}twoCellAnchor>",
+            at(1), at(3) * 9525, at(0), at(2) * 9525, t(1), t(3) * 9525, t(0), t(2) * 9525
+        );
+    }
     let w = spec.get("w").and_then(Value::as_f64).unwrap_or(480.0).clamp(60.0, 4000.0) as u64;
     let h = spec.get("h").and_then(Value::as_f64).unwrap_or(288.0).clamp(40.0, 4000.0) as u64;
-    let name = spec.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| format!("Chart {id}"));
     format!(
-        "<{xdr}oneCellAnchor><{xdr}from><{xdr}col>{}</{xdr}col><{xdr}colOff>{}</{xdr}colOff><{xdr}row>{}</{xdr}row><{xdr}rowOff>{}</{xdr}rowOff></{xdr}from><{xdr}ext cx=\"{}\" cy=\"{}\"/>\
-         <{xdr}graphicFrame macro=\"\"><{xdr}nvGraphicFramePr><{xdr}cNvPr id=\"{id}\" name=\"{}\"/><{xdr}cNvGraphicFramePr/></{xdr}nvGraphicFramePr><{xdr}xfrm><{a}off x=\"0\" y=\"0\"/><{a}ext cx=\"0\" cy=\"0\"/></{xdr}xfrm>\
-         <{a}graphic><{a}graphicData uri=\"{CHART_NS}\"><c:chart xmlns:c=\"{CHART_NS}\" xmlns:r=\"{REL_NS}\" r:id=\"{rid}\"/></{a}graphicData></{a}graphic></{xdr}graphicFrame><{xdr}clientData/></{xdr}oneCellAnchor>",
+        "<{xdr}oneCellAnchor><{xdr}from><{xdr}col>{}</{xdr}col><{xdr}colOff>{}</{xdr}colOff><{xdr}row>{}</{xdr}row><{xdr}rowOff>{}</{xdr}rowOff></{xdr}from><{xdr}ext cx=\"{}\" cy=\"{}\"/>{frame}</{xdr}oneCellAnchor>",
         at(1),
         at(3) * 9525,
         at(0),
         at(2) * 9525,
         w * 9525,
-        h * 9525,
-        x(&name)
+        h * 9525
     )
+}
+
+/// A drawing without the anchors numbered in `gone` (counting the anchors
+/// of its root in order).
+fn without_anchors(xml: &str, gone: &[usize]) -> Result<String> {
+    let evs = events(xml)?;
+    let Some(root) = evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "wsDr")) else { return Ok(xml.to_string()) };
+    let end = close_of(&evs, root);
+    let mut out = String::with_capacity(xml.len());
+    out.push_str(&xml[..evs[root].end]);
+    let (mut k, mut n, mut last) = (root + 1, 0usize, evs[root].end);
+    while k < end {
+        let (name, open) = match &evs[k].kind {
+            EvKind::Open { name, .. } => (name.clone(), true),
+            EvKind::Empty { name, .. } => (name.clone(), false),
+            _ => {
+                k += 1;
+                continue;
+            }
+        };
+        let e = if open { close_of(&evs, k) } else { k };
+        out.push_str(&xml[last..evs[k].start]);
+        if !(local(name.as_bytes()).ends_with("Anchor") && gone.contains(&n)) {
+            out.push_str(&xml[evs[k].start..evs[e].end]);
+        }
+        if local(name.as_bytes()).ends_with("Anchor") {
+            n += 1;
+        }
+        last = evs[e].end;
+        k = e + 1;
+    }
+    out.push_str(&xml[last..]);
+    Ok(out)
 }
 
 /// Elements of a worksheet that come after `drawing`.
@@ -162,7 +211,7 @@ fn free_rid(rels: Option<&str>, stem: &str) -> String {
 /// Put the editor's charts of the sheets (`(sheet id, sheet part)`) into
 /// the package being written: chart parts, the sheets' drawings, their
 /// relationships and content types.
-pub(crate) fn add_charts(zip: &Archive, changed: &mut BTreeMap<String, String>, book: &Book, parts: &[(String, String)]) -> Result<()> {
+pub(crate) fn add_charts(zip: &Archive, orig: &[u8], changed: &mut BTreeMap<String, String>, book: &Book, parts: &[(String, String)]) -> Result<()> {
     let text = |changed: &BTreeMap<String, String>, n: &str| -> Result<Option<String>> {
         Ok(match changed.get(n) {
             Some(t) => Some(t.clone()),
@@ -170,9 +219,31 @@ pub(crate) fn add_charts(zip: &Archive, changed: &mut BTreeMap<String, String>, 
         })
     };
     let mut types: Vec<(String, &str)> = Vec::new();
+    // The file's charts the editor took over, by sheet.
+    let taken = if book.own_charts { crate::sheetlook::editable_charts(orig) } else { Default::default() };
     for (sid, part) in parts {
         let Some(sheet) = book.sheets.iter().find(|s| &s.id == sid) else { continue };
-        if sheet.charts.is_empty() {
+        let x_of = |spec: &Value| spec.get("x").and_then(Value::as_str).map(str::to_string);
+        let edited = |spec: &Value| spec.get("edited").and_then(Value::as_bool).unwrap_or(false);
+        let kept: Vec<String> = sheet.charts.iter().filter(|c| !edited(&c.spec)).filter_map(|c| x_of(&c.spec)).collect();
+        // Anchors to take out (drawing → anchor numbers): changed or deleted ones.
+        let mut gone: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for c in taken.get(sid).into_iter().flatten() {
+            let Some(xid) = x_of(&c.spec).filter(|x| !kept.contains(x)) else { continue };
+            if let Some((d, n)) = xid.rsplit_once('#')
+                && let Ok(n) = n.parse::<usize>()
+            {
+                gone.entry(d.to_string()).or_default().push(n);
+            }
+        }
+        for (d, ns) in &gone {
+            if let Some(xml) = text(changed, d)? {
+                changed.insert(d.clone(), without_anchors(&xml, ns)?);
+            }
+        }
+        // Charts to write: new ones and edited ones.
+        let charts: Vec<&crate::sheetfile::NewChart> = sheet.charts.iter().filter(|c| x_of(&c.spec).is_none() || edited(&c.spec)).collect();
+        if charts.is_empty() {
             continue;
         }
         let Some(mut sheet_xml) = text(changed, part)? else { continue };
@@ -249,7 +320,7 @@ pub(crate) fn add_charts(zip: &Archive, changed: &mut BTreeMap<String, String>, 
             a = "a:".into();
         }
         let mut anchors = String::new();
-        for ch in &sheet.charts {
+        for ch in charts {
             let cpart = free_name(zip, changed, "xl/charts/chart", "xml");
             changed.insert(cpart.clone(), chart_xml(&ch.spec, book));
             types.push((cpart.clone(), "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"));
@@ -319,10 +390,42 @@ mod tests {
             assert_eq!(ch["from"][1].as_f64(), Some(4.0));
             assert!(read_xlsx(&out).is_ok());
         }
+        // The file's own chart: kept as it is until edited, then written anew; gone when deleted.
+        let taken = crate::sheetlook::editable_charts(CHART_FILE);
+        assert_eq!(taken["1"].len(), 1);
+        assert_eq!(taken["1"][0].spec["x"], "xl/drawings/drawing1.xml#0");
+        let mut book = read_xlsx(CHART_FILE).unwrap();
+        book.sheets[0].charts = taken["1"].clone();
+        book.own_charts = true;
+        let book = Book::parse(&book.to_text());
+        assert!(book.own_charts);
+        // Without the mark (documents from before), the file's charts stay whatever the lines say.
+        let mut old = book.clone();
+        old.own_charts = false;
+        old.sheets[0].charts.clear();
+        let out = crate::xlsxkeep::write_onto(CHART_FILE, &old, &Default::default()).unwrap();
+        assert_eq!(crate::sheetlook::extras(&out).unwrap()["sheets"]["1"]["charts"].as_array().unwrap().len(), 1);
+        let same = crate::xlsxkeep::write_onto(CHART_FILE, &book, &Default::default()).unwrap();
+        let chart_of = |d: &[u8]| Archive::open(d).unwrap().text("xl/charts/chart1.xml").unwrap();
+        assert_eq!(chart_of(&same), chart_of(CHART_FILE));
+        assert_eq!(crate::sheetlook::extras(&same).unwrap()["sheets"]["1"]["charts"].as_array().unwrap().len(), 1);
+        let mut edited = book.clone();
+        let spec = &mut edited.sheets[0].charts[0].spec;
+        spec["kind"] = "line".into();
+        spec["edited"] = true.into();
+        let out = crate::xlsxkeep::write_onto(CHART_FILE, &edited, &Default::default()).unwrap();
+        let charts = crate::sheetlook::extras(&out).unwrap()["sheets"]["1"]["charts"].clone();
+        assert_eq!(charts.as_array().unwrap().len(), 1, "{charts}");
+        assert_eq!(charts[0]["kind"], "line");
+        assert_eq!(charts[0]["from"], crate::sheetlook::extras(CHART_FILE).unwrap()["sheets"]["1"]["charts"][0]["from"]);
+        let mut deleted = book.clone();
+        deleted.sheets[0].charts.clear();
+        let out = crate::xlsxkeep::write_onto(CHART_FILE, &deleted, &Default::default()).unwrap();
+        assert!(crate::sheetlook::extras(&out).unwrap()["sheets"]["1"]["charts"].as_array().is_none_or(Vec::is_empty));
         // A sheet that has a drawing already: the chart joins it.
-        let base = read_xlsx(CHART_FILE).unwrap();
-        let mut book = base.clone();
-        book.sheets[0].charts = book_with_chart("line").sheets[0].charts.clone();
+        let mut book = read_xlsx(CHART_FILE).unwrap();
+        book.sheets[0].charts = taken["1"].clone();
+        book.sheets[0].charts.extend(book_with_chart("line").sheets[0].charts.clone());
         let out = crate::xlsxkeep::write_onto(CHART_FILE, &book, &Default::default()).unwrap();
         let extras = crate::sheetlook::extras(&out).unwrap();
         assert_eq!(extras["sheets"]["1"]["charts"].as_array().unwrap().len(), 2, "{extras}");
