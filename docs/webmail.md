@@ -572,7 +572,10 @@ of the others, with *Answer*, *Answer with video* and *Decline*, and on their
 phones and closed tabs through push notifications; after 45 seconds it stops
 ringing, and a call nobody answered shows as a missed call in the bell. A
 conversation with a call running shows *Join*. In the call people can mute
-themselves, turn the camera on and off, share their screen, shrink the call to
+themselves, turn the camera on and off, share their screen, raise their hand
+(✋ on their picture, a notice for the others), write in a chat beside the
+call (only for those in the call, from when they joined, gone when it ends;
+sent directly between the browsers like the connection messages), shrink the call to
 a small window while they keep working, and leave; it ends when the last one
 leaves. The browsers connect directly to each other (WebRTC, one connection
 between every two people, so up to 8 people); the server only rings and passes
