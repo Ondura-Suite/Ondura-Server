@@ -136,7 +136,7 @@ enabled = true               # real-time collaborative documents (see docs/colla
 [cloud]
 enabled = true               # personal drives + shared libraries (see docs/cloud.md)
 # files_dir = "/var/lib/ondura/cloud"   # defaults to <data_dir>/cloud
-# office_previews = false    # preview pictures of Office files via LibreOffice
+# office_previews = false    # render Office previews with LibreOffice (built-in drawing otherwise)
 ```
 
 Mail, collaboration (`[collab]`) and cloud storage (`[cloud]`) are independent

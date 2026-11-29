@@ -37,6 +37,7 @@ pub mod rooms;
 pub mod model;
 pub mod netlimit;
 pub mod nextcloud;
+pub mod officeprev;
 pub mod setup;
 pub mod signatures;
 pub mod thumbs;
@@ -48,6 +49,7 @@ pub mod transport;
 pub mod tzinfo;
 pub mod usage;
 pub mod webpush;
+pub mod zipread;
 pub mod webmail;
 pub mod xml;
 

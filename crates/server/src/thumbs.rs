@@ -1,11 +1,15 @@
 //! Preview pictures (thumbnails) of PDF and Office files in Files.
 //!
-//! PDFs are rendered with `pdftoppm` (poppler-utils); Office and OpenDocument
-//! files are first turned into a PDF by LibreOffice (`soffice --headless`)
-//! when `[cloud] office_previews` is on. Both tools are optional: without
-//! them files keep their icon. Results are cached under
-//! `<data_dir>/thumbs/<item>-<updated>.png`; a failed attempt leaves a
-//! `.fail` marker so it isn't retried until the file changes.
+//! PDFs are rendered with `pdftoppm` (poppler-utils, optional). Office and
+//! OpenDocument files need nothing outside the server: the picture the file
+//! carries, or a drawing of the first page from its text (`officeprev`).
+//! With `[cloud] office_previews` on and LibreOffice installed, they are
+//! rendered by LibreOffice instead, which looks exactly like the file (and is
+//! the only way for the old binary formats doc, xls and ppt).
+//!
+//! Results are cached under `<data_dir>/thumbs/<item>-<updated>.<png|jpg|svg>`;
+//! a failed attempt leaves a `.fail` marker so it isn't retried until the
+//! file changes.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -54,13 +58,20 @@ fn have_soffice() -> bool {
     *V.get_or_init(|| tool_available("soffice", "--version"))
 }
 
+/// Whether LibreOffice renders Office previews on this server.
+fn use_libreoffice(app: &Shared) -> bool {
+    app.cfg.cloud.office_previews && have_pdftoppm() && have_soffice()
+}
+
 /// Whether this server can make a preview for files of this kind.
-pub fn supported(app: &Shared, s: Source) -> bool {
+pub fn supported(_app: &Shared, s: Source) -> bool {
     match s {
         Source::Pdf => have_pdftoppm(),
-        Source::Office => app.cfg.cloud.office_previews && have_pdftoppm() && have_soffice(),
+        Source::Office => true,
     }
 }
+
+const CACHE_EXT: [(&str, &str); 3] = [("png", "image/png"), ("jpg", "image/jpeg"), ("svg", "image/svg+xml")];
 
 fn limiter() -> &'static Semaphore {
     static S: OnceLock<Semaphore> = OnceLock::new();
@@ -71,40 +82,53 @@ fn cache_dir(app: &Shared) -> PathBuf {
     app.cfg.data_dir.join("thumbs")
 }
 
-/// The cached preview of an item, made now if needed. `None` when the file
-/// has no preview (unsupported type or tool, or rendering failed).
-pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<PathBuf> {
+/// The cached preview of an item (file and content type), made now if
+/// needed. `None` when the file has no preview (unsupported type or tool, or
+/// rendering failed).
+pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(PathBuf, &'static str)> {
     let kind = source(&it.content_type, &it.name)?;
     if it.kind != "file" || !supported(app, kind) {
         return None;
     }
     let dir = cache_dir(app);
-    let png = dir.join(format!("{}-{}.png", it.id, it.updated));
+    let cached = || CACHE_EXT.iter().map(|(ext, ct)| (dir.join(format!("{}-{}.{ext}", it.id, it.updated)), *ct)).find(|(p, _)| p.exists());
     let fail = dir.join(format!("{}-{}.fail", it.id, it.updated));
-    if png.exists() {
-        return Some(png);
+    if let Some(hit) = cached() {
+        return Some(hit);
     }
     if fail.exists() || std::fs::metadata(source_file).map(|m| m.len() > MAX_SOURCE).unwrap_or(true) {
         return None;
     }
     let _permit = limiter().acquire().await.ok()?;
-    if png.exists() {
-        return Some(png);
+    if let Some(hit) = cached() {
+        return Some(hit);
     }
     std::fs::create_dir_all(&dir).ok()?;
-    let ok = render(kind, it, source_file, &png).await;
+    let png = dir.join(format!("{}-{}.png", it.id, it.updated));
+    let mut ok = (kind == Source::Pdf || use_libreoffice(app)) && render(kind, it, source_file, &png).await;
+    if !ok && kind == Source::Office {
+        // Without LibreOffice (or when it failed): the server's own preview.
+        let ext = it.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let data = std::fs::read(source_file).ok()?;
+        let pic = tokio::task::spawn_blocking(move || crate::officeprev::preview(&ext, &data)).await.ok().flatten();
+        if let Some(pic) = pic {
+            let ext = CACHE_EXT.iter().find(|(_, ct)| *ct == pic.content_type).map(|(e, _)| *e).unwrap_or("png");
+            ok = std::fs::write(dir.join(format!("{}-{}.{ext}", it.id, it.updated)), &pic.data).is_ok();
+        }
+    }
+    let made = cached();
     // Earlier versions of this item's preview are no longer needed.
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let prefix = format!("{}-", it.id);
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with(&prefix) && e.path() != png && e.path() != fail {
+            if name.starts_with(&prefix) && made.as_ref().is_none_or(|(p, _)| e.path() != *p) && e.path() != fail {
                 let _ = std::fs::remove_file(e.path());
             }
         }
     }
-    if ok && png.exists() {
-        Some(png)
+    if ok && made.is_some() {
+        made
     } else {
         let _ = std::fs::write(&fail, b"");
         None
@@ -196,11 +220,12 @@ mod tests {
         let src = dir.join("a.pdf");
         std::fs::write(&src, minimal_pdf()).unwrap();
         let it = Item { id: 42, drive_id: 1, parent_id: None, kind: "file".into(), name: "a.pdf".into(), size: 1, content_type: "application/pdf".into(), doc_id: None, updated: 5 };
-        let png = thumbnail(&app, &it, &src).await.expect("preview");
+        let (png, ct) = thumbnail(&app, &it, &src).await.expect("preview");
+        assert_eq!(ct, "image/png");
         assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
         // A changed file gets a new preview; the old one goes.
         let newer = Item { updated: 6, ..it.clone() };
-        let png2 = thumbnail(&app, &newer, &src).await.unwrap();
+        let (png2, _) = thumbnail(&app, &newer, &src).await.unwrap();
         assert!(png2.exists() && !png.exists());
         // Broken files are tried once.
         std::fs::write(&src, b"not a pdf").unwrap();
@@ -210,6 +235,25 @@ mod tests {
         forget(&app, 42);
         assert!(!app.cfg.data_dir.join("thumbs/42-7.fail").exists());
         let _ = user;
+    }
+
+    #[tokio::test]
+    async fn office_preview_without_outside_programs() {
+        let (app, _) = crate::app::App::test();
+        let dir = app.cfg.data_dir.join("office-src");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("a.rtf");
+        std::fs::write(&src, br"{\rtf1\ansi Angebot\par Zeile}").unwrap();
+        let it = Item { id: 43, drive_id: 1, parent_id: None, kind: "file".into(), name: "Angebot.rtf".into(), size: 1, content_type: "application/rtf".into(), doc_id: None, updated: 1 };
+        let (path, ct) = thumbnail(&app, &it, &src).await.expect("preview");
+        assert_eq!(ct, "image/svg+xml");
+        assert!(std::fs::read_to_string(path).unwrap().contains(">Angebot</text>"));
+        // Old binary formats need LibreOffice.
+        std::fs::write(&src, b"\xd0\xcf\x11\xe0 binary").unwrap();
+        let doc = Item { id: 44, name: "alt.doc".into(), ..it };
+        if !use_libreoffice(&app) {
+            assert!(thumbnail(&app, &doc, &src).await.is_none());
+        }
     }
 
     /// A one-page PDF with a line of text.
