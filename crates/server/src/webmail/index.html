@@ -2513,6 +2513,16 @@ async function actRead(id, read) {
   const it = messages.find((x) => x.id === id); if (it) it.flags.read = read;
   renderMsgList(); refreshFolders();
 }
+// Print a part of an editor: its HTML with the app's styles, in a hidden frame.
+function printParts(title, html, extraCss) {
+  const css = [...document.querySelectorAll("style")].map((x) => x.textContent).join("\n");
+  const f = document.createElement("iframe");
+  f.setAttribute("sandbox", "allow-same-origin allow-modals");
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  f.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>${css}\nhtml,body{background:#fff !important;color:#000;height:auto;overflow:visible}body{margin:0}${extraCss || ""}</style>${html}`;
+  f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast(t("print"), true); } setTimeout(() => f.remove(), 60000); };
+  document.body.appendChild(f);
+}
 // Printing happens in a hidden frame that can't run script or load remote
 // content, since the message is someone else's HTML.
 function actPrint(m) {
@@ -7824,7 +7834,7 @@ async function openSheet(it) {
   $("#view").innerHTML = `<div class="editor sheetwrap" id="shEditor">
     <div class="eh"><button class="iconbtn" id="shBack" title="${esc(t(back))}">${icon("folder")}</button><span class="shicon">▦</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="shStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="shPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}${tb("merge", "⊞", "shMerge")}<span class="shsep"></span>
       <select id="shNf" title="${esc(t("shNumberFormat"))}">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}</select>${tb("dec-", ".0←", "shLessDecimals")}${tb("dec+", ".00→", "shMoreDecimals")}<span class="shsep"></span>
@@ -8645,6 +8655,35 @@ async function openSheet(it) {
   const nfs = $("#shNf"); if (nfs) nfs.onchange = () => { styleSel((st) => { if (nfs.value) st.nf = nfs.value; else delete st.nf; }); grid.focus(); };
   $("#shDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
   $("#shHist").onclick = () => openVersions(it);
+  // Printing: the selection when more than one cell is chosen, else everything used on the sheet.
+  $("#shPrint").onclick = () => {
+    const sh = sheet(), n = norm(S.sel);
+    let r1 = 0, c1 = 0, r2 = 0, c2 = 0;
+    if (n.r1 !== n.r2 || n.c1 !== n.c2) ({ r1, c1, r2, c2 } = n);
+    else for (const k of sh.cells.keys()) { const [r, c] = k.split(",").map(Number); r2 = Math.max(r2, r); c2 = Math.max(c2, c); }
+    const covered = new Set(), rows = [];
+    for (let r = r1; r <= r2; r++) {
+      if (!rowH(r)) continue;
+      const tds = [];
+      for (let c = c1; c <= c2; c++) {
+        if (!width(c) || covered.has(r + "," + c)) continue;
+        const m = mergeAt(r, c); let span = "";
+        if (m) { for (let rr = m.r1; rr <= m.r2; rr++) for (let cc = m.c1; cc <= m.c2; cc++) covered.add(rr + "," + cc); span = ` rowspan="${m.r2 - m.r1 + 1}" colspan="${m.c2 - m.c1 + 1}"`; }
+        const cl = cell(r, c), st = shStyle(cl ? cl.style : ""), v = valueAt(sh, r, c), cf = S.extras ? cfLook(r, c, v) : null;
+        const al = st.a || (typeof v === "number" ? "r" : "l");
+        const css = [`text-align:${al === "r" ? "right" : al === "c" ? "center" : "left"}`];
+        if (st.b || (cf && cf.b)) css.push("font-weight:600"); if (st.i) css.push("font-style:italic");
+        if (st.fg || (cf && cf.font)) css.push(`color:${cf && cf.font ? cf.font : "#" + st.fg}`);
+        if (st.bg || (cf && cf.fill)) css.push(`background:${cf && cf.fill ? cf.fill : "#" + st.bg}`);
+        if (st.w) css.push("white-space:pre-wrap");
+        tds.push(`<td${span} style="${css.join(";")}">${esc(display(sh, r, c))}</td>`);
+      }
+      rows.push(`<tr style="height:${rowH(r)}px">${tds.join("")}</tr>`);
+    }
+    const cols = Array.from({ length: c2 - c1 + 1 }, (_, i) => width(c1 + i) ? `<col style="width:${width(c1 + i)}px">` : "").join("");
+    printParts(`${info.name} – ${sh.name}`, `<table class="shprint"><colgroup>${cols}</colgroup>${rows.join("")}</table>`,
+      `.shprint{border-collapse:collapse;table-layout:fixed;font:12px Calibri,Arial,sans-serif}.shprint td{border:1px solid #c9ced6;padding:1px 4px;overflow:hidden;white-space:nowrap}@page{margin:12mm}`);
+  };
   $("#shReload").onclick = () => { leave(); openSheet(it); };
   const leave = () => {
     if (S.editing) commit();
@@ -8771,7 +8810,7 @@ async function openText(it) {
   $("#view").innerHTML = `<div class="editor txwrap" id="txEditor">
     <div class="eh"><button class="iconbtn" id="txBack" title="${esc(t(back))}">${icon("folder")}</button><span class="txicon">W</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="txStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="txPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
       <select id="txStyle" title="${esc(t("txStyle"))}"></select>
       <select id="txFont" title="${esc(t("txFont"))}"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select>
@@ -9403,6 +9442,11 @@ async function openText(it) {
   }
   $("#txDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
   $("#txHist").onclick = () => openVersions(it);
+  $("#txPrint").onclick = () => {
+    const pg = T.m.page;
+    printParts(info.name, `<div class="txpage" style="width:auto;min-height:0;box-shadow:none;padding:0;font-family:${page.style.fontFamily};font-size:${page.style.fontSize}">${page.innerHTML}</div>`,
+      `@page{size:${(pg.w / 1440).toFixed(2)}in ${((pg.h || 16838) / 1440).toFixed(2)}in;margin:${(72 / 96).toFixed(2)}in ${(pg.r / 1440).toFixed(2)}in ${(96 / 96).toFixed(2)}in ${(pg.l / 1440).toFixed(2)}in}.txpb{break-after:page;border:0;color:transparent}.txmk{display:none}`);
+  };
   const leave = () => {
     if (T.dirty) save(true);
     clearTimeout(T.saveTimer);
@@ -9479,7 +9523,7 @@ async function openSlides(it) {
     <div class="eh"><button class="iconbtn" id="psBack" title="${esc(t(back))}">${icon("folder")}</button><span class="psicon">P</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="psStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
       <button class="btn primary" id="psShow">▶ ${esc(t("psPresent"))}</button>
-      <button class="iconbtn" id="psHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="psDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="psPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="psHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="psDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
       <select id="psNew" title="${esc(t("psNewSlide"))}"></select>${tb("dup", "⧉", "psDuplicate")}${tb("delslide", "✕", "psDeleteSlide")}<span class="shsep"></span>
       ${tb("text", "T", "psTextBox")}<select id="psShape" title="${esc(t("psShape"))}"><option value="">${esc(t("psShape"))}</option>${psGeoms.map((g) => `<option value="${g}">${esc(t("psG_" + g))}</option>`).join("")}<option value="line">${esc(t("psG_line"))}</option></select>
@@ -9981,6 +10025,11 @@ async function openSlides(it) {
   }
   $("#psDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
   $("#psHist").onclick = () => openVersions(it);
+  $("#psPrint").onclick = () => {
+    const sz = size(), s = 96 / 72;
+    printParts(info.name, slides().filter((x) => !x.hide).map((sl) => `<div class="psprint">${slideHtml(sl, s, { ro: true })}</div>`).join(""),
+      `@page{size:${sz.w}pt ${sz.h}pt;margin:0}.psprint{break-after:page;width:${sz.w}pt;height:${sz.h}pt;overflow:hidden}.psprint .psslide{box-shadow:none}`);
+  };
   const leave = () => {
     if (P.editing) endEdit();
     if (P.dirty) save(true);
@@ -10039,7 +10088,7 @@ async function openPdf(it) {
   $("#view").innerHTML = `<div class="editor pdwrap" id="pdEditor">
     <div class="eh"><button class="iconbtn" id="pdBack" title="${esc(t(back))}">${icon("folder")}</button><span class="pdicon">PDF</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="pdStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="pdHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="pdDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="pdPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn" id="pdHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="pdDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     <div class="shtools">${W ? `${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
       ${tool("sel", "↖", "pdSelect")}${tool("highlight", '<span style="background:#ffd400;padding:0 3px">ab</span>', "pdHighlight")}${tool("underline", "<u>ab</u>", "pdUnderline")}${tool("strike", "<s>ab</s>", "pdStrike")}${tool("ink", "✎", "pdPen")}${tool("text", "T", "pdText")}${tool("note", "🗨", "pdNote")}${tool("sign", "✍", "pdSign")}
       <label class="shb shcolor" title="${esc(t("pdColor"))}"><span id="pdSwatch" class="pdswatch"></span><input type="color" id="pdColor"></label>
@@ -10480,6 +10529,8 @@ async function openPdf(it) {
   }
   $("#pdDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
   $("#pdHist").onclick = () => openVersions(it);
+  // The file as saved opens in the browser's own PDF viewer, which prints it.
+  $("#pdPrint").onclick = async () => { if (P.dirty) await save(); window.open(`/mail/api/cloud/download/${info.item}`, "_blank", "noopener"); };
   const leave = () => {
     if (P.dirty) save(true);
     clearTimeout(P.saveTimer);
