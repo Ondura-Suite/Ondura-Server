@@ -17,6 +17,7 @@ pub mod config;
 pub mod contacts;
 pub mod db;
 pub mod directory;
+pub mod dlp;
 pub mod dns;
 pub mod eas;
 pub mod fetch;

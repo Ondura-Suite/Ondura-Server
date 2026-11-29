@@ -38,6 +38,16 @@ pub struct Conditions {
     pub has_attachment: bool,
     /// Size over this many kilobytes (0 = no condition).
     pub larger_than_kb: u64,
+    /// A header that must be present; with `header_contains`, its value must
+    /// contain that text (case-insensitive).
+    pub header_name: String,
+    pub header_contains: String,
+    /// Words of which any must appear in the subject or body text.
+    pub body_words: Vec<String>,
+    /// Sensitive data the subject or body must hold: `iban`, `card`.
+    pub sensitive: Vec<String>,
+    /// How many such items it takes (0 counts as 1).
+    pub sensitive_min: u32,
     /// Exceptions: the rule doesn't apply when the sender, a recipient or
     /// the subject matches one of these.
     pub except_senders: Vec<String>,
@@ -111,6 +121,18 @@ impl Rule {
         c.except_senders = clean_list(&c.except_senders);
         c.except_recipients = clean_list(&c.except_recipients);
         c.except_subject_words = c.except_subject_words.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).take(50).collect();
+        c.header_name = c.header_name.trim().to_string();
+        if !c.header_name.is_empty() && (c.header_name.len() > 60 || !c.header_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
+            bail!("That is not a header name.");
+        }
+        c.header_contains = mime::strip_crlf(c.header_contains.trim()).to_lowercase().chars().take(200).collect();
+        if c.header_name.is_empty() {
+            c.header_contains.clear();
+        }
+        c.body_words = c.body_words.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).take(50).collect();
+        c.sensitive.retain(|k| k == "iban" || k == "card");
+        c.sensitive.dedup();
+        c.sensitive_min = c.sensitive_min.min(1000);
         a.disclaimer = a.disclaimer.trim().chars().take(4000).collect();
         a.redirect_to = clean_list(&a.redirect_to);
         a.bcc = clean_list(&a.bcc);
@@ -223,6 +245,33 @@ pub fn add_disclaimer(raw: &[u8], text: &str) -> Vec<u8> {
 }
 
 /// Whether the message has a non-inline attachment.
+/// The values of a header (unfolded), as written.
+fn header_values(raw: &[u8], name: &str) -> Vec<String> {
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(raw.len());
+    let head = String::from_utf8_lossy(&raw[..end]);
+    let mut out: Vec<String> = Vec::new();
+    let mut current: Option<String> = None;
+    for line in head.split("\r\n") {
+        if line.starts_with([' ', '\t']) {
+            if let Some(c) = current.as_mut() {
+                c.push(' ');
+                c.push_str(line.trim());
+            }
+            continue;
+        }
+        if let Some(c) = current.take() {
+            out.push(c);
+        }
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case(name)
+        {
+            current = Some(v.trim().to_string());
+        }
+    }
+    out.extend(current);
+    out
+}
+
 fn has_attachment(raw: &[u8]) -> bool {
     mime::attachments(raw).iter().any(|a| !a.inline)
 }
@@ -308,6 +357,16 @@ impl Store {
         let subject_lc = meta.subject.to_lowercase();
         let outside = |a: &str| !self.is_local_domain(a.rsplit_once('@').map(|(_, d)| d).unwrap_or_default());
         let mut attachment: Option<bool> = None;
+        // Subject and body text, made once when a rule needs it.
+        let mut text: Option<String> = None;
+        let mut body_text = || -> String {
+            text.get_or_insert_with(|| {
+                let (plain, html) = mime::bodies(raw);
+                let body = plain.or_else(|| html.map(|h| mime::html_to_text(&h))).unwrap_or_default();
+                format!("{}\n{}", meta.subject, body)
+            })
+            .clone()
+        };
         let mut subject = meta.subject.clone();
         for rule in rules.iter().filter(|r| r.enabled) {
             let c = &rule.conditions;
@@ -330,6 +389,18 @@ impl Store {
                 continue;
             }
             if c.has_attachment && !*attachment.get_or_insert_with(|| has_attachment(raw)) {
+                continue;
+            }
+            if !c.header_name.is_empty() && !header_values(raw, &c.header_name).iter().any(|v| v.to_lowercase().contains(c.header_contains.as_str())) {
+                continue;
+            }
+            if !c.body_words.is_empty() {
+                let t = body_text().to_lowercase();
+                if !c.body_words.iter().any(|w| t.contains(w.as_str())) {
+                    continue;
+                }
+            }
+            if !c.sensitive.is_empty() && crate::dlp::count(&body_text(), &c.sensitive) < c.sensitive_min.max(1) as usize {
                 continue;
             }
             if (!c.except_senders.is_empty() && matches_entry(sender, &c.except_senders))
@@ -459,5 +530,64 @@ mod tests {
         s.set_transport_rule_enabled(tag.id, false).unwrap();
         let o = s.apply_transport_rules(Direction::Incoming, "a@shop.de", std::slice::from_ref(&me), raw).unwrap();
         assert_eq!(o.matched, vec!["Shop to junk"]);
+    }
+}
+
+#[cfg(test)]
+mod content_tests {
+    use super::*;
+    use crate::app::App;
+
+    #[test]
+    fn rules_look_at_headers_body_and_sensitive_data() {
+        let (app, _) = App::test();
+        let s = &app.store;
+        let local = s.domains().unwrap()[0].clone();
+        assert!(s.save_transport_rule(None, "x", true, false, &Conditions { header_name: "X Bad".into(), ..Default::default() }, &Actions { junk: true, ..Default::default() }).is_err());
+        s.save_transport_rule(
+            None,
+            "Keine Kartendaten",
+            true,
+            false,
+            &Conditions { direction: Direction::Outgoing, sensitive: vec!["card".into(), "nonsense".into()], ..Default::default() },
+            &Actions { reject: "Kartennummern dürfen nicht per Mail raus.".into(), ..Default::default() },
+        )
+        .unwrap();
+        s.save_transport_rule(
+            None,
+            "Viele IBANs",
+            true,
+            false,
+            &Conditions { direction: Direction::Outgoing, sensitive: vec!["iban".into()], sensitive_min: 2, ..Default::default() },
+            &Actions { subject_prefix: "[IBAN]".into(), ..Default::default() },
+        )
+        .unwrap();
+        s.save_transport_rule(
+            None,
+            "Newsletter",
+            true,
+            false,
+            &Conditions { direction: Direction::Incoming, header_name: "List-Id".into(), header_contains: "News.Example".into(), body_words: vec!["abmelden".into()], ..Default::default() },
+            &Actions { junk: true, ..Default::default() },
+        )
+        .unwrap();
+        let send = |subject: &str, body: &str| {
+            let raw = format!("From: a@{local}\r\nTo: x@partner.org\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n");
+            s.apply_transport_rules(Direction::Outgoing, &format!("a@{local}"), &["x@partner.org".into()], raw.as_bytes()).unwrap()
+        };
+        assert_eq!(send("Bestellung", "Karte: 4111 1111 1111 1111").reject.as_deref(), Some("Kartennummern dürfen nicht per Mail raus."));
+        assert!(send("Bestellung", "Nummer 4111 1111 1111 1112").reject.is_none());
+        let one = send("Konto", "DE89 3704 0044 0532 0130 00");
+        assert!(one.matched.is_empty());
+        let two = send("Konten", "DE89 3704 0044 0532 0130 00 und GB82 WEST 1234 5698 7654 32");
+        assert_eq!(mime::parse_meta(&two.raw).subject, "[IBAN] Konten");
+        // Header plus body words.
+        let incoming = |list: &str, body: &str| {
+            let raw = format!("From: n@news.example\r\nTo: chef@{local}\r\nList-Id: <weekly.{list}>\r\nSubject: Neu\r\n\r\n{body}\r\n");
+            s.apply_transport_rules(Direction::Incoming, "n@news.example", &[format!("chef@{local}")], raw.as_bytes()).unwrap().junk
+        };
+        assert!(incoming("news.example", "Hier abmelden"));
+        assert!(!incoming("other.org", "Hier abmelden"));
+        assert!(!incoming("news.example", "Nur Text"));
     }
 }
