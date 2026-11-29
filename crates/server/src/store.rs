@@ -562,6 +562,32 @@ CREATE TABLE IF NOT EXISTS site_events (
     updated_by TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS site_events_range ON site_events(site_id, start_at);
+CREATE TABLE IF NOT EXISTS smime_keys (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    cert TEXT NOT NULL,
+    chain TEXT NOT NULL DEFAULT '',
+    key TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    issuer TEXT NOT NULL DEFAULT '',
+    not_after INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS smime_keys_user ON smime_keys(user_id);
+CREATE TABLE IF NOT EXISTS smime_known (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    cert TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    issuer TEXT NOT NULL DEFAULT '',
+    not_after INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    seen INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS smime_known_user ON smime_known(user_id, email);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -738,6 +764,11 @@ pub struct UserSettings {
     pub undo_send: u32,
     /// Leave the signature out of replies and forwards.
     pub signature_new_only: bool,
+    /// S/MIME: sign new messages by default.
+    pub smime_sign: bool,
+    /// S/MIME: encrypt new messages by default (when every recipient can
+    /// get encrypted mail).
+    pub smime_encrypt: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -2720,6 +2751,15 @@ fn postgres_backend_smoke() {
     assert_eq!(s.list_item(it).unwrap().unwrap().comments, 1);
     assert_eq!(s.item_comment_owner(c).unwrap(), Some((it, u.id)));
     s.delete_item_comment(c).unwrap();
+    let smdir = std::env::temp_dir().join(format!("ondura-pg-smime-{}", uuid::Uuid::new_v4().simple()));
+    let ident = crate::smime::Identity { cert: crate::smime::Cert::parse(&crate::smime::testdata::cert_der()).unwrap(), chain: vec![], key_der: crate::smime::testdata::key_der() };
+    let smid = s.add_smime_identity(&smdir, u.id, &ident).unwrap();
+    assert_eq!(s.smime_certs_own(u.id).unwrap()[0].id, smid);
+    assert_eq!(s.smime_identities(&smdir, u.id).unwrap()[0].key_der, crate::smime::testdata::key_der());
+    s.remember_smime_cert(u.id, &crate::smime::Cert::parse(&crate::smime::testdata::cert2_der()).unwrap()).unwrap();
+    assert!(s.smime_recipient_cert(u.id, "anna@example.com").unwrap().is_some());
+    s.delete_smime_identity(u.id, smid).unwrap();
+    let _ = std::fs::remove_dir_all(&smdir);
     let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new() };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);

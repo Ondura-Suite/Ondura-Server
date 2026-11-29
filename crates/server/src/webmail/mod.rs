@@ -27,6 +27,7 @@ pub(crate) mod mail_api;
 mod pim_api;
 mod plan_api;
 mod site_api;
+mod smime_api;
 mod settings_api;
 #[cfg(test)]
 mod tests;
@@ -61,7 +62,7 @@ pub(crate) fn parse<T: for<'de> Deserialize<'de>>(body: &Bytes) -> Result<T, (St
 
 /// Attachment download, shared with the client API.
 pub(crate) fn attachment(app: &Shared, user: &User, id: &str, idx: &str) -> Response {
-    security_headers(mail_api::attachment(app, user, id, idx))
+    security_headers(mail_api::attachment(app, user, id, idx, true))
 }
 
 pub(crate) fn json_response(r: ApiResult) -> Response {
@@ -188,17 +189,25 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     // Working in a shared mailbox (or another person's mailbox with full
     // access): mail calls name it in a header and then run as that mailbox.
-    let user = match delegated_mailbox(&app, &user, headers, query, &method, api) {
-        Ok(Some(owner)) => owner,
-        Ok(None) => user,
+    let (user, delegated) = match delegated_mailbox(&app, &user, headers, query, &method, api) {
+        Ok(Some(owner)) => (owner, true),
+        Ok(None) => (user, false),
         Err(e) => return security_headers(json_response(Err(e))),
     };
     // Attachment downloads return binary, handled before the JSON router.
+    // S/MIME keys are only used in one's own mailbox, never by delegates.
     if method == Method::GET
         && let Some(rest) = api.strip_prefix("/message/")
-        && let Some((id, idx)) = rest.split_once("/attachment/")
     {
-        return security_headers(mail_api::attachment(&app, &user, id, idx));
+        if let Some((id, idx)) = rest.split_once("/attachment/") {
+            return security_headers(mail_api::attachment(&app, &user, id, idx, !delegated));
+        }
+        return security_headers(json_response(mail_api::message(&app, &user, rest, !delegated)));
+    }
+    if method == Method::GET
+        && let Some(id) = api.strip_prefix("/smime/cert/")
+    {
+        return security_headers(smime_api::download(&app, &user, id));
     }
     // Pictures in notes and documents (binary upload / download).
     if method == Method::POST && api == "/image" {
@@ -501,7 +510,13 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/folder/delete") => pim_api::delete_folder(app, user, body),
         (&Method::POST, "/folder/read") => pim_api::mark_folder_read(app, user, body),
         (&Method::POST, "/bulk") => pim_api::bulk(app, user, body),
-        (&Method::GET, _) if api.starts_with("/message/") => mail_api::message(app, user, api.trim_start_matches("/message/")),
+        (&Method::GET, _) if api.starts_with("/message/") => mail_api::message(app, user, api.trim_start_matches("/message/"), true),
+        (&Method::GET, "/smime") => smime_api::get(app, user),
+        (&Method::POST, "/smime/import") => smime_api::import(app, user, body),
+        (&Method::POST, "/smime/delete") => smime_api::delete(app, user, body),
+        (&Method::POST, "/smime/forget") => smime_api::forget(app, user, body),
+        (&Method::POST, "/smime/settings") => smime_api::settings(app, user, body),
+        (&Method::POST, "/smime/check") => smime_api::check(app, user, body),
         _ => Err(not_found()),
     }
 }
@@ -658,6 +673,12 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "focusedInbox": settings.focused_inbox,
         "undoSend": settings.undo_send,
         "signatureNewOnly": settings.signature_new_only,
+        // S/MIME addresses with a usable certificate, and the defaults.
+        "smime": {
+            "addresses": app.store.smime_certs_own(user.id).unwrap_or_default().iter().filter(|c| c.not_after > crate::store::now()).flat_map(|c| c.email.split(',').map(str::to_string).collect::<Vec<_>>()).collect::<Vec<_>>(),
+            "sign": settings.smime_sign,
+            "encrypt": settings.smime_encrypt,
+        },
         "signatures": app.store.signatures(user.id).unwrap_or_default(),
         "addresses": addresses,
         "collab": app.collab_enabled(),

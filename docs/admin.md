@@ -29,6 +29,7 @@ Contents:
 - A host name for the server, e.g. `mail.example.com`, with A/AAAA records pointing to it and **reverse DNS (PTR)** of the server's addresses set to the same name. Many receiving servers reject mail from addresses without matching reverse DNS; most hosting providers let you set it in their console.
 - Outgoing connections on port 25. Some providers block it for new accounts until you ask; without it, set a relay (see [Mail flow](#mail-flow)).
 - Outgoing HTTPS (port 443) to the browsers' push services (e.g. `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`) if people turn on push notifications. The server's VAPID key is created on first use in `<data_dir>/vapid.key`; keep it with the backups, since a new key invalidates every browser's subscription.
+- Back up `<data_dir>/smime.key` too: it seals the S/MIME private keys people imported, and without it those keys (and the mail encrypted for them) can't be opened on this server any more.
 - Free ports **25** (SMTP), **465** and **587** (submission), **443** (HTTPS) and **80** (redirect, certificate renewal). Stop other mail servers first, e.g. `systemctl disable --now postfix` or `exim4`.
 
 ## Installation

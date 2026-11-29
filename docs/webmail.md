@@ -131,6 +131,49 @@ appears; **Undo** turns it back into an open draft. The hold is a scheduled
 message (`POST /mail/api/send` with `"hold": <seconds>`, at most 30), so a
 server restart during the hold still sends it.
 
+**S/MIME** — Settings → *S/MIME* imports your certificate with its private
+key, as a PKCS#12 file (`.p12`/`.pfx`, protected with AES/PBKDF2 or the older
+3DES scheme; the RC2 scheme of old exports is refused with a hint) or as PEM
+with an unencrypted key. Only RSA keys are supported, the certificate must be
+for one of your addresses and not expired, and up to 10 can be kept (renewals
+included); each can be downloaded as a `.cer` file to hand to others.
+
+- **Sending:** the composer shows **Sign** and **Encrypt** when the From address
+  has a certificate; *Sign new messages* and *Encrypt new messages* in Settings
+  turn them on by default. Signing creates a `multipart/signed` message with a
+  detached SHA-256 signature, the certificate and the sender's capabilities.
+  Encryption uses AES-256-CBC for every recipient and the sender (so Sent Items
+  stays readable). A recipient on this server uses the certificate they
+  imported; for others the newest valid certificate seen in a correctly signed
+  message from them is used. If a recipient has none, the composer asks whether
+  to send unencrypted.
+- **Reading:** signed and encrypted messages (multipart/signed, opaque signed
+  and enveloped data with AES or 3DES) are opened when shown, with a line above
+  the message: *Encrypted*, *Signed by …* (green), with a doubt such as a
+  certificate for another address or one that wasn't valid when signing
+  (amber), or *Signature not valid* (red). Clicking it shows signer, issuer,
+  validity, signing time and fingerprint. The certificate chain is not checked
+  against root certificates: a valid signature proves the message is unchanged
+  and was made with that certificate, not who owns it. Certificates from valid
+  signatures whose address matches the sender are remembered per account
+  (*Certificates of others* in Settings, where they can be removed).
+- **Keys** are stored sealed with the server key `<data_dir>/smime.key`
+  (AES-256-GCM, bound to the account). Keys are only used in your own mailbox:
+  people with full access to it see encrypted messages as closed.
+- Mail apps (Outlook, Thunderbird, phones) do S/MIME themselves; the server
+  keeps their messages unchanged.
+- Not supported yet: elliptic-curve keys for encryption, AES-GCM
+  (`AuthEnvelopedData`) messages, and certificates of shared mailboxes.
+
+Endpoints: `GET /mail/api/smime`, `POST /mail/api/smime/import` (`{ "data":
+<base64 of the file>, "password" }`), `POST /mail/api/smime/delete`, `POST
+/mail/api/smime/forget` (`{ "email", "fingerprint" }`), `POST
+/mail/api/smime/settings` (`{ "signDefault"?, "encryptDefault"? }`), `POST
+/mail/api/smime/check` (`{ "addresses": [...] }` → `missing`), `GET
+/mail/api/smime/cert/<id>` (PEM); `/send` takes `"sign"` and `"encrypt"`, and
+`GET /mail/api/message/<id>` returns `smime` (`encrypted`, `signed`, `valid`,
+`signer`, `problem`).
+
 **Signatures** — Settings has a formatted signature editor (bold, italic,
 underline, colour, links, pictures). Each sending address can have its own
 signature; for a shared mailbox's address without one of your own, the

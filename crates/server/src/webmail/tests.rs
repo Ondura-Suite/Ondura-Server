@@ -29,7 +29,7 @@ fn draft_keeps_rich_text_html() {
         "to": "a@example.com", "subject": "Rich", "text": "Hello bold world", "html": "<p>Hello <b>bold</b> world</p>"
     }))).unwrap();
     let id = saved["id"].as_i64().unwrap();
-    let full = mail_api::message(&app, &user, &id.to_string()).unwrap();
+    let full = mail_api::message(&app, &user, &id.to_string(), true).unwrap();
     assert!(full["html"].as_str().unwrap().contains("<b>bold</b>"));
     assert!(full["text"].as_str().unwrap().contains("bold"));
 }
@@ -43,7 +43,7 @@ fn draft_keeps_bcc() {
         "to": "a@example.com", "bcc": "secret@example.com", "subject": "Hidden", "text": "hi"
     }))).unwrap();
     let id = saved["id"].as_i64().unwrap();
-    let full = mail_api::message(&app, &user, &id.to_string()).unwrap();
+    let full = mail_api::message(&app, &user, &id.to_string(), true).unwrap();
     let bcc = full["bcc"].as_array().unwrap();
     assert_eq!(bcc.len(), 1);
     assert_eq!(bcc[0]["email"], "secret@example.com");
@@ -60,16 +60,16 @@ fn categories_assign_rename_and_delete() {
     assert!(cat["id"].as_i64().unwrap() > 0);
     // Assign it to the message.
     mail_api::categorize(&app, &user, &body(serde_json::json!({ "id": id, "categories": ["Work"] }))).unwrap();
-    let full = mail_api::message(&app, &user, &id.to_string()).unwrap();
+    let full = mail_api::message(&app, &user, &id.to_string(), true).unwrap();
     assert_eq!(full["categories"].as_array().unwrap(), &vec![serde_json::json!("Work")]);
     // Rename the category — the item's chip name must follow.
     let cid = cat["id"].as_i64().unwrap();
     mail_api::save_category(&app, &user, &body(serde_json::json!({ "id": cid, "name": "Office", "color": "blue" }))).unwrap();
-    let full = mail_api::message(&app, &user, &id.to_string()).unwrap();
+    let full = mail_api::message(&app, &user, &id.to_string(), true).unwrap();
     assert_eq!(full["categories"].as_array().unwrap(), &vec![serde_json::json!("Office")]);
     // Delete the category — it is stripped from the item.
     mail_api::delete_category(&app, &user, &body(serde_json::json!({ "id": cid }))).unwrap();
-    let full = mail_api::message(&app, &user, &id.to_string()).unwrap();
+    let full = mail_api::message(&app, &user, &id.to_string(), true).unwrap();
     assert!(full["categories"].as_array().unwrap().is_empty());
     assert!(mail_api::categories(&app, &user).unwrap()["categories"].as_array().unwrap().is_empty());
 }
@@ -88,7 +88,7 @@ fn draft_then_list_and_read() {
     assert_eq!(msgs.len(), 1);
     assert_eq!(msgs[0]["subject"], "Hello");
 
-    let full = mail_api::message(&app, &user, &id.to_string()).unwrap();
+    let full = mail_api::message(&app, &user, &id.to_string(), true).unwrap();
     assert_eq!(full["subject"], "Hello");
     assert!(full["text"].as_str().unwrap().contains("Draft body"));
     assert!(full["flags"]["draft"].as_bool().unwrap());
@@ -100,7 +100,7 @@ fn flag_read_and_flagged() {
     let saved = mail_api::draft(&app, &user, &body(serde_json::json!({ "subject": "x", "text": "y" }))).unwrap();
     let id = saved["id"].as_i64().unwrap();
     mail_api::flag(&app, &user, &body(serde_json::json!({ "id": id, "flagged": true }))).unwrap();
-    let full = mail_api::message(&app, &user, &id.to_string()).unwrap();
+    let full = mail_api::message(&app, &user, &id.to_string(), true).unwrap();
     assert!(full["flags"]["flagged"].as_bool().unwrap());
 }
 
@@ -108,7 +108,7 @@ fn flag_read_and_flagged() {
 fn foreign_item_is_not_found() {
     let (app, user) = App::test();
     // A high id that does not belong to the user must 404, not leak.
-    let err = mail_api::message(&app, &user, "999999").unwrap_err();
+    let err = mail_api::message(&app, &user, "999999", true).unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
 
@@ -1489,4 +1489,49 @@ fn sites_with_libraries_and_lists() {
     sa::delete(&app, &owner, &body(serde_json::json!({ "id": site }))).unwrap();
     assert!(app.store.site_list(list).unwrap().is_none());
     assert_eq!(app.store.role_in_drive(bob.id, lib).unwrap(), Some(crate::cloud::Role::Editor));
+}
+
+#[tokio::test]
+async fn smime_sign_encrypt_and_read() {
+    use super::smime_api as sm;
+    use base64::Engine;
+    let dir = std::env::temp_dir().join(format!("ondura-smime-{}", uuid::Uuid::new_v4().simple()));
+    let (app, user) = crate::app::App::test_in(dir.clone());
+    let anna = app.store.create_user("anna@example.com", "Anna Becker", "pw", "user").unwrap();
+    let b64 = |d: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(d);
+    // Wrong password, wrong owner, then the right file.
+    assert!(sm::import(&app, &user, &body(serde_json::json!({ "data": b64(crate::smime::testdata::p12_aes()), "password": "x" }))).is_err());
+    let pem_anna = format!(
+        "{}-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        crate::smime::cert::to_pem(&crate::smime::testdata::cert2_der()),
+        b64(crate::smime::testdata::key2_der())
+    );
+    assert!(sm::import(&app, &user, &body(serde_json::json!({ "data": b64(pem_anna.clone().into_bytes()) }))).is_err());
+    let r = sm::import(&app, &user, &body(serde_json::json!({ "data": b64(crate::smime::testdata::p12_legacy()), "password": "geheim" }))).unwrap();
+    assert_eq!(r["certs"][0]["email"], "niklas@example.com");
+    sm::import(&app, &anna, &body(serde_json::json!({ "data": b64(pem_anna.into_bytes()) }))).unwrap();
+    // Encrypting needs a certificate for every recipient.
+    let c = sm::check(&app, &user, &body(serde_json::json!({ "addresses": ["anna@example.com", "max@other.org"] }))).unwrap();
+    assert_eq!(c["missing"], serde_json::json!(["max@other.org"]));
+    assert!(mail_api::send(&app, &user, &body(serde_json::json!({ "to": "max@other.org", "subject": "x", "text": "y", "encrypt": true }))).await.is_err());
+    mail_api::send(&app, &user, &body(serde_json::json!({ "to": "Anna <anna@example.com>", "subject": "Vertraulich", "text": "Das Angebot liegt bei 42.000 €.", "sign": true, "encrypt": true })))
+        .await
+        .unwrap();
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    let item = &app.store.items(inbox.id, 0, 1).unwrap()[0];
+    let stored = app.store.mime(item.id).unwrap().unwrap();
+    assert!(crate::smime::is_encrypted(&stored) && !String::from_utf8_lossy(&stored).contains("Angebot"));
+    let m = mail_api::message(&app, &anna, &item.id.to_string(), true).unwrap();
+    assert_eq!((m["smime"]["encrypted"].as_bool(), m["smime"]["signed"].as_bool(), m["smime"]["valid"].as_bool()), (Some(true), Some(true), Some(true)));
+    assert!(m["text"].as_str().unwrap().contains("42.000"));
+    assert_eq!(m["smime"]["signer"]["matchesFrom"], true);
+    // Anna now knows Niklas' certificate; the sender reads his own copy.
+    assert_eq!(app.store.smime_known(anna.id).unwrap()[0].email, "niklas@example.com");
+    let sent = app.store.folder_by_role(user.id, "sentitems").unwrap().unwrap();
+    let copy = &app.store.items(sent.id, 0, 1).unwrap()[0];
+    assert!(mail_api::message(&app, &user, &copy.id.to_string(), true).unwrap()["text"].as_str().unwrap().contains("42.000"));
+    // Without keys (a delegate) the message stays closed.
+    let closed = mail_api::message(&app, &anna, &item.id.to_string(), false).unwrap();
+    assert!(closed["smime"]["problem"].as_str().unwrap().contains("Settings"));
+    let _ = std::fs::remove_dir_all(dir);
 }

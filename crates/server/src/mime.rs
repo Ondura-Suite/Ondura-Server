@@ -102,7 +102,11 @@ pub fn parse_meta(raw: &[u8]) -> MailMeta {
         None => "IPM.Note".into(),
     };
     let preview = preview_of(&msg);
-    let has_attachments = msg.attachments().any(|a| !a.is_content_type("text", "calendar") && !is_inline_image(a));
+    // S/MIME signatures and encrypted bodies aren't attachments to the reader.
+    let smime = |a: &mail_parser::MessagePart| {
+        ["pkcs7-signature", "x-pkcs7-signature", "pkcs7-mime", "x-pkcs7-mime"].iter().any(|t| a.is_content_type("application", t))
+    };
+    let has_attachments = msg.attachments().any(|a| !a.is_content_type("text", "calendar") && !is_inline_image(a) && !smime(a));
     MailMeta {
         subject: msg.subject().unwrap_or_default().trim().to_string(),
         from: persons(msg.from()).into_iter().next(),
