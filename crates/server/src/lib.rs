@@ -40,6 +40,7 @@ pub mod nextcloud;
 pub mod officeprev;
 pub mod setup;
 pub mod signatures;
+pub mod sites;
 pub mod thumbs;
 pub mod smtp;
 pub mod store;

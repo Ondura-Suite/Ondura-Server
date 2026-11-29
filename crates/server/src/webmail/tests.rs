@@ -1411,3 +1411,43 @@ async fn mail_merge_personalises_each_message() {
     let s = mail_api::scheduled(&app, &user).unwrap();
     assert!(s["items"][0]["subject"].as_str().unwrap().starts_with("[Test] "));
 }
+
+#[test]
+fn sites_with_libraries_and_lists() {
+    use super::site_api as sa;
+    let (app, owner) = App::test();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let eve = app.store.create_user("eve@example.com", "Eve", "pw", "user").unwrap();
+    let site = sa::save(&app, &owner, &body(serde_json::json!({ "name": "Marketing", "description": "Kampagnen & Messen" }))).unwrap()["id"].as_i64().unwrap();
+    sa::set_member(&app, &owner, &body(serde_json::json!({ "site": site, "email": "bob@example.com", "role": "editor" }))).unwrap();
+    sa::set_member(&app, &owner, &body(serde_json::json!({ "site": site, "email": "eve@example.com", "role": "viewer" }))).unwrap();
+    assert!(sa::set_member(&app, &bob, &body(serde_json::json!({ "site": site, "email": "eve@example.com", "role": "owner" }))).is_err());
+    // A new library in the site is open to its members.
+    let lib = sa::add_library(&app, &owner, &body(serde_json::json!({ "site": site, "name": "Kampagnen" }))).unwrap()["drive"].as_i64().unwrap();
+    assert_eq!(app.store.role_in_drive(bob.id, lib).unwrap(), Some(crate::cloud::Role::Editor));
+    let g = sa::get(&app, &eve, &format!("id={site}")).unwrap();
+    assert_eq!((g["libraries"][0]["name"].as_str(), g["role"].as_str()), (Some("Kampagnen"), Some("viewer")));
+    assert_eq!(sa::list(&app, &bob).unwrap()["sites"][0]["name"], "Marketing");
+    // A list: owners define it, editors fill it, viewers read.
+    let cols = serde_json::json!([{ "name": "Status", "kind": "choice", "choices": ["Geplant", "Läuft"] }, { "name": "Budget", "kind": "number" }]);
+    let list = sa::save_list(&app, &owner, &body(serde_json::json!({ "site": site, "name": "Kampagnen 2027", "columns": cols }))).unwrap()["id"].as_i64().unwrap();
+    assert!(sa::save_list(&app, &bob, &body(serde_json::json!({ "site": site, "name": "X" }))).is_err());
+    let item = sa::save_item(&app, &bob, &body(serde_json::json!({ "list": list, "title": "Frühjahr", "values": { "c1": "Geplant", "c2": "12000" } }))).unwrap()["id"].as_i64().unwrap();
+    assert!(sa::save_item(&app, &eve, &body(serde_json::json!({ "list": list, "title": "Nope" }))).is_err());
+    assert!(sa::save_item(&app, &bob, &body(serde_json::json!({ "list": list, "title": "Bad", "values": { "c1": "Vielleicht" } }))).is_err());
+    let l = sa::get_list(&app, &eve, &format!("id={list}")).unwrap();
+    assert_eq!(l["items"][0]["values"]["c2"], 12000.0);
+    assert_eq!(l["items"][0]["createdBy"], "Bob");
+    sa::save_item(&app, &bob, &body(serde_json::json!({ "list": list, "id": item, "title": "Frühjahr", "values": { "c1": "Läuft" } }))).unwrap();
+    let l = sa::get_list(&app, &bob, &format!("id={list}")).unwrap();
+    assert_eq!((l["items"][0]["values"]["c1"].as_str(), l["items"][0]["values"].get("c2")), (Some("Läuft"), None));
+    // Outsiders see nothing.
+    let mallory = app.store.create_user("m@example.com", "M", "pw", "user").unwrap();
+    assert!(sa::get(&app, &mallory, &format!("id={site}")).is_err());
+    assert!(sa::get_list(&app, &mallory, &format!("id={list}")).is_err());
+    assert!(sa::delete_item(&app, &mallory, &body(serde_json::json!({ "id": item }))).is_err());
+    sa::delete_item(&app, &bob, &body(serde_json::json!({ "id": item }))).unwrap();
+    sa::delete(&app, &owner, &body(serde_json::json!({ "id": site }))).unwrap();
+    assert!(app.store.site_list(list).unwrap().is_none());
+    assert_eq!(app.store.role_in_drive(bob.id, lib).unwrap(), Some(crate::cloud::Role::Editor));
+}

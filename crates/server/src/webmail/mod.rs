@@ -26,6 +26,7 @@ pub(crate) mod drive_api;
 pub(crate) mod mail_api;
 mod pim_api;
 mod plan_api;
+mod site_api;
 mod settings_api;
 #[cfg(test)]
 mod tests;
@@ -324,7 +325,7 @@ pub(crate) async fn dispatch(app: &Shared, user: &User, method: &Method, api: &s
 
 async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &str, body: &Bytes) -> ApiResult {
     // The cloud module can be turned off independently of mail and collab.
-    if (api.starts_with("/cloud") || api.starts_with("/plan")) && !app.cfg.cloud.enabled {
+    if (api.starts_with("/cloud") || api.starts_with("/plan") || api.starts_with("/site")) && !app.cfg.cloud.enabled {
         return Err(not_found());
     }
     match (method, api) {
@@ -372,6 +373,19 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/cloud/views") => drive_api::views(app, user, query),
         (&Method::POST, "/cloud/view") => drive_api::save_view(app, user, body),
         (&Method::POST, "/cloud/view/delete") => drive_api::delete_view(app, user, body),
+        (&Method::GET, "/sites") => site_api::list(app, user),
+        (&Method::GET, "/site") => site_api::get(app, user, query),
+        (&Method::POST, "/site") => site_api::save(app, user, body),
+        (&Method::POST, "/site/delete") => site_api::delete(app, user, body),
+        (&Method::POST, "/site/member") => site_api::set_member(app, user, body),
+        (&Method::POST, "/site/member/delete") => site_api::remove_member(app, user, body),
+        (&Method::POST, "/site/library") => site_api::add_library(app, user, body),
+        (&Method::POST, "/site/library/remove") => site_api::remove_library(app, user, body),
+        (&Method::POST, "/site/list") => site_api::save_list(app, user, body),
+        (&Method::POST, "/site/list/delete") => site_api::delete_list(app, user, body),
+        (&Method::GET, "/site/list") => site_api::get_list(app, user, query),
+        (&Method::POST, "/site/list/item") => site_api::save_item(app, user, body),
+        (&Method::POST, "/site/list/item/delete") => site_api::delete_item(app, user, body),
         (&Method::GET, "/plans") => plan_api::list(app, user),
         (&Method::GET, "/plan") => plan_api::get(app, user, query),
         (&Method::POST, "/plan") => plan_api::create(app, user, body),

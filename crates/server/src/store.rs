@@ -486,6 +486,42 @@ CREATE TABLE IF NOT EXISTS library_views (
     data TEXT NOT NULL,
     created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sites (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    created_by INTEGER NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_members (
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    PRIMARY KEY (site_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS site_drives (
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    drive_id INTEGER NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+    pos INTEGER NOT NULL,
+    PRIMARY KEY (drive_id)
+);
+CREATE TABLE IF NOT EXISTS site_lists (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    columns TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_list_items (
+    id INTEGER PRIMARY KEY,
+    list_id INTEGER NOT NULL REFERENCES site_lists(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    updated_by TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2626,6 +2662,18 @@ fn postgres_backend_smoke() {
     let list = s.library_views(lib, u.id).unwrap();
     assert_eq!(list.iter().filter(|v| v.is_default).map(|v| v.id).collect::<Vec<_>>(), vec![v2]);
     s.delete_library_view(v1).unwrap();
+    let site = s.create_site(u.id, "PG site", "").unwrap();
+    s.add_site_drive(site, lib).unwrap();
+    s.set_site_member(site, u.id, crate::cloud::Role::Owner).unwrap();
+    let list = s.save_site_list(site, None, "L", vec![crate::sites::ListColumn { name: "N".into(), kind: "number".into(), ..Default::default() }]).unwrap();
+    let l = s.site_list(list).unwrap().unwrap();
+    let mut vals = std::collections::BTreeMap::new();
+    vals.insert("c1".to_string(), serde_json::json!(5));
+    let it = s.save_list_item(&l, None, "Eins", vals, "pg").unwrap();
+    assert_eq!(s.list_items(list).unwrap()[0].values["c1"], 5.0);
+    assert_eq!(s.list_item_list(it).unwrap(), Some(list));
+    assert_eq!(s.sites_for(u.id).unwrap().len(), 1);
+    s.delete_site(site).unwrap();
     assert!(s.room_request(ev).unwrap().is_none());
     s.domains().unwrap();
     s.users().unwrap();

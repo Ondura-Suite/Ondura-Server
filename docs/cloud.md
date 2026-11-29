@@ -254,6 +254,36 @@ folder someone was added to opens from **Shared with me** inside its library.
 Opening a document hands over to the
 collaborative editor described in `collab.md`.
 
+**Sites** — a site is a team's home in SharePoint: a name, a description,
+members, several document libraries and lists. Sites are listed at the top of
+the SharePoint side bar; libraries that belong to no site follow. Anyone can
+create a site and becomes its owner.
+
+- **Members** have the same roles as in libraries (owner, editor, viewer). A
+  site's members are kept as members of each of its libraries with the same
+  role, so adding someone to the site opens all of its libraries to them;
+  removing them takes that access away again (library owners stay). A library
+  can still have extra members of its own.
+- **Libraries**: owners create a new library in the site or add a library they
+  own that belongs to no other site. A library opened from a site has a link
+  back to it. Deleting a site removes its lists but keeps its libraries.
+- **Lists** are tables: every item has a title, owners add columns of the
+  types text, long text, number, date, choice (with fixed values), person and
+  yes/no, which can be required. Editors add, change and delete items; viewers
+  read them. The list view sorts by any column, searches all values and shows
+  who changed an item when. At most 30 columns, 5000 items per list and 100
+  lists per site.
+
+Endpoints under `/mail/api`: `GET /sites`, `GET /site?id=`, `POST /site`
+(`{ id?, name, description }`), `POST /site/delete`, `POST /site/member`
+(`{ site, email, role }`), `POST /site/member/delete` (`{ site, user }`),
+`POST /site/library` (`{ site, name }` for a new library or `{ site, drive }`
+for an existing one), `POST /site/library/remove`, `POST /site/list` (`{ site,
+id?, name, columns: [{ id?, name, kind, choices, required }] }`), `POST
+/site/list/delete`, `GET /site/list?id=` (list and items), `POST
+/site/list/item` (`{ list, id?, title, values: { <column id>: value } }`),
+`POST /site/list/item/delete`.
+
 **Saved views** — in a library, *Save view…* keeps the current sorting (up or
 down), filter, list or tile view and the columns shown under a name. Views are
 personal; the library's owners can also show a view to everyone in the library

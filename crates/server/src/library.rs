@@ -64,6 +64,10 @@ impl Store {
         self.db().query_row("SELECT kind FROM drives WHERE id = ?1", [drive_id], |r| r.get(0)).optional()
     }
 
+    pub fn drive_name(&self, drive_id: i64) -> Result<Option<String>> {
+        self.db().query_row("SELECT name FROM drives WHERE id = ?1", [drive_id], |r| r.get(0)).optional()
+    }
+
     // ---------------------------------------------------------- permissions
 
     /// The nearest restricted folder at or above `item`, if any.
