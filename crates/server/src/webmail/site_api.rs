@@ -280,6 +280,64 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
+/// The list and site role for an item.
+fn item_role(app: &Shared, user: &User, item: i64) -> Result<(crate::sites::List, crate::sites::ListItem, Role), (StatusCode, String)> {
+    let it = app.store.list_item(item).map_err(internal)?.ok_or_else(not_found)?;
+    let list = app.store.list_item_list(item).map_err(internal)?.ok_or_else(not_found)?;
+    let (list, role) = list_role(app, user, list)?;
+    Ok((list, it, role))
+}
+
+/// GET /site/list/item?id= — an item's comments and history.
+pub fn get_item(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let (_, it, role) = item_role(app, user, id_param(query, "id")?)?;
+    Ok(json!({
+        "item": it,
+        "comments": app.store.item_comments(it.id).map_err(internal)?,
+        "history": app.store.item_history(it.id).map_err(internal)?,
+        "me": user.id,
+        "canModerate": role.can_admin(),
+    }))
+}
+
+/// POST /site/list/item/comment { item, body } — every member can comment;
+/// the others who commented on the item before get a notice.
+pub fn add_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        item: i64,
+        body: String,
+    }
+    let b: B = parse(body)?;
+    let (list, it, _) = item_role(app, user, b.item)?;
+    let name = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    let before = app.store.item_comments(it.id).map_err(internal)?;
+    app.store.add_item_comment(it.id, user.id, &name, &b.body).map_err(|e| bad(e.to_string()))?;
+    let mut told = std::collections::BTreeSet::new();
+    let text: String = b.body.trim().chars().take(140).collect();
+    for c in before {
+        if c.author_id != user.id
+            && told.insert(c.author_id)
+            && app.store.site_role(list.site_id, c.author_id).map_err(internal)?.is_some()
+        {
+            let _ = app.store.add_activity(c.author_id, (user.id, &user.name), "list_comment", &it.title, &text, &format!("/sharepoint/list/{}#item={}", list.id, it.id));
+        }
+    }
+    Ok(json!({ "comments": app.store.item_comments(it.id).map_err(internal)? }))
+}
+
+/// POST /site/list/item/comment/delete { id } — the author or a site owner.
+pub fn delete_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let (item, author) = app.store.item_comment_owner(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (_, it, role) = item_role(app, user, item)?;
+    if author != user.id && !role.can_admin() {
+        return Err(forbidden("You can only delete your own comments."));
+    }
+    app.store.delete_item_comment(b.id).map_err(internal)?;
+    Ok(json!({ "comments": app.store.item_comments(it.id).map_err(internal)? }))
+}
+
 /// GET /site/page?id=
 pub fn get_page(app: &Shared, user: &User, query: &str) -> ApiResult {
     let page = app.store.site_page(id_param(query, "id")?).map_err(internal)?.ok_or_else(not_found)?;

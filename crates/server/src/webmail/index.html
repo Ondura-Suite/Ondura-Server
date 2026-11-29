@@ -549,6 +549,15 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .rreq { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .rreq .dm { color: var(--muted); font-size: 12.5px; }
 .sitepage { padding: 18px 22px 30px; overflow: auto; height: 100%; }
+.itabs { display: flex; gap: 4px; margin: 14px 0 8px; border-bottom: 1px solid var(--border); }
+.itabs button { border: 0; background: none; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.itabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--tint); }
+.ilist { max-height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.icomment, .ihist { padding: 8px 10px; border-radius: 10px; background: var(--hover); font-size: 13px; }
+.ich { display: flex; gap: 8px; align-items: center; } .ich span { color: var(--muted); font-size: 12px; flex: 1; }
+.ich .iconbtn { width: 24px; height: 24px; } .icb { white-space: pre-wrap; margin-top: 3px; word-break: break-word; }
+.ihc { margin-top: 3px; color: var(--text); } .ihc span { color: var(--muted); } .ihc i { color: var(--muted); }
+.lcount { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-left: 4px; }
 .newsgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .newscard { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); cursor: pointer; border-top: 4px solid var(--tint); }
 .newscard:hover { box-shadow: var(--shadow); } .newscard h3 { margin: 0 0 6px; font-size: 15.5px; } .newscard p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -629,6 +638,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    deleteCommentConfirm: "Delete this comment?", itemCreated: "Created the item", emptyValue: "empty", act_list_comment: "{a} commented on “{s}”",
     editPage: "Edit", siteNews: "News", newNews: "Add news", noNewsYet: "No news yet.", sitePages: "Pages", newPage: "New page", noPagesYet: "No pages yet.", pageMeta: "Written by {c} on {cd} · last changed by {u} on {ud}", deletePageConfirm: "Delete the page “{n}”?", pageTitle: "Title", showAsNews: "Show as news", pageBodyHint: "Write in Markdown: # heading, **bold**, - list, [link](https://…). Paste or drop pictures.",
     sites: "Sites", newSite: "New site", lists: "Lists", newList: "New list", addExistingLibrary: "Add a library", noLibrariesYet: "No libraries yet.", noListsYet: "No lists yet.", nItems: "{n} items", noLibraryToAdd: "You own no library outside a site.", siteSettings: "Site settings", siteName: "Name of the site", newSiteHint: "A site brings a team\u2019s libraries and lists together. Its members get the same access to all of its libraries.", deleteSite: "Delete site", deleteSiteConfirm: "Delete the site “{n}” and its lists? Its libraries stay.", siteMembersHint: "Members get the same role in all of the site\u2019s libraries.", roleOwner: "Owner", colStatus: "Status", colStatusNew: "New", colStatusActive: "In progress", colStatusDone: "Done", listName: "Name of the list", columns: "Columns", listTitleHint: "Every item has a title; add more columns here.", required: "Required", listChoicesHint: "Choices, separated by commas", listSettings: "List settings", deleteList: "Delete list", deleteListConfirm: "Delete the list “{n}” with all its items?", kind_text: "Text", kind_note: "Long text", kind_number: "Number", kind_date: "Date", kind_choice: "Choice", kind_person: "Person", kind_yesno: "Yes/No", searchList: "Search the list", newItem: "New item", noMatches: "Nothing matches.", listEmpty: "This list is empty.", itemMeta: "Created by {c} on {cd} · changed by {u} on {ud}", deleteItemConfirm: "Delete this item?",
     calPeople: "People", pvAddPeople: "Add people or groups…", duration: "Length", everyoneFree: "Everyone free", suggestedTimes: "Free for everyone:", noFreeSlotDay: "No common free time this day.", peopleViewHint: "Click a time on any row, or a suggestion, to plan a meeting with these people.",
@@ -852,6 +862,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    deleteCommentConfirm: "Diesen Kommentar löschen?", itemCreated: "Hat das Element angelegt", emptyValue: "leer", act_list_comment: "{a} hat „{s}“ kommentiert",
     editPage: "Bearbeiten", siteNews: "Neuigkeiten", newNews: "Neuigkeit", noNewsYet: "Noch keine Neuigkeiten.", sitePages: "Seiten", newPage: "Neue Seite", noPagesYet: "Noch keine Seiten.", pageMeta: "Geschrieben von {c} am {cd} · zuletzt geändert von {u} am {ud}", deletePageConfirm: "Die Seite „{n}“ löschen?", pageTitle: "Titel", showAsNews: "Als Neuigkeit zeigen", pageBodyHint: "In Markdown schreiben: # Überschrift, **fett**, - Liste, [Link](https://…). Bilder einfügen oder hineinziehen.",
     sites: "Websites", newSite: "Neue Website", lists: "Listen", newList: "Neue Liste", addExistingLibrary: "Bibliothek hinzufügen", noLibrariesYet: "Noch keine Bibliotheken.", noListsYet: "Noch keine Listen.", nItems: "{n} Einträge", noLibraryToAdd: "Du besitzt keine Bibliothek außerhalb einer Website.", siteSettings: "Website-Einstellungen", siteName: "Name der Website", newSiteHint: "Eine Website bündelt die Bibliotheken und Listen eines Teams. Ihre Mitglieder bekommen in allen ihren Bibliotheken dieselben Rechte.", deleteSite: "Website löschen", deleteSiteConfirm: "Die Website „{n}“ mit ihren Listen löschen? Die Bibliotheken bleiben erhalten.", siteMembersHint: "Mitglieder bekommen in allen Bibliotheken der Website dieselbe Rolle.", roleOwner: "Besitzer", colStatus: "Status", colStatusNew: "Neu", colStatusActive: "In Arbeit", colStatusDone: "Erledigt", listName: "Name der Liste", columns: "Spalten", listTitleHint: "Jeder Eintrag hat einen Titel; weitere Spalten hier hinzufügen.", required: "Pflichtfeld", listChoicesHint: "Auswahlwerte, durch Kommas getrennt", listSettings: "Listeneinstellungen", deleteList: "Liste löschen", deleteListConfirm: "Die Liste „{n}“ mit allen Einträgen löschen?", kind_text: "Text", kind_note: "Langer Text", kind_number: "Zahl", kind_date: "Datum", kind_choice: "Auswahl", kind_person: "Person", kind_yesno: "Ja/Nein", searchList: "Liste durchsuchen", newItem: "Neuer Eintrag", noMatches: "Nichts gefunden.", listEmpty: "Diese Liste ist leer.", itemMeta: "Erstellt von {c} am {cd} · geändert von {u} am {ud}", deleteItemConfirm: "Diesen Eintrag löschen?",
     calPeople: "Personen", pvAddPeople: "Personen oder Gruppen hinzufügen…", duration: "Dauer", everyoneFree: "Alle frei", suggestedTimes: "Für alle frei:", noFreeSlotDay: "An diesem Tag keine gemeinsame freie Zeit.", peopleViewHint: "Auf eine Zeit in einer Zeile oder einen Vorschlag klicken, um mit diesen Personen einen Termin zu planen.",
@@ -4898,7 +4909,7 @@ async function renderList() {
       ${own ? `<button class="btn" id="lsEdit">${icon("settings")}<span>${esc(t("columns"))}</span></button>` : ""}
     </div>
     <div style="flex:1;overflow:auto;padding:10px 16px 16px"><table class="ltable"><thead><tr>${head("title", t("title"))}${L.columns.map((c) => head(c.id, c.name)).join("")}${head("updated", t("sortModified"))}</tr></thead>
-      <tbody>${items.map((it) => `<tr data-item="${it.id}"><td><b>${esc(it.title)}</b></td>${L.columns.map((c) => `<td class="${c.kind === "number" ? "num" : ""}">${c.kind === "choice" && it.values[c.id] ? `<span class="lchip">${esc(it.values[c.id])}</span>` : esc(listCell(c, it.values[c.id]))}</td>`).join("")}<td class="dm">${esc(fmtShort(it.updated))} · ${esc(it.updatedBy)}</td></tr>`).join("")}</tbody></table>
+      <tbody>${items.map((it) => `<tr data-item="${it.id}"><td><b>${esc(it.title)}</b>${it.comments ? ` <span class="lcount" title="${esc(t("comments"))}">💬 ${it.comments}</span>` : ""}</td>${L.columns.map((c) => `<td class="${c.kind === "number" ? "num" : ""}">${c.kind === "choice" && it.values[c.id] ? `<span class="lchip">${esc(it.values[c.id])}</span>` : esc(listCell(c, it.values[c.id]))}</td>`).join("")}<td class="dm">${esc(fmtShort(it.updated))} · ${esc(it.updatedBy)}</td></tr>`).join("")}</tbody></table>
       ${items.length ? "" : `<div class="empty">${esc(d.items.length ? t("noMatches") : t("listEmpty"))}</div>`}</div></div>`;
   $("#lsBack").onclick = () => openSite(L.siteId);
   const f = $("#lsFind"); f.oninput = () => { st.q = f.value; clearTimeout(sp.findTimer); sp.findTimer = setTimeout(() => { renderList().then(() => { const g = $("#lsFind"); if (g) { g.focus(); g.setSelectionRange(g.value.length, g.value.length); } }); }, 250); };
@@ -4906,6 +4917,8 @@ async function renderList() {
   $("#view").querySelectorAll("[data-item]").forEach((tr) => tr.onclick = () => editItem(L, d.items.find((x) => x.id === +tr.dataset.item), canEdit));
   if (canEdit) $("#lsNew").onclick = () => editItem(L, null, true);
   if (own) $("#lsEdit").onclick = () => editList(L);
+  const fromLink = +((location.hash.match(/#item=(\d+)/) || [])[1] || 0);
+  if (fromLink) { history.replaceState({}, "", location.pathname); const it = d.items.find((x) => x.id === fromLink); if (it) editItem(L, it, canEdit); }
   renderRail();
 }
 function editItem(L, it, canEdit) {
@@ -4920,8 +4933,9 @@ function editItem(L, it, canEdit) {
   };
   panel(it ? it.title : t("newItem"), `<div class="field"><label>${esc(t("title"))} *</label><input id="liTitle" value="${esc(it ? it.title : "")}" ${canEdit ? "" : "disabled"}></div>
     ${L.columns.map((c) => `<div class="field"><label>${esc(c.name)}${c.required ? " *" : ""}</label>${input(c)}</div>`).join("")}
-    ${it ? `<div style="color:var(--muted);font-size:12px">${esc(t("itemMeta").replace("{c}", it.createdBy).replace("{cd}", fmtDate(it.created)).replace("{u}", it.updatedBy).replace("{ud}", fmtDate(it.updated)))}</div>` : ""}`,
+    ${it ? `<div style="color:var(--muted);font-size:12px">${esc(t("itemMeta").replace("{c}", it.createdBy).replace("{cd}", fmtDate(it.created)).replace("{u}", it.updatedBy).replace("{ud}", fmtDate(it.updated)))}</div><div id="liExtra"></div>` : ""}`,
     canEdit ? `${it ? `<button class="btn danger" id="liDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="liSave">${esc(t("save"))}</button>` : "");
+  if (it) itemExtras(L, it, "comments");
   if (!canEdit) return;
   if (L.columns.length === 0 || !it) setTimeout(() => $("#liTitle") && $("#liTitle").focus(), 0);
   $("#liSave").onclick = guard(async () => {
@@ -4931,6 +4945,29 @@ function editItem(L, it, canEdit) {
     closePanel(); renderList();
   });
   if (it) $("#liDel").onclick = guard(async () => { if (!confirm(t("deleteItemConfirm"))) return; await api("POST", "/site/list/item/delete", { id: it.id }); closePanel(); renderList(); });
+}
+// Comments and change history below an item.
+async function itemExtras(L, it, tab) {
+  const box = $("#liExtra"); if (!box) return;
+  let d; try { d = await api("GET", "/site/list/item?id=" + it.id); } catch (e) { return; }
+  const show = (tab) => {
+    const val = (field, v) => { if (v == null) return `<i>${esc(t("emptyValue"))}</i>`; const c = L.columns.find((x) => x.name === field); return esc(c ? listCell(c, v) : typeof v === "boolean" ? (v ? t("yes") : t("no")) : String(v)); };
+    const comments = d.comments.map((c) => `<div class="icomment"><div class="ich"><b>${esc(c.author)}</b><span>${esc(fmtShort(c.created))}</span>${c.authorId === d.me || d.canModerate ? `<button class="iconbtn" data-cdel="${c.id}" title="${esc(t("delete"))}">${icon("trash")}</button>` : ""}</div><div class="icb">${esc(c.body)}</div></div>`).join("");
+    const hist = d.history.map((h) => `<div class="ihist"><div class="ich"><b>${esc(h.by)}</b><span>${esc(fmtDate(h.at))}</span></div>${h.created ? `<div class="ihc">${esc(t("itemCreated"))}</div>` : h.changes.map((c) => `<div class="ihc"><span>${esc(c.field)}</span> ${val(c.field, c.from)} → ${val(c.field, c.to)}</div>`).join("")}</div>`).join("");
+    box.innerHTML = `<div class="itabs"><button data-tab="comments" class="${tab === "comments" ? "on" : ""}">${esc(t("comments"))} (${d.comments.length})</button><button data-tab="history" class="${tab === "history" ? "on" : ""}">${esc(t("history"))} (${d.history.length})</button></div>
+      ${tab === "comments" ? `<div class="ilist">${comments || `<div class="empty" style="padding:10px 0">${esc(t("noComments"))}</div>`}</div>
+        <div style="display:flex;gap:6px;margin-top:8px"><textarea id="liComment" placeholder="${esc(t("writeComment"))}" style="flex:1;min-height:38px;height:38px;resize:vertical"></textarea><button class="btn primary" id="liPost">${esc(t("postComment"))}</button></div>`
+      : `<div class="ilist">${hist}</div>`}`;
+    box.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => show(b.dataset.tab));
+    box.querySelectorAll("[data-cdel]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("deleteCommentConfirm"))) return; d.comments = (await api("POST", "/site/list/item/comment/delete", { id: +b.dataset.cdel })).comments; show("comments"); renderList(); }));
+    const post = $("#liPost");
+    if (post) {
+      const ta = $("#liComment");
+      post.onclick = guard(async () => { if (!ta.value.trim()) return; d.comments = (await api("POST", "/site/list/item/comment", { item: it.id, body: ta.value })).comments; show("comments"); renderList(); const l = box.querySelector(".ilist"); if (l) l.scrollTop = l.scrollHeight; });
+      ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) post.click(); };
+    }
+  };
+  show(tab);
 }
 let fs = { drives: [], driveId: null, parent: null, path: [], items: [], role: "owner", canWrite: true, grid: (() => { try { return localStorage.getItem("ondura.filesGrid") === "1"; } catch (e) { return false; } })() };
 

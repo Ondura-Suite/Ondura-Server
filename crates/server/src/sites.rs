@@ -74,6 +74,61 @@ pub struct ListItem {
     pub created_by: String,
     pub updated: i64,
     pub updated_by: String,
+    /// Number of comments on the item.
+    pub comments: i64,
+}
+
+/// A comment on a list item.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemComment {
+    pub id: i64,
+    pub author_id: i64,
+    pub author: String,
+    pub body: String,
+    pub created: i64,
+}
+
+/// One field of an item that changed: the column's name at the time of the
+/// change and the old and new value (`None` when empty).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FieldChange {
+    pub field: String,
+    pub from: Option<Value>,
+    pub to: Option<Value>,
+}
+
+/// One entry of an item's history; `changes` is empty when the item was
+/// created.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemVersion {
+    pub by: String,
+    pub at: i64,
+    pub created: bool,
+    pub changes: Vec<FieldChange>,
+}
+
+/// Comments per item, the longest comment and history entries kept per item.
+pub const MAX_COMMENTS: i64 = 500;
+pub const MAX_COMMENT_CHARS: usize = 4000;
+pub const MAX_HISTORY: i64 = 200;
+
+/// What changed between two versions of an item, in column order; values of
+/// columns that no longer exist are left out.
+pub fn diff_item(cols: &[ListColumn], old_title: &str, old: &BTreeMap<String, Value>, new_title: &str, new: &BTreeMap<String, Value>) -> Vec<FieldChange> {
+    let mut out = Vec::new();
+    if old_title != new_title {
+        out.push(FieldChange { field: "Title".into(), from: Some(Value::from(old_title)), to: Some(Value::from(new_title)) });
+    }
+    let empty = |v: Option<&Value>| v.filter(|v| !v.is_null() && v.as_str() != Some("")).cloned();
+    for c in cols {
+        let (a, b) = (empty(old.get(&c.id)), empty(new.get(&c.id)));
+        if a != b {
+            out.push(FieldChange { field: c.name.clone(), from: a, to: b });
+        }
+    }
+    out
 }
 
 const KINDS: &[&str] = &["text", "note", "number", "date", "choice", "person", "yesno"];
@@ -243,6 +298,22 @@ fn page_row(r: &crate::db::Row) -> Result<Page> {
         created_by: r.get(6)?,
         updated: r.get(7)?,
         updated_by: r.get(8)?,
+    })
+}
+
+const ITEM_COLS: &str = "i.id, i.title, i.data, i.created, i.created_by, i.updated, i.updated_by, (SELECT COUNT(*) FROM site_list_comments c WHERE c.item_id = i.id)";
+
+fn item_row(r: &crate::db::Row) -> Result<ListItem> {
+    let data: String = r.get(2)?;
+    Ok(ListItem {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        values: serde_json::from_str(&data).unwrap_or_default(),
+        created: r.get(3)?,
+        created_by: r.get(4)?,
+        updated: r.get(5)?,
+        updated_by: r.get(6)?,
+        comments: r.get(7)?,
     })
 }
 
@@ -465,11 +536,76 @@ impl Store {
 
     pub fn list_items(&self, list_id: i64) -> Result<Vec<ListItem>> {
         let db = self.db();
-        let st = db.prepare("SELECT id, title, data, created, created_by, updated, updated_by FROM site_list_items WHERE list_id = ?1 ORDER BY id")?;
-        st.query_map([list_id], |r| {
-            let data: String = r.get(2)?;
-            Ok(ListItem { id: r.get(0)?, title: r.get(1)?, values: serde_json::from_str(&data).unwrap_or_default(), created: r.get(3)?, created_by: r.get(4)?, updated: r.get(5)?, updated_by: r.get(6)? })
+        let st = db.prepare(&format!("SELECT {ITEM_COLS} FROM site_list_items i WHERE i.list_id = ?1 ORDER BY i.id"))?;
+        st.query_map([list_id], item_row)
+    }
+
+    pub fn list_item(&self, id: i64) -> Result<Option<ListItem>> {
+        let found = self.db().query_row(&format!("SELECT {ITEM_COLS} FROM site_list_items i WHERE i.id = ?1"), [id], item_row).optional()?;
+        Ok(found)
+    }
+
+    // ------------------------------------------------------------- comments
+
+    pub fn item_comments(&self, item_id: i64) -> Result<Vec<ItemComment>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, author_id, author, body, created FROM site_list_comments WHERE item_id = ?1 ORDER BY id")?;
+        st.query_map([item_id], |r| Ok(ItemComment { id: r.get(0)?, author_id: r.get(1)?, author: r.get(2)?, body: r.get(3)?, created: r.get(4)? }))
+    }
+
+    /// The item a comment belongs to and who wrote it.
+    pub fn item_comment_owner(&self, id: i64) -> Result<Option<(i64, i64)>> {
+        let found = self.db().query_row("SELECT item_id, author_id FROM site_list_comments WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        Ok(found)
+    }
+
+    pub fn add_item_comment(&self, item_id: i64, author_id: i64, author: &str, body: &str) -> Result<i64> {
+        let body = body.trim();
+        if body.is_empty() {
+            bail!("The comment is empty.");
+        }
+        if body.chars().count() > MAX_COMMENT_CHARS {
+            bail!("The comment is too long.");
+        }
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_list_comments WHERE item_id = ?1", [item_id], |r| r.get(0))?;
+        if n >= MAX_COMMENTS {
+            bail!("This item has too many comments.");
+        }
+        db.query_row(
+            "INSERT INTO site_list_comments (item_id, author_id, author, body, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            params![item_id, author_id, author, body, now()],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn delete_item_comment(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM site_list_comments WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- history
+
+    /// An item's history, newest first.
+    pub fn item_history(&self, item_id: i64) -> Result<Vec<ItemVersion>> {
+        let db = self.db();
+        let st = db.prepare("SELECT by_name, at, changes FROM site_list_history WHERE item_id = ?1 ORDER BY id DESC")?;
+        st.query_map([item_id], |r| {
+            let raw: String = r.get(2)?;
+            let created = raw == "created";
+            Ok(ItemVersion { by: r.get(0)?, at: r.get(1)?, created, changes: if created { Vec::new() } else { serde_json::from_str(&raw).unwrap_or_default() } })
         })
+    }
+
+    fn add_item_history(&self, item_id: i64, by: &str, changes: &str) -> Result<()> {
+        let db = self.db();
+        db.execute("INSERT INTO site_list_history (item_id, by_name, at, changes) VALUES (?1, ?2, ?3, ?4)", params![item_id, by, now(), changes])?;
+        // Keep the newest entries and the one that records the creation.
+        db.execute(
+            "DELETE FROM site_list_history WHERE item_id = ?1 AND changes <> 'created' AND id NOT IN (SELECT id FROM site_list_history WHERE item_id = ?1 ORDER BY id DESC LIMIT ?2)",
+            params![item_id, MAX_HISTORY],
+        )?;
+        Ok(())
     }
 
     /// The list an item belongs to.
@@ -485,25 +621,33 @@ impl Store {
         if title.is_empty() {
             bail!("An item needs a title.");
         }
-        let values = serde_json::to_string(&clean_values(&list.columns, values)?)?;
-        let db = self.db();
+        let clean = clean_values(&list.columns, values)?;
+        let values = serde_json::to_string(&clean)?;
         match id {
             Some(id) => {
-                db.execute(
+                let Some(old) = self.list_item(id)? else { bail!("The item no longer exists.") };
+                let changes = diff_item(&list.columns, &old.title, &old.values, &title, &clean);
+                if changes.is_empty() {
+                    return Ok(id);
+                }
+                self.db().execute(
                     "UPDATE site_list_items SET title = ?3, data = ?4, updated = ?5, updated_by = ?6 WHERE id = ?1 AND list_id = ?2",
                     params![id, list.id, &title, &values, now(), by],
                 )?;
+                self.add_item_history(id, by, &serde_json::to_string(&changes)?)?;
                 Ok(id)
             }
             None => {
                 if list.items >= MAX_ITEMS {
                     bail!("This list is full.");
                 }
-                db.query_row(
+                let id: i64 = self.db().query_row(
                     "INSERT INTO site_list_items (list_id, title, data, created, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?4, ?5) RETURNING id",
                     params![list.id, &title, &values, now(), by],
                     |r| r.get(0),
-                )
+                )?;
+                self.add_item_history(id, by, "created")?;
+                Ok(id)
             }
         }
     }
@@ -521,6 +665,20 @@ mod tests {
 
     fn col(name: &str, kind: &str) -> ListColumn {
         ListColumn { name: name.into(), kind: kind.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn item_changes_are_listed_in_column_order() {
+        let mut a = col("Status", "choice");
+        a.id = "c1".into();
+        let mut b = col("Done", "yesno");
+        b.id = "c2".into();
+        let old = BTreeMap::from([("c1".to_string(), json!("Neu")), ("c2".to_string(), json!(false))]);
+        let new = BTreeMap::from([("c1".to_string(), json!("")), ("c2".to_string(), json!(true))]);
+        let d = diff_item(&[a.clone(), b.clone()], "A", &old, "B", &new);
+        let fields: Vec<_> = d.iter().map(|c| (c.field.as_str(), c.from.clone(), c.to.clone())).collect();
+        assert_eq!(fields, vec![("Title", Some(json!("A")), Some(json!("B"))), ("Status", Some(json!("Neu")), None), ("Done", Some(json!(false)), Some(json!(true)))]);
+        assert!(diff_item(&[a, b], "A", &old, "A", &old).is_empty());
     }
 
     #[test]
