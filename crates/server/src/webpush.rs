@@ -277,6 +277,8 @@ fn notice_text(kind: &str, actor: &str, subject: &str, de: bool) -> String {
         ("task_completed", true) => "{a} hat die Aufgabe „{s}“ erledigt",
         ("mention", false) => "{a} mentioned you in “{s}”",
         ("mention", true) => "{a} hat dich in „{s}“ erwähnt",
+        ("chat_mention", false) => "{a} mentioned you in the chat “{s}”",
+        ("chat_mention", true) => "{a} hat dich im Chat „{s}“ erwähnt",
         ("doc_shared", false) => "{a} shared “{s}” with you",
         ("doc_shared", true) => "{a} hat „{s}“ mit dir geteilt",
         ("folder_access", false) => "{a} gave you access to the folder “{s}”",
@@ -359,13 +361,46 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
             let newest = list.iter().map(|a| a.id).max().unwrap_or(0);
             // On the first run for an account nothing old is sent; it starts from here.
             if let Ok(Some(mark)) = app.store.push_mark(uid) {
-                for a in list.iter().rev().filter(|a| a.id > mark && !a.read) {
+                // Mentions in chat come with the chat's own notification.
+                for a in list.iter().rev().filter(|a| a.id > mark && !a.read && a.kind != "chat_mention") {
                     let url = if a.link.starts_with('/') { a.link.clone() } else { "/mail".into() };
                     let msg = |de: bool| Message { title: notice_text(&a.kind, &a.actor, &a.subject, de), body: a.detail.clone(), url: url.clone(), tag: format!("activity-{}", a.id) };
                     send(app, uid, &msg).await;
                 }
             }
             let _ = app.store.set_push_mark(uid, newest);
+        }
+        // Chat messages not read yet, one notification per conversation.
+        if let Ok(mark) = app.store.chat_push_mark(uid) {
+            let newest = app.store.chat_last_id().unwrap_or(0);
+            if let Some(mark) = mark {
+                let mut per_chat: Vec<(i64, String, String, usize)> = Vec::new();
+                let me = app.store.user(uid).ok().flatten();
+                for crate::chat::ChatNotice { chat, author, text, name, direct, .. } in app.store.chat_to_notify(uid, mark).unwrap_or_default() {
+                    let mentioned = !direct && me.as_ref().is_some_and(|u| crate::chat::mentions(&text, &u.name, &u.email));
+                    let who = if mentioned { format!("@ {author}") } else { author.clone() };
+                    let title = if direct || name.is_empty() { who } else { format!("{who} · {name}") };
+                    let text = if text.is_empty() { "📎".to_string() } else { text.chars().take(200).collect() };
+                    match per_chat.iter_mut().find(|c| c.0 == chat) {
+                        Some(c) => {
+                            c.1 = title;
+                            c.2 = text;
+                            c.3 += 1;
+                        }
+                        None => per_chat.push((chat, title, text, 1)),
+                    }
+                }
+                for (chat, title, text, n) in per_chat {
+                    let msg = |de: bool| Message {
+                        title: title.clone(),
+                        body: if n > 1 { format!("{text} (+{} {})", n - 1, if de { "weitere" } else { "more" }) } else { text.clone() },
+                        url: format!("/chat/{chat}"),
+                        tag: format!("chat-{chat}"),
+                    };
+                    send(app, uid, &msg).await;
+                }
+            }
+            let _ = app.store.set_chat_push_mark(uid, newest);
         }
         for (key, title, body, url) in due_reminders(app, uid, since, until) {
             {

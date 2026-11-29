@@ -2138,3 +2138,36 @@ async fn chat_between_accounts() {
     chat::post(&app2, &anna, &body(serde_json::json!({ "chat": d, "body": "Ja" }))).unwrap();
     assert!(waiter.await.unwrap() > seq);
 }
+
+#[test]
+fn chat_files_and_mentions() {
+    use super::chat_api as chat;
+    use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna Becker", "pw", "user").unwrap();
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Messe" }))).unwrap()["id"].as_i64().unwrap();
+    let mut h = HeaderMap::new();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    // Only people in the conversation send files, and not empty ones.
+    assert!(chat::upload(&app, &out, &format!("chat={g}&name=a.png"), &h, &Bytes::from_static(b"png")).is_err());
+    assert!(chat::upload(&app, &user, &format!("chat={g}&name=a.png"), &h, &Bytes::new()).is_err());
+    let r = chat::upload(&app, &user, &format!("chat={g}&name=Stand%20Plan.png&text=F%C3%BCr%20%40anna"), &h, &Bytes::from_static(b"png")).unwrap();
+    let f = r["message"]["file"]["id"].as_i64().unwrap();
+    assert_eq!((r["message"]["file"]["name"].as_str(), r["message"]["body"].as_str()), (Some("Stand Plan.png"), Some("Für @anna")));
+    let got = chat::download(&app, &anna, &f.to_string());
+    assert_eq!(got.status(), StatusCode::OK);
+    assert_eq!(got.headers()[header::CONTENT_TYPE], "image/png");
+    assert!(got.headers()["Content-Security-Policy"].to_str().unwrap().contains("sandbox"));
+    assert_eq!(chat::download(&app, &out, &f.to_string()).status(), StatusCode::NOT_FOUND);
+    // The mention lands in Anna's bell, not in the author's.
+    let bell = app.store.activities(anna.id, 10).unwrap();
+    assert_eq!(bell.iter().map(|a| (a.kind.as_str(), a.subject.as_str(), a.link.clone())).collect::<Vec<_>>(), [("chat_mention", "Messe", format!("/chat/{g}"))]);
+    chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "@Niklas notiere ich mir" }))).unwrap();
+    assert!(app.store.activities(user.id, 10).unwrap().iter().all(|a| a.kind != "chat_mention"));
+    // Deleting the message removes the file.
+    let mid = r["message"]["id"].as_i64().unwrap();
+    chat::edit(&app, &user, &body(serde_json::json!({ "id": mid })), true).unwrap();
+    assert_eq!(chat::download(&app, &anna, &f.to_string()).status(), StatusCode::NOT_FOUND);
+    assert!(!app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(g.to_string()).join(f.to_string()).exists());
+}
