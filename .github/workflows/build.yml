@@ -31,6 +31,8 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # PDF previews are rendered with pdftoppm; its tests run when it is there.
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: cargo test --workspace --locked
         env:
           ONDURA_TEST_PG: host=localhost port=5432 user=postgres password=postgres dbname=ondura

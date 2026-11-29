@@ -4671,7 +4671,7 @@ function fileTile(it) {
   const fallback = `<span class="fti">${icon(ic)}</span>`;
   // PDFs and Office files get a server-made preview when the server can;
   // until it loads (or if it fails) the icon shows.
-  const prev = me && me.previews ? (/\.pdf$/i.test(it.name) || it.contentType === "application/pdf" ? me.previews.pdf : /\.(docx?|odt|rtf|xlsx?|ods|pptx?|odp)$/i.test(it.name) && me.previews.office) : false;
+  const prev = me && me.previews ? (/\.pdf$/i.test(it.name) || it.contentType === "application/pdf" ? me.previews.pdf : /\.(docx|odt|rtf|xlsx|ods|pptx|odp)$/i.test(it.name) && me.previews.office) : false;
   const thumb = isThumb(it) ? `<img src="/mail/api/cloud/download/${it.id}" alt="" loading="lazy">`
     : it.kind === "file" && prev ? `${fallback}<img class="fprev" src="/mail/api/cloud/thumb/${it.id}?v=${it.updated || 0}" alt="" loading="lazy" onload="this.previousElementSibling.remove();this.classList.add('ok')" onerror="this.remove()">`
     : fallback;

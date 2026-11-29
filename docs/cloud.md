@@ -63,9 +63,6 @@ text in the database like any collab document.
 enabled = true
 # Where uploaded file contents are stored. Defaults to <data_dir>/cloud.
 # files_dir = "/var/lib/ondura/cloud"
-# Render Office previews with LibreOffice instead of the built-in drawing
-# (needs soffice). Off by default.
-# office_previews = false
 ```
 
 ### Preview pictures
@@ -73,17 +70,14 @@ enabled = true
 The tile view shows a picture of the first page of a file:
 
 - **Office and OpenDocument files** (docx, odt, rtf, xlsx, ods, pptx, odp)
-  need nothing installed. The server reads the file itself (its own ZIP and
+  need no other program. The server reads the file itself (its own ZIP and
   DEFLATE reader) and draws the beginning of the document with its headings,
   the first cells of the first sheet, or the title and points of the first
   slide. Presentations use the picture the file carries, when it has one.
-- **PDFs** are rendered with `pdftoppm` (package `poppler-utils`, recommended
-  by the Debian package). Without it PDFs keep their icon.
-- With `office_previews = true` and LibreOffice installed (`soffice`), Office
-  files are rendered by LibreOffice instead, which looks exactly like the file
-  and also covers the old formats doc, xls and ppt. LibreOffice runs in a
-  private temporary directory with its own profile and a time limit; if it
-  fails, the server's own drawing is used.
+- **PDFs** are rendered with `pdftoppm` from `poppler-utils`, which the Debian
+  package installs. Without it (e.g. a tarball install without the tool) PDFs
+  keep their icon.
+- The old binary formats doc, xls and ppt keep their icon.
 
 At most two previews are made at a time; files over 100 MB get none. Previews
 are cached under `<data_dir>/thumbs/<item>-<changed>.<png|jpg|svg>`; a new

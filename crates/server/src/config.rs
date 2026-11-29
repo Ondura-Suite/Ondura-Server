@@ -111,16 +111,11 @@ pub struct Cloud {
     pub enabled: bool,
     /// Where uploaded files are stored on disk. Defaults to `<data_dir>/cloud`.
     pub files_dir: Option<PathBuf>,
-    /// Make preview pictures of Office and OpenDocument files with
-    /// LibreOffice (`soffice`). Off by default: it runs a large program on
-    /// uploaded files. PDF previews only need `pdftoppm` and are always on
-    /// when it is installed.
-    pub office_previews: bool,
 }
 
 impl Default for Cloud {
     fn default() -> Self {
-        Cloud { enabled: true, files_dir: None, office_previews: false }
+        Cloud { enabled: true, files_dir: None }
     }
 }
 
