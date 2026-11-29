@@ -1463,6 +1463,19 @@ fn sites_with_libraries_and_lists() {
     assert!(sa::get_list(&app, &mallory, &format!("id={list}")).is_err());
     assert!(sa::delete_item(&app, &mallory, &body(serde_json::json!({ "id": item }))).is_err());
     sa::delete_item(&app, &bob, &body(serde_json::json!({ "id": item }))).unwrap();
+    // Calendar: editors add events, viewers see them; upcoming ones show on the home.
+    let t0 = crate::store::now() + 86_400;
+    let ev = sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Kickoff", "location": "Raum 1", "start": t0, "end": t0 + 3600 }))).unwrap()["id"].as_i64().unwrap();
+    assert!(sa::save_event(&app, &eve, &body(serde_json::json!({ "site": site, "title": "X", "start": t0, "end": t0 + 60 }))).is_err());
+    assert!(sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Backwards", "start": t0, "end": t0 - 60 }))).is_err());
+    let r = sa::events(&app, &eve, &format!("site={site}&from={}&to={}", t0 - 10, t0 + 10)).unwrap();
+    assert_eq!((r["events"][0]["title"].as_str(), r["canEdit"].as_bool()), (Some("Kickoff"), Some(false)));
+    assert_eq!(sa::events(&app, &eve, &format!("site={site}&from={}&to={}", t0 + 3600, t0 + 7200)).unwrap()["events"].as_array().unwrap().len(), 0);
+    assert_eq!(sa::get(&app, &eve, &format!("id={site}")).unwrap()["upcoming"][0]["location"], "Raum 1");
+    assert!(sa::events(&app, &mallory, &format!("site={site}&from={}&to={}", t0 - 10, t0 + 10)).is_err());
+    sa::save_event(&app, &bob, &body(serde_json::json!({ "site": site, "id": ev, "title": "Kickoff 2", "start": t0, "end": t0 + 7200, "allDay": false }))).unwrap();
+    assert!(sa::delete_event(&app, &eve, &body(serde_json::json!({ "id": ev }))).is_err());
+    sa::delete_event(&app, &bob, &body(serde_json::json!({ "id": ev }))).unwrap();
     // Pages: editors write, viewers read, news show on the home.
     let page = sa::save_page(&app, &bob, &body(serde_json::json!({ "site": site, "title": "Messe 2027 gebucht", "body": "# Messe\n\nWir sind **dabei**.", "news": true }))).unwrap()["id"].as_i64().unwrap();
     assert!(sa::save_page(&app, &eve, &body(serde_json::json!({ "site": site, "title": "X" }))).is_err());

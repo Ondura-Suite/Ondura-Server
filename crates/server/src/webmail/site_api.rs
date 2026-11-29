@@ -62,6 +62,7 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
         "members": app.store.site_members(id).map_err(internal)?,
         "libraries": libraries,
         "lists": app.store.site_lists(id).map_err(internal)?,
+        "upcoming": app.store.site_events(id, crate::store::now() - 3600, crate::store::now() + 60 * 86_400).map_err(internal)?.into_iter().take(5).collect::<Vec<_>>(),
         "pages": app.store.site_pages(id).map_err(internal)?.into_iter().map(|p| {
             let excerpt = crate::sites::excerpt(&p.body, 220);
             json!({ "id": p.id, "title": p.title, "news": p.news, "excerpt": excerpt, "updated": p.updated, "updatedBy": p.updated_by, "created": p.created, "createdBy": p.created_by })
@@ -336,6 +337,50 @@ pub fn delete_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     app.store.delete_item_comment(b.id).map_err(internal)?;
     Ok(json!({ "comments": app.store.item_comments(it.id).map_err(internal)? }))
+}
+
+/// GET /site/events?site=&from=&to= — a site's events in a range (at most
+/// 62 days, like calendars).
+pub fn events(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let get = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(x, _)| *x == k).and_then(|(_, v)| v.parse::<i64>().ok());
+    let (site, from, to) = (get("site").ok_or_else(|| bad("site required"))?, get("from").ok_or_else(|| bad("from required"))?, get("to").ok_or_else(|| bad("to required"))?);
+    if to <= from || to - from > 62 * 86_400 {
+        return Err(bad("invalid range"));
+    }
+    let role = site_role(app, user, site)?;
+    Ok(json!({ "events": app.store.site_events(site, from, to).map_err(internal)?, "canEdit": role.can_write() }))
+}
+
+/// POST /site/event { site, id?, title, location, notes, start, end, allDay } —
+/// editors keep the site's calendar.
+pub fn save_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        #[serde(flatten)]
+        event: crate::sites::SiteEvent,
+    }
+    let b: B = parse(body)?;
+    if !site_role(app, user, b.site)?.can_write() {
+        return Err(forbidden("You can only read this site."));
+    }
+    if b.event.id > 0 && app.store.site_event(b.event.id).map_err(internal)?.is_none_or(|e| e.site_id != b.site) {
+        return Err(not_found());
+    }
+    let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    let id = app.store.save_site_event(b.site, &b.event, &by).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /site/event/delete { id }
+pub fn delete_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let e = app.store.site_event(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    if !site_role(app, user, e.site_id)?.can_write() {
+        return Err(forbidden("You can only read this site."));
+    }
+    app.store.delete_site_event(b.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
 }
 
 /// GET /site/page?id=
