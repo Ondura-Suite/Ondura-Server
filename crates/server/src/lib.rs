@@ -816,3 +816,6 @@ mod bootstrap_tests {
         assert_eq!(url_user("host=/var/run/postgresql user=ondura dbname=ondura"), Some("ondura"));
     }
 }
+
+#[cfg(test)]
+mod office_robustness;
