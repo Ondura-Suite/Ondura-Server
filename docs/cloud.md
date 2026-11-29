@@ -304,9 +304,12 @@ create a site and becomes its owner.
   kept, plus the entry that records when the item was created.
 - **Calendar**: a site has a calendar of events (title, place, start and end
   or whole days, description, no invitations). An event can repeat daily, on
-  weekdays, weekly, monthly or yearly, until a date; a series is changed and
-  deleted as a whole (marked ↻), and the subscription link gives calendar apps
-  the series with its rule. The next
+  weekdays, weekly, monthly or yearly, until a date (marked ↻). Opening an
+  occurrence asks whether to change only it or the whole series: a single
+  occurrence can get another time, title, place or notes, or be cancelled,
+  and the change can be taken back; changing the series' time or pattern
+  drops such single changes. The subscription link gives calendar apps the
+  series with its rule and its changed and cancelled occurrences. The next
   five events of the coming two months show under *Events* on the site's
   home. Every member's calendar lists their sites under *Sites* in the side
   bar and shows the events in the site's colour; unticking a site hides it
@@ -343,7 +346,9 @@ shared, isDefault, spec: { sort, descending, q, filter, columns, group } }`),
 history), `POST /site/list/item/comment` (`{ item, body }`), `POST
 /site/list/item/comment/delete`, `GET /site/events?site=&from=&to=` (at
 most 62 days), `POST /site/event` (`{ site, id?, title, location, notes,
-start, end, allDay, recurrence? }` — `recurrence` as for calendar events), `POST /site/event/delete`, `POST /site/feed` (`{ site, renew? }` → `path`),
+start, end, allDay, recurrence? }` — `recurrence` as for calendar events), `POST /site/event/delete`, `GET /site/event?id=` (as saved), `POST
+/site/event/occurrence` (`{ id, occurrence, delete?, reset?, title?, location?,
+notes?, start?, end? }`), `POST /site/feed` (`{ site, renew? }` → `path`),
 `GET /site/feed/<token>.ics` (no sign-in), `GET /site/page?id=`, `POST /site/page`
 (`{ site, id?, title, body, news }`), `POST /site/page/delete`.
 

@@ -641,6 +641,10 @@ CREATE TABLE IF NOT EXISTS plan_task_deps (
     PRIMARY KEY (task_id, depends_on)
 );
 CREATE INDEX IF NOT EXISTS plan_task_deps_on ON plan_task_deps(depends_on);
+CREATE TABLE IF NOT EXISTS site_event_exceptions (
+    event_id INTEGER PRIMARY KEY REFERENCES site_events(id) ON DELETE CASCADE,
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2839,10 +2843,16 @@ fn postgres_backend_smoke() {
     assert_eq!(s.smime_root_certs().len(), 1);
     s.delete_smime_root(rid).unwrap();
     let _ = std::fs::remove_dir_all(&smdir);
-    let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None };
+    let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None, occurrence_start: None, exceptions: vec![] };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);
     assert!(s.site_event(evid).unwrap().unwrap().all_day);
+    let rule = crate::model::Recurrence { freq: crate::model::Frequency::Daily, interval: 1, days: 0, day_of_month: 0, week_of_month: 0, month: 0, until: None, count: Some(3), first_day_of_week: 1 };
+    let sid2 = s.save_site_event(site, &crate::sites::SiteEvent { recurrence: Some(rule), ..site_ev.clone() }, "PG").unwrap();
+    s.set_site_occurrence(sid2, 1000 + 86_400, Some(crate::model::Exception { deleted: true, ..Default::default() })).unwrap();
+    // The single event from above plus two of the three occurrences.
+    assert_eq!(s.site_events(site, 0, 10 * 86_400).unwrap().len(), 3);
+    s.delete_site_event(sid2).unwrap();
     s.delete_site_event(evid).unwrap();
     let page = s.save_site_page(site, None, "News", "Hello", true, "PG").unwrap();
     s.save_site_page(site, Some(page), "News 2", "Hello again", true, "PG").unwrap();
