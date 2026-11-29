@@ -96,6 +96,8 @@ pub fn parse_meta(raw: &[u8]) -> MailMeta {
                 }
                 // A proposal for another time (Outlook files it as a tentative answer).
                 "COUNTER" => "IPM.Schedule.Meeting.Resp.Tent".into(),
+                // The organizer turned a proposal down.
+                "DECLINECOUNTER" => "IPM.Schedule.Meeting.Notification.DeclineCounter".into(),
                 _ => "IPM.Note".into(),
             }
         }

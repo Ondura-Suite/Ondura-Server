@@ -736,6 +736,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    mtDeclineProposal: "Decline", mtProposalWasTaken: "You took this time; everyone was asked again.", mtProposalWasDeclined: "You declined this proposal.", mtProposalDeclined: "{n} declined your proposal; the meeting stays at this time.", mtProposalDeclinedSent: "Proposal declined",
     saveAsTemplateHint: "Keeps the libraries with their top-level folders, the lists with their columns and shared views, the notebooks and the pages. Files, list items and news stay behind. Everyone can then start a site from it.",
     templateKeepNotes: "Keep the notebook pages' text",
     siteTemplateSaved: "Template saved",
@@ -989,6 +990,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    mtDeclineProposal: "Ablehnen", mtProposalWasTaken: "Du hast diese Zeit übernommen; alle wurden neu gefragt.", mtProposalWasDeclined: "Du hast diesen Vorschlag abgelehnt.", mtProposalDeclined: "{n} hat deinen Vorschlag abgelehnt; die Besprechung bleibt zu dieser Zeit.", mtProposalDeclinedSent: "Vorschlag abgelehnt",
     saveAsTemplateHint: "Übernimmt die Bibliotheken mit ihren Ordnern der ersten Ebene, die Listen mit Spalten und geteilten Ansichten, die Notizbücher und die Seiten. Dateien, Listeneinträge und News bleiben zurück. Danach kann jeder eine Site daraus anlegen.",
     templateKeepNotes: "Text der Notizbuchseiten übernehmen",
     siteTemplateSaved: "Vorlage gespeichert",
@@ -6038,7 +6040,13 @@ function meetingBar(mt) {
     return `<div class="mtbar">${info}<div class="mtstate">${esc(t("mtProposed").replace("{n}", who))}</div>
       ${mt.current ? `<div class="dm">${esc(t("mtCurrently"))}: ${esc(meetingWhen({ ...mt.current, allDay: mt.allDay }))}</div>` : ""}
       ${mt.comment ? `<div style="white-space:pre-wrap">${esc(mt.comment)}</div>` : ""}
-      ${mt.eventId && !mbox && !(mt.current && mt.current.start === mt.start && mt.current.end === mt.end) ? `<div class="mtbtns"><button class="btn primary" id="mtTake">${esc(t("mtTakeProposal"))}</button></div>` : ""}</div>`;
+      ${mt.proposalAnswer ? `<div class="mtstate">${esc(t(mt.proposalAnswer === "accepted" ? "mtProposalWasTaken" : "mtProposalWasDeclined"))}</div>` : ""}
+      ${mt.eventId && !mbox && !(mt.current && mt.current.start === mt.start && mt.current.end === mt.end) ? `<div class="mtbtns"><button class="btn primary" id="mtTake">${esc(t("mtTakeProposal"))}</button>${mt.proposalAnswer === "declined" ? "" : `<button class="btn" id="mtDeclineProp">✕ ${esc(t("mtDeclineProposal"))}</button>`}</div>` : ""}</div>`;
+  }
+  if (mt.method === "DECLINECOUNTER") {
+    const a = mt.organizer || {}, who = a.name || a.email || "";
+    return `<div class="mtbar no">${info}<div class="mtstate">${esc(t("mtProposalDeclined").replace("{n}", who))}</div>
+      ${mt.comment ? `<div style="white-space:pre-wrap">${esc(mt.comment)}</div>` : ""}</div>`;
   }
   if (mt.method === "CANCEL") {
     return `<div class="mtbar no">${info}<div class="mtstate">${esc(t("mtCancelled"))}</div>${mt.eventId && !mbox ? `<div class="mtbtns"><button class="btn" id="mtRemove">${icon("trash")}<span>${esc(t("mtRemove"))}</span></button></div>` : ""}</div>`;
@@ -6081,6 +6089,12 @@ function wireMeetingBar(m, id) {
     { ic: "mail", label: t("mtWithComment_" + r), fn: () => { const comment = prompt(t("mtComment")); if (comment !== null) answer(r, { comment })(); } },
     { ic: "check", label: t("mtNoReply_" + r), fn: answer(r, { send: false }) },
   ]))); };
+  const dp = $("#mtDeclineProp"); if (dp) dp.onclick = guard(async () => {
+    const comment = prompt(t("mtComment"));
+    if (comment === null) return;
+    await api("POST", "/message/meeting/decline-proposal", { id, comment });
+    toast(t("mtProposalDeclinedSent")); openMessage(id);
+  });
   const take = $("#mtTake"); if (take) take.onclick = guard(async () => { await api("POST", "/message/meeting/accept-proposal", { id }); toast(t("mtProposalTaken")); openMessage(id); });
   const cal = $("#mtCal"); if (cal) cal.onclick = () => { calRef = new Date(mt.start * 1000); navTo("calendar"); };
   const rm = $("#mtRemove"); if (rm) rm.onclick = guard(async () => { await api("POST", "/message/meeting/remove", { id }); toast(t("mtRemoved")); openMessage(id); });

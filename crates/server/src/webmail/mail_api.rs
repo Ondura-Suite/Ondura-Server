@@ -156,7 +156,7 @@ fn meeting_json(app: &Shared, user: &User, item: &crate::store::Item) -> Value {
     let own = crate::calendar::find_by_uid(app, user.id, &e.uid).ok().flatten().and_then(|i| i.event().map(|ev| (i.id, ev)));
     let lower = |r: crate::model::Response| serde_json::to_value(r).unwrap_or(Value::Null);
     // A reply names the answering attendee.
-    let answer = (cal.method == "REPLY" || cal.method == "COUNTER")
+    let answer = (cal.method == "REPLY" || cal.method == "COUNTER" || cal.method == "DECLINECOUNTER")
         .then(|| {
             e.attendees.first().map(|a| {
                 let mut p = a.person.clone();
@@ -188,7 +188,9 @@ fn meeting_json(app: &Shared, user: &User, item: &crate::store::Item) -> Value {
         "answer": answer,
         // For a proposal: the meeting's time in the own calendar now.
         "current": own.as_ref().map(|(_, ev)| json!({ "start": ev.start, "end": ev.end })),
-        "comment": if cal.method == "COUNTER" { e.body.clone() } else { String::new() },
+        "comment": if cal.method == "COUNTER" || cal.method == "DECLINECOUNTER" { e.body.clone() } else { String::new() },
+        // How the organizer answered this proposal (`accepted`, `declined`).
+        "proposalAnswer": if cal.method == "COUNTER" { app.store.proposal_answer(item.id).ok().flatten() } else { None },
     })
 }
 
@@ -225,6 +227,32 @@ pub async fn accept_meeting_proposal(app: &Shared, user: &User, body: &Bytes) ->
     let cal = mail.data.as_deref().map(crate::ical::parse).filter(|c| c.method == "COUNTER").ok_or_else(|| bad("This message is not a proposal."))?;
     let e = cal.events.into_iter().next().ok_or_else(|| bad("broken proposal"))?;
     crate::calendar::accept_proposal(app, user, &e.uid, e.start, e.end).await.map_err(|e| bad(e.to_string()))?;
+    let _ = app.store.set_proposal_answer(mail.id, "accepted");
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /message/meeting/decline-proposal { id, comment? } — keep the own
+/// meeting's time and tell the person who proposed another one.
+pub async fn decline_meeting_proposal(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        #[serde(default)]
+        comment: String,
+    }
+    let b: B = parse(body)?;
+    let mail = own_item(app, user, b.id)?;
+    let cal = mail.data.as_deref().map(crate::ical::parse).filter(|c| c.method == "COUNTER").ok_or_else(|| bad("This message is not a proposal."))?;
+    let e = cal.events.into_iter().next().ok_or_else(|| bad("broken proposal"))?;
+    // The proposal names its sender as the attendee; the mail's sender fills in.
+    let mut proposer = e.attendees.first().map(|a| a.person.clone()).or_else(|| mail.sender.clone()).ok_or_else(|| bad("The proposal names nobody."))?;
+    if proposer.name.is_empty()
+        && let Some(f) = mail.sender.as_ref().filter(|f| f.email.eq_ignore_ascii_case(&proposer.email))
+    {
+        proposer.name = f.name.clone();
+    }
+    crate::calendar::decline_proposal(app, user, &e.uid, &proposer, &b.comment).await.map_err(|e| bad(e.to_string()))?;
+    app.store.set_proposal_answer(mail.id, "declined").map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 

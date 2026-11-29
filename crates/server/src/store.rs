@@ -683,6 +683,11 @@ CREATE TABLE IF NOT EXISTS smime_ocsp (
     error TEXT NOT NULL,
     used INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meeting_proposal_answers (
+    message_id INTEGER PRIMARY KEY,
+    answer TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -2999,6 +3004,9 @@ fn postgres_backend_smoke() {
     let tcopy = crate::site_templates::create_from_blueprint(&s, u.id, "PG", &bp, "Kopie", "").unwrap();
     assert_eq!(s.site_pages(tcopy).unwrap().len(), bp.pages.len());
     s.delete_site_template(tid).unwrap();
+    s.set_proposal_answer(4242, "declined").unwrap();
+    s.set_proposal_answer(4242, "accepted").unwrap();
+    assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));
     let pdf_folder = s.create_drive_folder(lib, None, "Pläne", u.id).unwrap();
     s.create_drive_file(lib, Some(pdf_folder), "Lageplan.PDF", 3, "application/octet-stream", u.id).unwrap();
     let emb = s.embeddable_items(lib).unwrap();
