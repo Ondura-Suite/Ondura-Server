@@ -460,7 +460,7 @@ fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, 
             .filter_map(|i| i.key().ok().map(|k| (i.cert, k)))
             .collect()
     };
-    let u = crate::smime::unwrap(&raw, &keys);
+    let u = crate::smime::unwrap(&raw, &keys, &app.store.smime_root_certs());
     if own && let Some(c) = &u.signer_cert {
         let _ = app.store.remember_smime_cert(user.id, c);
     }

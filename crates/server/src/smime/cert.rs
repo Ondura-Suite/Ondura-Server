@@ -31,6 +31,10 @@ pub struct Cert {
     pub not_after: i64,
     pub key: Key,
     pub key_id: Option<Vec<u8>>,
+    /// basicConstraints cA (None when the extension is missing).
+    pub ca: Option<bool>,
+    /// Extended key usages (None when the extension is missing).
+    pub eku: Option<Vec<String>>,
     tbs_raw: Vec<u8>,
     sig_alg: String,
     signature: Vec<u8>,
@@ -60,6 +64,8 @@ impl Cert {
         };
         let mut emails: Vec<String> = name_values(subject, oids::EMAIL_ADDRESS);
         let mut key_id = None;
+        let mut ca = None;
+        let mut eku = None;
         if let Some(ext) = tbs.find_context(3) {
             for e in &ext.child(0)?.children {
                 let id = e.child(0)?.oid()?;
@@ -77,6 +83,16 @@ impl Cert {
                     oids::SUBJECT_KEY_ID => {
                         if let Ok(k) = asn1::parse(&value) {
                             key_id = Some(k.bytes());
+                        }
+                    }
+                    oids::BASIC_CONSTRAINTS => {
+                        if let Ok(bc) = asn1::parse(&value) {
+                            ca = Some(bc.children.first().is_some_and(|b| b.tag == asn1::BOOLEAN && b.content.first().is_some_and(|v| *v != 0)));
+                        }
+                    }
+                    oids::EXT_KEY_USAGE => {
+                        if let Ok(list) = asn1::parse(&value) {
+                            eku = Some(list.children.iter().filter_map(|o| o.oid().ok()).collect());
                         }
                     }
                     _ => {}
@@ -99,6 +115,8 @@ impl Cert {
             not_after: validity.child(1)?.time()?,
             key,
             key_id,
+            ca,
+            eku,
             tbs_raw: tbs.raw.to_vec(),
             sig_alg,
             signature,
@@ -136,9 +154,38 @@ impl Cert {
         verify_with(&issuer.key, &self.sig_alg, None, &self.tbs_raw, &self.signature)
     }
 
+    /// Whether the certificate may sign mail (no EKU, or e-mail protection
+    /// or any purpose).
+    pub fn for_email(&self) -> bool {
+        self.eku.as_ref().is_none_or(|l| l.iter().any(|o| o == oids::EKU_EMAIL || o == oids::EKU_ANY))
+    }
+
     pub fn is_rsa(&self) -> bool {
         matches!(self.key, Key::Rsa(_))
     }
+}
+
+/// Whether `leaf` leads to one of the `roots` at time `at`, through
+/// intermediate CA certificates from `pool` (those that came with the
+/// message). A root counts when the leaf or an intermediate is the root
+/// itself or was signed by it.
+pub fn chains_to(leaf: &Cert, pool: &[Cert], roots: &[Cert], at: i64) -> bool {
+    if !leaf.valid_at(at) || !leaf.for_email() {
+        return false;
+    }
+    fn walk(cur: &Cert, pool: &[Cert], roots: &[Cert], at: i64, depth: usize) -> bool {
+        if roots.iter().any(|r| r.der == cur.der) {
+            return true;
+        }
+        if roots.iter().any(|r| r.valid_at(at) && r.ca != Some(false) && cur.signed_by(r)) {
+            return true;
+        }
+        if depth >= 6 {
+            return false;
+        }
+        pool.iter().any(|i| i.der != cur.der && i.ca == Some(true) && i.valid_at(at) && cur.signed_by(i) && walk(i, pool, roots, at, depth + 1))
+    }
+    walk(leaf, pool, roots, at, 0)
 }
 
 /// Check a signature over `data` with `key`. `sig_alg` is a signature

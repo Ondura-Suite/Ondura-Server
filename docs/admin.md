@@ -382,6 +382,10 @@ Exceptions — sender, recipient or subject words — keep a rule from applying 
 
 Actions: put a text in front of the subject (once), append a notice (disclaimer) as its own text part after the message (not on signed or encrypted mail, and only once per message), send a copy (Bcc) to addresses, redirect the message to addresses instead of its recipients, add a header (`X-…`; address, subject, date and authentication headers can't be set), deliver incoming mail to the junk folder, or reject the message with a reason (sent mail is refused with that reason; incoming mail gets `550 5.7.1`). *Don't apply further rules* ends the run after a matching rule. Rules can be switched off, reordered and tried out with *Test rules*, which shows which rules a message with a given sender, recipients and subject would hit, without sending anything. Copies and redirects to outside addresses go through the delivery queue. Creating, changing, switching and deleting rules is recorded in the audit log (`transport-rule.*`).
 
+### S/MIME trust
+
+*Settings → S/MIME trust* lists the root and intermediate certificates the server trusts for S/MIME signatures (PEM or DER files; several certificates in one file are fine; at most 200). The web app shows a signed message as *verified* when the signer's certificate leads to one of them and is meant for e-mail; see the S/MIME part of [webmail.md](webmail.md). Without entries, signatures are checked but not their certificate chain. Adding a self-signed certificate of a person trusts exactly that certificate. Changes are recorded in the audit log (`smime-root.add`, `smime-root.delete`). Endpoints: `GET /admin/api/smime-roots`, `POST /admin/api/smime-roots` (`{ "data": <base64 of the file> }`), `DELETE /admin/api/smime-roots/<id>`.
+
 ### Audit log
 
 The *Audit log* page records who did what and when:
@@ -392,6 +396,7 @@ The *Audit log* page records who did what and when:
 | `login.failed`, `login.locked` | Wrong passwords and sign-ins refused because of too many failures (the typed address, which app, and the address they came from). |
 | `mailbox.*`, `alias.*`, `domain.*`, `permission.*`, `device.*`, `transport-rule.*`, `settings.change`, … | Changes made in the Admin Center. |
 | `2fa.*`, `app-password.*` | Two-step sign-in turned on or off, app passwords created. |
+| `smime.import`, `smime.delete` | S/MIME certificates imported or removed by their owner. |
 | `share.*` | Share links created and revoked, library members, folder permissions, calendars and documents shared. |
 | `delegate.send`, `delegate.delete`, `delegate.move`, `delegate.empty`, `delegate.sweep` | Sending, deleting and moving in a mailbox opened with full access, recorded under the person who did it, with the mailbox in the details. |
 
