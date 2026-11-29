@@ -317,6 +317,11 @@ impl Store {
         Ok(out)
     }
 
+    /// Who made an item.
+    pub fn item_creator(&self, id: i64) -> Result<Option<i64>> {
+        self.db().query_row("SELECT created_by FROM drive_items WHERE id = ?1", [id], |r| r.get(0)).optional()
+    }
+
     pub fn drive_item(&self, id: i64) -> Result<Option<Item>> {
         let db = self.db();
         db.query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE id = ?1"), [id], item_from_row).optional()

@@ -609,8 +609,14 @@ themselves, turn the camera on and off, share their screen, raise their hand
 ring, from the audio level in the browser), write in a chat beside the
 call (only for those in the call, gone when it ends; sent along with the
 connection messages, and those already in the call hand what was said so
-far to anyone who joins later), shrink the call to
-a small window while they keep working, and leave; it ends when the last one
+far to anyone who joins later), record it (⏺, accounts only: the
+recording browser draws everyone's video in a grid with names and mixes
+everyone's sound, and writes it as WebM into the person's own files under
+*Recordings*/*Aufzeichnungen* while it runs — pieces of a few seconds go up
+with `POST /mail/api/cloud/upload?drive=&append=<item>`, which adds to the
+end of one's own file — and everyone in the call sees "● Recording" while
+it runs), shrink the call to a small window while they keep working, and
+leave; it ends when the last one
 leaves. The browsers connect directly to each other (WebRTC, one connection
 between every two people, so up to 8 people); the server only rings and passes
 the connection messages along, and media never goes through it. Across

@@ -230,6 +230,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callhd .iconbtn { color: #fff; }
 .callttl { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: baseline; }
 .callttl b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callrec { color: #ff5a5a; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+#callRec.active { background: #d93a3a; color: #fff; }
 .calltime { opacity: .7; font-size: 13px; font-variant-numeric: tabular-nums; }
 .callgrid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 0 16px; grid-template-columns: 1fr; grid-auto-rows: 1fr; }
 .callgrid[data-n="2"] { grid-template-columns: 1fr; }
@@ -1087,6 +1089,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
     shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
@@ -1369,6 +1372,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
     shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
@@ -11624,7 +11628,7 @@ function sendSignal(uid, data) {
   cur.sendQ = cur.sendQ.then(() => api("POST", callPath("signal"), { call: id, to: +uid, data })).catch(() => {});
 }
 const callVideo = () => callState.cur && (callState.cur.screen || callState.cur.cam);
-const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen, hand: !!c.hand }; };
+const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen, hand: !!c.hand, rec: !!c.rec }; };
 function makePeer(uid) {
   const cur = callState.cur;
   const pc = new RTCPeerConnection({ iceServers: callState.ice || [] });
@@ -11764,6 +11768,78 @@ function dropPeer(uid) {
   p.pc.close(); delete cur.peers[uid]; delete cur.states[uid];
   drawCall();
 }
+// ---- recording: the call as this window shows it (everyone's video in a
+// grid, everyone's sound), written into one's own files while it runs.
+async function recordingsFolder() {
+  const own = ((await api("GET", "/cloud/drives")).drives || []).find((d) => d.kind === "personal");
+  if (!own) throw new Error(t("callRecNoDrive"));
+  const name = t("callRecFolder");
+  const items = (await api("GET", `/cloud/items?drive=${own.id}`)).items || [];
+  const f = items.find((x) => x.kind === "folder" && x.name === name);
+  return { drive: own.id, folder: f ? f.id : (await api("POST", "/cloud/folder", { drive: own.id, parent: null, name })).id };
+}
+async function startRecording(cur) {
+  if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) { toast(t("callRecNo"), true); return; }
+  let where; try { where = await recordingsFolder(); } catch (e) { toast(e.message, true); return; }
+  if (callState.cur !== cur || cur.rec) return;
+  const canvas = document.createElement("canvas"); canvas.width = 1280; canvas.height = 720;
+  const g = canvas.getContext("2d");
+  const ac = new (window.AudioContext || window.webkitAudioContext)(), dest = ac.createMediaStreamDestination(), heard = new Set();
+  const hear = () => {
+    for (const st of [cur.local, ...Object.values(cur.peers).map((p) => p.stream)]) for (const tr of st ? st.getAudioTracks() : []) {
+      if (heard.has(tr.id)) continue; heard.add(tr.id);
+      try { ac.createMediaStreamSource(new MediaStream([tr])).connect(dest); } catch (e) {}
+    }
+  };
+  const paint = () => {
+    const v = $("#callView"); const tiles = v ? [...v.querySelectorAll(".callgrid [data-tile]")] : [];
+    g.fillStyle = "#11141c"; g.fillRect(0, 0, 1280, 720);
+    const n = Math.max(1, tiles.length), cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols), cw = 1280 / cols, ch = 720 / rows;
+    tiles.forEach((tile, i) => {
+      const x = (i % cols) * cw, y = Math.floor(i / cols) * ch, vid = tile.querySelector("video");
+      g.save(); g.beginPath(); g.rect(x + 4, y + 4, cw - 8, ch - 8); g.clip();
+      g.fillStyle = "#1d2230"; g.fillRect(x, y, cw, ch);
+      if (!tile.classList.contains("novideo") && vid && vid.readyState >= 2 && vid.videoWidth) {
+        const s = Math.max(cw / vid.videoWidth, ch / vid.videoHeight), w = vid.videoWidth * s, h = vid.videoHeight * s;
+        // As the others see it (one's own preview is mirrored, the recording isn't).
+        g.drawImage(vid, x + (cw - w) / 2, y + (ch - h) / 2, w, h);
+      }
+      g.restore();
+      const name = tile.dataset.tile === "me" ? cur.myName || t("you") : (tile.querySelector(".callname") || {}).textContent || "";
+      if (tile.classList.contains("novideo")) { g.fillStyle = "#5a75e1"; g.beginPath(); g.arc(x + cw / 2, y + ch / 2, Math.min(cw, ch) / 6, 0, Math.PI * 2); g.fill(); g.fillStyle = "#fff"; g.font = `600 ${Math.round(Math.min(cw, ch) / 8)}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText((name.trim()[0] || "?").toUpperCase(), x + cw / 2, y + ch / 2); }
+      g.font = "500 18px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "alphabetic";
+      const tw = g.measureText(name).width; g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(x + 12, y + ch - 40, tw + 16, 28); g.fillStyle = "#fff"; g.fillText(name, x + 20, y + ch - 20);
+    });
+  };
+  hear(); paint();
+  const timer = setInterval(() => { hear(); paint(); }, 1000 / 15);
+  const stream = new MediaStream([...canvas.captureStream(15).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  let rec; try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 1200000, audioBitsPerSecond: 96000 } : {}); } catch (e) { clearInterval(timer); ac.close().catch(() => {}); toast(t("callRecNo"), true); return; }
+  const when = new Date(), pad = (x) => String(x).padStart(2, "0");
+  const name = `${t("callRecName")} ${String(cur.title || "").replace(/[\\/:*?"<>|]/g, " ").trim()} ${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}-${pad(when.getMinutes())}.webm`;
+  const R = { rec, timer, ac, where, name, item: null, queue: Promise.resolve(), failed: false };
+  // Pieces go up as they come, so a closed window loses at most a few seconds.
+  const put = async (blob) => {
+    if (R.failed) return;
+    const q = R.item ? `drive=${where.drive}&append=${R.item}` : `drive=${where.drive}&parent=${where.folder}&name=${encodeURIComponent(name)}`;
+    const res = await fetch(`/mail/api/cloud/upload?${q}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "video/webm", "X-Ondura-Mail": "1" }, body: blob });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { R.failed = true; toast(t("callRecFailed") + " " + (d.error || res.statusText), true); if (cur.rec === R) stopRecording(cur); return; }
+    if (!R.item) R.item = d.id;
+  };
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) R.queue = R.queue.then(() => put(e.data)).catch(() => {}); };
+  rec.onstop = () => { clearInterval(R.timer); R.ac.close().catch(() => {}); R.queue.then(() => { if (!R.failed && R.item) toast(t("callRecSaved").replace("{n}", t("callRecFolder"))); }); };
+  rec.start(4000);
+  cur.rec = R; shareState(); drawCall();
+  toast(t("callRecStarted"));
+}
+function stopRecording(cur) {
+  const R = cur.rec; if (!R) return;
+  cur.rec = null;
+  try { if (R.rec.state !== "inactive") R.rec.stop(); } catch (e) {}
+  if (callState.cur === cur) { shareState(); drawCall(); }
+}
 function shareState() { const cur = callState.cur; Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { state: callMyState() })); }
 async function setCallVideo() {
   const cur = callState.cur, track = callVideo() || null;
@@ -11800,6 +11876,7 @@ function toggleCallMic() {
 function endCall() {
   const cur = callState.cur;
   if (!cur) return;
+  if (cur.rec) stopRecording(cur);
   callState.cur = null;
   api("POST", callPath("leave"), { call: cur.id }).catch(() => {});
   Object.values(cur.peers).forEach((p) => p.pc.close());
@@ -11827,7 +11904,7 @@ function drawCall() {
     v.innerHTML = `<div class="callhd"><div class="callttl"><b></b><span class="calltime"></span></div>
         <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
       <div class="callgrid"></div>
-      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button><button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
+      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
       <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
         <form class="talkform"><input id="callTalkText" maxlength="2000" autocomplete="off" placeholder="${esc(t("callChatHint"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>`;
     document.body.appendChild(v);
@@ -11836,6 +11913,7 @@ function drawCall() {
     v.querySelector("#callScreen").onclick = guard(toggleCallScreen);
     v.querySelector("#callEnd").onclick = () => endCall();
     v.querySelector("#callHand").onclick = () => { cur.hand = !cur.hand; shareState(); drawCall(); };
+    const recBtn = v.querySelector("#callRec"); if (recBtn) recBtn.onclick = (e) => { e.stopPropagation(); if (cur.rec) stopRecording(cur); else startRecording(cur); };
     const toggleTalk = (open) => { cur.talkOpen = open; if (open) cur.talkUnread = 0; drawTalk(); if (open) setTimeout(() => { const i = v.querySelector("#callTalkText"); if (i) i.focus(); }, 0); };
     v.querySelector("#callTalk").onclick = (e) => { e.stopPropagation(); toggleTalk(!cur.talkOpen); };
     v.querySelector("#callTalkX").onclick = () => toggleTalk(false);
@@ -11859,6 +11937,11 @@ function drawCall() {
   v.classList.toggle("mini", cur.mini);
   v.classList.toggle("inroom", !!cur.room);
   v.querySelector(".callttl b").textContent = cur.title;
+  // Everyone sees when someone records the call.
+  const recording = !!cur.rec || Object.values(cur.states).some((st) => st && st.rec);
+  let recTag = v.querySelector(".callrec"); if (!recTag) { recTag = document.createElement("span"); recTag.className = "callrec"; v.querySelector(".callttl").appendChild(recTag); }
+  recTag.textContent = recording ? "● " + t("callRecRunning") : ""; recTag.classList.toggle("hidden", !recording);
+  const rb = v.querySelector("#callRec"); if (rb) { rb.classList.toggle("active", !!cur.rec); rb.title = t(cur.rec ? "callRecStop" : "callRecStart"); }
   if (!cur.answered) v.querySelector(".calltime").textContent = t(cur.room ? "meetAlone" : "callRinging");
   const grid = v.querySelector(".callgrid");
   const ids = Object.keys(cur.peers).concat(["me"]);

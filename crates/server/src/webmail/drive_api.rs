@@ -538,9 +538,37 @@ pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 // ------------------------------------------------------------ binary up/down
 
 /// `POST /mail/api/cloud/upload?drive=&parent=&name=` with the file as the raw
-/// body. Returns the new item as JSON.
+/// body. Returns the new item as JSON. With `append=<item>` the body is added
+/// to the end of that file instead (one's own file, for things written as
+/// they are made, such as call recordings); files grow to 4 GB this way.
 pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     let json_err = |code: StatusCode, msg: &str| (code, axum::Json(json!({ "error": msg }))).into_response();
+    if let Some(item) = query_param(query, "append").and_then(|v| v.parse::<i64>().ok()) {
+        let Ok(Some(it)) = app.store.drive_item(item) else { return json_err(StatusCode::NOT_FOUND, "not found") };
+        if it.kind != "file" || app.store.item_creator(item).ok().flatten() != Some(user.id) || app.store.is_trashed(item).unwrap_or(true) {
+            return json_err(StatusCode::NOT_FOUND, "not found");
+        }
+        match role_at(app, user, it.drive_id, Some(item)) {
+            Ok(r) if r.can_write() => {}
+            _ => return json_err(StatusCode::FORBIDDEN, "read-only"),
+        }
+        if app.store.locked_for(item, Some(user.id)).unwrap_or(true) {
+            return json_err(StatusCode::LOCKED, "checked out by someone else");
+        }
+        if body.len() > MAX_UPLOAD || it.size + body.len() as i64 > 4 * 1024 * 1024 * 1024 {
+            return json_err(StatusCode::PAYLOAD_TOO_LARGE, "file too large");
+        }
+        if over_quota(app, user, it.drive_id, 0, body.len() as i64) {
+            return json_err(StatusCode::INSUFFICIENT_STORAGE, "not enough storage");
+        }
+        let path = drive_dir(app, it.drive_id).join(item.to_string());
+        let written = std::fs::OpenOptions::new().append(true).open(&path).and_then(|mut f| std::io::Write::write_all(&mut f, body));
+        let size = std::fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(it.size);
+        if written.is_err() || app.store.set_file_meta(item, size, &it.content_type, user.id).is_err() {
+            return json_err(StatusCode::INTERNAL_SERVER_ERROR, "could not store file");
+        }
+        return (StatusCode::OK, axum::Json(json!({ "id": item, "size": size }))).into_response();
+    }
     let Some(drive_id) = query_param(query, "drive").and_then(|v| v.parse::<i64>().ok()) else {
         return json_err(StatusCode::BAD_REQUEST, "drive required");
     };

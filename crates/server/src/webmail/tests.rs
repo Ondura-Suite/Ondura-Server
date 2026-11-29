@@ -2365,6 +2365,28 @@ fn site_digest_and_language_settings() {
 }
 
 #[test]
+fn uploads_grow_by_appending_to_ones_own_files() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let lib = app.store.create_library(user.id, "Team").unwrap();
+    app.store.set_drive_member(lib, anna.id, crate::cloud::Role::Editor).unwrap();
+    use axum::http::{HeaderMap, HeaderValue, StatusCode};
+    let mut h = HeaderMap::new();
+    h.insert("content-type", HeaderValue::from_static("video/webm"));
+    let r = drive_api::upload(&app, &user, &format!("drive={lib}&name=rec.webm"), &h, &Bytes::from_static(b"abc"));
+    assert!(r.status().is_success());
+    let id = app.store.child_by_name(lib, None, "rec.webm").unwrap().unwrap().id;
+    let r = drive_api::upload(&app, &user, &format!("drive={lib}&append={id}"), &h, &Bytes::from_static(b"def"));
+    assert!(r.status().is_success());
+    assert_eq!(std::fs::read(drive_api::file_path(&app, lib, id)).unwrap(), b"abcdef");
+    assert_eq!(app.store.drive_item(id).unwrap().unwrap().size, 6);
+    // Only to one's own files, even for others who may edit them.
+    let r = drive_api::upload(&app, &anna, &format!("drive={lib}&append={id}"), &h, &Bytes::from_static(b"x"));
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert_eq!(std::fs::read(drive_api::file_path(&app, lib, id)).unwrap(), b"abcdef");
+}
+
+#[test]
 fn opendocument_files_are_copied_for_the_editors() {
     let (app, owner) = App::test();
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
