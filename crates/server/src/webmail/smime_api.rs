@@ -50,8 +50,8 @@ pub fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if id.cert.not_after < crate::store::now() {
         return Err(bad("The certificate has expired."));
     }
-    if !id.cert.is_rsa() {
-        return Err(bad("Only certificates with an RSA key are supported."));
+    if !crate::smime::key::usable(&id.cert) {
+        return Err(bad("Only certificates with an RSA key or an EC key on P-256 or P-384 are supported."));
     }
     app.store.add_smime_identity(&app.cfg.data_dir, user.id, &id).map_err(|e| bad(e.to_string()))?;
     app.store.audit(&user.email, "smime.import", &format!("{} {}", id.cert.emails.join(","), id.cert.fingerprint()));

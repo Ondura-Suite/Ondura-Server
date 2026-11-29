@@ -542,7 +542,7 @@ fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, 
         return (raw, None);
     }
     let own = use_keys && item.user_id == user.id;
-    let keys = || -> Vec<(crate::smime::Cert, crate::smime::rsa::PrivateKey)> {
+    let keys = || -> Vec<(crate::smime::Cert, crate::smime::PrivateKey)> {
         if !own {
             return Vec::new();
         }

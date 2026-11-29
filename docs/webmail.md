@@ -134,7 +134,9 @@ server restart during the hold still sends it.
 **S/MIME** — Settings → *S/MIME* imports your certificate with its private
 key, as a PKCS#12 file (`.p12`/`.pfx`, protected with AES/PBKDF2 or the older
 3DES scheme; the RC2 scheme of old exports is refused with a hint) or as PEM
-with an unencrypted key. Only RSA keys are supported, the certificate must be
+with an unencrypted key. RSA keys and EC keys on P-256 or P-384 are supported
+(EC keys sign with ECDSA, SHA-384 on P-384, and receive mail by key
+agreement); the certificate must be
 for one of your addresses and not expired, and up to 10 can be kept (renewals
 included); each can be downloaded as a `.cer` file to hand to others.
 
@@ -184,8 +186,14 @@ included); each can be downloaded as a `.cer` file to hand to others.
   as sent by newer Outlook versions); the tag is checked before anything is
   shown. Signatures advertise AES-256-GCM first, so senders that support it
   pick it. Sending encrypts with AES-256-CBC, which every client reads.
-- Not supported yet: elliptic-curve keys for encryption and certificates of
-  shared mailboxes.
+- EC certificates (own and others') work for encryption: messages to them use
+  key agreement (ECDH with an ephemeral key, the X9.63 KDF with SHA-256 and
+  AES-256 key wrap, RFC 5753); messages from other programs are read with the
+  SHA-1, SHA-256, SHA-384 or SHA-512 KDF and AES key wrap. The ECDH
+  arithmetic is our own (constant-time ladder, peer points checked to lie on
+  the curve), tested against `ring` and OpenSSL. One message can go to RSA
+  and EC recipients together.
+- Not supported yet: certificates of shared mailboxes.
 
 Endpoints: `GET /mail/api/smime`, `POST /mail/api/smime/import` (`{ "data":
 <base64 of the file>, "password" }`), `POST /mail/api/smime/delete`, `POST
