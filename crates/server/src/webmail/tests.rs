@@ -1871,3 +1871,31 @@ async fn meeting_messages_are_answered_in_the_reader() {
     mail_api::remove_cancelled_meeting(&app, &anna, &body(serde_json::json!({ "id": cancel }))).unwrap();
     assert!(crate::calendar::find_by_uid(&app, anna.id, "mtg-r").unwrap().is_none());
 }
+
+#[tokio::test]
+async fn attendees_propose_new_times() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let event = serde_json::json!({ "uid": "mtg-p", "subject": "Planung", "start": 1_800_000_000i64, "end": 1_800_003_600i64, "tz": "Europe/Berlin", "attendees": [{ "email": "anna@example.com" }] });
+    calendar_api::save(&app, &user, &body(serde_json::json!({ "event": event }))).await.unwrap();
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    let request = app.store.items(inbox.id, 0, 10).unwrap()[0].id;
+    assert!(mail_api::propose_meeting_time(&app, &anna, &body(serde_json::json!({ "id": request, "start": 10, "end": 5 }))).await.is_err());
+    mail_api::propose_meeting_time(&app, &anna, &body(serde_json::json!({ "id": request, "start": 1_800_007_200i64, "end": 1_800_010_800i64, "comment": "Vormittags geht nicht" }))).await.unwrap();
+    // Anna's calendar keeps the time, answered tentatively.
+    let mine = crate::calendar::find_by_uid(&app, anna.id, "mtg-p").unwrap().unwrap().event().unwrap();
+    assert_eq!((mine.start, mine.response), (1_800_000_000, crate::model::Response::Tentative));
+    // The organizer sees the proposal next to the current time.
+    let org_inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let counter = app.store.items(org_inbox.id, 0, 10).unwrap()[0].id;
+    let m = mail_api::message(&app, &user, &counter.to_string(), true).unwrap();
+    assert_eq!((m["meeting"]["method"].as_str(), m["meeting"]["start"].as_i64(), m["meeting"]["current"]["start"].as_i64()), (Some("COUNTER"), Some(1_800_007_200), Some(1_800_000_000)));
+    assert_eq!(m["meeting"]["comment"], "Vormittags geht nicht");
+    assert!(mail_api::accept_meeting_proposal(&app, &anna, &body(serde_json::json!({ "id": request }))).await.is_err());
+    mail_api::accept_meeting_proposal(&app, &user, &body(serde_json::json!({ "id": counter }))).await.unwrap();
+    let moved = crate::calendar::find_by_uid(&app, user.id, "mtg-p").unwrap().unwrap().event().unwrap();
+    assert_eq!((moved.start, moved.end, moved.sequence), (1_800_007_200, 1_800_010_800, 1));
+    // The update reached Anna's calendar and asks her again.
+    let mine = crate::calendar::find_by_uid(&app, anna.id, "mtg-p").unwrap().unwrap().event().unwrap();
+    assert_eq!((mine.start, mine.response), (1_800_007_200, crate::model::Response::NotResponded));
+}

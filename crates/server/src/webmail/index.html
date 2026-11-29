@@ -733,6 +733,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    mtProposed: "{n} proposes another time:", mtCurrently: "Currently", mtTakeProposal: "Move the meeting to this time", mtProposalTaken: "Meeting moved; everyone got the update", mtPropose: "Propose a new time…", mtProposeHint: "The organizer gets your proposal; until they move the meeting, it stays at its time and you count as tentative.", mtSendProposal: "Send proposal", mtProposalSent: "Proposal sent",
     wp_gallery: "Picture gallery", wp_people: "People", wp_notebook: "Notebook", peopleHint: "Addresses; empty shows the site's members", noPictures: "No pictures here yet.", noPeople: "Nobody to show.", openNotebook: "Open notebook", pickTemplate: "Start with a template; you can change everything afterwards.", tplBlank: "Blank page", tplBlankHint: "Just text, in Markdown", tpl_team: "Team home", tpl_team_hint: "Welcome, news, events, people, files and notes", tpl_project: "Project page", tpl_project_hint: "Goals, task list, dates, files and the team", tpl_wiki: "Knowledge page", tpl_wiki_hint: "Long text with links and a notebook beside it", tpl_gallery: "Picture page", tpl_gallery_hint: "A short text and the pictures of a library", tplLinks: "Links", tplTeamText: "## Welcome\n\nWhat this team does, who to ask and where things are.", tplProjectText: "## Goal\n\nWhat the project should achieve and by when.\n\n## Status\n\n- ", tplWikiText: "## Overview\n\n## Steps\n\n1. \n\n## Questions\n\n", tplGalleryText: "Pictures from …",
     recurringMeeting: "repeats", mtAnswerAccepted: "{n} accepted.", mtAnswerDeclined: "{n} declined.", mtAnswerTentative: "{n} answered tentatively.", mtCancelled: "This meeting was cancelled.", mtRemove: "Remove from calendar", mtRemoved: "Removed from the calendar", mtYouAccepted: "You accepted.", mtYouTentative: "You answered tentatively.", mtYouDeclined: "You declined.", mtOutdated: "There is a newer version of this meeting; answer that one.", mtShowInCalendar: "Calendar", mtComment: "Comment for the organizer", mtWithComment_accepted: "Accept with a comment…", mtWithComment_tentative: "Tentative with a comment…", mtWithComment_declined: "Decline with a comment…", mtNoReply_accepted: "Accept without replying", mtNoReply_tentative: "Tentative without replying", mtNoReply_declined: "Decline without replying",
     inviteByMail: "Invite by mail", siteInviteHint: "Invited people get an invitation they can answer in Outlook, on their phone or here; answers show below. Changes go out to them.", invitationsSent: "Saved; invitations sent",
@@ -978,6 +979,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    mtProposed: "{n} schlägt eine andere Zeit vor:", mtCurrently: "Bisher", mtTakeProposal: "Besprechung auf diese Zeit verschieben", mtProposalTaken: "Besprechung verschoben; alle haben die Änderung bekommen", mtPropose: "Neue Zeit vorschlagen…", mtProposeHint: "Der Organisator bekommt deinen Vorschlag; bis er die Besprechung verschiebt, bleibt sie zur bisherigen Zeit und du giltst als vorläufig zugesagt.", mtSendProposal: "Vorschlag senden", mtProposalSent: "Vorschlag gesendet",
     wp_gallery: "Bildergalerie", wp_people: "Personen", wp_notebook: "Notizbuch", peopleHint: "Adressen; leer zeigt die Mitglieder der Website", noPictures: "Hier gibt es noch keine Bilder.", noPeople: "Niemand zu zeigen.", openNotebook: "Notizbuch öffnen", pickTemplate: "Beginne mit einer Vorlage; danach lässt sich alles ändern.", tplBlank: "Leere Seite", tplBlankHint: "Nur Text, in Markdown", tpl_team: "Team-Startseite", tpl_team_hint: "Begrüßung, Neuigkeiten, Termine, Personen, Dateien und Notizen", tpl_project: "Projektseite", tpl_project_hint: "Ziele, Aufgabenliste, Termine, Dateien und das Team", tpl_wiki: "Wissensseite", tpl_wiki_hint: "Langer Text mit Links und einem Notizbuch daneben", tpl_gallery: "Bilderseite", tpl_gallery_hint: "Ein kurzer Text und die Bilder einer Bibliothek", tplLinks: "Links", tplTeamText: "## Willkommen\n\nWas dieses Team macht, wen man fragt und wo was liegt.", tplProjectText: "## Ziel\n\nWas das Projekt erreichen soll und bis wann.\n\n## Stand\n\n- ", tplWikiText: "## Überblick\n\n## Schritte\n\n1. \n\n## Fragen\n\n", tplGalleryText: "Bilder von …",
     recurringMeeting: "wiederholt sich", mtAnswerAccepted: "{n} hat zugesagt.", mtAnswerDeclined: "{n} hat abgesagt.", mtAnswerTentative: "{n} hat mit Vorbehalt geantwortet.", mtCancelled: "Diese Besprechung wurde abgesagt.", mtRemove: "Aus dem Kalender entfernen", mtRemoved: "Aus dem Kalender entfernt", mtYouAccepted: "Du hast zugesagt.", mtYouTentative: "Du hast mit Vorbehalt geantwortet.", mtYouDeclined: "Du hast abgesagt.", mtOutdated: "Es gibt eine neuere Version dieser Besprechung; beantworte diese.", mtShowInCalendar: "Kalender", mtComment: "Kommentar für den Organisator", mtWithComment_accepted: "Zusagen mit Kommentar…", mtWithComment_tentative: "Mit Vorbehalt mit Kommentar…", mtWithComment_declined: "Absagen mit Kommentar…", mtNoReply_accepted: "Zusagen ohne Antwort", mtNoReply_tentative: "Mit Vorbehalt ohne Antwort", mtNoReply_declined: "Absagen ohne Antwort",
     inviteByMail: "Per Mail einladen", siteInviteHint: "Eingeladene bekommen eine Einladung, die sie in Outlook, auf dem Handy oder hier beantworten; die Antworten stehen darunter. Änderungen gehen ihnen zu.", invitationsSent: "Gespeichert; Einladungen verschickt",
@@ -5963,6 +5965,13 @@ function meetingBar(mt) {
     const key = a.status === "accepted" ? "mtAnswerAccepted" : a.status === "declined" ? "mtAnswerDeclined" : "mtAnswerTentative";
     return `<div class="mtbar ${a.status === "declined" ? "no" : a.status === "accepted" ? "yes" : ""}">${info}<div class="mtstate">${esc(t(key).replace("{n}", who))}</div></div>`;
   }
+  if (mt.method === "COUNTER") {
+    const a = mt.answer || {}, who = a.person ? (a.person.name || a.person.email) : "";
+    return `<div class="mtbar">${info}<div class="mtstate">${esc(t("mtProposed").replace("{n}", who))}</div>
+      ${mt.current ? `<div class="dm">${esc(t("mtCurrently"))}: ${esc(meetingWhen({ ...mt.current, allDay: mt.allDay }))}</div>` : ""}
+      ${mt.comment ? `<div style="white-space:pre-wrap">${esc(mt.comment)}</div>` : ""}
+      ${mt.eventId && !mbox && !(mt.current && mt.current.start === mt.start && mt.current.end === mt.end) ? `<div class="mtbtns"><button class="btn primary" id="mtTake">${esc(t("mtTakeProposal"))}</button></div>` : ""}</div>`;
+  }
   if (mt.method === "CANCEL") {
     return `<div class="mtbar no">${info}<div class="mtstate">${esc(t("mtCancelled"))}</div>${mt.eventId && !mbox ? `<div class="mtbtns"><button class="btn" id="mtRemove">${icon("trash")}<span>${esc(t("mtRemove"))}</span></button></div>` : ""}</div>`;
   }
@@ -5975,6 +5984,22 @@ function meetingBar(mt) {
     ${mt.outdated ? `<div class="mtstate">${esc(t("mtOutdated"))}</div>` : mt.cancelled ? `<div class="mtstate">${esc(t("mtCancelled"))}</div>` : `${answered ? `<div class="mtstate">${esc(answered)}</div>` : ""}<div class="mtbtns">${btn("accepted", "✓ " + t("accept"), "primary")}${btn("tentative", "? " + t("tentative"))}${btn("declined", "✕ " + t("decline"))}
       <button class="btn" id="mtMore" title="${esc(t("more"))}">${icon("dots")}</button><button class="btn" id="mtCal">${icon("calendar")}<span>${esc(t("mtShowInCalendar"))}</span></button></div>`}</div>`;
 }
+// Propose another time: the organizer gets it and can take it over.
+function proposeTime(mt, id) {
+  panel(t("mtPropose"), `<p style="margin-top:0">${esc(mt.subject)} · ${esc(meetingWhen(mt))}</p>
+    <div class="row2"><div class="field"><label>${esc(t("start"))}</label><input id="ptStart" type="datetime-local" value="${toLocalInput(mt.start)}"></div>
+      <div class="field"><label>${esc(t("end"))}</label><input id="ptEnd" type="datetime-local" value="${toLocalInput(mt.end)}"></div></div>
+    <div class="field"><label>${esc(t("mtComment"))}</label><textarea id="ptNote" rows="3"></textarea></div>
+    <p class="dm" style="font-size:12.5px">${esc(t("mtProposeHint"))}</p>`,
+    `<div style="flex:1"></div><button class="btn" id="ptCancel">${esc(t("cancel"))}</button><button class="btn primary" id="ptSend">${esc(t("mtSendProposal"))}</button>`);
+  const dur = mt.end - mt.start;
+  $("#ptStart").onchange = () => { $("#ptEnd").value = toLocalInput(fromLocalInput($("#ptStart").value) + dur); };
+  $("#ptCancel").onclick = closePanel;
+  $("#ptSend").onclick = guard(async () => {
+    await api("POST", "/message/meeting/propose", { id, start: fromLocalInput($("#ptStart").value), end: fromLocalInput($("#ptEnd").value), comment: $("#ptNote").value });
+    closePanel(); toast(t("mtProposalSent")); openMessage(id);
+  });
+}
 function wireMeetingBar(m, id) {
   const mt = m.meeting; if (!mt) return;
   const answer = (response, extra) => guard(async () => {
@@ -5984,10 +6009,11 @@ function wireMeetingBar(m, id) {
   });
   document.querySelectorAll("[data-mtr]").forEach((b) => b.onclick = answer(b.dataset.mtr));
   const more = $("#mtMore");
-  if (more) more.onclick = (ev) => { ev.stopPropagation(); openMenu(ev, ["accepted", "tentative", "declined"].flatMap((r) => [
+  if (more) more.onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [{ ic: "clock", label: t("mtPropose"), fn: () => proposeTime(mt, id) }, { sep: true }].concat(["accepted", "tentative", "declined"].flatMap((r) => [
     { ic: "mail", label: t("mtWithComment_" + r), fn: () => { const comment = prompt(t("mtComment")); if (comment !== null) answer(r, { comment })(); } },
     { ic: "check", label: t("mtNoReply_" + r), fn: answer(r, { send: false }) },
-  ])); };
+  ]))); };
+  const take = $("#mtTake"); if (take) take.onclick = guard(async () => { await api("POST", "/message/meeting/accept-proposal", { id }); toast(t("mtProposalTaken")); openMessage(id); });
   const cal = $("#mtCal"); if (cal) cal.onclick = () => { calRef = new Date(mt.start * 1000); navTo("calendar"); };
   const rm = $("#mtRemove"); if (rm) rm.onclick = guard(async () => { await api("POST", "/message/meeting/remove", { id }); toast(t("mtRemoved")); openMessage(id); });
 }

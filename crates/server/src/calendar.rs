@@ -340,6 +340,64 @@ pub async fn respond(app: &Shared, user: &User, item_id: i64, response: Response
     Ok(())
 }
 
+/// Propose another time for a meeting (iTIP COUNTER to the organizer). The
+/// own answer becomes tentative; the calendar keeps the current time until
+/// the organizer changes the meeting.
+pub async fn propose_time(app: &Shared, user: &User, item_id: i64, start: i64, end: i64, comment: &str) -> Result<()> {
+    if end <= start {
+        return Err(anyhow!("The end is before the start."));
+    }
+    let item = app.store.item(item_id)?.ok_or_else(|| anyhow!("calendar item not found"))?;
+    let mut e = item.event().ok_or_else(|| anyhow!("not a calendar item"))?;
+    let org = e.organizer.clone().filter(|o| !o.email.is_empty() && !is_me(app, user, &o.email)).ok_or_else(|| anyhow!("You organize this meeting yourself."))?;
+    let me = e.attendees.iter().find(|a| is_me(app, user, &a.person.email)).map(|a| a.person.clone()).unwrap_or_else(|| user.person());
+    e.response = Response::Tentative;
+    e.busy = BusyStatus::Tentative;
+    if let Some(a) = e.attendees.iter_mut().find(|a| is_me(app, user, &a.person.email)) {
+        a.status = Response::Tentative;
+    }
+    app.store.update_pim(item_id, &serde_json::to_string(&e)?, "respond")?;
+    let mut proposal = e.clone();
+    proposal.start = start;
+    proposal.end = end;
+    proposal.body = comment.trim().to_string();
+    let ics = ical::write(&proposal, &WriteOptions { method: "COUNTER", reply_from: Some((&me, Response::Tentative)), occurrence: None });
+    // The summary ends with the comment (the proposal's description).
+    let text = ical::summary_text(&proposal);
+    let out = Outgoing {
+        from: user.person(),
+        to: vec![org],
+        subject: format!("New time proposed: {}", e.subject),
+        html: Some(mime::text_to_html(&text)),
+        text,
+        calendar: Some(("COUNTER".into(), ics)),
+        ..Default::default()
+    };
+    submit::send_generated(app, user, &out, false).await
+}
+
+/// Take a proposed time for a meeting `user` organizes: the meeting moves
+/// there and everyone gets the update (answers are asked for again).
+pub async fn accept_proposal(app: &Shared, user: &User, uid: &str, start: i64, end: i64) -> Result<()> {
+    if end <= start {
+        return Err(anyhow!("The end is before the start."));
+    }
+    let item = find_by_uid(app, user.id, uid)?.ok_or_else(|| anyhow!("The meeting is no longer in your calendar."))?;
+    let mut e = item.event().ok_or_else(|| anyhow!("not a calendar item"))?;
+    if !user_is_organizer(app, user, &e) {
+        return Err(anyhow!("Only the organizer can move the meeting."));
+    }
+    e.start = start;
+    e.end = end;
+    e.sequence += 1;
+    e.exceptions.clear();
+    for a in &mut e.attendees {
+        a.status = Response::NotResponded;
+    }
+    app.store.update_pim(item.id, &serde_json::to_string(&e)?, "respond")?;
+    send_invitations(app, user, &e, "REQUEST", None, None).await
+}
+
 /// Calendar item for the meeting request in a mail item (creating it from
 /// the attached iCalendar data if needed).
 pub fn event_for_request(app: &Shared, user: &User, mail: &Item) -> Result<Item> {
