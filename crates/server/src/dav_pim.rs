@@ -2,8 +2,10 @@
 //! (RFC 6352), next to the site calendars of [`crate::caldav`].
 //!
 //! Own calendar folders appear in the calendar home as
-//! `/caldav/sites/me-<folder>/`; contact folders under `/carddav/books/<folder>/`
-//! (found through `/.well-known/carddav`). Each event or contact is one object;
+//! `/caldav/sites/me-<folder>/`, the calendar folders of people who share
+//! their calendar with the caller (or whose mailbox they have full access to)
+//! as `/caldav/sites/of-<folder>/`; contact folders under
+//! `/carddav/books/<folder>/` (found through `/.well-known/carddav`). Each event or contact is one object;
 //! an object a client created keeps the name it was given. Changes are saved
 //! like those from other mail apps (ActiveSync, EWS and IMAP clients see
 //! them); invitations are not sent by the server, calendar apps send them
@@ -98,6 +100,78 @@ pub(crate) fn own_folder(app: &Shared, user: &User, id: i64, kind: Kind) -> Opti
     app.store.folder(id).ok().flatten().filter(|f| f.user_id == user.id && f.class == kind.class() && !f.deleted)
 }
 
+/// One calendar or contact folder as a DAV collection, with what the caller
+/// may do in it.
+pub(crate) struct Coll {
+    pub folder: Folder,
+    pub kind: Kind,
+    /// Address of the collection, ending in `/`.
+    pub base: String,
+    /// Name shown in apps.
+    pub label: String,
+    /// The caller may add, change and delete objects.
+    pub write: bool,
+    /// Someone else's calendar: private events are left out unless the caller
+    /// may write, and meetings can't be changed (their mail would go out in
+    /// the owner's name).
+    pub shared: bool,
+}
+
+impl Coll {
+    pub(crate) fn own(folder: Folder, kind: Kind) -> Coll {
+        let base = match kind {
+            Kind::Calendar => format!("/caldav/sites/me-{}/", folder.id),
+            Kind::Contacts => format!("/carddav/books/{}/", folder.id),
+        };
+        Coll { label: folder.name.clone(), base, folder, kind, write: true, shared: false }
+    }
+
+    /// Whether an object is visible here.
+    fn shows(&self, item: &Item) -> bool {
+        if !self.shared || self.write {
+            return true;
+        }
+        !item.event().is_some_and(|e| matches!(e.sensitivity, crate::model::Sensitivity::Private | crate::model::Sensitivity::Confidential))
+    }
+
+    /// Whether the caller may change or delete an object.
+    fn may_change(&self, item: &Item) -> bool {
+        self.write && !(self.shared && item.event().is_some_and(|e| !e.attendees.is_empty()))
+    }
+}
+
+/// A calendar folder of someone else the caller can open over CalDAV.
+pub(crate) fn shared_folder(app: &Shared, user: &User, id: i64) -> Option<Coll> {
+    let f = app.store.folder(id).ok().flatten().filter(|f| f.user_id != user.id && f.class == FolderClass::Calendar && !f.deleted)?;
+    shared_coll(app, user, f)
+}
+
+fn shared_coll(app: &Shared, user: &User, f: Folder) -> Option<Coll> {
+    use crate::calendar::CalendarAccess;
+    let owner = app.store.user(f.user_id).ok().flatten().filter(|u| u.enabled && u.mailbox)?;
+    let access = crate::calendar::calendar_access(app, user.id, owner.id);
+    if access < CalendarAccess::Read {
+        return None;
+    }
+    let who = if owner.name.is_empty() { owner.email.clone() } else { owner.name.clone() };
+    Some(Coll { base: format!("/caldav/sites/of-{}/", f.id), label: format!("{} – {who}", f.name), folder: f, kind: Kind::Calendar, write: access == CalendarAccess::Write, shared: true })
+}
+
+/// The calendar folders of others the caller can open over CalDAV.
+pub(crate) fn shared_folders(app: &Shared, user: &User) -> Vec<Coll> {
+    let mut owners: Vec<i64> = app.store.calendars_shared_with(user.id).unwrap_or_default().into_iter().map(|(id, _)| id).collect();
+    owners.extend(app.store.full_access_owners(user.id).unwrap_or_default());
+    owners.sort_unstable();
+    owners.dedup();
+    owners
+        .into_iter()
+        .filter(|id| *id != user.id)
+        .flat_map(|id| app.store.folders(id).unwrap_or_default())
+        .filter(|f| f.class == FolderClass::Calendar && !f.deleted)
+        .filter_map(|f| shared_coll(app, user, f))
+        .collect()
+}
+
 /// The folders of a kind the caller has.
 pub(crate) fn own_folders(app: &Shared, user: &User, kind: Kind) -> Vec<Folder> {
     app.store.folders(user.id).unwrap_or_default().into_iter().filter(|f| f.class == kind.class() && !f.deleted).collect()
@@ -132,18 +206,20 @@ impl Obj {
     }
 }
 
-fn objects(app: &Shared, folder: &Folder, kind: Kind) -> Vec<Obj> {
+fn objects(app: &Shared, c: &Coll) -> Vec<Obj> {
+    let (folder, kind) = (&c.folder, c.kind);
     let names: std::collections::HashMap<i64, String> = app.store.dav_names(folder.id).unwrap_or_default().into_iter().collect();
     app.store
         .items(folder.id, 0, MAX_OBJECTS)
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| i.kind == kind.item_kind())
+        .filter(|i| i.kind == kind.item_kind() && c.shows(i))
         .map(|item| Obj { name: names.get(&item.id).cloned().unwrap_or_else(|| format!("{}.{}", item.id, kind.ext())), item })
         .collect()
 }
 
-fn object(app: &Shared, folder: &Folder, kind: Kind, name: &str) -> Option<Obj> {
+fn object(app: &Shared, c: &Coll, name: &str) -> Option<Obj> {
+    let (folder, kind) = (&c.folder, c.kind);
     let id = match app.store.dav_item_by_name(folder.id, name).ok().flatten() {
         Some(id) => id,
         None => {
@@ -155,7 +231,7 @@ fn object(app: &Shared, folder: &Folder, kind: Kind, name: &str) -> Option<Obj> 
             id
         }
     };
-    let item = app.store.item(id).ok().flatten().filter(|i| i.folder_id == folder.id && i.kind == kind.item_kind())?;
+    let item = app.store.item(id).ok().flatten().filter(|i| i.folder_id == folder.id && i.kind == kind.item_kind() && c.shows(i))?;
     Some(Obj { name: name.to_string(), item })
 }
 
@@ -166,16 +242,19 @@ fn ctag(objs: &[Obj], folder: &Folder) -> String {
 
 // ------------------------------------------------------------ properties
 
-pub(crate) fn collection_props(app: &Shared, folder: &Folder, kind: Kind) -> Vec<(&'static str, String)> {
-    let objs = objects(app, folder, kind);
+pub(crate) fn collection_props(app: &Shared, c: &Coll) -> Vec<(&'static str, String)> {
+    let objs = objects(app, c);
     let mut v = vec![
-        ("displayname", format!("<d:displayname>{}</d:displayname>", escape(&folder.name))),
-        ("getctag", format!("<cs:getctag>{}</cs:getctag>", escape(&ctag(&objs, folder)))),
-        ("current-user-privilege-set", privileges(true)),
-        ("owner", "<d:owner><d:href>/caldav/principal/</d:href></d:owner>".to_string()),
+        ("displayname", format!("<d:displayname>{}</d:displayname>", escape(&c.label))),
+        ("getctag", format!("<cs:getctag>{}</cs:getctag>", escape(&ctag(&objs, &c.folder)))),
+        ("current-user-privilege-set", privileges(c.write)),
         ("current-user-principal", "<d:current-user-principal><d:href>/caldav/principal/</d:href></d:current-user-principal>".to_string()),
     ];
-    match kind {
+    if !c.shared {
+        v.push(("owner", "<d:owner><d:href>/caldav/principal/</d:href></d:owner>".to_string()));
+    }
+    let color = if c.shared { ["#2E9E6BFF", "#D2694AFF", "#9B4AD2FF", "#D2A84AFF", "#4AA8D2FF"][(c.folder.user_id as usize) % 5] } else { "#4A62D2FF" };
+    match c.kind {
         Kind::Calendar => {
             v.push(("resourcetype", "<d:resourcetype><d:collection /><c:calendar /></d:resourcetype>".to_string()));
             v.push(("supported-calendar-component-set", "<c:supported-calendar-component-set><c:comp name=\"VEVENT\" /></c:supported-calendar-component-set>".to_string()));
@@ -183,7 +262,7 @@ pub(crate) fn collection_props(app: &Shared, folder: &Folder, kind: Kind) -> Vec
                 "supported-report-set",
                 "<d:supported-report-set><d:supported-report><d:report><c:calendar-multiget /></d:report></d:supported-report><d:supported-report><d:report><c:calendar-query /></d:report></d:supported-report></d:supported-report-set>".to_string(),
             ));
-            v.push(("calendar-color", "<a:calendar-color>#4A62D2FF</a:calendar-color>".to_string()));
+            v.push(("calendar-color", format!("<a:calendar-color>{color}</a:calendar-color>")));
         }
         Kind::Contacts => {
             v.push(("resourcetype", "<d:resourcetype><d:collection /><card:addressbook /></d:resourcetype>".to_string()));
@@ -197,7 +276,8 @@ pub(crate) fn collection_props(app: &Shared, folder: &Folder, kind: Kind) -> Vec
     v
 }
 
-fn object_response(app: &Shared, base: &str, kind: Kind, o: &Obj, wanted: &Option<Vec<String>>) -> String {
+fn object_response(app: &Shared, c: &Coll, o: &Obj, wanted: &Option<Vec<String>>) -> String {
+    let (base, kind) = (&c.base, c.kind);
     let mut props = vec![
         ("resourcetype", "<d:resourcetype />".to_string()),
         ("getetag", format!("<d:getetag>{}</d:getetag>", escape(&o.etag()))),
@@ -212,30 +292,26 @@ fn object_response(app: &Shared, base: &str, kind: Kind, o: &Obj, wanted: &Optio
 
 // ------------------------------------------------------------ requests
 
-/// Requests to one of the caller's own calendar or contact folders, or to
-/// an object in it (`name`).
-pub(crate) async fn collection(app: &Shared, method: &Method, folder: &Folder, kind: Kind, name: Option<&str>, headers: &HeaderMap, body: &Bytes) -> Response {
-    let base = &match kind {
-        Kind::Calendar => format!("/caldav/sites/me-{}/", folder.id),
-        Kind::Contacts => format!("/carddav/books/{}/", folder.id),
-    };
+/// Requests to a calendar or contact folder, or to an object in it (`name`).
+pub(crate) async fn collection(app: &Shared, method: &Method, c: &Coll, name: Option<&str>, headers: &HeaderMap, body: &Bytes) -> Response {
+    let kind = c.kind;
     match (method.as_str(), name) {
         ("PROPFIND", None) => {
             let wanted = requested(body);
-            let mut out = response(base, &collection_props(app, folder, kind), &wanted);
+            let mut out = response(&c.base, &collection_props(app, c), &wanted);
             if depth(headers) > 0 {
-                for o in objects(app, folder, kind) {
-                    out.push_str(&object_response(app, base, kind, &o, &wanted));
+                for o in objects(app, c) {
+                    out.push_str(&object_response(app, c, &o, &wanted));
                 }
             }
             multistatus(&out)
         }
-        ("PROPFIND", Some(n)) => match object(app, folder, kind, n) {
-            Some(o) => multistatus(&object_response(app, base, kind, &o, &requested(body))),
+        ("PROPFIND", Some(n)) => match object(app, c, n) {
+            Some(o) => multistatus(&object_response(app, c, &o, &requested(body))),
             None => status(StatusCode::NOT_FOUND),
         },
-        ("REPORT", None) => report(app, folder, kind, base, body),
-        ("GET" | "HEAD", Some(n)) => match object(app, folder, kind, n) {
+        ("REPORT", None) => report(app, c, body),
+        ("GET" | "HEAD", Some(n)) => match object(app, c, n) {
             Some(o) => {
                 let text = if method == Method::HEAD { String::new() } else { o.body(app, kind) };
                 let mut r = text.into_response();
@@ -248,8 +324,10 @@ pub(crate) async fn collection(app: &Shared, method: &Method, folder: &Folder, k
             }
             None => status(StatusCode::NOT_FOUND),
         },
-        ("PUT", Some(n)) => put(app, folder, kind, n, headers, body),
-        ("DELETE", Some(n)) => match object(app, folder, kind, n) {
+        ("PUT", Some(_)) if !c.write => status(StatusCode::FORBIDDEN),
+        ("PUT", Some(n)) => put(app, c, n, headers, body),
+        ("DELETE", Some(n)) => match object(app, c, n) {
+            Some(o) if !c.may_change(&o.item) => status(StatusCode::FORBIDDEN),
             Some(o) => {
                 if let Some(m) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok())
                     && m.trim() != "*"
@@ -271,7 +349,8 @@ pub(crate) async fn collection(app: &Shared, method: &Method, folder: &Folder, k
     }
 }
 
-fn report(app: &Shared, folder: &Folder, kind: Kind, base: &str, body: &Bytes) -> Response {
+fn report(app: &Shared, c: &Coll, body: &Bytes) -> Response {
+    let (base, kind) = (c.base.as_str(), c.kind);
     let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
     let Ok(doc) = Node::parse(text) else { return status(StatusCode::BAD_REQUEST) };
     let Some(root) = doc.children.first() else { return status(StatusCode::BAD_REQUEST) };
@@ -282,22 +361,22 @@ fn report(app: &Shared, folder: &Folder, kind: Kind, base: &str, body: &Bytes) -
             for href in root.children_named("href") {
                 let h = href.text.trim();
                 let path = h.find(base).map_or(h, |i| &h[i..]);
-                match path.strip_prefix(base).map(pct_decode).as_deref().and_then(|n| object(app, folder, kind, n)) {
-                    Some(o) => out.push_str(&object_response(app, base, kind, &o, &wanted)),
+                match path.strip_prefix(base).map(pct_decode).as_deref().and_then(|n| object(app, c, n)) {
+                    Some(o) => out.push_str(&object_response(app, c, &o, &wanted)),
                     None => out.push_str(&format!("<d:response><d:href>{}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>", escape(h))),
                 }
             }
         }
         "calendar-query" | "addressbook-query" => {
             let range = root.find("time-range").map(|t| (t.attr("start").and_then(parse_utc), t.attr("end").and_then(parse_utc)));
-            for o in objects(app, folder, kind) {
+            for o in objects(app, c) {
                 if let (Some((from, to)), Some(e)) = (range, o.item.event()) {
                     let inside = e.recurrence.is_some() || (from.is_none_or(|f| e.end > f) && to.is_none_or(|t| e.start < t));
                     if !inside {
                         continue;
                     }
                 }
-                out.push_str(&object_response(app, base, kind, &o, &wanted));
+                out.push_str(&object_response(app, c, &o, &wanted));
             }
         }
         _ => return status(StatusCode::FORBIDDEN),
@@ -313,7 +392,8 @@ fn vcard_uid(text: &str) -> Option<String> {
     })
 }
 
-fn put(app: &Shared, folder: &Folder, kind: Kind, name: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+    let (folder, kind) = (&c.folder, c.kind);
     if body.len() > MAX_BODY {
         return status(StatusCode::PAYLOAD_TOO_LARGE);
     }
@@ -327,6 +407,9 @@ fn put(app: &Shared, folder: &Folder, kind: Kind, name: &str, headers: &HeaderMa
             if e.end < e.start {
                 return status(StatusCode::BAD_REQUEST);
             }
+            if c.shared && !e.attendees.is_empty() {
+                return status(StatusCode::FORBIDDEN);
+            }
             (e.uid.clone(), serde_json::to_string(&e).unwrap_or_default())
         }
         Kind::Contacts => {
@@ -334,7 +417,7 @@ fn put(app: &Shared, folder: &Folder, kind: Kind, name: &str, headers: &HeaderMa
             (vcard_uid(text).unwrap_or_default(), serde_json::to_string(&c).unwrap_or_default())
         }
     };
-    let existing = object(app, folder, kind, name).or_else(|| {
+    let existing = object(app, c, name).or_else(|| {
         // A known object put at another address: match its UID.
         let item = (!uid.is_empty()).then(|| app.store.items_by_uid(folder.user_id, &uid).ok()).flatten()?.into_iter().find(|i| i.folder_id == folder.id && i.kind == kind.item_kind())?;
         Some(Obj { name: name.to_string(), item })
@@ -344,6 +427,7 @@ fn put(app: &Shared, folder: &Folder, kind: Kind, name: &str, headers: &HeaderMa
     match &existing {
         Some(_) if if_none == Some("*") => return status(StatusCode::PRECONDITION_FAILED),
         Some(o) if if_match.is_some_and(|m| m != "*" && m != o.etag()) => return status(StatusCode::PRECONDITION_FAILED),
+        Some(o) if !c.may_change(&o.item) || !c.shows(&o.item) => return status(StatusCode::FORBIDDEN),
         None if if_match.is_some() => return status(StatusCode::PRECONDITION_FAILED),
         _ => {}
     }
@@ -361,7 +445,7 @@ fn put(app: &Shared, folder: &Folder, kind: Kind, name: &str, headers: &HeaderMa
         let _ = app.store.set_dav_name(id, folder.id, name);
     }
     let mut r = status(if existing.is_some() { StatusCode::NO_CONTENT } else { StatusCode::CREATED });
-    if let Some(o) = object(app, folder, kind, name)
+    if let Some(o) = object(app, c, name)
         && let Ok(v) = HeaderValue::from_str(&o.etag())
     {
         r.headers_mut().insert(header::ETAG, v);
@@ -409,7 +493,8 @@ pub async fn carddav(app: Shared, user: User, method: Method, raw_path: &str, he
             let mut out = response("/carddav/books/", &home, &wanted);
             if depth(headers) > 0 {
                 for f in own_folders(&app, &user, Kind::Contacts) {
-                    out.push_str(&response(&format!("/carddav/books/{}/", f.id), &collection_props(&app, &f, Kind::Contacts), &wanted));
+                    let c = Coll::own(f, Kind::Contacts);
+                    out.push_str(&response(&c.base, &collection_props(&app, &c), &wanted));
                 }
             }
             multistatus(&out)
@@ -420,7 +505,7 @@ pub async fn carddav(app: Shared, user: User, method: Method, raw_path: &str, he
             if name.as_ref().is_some_and(|n| n.is_empty() || n.len() > 200 || n.contains(['/', '\\'])) {
                 return status(StatusCode::NOT_FOUND);
             }
-            collection(&app, &method, &folder, Kind::Contacts, name.as_deref(), headers, &body).await
+            collection(&app, &method, &Coll::own(folder, Kind::Contacts), name.as_deref(), headers, &body).await
         }
         _ if method == Method::GET => "Ondura CardDAV: add this server to a contacts app.\n".into_response(),
         _ => status(StatusCode::NOT_FOUND),
@@ -489,6 +574,51 @@ mod tests {
         let (_, _, xml) = call(&app, &user, "REPORT", &format!("/carddav/books/{book}/"), &[], &multiget).await;
         assert!(xml.contains("UID:card-7") && xml.contains("max@example.com"));
         assert_eq!(call(&app, &other, "GET", &cpath, &[], "").await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn calendars_shared_by_others() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna Becker", "pw", "user").unwrap();
+        let max = app.store.create_user("max@example.com", "Max", "pw", "user").unwrap();
+        let cal = app.store.folder_by_role(anna.id, "calendar").unwrap().unwrap().id;
+        let ev = |uid: &str, subject: &str, extra: &str| format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:20261210T090000Z\r\nDTEND:20261210T100000Z\r\nSUMMARY:{subject}\r\n{extra}END:VEVENT\r\nEND:VCALENDAR\r\n");
+        let mine = |n: &str| format!("/caldav/sites/me-{cal}/{n}");
+        call(&app, &anna, "PUT", &mine("a.ics"), &[], &ev("a", "Messe", "")).await;
+        call(&app, &anna, "PUT", &mine("p.ics"), &[], &ev("p", "Arzt", "CLASS:PRIVATE\r\n")).await;
+        call(&app, &anna, "PUT", &mine("m.ics"), &[], &ev("m", "Runde", "ORGANIZER:mailto:anna@example.com\r\nATTENDEE:mailto:max@example.com\r\n")).await;
+        let base = format!("/caldav/sites/of-{cal}/");
+        // Not shared: not listed, not reachable; free/busy alone is not enough.
+        let (_, _, xml) = call(&app, &user, "PROPFIND", "/caldav/sites/", &[("Depth", "1")], "").await;
+        assert!(!xml.contains(&base));
+        app.store.set_calendar_share(anna.id, user.id, Some("freebusy")).unwrap();
+        assert_eq!(call(&app, &user, "PROPFIND", &base, &[], "").await.0, StatusCode::NOT_FOUND);
+        // Shared for reading: listed under the owner's name, read-only, private events left out.
+        app.store.set_calendar_share(anna.id, user.id, Some("read")).unwrap();
+        let (_, _, xml) = call(&app, &user, "PROPFIND", "/caldav/sites/", &[("Depth", "1")], "").await;
+        assert!(xml.contains(&base) && xml.contains("– Anna Becker"));
+        let (_, _, xml) = call(&app, &user, "PROPFIND", &base, &[("Depth", "1")], "").await;
+        assert!(xml.contains("a.ics") && xml.contains("m.ics") && !xml.contains("p.ics") && !xml.contains("<d:write />"));
+        assert_eq!(call(&app, &user, "GET", &format!("{base}p.ics"), &[], "").await.0, StatusCode::NOT_FOUND);
+        assert!(call(&app, &user, "GET", &format!("{base}a.ics"), &[], "").await.2.contains("SUMMARY:Messe"));
+        assert_eq!(call(&app, &user, "PUT", &format!("{base}n.ics"), &[], &ev("n", "Neu", "")).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, &user, "DELETE", &format!("{base}a.ics"), &[], "").await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, &max, "PROPFIND", &base, &[], "").await.0, StatusCode::NOT_FOUND);
+        // Shared for editing: everything shows; plain events change, meetings don't.
+        app.store.set_calendar_share(anna.id, user.id, Some("write")).unwrap();
+        let (_, _, xml) = call(&app, &user, "PROPFIND", &base, &[("Depth", "1")], "").await;
+        assert!(xml.contains("p.ics"));
+        assert_eq!(call(&app, &user, "PUT", &format!("{base}n.ics"), &[], &ev("n", "Neu", "")).await.0, StatusCode::CREATED);
+        let n = app.store.items_by_uid(anna.id, "n").unwrap().into_iter().next().unwrap();
+        assert_eq!((n.folder_id, n.user_id), (cal, anna.id));
+        assert_eq!(call(&app, &user, "PUT", &format!("{base}a.ics"), &[], &ev("a", "Messe 2027", "")).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&app, &user, "PUT", &format!("{base}m.ics"), &[], &ev("m", "Runde", "")).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, &user, "PUT", &format!("{base}x.ics"), &[], &ev("x", "Treffen", "ATTENDEE:mailto:max@example.com\r\n")).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, &user, "DELETE", &format!("{base}m.ics"), &[], "").await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, &user, "DELETE", &format!("{base}n.ics"), &[], "").await.0, StatusCode::NO_CONTENT);
+        // Stopping the share takes the calendar away again.
+        app.store.set_calendar_share(anna.id, user.id, None).unwrap();
+        assert_eq!(call(&app, &user, "GET", &format!("{base}a.ics"), &[], "").await.0, StatusCode::NOT_FOUND);
     }
 
     #[test]
