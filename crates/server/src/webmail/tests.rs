@@ -2015,3 +2015,31 @@ fn site_pages_embed_documents_and_pdfs() {
     assert!(site_api::document(&app, &anna, &format!("site={site}&item={foreign}")).is_err());
     assert!(site_api::document(&app, &outsider, &format!("site={site}&item={pdf}")).is_err());
 }
+
+#[test]
+fn page_templates_for_oneself_and_for_notebooks() {
+    use super::notebook_api as nb;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let max = app.store.create_user("max@example.com", "Max", "pw", "user").unwrap();
+    let book = nb::save(&app, &user, &body(serde_json::json!({ "name": "Team" }))).unwrap()["id"].as_i64().unwrap();
+    nb::set_member(&app, &user, &body(serde_json::json!({ "notebook": book, "email": "anna@example.com", "role": "editor" }))).unwrap();
+    nb::set_member(&app, &user, &body(serde_json::json!({ "notebook": book, "email": "max@example.com", "role": "viewer" }))).unwrap();
+    let own = nb::save_page_template(&app, &anna, &body(serde_json::json!({ "name": "Tagebuch", "body": "# {date}" }))).unwrap()["id"].as_i64().unwrap();
+    // Viewers can't add to the notebook; editors can.
+    assert!(nb::save_page_template(&app, &max, &body(serde_json::json!({ "name": "X", "notebook": book }))).is_err());
+    let shared = nb::save_page_template(&app, &anna, &body(serde_json::json!({ "name": "Protokoll", "body": "## Teilnehmer", "notebook": book }))).unwrap()["id"].as_i64().unwrap();
+    let r = nb::page_templates(&app, &max, &format!("notebook={book}")).unwrap();
+    assert_eq!((r["mine"].as_array().unwrap().len(), r["notebook"][0]["name"].as_str(), r["notebook"][0]["canDelete"].as_bool(), r["canAddToNotebook"].as_bool()), (0, Some("Protokoll"), Some(false), Some(false)));
+    assert_eq!(nb::page_templates(&app, &anna, "").unwrap()["mine"][0]["name"], "Tagebuch");
+    // Outsiders see nothing of a notebook.
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    assert!(nb::page_templates(&app, &out, &format!("notebook={book}")).is_err());
+    // Personal templates are only their owner's; the notebook's owner may
+    // remove the notebook's.
+    assert!(nb::delete_page_template(&app, &user, &body(serde_json::json!({ "id": own }))).is_err());
+    assert!(nb::delete_page_template(&app, &max, &body(serde_json::json!({ "id": shared }))).is_err());
+    nb::delete_page_template(&app, &user, &body(serde_json::json!({ "id": shared }))).unwrap();
+    nb::delete_page_template(&app, &anna, &body(serde_json::json!({ "id": own }))).unwrap();
+    assert!(nb::page_templates(&app, &anna, &format!("notebook={book}")).unwrap()["notebook"].as_array().unwrap().is_empty());
+}

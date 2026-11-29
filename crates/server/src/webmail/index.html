@@ -737,6 +737,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    newPageFrom: "New page", ptplBlankHint: "An empty page", ptpl_meeting: "Meeting notes", ptpl_meeting_hint: "Attendees, agenda, decisions, action items", ptpl_meeting_title: "Meeting {date}", ptpl_meeting_body: "## Meeting on {weekday}, {date}\n\n**Attendees:** \n\n## Agenda\n\n1. \n\n## Notes\n\n## Decisions\n\n- \n\n## Action items\n\n- [ ] Who – what – by when\n", ptpl_project: "Project page", ptpl_project_hint: "Goal, scope, milestones, risks", ptpl_project_title: "Project", ptpl_project_body: "## Goal\n\nWhat the project should achieve and by when.\n\n## Scope\n\n- In: \n- Out: \n\n## Milestones\n\n| Milestone | Date | Status |\n| --- | --- | --- |\n|  |  |  |\n\n## Risks\n\n- \n\n## Contacts\n\n- \n", ptpl_todo: "To-do list", ptpl_todo_hint: "Check boxes, by priority", ptpl_todo_title: "To do", ptpl_todo_body: "## Important\n\n- [ ] \n\n## Soon\n\n- [ ] \n\n## Some time\n\n- [ ] \n", ptpl_daily: "Daily log", ptpl_daily_hint: "Today's plan, notes and what's left", ptpl_daily_title: "{date}", ptpl_daily_body: "## {weekday}, {date}\n\n### Plan\n\n- [ ] \n\n### Notes\n\n### For tomorrow\n\n- \n", notebookTemplates: "This notebook's templates", myTemplates: "My templates", pageTemplateHint: "Save any page as a template with ⋯ → Save as template; {date}, {time} and {weekday} are filled in.", ptplDeleteConfirm: "Delete the template \"{n}\"?", ptplSaved: "Template saved", saveAsNotebookTemplate: "Save as template for this notebook", saveAsMyTemplate: "Save as my template",
     mtDeclineProposal: "Decline", mtProposalWasTaken: "You took this time; everyone was asked again.", mtProposalWasDeclined: "You declined this proposal.", mtProposalDeclined: "{n} declined your proposal; the meeting stays at this time.", mtProposalDeclinedSent: "Proposal declined",
     saveAsTemplateHint: "Keeps the libraries with their top-level folders, the lists with their columns and shared views, the notebooks and the pages. Files, list items and news stay behind. Everyone can then start a site from it.",
     templateKeepNotes: "Keep the notebook pages' text",
@@ -991,6 +992,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    newPageFrom: "Neue Seite", ptplBlankHint: "Eine leere Seite", ptpl_meeting: "Besprechungsnotizen", ptpl_meeting_hint: "Teilnehmer, Tagesordnung, Beschlüsse, Aufgaben", ptpl_meeting_title: "Besprechung {date}", ptpl_meeting_body: "## Besprechung am {weekday}, {date}\n\n**Teilnehmer:** \n\n## Tagesordnung\n\n1. \n\n## Notizen\n\n## Beschlüsse\n\n- \n\n## Aufgaben\n\n- [ ] Wer – was – bis wann\n", ptpl_project: "Projektseite", ptpl_project_hint: "Ziel, Umfang, Meilensteine, Risiken", ptpl_project_title: "Projekt", ptpl_project_body: "## Ziel\n\nWas das Projekt erreichen soll und bis wann.\n\n## Umfang\n\n- Dazu gehört: \n- Nicht dazu: \n\n## Meilensteine\n\n| Meilenstein | Datum | Stand |\n| --- | --- | --- |\n|  |  |  |\n\n## Risiken\n\n- \n\n## Ansprechpartner\n\n- \n", ptpl_todo: "To-do-Liste", ptpl_todo_hint: "Zum Abhaken, nach Dringlichkeit", ptpl_todo_title: "Zu erledigen", ptpl_todo_body: "## Wichtig\n\n- [ ] \n\n## Bald\n\n- [ ] \n\n## Irgendwann\n\n- [ ] \n", ptpl_daily: "Tagesnotiz", ptpl_daily_hint: "Plan, Notizen und was offen bleibt", ptpl_daily_title: "{date}", ptpl_daily_body: "## {weekday}, {date}\n\n### Plan\n\n- [ ] \n\n### Notizen\n\n### Für morgen\n\n- \n", notebookTemplates: "Vorlagen dieses Notizbuchs", myTemplates: "Meine Vorlagen", pageTemplateHint: "Jede Seite lässt sich mit ⋯ → Als Vorlage speichern sichern; {date}, {time} und {weekday} werden ausgefüllt.", ptplDeleteConfirm: "Vorlage „{n}“ löschen?", ptplSaved: "Vorlage gespeichert", saveAsNotebookTemplate: "Als Vorlage für dieses Notizbuch speichern", saveAsMyTemplate: "Als eigene Vorlage speichern",
     mtDeclineProposal: "Ablehnen", mtProposalWasTaken: "Du hast diese Zeit übernommen; alle wurden neu gefragt.", mtProposalWasDeclined: "Du hast diesen Vorschlag abgelehnt.", mtProposalDeclined: "{n} hat deinen Vorschlag abgelehnt; die Besprechung bleibt zu dieser Zeit.", mtProposalDeclinedSent: "Vorschlag abgelehnt",
     saveAsTemplateHint: "Übernimmt die Bibliotheken mit ihren Ordnern der ersten Ebene, die Listen mit Spalten und geteilten Ansichten, die Notizbücher und die Seiten. Dateien, Listeneinträge und News bleiben zurück. Danach kann jeder eine Site daraus anlegen.",
     templateKeepNotes: "Text der Notizbuchseiten übernehmen",
@@ -4506,7 +4508,7 @@ async function renderNotes() {
         <button class="btn primary" id="newNote" title="${esc(t("newNote"))}">${icon("plus")}</button></div>
       <div id="nBooks" class="nbooks"></div><div id="nSections" class="nbooks nsections"></div><div id="noteList"></div></div>
     <div class="cdetail" id="noteDetail" style="padding:0;display:flex;flex-direction:column"><div class="empty">${esc(t("selectNote"))}</div></div></div>`;
-  $("#newNote").onclick = guard(() => notesState.sharedId ? newNotebookPage() : showNote(null));
+  $("#newNote").onclick = guard(() => notesState.sharedId ? newNotebookPage() : pickPageTemplate(0, (tpl) => showNote(null, tpl)));
   $("#nQ").oninput = () => { notesState.q = $("#nQ").value; drawNoteList(); };
   try { notesState.notes = (await api("GET", "/notes")).notes || []; } catch (e) { notesState.notes = []; }
   await loadSharedNotebooks();
@@ -4593,6 +4595,8 @@ function drawSharedList() {
       { ic: "note", label: t("renamePage"), fn: () => { const title = prompt(t("title"), p.title); if (title) upd({ title })(); } },
       { ic: "tag", label: t("moveToSection"), fn: () => { const section = prompt(t("section"), p.section); if (section !== null) upd({ section })(); } },
       { ic: "star", label: p.pinned ? t("unpin") : t("pinNote"), fn: upd({ pinned: !p.pinned }) },
+      { ic: "star", label: t("saveAsNotebookTemplate"), fn: guard(async () => { const doc = await capi("GET", "/docs/" + p.docId); await savePageTemplate(doc.content || "", p.title, N.id); }) },
+      { ic: "star", label: t("saveAsMyTemplate"), fn: guard(async () => { const doc = await capi("GET", "/docs/" + p.docId); await savePageTemplate(doc.content || "", p.title, 0); }) },
       others.length ? { ic: "folder", label: t("moveToNotebook"), fn: () => { const r = b.getBoundingClientRect(); setTimeout(() => openMenu({ clientX: r.left, clientY: r.bottom }, others.map((o) => ({ ic: "note", label: nbLabel(o), fn: upd({ moveTo: o.id }) }))), 0); } } : null,
       { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { if (!confirm(t("deletePageConfirm").replace("{n}", p.title))) return; await api("POST", "/notebook/page/delete", { id: p.id }); await openSharedNotebook(N.id); }) },
     ]);
@@ -4605,9 +4609,52 @@ function openNotebookPage(p) {
 }
 async function newNotebookPage() {
   const d = notesState.nb; if (!d || d.role === "viewer") return;
-  const title = prompt(t("pageTitle")); if (!title || !title.trim()) return;
-  const r = await api("POST", "/notebook/page", { notebook: d.notebook.id, title, section: notesState.section });
-  openNotebookPage(r.page);
+  pickPageTemplate(d.notebook.id, guard(async (tpl) => {
+    const title = prompt(t("pageTitle"), tpl ? tpl.title : ""); if (!title || !title.trim()) return;
+    const r = await api("POST", "/notebook/page", { notebook: d.notebook.id, title, section: notesState.section, body: tpl ? tpl.body : "" });
+    openNotebookPage(r.page);
+  }));
+}
+// Page templates: built in, the person's own and a shared notebook's.
+// `{date}`, `{time}` and `{weekday}` are filled in when a page starts.
+const PAGE_TEMPLATES = ["meeting", "project", "todo", "daily"];
+function fillPageTemplate(text) {
+  const now = new Date(), loc = lang === "de" ? "de-DE" : "en-GB";
+  return text.replace(/\{date\}/g, now.toLocaleDateString(loc, { day: "numeric", month: "long", year: "numeric" }))
+    .replace(/\{time\}/g, now.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" }))
+    .replace(/\{weekday\}/g, now.toLocaleDateString(loc, { weekday: "long" }));
+}
+async function pickPageTemplate(notebook, done) {
+  let r = { mine: [], notebook: [] };
+  try { r = await api("GET", "/page-templates" + (notebook ? "?notebook=" + notebook : "")); } catch (e) {}
+  const card = (key, ic, title, hint, del) => `<button class="tplcard" data-ptpl="${esc(key)}">${icon(ic)}<b>${esc(title)}</b><span>${esc(hint)}</span>${del ? `<i class="tpldel" data-ptdel="${del}" title="${esc(t("delete"))}">✕</i>` : ""}</button>`;
+  const saved = (list, ic) => list.map((x) => card("s" + x.id, ic, x.name, x.body.replace(/[#*_>`-]/g, "").trim().slice(0, 70), x.canDelete !== false ? x.id : 0)).join("");
+  panel(t("newPageFrom"), `<div class="tplgrid">${card("", "doc", t("tplBlank"), t("ptplBlankHint"))}${PAGE_TEMPLATES.map((k) => card("b" + k, { meeting: "contacts", project: "tasks", todo: "check", daily: "calendar" }[k], t("ptpl_" + k), t("ptpl_" + k + "_hint"))).join("")}</div>
+    ${r.notebook.length ? `<h4 style="margin:16px 0 6px">${esc(t("notebookTemplates"))}</h4><div class="tplgrid">${saved(r.notebook, "note")}</div>` : ""}
+    ${r.mine.length ? `<h4 style="margin:16px 0 6px">${esc(t("myTemplates"))}</h4><div class="tplgrid">${saved(r.mine, "star")}</div>` : ""}
+    <p class="dm" style="font-size:12.5px;margin-top:14px">${esc(t("pageTemplateHint"))}</p>`, "");
+  const all = r.mine.concat(r.notebook);
+  document.querySelectorAll("[data-ptpl]").forEach((b) => b.onclick = (ev) => {
+    if (ev.target.closest("[data-ptdel]")) return;
+    const k = b.dataset.ptpl;
+    closePanel();
+    if (!k) return done(null);
+    if (k[0] === "b") return done({ title: fillPageTemplate(t("ptpl_" + k.slice(1) + "_title")), body: fillPageTemplate(t("ptpl_" + k.slice(1) + "_body")) });
+    const x = all.find((y) => y.id === +k.slice(1));
+    done({ title: x.name, body: fillPageTemplate(x.body) });
+  });
+  document.querySelectorAll("[data-ptdel]").forEach((b) => b.onclick = guard(async (ev) => {
+    ev.stopPropagation();
+    const card = b.closest("[data-ptpl]");
+    if (!confirm(t("ptplDeleteConfirm").replace("{n}", card.querySelector("b").textContent))) return;
+    await api("POST", "/page-template/delete", { id: +b.dataset.ptdel });
+    card.remove();
+  }));
+}
+async function savePageTemplate(body, defName, notebook) {
+  const name = prompt(t("templateName"), defName || ""); if (!name || !name.trim()) return;
+  await api("POST", "/page-template", { name, body, notebook: notebook || 0 });
+  toast(t("ptplSaved"));
 }
 function notebookMembers() {
   const d = notesState.nb, N = d.notebook, own = N.canManage;
@@ -4682,10 +4729,10 @@ function wireImages(ta, insert) {
   return add;
 }
 function pickImage(add) { const i = document.createElement("input"); i.type = "file"; i.accept = "image/png,image/jpeg,image/gif,image/webp"; i.multiple = true; i.onchange = () => add([...i.files]); i.click(); }
-function showNote(n) {
+function showNote(n, tpl) {
   notesState.current = n ? n.id : null;
   const books = [...new Set(notesState.notes.map((x) => x.notebook).filter(Boolean))];
-  const note = n ? Object.assign({}, n.note || { subject: n.subject, body: n.body }) : { subject: "", body: "", notebook: notesState.notebook || "", section: notesState.section || "" };
+  const note = n ? Object.assign({}, n.note || { subject: n.subject, body: n.body }) : { subject: tpl ? tpl.title : "", body: tpl ? tpl.body : "", notebook: notesState.notebook || "", section: notesState.section || "" };
   note.attachments = (note.attachments || []).slice();
   const sectionsOf = (book) => [...new Set(notesState.notes.filter((x) => x.notebook === book).map((x) => x.section).filter(Boolean))];
   const box = $("#noteDetail");
@@ -4702,22 +4749,30 @@ function showNote(n) {
     <div class="natts" id="nAtts"></div>
     <div class="nstatus" id="nStatus"></div>`;
   let id = n ? n.id : null, timer = null, saving = Promise.resolve();
+  // What the editor shows; kept from the last change so a save that runs
+  // after the editor was closed still has it.
+  let last = null;
+  const snap = () => Object.assign({}, note, { subject: $("#nSub").value, body: $("#nBody").value, notebook: $("#nBook").value.trim(), section: $("#nBook").value.trim() ? $("#nSec").value.trim() : "", pinned: $("#nPin").classList.contains("on") });
   const save = () => {
     saving = saving.then(async () => {
-      const out = Object.assign({}, note, { subject: $("#nSub").value, body: $("#nBody").value, notebook: $("#nBook").value.trim(), section: $("#nBook").value.trim() ? $("#nSec").value.trim() : "", pinned: $("#nPin").classList.contains("on") });
+      const open = $("#nSub") && notesState.current === id;
+      const out = open ? snap() : last;
+      if (!out) return;
       if (!id && !out.subject.trim() && !out.body.trim()) return;
       const b = { note: out }; if (id) b.id = id;
       const r = await api("POST", "/note", b);
-      if (!id) { id = r.id; notesState.current = id; }
+      if (!id) { id = r.id; if (open) notesState.current = id; }
       const ex = notesState.notes.find((x) => x.id === id);
       const row = { id, subject: out.subject, body: out.body, notebook: out.notebook, section: out.section, pinned: out.pinned, date: Math.floor(Date.now() / 1000), note: out };
       if (ex) Object.assign(ex, row); else notesState.notes.unshift(row);
-      $("#nStatus").textContent = t("saved");
+      if (open && $("#nStatus")) $("#nStatus").textContent = t("saved");
       drawNoteList();
     }).catch((e) => toast(e.message, true));
     return saving;
   };
-  const later = () => { $("#nStatus").textContent = ""; clearTimeout(timer); timer = setTimeout(save, 700); };
+  const later = () => { last = snap(); $("#nStatus").textContent = ""; clearTimeout(timer); timer = setTimeout(save, 700); };
+  // A page started from a template is kept right away.
+  if (!n && tpl) later();
   ["#nSub", "#nBody", "#nBook", "#nSec"].forEach((sel) => $(sel).addEventListener("input", later));
   $("#nBook").addEventListener("change", later); $("#nSec").addEventListener("change", later);
   // Section suggestions follow the notebook.
@@ -4796,6 +4851,7 @@ function showNote(n) {
           await openSharedNotebook(o.id);
         }) }))), 0);
       } } : null,
+      { ic: "star", label: t("saveAsMyTemplate"), fn: guard(() => savePageTemplate($("#nBody").value, $("#nSub").value, 0)) },
       id ? { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => {
         if (!confirm(t("confirmDelete"))) return;
         clearTimeout(timer);

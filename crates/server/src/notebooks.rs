@@ -147,6 +147,7 @@ impl Store {
         let docs: Vec<i64> = db.prepare("SELECT doc_id FROM notebook_pages WHERE notebook_id = ?1")?.query_map([id], |r| r.get(0))?;
         db.execute("DELETE FROM notebook_pages WHERE notebook_id = ?1", [id])?;
         db.execute("DELETE FROM notebook_members WHERE notebook_id = ?1", [id])?;
+        db.execute("DELETE FROM page_templates WHERE notebook_id = ?1", [id])?;
         db.execute("DELETE FROM notebooks WHERE id = ?1", [id])?;
         for d in docs {
             db.execute("DELETE FROM collab_docs WHERE id = ?1", [d])?;

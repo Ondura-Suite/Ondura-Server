@@ -296,3 +296,72 @@ pub fn note_to_notebook(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     app.store.delete_item(item.id, WRITER).map_err(internal)?;
     Ok(json!({ "page": page }))
 }
+
+/// GET /page-templates?notebook= — the caller's own page templates and,
+/// with a notebook, that notebook's.
+pub fn page_templates(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let mine = app.store.personal_page_templates(user.id).map_err(internal)?;
+    let mut shared = Vec::new();
+    let mut can_add = false;
+    if let Some(id) = query_param(query, "notebook").and_then(|v| v.parse::<i64>().ok()).filter(|id| *id > 0) {
+        enabled(app)?;
+        let (nb, role) = open(app, user, id)?;
+        can_add = role.can_write();
+        let manage = app.store.notebook_can_manage(user.id, &nb).map_err(internal)?;
+        shared = app
+            .store
+            .notebook_page_templates(id)
+            .map_err(internal)?
+            .into_iter()
+            .map(|t| {
+                let mine = t.owner_id == user.id || manage;
+                let mut v = serde_json::to_value(&t).unwrap_or_default();
+                v["canDelete"] = json!(mine);
+                v
+            })
+            .collect();
+    }
+    Ok(json!({ "mine": mine, "notebook": shared, "canAddToNotebook": can_add }))
+}
+
+/// POST /page-template { name, body, notebook? } — save a page as a
+/// template, for oneself or (editors) for a shared notebook.
+pub fn save_page_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        name: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        notebook: i64,
+    }
+    let b: B = parse(body)?;
+    if b.notebook > 0 {
+        enabled(app)?;
+        writable(app, user, b.notebook)?;
+    }
+    let id = app.store.add_page_template(user.id, b.notebook.max(0), &b.name, &b.body).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "id": id }))
+}
+
+/// POST /page-template/delete { id } — its creator, or for a notebook's
+/// template also the notebook's owner.
+pub fn delete_page_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    let t = app.store.page_template(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let allowed = if t.notebook_id == 0 {
+        t.owner_id == user.id
+    } else {
+        let (nb, _) = open(app, user, t.notebook_id)?;
+        t.owner_id == user.id || app.store.notebook_can_manage(user.id, &nb).map_err(internal)?
+    };
+    if !allowed {
+        return Err(if t.notebook_id == 0 { not_found() } else { forbidden("Only its creator or the notebook's owner can delete this template.") });
+    }
+    app.store.delete_page_template(t.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
