@@ -26,6 +26,7 @@ pub(crate) mod drive_api;
 pub(crate) mod mail_api;
 mod pim_api;
 mod plan_api;
+mod chat_api;
 pub(crate) mod site_api;
 pub(crate) mod smime_api;
 mod notebook_api;
@@ -570,6 +571,18 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/notebook/member/delete") => notebook_api::remove_member(app, user, body),
         (&Method::POST, "/notebook/page") => notebook_api::save_page(app, user, body),
         (&Method::POST, "/notebook/page/delete") => notebook_api::delete_page(app, user, body),
+        (&Method::GET, "/chats") => chat_api::list(app, user),
+        (&Method::GET, "/chat/unread") => chat_api::unread(app, user),
+        (&Method::GET, "/chat/wait") => chat_api::wait(query).await,
+        (&Method::GET, "/chat") => chat_api::get(app, user, query),
+        (&Method::POST, "/chat") => chat_api::open(app, user, body),
+        (&Method::POST, "/chat/message") => chat_api::post(app, user, body),
+        (&Method::POST, "/chat/message/edit") => chat_api::edit(app, user, body, false),
+        (&Method::POST, "/chat/message/delete") => chat_api::edit(app, user, body, true),
+        (&Method::POST, "/chat/read") => chat_api::read(app, user, body),
+        (&Method::POST, "/chat/member") => chat_api::add_member(app, user, body),
+        (&Method::POST, "/chat/leave") => chat_api::leave(app, user, body),
+        (&Method::POST, "/chat/rename") => chat_api::rename(app, user, body),
         (&Method::GET, "/page-templates") => notebook_api::page_templates(app, user, query),
         (&Method::POST, "/page-template") => notebook_api::save_page_template(app, user, body),
         (&Method::POST, "/page-template/delete") => notebook_api::delete_page_template(app, user, body),

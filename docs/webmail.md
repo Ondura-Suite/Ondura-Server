@@ -526,6 +526,25 @@ ActiveSync). Endpoints: `GET /mail/api/notebooks`, `GET
 `POST /mail/api/note/to-notebook` (`{ "id", "notebook", "section"? }`). A page
 is opened with `/collab/api/docs/<docId>`.
 
+**Chat** (`/chat`, also on the home page) — conversations with other people
+on the server: one-to-one (one address; the same two people always share one
+conversation) or groups (several addresses or a name; anyone in a group can
+add people, rename it or leave; people see messages from when they joined).
+Messages are plain text with links, up to 8000 characters; Enter sends,
+Shift+Enter starts a new line; authors can edit or delete their own
+messages. The list shows the newest message and unread counts; new messages
+arrive right away (a long poll, `/mail/api/chat/wait`), and unread ones show
+as a dot on the app launcher, a badge on the Chat tile and in the window
+title while the web app is open. Shared and room accounts can't be chatted
+with. Endpoints: `GET /mail/api/chats`, `GET /mail/api/chat/unread`, `GET
+/mail/api/chat/wait?seq=`, `GET /mail/api/chat?id=&before=`, `POST
+/mail/api/chat` (`{ "email" }` or `{ "emails", "name" }`), `POST
+/mail/api/chat/message` (`{ "chat", "body" }`), `POST
+/mail/api/chat/message/edit` / `…/delete` (`{ "id", "body"? }`), `POST
+/mail/api/chat/read`, `…/member` (`{ "chat", "email" }`), `…/rename`,
+`…/leave` (`{ "chat" }`). At most 250 people per group and 2000
+conversations per person.
+
 **Calendars and contacts in other apps (CalDAV, CardDAV)** — besides
 ActiveSync and EWS, calendar and contacts apps can use the open standards:
 Thunderbird, iPhone/iPad (*Other → CalDAV / CardDAV account*) and Android
