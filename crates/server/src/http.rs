@@ -189,6 +189,11 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         "/autodiscover/autodiscover.xml" => autodiscover::xml(&app, &headers, &body, ip).await,
         "/.well-known/ondura-server" | "/ondura-server" => ondura_identity(&app),
         "/.well-known/caldav" => Redirect::permanent("/caldav/").into_response(),
+        "/.well-known/carddav" => Redirect::permanent("/carddav/").into_response(),
+        p if p == "/carddav" || p.starts_with("/carddav/") => match basic_login(&app, &headers, ip, false).await {
+            Ok(user) => crate::dav_pim::carddav(app.clone(), user, method, &raw_path, &headers, body).await,
+            Err(r) => *r,
+        },
         p if p == "/caldav" || p.starts_with("/caldav/") => match basic_login(&app, &headers, ip, false).await {
             Ok(user) => crate::caldav::handle(app.clone(), user, method, &raw_path, &headers, body).await,
             Err(r) => *r,

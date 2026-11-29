@@ -15,6 +15,7 @@ pub mod cloud;
 pub mod library;
 pub mod config;
 pub mod contacts;
+pub mod dav_pim;
 pub mod db;
 pub mod directory;
 pub mod dlp;

@@ -1,0 +1,499 @@
+//! A person's own calendars over CalDAV and contacts over CardDAV
+//! (RFC 6352), next to the site calendars of [`crate::caldav`].
+//!
+//! Own calendar folders appear in the calendar home as
+//! `/caldav/sites/me-<folder>/`; contact folders under `/carddav/books/<folder>/`
+//! (found through `/.well-known/carddav`). Each event or contact is one object;
+//! an object a client created keeps the name it was given. Changes are saved
+//! like those from other mail apps (ActiveSync, EWS and IMAP clients see
+//! them); invitations are not sent by the server, calendar apps send them
+//! themselves.
+
+use axum::body::Bytes;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+
+use crate::app::Shared;
+use crate::caldav::{depth, digest_hex, multistatus, parse_utc, pct_decode, pct_encode, privileges, requested, response, status};
+use crate::db::{OptionalExtension, params};
+use crate::model::{FolderClass, ItemKind};
+use crate::store::{Folder, Item, Store, User};
+use crate::xml::{Node, escape};
+
+const MAX_OBJECTS: i64 = 10_000;
+const MAX_BODY: usize = 2 * 1024 * 1024;
+const WRITER: &str = "dav";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Calendar,
+    Contacts,
+}
+
+impl Kind {
+    fn class(self) -> FolderClass {
+        match self {
+            Kind::Calendar => FolderClass::Calendar,
+            Kind::Contacts => FolderClass::Contacts,
+        }
+    }
+    fn item_kind(self) -> ItemKind {
+        match self {
+            Kind::Calendar => ItemKind::Event,
+            Kind::Contacts => ItemKind::Contact,
+        }
+    }
+    fn ext(self) -> &'static str {
+        match self {
+            Kind::Calendar => "ics",
+            Kind::Contacts => "vcf",
+        }
+    }
+    fn data_prop(self) -> &'static str {
+        match self {
+            Kind::Calendar => "calendar-data",
+            Kind::Contacts => "address-data",
+        }
+    }
+    fn content_type(self) -> &'static str {
+        match self {
+            Kind::Calendar => "text/calendar; charset=utf-8; component=vevent",
+            Kind::Contacts => "text/vcard; charset=utf-8",
+        }
+    }
+}
+
+// ------------------------------------------------------------ client names
+
+impl Store {
+    /// The item a client name stands for in a folder.
+    pub fn dav_item_by_name(&self, folder_id: i64, name: &str) -> anyhow::Result<Option<i64>> {
+        self.db().query_row("SELECT item_id FROM dav_names WHERE folder_id = ?1 AND name = ?2", params![folder_id, name], |r| r.get(0)).optional()
+    }
+
+    pub fn dav_names(&self, folder_id: i64) -> anyhow::Result<Vec<(i64, String)>> {
+        let db = self.db();
+        let st = db.prepare("SELECT item_id, name FROM dav_names WHERE folder_id = ?1")?;
+        st.query_map([folder_id], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
+    pub fn set_dav_name(&self, item_id: i64, folder_id: i64, name: &str) -> anyhow::Result<()> {
+        self.db().execute(
+            "INSERT INTO dav_names (item_id, folder_id, name) VALUES (?1, ?2, ?3) ON CONFLICT (item_id) DO UPDATE SET folder_id = excluded.folder_id, name = excluded.name",
+            params![item_id, folder_id, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_dav_name(&self, item_id: i64) -> anyhow::Result<()> {
+        self.db().execute("DELETE FROM dav_names WHERE item_id = ?1", [item_id])?;
+        Ok(())
+    }
+}
+
+// ------------------------------------------------------------ objects
+
+/// The caller's own folder of the given kind.
+pub(crate) fn own_folder(app: &Shared, user: &User, id: i64, kind: Kind) -> Option<Folder> {
+    app.store.folder(id).ok().flatten().filter(|f| f.user_id == user.id && f.class == kind.class() && !f.deleted)
+}
+
+/// The folders of a kind the caller has.
+pub(crate) fn own_folders(app: &Shared, user: &User, kind: Kind) -> Vec<Folder> {
+    app.store.folders(user.id).unwrap_or_default().into_iter().filter(|f| f.class == kind.class() && !f.deleted).collect()
+}
+
+struct Obj {
+    name: String,
+    item: Item,
+}
+
+impl Obj {
+    fn etag(&self) -> String {
+        format!("\"{}-{}\"", self.item.id, self.item.modseq)
+    }
+
+    fn uid(&self, app: &Shared, kind: Kind) -> String {
+        self.item.uid.clone().filter(|u| !u.is_empty()).unwrap_or_else(|| format!("ondura-{}-{}@{}", kind.ext(), self.item.id, app.hostname()))
+    }
+
+    fn body(&self, app: &Shared, kind: Kind) -> String {
+        match kind {
+            Kind::Calendar => {
+                let mut e = self.item.event().unwrap_or_default();
+                e.uid = self.uid(app, kind);
+                if e.tz.is_empty() {
+                    e.tz = app.cfg.time_zone.clone();
+                }
+                crate::ical::write(&e, &crate::ical::WriteOptions { method: "PUBLISH", reply_from: None, occurrence: None }).replace("METHOD:PUBLISH\r\n", "")
+            }
+            Kind::Contacts => crate::contacts::to_vcard(&self.item.contact().unwrap_or_default(), Some(&self.uid(app, kind))),
+        }
+    }
+}
+
+fn objects(app: &Shared, folder: &Folder, kind: Kind) -> Vec<Obj> {
+    let names: std::collections::HashMap<i64, String> = app.store.dav_names(folder.id).unwrap_or_default().into_iter().collect();
+    app.store
+        .items(folder.id, 0, MAX_OBJECTS)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| i.kind == kind.item_kind())
+        .map(|item| Obj { name: names.get(&item.id).cloned().unwrap_or_else(|| format!("{}.{}", item.id, kind.ext())), item })
+        .collect()
+}
+
+fn object(app: &Shared, folder: &Folder, kind: Kind, name: &str) -> Option<Obj> {
+    let id = match app.store.dav_item_by_name(folder.id, name).ok().flatten() {
+        Some(id) => id,
+        None => {
+            let id: i64 = name.strip_suffix(&format!(".{}", kind.ext()))?.parse().ok()?;
+            // An object with a client name is only found under it.
+            if app.store.dav_names(folder.id).ok()?.iter().any(|(i, _)| *i == id) {
+                return None;
+            }
+            id
+        }
+    };
+    let item = app.store.item(id).ok().flatten().filter(|i| i.folder_id == folder.id && i.kind == kind.item_kind())?;
+    Some(Obj { name: name.to_string(), item })
+}
+
+fn ctag(objs: &[Obj], folder: &Folder) -> String {
+    let all: String = objs.iter().map(|o| format!("{}{}", o.name, o.etag())).collect();
+    format!("\"{}\"", digest_hex(format!("{}\n{all}", folder.name).as_bytes()))
+}
+
+// ------------------------------------------------------------ properties
+
+pub(crate) fn collection_props(app: &Shared, folder: &Folder, kind: Kind) -> Vec<(&'static str, String)> {
+    let objs = objects(app, folder, kind);
+    let mut v = vec![
+        ("displayname", format!("<d:displayname>{}</d:displayname>", escape(&folder.name))),
+        ("getctag", format!("<cs:getctag>{}</cs:getctag>", escape(&ctag(&objs, folder)))),
+        ("current-user-privilege-set", privileges(true)),
+        ("owner", "<d:owner><d:href>/caldav/principal/</d:href></d:owner>".to_string()),
+        ("current-user-principal", "<d:current-user-principal><d:href>/caldav/principal/</d:href></d:current-user-principal>".to_string()),
+    ];
+    match kind {
+        Kind::Calendar => {
+            v.push(("resourcetype", "<d:resourcetype><d:collection /><c:calendar /></d:resourcetype>".to_string()));
+            v.push(("supported-calendar-component-set", "<c:supported-calendar-component-set><c:comp name=\"VEVENT\" /></c:supported-calendar-component-set>".to_string()));
+            v.push((
+                "supported-report-set",
+                "<d:supported-report-set><d:supported-report><d:report><c:calendar-multiget /></d:report></d:supported-report><d:supported-report><d:report><c:calendar-query /></d:report></d:supported-report></d:supported-report-set>".to_string(),
+            ));
+            v.push(("calendar-color", "<a:calendar-color>#4A62D2FF</a:calendar-color>".to_string()));
+        }
+        Kind::Contacts => {
+            v.push(("resourcetype", "<d:resourcetype><d:collection /><card:addressbook /></d:resourcetype>".to_string()));
+            v.push(("supported-address-data", "<card:supported-address-data><card:address-data-type content-type=\"text/vcard\" version=\"3.0\" /></card:supported-address-data>".to_string()));
+            v.push((
+                "supported-report-set",
+                "<d:supported-report-set><d:supported-report><d:report><card:addressbook-multiget /></d:report></d:supported-report><d:supported-report><d:report><card:addressbook-query /></d:report></d:supported-report></d:supported-report-set>".to_string(),
+            ));
+        }
+    }
+    v
+}
+
+fn object_response(app: &Shared, base: &str, kind: Kind, o: &Obj, wanted: &Option<Vec<String>>) -> String {
+    let mut props = vec![
+        ("resourcetype", "<d:resourcetype />".to_string()),
+        ("getetag", format!("<d:getetag>{}</d:getetag>", escape(&o.etag()))),
+        ("getcontenttype", format!("<d:getcontenttype>{}</d:getcontenttype>", kind.content_type())),
+    ];
+    if wanted.as_ref().is_some_and(|w| w.iter().any(|n| n == kind.data_prop())) {
+        let tag = if kind == Kind::Calendar { "c:calendar-data" } else { "card:address-data" };
+        props.push((kind.data_prop(), format!("<{tag}>{}</{tag}>", escape(&o.body(app, kind)))));
+    }
+    response(&format!("{base}{}", pct_encode(&o.name)), &props, wanted)
+}
+
+// ------------------------------------------------------------ requests
+
+/// Requests to one of the caller's own calendar or contact folders, or to
+/// an object in it (`name`).
+pub(crate) async fn collection(app: &Shared, method: &Method, folder: &Folder, kind: Kind, name: Option<&str>, headers: &HeaderMap, body: &Bytes) -> Response {
+    let base = &match kind {
+        Kind::Calendar => format!("/caldav/sites/me-{}/", folder.id),
+        Kind::Contacts => format!("/carddav/books/{}/", folder.id),
+    };
+    match (method.as_str(), name) {
+        ("PROPFIND", None) => {
+            let wanted = requested(body);
+            let mut out = response(base, &collection_props(app, folder, kind), &wanted);
+            if depth(headers) > 0 {
+                for o in objects(app, folder, kind) {
+                    out.push_str(&object_response(app, base, kind, &o, &wanted));
+                }
+            }
+            multistatus(&out)
+        }
+        ("PROPFIND", Some(n)) => match object(app, folder, kind, n) {
+            Some(o) => multistatus(&object_response(app, base, kind, &o, &requested(body))),
+            None => status(StatusCode::NOT_FOUND),
+        },
+        ("REPORT", None) => report(app, folder, kind, base, body),
+        ("GET" | "HEAD", Some(n)) => match object(app, folder, kind, n) {
+            Some(o) => {
+                let text = if method == Method::HEAD { String::new() } else { o.body(app, kind) };
+                let mut r = text.into_response();
+                let h = r.headers_mut();
+                h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind.content_type()));
+                if let Ok(v) = HeaderValue::from_str(&o.etag()) {
+                    h.insert(header::ETAG, v);
+                }
+                r
+            }
+            None => status(StatusCode::NOT_FOUND),
+        },
+        ("PUT", Some(n)) => put(app, folder, kind, n, headers, body),
+        ("DELETE", Some(n)) => match object(app, folder, kind, n) {
+            Some(o) => {
+                if let Some(m) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok())
+                    && m.trim() != "*"
+                    && m.trim() != o.etag()
+                {
+                    return status(StatusCode::PRECONDITION_FAILED);
+                }
+                match app.store.delete_item(o.item.id, WRITER) {
+                    Ok(()) => {
+                        let _ = app.store.delete_dav_name(o.item.id);
+                        status(StatusCode::NO_CONTENT)
+                    }
+                    Err(_) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                }
+            }
+            None => status(StatusCode::NOT_FOUND),
+        },
+        _ => status(StatusCode::METHOD_NOT_ALLOWED),
+    }
+}
+
+fn report(app: &Shared, folder: &Folder, kind: Kind, base: &str, body: &Bytes) -> Response {
+    let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
+    let Ok(doc) = Node::parse(text) else { return status(StatusCode::BAD_REQUEST) };
+    let Some(root) = doc.children.first() else { return status(StatusCode::BAD_REQUEST) };
+    let wanted = requested(body).or_else(|| Some(vec!["getetag".into(), kind.data_prop().into()]));
+    let mut out = String::new();
+    match root.name.as_str() {
+        "calendar-multiget" | "addressbook-multiget" => {
+            for href in root.children_named("href") {
+                let h = href.text.trim();
+                let path = h.find(base).map_or(h, |i| &h[i..]);
+                match path.strip_prefix(base).map(pct_decode).as_deref().and_then(|n| object(app, folder, kind, n)) {
+                    Some(o) => out.push_str(&object_response(app, base, kind, &o, &wanted)),
+                    None => out.push_str(&format!("<d:response><d:href>{}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>", escape(h))),
+                }
+            }
+        }
+        "calendar-query" | "addressbook-query" => {
+            let range = root.find("time-range").map(|t| (t.attr("start").and_then(parse_utc), t.attr("end").and_then(parse_utc)));
+            for o in objects(app, folder, kind) {
+                if let (Some((from, to)), Some(e)) = (range, o.item.event()) {
+                    let inside = e.recurrence.is_some() || (from.is_none_or(|f| e.end > f) && to.is_none_or(|t| e.start < t));
+                    if !inside {
+                        continue;
+                    }
+                }
+                out.push_str(&object_response(app, base, kind, &o, &wanted));
+            }
+        }
+        _ => return status(StatusCode::FORBIDDEN),
+    }
+    multistatus(&out)
+}
+
+/// The UID line of a vCard.
+fn vcard_uid(text: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.split(';').next()?.eq_ignore_ascii_case("UID").then(|| v.trim().to_string())
+    })
+}
+
+fn put(app: &Shared, folder: &Folder, kind: Kind, name: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+    if body.len() > MAX_BODY {
+        return status(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
+    let (uid, data) = match kind {
+        Kind::Calendar => {
+            let Some(mut e) = crate::ical::parse(text).events.into_iter().next() else { return status(StatusCode::BAD_REQUEST) };
+            if e.tz.is_empty() {
+                e.tz = app.cfg.time_zone.clone();
+            }
+            if e.end < e.start {
+                return status(StatusCode::BAD_REQUEST);
+            }
+            (e.uid.clone(), serde_json::to_string(&e).unwrap_or_default())
+        }
+        Kind::Contacts => {
+            let Some(c) = crate::contacts::parse_vcards(text).into_iter().next() else { return status(StatusCode::BAD_REQUEST) };
+            (vcard_uid(text).unwrap_or_default(), serde_json::to_string(&c).unwrap_or_default())
+        }
+    };
+    let existing = object(app, folder, kind, name).or_else(|| {
+        // A known object put at another address: match its UID.
+        let item = (!uid.is_empty()).then(|| app.store.items_by_uid(folder.user_id, &uid).ok()).flatten()?.into_iter().find(|i| i.folder_id == folder.id && i.kind == kind.item_kind())?;
+        Some(Obj { name: name.to_string(), item })
+    });
+    let if_none = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).map(str::trim);
+    let if_match = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()).map(str::trim);
+    match &existing {
+        Some(_) if if_none == Some("*") => return status(StatusCode::PRECONDITION_FAILED),
+        Some(o) if if_match.is_some_and(|m| m != "*" && m != o.etag()) => return status(StatusCode::PRECONDITION_FAILED),
+        None if if_match.is_some() => return status(StatusCode::PRECONDITION_FAILED),
+        _ => {}
+    }
+    let id = match &existing {
+        Some(o) => match app.store.update_pim(o.item.id, &data, WRITER) {
+            Ok(()) => o.item.id,
+            Err(_) => return status(StatusCode::INTERNAL_SERVER_ERROR),
+        },
+        None => match app.store.insert_pim(folder.user_id, folder.id, kind.item_kind(), &data, (!uid.is_empty()).then_some(uid.as_str()), WRITER) {
+            Ok(id) => id,
+            Err(_) => return status(StatusCode::INTERNAL_SERVER_ERROR),
+        },
+    };
+    if name != format!("{id}.{}", kind.ext()) {
+        let _ = app.store.set_dav_name(id, folder.id, name);
+    }
+    let mut r = status(if existing.is_some() { StatusCode::NO_CONTENT } else { StatusCode::CREATED });
+    if let Some(o) = object(app, folder, kind, name)
+        && let Ok(v) = HeaderValue::from_str(&o.etag())
+    {
+        r.headers_mut().insert(header::ETAG, v);
+    }
+    r
+}
+
+// ------------------------------------------------------------ CardDAV
+
+/// `/carddav/…`: principal, the address book home and the person's own
+/// contact folders.
+pub async fn carddav(app: Shared, user: User, method: Method, raw_path: &str, headers: &HeaderMap, body: Bytes) -> Response {
+    if user.kind != "user" || !user.mailbox {
+        return status(StatusCode::FORBIDDEN);
+    }
+    let rest = raw_path.strip_prefix("/carddav").unwrap_or("").trim_matches('/');
+    let parts: Vec<&str> = if rest.is_empty() { Vec::new() } else { rest.split('/').collect() };
+    if method == Method::OPTIONS {
+        let mut r = status(StatusCode::OK);
+        r.headers_mut().insert("DAV", HeaderValue::from_static("1, 3, addressbook"));
+        r.headers_mut().insert(header::ALLOW, HeaderValue::from_static("OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, REPORT"));
+        return r;
+    }
+    match parts.as_slice() {
+        [] | ["principal"] if method.as_str() == "PROPFIND" => {
+            let href = if parts.is_empty() { "/carddav/" } else { "/carddav/principal/" };
+            let wanted = requested(&body);
+            let found = vec![
+                ("resourcetype", "<d:resourcetype><d:collection /></d:resourcetype>".to_string()),
+                ("current-user-principal", "<d:current-user-principal><d:href>/caldav/principal/</d:href></d:current-user-principal>".to_string()),
+                ("principal-URL", "<d:principal-URL><d:href>/caldav/principal/</d:href></d:principal-URL>".to_string()),
+                ("addressbook-home-set", "<card:addressbook-home-set><d:href>/carddav/books/</d:href></card:addressbook-home-set>".to_string()),
+                ("displayname", format!("<d:displayname>{}</d:displayname>", escape(if user.name.is_empty() { &user.email } else { &user.name }))),
+            ];
+            multistatus(&response(href, &found, &wanted))
+        }
+        ["books"] if method.as_str() == "PROPFIND" => {
+            let wanted = requested(&body);
+            let home = vec![
+                ("resourcetype", "<d:resourcetype><d:collection /></d:resourcetype>".to_string()),
+                ("displayname", "<d:displayname>Contacts</d:displayname>".to_string()),
+                ("current-user-principal", "<d:current-user-principal><d:href>/caldav/principal/</d:href></d:current-user-principal>".to_string()),
+                ("current-user-privilege-set", privileges(false)),
+            ];
+            let mut out = response("/carddav/books/", &home, &wanted);
+            if depth(headers) > 0 {
+                for f in own_folders(&app, &user, Kind::Contacts) {
+                    out.push_str(&response(&format!("/carddav/books/{}/", f.id), &collection_props(&app, &f, Kind::Contacts), &wanted));
+                }
+            }
+            multistatus(&out)
+        }
+        ["books", id] | ["books", id, _] => {
+            let Some(folder) = id.parse().ok().and_then(|id| own_folder(&app, &user, id, Kind::Contacts)) else { return status(StatusCode::NOT_FOUND) };
+            let name = parts.get(2).map(|n| pct_decode(n));
+            if name.as_ref().is_some_and(|n| n.is_empty() || n.len() > 200 || n.contains(['/', '\\'])) {
+                return status(StatusCode::NOT_FOUND);
+            }
+            collection(&app, &method, &folder, Kind::Contacts, name.as_deref(), headers, &body).await
+        }
+        _ if method == Method::GET => "Ondura CardDAV: add this server to a contacts app.\n".into_response(),
+        _ => status(StatusCode::NOT_FOUND),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn call(app: &Shared, user: &User, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (StatusCode, HeaderMap, String) {
+        let mut h = HeaderMap::new();
+        for (k, v) in headers {
+            h.insert(axum::http::HeaderName::from_bytes(k.as_bytes()).unwrap(), HeaderValue::from_str(v).unwrap());
+        }
+        let m = Method::from_bytes(method.as_bytes()).unwrap();
+        let r = if path.starts_with("/carddav") { carddav(app.clone(), user.clone(), m, path, &h, Bytes::from(body.to_string())).await } else { crate::caldav::handle(app.clone(), user.clone(), m, path, &h, Bytes::from(body.to_string())).await };
+        let (parts, b) = r.into_parts();
+        (parts.status, parts.headers, String::from_utf8(axum::body::to_bytes(b, usize::MAX).await.unwrap().to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn own_calendars_and_contacts() {
+        let (app, user) = crate::app::App::test();
+        let other = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let cal = app.store.folder_by_role(user.id, "calendar").unwrap().unwrap().id;
+        let book = app.store.folder_by_role(user.id, "contacts").unwrap().unwrap().id;
+        // The home lists the own calendar; the principal points to the address books.
+        let (_, _, xml) = call(&app, &user, "PROPFIND", "/caldav/sites/", &[("Depth", "1")], "").await;
+        assert!(xml.contains(&format!("/caldav/sites/me-{cal}/")));
+        let (_, _, xml) = call(&app, &user, "PROPFIND", "/caldav/principal/", &[], "").await;
+        assert!(xml.contains("/carddav/books/"));
+        assert_eq!(call(&app, &other, "PROPFIND", &format!("/caldav/sites/me-{cal}/"), &[], "").await.0, StatusCode::NOT_FOUND);
+
+        // An event from a calendar app lands in the calendar.
+        let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:tb-1\r\nDTSTART:20261210T090000Z\r\nDTEND:20261210T100000Z\r\nSUMMARY:Zahnarzt\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let path = format!("/caldav/sites/me-{cal}/tb-1.ics");
+        let (st, h, _) = call(&app, &user, "PUT", &path, &[("If-None-Match", "*")], ics).await;
+        assert_eq!(st, StatusCode::CREATED);
+        let tag = h.get(header::ETAG).unwrap().to_str().unwrap().to_string();
+        let item = app.store.items_by_uid(user.id, "tb-1").unwrap().into_iter().next().unwrap();
+        assert_eq!((item.folder_id, item.event().unwrap().subject.as_str()), (cal, "Zahnarzt"));
+        // Changes made elsewhere move the ETag; a stale one is refused.
+        let mut e = item.event().unwrap();
+        e.subject = "Zahnarzt (verschoben)".into();
+        app.store.update_pim(item.id, &serde_json::to_string(&e).unwrap(), "web").unwrap();
+        assert_eq!(call(&app, &user, "PUT", &path, &[("If-Match", &tag)], ics).await.0, StatusCode::PRECONDITION_FAILED);
+        let (_, h, body) = call(&app, &user, "GET", &path, &[], "").await;
+        assert!(body.contains("SUMMARY:Zahnarzt (verschoben)") && body.contains("UID:tb-1") && !body.contains("METHOD:"));
+        let tag = h.get(header::ETAG).unwrap().to_str().unwrap().to_string();
+        let query = "<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range start=\"20261201T000000Z\" end=\"20261231T000000Z\"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>";
+        let (_, _, xml) = call(&app, &user, "REPORT", &format!("/caldav/sites/me-{cal}/"), &[], query).await;
+        assert!(xml.contains("tb-1.ics") && xml.contains("Zahnarzt"));
+        assert_eq!(call(&app, &user, "DELETE", &path, &[("If-Match", &tag)], "").await.0, StatusCode::NO_CONTENT);
+        assert!(app.store.item(item.id).unwrap().is_none());
+
+        // Contacts over CardDAV.
+        let (_, _, xml) = call(&app, &user, "PROPFIND", "/carddav/books/", &[("Depth", "1")], "").await;
+        assert!(xml.contains(&format!("/carddav/books/{book}/")) && xml.contains("<card:addressbook />"));
+        let vcf = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:card-7\r\nFN:Max Becker\r\nN:Becker;Max;;;\r\nEMAIL;TYPE=WORK:max@example.com\r\nTEL;TYPE=CELL:+49 170 1234567\r\nEND:VCARD\r\n";
+        let cpath = format!("/carddav/books/{book}/card-7.vcf");
+        assert_eq!(call(&app, &user, "PUT", &cpath, &[], vcf).await.0, StatusCode::CREATED);
+        let c = app.store.items_by_uid(user.id, "card-7").unwrap().into_iter().next().unwrap().contact().unwrap();
+        assert_eq!((c.first_name.as_str(), c.last_name.as_str()), ("Max", "Becker"));
+        let multiget = format!("<card:addressbook-multiget xmlns:d=\"DAV:\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\"><d:prop><d:getetag/><card:address-data/></d:prop><d:href>{cpath}</d:href></card:addressbook-multiget>");
+        let (_, _, xml) = call(&app, &user, "REPORT", &format!("/carddav/books/{book}/"), &[], &multiget).await;
+        assert!(xml.contains("UID:card-7") && xml.contains("max@example.com"));
+        assert_eq!(call(&app, &other, "GET", &cpath, &[], "").await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn vcard_uids() {
+        assert_eq!(vcard_uid("BEGIN:VCARD\r\nUID:abc-1\r\nFN:X\r\nEND:VCARD").as_deref(), Some("abc-1"));
+        assert_eq!(vcard_uid("BEGIN:VCARD\r\nFN:X\r\nEND:VCARD"), None);
+    }
+}

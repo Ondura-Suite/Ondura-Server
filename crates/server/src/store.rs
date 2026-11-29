@@ -707,6 +707,12 @@ CREATE TABLE IF NOT EXISTS retention_seen (
     item_id INTEGER PRIMARY KEY,
     seen INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dav_names (
+    item_id INTEGER PRIMARY KEY,
+    folder_id INTEGER NOT NULL,
+    name TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS dav_names_name ON dav_names (folder_id, name);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -3037,6 +3043,11 @@ fn postgres_backend_smoke() {
     s.apply_retention(&r, crate::store::now()).unwrap();
     s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap();
     assert_eq!(s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap(), 0);
+    s.set_dav_name(901, 7, "x.ics").unwrap();
+    s.set_dav_name(901, 7, "y.ics").unwrap();
+    assert_eq!(s.dav_item_by_name(7, "y.ics").unwrap(), Some(901));
+    assert_eq!(s.dav_names(7).unwrap().len(), 1);
+    s.delete_dav_name(901).unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));
