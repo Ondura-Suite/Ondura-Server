@@ -12,6 +12,7 @@ pub mod autodiscover;
 pub mod caldav;
 pub mod calendar;
 pub mod chat;
+pub mod meetings;
 pub mod cloud;
 pub mod library;
 pub mod config;

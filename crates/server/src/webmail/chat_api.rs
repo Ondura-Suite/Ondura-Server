@@ -120,7 +120,7 @@ fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str) {
     let detail: String = text.chars().take(200).collect();
     for m in app.store.chat_members(chat).unwrap_or_default() {
         if m.user_id != user.id && crate::chat::mentions(text, &m.name, &m.email) {
-            let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/chat/{chat}"));
+            let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/meet/{chat}"));
         }
     }
 }

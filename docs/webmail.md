@@ -526,7 +526,8 @@ ActiveSync). Endpoints: `GET /mail/api/notebooks`, `GET
 `POST /mail/api/note/to-notebook` (`{ "id", "notebook", "section"? }`). A page
 is opened with `/collab/api/docs/<docId>`.
 
-**Chat** (`/chat`, also on the home page) — conversations with other people
+**Ondura Meet** (`/meet`, the tile *Meet* on the home page; `/chat` still
+opens it) — chat and calls. Conversations with other people
 on the server: one-to-one (one address; the same two people always share one
 conversation) or groups (several addresses or a name; anyone in a group can
 add people, rename it or leave; people see messages from when they joined).
@@ -534,7 +535,7 @@ Messages are plain text with links, up to 8000 characters; Enter sends,
 Shift+Enter starts a new line; authors can edit or delete their own
 messages. The list shows the newest message and unread counts; new messages
 arrive right away (a long poll, `/mail/api/chat/wait`), and unread ones show
-as a dot on the app launcher, a badge on the Chat tile and in the window
+as a dot on the app launcher, a badge on the Meet tile and in the window
 title while the web app is open. With push notifications turned on, unread
 messages also arrive as system notifications, one per conversation (it
 replaces the previous one and counts the further messages). The paperclip
@@ -579,6 +580,25 @@ seconds is taken out. Endpoints: `POST /mail/api/call/start` (`{ "chat",
 `left`, `declined`, `ended` and `signal` messages; `after=-1` returns the
 counter and calls ringing now), `GET /mail/api/call?chat=`, `GET
 /mail/api/call/ice`.
+
+**Meetings** — *Ondura Meet meeting* in the event editor creates a meeting
+link (`https://<host>/meet/join/<token>`) and puts it in the description, so
+everyone invited gets it, also people outside the server and those using
+other mail apps; *Join meeting* opens it. The video button next to *New
+conversation* in Ondura Meet starts a meeting right away (link copied). The
+link opens a join page with a camera preview and microphone/camera switches.
+People signed in to the server join the meeting's call directly. Guests enter
+their name and wait in the lobby; anyone signed in who is in the meeting lets
+them in or declines (the lobby shows in the call). Admissions last as long as
+the meeting runs. In the call the link can be copied for others. Meetings are
+calls like those in conversations (same limits, up to 8 people); guests are
+known only while they are there. Endpoints: `POST /mail/api/meet` (`{ "title"
+}` → `{ "token", "url" }`), and for accounts and guests (header
+`X-Ondura-Guest` with the key from `…/guest`, valid only for that meeting):
+`GET /mail/api/meet/<token>`, `POST …/guest` (`{ "name" }`), `POST …/join`
+(`{ "video" }` → the call, or `{ "waiting": true }` for guests not let in
+yet), `POST …/admit` (`{ "guest", "admit" }`), `GET …/wait?after=`, `POST
+…/signal`, `POST …/leave`, `GET …/ice`.
 
 **Calendars and contacts in other apps (CalDAV, CardDAV)** — besides
 ActiveSync and EWS, calendar and contacts apps can use the open standards:

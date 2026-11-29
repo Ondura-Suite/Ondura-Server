@@ -28,22 +28,30 @@ fn call_for(app: &Shared, user: &User, id: i64) -> Result<crate::calls::Call, (S
     Ok(c)
 }
 
+/// Name and address of someone in a call (guests have no address).
+fn person(app: &Shared, id: i64) -> Option<Value> {
+    if id < 0 {
+        return app.calls.guest_name(id).map(|n| json!({ "id": id, "name": n, "email": "", "guest": true }));
+    }
+    app.store.user(id).ok().flatten().map(|u| json!({ "id": u.id, "name": name_of(&u), "email": u.email }))
+}
+
 /// The call with names, for the web app.
-fn call_json(app: &Shared, c: &crate::calls::Call) -> Value {
-    let person = |id: i64| app.store.user(id).ok().flatten().map(|u| json!({ "id": u.id, "name": name_of(&u), "email": u.email }));
+pub(crate) fn call_json(app: &Shared, c: &crate::calls::Call) -> Value {
     json!({
         "id": c.id, "chat": c.chat, "video": c.video, "started": c.started, "startedBy": c.started_by,
-        "members": c.members.iter().filter_map(|m| person(*m)).collect::<Vec<_>>(),
-        "ringing": c.ringing.iter().filter_map(|m| person(*m)).collect::<Vec<_>>(),
+        "members": c.members.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
+        "ringing": c.ringing.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
+        "lobby": app.calls.lobby(c.chat).iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
     })
 }
 
 /// Bell notices for people a call rang for without an answer.
-fn note_missed(app: &Shared, c: &crate::calls::Call, missed: &[i64]) {
+pub(crate) fn note_missed(app: &Shared, c: &crate::calls::Call, missed: &[i64]) {
     let Some(by) = app.store.user(c.started_by).ok().flatten() else { return };
     let chat = app.store.chat(c.chat).ok().flatten().map(|x| x.name).unwrap_or_default();
     for m in missed {
-        let _ = app.store.add_activity(*m, (by.id, &name_of(&by)), "call_missed", &chat, "", &format!("/chat/{}", c.chat));
+        let _ = app.store.add_activity(*m, (by.id, &name_of(&by)), "call_missed", &chat, "", &format!("/meet/{}", c.chat));
     }
 }
 
@@ -93,7 +101,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                         (false, true) => "Anruf".into(),
                         (false, false) => "Call".into(),
                     },
-                    url: format!("/chat/{chat}"),
+                    url: format!("/meet/{chat}"),
                     tag: format!("call-{id}"),
                 };
                 crate::webpush::send(&app2, r, &msg).await;
@@ -131,6 +139,10 @@ pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// POST /call/signal { call, to, data } — a WebRTC message for someone in
 /// the call.
 pub fn signal(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    signal_from(app, user.id, body)
+}
+
+pub(crate) fn signal_from(app: &Shared, from: i64, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {
         call: i64,
@@ -141,26 +153,31 @@ pub fn signal(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad("too large"));
     }
     let b: B = parse(body)?;
-    app.calls.relay(b.call, user.id, b.to, b.data, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    app.calls.relay(b.call, from, b.to, b.data, crate::store::now()).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "ok": true }))
 }
 
 /// GET /call/wait?after= — messages about calls, waiting up to 25 seconds.
-/// Also tells whether a call runs in a conversation (`chat=`).
 pub async fn wait(app: &Shared, user: &User, query: &str) -> ApiResult {
+    wait_for(app, user.id, query).await
+}
+
+/// Messages for someone (account or guest) about calls; `after=-1` returns
+/// the counter and the calls ringing now.
+pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
     let after: i64 = query_param(query, "after").and_then(|v| v.parse().ok()).unwrap_or(-1);
-    let (list, seq, ended) = if after < 0 { app.calls.poll(user.id, i64::MAX, crate::store::now()) } else { app.calls.wait(user.id, after, Duration::from_secs(25)).await };
+    let (list, seq, ended) = if after < 0 { app.calls.poll(id, i64::MAX, crate::store::now()) } else { app.calls.wait(id, after, Duration::from_secs(25)).await };
     for (c, l) in &ended {
         note_missed(app, c, &l.missed);
     }
     // A call ringing right now, for a window opened while it rings.
-    let ringing: Vec<Value> = if after < 0 { app.calls.ringing_for(user.id).iter().map(|c| call_json(app, c)).collect() } else { Vec::new() };
+    let ringing: Vec<Value> = if after < 0 { app.calls.ringing_for(id).iter().map(|c| call_json(app, c)).collect() } else { Vec::new() };
     let from: Vec<Value> = list
         .iter()
         .map(|s| {
             let mut v = serde_json::to_value(s).unwrap_or_default();
             if s.kind == "ring" || s.kind == "joined" {
-                v["name"] = json!(app.store.user(s.from).ok().flatten().map(|u| name_of(&u)).unwrap_or_default());
+                v["name"] = person(app, s.from).map(|p| p["name"].clone()).unwrap_or_default();
             }
             v
         })
