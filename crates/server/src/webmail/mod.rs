@@ -178,6 +178,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             };
         }
     }
+    // Site calendars for calendar apps, by their secret link.
+    if method == Method::GET
+        && let Some(token) = api.strip_prefix("/site/feed/")
+    {
+        return security_headers(site_api::feed_ics(&app, token));
+    }
     let Some(user) = session_user(&app, headers) else {
         return json_response(Err((StatusCode::UNAUTHORIZED, "Not signed in".into())));
     };
@@ -404,6 +410,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/site/list/view/delete") => site_api::delete_view(app, user, body),
         (&Method::POST, "/site/event") => site_api::save_event(app, user, body),
         (&Method::POST, "/site/event/delete") => site_api::delete_event(app, user, body),
+        (&Method::POST, "/site/feed") => site_api::feed(app, user, body),
         (&Method::POST, "/site/list/item/comment") => site_api::add_comment(app, user, body),
         (&Method::POST, "/site/list/item/comment/delete") => site_api::delete_comment(app, user, body),
         (&Method::GET, "/plans") => plan_api::list(app, user),

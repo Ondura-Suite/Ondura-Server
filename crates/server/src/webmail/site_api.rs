@@ -428,6 +428,57 @@ pub fn delete_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
+/// POST /site/feed { site, renew? } — the caller's subscription link to the
+/// site's calendar.
+pub fn feed(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        site: i64,
+        #[serde(default)]
+        renew: bool,
+    }
+    let b: B = parse(body)?;
+    site_role(app, user, b.site)?;
+    let token = app.store.site_feed_token(user.id, b.site, b.renew).map_err(internal)?;
+    Ok(json!({ "path": format!("/mail/api/site/feed/{token}.ics") }))
+}
+
+/// GET /site/feed/<token>.ics — a site's calendar for calendar apps. The
+/// link stands for its person: it stops working when they leave the site.
+pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
+    use axum::http::{HeaderValue, StatusCode, header};
+    use axum::response::IntoResponse;
+    let token = token.trim_end_matches(".ics");
+    let found = app.store.site_feed(token).ok().flatten();
+    let Some((user_id, site_id)) = found else { return StatusCode::NOT_FOUND.into_response() };
+    if !matches!(app.store.site_role(site_id, user_id), Ok(Some(_))) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Ok(Some(site)) = app.store.site(site_id) else { return StatusCode::NOT_FOUND.into_response() };
+    let now = crate::store::now();
+    let events = app.store.site_events(site_id, now - 366 * 86_400, now + 3 * 366 * 86_400).unwrap_or_default();
+    let host = app.hostname().to_string();
+    let list: Vec<crate::model::Event> = events
+        .iter()
+        .map(|e| crate::model::Event {
+            uid: format!("site-{}-{}@{host}", site_id, e.id),
+            subject: e.title.clone(),
+            location: e.location.clone(),
+            body: e.notes.clone(),
+            start: e.start,
+            end: e.end,
+            all_day: e.all_day,
+            tz: app.cfg.time_zone.clone(),
+            ..Default::default()
+        })
+        .collect();
+    let mut r = crate::ical::write_many(&list, &site.name).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/calendar; charset=utf-8"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
+    r
+}
+
 /// GET /site/page?id=
 pub fn get_page(app: &Shared, user: &User, query: &str) -> ApiResult {
     let page = app.store.site_page(id_param(query, "id")?).map_err(internal)?.ok_or_else(not_found)?;
