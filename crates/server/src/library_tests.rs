@@ -152,3 +152,27 @@ fn moving_to_another_library_drops_its_state() {
     assert!(s.fields_in_folder(a, None).unwrap().is_empty());
     assert!(s.fields_in_folder(b, None).unwrap().is_empty());
 }
+
+#[test]
+fn libraries_and_documents_outlive_their_creator() {
+    let (app, owner) = App::test();
+    let s = &app.store;
+    let bob = s.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let eve = s.create_user("eve@example.com", "Eve", "pw", "user").unwrap();
+    // Bob made a library and a document in it, and a document in Eve's library.
+    let lib = s.create_library(bob.id, "Team").unwrap();
+    s.set_drive_member(lib, eve.id, Role::Editor).unwrap();
+    let (_, doc) = s.create_drive_doc(lib, None, "Plan", bob.id).unwrap();
+    s.apply_op(doc, bob.id, 0, &serde_json::json!(["Inhalt"])).unwrap();
+    let evelib = s.create_library(eve.id, "Eve").unwrap();
+    s.set_drive_member(evelib, bob.id, Role::Editor).unwrap();
+    let (_, doc2) = s.create_drive_doc(evelib, None, "Notiz", bob.id).unwrap();
+    // A library only Bob is in goes with him.
+    let alone = s.create_library(bob.id, "Allein").unwrap();
+    s.delete_user(bob.id).unwrap();
+    assert_eq!(s.item_role(eve.id, lib, None).unwrap(), Some(Role::Owner));
+    assert_eq!(s.doc(doc).unwrap().unwrap().content, "Inhalt");
+    assert_eq!(s.doc(doc2).unwrap().unwrap().owner_id, eve.id);
+    assert!(s.drive_members(alone).unwrap().is_empty());
+    assert_eq!(s.item_role(owner.id, lib, None).unwrap(), None);
+}

@@ -1379,7 +1379,7 @@ impl Store {
     }
 
     pub fn delete_user(&self, id: i64) -> Result<()> {
-        self.hand_over_notebooks(id)?;
+        self.hand_over(id)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         for table in ["items", "folders", "tombstones", "devices", "sync_keys", "device_state", "aliases", "sessions"] {
@@ -1390,6 +1390,37 @@ impl Store {
         tx.commit()?;
         crate::auth::forget(id);
         Ok(())
+    }
+
+    /// Before an account goes: what it holds for others passes on, so it
+    /// isn't deleted with the account. Libraries it owns go to another
+    /// member (an owner first, else an editor or viewer, who becomes owner);
+    /// its documents in libraries that stay go to the library's owner; its
+    /// site notebooks stay with the site. A library without other members,
+    /// and the personal drive, go with the account.
+    pub fn hand_over(&self, user_id: i64) -> Result<()> {
+        {
+            let db = self.db();
+            let libs: Vec<i64> = db.prepare("SELECT id FROM drives WHERE owner_id = ?1 AND kind = 'library'")?.query_map([user_id], |r| r.get(0))?;
+            for lib in libs {
+                let heir: Option<i64> = db
+                    .query_row(
+                        "SELECT user_id FROM drive_members WHERE drive_id = ?1 AND user_id <> ?2 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, user_id LIMIT 1",
+                        params![lib, user_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let Some(heir) = heir else { continue };
+                db.execute("UPDATE drives SET owner_id = ?2 WHERE id = ?1", params![lib, heir])?;
+                db.execute("UPDATE drive_members SET role = 'owner' WHERE drive_id = ?1 AND user_id = ?2", params![lib, heir])?;
+            }
+            db.execute(
+                "UPDATE collab_docs SET owner_id = (SELECT d.owner_id FROM drive_items i JOIN drives d ON d.id = i.drive_id WHERE i.doc_id = collab_docs.id LIMIT 1)
+                 WHERE owner_id = ?1 AND EXISTS (SELECT 1 FROM drive_items i JOIN drives d ON d.id = i.drive_id WHERE i.doc_id = collab_docs.id AND d.owner_id <> ?1)",
+                [user_id],
+            )?;
+        }
+        self.hand_over_notebooks(user_id)
     }
 
     pub fn settings(&self, id: i64) -> Result<UserSettings> {
@@ -2906,6 +2937,11 @@ fn postgres_backend_smoke() {
     assert_eq!(s.notebooks_for(u.id).unwrap().len(), 2);
     s.delete_notebook(site_book).unwrap();
     s.delete_notebook(book).unwrap();
+    let lib = s.create_library(other.id, "Weitergabe").unwrap();
+    s.set_drive_member(lib, u.id, crate::cloud::Role::Viewer).unwrap();
+    let (_, kept) = s.create_drive_doc(lib, None, "Bleibt", other.id).unwrap();
+    s.delete_user(other.id).unwrap();
+    assert_eq!(s.doc(kept).unwrap().unwrap().owner_id, u.id);
     let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None, occurrence_start: None, exceptions: vec![] };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);
