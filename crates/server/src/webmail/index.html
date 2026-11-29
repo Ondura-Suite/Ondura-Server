@@ -544,6 +544,27 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .listscroll { overflow-y: auto; }
 .docgrid { height: 100%; display: grid; grid-template-columns: 1fr; min-height: 0; }
 .editor { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.txwrap { background: var(--bg); }
+.txwrap .txicon { color: #fff; background: #2b5797; font-weight: 700; font-size: 12px; width: 20px; height: 20px; border-radius: 4px; display: inline-grid; place-items: center; }
+.txscroll { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 24px 16px 48px; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
+.txpage { margin: 0 auto; min-height: 1000px; box-sizing: border-box; background: #fff; color: #1b1b1b; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: none; line-height: 1.35; white-space: pre-wrap; tab-size: 6; overflow-wrap: break-word; }
+.txp { position: relative; min-height: 1.2em; }
+.txp.txlk { background: rgba(255, 196, 0, .12); cursor: not-allowed; }
+.txmark { position: absolute; top: 0; user-select: none; }
+.txo { display: inline; }
+.txo img { vertical-align: bottom; max-width: 100%; height: auto; }
+.txmk { display: inline-block; width: 0; overflow: hidden; }
+.txfld { background: #eef1f6; border-radius: 3px; padding: 0 2px; color: #444; }
+.txfn { color: #2b5797; }
+.txpb { display: inline-block; width: 100%; border-top: 1px dashed #aaa; color: #888; font-size: 10px; text-align: center; }
+.txlink { color: #0563c1; text-decoration: underline; cursor: text; }
+.txobj { background: #f3f4f7; border: 1px dashed #c4c8d2; border-radius: 4px; padding: 6px 10px; margin: 6px 0; color: #555; font-size: 12px; white-space: normal; }
+.txtbl { border-collapse: collapse; width: 100%; margin: 6px 0; table-layout: fixed; }
+.txtbl td { border: 1px solid #9aa0aa; padding: 3px 6px; vertical-align: top; }
+.txtbl td .txp { margin: 0 !important; }
+.txrc { position: absolute; width: 2px; pointer-events: none; z-index: 3; }
+.txrc span { position: absolute; top: -15px; left: -1px; font-size: 10.5px; color: #fff; padding: 0 4px; border-radius: 3px 3px 3px 0; white-space: nowrap; }
+.txwrap select { height: 28px; width: auto; max-width: 150px; font-size: 12.5px; padding: 0 6px; }
 .sheetwrap { background: var(--bg); }
 .sheetwrap .shicon { color: #1e7b45; font-size: 18px; }
 .shtools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
@@ -946,6 +967,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    txStyle: "Paragraph style", txFont: "Font", txSize: "Font size", txSup: "Superscript", txSub: "Subscript", txHighlight: "Highlight", txClear: "Clear formatting", txJustify: "Justify", txOutdent: "Decrease indent", txIndent: "Increase indent", txPageBreak: "Page break", txLocked: "This paragraph has tracked changes or other content edited only in Word.", txKept: "Content kept as it is", txHeading: "Heading {n}", txNormal: "Normal text", txTitle: "Title", txSubtitle: "Subtitle", txDocName: "Document",
     shHideRows: "Hide rows", shShowRows: "Show hidden rows", shHideCols: "Hide columns", shShowCols: "Show hidden columns", shArrayPart: "This is part of an array formula; change the formula in its first cell (Ctrl+Shift+Enter).",
     shMerge: "Merge and center",
     shNew: "New spreadsheet", shBookName: "Book", shOpenInBrowser: "Open in the browser", shUndo: "Undo (Ctrl+Z)", shRedo: "Redo (Ctrl+Y)", shUnderline: "Underline", shStrike: "Strikethrough", shAlignLeft: "Align left", shAlignCenter: "Center", shAlignRight: "Align right", shWrap: "Wrap text", shTextColor: "Text colour", shFill: "Fill colour", shNoColor: "No colours", shBorders: "Borders", shNumberFormat: "Number format", shLessDecimals: "Fewer decimals", shMoreDecimals: "More decimals", shAutoSum: "Sum", shSortAsc: "Sort A to Z", shSortDesc: "Sort Z to A", shFreeze: "Freeze top rows", shConflict: "This file was changed somewhere else. Your latest changes were not saved to it.", shReload: "Open the current file", shReadOnly: "You can view this file but not change it.", shSum: "Sum", shAverage: "Average", shCount: "Count", shAddSheet: "New sheet", shDeleteSheet: "Delete sheet", shConfirmDeleteSheet: "Delete this sheet and everything on it?", shNameTaken: "Another sheet already has this name.", shCut: "Cut", shCopy: "Copy", shPaste: "Paste", shPasteKeys: "Use Ctrl+V to paste.", shInsertRowAbove: "Insert rows above", shInsertRowBelow: "Insert rows below", shInsertColLeft: "Insert columns left", shInsertColRight: "Insert columns right", shDeleteRows: "Delete rows", shDeleteCols: "Delete columns", shClear: "Clear contents and formatting", shSaving: "Saving…", shSaved: "Saved", shNotSaved: "Not saved", shGeneral: "General", shNumber0: "Number (0)", shNumber: "Number (1,234.00)", shCurrency: "Currency (€)", shPercent: "Percent", shPercent2: "Percent (0.00%)", shDate: "Date", shTime: "Time", shDateTime: "Date and time", shText: "Text",
@@ -1216,6 +1238,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    txStyle: "Absatzformat", txFont: "Schriftart", txSize: "Schriftgröße", txSup: "Hochgestellt", txSub: "Tiefgestellt", txHighlight: "Hervorheben", txClear: "Formatierung löschen", txJustify: "Blocksatz", txOutdent: "Einzug verkleinern", txIndent: "Einzug vergrößern", txPageBreak: "Seitenumbruch", txLocked: "Dieser Absatz hat Änderungsverfolgung oder anderen Inhalt, der nur in Word bearbeitet wird.", txKept: "Inhalt bleibt unverändert", txHeading: "Überschrift {n}", txNormal: "Standardtext", txTitle: "Titel", txSubtitle: "Untertitel", txDocName: "Dokument",
     shHideRows: "Zeilen ausblenden", shShowRows: "Ausgeblendete Zeilen einblenden", shHideCols: "Spalten ausblenden", shShowCols: "Ausgeblendete Spalten einblenden", shArrayPart: "Das gehört zu einer Matrixformel; ändere die Formel in ihrer ersten Zelle (Strg+Umschalt+Enter).",
     shMerge: "Verbinden und zentrieren",
     shNew: "Neue Tabelle", shBookName: "Mappe", shOpenInBrowser: "Im Browser öffnen", shUndo: "Rückgängig (Strg+Z)", shRedo: "Wiederholen (Strg+Y)", shUnderline: "Unterstrichen", shStrike: "Durchgestrichen", shAlignLeft: "Linksbündig", shAlignCenter: "Zentriert", shAlignRight: "Rechtsbündig", shWrap: "Zeilenumbruch", shTextColor: "Schriftfarbe", shFill: "Füllfarbe", shNoColor: "Keine Farben", shBorders: "Rahmenlinien", shNumberFormat: "Zahlenformat", shLessDecimals: "Weniger Dezimalstellen", shMoreDecimals: "Mehr Dezimalstellen", shAutoSum: "Summe", shSortAsc: "Von A bis Z sortieren", shSortDesc: "Von Z bis A sortieren", shFreeze: "Obere Zeilen fixieren", shConflict: "Diese Datei wurde an anderer Stelle geändert. Deine letzten Änderungen wurden nicht darin gespeichert.", shReload: "Aktuelle Datei öffnen", shReadOnly: "Du kannst diese Datei ansehen, aber nicht ändern.", shSum: "Summe", shAverage: "Mittelwert", shCount: "Anzahl", shAddSheet: "Neues Blatt", shDeleteSheet: "Blatt löschen", shConfirmDeleteSheet: "Dieses Blatt samt Inhalt löschen?", shNameTaken: "Ein anderes Blatt heißt schon so.", shCut: "Ausschneiden", shCopy: "Kopieren", shPaste: "Einfügen", shPasteKeys: "Zum Einfügen Strg+V verwenden.", shInsertRowAbove: "Zeilen oberhalb einfügen", shInsertRowBelow: "Zeilen unterhalb einfügen", shInsertColLeft: "Spalten links einfügen", shInsertColRight: "Spalten rechts einfügen", shDeleteRows: "Zeilen löschen", shDeleteCols: "Spalten löschen", shClear: "Inhalt und Formate löschen", shSaving: "Speichert…", shSaved: "Gespeichert", shNotSaved: "Nicht gespeichert", shGeneral: "Standard", shNumber0: "Zahl (0)", shNumber: "Zahl (1.234,00)", shCurrency: "Währung (€)", shPercent: "Prozent", shPercent2: "Prozent (0,00 %)", shDate: "Datum", shTime: "Uhrzeit", shDateTime: "Datum und Uhrzeit", shText: "Text",
@@ -1945,7 +1968,7 @@ async function renderGuestFolder() {
   const crumbs = (data.path || []).map((p, i) => `<span style="color:var(--muted)">${i ? "/" : ""}</span><button style="background:none;border:0;color:var(--muted);cursor:pointer;padding:0 2px;font-size:13px" data-gcrumb="${p.id}">${esc(p.name)}</button>`).join("");
   const rows = items.length
     ? items.map((it) => {
-      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
+      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" || isTextItem(it) ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
       const meta = it.kind === "file" ? fmtSize(it.size) : "";
       return `<div class="taskrow" data-gopen="${it.id}" data-gkind="${it.kind}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div></div>`;
     }).join("")
@@ -6745,7 +6768,7 @@ async function renderFiles() {
   const fl = $("#fFilter"); if (fl) fl.onchange = () => { fs.filter = fl.value; renderFiles(); };
   $("#view").querySelectorAll("[data-crumb]").forEach((b) => b.onclick = () => { fs.parent = b.dataset.crumb ? +b.dataset.crumb : null; renderFiles(); });
   const nf = $("#fNewFolder"); if (nf) nf.onclick = guard(async () => { const name = prompt(t("folderName")); if (!name) return; await api("POST", "/cloud/folder", { drive: fs.driveId, parent: fs.parent, name: name.trim() }); renderFiles(); });
-  const nd = $("#fNewDoc"); if (nd) nd.onclick = guard(async () => { const name = prompt(t("newDocument")); if (name === null) return; const r = await api("POST", "/cloud/doc", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("newDocument") }); openDriveDoc(r.doc); });
+  const nd = $("#fNewDoc"); if (nd) nd.onclick = guard(async () => { const name = prompt(t("newDocument"), t("txDocName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("txDocName"), kind: "text" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openText(it); });
   const ns = $("#fNewSheet"); if (ns) ns.onclick = guard(async () => { const name = prompt(t("shNew"), t("shBookName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("shBookName"), sheet: lang === "de" ? "Tabelle1" : "Sheet1" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSheet(it); });
   const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => fi.click(); fi.onchange = () => uploadFiles(fi.files); }
   const mb = $("#fMembers"); if (mb) mb.onclick = () => openMembers(fs.driveId);
@@ -6833,7 +6856,7 @@ function wireFileRows() {
 
 // A tile for the grid view: a picture's own thumbnail, otherwise an icon.
 function fileTile(it) {
-  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
+  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" || isTextItem(it) ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
   const fallback = `<span class="fti">${icon(ic)}</span>`;
   // PDFs and Office files get a server-made preview when the server can;
   // until it loads (or if it fails) the icon shows.
@@ -6846,7 +6869,7 @@ function fileTile(it) {
 }
 // Render the markup for one item row (shared by the listing and search results).
 function fileRow(it, showLoc) {
-  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
+  const ic = it.kind === "folder" ? "folder" : it.kind === "doc" || isTextItem(it) ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
   const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
   const loc = showLoc ? `<div style="font-size:11px;color:var(--muted)">${esc(it.driveKind === "personal" ? t("myFiles") : (it.driveName || ""))}</div>` : "";
   const badges = [];
@@ -6879,7 +6902,7 @@ async function renderTrash() {
   if (fs.driveId) { try { const r = await api("GET", `/cloud/trash?drive=${fs.driveId}`); items = r.items || []; binDays = r.binDays || 0; } catch (e) {} }
   const rows = items.length
     ? items.map((it) => {
-      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
+      const ic = it.kind === "folder" ? "folder" : it.kind === "doc" || isTextItem(it) ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
       const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
       return `<div class="taskrow"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div><button class="btn" data-restore="${it.id}">${esc(t("restore"))}</button><button class="iconbtn" data-purge="${it.id}">${icon("trash")}</button></div>`;
     }).join("")
@@ -6917,7 +6940,7 @@ async function renderRecent() {
   try { items = (await api("GET", "/cloud/recent?limit=50")).items || []; } catch (e) {}
   const rows = items.length
     ? items.map((it) => {
-      const ic = it.kind === "doc" ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
+      const ic = it.kind === "doc" || isTextItem(it) ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
       const meta = it.kind === "file" ? fmtSize(it.size) : t("documents");
       const loc = it.driveKind === "personal" ? t("myFiles") : it.driveName;
       return `<div class="taskrow" data-ropen="${it.id}" data-rkind="${it.kind}" data-rdoc="${it.doc || ""}" data-rct="${esc(it.contentType || "")}" data-rname="${esc(it.name)}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div><div style="font-size:11px;color:var(--muted)">${esc(loc)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div></div>`;
@@ -6974,6 +6997,7 @@ function openItem(it) {
   if (it.kind === "folder") { fs.parent = it.id; fs.search = false; renderFiles(); }
   else if (it.kind === "doc") openDriveDoc(it.doc);
   else if (isSheetItem(it)) openSheet(it);
+  else if (isTextItem(it)) openText(it);
   else if (canPreview(it.contentType)) previewItem(it);
   else downloadItem(it);
 }
@@ -8232,6 +8256,617 @@ async function openSheet(it) {
 }
 function isSheetItem(it) { return !!it && it.kind === "file" && /\.(xlsx|csv)$/i.test(it.name || ""); }
 
+// ------------------------------------------------------------ TEXT DOCUMENTS
+// Word files (docx) are edited in the browser through a collaborative
+// document holding one line per paragraph (see the server's docxfile.rs).
+// The editor keeps a model of paragraphs and runs, draws it as a page, and
+// turns every input into a change of the model; changed paragraphs get new
+// lines, the rest keep theirs exactly.
+
+const TX_RS = "\u001e", TX_US = "\u001f", TX_OBJ = "￼";
+const TX_RUN_KEYS = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
+const TX_PARA_KEYS = ["s", "a", "n", "l", "t", "cs", "vm", "bp", "lk"];
+const TX_LOOK = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f"];
+const txEsc = (s) => String(s).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\r/g, "").replace(/\n/g, "\\n");
+const txUnesc = (s) => String(s).replace(/\\(.)/g, (m, c) => c === "t" ? "\t" : c === "n" ? "\n" : c);
+function txProps(s) { const p = {}; for (const part of String(s || "").split(";")) { if (!part) continue; const i = part.indexOf("="); if (i < 0) p[part] = ""; else p[part.slice(0, i)] = part.slice(i + 1); } return p; }
+function txPropsText(p, order) {
+  const out = [];
+  for (const k of order) if (k in p && p[k] != null) out.push(p[k] === "" ? k : k + "=" + p[k]);
+  for (const k of Object.keys(p).sort()) if (!order.includes(k) && p[k] != null) out.push(p[k] === "" ? k : k + "=" + p[k]);
+  return out.join(";");
+}
+function txParse(text) {
+  const m = { page: { w: 11906, l: 1417, r: 1417 }, styles: new Map(), nums: new Map(), head: [], blocks: [] };
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    const f = line.split("\t");
+    if (f[0] === "P" || f[0] === "B") {
+      const rest = line.split("\t").slice(3).join("\t");
+      const b = { kind: f[0], id: f[1], props: txProps(f[2]), line, runs: [], label: "" };
+      if (f[0] === "P") b.runs = rest ? rest.split(TX_RS).filter((r) => r !== "").map((r) => { const i = r.indexOf(TX_US); return i < 0 ? { p: {}, t: txUnesc(r) } : { p: txProps(r.slice(0, i)), t: txUnesc(r.slice(i + 1)) }; }) : [];
+      else b.label = txUnesc(rest);
+      m.blocks.push(b);
+      continue;
+    }
+    m.head.push(line);
+    if (f[0] === "G") m.page = { w: +f[1] || 11906, l: +f[2] || 1417, r: +f[3] || 1417 };
+    else if (f[0] === "Y") m.styles.set(f[1], { id: f[1], name: txUnesc(f[2] || ""), kind: f[3], look: txProps(f[4]) });
+    else if (f[0] === "N") { if (!m.nums.has(f[1])) m.nums.set(f[1], []); m.nums.get(f[1])[+f[2] || 0] = { fmt: f[3], text: txUnesc(f[4] || ""), ind: +f[5] || 0 }; }
+  }
+  return m;
+}
+function txLine(b) {
+  if (!b.dirty) return b.line;
+  if (b.kind === "B") return b.line;
+  const runs = b.runs.filter((r) => r.t !== "").map((r) => txPropsText(r.p, TX_RUN_KEYS) + TX_US + txEsc(r.t));
+  return `P\t${b.id}\t${txPropsText(b.props, TX_PARA_KEYS)}\t${runs.join(TX_RS)}`;
+}
+const txText = (m) => m.head.concat(m.blocks.map(txLine)).join("\n") + "\n";
+const txLen = (b) => b.runs.reduce((n, r) => n + r.t.length, 0);
+const txPlain = (b) => b.runs.map((r) => r.t).join("");
+const txSame = (a, b) => TX_LOOK.every((k) => (a[k] ?? null) === (b[k] ?? null)) && (a.h ?? null) === (b.h ?? null) && (a.x ?? null) === (b.x ?? null);
+function txNormRuns(b) {
+  const out = [];
+  for (const r of b.runs) {
+    if (r.t === "") continue;
+    const last = out[out.length - 1];
+    if (last && !("o" in last.p) && !("o" in r.p) && txSame(last.p, r.p)) last.t += r.t; else out.push({ p: { ...r.p }, t: r.t });
+  }
+  b.runs = out;
+}
+// Split runs so that `off` is a run boundary; returns the index of the run starting there.
+function txSplitAt(b, off) {
+  let pos = 0;
+  for (let i = 0; i < b.runs.length; i++) {
+    const r = b.runs[i], n = r.t.length;
+    if (off === pos) return i;
+    if (off < pos + n) { b.runs.splice(i, 1, { p: { ...r.p }, t: r.t.slice(0, off - pos) }, { p: { ...r.p }, t: r.t.slice(off - pos) }); return i + 1; }
+    pos += n;
+  }
+  return b.runs.length;
+}
+const txContainer = (b) => b.props.t ? b.props.t : "";
+const txNewId = () => "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const txRoman = (n) => { let s = ""; for (const [v, r] of [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]]) while (n >= v) { s += r; n -= v; } return s; };
+const txLetter = (n) => { let s = ""; while (n > 0) { n--; s = String.fromCharCode(97 + n % 26) + s; n = Math.floor(n / 26); } return s; };
+function txFmtNum(n, fmt) {
+  switch (fmt) { case "lowerLetter": return txLetter(n); case "upperLetter": return txLetter(n).toUpperCase(); case "lowerRoman": return txRoman(n); case "upperRoman": return txRoman(n).toUpperCase(); case "none": return ""; default: return String(n); }
+}
+
+async function openText(it) {
+  let info;
+  try { info = await api("POST", "/cloud/office/open", { item: it.id }); } catch (e) { toast(e.message, true); return; }
+  const back = (view === "sharepoint") ? "sharepoint" : "files";
+  view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
+  $("#composeBtn").style.display = "none";
+  const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
+  curDoc = info.doc;
+  const W = info.canWrite;
+  const T = { m: txParse(""), text: "", undo: [], redo: [], typing: null, dirty: false, saving: false, conflict: false, saveTimer: null, composing: false, remote: {}, inited: false, pendingRemote: false };
+  const tb = (k, label, title) => `<button type="button" class="shb" data-tx="${k}" title="${esc(t(title))}">${label}</button>`;
+  const fonts = ["Calibri", "Arial", "Times New Roman", "Cambria", "Georgia", "Verdana", "Courier New", "Liberation Serif", "Liberation Sans"];
+  const sizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
+  $("#view").innerHTML = `<div class="editor txwrap" id="txEditor">
+    <div class="eh"><button class="iconbtn" id="txBack" title="${esc(t(back))}">${icon("folder")}</button><span class="txicon">W</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
+      <span class="status" id="txStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
+      <button class="iconbtn" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+    ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
+      <select id="txStyle" title="${esc(t("txStyle"))}"></select>
+      <select id="txFont" title="${esc(t("txFont"))}"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select>
+      <select id="txSize" title="${esc(t("txSize"))}" style="width:64px"><option value=""></option>${sizes.map((z) => `<option value="${z * 2}">${String(z).replace(".", lang === "de" ? "," : ".")}</option>`).join("")}</select><span class="shsep"></span>
+      ${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}${tb("sup", "x²", "txSup")}${tb("sub", "x₂", "txSub")}
+      <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="txFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("txHighlight"))}">✎<input type="color" id="txHl" value="#ffff00"></label>${tb("clear", "⌀", "txClear")}<span class="shsep"></span>
+      ${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("aj", "☰", "txJustify")}<span class="shsep"></span>
+      ${tb("ul", "•", "fmt_ul")}${tb("ol", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>${tb("link", "🔗", "fmt_link")}</div>` : ""}
+    <div class="shconflict hidden" id="txConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="txReload">${esc(t("shReload"))}</button></div>
+    <div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div>
+    ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
+  const page = $("#txPage"), scroll = $("#txScroll");
+  const setStatus = (k) => { const el = $("#txStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (T.dirty || T.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
+  const block = (id) => T.m.blocks.find((b) => b.id === id);
+  const idx = (id) => T.m.blocks.findIndex((b) => b.id === id);
+  const styleLook = (b) => {
+    const st = (b.props.s && T.m.styles.get(b.props.s)) || [...T.m.styles.values()].find((s) => s.kind === "p" && "def" in s.look) || T.m.styles.get("");
+    return st ? st.look : {};
+  };
+  // ---- drawing
+  function listInfo(b) {
+    if (b.props.l) { const [k, lv] = b.props.l.split(":"); const level = +lv || 0; return { key: "l" + k, level, fmt: k === "b" ? "bullet" : ["decimal", "lowerLetter", "lowerRoman"][level % 3], text: k === "b" ? ["•", "◦", "▪"][level % 3] : `%${level + 1}.`, ind: 24 * (level + 1) }; }
+    if (b.props.n) { const [id, lv] = b.props.n.split(":"); const level = +lv || 0; const d = (T.m.nums.get(id) || [])[level]; if (!d || d.fmt === "none") return null; return { key: "n" + id, level, fmt: d.fmt, text: d.text, ind: d.ind || 24 * (level + 1) }; }
+    return null;
+  }
+  function markers() {
+    const counters = {}, out = new Map();
+    for (const b of T.m.blocks) {
+      const li = b.kind === "P" ? listInfo(b) : null;
+      if (!li) continue;
+      const c = counters[li.key] || (counters[li.key] = []);
+      c[li.level] = (c[li.level] || 0) + 1; c.length = li.level + 1;
+      if (li.fmt === "bullet") { const ch = li.text && li.text.length === 1 && li.text.charCodeAt(0) < 0xe000 ? li.text : "•"; out.set(b.id, { text: ch, ind: li.ind }); continue; }
+      out.set(b.id, { text: li.text.replace(/%(\d)/g, (m, d) => txFmtNum(c[+d - 1] || 1, +d - 1 === li.level ? li.fmt : "decimal")), ind: li.ind });
+    }
+    return out;
+  }
+  function runCss(p, look) {
+    const css = [];
+    const has = (k) => k in p ? true : false;
+    if (has("b")) css.push("font-weight:700"); if (has("i")) css.push("font-style:italic");
+    const deco = [has("u") ? "underline" : "", has("s") ? "line-through" : ""].filter(Boolean).join(" "); if (deco) css.push(`text-decoration:${deco}`);
+    if (p.fg) css.push(`color:#${p.fg}`); if (p.hl) css.push(`background:#${p.hl}`);
+    if (p.sz) css.push(`font-size:${(+p.sz / 2)}pt`); if (p.f) css.push(`font-family:'${p.f.replace(/'/g, "")}'`);
+    if (has("sup")) css.push("vertical-align:super;font-size:70%"); if (has("sub")) css.push("vertical-align:sub;font-size:70%");
+    if (p.cs) { const cs = T.m.styles.get(p.cs); if (cs) { if ("u" in cs.look && !has("u")) css.push("text-decoration:underline"); if (cs.look.fg && !p.fg) css.push(`color:#${cs.look.fg}`); if ("sup" in cs.look) css.push("vertical-align:super;font-size:70%"); } }
+    void look;
+    return css.join(";");
+  }
+  function objHtml(p) {
+    const k = p.k || "obj";
+    if (k === "img" && p.src) { const w = Math.min(+p.w || 100, 600), h = +p.w ? Math.round((+p.hh || 50) * w / (+p.w)) : (+p.hh || 50); return `<img src="/mail/api/cloud/office/media?item=${info.item}&path=${encodeURIComponent(p.src)}" width="${w}" height="${h}" alt="" draggable="false">`; }
+    if (k === "fn") return `<sup class="txfn">*</sup>`;
+    if (k === "page") return `<span class="txpb">${esc(t("txPageBreak"))}</span>`;
+    if (k === "mark") return "";
+    if (k === "fld") return `<span class="txfld">${esc(txUnesc(p.c || "…"))}</span>`;
+    if (k === "sym") return `<span class="txfld">${p.c ? esc(String.fromCharCode(parseInt(p.c, 16) || 63)) : "?"}</span>`;
+    if (k === "eq") return `<span class="txfld">∑</span>`;
+    return `<span class="txfld">▢</span>`;
+  }
+  function paraHtml(b, mk) {
+    const look = styleLook(b), css = [];
+    const a = b.props.a || look.a; if (a && a !== "l") css.push(`text-align:${{ c: "center", r: "right", j: "justify" }[a]}`);
+    if (look.sz) css.push(`font-size:${+look.sz / 2}pt`); if (look.f) css.push(`font-family:'${look.f.replace(/'/g, "")}'`);
+    if ("b" in look) css.push("font-weight:700"); if ("i" in look) css.push("font-style:italic"); if (look.fg) css.push(`color:#${look.fg}`);
+    if (look.bg) css.push(`background:#${look.bg}`);
+    css.push(`margin:${+look.sb || 0}px 0 ${look.sa != null ? +look.sa : 6}px`);
+    const ind = mk ? mk.ind : (+look.ind || 0); if (ind) css.push(`padding-left:${ind}px`);
+    const runs = b.runs.map((r, i) => "o" in r.p ? `<span class="txo${r.p.k === "mark" ? " txmk" : ""}" data-o="${i}" contenteditable="false">${objHtml(r.p)}</span>` : `<span data-r="${i}" style="${runCss(r.p, look)}"${r.p.h ? ` class="txlink" title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`).join("");
+    const marker = mk ? `<span class="txmark" contenteditable="false" style="left:${Math.max(0, ind - 20)}px">${esc(mk.text)}</span>` : "";
+    return `<div class="txp${"lk" in b.props ? " txlk" : ""}${look.h ? " txh" : ""}" data-id="${esc(b.id)}" style="${css.join(";")}"${"lk" in b.props ? ' contenteditable="false" title="' + esc(t("txLocked")) + '"' : ""}>${marker}${runs || "<br>"}</div>`;
+  }
+  function drawDoc() {
+    const mk = markers(), out = [];
+    const pg = T.m.page;
+    page.style.width = Math.round(pg.w / 15) + "px"; page.style.padding = `72px ${Math.round(pg.r / 15)}px 96px ${Math.round(pg.l / 15)}px`;
+    const base = T.m.styles.get("") ? T.m.styles.get("").look : {};
+    page.style.fontFamily = base.f ? `'${base.f}', Calibri, Arial, sans-serif` : "Calibri, Arial, sans-serif"; page.style.fontSize = base.sz ? (+base.sz / 2) + "pt" : "11pt";
+    const bl = T.m.blocks;
+    for (let i = 0; i < bl.length; i++) {
+      const b = bl[i];
+      const tid = b.props.t ? b.props.t.split(":")[0] : null;
+      if (tid) {
+        // A table: the following blocks of the same table, by row and cell.
+        const cells = new Map(); let j = i;
+        for (; j < bl.length && bl[j].props.t && bl[j].props.t.split(":")[0] === tid; j++) {
+          const [, r, c] = bl[j].props.t.split(":"); const k = r + ":" + c;
+          if (!cells.has(k)) cells.set(k, { r: +r, c: +c, cs: +bl[j].props.cs || 1, vm: bl[j].props.vm || "", items: [] });
+          cells.get(k).items.push(bl[j]);
+        }
+        const rows = Math.max(...[...cells.values()].map((x) => x.r)) + 1;
+        let html = `<table class="txtbl" data-tid="${esc(tid)}"><tbody>`;
+        for (let r = 0; r < rows; r++) {
+          html += "<tr>";
+          const rc = [...cells.values()].filter((x) => x.r === r).sort((a, b2) => a.c - b2.c);
+          for (const cell of rc) {
+            if (cell.vm === "c") continue;
+            let span = 1; if (cell.vm === "r") { for (let rr = r + 1; rr < rows; rr++) { const below = [...cells.values()].find((x) => x.r === rr && x.c === cell.c); if (below && below.vm === "c") span++; else break; } }
+            html += `<td${cell.cs > 1 ? ` colspan="${cell.cs}"` : ""}${span > 1 ? ` rowspan="${span}"` : ""}>${cell.items.map((x) => x.kind === "B" ? `<div class="txobj" contenteditable="false" data-id="${esc(x.id)}">${esc(x.label || "…")}</div>` : paraHtml(x, mk.get(x.id))).join("")}</td>`;
+          }
+          html += "</tr>";
+        }
+        out.push(html + "</tbody></table>");
+        i = j - 1; continue;
+      }
+      if (b.kind === "B") out.push(`<div class="txobj" contenteditable="false" data-id="${esc(b.id)}">${b.props.k === "table" ? "▦ " : ""}${esc(b.label || t("txKept"))}</div>`);
+      else out.push(paraHtml(b, mk.get(b.id)));
+    }
+    page.innerHTML = out.join("");
+    drawCarets();
+    updateTools();
+  }
+  // ---- positions: (paragraph id, character offset)
+  const charLen = (n) => n.nodeType === 3 ? n.data.length : n.nodeType !== 1 ? 0 : n.classList.contains("txmark") ? 0 : n.dataset.o != null ? 1 : [...n.childNodes].reduce((s, c) => s + charLen(c), 0);
+  function offsetIn(pEl, node, off) {
+    if (node === pEl) { let n = 0; for (let i = 0; i < off && i < pEl.childNodes.length; i++) n += charLen(pEl.childNodes[i]); return n; }
+    let count = 0, found = false;
+    const walk = (n) => {
+      if (found) return;
+      if (n === node) {
+        if (n.nodeType === 3) count += off; else for (let i = 0; i < off && i < n.childNodes.length; i++) count += charLen(n.childNodes[i]);
+        found = true; return;
+      }
+      if (n.nodeType === 3) { count += n.data.length; return; }
+      if (n.nodeType !== 1 || n.classList.contains("txmark")) return;
+      if (n.dataset.o != null) { if (n.contains(node)) { found = true; return; } count += 1; return; }
+      for (const c of n.childNodes) { walk(c); if (found) return; }
+    };
+    for (const c of pEl.childNodes) { walk(c); if (found) break; }
+    return count;
+  }
+  function domToPos(node, off) {
+    const el = node.nodeType === 3 ? node.parentNode : node;
+    const p = el.closest && el.closest(".txp");
+    if (p && page.contains(p)) return { id: p.dataset.id, off: offsetIn(p, node, off) };
+    // Between blocks: the start of the next paragraph (or the end of the last).
+    const all = [...page.querySelectorAll(".txp")];
+    if (!all.length) return null;
+    const child = node === page ? page.childNodes[off] : null;
+    const next = child ? (child.classList && child.classList.contains("txp") ? child : child.querySelector && child.querySelector(".txp")) : null;
+    if (next) return { id: next.dataset.id, off: 0 };
+    const last = all[all.length - 1]; return { id: last.dataset.id, off: txLen(block(last.dataset.id) || { runs: [] }) };
+  }
+  function getSel() {
+    const s = window.getSelection(); if (!s || !s.rangeCount || !page.contains(s.anchorNode)) return null;
+    const a = domToPos(s.anchorNode, s.anchorOffset), f = domToPos(s.focusNode, s.focusOffset);
+    if (!a || !f) return null;
+    const ia = idx(a.id), ifo = idx(f.id);
+    const fwd = ia < ifo || (ia === ifo && a.off <= f.off);
+    return { a: fwd ? a : f, b: fwd ? f : a, collapsed: a.id === f.id && a.off === f.off };
+  }
+  function pointIn(pEl, off) {
+    let left = off;
+    for (const c of pEl.childNodes) {
+      if (c.nodeType !== 1 || c.classList.contains("txmark")) continue;
+      if (c.dataset.o != null) { if (left === 0) return [pEl, [...pEl.childNodes].indexOf(c)]; left -= 1; continue; }
+      if (c.dataset.r != null) { const tn = c.firstChild; const n = tn ? tn.data.length : 0; if (left <= n) return tn ? [tn, left] : [c, 0]; left -= n; }
+    }
+    return [pEl, pEl.childNodes.length];
+  }
+  function setSel(a, b) {
+    const pa = page.querySelector(`.txp[data-id="${CSS.escape(a.id)}"]`); if (!pa) return;
+    const pb = b ? page.querySelector(`.txp[data-id="${CSS.escape(b.id)}"]`) : pa;
+    const r = document.createRange(); const [n1, o1] = pointIn(pa, a.off); r.setStart(n1, o1);
+    if (b && pb) { const [n2, o2] = pointIn(pb, b.off); r.setEnd(n2, o2); } else r.collapse(true);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  // ---- changes
+  const snapshot = () => T.m.blocks.map((b) => ({ id: b.id, line: txLine(b) }));
+  function diff(before, after) {
+    const bm = new Map(before.map((x, i) => [x.id, { ...x, prev: i ? before[i - 1].id : null }])), am = new Map(after.map((x, i) => [x.id, { ...x, prev: i ? after[i - 1].id : null }]));
+    const d = { changed: [], added: [], removed: [] };
+    for (const [id, x] of am) { const y = bm.get(id); if (!y) d.added.push(x); else if (y.line !== x.line) d.changed.push({ id, from: y.line, to: x.line }); }
+    for (const [id, y] of bm) if (!am.has(id)) d.removed.push(y);
+    return d;
+  }
+  const blockFromLine = (line) => { const m = txParse(line); return m.blocks[0]; };
+  function applyDiff(d, reverse) {
+    const bl = T.m.blocks;
+    const add = reverse ? d.removed : d.added, rem = reverse ? d.added : d.removed;
+    for (const x of rem) { const i = bl.findIndex((b) => b.id === x.id); if (i >= 0) bl.splice(i, 1); }
+    for (const x of d.changed) { const i = bl.findIndex((b) => b.id === x.id); if (i >= 0) bl[i] = blockFromLine(reverse ? x.from : x.to); }
+    for (const x of add) { const nb = blockFromLine(x.line); const pi = x.prev ? bl.findIndex((b) => b.id === x.prev) : -1; bl.splice(pi + 1, 0, nb); }
+  }
+  // Run a change: snapshot, change the model, send, draw, keep undo.
+  function change(fn, sel) {
+    if (!W) return;
+    const before = snapshot();
+    const res = fn();
+    if (res === false) return;
+    const after = snapshot();
+    const d = diff(before, after);
+    if (!d.changed.length && !d.added.length && !d.removed.length) { if (res && res.id) { drawDoc(); setSel(res, res.b); } return; }
+    T.undo.push(d); if (T.undo.length > 200) T.undo.shift(); T.redo = [];
+    commit();
+    drawDoc();
+    const to = res && res.id ? res : sel; if (to) setSel(to, to.b);
+  }
+  function commit() {
+    T.text = txText(T.m);
+    if (docState) docState.submit(T.text);
+    T.dirty = true; setStatus(); scheduleSave();
+  }
+  function undoRedo(redo) {
+    const d = (redo ? T.redo : T.undo).pop(); if (!d) return;
+    (redo ? T.undo : T.redo).push(d);
+    applyDiff(d, !redo);
+    commit(); drawDoc();
+    const any = (redo ? d.added[0] || d.changed[0] : d.removed[0] || d.changed[0]); if (any) { const b = block(any.id); if (b) setSel({ id: b.id, off: txLen(b) }); }
+  }
+  // The look new text gets at a position.
+  function lookAt(b, off) {
+    if (T.typing && T.typing.id === b.id && T.typing.off === off) return { ...T.typing.p };
+    let pos = 0, prev = null;
+    for (const r of b.runs) { if ("o" in r.p) { pos += 1; continue; } if (off > pos && off <= pos + r.t.length) { prev = r; break; } if (off === pos && !prev) prev = r; pos += r.t.length; }
+    if (!prev) prev = [...b.runs].reverse().find((r) => !("o" in r.p));
+    const p = prev ? { ...prev.p } : {};
+    // Typing at the end of a link doesn't continue it.
+    if (p.h && prev && off === (() => { let q = 0; for (const r of b.runs) { q += r.t.length; if (r === prev) return q; } return -1; })()) delete p.h;
+    for (const k of ["o", "k", "src", "w", "hh", "c"]) delete p[k];
+    return p;
+  }
+  function insertText(pos, text) {
+    const b = block(pos.id); if (!b || "lk" in b.props) return pos;
+    const look = lookAt(b, pos.off);
+    const i = txSplitAt(b, pos.off);
+    b.runs.splice(i, 0, { p: look, t: text });
+    txNormRuns(b); b.dirty = true;
+    return { id: b.id, off: pos.off + text.length };
+  }
+  function deleteRange(a, bpos) {
+    const ia = idx(a.id), ib = idx(bpos.id);
+    if (ia < 0 || ib < 0) return a;
+    const A = T.m.blocks[ia], B = T.m.blocks[ib];
+    const cut = (blk, from, to) => { if ("lk" in blk.props) return; const s = txSplitAt(blk, from), e = txSplitAt(blk, to); blk.runs.splice(s, e - s); txNormRuns(blk); blk.dirty = true; };
+    if (ia === ib) { cut(A, a.off, bpos.off); return a; }
+    if (txContainer(A) === txContainer(B) && !("lk" in A.props) && !("lk" in B.props)) {
+      // Joined: the start of the first, the end of the last; between goes (same container only).
+      cut(A, a.off, txLen(A)); cut(B, 0, bpos.off);
+      A.runs = A.runs.concat(B.runs); txNormRuns(A); A.dirty = true;
+      const between = T.m.blocks.slice(ia + 1, ib + 1).filter((x) => txContainer(x) === txContainer(A) || !x.props.t);
+      T.m.blocks = T.m.blocks.filter((x) => !between.includes(x) || x === A);
+      return a;
+    }
+    // Across a table edge: text goes, paragraphs stay.
+    for (let i = ia; i <= ib; i++) { const x = T.m.blocks[i]; if (x.kind !== "P") continue; cut(x, i === ia ? a.off : 0, i === ib ? bpos.off : txLen(x)); }
+    return a;
+  }
+  function splitPara(pos) {
+    const i = idx(pos.id), b = T.m.blocks[i]; if (!b || "lk" in b.props) return pos;
+    const len = txLen(b);
+    // An empty list item ends the list.
+    if (len === 0 && (b.props.n || b.props.l)) { delete b.props.n; delete b.props.l; b.dirty = true; return pos; }
+    const s = txSplitAt(b, pos.off);
+    const rest = b.runs.splice(s);
+    const np = { ...b.props }; delete np.lk; np.bp = b.props.bp || (b.id.startsWith("p") ? b.id : undefined); if (!np.bp) delete np.bp;
+    const look = styleLook(b);
+    if (look.h && pos.off === len) delete np.s;
+    const nb = { kind: "P", id: txNewId(), props: np, runs: rest.length ? rest : [{ p: lookAt(b, pos.off), t: "" }], dirty: true };
+    txNormRuns(b); txNormRuns(nb); b.dirty = true;
+    T.m.blocks.splice(i + 1, 0, nb);
+    return { id: nb.id, off: 0 };
+  }
+  function backspaceAtStart(pos) {
+    const i = idx(pos.id), b = T.m.blocks[i];
+    if (b.props.n || b.props.l) { delete b.props.n; delete b.props.l; b.dirty = true; return pos; }
+    let j = i - 1; while (j >= 0 && T.m.blocks[j].kind !== "P") j--;
+    const prev = T.m.blocks[j];
+    if (!prev || txContainer(prev) !== txContainer(b) || "lk" in prev.props || "lk" in b.props) return pos;
+    if (j < i - 1) { // a kept part between: it goes first
+      T.m.blocks.splice(i - 1, 1); return pos;
+    }
+    const at = txLen(prev);
+    prev.runs = prev.runs.concat(b.runs); txNormRuns(prev); prev.dirty = true;
+    T.m.blocks.splice(i, 1);
+    return { id: prev.id, off: at };
+  }
+  function eachRunIn(sel, fn) {
+    const ia = idx(sel.a.id), ib = idx(sel.b.id);
+    for (let i = ia; i <= ib; i++) {
+      const b = T.m.blocks[i]; if (b.kind !== "P" || "lk" in b.props) continue;
+      const from = i === ia ? sel.a.off : 0, to = i === ib ? sel.b.off : txLen(b);
+      if (from >= to) continue;
+      const s = txSplitAt(b, from), e = txSplitAt(b, to);
+      for (let k = s; k < e; k++) if (!("o" in b.runs[k].p)) fn(b.runs[k].p, b);
+      txNormRuns(b); b.dirty = true;
+    }
+  }
+  function runsIn(sel) { const out = []; const ia = idx(sel.a.id), ib = idx(sel.b.id); for (let i = ia; i <= ib; i++) { const b = T.m.blocks[i]; if (b.kind !== "P") continue; let pos = 0; const from = i === ia ? sel.a.off : 0, to = i === ib ? sel.b.off : txLen(b); for (const r of b.runs) { const end = pos + r.t.length; if (end > from && pos < to && !("o" in r.p)) out.push(r.p); pos = end; } } return out; }
+  function toggle(k) {
+    const sel = getSel(); if (!sel) return;
+    if (sel.collapsed) { const b = block(sel.a.id); if (!b) return; const p = lookAt(b, sel.a.off); if (k in p) delete p[k]; else { p[k] = ""; if (k === "sup") delete p.sub; if (k === "sub") delete p.sup; } T.typing = { id: b.id, off: sel.a.off, p }; updateTools(); return; }
+    const all = runsIn(sel).every((p) => k in p);
+    change(() => { eachRunIn(sel, (p) => { if (all) delete p[k]; else { p[k] = ""; if (k === "sup") delete p.sub; if (k === "sub") delete p.sup; } }); }, { ...sel.a, b: sel.b });
+  }
+  function setLook(k, v) {
+    const sel = getSel(); if (!sel) return;
+    if (sel.collapsed) { const b = block(sel.a.id); if (!b) return; const p = lookAt(b, sel.a.off); if (v == null) delete p[k]; else p[k] = v; T.typing = { id: b.id, off: sel.a.off, p }; return; }
+    change(() => { eachRunIn(sel, (p) => { if (v == null) delete p[k]; else p[k] = v; }); }, { ...sel.a, b: sel.b });
+  }
+  function paras(sel) { const ia = idx(sel.a.id), ib = idx(sel.b.id); return T.m.blocks.slice(ia, ib + 1).filter((b) => b.kind === "P" && !("lk" in b.props)); }
+  function setPara(fn) { const sel = getSel(); if (!sel) return; change(() => { for (const b of paras(sel)) { fn(b); b.dirty = true; } }, { ...sel.a, b: sel.b }); }
+  const listKind = (b) => { const li = listInfo(b); return li ? (li.fmt === "bullet" ? "b" : "n") : null; };
+  function toggleList(kind) {
+    const sel = getSel(); if (!sel) return;
+    const ps = paras(sel); const off = ps.every((b) => listKind(b) === kind);
+    setPara((b) => { const li = listInfo(b); delete b.props.n; delete b.props.l; if (!off) b.props.l = `${kind}:${li ? li.level : 0}`; });
+  }
+  function indent(dir) {
+    setPara((b) => {
+      if (b.props.l) { const [k, lv] = b.props.l.split(":"); b.props.l = `${k}:${Math.max(0, Math.min(8, (+lv || 0) + dir))}`; }
+      else if (b.props.n) { const [id, lv] = b.props.n.split(":"); b.props.n = `${id}:${Math.max(0, Math.min(8, (+lv || 0) + dir))}`; }
+    });
+  }
+  function insertParagraphs(pos, text) {
+    const parts = text.replace(/\r\n?/g, "\n").split("\n");
+    let p = pos;
+    parts.forEach((line, i) => { if (i) p = splitPara(p); if (line) p = insertText(p, line); });
+    return p;
+  }
+  // ---- input
+  page.addEventListener("beforeinput", (e) => {
+    if (!W) { e.preventDefault(); return; }
+    const type = e.inputType;
+    if (type === "insertCompositionText") return;
+    e.preventDefault();
+    const sel = getSel(); if (!sel) return;
+    const typed = (text) => change(() => { const p = sel.collapsed ? sel.a : deleteRange(sel.a, sel.b); const keep = T.typing && T.typing.id === p.id && T.typing.off === p.off ? T.typing : null; if (keep) T.typing = keep; const r = insertText(p, text); T.typing = null; return r; });
+    switch (type) {
+      case "insertText": case "insertReplacementText": { const text = e.data != null ? e.data : (e.dataTransfer ? e.dataTransfer.getData("text/plain") : ""); if (text) typed(text); return; }
+      case "insertLineBreak": typed("\n"); return;
+      case "insertParagraph": change(() => splitPara(sel.collapsed ? sel.a : deleteRange(sel.a, sel.b))); return;
+      case "insertFromPaste": case "insertFromDrop": case "insertFromYank": {
+        const text = e.dataTransfer ? e.dataTransfer.getData("text/plain") : ""; if (!text) return;
+        change(() => insertParagraphs(sel.collapsed ? sel.a : deleteRange(sel.a, sel.b), text)); return;
+      }
+      case "deleteContentBackward": case "deleteWordBackward": case "deleteSoftLineBackward": case "deleteHardLineBackward":
+      case "deleteContentForward": case "deleteWordForward": case "deleteSoftLineForward": case "deleteHardLineForward": case "deleteByCut": case "deleteContent": case "deleteByDrag": {
+        change(() => {
+          if (!sel.collapsed) return deleteRange(sel.a, sel.b);
+          const b = block(sel.a.id), len = txLen(b), back = type.includes("Backward");
+          if (back && sel.a.off === 0) return backspaceAtStart(sel.a);
+          if (!back && sel.a.off === len) { const i = idx(b.id), nx = T.m.blocks[i + 1]; if (nx && nx.kind === "P" && txContainer(nx) === txContainer(b)) { return deleteRange(sel.a, { id: nx.id, off: 0 }); } return sel.a; }
+          let n = 1;
+          if (type.includes("Word")) { const s = txPlain(b); if (back) { let k = sel.a.off; while (k > 0 && /\s/.test(s[k - 1])) k--; while (k > 0 && !/\s/.test(s[k - 1])) k--; n = sel.a.off - k; } else { let k = sel.a.off; while (k < len && /\s/.test(s[k])) k++; while (k < len && !/\s/.test(s[k])) k++; n = k - sel.a.off; } }
+          if (type.includes("Line")) n = back ? sel.a.off : len - sel.a.off;
+          n = Math.max(1, n);
+          return back ? deleteRange({ id: b.id, off: sel.a.off - n }, sel.a) : deleteRange(sel.a, { id: b.id, off: sel.a.off + n });
+        });
+        return;
+      }
+      case "formatBold": toggle("b"); return;
+      case "formatItalic": toggle("i"); return;
+      case "formatUnderline": toggle("u"); return;
+      case "formatStrikeThrough": toggle("s"); return;
+      case "historyUndo": undoRedo(false); return;
+      case "historyRedo": undoRedo(true); return;
+    }
+  });
+  // Input methods change the page themselves; the paragraph is read back.
+  page.addEventListener("compositionstart", () => { T.composing = true; });
+  page.addEventListener("compositionend", () => {
+    T.composing = false;
+    const s = window.getSelection(); const node = s && s.anchorNode; const el = node && (node.nodeType === 3 ? node.parentNode : node).closest(".txp"); if (!el) { drawDoc(); return; }
+    const b = block(el.dataset.id); if (!b) return;
+    const now = [...el.childNodes].filter((c) => !(c.classList && c.classList.contains("txmark"))).map((c) => c.dataset && c.dataset.o != null ? TX_OBJ : c.textContent).join("");
+    const was = txPlain(b);
+    let p = 0; while (p < now.length && p < was.length && now[p] === was[p]) p++;
+    let q = 0; while (q < now.length - p && q < was.length - p && now[now.length - 1 - q] === was[was.length - 1 - q]) q++;
+    const ins = now.slice(p, now.length - q), caret = { id: b.id, off: p + ins.length };
+    change(() => { deleteRange({ id: b.id, off: p }, { id: b.id, off: was.length - q }); if (ins) insertText({ id: b.id, off: p }, ins.replace(new RegExp(TX_OBJ, "g"), "")); return caret; });
+    if (T.pendingRemote) { T.pendingRemote = false; docHooks.onText(true); }
+  });
+  page.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "b" || k === "i" || k === "u") { e.preventDefault(); toggle(k); return; }
+      if (k === "z") { e.preventDefault(); undoRedo(e.shiftKey); return; }
+      if (k === "y") { e.preventDefault(); undoRedo(true); return; }
+      if (k === "k") { e.preventDefault(); addLink(); return; }
+    }
+    if (e.key === "Tab" && W) {
+      e.preventDefault();
+      const sel = getSel(); if (!sel) return;
+      const b = block(sel.a.id);
+      if (b && (b.props.n || b.props.l) && sel.a.off === 0 || (b && (b.props.n || b.props.l) && !sel.collapsed)) indent(e.shiftKey ? -1 : 1);
+      else if (!e.shiftKey) change(() => insertText(sel.collapsed ? sel.a : deleteRange(sel.a, sel.b), "\t"));
+    }
+  });
+  page.addEventListener("copy", (e) => { const s = window.getSelection(); if (!s) return; e.preventDefault(); e.clipboardData.setData("text/plain", s.toString().replace(/￼/g, "")); });
+  page.addEventListener("cut", (e) => { if (!W) return; const s = window.getSelection(); if (!s) return; e.preventDefault(); e.clipboardData.setData("text/plain", s.toString().replace(/￼/g, "")); const sel = getSel(); if (sel && !sel.collapsed) change(() => deleteRange(sel.a, sel.b)); });
+  page.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest(".txlink"); if (a && (e.ctrlKey || e.metaKey)) { const h = a.getAttribute("title"); if (/^https?:/.test(h)) window.open(h, "_blank", "noopener"); } });
+  document.addEventListener("selectionchange", T.onSel = () => { if (!page.isConnected) return; const s = getSel(); if (s && T.typing && (T.typing.id !== s.a.id || T.typing.off !== s.a.off)) T.typing = null; updateTools(); sendCursor(); });
+  function addLink() {
+    const sel = getSel(); if (!sel) return;
+    const url = prompt(t("linkUrl") || "URL", "https://"); if (!url || !/^(https?:|mailto:)/i.test(url.trim())) return;
+    const h = "u:" + encodeURIComponent(url.trim()).replace(/%3A/g, ":").replace(/%2F/g, "/");
+    if (sel.collapsed) change(() => { const b = block(sel.a.id); const i = txSplitAt(b, sel.a.off); b.runs.splice(i, 0, { p: { ...lookAt(b, sel.a.off), h }, t: url.trim() }); b.dirty = true; return { id: b.id, off: sel.a.off + url.trim().length }; });
+    else change(() => { eachRunIn(sel, (p) => { p.h = h; }); }, { ...sel.a, b: sel.b });
+  }
+  // ---- toolbar
+  function updateTools() {
+    if (!W) return;
+    const sel = getSel(); if (!sel) return;
+    const b = block(sel.a.id); if (!b || b.kind !== "P") return;
+    const look = sel.collapsed ? lookAt(b, sel.a.off) : (runsIn(sel)[0] || {});
+    const all = sel.collapsed ? [look] : runsIn(sel);
+    document.querySelectorAll("[data-tx]").forEach((el) => {
+      const k = el.dataset.tx;
+      let on = false;
+      if (["b", "i", "u", "s", "sup", "sub"].includes(k)) on = all.length > 0 && all.every((p) => k in p);
+      else if (k[0] === "a" && k.length === 2) on = (b.props.a || styleLook(b).a || "l") === k[1];
+      else if (k === "ul") on = listKind(b) === "b"; else if (k === "ol") on = listKind(b) === "n";
+      el.classList.toggle("on", on);
+    });
+    const st = $("#txStyle"); if (st && document.activeElement !== st) { const sd = b.props.s && T.m.styles.get(b.props.s); st.value = !sd || "def" in sd.look ? "" : b.props.s; }
+    const fo = $("#txFont"); if (fo && document.activeElement !== fo) fo.value = look.f || "";
+    const sz = $("#txSize"); if (sz && document.activeElement !== sz) sz.value = look.sz || "";
+  }
+  function fillStyles() {
+    const st = $("#txStyle"); if (!st) return;
+    const used = new Set(T.m.blocks.map((b) => b.props.s).filter(Boolean));
+    const nice = (s) => { const n = s.name.toLowerCase(); const h = /^(heading|überschrift) (\d)$/.exec(n); if (h) return t("txHeading").replace("{n}", h[2]); if (n === "normal" || n === "standard" || "def" in s.look) return t("txNormal"); if (n === "title" || n === "titel") return t("txTitle"); if (n === "subtitle" || n === "untertitel") return t("txSubtitle"); if (n === "quote" || n === "zitat") return t("fmt_quote"); return s.name; };
+    const list = [...T.m.styles.values()].filter((s) => s.kind === "p" && s.id && ("def" in s.look || used.has(s.id) || /^(heading|überschrift) [1-6]$|^(title|titel|subtitle|untertitel|quote|zitat|list paragraph)$/i.test(s.name)));
+    list.sort((a, b) => ("def" in b.look) - ("def" in a.look) || (+(a.look.h || 99) - +(b.look.h || 99)) || a.name.localeCompare(b.name));
+    st.innerHTML = `<option value="">${esc(t("txNormal"))}</option>` + list.filter((s) => !("def" in s.look)).map((s) => `<option value="${esc(s.id)}">${esc(nice(s))}</option>`).join("");
+  }
+  document.querySelectorAll("[data-tx]").forEach((el) => el.onmousedown = (e) => {
+    e.preventDefault();
+    const k = el.dataset.tx;
+    if (k === "undo") undoRedo(false); else if (k === "redo") undoRedo(true);
+    else if (["b", "i", "u", "s", "sup", "sub"].includes(k)) toggle(k);
+    else if (k === "clear") { const sel = getSel(); if (sel && !sel.collapsed) change(() => { eachRunIn(sel, (p) => { for (const x of TX_LOOK) delete p[x]; delete p.x; delete p.cs; }); }, { ...sel.a, b: sel.b }); }
+    else if (k[0] === "a" && k.length === 2) setPara((b) => { if (k[1] === "l") delete b.props.a; else b.props.a = k[1]; });
+    else if (k === "ul") toggleList("b"); else if (k === "ol") toggleList("n");
+    else if (k === "in") indent(1); else if (k === "out") indent(-1);
+    else if (k === "link") addLink();
+  });
+  const fg = $("#txFg"); if (fg) fg.oninput = () => setLook("fg", fg.value.slice(1).toUpperCase());
+  const hl = $("#txHl"); if (hl) hl.oninput = () => setLook("hl", hl.value.slice(1).toUpperCase());
+  let saved = null;
+  for (const id of ["#txStyle", "#txFont", "#txSize"]) { const el = $(id); if (el) el.onmousedown = () => { saved = getSel(); }; }
+  const restoreSel = () => { if (saved) { setSel(saved.a, saved.collapsed ? null : saved.b); } };
+  const stEl = $("#txStyle"); if (stEl) stEl.onchange = () => { restoreSel(); setPara((b) => { if (stEl.value) b.props.s = stEl.value; else delete b.props.s; }); page.focus(); };
+  const foEl = $("#txFont"); if (foEl) foEl.onchange = () => { restoreSel(); setLook("f", foEl.value || null); page.focus(); };
+  const szEl = $("#txSize"); if (szEl) szEl.onchange = () => { restoreSel(); setLook("sz", szEl.value || null); page.focus(); };
+  // ---- others' cursors
+  let curTimer;
+  function sendCursor() { clearTimeout(curTimer); curTimer = setTimeout(() => { const s = getSel(); if (s && docWs && docWs.readyState === 1) docWs.send(JSON.stringify({ type: "cursor", pos: { id: s.b.id, off: s.b.off } })); }, 150); }
+  function drawCarets() {
+    const box = $("#txCarets"); if (!box) return;
+    const now = Date.now(), out = [], base = scroll.getBoundingClientRect();
+    for (const c of Object.values(T.remote)) {
+      if (now - c.ts > 60000) continue;
+      const p = page.querySelector(`.txp[data-id="${CSS.escape(c.id)}"]`); if (!p) continue;
+      try {
+        const [n, o] = pointIn(p, Math.min(c.off, txLen(block(c.id) || { runs: [] })));
+        const r = document.createRange(); r.setStart(n, o); r.collapse(true);
+        const rect = r.getClientRects()[0] || p.getBoundingClientRect();
+        out.push(`<div class="txrc" style="left:${rect.left - base.left + scroll.scrollLeft}px;top:${rect.top - base.top + scroll.scrollTop}px;height:${rect.height || 18}px;background:${esc(c.color)}"><span style="background:${esc(c.color)}">${esc(c.name)}</span></div>`);
+      } catch (e) {}
+    }
+    box.innerHTML = out.join("");
+  }
+  // ---- saving
+  function scheduleSave() { clearTimeout(T.saveTimer); T.saveTimer = setTimeout(() => save(), 1500); }
+  async function save(keepalive) {
+    if (!T.dirty || T.conflict || !docState) return;
+    if (docState.state !== "sync") { if (!keepalive) T.saveTimer = setTimeout(() => save(), 700); return; }
+    T.saving = true; T.dirty = false; setStatus();
+    try {
+      const res = await fetch("/mail/api/cloud/office/save", { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: docState.rev }) });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || res.statusText);
+      if (r.conflict) { T.conflict = true; $("#txConflict").classList.remove("hidden"); }
+    } catch (e) { T.dirty = true; if (!keepalive) { toast(e.message, true); T.saveTimer = setTimeout(() => save(), 5000); } }
+    T.saving = false; setStatus(T.conflict ? "shNotSaved" : null);
+  }
+  $("#txDl").onclick = () => { location.href = `/mail/api/cloud/download/${info.item}`; };
+  $("#txHist").onclick = () => openVersions(it);
+  const leave = () => {
+    if (T.dirty) save(true);
+    clearTimeout(T.saveTimer);
+    document.removeEventListener("selectionchange", T.onSel); window.removeEventListener("beforeunload", T.onUnload);
+    if (docWs) { try { docWs.close(); } catch (e) {} }
+    docHooks.onText = docHooks.onComments = docHooks.onCursor = null; curDoc = null; docState = null;
+  };
+  $("#txReload").onclick = () => { leave(); openText(it); };
+  window.addEventListener("beforeunload", T.onUnload = () => { if (T.dirty) save(true); });
+  $("#txBack").onclick = () => { leave(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  // ---- the document connection
+  docHooks.onText = (remote) => {
+    if (!docState) return;
+    if (T.composing) { T.pendingRemote = true; return; }
+    const sel = getSel();
+    const was = T.text;
+    T.text = docState.docText;
+    if (T.text === was && remote !== undefined) return;
+    const first = !T.inited;
+    T.m = txParse(T.text);
+    if (first) { T.inited = true; fillStyles(); if (info.unsaved && W) { T.dirty = true; scheduleSave(); } }
+    drawDoc();
+    if (sel && block(sel.a.id)) { const clamp = (p) => ({ id: p.id, off: Math.min(p.off, txLen(block(p.id) || { runs: [] })) }); setSel(clamp(sel.a), sel.collapsed ? null : (block(sel.b.id) ? clamp(sel.b) : null)); }
+    setStatus();
+  };
+  docHooks.onCursor = (m) => { const p = m.pos || {}; if (!p.id) return; T.remote[m.by] = { id: p.id, off: p.off | 0, name: m.name || "", color: m.color || "#888", ts: Date.now() }; drawCarets(); };
+  docHooks.onComments = null;
+  connectDoc(info.doc, W);
+  const ws = docWs;
+  ws.addEventListener("open", () => setStatus());
+  ws.addEventListener("close", () => setStatus());
+  scroll.addEventListener("scroll", drawCarets);
+}
+function isTextItem(it) { return !!it && it.kind === "file" && /\.docx$/i.test(it.name || ""); }
+
 function openDriveDoc(docId) { openCloudDoc(docId); }
 
 // A collaborative document now lives only inside the cloud; open it in a
@@ -8377,6 +9012,7 @@ function itemMenu(ev, it) {
   if (!it) return;
   const items = [];
   if (isSheetItem(it)) items.push({ ic: "sheet", label: t("shOpenInBrowser"), fn: () => openSheet(it) });
+  if (isTextItem(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openText(it) });
   if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });
   if (it.kind === "file") items.push({ ic: "clock", label: t("versionHistory"), fn: () => openVersions(it) });

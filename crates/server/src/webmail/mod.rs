@@ -331,6 +331,9 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/download/") {
             return security_headers(drive_api::download(&app, &user, id));
         }
+        if method == Method::GET && api == "/cloud/office/media" {
+            return security_headers(office_api::media(&app, &user, query));
+        }
         if method == Method::GET && api == "/cloud/version/download" {
             return security_headers(drive_api::download_version(&app, &user, query));
         }

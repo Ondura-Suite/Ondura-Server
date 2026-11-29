@@ -1,0 +1,1587 @@
+//! Word documents (docx) edited in the browser: the text form a document
+//! takes while people edit it together, and writing it back onto the file.
+//!
+//! The text form has one line per paragraph, so edits in different
+//! paragraphs merge cleanly:
+//!
+//! ```text
+//! D <tab> 1                                     (format version)
+//! G <tab> page width <tab> left margin <tab> right margin   (twips)
+//! Y <tab> style id <tab> name <tab> p|c <tab> look         (styles, read only)
+//! N <tab> list id <tab> level <tab> format <tab> text <tab> indent px (lists, read only)
+//! P <tab> id <tab> paragraph properties <tab> runs
+//! B <tab> id <tab> properties <tab> label       (a part the editor shows but doesn't edit)
+//! ```
+//!
+//! Runs are separated by U+001E; a run is its properties, U+001F, and its
+//! text (`\t`, `\n`, `\\` escaped). Properties are `;`-separated: `b`, `i`,
+//! `u`, `s` (strike), `sup`, `sub`, `fg=RRGGBB`, `hl=RRGGBB`, `sz=<half
+//! points>`, `f=<font>`, `x=<n>` (the run of the file it came from, whose
+//! formatting it keeps), `h=k<n>` (inside the file's n-th link) or
+//! `h=u:<address>` (a new link), and for things the editor shows but doesn't
+//! edit (pictures, fields, bookmarks, breaks) `o=<n>` with the text U+FFFC.
+//! Paragraph properties: `s=<style id>`, `a=l|c|r|j`, `n=<list id>:<level>`
+//! (a list of the file), `l=b|n:<level>` (a bulleted or numbered list made
+//! in the editor), `t=<table>:<row>:<cell>` with `cs` (columns spanned) and
+//! `vm=r|c` (rows merged: start, continued), `bp=<id>` (a new paragraph made
+//! from that one, whose settings it takes), `lk=1` (tracked changes and the
+//! like: shown, not edited).
+//!
+//! Writing back starts from the file as it was opened: paragraphs whose
+//! line didn't change are copied as they were; changed ones are built from
+//! their old settings with the changes applied; tables, sections, headers,
+//! footers, comments, footnotes, pictures and everything else stay.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use anyhow::{anyhow, Result};
+
+use crate::xlsxkeep::{close_of, events, get_attr, local, prefix_of, rels_of, tag, unescape, Attrs, Ev, EvKind};
+use crate::xml::escape as x;
+use crate::zipread::{write, Archive, OutEntry};
+
+const RS: char = '\u{1e}';
+const US: char = '\u{1f}';
+const OBJ: char = '\u{fffc}';
+
+fn esc(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\t', "\\t").replace('\r', "").replace('\n', "\\n")
+}
+
+fn unesc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some('t') => out.push('\t'),
+                Some('n') => out.push('\n'),
+                Some(o) => out.push(o),
+                None => {}
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `k=v;flag` → map (flags map to "").
+fn props(s: &str) -> BTreeMap<String, String> {
+    s.split(';').filter(|p| !p.is_empty()).map(|p| match p.split_once('=') {
+        Some((k, v)) => (k.to_string(), v.to_string()),
+        None => (p.to_string(), String::new()),
+    }).collect()
+}
+
+fn props_text(p: &BTreeMap<String, String>, order: &[&str]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for k in order {
+        if let Some(v) = p.get(*k) {
+            out.push(if v.is_empty() { k.to_string() } else { format!("{k}={v}") });
+        }
+    }
+    for (k, v) in p {
+        if !order.contains(&k.as_str()) {
+            out.push(if v.is_empty() { k.clone() } else { format!("{k}={v}") });
+        }
+    }
+    out.join(";")
+}
+
+const RUN_KEYS: [&str; 13] = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
+const PARA_KEYS: [&str; 9] = ["s", "a", "n", "l", "t", "cs", "vm", "bp", "lk"];
+
+const HIGHLIGHT: [(&str, &str); 16] = [
+    ("yellow", "FFFF00"), ("green", "00FF00"), ("cyan", "00FFFF"), ("magenta", "FF00FF"), ("blue", "0000FF"), ("red", "FF0000"), ("darkBlue", "000080"), ("darkCyan", "008080"),
+    ("darkGreen", "008000"), ("darkMagenta", "800080"), ("darkRed", "800000"), ("darkYellow", "808000"), ("darkGray", "808080"), ("lightGray", "C0C0C0"), ("black", "000000"), ("white", "FFFFFF"),
+];
+
+fn hex6(v: &str) -> Option<String> {
+    (v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_ascii_uppercase())
+}
+
+fn on(attrs: &Attrs) -> bool {
+    get_attr(attrs, "val").is_none_or(|v| !matches!(v, "0" | "false" | "off" | "none"))
+}
+
+// ------------------------------------------------------------ reading
+
+/// What the file holds, read once for the text form and again for writing.
+pub(crate) struct Parsed {
+    pub lines: Vec<String>,
+    /// Body parts in order.
+    body: Vec<Body>,
+    /// Paragraphs of the file by id.
+    paras: HashMap<String, ParaSrc>,
+    /// Run formatting (`<w:rPr>…`, may be empty) by run number.
+    runs: Vec<String>,
+    /// Things kept as they are, by number.
+    objs: Vec<String>,
+    /// Link start tags and element names, by number.
+    links: Vec<(String, String)>,
+    /// Parts the editor doesn't edit, by id.
+    opaque: HashMap<String, String>,
+    /// Tables by id.
+    tables: HashMap<String, TableSrc>,
+    /// The document part's text before and after the body content.
+    head: String,
+    tail: String,
+    /// The `w:` prefix of the document.
+    w: String,
+    /// The final section settings.
+    sect: String,
+}
+
+struct ParaSrc {
+    xml: String,
+    open: String,
+    ppr: Option<String>,
+    line: String,
+}
+
+enum Body {
+    Para(String),
+    Table(String),
+    Opaque(String),
+    Other(String),
+}
+
+struct TableSrc {
+    open: String,
+    pre: String,
+    rows: Vec<RowSrc>,
+    close: String,
+}
+
+struct RowSrc {
+    open: String,
+    pre: String,
+    cells: Vec<CellSrc>,
+    close: String,
+}
+
+struct CellSrc {
+    open: String,
+    tcpr: String,
+    close: String,
+}
+
+struct Reader<'a> {
+    xml: &'a str,
+    evs: Vec<Ev>,
+    rels: HashMap<String, String>,
+    out: Parsed,
+    next_p: usize,
+    next_t: usize,
+    next_b: usize,
+}
+
+fn name_of(e: &Ev) -> Option<(&str, &Attrs)> {
+    match &e.kind {
+        EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } => Some((name.as_str(), attrs)),
+        _ => None,
+    }
+}
+
+impl Reader<'_> {
+    fn end_of(&self, i: usize) -> usize {
+        if matches!(self.evs[i].kind, EvKind::Open { .. }) { close_of(&self.evs, i) } else { i }
+    }
+
+    fn span(&self, i: usize, end: usize) -> &str {
+        &self.xml[self.evs[i].start..self.evs[end].end]
+    }
+
+    /// Children of the element at `i`: (index, end index).
+    fn children(&self, i: usize) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        if !matches!(self.evs[i].kind, EvKind::Open { .. }) {
+            return out;
+        }
+        let close = close_of(&self.evs, i);
+        let mut k = i + 1;
+        while k < close {
+            if name_of(&self.evs[k]).is_some() {
+                let e = self.end_of(k);
+                out.push((k, e));
+                k = e + 1;
+            } else {
+                k += 1;
+            }
+        }
+        out
+    }
+
+    fn l(&self, i: usize) -> String {
+        name_of(&self.evs[i]).map(|(n, _)| local(n.as_bytes())).unwrap_or_default()
+    }
+
+    fn text_of(&self, i: usize, end: usize) -> String {
+        unescape(&self.xml[self.evs[i].end..self.evs[end].start])
+    }
+
+    /// All the text below an element (labels for kept parts).
+    fn all_text(&self, i: usize, end: usize) -> String {
+        let mut s = String::new();
+        let mut k = i;
+        while k <= end {
+            if self.l(k) == "t" && matches!(self.evs[k].kind, EvKind::Open { .. }) {
+                let e = close_of(&self.evs, k);
+                s.push_str(&self.text_of(k, e));
+                k = e;
+            }
+            k += 1;
+        }
+        s
+    }
+
+    fn obj(&mut self, xml: String, look: &str) -> String {
+        self.out.objs.push(xml);
+        let n = self.out.objs.len() - 1;
+        format!("o={n}{}{look}{US}{OBJ}", if look.is_empty() { "" } else { ";" })
+    }
+
+    /// Run formatting as the editor knows it.
+    fn run_look(&self, rpr: Option<(usize, usize)>) -> BTreeMap<String, String> {
+        let mut p = BTreeMap::new();
+        let Some((i, _)) = rpr else { return p };
+        for (c, _) in self.children(i) {
+            let Some((_, a)) = name_of(&self.evs[c]) else { continue };
+            match self.l(c).as_str() {
+                "b" if on(a) => {
+                    p.insert("b".into(), String::new());
+                }
+                "i" if on(a) => {
+                    p.insert("i".into(), String::new());
+                }
+                "u" if on(a) => {
+                    p.insert("u".into(), String::new());
+                }
+                "strike" if on(a) => {
+                    p.insert("s".into(), String::new());
+                }
+                "vertAlign" => match get_attr(a, "val") {
+                    Some("superscript") => {
+                        p.insert("sup".into(), String::new());
+                    }
+                    Some("subscript") => {
+                        p.insert("sub".into(), String::new());
+                    }
+                    _ => {}
+                },
+                "color" => {
+                    if let Some(c) = get_attr(a, "val").and_then(hex6) {
+                        p.insert("fg".into(), c);
+                    }
+                }
+                "highlight" => {
+                    if let Some(h) = get_attr(a, "val").and_then(|v| HIGHLIGHT.iter().find(|(n, _)| *n == v)).map(|(_, h)| h.to_string()) {
+                        p.insert("hl".into(), h);
+                    }
+                }
+                "sz" => {
+                    if let Some(v) = get_attr(a, "val").filter(|v| v.parse::<u32>().is_ok()) {
+                        p.insert("sz".into(), v.to_string());
+                    }
+                }
+                "rStyle" => {
+                    if let Some(v) = get_attr(a, "val") {
+                        p.insert("cs".into(), unescape(v).replace([';', '\t', '='], ""));
+                    }
+                }
+                "rFonts" => {
+                    if let Some(f) = get_attr(a, "ascii").or(get_attr(a, "hAnsi")) {
+                        p.insert("f".into(), unescape(f).replace([';', '\t'], " "));
+                    }
+                }
+                _ => {}
+            }
+        }
+        p
+    }
+
+    /// A run: text pieces and things kept as they are. Returns encoded runs.
+    fn run(&mut self, i: usize, link: Option<usize>, out: &mut Vec<String>) {
+        let name = name_of(&self.evs[i]).map(|(n, a)| (n.to_string(), a.clone())).unwrap_or_default();
+        let kids = self.children(i);
+        let rpr = kids.iter().copied().find(|(c, _)| self.l(*c) == "rPr");
+        let rpr_xml = rpr.map(|(a, b)| self.span(a, b).to_string()).unwrap_or_default();
+        let mut look = self.run_look(rpr);
+        self.out.runs.push(rpr_xml.clone());
+        let x_idx = self.out.runs.len() - 1;
+        look.insert("x".into(), x_idx.to_string());
+        if let Some(k) = link {
+            look.insert("h".into(), format!("k{k}"));
+        }
+        let mut text = String::new();
+        let flush = |text: &mut String, out: &mut Vec<String>, look: &BTreeMap<String, String>| {
+            if !text.is_empty() {
+                out.push(format!("{}{US}{}", props_text(look, &RUN_KEYS), esc(text)));
+                text.clear();
+            }
+        };
+        for (c, e) in kids {
+            let l = self.l(c);
+            match l.as_str() {
+                "rPr" => {}
+                "t" => text.push_str(&self.text_of(c, e)),
+                "tab" => text.push('\t'),
+                "cr" => text.push('\n'),
+                "br" if name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "type")).is_none_or(|t| t == "textWrapping") => text.push('\n'),
+                "noBreakHyphen" => text.push('\u{2011}'),
+                "softHyphen" => text.push('\u{ad}'),
+                "lastRenderedPageBreak" => {}
+                _ => {
+                    flush(&mut text, out, &look);
+                    let inner = self.span(c, e).to_string();
+                    let kind = match l.as_str() {
+                        "drawing" | "pict" | "object" => self.picture(c, e),
+                        "br" => "k=page".to_string(),
+                        "sym" => format!("k=sym;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "char")).unwrap_or("")),
+                        "footnoteReference" | "endnoteReference" => "k=fn".to_string(),
+                        "fldChar" | "instrText" | "commentReference" | "annotationRef" | "footnoteRef" | "endnoteRef" | "separator" | "continuationSeparator" => "k=mark".to_string(),
+                        _ => "k=obj".to_string(),
+                    };
+                    let mut look_o: BTreeMap<String, String> = props(&kind);
+                    if let Some(k) = link {
+                        look_o.insert("h".into(), format!("k{k}"));
+                    }
+                    let enc = self.obj(format!("{}{rpr_xml}{inner}</{}>", tag(&name.0, &name.1, false), name.0), &props_text(&look_o, &RUN_KEYS));
+                    out.push(enc);
+                }
+            }
+        }
+        flush(&mut text, out, &look);
+    }
+
+    /// Label of a picture: its file in the package and its size.
+    fn picture(&self, i: usize, end: usize) -> String {
+        let mut src = String::new();
+        let (mut w, mut h) = (0u64, 0u64);
+        for k in i..=end {
+            if let Some((_, a)) = name_of(&self.evs[k]) {
+                match self.l(k).as_str() {
+                    "blip" => {
+                        if let Some(id) = get_attr(a, "embed")
+                            && let Some(t) = self.rels.get(&unescape(id))
+                        {
+                            src = t.clone();
+                        }
+                    }
+                    "imagedata" => {
+                        if let Some(id) = get_attr(a, "id")
+                            && let Some(t) = self.rels.get(&unescape(id))
+                        {
+                            src = t.clone();
+                        }
+                    }
+                    "extent" if w == 0 => {
+                        w = get_attr(a, "cx").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        h = get_attr(a, "cy").and_then(|v| v.parse().ok()).unwrap_or(0);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if src.is_empty() {
+            return "k=obj".into();
+        }
+        format!("k=img;src={};w={};hh={}", src.replace([';', '='], "_"), w / 9525, h / 9525)
+    }
+
+    /// A paragraph; `cell` is the table position for cell paragraphs.
+    fn para(&mut self, i: usize, end: usize, cell: Option<&str>) -> String {
+        self.next_p += 1;
+        let pid = format!("p{}", self.next_p);
+        let mut pp: BTreeMap<String, String> = BTreeMap::new();
+        let mut runs: Vec<String> = Vec::new();
+        let mut ppr = None;
+        let mut locked = false;
+        for (c, e) in self.children(i) {
+            match self.l(c).as_str() {
+                "pPr" => {
+                    ppr = Some(self.span(c, e).to_string());
+                    for (k, ke) in self.children(c) {
+                        let Some((_, a)) = name_of(&self.evs[k]) else { continue };
+                        match self.l(k).as_str() {
+                            "pStyle" => {
+                                if let Some(v) = get_attr(a, "val") {
+                                    pp.insert("s".into(), unescape(v).replace([';', '\t'], ""));
+                                }
+                            }
+                            "jc" => {
+                                let v = match get_attr(a, "val").unwrap_or("") {
+                                    "center" => "c",
+                                    "right" | "end" => "r",
+                                    "both" | "distribute" => "j",
+                                    _ => "l",
+                                };
+                                if v != "l" {
+                                    pp.insert("a".into(), v.into());
+                                }
+                            }
+                            "numPr" => {
+                                let mut id = None;
+                                let mut lvl = "0".to_string();
+                                for (q, _) in self.children(k) {
+                                    if let Some((_, qa)) = name_of(&self.evs[q]) {
+                                        match self.l(q).as_str() {
+                                            "numId" => id = get_attr(qa, "val").map(str::to_string),
+                                            "ilvl" => lvl = get_attr(qa, "val").unwrap_or("0").to_string(),
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                if let Some(id) = id.filter(|v| v != "0") {
+                                    pp.insert("n".into(), format!("{id}:{lvl}"));
+                                }
+                            }
+                            _ => {}
+                        }
+                        let _ = ke;
+                    }
+                }
+                "r" => self.run(c, None, &mut runs),
+                "hyperlink" => {
+                    let (n, a) = name_of(&self.evs[c]).map(|(n, a)| (n.to_string(), a.clone())).unwrap_or_default();
+                    self.out.links.push((tag(&n, &a, false), n));
+                    let k = self.out.links.len() - 1;
+                    for (rc, _) in self.children(c) {
+                        if self.l(rc) == "r" {
+                            self.run(rc, Some(k), &mut runs);
+                        } else {
+                            let xml = self.span(rc, self.end_of(rc)).to_string();
+                            let enc = self.obj(xml, &format!("k=mark;h=k{k}"));
+                            runs.push(enc);
+                        }
+                    }
+                }
+                "proofErr" => {}
+                "ins" | "del" | "moveFrom" | "moveTo" | "customXml" | "smartTag" | "sdt" | "dir" | "bdo" => {
+                    locked = true;
+                }
+                "fldSimple" => {
+                    let label = self.all_text(c, e);
+                    let xml = self.span(c, e).to_string();
+                    let enc = self.obj(xml, &format!("k=fld;c={}", esc(&label).replace([';', RS, US], " ")));
+                    runs.push(enc);
+                }
+                "oMath" | "oMathPara" => {
+                    let xml = self.span(c, e).to_string();
+                    let enc = self.obj(xml, "k=eq");
+                    runs.push(enc);
+                }
+                _ => {
+                    let xml = self.span(c, e).to_string();
+                    let enc = self.obj(xml, "k=mark");
+                    runs.push(enc);
+                }
+            }
+        }
+        if let Some(c) = cell {
+            for (k, v) in props(c) {
+                pp.insert(k, v);
+            }
+        }
+        if locked {
+            pp.insert("lk".into(), "1".into());
+            runs = vec![format!("{US}{}", esc(&self.all_text(i, end)))];
+        }
+        let line = format!("P\t{pid}\t{}\t{}", props_text(&pp, &PARA_KEYS), runs.join(&RS.to_string()));
+        let open = name_of(&self.evs[i]).map(|(n, a)| tag(n, a, false)).unwrap_or_default();
+        self.out.paras.insert(pid.clone(), ParaSrc { xml: self.span(i, end).to_string(), open, ppr, line: line.clone() });
+        self.out.lines.push(line);
+        pid
+    }
+
+    fn opaque(&mut self, i: usize, end: usize, look: &str) -> String {
+        self.next_b += 1;
+        let bid = format!("b{}", self.next_b);
+        let label: String = self.all_text(i, end).chars().take(120).collect();
+        self.out.opaque.insert(bid.clone(), self.span(i, end).to_string());
+        self.out.lines.push(format!("B\t{bid}\t{look}\t{}", esc(&label)));
+        bid
+    }
+
+    /// A table: rows of cells of paragraphs. Anything else inside (nested
+    /// tables, content controls) makes that cell, or the table, kept whole.
+    fn table(&mut self, i: usize, end: usize) -> Body {
+        let rows: Vec<(usize, usize)> = self.children(i);
+        if rows.iter().any(|(r, _)| !matches!(self.l(*r).as_str(), "tblPr" | "tblGrid" | "tr")) || rows.iter().filter(|(r, _)| self.l(*r) == "tr").any(|(r, _)| self.children(*r).iter().any(|(c, _)| !matches!(self.l(*c).as_str(), "trPr" | "tblPrEx" | "tc"))) {
+            return Body::Opaque(self.opaque(i, end, "k=table"));
+        }
+        self.next_t += 1;
+        let tid = format!("t{}", self.next_t);
+        let mut src = TableSrc { open: name_of(&self.evs[i]).map(|(n, a)| tag(n, a, false)).unwrap_or_default(), pre: String::new(), rows: Vec::new(), close: self.xml[self.evs[end].start..self.evs[end].end].to_string() };
+        let mut ri = 0;
+        for (r, re) in rows {
+            if self.l(r) != "tr" {
+                src.pre.push_str(self.span(r, re));
+                continue;
+            }
+            let mut row = RowSrc { open: name_of(&self.evs[r]).map(|(n, a)| tag(n, a, false)).unwrap_or_default(), pre: String::new(), cells: Vec::new(), close: self.xml[self.evs[re].start..self.evs[re].end].to_string() };
+            let mut ci = 0;
+            for (c, ce) in self.children(r) {
+                if self.l(c) != "tc" {
+                    row.pre.push_str(self.span(c, ce));
+                    continue;
+                }
+                let kids = self.children(c);
+                let mut tcpr = String::new();
+                let mut look = format!("t={tid}:{ri}:{ci}");
+                for (k, ke) in &kids {
+                    if self.l(*k) == "tcPr" {
+                        tcpr = self.span(*k, *ke).to_string();
+                        for (q, _) in self.children(*k) {
+                            if let Some((_, a)) = name_of(&self.evs[q]) {
+                                match self.l(q).as_str() {
+                                    "gridSpan" => {
+                                        if let Some(v) = get_attr(a, "val").filter(|v| *v != "1") {
+                                            look.push_str(&format!(";cs={v}"));
+                                        }
+                                    }
+                                    "vMerge" => look.push_str(&format!(";vm={}", if get_attr(a, "val") == Some("restart") { "r" } else { "c" })),
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                }
+                let cell = CellSrc { open: name_of(&self.evs[c]).map(|(n, a)| tag(n, a, false)).unwrap_or_default(), tcpr, close: self.xml[self.evs[ce].start..self.evs[ce].end].to_string() };
+                if kids.iter().any(|(k, _)| !matches!(self.l(*k).as_str(), "tcPr" | "p")) {
+                    // The cell's content is kept whole.
+                    let inner_start = kids.iter().find(|(k, _)| self.l(*k) != "tcPr").map(|(k, _)| *k).unwrap_or(c);
+                    let last = kids.last().map(|(_, e)| *e).unwrap_or(ce);
+                    self.next_b += 1;
+                    let bid = format!("b{}", self.next_b);
+                    let label: String = self.all_text(c, ce).chars().take(120).collect();
+                    self.out.opaque.insert(bid.clone(), self.xml[self.evs[inner_start].start..self.evs[last].end].to_string());
+                    self.out.lines.push(format!("B\t{bid}\t{look};k=cell\t{}", esc(&label)));
+                } else {
+                    for (k, ke) in kids {
+                        if self.l(k) == "p" {
+                            self.para(k, ke, Some(&look));
+                        }
+                    }
+                }
+                row.cells.push(cell);
+                ci += 1;
+            }
+            src.rows.push(row);
+            ri += 1;
+        }
+        self.out.tables.insert(tid.clone(), src);
+        Body::Table(tid)
+    }
+}
+
+/// Resolved look of a style: (name, type, look).
+fn styles_lines(styles: Option<&str>) -> Vec<String> {
+    let Some(xml) = styles else { return Vec::new() };
+    let Ok(evs) = events(xml) else { return Vec::new() };
+    struct St {
+        name: String,
+        kind: String,
+        based: Option<String>,
+        look: BTreeMap<String, String>,
+        default: bool,
+    }
+    let mut out: Vec<(String, St)> = Vec::new();
+    let mut defaults: BTreeMap<String, String> = BTreeMap::new();
+    let r = Reader { xml, evs, rels: HashMap::new(), out: empty_parsed(), next_p: 0, next_t: 0, next_b: 0 };
+    // Paragraph and run settings of a pPr/rPr pair.
+    let look_of = |r: &Reader, i: usize| -> BTreeMap<String, String> {
+        let mut look = BTreeMap::new();
+        for (c, _) in r.children(i) {
+            match r.l(c).as_str() {
+                "rPr" => look.extend(r.run_look(Some((c, r.end_of(c))))),
+                "pPr" => {
+                    for (k, _) in r.children(c) {
+                        let Some((_, a)) = name_of(&r.evs[k]) else { continue };
+                        match r.l(k).as_str() {
+                            "jc" => {
+                                let v = match get_attr(a, "val").unwrap_or("") {
+                                    "center" => "c",
+                                    "right" | "end" => "r",
+                                    "both" | "distribute" => "j",
+                                    _ => "l",
+                                };
+                                look.insert("a".into(), v.into());
+                            }
+                            "spacing" => {
+                                if let Some(v) = get_attr(a, "before").and_then(|v| v.parse::<u32>().ok()) {
+                                    look.insert("sb".into(), (v / 15).to_string());
+                                }
+                                if let Some(v) = get_attr(a, "after").and_then(|v| v.parse::<u32>().ok()) {
+                                    look.insert("sa".into(), (v / 15).to_string());
+                                }
+                            }
+                            "ind" => {
+                                if let Some(v) = get_attr(a, "left").or(get_attr(a, "start")).and_then(|v| v.parse::<i64>().ok()) {
+                                    look.insert("ind".into(), (v / 15).to_string());
+                                }
+                            }
+                            "outlineLvl" => {
+                                if let Some(v) = get_attr(a, "val").and_then(|v| v.parse::<u32>().ok()).filter(|v| *v < 9) {
+                                    look.insert("h".into(), (v + 1).to_string());
+                                }
+                            }
+                            "shd" => {
+                                if let Some(f) = get_attr(a, "fill").and_then(hex6) {
+                                    look.insert("bg".into(), f);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        look
+    };
+    let root_kids = r.evs.iter().position(|e| name_of(e).is_some_and(|(n, _)| local(n.as_bytes()) == "styles")).map(|i| r.children(i)).unwrap_or_default();
+    for (i, _) in root_kids {
+        match r.l(i).as_str() {
+            "docDefaults" => {
+                // rPrDefault/rPr and pPrDefault/pPr read like a style.
+                for (k, _) in r.children(i) {
+                    defaults.extend(look_of(&r, k));
+                }
+            }
+            "style" => {
+                let Some((_, a)) = name_of(&r.evs[i]) else { continue };
+                let id = unescape(get_attr(a, "styleId").unwrap_or(""));
+                let kind = get_attr(a, "type").unwrap_or("paragraph").to_string();
+                if id.is_empty() || !(kind == "paragraph" || kind == "character") {
+                    continue;
+                }
+                let mut name = id.clone();
+                let mut based = None;
+                for (k, _) in r.children(i) {
+                    if let Some((_, ka)) = name_of(&r.evs[k]) {
+                        match r.l(k).as_str() {
+                            "name" => name = unescape(get_attr(ka, "val").unwrap_or("")),
+                            "basedOn" => based = get_attr(ka, "val").map(unescape),
+                            _ => {}
+                        }
+                    }
+                }
+                let mut look = look_of(&r, i);
+                // Headings by name, when the style has no outline level.
+                let lower = name.to_lowercase();
+                if !look.contains_key("h")
+                    && let Some(n) = lower.strip_prefix("heading ").or(lower.strip_prefix("überschrift ")).and_then(|n| n.trim().parse::<u32>().ok())
+                {
+                    look.insert("h".into(), n.to_string());
+                }
+                if lower == "title" || lower == "titel" {
+                    look.insert("h".into(), "0".into());
+                }
+                let default = get_attr(a, "default").is_some_and(|v| v == "1" || v == "true");
+                out.push((id, St { name, kind, based, look, default }));
+            }
+            _ => {}
+        }
+    }
+    let index: HashMap<String, usize> = out.iter().enumerate().map(|(i, (id, _))| (id.clone(), i)).collect();
+    let resolve = |id: &str| -> BTreeMap<String, String> {
+        let mut chain = Vec::new();
+        let mut cur = index.get(id).copied();
+        while let Some(k) = cur {
+            if chain.contains(&k) || chain.len() > 20 {
+                break;
+            }
+            chain.push(k);
+            cur = out[k].1.based.as_deref().and_then(|b| index.get(b).copied());
+        }
+        let mut look = defaults.clone();
+        for k in chain.iter().rev() {
+            for (key, v) in &out[*k].1.look {
+                look.insert(key.clone(), v.clone());
+            }
+        }
+        look
+    };
+    let mut lines = vec![format!("Y\t\t\tp\t{}", props_text(&defaults, &[]))];
+    for (id, st) in &out {
+        let mut look = resolve(id);
+        if st.default && st.kind == "paragraph" {
+            look.insert("def".into(), String::new());
+        }
+        lines.push(format!("Y\t{}\t{}\t{}\t{}", id.replace('\t', " "), esc(&st.name), if st.kind == "paragraph" { "p" } else { "c" }, props_text(&look, &[])));
+    }
+    lines
+}
+
+/// List levels: (list id, level, format, text, indent px).
+fn numbering_lines(xml: Option<&str>) -> Vec<String> {
+    let Some(xml) = xml else { return Vec::new() };
+    let Ok(evs) = events(xml) else { return Vec::new() };
+    let r = Reader { xml, evs, rels: HashMap::new(), out: empty_parsed(), next_p: 0, next_t: 0, next_b: 0 };
+    let mut abs: HashMap<String, Vec<(String, String, String, String)>> = HashMap::new();
+    let mut nums: Vec<(String, String)> = Vec::new();
+    let root = r.evs.iter().position(|e| name_of(e).is_some_and(|(n, _)| local(n.as_bytes()) == "numbering"));
+    for (i, _) in root.map(|i| r.children(i)).unwrap_or_default() {
+        let Some((_, a)) = name_of(&r.evs[i]) else { continue };
+        match r.l(i).as_str() {
+            "abstractNum" => {
+                let id = get_attr(a, "abstractNumId").unwrap_or("").to_string();
+                let mut lv = Vec::new();
+                for (k, _) in r.children(i) {
+                    if r.l(k) != "lvl" {
+                        continue;
+                    }
+                    let ilvl = name_of(&r.evs[k]).and_then(|(_, a)| get_attr(a, "ilvl")).unwrap_or("0").to_string();
+                    let (mut fmt, mut text, mut ind) = ("decimal".to_string(), "%1.".to_string(), "0".to_string());
+                    for (q, _) in r.children(k) {
+                        let Some((_, qa)) = name_of(&r.evs[q]) else { continue };
+                        match r.l(q).as_str() {
+                            "numFmt" => fmt = get_attr(qa, "val").unwrap_or("decimal").to_string(),
+                            "lvlText" => text = unescape(get_attr(qa, "val").unwrap_or("")),
+                            "pPr" => {
+                                for (z, _) in r.children(q) {
+                                    if r.l(z) == "ind"
+                                        && let Some((_, za)) = name_of(&r.evs[z])
+                                        && let Some(v) = get_attr(za, "left").or(get_attr(za, "start")).and_then(|v| v.parse::<i64>().ok())
+                                    {
+                                        ind = (v / 15).to_string();
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    lv.push((ilvl, fmt, text, ind));
+                }
+                abs.insert(id, lv);
+            }
+            "num" => {
+                let id = get_attr(a, "numId").unwrap_or("").to_string();
+                let ab = r.children(i).iter().find(|(k, _)| r.l(*k) == "abstractNumId").and_then(|(k, _)| name_of(&r.evs[*k]).and_then(|(_, a)| get_attr(a, "val").map(str::to_string))).unwrap_or_default();
+                nums.push((id, ab));
+            }
+            _ => {}
+        }
+    }
+    let mut lines = Vec::new();
+    for (id, ab) in nums {
+        for (lvl, fmt, text, ind) in abs.get(&ab).cloned().unwrap_or_default() {
+            lines.push(format!("N\t{id}\t{lvl}\t{fmt}\t{}\t{ind}", esc(&text)));
+        }
+    }
+    lines
+}
+
+fn empty_parsed() -> Parsed {
+    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new() }
+}
+
+/// Read a docx file into its parts and the text form.
+pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
+    let zip = Archive::open(data)?;
+    let main = main_part(&zip)?;
+    let xml = zip.text(&main)?.ok_or_else(|| anyhow!("no document"))?;
+    let rels: HashMap<String, String> = zip
+        .text(&crate::xlsxkeep::rels_path(&main))?
+        .map(|r| rels_of(&r).into_iter().map(|(id, _, t)| (id, crate::sheetfile::part_path(&main, &t))).collect())
+        .unwrap_or_default();
+    let evs = events(&xml)?;
+    let mut r = Reader { xml: &xml, evs, rels, out: empty_parsed(), next_p: 0, next_t: 0, next_b: 0 };
+    let body = r.evs.iter().position(|e| name_of(e).is_some_and(|(n, _)| local(n.as_bytes()) == "body")).ok_or_else(|| anyhow!("no body"))?;
+    let body_end = close_of(&r.evs, body);
+    r.out.w = name_of(&r.evs[body]).map(|(n, _)| prefix_of(n.as_bytes())).unwrap_or_default();
+    r.out.head = xml[..r.evs[body].end].to_string();
+    r.out.tail = xml[r.evs[body_end].start..].to_string();
+    let mut blocks = Vec::new();
+    for (i, e) in r.children(body) {
+        match r.l(i).as_str() {
+            "p" => blocks.push(Body::Para(r.para(i, e, None))),
+            "tbl" => blocks.push(r.table(i, e)),
+            "sectPr" => r.out.sect = r.span(i, e).to_string(),
+            "sdt" | "altChunk" | "customXml" => {
+                let look = if r.all_text(i, e).is_empty() { "k=obj" } else { "k=block" };
+                blocks.push(Body::Opaque(r.opaque(i, e, look)));
+            }
+            _ => blocks.push(Body::Other(r.span(i, e).to_string())),
+        }
+    }
+    r.out.body = blocks;
+    let mut out = r.out;
+    // Header lines: page, styles, lists.
+    let mut head = vec!["D\t1".to_string()];
+    if let Ok(se) = events(&out.sect) {
+        let (mut w, mut l, mut rt) = (11906u32, 1417u32, 1417u32);
+        for e in &se {
+            if let Some((n, a)) = name_of(e) {
+                match local(n.as_bytes()).as_str() {
+                    "pgSz" => w = get_attr(a, "w").and_then(|v| v.parse().ok()).unwrap_or(w),
+                    "pgMar" => {
+                        l = get_attr(a, "left").and_then(|v| v.parse().ok()).unwrap_or(l);
+                        rt = get_attr(a, "right").and_then(|v| v.parse().ok()).unwrap_or(rt);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        head.push(format!("G\t{w}\t{l}\t{rt}"));
+    }
+    let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
+    head.extend(styles_lines(zip.text(&format!("{dir}styles.xml"))?.as_deref()));
+    head.extend(numbering_lines(zip.text(&format!("{dir}numbering.xml"))?.as_deref()));
+    head.append(&mut out.lines);
+    out.lines = head;
+    Ok(out)
+}
+
+/// The main document part of a package.
+fn main_part(zip: &Archive) -> Result<String> {
+    let rels = zip.text("_rels/.rels")?.unwrap_or_default();
+    Ok(rels_of(&rels).into_iter().find(|(_, ty, _)| ty.ends_with("/officeDocument")).map(|(_, _, t)| t.trim_start_matches('/').to_string()).unwrap_or_else(|| "word/document.xml".into()))
+}
+
+/// The text form of a docx file.
+pub fn read_docx(data: &[u8]) -> Result<String> {
+    let p = parse(data)?;
+    Ok(p.lines.join("\n") + "\n")
+}
+
+// ------------------------------------------------------------ writing
+
+/// A line of the text form being written.
+struct Line {
+    kind: char,
+    id: String,
+    props: BTreeMap<String, String>,
+    content: String,
+    raw: String,
+}
+
+fn lines_of(text: &str) -> Vec<Line> {
+    text.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.splitn(4, '\t').collect();
+            match f.as_slice() {
+                ["P", id, p, rest @ ..] | ["B", id, p, rest @ ..] => Some(Line { kind: l.chars().next().unwrap_or('P'), id: id.to_string(), props: props(p), content: rest.first().unwrap_or(&"").to_string(), raw: l.to_string() }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Schema order of run properties.
+const RPR_ORDER: [&str; 39] = [
+    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position",
+    "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
+];
+/// Schema order of paragraph properties.
+const PPR_ORDER: [&str; 36] = [
+    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
+    "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment", "textboxTightWrap", "outlineLvl",
+    "divId", "cnfStyle", "rPr", "sectPr", "pPrChange",
+];
+
+/// Children of a properties element as (local name, xml), and its tag name.
+fn prop_children(xml: &str) -> (String, Vec<(String, String)>) {
+    let Ok(evs) = events(xml) else { return (String::new(), Vec::new()) };
+    let Some((name, _)) = evs.first().and_then(name_of) else { return (String::new(), Vec::new()) };
+    let name = name.to_string();
+    let mut out = Vec::new();
+    if matches!(evs[0].kind, EvKind::Open { .. }) {
+        let close = close_of(&evs, 0);
+        let mut k = 1;
+        while k < close {
+            if let Some((n, _)) = name_of(&evs[k]) {
+                let e = if matches!(evs[k].kind, EvKind::Open { .. }) { close_of(&evs, k) } else { k };
+                out.push((local(n.as_bytes()), xml[evs[k].start..evs[e].end].to_string()));
+                k = e + 1;
+            } else {
+                k += 1;
+            }
+        }
+    }
+    (name, out)
+}
+
+/// Properties element rebuilt: `drop` removed, `add` added, in schema order.
+fn rebuild(xml: Option<&str>, w: &str, el: &str, drop: &[&str], add: Vec<(String, String)>, order: &[&str]) -> String {
+    let (name, kids) = xml.map(prop_children).unwrap_or_else(|| (format!("{w}{el}"), Vec::new()));
+    let name = if name.is_empty() { format!("{w}{el}") } else { name };
+    let mut all: Vec<(String, String)> = kids.into_iter().filter(|(l, _)| !drop.contains(&l.as_str())).collect();
+    all.extend(add);
+    let pos = |l: &str| order.iter().position(|o| *o == l).unwrap_or(order.len());
+    all.sort_by_key(|(l, _)| pos(l));
+    if all.is_empty() {
+        return String::new();
+    }
+    format!("<{name}>{}</{name}>", all.into_iter().map(|(_, x)| x).collect::<String>())
+}
+
+struct Writer<'a> {
+    src: &'a Parsed,
+    w: String,
+    /// New links: address → relationship id.
+    new_links: Vec<(String, String)>,
+    used_rids: HashSet<String>,
+    /// numId for new bulleted and numbered lists, when needed.
+    bullet_num: Option<String>,
+    number_num: Option<String>,
+    want_lists: (bool, bool),
+}
+
+impl Writer<'_> {
+    fn rid(&mut self, url: &str) -> String {
+        if let Some((_, id)) = self.new_links.iter().find(|(u, _)| u == url) {
+            return id.clone();
+        }
+        let mut n = self.new_links.len() + 1;
+        while self.used_rids.contains(&format!("rIdOL{n}")) {
+            n += 1;
+        }
+        let id = format!("rIdOL{n}");
+        self.used_rids.insert(id.clone());
+        self.new_links.push((url.to_string(), id.clone()));
+        id
+    }
+
+    /// Run formatting: the run it came from with the editor's changes.
+    fn rpr(&self, look: &BTreeMap<String, String>) -> String {
+        let w = &self.w;
+        let base = look.get("x").and_then(|v| v.parse::<usize>().ok()).and_then(|i| self.src.runs.get(i)).filter(|r| !r.is_empty());
+        let had = match base {
+            Some(b) => Reader::look_of_rpr(b),
+            None => BTreeMap::new(),
+        };
+        let mut drop: Vec<&str> = Vec::new();
+        let mut add: Vec<(String, String)> = Vec::new();
+        let differs = |k: &str| look.get(k) != had.get(k);
+        for (k, el) in [("b", "b"), ("i", "i"), ("u", "u"), ("s", "strike")] {
+            if differs(k) {
+                drop.push(el);
+                if el == "b" {
+                    drop.push("bCs");
+                }
+                if el == "i" {
+                    drop.push("iCs");
+                }
+                match (look.contains_key(k), el) {
+                    (true, "u") => add.push(("u".into(), format!("<{w}u {w}val=\"single\"/>"))),
+                    (true, _) => add.push((el.into(), format!("<{w}{el}/>"))),
+                    (false, _) if base.is_some() => add.push((el.into(), format!("<{w}{el} {w}val=\"{}\"/>", if el == "u" { "none" } else { "0" }))),
+                    _ => {}
+                }
+            }
+        }
+        if differs("sup") || differs("sub") {
+            drop.push("vertAlign");
+            if look.contains_key("sup") {
+                add.push(("vertAlign".into(), format!("<{w}vertAlign {w}val=\"superscript\"/>")));
+            } else if look.contains_key("sub") {
+                add.push(("vertAlign".into(), format!("<{w}vertAlign {w}val=\"subscript\"/>")));
+            }
+        }
+        if differs("fg") {
+            drop.push("color");
+            if let Some(c) = look.get("fg").and_then(|c| hex6(c)) {
+                add.push(("color".into(), format!("<{w}color {w}val=\"{c}\"/>")));
+            }
+        }
+        if differs("hl") {
+            drop.push("highlight");
+            drop.push("shd");
+            if let Some(h) = look.get("hl").and_then(|c| hex6(c)) {
+                match HIGHLIGHT.iter().find(|(_, v)| *v == h) {
+                    Some((name, _)) => add.push(("highlight".into(), format!("<{w}highlight {w}val=\"{name}\"/>"))),
+                    None => add.push(("shd".into(), format!("<{w}shd {w}val=\"clear\" {w}color=\"auto\" {w}fill=\"{h}\"/>"))),
+                }
+            }
+        }
+        if differs("sz") {
+            drop.push("sz");
+            drop.push("szCs");
+            if let Some(v) = look.get("sz").filter(|v| v.parse::<u32>().is_ok()) {
+                add.push(("sz".into(), format!("<{w}sz {w}val=\"{v}\"/>")));
+                add.push(("szCs".into(), format!("<{w}szCs {w}val=\"{v}\"/>")));
+            }
+        }
+        if differs("f") {
+            drop.push("rFonts");
+            if let Some(f) = look.get("f") {
+                let f = x(f);
+                add.push(("rFonts".into(), format!("<{w}rFonts {w}ascii=\"{f}\" {w}hAnsi=\"{f}\" {w}cs=\"{f}\"/>")));
+            }
+        }
+        if drop.is_empty() && add.is_empty() {
+            return base.cloned().unwrap_or_default();
+        }
+        rebuild(base.map(String::as_str), w, "rPr", &drop, add, &RPR_ORDER)
+    }
+
+    /// Text as run content.
+    fn text_xml(&self, t: &str) -> String {
+        let w = &self.w;
+        let mut out = String::new();
+        let mut cur = String::new();
+        let flush = |cur: &mut String, out: &mut String| {
+            if !cur.is_empty() {
+                out.push_str(&format!("<{w}t xml:space=\"preserve\">{}</{w}t>", x(cur)));
+                cur.clear();
+            }
+        };
+        for ch in t.chars() {
+            match ch {
+                '\t' => {
+                    flush(&mut cur, &mut out);
+                    out.push_str(&format!("<{w}tab/>"));
+                }
+                '\n' => {
+                    flush(&mut cur, &mut out);
+                    out.push_str(&format!("<{w}br/>"));
+                }
+                '\u{2011}' => {
+                    flush(&mut cur, &mut out);
+                    out.push_str(&format!("<{w}noBreakHyphen/>"));
+                }
+                '\u{ad}' => {
+                    flush(&mut cur, &mut out);
+                    out.push_str(&format!("<{w}softHyphen/>"));
+                }
+                c => cur.push(c),
+            }
+        }
+        flush(&mut cur, &mut out);
+        out
+    }
+
+    /// A paragraph from its line.
+    fn para(&mut self, line: &Line) -> String {
+        let w = self.w.clone();
+        let src = self.src.paras.get(&line.id);
+        if let Some(s) = src
+            && s.line == line.raw
+        {
+            return s.xml.clone();
+        }
+        // Settings: the paragraph's own, or those of the one it was made from.
+        let base_ppr = match src {
+            Some(s) => s.ppr.clone(),
+            None => line.props.get("bp").and_then(|b| self.src.paras.get(b)).and_then(|s| s.ppr.clone()).map(|p| rebuild(Some(&p), &w, "pPr", &["sectPr", "pPrChange"], Vec::new(), &PPR_ORDER)).filter(|p| !p.is_empty()),
+        };
+        let had = base_ppr.as_deref().map(Reader::look_of_ppr).unwrap_or_default();
+        let mut drop: Vec<&str> = Vec::new();
+        let mut add: Vec<(String, String)> = Vec::new();
+        if line.props.get("s") != had.get("s") {
+            drop.push("pStyle");
+            if let Some(s) = line.props.get("s") {
+                add.push(("pStyle".into(), format!("<{w}pStyle {w}val=\"{}\"/>", x(s))));
+            }
+        }
+        if line.props.get("a").map(String::as_str).unwrap_or("l") != had.get("a").map(String::as_str).unwrap_or("l") {
+            drop.push("jc");
+            let v = match line.props.get("a").map(String::as_str) {
+                Some("c") => "center",
+                Some("r") => "right",
+                Some("j") => "both",
+                _ => "left",
+            };
+            add.push(("jc".into(), format!("<{w}jc {w}val=\"{v}\"/>")));
+        }
+        let list = match (line.props.get("n"), line.props.get("l")) {
+            (Some(n), _) => n.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())),
+            (None, Some(l)) => {
+                let (kind, lvl) = l.split_once(':').unwrap_or((l.as_str(), "0"));
+                let id = if kind == "n" {
+                    self.want_lists.1 = true;
+                    self.number_num.clone().unwrap_or_else(|| "@n".into())
+                } else {
+                    self.want_lists.0 = true;
+                    self.bullet_num.clone().unwrap_or_else(|| "@b".into())
+                };
+                Some((id, lvl.to_string()))
+            }
+            _ => None,
+        };
+        let had_list = had.get("n").and_then(|n| n.split_once(':')).map(|(a, b)| (a.to_string(), b.to_string()));
+        if list != had_list {
+            drop.push("numPr");
+            if let Some((id, lvl)) = &list {
+                add.push(("numPr".into(), format!("<{w}numPr><{w}ilvl {w}val=\"{}\"/><{w}numId {w}val=\"{}\"/></{w}numPr>", x(lvl), x(id))));
+            }
+        }
+        let ppr = if drop.is_empty() && add.is_empty() { base_ppr.clone().unwrap_or_default() } else { rebuild(base_ppr.as_deref(), &w, "pPr", &drop, add, &PPR_ORDER) };
+        let open = src.map(|s| s.open.clone()).unwrap_or_else(|| format!("<{w}p>"));
+        let close = format!("</{}>", open.trim_start_matches('<').split([' ', '>']).next().unwrap_or("w:p"));
+        let mut out = format!("{open}{ppr}");
+        if line.props.contains_key("lk")
+            && let Some(s) = src
+        {
+            return s.xml.clone();
+        }
+        // Runs, grouped into links.
+        let mut cur_link: Option<String> = None;
+        let mut link_close = String::new();
+        for run in line.content.split(RS).filter(|r| !r.is_empty()) {
+            let (p, t) = run.split_once(US).unwrap_or(("", run));
+            let look = props(p);
+            let link = look.get("h").cloned();
+            if link != cur_link {
+                if cur_link.is_some() {
+                    out.push_str(&link_close);
+                }
+                if let Some(h) = &link {
+                    if let Some(k) = h.strip_prefix('k').and_then(|k| k.parse::<usize>().ok()).and_then(|k| self.src.links.get(k)) {
+                        out.push_str(&k.0);
+                        link_close = format!("</{}>", k.1);
+                    } else if let Some(url) = h.strip_prefix("u:") {
+                        let url = url.replace("%3B", ";").replace("%3D", "=");
+                        let id = self.rid(&url);
+                        out.push_str(&format!("<{w}hyperlink r:id=\"{id}\">"));
+                        link_close = format!("</{w}hyperlink>");
+                    } else {
+                        out.push_str(&format!("<{w}hyperlink>"));
+                        link_close = format!("</{w}hyperlink>");
+                    }
+                }
+                cur_link = link;
+            }
+            if let Some(o) = look.get("o").and_then(|o| o.parse::<usize>().ok()).and_then(|o| self.src.objs.get(o)) {
+                out.push_str(o);
+                continue;
+            }
+            let text = unesc(t);
+            if text.is_empty() {
+                continue;
+            }
+            let mut look = look;
+            if cur_link.as_deref().is_some_and(|h| h.starts_with("u:")) && !look.contains_key("x") {
+                look.entry("fg".into()).or_insert_with(|| "0563C1".into());
+                look.entry("u".into()).or_default();
+            }
+            let rpr = self.rpr(&look);
+            out.push_str(&format!("<{w}r>{rpr}{}</{w}r>", self.text_xml(&text)));
+        }
+        if cur_link.is_some() {
+            out.push_str(&link_close);
+        }
+        out.push_str(&close);
+        out
+    }
+
+    /// A cell's paragraphs or kept content; an empty cell gets an empty paragraph.
+    fn cell_content(&mut self, lines: &[&Line]) -> String {
+        let mut out = String::new();
+        let mut has_p = false;
+        for l in lines {
+            if l.kind == 'B' {
+                if let Some(x) = self.src.opaque.get(&l.id) {
+                    out.push_str(x);
+                    has_p = has_p || x.contains("p>") || x.contains("tbl>");
+                }
+            } else {
+                out.push_str(&self.para(l));
+                has_p = true;
+            }
+        }
+        if !has_p {
+            out.push_str(&format!("<{0}p/>", self.w));
+        }
+        out
+    }
+
+    fn table(&mut self, tid: &str, lines: &[&Line]) -> String {
+        let w = self.w.clone();
+        let pos = |l: &Line| -> (usize, usize) {
+            let t = l.props.get("t").map(String::as_str).unwrap_or("");
+            let mut it = t.split(':').skip(1);
+            (it.next().and_then(|v| v.parse().ok()).unwrap_or(0), it.next().and_then(|v| v.parse().ok()).unwrap_or(0))
+        };
+        let mut by_cell: BTreeMap<(usize, usize), Vec<&Line>> = BTreeMap::new();
+        for l in lines {
+            by_cell.entry(pos(l)).or_default().push(l);
+        }
+        if let Some(src) = self.src.tables.get(tid) {
+            let mut out = format!("{}{}", src.open, src.pre);
+            for (ri, row) in src.rows.iter().enumerate() {
+                out.push_str(&row.open);
+                out.push_str(&row.pre);
+                for (ci, cell) in row.cells.iter().enumerate() {
+                    out.push_str(&cell.open);
+                    out.push_str(&cell.tcpr);
+                    let content = self.cell_content(by_cell.get(&(ri, ci)).map(Vec::as_slice).unwrap_or(&[]));
+                    out.push_str(&content);
+                    out.push_str(&cell.close);
+                }
+                out.push_str(&row.close);
+            }
+            out.push_str(&src.close);
+            return out;
+        }
+        // A table made in the editor.
+        let rows = by_cell.keys().map(|(r, _)| r + 1).max().unwrap_or(1);
+        let cols = by_cell.keys().map(|(_, c)| c + 1).max().unwrap_or(1);
+        let width = 9000 / cols.max(1);
+        let border = |s: &str| format!("<{w}{s} {w}val=\"single\" {w}sz=\"4\" {w}space=\"0\" {w}color=\"auto\"/>");
+        let mut out = format!(
+            "<{w}tbl><{w}tblPr><{w}tblW {w}w=\"0\" {w}type=\"auto\"/><{w}tblBorders>{}{}{}{}{}{}</{w}tblBorders></{w}tblPr><{w}tblGrid>{}</{w}tblGrid>",
+            border("top"), border("left"), border("bottom"), border("right"), border("insideH"), border("insideV"),
+            (0..cols).map(|_| format!("<{w}gridCol {w}w=\"{width}\"/>")).collect::<String>()
+        );
+        for r in 0..rows {
+            out.push_str(&format!("<{w}tr>"));
+            for c in 0..cols {
+                let content = self.cell_content(by_cell.get(&(r, c)).map(Vec::as_slice).unwrap_or(&[]));
+                out.push_str(&format!("<{w}tc><{w}tcPr><{w}tcW {w}w=\"{width}\" {w}type=\"dxa\"/></{w}tcPr>{content}</{w}tc>"));
+            }
+            out.push_str(&format!("</{w}tr>"));
+        }
+        out.push_str(&format!("</{w}tbl>"));
+        out
+    }
+}
+
+impl Reader<'_> {
+    /// Editor formatting of a run properties element.
+    fn look_of_rpr(xml: &str) -> BTreeMap<String, String> {
+        let Ok(evs) = events(xml) else { return BTreeMap::new() };
+        let r = Reader { xml, evs, rels: HashMap::new(), out: empty_parsed(), next_p: 0, next_t: 0, next_b: 0 };
+        let end = r.end_of(0);
+        r.run_look(Some((0, end)))
+    }
+
+    /// Paragraph properties as the text form has them (s, a, n).
+    fn look_of_ppr(xml: &str) -> BTreeMap<String, String> {
+        let wrapped = format!("<p>{xml}</p>");
+        let Ok(evs) = events(&wrapped) else { return BTreeMap::new() };
+        let mut r = Reader { xml: &wrapped, evs, rels: HashMap::new(), out: empty_parsed(), next_p: 0, next_t: 0, next_b: 0 };
+        let end = r.end_of(0);
+        r.para(0, end, None);
+        let line = r.out.lines.pop().unwrap_or_default();
+        props(line.split('\t').nth(2).unwrap_or(""))
+    }
+}
+
+/// List definitions for new bulleted and numbered lists, added to the
+/// numbering part (made when missing). Returns the part and the list ids.
+fn add_lists(xml: Option<String>, w: &str, bullets: bool, numbers: bool) -> Result<(String, Option<String>, Option<String>)> {
+    let mut xml = xml.unwrap_or_else(|| format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<{w}numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"></{w}numbering>"));
+    let evs = events(&xml)?;
+    let mut max_abs = 0u32;
+    let mut max_num = 0u32;
+    let mut first_num = None;
+    let mut close = None;
+    for (i, e) in evs.iter().enumerate() {
+        if let Some((n, a)) = name_of(e) {
+            match local(n.as_bytes()).as_str() {
+                "abstractNum" => max_abs = max_abs.max(get_attr(a, "abstractNumId").and_then(|v| v.parse().ok()).unwrap_or(0)),
+                "num" => {
+                    max_num = max_num.max(get_attr(a, "numId").and_then(|v| v.parse().ok()).unwrap_or(0));
+                    first_num.get_or_insert(e.start);
+                }
+                _ => {}
+            }
+        }
+        if let EvKind::Close { name } = &e.kind
+            && local(name.as_bytes()) == "numbering"
+        {
+            close = Some(evs[i].start);
+        }
+    }
+    let close = close.ok_or_else(|| anyhow!("no numbering"))?;
+    let levels = |bullet: bool| -> String {
+        (0..9)
+            .map(|l| {
+                let (fmt, text) = if bullet { ("bullet", ["•", "◦", "▪"][l % 3].to_string()) } else { (["decimal", "lowerLetter", "lowerRoman"][l % 3], format!("%{}.", l + 1)) };
+                format!("<{w}lvl {w}ilvl=\"{l}\"><{w}start {w}val=\"1\"/><{w}numFmt {w}val=\"{fmt}\"/><{w}lvlText {w}val=\"{text}\"/><{w}lvlJc {w}val=\"left\"/><{w}pPr><{w}ind {w}left=\"{}\" {w}hanging=\"360\"/></{w}pPr></{w}lvl>", 720 * (l + 1))
+            })
+            .collect()
+    };
+    let mut abs = String::new();
+    let mut nums = String::new();
+    let (mut b_id, mut n_id) = (None, None);
+    for (want, bullet) in [(bullets, true), (numbers, false)] {
+        if !want {
+            continue;
+        }
+        max_abs += 1;
+        max_num += 1;
+        abs.push_str(&format!("<{w}abstractNum {w}abstractNumId=\"{max_abs}\"><{w}multiLevelType {w}val=\"hybridMultilevel\"/>{}</{w}abstractNum>", levels(bullet)));
+        nums.push_str(&format!("<{w}num {w}numId=\"{max_num}\"><{w}abstractNumId {w}val=\"{max_abs}\"/></{w}num>"));
+        if bullet {
+            b_id = Some(max_num.to_string());
+        } else {
+            n_id = Some(max_num.to_string());
+        }
+    }
+    // abstractNum elements come before all num elements.
+    xml.insert_str(close, &nums);
+    xml.insert_str(first_num.unwrap_or(close), &abs);
+    Ok((xml, b_id, n_id))
+}
+
+/// Write the text form onto the docx file it was read from.
+pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
+    let zip = Archive::open(orig)?;
+    let src = parse(orig)?;
+    let main = main_part(&zip)?;
+    let rels_name = crate::xlsxkeep::rels_path(&main);
+    let rels_xml = zip.text(&rels_name)?;
+    let used: HashSet<String> = rels_xml.as_deref().map(rels_of).unwrap_or_default().into_iter().map(|(id, _, _)| id).collect();
+    let lines = lines_of(text);
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false) };
+    // Two passes when new lists need ids: the first finds out.
+    let mut body = build_body(&mut wr, &lines);
+    let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
+    let mut changed: BTreeMap<String, String> = BTreeMap::new();
+    let mut new_numbering = false;
+    if wr.want_lists.0 || wr.want_lists.1 {
+        let path = format!("{dir}numbering.xml");
+        let existing = zip.text(&path)?;
+        new_numbering = existing.is_none();
+        let (xml, b, n) = add_lists(existing, &src.w, wr.want_lists.0, wr.want_lists.1)?;
+        changed.insert(path, xml);
+        wr.bullet_num = b;
+        wr.number_num = n;
+        wr.new_links.clear();
+        wr.used_rids = used;
+        body = build_body(&mut wr, &lines);
+    }
+    changed.insert(main.clone(), format!("{}{body}{}{}", src.head, src.sect, src.tail));
+    // Relationships for new links and a new numbering part.
+    if !wr.new_links.is_empty() || new_numbering {
+        let mut rx = rels_xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".into());
+        let at = rx.rfind("</Relationships>").ok_or_else(|| anyhow!("broken relationships"))?;
+        let mut add = String::new();
+        for (url, id) in &wr.new_links {
+            add.push_str(&format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"{}\" TargetMode=\"External\"/>", x(url)));
+        }
+        if new_numbering {
+            add.push_str("<Relationship Id=\"rIdONum\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>");
+        }
+        rx.insert_str(at, &add);
+        changed.insert(rels_name, rx);
+    }
+    if new_numbering
+        && let Some(mut ct) = zip.text("[Content_Types].xml")?
+        && let Some(at) = ct.rfind("</Types>")
+    {
+        ct.insert_str(at, &format!("<Override PartName=\"/{dir}numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"));
+        changed.insert("[Content_Types].xml".into(), ct);
+    }
+    let mut entries = Vec::new();
+    for n in zip.names().map(str::to_string).collect::<Vec<_>>() {
+        match changed.remove(&n) {
+            Some(c) => entries.push(OutEntry::new(&n, c.as_bytes())),
+            None => {
+                if let Some(raw) = zip.raw(&n)? {
+                    entries.push(raw);
+                }
+            }
+        }
+    }
+    for (n, c) in changed {
+        entries.push(OutEntry::new(&n, c.as_bytes()));
+    }
+    Ok(write(&entries))
+}
+
+fn build_body(wr: &mut Writer, lines: &[Line]) -> String {
+    let src = wr.src;
+    // Body parts that aren't paragraphs or tables go before the block that followed them.
+    let mut before: HashMap<String, Vec<&str>> = HashMap::new();
+    let mut pending: Vec<&str> = Vec::new();
+    for b in &src.body {
+        match b {
+            Body::Other(x) => pending.push(x),
+            Body::Para(id) | Body::Table(id) | Body::Opaque(id) => {
+                if !pending.is_empty() {
+                    before.insert(id.clone(), std::mem::take(&mut pending));
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut done_tables: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    for (i, l) in lines.iter().enumerate() {
+        let table = l.props.get("t").and_then(|t| t.split(':').next()).map(str::to_string);
+        let key = table.clone().unwrap_or_else(|| l.id.clone());
+        if let Some(b) = before.remove(&key) {
+            out.push_str(&b.concat());
+        }
+        match table {
+            Some(tid) => {
+                if !done_tables.insert(tid.clone()) {
+                    continue;
+                }
+                let group: Vec<&Line> = lines[i..].iter().filter(|x| x.props.get("t").and_then(|t| t.split(':').next()) == Some(tid.as_str())).collect();
+                out.push_str(&wr.table(&tid, &group));
+            }
+            None if l.kind == 'B' => {
+                if let Some(x) = src.opaque.get(&l.id) {
+                    out.push_str(x);
+                }
+            }
+            None => {
+                // A paragraph id seen twice (copied lines) is new the second time.
+                if !seen.insert(l.id.as_str()) {
+                    let mut copy = Line { kind: 'P', id: format!("{}-copy", l.id), props: l.props.clone(), content: l.content.clone(), raw: String::new() };
+                    copy.props.insert("bp".into(), l.id.clone());
+                    out.push_str(&wr.para(&copy));
+                } else {
+                    out.push_str(&wr.para(l));
+                }
+            }
+        }
+    }
+    for rest in before.into_values() {
+        out.push_str(&rest.concat());
+    }
+    out
+}
+
+// ------------------------------------------------------------ new files
+
+/// An empty Word document with headings, lists and link styles.
+pub fn empty_docx() -> Vec<u8> {
+    let styles = crate::collab::markdown::DOCX_STYLES.replace(
+        "</w:styles>",
+        "<w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:ind w:left=\"720\"/><w:contextualSpacing/></w:pPr></w:style><w:style w:type=\"character\" w:styleId=\"Hyperlink\"><w:name w:val=\"Hyperlink\"/><w:rPr><w:color w:val=\"0563C1\"/><w:u w:val=\"single\"/></w:rPr></w:style></w:styles>",
+    );
+    let document = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body><w:p/><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1417\" w:right=\"1417\" w:bottom=\"1134\" w:left=\"1417\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>";
+    let types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/></Types>";
+    let root = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+    let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>";
+    write(&[
+        OutEntry::new("[Content_Types].xml", types.as_bytes()),
+        OutEntry::new("_rels/.rels", root.as_bytes()),
+        OutEntry::new("word/document.xml", document.as_bytes()),
+        OutEntry::new("word/styles.xml", styles.as_bytes()),
+        OutEntry::new("word/_rels/document.xml.rels", rels.as_bytes()),
+    ])
+}
+
+/// A file inside the package (pictures for the editor): only media parts.
+pub fn media(data: &[u8], path: &str) -> Option<(Vec<u8>, &'static str)> {
+    if !path.contains("/media/") || path.contains("..") {
+        return None;
+    }
+    let zip = Archive::open(data).ok()?;
+    let bytes = zip.read(path).ok()??;
+    let ct = match path.rsplit('.').next().map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("bmp") => "image/bmp",
+        Some("webp") => "image/webp",
+        _ => return None,
+    };
+    Some((bytes, ct))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Saved by LibreOffice: a heading, bold and red text with a footnote, a
+    /// list, a link, a picture, a 2×3 table and a header.
+    const FILE: &[u8] = include_bytes!("testdata/libreoffice.docx");
+
+    #[test]
+    fn text_form_of_a_word_file() {
+        let text = read_docx(FILE).unwrap();
+        if std::env::var("ONDURA_SHOW").is_ok() {
+            println!("{text}");
+        }
+        assert!(text.starts_with("D\t1\nG\t"));
+        assert!(text.lines().any(|l| l.starts_with("Y\tHeading1\t")));
+        assert!(text.lines().any(|l| l.starts_with("N\t2\t0\t")));
+        let p: Vec<&str> = text.lines().filter(|l| l.starts_with("P\t")).collect();
+        assert!(p[0].starts_with("P\tp1\ts=Heading1\t") && p[0].ends_with("Angebot Messestand"));
+        assert!(p[1].contains(&format!("b;x=2{US}fett")) && p[1].contains(&format!("fg=C00000;x=4{US}rot")) && p[1].contains("k=fn"));
+        assert!(p[3].contains("n=2:0"));
+        assert!(p[5].contains(&format!("h=k0{US}MirraNET")));
+        assert!(p[6].contains("k=img;src=word/media/image1.png") && p[6].contains("w=75"));
+        assert!(p.iter().any(|l| l.contains("t=t1:1:2") && l.ends_with("950")));
+    }
+
+    #[test]
+    fn unchanged_file_stays_the_same() {
+        let text = read_docx(FILE).unwrap();
+        let out = write_onto(FILE, &text).unwrap();
+        let a = Archive::open(FILE).unwrap();
+        let b = Archive::open(&out).unwrap();
+        for n in a.names() {
+            assert_eq!(a.read(n).unwrap(), b.read(n).unwrap(), "{n}");
+        }
+    }
+
+    #[test]
+    fn edits_are_written_and_the_rest_stays() {
+        let text = read_docx(FILE).unwrap();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let idx = |lines: &Vec<String>, pid: &str| lines.iter().position(|l| l.starts_with(&format!("P\t{pid}\t"))).unwrap();
+        // p3: new text. p2: one run made italic and bigger, keeping its red.
+        let i3 = idx(&lines, "p3");
+        lines[i3] = format!("P\tp3\ts=Normal\tx=7{US}Geänderter Absatz mit \\t Tab");
+        let i2 = idx(&lines, "p2");
+        lines[i2] = lines[i2].replace(&format!("fg=C00000;x=4{US}rot"), &format!("fg=C00000;i;sz=32;x=4{US}rot"));
+        // A new bulleted paragraph after p3, made from it, with a new link.
+        lines.insert(i3 + 1, format!("P\tnew1\tbp=p3;l=b:0\tx=7{US}Neuer Punkt {RS}h=u:https://ondura.example/a%3Bb{US}Link"));
+        // A table cell changes.
+        let ic = lines.iter().position(|l| l.contains("t=t1:1:2")).unwrap();
+        lines[ic] = lines[ic].replace("950", "1.200");
+        // The second list item is deleted.
+        let i5 = idx(&lines, "p5");
+        lines.remove(i5);
+        let edited = lines.join("\n") + "\n";
+        let out = write_onto(FILE, &edited).unwrap();
+        if let Ok(path) = std::env::var("ONDURA_DOCX_OUT") {
+            std::fs::write(path, &out).unwrap();
+        }
+        let zip = Archive::open(&out).unwrap();
+        for n in zip.names() {
+            if n.ends_with(".xml") || n.ends_with(".rels") {
+                crate::xml::Node::parse(&zip.text(n).unwrap().unwrap()).unwrap_or_else(|e| panic!("{n}: {e}"));
+            }
+        }
+        for n in ["word/media/image1.png", "word/header1.xml", "word/footnotes.xml"] {
+            assert_eq!(zip.read(n).unwrap(), Archive::open(FILE).unwrap().read(n).unwrap(), "{n} kept");
+        }
+        let doc = zip.text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("Geänderter Absatz mit </w:t><w:tab/><w:t xml:space=\"preserve\"> Tab"));
+        assert!(doc.contains("<w:color w:val=\"C00000\"/><w:sz w:val=\"32\"/><w:szCs w:val=\"32\"/>") && doc.contains("<w:i/>"), "{doc}");
+        assert!(doc.contains("1.200") && !doc.contains(">950<"));
+        assert!(!doc.contains("Punkt zwei"));
+        assert!(doc.contains("<w:footnoteReference w:id=\"2\"/>"));
+        // The new list and link.
+        let numbering = zip.text("word/numbering.xml").unwrap().unwrap();
+        assert!(numbering.matches("<w:abstractNum ").count() >= 2 && numbering.find("<w:abstractNum ").unwrap() < numbering.find("<w:num ").unwrap());
+        let rels = zip.text("word/_rels/document.xml.rels").unwrap().unwrap();
+        assert!(rels.contains("Target=\"https://ondura.example/a;b\" TargetMode=\"External\""));
+        assert!(doc.contains("<w:hyperlink r:id=\"rIdOL1\">"));
+        // Unchanged paragraphs are copied as they were.
+        let orig = Archive::open(FILE).unwrap().text("word/document.xml").unwrap().unwrap();
+        let p1 = &orig[orig.find("<w:p>").unwrap()..orig.find("</w:p>").unwrap() + 6];
+        assert!(doc.contains(p1));
+        // Read again: the edits are there.
+        let back = read_docx(&out).unwrap();
+        assert!(back.contains("Neuer Punkt") && back.contains("1.200"));
+    }
+
+    #[test]
+    fn new_documents() {
+        let d = empty_docx();
+        let text = read_docx(&d).unwrap();
+        assert!(text.contains("P\tp1\t\t"));
+        let edited = text.replace("P\tp1\t\t", &format!("P\tp1\ts=Heading1\t{US}Titel\nP\tn2\tl=n:0\t{US}Eins"));
+        let out = write_onto(&d, &edited).unwrap();
+        let back = read_docx(&out).unwrap();
+        assert!(back.contains(&format!("s=Heading1\t{US}Titel")) || back.contains("Titel"));
+        let zip = Archive::open(&out).unwrap();
+        assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("numbering.xml"));
+        assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("numbering.xml"));
+        assert!(media(FILE, "word/media/image1.png").is_some_and(|(b, ct)| ct == "image/png" && b.starts_with(b"\x89PNG")));
+        assert!(media(FILE, "word/document.xml").is_none());
+    }
+}

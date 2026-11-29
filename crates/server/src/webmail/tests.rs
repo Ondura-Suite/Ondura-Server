@@ -2444,3 +2444,34 @@ fn spreadsheets_keep_what_the_editor_does_not_hold() {
     assert!(crate::zipread::Archive::open(&after).unwrap().names().any(|n| n == "xl/charts/chart1.xml"));
     assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], false);
 }
+
+#[test]
+fn word_documents_open_and_save_in_place() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let file = include_bytes!("../testdata/libreoffice.docx");
+    let item = drive_api::store_new_file(&app, &user, drive, None, "Angebot.docx", "application/octet-stream", file).unwrap();
+    let o = office_api::open(&app, &user, &body(serde_json::json!({ "item": item }))).unwrap();
+    assert_eq!(o["format"], "docx");
+    let doc = o["doc"].as_i64().unwrap();
+    let content = app.store.doc(doc).unwrap().unwrap().content;
+    let line = content.lines().find(|l| l.starts_with("P\tp3\t")).unwrap().to_string();
+    let (start, _) = content.split_once(&line).unwrap();
+    let pos = start.encode_utf16().count();
+    let op = serde_json::json!([pos, -(line.encode_utf16().count() as i64), "P\tp3\ts=Normal\tx=7\u{1f}Neuer Text", content.encode_utf16().count() - pos - line.encode_utf16().count()]);
+    let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
+    assert_eq!(office_api::save(&app, &user, &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev }))).unwrap()["saved"], true);
+    let written = std::fs::read(drive_api::file_path(&app, drive, item)).unwrap();
+    let text = crate::docxfile::read_docx(&written).unwrap();
+    assert!(text.contains("Neuer Text") && !text.contains("Zweiter Absatz"));
+    assert!(crate::zipread::Archive::open(&written).unwrap().names().any(|n| n == "word/footnotes.xml"));
+    // Pictures of the open file for the editor.
+    let r = office_api::media(&app, &user, &format!("item={item}&path=word%2Fmedia%2Fimage1.png"));
+    assert_eq!(r.status(), axum::http::StatusCode::OK);
+    assert_eq!(office_api::media(&app, &user, &format!("item={item}&path=word%2Fdocument.xml")).status(), axum::http::StatusCode::NOT_FOUND);
+    // A new Word document.
+    let n = office_api::create(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Brief", "kind": "text" }))).unwrap();
+    let it = app.store.drive_item(n["item"].as_i64().unwrap()).unwrap().unwrap();
+    assert_eq!(it.name, "Brief.docx");
+    assert_eq!(office_api::open(&app, &user, &body(serde_json::json!({ "item": it.id }))).unwrap()["format"], "docx");
+}

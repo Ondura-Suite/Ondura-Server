@@ -168,6 +168,44 @@ text }` → `{ saved }` or `{ stale }` / `{ conflict }`; `POST
 /mail/api/cloud/office/new { drive, parent, name, sheet }` → `{ item }`. The
 document itself is edited over the collaboration WebSocket like any other.
 
+### Word documents in the browser
+
+docx files open in the web app's text editor (click the file, or *Open in
+the browser*; *New document* creates an empty docx). As with spreadsheets,
+the file stays the real thing and is written back as people edit, starting
+from the copy kept when it was opened (same sessions, versions, conflict
+handling, unsaved-edit writes and endpoints; `docxfile.rs`).
+
+- **While open**, the document holds one line per paragraph (and lines for
+  styles, lists and the page size, read only): `P <id> <paragraph settings>
+  <runs>`, runs with their formatting (`b`, `i`, `u`, `s`, `sup`, `sub`,
+  `fg`, `hl`, `sz`, `f`), `x=<n>` for the file's run they came from, links
+  (`h=k<n>` the file's, `h=u:<address>` new), and `o=<n>` for things kept as
+  they are (pictures, footnote and comment marks, fields, bookmarks, page
+  breaks, equations). Paragraph settings: style, alignment, list (`n=` the
+  file's, `l=b|n:<level>` new), table cell (`t=<table>:<row>:<cell>`,
+  `cs`, `vm`), `bp=<id>` (made from that paragraph). Edits in different
+  paragraphs merge.
+- **Writing back:** paragraphs whose line didn't change are copied as they
+  were; changed ones keep their settings and the formatting of the runs they
+  came from (fonts, sizes, theme colours, character styles) with the changes
+  applied in schema order. Tables keep their layout and cell settings;
+  headers, footers, footnotes, comments, sections, pictures, styles and all
+  other parts stay. New lists get list definitions in the numbering part
+  (made when missing); new links get relationships.
+- **Kept, not edited:** paragraphs with tracked changes, content controls or
+  similar are shown but locked; content controls between paragraphs (such
+  as a table of contents), nested tables and cells with them are shown as
+  boxes and kept. Rows and columns of tables can't be added or removed yet.
+- **Editor:** a page as wide as the document's, styles with their look
+  (from the styles part), paragraph style, font, size, bold, italic,
+  underline, strikethrough, super/subscript, text colour, highlight, clear
+  formatting, alignment, bulleted and numbered lists with levels (Tab /
+  Shift+Tab), links (Ctrl+K), pictures shown, undo/redo of one's own edits,
+  plain-text paste, others' cursors live.
+- `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
+  pictures of an open file to people who can open it.
+
 ## Authentication
 
 The API lives under `/mail/api/cloud` and uses the webmail account, the same way

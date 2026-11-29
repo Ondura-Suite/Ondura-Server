@@ -44,6 +44,7 @@ const VERSION_GAP: i64 = 600;
 const MAX_TEXT: usize = 1_900_000;
 
 const XLSX_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const DOCX_TYPE: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 #[derive(Deserialize)]
 struct ItemRef {
@@ -75,14 +76,20 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let doc = match current {
         Some(s) => s.doc_id,
         None => {
-            let book = if data.is_empty() {
-                Book::empty("Sheet1")
-            } else if format == "csv" {
-                read_csv(&data, file_stem(&it.name)).map_err(|e| bad(format!("The file can't be read: {e}")))?
+            // An empty Word file (made elsewhere) starts as a new document.
+            let data = if format == "docx" && data.is_empty() { crate::docxfile::empty_docx() } else { data };
+            let text = if format == "docx" {
+                crate::docxfile::read_docx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
             } else {
-                read_xlsx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
+                let book = if data.is_empty() {
+                    Book::empty("Sheet1")
+                } else if format == "csv" {
+                    read_csv(&data, file_stem(&it.name)).map_err(|e| bad(format!("The file can't be read: {e}")))?
+                } else {
+                    read_xlsx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
+                };
+                book.to_text()
             };
-            let text = book.to_text();
             if text.encode_utf16().count() > MAX_TEXT {
                 return Err(bad("The file is too large to edit in the browser."));
             }
@@ -90,7 +97,7 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             if let Some(old) = before {
                 forget_originals(app, &[old.doc_id]);
             }
-            if format == "xlsx" && !data.is_empty() {
+            if format != "csv" && !data.is_empty() {
                 let path = original_path(app, doc);
                 if std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, &data)).is_err() {
                     tracing::warn!("could not keep a copy of {} for writing back", it.name);
@@ -159,6 +166,10 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     }
     let book = Book::parse(&doc.content);
     let data = match format_of(&it.name) {
+        Some("docx") => {
+            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::docxfile::empty_docx());
+            crate::docxfile::write_onto(&orig, &doc.content).map_err(|e| internal(e.context("writing the document")))?
+        }
         Some("csv") => match text {
             Some(t) => t.into_bytes(),
             None => csv_from_inputs(&book, &old).into_bytes(),
@@ -185,7 +196,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
     }
-    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { if format_of(&it.name) == Some("xlsx") { XLSX_TYPE } else { "text/csv" } } else { it.content_type.as_str() };
+    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, _ => "text/csv" } } else { it.content_type.as_str() };
     app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
     std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
     app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
@@ -250,12 +261,22 @@ struct NewBody {
     name: String,
     #[serde(default)]
     sheet: Option<String>,
+    /// "sheet" (default) or "text".
+    #[serde(default)]
+    kind: Option<String>,
 }
 
-/// `POST /cloud/office/new {drive, parent, name, sheet}` — a new empty
-/// workbook (xlsx) in a folder.
+/// `POST /cloud/office/new {drive, parent, name, sheet, kind}` — a new empty
+/// workbook (xlsx) or, with `kind: "text"`, Word document (docx) in a folder.
 pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: NewBody = parse(body)?;
+    if b.kind.as_deref() == Some("text") {
+        let name = b.name.trim();
+        let name = if name.is_empty() { "Document" } else { name };
+        let name = if format_of(name) == Some("docx") { name.to_string() } else { format!("{name}.docx") };
+        let id = store_new_file(app, user, b.drive, b.parent, &name, DOCX_TYPE, &crate::docxfile::empty_docx())?;
+        return Ok(json!({ "item": id }));
+    }
     let name = b.name.trim();
     let name = if name.is_empty() { "Book" } else { name };
     let name = if format_of(name) == Some("xlsx") { name.to_string() } else { format!("{name}.xlsx") };
@@ -263,4 +284,26 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let data = write_xlsx(&Book::empty(sheet), &HashMap::new());
     let id = store_new_file(app, user, b.drive, b.parent, &name, XLSX_TYPE, &data)?;
     Ok(json!({ "item": id }))
+}
+
+/// `GET /cloud/office/media?item=&path=` — a picture inside an open file
+/// (from the copy kept when it was opened), for the editor.
+pub fn media(app: &Shared, user: &User, query: &str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let q = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| super::mail_api::decode(v));
+    let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
+    let Some(item) = q("item").and_then(|v| v.parse::<i64>().ok()) else { return nf() };
+    let Some(path) = q("path") else { return nf() };
+    let Ok(Some(sess)) = app.store.office_session(item) else { return nf() };
+    if !matches!(app.store.doc_access(user.id, sess.doc_id), Ok(Some(_))) {
+        return nf();
+    }
+    let Ok(orig) = std::fs::read(original_path(app, sess.doc_id)) else { return nf() };
+    let Some((bytes, ct)) = crate::docxfile::media(&orig, &path) else { return nf() };
+    let mut r = bytes.into_response();
+    let h = r.headers_mut();
+    h.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static(ct));
+    h.insert(axum::http::header::CONTENT_SECURITY_POLICY, axum::http::HeaderValue::from_static("sandbox; default-src 'none'"));
+    h.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, max-age=3600"));
+    r
 }

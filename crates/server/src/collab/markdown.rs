@@ -384,6 +384,9 @@ fn run(t: &str, f: Fmt) -> String {
     format!("<w:r>{pr}<w:t xml:space=\"preserve\">{}</w:t></w:r>", xml(t))
 }
 
+/// Styles of Word documents this server makes.
+pub(crate) const DOCX_STYLES: &str = STYLES;
+
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
 <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
