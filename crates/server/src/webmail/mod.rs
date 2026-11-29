@@ -23,7 +23,7 @@ use crate::store::User;
 pub(crate) mod calendar_api;
 mod contacts_api;
 pub(crate) mod calls_api;
-mod meet_api;
+pub(crate) mod meet_api;
 pub(crate) mod drive_api;
 pub(crate) mod mail_api;
 mod pim_api;
@@ -238,6 +238,15 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         }
         return security_headers(json_response(Ok(json!({ "ok": true }))));
     }
+    signed_in(app, user, &method, api, query, headers, body).await
+}
+
+/// Every API call of a signed-in account: the binary up- and downloads and
+/// then the JSON router. Shared by the web app (session cookie) and the
+/// native client API (`/api/v1`, HTTP Basic), so an Ondura client reaches
+/// everything the web app does.
+pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
+    let method = method.clone();
     // Working in a shared mailbox (or another person's mailbox with full
     // access): mail calls name it in a header and then run as that mailbox.
     let (user, delegated) = match delegated_mailbox(&app, &user, headers, query, &method, api) {
@@ -377,13 +386,6 @@ fn delegated_mailbox(app: &Shared, user: &User, headers: &HeaderMap, query: &str
         app.store.audit(&user.email, &format!("delegate.{}", api.trim_start_matches('/')), &owner.email);
     }
     Ok(Some(owner))
-}
-
-/// Dispatch an already-authenticated API call to the shared PIM handlers. Used
-/// by the webmail front end (cookie auth) and the native client API (Basic
-/// auth) so both speak the same endpoints.
-pub(crate) async fn dispatch(app: &Shared, user: &User, method: &Method, api: &str, query: &str, body: &Bytes) -> ApiResult {
-    route(app, user, method, api, query, body).await
 }
 
 async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &str, body: &Bytes) -> ApiResult {

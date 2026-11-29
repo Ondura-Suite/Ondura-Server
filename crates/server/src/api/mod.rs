@@ -107,9 +107,11 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         (&Method::POST, "/import") => webmail::json_response(import(&app, &user, &body)),
         (&Method::POST, "/categories") => webmail::json_response(categories(&app, &user, &body)),
         (&Method::POST, "/destroy") => webmail::json_response(destroy(&app, &user, &body)),
-        // Everything else reuses the shared PIM handlers (folders, messages,
-        // send, flag, move, delete, calendar, contacts, tasks, notes, …).
-        _ => webmail::json_response(webmail::dispatch(&app, &user, &method, rest, query, &body).await),
+        // Meeting rooms, as for a signed-in account of the web app.
+        (_, p) if p.starts_with("/meet/") => webmail::json_response(webmail::meet_api::handle(&app, Some(user), &method, &p["/meet/".len()..], query, headers, &body).await),
+        // Everything else is what the web app offers: folders, messages,
+        // calendar, contacts, tasks, notes, files, sites, chat, calls, …
+        _ => webmail::signed_in(app.clone(), user, &method, rest, query, headers, body).await,
     }
 }
 
@@ -421,6 +423,29 @@ mod tests {
         let (app, _user) = App::test();
         let h = HeaderMap::new();
         let r = handle(app, Method::GET, "/api/v1/identity", "", &h, Bytes::new(), ip()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn files_and_chat_over_the_native_api() {
+        let (app, user) = App::test();
+        let mut h = HeaderMap::new();
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, "secret")).unwrap());
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        let json = |r: Response| async move { serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap() };
+        // The personal drive, an upload and its download (binary endpoints).
+        let r = handle(app.clone(), Method::GET, "/api/v1/cloud/drives", "", &h, Bytes::new(), ip()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let drives = json(r).await;
+        let drive = drives["drives"].as_array().or(drives.as_array()).and_then(|d| d.first()).and_then(|d| d["id"].as_i64()).expect("personal drive");
+        let r = handle(app.clone(), Method::POST, "/api/v1/cloud/upload", &format!("drive={drive}&name=a.txt"), &h, Bytes::from_static(b"hello"), ip()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let item = json(r).await["id"].as_i64().expect("item id");
+        let r = handle(app.clone(), Method::GET, &format!("/api/v1/cloud/download/{item}"), "", &h, Bytes::new(), ip()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()[..], b"hello");
+        // Ondura Meet.
+        let r = handle(app.clone(), Method::GET, "/api/v1/chats", "", &h, Bytes::new(), ip()).await;
         assert_eq!(r.status(), StatusCode::OK);
     }
 
