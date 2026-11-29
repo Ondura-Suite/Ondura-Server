@@ -532,7 +532,8 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
     }
     let Ok(Some(site)) = app.store.site(site_id) else { return StatusCode::NOT_FOUND.into_response() };
     let now = crate::store::now();
-    let events = app.store.site_events(site_id, now - 366 * 86_400, now + 3 * 366 * 86_400).unwrap_or_default();
+    // Series go out as one event with its rule, so apps expand them.
+    let events = app.store.site_event_series(site_id, now - 366 * 86_400, now + 3 * 366 * 86_400).unwrap_or_default();
     let host = app.hostname().to_string();
     let list: Vec<crate::model::Event> = events
         .iter()
@@ -545,6 +546,7 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
             end: e.end,
             all_day: e.all_day,
             tz: app.cfg.time_zone.clone(),
+            recurrence: e.recurrence.clone(),
             ..Default::default()
         })
         .collect();
