@@ -861,13 +861,13 @@ pub fn delete_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
-/// A library item a document web part may show: a collaborative document or
-/// a PDF in `drive` that the caller can see.
+/// A library item a document web part may show: a collaborative document, a
+/// PDF or an Office file in `drive` that the caller can see.
 fn embeddable(app: &Shared, user: &User, drive: i64, item: i64) -> Result<crate::cloud::Item, (StatusCode, String)> {
     let it = app.store.drive_item(item).map_err(internal)?.filter(|it| it.drive_id == drive).ok_or_else(|| bad("This file isn't in the chosen library."))?;
-    let pdf = it.kind == "file" && (it.content_type.eq_ignore_ascii_case("application/pdf") || it.name.to_ascii_lowercase().ends_with(".pdf"));
-    if !(it.kind == "doc" || pdf) {
-        return Err(bad("Only documents and PDFs can be shown on a page."));
+    let file = it.kind == "file" && crate::thumbs::source(&it.content_type, &it.name).is_some();
+    if !(it.kind == "doc" || file) {
+        return Err(bad("Only documents, PDFs and Office files can be shown on a page."));
     }
     if !super::drive_api::visible(app, user, &it) || app.store.is_trashed(it.id).map_err(internal)? {
         return Err(not_found());
@@ -875,8 +875,8 @@ fn embeddable(app: &Shared, user: &User, drive: i64, item: i64) -> Result<crate:
     Ok(it)
 }
 
-/// GET /site/documents?site= — documents and PDFs in the site's libraries,
-/// for the document web part.
+/// GET /site/documents?site= — documents, PDFs and Office files in the
+/// site's libraries, for the document web part.
 pub fn documents(app: &Shared, user: &User, query: &str) -> ApiResult {
     let site = query_param(query, "site").and_then(|v| v.parse().ok()).ok_or_else(|| bad("site missing"))?;
     site_role(app, user, site)?;
