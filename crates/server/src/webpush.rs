@@ -396,7 +396,7 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
                     let msg = |de: bool| Message {
                         title: title.clone(),
                         body: if n > 1 { format!("{text} (+{} {})", n - 1, if de { "weitere" } else { "more" }) } else { text.clone() },
-                        url: format!("/chat/{chat}"),
+                        url: format!("/meet/{chat}"),
                         tag: format!("chat-{chat}"),
                     };
                     send(app, uid, &msg).await;

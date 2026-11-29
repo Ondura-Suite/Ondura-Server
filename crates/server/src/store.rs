@@ -751,6 +751,14 @@ CREATE TABLE IF NOT EXISTS chat_push (
     user_id INTEGER PRIMARY KEY,
     last_id INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meeting_rooms (
+    id INTEGER PRIMARY KEY,
+    token TEXT NOT NULL UNIQUE,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS meeting_rooms_owner ON meeting_rooms(owner_id);
 CREATE TABLE IF NOT EXISTS site_list_files (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES site_list_items(id) ON DELETE CASCADE,
@@ -3112,6 +3120,10 @@ fn postgres_backend_smoke() {
     s.trash_item(fr_file, u.id).unwrap();
     let fr = s.apply_file_retention(&crate::retention::Retention { bin_days: 1, version_days: 1, ..Default::default() }, now() + 2 * 86_400).unwrap();
     assert!(fr.files.contains(&(fr_drive, fr_file)) && fr.versions.contains(&(fr_drive, fr_file, fr_v)));
+    let mr = s.create_meeting_room(u.id, "PG").unwrap();
+    assert_eq!(s.meeting_room(&mr.token).unwrap().map(|r| r.id), Some(mr.id));
+    s.rename_meeting_room(mr.id, "PG 2").unwrap();
+    s.delete_meeting_room(mr.id).unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

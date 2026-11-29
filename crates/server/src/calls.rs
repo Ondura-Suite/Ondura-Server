@@ -1,4 +1,8 @@
-//! Audio and video calls in chat conversations.
+//! Audio and video calls in chat conversations and meeting rooms.
+//!
+//! A call belongs to a place: a conversation (its id) or a meeting room
+//! (its id, negated). Guests in meeting rooms get negative ids of their own
+//! and wait in the room's lobby until someone in the call lets them in.
 //!
 //! Browsers talk to each other directly over WebRTC (one connection between
 //! every two people in a call); the server only keeps track of who is in a
@@ -24,6 +28,10 @@ pub const MAX_IN_CALL: usize = 8;
 const MAX_WAITING: usize = 300;
 /// Seconds a message waits to be picked up.
 const KEEP_SIGNAL: i64 = 120;
+/// Most guests known at once.
+const MAX_GUESTS: usize = 2_000;
+/// Seconds after which a guest's name is forgotten.
+const FORGET_GUEST: i64 = 3_600;
 /// Largest connection message passed on.
 pub const MAX_SIGNAL: usize = 64 * 1024;
 
@@ -65,6 +73,16 @@ pub struct Left {
     pub missed: Vec<i64>,
 }
 
+/// Someone without an account in a meeting room.
+#[derive(Clone)]
+struct Guest {
+    name: String,
+    /// Secret the guest's browser sends with each request.
+    key: String,
+    /// The room's place.
+    place: i64,
+}
+
 #[derive(Default)]
 struct State {
     next: i64,
@@ -72,6 +90,12 @@ struct State {
     calls: HashMap<i64, Call>,
     inbox: HashMap<i64, VecDeque<Signal>>,
     seen: HashMap<i64, i64>,
+    guests: HashMap<i64, Guest>,
+    next_guest: i64,
+    /// Guests waiting to be let in, per place.
+    lobby: HashMap<i64, Vec<i64>>,
+    /// Guests let in, per place.
+    admitted: HashMap<i64, Vec<i64>>,
 }
 
 impl State {
@@ -92,6 +116,7 @@ impl State {
             self.send(m, &call, user, "left", json!({}), now);
         }
         if call.members.is_empty() {
+            self.admitted.remove(&call.chat);
             let missed = std::mem::take(&mut call.ringing);
             for r in &missed {
                 self.send(*r, &call, user, "ended", json!({}), now);
@@ -104,6 +129,12 @@ impl State {
 
     /// Take out whoever stopped asking for news.
     fn prune(&mut self, now: i64) -> Vec<(Call, Left)> {
+        let seen = self.seen.clone();
+        for list in self.lobby.values_mut() {
+            list.retain(|g| seen.get(g).is_some_and(|t| *t >= now - GONE_AFTER));
+        }
+        self.lobby.retain(|_, l| !l.is_empty());
+        self.guests.retain(|g, _| seen.get(g).is_some_and(|t| *t >= now - FORGET_GUEST));
         let gone: Vec<(i64, i64)> = self
             .calls
             .values()
@@ -137,6 +168,85 @@ impl Hub {
 
     fn wake(&self) {
         self.notify.notify_waiters();
+    }
+
+    /// A guest with a name at a place; returns their id and secret key.
+    pub fn add_guest(&self, place: i64, name: &str, now: i64) -> Result<(i64, String)> {
+        let mut s = self.lock();
+        s.prune(now);
+        if s.guests.len() >= MAX_GUESTS {
+            bail!("Too many guests right now; try again later.");
+        }
+        s.next_guest -= 1;
+        let id = s.next_guest;
+        let key = crate::meetings::new_token();
+        s.guests.insert(id, Guest { name: name.to_string(), key: key.clone(), place });
+        s.seen.insert(id, now);
+        Ok((id, key))
+    }
+
+    pub fn guest_name(&self, id: i64) -> Option<String> {
+        self.lock().guests.get(&id).map(|g| g.name.clone())
+    }
+
+    /// The guest a key belongs to at a place.
+    pub fn guest_by_key(&self, place: i64, key: &str) -> Option<i64> {
+        if key.is_empty() {
+            return None;
+        }
+        self.lock().guests.iter().find(|(_, g)| g.place == place && g.key == key).map(|(id, _)| *id)
+    }
+
+    /// A guest asks to come in: they wait in the lobby, and the people in
+    /// the call hear about it.
+    pub fn knock(&self, place: i64, guest: i64, now: i64) {
+        let mut s = self.lock();
+        let list = s.lobby.entry(place).or_default();
+        if !list.contains(&guest) {
+            list.push(guest);
+        }
+        let name = s.guests.get(&guest).map(|g| g.name.clone()).unwrap_or_default();
+        if let Some(call) = s.calls.values().find(|c| c.chat == place).cloned() {
+            for m in call.members.iter().filter(|m| **m > 0) {
+                s.send(*m, &call, guest, "lobby", json!({ "name": name }), now);
+            }
+        }
+        drop(s);
+        self.wake();
+    }
+
+    /// Guests waiting at a place.
+    pub fn lobby(&self, place: i64) -> Vec<i64> {
+        self.lock().lobby.get(&place).cloned().unwrap_or_default()
+    }
+
+    pub fn is_admitted(&self, place: i64, guest: i64) -> bool {
+        self.lock().admitted.get(&place).is_some_and(|l| l.contains(&guest))
+    }
+
+    /// Someone in the call lets a waiting guest in (or turns them away).
+    pub fn admit(&self, place: i64, by: i64, guest: i64, yes: bool, now: i64) -> Result<()> {
+        let mut s = self.lock();
+        let Some(call) = s.calls.values().find(|c| c.chat == place).cloned() else { bail!("The meeting has ended.") };
+        if by <= 0 || !call.members.contains(&by) {
+            bail!("Only people in the meeting can let guests in.");
+        }
+        let Some(list) = s.lobby.get_mut(&place) else { bail!("Nobody is waiting.") };
+        if !list.contains(&guest) {
+            bail!("Nobody is waiting.");
+        }
+        list.retain(|g| *g != guest);
+        if yes {
+            s.admitted.entry(place).or_default().push(guest);
+        }
+        s.send(guest, &call, by, if yes { "admitted" } else { "denied" }, json!({}), now);
+        // The others stop showing the request.
+        for m in call.members.iter().filter(|m| **m > 0) {
+            s.send(*m, &call, guest, "lobby-done", json!({}), now);
+        }
+        drop(s);
+        self.wake();
+        Ok(())
     }
 
     /// The running call of a conversation.
@@ -353,6 +463,41 @@ mod tests {
         let (_, _, ended) = hub.poll(9, 0, t + 3 * GONE_AFTER);
         assert_eq!(ended.iter().map(|(c, l)| (c.chat, l.ended)).collect::<Vec<_>>(), [(8, true)]);
         assert!(hub.call(c.id).is_none());
+    }
+
+    #[test]
+    fn guests_wait_in_the_lobby() {
+        let hub = Hub::default();
+        let t = 1_000;
+        let (g, key) = hub.add_guest(-4, "Gast", t).unwrap();
+        assert!(g < 0 && hub.guest_name(g).as_deref() == Some("Gast"));
+        assert_eq!((hub.guest_by_key(-4, &key), hub.guest_by_key(-5, &key), hub.guest_by_key(-4, "")), (Some(g), None, None));
+        // Nobody there yet: the guest waits.
+        hub.knock(-4, g, t);
+        assert_eq!(hub.lobby(-4), [g]);
+        assert!(hub.admit(-4, 1, g, true, t).is_err());
+        let (c, _) = hub.start(-4, 1, &[1], false, t).unwrap();
+        assert!(c.ringing.is_empty());
+        // A guest can't let in, the person in the call can.
+        assert!(hub.admit(-4, g, g, true, t).is_err());
+        hub.admit(-4, 1, g, true, t).unwrap();
+        assert!(hub.lobby(-4).is_empty() && hub.is_admitted(-4, g));
+        assert_eq!(hub.poll(g, 0, t).0.last().map(|s| s.kind.as_str()), Some("admitted"));
+        hub.join(c.id, g, t).unwrap();
+        // Knocking while the call runs tells the people in it.
+        let (g2, _) = hub.add_guest(-4, "Zweiter", t).unwrap();
+        hub.knock(-4, g2, t);
+        assert!(hub.poll(1, 0, t).0.iter().any(|s| s.kind == "lobby" && s.from == g2 && s.data["name"] == "Zweiter"));
+        hub.admit(-4, 1, g2, false, t).unwrap();
+        assert_eq!(hub.poll(g2, 0, t).0.last().map(|s| s.kind.as_str()), Some("denied"));
+        // When the call ends, admissions end with it.
+        hub.leave(c.id, 1, t);
+        hub.leave(c.id, g, t);
+        assert!(!hub.is_admitted(-4, g));
+        // A guest who stops asking leaves the lobby.
+        hub.knock(-4, g2, t);
+        hub.poll(1, 0, t + GONE_AFTER + 5);
+        assert!(hub.lobby(-4).is_empty());
     }
 
     #[test]

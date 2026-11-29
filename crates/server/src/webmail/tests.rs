@@ -2162,7 +2162,7 @@ fn chat_files_and_mentions() {
     assert_eq!(chat::download(&app, &out, &f.to_string()).status(), StatusCode::NOT_FOUND);
     // The mention lands in Anna's bell, not in the author's.
     let bell = app.store.activities(anna.id, 10).unwrap();
-    assert_eq!(bell.iter().map(|a| (a.kind.as_str(), a.subject.as_str(), a.link.clone())).collect::<Vec<_>>(), [("chat_mention", "Messe", format!("/chat/{g}"))]);
+    assert_eq!(bell.iter().map(|a| (a.kind.as_str(), a.subject.as_str(), a.link.clone())).collect::<Vec<_>>(), [("chat_mention", "Messe", format!("/meet/{g}"))]);
     chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "@Niklas notiere ich mir" }))).unwrap();
     assert!(app.store.activities(user.id, 10).unwrap().iter().all(|a| a.kind != "chat_mention"));
     // Deleting the message removes the file.
@@ -2206,7 +2206,7 @@ async fn calls_in_conversations() {
     let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": d }))).await.unwrap();
     calls::leave(&app, &user, &body(serde_json::json!({ "call": c["call"]["id"] }))).unwrap();
     let bell = app.store.activities(anna.id, 5).unwrap();
-    assert_eq!((bell[0].kind.as_str(), bell[0].link.clone()), ("call_missed", format!("/chat/{d}")));
+    assert_eq!((bell[0].kind.as_str(), bell[0].link.clone()), ("call_missed", format!("/meet/{d}")));
     // Declining tells the caller and leaves no notice.
     let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": d }))).await.unwrap();
     let cid = c["call"]["id"].as_i64().unwrap();
@@ -2218,4 +2218,58 @@ async fn calls_in_conversations() {
     // STUN/TURN servers from the settings.
     app.update_settings(&crate::app::SettingsOverrides { ice: Some(crate::calls::IceSettings { urls: vec!["stun:stun.example.com:3478".into()], ..Default::default() }), ..Default::default() }).unwrap();
     assert_eq!(calls::ice(&app).unwrap()["iceServers"][0]["urls"][0], "stun:stun.example.com:3478");
+}
+
+#[tokio::test]
+async fn meeting_rooms_with_guests() {
+    use super::meet_api as meet;
+    use axum::http::{HeaderMap, HeaderValue, Method};
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let r = meet::create(&app, &user, &body(serde_json::json!({ "title": "Kickoff" }))).unwrap();
+    let token = r["token"].as_str().unwrap().to_string();
+    assert!(r["url"].as_str().unwrap().ends_with(&format!("/meet/join/{token}")));
+    let none = HeaderMap::new();
+    let call = |who: Option<crate::store::User>, m: Method, sub: &str, h: HeaderMap, b: serde_json::Value| {
+        let app = app.clone();
+        let path = if sub.is_empty() { token.clone() } else { format!("{token}/{sub}") };
+        async move { meet::handle(&app, who, &m, &path, "after=0", &h, &body(b)).await }
+    };
+    // The join page tells everyone about the meeting; unknown links are 404.
+    let info = call(None, Method::GET, "", none.clone(), serde_json::json!({})).await.unwrap();
+    assert_eq!((info["title"].as_str(), info["owner"].as_str(), info["running"].as_bool(), info["me"].is_null()), (Some("Kickoff"), Some("Niklas Linz"), Some(false), true));
+    assert!(meet::handle(&app, None, &Method::GET, &"0".repeat(32), "", &none, &body(serde_json::json!({}))).await.is_err());
+    // Without an account or a guest key nothing else works.
+    assert!(call(None, Method::POST, "join", none.clone(), serde_json::json!({})).await.is_err());
+    assert!(call(None, Method::POST, "guest", none.clone(), serde_json::json!({ "name": "  " })).await.is_err());
+    let g = call(None, Method::POST, "guest", none.clone(), serde_json::json!({ "name": "Gast Müller" })).await.unwrap();
+    let gid = g["id"].as_i64().unwrap();
+    let mut gh = HeaderMap::new();
+    gh.insert("X-Ondura-Guest", HeaderValue::from_str(g["key"].as_str().unwrap()).unwrap());
+    // The guest waits; the organizer joins and sees them in the lobby.
+    assert_eq!(call(None, Method::POST, "join", gh.clone(), serde_json::json!({})).await.unwrap()["waiting"], true);
+    let j = call(Some(user.clone()), Method::POST, "join", none.clone(), serde_json::json!({ "video": true })).await.unwrap();
+    assert_eq!(j["call"]["lobby"][0]["name"], "Gast Müller");
+    // A guest can't let others in; someone in the call can.
+    assert!(call(None, Method::POST, "admit", gh.clone(), serde_json::json!({ "guest": gid })).await.is_err());
+    assert!(call(Some(anna.clone()), Method::POST, "admit", none.clone(), serde_json::json!({ "guest": gid })).await.is_err());
+    call(Some(user.clone()), Method::POST, "admit", none.clone(), serde_json::json!({ "guest": gid })).await.unwrap();
+    let w = call(None, Method::GET, "wait", gh.clone(), serde_json::json!({})).await.unwrap();
+    assert!(w["signals"].as_array().unwrap().iter().any(|s| s["kind"] == "admitted"));
+    let j = call(None, Method::POST, "join", gh.clone(), serde_json::json!({})).await.unwrap();
+    let cid = j["call"]["id"].as_i64().unwrap();
+    assert_eq!(j["call"]["members"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Niklas Linz", "Gast Müller"]);
+    // Connection messages between guest and organizer; a key works only for its room.
+    call(None, Method::POST, "signal", gh.clone(), serde_json::json!({ "call": cid, "to": user.id, "data": { "ice": {} } })).await.unwrap();
+    let other = meet::create(&app, &anna, &body(serde_json::json!({}))).unwrap()["token"].as_str().unwrap().to_string();
+    assert!(meet::handle(&app, None, &Method::GET, &format!("{other}/wait"), "after=0", &gh, &body(serde_json::json!({}))).await.is_err());
+    // Signed-in people join directly.
+    call(Some(anna.clone()), Method::POST, "join", none.clone(), serde_json::json!({})).await.unwrap();
+    assert_eq!(call(None, Method::GET, "", none.clone(), serde_json::json!({})).await.unwrap()["people"], 3);
+    for (w, h) in [(None, gh.clone()), (Some(user.clone()), none.clone()), (Some(anna.clone()), none.clone())] {
+        call(w, Method::POST, "leave", h, serde_json::json!({})).await.unwrap();
+    }
+    assert_eq!(call(None, Method::GET, "", none.clone(), serde_json::json!({})).await.unwrap()["running"], false);
+    // After the meeting, the guest has to be let in again.
+    assert_eq!(call(None, Method::POST, "join", gh, serde_json::json!({})).await.unwrap()["waiting"], true);
 }
