@@ -648,6 +648,13 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .inktools .btn.on { background: var(--tint-soft); border-color: var(--tint); }
 .inktools select { width: auto; }
 .inkcv { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; touch-action: none; cursor: crosshair; }
+.chatthreadbtn { margin: 2px 0 0; align-self: flex-start; border: 0; background: none; color: var(--tint); font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.chatthreadbtn:hover { background: var(--surface-hover); }
+.chatmsg.mine .chatthreadbtn { align-self: flex-end; }
+#chatMain.withthread { padding-right: 380px; position: relative; }
+.chatthread { position: absolute; top: 0; right: 0; bottom: 0; width: 370px; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg); z-index: 3; }
+.ctthead { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.chatthread .ctlist { flex: 1; min-height: 0; }
 .sheetwrap { background: var(--bg); }
 #shCharts { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
 .shchartbox { position: absolute; box-shadow: 0 1px 4px rgba(0,0,0,.18); pointer-events: none; }
@@ -1060,6 +1067,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    chatThread: "Thread", chatThreadOne: "1 reply", chatThreadN: "{n} replies", chatThreadWrite: "Reply in the thread",
     inkTitle: "Drawing", inkDraw: "Draw (or change the drawing at the cursor)", inkMarker: "Highlighter", inkEraser: "Eraser", inkClear: "Clear", inkClearAsk: "Remove everything drawn?", inkInsert: "Insert", inkName: "Drawing", fmt_draw: "Drawing",
     shFilter: "Filter (only in this window)", shFilterAll: "Select all", shFilterBlank: "(empty)",
     txNotInTable: "Put the cursor into a table first.", txTable: "Insert table", txRowAbove: "Insert row above", txRowBelow: "Insert row below", txColLeft: "Insert column left", txColRight: "Insert column right", txRowDelete: "Delete row", txColDelete: "Delete column",
@@ -1336,6 +1344,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    chatThread: "Unterhaltung", chatThreadOne: "1 Antwort", chatThreadN: "{n} Antworten", chatThreadWrite: "In der Unterhaltung antworten",
     inkTitle: "Zeichnung", inkDraw: "Zeichnen (oder die Zeichnung am Cursor ändern)", inkMarker: "Textmarker", inkEraser: "Radierer", inkClear: "Leeren", inkClearAsk: "Alles Gezeichnete entfernen?", inkInsert: "Einfügen", inkName: "Zeichnung", fmt_draw: "Zeichnung",
     shFilter: "Filter (nur in diesem Fenster)", shFilterAll: "Alle auswählen", shFilterBlank: "(leer)",
     txNotInTable: "Setze den Cursor zuerst in eine Tabelle.", txTable: "Tabelle einfügen", txRowAbove: "Zeile oberhalb einfügen", txRowBelow: "Zeile unterhalb einfügen", txColLeft: "Spalte links einfügen", txColRight: "Spalte rechts einfügen", txRowDelete: "Zeile löschen", txColDelete: "Spalte löschen",
@@ -11009,18 +11018,34 @@ async function openChat(id, quiet) {
     if (!seen.length) return "";
     return `<div class="chatseen">${esc(c.kind === "direct" ? t("chatSeen") : t("chatSeenBy").replace("{n}", seen.length))}</div>`;
   };
-  const msgs = d.messages.map((m) => {
+  // Channels show replies as threads under the message they started from.
+  const isChannel = c.kind === "channel";
+  const byId = new Map(d.messages.map((m) => [m.id, m]));
+  const rootOf = (m) => { let x = m; for (let k = 0; k < 50 && x.reply && byId.has(x.reply.id); k++) x = byId.get(x.reply.id); return x; };
+  const threads = new Map();
+  if (isChannel) for (const m of d.messages) { if (!m.reply) continue; const r = rootOf(m); if (r === m) continue; if (!threads.has(r.id)) threads.set(r.id, []); threads.get(r.id).push(m); }
+  const inThread = (m) => isChannel && m.reply && rootOf(m) !== m;
+  const msgHtml = (m) => {
     const mine = m.userId === chatState.me, grouped = prev && prev.userId === m.userId && m.created - prev.created < 300;
     const day = !prev || new Date(prev.created * 1000).toDateString() !== new Date(m.created * 1000).toDateString();
     prev = m;
     return `${day ? `<div class="chatday">${esc(new Date(m.created * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" }))}</div>` : ""}
       <div class="chatmsg ${mine ? "mine" : ""} ${grouped && !day ? "grouped" : ""}" data-mid="${m.id}">
       ${!mine && !(grouped && !day) && c.kind === "group" ? `<div class="chatauthor">${esc(m.author)}</div>` : ""}
-      <div class="chatbubble">${m.reply ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? "📎" : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
+      <div class="chatbubble">${m.reply && !chatState.inThreadView ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? "📎" : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
       ${m.deleted ? "" : `<div class="chattools">${CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}">${e}</button>`).join("")}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button>${mine ? `<button data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>`}
       ${(m.reactions || []).length ? `<div class="chatreacts">${m.reactions.map((r) => `<button class="${r.users.includes(chatState.me) ? "on" : ""}" data-react="${r.emoji}" data-rid="${m.id}" title="${esc(r.users.map((u) => personOf(c, u)).join(", "))}">${r.emoji} ${r.users.length}</button>`).join("")}</div>` : ""}
+      ${!chatState.inThreadView && threads.has(m.id) ? (() => { const th = threads.get(m.id), last = th[th.length - 1]; return `<button class="chatthreadbtn" data-thread="${m.id}">💬 ${esc(t(th.length === 1 ? "chatThreadOne" : "chatThreadN").replace("{n}", th.length))} · ${hhmm(last.created)}</button>`; })() : ""}
       ${seenLine(c, m)}</div>`;
-  }).join("");
+  };
+  const msgs = d.messages.filter((m) => !inThread(m)).map(msgHtml).join("");
+  const openThread = chatState.thread && chatState.thread.chat === id && byId.has(chatState.thread.root) ? byId.get(chatState.thread.root) : null;
+  let threadHtml = "";
+  if (openThread) {
+    prev = null; chatState.inThreadView = true;
+    threadHtml = `<aside class="chatthread"><div class="ctthead"><b>${esc(t("chatThread"))}</b><button class="iconbtn" id="chatThreadX">${icon("close")}</button></div><div class="chatmsgs ctlist">${[openThread, ...(threads.get(openThread.id) || [])].map(msgHtml).join("")}</div><div class="chatcompose"><textarea id="chatThreadText" rows="1" placeholder="${esc(t("chatThreadWrite"))}"></textarea><button class="btn primary" id="chatThreadSend">${esc(t("send"))}</button></div></aside>`;
+    chatState.inThreadView = false;
+  }
   const others = c.members.filter((m) => m.userId !== chatState.me);
   const site = c.kind === "channel" ? ((chatState.list.find((x) => x.id === id) || {}).site || null) : null;
   main.innerHTML = `<div class="chattop"><div style="min-width:0;flex:1"><b>${c.kind === "channel" ? "# " : ""}${esc(chatTitle(c))}</b><div class="dm">${c.kind === "channel" ? `${esc(t("channelOf"))} <a href="#" id="chatSite">${esc(site ? site.name : "")}</a> · ${esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))}` : esc(c.kind === "group" ? t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length) : (others[0] || {}).email || "")}</div></div>
@@ -11028,7 +11053,8 @@ async function openChat(id, quiet) {
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     <div class="chattyping" id="chatTyping"></div>
     ${chatState.replyTo && chatState.replyTo.chat === id ? `<div class="chatreplybar"><div><b>${esc(t("chatReplyTo").replace("{n}", chatState.replyTo.author))}</b><span>${esc(chatState.replyTo.text)}</span></div><button class="iconbtn" id="chatReplyX">${icon("close")}</button></div>` : ""}
-    <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><textarea id="chatText" rows="1" placeholder="${esc(t("chatWrite"))}">${esc(draft)}</textarea><button class="btn primary" id="chatSend">${esc(t("send"))}</button></div>`;
+    <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><textarea id="chatText" rows="1" placeholder="${esc(t("chatWrite"))}">${esc(draft)}</textarea><button class="btn primary" id="chatSend">${esc(t("send"))}</button></div>${threadHtml}`;
+  main.classList.toggle("withthread", !!openThread);
   const list = main.querySelector(".chatmsgs");
   if (atBottom) list.scrollTop = list.scrollHeight;
   const ta = $("#chatText");
@@ -11046,7 +11072,21 @@ async function openChat(id, quiet) {
   ta.addEventListener("input", () => { if (ta.value.trim() && Date.now() - (chatState.typedAt || 0) > 3000) { chatState.typedAt = Date.now(); api("POST", "/chat/typing", { chat: id }).catch(() => {}); } });
   if ($("#chatReplyX")) $("#chatReplyX").onclick = () => { chatState.replyTo = null; main.querySelector(".chatreplybar").remove(); };
   main.querySelectorAll("[data-react]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/chat/react", { id: +b.dataset.rid, emoji: b.dataset.react }); }));
+  // Threads (channels): open one, answer in it, close it.
+  const showThread = (rootId) => { chatState.thread = { chat: id, root: rootId }; openChatWith(d); setTimeout(() => { const x = $("#chatThreadText"); if (x) x.focus(); const l = main.querySelector(".ctlist"); if (l) l.scrollTop = l.scrollHeight; }, 0); };
+  main.querySelectorAll("[data-thread]").forEach((b) => b.onclick = () => showThread(+b.dataset.thread));
+  if ($("#chatThreadX")) $("#chatThreadX").onclick = () => { chatState.thread = null; openChatWith(d); };
+  if (openThread) {
+    const tt = $("#chatThreadText");
+    const tgrow = () => { tt.style.height = "auto"; tt.style.height = Math.min(160, tt.scrollHeight) + "px"; };
+    tt.oninput = tgrow;
+    const tsend = guard(async () => { const text = tt.value; if (!text.trim()) return; tt.value = ""; tgrow(); await api("POST", "/chat/message", { chat: id, body: text, reply_to: (threads.get(openThread.id) || []).slice(-1)[0]?.id || openThread.id }); });
+    tt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); tsend(); } };
+    $("#chatThreadSend").onclick = tsend;
+    const tl = main.querySelector(".ctlist"); if (tl) tl.scrollTop = tl.scrollHeight;
+  }
   main.querySelectorAll("[data-reply]").forEach((b) => b.onclick = () => {
+    if (isChannel) { const m = d.messages.find((x) => x.id === +b.dataset.reply); if (m) showThread(rootOf(m).id); return; }
     const m = d.messages.find((x) => x.id === +b.dataset.reply);
     chatState.replyTo = { chat: id, id: m.id, author: m.author, text: (m.body || (m.file ? "📎 " + m.file.name : "")).replace(/\s+/g, " ").slice(0, 140) };
     openChatWith(d); setTimeout(() => { const x = $("#chatText"); if (x) x.focus(); }, 0);
@@ -11296,6 +11336,13 @@ async function flushPending(uid) {
   const list = (cur.early[uid] || []).concat(p.pending); cur.early[uid] = []; p.pending = [];
   for (const c of list) await p.pc.addIceCandidate(c).catch(() => {});
 }
+// Someone (re)joining gets the call's chat so far, as much of the newest as fits a signal.
+function sendTalkHistory(uid) {
+  const cur = callState.cur; if (!cur || !cur.talk.length) return;
+  const items = []; let size = 0;
+  for (const m of cur.talk.slice().reverse()) { const x = { from: m.from, name: m.name, text: m.text, at: m.at, id: m.id }; size += JSON.stringify(x).length; if (size > 40000) break; items.unshift(x); }
+  sendSignal(uid, { history: items });
+}
 async function connectPeer(uid) {
   const cur = callState.cur, p = makePeer(uid);
   p.initiator = true;
@@ -11303,6 +11350,7 @@ async function connectPeer(uid) {
   p.pc.addTransceiver(callVideo() || "video", { direction: "sendrecv" });
   await p.pc.setLocalDescription(await p.pc.createOffer());
   sendSignal(uid, { sdp: p.pc.localDescription.toJSON(), state: callMyState() });
+  sendTalkHistory(uid);
 }
 async function onPeerMessage(uid, d) {
   const cur = callState.cur;
@@ -11310,10 +11358,22 @@ async function onPeerMessage(uid, d) {
     if (d.state.hand && !(cur.states[uid] || {}).hand) toast(t("callHandUp").replace("{n}", cur.names[uid] || ""));
     cur.states[uid] = d.state; drawCall();
   }
-  if (typeof d.say === "string" && d.say.trim()) {
-    cur.talk.push({ from: +uid, name: cur.names[uid] || "", text: d.say.slice(0, 2000), at: Date.now() });
+  if (typeof d.say === "string" && d.say.trim() && !(d.sid && cur.talk.some((m) => m.id === d.sid))) {
+    cur.talk.push({ from: +uid, name: cur.names[uid] || "", text: d.say.slice(0, 2000), at: Date.now(), id: typeof d.sid === "string" ? d.sid.slice(0, 40) : undefined });
     if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1;
     drawTalk();
+  }
+  // What was said before one joined, from those already in the call.
+  if (Array.isArray(d.history)) {
+    let added = 0;
+    for (const m of d.history.slice(-200)) {
+      if (!m || typeof m.text !== "string" || !m.text.trim()) continue;
+      const id = typeof m.id === "string" ? m.id.slice(0, 40) : null;
+      if (id ? cur.talk.some((x) => x.id === id) : cur.talk.some((x) => x.from === +m.from && x.text === m.text)) continue;
+      cur.talk.push({ from: +m.from || 0, name: String(m.name || "").slice(0, 80), text: m.text.slice(0, 2000), at: +m.at || Date.now(), id: id || undefined });
+      added++;
+    }
+    if (added) { cur.talk.sort((a, b) => a.at - b.at); if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + added; drawTalk(); }
   }
   if (d.sdp && d.sdp.type === "offer" && d.restart && cur.peers[uid]) {
     // Reconnecting: the same connection, new network paths.
@@ -11335,6 +11395,7 @@ async function onPeerMessage(uid, d) {
     sendSignal(uid, { sdp: p.pc.localDescription.toJSON(), state: callMyState() });
     cur.answered = true;
     await flushPending(uid);
+    sendTalkHistory(uid);
   } else if (d.sdp && cur.peers[uid]) {
     await cur.peers[uid].pc.setRemoteDescription(d.sdp);
     cur.answered = true;
@@ -11435,8 +11496,9 @@ function drawCall() {
       const i = v.querySelector("#callTalkText"), text = i.value.trim();
       if (!text) return;
       i.value = "";
-      Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { say: text }));
-      cur.talk.push({ from: chatState.me, name: cur.myName, text, at: Date.now() });
+      const sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { say: text, sid }));
+      cur.talk.push({ from: chatState.me, name: cur.myName, text, at: Date.now(), id: sid });
       drawTalk();
     };
     v.querySelector("#callMini").onclick = (e) => { e.stopPropagation(); cur.mini = !cur.mini; drawCall(); };
