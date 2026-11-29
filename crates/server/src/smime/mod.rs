@@ -1,0 +1,717 @@
+//! S/MIME: signing and encrypting mail sent from the web app, and checking
+//! and decrypting S/MIME mail when it is shown.
+//!
+//! Keys are imported from PKCS#12 or PEM and kept on the server, sealed with
+//! a server key (`<data_dir>/smime.key`, AES-256-GCM). The crypto is our own
+//! where `ring` has no API for it: ASN.1, RSA key transport, AES-CBC/3DES and
+//! PKCS#12 (see the sub-modules). Mail programs (Outlook, Thunderbird, phones)
+//! keep doing S/MIME themselves; the server stores their messages unchanged.
+
+pub mod aes;
+pub mod asn1;
+pub mod cert;
+pub mod cms;
+pub mod pkcs12;
+pub mod rsa;
+#[cfg(test)]
+pub mod testdata;
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use anyhow::{Result, anyhow, bail};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde::Serialize;
+
+pub use cert::Cert;
+use rsa::PrivateKey;
+
+use crate::db::{OptionalExtension, params};
+use crate::store::{Store, now};
+
+pub mod oids {
+    pub const DATA: &str = "1.2.840.113549.1.7.1";
+    pub const SIGNED_DATA: &str = "1.2.840.113549.1.7.2";
+    pub const ENVELOPED_DATA: &str = "1.2.840.113549.1.7.3";
+    pub const ENCRYPTED_DATA: &str = "1.2.840.113549.1.7.6";
+    pub const AUTH_ENVELOPED_DATA: &str = "1.2.840.113549.1.9.16.1.23";
+    pub const RSA: &str = "1.2.840.113549.1.1.1";
+    pub const SHA1_RSA: &str = "1.2.840.113549.1.1.5";
+    pub const SHA256_RSA: &str = "1.2.840.113549.1.1.11";
+    pub const SHA384_RSA: &str = "1.2.840.113549.1.1.12";
+    pub const SHA512_RSA: &str = "1.2.840.113549.1.1.13";
+    pub const EC_PUBLIC_KEY: &str = "1.2.840.10045.2.1";
+    pub const ECDSA_SHA256: &str = "1.2.840.10045.4.3.2";
+    pub const ECDSA_SHA384: &str = "1.2.840.10045.4.3.3";
+    pub const P256: &str = "1.2.840.10045.3.1.7";
+    pub const P384: &str = "1.3.132.0.34";
+    pub const SHA1: &str = "1.3.14.3.2.26";
+    pub const SHA256: &str = "2.16.840.1.101.3.4.2.1";
+    pub const SHA384: &str = "2.16.840.1.101.3.4.2.2";
+    pub const SHA512: &str = "2.16.840.1.101.3.4.2.3";
+    pub const AES128_CBC: &str = "2.16.840.1.101.3.4.1.2";
+    pub const AES192_CBC: &str = "2.16.840.1.101.3.4.1.22";
+    pub const AES256_CBC: &str = "2.16.840.1.101.3.4.1.42";
+    pub const DES_EDE3_CBC: &str = "1.2.840.113549.3.7";
+    pub const CONTENT_TYPE: &str = "1.2.840.113549.1.9.3";
+    pub const MESSAGE_DIGEST: &str = "1.2.840.113549.1.9.4";
+    pub const SIGNING_TIME: &str = "1.2.840.113549.1.9.5";
+    pub const SMIME_CAPABILITIES: &str = "1.2.840.113549.1.9.15";
+    pub const EMAIL_ADDRESS: &str = "1.2.840.113549.1.9.1";
+    pub const COMMON_NAME: &str = "2.5.4.3";
+    pub const ORGANIZATION: &str = "2.5.4.10";
+    pub const SUBJECT_ALT_NAME: &str = "2.5.29.17";
+    pub const SUBJECT_KEY_ID: &str = "2.5.29.14";
+    pub const PBES2: &str = "1.2.840.113549.1.5.13";
+    pub const PBKDF2: &str = "1.2.840.113549.1.5.12";
+    pub const HMAC_SHA1: &str = "1.2.840.113549.2.7";
+    pub const HMAC_SHA256: &str = "1.2.840.113549.2.9";
+    pub const HMAC_SHA512: &str = "1.2.840.113549.2.11";
+    pub const PBE_SHA1_3DES: &str = "1.2.840.113549.1.12.1.3";
+    pub const PBE_SHA1_RC2_128: &str = "1.2.840.113549.1.12.1.5";
+    pub const PBE_SHA1_RC2_40: &str = "1.2.840.113549.1.12.1.6";
+    pub const KEY_BAG: &str = "1.2.840.113549.1.12.10.1.1";
+    pub const SHROUDED_KEY_BAG: &str = "1.2.840.113549.1.12.10.1.2";
+    pub const CERT_BAG: &str = "1.2.840.113549.1.12.10.1.3";
+    pub const X509_CERT: &str = "1.2.840.113549.1.9.22.1";
+}
+
+/// Compare two byte strings in time that depends only on their lengths.
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+// ------------------------------------------------------------- importing
+
+/// A key with its certificate (and the chain that came with it).
+pub struct Identity {
+    pub cert: Cert,
+    pub chain: Vec<Cert>,
+    /// PKCS#8 or PKCS#1 DER.
+    pub key_der: Vec<u8>,
+}
+
+impl Identity {
+    pub fn key(&self) -> Result<PrivateKey> {
+        PrivateKey::from_der(&self.key_der)
+    }
+}
+
+/// Read a PKCS#12 file or PEM text (certificate + unencrypted key).
+pub fn import(data: &[u8], password: &str) -> Result<Identity> {
+    let (keys, certs): (Vec<Vec<u8>>, Vec<Cert>) = if data.starts_with(b"-----") || data.windows(11).any(|w| w == b"-----BEGIN ") {
+        let text = String::from_utf8_lossy(data);
+        if text.contains("ENCRYPTED PRIVATE KEY") {
+            bail!("Encrypted PEM keys aren't supported; use a PKCS#12 (.p12/.pfx) file.");
+        }
+        let mut keys = cert::pem_blocks(&text, "PRIVATE KEY");
+        keys.extend(cert::pem_blocks(&text, "RSA PRIVATE KEY"));
+        (keys, Cert::all_from_pem(&text))
+    } else {
+        let c = pkcs12::parse(data, password)?;
+        (c.keys, c.certs.iter().filter_map(|d| Cert::parse(d).ok()).collect())
+    };
+    let key_der = keys.into_iter().next().ok_or_else(|| anyhow!("No private key found."))?;
+    let key = PrivateKey::from_der(&key_der)?;
+    let pos = certs
+        .iter()
+        .position(|c| matches!(&c.key, cert::Key::Rsa(k) if k.n == key.public.n))
+        .ok_or_else(|| anyhow!("No certificate matches the private key."))?;
+    let mut chain = certs;
+    let cert = chain.remove(pos);
+    if cert.emails.is_empty() {
+        bail!("The certificate has no e-mail address.");
+    }
+    Ok(Identity { cert, chain, key_der })
+}
+
+// --------------------------------------------------------------- sealing
+
+/// The server key that seals stored private keys.
+fn seal_key(dir: &Path) -> Result<&'static ring::aead::LessSafeKey> {
+    static K: OnceLock<std::result::Result<ring::aead::LessSafeKey, String>> = OnceLock::new();
+    let r = K.get_or_init(|| {
+        let path = dir.join("smime.key");
+        let bytes = match std::fs::read_to_string(&path) {
+            Ok(s) => STANDARD.decode(s.trim()).map_err(|e| e.to_string())?,
+            Err(_) => {
+                let mut k = vec![0u8; 32];
+                rand::fill(&mut k[..]);
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                std::fs::write(&path, STANDARD.encode(&k)).map_err(|e| e.to_string())?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                }
+                k
+            }
+        };
+        let unbound = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &bytes).map_err(|_| "bad smime.key".to_string())?;
+        Ok(ring::aead::LessSafeKey::new(unbound))
+    });
+    r.as_ref().map_err(|e| anyhow!("S/MIME key store unavailable: {e}"))
+}
+
+fn seal(dir: &Path, plain: &[u8], user_id: i64) -> Result<String> {
+    let key = seal_key(dir)?;
+    let mut nonce = [0u8; 12];
+    rand::fill(&mut nonce);
+    let mut buf = plain.to_vec();
+    key.seal_in_place_append_tag(ring::aead::Nonce::assume_unique_for_key(nonce), ring::aead::Aad::from(user_id.to_be_bytes()), &mut buf)
+        .map_err(|_| anyhow!("sealing failed"))?;
+    let mut out = nonce.to_vec();
+    out.extend_from_slice(&buf);
+    Ok(STANDARD.encode(out))
+}
+
+fn unseal(dir: &Path, sealed: &str, user_id: i64) -> Result<Vec<u8>> {
+    let key = seal_key(dir)?;
+    let raw = STANDARD.decode(sealed)?;
+    if raw.len() < 28 {
+        bail!("bad sealed key");
+    }
+    let nonce: [u8; 12] = raw[..12].try_into()?;
+    let mut buf = raw[12..].to_vec();
+    let plain = key
+        .open_in_place(ring::aead::Nonce::assume_unique_for_key(nonce), ring::aead::Aad::from(user_id.to_be_bytes()), &mut buf)
+        .map_err(|_| anyhow!("The stored key can't be opened (was smime.key replaced?)."))?;
+    Ok(plain.to_vec())
+}
+
+// --------------------------------------------------------------- storage
+
+/// A stored own certificate (without the key).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnCert {
+    pub id: i64,
+    pub email: String,
+    pub subject: String,
+    pub issuer: String,
+    pub not_after: i64,
+    pub fingerprint: String,
+    pub created: i64,
+}
+
+/// A certificate of someone else, collected from signed mail.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownCert {
+    pub email: String,
+    pub subject: String,
+    pub issuer: String,
+    pub not_after: i64,
+    pub fingerprint: String,
+    pub seen: i64,
+}
+
+/// Own certificates kept per account, and others' certificates per account.
+pub const MAX_OWN: i64 = 10;
+pub const MAX_KNOWN: i64 = 2000;
+
+fn b64_list(certs: &[Cert]) -> String {
+    certs.iter().map(|c| STANDARD.encode(&c.der)).collect::<Vec<_>>().join(",")
+}
+
+fn certs_from_list(s: &str) -> Vec<Cert> {
+    s.split(',').filter(|p| !p.is_empty()).filter_map(|p| STANDARD.decode(p).ok()).filter_map(|d| Cert::parse(&d).ok()).collect()
+}
+
+impl Store {
+    pub fn add_smime_identity(&self, dir: &Path, user_id: i64, id: &Identity) -> Result<i64> {
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM smime_keys WHERE user_id = ?1", [user_id], |r| r.get(0))?;
+        if n >= MAX_OWN {
+            bail!("Remove an old certificate first.");
+        }
+        let fp = id.cert.fingerprint();
+        let exists: Option<i64> = db.query_row("SELECT id FROM smime_keys WHERE user_id = ?1 AND fingerprint = ?2", params![user_id, &fp], |r| r.get(0)).optional()?;
+        if let Some(e) = exists {
+            return Ok(e);
+        }
+        let sealed = seal(dir, &id.key_der, user_id)?;
+        db.query_row(
+            "INSERT INTO smime_keys (user_id, email, cert, chain, key, subject, issuer, not_after, fingerprint, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id",
+            params![
+                user_id,
+                id.cert.emails.join(","),
+                STANDARD.encode(&id.cert.der),
+                b64_list(&id.chain),
+                sealed,
+                &id.cert.subject,
+                &id.cert.issuer,
+                id.cert.not_after,
+                &fp,
+                now()
+            ],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn smime_certs_own(&self, user_id: i64) -> Result<Vec<OwnCert>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, email, subject, issuer, not_after, fingerprint, created FROM smime_keys WHERE user_id = ?1 ORDER BY not_after DESC, id DESC")?;
+        st.query_map([user_id], |r| {
+            Ok(OwnCert { id: r.get(0)?, email: r.get(1)?, subject: r.get(2)?, issuer: r.get(3)?, not_after: r.get(4)?, fingerprint: r.get(5)?, created: r.get(6)? })
+        })
+    }
+
+    /// The DER of one of the account's own certificates.
+    pub fn smime_own_cert(&self, user_id: i64, id: i64) -> Result<Option<Vec<u8>>> {
+        let c: Option<String> = self.db().query_row("SELECT cert FROM smime_keys WHERE id = ?1 AND user_id = ?2", params![id, user_id], |r| r.get(0)).optional()?;
+        Ok(c.and_then(|c| STANDARD.decode(c).ok()))
+    }
+
+    pub fn delete_smime_identity(&self, user_id: i64, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM smime_keys WHERE id = ?1 AND user_id = ?2", params![id, user_id])?;
+        Ok(())
+    }
+
+    /// The account's keys, newest first (for decrypting).
+    pub fn smime_identities(&self, dir: &Path, user_id: i64) -> Result<Vec<Identity>> {
+        let db = self.db();
+        let st = db.prepare("SELECT cert, chain, key FROM smime_keys WHERE user_id = ?1 ORDER BY not_after DESC, id DESC")?;
+        let rows: Vec<(String, String, String)> = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let mut out = Vec::new();
+        for (c, chain, k) in rows {
+            let Ok(cert) = STANDARD.decode(&c).map_err(anyhow::Error::from).and_then(|d| Cert::parse(&d)) else { continue };
+            out.push(Identity { cert, chain: certs_from_list(&chain), key_der: unseal(dir, &k, user_id)? });
+        }
+        Ok(out)
+    }
+
+    /// The identity to sign mail from `email` with: valid now, newest first.
+    pub fn smime_signer(&self, dir: &Path, user_id: i64, email: &str) -> Result<Option<Identity>> {
+        let t = now();
+        Ok(self.smime_identities(dir, user_id)?.into_iter().find(|i| i.cert.valid_at(t) && i.cert.emails.iter().any(|e| e.eq_ignore_ascii_case(email))))
+    }
+
+    /// Remember the certificate a valid signature came with.
+    pub fn remember_smime_cert(&self, user_id: i64, c: &Cert) -> Result<()> {
+        let db = self.db();
+        let fp = c.fingerprint();
+        for email in &c.emails {
+            let updated = db.execute("UPDATE smime_known SET seen = ?3 WHERE user_id = ?1 AND fingerprint = ?2 AND email = ?4", params![user_id, &fp, now(), email])?;
+            if updated == 0 {
+                let n: i64 = db.query_row("SELECT COUNT(*) FROM smime_known WHERE user_id = ?1", [user_id], |r| r.get(0))?;
+                if n >= MAX_KNOWN {
+                    db.execute("DELETE FROM smime_known WHERE id = (SELECT id FROM smime_known WHERE user_id = ?1 ORDER BY seen LIMIT 1)", [user_id])?;
+                }
+                db.execute(
+                    "INSERT INTO smime_known (user_id, email, cert, subject, issuer, not_after, fingerprint, seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![user_id, email, STANDARD.encode(&c.der), &c.subject, &c.issuer, c.not_after, &fp, now()],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn smime_known(&self, user_id: i64) -> Result<Vec<KnownCert>> {
+        let db = self.db();
+        let st = db.prepare("SELECT email, subject, issuer, not_after, fingerprint, seen FROM smime_known WHERE user_id = ?1 ORDER BY email, seen DESC")?;
+        st.query_map([user_id], |r| Ok(KnownCert { email: r.get(0)?, subject: r.get(1)?, issuer: r.get(2)?, not_after: r.get(3)?, fingerprint: r.get(4)?, seen: r.get(5)? }))
+    }
+
+    pub fn forget_smime_cert(&self, user_id: i64, email: &str, fingerprint: &str) -> Result<()> {
+        self.db().execute("DELETE FROM smime_known WHERE user_id = ?1 AND email = ?2 AND fingerprint = ?3", params![user_id, email, fingerprint])?;
+        Ok(())
+    }
+
+    /// The certificate to encrypt for `email`: an account on this server uses
+    /// its own newest certificate; others the newest one seen in signed mail.
+    pub fn smime_recipient_cert(&self, user_id: i64, email: &str) -> Result<Option<Cert>> {
+        let t = now();
+        let email = email.trim().to_ascii_lowercase();
+        if let Some((owner, _)) = self.resolve_address(&email)? {
+            let db = self.db();
+            let st = db.prepare("SELECT cert FROM smime_keys WHERE user_id = ?1 ORDER BY not_after DESC, id DESC")?;
+            let rows: Vec<String> = st.query_map([owner], |r| r.get(0))?;
+            let found = rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && c.is_rsa());
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        let db = self.db();
+        let st = db.prepare("SELECT cert FROM smime_known WHERE user_id = ?1 AND email = ?2 ORDER BY seen DESC")?;
+        let rows: Vec<String> = st.query_map(params![user_id, &email], |r| r.get(0))?;
+        Ok(rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && c.is_rsa()))
+    }
+}
+
+// --------------------------------------------------------- message level
+
+/// Split a message into its header block (without the blank line) and body.
+fn split(raw: &[u8]) -> (&[u8], &[u8]) {
+    match raw.windows(4).position(|w| w == b"\r\n\r\n") {
+        Some(i) => (&raw[..i + 2], &raw[i + 4..]),
+        None => (raw, &[]),
+    }
+}
+
+/// Header fields as (name, full field bytes including folded lines).
+fn fields(head: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    for line in head.split_inclusive(|b| *b == b'\n') {
+        if (line.starts_with(b" ") || line.starts_with(b"\t")) && !out.is_empty() {
+            if let Some(last) = out.last_mut() {
+                last.1.extend_from_slice(line);
+            }
+            continue;
+        }
+        if line == b"\r\n" || line.is_empty() {
+            continue;
+        }
+        let name = line.iter().position(|b| *b == b':').map(|i| String::from_utf8_lossy(&line[..i]).trim().to_ascii_lowercase()).unwrap_or_default();
+        out.push((name, line.to_vec()));
+    }
+    out
+}
+
+fn field_value(f: &[u8]) -> String {
+    let s = String::from_utf8_lossy(f);
+    s.split_once(':').map(|(_, v)| v.replace("\r\n", "").replace('\n', "").trim().to_string()).unwrap_or_default()
+}
+
+fn header(head: &[u8], name: &str) -> Option<String> {
+    fields(head).into_iter().find(|(n, _)| n == name).map(|(_, f)| field_value(&f))
+}
+
+/// A parameter of a structured header value (`boundary`, `protocol`, …).
+fn param(value: &str, name: &str) -> Option<String> {
+    for part in value.split(';').skip(1) {
+        let (k, v) = part.split_once('=')?;
+        if k.trim().eq_ignore_ascii_case(name) {
+            return Some(v.trim().trim_matches('"').to_string());
+        }
+    }
+    None
+}
+
+/// Message headers without the Content-* fields, and the body entity (the
+/// Content-* fields with the body).
+fn entity_of(raw: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let (head, body) = split(raw);
+    let mut outer = Vec::new();
+    let mut inner = Vec::new();
+    for (name, f) in fields(head) {
+        if name.starts_with("content-") {
+            inner.extend_from_slice(&f);
+        } else {
+            outer.extend_from_slice(&f);
+        }
+    }
+    if inner.is_empty() {
+        inner.extend_from_slice(b"Content-Type: text/plain; charset=us-ascii\r\n");
+    }
+    inner.extend_from_slice(b"\r\n");
+    inner.extend_from_slice(body);
+    (outer, inner)
+}
+
+fn wrap64(data: &[u8]) -> String {
+    let b = STANDARD.encode(data);
+    let mut out = String::with_capacity(b.len() + b.len() / 76 * 2 + 2);
+    for chunk in b.as_bytes().chunks(76) {
+        out.push_str(std::str::from_utf8(chunk).unwrap_or_default());
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// Sign a message (multipart/signed, detached SHA-256 signature).
+pub fn sign_message(raw: &[u8], id: &Identity) -> Result<Vec<u8>> {
+    let raw = crate::mime::crlf(raw);
+    let (outer, entity) = entity_of(&raw);
+    let p7 = cms::sign(&entity, &id.cert, &id.chain, &id.key()?, now())?;
+    let b = format!("sig-{}", uuid::Uuid::new_v4().simple());
+    let mut out = outer;
+    out.extend_from_slice(
+        format!("Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"{b}\"\r\n\r\nThis is a cryptographically signed message in MIME format.\r\n\r\n--{b}\r\n").as_bytes(),
+    );
+    out.extend_from_slice(&entity);
+    out.extend_from_slice(
+        format!(
+            "\r\n--{b}\r\nContent-Type: application/pkcs7-signature; name=\"smime.p7s\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"smime.p7s\"\r\nContent-Description: S/MIME Cryptographic Signature\r\n\r\n{}\r\n--{b}--\r\n",
+            wrap64(&p7)
+        )
+        .as_bytes(),
+    );
+    Ok(out)
+}
+
+/// Encrypt a message (possibly signed already) for the given certificates.
+pub fn encrypt_message(raw: &[u8], recipients: &[Cert]) -> Result<Vec<u8>> {
+    let raw = crate::mime::crlf(raw);
+    let (outer, entity) = entity_of(&raw);
+    let p7 = cms::encrypt(&entity, recipients)?;
+    let mut out = outer;
+    out.extend_from_slice(
+        format!(
+            "Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name=\"smime.p7m\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"smime.p7m\"\r\n\r\n{}",
+            wrap64(&p7)
+        )
+        .as_bytes(),
+    );
+    Ok(out)
+}
+
+/// What the S/MIME layers of a message said.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub encrypted: bool,
+    pub signed: bool,
+    /// The signature matches (and the signer's certificate was included).
+    pub valid: bool,
+    pub signer: Option<SignerInfo>,
+    /// Why the signature or decryption failed.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignerInfo {
+    pub subject: String,
+    pub emails: Vec<String>,
+    pub issuer: String,
+    pub not_before: i64,
+    pub not_after: i64,
+    pub fingerprint: String,
+    pub self_signed: bool,
+    /// The certificate was issued by one that came with the message.
+    pub issued_by_included: bool,
+    /// One of the certificate's addresses is the From address.
+    pub matches_from: bool,
+    /// The certificate was valid when the message was signed.
+    pub valid_then: bool,
+    pub signing_time: Option<i64>,
+}
+
+pub struct Unwrapped {
+    /// The message with S/MIME layers removed (headers kept).
+    pub raw: Vec<u8>,
+    pub status: Status,
+    /// A certificate worth remembering (valid signature, matching From).
+    pub signer_cert: Option<Cert>,
+}
+
+/// Remove signing and encryption layers so the message can be shown.
+/// `keys` is only used (and only needs to be loaded) for encrypted mail.
+pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>) -> Unwrapped {
+    let from = crate::mime::parse_meta(raw).from.map(|p| p.email.to_ascii_lowercase());
+    let mut cur = raw.to_vec();
+    let mut status = Status::default();
+    let mut signer_cert = None;
+    let mut key_cache: Option<Vec<(Cert, PrivateKey)>> = None;
+    for _ in 0..4 {
+        let (head, body) = split(&cur);
+        let ct = header(head, "content-type").unwrap_or_default();
+        let lower = ct.to_ascii_lowercase();
+        let step: Result<Option<Vec<u8>>> = if lower.starts_with("multipart/signed") && param(&ct, "protocol").is_some_and(|p| p.to_ascii_lowercase().contains("pkcs7-signature")) {
+            (|| {
+                let b = param(&ct, "boundary").ok_or_else(|| anyhow!("no boundary"))?;
+                let (content, p7) = signed_parts(body, &b)?;
+                let v = cms::verify(&p7, Some(content))?;
+                record(&mut status, &mut signer_cert, &v, from.as_deref());
+                let (outer, _) = entity_of(&cur);
+                let mut next = outer;
+                next.extend_from_slice(content);
+                Ok(Some(next))
+            })()
+        } else if lower.starts_with("application/pkcs7-mime") || lower.starts_with("application/x-pkcs7-mime") {
+            (|| {
+                let cleaned: Vec<u8> = body.iter().copied().filter(|b| !b.is_ascii_whitespace()).collect();
+                let p7 = STANDARD.decode(&cleaned).map_err(|_| anyhow!("bad S/MIME data"))?;
+                let inner = match cms::content_type(&p7).as_deref() {
+                    Some(oids::SIGNED_DATA) => {
+                        let v = cms::verify(&p7, None)?;
+                        record(&mut status, &mut signer_cert, &v, from.as_deref());
+                        v.content
+                    }
+                    Some(oids::ENVELOPED_DATA) | Some(oids::AUTH_ENVELOPED_DATA) => {
+                        status.encrypted = true;
+                        let k = key_cache.get_or_insert_with(keys);
+                        if k.is_empty() {
+                            bail!("This message is encrypted. Add your S/MIME certificate in Settings to read it.");
+                        }
+                        cms::decrypt(&p7, k)?
+                    }
+                    _ => bail!("unknown S/MIME content"),
+                };
+                let (outer, _) = entity_of(&cur);
+                let mut next = outer;
+                next.extend_from_slice(&crate::mime::crlf(&inner));
+                Ok(Some(next))
+            })()
+        } else {
+            Ok(None)
+        };
+        match step {
+            Ok(Some(next)) => cur = next,
+            Ok(None) => break,
+            Err(e) => {
+                status.problem = Some(e.to_string());
+                break;
+            }
+        }
+    }
+    Unwrapped { raw: cur, status, signer_cert }
+}
+
+fn record(status: &mut Status, keep: &mut Option<Cert>, v: &cms::Verified, from: Option<&str>) {
+    status.signed = true;
+    status.valid = v.valid;
+    if v.problem.is_some() {
+        status.problem = v.problem.clone();
+    }
+    if let Some(c) = &v.signer {
+        let at = v.signing_time.unwrap_or_else(now);
+        let matches_from = from.is_some_and(|f| c.emails.iter().any(|e| e == f));
+        status.signer = Some(SignerInfo {
+            subject: c.subject.clone(),
+            emails: c.emails.clone(),
+            issuer: c.issuer.clone(),
+            not_before: c.not_before,
+            not_after: c.not_after,
+            fingerprint: c.fingerprint(),
+            self_signed: c.self_issued(),
+            issued_by_included: v.certs.iter().any(|i| i.der != c.der && c.signed_by(i)),
+            matches_from,
+            valid_then: c.valid_at(at),
+            signing_time: v.signing_time,
+        });
+        if v.valid && matches_from && c.is_rsa() {
+            *keep = Some(c.clone());
+        }
+    }
+}
+
+/// The signed content (exact bytes) and the decoded signature of a
+/// multipart/signed body.
+fn signed_parts<'a>(body: &'a [u8], boundary: &str) -> Result<(&'a [u8], Vec<u8>)> {
+    let delim = format!("--{boundary}");
+    let d = delim.as_bytes();
+    let find = |from: usize| -> Option<usize> {
+        let mut i = from;
+        while i + d.len() <= body.len() {
+            if &body[i..i + d.len()] == d && (i == 0 || body[i - 1] == b'\n') {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    };
+    let first = find(0).ok_or_else(|| anyhow!("malformed signed message"))?;
+    let start = body[first..].iter().position(|b| *b == b'\n').map(|p| first + p + 1).ok_or_else(|| anyhow!("malformed signed message"))?;
+    let second = find(start).ok_or_else(|| anyhow!("malformed signed message"))?;
+    // The line break before a delimiter belongs to the delimiter.
+    let end = if second >= 2 && &body[second - 2..second] == b"\r\n" { second - 2 } else { second - 1 };
+    let content = &body[start..end.max(start)];
+    let sig_start = body[second..].iter().position(|b| *b == b'\n').map(|p| second + p + 1).ok_or_else(|| anyhow!("malformed signed message"))?;
+    let sig_end = find(sig_start).unwrap_or(body.len());
+    let part = &body[sig_start..sig_end];
+    let (phead, pbody) = split(part);
+    let cte = header(phead, "content-transfer-encoding").unwrap_or_default().to_ascii_lowercase();
+    let p7 = if cte == "base64" || cte.is_empty() {
+        let cleaned: Vec<u8> = pbody.iter().copied().filter(|b| !b.is_ascii_whitespace()).collect();
+        STANDARD.decode(&cleaned).map_err(|_| anyhow!("bad signature data"))?
+    } else {
+        pbody.to_vec()
+    };
+    Ok((content, p7))
+}
+
+/// Whether a message has an S/MIME layer on top.
+pub fn is_smime(raw: &[u8]) -> bool {
+    let (head, _) = split(raw);
+    let ct = header(head, "content-type").unwrap_or_default().to_ascii_lowercase();
+    ct.starts_with("application/pkcs7-mime") || ct.starts_with("application/x-pkcs7-mime") || (ct.starts_with("multipart/signed") && ct.contains("pkcs7-signature"))
+}
+
+/// Whether a message is S/MIME encrypted (so previews can say so).
+pub fn is_encrypted(raw: &[u8]) -> bool {
+    let (head, _) = split(raw);
+    let ct = header(head, "content-type").unwrap_or_default().to_ascii_lowercase();
+    (ct.starts_with("application/pkcs7-mime") || ct.starts_with("application/x-pkcs7-mime")) && !ct.contains("signed-data")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn me() -> Identity {
+        Identity { cert: Cert::parse(&testdata::cert_der()).unwrap(), chain: vec![], key_der: testdata::key_der() }
+    }
+
+    fn keys() -> Vec<(Cert, PrivateKey)> {
+        vec![(Cert::parse(&testdata::cert_der()).unwrap(), PrivateKey::from_der(&testdata::key_der()).unwrap())]
+    }
+
+    const MSG: &[u8] = b"From: Niklas <niklas@example.com>\r\nTo: anna@example.com\r\nSubject: Hallo\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\nGr\xc3\xbc\xc3\x9fe\r\n";
+
+    #[test]
+    fn signs_and_reads_back() {
+        let signed = sign_message(MSG, &me()).unwrap();
+        let text = String::from_utf8_lossy(&signed);
+        assert!(text.contains("Subject: Hallo\r\n") && text.contains("multipart/signed"));
+        let u = unwrap(&signed, &Vec::new);
+        assert!(u.status.signed && u.status.valid && !u.status.encrypted, "{:?}", u.status.problem);
+        assert!(u.status.signer.as_ref().unwrap().matches_from);
+        assert!(u.signer_cert.is_some());
+        assert_eq!(crate::mime::bodies(&u.raw).0.unwrap().trim(), "Grüße");
+        // Tampering is noticed.
+        let forged = text.replace("Gr\u{fc}\u{df}e", "Hallo").into_bytes();
+        let f = unwrap(&forged, &Vec::new);
+        assert!(f.status.signed && !f.status.valid && f.signer_cert.is_none());
+    }
+
+    #[test]
+    fn signs_encrypts_and_reads_back() {
+        let anna = Cert::parse(&testdata::cert2_der()).unwrap();
+        let signed = sign_message(MSG, &me()).unwrap();
+        let enc = encrypt_message(&signed, &[me().cert, anna]).unwrap();
+        assert!(is_encrypted(&enc));
+        assert!(!enc.windows(4).any(|w| w == "Grü".as_bytes()), "content must not show");
+        let u = unwrap(&enc, &keys);
+        assert!(u.status.encrypted && u.status.signed && u.status.valid, "{:?}", u.status.problem);
+        assert_eq!(crate::mime::parse_meta(&u.raw).subject, "Hallo");
+        let none = unwrap(&enc, &Vec::new);
+        assert!(none.status.encrypted && none.status.problem.unwrap().contains("Settings"));
+    }
+
+    #[test]
+    fn reads_openssl_messages() {
+        let crlf = |s: &str| s.replace('\n', "\r\n").into_bytes();
+        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new);
+        assert!(s.status.signed && s.status.valid, "{:?}", s.status.problem);
+        assert!(crate::mime::bodies(&s.raw).0.unwrap().contains("geheim"));
+        let o = unwrap(&crlf(testdata::OPAQUE), &Vec::new);
+        assert!(o.status.signed && o.status.valid, "{:?}", o.status.problem);
+        assert!(crate::mime::bodies(&o.raw).0.unwrap().contains("geheim"));
+        for m in [testdata::ENC_AES, testdata::ENC_3DES] {
+            let e = unwrap(&crlf(m), &keys);
+            assert!(e.status.encrypted && e.status.problem.is_none(), "{:?}", e.status.problem);
+            assert!(crate::mime::bodies(&e.raw).0.unwrap().contains("geheim"));
+        }
+    }
+
+    #[test]
+    fn imports_pkcs12_and_pem() {
+        let id = import(&testdata::p12_aes(), "geheim").unwrap();
+        assert_eq!(id.cert.emails, vec!["niklas@example.com".to_string()]);
+        let pem = format!(
+            "{}-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            cert::to_pem(&testdata::cert_der()),
+            STANDARD.encode(testdata::key_der())
+        );
+        assert!(import(pem.as_bytes(), "").is_ok());
+        let wrong = format!("{}-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n", cert::to_pem(&testdata::cert2_der()), STANDARD.encode(testdata::key_der()));
+        assert!(import(wrong.as_bytes(), "").is_err());
+    }
+}
+

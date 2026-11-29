@@ -109,10 +109,11 @@ pub fn messages(app: &Shared, user: &User, query: &str) -> ApiResult {
 }
 
 /// GET /message/<id>
-pub fn message(app: &Shared, user: &User, id: &str) -> ApiResult {
+pub fn message(app: &Shared, user: &User, id: &str, use_keys: bool) -> ApiResult {
     let id: i64 = id.parse().map_err(|_| not_found())?;
     let item = own_item(app, user, id)?;
     let raw = app.store.mime(id).map_err(internal)?.unwrap_or_default();
+    let (raw, smime) = readable(app, user, &item, raw, use_keys);
     let (text, html) = mime::bodies(&raw);
     let attachments: Vec<Value> = mime::attachments(&raw)
         .iter()
@@ -138,18 +139,20 @@ pub fn message(app: &Shared, user: &User, id: &str) -> ApiResult {
         "text": text,
         "html": html,
         "attachments": attachments,
+        "smime": smime,
     }))
 }
 
 /// GET /message/<id>/attachment/<idx> — binary download.
-pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str) -> Response {
+pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool) -> Response {
     let (Ok(id), Ok(idx)) = (id.parse::<i64>(), idx.parse::<usize>()) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
-    if own_item(app, user, id).is_err() {
+    let Ok(item) = own_item(app, user, id) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
-    }
+    };
     let raw = app.store.mime(id).ok().flatten().unwrap_or_default();
+    let (raw, _) = readable(app, user, &item, raw, use_keys);
     let Some((info, data)) = mime::attachment_data(&raw, idx) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
@@ -229,6 +232,12 @@ struct Compose {
     /// Hold the message this many seconds so it can still be taken back.
     #[serde(default)]
     hold: Option<u32>,
+    /// S/MIME: sign with the sender's certificate.
+    #[serde(default)]
+    sign: bool,
+    /// S/MIME: encrypt for every recipient (and the sender).
+    #[serde(default)]
+    encrypt: bool,
 }
 
 fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (StatusCode, String)> {
@@ -380,7 +389,11 @@ pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// Send a composed message now.
 async fn send_now(app: &Shared, user: &User, c: &Compose, out: Outgoing) -> ApiResult {
-    crate::smtp::submit::send_generated(app, user, &out, true).await.map_err(internal)?;
+    let mut raw = out.build(app.hostname());
+    if c.sign || c.encrypt {
+        raw = protect(app, user, c, &out, raw)?;
+    }
+    crate::smtp::submit::send(app, user, raw, crate::smtp::submit::Options { save_copy: true, ..Default::default() }).await.map_err(internal)?;
     if let Some(aid) = c.answering
         && let Ok(item) = own_item(app, user, aid)
     {
@@ -393,6 +406,65 @@ async fn send_now(app: &Shared, user: &User, c: &Compose, out: Outgoing) -> ApiR
         let _ = app.store.delete_item(item.id, WRITER);
     }
     Ok(json!({ "ok": true }))
+}
+
+/// Sign and/or encrypt a message with S/MIME. Encryption needs a certificate
+/// for every recipient; the sender's own one is added so Sent Items stays
+/// readable.
+fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>) -> Result<Vec<u8>, (StatusCode, String)> {
+    let dir = &app.cfg.data_dir;
+    let from = out.from.email.to_ascii_lowercase();
+    let own = app.store.smime_signer(dir, user.id, &from).map_err(internal)?;
+    let mut raw = raw;
+    if c.sign {
+        let Some(id) = &own else { return Err(bad(format!("You have no valid S/MIME certificate for {from}. Add one in Settings → Security."))) };
+        raw = crate::smime::sign_message(&raw, id).map_err(|e| bad(e.to_string()))?;
+    }
+    if c.encrypt {
+        let mut certs = Vec::new();
+        let mut missing = Vec::new();
+        let bcc = parse_addresses(&c.bcc);
+        for p in out.to.iter().chain(&out.cc).chain(&bcc) {
+            match app.store.smime_recipient_cert(user.id, &p.email).map_err(internal)? {
+                Some(cert) => certs.push(cert),
+                None => missing.push(p.email.clone()),
+            }
+        }
+        if !missing.is_empty() {
+            return Err(bad(format!("No S/MIME certificate is known for: {}. They need to send you a signed message first.", missing.join(", "))));
+        }
+        match &own {
+            Some(id) => certs.push(id.cert.clone()),
+            None => return Err(bad(format!("You have no valid S/MIME certificate for {from}. Add one in Settings → Security."))),
+        }
+        raw = crate::smime::encrypt_message(&raw, &certs).map_err(|e| bad(e.to_string()))?;
+    }
+    Ok(raw)
+}
+
+/// The message with S/MIME layers removed, and what they said. Keys are only
+/// used in the account's own mailbox, never by delegates.
+fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, use_keys: bool) -> (Vec<u8>, Option<crate::smime::Status>) {
+    if !crate::smime::is_smime(&raw) {
+        return (raw, None);
+    }
+    let own = use_keys && item.user_id == user.id;
+    let keys = || -> Vec<(crate::smime::Cert, crate::smime::rsa::PrivateKey)> {
+        if !own {
+            return Vec::new();
+        }
+        app.store
+            .smime_identities(&app.cfg.data_dir, user.id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| i.key().ok().map(|k| (i.cert, k)))
+            .collect()
+    };
+    let u = crate::smime::unwrap(&raw, &keys);
+    if own && let Some(c) = &u.signer_cert {
+        let _ = app.store.remember_smime_cert(user.id, c);
+    }
+    (u.raw, Some(u.status))
 }
 
 /// POST /empty — permanently remove every message in one of the user's folders

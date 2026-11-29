@@ -92,8 +92,8 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 }
 
 #[derive(Deserialize)]
-struct Id {
-    id: i64,
+pub(super) struct Id {
+    pub(super) id: i64,
 }
 
 /// POST /site/delete { id } — the libraries stay.

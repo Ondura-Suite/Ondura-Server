@@ -549,6 +549,12 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .rreq { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .rreq .dm { color: var(--muted); font-size: 12.5px; }
 .sitepage { padding: 18px 22px 30px; overflow: auto; height: 100%; }
+.smimebar { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; padding: 5px 10px; border-radius: 8px; border: 0; font: inherit; font-size: 12.5px; cursor: pointer; }
+.smimebar > svg { width: 15px; height: 15px; } .smimebar span { margin-right: 6px; }
+.smimebar.ok { background: color-mix(in srgb, #16a34a 12%, transparent); color: #15803d; }
+.smimebar.warn { background: color-mix(in srgb, #d97706 14%, transparent); color: #b45309; }
+.smimebar.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.btn.tog.on { background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); border-color: var(--tint); }
 .itabs { display: flex; gap: 4px; margin: 14px 0 8px; border-bottom: 1px solid var(--border); }
 .itabs button { border: 0; background: none; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .itabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--tint); }
@@ -643,6 +649,9 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    smimeEncrypted: "Encrypted", smimeEncryptedClosed: "Encrypted – can't be opened", smimeBadSig: "Signature not valid", smimeSignedBy: "Signed by {n}", smimeSelfSigned: "self-signed certificate", smimeOtherAddress: "for another address", smimeExpired: "certificate not valid at signing", smimeDetails: "S/MIME details", smimeEncryptedHint: "This message was encrypted; only you (and the other recipients) can read it.", smimeSigner: "Signed by", smimeIssuer: "Issued by", smimeIssuerMissing: "issuer certificate not included", smimeValidity: "Valid", smimeSigned: "Signed at", smimeFingerprint: "Fingerprint (SHA-256)", smimeTrustHint: "The signature proves that the message wasn't changed and was signed with this certificate. Whether the certificate belongs to the person isn't checked against root certificates; compare the fingerprint if in doubt.",
+    smimeHint: "Sign your mail and read and send encrypted mail with an S/MIME certificate. Import it as a .p12/.pfx file (with its password) or as PEM with certificate and key. Certificates of others are collected from signed mail they send you.", smimeNone: "No certificate yet.", smimeFilePassword: "Password of the file", smimeImport: "Import certificate", smimeImported: "Certificate imported", smimeDeleteConfirm: "Remove this certificate? Encrypted mail for it can then no longer be read here.", smimeSignDefault: "Sign new messages", smimeEncryptDefault: "Encrypt new messages when every recipient has a certificate", smimeKnown: "Certificates of others ({n})", smimeForget: "Forget", smimeValidUntil: "valid until", smimeExpiredOn: "expired on", smimeDownload: "Download certificate (.cer)",
+    smimeSign: "Sign", smimeEncrypt: "Encrypt", smimeSignTitle: "Sign with your S/MIME certificate", smimeEncryptTitle: "Encrypt with S/MIME", smimeMissingConfirm: "No certificate is known for {a}, so the message can't be encrypted. Send it unencrypted?",
     eventMeta: "last changed by {u} on {ud}", siteEvents: "Events", openInCalendar: "Show in calendar", noUpcomingEvents: "Nothing planned in the next two months.", siteCalendarOf: "Calendar of the site “{s}”", deleteEventConfirm: "Delete the event “{n}”?",
     deleteCommentConfirm: "Delete this comment?", itemCreated: "Created the item", emptyValue: "empty", act_list_comment: "{a} commented on “{s}”",
     editPage: "Edit", siteNews: "News", newNews: "Add news", noNewsYet: "No news yet.", sitePages: "Pages", newPage: "New page", noPagesYet: "No pages yet.", pageMeta: "Written by {c} on {cd} · last changed by {u} on {ud}", deletePageConfirm: "Delete the page “{n}”?", pageTitle: "Title", showAsNews: "Show as news", pageBodyHint: "Write in Markdown: # heading, **bold**, - list, [link](https://…). Paste or drop pictures.",
@@ -868,6 +877,9 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    smimeEncrypted: "Verschlüsselt", smimeEncryptedClosed: "Verschlüsselt – kann nicht geöffnet werden", smimeBadSig: "Signatur ungültig", smimeSignedBy: "Signiert von {n}", smimeSelfSigned: "selbst ausgestelltes Zertifikat", smimeOtherAddress: "für eine andere Adresse", smimeExpired: "Zertifikat beim Signieren nicht gültig", smimeDetails: "S/MIME-Details", smimeEncryptedHint: "Diese Nachricht war verschlüsselt; nur du (und die anderen Empfänger) können sie lesen.", smimeSigner: "Signiert von", smimeIssuer: "Ausgestellt von", smimeIssuerMissing: "Aussteller-Zertifikat nicht enthalten", smimeValidity: "Gültig", smimeSigned: "Signiert am", smimeFingerprint: "Fingerabdruck (SHA-256)", smimeTrustHint: "Die Signatur belegt, dass die Nachricht nicht verändert und mit diesem Zertifikat signiert wurde. Ob das Zertifikat wirklich der Person gehört, wird nicht gegen Stammzertifikate geprüft; vergleiche im Zweifel den Fingerabdruck.",
+    smimeHint: "Signiere deine Mails und lies und sende verschlüsselte Mails mit einem S/MIME-Zertifikat. Importiere es als .p12/.pfx-Datei (mit Passwort) oder als PEM mit Zertifikat und Schlüssel. Zertifikate anderer werden aus signierten Mails gesammelt, die sie dir schicken.", smimeNone: "Noch kein Zertifikat.", smimeFilePassword: "Passwort der Datei", smimeImport: "Zertifikat importieren", smimeImported: "Zertifikat importiert", smimeDeleteConfirm: "Dieses Zertifikat entfernen? Damit verschlüsselte Mails können hier dann nicht mehr gelesen werden.", smimeSignDefault: "Neue Nachrichten signieren", smimeEncryptDefault: "Neue Nachrichten verschlüsseln, wenn alle Empfänger ein Zertifikat haben", smimeKnown: "Zertifikate anderer ({n})", smimeForget: "Vergessen", smimeValidUntil: "gültig bis", smimeExpiredOn: "abgelaufen am", smimeDownload: "Zertifikat herunterladen (.cer)",
+    smimeSign: "Signieren", smimeEncrypt: "Verschlüsseln", smimeSignTitle: "Mit deinem S/MIME-Zertifikat signieren", smimeEncryptTitle: "Mit S/MIME verschlüsseln", smimeMissingConfirm: "Für {a} ist kein Zertifikat bekannt, daher kann die Nachricht nicht verschlüsselt werden. Unverschlüsselt senden?",
     eventMeta: "zuletzt geändert von {u} am {ud}", siteEvents: "Termine", openInCalendar: "Im Kalender zeigen", noUpcomingEvents: "In den nächsten zwei Monaten ist nichts geplant.", siteCalendarOf: "Kalender der Website „{s}“", deleteEventConfirm: "Den Termin „{n}“ löschen?",
     deleteCommentConfirm: "Diesen Kommentar löschen?", itemCreated: "Hat das Element angelegt", emptyValue: "leer", act_list_comment: "{a} hat „{s}“ kommentiert",
     editPage: "Bearbeiten", siteNews: "Neuigkeiten", newNews: "Neuigkeit", noNewsYet: "Noch keine Neuigkeiten.", sitePages: "Seiten", newPage: "Neue Seite", noPagesYet: "Noch keine Seiten.", pageMeta: "Geschrieben von {c} am {cd} · zuletzt geändert von {u} am {ud}", deletePageConfirm: "Die Seite „{n}“ löschen?", pageTitle: "Titel", showAsNews: "Als Neuigkeit zeigen", pageBodyHint: "In Markdown schreiben: # Überschrift, **fett**, - Liste, [Link](https://…). Bilder einfügen oder hineinziehen.",
@@ -2349,7 +2361,7 @@ async function openMessage(id) {
     <div class="rh"><h1>${esc(m.subject || "")}</h1>
       <div class="meta">${m.onBehalfBy ? `<b>${esc(personStr(m.onBehalfBy))}</b> ${esc(t("onBehalfOf"))} ` : ""}<b>${esc(personStr(m.from))}</b> &lt;${esc(m.from ? m.from.email : "")}&gt; · ${esc(fmtDate(m.date))}<br>
       ${esc(t("to"))}: ${esc(addr(m.to))}${m.cc && m.cc.length ? " · " + esc(t("cc")) + ": " + esc(addr(m.cc)) : ""}</div>
-      <div class="rcats" style="margin-top:8px">${catChips(m.categories, { removable: true })}</div></div>
+      <div class="rcats" style="margin-top:8px">${catChips(m.categories, { removable: true })}</div>${smimeBanner(m.smime)}</div>
     <div class="acts">
       <button class="btn" data-a="reply">${icon("reply")}<span>${esc(t("reply"))}</span></button>
       <button class="btn" data-a="replyAll">${icon("replyall")}<span>${esc(t("replyAll"))}</span></button>
@@ -2370,6 +2382,7 @@ async function openMessage(id) {
     </div>
     <div class="bodywrap">${bodyHtml}</div>
     ${atts ? `<div class="atts">${atts}</div>` : ""}`;
+  const sb = $("#smimeInfo"); if (sb) sb.onclick = () => showSmime(m.smime);
   if (m.html) {
     const f = reader.querySelector("iframe");
     // Block remote content (tracking pixels, remote CSS/fonts) via CSP until the
@@ -2520,6 +2533,7 @@ function openCompose(opt) {
         `<button class="btn" id="cdraft">${esc(t("saveDraft"))}</button>` +
         `<button class="btn" id="ctpl">${icon("doc")}<span>${esc(t("templates"))}</span></button>` +
         (!mbox && !opt.mode ? `<button class="btn" id="cmerge" title="${esc(t("mergeTitle"))}">${icon("contacts")}<span>${esc(t("mailMerge"))}</span></button>` : "") +
+        (!mbox ? `<button class="btn tog" id="csign" title="${esc(t("smimeSignTitle"))}" style="display:none">${icon("shield")}<span>${esc(t("smimeSign"))}</span></button><button class="btn tog" id="cenc" title="${esc(t("smimeEncryptTitle"))}" style="display:none">${icon("lock")}<span>${esc(t("smimeEncrypt"))}</span></button>` : "") +
         `<button class="btn" id="clater" title="${esc(t("sendLater"))}">${icon("clock")}<span>${esc(t("sendLater"))}</span></button>` +
         `<button class="btn primary" id="csend">${esc(t("send"))}</button></div>` +
     `</div>`;
@@ -2601,6 +2615,18 @@ function openCompose(opt) {
     }
     scheduleSave();
   });
+  // S/MIME: sign and encrypt, offered when the From address has a certificate.
+  const sm = { sign: !!(me && me.smime && me.smime.sign), enc: !!(me && me.smime && me.smime.encrypt) };
+  const smOk = () => !!(me && me.smime && (me.smime.addresses || []).includes((($("#cfrom") && $("#cfrom").value) || me.email || "").toLowerCase()));
+  const drawSm = () => {
+    const show = smOk() && !mergeMode;
+    for (const [id, on] of [["#csign", sm.sign], ["#cenc", sm.enc]]) { const b = $(id); if (b) { b.style.display = show ? "" : "none"; b.classList.toggle("on", on); } }
+  };
+  if ($("#csign")) {
+    $("#csign").onclick = () => { sm.sign = !sm.sign; drawSm(); };
+    $("#cenc").onclick = () => { sm.enc = !sm.enc; drawSm(); };
+    if ($("#cfrom")) $("#cfrom").addEventListener("change", drawSm);
+  }
   // Mail merge: one message per recipient with {{placeholders}} filled in.
   let mergeMode = false;
   const mergeBody = (extra) => Object.assign({ to: $("#cto").value, subject: $("#csub").value, text: $("#cbody").innerText, html: $("#cbody").innerHTML, attachments: pendingFiles }, $("#cfrom") ? { from: $("#cfrom").value } : {}, draftId ? { draftId } : {}, extra || {});
@@ -2611,7 +2637,9 @@ function openCompose(opt) {
     $("#bccToggle").style.display = mergeMode ? "none" : "";
     $("#cmerge").classList.toggle("primary", mergeMode);
     $("#csend").textContent = mergeMode ? t("mergeSend").replace("{n}", mergeCount()) : t("send");
+    drawSm();
   };
+  drawSm();
   if ($("#cmerge")) {
     $("#cmerge").onclick = () => { mergeMode = !mergeMode; if (mergeMode) { $("#ccc").value = ""; $("#cbcc").value = ""; } drawMerge(); };
     $("#cto").addEventListener("input", () => { if (mergeMode) drawMerge(); });
@@ -2646,6 +2674,15 @@ function openCompose(opt) {
     if (sendAt) body.sendAt = sendAt;
     const hold = !sendAt && me && me.undoSend ? me.undoSend : 0;
     if (hold) body.hold = hold;
+    if (smOk()) {
+      if (sm.sign) body.sign = true;
+      if (sm.enc) {
+        const all = [body.to, body.cc, body.bcc].join(",").split(/[,;]/).map((x) => (x.match(/<([^>]+)>/) || [null, x])[1].trim()).filter((x) => x.includes("@"));
+        const miss = (await api("POST", "/smime/check", { addresses: all })).missing || [];
+        if (miss.length) { if (!confirm(t("smimeMissingConfirm").replace("{a}", miss.join(", ")))) return; }
+        else body.encrypt = true;
+      }
+    }
     // On behalf, the message is sent (and held) by the signed-in account.
     const own = !!(mbox && !mbox.sendAs);
     const r = await api("POST", "/send", body, own); closeCompose();
@@ -4358,7 +4395,8 @@ async function openSettings() {
      <h3 style="margin:22px 0 10px">${esc(t("twoStep"))}</h3>
      <div id="st2fa"></div>
      <h3 style="margin:22px 0 10px">${esc(t("appPasswords"))}</h3>
-     <div id="stApp"></div>`,
+     <div id="stApp"></div>
+     ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">S/MIME</h3><div id="stSmime"></div>` : ""}`,
     `<div style="flex:1"></div><button class="btn primary" id="stSave">${esc(t("save"))}</button>`);
   const pfFields = [["stPfTitle", "title"], ["stPfDept", "department"], ["stPfOffice", "office"], ["stPfMgr", "manager"], ["stPfPhone", "phone"], ["stPfMobile", "mobile"]];
   api("GET", "/profile").then((p) => pfFields.forEach(([id, k]) => { $("#" + id).value = p[k] || ""; })).catch(() => {});
@@ -4417,7 +4455,7 @@ async function openSettings() {
     me = await api("GET", "/me"); renderAcct(); if (view === "mail" && !mbox) { mailMe = me; renderMail(); }
     closePanel(); toast(t("saved"));
   });
-  draw2fa(); drawAppPasswords();
+  draw2fa(); drawAppPasswords(); drawSmime();
   $("#stPwBtn").onclick = guard(async () => {
     if ($("#stPwNew").value !== $("#stPwNew2").value) { toast(t("pwMismatch"), true); return; }
     await api("POST", "/password", { current: $("#stPwCur").value, new: $("#stPwNew").value });
@@ -5011,6 +5049,63 @@ function editSiteEvent(siteId, e, canEdit, after) {
     closePanel(); after && after();
   });
   if (e) $("#seDel").onclick = guard(async () => { if (!confirm(t("deleteEventConfirm").replace("{n}", e.title))) return; await api("POST", "/site/event/delete", { id: e.id }); closePanel(); after && after(); });
+}
+async function refreshMe() { try { me = await api("GET", "/me"); } catch (e) {} }
+// S/MIME: what the reading pane says about signature and encryption.
+function smimeBanner(sm) {
+  if (!sm) return "";
+  const parts = [];
+  if (sm.encrypted) parts.push(`${icon("lock")}<span>${esc(sm.problem && !sm.signed ? t("smimeEncryptedClosed") : t("smimeEncrypted"))}</span>`);
+  let cls = sm.problem ? "warn" : "ok";
+  if (sm.signed) {
+    const sg = sm.signer;
+    if (!sm.valid) { cls = "bad"; parts.push(`${icon("shield")}<span>${esc(t("smimeBadSig"))}</span>`); }
+    else {
+      const who = sg ? sg.subject || (sg.emails || [])[0] : "";
+      const doubt = sg && (!sg.matchesFrom || !sg.validThen);
+      if (doubt) cls = "warn";
+      parts.push(`${icon("shield")}<span>${esc(t("smimeSignedBy").replace("{n}", who))}${sg && sg.selfSigned ? " · " + esc(t("smimeSelfSigned")) : ""}${sg && !sg.matchesFrom ? " · " + esc(t("smimeOtherAddress")) : ""}${sg && !sg.validThen ? " · " + esc(t("smimeExpired")) : ""}</span>`);
+    }
+  }
+  if (!parts.length && sm.problem) parts.push(`${icon("lock")}<span>${esc(sm.problem)}</span>`);
+  return `<button class="smimebar ${cls}" id="smimeInfo" title="${esc(t("smimeDetails"))}">${parts.join("")}</button>`;
+}
+function showSmime(sm) {
+  const sg = sm.signer;
+  const row = (k, v) => v ? `<div class="field"><label>${esc(k)}</label><div style="word-break:break-word">${v}</div></div>` : "";
+  panel(t("smimeDetails"), `${sm.encrypted ? `<p>${icon("lock")} ${esc(t("smimeEncryptedHint"))}</p>` : ""}
+    ${sm.problem ? `<p style="color:var(--danger)">${esc(sm.problem)}</p>` : ""}
+    ${sg ? row(t("smimeSigner"), esc(sg.subject) + "<br>" + esc((sg.emails || []).join(", "))) + row(t("smimeIssuer"), esc(sg.issuer) + (sg.selfSigned ? " (" + esc(t("smimeSelfSigned")) + ")" : sg.issuedByIncluded ? "" : " · " + esc(t("smimeIssuerMissing"))))
+      + row(t("smimeValidity"), esc(fmtDate(sg.notBefore)) + " – " + esc(fmtDate(sg.notAfter))) + (sg.signingTime ? row(t("smimeSigned"), esc(fmtDate(sg.signingTime))) : "")
+      + row(t("smimeFingerprint"), `<code style="font-size:11.5px">${esc(sg.fingerprint.match(/.{1,2}/g).join(":"))}</code>`) : ""}
+    ${sm.signed ? `<p style="font-size:12px;color:var(--muted)">${esc(t("smimeTrustHint"))}</p>` : ""}`,
+    `<div style="flex:1"></div><button class="btn" id="smClose">${esc(t("close"))}</button>`);
+  $("#smClose").onclick = closePanel;
+}
+// S/MIME in Settings: own certificates, collected ones, defaults.
+async function drawSmime() {
+  const box = $("#stSmime"); if (!box) return;
+  let r; try { r = await api("GET", "/smime"); } catch (e) { box.innerHTML = ""; return; }
+  const own = r.certs.map((c) => `<div class="taskrow"><div class="tt" style="flex:1;min-width:0"><div>${esc(c.subject)} · ${esc(c.email)}</div><div style="font-size:11.5px;color:var(--muted)">${esc(t("smimeIssuer"))}: ${esc(c.issuer)} · ${esc(c.notAfter < Date.now() / 1000 ? t("smimeExpiredOn") : t("smimeValidUntil"))} ${esc(fmtDate(c.notAfter).split(",")[0])}</div></div>
+    <a class="iconbtn" href="/mail/api/smime/cert/${c.id}" download title="${esc(t("smimeDownload"))}">${icon("inbox")}</a><button class="iconbtn danger" data-smdel="${c.id}" title="${esc(t("delete"))}">${icon("trash")}</button></div>`).join("");
+  const known = r.known.map((c) => `<div class="taskrow"><div class="tt" style="flex:1;min-width:0"><div>${esc(c.email)}</div><div style="font-size:11.5px;color:var(--muted)">${esc(c.subject)} · ${esc(c.issuer)} · ${esc(t("smimeValidUntil"))} ${esc(fmtDate(c.notAfter).split(",")[0])}</div></div><button class="iconbtn" data-smforget="${esc(c.email)}|${esc(c.fingerprint)}" title="${esc(t("smimeForget"))}">${icon("trash")}</button></div>`).join("");
+  box.innerHTML = `<p style="margin:0 0 8px;color:var(--muted);font-size:12.5px">${esc(t("smimeHint"))}</p>
+    <div>${own || `<div class="empty" style="padding:6px 0">${esc(t("smimeNone"))}</div>`}</div>
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input id="smPw" type="password" placeholder="${esc(t("smimeFilePassword"))}" style="flex:1;min-width:160px" autocomplete="off"><label class="btn" style="cursor:pointer">${icon("plus")}<span>${esc(t("smimeImport"))}</span><input id="smFile" type="file" accept=".p12,.pfx,.pem,.crt,.key" hidden></label></div>
+    ${r.certs.length ? `<label style="display:flex;gap:8px;margin-top:12px;cursor:pointer"><input type="checkbox" id="smSign" style="width:auto" ${r.signDefault ? "checked" : ""}><span>${esc(t("smimeSignDefault"))}</span></label>
+    <label style="display:flex;gap:8px;margin-top:6px;cursor:pointer"><input type="checkbox" id="smEnc" style="width:auto" ${r.encryptDefault ? "checked" : ""}><span>${esc(t("smimeEncryptDefault"))}</span></label>` : ""}
+    ${known ? `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px">${esc(t("smimeKnown").replace("{n}", r.known.length))}</summary><div style="margin-top:6px">${known}</div></details>` : ""}`;
+  $("#smFile").onchange = guard(async () => {
+    const f = $("#smFile").files[0]; if (!f) return;
+    const data = await new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(",")[1] || ""); rd.onerror = no; rd.readAsDataURL(f); });
+    await api("POST", "/smime/import", { data, password: $("#smPw").value });
+    toast(t("smimeImported")); await refreshMe(); drawSmime();
+  });
+  box.querySelectorAll("[data-smdel]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("smimeDeleteConfirm"))) return; await api("POST", "/smime/delete", { id: +b.dataset.smdel }); await refreshMe(); drawSmime(); }));
+  box.querySelectorAll("[data-smforget]").forEach((b) => b.onclick = guard(async () => { const [email, fingerprint] = b.dataset.smforget.split("|"); await api("POST", "/smime/forget", { email, fingerprint }); drawSmime(); }));
+  const ss = $("#smSign"), se = $("#smEnc");
+  if (ss) ss.onchange = guard(async () => { await api("POST", "/smime/settings", { signDefault: ss.checked }); await refreshMe(); });
+  if (se) se.onchange = guard(async () => { await api("POST", "/smime/settings", { encryptDefault: se.checked }); await refreshMe(); });
 }
 // Comments and change history below an item.
 async function itemExtras(L, it, tab) {
