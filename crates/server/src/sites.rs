@@ -1153,6 +1153,7 @@ impl Store {
     /// Remove a site and its lists; its libraries stay (with their members).
     pub fn delete_site(&self, id: i64) -> Result<()> {
         self.delete_site_notebooks(id)?;
+        self.delete_site_channels(id)?;
         let db = self.db();
         db.execute("DELETE FROM caldav_site_events WHERE site_id = ?1", [id])?;
         db.execute("DELETE FROM sites WHERE id = ?1", [id])?;
@@ -1197,6 +1198,7 @@ impl Store {
         for d in self.site_drives(site_id)? {
             self.set_drive_member(d, user_id, role)?;
         }
+        self.sync_channels(user_id)?;
         Ok(())
     }
 
@@ -1210,6 +1212,7 @@ impl Store {
         for d in self.site_drives(site_id)? {
             self.remove_drive_member(d, user_id)?;
         }
+        self.sync_channels(user_id)?;
         Ok(())
     }
 

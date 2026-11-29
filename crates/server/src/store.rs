@@ -762,6 +762,12 @@ CREATE TABLE IF NOT EXISTS chat_replies (
     reply_to INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_replies_chat ON chat_replies (chat_id);
+CREATE TABLE IF NOT EXISTS site_channels (
+    chat_id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS site_channels_site ON site_channels (site_id);
 CREATE TABLE IF NOT EXISTS chat_push (
     user_id INTEGER PRIMARY KEY,
     last_id INTEGER NOT NULL
@@ -3145,6 +3151,14 @@ fn postgres_backend_smoke() {
     assert_eq!(s.meeting_room(&mr.token).unwrap().map(|r| r.id), Some(mr.id));
     s.rename_meeting_room(mr.id, "PG 2").unwrap();
     s.delete_meeting_room(mr.id).unwrap();
+    let ch_site = s.create_site(u.id, "PG Kanal", "").unwrap();
+    let ch = s.create_site_channel(ch_site, u.id, "Allgemein").unwrap();
+    assert_eq!(s.site_channels(ch_site).unwrap().len(), 1);
+    s.set_site_member(ch_site, chat_peer.id, crate::cloud::Role::Viewer).unwrap();
+    assert!(s.chat_joined(ch, chat_peer.id).unwrap().is_some());
+    s.remove_site_member(ch_site, chat_peer.id).unwrap();
+    assert!(s.chat_to_notify(chat_peer.id, 0).unwrap().iter().all(|x| x.chat != ch));
+    s.delete_site(ch_site).unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

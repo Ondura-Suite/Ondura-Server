@@ -178,6 +178,9 @@ pub fn delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: Id = parse(body)?;
     owner(app, user, b.id)?;
     remove_files(app, app.store.files_below(None, None, Some(b.id)).unwrap_or_default());
+    for ch in app.store.site_channels(b.id).unwrap_or_default() {
+        let _ = std::fs::remove_dir_all(app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(ch.0.to_string()));
+    }
     app.store.delete_site(b.id).map_err(internal)?;
     app.store.audit(&user.email, "site.delete", &b.id.to_string());
     Ok(json!({ "ok": true }))
