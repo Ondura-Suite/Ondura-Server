@@ -12,6 +12,7 @@
 //!                  "stacked": bool, "title": "…", "x": "<drawing part>#<anchor>", "edit": bool,
 //!                  "series": [{ "name": "…", "nameRef": REF, "cat": REF, "val": REF, "color": "#rrggbb" }] }],
 //!     "cf": [{ "ranges": [[r1, c1, r2, c2]], "rules": [RULE] }],
+//!     "dv": [{ "ranges": [[r1, c1, r2, c2]], "list": ["…"] | null, "ref": REF | null, "strict": bool, "title": "…", "error": "…" }],
 //!     "filter": [r1, c1, r2, c2] } } }
 //! ```
 //!
@@ -223,9 +224,27 @@ pub fn extras(data: &[u8]) -> Result<Value> {
                 cf.push(json!({ "ranges": ranges, "rules": rules.into_iter().map(|(_, r)| r).collect::<Vec<_>>() }));
             }
         }
+        // Validation lists: values to choose from (written out or from cells).
+        let mut dv = Vec::new();
+        for v in ws.child("dataValidations").map(|d| d.children_named("dataValidation").collect::<Vec<_>>()).unwrap_or_default() {
+            if v.attr("type") != Some("list") {
+                continue;
+            }
+            let ranges: Vec<[u32; 4]> = v.attr("sqref").unwrap_or("").split_whitespace().filter_map(area).collect();
+            let f = v.child("formula1").map(|f| f.text.trim().to_string()).unwrap_or_default();
+            let (list, rref) = match f.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
+                Some(items) => (Some(items.split(',').map(|x| x.trim().replace("\"\"", "\"")).filter(|x| !x.is_empty()).collect::<Vec<_>>()), None),
+                None => (None, range(f.trim_start_matches('='), &names, &id)),
+            };
+            if ranges.is_empty() || (list.is_none() && rref.is_none()) {
+                continue;
+            }
+            let strict = v.attr("errorStyle").is_none_or(|e| e == "stop") && v.attr("showErrorMessage").is_some_and(|x| x == "1" || x == "true");
+            dv.push(json!({ "ranges": ranges, "list": list, "ref": rref, "strict": strict, "title": v.attr("errorTitle").unwrap_or(""), "error": v.attr("error").unwrap_or("") }));
+        }
         let filter = ws.child("autoFilter").and_then(|a| a.attr("ref")).and_then(area);
-        if !charts.is_empty() || !cf.is_empty() || filter.is_some() {
-            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter }));
+        if !charts.is_empty() || !cf.is_empty() || filter.is_some() || !dv.is_empty() {
+            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter, "dv": dv }));
         }
     }
     Ok(json!({ "sheets": out }))
@@ -273,5 +292,19 @@ mod tests {
         assert_eq!(cf["rules"][0]["f"], json!(["110"]));
         assert_eq!(cf["rules"][0]["fill"], "#ccffcc");
         assert_eq!(cf["rules"][0]["font"], "#006600");
+        // Validation of a whole number between 0 and 1000 is no list.
+        assert!(s["dv"].as_array().is_none_or(Vec::is_empty));
+        // Lists, written out and from cells.
+        let sheet = r#"<worksheet><sheetData/><dataValidations count="2"><dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="B2:B9 D2"><formula1>"Offen,In Arbeit,Erledigt"</formula1></dataValidation><dataValidation type="list" sqref="C2:C9"><formula1>$F$1:$F$3</formula1></dataValidation></dataValidations></worksheet>"#;
+        let wb = r#"<workbook><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+        let rels = r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#;
+        let file = crate::zipread::tests_support::stored_zip(&[("xl/workbook.xml", wb.as_bytes()), ("xl/_rels/workbook.xml.rels", rels.as_bytes()), ("xl/worksheets/sheet1.xml", sheet.as_bytes())]);
+        let v = extras(&file).unwrap();
+        let dv = &v["sheets"]["1"]["dv"];
+        assert_eq!(dv[0]["ranges"], json!([[1, 1, 8, 1], [1, 3, 1, 3]]));
+        assert_eq!(dv[0]["list"], json!(["Offen", "In Arbeit", "Erledigt"]));
+        assert_eq!(dv[0]["strict"], true);
+        assert_eq!(dv[1]["ref"], json!({ "sheet": "1", "r1": 0, "c1": 5, "r2": 2, "c2": 5 }));
+        assert_eq!(dv[1]["strict"], false);
     }
 }
