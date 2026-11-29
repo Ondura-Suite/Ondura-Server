@@ -12,6 +12,8 @@ pub mod asn1;
 pub mod cert;
 pub mod cms;
 pub mod crl;
+pub mod ec;
+pub mod key;
 pub mod pkcs12;
 pub mod rsa;
 #[cfg(test)]
@@ -26,7 +28,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
 
 pub use cert::Cert;
-use rsa::PrivateKey;
+pub use key::PrivateKey;
 
 use crate::db::{OptionalExtension, params};
 use crate::store::{Store, now};
@@ -69,6 +71,13 @@ pub mod oids {
     pub const BASIC_CONSTRAINTS: &str = "2.5.29.19";
     pub const EXT_KEY_USAGE: &str = "2.5.29.37";
     pub const CRL_DISTRIBUTION_POINTS: &str = "2.5.29.31";
+    pub const ECDH_SHA1_KDF: &str = "1.3.133.16.840.63.0.2";
+    pub const ECDH_SHA256_KDF: &str = "1.3.132.1.11.1";
+    pub const ECDH_SHA384_KDF: &str = "1.3.132.1.11.2";
+    pub const ECDH_SHA512_KDF: &str = "1.3.132.1.11.3";
+    pub const AES128_WRAP: &str = "2.16.840.1.101.3.4.1.5";
+    pub const AES192_WRAP: &str = "2.16.840.1.101.3.4.1.25";
+    pub const AES256_WRAP: &str = "2.16.840.1.101.3.4.1.45";
     pub const EKU_EMAIL: &str = "1.3.6.1.5.5.7.3.4";
     pub const EKU_ANY: &str = "2.5.29.37.0";
     pub const PBES2: &str = "1.2.840.113549.1.5.13";
@@ -118,6 +127,7 @@ pub fn import(data: &[u8], password: &str) -> Result<Identity> {
         }
         let mut keys = cert::pem_blocks(&text, "PRIVATE KEY");
         keys.extend(cert::pem_blocks(&text, "RSA PRIVATE KEY"));
+        keys.extend(cert::pem_blocks(&text, "EC PRIVATE KEY"));
         (keys, Cert::all_from_pem(&text))
     } else {
         let c = pkcs12::parse(data, password)?;
@@ -125,10 +135,7 @@ pub fn import(data: &[u8], password: &str) -> Result<Identity> {
     };
     let key_der = keys.into_iter().next().ok_or_else(|| anyhow!("No private key found."))?;
     let key = PrivateKey::from_der(&key_der)?;
-    let pos = certs
-        .iter()
-        .position(|c| matches!(&c.key, cert::Key::Rsa(k) if k.n == key.public.n))
-        .ok_or_else(|| anyhow!("No certificate matches the private key."))?;
+    let pos = certs.iter().position(|c| key.matches(c)).ok_or_else(|| anyhow!("No certificate matches the private key."))?;
     let mut chain = certs;
     let cert = chain.remove(pos);
     if cert.emails.is_empty() {
@@ -339,7 +346,7 @@ impl Store {
             let db = self.db();
             let st = db.prepare("SELECT cert FROM smime_keys WHERE user_id = ?1 ORDER BY not_after DESC, id DESC")?;
             let rows: Vec<String> = st.query_map([owner], |r| r.get(0))?;
-            let found = rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && c.is_rsa());
+            let found = rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && key::usable(c));
             if found.is_some() {
                 return Ok(found);
             }
@@ -347,7 +354,7 @@ impl Store {
         let db = self.db();
         let st = db.prepare("SELECT cert FROM smime_known WHERE user_id = ?1 AND email = ?2 ORDER BY seen DESC")?;
         let rows: Vec<String> = st.query_map(params![user_id, &email], |r| r.get(0))?;
-        Ok(rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && c.is_rsa()))
+        Ok(rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && key::usable(c)))
     }
 }
 
@@ -615,15 +622,18 @@ fn wrap64(data: &[u8]) -> String {
     out
 }
 
-/// Sign a message (multipart/signed, detached SHA-256 signature).
+/// Sign a message (multipart/signed, detached signature with SHA-256, or
+/// SHA-384 for P-384 keys).
 pub fn sign_message(raw: &[u8], id: &Identity) -> Result<Vec<u8>> {
     let raw = crate::mime::crlf(raw);
     let (outer, entity) = entity_of(&raw);
-    let p7 = cms::sign(&entity, &id.cert, &id.chain, &id.key()?, now())?;
+    let key = id.key()?;
+    let micalg = if key.digest_oid() == oids::SHA384 { "sha-384" } else { "sha-256" };
+    let p7 = cms::sign(&entity, &id.cert, &id.chain, &key, now())?;
     let b = format!("sig-{}", uuid::Uuid::new_v4().simple());
     let mut out = outer;
     out.extend_from_slice(
-        format!("Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"{b}\"\r\n\r\nThis is a cryptographically signed message in MIME format.\r\n\r\n--{b}\r\n").as_bytes(),
+        format!("Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg={micalg}; boundary=\"{b}\"\r\n\r\nThis is a cryptographically signed message in MIME format.\r\n\r\n--{b}\r\n").as_bytes(),
     );
     out.extend_from_slice(&entity);
     out.extend_from_slice(
@@ -870,7 +880,7 @@ fn record(status: &mut Status, keep: &mut Option<Cert>, wanted: &mut Vec<String>
             revocation,
             revoked_at,
         });
-        if v.valid && matches_from && c.is_rsa() {
+        if v.valid && matches_from && key::usable(c) {
             *keep = Some(c.clone());
         }
     }
@@ -1083,6 +1093,47 @@ mod tests {
         assert!(import(pem.as_bytes(), "").is_ok());
         let wrong = format!("{}-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n", cert::to_pem(&testdata::cert2_der()), STANDARD.encode(testdata::key_der()));
         assert!(import(wrong.as_bytes(), "").is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod ec_tests {
+    use super::*;
+
+    fn ec_identity() -> Identity {
+        import(&testdata::ec_p12(), "demo123").unwrap()
+    }
+
+    #[test]
+    fn ec_keys_read_openssl_mail() {
+        let id = ec_identity();
+        assert!(matches!(id.cert.key, cert::Key::Ec(ref c, _) if c == oids::P256));
+        let keys = || vec![(id.cert.clone(), id.key().unwrap())];
+        let crlf = |s: &str| s.replace('\n', "\r\n").into_bytes();
+        for m in [testdata::EC_ENC_SHA1, testdata::EC_ENC_SHA256] {
+            let u = unwrap(&crlf(m), &keys, &Trust::roots(&[]));
+            assert!(u.status.encrypted && u.status.problem.is_none(), "{:?}", u.status.problem);
+            assert!(crate::mime::bodies(&u.raw).0.unwrap().contains("Geheim per EC"));
+        }
+        // An RSA key doesn't open it.
+        let rsa = || vec![(Cert::parse(&testdata::cert_der()).unwrap(), PrivateKey::from_der(&testdata::key_der()).unwrap())];
+        assert!(unwrap(&crlf(testdata::EC_ENC_SHA256), &rsa, &Trust::roots(&[])).status.problem.is_some());
+    }
+
+    #[test]
+    fn ec_keys_encrypt_and_sign() {
+        let id = ec_identity();
+        let rsa_cert = Cert::parse(&testdata::cert_der()).unwrap();
+        // Encrypted for an EC and an RSA recipient: both can read it.
+        let p7 = cms::encrypt(b"Content-Type: text/plain\r\n\r\nHallo\r\n", &[id.cert.clone(), rsa_cert.clone()]).unwrap();
+        assert!(cms::decrypt(&p7, &[(id.cert.clone(), id.key().unwrap())]).unwrap().ends_with(b"Hallo\r\n"));
+        assert!(cms::decrypt(&p7, &[(rsa_cert, PrivateKey::from_der(&testdata::key_der()).unwrap())]).unwrap().ends_with(b"Hallo\r\n"));
+        // Signed with ECDSA, verified like any other signature.
+        let signed = sign_message(b"From: ec@example.com\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\nGruss\r\n", &id).unwrap();
+        let u = unwrap(&signed, &Vec::new, &Trust::roots(&[]));
+        assert!(u.status.signed && u.status.valid, "{:?}", u.status.problem);
+        assert!(u.signer_cert.is_some());
     }
 }
 

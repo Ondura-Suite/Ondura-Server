@@ -7,11 +7,12 @@ use super::aes::{Aes, Cipher, TripleDes};
 use super::asn1::{self, Node};
 use super::cert::{self, Cert};
 use super::oids;
-use super::rsa::{self, PrivateKey};
+use super::key::PrivateKey;
 
 /// Detached SignedData over `content`, signed with SHA-256.
 pub fn sign(content: &[u8], signer: &Cert, chain: &[Cert], key: &PrivateKey, now: i64) -> Result<Vec<u8>> {
-    let hash = ring::digest::digest(&ring::digest::SHA256, content);
+    let digest_oid = key.digest_oid();
+    let hash = ring::digest::digest(if digest_oid == oids::SHA384 { &ring::digest::SHA384 } else { &ring::digest::SHA256 }, content);
     let attr = |oid: &str, value: Vec<u8>| asn1::seq(&[asn1::oid(oid), asn1::set_of(&[value])]);
     // What we can decrypt, strongest first (RFC 8551 SMIMECapabilities).
     let caps = asn1::seq(&[
@@ -28,24 +29,23 @@ pub fn sign(content: &[u8], signer: &Cert, chain: &[Cert], key: &PrivateKey, now
         attr(oids::SMIME_CAPABILITIES, caps),
     ];
     let signed_set = asn1::set_of(&attrs);
-    let to_sign = ring::digest::digest(&ring::digest::SHA256, &signed_set);
-    let sig = key.sign(&rsa::digest_info_sha256(to_sign.as_ref()))?;
+    let (sig_alg, sig) = key.sign_attrs(&signed_set)?;
     // The attributes go in as [0] IMPLICIT: same content, other tag.
     let mut signed_attrs = signed_set.clone();
     signed_attrs[0] = 0xa0;
     let signer_info = asn1::seq(&[
         asn1::small_uint(1),
         signer.issuer_and_serial(),
-        asn1::alg(oids::SHA256, None),
+        asn1::alg(digest_oid, None),
         signed_attrs,
-        asn1::alg(oids::RSA, Some(asn1::null())),
+        sig_alg,
         asn1::octets(&sig),
     ]);
     let mut certs = vec![signer.der.clone()];
     certs.extend(chain.iter().filter(|c| c.der != signer.der).map(|c| c.der.clone()));
     let signed_data = asn1::seq(&[
         asn1::small_uint(1),
-        asn1::set_of(&[asn1::alg(oids::SHA256, None)]),
+        asn1::set_of(&[asn1::alg(digest_oid, None)]),
         asn1::seq(&[asn1::oid(oids::DATA)]),
         asn1::implicit(0, true, &certs.concat()),
         asn1::set_of(&[signer_info]),
@@ -138,21 +138,76 @@ fn matches_sid(c: &Cert, sid: &Node) -> bool {
     issuer.raw == c.issuer_raw.as_slice() && serial.content == c.serial.as_slice()
 }
 
-/// EnvelopedData of `content` for the given recipients (RSA keys only),
-/// with AES-256-CBC.
+/// The ECC-CMS-SharedInfo the KDF of RFC 5753 mixes in.
+fn shared_info(wrap_oid: &str, ukm: Option<&[u8]>, key_bits: u32) -> Vec<u8> {
+    let mut parts = vec![asn1::alg(wrap_oid, None)];
+    if let Some(u) = ukm {
+        parts.push(asn1::explicit(0, &asn1::octets(u)));
+    }
+    parts.push(asn1::explicit(2, &asn1::octets(&key_bits.to_be_bytes())));
+    asn1::seq(&parts)
+}
+
+/// The hash a key agreement scheme's KDF uses.
+fn kdf_hash(scheme: &str) -> Option<&'static ring::digest::Algorithm> {
+    match scheme {
+        oids::ECDH_SHA1_KDF => Some(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY),
+        oids::ECDH_SHA256_KDF => Some(&ring::digest::SHA256),
+        oids::ECDH_SHA384_KDF => Some(&ring::digest::SHA384),
+        oids::ECDH_SHA512_KDF => Some(&ring::digest::SHA512),
+        _ => None,
+    }
+}
+
+/// KeyAgreeRecipientInfo for an EC recipient: an ephemeral key, ECDH with
+/// the recipient's key, the X9.63 KDF with SHA-256, and AES-256 key wrap.
+fn key_agree_info(r: &Cert, curve: &str, point: &[u8], cek: &[u8]) -> Result<Vec<u8>> {
+    use ring::agreement::{ECDH_P256, ECDH_P384, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
+    let alg = if curve == oids::P384 { &ECDH_P384 } else { &ECDH_P256 };
+    let rng = ring::rand::SystemRandom::new();
+    let eph = EphemeralPrivateKey::generate(alg, &rng).map_err(|_| anyhow!("key generation failed"))?;
+    let eph_pub = eph.compute_public_key().map_err(|_| anyhow!("key generation failed"))?.as_ref().to_vec();
+    let info = shared_info(oids::AES256_WRAP, None, 256);
+    let kek = agree_ephemeral(eph, &UnparsedPublicKey::new(alg, point), |z| super::ec::kdf_x963(&ring::digest::SHA256, z, &info, 32))
+        .map_err(|_| anyhow!("The EC key of {} can't be used.", r.emails.first().cloned().unwrap_or_default()))?;
+    let wrapped = super::ec::aes_wrap(&kek, cek)?;
+    let originator = asn1::implicit(1, true, &[asn1::alg(oids::EC_PUBLIC_KEY, None), asn1::tlv(asn1::BIT_STRING, &[&[0u8][..], &eph_pub].concat())].concat());
+    Ok(asn1::implicit(
+        1,
+        true,
+        &[
+            asn1::small_uint(3),
+            asn1::explicit(0, &originator),
+            asn1::alg(oids::ECDH_SHA256_KDF, Some(asn1::alg(oids::AES256_WRAP, None))),
+            asn1::seq(&[asn1::seq(&[r.issuer_and_serial(), asn1::octets(&wrapped)])]),
+        ]
+        .concat(),
+    ))
+}
+
+/// EnvelopedData of `content` for the given recipients with AES-256-CBC:
+/// key transport for RSA certificates, key agreement (ECDH) for EC ones.
 pub fn encrypt(content: &[u8], recipients: &[Cert]) -> Result<Vec<u8>> {
     let mut cek = [0u8; 32];
     let mut iv = [0u8; 16];
     rand::fill(&mut cek);
     rand::fill(&mut iv);
     let mut infos = Vec::new();
+    let mut agree = false;
     for r in recipients {
-        let cert::Key::Rsa(k) = &r.key else { bail!("The certificate of {} has no RSA key.", r.emails.first().cloned().unwrap_or_else(|| r.subject.clone())) };
-        infos.push(asn1::seq(&[asn1::small_uint(0), r.issuer_and_serial(), asn1::alg(oids::RSA, Some(asn1::null())), asn1::octets(&k.encrypt(&cek)?)]));
+        match &r.key {
+            cert::Key::Rsa(k) => infos.push(asn1::seq(&[asn1::small_uint(0), r.issuer_and_serial(), asn1::alg(oids::RSA, Some(asn1::null())), asn1::octets(&k.encrypt(&cek)?)])),
+            cert::Key::Ec(curve, point) if curve == oids::P256 || curve == oids::P384 => {
+                infos.push(key_agree_info(r, curve, point, &cek)?);
+                agree = true;
+            }
+            _ => bail!("The certificate of {} has a key that can't be used for encryption.", r.emails.first().cloned().unwrap_or_else(|| r.subject.clone())),
+        }
     }
     let ct = Cipher::Aes(Aes::new(&cek)?).cbc_encrypt(&iv, content);
     let eci = asn1::seq(&[asn1::oid(oids::DATA), asn1::alg(oids::AES256_CBC, Some(asn1::octets(&iv))), asn1::implicit(0, false, &ct)]);
-    let ed = asn1::seq(&[asn1::small_uint(0), asn1::set_of(&infos), eci]);
+    // Version 2 when a key agreement recipient is present (RFC 5652, 6.1).
+    let ed = asn1::seq(&[asn1::small_uint(if agree { 2 } else { 0 }), asn1::set_of(&infos), eci]);
     Ok(asn1::seq(&[asn1::oid(oids::ENVELOPED_DATA), asn1::explicit(0, &ed)]))
 }
 
@@ -205,34 +260,86 @@ pub fn decrypt(p7: &[u8], keys: &[(Cert, PrivateKey)]) -> Result<Vec<u8>> {
         _ => bail!("This message uses a cipher that isn't supported."),
     };
     let mut addressed = false;
+    // Content keys to try: from key transport (RSA) and key agreement (EC).
+    let mut candidates: Vec<Vec<u8>> = Vec::new();
     for ri in &infos.children {
-        // KeyTransRecipientInfo only (SEQUENCE); key agreement isn't supported.
-        if ri.tag != asn1::SEQUENCE {
-            continue;
-        }
-        let rid = ri.child(1)?;
-        for (c, k) in keys {
-            if !matches_sid(c, rid) {
-                continue;
-            }
-            addressed = true;
-            let cek = k.decrypt_key(&ri.child(3)?.bytes(), key_len);
-            if let Some((nonce, aad, mac)) = &gcm {
-                if let Some(plain) = gcm_open(&cek, nonce, aad, &data, mac) {
-                    return Ok(plain);
+        if ri.tag == asn1::SEQUENCE {
+            let rid = ri.child(1)?;
+            for (c, k) in keys {
+                let PrivateKey::Rsa(k) = k else { continue };
+                if matches_sid(c, rid) {
+                    addressed = true;
+                    candidates.push(k.decrypt_key(&ri.child(3)?.bytes(), key_len));
                 }
-                continue;
             }
-            let cipher = if kind == 0 { Cipher::Aes(Aes::new(&cek)?) } else { Cipher::TripleDes(Box::new(TripleDes::new(&cek)?)) };
-            if let Ok(plain) = cipher.cbc_decrypt(&iv, &data) {
+        } else if ri.context() == Some(1) {
+            for (c, k) in keys {
+                let PrivateKey::Ec(k) = k else { continue };
+                if let Some(cek) = agreed_key(ri, c, k, &mut addressed)? {
+                    candidates.push(cek);
+                }
+            }
+        }
+    }
+    for cek in candidates.into_iter().filter(|k| k.len() == key_len) {
+        if let Some((nonce, aad, mac)) = &gcm {
+            if let Some(plain) = gcm_open(&cek, nonce, aad, &data, mac) {
                 return Ok(plain);
             }
+            continue;
+        }
+        let cipher = if kind == 0 { Cipher::Aes(Aes::new(&cek)?) } else { Cipher::TripleDes(Box::new(TripleDes::new(&cek)?)) };
+        if let Ok(plain) = cipher.cbc_decrypt(&iv, &data) {
+            return Ok(plain);
         }
     }
     if addressed {
         bail!("The message could not be decrypted.");
     }
     bail!("The message wasn't encrypted for any of your certificates.")
+}
+
+/// The content key from a KeyAgreeRecipientInfo addressed to `c` (RFC
+/// 5753: the originator's ephemeral key, ECDH, the X9.63 KDF and AES key
+/// wrap). `None` when it isn't for this certificate or can't be opened.
+fn agreed_key(kari: &Node, c: &Cert, k: &super::key::EcKey, addressed: &mut bool) -> Result<Option<Vec<u8>>> {
+    let mut fields = kari.children.iter().skip(1);
+    let Some(orig) = fields.next().filter(|n| n.context() == Some(0)) else { return Ok(None) };
+    let mut next = fields.next();
+    let ukm = match next {
+        Some(n) if n.context() == Some(1) => {
+            let u = n.child(0)?.bytes();
+            next = fields.next();
+            Some(u)
+        }
+        _ => None,
+    };
+    let (Some(kea), Some(keys)) = (next, fields.next()) else { return Ok(None) };
+    // Only an ephemeral originator key ([1] OriginatorPublicKey).
+    let Some(okey) = orig.child(0).ok().filter(|o| o.context() == Some(1)) else { return Ok(None) };
+    let point = okey.child(1)?.bit_string()?;
+    let Some(hash) = kdf_hash(&kea.child(0)?.oid()?) else { return Ok(None) };
+    let wrap_oid = kea.child(1)?.child(0)?.oid()?;
+    let kek_len = match wrap_oid.as_str() {
+        oids::AES128_WRAP => 16,
+        oids::AES192_WRAP => 24,
+        oids::AES256_WRAP => 32,
+        _ => return Ok(None),
+    };
+    for rek in &keys.children {
+        let rid = rek.child(0)?;
+        // [0] RecipientKeyIdentifier holds the key id inside.
+        let hit = if rid.context() == Some(0) { rid.child(0).is_ok_and(|id| c.key_id.as_deref() == Some(id.content)) } else { matches_sid(c, rid) };
+        if !hit {
+            continue;
+        }
+        *addressed = true;
+        let Ok(z) = k.agree(&point) else { return Ok(None) };
+        let info = shared_info(&wrap_oid, ukm.as_deref(), kek_len as u32 * 8);
+        let kek = super::ec::kdf_x963(hash, &z, &info, kek_len);
+        return Ok(super::ec::aes_unwrap(&kek, &rek.child(1)?.bytes()).ok());
+    }
+    Ok(None)
 }
 
 /// AES-GCM with a 16-byte tag; `None` when the key or data don't fit.

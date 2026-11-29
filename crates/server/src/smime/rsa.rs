@@ -9,7 +9,7 @@ use super::asn1;
 
 type Limbs = Vec<u64>;
 
-fn from_be(b: &[u8], k: usize) -> Limbs {
+pub(super) fn from_be(b: &[u8], k: usize) -> Limbs {
     let mut out = vec![0u64; k];
     for (i, byte) in b.iter().rev().enumerate() {
         if i / 8 < k {
@@ -19,7 +19,7 @@ fn from_be(b: &[u8], k: usize) -> Limbs {
     out
 }
 
-fn to_be(a: &[u64], len: usize) -> Vec<u8> {
+pub(super) fn to_be(a: &[u64], len: usize) -> Vec<u8> {
     let mut out = vec![0u8; len];
     for i in 0..len {
         let limb = i / 8;
@@ -31,7 +31,7 @@ fn to_be(a: &[u64], len: usize) -> Vec<u8> {
 }
 
 /// `a - b` over k limbs; returns the borrow (1 when a < b).
-fn sub(a: &[u64], b: &[u64], out: &mut [u64]) -> u64 {
+pub(super) fn sub(a: &[u64], b: &[u64], out: &mut [u64]) -> u64 {
     let mut borrow = 0u64;
     for i in 0..out.len() {
         let (d1, b1) = a[i].overflowing_sub(b[i]);
@@ -43,7 +43,7 @@ fn sub(a: &[u64], b: &[u64], out: &mut [u64]) -> u64 {
 }
 
 /// `dst = if take { src } else { dst }` without a branch on `take`.
-fn select(dst: &mut [u64], src: &[u64], take: u64) {
+pub(super) fn select(dst: &mut [u64], src: &[u64], take: u64) {
     let mask = take.wrapping_neg();
     for (d, s) in dst.iter_mut().zip(src) {
         *d = (*d & !mask) | (*s & mask);

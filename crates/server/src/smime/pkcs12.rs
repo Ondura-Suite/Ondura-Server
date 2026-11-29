@@ -178,7 +178,7 @@ fn kdf(hash: &str, salt: &[u8], iter: u64, password: &str, id: u8, n: usize) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::smime::{cert::Cert, rsa::PrivateKey, testdata};
+    use crate::smime::{cert::Cert, PrivateKey, testdata};
 
     #[test]
     fn reads_aes_and_legacy_files() {
@@ -188,7 +188,7 @@ mod tests {
             let cert = Cert::parse(&c.certs[0]).unwrap();
             assert_eq!(cert.emails, vec!["niklas@example.com".to_string()]);
             let key = PrivateKey::from_der(&c.keys[0]).unwrap();
-            assert_eq!(key.public.n, PrivateKey::from_der(&testdata::key_der()).unwrap().public.n);
+            assert!(key.matches(&Cert::parse(&testdata::cert_der()).unwrap()));
             let err = parse(&data, "falsch").err().unwrap().to_string();
             assert!(err.contains("password"), "{err}");
         }
