@@ -549,6 +549,20 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txscroll { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 24px 16px 48px; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
 .txpage { margin: 0 auto; min-height: 1000px; box-sizing: border-box; background: #fff; color: #1b1b1b; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: none; line-height: 1.35; white-space: pre-wrap; tab-size: 6; overflow-wrap: break-word; }
 .txp { position: relative; min-height: 1.2em; }
+.txbody { flex: 1; min-height: 0; display: flex; }
+.txbody .txscroll { min-width: 0; }
+.txcomments { width: 290px; flex: none; border-left: 1px solid var(--border); overflow-y: auto; padding: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+.txcm-head { font-weight: 600; font-size: 13px; padding: 2px 4px 4px; }
+.txcm { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--bg); cursor: pointer; font-size: 13px; }
+.txcm.on { border-color: var(--tint); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tint) 25%, transparent); }
+.txcm.done { opacity: .65; }
+.txcm-one + .txcm-one { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.txcm-who { display: flex; gap: 8px; align-items: baseline; } .txcm-who span { color: var(--muted); font-size: 11.5px; }
+.txcm-text { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.txcm-done { color: var(--muted); font-size: 11.5px; margin-bottom: 4px; }
+.txcm-acts { display: flex; gap: 6px; margin-top: 8px; align-items: center; } .txcm-acts .btn { padding: 3px 10px; font-size: 12px; } .txcm-acts .iconbtn { margin-left: auto; width: 28px; height: 28px; }
+.txcmt { background: rgba(255, 204, 0, .28); border-bottom: 2px solid rgba(230, 170, 0, .7); }
+.txcmt.on { background: rgba(255, 190, 0, .5); }
 .txp.txlk { background: rgba(255, 196, 0, .12); cursor: not-allowed; }
 .txmark { position: absolute; top: 0; user-select: none; }
 .txo { display: inline; }
@@ -1067,6 +1081,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
     odfAsk: "This is an OpenDocument file. The browser edits Excel and Word files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
     guestEditFile: "Edit in the browser",
     chatThread: "Thread", chatThreadOne: "1 reply", chatThreadN: "{n} replies", chatThreadWrite: "Reply in the thread",
@@ -1346,6 +1361,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
     odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel- und Word-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
     guestEditFile: "Im Browser bearbeiten",
     chatThread: "Unterhaltung", chatThreadOne: "1 Antwort", chatThreadN: "{n} Antworten", chatThreadWrite: "In der Unterhaltung antworten",
@@ -8762,7 +8778,7 @@ function txPropsText(p, order) {
   return out.join(";");
 }
 function txParse(text) {
-  const m = { page: { w: 11906, l: 1417, r: 1417 }, styles: new Map(), nums: new Map(), head: [], blocks: [] };
+  const m = { page: { w: 11906, l: 1417, r: 1417 }, styles: new Map(), nums: new Map(), head: [], blocks: [], comments: [] };
   for (const line of text.split("\n")) {
     if (!line) continue;
     const f = line.split("\t");
@@ -8774,6 +8790,7 @@ function txParse(text) {
       m.blocks.push(b);
       continue;
     }
+    if (f[0] === "K") { m.comments.push({ id: f[1], author: txUnesc(f[2] || ""), date: txUnesc(f[3] || ""), parent: f[4] || "", done: f[5] === "1", text: txUnesc(f.slice(6).join("\t")), line }); continue; }
     m.head.push(line);
     if (f[0] === "G") m.page = { w: +f[1] || 11906, l: +f[2] || 1417, r: +f[3] || 1417 };
     else if (f[0] === "Y") m.styles.set(f[1], { id: f[1], name: txUnesc(f[2] || ""), kind: f[3], look: txProps(f[4]) });
@@ -8787,7 +8804,8 @@ function txLine(b) {
   const runs = b.runs.filter((r) => r.t !== "").map((r) => txPropsText(r.p, TX_RUN_KEYS) + TX_US + txEsc(r.t));
   return `P\t${b.id}\t${txPropsText(b.props, TX_PARA_KEYS)}\t${runs.join(TX_RS)}`;
 }
-const txText = (m) => m.head.concat(m.blocks.map(txLine)).join("\n") + "\n";
+const txKLine = (c) => c.dirty ? ["K", c.id, txEsc(c.author), txEsc(c.date), c.parent, c.done ? "1" : "", txEsc(c.text)].join("\t") : c.line;
+const txText = (m) => m.head.concat(m.comments.map(txKLine), m.blocks.map(txLine)).join("\n") + "\n";
 const txLen = (b) => b.runs.reduce((n, r) => n + r.t.length, 0);
 const txPlain = (b) => b.runs.map((r) => r.t).join("");
 const txSame = (a, b) => TX_LOOK.every((k) => (a[k] ?? null) === (b[k] ?? null)) && (a.h ?? null) === (b.h ?? null) && (a.x ?? null) === (b.x ?? null);
@@ -8835,7 +8853,7 @@ async function openText(it) {
   $("#view").innerHTML = `<div class="editor txwrap" id="txEditor">
     <div class="eh"><button class="iconbtn" id="txBack" title="${esc(t(back))}">${icon("folder")}</button><span class="txicon">W</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="txStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="txPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <button class="iconbtn" id="txCmts" title="${esc(t("txComments"))}">${icon("chat")}</button><button class="iconbtn" id="txPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
       <select id="txStyle" title="${esc(t("txStyle"))}"></select>
       <select id="txFont" title="${esc(t("txFont"))}"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select>
@@ -8843,9 +8861,9 @@ async function openText(it) {
       ${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}${tb("sup", "x²", "txSup")}${tb("sub", "x₂", "txSub")}
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="txFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("txHighlight"))}">✎<input type="color" id="txHl" value="#ffff00"></label>${tb("clear", "⌀", "txClear")}<span class="shsep"></span>
       ${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("aj", "☰", "txJustify")}<span class="shsep"></span>
-      ${tb("ul", "•", "fmt_ul")}${tb("ol", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>${tb("link", "🔗", "fmt_link")}${tb("pic", "🖼", "psPicture")}<input type="file" id="txFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>${tb("tbl", "▦", "txTable")}${tb("rowa", "⤒", "txRowAbove")}${tb("rowb", "⤓", "txRowBelow")}${tb("cola", "⇤▮", "txColLeft")}${tb("colb", "▮⇥", "txColRight")}${tb("rowd", "⊟", "txRowDelete")}${tb("cold", "⊠", "txColDelete")}</div>` : ""}
+      ${tb("ul", "•", "fmt_ul")}${tb("ol", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>${tb("link", "🔗", "fmt_link")}${tb("cmt", "💬", "txAddComment")}${tb("pic", "🖼", "psPicture")}<input type="file" id="txFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>${tb("tbl", "▦", "txTable")}${tb("rowa", "⤒", "txRowAbove")}${tb("rowb", "⤓", "txRowBelow")}${tb("cola", "⇤▮", "txColLeft")}${tb("colb", "▮⇥", "txColRight")}${tb("rowd", "⊟", "txRowDelete")}${tb("cold", "⊠", "txColDelete")}</div>` : ""}
     <div class="shconflict hidden" id="txConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="txReload">${esc(t("shReload"))}</button></div>
-    <div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div>
+    <div class="txbody"><div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div><aside class="txcomments hidden" id="txComments"></aside></div>
     ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
   const page = $("#txPage"), scroll = $("#txScroll");
   const setStatus = (k) => { const el = $("#txStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (T.dirty || T.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
@@ -8890,7 +8908,7 @@ async function openText(it) {
     if (k === "img" && p.src) { const w = Math.min(+p.w || 100, 600), h = +p.w ? Math.round((+p.hh || 50) * w / (+p.w)) : (+p.hh || 50); return `<img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(p.src)}" width="${w}" height="${h}" alt="" draggable="false">`; }
     if (k === "fn") return `<sup class="txfn">*</sup>`;
     if (k === "page") return `<span class="txpb">${esc(t("txPageBreak"))}</span>`;
-    if (k === "mark") return "";
+    if (k === "mark" || k === "cs" || k === "ce" || k === "cr") return "";
     if (k === "fld") return `<span class="txfld">${esc(txUnesc(p.c || "…"))}</span>`;
     if (k === "sym") return `<span class="txfld">${p.c ? esc(String.fromCharCode(parseInt(p.c, 16) || 63)) : "?"}</span>`;
     if (k === "eq") return `<span class="txfld">∑</span>`;
@@ -8904,11 +8922,81 @@ async function openText(it) {
     if (look.bg) css.push(`background:#${look.bg}`);
     css.push(`margin:${+look.sb || 0}px 0 ${look.sa != null ? +look.sa : 6}px`);
     const ind = mk ? mk.ind : (+look.ind || 0); if (ind) css.push(`padding-left:${ind}px`);
-    const runs = b.runs.map((r, i) => "o" in r.p ? `<span class="txo${r.p.k === "mark" ? " txmk" : ""}" data-o="${i}" contenteditable="false">${objHtml(r.p)}</span>` : `<span data-r="${i}" style="${runCss(r.p, look)}"${r.p.h ? ` class="txlink" title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`).join("");
+    const runs = b.runs.map((r, i) => {
+      if ("o" in r.p) {
+        if (r.p.k === "cs" && cmLive(r.p.c)) cmOpen.add(r.p.c); else if (r.p.k === "ce") cmOpen.delete(r.p.c);
+        return `<span class="txo${["mark", "cs", "ce", "cr"].includes(r.p.k) ? " txmk" : ""}" data-o="${i}" contenteditable="false">${objHtml(r.p)}</span>`;
+      }
+      const cm = [...cmOpen][0];
+      const cls = [r.p.h ? "txlink" : "", cm ? "txcmt" + (cm === T.cmFocus ? " on" : "") : ""].filter(Boolean).join(" ");
+      return `<span data-r="${i}" style="${runCss(r.p, look)}"${cls ? ` class="${cls}"` : ""}${cm ? ` data-c="${esc(cm)}"` : ""}${r.p.h ? ` title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`;
+    }).join("");
     const marker = mk ? `<span class="txmark" contenteditable="false" style="left:${Math.max(0, ind - 20)}px">${esc(mk.text)}</span>` : "";
     return `<div class="txp${"lk" in b.props ? " txlk" : ""}${look.h ? " txh" : ""}" data-id="${esc(b.id)}" style="${css.join(";")}"${"lk" in b.props ? ' contenteditable="false" title="' + esc(t("txLocked")) + '"' : ""}>${marker}${runs || "<br>"}</div>`;
   }
+  // ---- comments: open ones (marked in the text) highlight what they're about
+  let cmOpen = new Set();
+  const cmMarked = () => { const ids = new Set(); for (const b of T.m.blocks) for (const r of b.runs) if (r.p.k === "cs" && "o" in r.p) ids.add(r.p.c); return ids; };
+  const cmLive = (id) => { const c = T.m.comments.find((x) => x.id === id); return !!c && !c.done; };
+  function drawComments() {
+    const box = $("#txComments"); if (!box) return;
+    const marked = cmMarked();
+    const order = []; for (const b of T.m.blocks) for (const r of b.runs) if (r.p.k === "cs" && marked.has(r.p.c) && !order.includes(r.p.c)) order.push(r.p.c);
+    const tops = order.map((id) => T.m.comments.find((c) => c.id === id && !c.parent)).filter(Boolean);
+    const when = (d) => { const x = new Date(d); return isNaN(x) || x.getFullYear() < 1990 ? "" : x.toLocaleString(lang === "de" ? "de-DE" : "en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
+    const one = (c) => `<div class="txcm-one"><div class="txcm-who"><b>${esc(c.author || "?")}</b><span>${esc(when(c.date))}</span></div><div class="txcm-text">${esc(c.text).replace(/\n/g, "<br>")}</div></div>`;
+    box.innerHTML = `<div class="txcm-head">${esc(t("txComments"))}</div>` + (tops.length ? tops.map((c) => {
+      const replies = T.m.comments.filter((r) => r.parent === c.id);
+      const acts = W ? `<div class="txcm-acts"><button class="btn" data-cmr="${esc(c.id)}">${esc(t("txReply"))}</button><button class="btn" data-cmd="${esc(c.id)}">${esc(t(c.done ? "txReopen" : "txResolve"))}</button><button class="iconbtn" data-cmx="${esc(c.id)}" title="${esc(t("delete"))}">${icon("trash")}</button></div>` : "";
+      return `<div class="txcm${c.done ? " done" : ""}${c.id === T.cmFocus ? " on" : ""}" data-cm="${esc(c.id)}">${c.done ? `<div class="txcm-done">✓ ${esc(t("txResolved"))}</div>` : ""}${one(c)}${replies.map(one).join("")}${acts}</div>`;
+    }).join("") : `<div class="empty" style="padding:16px">${esc(t("txNoComments"))}</div>`);
+    box.querySelectorAll("[data-cm]").forEach((el) => el.onclick = (e) => { if (e.target.closest("button")) return; focusComment(el.dataset.cm, true); });
+    box.querySelectorAll("[data-cmr]").forEach((el) => el.onclick = () => replyComment(el.dataset.cmr));
+    box.querySelectorAll("[data-cmd]").forEach((el) => el.onclick = () => { const c = T.m.comments.find((x) => x.id === el.dataset.cmd); if (!c) return; c.done = !c.done; c.dirty = true; commit(); drawDoc(); });
+    box.querySelectorAll("[data-cmx]").forEach((el) => el.onclick = () => { if (confirm(t("txDeleteComment"))) deleteComment(el.dataset.cmx); });
+    if (T.cmShow === undefined && tops.length) T.cmShow = true;
+    box.classList.toggle("hidden", !T.cmShow);
+  }
+  function focusComment(id, scrollTo) {
+    T.cmFocus = id;
+    page.querySelectorAll(".txcmt").forEach((el) => el.classList.toggle("on", el.dataset.c === id));
+    const card = $("#txComments") && $("#txComments").querySelector(`[data-cm="${CSS.escape(id)}"]`);
+    $("#txComments").querySelectorAll(".txcm").forEach((el) => el.classList.toggle("on", el === card));
+    if (scrollTo) { const at = page.querySelector(`.txcmt[data-c="${CSS.escape(id)}"]`); if (at) at.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    else if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  const cmAuthor = () => (me && (me.name || me.email)) || t("guestName");
+  const cmNow = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  function addComment() {
+    const sel = getSel();
+    if (!sel || sel.collapsed) { toast(t("txCommentSelect"), true); return; }
+    const text = prompt(t("txCommentAsk")); if (!text || !text.trim()) return;
+    const id = txNewId();
+    change(() => {
+      const a = block(sel.a.id), z = block(sel.b.id); if (!a || !z || "lk" in a.props || "lk" in z.props) return false;
+      const mark = (k) => ({ p: { o: "n", k, c: id }, t: TX_OBJ });
+      const iz = txSplitAt(z, sel.b.off); z.runs.splice(iz, 0, mark("ce"), mark("cr")); z.dirty = true;
+      const ia = txSplitAt(a, sel.a.off); a.runs.splice(ia, 0, mark("cs")); a.dirty = true;
+      T.m.comments.push({ id, author: cmAuthor(), date: cmNow(), parent: "", done: false, text: text.trim(), dirty: true });
+      return { id: z.id, off: sel.b.off + (a === z ? 3 : 2) };
+    });
+    T.cmShow = true; T.cmFocus = id; drawDoc();
+  }
+  function replyComment(to) {
+    const text = prompt(t("txReply")); if (!text || !text.trim()) return;
+    T.m.comments.push({ id: txNewId(), author: cmAuthor(), date: cmNow(), parent: to, done: false, text: text.trim(), dirty: true });
+    commit(); drawComments();
+  }
+  function deleteComment(id) {
+    const gone = new Set([id, ...T.m.comments.filter((c) => c.parent === id).map((c) => c.id)]);
+    change(() => {
+      T.m.comments = T.m.comments.filter((c) => !gone.has(c.id));
+      for (const b of T.m.blocks) { const n = b.runs.length; b.runs = b.runs.filter((r) => !(["cs", "ce", "cr"].includes(r.p.k) && gone.has(r.p.c))); if (b.runs.length !== n) b.dirty = true; }
+    });
+    if (txText(T.m) !== T.text) { commit(); drawDoc(); }
+  }
   function drawDoc() {
+    cmOpen = new Set();
     const mk = markers(), out = [];
     const pg = T.m.page;
     page.style.width = Math.round(pg.w / 15) + "px"; page.style.padding = `72px ${Math.round(pg.r / 15)}px 96px ${Math.round(pg.l / 15)}px`;
@@ -8947,6 +9035,7 @@ async function openText(it) {
     page.innerHTML = out.join("");
     drawCarets();
     updateTools();
+    drawComments();
   }
   // ---- positions: (paragraph id, character offset)
   const charLen = (n) => n.nodeType === 3 ? n.data.length : n.nodeType !== 1 ? 0 : n.classList.contains("txmark") ? 0 : n.dataset.o != null ? 1 : [...n.childNodes].reduce((s, c) => s + charLen(c), 0);
@@ -9421,6 +9510,7 @@ async function openText(it) {
     else if (k === "ul") toggleList("b"); else if (k === "ol") toggleList("n");
     else if (k === "in") indent(1); else if (k === "out") indent(-1);
     else if (k === "link") addLink();
+    else if (k === "cmt") addComment();
     else if (k === "pic") { picSel = getSel(); $("#txFile").click(); }
     else if (["tbl", "rowa", "rowb", "cola", "colb", "rowd", "cold"].includes(k)) tableOp(k);
   });
@@ -9466,6 +9556,8 @@ async function openText(it) {
     T.saving = false; setStatus(T.conflict ? "shNotSaved" : null);
   }
   $("#txDl").onclick = () => { location.href = fileUrl(info.item); };
+  $("#txCmts").onclick = () => { T.cmShow = !T.cmShow; drawComments(); };
+  page.addEventListener("click", (e) => { const c = e.target.closest && e.target.closest(".txcmt"); if (c) { T.cmShow = true; drawComments(); focusComment(c.dataset.c, false); } });
   $("#txHist").onclick = () => openVersions(it);
   $("#txPrint").onclick = () => {
     const pg = T.m.page;

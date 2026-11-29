@@ -11,6 +11,7 @@
 //! N <tab> list id <tab> level <tab> format <tab> text <tab> indent px (lists, read only)
 //! P <tab> id <tab> paragraph properties <tab> runs
 //! B <tab> id <tab> properties <tab> label       (a part the editor shows but doesn't edit)
+//! K <tab> id <tab> author <tab> date <tab> answers <tab> done <tab> text   (comments)
 //! ```
 //!
 //! Runs are separated by U+001E; a run is its properties, U+001F, and its
@@ -26,6 +27,14 @@
 //! `vm=r|c` (rows merged: start, continued), `bp=<id>` (a new paragraph made
 //! from that one, whose settings it takes), `lk=1` (tracked changes and the
 //! like: shown, not edited).
+//!
+//! Comments are `K` lines (`answers` is the id of the comment a reply
+//! belongs to, `done` is `1` for resolved ones); where they sit is marked in
+//! the paragraphs by objects `k=cs;c=<id>` (start), `k=ce;c=<id>` (end) and
+//! `k=cr;c=<id>` (the comment mark), kept ones with `o=<n>`, new ones with
+//! `o=n`. New comments have ids that aren't numbers; they get file ids when
+//! written. A reply without marks of its own is placed with the comment it
+//! answers, as Word does.
 //!
 //! Writing back starts from the file as it was opened: paragraphs whose
 //! line didn't change are copied as they were; changed ones are built from
@@ -131,6 +140,26 @@ pub(crate) struct Parsed {
     w: String,
     /// The final section settings.
     sect: String,
+    /// Comments of the file in order, and the parts they live in.
+    comments: Vec<CommentSrc>,
+    comments_part: Option<CommentsPart>,
+}
+
+/// A comment as it is in the file.
+struct CommentSrc {
+    id: String,
+    xml: String,
+    line: String,
+    para_id: Option<String>,
+}
+
+/// Where the comments are: their part (path, root start tag, the `w:`
+/// prefix) and, when there is one, the part with replies and done marks.
+struct CommentsPart {
+    path: String,
+    open: String,
+    w: String,
+    ext: Option<String>,
 }
 
 struct ParaSrc {
@@ -340,7 +369,8 @@ impl Reader<'_> {
                         "br" => "k=page".to_string(),
                         "sym" => format!("k=sym;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "char")).unwrap_or("")),
                         "footnoteReference" | "endnoteReference" => "k=fn".to_string(),
-                        "fldChar" | "instrText" | "commentReference" | "annotationRef" | "footnoteRef" | "endnoteRef" | "separator" | "continuationSeparator" => "k=mark".to_string(),
+                        "commentReference" => format!("k=cr;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
+                        "fldChar" | "instrText" | "annotationRef" | "footnoteRef" | "endnoteRef" | "separator" | "continuationSeparator" => "k=mark".to_string(),
                         _ => "k=obj".to_string(),
                     };
                     let mut look_o: BTreeMap<String, String> = props(&kind);
@@ -470,6 +500,12 @@ impl Reader<'_> {
                 "oMath" | "oMathPara" => {
                     let xml = self.span(c, e).to_string();
                     let enc = self.obj(xml, "k=eq");
+                    runs.push(enc);
+                }
+                l @ ("commentRangeStart" | "commentRangeEnd") => {
+                    let id = name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "");
+                    let xml = self.span(c, e).to_string();
+                    let enc = self.obj(xml, &format!("k={};c={id}", if l == "commentRangeStart" { "cs" } else { "ce" }));
                     runs.push(enc);
                 }
                 _ => {
@@ -775,7 +811,7 @@ fn numbering_lines(xml: Option<&str>) -> Vec<String> {
 }
 
 fn empty_parsed() -> Parsed {
-    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new() }
+    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None }
 }
 
 /// Read a docx file into its parts and the text form.
@@ -830,9 +866,108 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
     head.extend(styles_lines(zip.text(&format!("{dir}styles.xml"))?.as_deref()));
     head.extend(numbering_lines(zip.text(&format!("{dir}numbering.xml"))?.as_deref()));
+    let doc_rels = zip.text(&crate::xlsxkeep::rels_path(&main))?.map(|r| rels_of(&r)).unwrap_or_default();
+    let part_of = |kind: &str| doc_rels.iter().find(|(_, ty, _)| ty.ends_with(kind)).map(|(_, _, t)| crate::sheetfile::part_path(&main, t));
+    if let Some(path) = part_of("/comments")
+        && let Some(xml) = zip.text(&path)?
+    {
+        let ext_path = part_of("/commentsExtended");
+        let ext = match &ext_path {
+            Some(p) => zip.text(p)?,
+            None => None,
+        };
+        let (comments, open, w) = read_comments(&xml, ext.as_deref())?;
+        head.extend(comments.iter().map(|c| c.line.clone()));
+        out.comments = comments;
+        out.comments_part = Some(CommentsPart { path, open, w, ext: ext_path });
+    }
     head.append(&mut out.lines);
     out.lines = head;
     Ok(out)
+}
+
+/// The comments of a comments part (with replies and done marks from the
+/// extended part): the comments, the root start tag and the `w:` prefix.
+fn read_comments(xml: &str, ext: Option<&str>) -> Result<(Vec<CommentSrc>, String, String)> {
+    let evs = events(xml)?;
+    // paraId → (parent paraId, done) from the extended part.
+    let mut extra: HashMap<String, (Option<String>, bool)> = HashMap::new();
+    if let Some(ext) = ext {
+        for e in events(ext)? {
+            if let Some((n, a)) = name_of(&e)
+                && local(n.as_bytes()) == "commentEx"
+                && let Some(pid) = get_attr(a, "paraId")
+            {
+                extra.insert(pid.to_string(), (get_attr(a, "paraIdParent").map(str::to_string), get_attr(a, "done").is_some_and(|d| d == "1" || d == "true")));
+            }
+        }
+    }
+    let root = evs.iter().position(|e| name_of(e).is_some_and(|(n, _)| local(n.as_bytes()) == "comments")).ok_or_else(|| anyhow!("no comments"))?;
+    let (rn, ra) = name_of(&evs[root]).ok_or_else(|| anyhow!("no comments"))?;
+    let w = prefix_of(rn.as_bytes());
+    let open = tag(rn, ra, false);
+    let end = close_of(&evs, root);
+    let mut raw: Vec<(String, String, String, String, Option<String>, String)> = Vec::new();
+    let mut k = root + 1;
+    while k < end {
+        let Some((n, a)) = name_of(&evs[k]) else {
+            k += 1;
+            continue;
+        };
+        let e = if matches!(evs[k].kind, EvKind::Open { .. }) { close_of(&evs, k) } else { k };
+        if local(n.as_bytes()) == "comment" {
+            let id = get_attr(a, "id").unwrap_or("").to_string();
+            let author = unescape(get_attr(a, "author").unwrap_or(""));
+            let date = unescape(get_attr(a, "date").unwrap_or(""));
+            // The text: paragraph by paragraph; the last paragraph's paraId names it.
+            let mut paras: Vec<String> = Vec::new();
+            let mut para_id = None;
+            let mut q = k + 1;
+            while q < e {
+                if let Some((qn, qa)) = name_of(&evs[q]) {
+                    match local(qn.as_bytes()).as_str() {
+                        "p" => {
+                            paras.push(String::new());
+                            para_id = get_attr(qa, "paraId").map(str::to_string);
+                        }
+                        "t" if matches!(evs[q].kind, EvKind::Open { .. }) => {
+                            let c = close_of(&evs, q);
+                            if let Some(p) = paras.last_mut() {
+                                p.push_str(&unescape(&xml[evs[q].end..evs[c].start]));
+                            }
+                            q = c;
+                        }
+                        "tab" => {
+                            if let Some(p) = paras.last_mut() {
+                                p.push('\t');
+                            }
+                        }
+                        "br" | "cr" => {
+                            if let Some(p) = paras.last_mut() {
+                                p.push('\n');
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                q += 1;
+            }
+            raw.push((id, author, date, paras.join("\n"), para_id, xml[evs[k].start..evs[e].end].to_string()));
+        }
+        k = e + 1;
+    }
+    let by_para: HashMap<String, String> = raw.iter().filter_map(|r| Some((r.4.clone()?, r.0.clone()))).collect();
+    let field = |s: &str| esc(s).replace(['\t'], " ");
+    let out = raw
+        .into_iter()
+        .map(|(id, author, date, text, para_id, xml)| {
+            let (parent, done) = para_id.as_ref().and_then(|p| extra.get(p)).cloned().unwrap_or((None, false));
+            let parent = parent.and_then(|p| by_para.get(&p).cloned()).unwrap_or_default();
+            let line = format!("K\t{}\t{}\t{}\t{}\t{}\t{}", field(&id), field(&author), field(&date), field(&parent), if done { "1" } else { "" }, esc(&text));
+            CommentSrc { id, xml, line, para_id }
+        })
+        .collect();
+    Ok((out, open, w))
 }
 
 /// The main document part of a package.
@@ -930,6 +1065,45 @@ struct Writer<'a> {
     want_lists: (bool, bool),
     /// Pictures added in the editor: upload name → relationship id.
     new_images: Vec<(String, String)>,
+    /// Comments: id in the text form → id in the file (those still there).
+    comment_ids: HashMap<String, String>,
+    /// Replies without marks of their own, by the file id of the comment they answer.
+    replies: HashMap<String, Vec<String>>,
+}
+
+/// A `K` line of the text form.
+struct KLine {
+    id: String,
+    author: String,
+    date: String,
+    parent: String,
+    done: bool,
+    text: String,
+    raw: String,
+}
+
+fn comment_lines(text: &str) -> Vec<KLine> {
+    text.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.splitn(7, '\t').collect();
+            match f.as_slice() {
+                ["K", id, author, date, parent, done, text] if !id.is_empty() => Some(KLine { id: id.to_string(), author: unesc(author), date: unesc(date), parent: parent.to_string(), done: *done == "1", text: unesc(text), raw: l.to_string() }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Comment marks in a paragraph's runs: (kind, id).
+fn marks_in(content: &str) -> Vec<(String, String)> {
+    content
+        .split(RS)
+        .filter_map(|r| {
+            let look = props(r.split_once(US).map(|(p, _)| p).unwrap_or(""));
+            let k = look.get("k").filter(|k| matches!(k.as_str(), "cs" | "ce" | "cr"))?;
+            Some((k.clone(), look.get("c")?.clone()))
+        })
+        .collect()
 }
 
 /// Media added by the editor (`upload:<name>` sources), by name.
@@ -1083,12 +1257,25 @@ impl Writer<'_> {
         out
     }
 
+    /// The XML of a comment mark (`cs`, `ce`, `cr`) for file id `id`.
+    fn comment_mark(&self, kind: &str, id: &str) -> String {
+        let w = &self.w;
+        match kind {
+            "cs" => format!("<{w}commentRangeStart {w}id=\"{}\"/>", x(id)),
+            "ce" => format!("<{w}commentRangeEnd {w}id=\"{}\"/>", x(id)),
+            _ => format!("<{w}r><{w}commentReference {w}id=\"{}\"/></{w}r>", x(id)),
+        }
+    }
+
     /// A paragraph from its line.
     fn para(&mut self, line: &Line) -> String {
         let w = self.w.clone();
         let src = self.src.paras.get(&line.id);
+        // Unchanged, unless comments marked in it went or got replies.
+        let marks_moved = marks_in(&line.content).iter().any(|(_, c)| self.comment_ids.get(c).is_none_or(|f| self.replies.contains_key(f)));
         if let Some(s) = src
             && s.line == line.raw
+            && !marks_moved
         {
             return s.xml.clone();
         }
@@ -1173,6 +1360,25 @@ impl Writer<'_> {
                     }
                 }
                 cur_link = link;
+            }
+            if let Some(k) = look.get("k").filter(|k| matches!(k.as_str(), "cs" | "ce" | "cr")) {
+                // Marks of comments that are gone go with them.
+                let Some(id) = look.get("c").and_then(|c| self.comment_ids.get(c)).cloned() else { continue };
+                match look.get("o").and_then(|o| o.parse::<usize>().ok()).and_then(|o| self.src.objs.get(o)) {
+                    Some(o) => out.push_str(o),
+                    None => out.push_str(&self.comment_mark(k, &id)),
+                }
+                for kid in self.replies.get(&id).cloned().unwrap_or_default() {
+                    match k.as_str() {
+                        "cs" => out.push_str(&self.comment_mark("cs", &kid)),
+                        "cr" => {
+                            out.push_str(&self.comment_mark("ce", &kid));
+                            out.push_str(&self.comment_mark("cr", &kid));
+                        }
+                        _ => {}
+                    }
+                }
+                continue;
             }
             if let Some(o) = look.get("o").and_then(|o| o.parse::<usize>().ok()).and_then(|o| self.src.objs.get(o)) {
                 out.push_str(o);
@@ -1441,7 +1647,9 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     let rels_xml = zip.text(&rels_name)?;
     let used: HashSet<String> = rels_xml.as_deref().map(rels_of).unwrap_or_default().into_iter().map(|(id, _, _)| id).collect();
     let lines = lines_of(text);
-    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new() };
+    let klines = comment_lines(text);
+    let (comment_ids, replies) = comment_plan(&src, &klines, &lines);
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies };
     // Two passes when new lists need ids: the first finds out.
     let mut body = build_body(&mut wr, &lines);
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
@@ -1461,6 +1669,27 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         body = build_body(&mut wr, &lines);
     }
     changed.insert(main.clone(), format!("{}{body}{}{}", src.head, src.sect, src.tail));
+    // Comments that changed: their parts, made when the file had none.
+    let mut new_comment_parts: Vec<(&str, String, &str)> = Vec::new();
+    if let Some((cx, ex)) = comment_parts(&src, &klines, &wr.comment_ids) {
+        let (cpath, epath) = match &src.comments_part {
+            Some(p) => (p.path.clone(), p.ext.clone()),
+            None => (format!("{dir}comments.xml"), None),
+        };
+        if src.comments_part.is_none() {
+            new_comment_parts.push(("comments", cpath.clone(), "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"));
+        }
+        let epath = match epath {
+            Some(e) => e,
+            None => {
+                let e = format!("{dir}commentsExtended.xml");
+                new_comment_parts.push(("commentsExtended", e.clone(), "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"));
+                e
+            }
+        };
+        changed.insert(cpath, cx);
+        changed.insert(epath, ex);
+    }
     // Relationships for new links and a new numbering part.
     // Pictures added in the editor go into the media folder.
     let mut media: Vec<(String, Vec<u8>)> = Vec::new();
@@ -1474,7 +1703,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             media.push((format!("{dir}media/{name}"), bytes));
         }
     }
-    if !wr.new_links.is_empty() || new_numbering || !images.is_empty() {
+    if !wr.new_links.is_empty() || new_numbering || !images.is_empty() || !new_comment_parts.is_empty() {
         let mut rx = rels_xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".into());
         let at = rx.rfind("</Relationships>").ok_or_else(|| anyhow!("broken relationships"))?;
         let mut add = String::new();
@@ -1487,16 +1716,24 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         if new_numbering {
             add.push_str("<Relationship Id=\"rIdONum\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>");
         }
+        for (kind, path, _) in &new_comment_parts {
+            let ty = if *kind == "comments" { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" } else { "http://schemas.microsoft.com/office/2011/relationships/commentsExtended" };
+            let target = path.strip_prefix(&dir).unwrap_or(path);
+            add.push_str(&format!("<Relationship Id=\"rIdO{kind}\" Type=\"{ty}\" Target=\"{}\"/>", x(target)));
+        }
         rx.insert_str(at, &add);
         changed.insert(rels_name, rx);
     }
-    if (new_numbering || !media.is_empty())
+    if (new_numbering || !media.is_empty() || !new_comment_parts.is_empty())
         && let Some(mut ct) = zip.text("[Content_Types].xml")?
         && let Some(at) = ct.rfind("</Types>")
     {
         let mut add = String::new();
         if new_numbering {
             add.push_str(&format!("<Override PartName=\"/{dir}numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"));
+        }
+        for (_, path, ctype) in &new_comment_parts {
+            add.push_str(&format!("<Override PartName=\"/{}\" ContentType=\"{ctype}\"/>", x(path)));
         }
         let lower = ct.to_ascii_lowercase();
         let mut exts: Vec<String> = media.iter().filter_map(|(p, _)| p.rsplit('.').next().map(str::to_ascii_lowercase)).collect();
@@ -1531,6 +1768,97 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         }
     }
     Ok(write(&entries))
+}
+
+/// File ids for the comments of the text form, and the replies that have
+/// no marks of their own (placed with the comment they answer).
+fn comment_plan(src: &Parsed, klines: &[KLine], lines: &[Line]) -> (HashMap<String, String>, HashMap<String, Vec<String>>) {
+    let mut next = src.comments.iter().filter_map(|c| c.id.parse::<u64>().ok()).chain(klines.iter().filter_map(|k| k.id.parse::<u64>().ok())).max().map_or(0, |m| m + 1);
+    // A comment whose marked text was deleted goes too (with its replies);
+    // one the file never marked in the body (in a header, say) stays.
+    let marked: HashSet<String> = lines.iter().flat_map(|l| marks_in(&l.content)).map(|(_, c)| c).collect();
+    let marked_before: HashSet<String> = src.lines.iter().filter_map(|l| l.strip_prefix("P\t")).flat_map(|l| marks_in(l.splitn(3, '\t').nth(2).unwrap_or(""))).map(|(_, c)| c).collect();
+    let anchored = |k: &KLine| marked.contains(&k.id) || (src.comments.iter().any(|c| c.id == k.id) && !marked_before.contains(&k.id));
+    let tops: HashSet<&str> = klines.iter().filter(|k| k.parent.is_empty() && anchored(k)).map(|k| k.id.as_str()).collect();
+    let klines: Vec<&KLine> = klines.iter().filter(|k| tops.contains(k.id.as_str()) || (!k.parent.is_empty() && (tops.contains(k.parent.as_str()) || anchored(k)))).collect();
+    let mut ids: HashMap<String, String> = HashMap::new();
+    for k in &klines {
+        let id = if k.id.parse::<u64>().is_ok() {
+            k.id.clone()
+        } else {
+            next += 1;
+            (next - 1).to_string()
+        };
+        ids.insert(k.id.clone(), id);
+    }
+    let mut replies: HashMap<String, Vec<String>> = HashMap::new();
+    for k in klines.iter().filter(|k| !k.parent.is_empty() && !marked.contains(&k.id)) {
+        if let (Some(p), Some(me)) = (ids.get(&k.parent), ids.get(&k.id)) {
+            replies.entry(p.clone()).or_default().push(me.clone());
+        }
+    }
+    (ids, replies)
+}
+
+/// A paraId for a new comment paragraph (below 0x80000000, as Word wants).
+fn para_id_for(seed: &str) -> String {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in seed.bytes() {
+        h = (h ^ b as u32).wrapping_mul(0x0100_0193);
+    }
+    format!("{:08X}", (h & 0x7fff_ffff).max(1))
+}
+
+/// The comments part (and the part with replies and done marks) for the
+/// `K` lines, when they changed: (comments xml, extended xml).
+fn comment_parts(src: &Parsed, klines: &[KLine], ids: &HashMap<String, String>) -> Option<(String, String)> {
+    let before: Vec<&str> = src.comments.iter().map(|c| c.line.as_str()).collect();
+    let now: Vec<&str> = klines.iter().map(|k| k.raw.as_str()).collect();
+    if before == now && klines.iter().all(|k| ids.contains_key(&k.id)) {
+        return None;
+    }
+    let part = src.comments_part.as_ref();
+    let w = part.map(|p| p.w.clone()).unwrap_or_else(|| "w:".into());
+    let mut open = part.map(|p| p.open.clone()).unwrap_or_else(|| format!("<{w}comments xmlns:{}=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">", w.trim_end_matches(':')));
+    if !open.contains("xmlns:w14=") {
+        open.insert_str(open.len() - 1, " xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"");
+    }
+    let mut body = String::new();
+    let mut para_ids: HashMap<String, String> = HashMap::new();
+    for k in klines {
+        let Some(id) = ids.get(&k.id) else { continue };
+        let old = src.comments.iter().find(|c| c.id == k.id);
+        let pid = old.and_then(|c| c.para_id.clone()).unwrap_or_else(|| para_id_for(&format!("{}:{}:{}", k.id, k.date, k.text)));
+        para_ids.insert(k.id.clone(), pid.clone());
+        // Unchanged text (and an existing paraId to hang replies and done marks on): as it was.
+        let same_text = old.is_some_and(|c| {
+            let f: Vec<&str> = c.line.splitn(7, '\t').collect();
+            f.get(6).copied() == k.raw.splitn(7, '\t').nth(6) && c.para_id.is_some()
+        });
+        if let (true, Some(c)) = (same_text, old) {
+            body.push_str(&c.xml);
+            continue;
+        }
+        let initials: String = k.author.split_whitespace().filter_map(|p| p.chars().next()).collect();
+        body.push_str(&format!("<{w}comment {w}id=\"{}\" {w}author=\"{}\" {w}date=\"{}\" {w}initials=\"{}\">", x(id), x(&k.author), x(&k.date), x(&initials)));
+        let paras: Vec<&str> = k.text.split('\n').collect();
+        for (i, p) in paras.iter().enumerate() {
+            let pid_attr = if i + 1 == paras.len() { format!(" w14:paraId=\"{pid}\"") } else { String::new() };
+            let mark = if i == 0 { format!("<{w}r><{w}annotationRef/></{w}r>") } else { String::new() };
+            body.push_str(&format!("<{w}p{pid_attr}>{mark}<{w}r><{w}t xml:space=\"preserve\">{}</{w}t></{w}r></{w}p>", x(p)));
+        }
+        body.push_str(&format!("</{w}comment>"));
+    }
+    let close = format!("</{}>", open.trim_start_matches('<').split([' ', '>']).next().unwrap_or("w:comments"));
+    let comments = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{open}{body}{close}");
+    let mut ext = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w15:commentsEx xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\">");
+    for k in klines.iter().filter(|k| ids.contains_key(&k.id)) {
+        let Some(pid) = para_ids.get(&k.id) else { continue };
+        let parent = para_ids.get(&k.parent).map(|p| format!(" w15:paraIdParent=\"{p}\"")).unwrap_or_default();
+        ext.push_str(&format!("<w15:commentEx w15:paraId=\"{pid}\"{parent} w15:done=\"{}\"/>", if k.done { 1 } else { 0 }));
+    }
+    ext.push_str("</w15:commentsEx>");
+    Some((comments, ext))
 }
 
 fn build_body(wr: &mut Writer, lines: &[Line]) -> String {
@@ -1820,6 +2148,65 @@ mod tests {
         // Read again: the edits are there.
         let back = read_docx(&out).unwrap();
         assert!(back.contains("Neuer Punkt") && back.contains("1.200"));
+    }
+
+    /// Saved by LibreOffice: three comments on the first paragraph, one resolved.
+    const COMMENTS: &[u8] = include_bytes!("testdata/comments.docx");
+
+    #[test]
+    fn comments_are_read_and_written() {
+        let text = read_docx(COMMENTS).unwrap();
+        if std::env::var("ONDURA_SHOW").is_ok() {
+            println!("{text}");
+        }
+        let k: Vec<&str> = text.lines().filter(|l| l.starts_with("K\t")).collect();
+        assert_eq!(k, ["K\t0\tNiklas\t0-00-00T00:00:00Z\t\t\tIst geprüft.", "K\t1\tAnna\t0-00-00T00:00:00Z\t\t\tPreis prüfen", "K\t2\tAnna\t0-00-00T00:00:00Z\t\t1\tErledigt"]);
+        let p1 = text.lines().find(|l| l.starts_with("P\tp1\t")).unwrap();
+        let marks = marks_in(p1.splitn(4, '\t').nth(3).unwrap());
+        assert!(["cs", "ce", "cr"].iter().all(|k| marks.contains(&(k.to_string(), "1".to_string()))));
+        // Unchanged: the same parts.
+        let same = write_onto(COMMENTS, &text).unwrap();
+        assert_eq!(Archive::open(&same).unwrap().text("word/comments.xml").unwrap(), Archive::open(COMMENTS).unwrap().text("word/comments.xml").unwrap());
+        // Drop comment 0, answer comment 1, reopen comment 2, comment on the second paragraph.
+        let p2 = text.lines().find(|l| l.starts_with("P\tp2\t")).unwrap();
+        let (head, runs) = p2.rsplit_once('\t').unwrap();
+        let new_p2 = format!("{head}\to=n;k=cs;c=nA{US}{OBJ}{RS}{runs}{RS}o=n;k=ce;c=nA{US}{OBJ}{RS}o=n;k=cr;c=nA{US}{OBJ}");
+        let p1_without_0: String = p1.split(RS).filter(|r| !r.contains(";c=0")).collect::<Vec<_>>().join(&RS.to_string());
+        let edited: String = text
+            .lines()
+            .filter(|l| !l.starts_with("K\t0\t"))
+            .map(|l| match l {
+                l if l.starts_with("K\t2\t") => l.replace("\t\t1\t", "\t\t\t"),
+                l if l.starts_with("P\tp1\t") => p1_without_0.clone(),
+                l if l.starts_with("P\tp2\t") => new_p2.clone(),
+                l => l.to_string(),
+            })
+            .chain(["K\tnB\tNiklas\t2026-11-29T23:50:00Z\t1\t\tPasst so.".to_string(), "K\tnA\tNiklas\t2026-11-29T23:51:00Z\t\t\tZweiter Absatz\\nmit zwei Zeilen".to_string()])
+            .collect::<Vec<_>>()
+            .join("\n");
+        let out = write_onto(COMMENTS, &edited).unwrap();
+        let back = read_docx(&out).unwrap();
+        let k: Vec<&str> = back.lines().filter(|l| l.starts_with("K\t")).collect();
+        assert_eq!(k, ["K\t1\tAnna\t0-00-00T00:00:00Z\t\t\tPreis prüfen", "K\t2\tAnna\t0-00-00T00:00:00Z\t\t\tErledigt", "K\t3\tNiklas\t2026-11-29T23:50:00Z\t1\t\tPasst so.", "K\t4\tNiklas\t2026-11-29T23:51:00Z\t\t\tZweiter Absatz\\nmit zwei Zeilen"]);
+        let doc = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        assert!(!doc.contains("w:id=\"0\""));
+        // The reply sits with the comment it answers; the new comment around the second paragraph.
+        assert!(doc.contains("<w:commentRangeStart w:id=\"1\"/><w:commentRangeStart w:id=\"3\"/>"));
+        assert!(doc.contains("<w:commentReference w:id=\"1\"/></w:r><w:commentRangeEnd w:id=\"3\"/><w:r><w:commentReference w:id=\"3\"/></w:r>"));
+        assert!(doc.contains("<w:commentRangeStart w:id=\"4\"/><w:r>") && doc.contains("<w:commentRangeEnd w:id=\"4\"/><w:r><w:commentReference w:id=\"4\"/></w:r>"));
+        // Deleting the text a comment is about (with its marks) drops it and its replies.
+        let p1_plain: String = p1.split(RS).filter(|r| !r.contains(";c=1") && !r.contains("c=1;")).collect::<Vec<_>>().join(&RS.to_string());
+        let cut: String = edited.lines().map(|l| if l.starts_with("P\tp1\t") { p1_plain.clone() } else { l.to_string() }).collect::<Vec<_>>().join("\n");
+        let k: Vec<String> = read_docx(&write_onto(COMMENTS, &cut).unwrap()).unwrap().lines().filter(|l| l.starts_with("K\t")).map(|l| l.split('\t').nth(6).unwrap_or("").to_string()).collect();
+        assert_eq!(k, ["Erledigt", "Zweiter Absatz\\nmit zwei Zeilen"]);
+        // A file without comments gets the parts.
+        let d = empty_docx();
+        let t = read_docx(&d).unwrap().replace("P\tp1\t\t", &format!("P\tp1\t\to=n;k=cs;c=n1{US}{OBJ}{RS}{US}Hallo{RS}o=n;k=ce;c=n1{US}{OBJ}{RS}o=n;k=cr;c=n1{US}{OBJ}")) + "K\tn1\tAnna\t2026-11-29T00:00:00Z\t\t\tGut\n";
+        let out = write_onto(&d, &t).unwrap();
+        let zip = Archive::open(&out).unwrap();
+        assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("comments+xml"));
+        assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("relationships/comments\""));
+        assert!(read_docx(&out).unwrap().contains("K\t0\tAnna\t2026-11-29T00:00:00Z\t\t\tGut"));
     }
 
     #[test]
