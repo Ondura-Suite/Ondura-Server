@@ -129,6 +129,9 @@ pub async fn handle(app: Shared, user: User, _headers: &HeaderMap, body: Bytes) 
         .or_else(|| app.store.settings(user.id).ok().and_then(|s| s.time_zone).and_then(|t| t.parse().ok()))
         .unwrap_or_else(default_tz);
     let version = header.and_then(|h| h.find("RequestServerVersion")).and_then(|v| v.attr("Version")).unwrap_or("Exchange2013_SP1").to_string();
+    if app.collab_enabled() {
+        crate::notebook_mirror::mirror_soon(&app.store, user.id);
+    }
     let ctx = Ctx { app, user, tz, version };
     debug!(op = %op.name, user = %ctx.user.email, "EWS request");
     if op.name == "GetStreamingEvents" {

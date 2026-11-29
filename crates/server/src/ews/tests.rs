@@ -203,3 +203,18 @@ async fn room_lists_by_building() {
     let doc = call(&app, "<m:GetRooms><m:RoomList><t:EmailAddress>rooms@example.com</t:EmailAddress></m:RoomList></m:GetRooms>").await;
     assert_eq!(names(&doc).len(), 2);
 }
+
+#[tokio::test]
+async fn shared_notebooks_as_notes_folders() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let nb = app.store.create_notebook(anna.id, "Projekt Nord", 0).unwrap();
+    app.store.set_notebook_member(nb, user.id, true).unwrap();
+    app.store.add_notebook_page(nb, "Planung", "Kickoff", "Agenda", anna.id).unwrap();
+    // The first request makes the folder; it holds the page as a note.
+    let doc = call(&app, r#"<m:FindFolder Traversal="Deep"><m:FolderShape><t:BaseShape>Default</t:BaseShape></m:FolderShape><m:ParentFolderIds><t:DistinguishedFolderId Id="msgfolderroot"/></m:ParentFolderIds></m:FindFolder>"#).await;
+    let folder = all(&doc, "Folder").into_iter().find(|f| f.find("DisplayName").is_some_and(|d| d.text == "Projekt Nord")).expect("notebook folder");
+    let id = folder.find("FolderId").unwrap().attr("Id").unwrap().to_string();
+    let doc = call(&app, &format!(r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>Default</t:BaseShape></m:ItemShape><m:ParentFolderIds><t:FolderId Id="{id}"/></m:ParentFolderIds></m:FindItem>"#)).await;
+    assert!(all(&doc, "Subject").iter().any(|s| s.text == "Kickoff"));
+}

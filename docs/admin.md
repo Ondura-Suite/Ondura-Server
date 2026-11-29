@@ -616,6 +616,18 @@ the note where it is). Attached files are listed at the end of the body with
 their download address (`https://<hostname>/mail/api/cloud/download/<id>`);
 the list is removed again when a client sends the body back.
 
+**Shared notebooks over EWS and ActiveSync.** Every shared or site notebook
+someone can open appears in their mailbox as a notes folder under *Notes*,
+one note per page (title, text as Markdown, section as `Section: <name>`).
+The server keeps both in step: page changes in Ondura reach the notes, and
+notes changed, added or deleted in a mail app change, add or delete pages for
+people who may edit the notebook (a changed text arrives in open editors like
+any other edit); for viewers the notes are put back. Removing someone from
+the notebook (or the site) removes the folder; a folder deleted in a mail app
+comes back. The copies are made when a mail app connects and refreshed every
+30 seconds; the web app keeps them out of its personal notes. Comments,
+history and pictures stay with the page in the web app.
+
 **Room lists over EWS.** `GetRoomLists` returns one list per domain
 (`rooms@<domain>`) and one per building set in the room details
 (`rooms-<building>@<domain>`, e.g. `rooms-haus-sued@example.com`), so Outlook's

@@ -245,6 +245,40 @@ async fn handle_socket(app: Shared, socket: WebSocket, author_id: i64, name: Str
     HUB.drop_if_empty(doc_id);
 }
 
+/// Replace a document's text from outside the editor (a page changed in a
+/// mail app) as one edit: stored like any other and sent to everyone who has
+/// the document open.
+pub fn replace_text(store: &crate::store::Store, doc_id: i64, user_id: i64, by: &str, text: &str) -> anyhow::Result<()> {
+    use crate::collab::ot::to_u16;
+    let Some(doc) = store.doc(doc_id)? else { anyhow::bail!("no such document") };
+    if doc.content == text {
+        return Ok(());
+    }
+    let (old, new) = (to_u16(&doc.content), to_u16(text));
+    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let mut op = Vec::new();
+    if prefix > 0 {
+        op.push(json!(prefix));
+    }
+    if old.len() - prefix - suffix > 0 {
+        op.push(json!(-((old.len() - prefix - suffix) as i64)));
+    }
+    if new.len() - prefix - suffix > 0 {
+        op.push(json!(crate::collab::ot::from_u16(&new[prefix..new.len() - suffix])));
+    }
+    if suffix > 0 {
+        op.push(json!(suffix));
+    }
+    let (rev, transformed) = store.apply_op(doc_id, user_id, doc.revision, &Value::Array(op))?;
+    let room = HUB.rooms.lock().expect("hub").get(&doc_id).cloned();
+    if let Some(room) = room {
+        let frame = json!({ "type": "op", "rev": rev, "op": transformed, "by": by });
+        let _ = room.tx.send(Frame { target: Target::All, text: Arc::from(frame.to_string().as_str()) });
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_client_frame(app: &Shared, room: &Room, conn_id: u64, author_id: i64, doc_id: i64, can_write: bool, name: &str, color: &str, text: &str) {
     let Ok(v) = serde_json::from_str::<Value>(text) else { return };

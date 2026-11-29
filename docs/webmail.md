@@ -513,8 +513,10 @@ viewers only read. Pages are shared, renamed and deleted through their
 notebook, not as separate documents. Members can leave a shared notebook;
 removing someone (or them leaving a site) closes its pages to them right
 away. At most 2000 pages per notebook, 200 members and 200 notebooks per
-person. Shared notebooks are only in the web app (not over EWS or
-ActiveSync). Endpoints: `GET /mail/api/notebooks`, `GET
+person. Mail apps (Outlook over EWS, phones over ActiveSync) see each shared
+notebook as a notes folder under *Notes* (named after the notebook, with the
+site's name for site notebooks), one note per page with its title, text and
+section; see [admin.md](admin.md). Endpoints: `GET /mail/api/notebooks`, `GET
 /mail/api/notebook?id=` (with pages and members), `POST /mail/api/notebook`
 (`{ "id"?, "name", "site"? }`), `POST /mail/api/notebook/delete`, `POST
 /mail/api/notebook/member` (`{ "notebook", "email", "role" }`), `POST

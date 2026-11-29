@@ -14,6 +14,7 @@ pub mod calendar;
 pub mod channels;
 pub mod chat;
 pub mod meetings;
+pub mod notebook_mirror;
 pub mod cloud;
 pub mod library;
 pub mod config;
@@ -727,6 +728,18 @@ async fn serve(cfg: Config) -> Result<()> {
             let until = store::now();
             webpush::run(&later, pushed_until, until).await;
             pushed_until = until;
+            // Shared notebooks in mail apps, for those who use them there.
+            if later.collab_enabled() {
+                let store = later.store.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    for u in store.notebook_mirror_users().unwrap_or_default() {
+                        if let Err(e) = store.mirror_notebooks(u) {
+                            tracing::debug!("notebook copies for {u}: {e:#}");
+                        }
+                    }
+                })
+                .await;
+            }
         }
     });
     let maintenance = app.clone();

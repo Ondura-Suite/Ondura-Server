@@ -762,6 +762,21 @@ CREATE TABLE IF NOT EXISTS chat_replies (
     reply_to INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_replies_chat ON chat_replies (chat_id);
+CREATE TABLE IF NOT EXISTS notebook_mirror_folders (
+    notebook_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    folder_id INTEGER NOT NULL,
+    PRIMARY KEY (notebook_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS notebook_mirror_folders_folder ON notebook_mirror_folders (folder_id);
+CREATE TABLE IF NOT EXISTS notebook_mirror_items (
+    item_id INTEGER PRIMARY KEY,
+    folder_id INTEGER NOT NULL,
+    page_id INTEGER NOT NULL,
+    doc_rev INTEGER NOT NULL,
+    item_modseq INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notebook_mirror_items_folder ON notebook_mirror_items (folder_id);
 CREATE TABLE IF NOT EXISTS site_channels (
     chat_id INTEGER PRIMARY KEY,
     site_id INTEGER NOT NULL,
@@ -1509,6 +1524,8 @@ impl Store {
         tx.execute("DELETE FROM permissions WHERE owner_id = ?1 OR grantee_id = ?1", [id])?;
         tx.execute("DELETE FROM page_templates WHERE owner_id = ?1 AND notebook_id = 0", [id])?;
         tx.execute("DELETE FROM chat_members WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM notebook_mirror_items WHERE folder_id IN (SELECT folder_id FROM notebook_mirror_folders WHERE user_id = ?1)", [id])?;
+        tx.execute("DELETE FROM notebook_mirror_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
         tx.commit()?;
         crate::auth::forget(id);
@@ -3159,6 +3176,13 @@ fn postgres_backend_smoke() {
     s.remove_site_member(ch_site, chat_peer.id).unwrap();
     assert!(s.chat_to_notify(chat_peer.id, 0).unwrap().iter().all(|x| x.chat != ch));
     s.delete_site(ch_site).unwrap();
+    let mirror_nb = s.create_notebook(u.id, "PG Mirror", 0).unwrap();
+    s.add_notebook_page(mirror_nb, "A", "Seite", "Text", u.id).unwrap();
+    s.mirror_notebooks(u.id).unwrap();
+    let mf = s.notebook_mirror_folders(u.id).unwrap().into_iter().find(|x| x.0 == mirror_nb).unwrap().1;
+    assert!(s.is_notebook_mirror(mf).unwrap());
+    assert_eq!(s.items(mf, 0, 10).unwrap().len(), 1);
+    assert!(s.notebook_mirror_users().unwrap().contains(&u.id));
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));
