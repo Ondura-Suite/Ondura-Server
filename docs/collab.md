@@ -22,7 +22,11 @@ In the webmail/desktop editor, the owner's **Share** dialog creates and copies
 share links (view or edit), changes a link's permission or revokes it, and
 invites accounts by e-mail. A link looks like `https://host/mail#link=<token>`;
 opening it signs-in users straight into the document and lets guests edit it
-without an account under a "Guest" identity.
+without an account under a "Guest" identity. Guests also get a formatted view
+(*Preview*; read-only links open in it), in which the document's pictures
+load through the link (`/mail/api/image/<token>?link=<link>`, only for
+pictures the document's current text shows, and only while the link is
+valid).
 
 ## Authentication
 
@@ -62,7 +66,7 @@ its drive. The endpoints here operate on an existing document by id.
 | `POST /docs/{id}/comments/{cid}/resolve` | Body `{ "resolved": true }`. The comment's author or anyone who can edit. |
 | `DELETE /docs/{id}/comments/{cid}` | The comment's author or anyone who can edit; replies go with it. |
 | `GET /docs/{id}/export?format=md\|txt\|html\|docx` | Download the document. `html` is a standalone page, `docx` a Word document; both carry the formatting. |
-| `POST /render` | Body `{ "text": "…" }`. Returns `{ "html": "…" }`, the preview rendering. Signed-in users, or a guest passing `?link={token}` with a valid share link. |
+| `POST /render` | Body `{ "text": "…" }`. Returns `{ "html": "…" }`, the preview rendering. Signed-in users, or a guest passing `?link={token}` with a valid share link (picture addresses then carry `?link=` too). |
 
 ### Comments
 

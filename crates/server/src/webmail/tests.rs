@@ -2043,3 +2043,26 @@ fn page_templates_for_oneself_and_for_notebooks() {
     nb::delete_page_template(&app, &anna, &body(serde_json::json!({ "id": own }))).unwrap();
     assert!(nb::page_templates(&app, &anna, &format!("notebook={book}")).unwrap()["notebook"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn guests_on_a_document_link_see_its_pictures() {
+    use axum::http::{HeaderMap, Method, StatusCode};
+    let (app, user) = App::test();
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\nIDATx\x9cc\0\x01\0\0\x05\0\x01\r\n-\xb4\0\0\0\0IEND\xaeB`\x82";
+    let shown = app.store.add_image(user.id, png).unwrap();
+    let other = app.store.add_image(user.id, png).unwrap();
+    let doc = app.store.create_doc(user.id, "Plan").unwrap();
+    app.store.apply_op(doc, user.id, 0, &serde_json::json!([format!("![Plan](/mail/api/image/{shown})")])).unwrap();
+    let link = app.store.create_link(doc, false).unwrap();
+    let get = |path: String, query: String| {
+        let app = app.clone();
+        async move { super::handle(app, Method::GET, &path, &query, &HeaderMap::new(), Bytes::new(), "127.0.0.1".parse().unwrap()).await.status() }
+    };
+    assert_eq!(get(format!("/mail/api/image/{shown}"), format!("link={link}")).await, StatusCode::OK);
+    // Only the pictures that document shows, and only with a valid link.
+    assert_eq!(get(format!("/mail/api/image/{other}"), format!("link={link}")).await, StatusCode::NOT_FOUND);
+    assert_eq!(get(format!("/mail/api/image/{shown}"), "link=nope".into()).await, StatusCode::NOT_FOUND);
+    assert_eq!(get(format!("/mail/api/image/{shown}"), String::new()).await, StatusCode::UNAUTHORIZED);
+    app.store.revoke_link(&link).unwrap();
+    assert_eq!(get(format!("/mail/api/image/{shown}"), format!("link={link}")).await, StatusCode::NOT_FOUND);
+}

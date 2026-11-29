@@ -305,11 +305,11 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     // Rendering the Markdown preview needs no stored data: signed-in users and
     // holders of a valid share link may use it.
     if method == Method::POST && api.trim_matches('/') == "render" {
-        let link_ok = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "link").is_some_and(|(_, t)| app.store.link(t).ok().flatten().is_some());
-        if !link_ok && collab_user(&app, headers).is_none() {
+        let link = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "link").map(|(_, t)| t).filter(|t| app.store.link(t).ok().flatten().is_some());
+        if link.is_none() && collab_user(&app, headers).is_none() {
             return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response();
         }
-        return render(&body);
+        return render(&body, link);
     }
     let Some(user) = collab_user(&app, headers) else {
         return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response();
@@ -384,8 +384,9 @@ fn ise(e: anyhow::Error) -> (StatusCode, String) {
 
 // ------------------------------------------------------- preview and export
 
-/// POST /render { text } — the text rendered as HTML, for the preview.
-fn render(body: &Bytes) -> Response {
+/// POST /render { text } — the text rendered as HTML, for the preview. For
+/// a guest on a share link, pictures are fetched through that link.
+fn render(body: &Bytes, link: Option<&str>) -> Response {
     #[derive(Deserialize)]
     struct Body {
         text: String,
@@ -394,7 +395,28 @@ fn render(body: &Bytes) -> Response {
     if b.text.len() > 4 * 1024 * 1024 {
         return (StatusCode::PAYLOAD_TOO_LARGE, "too large").into_response();
     }
-    axum::Json(json!({ "html": super::markdown::to_html(&super::markdown::parse(&b.text)) })).into_response()
+    let mut html = super::markdown::to_html(&super::markdown::parse(&b.text));
+    if let Some(l) = link.filter(|l| l.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')) {
+        html = with_link(&html, l);
+    }
+    axum::Json(json!({ "html": html })).into_response()
+}
+
+/// Add `?link=` to the picture addresses in rendered HTML.
+fn with_link(html: &str, link: &str) -> String {
+    const SRC: &str = "src=\"/mail/api/image/";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find(SRC) {
+        let after = &rest[i + SRC.len()..];
+        let n = after.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+        out.push_str(&rest[..i + SRC.len() + n]);
+        out.push_str("?link=");
+        out.push_str(link);
+        rest = &after[n..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// GET /docs/{id}/export?format=md|txt|html|docx — download the document.
@@ -721,5 +743,15 @@ mod mention_tests {
         // Eve has no access, and the author is never notified.
         assert_eq!(can.iter().map(|u| u.email.as_str()).collect::<Vec<_>>(), vec!["bob@example.com"]);
         assert_eq!(cannot.iter().map(|u| u.email.as_str()).collect::<Vec<_>>(), vec!["eve@example.com"]);
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    #[test]
+    fn pictures_go_through_the_link() {
+        let html = "<p><img src=\"/mail/api/image/0123abcd0123abcd\" alt=\"a\"> und <img src=\"/mail/api/image/ffff0000ffff0000\" alt=\"b\"></p>";
+        assert_eq!(super::with_link(html, "tok"), "<p><img src=\"/mail/api/image/0123abcd0123abcd?link=tok\" alt=\"a\"> und <img src=\"/mail/api/image/ffff0000ffff0000?link=tok\" alt=\"b\"></p>");
+        assert_eq!(super::with_link("<p>kein Bild</p>", "tok"), "<p>kein Bild</p>");
     }
 }
