@@ -152,9 +152,16 @@ included); each can be downloaded as a `.cer` file to hand to others.
   the message: *Encrypted*, *Signed by …* (green), with a doubt such as a
   certificate for another address or one that wasn't valid when signing
   (amber), or *Signature not valid* (red). Clicking it shows signer, issuer,
-  validity, signing time and fingerprint. The certificate chain is not checked
-  against root certificates: a valid signature proves the message is unchanged
-  and was made with that certificate, not who owns it. Certificates from valid
+  validity, signing time, fingerprint and trust. When the administrator has
+  added trusted root certificates (Admin Center → *S/MIME trust*), a signature
+  shows as *verified* if the signer's certificate leads to one of them —
+  directly or through intermediate certificates that came with the message —
+  and every certificate on the way was valid at signing time, the
+  intermediates are CA certificates and the signer's certificate is meant for
+  e-mail (no extended key usage, or e-mail protection). Otherwise it shows
+  *issuer not trusted* in amber. Without trusted roots nothing is checked: a
+  valid signature then proves the message is unchanged and was made with that
+  certificate, not who owns it. Revocation lists (CRL/OCSP) are not checked. Certificates from valid
   signatures whose address matches the sender are remembered per account
   (*Certificates of others* in Settings, where they can be removed).
 - **Keys** are stored sealed with the server key `<data_dir>/smime.key`
@@ -172,7 +179,7 @@ Endpoints: `GET /mail/api/smime`, `POST /mail/api/smime/import` (`{ "data":
 /mail/api/smime/check` (`{ "addresses": [...] }` → `missing`), `GET
 /mail/api/smime/cert/<id>` (PEM); `/send` takes `"sign"` and `"encrypt"`, and
 `GET /mail/api/message/<id>` returns `smime` (`encrypted`, `signed`, `valid`,
-`signer`, `problem`).
+`signer` with `trusted`, `problem`, `rootsChecked`).
 
 **Signatures** — Settings has a formatted signature editor (bold, italic,
 underline, colour, links, pictures). Each sending address can have its own

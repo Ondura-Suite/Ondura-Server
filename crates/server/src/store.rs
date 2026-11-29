@@ -612,6 +612,14 @@ CREATE TABLE IF NOT EXISTS plan_templates (
     created INTEGER NOT NULL,
     created_by INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS smime_roots (
+    id INTEGER PRIMARY KEY,
+    cert TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    not_after INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_profiles (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
@@ -2794,6 +2802,11 @@ fn postgres_backend_smoke() {
     s.remember_smime_cert(u.id, &crate::smime::Cert::parse(&crate::smime::testdata::cert2_der()).unwrap()).unwrap();
     assert!(s.smime_recipient_cert(u.id, "anna@example.com").unwrap().is_some());
     s.delete_smime_identity(u.id, smid).unwrap();
+    assert_eq!(s.add_smime_roots(&crate::smime::testdata::root_der()).unwrap(), 1);
+    assert_eq!(s.add_smime_roots(&crate::smime::testdata::root_der()).unwrap(), 0);
+    let rid = s.smime_roots().unwrap()[0].0.id;
+    assert_eq!(s.smime_root_certs().len(), 1);
+    s.delete_smime_root(rid).unwrap();
     let _ = std::fs::remove_dir_all(&smdir);
     let site_ev = crate::sites::SiteEvent { id: 0, site_id: 0, title: "Kickoff".into(), location: String::new(), notes: String::new(), start: 1000, end: 4600, all_day: true, created_by: String::new(), updated: 0, updated_by: String::new() };
     let evid = s.save_site_event(site, &site_ev, "PG").unwrap();

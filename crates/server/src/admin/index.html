@@ -295,6 +295,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    smimeTrust: "S/MIME-Vertrauen", smimeTrustLead: "Stamm- und Zwischenzertifikate, denen der Server bei S/MIME-Signaturen vertraut. Eine signierte Mail gilt in der Web-App als geprüft, wenn das Zertifikat des Absenders zu einem dieser Zertifikate führt, für E-Mail gedacht und gültig ist. Ohne Einträge wird keine Kette geprüft.", smimeRootAdd: "Zertifikat hinzufügen", smimeRootSubject: "Zertifikat", smimeRootIssuer: "Ausgestellt von", smimeRootValid: "Gültig bis", smimeRootSelf: "selbst ausgestellt (Stammzertifikat)", smimeRootNotCa: "kein CA-Zertifikat", smimeRootNone: "Noch keine vertrauenswürdigen Zertifikate. Füge die Stammzertifikate deiner Zertifizierungsstellen hinzu (PEM oder DER, auch mehrere in einer Datei).", smimeRootAdded: "{n} Zertifikat(e) hinzugefügt", expired: "abgelaufen",
     approvers: "Buchungsdelegierte", approversPh: "leer = sofort buchen, z. B. empfang@firma.de", 
     signatureTab: "Signatur", sharedSigLead: "Diese Signatur nutzt, wer aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
     bookingPolicy: "Buchungsrichtlinie", maxMinutes: "Höchstdauer (Minuten)", windowDays: "Buchbar im Voraus (Tage)", noLimit: "keine Grenze", bookers: "Wer darf buchen", bookersPh: "leer = alle, z. B. chef@firma.de, @firma.de", bookingLead: "Anfragen außerhalb der Richtlinie lehnt der Raum mit Begründung ab. Mit Buchungsdelegierten bleiben Anfragen anderer vorläufig, bis ein Delegierter zustimmt.",
@@ -420,6 +421,7 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    smimeTrust: "S/MIME trust", smimeTrustLead: "Root and intermediate certificates the server trusts for S/MIME signatures. A signed message counts as verified in the web app when the sender\u2019s certificate leads to one of these, is meant for e-mail and is valid. Without entries no chain is checked.", smimeRootAdd: "Add certificate", smimeRootSubject: "Certificate", smimeRootIssuer: "Issued by", smimeRootValid: "Valid until", smimeRootSelf: "self-signed (root)", smimeRootNotCa: "not a CA certificate", smimeRootNone: "No trusted certificates yet. Add the root certificates of your certificate authorities (PEM or DER, several in one file are fine).", smimeRootAdded: "{n} certificate(s) added", expired: "expired",
     approvers: "Booking delegates", approversPh: "empty = book at once, e.g. reception@company.com", 
     signatureTab: "Signature", sharedSigLead: "Used by anyone sending from this mailbox who has no signature of their own for its address.",
     bookingPolicy: "Booking policy", maxMinutes: "Maximum length (minutes)", windowDays: "Bookable ahead (days)", noLimit: "no limit", bookers: "Who may book", bookersPh: "empty = everyone, e.g. boss@company.com, @company.com", bookingLead: "The room declines requests outside the policy and says why. With booking delegates, other people's requests stay tentative until a delegate approves them.",
@@ -561,6 +563,7 @@ const fmtBytes = (b) => { if (!b) return "0 KB"; const u = ["B", "KB", "MB", "GB
 const fmtTime = (s) => s ? new Date(s * 1000).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { dateStyle: "medium", timeStyle: "short" }) : "–";
 const fmtUptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + " " + t("days") + " " : "") + h + " " + t("hours") + " " + m + " " + t("minutes"); };
 const ICON = {
+  shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m8.8 12 2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   at: '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1" fill="none" stroke="currentColor" stroke-width="1.6"/>',
@@ -645,6 +648,7 @@ const PAGES = [
   { id: "queue", icon: "queue", label: "queue" },
   { group: "settings" },
   { id: "devices", icon: "phone", label: "devices" },
+  { id: "smime", icon: "shield", label: "smimeTrust" },
   { id: "settings", icon: "gear", label: "settingsPage" },
   { id: "audit", icon: "log", label: "audit" },
 ];
@@ -679,7 +683,7 @@ function route() {
   renderNav();
   closePanel();
   const page = (location.hash.slice(1) || "home").split("/")[0];
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, settings: pageSettings, audit: pageAudit }[page] || pageHome;
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit }[page] || pageHome;
   guard(fn)();
 }
 const main = () => $("#main");
@@ -1008,6 +1012,28 @@ function ruleSummary(r) {
   if (a.disclaimer) d.push(t("actDisclaimer"));
   return (w.length ? w.join(" · ") : t("condAll")) + " → " + d.join(" · ");
 }
+// ------------------------------------------------------------ S/MIME trust
+async function pageSmime() {
+  const list = await api("GET", "/smime-roots");
+  const now = Date.now() / 1000;
+  main().innerHTML = heading(t("smimeTrust"), t("smimeTrustLead")) +
+    '<div class="toolbar"><button class="btn primary" id="rootAdd">' + icon("plus") + esc(t("smimeRootAdd")) + '</button><input type="file" id="rootFile" accept=".pem,.crt,.cer,.der" hidden></div>' +
+    '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("smimeRootSubject")) + '</th><th class="hide-sm">' + esc(t("smimeRootIssuer")) + "</th><th>" + esc(t("smimeRootValid")) + '</th><th style="width:60px"></th></tr></thead><tbody>' +
+    (list.length ? list.map((r) => '<tr><td><div class="name">' + esc(r.subject) + '</div><div class="sub" style="font-family:ui-monospace,monospace;font-size:11px">' + esc(r.fingerprint.slice(0, 32)) + "…</div></td>" +
+      '<td class="hide-sm muted">' + esc(r.issuer === r.subject ? t("smimeRootSelf") : r.issuer) + (r.ca ? "" : ' <span class="badge">' + esc(t("smimeRootNotCa")) + "</span>") + "</td>" +
+      "<td>" + (r.notAfter < now ? '<span class="badge bad">' + esc(t("expired")) + "</span>" : esc(fmtTime(r.notAfter).split(",")[0])) + "</td>" +
+      '<td style="text-align:right"><button class="btn ghost danger" data-rootdel="' + r.id + '">' + esc(t("remove")) + "</button></td></tr>").join("")
+      : '<tr><td colspan="4" class="empty">' + esc(t("smimeRootNone")) + "</td></tr>") + "</tbody></table></div>";
+  $("#rootAdd").onclick = () => $("#rootFile").click();
+  $("#rootFile").onchange = guard(async () => {
+    const f = $("#rootFile").files[0]; if (!f) return;
+    const data = await new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(",")[1] || ""); rd.onerror = no; rd.readAsDataURL(f); });
+    const r = await api("POST", "/smime-roots", { data });
+    toast(t("smimeRootAdded").replace("{n}", r.added)); pageSmime();
+  });
+  document.querySelectorAll("[data-rootdel]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/smime-roots/" + b.dataset.rootdel); toast(t("deleted")); pageSmime(); }));
+}
+
 async function pageRules() {
   const rules = await api("GET", "/transport-rules");
   main().innerHTML = heading(t("rules"), t("rulesLead")) +

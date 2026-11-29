@@ -612,6 +612,30 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             store.move_transport_rule(id, b.index).map_err(internal)?;
             Ok(json!({}))
         }
+        // ------------------------------------------------- S/MIME trust
+        ("GET", ["smime-roots"]) => Ok(json!(store.smime_roots().map_err(internal)?.into_iter().map(|(i, _)| i).collect::<Vec<_>>())),
+        ("POST", ["smime-roots"]) => {
+            #[derive(serde::Deserialize)]
+            struct B {
+                data: String,
+            }
+            let b: B = serde_json::from_slice(body).map_err(|e| bad(e.to_string()))?;
+            use base64::Engine;
+            let raw = base64::engine::general_purpose::STANDARD.decode(b.data.trim()).map_err(|_| bad("invalid file"))?;
+            if raw.len() > 512 * 1024 {
+                return Err(bad("The file is too large."));
+            }
+            let n = store.add_smime_roots(&raw).map_err(|e| bad(e.to_string()))?;
+            audit("smime-root.add", &n.to_string());
+            Ok(json!({ "added": n }))
+        }
+        ("DELETE", ["smime-roots", id]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let name = store.smime_roots().map_err(internal)?.into_iter().find(|(i, _)| i.id == id).map(|(i, _)| i.subject).ok_or_else(not_found)?;
+            store.delete_smime_root(id).map_err(internal)?;
+            audit("smime-root.delete", &name);
+            Ok(json!({}))
+        }
         ("DELETE", ["transport-rules", id]) => {
             let id: i64 = id.parse().map_err(|_| not_found())?;
             let name = store.transport_rule_name(id).map_err(internal)?.ok_or_else(not_found)?;

@@ -63,6 +63,10 @@ pub mod oids {
     pub const ORGANIZATION: &str = "2.5.4.10";
     pub const SUBJECT_ALT_NAME: &str = "2.5.29.17";
     pub const SUBJECT_KEY_ID: &str = "2.5.29.14";
+    pub const BASIC_CONSTRAINTS: &str = "2.5.29.19";
+    pub const EXT_KEY_USAGE: &str = "2.5.29.37";
+    pub const EKU_EMAIL: &str = "1.3.6.1.5.5.7.3.4";
+    pub const EKU_ANY: &str = "2.5.29.37.0";
     pub const PBES2: &str = "1.2.840.113549.1.5.13";
     pub const PBKDF2: &str = "1.2.840.113549.1.5.12";
     pub const HMAC_SHA1: &str = "1.2.840.113549.2.7";
@@ -343,6 +347,77 @@ impl Store {
     }
 }
 
+/// A root (or intermediate) certificate the administrator trusts.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RootInfo {
+    pub id: i64,
+    pub subject: String,
+    pub issuer: String,
+    pub not_after: i64,
+    pub fingerprint: String,
+    pub ca: bool,
+}
+
+/// Trusted certificates kept at most.
+pub const MAX_ROOTS: i64 = 200;
+
+impl Store {
+    pub fn smime_roots(&self) -> Result<Vec<(RootInfo, Cert)>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, cert FROM smime_roots ORDER BY LOWER(subject), id")?;
+        let rows: Vec<(i64, String)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, c)| {
+                let cert = Cert::parse(&STANDARD.decode(c).ok()?).ok()?;
+                Some((RootInfo { id, subject: cert.subject.clone(), issuer: cert.issuer.clone(), not_after: cert.not_after, fingerprint: cert.fingerprint(), ca: cert.ca == Some(true) }, cert))
+            })
+            .collect())
+    }
+
+    /// Only the certificates (for checking signatures).
+    pub fn smime_root_certs(&self) -> Vec<Cert> {
+        self.smime_roots().map(|v| v.into_iter().map(|(_, c)| c).collect()).unwrap_or_default()
+    }
+
+    /// Add certificates from PEM text or DER; returns how many were new.
+    pub fn add_smime_roots(&self, data: &[u8]) -> Result<usize> {
+        let certs: Vec<Cert> = if data.windows(11).any(|w| w == b"-----BEGIN ") {
+            Cert::all_from_pem(&String::from_utf8_lossy(data))
+        } else {
+            Cert::parse(data).into_iter().collect()
+        };
+        if certs.is_empty() {
+            bail!("No certificate found in the file.");
+        }
+        let db = self.db();
+        let mut added = 0;
+        for c in certs {
+            let fp = c.fingerprint();
+            let exists: Option<i64> = db.query_row("SELECT id FROM smime_roots WHERE fingerprint = ?1", [&fp], |r| r.get(0)).optional()?;
+            if exists.is_some() {
+                continue;
+            }
+            let n: i64 = db.query_row("SELECT COUNT(*) FROM smime_roots", params![], |r| r.get(0))?;
+            if n >= MAX_ROOTS {
+                bail!("Too many trusted certificates.");
+            }
+            db.execute(
+                "INSERT INTO smime_roots (cert, subject, not_after, fingerprint, created) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![STANDARD.encode(&c.der), &c.subject, c.not_after, &fp, now()],
+            )?;
+            added += 1;
+        }
+        Ok(added)
+    }
+
+    pub fn delete_smime_root(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM smime_roots WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
 // --------------------------------------------------------- message level
 
 /// Split a message into its header block (without the blank line) and body.
@@ -471,6 +546,8 @@ pub struct Status {
     pub signer: Option<SignerInfo>,
     /// Why the signature or decryption failed.
     pub problem: Option<String>,
+    /// Trusted root certificates are set up, so `trusted` means something.
+    pub roots_checked: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -489,6 +566,9 @@ pub struct SignerInfo {
     pub matches_from: bool,
     /// The certificate was valid when the message was signed.
     pub valid_then: bool,
+    /// The certificate leads to a root certificate the administrator
+    /// trusts.
+    pub trusted: bool,
     pub signing_time: Option<i64>,
 }
 
@@ -502,10 +582,10 @@ pub struct Unwrapped {
 
 /// Remove signing and encryption layers so the message can be shown.
 /// `keys` is only used (and only needs to be loaded) for encrypted mail.
-pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>) -> Unwrapped {
+pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, roots: &[Cert]) -> Unwrapped {
     let from = crate::mime::parse_meta(raw).from.map(|p| p.email.to_ascii_lowercase());
     let mut cur = raw.to_vec();
-    let mut status = Status::default();
+    let mut status = Status { roots_checked: !roots.is_empty(), ..Default::default() };
     let mut signer_cert = None;
     let mut key_cache: Option<Vec<(Cert, PrivateKey)>> = None;
     for _ in 0..4 {
@@ -517,7 +597,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>) -> Unwrapp
                 let b = param(&ct, "boundary").ok_or_else(|| anyhow!("no boundary"))?;
                 let (content, p7) = signed_parts(body, &b)?;
                 let v = cms::verify(&p7, Some(content))?;
-                record(&mut status, &mut signer_cert, &v, from.as_deref());
+                record(&mut status, &mut signer_cert, &v, from.as_deref(), roots);
                 let (outer, _) = entity_of(&cur);
                 let mut next = outer;
                 next.extend_from_slice(content);
@@ -530,7 +610,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>) -> Unwrapp
                 let inner = match cms::content_type(&p7).as_deref() {
                     Some(oids::SIGNED_DATA) => {
                         let v = cms::verify(&p7, None)?;
-                        record(&mut status, &mut signer_cert, &v, from.as_deref());
+                        record(&mut status, &mut signer_cert, &v, from.as_deref(), roots);
                         v.content
                     }
                     Some(oids::ENVELOPED_DATA) | Some(oids::AUTH_ENVELOPED_DATA) => {
@@ -563,7 +643,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>) -> Unwrapp
     Unwrapped { raw: cur, status, signer_cert }
 }
 
-fn record(status: &mut Status, keep: &mut Option<Cert>, v: &cms::Verified, from: Option<&str>) {
+fn record(status: &mut Status, keep: &mut Option<Cert>, v: &cms::Verified, from: Option<&str>, roots: &[Cert]) {
     status.signed = true;
     status.valid = v.valid;
     if v.problem.is_some() {
@@ -583,6 +663,7 @@ fn record(status: &mut Status, keep: &mut Option<Cert>, v: &cms::Verified, from:
             issued_by_included: v.certs.iter().any(|i| i.der != c.der && c.signed_by(i)),
             matches_from,
             valid_then: c.valid_at(at),
+            trusted: v.valid && cert::chains_to(c, &v.certs, roots, at),
             signing_time: v.signing_time,
         });
         if v.valid && matches_from && c.is_rsa() {
@@ -659,14 +740,14 @@ mod tests {
         let signed = sign_message(MSG, &me()).unwrap();
         let text = String::from_utf8_lossy(&signed);
         assert!(text.contains("Subject: Hallo\r\n") && text.contains("multipart/signed"));
-        let u = unwrap(&signed, &Vec::new);
+        let u = unwrap(&signed, &Vec::new, &[]);
         assert!(u.status.signed && u.status.valid && !u.status.encrypted, "{:?}", u.status.problem);
         assert!(u.status.signer.as_ref().unwrap().matches_from);
         assert!(u.signer_cert.is_some());
         assert_eq!(crate::mime::bodies(&u.raw).0.unwrap().trim(), "Grüße");
         // Tampering is noticed.
         let forged = text.replace("Gr\u{fc}\u{df}e", "Hallo").into_bytes();
-        let f = unwrap(&forged, &Vec::new);
+        let f = unwrap(&forged, &Vec::new, &[]);
         assert!(f.status.signed && !f.status.valid && f.signer_cert.is_none());
     }
 
@@ -677,27 +758,51 @@ mod tests {
         let enc = encrypt_message(&signed, &[me().cert, anna]).unwrap();
         assert!(is_encrypted(&enc));
         assert!(!enc.windows(4).any(|w| w == "Grü".as_bytes()), "content must not show");
-        let u = unwrap(&enc, &keys);
+        let u = unwrap(&enc, &keys, &[]);
         assert!(u.status.encrypted && u.status.signed && u.status.valid, "{:?}", u.status.problem);
         assert_eq!(crate::mime::parse_meta(&u.raw).subject, "Hallo");
-        let none = unwrap(&enc, &Vec::new);
+        let none = unwrap(&enc, &Vec::new, &[]);
         assert!(none.status.encrypted && none.status.problem.unwrap().contains("Settings"));
     }
 
     #[test]
     fn reads_openssl_messages() {
         let crlf = |s: &str| s.replace('\n', "\r\n").into_bytes();
-        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new);
+        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new, &[]);
         assert!(s.status.signed && s.status.valid, "{:?}", s.status.problem);
         assert!(crate::mime::bodies(&s.raw).0.unwrap().contains("geheim"));
-        let o = unwrap(&crlf(testdata::OPAQUE), &Vec::new);
+        let o = unwrap(&crlf(testdata::OPAQUE), &Vec::new, &[]);
         assert!(o.status.signed && o.status.valid, "{:?}", o.status.problem);
         assert!(crate::mime::bodies(&o.raw).0.unwrap().contains("geheim"));
         for m in [testdata::ENC_AES, testdata::ENC_3DES] {
-            let e = unwrap(&crlf(m), &keys);
+            let e = unwrap(&crlf(m), &keys, &[]);
             assert!(e.status.encrypted && e.status.problem.is_none(), "{:?}", e.status.problem);
             assert!(crate::mime::bodies(&e.raw).0.unwrap().contains("geheim"));
         }
+    }
+
+    #[test]
+    fn signatures_are_trusted_through_a_chain() {
+        let crlf = |s: &str| s.replace('\n', "\r\n").into_bytes();
+        let root = Cert::parse(&testdata::root_der()).unwrap();
+        let inter = Cert::parse(&testdata::intermediate_der()).unwrap();
+        assert_eq!((root.ca, inter.ca), (Some(true), Some(true)));
+        // Without trusted roots nothing is trusted, but the signature is fine.
+        let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, &[]);
+        assert!(u.status.valid && !u.status.roots_checked && !u.status.signer.as_ref().unwrap().trusted);
+        // The root makes it trusted, via the intermediate that came along.
+        let u = unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, std::slice::from_ref(&root));
+        assert!(u.status.roots_checked && u.status.signer.as_ref().unwrap().trusted, "{:?}", u.status);
+        // Trusting only the intermediate works as well; another root doesn't.
+        assert!(unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, std::slice::from_ref(&inter)).status.signer.unwrap().trusted);
+        let other = Cert::parse(&testdata::cert_der()).unwrap();
+        assert!(!unwrap(&crlf(testdata::CHAIN_SIGNED), &Vec::new, std::slice::from_ref(&other)).status.signer.unwrap().trusted);
+        // A certificate not meant for e-mail is never trusted.
+        let w = unwrap(&crlf(testdata::WRONG_EKU_SIGNED), &Vec::new, std::slice::from_ref(&root));
+        assert!(w.status.valid && !w.status.signer.unwrap().trusted);
+        // A self-signed certificate is trusted when it is pinned itself.
+        let s = unwrap(&crlf(testdata::SIGNED), &Vec::new, std::slice::from_ref(&other));
+        assert!(s.status.signer.unwrap().trusted);
     }
 
     #[test]
