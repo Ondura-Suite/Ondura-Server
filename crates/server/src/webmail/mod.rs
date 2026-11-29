@@ -22,6 +22,7 @@ use crate::store::User;
 
 pub(crate) mod calendar_api;
 mod contacts_api;
+pub(crate) mod calls_api;
 pub(crate) mod drive_api;
 pub(crate) mod mail_api;
 mod pim_api;
@@ -578,6 +579,14 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/notebook/member/delete") => notebook_api::remove_member(app, user, body),
         (&Method::POST, "/notebook/page") => notebook_api::save_page(app, user, body),
         (&Method::POST, "/notebook/page/delete") => notebook_api::delete_page(app, user, body),
+        (&Method::GET, "/call/ice") => calls_api::ice(app),
+        (&Method::GET, "/call/wait") => calls_api::wait(app, user, query).await,
+        (&Method::GET, "/call") => calls_api::active(app, user, query),
+        (&Method::POST, "/call/start") => calls_api::start(app, user, body).await,
+        (&Method::POST, "/call/join") => calls_api::join(app, user, body),
+        (&Method::POST, "/call/decline") => calls_api::decline(app, user, body),
+        (&Method::POST, "/call/leave") => calls_api::leave(app, user, body),
+        (&Method::POST, "/call/signal") => calls_api::signal(app, user, body),
         (&Method::GET, "/chats") => chat_api::list(app, user),
         (&Method::GET, "/chat/unread") => chat_api::unread(app, user),
         (&Method::GET, "/chat/wait") => chat_api::wait(query).await,

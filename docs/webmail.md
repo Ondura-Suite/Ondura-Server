@@ -556,6 +556,30 @@ as `Content-Type`), `GET /mail/api/chat/file/<id>`, `POST
 `…/leave` (`{ "chat" }`). At most 250 people per group and 2000
 conversations per person.
 
+**Calls** — the phone and camera buttons above a conversation start an audio
+or video call with its people (groups of up to 8 ring everyone; in larger
+groups people join from the conversation). It rings in every open Ondura window
+of the others, with *Answer*, *Answer with video* and *Decline*, and on their
+phones and closed tabs through push notifications; after 45 seconds it stops
+ringing, and a call nobody answered shows as a missed call in the bell. A
+conversation with a call running shows *Join*. In the call people can mute
+themselves, turn the camera on and off, share their screen, shrink the call to
+a small window while they keep working, and leave; it ends when the last one
+leaves. The browsers connect directly to each other (WebRTC, one connection
+between every two people, so up to 8 people); the server only rings and passes
+the connection messages along, and media never goes through it. Across
+routers and firewalls a STUN and possibly a TURN server is needed, set in the
+Admin Center (see [admin.md](admin.md)). Calls live in the server's memory: a
+restart ends them, and someone whose window stops asking for news for 60
+seconds is taken out. Endpoints: `POST /mail/api/call/start` (`{ "chat",
+"video" }`; joins a running call), `POST /mail/api/call/join`, `…/decline`,
+`…/leave` (`{ "call" }`), `POST /mail/api/call/signal` (`{ "call", "to",
+"data" }`, up to 64 KB, only between people in the call), `GET
+/mail/api/call/wait?after=` (long poll for `ring`, `ring-end`, `joined`,
+`left`, `declined`, `ended` and `signal` messages; `after=-1` returns the
+counter and calls ringing now), `GET /mail/api/call?chat=`, `GET
+/mail/api/call/ice`.
+
 **Calendars and contacts in other apps (CalDAV, CardDAV)** — besides
 ActiveSync and EWS, calendar and contacts apps can use the open standards:
 Thunderbird, iPhone/iPad (*Other → CalDAV / CardDAV account*) and Android

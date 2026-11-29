@@ -382,6 +382,16 @@ app tells people how long items stay.
 `PATCH /admin/api/settings` takes `{ "retention": { "deletedDays",
 "junkDays", "mailDays", "binDays", "versionDays" } }`.
 
+**Calls** on the same page lists the STUN and TURN servers (`stun:`, `turn:`,
+`turns:` addresses, one per line) browsers use for audio and video calls in
+chat. Without any, calls work between browsers that can reach each other
+directly, such as on the same network. A STUN server lets them find their
+public addresses; a TURN server (for example coturn) relays the media where
+direct connections are blocked and needs a user name and password, which
+every signed-in browser receives. The password is never shown again; an empty
+field keeps it. `PATCH /admin/api/settings` takes `{ "ice": { "urls",
+"username", "credential" } }`.
+
 Each mailbox can have an **avatar** (profile picture), set in the Admin Center on
 the mailbox's General tab, or by the user through the Ondura client / webmail.
 Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.

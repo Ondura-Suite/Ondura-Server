@@ -778,8 +778,17 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 audit_retention_days: Option<u32>,
                 retention: Option<crate::retention::Retention>,
                 oidc: Option<crate::oidc::OidcSettings>,
+                ice: Option<crate::calls::IceSettings>,
             }
             let mut p: Patch = parse(body)?;
+            if let Some(i) = p.ice.as_mut() {
+                i.urls = i.urls.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect();
+                // An empty password keeps the stored one.
+                if i.credential.is_empty() {
+                    i.credential = app.ice().credential;
+                }
+                i.validate().map_err(|e| bad(e.to_string()))?;
+            }
             if let Some(o) = p.oidc.as_mut() {
                 // An empty secret keeps the stored one.
                 if o.client_secret.trim().is_empty() {
@@ -806,12 +815,16 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 audit_retention_days: p.audit_retention_days,
                 retention: p.retention,
                 oidc: p.oidc,
+                ice: p.ice,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {
                 Ok(mut v) => {
                     if let Some(o) = v.get_mut("oidc").and_then(|o| o.as_object_mut()) {
                         o.remove("clientSecret");
+                    }
+                    if let Some(o) = v.get_mut("ice").and_then(|o| o.as_object_mut()) {
+                        o.remove("credential");
                     }
                     v.to_string()
                 }

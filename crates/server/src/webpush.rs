@@ -277,6 +277,8 @@ fn notice_text(kind: &str, actor: &str, subject: &str, de: bool) -> String {
         ("task_completed", true) => "{a} hat die Aufgabe „{s}“ erledigt",
         ("mention", false) => "{a} mentioned you in “{s}”",
         ("mention", true) => "{a} hat dich in „{s}“ erwähnt",
+        ("call_missed", false) => "Missed call from {a}",
+        ("call_missed", true) => "Verpasster Anruf von {a}",
         ("chat_mention", false) => "{a} mentioned you in the chat “{s}”",
         ("chat_mention", true) => "{a} hat dich im Chat „{s}“ erwähnt",
         ("doc_shared", false) => "{a} shared “{s}” with you",

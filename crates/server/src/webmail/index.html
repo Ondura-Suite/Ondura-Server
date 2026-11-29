@@ -211,6 +211,57 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .chatat { font-weight: 600; color: var(--tint-strong); }
 .chatmsg.mine .chatat { color: inherit; }
 .chatat.me { background: var(--tint-soft); border-radius: 4px; padding: 0 2px; }
+.callring { position: fixed; right: 20px; top: 70px; z-index: 300; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface-solid); box-shadow: 0 18px 50px -12px rgba(10, 14, 40, .45); border: 1px solid var(--border); animation: ringin .25s ease-out; }
+.callring .crtx { display: flex; flex-direction: column; min-width: 140px; margin-right: 6px; }
+.callring .crtx span { color: var(--muted); font-size: 13px; }
+@keyframes ringin { from { transform: translateY(-12px); opacity: 0; } }
+.callbtn { width: 46px; height: 46px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: rgba(255, 255, 255, .14); color: #fff; transition: background .15s; }
+.callbtn svg { width: 22px; height: 22px; }
+.callbtn:hover { background: rgba(255, 255, 255, .24); }
+.callbtn.off { background: #fff; color: #1b1f33; }
+.callbtn.active { background: var(--tint); }
+.callbtn.ok { background: #1e9e58; }
+.callbtn.end { background: #d33a4c; }
+.callbtn.ok:hover { background: #18864a; }
+.callbtn.end:hover { background: #b82f40; }
+.callring .callbtn:not(.ok):not(.end) { color: var(--text); }
+.callview { position: fixed; inset: 0; z-index: 250; background: #11131d; color: #fff; display: flex; flex-direction: column; }
+.callhd { display: flex; align-items: center; gap: 6px; padding: 12px 16px; }
+.callhd .iconbtn { color: #fff; }
+.callttl { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: baseline; }
+.callttl b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calltime { opacity: .7; font-size: 13px; font-variant-numeric: tabular-nums; }
+.callgrid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 0 16px; grid-template-columns: 1fr; grid-auto-rows: 1fr; }
+.callgrid[data-n="2"] { grid-template-columns: 1fr; }
+.callgrid[data-n="2"] .calltile.me { position: absolute; inset: auto 28px 96px auto; width: 220px; height: 140px; z-index: 2; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.callgrid[data-n="3"], .callgrid[data-n="4"] { grid-template-columns: 1fr 1fr; }
+.callgrid[data-n="5"], .callgrid[data-n="6"], .callgrid[data-n="7"], .callgrid[data-n="8"], .callgrid[data-n="9"] { grid-template-columns: 1fr 1fr 1fr; }
+.calltile { position: relative; border-radius: 14px; overflow: hidden; background: #1d2030; min-height: 0; }
+.calltile.me { order: 99; }
+.calltile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.calltile.flipped video { transform: scaleX(-1); }
+.calltile.novideo video { opacity: 0; }
+.calltile .callav { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.calltile.connecting .callav { animation: callpulse 1.4s ease-in-out infinite; }
+@keyframes callpulse { 50% { opacity: .45; } }
+.calltile .callname { position: absolute; left: 10px; bottom: 10px; display: inline-flex; gap: 4px; align-items: center; padding: 3px 9px; border-radius: 8px; background: rgba(0, 0, 0, .5); font-size: 13px; }
+.calltile .callname svg { width: 14px; height: 14px; color: #ff8a96; }
+.callbar { display: flex; justify-content: center; gap: 14px; padding: 16px; }
+.callview.mini { inset: auto 20px 20px auto; width: 300px; height: 210px; border-radius: 16px; box-shadow: 0 18px 50px -10px rgba(0, 0, 0, .55); overflow: hidden; cursor: pointer; }
+.callview.mini .callgrid { padding: 0; gap: 0; grid-template-columns: 1fr !important; }
+.callview.mini .calltile { border-radius: 0; }
+.callview.mini .calltile.me:not(:only-child), .callview.mini .calltile:not(.me) ~ .calltile:not(.me) { display: none; }
+.callview.mini .calltile.me { position: relative; inset: auto; width: auto; height: auto; box-shadow: none; }
+.callview.mini .callhd { position: absolute; top: 0; left: 0; right: 0; z-index: 3; padding: 6px 8px; background: linear-gradient(rgba(0, 0, 0, .55), transparent); }
+.callview.mini #callChat { display: none; }
+.callview.mini .callbar { position: absolute; bottom: 0; left: 0; right: 0; z-index: 3; padding: 8px; gap: 8px; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); }
+.callview.mini .callbtn { width: 36px; height: 36px; }
+.callview.mini .callbtn svg { width: 18px; height: 18px; }
+.callview.mini #callScreen { display: none; }
+.callbanner { display: flex; align-items: center; gap: 10px; padding: 8px 18px; background: var(--tint-soft); border-bottom: 1px solid var(--border); }
+.callbanner span { flex: 1; }
+.callbanner svg { width: 18px; height: 18px; color: var(--tint-strong); }
+@media (max-width: 700px) { .callgrid[data-n="2"] .calltile.me { width: 120px; height: 170px; inset: auto 20px 96px auto; } .callgrid[data-n] { grid-template-columns: 1fr !important; } }
 .chatcompose textarea { flex: 1; resize: none; min-height: 38px; max-height: 160px; }
 .appicon { position: relative; } .appbadge { position: absolute; top: -6px; right: -8px; background: var(--danger); color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 6px; font-style: normal; }
 #appLauncher.hasbadge::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); } #appLauncher { position: relative; }
@@ -773,6 +824,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    call: "Call", callAudio: "Call", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
     binKeptDays: "Items are deleted for good {n} days after they were moved here.",
     chatAttach: "Send a file", chatFileTooBig: "Files can be up to 25 MB.",
     chat: "Chat", newChat: "New conversation", chatSearch: "Search conversations", chatPick: "Pick a conversation or start a new one.", noChats: "No conversations yet.", chatEmpty: "No messages yet", chatDeleted: "This message was deleted.", chatEdited: "edited", you: "You", chatPeople: "{n} people", chatAdd: "Add someone", chatOlder: "Older messages", chatStart: "Say hello!", chatWrite: "Write a message — Enter sends, Shift+Enter for a new line", chatAddPrompt: "E-mail address of the person to add", chatRename: "Rename", chatName: "Name of the group", chatNameHint: "optional, for a group", chatMail: "Write an e-mail", chatLeave: "Leave conversation", chatLeaveConfirm: "Leave this conversation? You won't see its messages any more.", chatEdit: "Edit", chatDeleteConfirm: "Delete this message?", newChatHint: "One address starts a conversation for two; several addresses (or a name) make a group.", chatWith: "With", chatStartBtn: "Start",
@@ -1035,6 +1087,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    call: "Anruf", callAudio: "Anrufen", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
     binKeptDays: "Elemente werden {n} Tage, nachdem sie hier gelandet sind, endgültig gelöscht.",
     chatAttach: "Datei senden", chatFileTooBig: "Dateien dürfen höchstens 25 MB groß sein.",
     chat: "Chat", newChat: "Neue Unterhaltung", chatSearch: "Unterhaltungen durchsuchen", chatPick: "Wähle eine Unterhaltung oder beginne eine neue.", noChats: "Noch keine Unterhaltungen.", chatEmpty: "Noch keine Nachrichten", chatDeleted: "Diese Nachricht wurde gelöscht.", chatEdited: "bearbeitet", you: "Du", chatPeople: "{n} Personen", chatAdd: "Jemanden hinzufügen", chatOlder: "Ältere Nachrichten", chatStart: "Sag hallo!", chatWrite: "Nachricht schreiben – Enter sendet, Umschalt+Enter für eine neue Zeile", chatAddPrompt: "E-Mail-Adresse der Person, die dazukommen soll", chatRename: "Umbenennen", chatName: "Name der Gruppe", chatNameHint: "optional, für eine Gruppe", chatMail: "E-Mail schreiben", chatLeave: "Unterhaltung verlassen", chatLeaveConfirm: "Diese Unterhaltung verlassen? Du siehst ihre Nachrichten dann nicht mehr.", chatEdit: "Bearbeiten", chatDeleteConfirm: "Diese Nachricht löschen?", newChatHint: "Eine Adresse startet eine Unterhaltung zu zweit; mehrere Adressen (oder ein Name) ergeben eine Gruppe.", chatWith: "Mit", chatStartBtn: "Starten",
@@ -1338,6 +1391,14 @@ const ICON = {
   threads: '<rect x="4" y="5" width="16" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 15h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   trash: '<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   flag: '<path d="M6 21V4h11l-2 4 2 4H6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  phone: '<path d="M6.6 3.5h2.6l1.3 4-2 1.4a11 11 0 0 0 6.6 6.6l1.4-2 4 1.3v2.6a2 2 0 0 1-2.1 2A16.5 16.5 0 0 1 4.6 5.6a2 2 0 0 1 2-2.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  video: '<rect x="3" y="6.5" width="12.5" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m15.5 10.5 5-3v9l-5-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  camoff: '<path d="M7 6.5h6.3a2.2 2.2 0 0 1 2.2 2.2v2l5-3v9l-3.3-2M15.5 15.3a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 15.3V8.7c0-.9.5-1.6 1.2-2M3 3l18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  micoff: '<path d="M15 10V6a3 3 0 0 0-5.8-1M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.4 12.6c.1-.5.1-1 .1-1.6M12 17.5V21M3 3l18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  screen: '<rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 20h7M12 16.5V20M12 13V8m-2.5 2.3L12 7.8l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  hangup: '<path d="M3.2 13.6c4.9-4.3 12.7-4.3 17.6 0l-1.7 2.8-3.5-1.2v-2.3a10 10 0 0 0-7.2 0v2.3l-3.5 1.2Z" fill="currentColor"/>',
+  minimize: '<path d="M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   paperclip: '<path d="M8 12V7a4 4 0 0 1 8 0v9a2.5 2.5 0 0 1-5 0V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   link: '<path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 15V5a1 1 0 0 1 1-1h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
@@ -7254,7 +7315,7 @@ async function openChat(id, quiet) {
   }).join("");
   const others = c.members.filter((m) => m.userId !== chatState.me);
   main.innerHTML = `<div class="chattop"><div style="min-width:0;flex:1"><b>${esc(chatTitle(c))}</b><div class="dm">${esc(c.kind === "group" ? t("chatPeople").replace("{n}", c.members.length) : (others[0] || {}).email || "")}</div></div>
-      ${c.kind === "group" ? `<button class="iconbtn" id="chatAdd" title="${esc(t("chatAdd"))}">${icon("plus")}</button>` : ""}<button class="iconbtn" id="chatMenu" title="${esc(t("more"))}">${icon("dots")}</button></div>
+      ${window.RTCPeerConnection ? `<button class="iconbtn" id="chatCallVideo" title="${esc(t("callVideo"))}">${icon("video")}</button><button class="iconbtn" id="chatCall" title="${esc(t("callAudio"))}">${icon("phone")}</button>` : ""}${c.kind === "group" ? `<button class="iconbtn" id="chatAdd" title="${esc(t("chatAdd"))}">${icon("plus")}</button>` : ""}<button class="iconbtn" id="chatMenu" title="${esc(t("more"))}">${icon("dots")}</button></div>
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><textarea id="chatText" rows="1" placeholder="${esc(t("chatWrite"))}">${esc(draft)}</textarea><button class="btn primary" id="chatSend">${esc(t("send"))}</button></div>`;
   const list = main.querySelector(".chatmsgs");
@@ -7284,6 +7345,8 @@ async function openChat(id, quiet) {
     const older = await api("GET", `/chat?id=${id}&before=${d.messages[0].id}`);
     d.messages = older.messages.concat(d.messages); d.more = older.more; openChatWith(d);
   });
+  if ($("#chatCall")) { $("#chatCall").onclick = guard(() => startCall(id, false)); $("#chatCallVideo").onclick = guard(() => startCall(id, true)); }
+  showCallBanner(id);
   if ($("#chatAdd")) $("#chatAdd").onclick = guard(async () => { const email = prompt(t("chatAddPrompt")); if (!email) return; await api("POST", "/chat/member", { chat: id, email }); });
   $("#chatMenu").onclick = (ev) => {
     ev.stopPropagation();
@@ -7322,9 +7385,305 @@ async function newChat() {
   });
 }
 
+// ---------------------------------------------------------------- calls
+// Audio and video calls between the people of a conversation. The browsers
+// connect directly (WebRTC, one connection per pair, each with one audio and
+// one video line); the server rings and passes connection messages along.
+const callState = { seq: null, watching: false, cur: null, ring: null, ice: null };
+async function startCallWatch() {
+  if (callState.watching || !window.RTCPeerConnection) return;
+  callState.watching = true;
+  try {
+    const r = await api("GET", "/call/wait?after=-1");
+    callState.seq = r.seq;
+    (r.ringing || []).forEach((c) => { const by = c.members.find((m) => m.id === c.startedBy) || {}; showRing({ call: c.id, chat: c.chat, from: c.startedBy, name: by.name || "", data: { video: c.video } }); });
+  } catch (e) { callState.watching = false; return; }
+  for (;;) {
+    try {
+      const r = await api("GET", "/call/wait?after=" + callState.seq);
+      callState.seq = r.seq;
+      for (const s of r.signals) { try { await onCallSignal(s); } catch (e) { console.warn(e); } }
+    } catch (e) {
+      if (e.message === "unauthorized") { callState.watching = false; return; }
+      await new Promise((ok) => setTimeout(ok, 5000));
+    }
+  }
+}
+async function onCallSignal(s) {
+  const cur = callState.cur, mine = cur && cur.id === s.call;
+  if (s.kind === "ring") { if (!cur) showRing(s); }
+  else if (s.kind === "ring-end" || s.kind === "ended") { if (callState.ring && callState.ring.call === s.call) hideRing(); }
+  else if (!mine) return;
+  else if (s.kind === "joined") { cur.names[s.from] = s.name; cur.answered = true; drawCall(); }
+  else if (s.kind === "left") { dropPeer(s.from); if (cur.direct) { toast(t("callEnded")); endCall(); } }
+  else if (s.kind === "declined") { toast(t("callDeclined").replace("{n}", cur.names[s.from] || "")); if (cur.direct && !Object.keys(cur.peers).length) endCall(); }
+  else if (s.kind === "signal") await onPeerMessage(s.from, s.data);
+}
+function ringTone() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    let on = true;
+    const beep = () => {
+      if (!on) return;
+      [0, 0.28].forEach((d, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain(), at = ctx.currentTime + d;
+        o.frequency.value = i ? 659 : 523;
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.12, at + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
+        o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 0.26);
+      });
+    };
+    beep();
+    const iv = setInterval(beep, 2200);
+    return () => { on = false; clearInterval(iv); ctx.close().catch(() => {}); };
+  } catch (e) { return null; }
+}
+function showRing(s) {
+  hideRing();
+  const chat = chatState.list.find((x) => x.id === s.chat);
+  const where = chat && chat.kind === "group" ? " · " + chatTitle(chat) : "";
+  const el = document.createElement("div");
+  el.id = "callRing"; el.className = "callring";
+  el.innerHTML = `${dirAvatar({ name: s.name }, 52)}<div class="crtx"><b>${esc(s.name)}</b><span>${esc(t(s.data && s.data.video ? "callIncomingVideo" : "callIncoming") + where)}</span></div>
+    <button class="callbtn ok" data-a="audio" title="${esc(t("callAccept"))}">${icon("phone")}</button>
+    ${s.data && s.data.video ? `<button class="callbtn ok" data-a="video" title="${esc(t("callAcceptVideo"))}">${icon("video")}</button>` : ""}
+    <button class="callbtn end" data-a="decline" title="${esc(t("callDecline"))}">${icon("hangup")}</button>`;
+  document.body.appendChild(el);
+  callState.ring = { call: s.call, chat: s.chat, timer: setTimeout(hideRing, 45000), stop: ringTone() };
+  el.querySelectorAll("[data-a]").forEach((b) => b.onclick = guard(async () => {
+    const r = callState.ring, a = b.dataset.a;
+    hideRing();
+    if (!r) return;
+    if (a === "decline") { await api("POST", "/call/decline", { call: r.call }); return; }
+    await enterCall((await api("POST", "/call/join", { call: r.call })).call, a === "video");
+  }));
+}
+function hideRing() {
+  const r = callState.ring;
+  if (!r) return;
+  clearTimeout(r.timer); if (r.stop) r.stop();
+  callState.ring = null;
+  const el = $("#callRing"); if (el) el.remove();
+}
+async function startCall(chat, video) {
+  if (callState.cur) { callState.cur.mini = false; drawCall(); return; }
+  if (!window.RTCPeerConnection || !navigator.mediaDevices) throw new Error(t("callUnsupported"));
+  const r = await api("POST", "/call/start", { chat, video });
+  await enterCall(r.call, video);
+}
+async function enterCall(c, video) {
+  if (!callState.ice) { try { callState.ice = (await api("GET", "/call/ice")).iceServers; } catch (e) { callState.ice = []; } }
+  let local = null;
+  try {
+    local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false });
+  } catch (e) {
+    if (video) { try { local = await navigator.mediaDevices.getUserMedia({ audio: true }); toast(t("callNoCamera"), true); } catch (x) {} }
+  }
+  if (!local) { await api("POST", "/call/leave", { call: c.id }).catch(() => {}); throw new Error(t("callNoMic")); }
+  const chat = chatState.list.find((x) => x.id === c.chat);
+  const names = {};
+  c.members.concat(c.ringing).forEach((p) => names[p.id] = p.name);
+  const myName = ((chat && chat.members.find((m) => m.userId === chatState.me)) || {}).name || "";
+  callState.cur = { myName, id: c.id, chat: c.chat, title: chat ? chatTitle(chat) : t("call"), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve() };
+  drawCall();
+  for (const m of c.members) if (m.id !== chatState.me) await connectPeer(m.id);
+}
+function sendSignal(uid, data) {
+  const cur = callState.cur; if (!cur) return;
+  const id = cur.id;
+  // In order, so candidates never overtake the offer they belong to.
+  cur.sendQ = cur.sendQ.then(() => api("POST", "/call/signal", { call: id, to: +uid, data })).catch(() => {});
+}
+const callVideo = () => callState.cur && (callState.cur.screen || callState.cur.cam);
+const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen }; };
+function makePeer(uid) {
+  const cur = callState.cur;
+  const pc = new RTCPeerConnection({ iceServers: callState.ice || [] });
+  const p = { pc, stream: new MediaStream(), pending: [] };
+  cur.peers[uid] = p;
+  pc.onicecandidate = (e) => { if (e.candidate) sendSignal(uid, { ice: e.candidate.toJSON() }); };
+  pc.ontrack = (e) => { p.stream.addTrack(e.track); e.track.onmute = e.track.onunmute = () => drawCall(); drawCall(); };
+  pc.onconnectionstatechange = () => drawCall();
+  return p;
+}
+async function flushPending(uid) {
+  const cur = callState.cur, p = cur.peers[uid];
+  const list = (cur.early[uid] || []).concat(p.pending); cur.early[uid] = []; p.pending = [];
+  for (const c of list) await p.pc.addIceCandidate(c).catch(() => {});
+}
+async function connectPeer(uid) {
+  const cur = callState.cur, p = makePeer(uid);
+  p.pc.addTransceiver(cur.local.getAudioTracks()[0], { direction: "sendrecv" });
+  p.pc.addTransceiver(callVideo() || "video", { direction: "sendrecv" });
+  await p.pc.setLocalDescription(await p.pc.createOffer());
+  sendSignal(uid, { sdp: p.pc.localDescription.toJSON(), state: callMyState() });
+}
+async function onPeerMessage(uid, d) {
+  const cur = callState.cur;
+  if (d.state) { cur.states[uid] = d.state; drawCall(); }
+  if (d.sdp && d.sdp.type === "offer") {
+    // A new offer from someone replaces any earlier connection with them.
+    if (cur.peers[uid]) cur.peers[uid].pc.close();
+    const p = makePeer(uid);
+    await p.pc.setRemoteDescription(d.sdp);
+    for (const tr of p.pc.getTransceivers()) {
+      const track = tr.receiver.track.kind === "audio" ? cur.local.getAudioTracks()[0] : callVideo();
+      if (track) await tr.sender.replaceTrack(track);
+      tr.direction = "sendrecv";
+    }
+    await p.pc.setLocalDescription(await p.pc.createAnswer());
+    sendSignal(uid, { sdp: p.pc.localDescription.toJSON(), state: callMyState() });
+    cur.answered = true;
+    await flushPending(uid);
+  } else if (d.sdp && cur.peers[uid]) {
+    await cur.peers[uid].pc.setRemoteDescription(d.sdp);
+    cur.answered = true;
+    await flushPending(uid);
+  }
+  if (d.ice) {
+    const p = cur.peers[uid];
+    if (!p) (cur.early[uid] = cur.early[uid] || []).push(d.ice);
+    else if (p.pc.remoteDescription) await p.pc.addIceCandidate(d.ice).catch(() => {});
+    else p.pending.push(d.ice);
+  }
+  drawCall();
+}
+function dropPeer(uid) {
+  const cur = callState.cur, p = cur && cur.peers[uid];
+  if (!p) return;
+  p.pc.close(); delete cur.peers[uid]; delete cur.states[uid];
+  drawCall();
+}
+function shareState() { const cur = callState.cur; Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { state: callMyState() })); }
+async function setCallVideo() {
+  const cur = callState.cur, track = callVideo() || null;
+  for (const p of Object.values(cur.peers)) {
+    const tr = p.pc.getTransceivers().find((x) => x.receiver.track && x.receiver.track.kind === "video");
+    if (tr) await tr.sender.replaceTrack(track).catch(() => {});
+  }
+  shareState(); drawCall();
+}
+async function toggleCallCam() {
+  const cur = callState.cur;
+  if (cur.cam) { cur.cam.stop(); cur.cam = null; }
+  else {
+    try { cur.cam = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } })).getVideoTracks()[0]; }
+    catch (e) { throw new Error(t("callNoCamera")); }
+  }
+  await setCallVideo();
+}
+async function toggleCallScreen() {
+  const cur = callState.cur;
+  if (cur.screen) { cur.screen.stop(); cur.screen = null; }
+  else {
+    if (!navigator.mediaDevices.getDisplayMedia) throw new Error(t("callUnsupported"));
+    try { cur.screen = (await navigator.mediaDevices.getDisplayMedia({ video: true })).getVideoTracks()[0]; } catch (e) { return; }
+    cur.screen.onended = () => { if (callState.cur && callState.cur.screen) { callState.cur.screen = null; setCallVideo(); } };
+  }
+  await setCallVideo();
+}
+function toggleCallMic() {
+  const a = callState.cur.local.getAudioTracks()[0];
+  if (a) a.enabled = !a.enabled;
+  shareState(); drawCall();
+}
+function endCall() {
+  const cur = callState.cur;
+  if (!cur) return;
+  callState.cur = null;
+  api("POST", "/call/leave", { call: cur.id }).catch(() => {});
+  Object.values(cur.peers).forEach((p) => p.pc.close());
+  cur.local.getTracks().forEach((tr) => tr.stop());
+  if (cur.cam) cur.cam.stop();
+  if (cur.screen) cur.screen.stop();
+  clearInterval(cur.clock);
+  drawCall();
+}
+window.addEventListener("pagehide", () => {
+  const cur = callState.cur;
+  if (cur) fetch("/mail/api/call/leave", { method: "POST", keepalive: true, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ call: cur.id }) });
+});
+function drawCall() {
+  const cur = callState.cur;
+  let v = $("#callView");
+  if (!cur) { if (v) v.remove(); return; }
+  if (!v) {
+    v = document.createElement("div");
+    v.id = "callView"; v.className = "callview";
+    v.innerHTML = `<div class="callhd"><div class="callttl"><b></b><span class="calltime"></span></div>
+        <button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
+      <div class="callgrid"></div>
+      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>`;
+    document.body.appendChild(v);
+    v.querySelector("#callMic").onclick = () => toggleCallMic();
+    v.querySelector("#callCam").onclick = guard(toggleCallCam);
+    v.querySelector("#callScreen").onclick = guard(toggleCallScreen);
+    v.querySelector("#callEnd").onclick = () => endCall();
+    v.querySelector("#callMini").onclick = (e) => { e.stopPropagation(); cur.mini = !cur.mini; drawCall(); };
+    v.querySelector("#callChat").onclick = (e) => { e.stopPropagation(); cur.mini = true; drawCall(); history.pushState({}, "", appPath("chat", { chat: cur.chat })); chatState.current = cur.chat; navTo("chat"); };
+    v.onclick = () => { if (cur.mini) { cur.mini = false; drawCall(); } };
+    cur.clock = setInterval(() => { const s = Math.floor((Date.now() - cur.started) / 1000), el = v.querySelector(".calltime"); if (el && cur.answered) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
+  }
+  v.classList.toggle("mini", cur.mini);
+  v.querySelector(".callttl b").textContent = cur.title;
+  if (!cur.answered) v.querySelector(".calltime").textContent = t("callRinging");
+  const grid = v.querySelector(".callgrid");
+  const ids = Object.keys(cur.peers).concat(["me"]);
+  grid.querySelectorAll("[data-tile]").forEach((el) => { if (!ids.includes(el.dataset.tile)) el.remove(); });
+  for (const id of ids) {
+    const me = id === "me";
+    let tile = grid.querySelector(`[data-tile="${id}"]`);
+    if (!tile) {
+      tile = document.createElement("div");
+      tile.className = "calltile" + (me ? " me" : ""); tile.dataset.tile = id;
+      tile.innerHTML = `<video autoplay playsinline${me ? " muted" : ""}></video><div class="callav"></div><span class="callname"></span>`;
+      grid.appendChild(tile);
+    }
+    const video = tile.querySelector("video");
+    const st = me ? callMyState() : cur.states[id] || {};
+    const name = me ? t("you") : cur.names[id] || "…";
+    let src, showVideo;
+    if (me) {
+      const tr = callVideo();
+      src = tr ? tr.id : "";
+      if (video._src !== src) { video.srcObject = tr ? new MediaStream([tr]) : null; video._src = src; }
+      showVideo = !!tr;
+      tile.classList.toggle("flipped", !!cur.cam && !cur.screen);
+    } else {
+      const p = cur.peers[id];
+      if (video.srcObject !== p.stream) video.srcObject = p.stream;
+      const vt = p.stream.getVideoTracks()[0];
+      showVideo = !!vt && !vt.muted && (st.cam || st.screen);
+      tile.classList.toggle("connecting", !["connected", "completed"].includes(p.pc.connectionState) && !!p.pc.remoteDescription);
+    }
+    tile.classList.toggle("novideo", !showVideo);
+    tile.querySelector(".callav").innerHTML = showVideo ? "" : dirAvatar({ name: me ? cur.myName : name }, 72);
+    tile.querySelector(".callname").innerHTML = (st.mic === false ? icon("micoff") : "") + esc(name) + (st.screen ? " · " + esc(t("callSharing")) : "");
+  }
+  grid.dataset.n = String(Math.min(ids.length, 9));
+  const mic = callMyState().mic;
+  const b = (id, on, ic, title) => { const el = v.querySelector(id); el.classList.toggle("off", !on); el.innerHTML = icon(ic); el.title = t(title); };
+  b("#callMic", mic, mic ? "mic" : "micoff", mic ? "callMute" : "callUnmute");
+  b("#callCam", !!cur.cam, cur.cam ? "video" : "camoff", cur.cam ? "callCamOff" : "callCamOn");
+  v.querySelector("#callScreen").classList.toggle("active", !!cur.screen);
+}
+// Banner over a conversation with a call the caller isn't in.
+async function showCallBanner(chat) {
+  let r;
+  try { r = await api("GET", "/call?chat=" + chat); } catch (e) { return; }
+  const main = $("#chatMain"); if (!main || chatState.current !== chat) return;
+  const old = main.querySelector(".callbanner"); if (old) old.remove();
+  if (!r.call || (callState.cur && callState.cur.id === r.call.id)) return;
+  const el = document.createElement("div");
+  el.className = "callbanner";
+  el.innerHTML = `${icon(r.call.video ? "video" : "phone")}<span>${esc(t("callRunning").replace("{n}", r.call.members.map((m) => m.name).join(", ")))}</span><button class="btn primary">${esc(t("callJoin"))}</button>`;
+  main.querySelector(".chattop").after(el);
+  el.querySelector("button").onclick = guard(async () => { if (callState.cur) throw new Error(t("callBusy")); hideRing(); await enterCall((await api("POST", "/call/join", { call: r.call.id })).call, false); el.remove(); });
+}
+
 function startReminders() {
   startActivity();
   startChatWatch();
+  startCallWatch();
   loadScheduled();
   if (reminders.timer) return;
   checkReminders();
