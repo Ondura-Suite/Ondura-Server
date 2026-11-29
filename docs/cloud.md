@@ -372,8 +372,19 @@ create a site and becomes its owner.
   most 20 sections and 10 web parts per column; news excerpts and search use
   the text parts.
 
+**Site templates** — *New site* can start from a template instead of an
+empty site: *Team* (library *Documents*, list *Tasks* with status, owner and
+due date, notebook *Team notes*), *Project* (library *Project documents*,
+lists *Milestones* and *Risks*, notebook *Project notes*) or *Event* (library
+*Material*, lists *Registrations* and *Tasks*). Each also gets a first page
+laid out with web parts for these (welcome or goal text, news, events,
+people, files, notebook, the lists; the event page shows the material's
+pictures). Names follow the language of the web app (German or English);
+everything can be renamed and changed afterwards.
+
 Endpoints under `/mail/api`: `GET /sites`, `GET /site?id=`, `POST /site`
-(`{ id?, name, description }`), `POST /site/delete`, `POST /site/member`
+(`{ id?, name, description }`), `POST /site/from-template` (`{ template:
+"team" | "project" | "event", name, description, lang }`), `POST /site/delete`, `POST /site/member`
 (`{ site, email, role }`), `POST /site/member/delete` (`{ site, user }`),
 `POST /site/library` (`{ site, name }` for a new library or `{ site, drive }`
 for an existing one), `POST /site/library/remove`, `POST /site/list` (`{ site,
