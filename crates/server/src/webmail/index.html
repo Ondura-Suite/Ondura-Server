@@ -642,6 +642,12 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .psshow { position: fixed; inset: 0; z-index: 1000; background: #000; display: grid; place-items: center; cursor: none; }
 .psshow .psslide { box-shadow: none; }
 .psshownum { position: fixed; right: 14px; bottom: 10px; color: rgba(255,255,255,.35); font-size: 12px; }
+.inktools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.inkc { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; box-shadow: 0 0 0 1px var(--border); }
+.inkc.on { border-color: var(--bg); box-shadow: 0 0 0 2px var(--tint); }
+.inktools .btn.on { background: var(--tint-soft); border-color: var(--tint); }
+.inktools select { width: auto; }
+.inkcv { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; touch-action: none; cursor: crosshair; }
 .sheetwrap { background: var(--bg); }
 #shCharts { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
 .shchartbox { position: absolute; box-shadow: 0 1px 4px rgba(0,0,0,.18); pointer-events: none; }
@@ -1054,6 +1060,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    inkTitle: "Drawing", inkDraw: "Draw (or change the drawing at the cursor)", inkMarker: "Highlighter", inkEraser: "Eraser", inkClear: "Clear", inkClearAsk: "Remove everything drawn?", inkInsert: "Insert", inkName: "Drawing", fmt_draw: "Drawing",
     shFilter: "Filter (only in this window)", shFilterAll: "Select all", shFilterBlank: "(empty)",
     txNotInTable: "Put the cursor into a table first.", txTable: "Insert table", txRowAbove: "Insert row above", txRowBelow: "Insert row below", txColLeft: "Insert column left", txColRight: "Insert column right", txRowDelete: "Delete row", txColDelete: "Delete column",
     psNew: "New presentation", psName: "Presentation", psPresent: "Present", psNewSlide: "New slide", psDuplicate: "Duplicate slide", psDeleteSlide: "Delete slide", psHideSlide: "Hide slide", psShowSlide: "Show slide", psLastSlide: "A presentation needs at least one slide.", psTextBox: "Text box", psShape: "Shape", psPicture: "Picture", psLineColor: "Outline colour", psNoFill: "No fill", psFront: "Bring to front", psBackz: "Send to back", psDelete: "Delete (Del)", psNotes: "Speaker notes", psNoNotes: "This slide has no notes page in the file.", psAddTitle: "Click to add title", psAddText: "Click to add text", psLayout: "Layout", psObj_object: "Object", psObj_chart: "Chart", psObj_diagram: "SmartArt", psObj_group: "Group", psObj_table: "Table", psG_rect: "Rectangle", psG_roundRect: "Rounded rectangle", psG_ellipse: "Ellipse", psG_triangle: "Triangle", psG_rtTriangle: "Right triangle", psG_diamond: "Diamond", psG_pentagon: "Pentagon", psG_hexagon: "Hexagon", psG_rightArrow: "Arrow right", psG_leftArrow: "Arrow left", psG_upArrow: "Arrow up", psG_downArrow: "Arrow down", psG_star5: "Star", psG_chevron: "Chevron", psG_homePlate: "Pentagon arrow", psG_parallelogram: "Parallelogram", psG_trapezoid: "Trapezoid", psG_plus: "Plus", psG_cloud: "Cloud", psG_heart: "Heart", psG_line: "Line",
@@ -1329,6 +1336,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    inkTitle: "Zeichnung", inkDraw: "Zeichnen (oder die Zeichnung am Cursor ändern)", inkMarker: "Textmarker", inkEraser: "Radierer", inkClear: "Leeren", inkClearAsk: "Alles Gezeichnete entfernen?", inkInsert: "Einfügen", inkName: "Zeichnung", fmt_draw: "Zeichnung",
     shFilter: "Filter (nur in diesem Fenster)", shFilterAll: "Alle auswählen", shFilterBlank: "(leer)",
     txNotInTable: "Setze den Cursor zuerst in eine Tabelle.", txTable: "Tabelle einfügen", txRowAbove: "Zeile oberhalb einfügen", txRowBelow: "Zeile unterhalb einfügen", txColLeft: "Spalte links einfügen", txColRight: "Spalte rechts einfügen", txRowDelete: "Zeile löschen", txColDelete: "Spalte löschen",
     psNew: "Neue Präsentation", psName: "Präsentation", psPresent: "Vorführen", psNewSlide: "Neue Folie", psDuplicate: "Folie duplizieren", psDeleteSlide: "Folie löschen", psHideSlide: "Folie ausblenden", psShowSlide: "Folie einblenden", psLastSlide: "Eine Präsentation braucht mindestens eine Folie.", psTextBox: "Textfeld", psShape: "Form", psPicture: "Bild", psLineColor: "Linienfarbe", psNoFill: "Keine Füllung", psFront: "In den Vordergrund", psBackz: "In den Hintergrund", psDelete: "Löschen (Entf)", psNotes: "Notizen für den Vortrag", psNoNotes: "Diese Folie hat in der Datei keine Notizenseite.", psAddTitle: "Titel durch Klicken hinzufügen", psAddText: "Text durch Klicken hinzufügen", psLayout: "Layout", psObj_object: "Objekt", psObj_chart: "Diagramm", psObj_diagram: "SmartArt", psObj_group: "Gruppe", psObj_table: "Tabelle", psG_rect: "Rechteck", psG_roundRect: "Abgerundetes Rechteck", psG_ellipse: "Ellipse", psG_triangle: "Dreieck", psG_rtTriangle: "Rechtwinkliges Dreieck", psG_diamond: "Raute", psG_pentagon: "Fünfeck", psG_hexagon: "Sechseck", psG_rightArrow: "Pfeil nach rechts", psG_leftArrow: "Pfeil nach links", psG_upArrow: "Pfeil nach oben", psG_downArrow: "Pfeil nach unten", psG_star5: "Stern", psG_chevron: "Chevron", psG_homePlate: "Richtungspfeil", psG_parallelogram: "Parallelogramm", psG_trapezoid: "Trapez", psG_plus: "Plus", psG_cloud: "Wolke", psG_heart: "Herz", psG_line: "Linie",
@@ -5148,6 +5156,111 @@ function wireImages(ta, insert) {
   ta.addEventListener("drop", (e) => { const files = [...(e.dataTransfer ? e.dataTransfer.files : [])]; if (files.length) { e.preventDefault(); add(files); } });
   return add;
 }
+// ---- drawings for notes and documents: a PNG that carries its strokes (tEXt
+// chunk "ondura-ink"), so it can be opened and changed again.
+const INK_W = 1000, INK_H = 560;
+function crc32(bytes) {
+  let c, crc = 0xffffffff;
+  for (let n = 0; n < bytes.length; n++) { c = (crc ^ bytes[n]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function pngWithText(buf, key, text) {
+  const src = new Uint8Array(buf), enc = new TextEncoder();
+  const data = new Uint8Array([...enc.encode(key), 0, ...Array.from(text, (ch) => ch.charCodeAt(0) & 0xff)]);
+  const type = enc.encode("tEXt"), chunk = new Uint8Array(12 + data.length), dv = new DataView(chunk.buffer);
+  dv.setUint32(0, data.length); chunk.set(type, 4); chunk.set(data, 8);
+  const body = new Uint8Array(4 + data.length); body.set(type, 0); body.set(data, 4); dv.setUint32(8 + data.length, crc32(body));
+  const at = 8 + 25; // after the signature and IHDR
+  const out = new Uint8Array(src.length + chunk.length); out.set(src.slice(0, at)); out.set(chunk, at); out.set(src.slice(at), at + chunk.length);
+  return out;
+}
+function pngText(buf, key) {
+  const b = new Uint8Array(buf), dv = new DataView(b.buffer); let p = 8;
+  while (p + 8 <= b.length) {
+    const len = dv.getUint32(p), type = String.fromCharCode(...b.slice(p + 4, p + 8));
+    if (type === "tEXt") { const d = b.slice(p + 8, p + 8 + len); const z = d.indexOf(0); if (String.fromCharCode(...d.slice(0, z)) === key) return Array.from(d.slice(z + 1), (x) => String.fromCharCode(x)).join(""); }
+    if (type === "IEND") break;
+    p += 12 + len;
+  }
+  return null;
+}
+// Draw (or change a drawing at `url`); answers a PNG file, or null.
+function drawingPad(url) {
+  return new Promise((done) => {
+    const colors = ["#1b1b1b", "#2b5797", "#c00000", "#2e9e6a", "#e07b39", "#ffd400"];
+    const S = { strokes: [], undone: [], color: colors[0], width: 3, tool: "pen", cur: null };
+    panel(t("inkTitle"), `<div class="inktools">${colors.map((c) => `<button class="inkc${c === S.color ? " on" : ""}" data-c="${c}" style="background:${c}" title="${c === "#ffd400" ? esc(t("inkMarker")) : ""}"></button>`).join("")}
+      <select id="inkW">${[1, 3, 6, 12].map((w) => `<option value="${w}" ${w === 3 ? "selected" : ""}>${w} px</option>`).join("")}</select>
+      <button class="btn" id="inkErase">${esc(t("inkEraser"))}</button><button class="btn" id="inkUndo">↶</button><button class="btn" id="inkRedo">↷</button><button class="btn" id="inkClear">${esc(t("inkClear"))}</button></div>
+      <canvas id="inkCv" width="${INK_W}" height="${INK_H}" class="inkcv"></canvas>`,
+      `<div style="flex:1"></div><button class="btn" id="inkCancel">${esc(t("cancel"))}</button><button class="btn primary" id="inkOk">${esc(t(url ? "save" : "inkInsert"))}</button>`);
+    const panelEl = document.querySelector("#overlay .panel"); if (panelEl) panelEl.style.width = "min(1060px, 100%)";
+    const cv = $("#inkCv"), cx = cv.getContext("2d");
+    const paint = () => {
+      cx.fillStyle = "#fff"; cx.fillRect(0, 0, INK_W, INK_H);
+      for (const s of S.strokes.concat(S.cur ? [S.cur] : [])) {
+        cx.save(); cx.strokeStyle = s.c; cx.lineWidth = s.w; cx.lineCap = cx.lineJoin = "round"; if (s.m) { cx.globalAlpha = 0.4; cx.lineWidth = s.w * 4; }
+        cx.beginPath(); const p = s.p; cx.moveTo(p[0], p[1]); for (let i = 2; i + 1 < p.length; i += 2) cx.lineTo(p[i], p[i + 1]); if (p.length === 2) cx.lineTo(p[0] + 0.1, p[1]); cx.stroke(); cx.restore();
+      }
+    };
+    const at = (e) => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * INK_W / r.width), Math.round((e.clientY - r.top) * INK_H / r.height)]; };
+    const near = (s, x, y) => { for (let i = 0; i + 1 < s.p.length; i += 2) if (Math.hypot(s.p[i] - x, s.p[i + 1] - y) < Math.max(8, s.w * (s.m ? 4 : 1))) return true; return false; };
+    cv.onpointerdown = (e) => {
+      cv.setPointerCapture(e.pointerId);
+      const [x, y] = at(e);
+      if (S.tool === "erase") { const before = S.strokes.length; S.strokes = S.strokes.filter((s) => !near(s, x, y)); if (S.strokes.length !== before) { S.undone = []; paint(); } S.erasing = true; return; }
+      S.cur = { c: S.color, w: S.width, p: [x, y], ...(S.color === "#ffd400" ? { m: 1 } : {}) }; paint();
+    };
+    cv.onpointermove = (e) => {
+      const [x, y] = at(e);
+      if (S.erasing) { S.strokes = S.strokes.filter((s) => !near(s, x, y)); paint(); return; }
+      if (!S.cur) return; const p = S.cur.p; if (Math.hypot(p[p.length - 2] - x, p[p.length - 1] - y) < 2) return; p.push(x, y); paint();
+    };
+    cv.onpointerup = () => { S.erasing = false; if (S.cur) { S.strokes.push(S.cur); S.cur = null; S.undone = []; paint(); } };
+    document.querySelectorAll(".inkc").forEach((b) => b.onclick = () => { S.color = b.dataset.c; S.tool = "pen"; document.querySelectorAll(".inkc").forEach((x) => x.classList.toggle("on", x === b)); $("#inkErase").classList.remove("on"); });
+    $("#inkW").onchange = () => { S.width = +$("#inkW").value; };
+    $("#inkErase").onclick = () => { S.tool = S.tool === "erase" ? "pen" : "erase"; $("#inkErase").classList.toggle("on", S.tool === "erase"); };
+    $("#inkUndo").onclick = () => { const s = S.strokes.pop(); if (s) { S.undone.push(s); paint(); } };
+    $("#inkRedo").onclick = () => { const s = S.undone.pop(); if (s) { S.strokes.push(s); paint(); } };
+    $("#inkClear").onclick = () => { if (S.strokes.length && confirm(t("inkClearAsk"))) { S.strokes = []; S.undone = []; paint(); } };
+    let finished = false;
+    const finish = (v) => { if (finished) return; finished = true; closePanel(); done(v); };
+    $("#inkCancel").onclick = () => finish(null);
+    $("#pc").onclick = () => finish(null);
+    $("#overlay .scrim").onclick = () => finish(null);
+    $("#inkOk").onclick = () => {
+      if (!S.strokes.length) { finish(null); return; }
+      // Only the part with strokes, with a margin.
+      let x0 = INK_W, y0 = INK_H, x1 = 0, y1 = 0;
+      for (const s of S.strokes) for (let i = 0; i + 1 < s.p.length; i += 2) { const m = s.w * (s.m ? 4 : 1); x0 = Math.min(x0, s.p[i] - m); y0 = Math.min(y0, s.p[i + 1] - m); x1 = Math.max(x1, s.p[i] + m); y1 = Math.max(y1, s.p[i + 1] + m); }
+      x0 = Math.max(0, Math.floor(x0 - 12)); y0 = Math.max(0, Math.floor(y0 - 12)); x1 = Math.min(INK_W, Math.ceil(x1 + 12)); y1 = Math.min(INK_H, Math.ceil(y1 + 12));
+      const out = document.createElement("canvas"); out.width = Math.max(1, x1 - x0); out.height = Math.max(1, y1 - y0);
+      out.getContext("2d").drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+      out.toBlob(async (blob) => {
+        const png = pngWithText(await blob.arrayBuffer(), "ondura-ink", JSON.stringify({ v: 1, strokes: S.strokes }));
+        finish(new File([png], "drawing.png", { type: "image/png" }));
+      }, "image/png");
+    };
+    paint();
+    if (url) fetch(url, { credentials: "same-origin" }).then((r) => r.arrayBuffer()).then((b) => { const tx = pngText(b, "ondura-ink"); if (tx) { try { S.strokes = JSON.parse(tx).strokes || []; paint(); } catch (e) {} } }).catch(() => {});
+  });
+}
+// The drawing at the cursor of a Markdown textarea: { url, from, to } of its image link.
+function inkAtCursor(ta) {
+  const v = ta.value, at = ta.selectionStart;
+  const re = /!\[[^\]]*\]\((\/mail\/api\/image\/[0-9a-f]+)\)/g; let m;
+  while ((m = re.exec(v))) if (at >= m.index && at <= m.index + m[0].length) return { url: m[1], from: m.index, to: m.index + m[0].length };
+  return null;
+}
+// Draw into a Markdown textarea: a new drawing at the cursor, or the drawing at the cursor changed.
+async function drawInto(ta, insert, replace) {
+  const hit = inkAtCursor(ta);
+  const file = await drawingPad(hit ? hit.url : null);
+  if (!file) return;
+  const url = await uploadImage(file);
+  const md = `![${t("inkName")}](${url})`;
+  if (hit) replace(hit.from, hit.to, md); else insert(md);
+}
 function pickImage(add) { const i = document.createElement("input"); i.type = "file"; i.accept = "image/png,image/jpeg,image/gif,image/webp"; i.multiple = true; i.onchange = () => add([...i.files]); i.click(); }
 function showNote(n, tpl) {
   notesState.current = n ? n.id : null;
@@ -5161,7 +5274,7 @@ function showNote(n, tpl) {
       <input id="nBook" list="nBookList" placeholder="${esc(t("notebook"))}" value="${esc(note.notebook || "")}" style="width:160px"><datalist id="nBookList">${books.map((b) => `<option value="${esc(b)}">`).join("")}</datalist>
       <input id="nSec" list="nSecList" placeholder="${esc(t("section"))}" value="${esc(note.section || "")}" style="width:120px"><datalist id="nSecList"></datalist>
       <button class="iconbtn ${note.pinned ? "on" : ""}" id="nPin" title="${esc(t("pinNote"))}">📌</button>
-      <button class="iconbtn" id="nImg" title="${esc(t("addPicture"))}">${icon("image")}</button>
+      <button class="iconbtn" id="nImg" title="${esc(t("addPicture"))}">${icon("image")}</button><button class="iconbtn" id="nInk" title="${esc(t("inkDraw"))}">✎</button>
       ${me && me.cloud ? `<button class="iconbtn" id="nAtt" title="${esc(t("attachFile"))}">${icon("paperclip")}</button>` : ""}
       ${me && me.collab !== false ? `<button class="btn" id="nPrevBtn">${esc(t("preview"))}</button>` : ""}
       <button class="iconbtn" id="nMore" title="${esc(t("more"))}">${icon("dots")}</button></div>
@@ -5248,6 +5361,7 @@ function showNote(n, tpl) {
   const nb = $("#nBody");
   const addImg = wireImages(nb, (md) => { const at = document.activeElement === nb ? nb.selectionStart : nb.value.length; if (document.activeElement !== nb) nb.setSelectionRange(at, at); const pre = at > 0 && nb.value[at - 1] !== "\n" ? "\n" : ""; nb.setRangeText(pre + md + "\n", at, nb.selectionEnd, "end"); later(); if (!prev.classList.contains("hidden")) renderPrev(); });
   $("#nImg").onclick = () => pickImage(addImg);
+  $("#nInk").onclick = guard(() => drawInto(nb, (md) => { const at = nb.selectionStart; const pre = at > 0 && nb.value[at - 1] !== "\n" ? "\n" : ""; nb.setRangeText(pre + md + "\n", at, nb.selectionEnd, "end"); later(); if (!prev.classList.contains("hidden")) renderPrev(); }, (a, b, md) => { nb.setRangeText(md, a, b, "end"); later(); if (!prev.classList.contains("hidden")) renderPrev(); }));
   const prev = $("#nPrev");
   const renderPrev = async () => { if (prev.classList.contains("hidden")) return; try { const r = await capi("POST", "/render", { text: $("#nBody").value }); prev.innerHTML = r.html || ""; } catch (e) {} };
   if ($("#nPrevBtn")) $("#nPrevBtn").onclick = () => { prev.classList.toggle("hidden"); $("#nBody").classList.toggle("hidden", !prev.classList.contains("hidden")); $("#nPrevBtn").classList.toggle("on"); renderPrev(); };
@@ -10400,7 +10514,7 @@ async function openCloudDoc(id, backFn) {
   $("#composeBtn").style.display = "none";
   const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
   const shareBtn = meta.owned ? `<button class="btn" id="docShare">${icon("share")}<span>${esc(t("share"))}</span></button>` : "";
-  const fmt = [["bold", "B", "**"], ["italic", "I", "*"], ["code", "</>", "`"], ["h", "H", ""], ["ul", "•", ""], ["ol", "1.", ""], ["quote", "❝", ""], ["link", "🔗", ""], ["image", "🖼", ""]];
+  const fmt = [["bold", "B", "**"], ["italic", "I", "*"], ["code", "</>", "`"], ["h", "H", ""], ["ul", "•", ""], ["ol", "1.", ""], ["quote", "❝", ""], ["link", "🔗", ""], ["image", "🖼", ""], ["draw", "✎", ""]];
   const toolbar = meta.canWrite ? `<div class="rte-toolbar doctb">${fmt.map(([k, l]) => `<button type="button" data-fmt="${k}" title="${esc(t("fmt_" + k))}">${esc(l)}</button>`).join("")}</div>` : "";
   $("#view").innerHTML = `<div class="editor" id="docEditor" style="height:100%">
     <div class="eh"><button class="iconbtn" id="docBack" title="${esc(t(backFn ? "notes" : "files"))}">${icon(backFn ? "note" : "folder")}</button><h2 id="docTitle" style="flex:1">${esc(meta.name)}</h2><div class="pres" id="docPres"></div><span class="status" id="docStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
@@ -10448,6 +10562,7 @@ function wireDocExtras(id, meta) {
     else if (k === "quote") prefixLines((l) => l.startsWith("> ") ? l.slice(2) : "> " + l);
     else if (k === "link") { const url = prompt(t("linkUrl") || "URL", "https://"); if (!url) return; const text = sel || url; edit(a, b, `[${text}](${url})`, a + 1, a + 1 + text.length); }
     else if (k === "image") pickImage(addDocImage);
+    else if (k === "draw") guard(() => drawInto(ta, (md) => { const at = ta.selectionStart; const pre = at > 0 && ta.value[at - 1] !== "\n" ? "\n" : ""; edit(at, ta.selectionEnd, pre + md + "\n"); }, (x, y, md) => edit(x, y, md)))();
   });
   // Pictures pasted or dropped into the document.
   const addDocImage = meta.canWrite ? wireImages(ta, (md) => { const at = ta.selectionStart; const pre = at > 0 && ta.value[at - 1] !== "\n" ? "\n" : ""; edit(at, ta.selectionEnd, pre + md + "\n"); }) : null;

@@ -490,7 +490,13 @@ as a document** turns a note into a collaborative document in Files, where it
 can be shared and edited together (the note is removed). Pictures are pasted,
 dropped or added with the picture button; they are stored on the server and
 written into the note as `![name](/mail/api/image/<token>)`, which the preview
-shows. Documents take pictures the same way (toolbar button, paste or drop).
+shows. Documents take pictures the same way (toolbar button, paste or drop). **Drawings**
+(✎ in notes, notebook pages and documents) are made on a drawing pad (pens
+in six colours and four widths, a highlighter, an eraser that removes whole
+strokes, undo/redo) and stored as pictures like the others: a PNG cut to
+what was drawn, carrying its strokes in a `tEXt` chunk (`ondura-ink`), so
+✎ with the cursor on a drawing's link opens it again for changes (the link
+then points at the new picture).
 Only pictures stored on this server are shown (PNG, JPEG, GIF, WebP, up to
 5 MB each, 1000 per account); they are visible to signed-in accounts that know
 the address, not to guests on share links. Pictures that no note, document
