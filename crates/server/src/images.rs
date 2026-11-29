@@ -91,6 +91,36 @@ impl Store {
         Ok(removed)
     }
 
+    /// Before an account goes: its pictures that content staying behind
+    /// still shows pass to that content's owner (a document's owner, a
+    /// site's owner, another person's note or signature), so they aren't
+    /// deleted with the account. Run after documents and libraries were
+    /// handed over.
+    pub fn hand_over_images(&self, user_id: i64) -> Result<usize> {
+        let tokens: Vec<String> = self.db().prepare("SELECT token FROM user_images WHERE user_id = ?1")?.query_map([user_id], |r| r.get(0))?;
+        let mut kept = 0;
+        for token in tokens {
+            let pattern = format!("%/mail/api/image/{token}%");
+            let db = self.db();
+            let heir: Option<i64> = db
+                .query_row(
+                    "SELECT owner_id FROM collab_docs WHERE owner_id <> ?2 AND content LIKE ?1
+                     UNION ALL SELECT m.user_id FROM site_pages p JOIN site_members m ON m.site_id = p.site_id AND m.role = 'owner' WHERE m.user_id <> ?2 AND p.body LIKE ?1
+                     UNION ALL SELECT user_id FROM mail_signatures WHERE user_id <> ?2 AND html LIKE ?1
+                     UNION ALL SELECT user_id FROM items WHERE kind = 'note' AND user_id <> ?2 AND data LIKE ?1
+                     LIMIT 1",
+                    params![&pattern, user_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(heir) = heir {
+                db.execute("UPDATE user_images SET user_id = ?2 WHERE token = ?1", params![&token, heir])?;
+                kept += 1;
+            }
+        }
+        Ok(kept)
+    }
+
     /// Bytes of pictures an account has stored.
     pub fn images_size(&self, user_id: i64) -> Result<i64> {
         self.db().query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM user_images WHERE user_id = ?1", [user_id], |r| r.get(0))
@@ -121,5 +151,26 @@ mod tests {
         assert_eq!(app.store.purge_unused_images(-10).unwrap(), 1);
         assert!(app.store.image(&t).unwrap().is_none());
         assert!(app.store.image(&kept).unwrap().is_some());
+    }
+
+    #[test]
+    fn pictures_in_shared_content_outlive_their_uploader() {
+        let (app, owner) = App::test();
+        let s = &app.store;
+        let png = b"\x89PNG\r\n\x1a\n rest";
+        let bob = s.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+        let lib = s.create_library(owner.id, "Team").unwrap();
+        s.set_drive_member(lib, bob.id, crate::cloud::Role::Editor).unwrap();
+        let (_, doc) = s.create_drive_doc(lib, None, "Plan", bob.id).unwrap();
+        let in_doc = s.add_image(bob.id, png).unwrap();
+        s.apply_op(doc, bob.id, 0, &serde_json::json!([format!("![x](/mail/api/image/{in_doc})")])).unwrap();
+        let site = s.create_site(owner.id, "Site", "").unwrap();
+        let on_page = s.add_image(bob.id, png).unwrap();
+        s.save_site_page(site, None, &crate::sites::PageInput { title: "P", body: &format!("![y](/mail/api/image/{on_page})"), news: false, layout: None }, "Bob").unwrap();
+        let unused = s.add_image(bob.id, png).unwrap();
+        s.delete_user(bob.id).unwrap();
+        assert!(s.image(&in_doc).unwrap().is_some() && s.image(&on_page).unwrap().is_some());
+        assert!(s.image(&unused).unwrap().is_none());
+        assert_eq!(s.images_size(owner.id).unwrap(), 2 * png.len() as i64);
     }
 }
