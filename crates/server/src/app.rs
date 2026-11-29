@@ -151,6 +151,17 @@ impl App {
     }
 }
 
+/// The data directory [`App::test`] made goes away with the app.
+#[cfg(test)]
+impl Drop for App {
+    fn drop(&mut self) {
+        let dir = &self.cfg.data_dir;
+        if dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("ondura-test-")) && dir.starts_with(std::env::temp_dir()) {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
