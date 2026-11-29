@@ -24,6 +24,9 @@ pub struct RoomInfo {
     pub window_days: u32,
     /// Addresses or `@domain`s allowed to book; empty: everyone.
     pub bookers: Vec<String>,
+    /// Booking delegates: when set, requests from anyone else wait for one of
+    /// them to approve them.
+    pub approvers: Vec<String>,
 }
 
 impl RoomInfo {
@@ -51,7 +54,20 @@ impl RoomInfo {
             }
         }
         self.bookers = bookers;
+        let mut approvers = Vec::<String>::new();
+        for a in &self.approvers {
+            let a = a.trim().to_ascii_lowercase();
+            if a.contains('@') && !a.starts_with('@') && a.len() <= 254 && !a.contains(char::is_whitespace) && !approvers.contains(&a) && approvers.len() < 50 {
+                approvers.push(a);
+            }
+        }
+        self.approvers = approvers;
         self
+    }
+
+    /// Whether a request from `organizer` waits for a booking delegate.
+    pub fn needs_approval(&self, organizer: &str) -> bool {
+        !self.approvers.is_empty() && !self.approvers.iter().any(|a| a.eq_ignore_ascii_case(organizer))
     }
 
     /// Why the room turns a booking down, if it does: too long, too far
@@ -82,7 +98,49 @@ impl RoomInfo {
     }
 }
 
+/// A meeting request waiting for a booking delegate.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomRequest {
+    pub item: i64,
+    pub room: i64,
+    pub organizer: String,
+    pub created: i64,
+}
+
 impl Store {
+    pub fn add_room_request(&self, room: i64, item: i64, organizer: &str) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO room_requests (item_id, room_id, organizer, created) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (item_id) DO UPDATE SET organizer = excluded.organizer, created = excluded.created",
+            params![item, room, organizer, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_room_request(&self, item: i64) -> Result<()> {
+        self.db().execute("DELETE FROM room_requests WHERE item_id = ?1", [item])?;
+        Ok(())
+    }
+
+    pub fn room_request(&self, item: i64) -> Result<Option<RoomRequest>> {
+        let found = self
+            .db()
+            .query_row("SELECT item_id, room_id, organizer, created FROM room_requests WHERE item_id = ?1", [item], |r| {
+                Ok(RoomRequest { item: r.get(0)?, room: r.get(1)?, organizer: r.get(2)?, created: r.get(3)? })
+            })
+            .optional()?;
+        Ok(found)
+    }
+
+    /// Waiting requests of the rooms in `rooms`, oldest first.
+    pub fn room_requests(&self, rooms: &[i64]) -> Result<Vec<RoomRequest>> {
+        let db = self.db();
+        let st = db.prepare("SELECT item_id, room_id, organizer, created FROM room_requests ORDER BY created")?;
+        let all: Vec<RoomRequest> = st.query_map(params![], |r| Ok(RoomRequest { item: r.get(0)?, room: r.get(1)?, organizer: r.get(2)?, created: r.get(3)? }))?;
+        Ok(all.into_iter().filter(|r| rooms.contains(&r.room)).collect())
+    }
+
     pub fn room_info(&self, user_id: i64) -> Result<RoomInfo> {
         let data: Option<String> = self.db().query_row("SELECT data FROM room_info WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
         Ok(data.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default())
@@ -135,5 +193,10 @@ mod tests {
         assert!(r.refusal("chef@firma.de", now, now + 7201, now).unwrap().contains("120 minutes"));
         assert!(r.refusal("chef@firma.de", now + 31 * 86_400, now + 31 * 86_400 + 60, now).unwrap().contains("30 days"));
         assert!(RoomInfo::default().refusal("a@b.de", now + 999 * 86_400, now + 999 * 86_400 + 86_400 * 3, now).is_none());
+        let r = RoomInfo { approvers: vec!["Empfang@Firma.de".into(), "@firma.de".into()], ..Default::default() }.cleaned();
+        assert_eq!(r.approvers, vec!["empfang@firma.de"]);
+        assert!(r.needs_approval("anna@firma.de"));
+        assert!(!r.needs_approval("EMPFANG@firma.de"));
+        assert!(!RoomInfo::default().needs_approval("anna@firma.de"));
     }
 }

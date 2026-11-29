@@ -295,8 +295,9 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    approvers: "Buchungsdelegierte", approversPh: "leer = sofort buchen, z. B. empfang@firma.de", 
     signatureTab: "Signatur", sharedSigLead: "Diese Signatur nutzt, wer aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
-    bookingPolicy: "Buchungsrichtlinie", maxMinutes: "Höchstdauer (Minuten)", windowDays: "Buchbar im Voraus (Tage)", noLimit: "keine Grenze", bookers: "Wer darf buchen", bookersPh: "leer = alle, z. B. chef@firma.de, @firma.de", bookingLead: "Anfragen außerhalb der Richtlinie lehnt der Raum mit Begründung ab.",
+    bookingPolicy: "Buchungsrichtlinie", maxMinutes: "Höchstdauer (Minuten)", windowDays: "Buchbar im Voraus (Tage)", noLimit: "keine Grenze", bookers: "Wer darf buchen", bookersPh: "leer = alle, z. B. chef@firma.de, @firma.de", bookingLead: "Anfragen außerhalb der Richtlinie lehnt der Raum mit Begründung ab. Mit Buchungsdelegierten bleiben Anfragen anderer vorläufig, bis ein Delegierter zustimmt.",
     roomTab: "Raum", building: "Gebäude", floor: "Etage", capacity: "Plätze", equipment: "Ausstattung", equipmentPh: "z. B. Beamer, Videokonferenz, Whiteboard", roomLead: "Mit diesen Angaben filtern Benutzer bei der Raumbuchung nach Gebäude, Personenzahl und Ausstattung.", nSeats: "{n} Plätze",
     sendOnBehalf: "Senden im Auftrag",
     onBehalfHint: "„Senden im Auftrag“: Die Mail zeigt das Postfach als Absender und die Person als „im Auftrag von“ (Sender). „Senden als“ verbirgt, wer gesendet hat.",
@@ -419,8 +420,9 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    approvers: "Booking delegates", approversPh: "empty = book at once, e.g. reception@company.com", 
     signatureTab: "Signature", sharedSigLead: "Used by anyone sending from this mailbox who has no signature of their own for its address.",
-    bookingPolicy: "Booking policy", maxMinutes: "Maximum length (minutes)", windowDays: "Bookable ahead (days)", noLimit: "no limit", bookers: "Who may book", bookersPh: "empty = everyone, e.g. boss@company.com, @company.com", bookingLead: "The room declines requests outside the policy and says why.",
+    bookingPolicy: "Booking policy", maxMinutes: "Maximum length (minutes)", windowDays: "Bookable ahead (days)", noLimit: "no limit", bookers: "Who may book", bookersPh: "empty = everyone, e.g. boss@company.com, @company.com", bookingLead: "The room declines requests outside the policy and says why. With booking delegates, other people's requests stay tentative until a delegate approves them.",
     roomTab: "Room", building: "Building", floor: "Floor", capacity: "Seats", equipment: "Equipment", equipmentPh: "e.g. Projector, Video conference, Whiteboard", roomLead: "People booking a meeting filter rooms by building, number of people and equipment using these details.", nSeats: "{n} seats",
     sendOnBehalf: "Send on behalf",
     onBehalfHint: "Send on behalf: the mail shows the mailbox as From and the person as Sender (“on behalf of”). Send as hides who sent it.",
@@ -874,10 +876,11 @@ function tabRoom(c, m, foot) {
     '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px"><div class="field"><label>' + esc(t("maxMinutes")) + '</label><input id="rmMax" type="number" min="0" placeholder="' + esc(t("noLimit")) + '" value="' + esc(r.maxMinutes || "") + '"></div>' +
     '<div class="field"><label>' + esc(t("windowDays")) + '</label><input id="rmWin" type="number" min="0" placeholder="' + esc(t("noLimit")) + '" value="' + esc(r.windowDays || "") + '"></div></div>' +
     '<div class="field"><label>' + esc(t("bookers")) + '</label><input id="rmBookers" placeholder="' + esc(t("bookersPh")) + '" value="' + esc((r.bookers || []).join(", ")) + '"></div>' +
+    '<div class="field"><label>' + esc(t("approvers")) + '</label><input id="rmApprovers" placeholder="' + esc(t("approversPh")) + '" value="' + esc((r.approvers || []).join(", ")) + '"></div>' +
     '<p class="muted">' + esc(t("bookingLead")) + "</p></div>";
   foot.innerHTML = '<button class="btn primary" id="saveRoom">' + esc(t("save")) + "</button>";
   $("#saveRoom").onclick = guard(async () => {
-    m.room = await api("POST", "/mailboxes/" + m.id + "/room", { building: $("#rmBuilding").value, floor: $("#rmFloor").value, capacity: +$("#rmCap").value || 0, equipment: $("#rmEq").value.split(","), maxMinutes: +$("#rmMax").value || 0, windowDays: +$("#rmWin").value || 0, bookers: $("#rmBookers").value.split(/[,;\s]+/).filter(Boolean) });
+    m.room = await api("POST", "/mailboxes/" + m.id + "/room", { building: $("#rmBuilding").value, floor: $("#rmFloor").value, capacity: +$("#rmCap").value || 0, equipment: $("#rmEq").value.split(","), maxMinutes: +$("#rmMax").value || 0, windowDays: +$("#rmWin").value || 0, bookers: $("#rmBookers").value.split(/[,;\s]+/).filter(Boolean), approvers: $("#rmApprovers").value.split(/[,;\s]+/).filter(Boolean) });
     toast(t("saved")); tabRoom(c, m, foot); pageMailboxes();
   });
 }

@@ -212,6 +212,12 @@ otherwise. Endpoint: `GET
 (returns `rooms`, each with `bookable` and `refusal`, plus all `buildings` and
 `equipment`).
 
+**Room requests** — booking delegates of a room see *Room requests* in the
+calendar's side bar when requests wait for them, and approve or decline each
+with an optional comment; the organizer gets the room's answer. Endpoints:
+`GET /mail/api/calendar/room-requests`, `POST /mail/api/calendar/room-request`
+(`{ "item", "approve", "comment" }`).
+
 **Shared calendars** — **Share calendar** in the calendar's left navigation lets
 other accounts on the server see when you are busy, see all details, or edit
 your calendar. Calendars shared with you (and those of mailboxes you have full

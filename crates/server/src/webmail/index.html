@@ -528,6 +528,8 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .toast.undo { display: flex; align-items: center; gap: 14px; overflow: hidden; }
 .toast.undo .linkbtn { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
 .toast.undo i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--brand-gradient, var(--tint)); transform-origin: left; animation: undoBar linear forwards; }
+.rreq { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.rreq .dm { color: var(--muted); font-size: 12.5px; }
 .roomfilt { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; }
 .roomfilt select, .roomfilt input { width: auto; padding: 4px 8px; font-size: 12.5px; }
 @keyframes undoBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
@@ -582,6 +584,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    roomRequests: "Room requests", roomRequestsLead: "Requests for rooms you approve as booking delegate", requestedBy: "Requested by {n}", commentOptional: "Comment (optional)", approve: "Approve", noRoomRequests: "No requests are waiting.", roomApproved: "Booking approved", roomTakenMeanwhile: "The room was booked in the meantime – declined.", roomDeclined: "Request declined", act_room_request: "{a}: “{s}” waits for your approval",
     sharedMailboxes: "Shared mailboxes", sharedSignature: "shared signature", sharedSigNote: "Everyone sending from this mailbox without a signature of their own for its address gets this one.",
     roomNotBookable: "not bookable", otherRooms: "Other rooms", roomMaxLen: "at most {n} min",
     allSections: "All sections", section: "Section", attachFile: "Attach file", uploadFile: "Upload file",
@@ -797,6 +800,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    roomRequests: "Raumanfragen", roomRequestsLead: "Anfragen für Räume, die Sie als Buchungsdelegierte(r) freigeben", requestedBy: "Angefragt von {n}", commentOptional: "Kommentar (optional)", approve: "Zustimmen", noRoomRequests: "Keine offenen Anfragen.", roomApproved: "Buchung bestätigt", roomTakenMeanwhile: "Der Raum wurde inzwischen gebucht – abgelehnt.", roomDeclined: "Anfrage abgelehnt", act_room_request: "{a}: „{s}“ wartet auf Ihre Freigabe",
     sharedMailboxes: "Geteilte Postfächer", sharedSignature: "gemeinsame Signatur", sharedSigNote: "Diese Signatur bekommt jeder, der aus diesem Postfach sendet und für dessen Adresse keine eigene Signatur hat.",
     roomNotBookable: "nicht buchbar", otherRooms: "Weitere Räume", roomMaxLen: "höchstens {n} Min.",
     allSections: "Alle Abschnitte", section: "Abschnitt", attachFile: "Datei anhängen", uploadFile: "Datei hochladen",
@@ -1510,6 +1514,7 @@ function renderRail() {
         html += `<div class="raillabel" style="margin-top:8px">${esc(t("subscriptions"))}</div>`;
         html += cal.subs.map((c) => `<label class="folder calrow" title="${esc(c.error ? t("subError") + ": " + c.error : c.url)}"><input type="checkbox" data-calsub="${c.id}" ${cal.subVisible.has(c.id) ? "checked" : ""}><span class="caldot" style="background:${subColor(c.id)}"></span><span class="nm">${esc(c.name)}${c.error ? " ⚠" : ""}</span><button class="iconbtn fmenu" data-subdel="${c.id}" style="width:22px;height:22px">${icon("trash")}</button></label>`).join("");
       }
+      if ((cal.roomReq || []).length) html += `<div class="railsep"></div><div class="folder" id="calRoomReq">${icon("clock")}<span class="nm">${esc(t("roomRequests"))}</span><span class="ct">${cal.roomReq.length}</span></div>`;
       html += `<div class="folder" id="calShare" style="color:var(--muted)">${icon("share")}<span class="nm">${esc(t("shareCalendar"))}</span></div>`;
       html += `<div class="folder" id="calSubscribe" style="color:var(--muted)">${icon("link")}<span class="nm">${esc(t("subscribeCalendar"))}</span></div>`;
       html += `<a class="folder" href="/mail/api/calendar/export.ics" download="calendar.ics" style="color:var(--muted);text-decoration:none">${icon("inbox")}<span class="nm">${esc(t("exportIcs"))}</span></a>`;
@@ -1530,6 +1535,7 @@ function renderRail() {
   $("#rail").querySelectorAll("[data-view]").forEach((e) => e.onclick = () => { if (view !== e.dataset.view) navTo(e.dataset.view); });
   $("#rail").querySelectorAll("[data-calown]").forEach((c) => c.onchange = () => { const id = +c.dataset.calown; if (c.checked) cal.visible.add(id); else cal.visible.delete(id); saveCalVisible(); renderCalendar(); });
   const cs = $("#calShare"); if (cs) cs.onclick = () => openCalendarShare();
+  const crr = $("#calRoomReq"); if (crr) crr.onclick = () => openRoomRequests();
   $("#rail").querySelectorAll("[data-calsub]").forEach((c) => c.onchange = () => { const id = +c.dataset.calsub; if (c.checked) cal.subVisible.add(id); else cal.subVisible.delete(id); saveCalVisible(); renderCalendar(); });
   $("#rail").querySelectorAll("[data-subdel]").forEach((b) => b.onclick = guard(async (e) => { e.preventDefault(); e.stopPropagation(); if (!confirm(t("unsubscribeConfirm"))) return; await api("POST", "/calendar/subscription/delete", { id: +b.dataset.subdel }); cal.loadedAt = 0; renderCalendar(); }));
   const csub = $("#calSubscribe"); if (csub) csub.onclick = () => openSubscribe();
@@ -2763,6 +2769,7 @@ async function renderCalendar() {
   if (!cal.shared || Date.now() - cal.loadedAt > 60000) {
     try { cal.shared = (await api("GET", "/calendar/shares")).received; } catch (e) { cal.shared = cal.shared || []; }
     try { cal.subs = (await api("GET", "/calendar/subscriptions")).subscriptions || []; } catch (e) { cal.subs = cal.subs || []; }
+    try { cal.roomReq = (await api("GET", "/calendar/room-requests")).requests || []; } catch (e) { cal.roomReq = cal.roomReq || []; }
     cal.loadedAt = Date.now();
     renderRail();
   }
@@ -3105,6 +3112,30 @@ async function openCalendarShare() {
 // Picking one adds it to the attendees (as a resource) and fills in the
 // location; the list shows which rooms are free at the chosen time.
 let roomCache = null;
+// Room requests waiting for the user as booking delegate.
+function openRoomRequests() {
+  panel(t("roomRequests"), "", "");
+  const c = $("#overlay .cont");
+  const draw = () => {
+    const list = cal.roomReq || [];
+    c.innerHTML = `<div class="dm" style="color:var(--muted);margin-bottom:6px">${esc(t("roomRequestsLead"))}</div>` + (list.length ? list.map((r) => `<div class="rreq" data-item="${r.item}">
+        <div><b>${esc(r.subject || t("noSubject"))}</b>${r.recurring ? " ↻" : ""}</div>
+        <div class="dm">${esc(r.room)} · ${esc(r.allDay ? new Date(r.start * 1000).toLocaleDateString() : fmtDate(r.start) + " – " + new Date(r.end * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</div>
+        <div class="dm">${esc(t("requestedBy").replace("{n}", r.organizer))}</div>
+        <div class="row" style="gap:8px;margin-top:8px"><input data-c placeholder="${esc(t("commentOptional"))}" style="flex:1"><button class="btn primary" data-ok>${esc(t("approve"))}</button><button class="btn" data-no>${esc(t("decline"))}</button></div>
+      </div>`).join("") : `<div class="empty">${esc(t("noRoomRequests"))}</div>`);
+    c.querySelectorAll(".rreq").forEach((el) => {
+      const decide = (approve) => guard(async () => {
+        const r = await api("POST", "/calendar/room-request", { item: +el.dataset.item, approve, comment: el.querySelector("[data-c]").value });
+        toast(approve ? (r.accepted ? t("roomApproved") : t("roomTakenMeanwhile")) : t("roomDeclined"), approve && !r.accepted);
+        cal.roomReq = cal.roomReq.filter((x) => x.item !== +el.dataset.item); draw(); renderRail();
+      });
+      el.querySelector("[data-ok]").onclick = decide(true);
+      el.querySelector("[data-no]").onclick = decide(false);
+    });
+  };
+  draw();
+}
 function roomPicker(times, uid) {
   const sel = $("#evRoom"); const att = $("#evAtt"); if (!sel || !att) return;
   const current = () => att.value.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);

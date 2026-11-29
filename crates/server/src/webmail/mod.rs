@@ -374,6 +374,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/calendar/subscription/delete") => calendar_api::unsubscribe(app, user, body),
         (&Method::GET, "/calendar/subscription/events") => calendar_api::subscription_events(app, user, query),
         (&Method::GET, "/calendar/rooms") => calendar_api::rooms(app, user, query),
+        (&Method::GET, "/calendar/room-requests") => calendar_api::room_requests(app, user),
+        (&Method::POST, "/calendar/room-request") => calendar_api::decide_room_request(app, user, body).await,
         (&Method::GET, "/security/app-passwords") => settings_api::app_passwords(app, user),
         (&Method::POST, "/security/app-password") => settings_api::create_app_password(app, user, body),
         (&Method::POST, "/security/app-password/delete") => settings_api::delete_app_password(app, user, body),
