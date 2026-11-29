@@ -588,7 +588,9 @@ in the site, shown with `#` and the site's name. Editors of the site add them
 unread counts), editors rename them, owners delete them. Joining a site adds
 its channels with their whole history (all marked read); leaving it takes
 them away; channels can't be left or have people added on their own. Posts
-work like other messages (files, reactions, replies, @mentions). Channel
+work like other messages (files, reactions, @mentions); replies form
+threads: a post shows *n replies* below it and opens its thread beside the
+channel, where the answers are read and written. Channel
 posts reach phones as push notifications only when they mention someone; a
 call in a channel rings nobody — the others join from the channel.
 Endpoints: `GET /mail/api/site/channels?site=`, `POST /mail/api/site/channel`
@@ -605,8 +607,9 @@ conversation with a call running shows *Join*. In the call people can mute
 themselves, turn the camera on and off, share their screen, raise their hand
 (✋ on their picture, a notice for the others), see who is speaking (a green
 ring, from the audio level in the browser), write in a chat beside the
-call (only for those in the call, from when they joined, gone when it ends;
-sent directly between the browsers like the connection messages), shrink the call to
+call (only for those in the call, gone when it ends; sent along with the
+connection messages, and those already in the call hand what was said so
+far to anyone who joins later), shrink the call to
 a small window while they keep working, and leave; it ends when the last one
 leaves. The browsers connect directly to each other (WebRTC, one connection
 between every two people, so up to 8 people); the server only rings and passes
