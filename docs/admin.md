@@ -640,6 +640,18 @@ personal change set on the phone stays on the phone; for viewers the copies
 are put back. Leaving the site removes the folder. The web app, CalDAV and
 free/busy leave these copies out (they show the site calendars themselves).
 
+**Plan tasks over EWS and ActiveSync.** The plan tasks assigned to someone
+appear in their mailbox in the tasks folder *Assigned to me* under *Tasks*
+(open ones, and completed ones for a week), with title, notes, start and due
+date, progress, priority as importance, the checklist as steps and the
+plan's name as category. Completing or changing such a task in a mail app
+changes the plan task for people who may edit the plan (assignees and
+newly assigned people are notified as in the web app); otherwise, and for a
+copy deleted in the app, the copy is put back — unassigning happens in the
+plan. A task created in this folder in a mail app moves to the person's own
+*Tasks*. The folder appears with the first assigned task; the web app's task
+list leaves it out (My Day shows plan tasks itself).
+
 **Room lists over EWS.** `GetRoomLists` returns one list per domain
 (`rooms@<domain>`) and one per building set in the room details
 (`rooms-<building>@<domain>`, e.g. `rooms-haus-sued@example.com`), so Outlook's
