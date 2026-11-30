@@ -6,11 +6,11 @@
 //!
 //! ```text
 //! D <tab> 1                                     (format version)
-//! G <tab> page width <tab> left margin <tab> right margin   (twips)
+//! G <tab> page width <tab> left <tab> right <tab> height <tab> top <tab> bottom margin <tab> landscape?  (twips)
 //! Y <tab> style id <tab> name <tab> p|c <tab> look         (styles, read only)
 //! N <tab> list id <tab> level <tab> format <tab> text <tab> indent px (lists, read only)
 //! P <tab> id <tab> paragraph properties <tab> runs
-//! B <tab> id <tab> properties <tab> label       (a part the editor shows but doesn't edit)
+//! B <tab> id <tab> properties <tab> label       (a part the editor shows but doesn't edit; `k=toc` new: a table of contents)
 //! K <tab> id <tab> author <tab> date <tab> answers <tab> done <tab> text   (comments)
 //! R <tab> h|f <tab> text                         (header and footer text, read only)
 //! ```
@@ -893,7 +893,8 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
             "tbl" => blocks.push(r.table(i, e)),
             "sectPr" => r.out.sect = r.span(i, e).to_string(),
             "sdt" | "altChunk" | "customXml" => {
-                let look = if r.all_text(i, e).is_empty() { "k=obj" } else { "k=block" };
+                let toc = r.span(i, e).contains("\"Table of Contents\"");
+                let look = if toc { "k=toc" } else if r.all_text(i, e).is_empty() { "k=obj" } else { "k=block" };
                 blocks.push(Body::Opaque(r.opaque(i, e, look)));
             }
             _ => blocks.push(Body::Other(r.span(i, e).to_string())),
@@ -1527,6 +1528,8 @@ struct Writer<'a> {
     replies: HashMap<String, Vec<String>>,
     /// Ids for tracked changes made in the editor.
     next_rev: u32,
+    /// A table of contents put in by the editor, built from the headings.
+    toc: String,
 }
 
 /// A `K` line of the text form.
@@ -2133,6 +2136,49 @@ pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
     write_with(orig, text, &|_| None)
 }
 
+/// A table of contents for the headings of the text form: a `TOC` field
+/// (levels 1–3, marked dirty so Word fills in page numbers when it opens
+/// the file) inside a content control, with the headings as its text.
+fn toc_xml(w: &str, text: &str) -> String {
+    // Style id → heading level, and the styles for the entries.
+    let mut levels: HashMap<String, usize> = HashMap::new();
+    let mut entry_style: HashMap<usize, String> = HashMap::new();
+    for l in text.lines().filter_map(|l| l.strip_prefix("Y\t")) {
+        let f: Vec<&str> = l.split('\t').collect();
+        let (id, name) = (f.first().copied().unwrap_or(""), unesc(f.get(1).copied().unwrap_or("")).to_lowercase());
+        let num = |p: &str| name.strip_prefix(p).and_then(|n| n.trim().parse::<usize>().ok()).filter(|n| (1..=3).contains(n));
+        if let Some(n) = num("heading") {
+            levels.insert(id.to_string(), n);
+        } else if let Some(n) = num("toc") {
+            entry_style.insert(n, id.to_string());
+        }
+    }
+    let x = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let mut entries: Vec<(usize, String)> = Vec::new();
+    for l in lines_of(text).iter().filter(|l| l.kind == 'P') {
+        let Some(n) = l.props.get("s").and_then(|s| levels.get(s)) else { continue };
+        let t: String = l.content.split(RS).filter_map(|r| r.split_once(US)).filter(|(p, _)| !props(p).contains_key("o")).map(|(_, t)| unesc(t)).collect();
+        let t = t.replace(['\t', '\n'], " ").trim().to_string();
+        if !t.is_empty() {
+            entries.push((*n, t));
+        }
+    }
+    let ppr = |n: usize| match entry_style.get(&n) {
+        Some(id) => format!("<{w}pPr><{w}pStyle {w}val=\"{}\"/></{w}pPr>", x(id)),
+        None => format!("<{w}pPr><{w}ind {w}left=\"{}\"/></{w}pPr>", (n - 1) * 220),
+    };
+    let field = format!("<{w}r><{w}fldChar {w}fldCharType=\"begin\" {w}dirty=\"true\"/></{w}r><{w}r><{w}instrText xml:space=\"preserve\"> TOC \\o \"1-3\" \\h \\z \\u </{w}instrText></{w}r><{w}r><{w}fldChar {w}fldCharType=\"separate\"/></{w}r>");
+    let mut body = String::new();
+    if entries.is_empty() {
+        body.push_str(&format!("<{w}p>{field}<{w}r><{w}t>{}</{w}t></{w}r></{w}p>", x("No table of contents entries found.")));
+    }
+    for (i, (n, t)) in entries.iter().enumerate() {
+        body.push_str(&format!("<{w}p>{}{}<{w}r><{w}t xml:space=\"preserve\">{}</{w}t></{w}r></{w}p>", ppr(*n), if i == 0 { field.as_str() } else { "" }, x(t)));
+    }
+    body.push_str(&format!("<{w}p><{w}r><{w}fldChar {w}fldCharType=\"end\"/></{w}r></{w}p>"));
+    format!("<{w}sdt><{w}sdtPr><{w}docPartObj><{w}docPartGallery {w}val=\"Table of Contents\"/><{w}docPartUnique/></{w}docPartObj></{w}sdtPr><{w}sdtContent>{body}</{w}sdtContent></{w}sdt>")
+}
+
 /// `write_onto`, with pictures the editor added.
 pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> {
     let zip = Archive::open(orig)?;
@@ -2144,7 +2190,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     let lines = lines_of(text);
     let klines = comment_lines(text);
     let (comment_ids, replies) = comment_plan(&src, &klines, &lines);
-    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0 };
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0, toc: toc_xml(&src.w, text) };
     // Two passes when new lists need ids: the first finds out.
     let mut body = build_body(&mut wr, &lines);
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
@@ -2454,6 +2500,8 @@ fn build_body(wr: &mut Writer, lines: &[Line]) -> String {
             None if l.kind == 'B' => {
                 if let Some(x) = src.opaque.get(&l.id) {
                     out.push_str(x);
+                } else if l.props.get("k").is_some_and(|k| k == "toc") {
+                    out.push_str(&wr.toc);
                 }
             }
             None => {
@@ -2906,5 +2954,22 @@ mod tests {
         let old = text.replace(&g, &g.split('\t').take(4).collect::<Vec<_>>().join("\t"));
         let kept = read_docx(&write_onto(&d, &old).unwrap()).unwrap();
         assert!(kept.contains(&g), "{kept}");
+    }
+
+    #[test]
+    fn tables_of_contents() {
+        let d = empty_docx();
+        let text = read_docx(&d).unwrap();
+        let edited = text.replace("P\tp1\t\t", &format!("B\tnt1\tk=toc\t\nP\tp1\ts=Heading1\t{US}Einleitung\nP\tn2\t\t{US}Text\nP\tn3\ts=Heading2\t{US}Teil <A>"));
+        let out = write_onto(&d, &edited).unwrap();
+        let xml = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        assert!(xml.contains("TOC \\o") && xml.contains("Table of Contents") && xml.contains("Teil &lt;A&gt;"), "{xml}");
+        assert!(xml.find("<w:sdt>").unwrap() < xml.find("Einleitung").unwrap());
+        let back = read_docx(&out).unwrap();
+        let b = back.lines().find(|l| l.starts_with("B\t")).unwrap();
+        assert!(b.contains("k=toc") && b.contains("Einleitung"), "{b}");
+        // Kept as it is when written again.
+        let again = write_onto(&out, &back).unwrap();
+        assert!(Archive::open(&again).unwrap().text("word/document.xml").unwrap().unwrap().contains("TOC \\o"));
     }
 }
