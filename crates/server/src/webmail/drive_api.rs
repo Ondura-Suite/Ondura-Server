@@ -587,6 +587,9 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty())
         .unwrap_or("application/octet-stream");
+    if let Err(msg) = crate::antivirus::check_file(app, &user.email, &name, body) {
+        return json_err(StatusCode::UNPROCESSABLE_ENTITY, &msg);
+    }
     // Uploading over an existing file of the same name overwrites it and keeps
     // the previous contents as a version, the way OneDrive does.
     let existing = app.store.child_by_name(drive_id, parent, &name).ok().flatten().filter(|e| e.kind == "file");
@@ -630,6 +633,7 @@ pub(crate) fn store_new_file(app: &Shared, user: &User, drive_id: i64, parent: O
     if data.len() > MAX_UPLOAD {
         return Err((StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()));
     }
+    crate::antivirus::check_file(app, &user.email, name, data).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     if over_quota(app, user, drive_id, 0, data.len() as i64) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
@@ -1145,6 +1149,9 @@ pub fn shared_upload(app: &Shared, token: &str, query: &str, headers: &HeaderMap
     };
     if existing.as_ref().is_some_and(|e| app.store.locked_for(e.id, None).unwrap_or(true)) {
         return json_err(StatusCode::LOCKED, "checked out");
+    }
+    if let Err(msg) = crate::antivirus::check_file(app, &format!("(share link {})", &token[..token.len().min(8)]), &name, body) {
+        return json_err(StatusCode::UNPROCESSABLE_ENTITY, &msg);
     }
     let old_size = existing.as_ref().map(|e| e.size).unwrap_or(0);
     if guest_over_quota(app, sc.drive, old_size, body.len() as i64) {

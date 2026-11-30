@@ -791,6 +791,9 @@ fn dav_put(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, body: &By
     if over_quota(app, drive, existing.as_ref().map(|e| e.size).unwrap_or(0), body.len() as i64) {
         return (StatusCode::INSUFFICIENT_STORAGE, "").into_response();
     }
+    if let Err(msg) = crate::antivirus::check_file(app, &user.email, name, body) {
+        return (StatusCode::FORBIDDEN, msg).into_response();
+    }
     let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
     let (id, created) = match &existing {
         Some(e) => {
@@ -1034,6 +1037,14 @@ fn assemble_upload(app: &Shared, user: &User, t: &Target, dir: &std::path::Path,
     if over_quota(app, drive, existing.as_ref().map(|e| e.size).unwrap_or(0), assembled) {
         let _ = std::fs::remove_dir_all(dir);
         return (StatusCode::INSUFFICIENT_STORAGE, "").into_response();
+    }
+    // The whole file is checked for viruses when it isn't too large for that.
+    if assembled as u64 <= u64::from(app.antivirus().max_mb) * 1024 * 1024 {
+        let whole: Vec<u8> = chunks.iter().flat_map(|(_, p)| std::fs::read(p).unwrap_or_default()).collect();
+        if let Err(msg) = crate::antivirus::check_file(app, &user.email, fname, &whole) {
+            let _ = std::fs::remove_dir_all(dir);
+            return (StatusCode::FORBIDDEN, msg).into_response();
+        }
     }
     let ct = "application/octet-stream";
     let id = match &existing {

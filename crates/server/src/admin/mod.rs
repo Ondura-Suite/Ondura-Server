@@ -771,6 +771,20 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
 
         ("GET", ["settings"]) => Ok(app.settings_json()),
+        // Asks clamd for its version and has it scan the EICAR test file.
+        ("POST", ["antivirus", "test"]) => {
+            #[derive(Deserialize)]
+            struct B {
+                address: String,
+            }
+            let b: B = parse(body)?;
+            let addr = b.address.trim().to_string();
+            let r = tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Option<String>)> { Ok((crate::antivirus::version(&addr)?, crate::antivirus::scan(&addr, crate::antivirus::EICAR)?)) }).await.map_err(|e| internal(e.into()))?;
+            match r {
+                Ok((version, found)) => Ok(json!({ "ok": true, "version": version, "eicar": found })),
+                Err(e) => Ok(json!({ "ok": false, "error": e.to_string() })),
+            }
+        }
         ("PATCH", ["settings"]) => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
@@ -783,8 +797,13 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 oidc: Option<crate::oidc::OidcSettings>,
                 saml: Option<crate::saml::SamlSettings>,
                 ice: Option<crate::calls::IceSettings>,
+                antivirus: Option<crate::antivirus::AntivirusSettings>,
             }
             let mut p: Patch = parse(body)?;
+            if let Some(a) = p.antivirus.as_mut() {
+                a.address = a.address.trim().to_string();
+                a.validate().map_err(|e| bad(e.to_string()))?;
+            }
             if let Some(i) = p.ice.as_mut() {
                 i.urls = i.urls.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect();
                 // An empty password keeps the stored one.
@@ -824,6 +843,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 oidc: p.oidc,
                 saml: p.saml,
                 ice: p.ice,
+                antivirus: p.antivirus,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {

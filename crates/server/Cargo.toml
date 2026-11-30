@@ -62,6 +62,7 @@ section = "mail"
 priority = "optional"
 depends = "$auto, adduser, postgresql, poppler-utils"
 recommends = "certbot"
+suggests = "clamav-daemon, rspamd"
 assets = [
     ["target/release/ondura-server", "usr/bin/", "755"],
     ["../../packaging/certbot-deploy-hook.sh", "usr/share/ondura-server/certbot-deploy-hook.sh", "755"],

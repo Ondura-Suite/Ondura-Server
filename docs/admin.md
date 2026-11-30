@@ -571,6 +571,35 @@ rspamd = "http://127.0.0.1:11333"
 
 rspamd's action decides by default (*reject* rejects, *add header*/*rewrite subject* go to junk); `junk_score` and `reject_score` set your own thresholds. Spam score and flag are added as `X-Spam-Score`/`X-Spam-Flag` headers.
 
+## Virus scanning
+
+Ondura Server can check mail and uploaded files with [ClamAV](https://www.clamav.net):
+
+```sh
+sudo apt install clamav-daemon
+```
+
+Then in the Admin Center under *Settings → Virus scanning (ClamAV)*: turn it
+on and enter clamd's address — its local socket (`/run/clamav/clamd.ctl` on
+Debian/Ubuntu, also as `unix:/path`) or `host:port` for a clamd listening on
+TCP (`TCPSocket 3310` in `clamd.conf`). *Test connection* asks clamd for its
+version and has it check the EICAR test file. What is checked:
+
+- **Mail** — incoming mail from other servers is refused with `550 5.7.1
+  Message contains a virus (<name>)`; mail sent by people here (web app,
+  mail apps, ActiveSync, EWS) is not sent and the sender gets the reason.
+- **Files** — uploads in Files and libraries, through share links (guest
+  uploads), WebDAV/Nextcloud (single and chunked uploads) and files sent in
+  chats are not stored; the person sees the reason.
+
+Files and messages larger than the size limit (25 MB by default; clamd's own
+`StreamMaxLength` is 25 MB too) aren't checked. When clamd can't be reached,
+mail and files pass with a warning in the server log, unless *Refuse while
+clamd can't be reached* is on: then incoming mail gets a temporary `451`
+(the sending server tries again) and uploads and sending fail for now. Every
+find is recorded in the audit log as `antivirus.found` (who, which file or
+message, what was found).
+
 ## Behind a reverse proxy
 
 If nginx, Caddy or Traefik already serve port 443, let them forward to Ondura Server's plain HTTP listener:

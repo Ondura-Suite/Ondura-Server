@@ -212,6 +212,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     if body.is_empty() || body.len() > crate::chat::MAX_FILE {
         return Err(bad("Files can be up to 25 MB."));
     }
+    crate::antivirus::check_file(app, &user.email, &name, body).map_err(|m| (axum::http::StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
     let (m, fid) = app.store.post_chat_file(chat, user.id, &name, ct, body.len() as i64, &text).map_err(|e| bad(e.to_string()))?;
     note_mentions(app, user, chat, &text);
