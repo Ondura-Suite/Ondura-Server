@@ -444,6 +444,13 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   fields filled in place, selecting, moving, recolouring and deleting
   annotations, blank pages and pages of other PDFs put in, undo/redo of one's own edits. A note says when the file is
   signed.
+- **Changing page text:** with *Ꭲ✎* a click on a line takes its words
+  (those close together on the same line, from `pdftotext -bbox`) into a
+  text box over them, with a white background (`bg`, written as the
+  FreeText annotation's `C` and drawn in its appearance), the text and a
+  size from the line's height, open for editing. The page's own text stays
+  underneath (found by search and copying); what is seen and printed is the
+  new text, in Helvetica.
 - `GET /mail/api/cloud/office/pdfpage?item=&page=&w=` → a page as PNG,
   `w` pixels wide (rounded up to 100; cached beside the kept copy);
   `GET /mail/api/cloud/office/pdfwords?item=&page=` → `{ w, h, words:

@@ -21,7 +21,8 @@
 //! - `A {"id":..,"p":i,"k":kind,...}` — an annotation on page `i` (index in
 //!   the file): `k` is `highlight`, `underline`, `strike`, `ink`, `text` or
 //!   `note`; `q` quads, `ink` paths, `r` box, `c` colour, `w` line width,
-//!   `t` text, `fs` font size, `au` author, `op` opacity. Annotations read
+//!   `t` text, `fs` font size, `au` author, `op` opacity, `bg` a text box's
+//!   background (written as its `C`). Annotations read
 //!   from the file carry `ref`, the object they came from.
 //!
 //! Coordinates are PDF points on the page as stored (before its rotation),
@@ -1171,6 +1172,9 @@ struct Annot {
     au: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     op: Option<f64>,
+    /// Background of a text box (one covering page text it replaces).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bg: Option<String>,
 }
 
 impl Annot {
@@ -1436,7 +1440,13 @@ fn read_annot(pdf: &Pdf, d: &Dict, kind: &str, page: usize) -> Option<Annot> {
         }
         "text" => {
             a.r = Some(rect);
-            a.c = da_color.or(c);
+            // With a text colour of its own, `C` is the box's background.
+            if da_color.is_some() {
+                a.bg = c;
+                a.c = da_color;
+            } else {
+                a.c = c;
+            }
             a.fs = Some(if fs > 0.0 { fs } else { 12.0 });
         }
         _ => {
@@ -1689,6 +1699,10 @@ fn appearance(a: &Annot, ch: &mut Changes) -> Option<([f64; 4], Obj)> {
             let [r, g, b] = rgb(&a.c, [0.0, 0.0, 0.0]);
             let font = ch.helvetica();
             let mut body = Vec::new();
+            if a.bg.is_some() {
+                let [br, bg, bb] = rgb(&a.bg, [1.0, 1.0, 1.0]);
+                body.extend_from_slice(format!("q {} {} {} rg {} {} {} {} re f Q\n", n(br), n(bg), n(bb), n(rect[0]), n(rect[1]), n(rect[2] - rect[0]), n(rect[3] - rect[1])).as_bytes());
+            }
             body.extend_from_slice(format!("q {} {} {} {} re W n BT /OHelv {} Tf {} {} {} rg {} TL {} {} Td\n", n(rect[0]), n(rect[1]), n(rect[2] - rect[0]), n(rect[3] - rect[1]), n(fs), n(r), n(g), n(b), n(fs * 1.15), n(rect[0] + 2.0), n(rect[3] - 2.0 - fs * 0.9)).as_bytes());
             for (i, line) in wrap(&a.t, fs, rect[2] - rect[0] - 4.0).iter().enumerate() {
                 if i > 0 {
@@ -1773,7 +1787,10 @@ fn annot_dict(a: &Annot, base: Option<Dict>, page: Obj, ch: &mut Changes) -> Opt
             let [r, g, b] = rgb(&a.c, [0.0, 0.0, 0.0]);
             d.set("DA", Obj::Str(format!("/Helv {} Tf {} {} {} rg", n(a.fs.unwrap_or(12.0)), n(r), n(g), n(b)).into_bytes()));
             d.set("BS", Obj::Dict(Dict::default().with("W", Obj::Int(0))));
-            d.remove("C");
+            match &a.bg {
+                Some(_) => d.set("C", Obj::reals(&rgb(&a.bg, [1.0, 1.0, 1.0]))),
+                None => d.remove("C"),
+            }
         }
         _ => {
             d.set("C", Obj::reals(&rgb(&a.c, [1.0, 0.85, 0.2])));
@@ -2377,7 +2394,7 @@ mod tests {
             }
         }
         s.annots[0].c = Some("#00ff00".into());
-        s.annots.push(Annot { id: "n1".into(), p: 0, k: "text".into(), r: Some([72.0, 400.0, 300.0, 460.0]), t: "Ondura box text".into(), fs: Some(14.0), c: Some("#cc0000".into()), au: "Niklas".into(), ..Default::default() });
+        s.annots.push(Annot { id: "n1".into(), p: 0, k: "text".into(), r: Some([72.0, 400.0, 300.0, 460.0]), t: "Ondura box text".into(), fs: Some(14.0), c: Some("#cc0000".into()), au: "Niklas".into(), bg: Some("#ffffff".into()), ..Default::default() });
         s.annots.push(Annot { id: "n2".into(), p: 0, k: "ink".into(), ink: vec![vec![100.0, 300.0, 150.0, 320.0, 200.0, 300.0]], w: Some(2.0), ..Default::default() });
         s.annots.push(Annot { id: "n3".into(), p: 0, k: "underline".into(), q: vec![72.0, 785.0, 280.0, 785.0, 72.0, 755.0, 280.0, 755.0], ..Default::default() });
         s.annots.push(Annot { id: "n4".into(), p: 1, k: "note".into(), r: Some([500.0, 780.0, 520.0, 800.0]), t: "Look here".into(), ..Default::default() });
@@ -2408,7 +2425,7 @@ mod tests {
             let kinds: Vec<(&str, usize)> = back.annots.iter().map(|a| (a.k.as_str(), a.p)).collect();
             assert!(kinds.contains(&("highlight", 2)) && kinds.contains(&("text", 1)) && kinds.contains(&("ink", 1)) && kinds.contains(&("note", 0)));
             let text = back.annots.iter().find(|a| a.k == "text").unwrap();
-            assert_eq!((text.t.as_str(), text.au.as_str(), text.fs, text.c.as_deref()), ("Ondura box text", "Niklas", Some(14.0), Some("#cc0000")));
+            assert_eq!((text.t.as_str(), text.au.as_str(), text.fs, text.c.as_deref(), text.bg.as_deref()), ("Ondura box text", "Niklas", Some(14.0), Some("#cc0000"), Some("#ffffff")));
             assert_eq!(back.annots.iter().find(|a| a.k == "highlight").unwrap().c.as_deref(), Some("#00ff00"));
             // Writing the read-back state onto the new file changes nothing.
             assert_eq!(write_onto(&out, &back.text()).unwrap(), out);
