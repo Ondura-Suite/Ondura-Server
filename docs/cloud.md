@@ -334,6 +334,13 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live; the word count (characters in its tooltip) beside the
   status; a navigation pane listing the headings (a click goes there).
+- **Table of contents** (≣): put in before the current paragraph as a `B`
+  line `k=toc` (shown with the headings as they are now). Written as a
+  content control (`docPartGallery` "Table of Contents") holding a `TOC \o
+  "1-3" \h \z \u` field marked dirty, with the headings of levels 1–3 as
+  its text (the file's `toc N` styles, or indents); Word fills in page
+  numbers when it updates the field. Tables of contents of the file are
+  read as `k=toc` blocks and kept.
 - **Page layout** (▭): portrait or landscape, normal, narrow or wide
   margins. The page is the `G` line: `G\twidth\tleft\tright\theight\ttop\tbottom\torientation`
   (twips, orientation `landscape` or empty), from the last section's
