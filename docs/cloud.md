@@ -394,6 +394,13 @@ and endpoints; `pptxfile.rs`).
   and levels; shapes (20 presets and lines), text boxes, pictures (PNG,
   JPEG, GIF), fill and outline colours, front/back; undo/redo; full-screen
   presenting (F5; arrows, Space, click; hidden slides skipped).
+- **Chart data:** double-clicking a chart opens its data (title,
+  categories, series names and values; rows can be added and removed).
+  Saving writes them into the chart part's cached values (`c:strCache` /
+  `c:numCache`, formulas kept), which PowerPoint and LibreOffice draw. A
+  workbook embedded in the chart keeps its old values, and a copied slide
+  shares the chart part with its original, so its data is changed on the
+  original slide only.
 - **Transitions:** each slide's transition is read (`tr` on its `S` line:
   the kind of `p:transition`, also inside `mc:AlternateContent`) and can be
   set in the toolbar — fade, push, wipe, cover, split, zoom, dissolve, cut
