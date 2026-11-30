@@ -133,6 +133,10 @@ later works right away. Endpoints: `GET /mail/api/messages?folder=&view=focused|
 (the reply carries `otherUnread`), `POST /mail/api/focused/move` (`{ "ids",
 "other", "always" }`), `GET /mail/api/focused/senders`, `POST
 /mail/api/focused/sender` (`{ "sender", "focused": true | false | null }`).
+Mail apps that speak EWS see the same sorting: `item:InferenceClassification`
+(`Focused` / `Other`, sent only when a client asks for it by name) can be
+read, used in FindItem restrictions and sort orders, and set with UpdateItem
+(moves the message once, like *Move to Other*).
 
 **Quick Steps** — named lists of actions run with one click from the reading
 pane, the selection bar or the message's context menu: mark read or unread,

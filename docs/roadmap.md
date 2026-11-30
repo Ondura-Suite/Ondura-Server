@@ -38,7 +38,7 @@ every change.
 - [x] Message recall for mail inside the organisation
 - [x] Read receipts (MDN) asked for and answered
 - [x] Spam quarantine people and admins can review and release
-- [ ] Focused Inbox for Outlook over EWS (inference classification)
+- [x] Focused Inbox for Outlook over EWS (inference classification)
 - [ ] Directory sync from LDAP / Active Directory and SCIM provisioning
 
 ## Phase 3 — Meet

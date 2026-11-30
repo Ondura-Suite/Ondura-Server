@@ -293,6 +293,11 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
     if shape.wants("item:Preview", false) {
         push(&mut s, "Preview", &item.preview);
     }
+    // Focused Inbox (Exchange 2016 schema): only when asked for by name, as
+    // older clients don't know the element.
+    if item.kind == ItemKind::Mail && shape.fields.iter().any(|f| f == "item:InferenceClassification") {
+        push(&mut s, "InferenceClassification", if ctx.app.store.is_other(item.id).unwrap_or(false) { "Other" } else { "Focused" });
+    }
     // MessageType
     if shape.wants("message:Sender", false)
         && let Some(p) = &item.sender
