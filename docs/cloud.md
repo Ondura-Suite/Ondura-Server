@@ -348,6 +348,10 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live; the word count (characters in its tooltip) beside the
   status; a navigation pane listing the headings (a click goes there).
+- **Special characters** (Ω): a menu of common signs (currency, maths,
+  quotes, arrows, …) put in at the cursor. **Change case** (Aa) turns the
+  selection to upper case, then lower case, then capitalized words (not
+  while changes are tracked).
 - **Pictures** are resized with the corner handle a click shows (the shape
   is kept): the run's `w`/`hh` (px) change, and a picture of the file gets
   its `wp:extent` and `a:ext` sizes rewritten (copied as it was otherwise).
