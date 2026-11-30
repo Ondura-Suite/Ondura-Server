@@ -365,8 +365,9 @@ struct Slide {
     /// `zoom`, `dissolve`, `cut` or another kind the file names.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     tr: String,
-    /// Entrance effects in click order (`appear`, `fade`, `fly`; others the
-    /// file names `e<preset>`).
+    /// Effects in order: entrance (`appear`, `fade`, `fly`, `wipe`, `zoom`,
+    /// `float`; others the file names `e<preset>`), emphasis (`pulse`,
+    /// `spin`) and exit (`out`: fade out, `vanish`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     an: Vec<Anim>,
     /// The file's animations are simple enough to be changed here.
@@ -383,6 +384,44 @@ struct Anim {
     /// The element.
     e: String,
     k: String,
+    /// Starts `with` the previous effect or `after` it; on a click otherwise.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    w: String,
+}
+
+/// An effect as read and written: shape id, kind, trigger.
+type Effect = (u32, String, String);
+
+/// Kind → (preset class, preset id, subtype).
+fn preset_of(kind: &str) -> (&'static str, u32, u32) {
+    match kind {
+        "appear" => ("entr", 1, 0),
+        "fly" => ("entr", 2, 4),
+        "wipe" => ("entr", 22, 8),
+        "zoom" => ("entr", 53, 16),
+        "float" => ("entr", 42, 0),
+        "pulse" => ("emph", 26, 0),
+        "spin" => ("emph", 8, 0),
+        "out" => ("exit", 10, 0),
+        "vanish" => ("exit", 1, 0),
+        _ => ("entr", 10, 0),
+    }
+}
+
+fn kind_of(class: &str, preset: &str) -> Option<String> {
+    Some(match (class, preset) {
+        ("entr", "1") => "appear".into(),
+        ("entr", "10") => "fade".into(),
+        ("entr", "2") => "fly".into(),
+        ("entr", "22") => "wipe".into(),
+        ("entr", "53") => "zoom".into(),
+        ("entr", "42") => "float".into(),
+        ("emph", "26") => "pulse".into(),
+        ("emph", "8") => "spin".into(),
+        ("exit", "10") => "out".into(),
+        ("exit", "1") => "vanish".into(),
+        _ => return None,
+    })
 }
 
 #[derive(Debug, Default)]
@@ -1194,7 +1233,7 @@ impl<'a> Package<'a> {
         let (anims, ae) = anims_of(s);
         let mut slide = slide;
         slide.ae = ae;
-        slide.an = anims.into_iter().filter_map(|(spid, k)| elems.iter().find(|e| e.reference == Some(spid)).map(|e| Anim { e: e.id.clone(), k })).collect();
+        slide.an = anims.into_iter().filter_map(|(spid, k, w)| elems.iter().find(|e| e.reference == Some(spid)).map(|e| Anim { e: e.id.clone(), k, w })).collect();
         Ok((slide, elems))
     }
 }
@@ -1285,14 +1324,14 @@ fn collect_local<'a>(n: &'a Node, l: &str, out: &mut Vec<&'a Node>) {
     }
 }
 
-/// A slide's entrance effects in order (shape id, kind) and whether its
-/// animations can be rewritten: only entrance effects on click (appear,
-/// fade, fly in) on whole shapes.
-fn anims_of(sld: &Node) -> (Vec<(u32, String)>, bool) {
+/// A slide's effects in order (shape id, kind, trigger) and whether its
+/// animations can be rewritten: only the effects this editor knows (see
+/// `preset_of`), on whole shapes, one per shape.
+fn anims_of(sld: &Node) -> (Vec<Effect>, bool) {
     let Some(timing) = sld.child("timing").or_else(|| sld.children("AlternateContent").find_map(|a| a.child("Fallback").and_then(|f| f.child("timing")).or_else(|| a.child("Choice").and_then(|c| c.child("timing"))))) else { return (Vec::new(), true) };
     let mut out = Vec::new();
     let mut simple = true;
-    fn walk(n: &Node, out: &mut Vec<(u32, String)>, simple: &mut bool) {
+    fn walk(n: &Node, out: &mut Vec<Effect>, simple: &mut bool) {
         if n.local() == "cTn"
             && let Some(class) = n.attr("presetClass")
         {
@@ -1300,20 +1339,28 @@ fn anims_of(sld: &Node) -> (Vec<(u32, String)>, bool) {
             let mut ts = Vec::new();
             collect_local(n, "spTgt", &mut ts);
             let spid = ts.first().and_then(|t| t.attr("spid")).and_then(|v| v.parse::<u32>().ok());
-            if class != "entr" || n.attr("nodeType").as_deref() != Some("clickEffect") || !matches!(preset.as_str(), "1" | "10" | "2") || ts.iter().any(|t| !t.kids.is_empty()) {
+            let w = match n.attr("nodeType").as_deref() {
+                Some("clickEffect") => Some(""),
+                Some("withEffect") => Some("with"),
+                Some("afterEffect") => Some("after"),
+                _ => None,
+            };
+            let kind = kind_of(&class, &preset);
+            if kind.is_none() || w.is_none() || ts.iter().any(|t| !t.kids.is_empty()) {
                 *simple = false;
             }
-            if class == "entr"
-                && let Some(id) = spid
-            {
-                let k = match preset.as_str() {
-                    "1" => "appear".to_string(),
-                    "10" => "fade".to_string(),
-                    "2" => "fly".to_string(),
-                    p => format!("e{p}"),
+            if let Some(id) = spid {
+                let k = match kind {
+                    Some(k) => Some(k),
+                    None if class == "entr" => Some(format!("e{preset}")),
+                    None => None,
                 };
-                if !out.iter().any(|(s, _)| *s == id) {
-                    out.push((id, k));
+                if let Some(k) = k {
+                    if out.iter().any(|(s, _, _)| *s == id) {
+                        *simple = false;
+                    } else {
+                        out.push((id, k, w.unwrap_or_default().to_string()));
+                    }
                 }
             }
             return;
@@ -1329,32 +1376,68 @@ fn anims_of(sld: &Node) -> (Vec<(u32, String)>, bool) {
     (out, simple)
 }
 
-/// Timing for entrance effects on click, one click each.
-fn timing_xml(anims: &[(u32, String)]) -> String {
-    let mut id = 3;
+/// The behaviours of one effect (duration 500 ms).
+fn effect_xml(kind: &str, spid: u32, next: &mut impl FnMut() -> u32) -> String {
+    let tgt = format!("<p:tgtEl><p:spTgt spid=\"{spid}\"/></p:tgtEl>");
+    let vis = |id: u32, delay: u32, val: &str| format!("<p:set><p:cBhvr><p:cTn id=\"{id}\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"{delay}\"/></p:stCondLst></p:cTn>{tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"{val}\"/></p:to></p:set>");
+    let anim = |id: u32, attr: &str, from: &str, to: &str| format!("<p:anim calcmode=\"lin\" valueType=\"num\"><p:cBhvr additive=\"base\"><p:cTn id=\"{id}\" dur=\"500\" fill=\"hold\"/>{tgt}<p:attrNameLst><p:attrName>{attr}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm=\"0\"><p:val><p:strVal val=\"{from}\"/></p:val></p:tav><p:tav tm=\"100000\"><p:val><p:strVal val=\"{to}\"/></p:val></p:tav></p:tavLst></p:anim>");
+    let filter = |id: u32, tr: &str, f: &str| format!("<p:animEffect transition=\"{tr}\" filter=\"{f}\"><p:cBhvr><p:cTn id=\"{id}\" dur=\"500\"/>{tgt}</p:cBhvr></p:animEffect>");
+    match kind {
+        "appear" => vis(next(), 0, "visible"),
+        "fly" => vis(next(), 0, "visible") + &anim(next(), "ppt_y", "1+#ppt_h/2", "#ppt_y"),
+        "wipe" => vis(next(), 0, "visible") + &filter(next(), "in", "wipe(left)"),
+        "zoom" => vis(next(), 0, "visible") + &anim(next(), "ppt_w", "0", "#ppt_w") + &anim(next(), "ppt_h", "0", "#ppt_h") + &filter(next(), "in", "fade"),
+        "float" => vis(next(), 0, "visible") + &filter(next(), "in", "fade") + &anim(next(), "ppt_y", "#ppt_y+.1", "#ppt_y"),
+        "pulse" => format!("<p:animScale><p:cBhvr><p:cTn id=\"{}\" dur=\"250\" autoRev=\"1\" fill=\"hold\"/>{tgt}</p:cBhvr><p:by x=\"105000\" y=\"105000\"/></p:animScale>", next()),
+        "spin" => format!("<p:animRot by=\"21600000\"><p:cBhvr><p:cTn id=\"{}\" dur=\"500\" fill=\"hold\"/>{tgt}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>", next()),
+        "out" => filter(next(), "out", "fade") + &vis(next(), 499, "hidden"),
+        "vanish" => vis(next(), 0, "hidden"),
+        _ => vis(next(), 0, "visible") + &filter(next(), "in", "fade"),
+    }
+}
+
+/// Timing for the effects: each click starts a group, effects `with` the
+/// previous one run alongside it and those `after` it follow it. Effects at
+/// the start that don't wait for a click run when the slide comes up.
+fn timing_xml(anims: &[Effect]) -> String {
+    let mut counter = 2;
+    let mut next = move || {
+        counter += 1;
+        counter
+    };
+    // Groups of steps of effects: click groups → steps (one after the other) → effects.
+    let mut groups: Vec<(bool, Vec<Vec<&Effect>>)> = Vec::new();
+    for (i, a) in anims.iter().enumerate() {
+        match a.2.as_str() {
+            "with" if i > 0 => groups.last_mut().and_then(|g| g.1.last_mut()).into_iter().for_each(|s| s.push(a)),
+            "after" if i > 0 => groups.last_mut().into_iter().for_each(|g| g.1.push(vec![a])),
+            w => groups.push((w.is_empty(), vec![vec![a]])),
+        }
+    }
     let mut clicks = String::new();
-    for (spid, k) in anims {
-        let (preset, sub) = match k.as_str() {
-            "appear" => (1, 0),
-            "fly" => (2, 4),
-            _ => (10, 0),
-        };
-        let tgt = format!("<p:tgtEl><p:spTgt spid=\"{spid}\"/></p:tgtEl>");
-        let (a, b, c, d, e) = (id, id + 1, id + 2, id + 3, id + 4);
-        id += 6;
-        let set = format!("<p:set><p:cBhvr><p:cTn id=\"{d}\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn>{tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"visible\"/></p:to></p:set>");
-        let effect = match preset {
-            10 => format!("<p:animEffect transition=\"in\" filter=\"fade\"><p:cBhvr><p:cTn id=\"{e}\" dur=\"500\"/>{tgt}</p:cBhvr></p:animEffect>"),
-            2 => format!("<p:anim calcmode=\"lin\" valueType=\"num\"><p:cBhvr additive=\"base\"><p:cTn id=\"{e}\" dur=\"500\" fill=\"hold\"/>{tgt}<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm=\"0\"><p:val><p:strVal val=\"1+#ppt_h/2\"/></p:val></p:tav><p:tav tm=\"100000\"><p:val><p:strVal val=\"#ppt_y\"/></p:val></p:tav></p:tavLst></p:anim>"),
-            _ => String::new(),
-        };
-        clicks.push_str(&format!("<p:par><p:cTn id=\"{a}\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst><p:childTnLst><p:par><p:cTn id=\"{b}\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst><p:par><p:cTn id=\"{c}\" presetID=\"{preset}\" presetClass=\"entr\" presetSubtype=\"{sub}\" fill=\"hold\" nodeType=\"clickEffect\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>{set}{effect}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"));
+    for (click, steps) in groups {
+        let outer = next();
+        let cond = if click { "<p:cond delay=\"indefinite\"/>".to_string() } else { "<p:cond delay=\"indefinite\"/><p:cond evt=\"onBegin\" delay=\"0\"><p:tn val=\"2\"/></p:cond>".to_string() };
+        let mut inner = String::new();
+        for (si, step) in steps.iter().enumerate() {
+            let id = next();
+            let mut effects = String::new();
+            for (ei, (spid, k, _)) in step.iter().enumerate() {
+                let (class, preset, sub) = preset_of(k);
+                let node = if si == 0 && ei == 0 { if click { "clickEffect" } else { "withEffect" } } else if ei == 0 { "afterEffect" } else { "withEffect" };
+                let cid = next();
+                let body = effect_xml(k, *spid, &mut next);
+                effects.push_str(&format!("<p:par><p:cTn id=\"{cid}\" presetID=\"{preset}\" presetClass=\"{class}\" presetSubtype=\"{sub}\" fill=\"hold\" nodeType=\"{node}\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>{body}</p:childTnLst></p:cTn></p:par>"));
+            }
+            inner.push_str(&format!("<p:par><p:cTn id=\"{id}\" fill=\"hold\"><p:stCondLst><p:cond delay=\"{}\"/></p:stCondLst><p:childTnLst>{effects}</p:childTnLst></p:cTn></p:par>", si * 500));
+        }
+        clicks.push_str(&format!("<p:par><p:cTn id=\"{outer}\" fill=\"hold\"><p:stCondLst>{cond}</p:stCondLst><p:childTnLst>{inner}</p:childTnLst></p:cTn></p:par>"));
     }
     format!("<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst><p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst>{clicks}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt=\"onPrev\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt=\"onNext\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>")
 }
 
 /// A slide's XML with its timing replaced (or removed when there are no effects).
-fn with_timing(xml: &str, anims: &[(u32, String)]) -> String {
+fn with_timing(xml: &str, anims: &[Effect]) -> String {
     let Ok(t) = tree(xml) else { return xml.to_string() };
     let Some(sld) = t.kids.first() else { return xml.to_string() };
     let mut out = xml.to_string();
@@ -2184,7 +2267,7 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
         && let Some(root) = t.kids.first()
     {
         let (was, simple) = anims_of(root);
-        let now: Vec<(u32, String)> = slide.an.iter().filter_map(|a| spids.get(&a.e).map(|id| (*id, a.k.clone()))).collect();
+        let now: Vec<Effect> = slide.an.iter().filter_map(|a| spids.get(&a.e).map(|id| (*id, a.k.clone(), a.w.clone()))).collect();
         if simple && was != now {
             xml = with_timing(&xml, &now);
         }
@@ -2737,7 +2820,7 @@ mod tests {
         assert!(sl.ae && sl.an.is_empty());
         let ids: Vec<String> = text.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str::<Elem>(l).unwrap()).filter(|e| e.s == sl.id && e.reference.is_some()).map(|e| e.id).take(2).collect();
         assert_eq!(ids.len(), 2);
-        sl.an = vec![Anim { e: ids[1].clone(), k: "fade".into() }, Anim { e: ids[0].clone(), k: "fly".into() }];
+        sl.an = vec![Anim { e: ids[1].clone(), k: "fade".into(), w: String::new() }, Anim { e: ids[0].clone(), k: "fly".into(), w: String::new() }];
         let out = write_onto(DECK, &text.replace(line, &format!("S {}", serde_json::to_string(&sl).unwrap())), &no_uploads).unwrap();
         let back = read_pptx(&out).unwrap();
         let bl = back.lines().find(|l| l.starts_with("S ")).unwrap();
@@ -2750,6 +2833,31 @@ mod tests {
         let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&none).unwrap())), &no_uploads).unwrap();
         let part = bs.o.clone().unwrap();
         assert!(!crate::zipread::Archive::open(&out2).unwrap().text(&part).unwrap().unwrap().contains("p:timing"));
+    }
+
+    #[test]
+    fn more_effects_and_triggers_round_trip() {
+        let text = read_pptx(DECK).unwrap();
+        let line = text.lines().find(|l| l.starts_with("S ")).unwrap();
+        let mut sl: Slide = serde_json::from_str(&line[2..]).unwrap();
+        let ids: Vec<String> = text.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str::<Elem>(l).unwrap()).filter(|e| e.s == sl.id && e.reference.is_some()).map(|e| e.id).take(2).collect();
+        let a = |e: &str, k: &str, w: &str| Anim { e: e.to_string(), k: k.into(), w: w.into() };
+        // Starts by itself, then a click with something after it.
+        sl.an = vec![a(&ids[0], "zoom", "with"), a(&ids[1], "pulse", "")];
+        let mut sl2 = sl.clone();
+        sl2.an = vec![a(&ids[0], "wipe", ""), a(&ids[1], "out", "after")];
+        for slide in [sl, sl2] {
+            let out = write_onto(DECK, &text.replace(line, &format!("S {}", serde_json::to_string(&slide).unwrap())), &no_uploads).unwrap();
+            let back = read_pptx(&out).unwrap();
+            let bs: Slide = serde_json::from_str(&back.lines().find(|l| l.starts_with("S ")).unwrap()[2..]).unwrap();
+            assert!(bs.ae);
+            assert_eq!(bs.an, slide.an);
+        }
+        for k in ["appear", "fade", "fly", "wipe", "zoom", "float", "pulse", "spin", "out", "vanish"] {
+            let (class, preset, _) = preset_of(k);
+            assert_eq!(kind_of(class, &preset.to_string()).as_deref(), Some(k));
+            assert!(tree(&timing_xml(&[(2, k.into(), String::new())]).replace("p:", "")).is_ok());
+        }
     }
 
     #[test]
