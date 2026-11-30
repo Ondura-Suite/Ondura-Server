@@ -13955,6 +13955,8 @@ async function enterCall(c, video, opts) {
   if (opts.mic === false) { const a = local.getAudioTracks()[0]; if (a) a.enabled = false; }
   if (local.getAudioTracks().length) listenLevel("me", new MediaStream(local.getAudioTracks()));
   if (opts.attendee) callState.cur.answered = true;
+  // Blur stays on from call to call.
+  if (callState.blur && callState.cur.cam) { if (nativeBlur(callState.cur.cam)) callState.cur.cam.applyConstraints({ backgroundBlur: true }).catch(() => {}); else callState.cur.blur = await ownBlur(callState.cur.cam); }
   drawCall(); drawLobby();
   // In a webinar, attendees connect to the presenters only.
   for (const m of c.members) if (m.id !== chatState.me && !(opts.attendee && callState.cur.attendees.has(m.id))) await connectPeer(m.id);
@@ -13965,7 +13967,7 @@ function sendSignal(uid, data) {
   // In order, so candidates never overtake the offer they belong to.
   cur.sendQ = cur.sendQ.then(() => api("POST", callPath("signal"), { call: id, to: +uid, data })).catch(() => {});
 }
-const callVideo = () => callState.cur && (callState.cur.screen || callState.cur.cam);
+const callVideo = () => callState.cur && (callState.cur.screen || (callState.cur.blur && callState.cur.blur.track) || callState.cur.cam);
 const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen, hand: !!c.hand, rec: !!c.rec, cc: !!c.cc }; };
 function makePeer(uid) {
   const cur = callState.cur;
@@ -14366,18 +14368,83 @@ async function setCallVideo() {
   }
   shareState(); drawCall();
 }
+// Background blur: the camera's own where the browser and system offer it,
+// otherwise a soft focus of our own (below).
+const nativeBlur = (cam) => { const c = cam && cam.getCapabilities ? cam.getCapabilities() : {}; return Array.isArray(c.backgroundBlur) && c.backgroundBlur.includes(true); };
 async function toggleCallBlur() {
   const cur = callState.cur; if (!cur || !cur.cam) return;
-  const on = !!(cur.cam.getSettings && cur.cam.getSettings().backgroundBlur);
-  try { await cur.cam.applyConstraints({ backgroundBlur: !on }); } catch (e) { toast(t("callBlurNot"), true); }
-  callState.blur = !on; drawCall();
+  if (nativeBlur(cur.cam)) {
+    const on = !!(cur.cam.getSettings && cur.cam.getSettings().backgroundBlur);
+    try { await cur.cam.applyConstraints({ backgroundBlur: !on }); } catch (e) { toast(t("callBlurNot"), true); }
+    callState.blur = !on; drawCall(); return;
+  }
+  if (cur.blur) { cur.blur.stop(); cur.blur = null; callState.blur = false; }
+  else { cur.blur = await ownBlur(cur.cam); callState.blur = !!cur.blur; if (!cur.blur) toast(t("callBlurNot"), true); }
+  await setCallVideo();
+}
+// Our own blur, without a model: the picture is blurred except a soft oval
+// around the face and the shoulders below it. The oval follows the face
+// where the browser can find faces (FaceDetector), else where the picture
+// moves; it eases towards each new place so it doesn't jump.
+async function ownBlur(cam) {
+  const video = document.createElement("video"); video.muted = true; video.playsInline = true; video.srcObject = new MediaStream([cam]);
+  try { await video.play(); } catch (e) { return null; }
+  const st = cam.getSettings ? cam.getSettings() : {};
+  const w = st.width || video.videoWidth || 640, h = st.height || video.videoHeight || 360;
+  const mk = (cw, ch) => { const c = document.createElement("canvas"); c.width = cw; c.height = ch; return [c, c.getContext("2d", { willReadFrequently: cw < 100 })]; };
+  const [out, g] = mk(w, h), [sharp, sg] = mk(w, h), [mask, mg] = mk(w, h), [small, smg] = mk(64, 36);
+  const faces = "FaceDetector" in window ? (() => { try { return new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 }); } catch (e) { return null; } })() : null;
+  const F = { x: w / 2, y: h * 0.42, r: h * 0.24 }, T = { ...F };
+  let prev = null, busy = false, lastFace = 0, maskKey = "";
+  const drawMask = () => {
+    const key = [F.x, F.y, F.r].map((v) => Math.round(v / 4)).join(",");
+    if (key === maskKey) return; maskKey = key;
+    mg.clearRect(0, 0, w, h); mg.filter = `blur(${Math.round(F.r * 0.18)}px)`; mg.fillStyle = "#fff";
+    mg.beginPath(); mg.ellipse(F.x, F.y, F.r * 0.82, F.r * 1.08, 0, 0, Math.PI * 2); mg.fill();
+    // Neck and shoulders down to the edge.
+    const top = F.y + F.r * 0.75, sw = F.r * 2.3;
+    mg.beginPath(); mg.moveTo(F.x - F.r * 0.45, top); mg.lineTo(F.x + F.r * 0.45, top); mg.quadraticCurveTo(F.x + sw * 0.9, top + F.r * 0.35, F.x + sw, h + 40); mg.lineTo(F.x - sw, h + 40); mg.quadraticCurveTo(F.x - sw * 0.9, top + F.r * 0.35, F.x - F.r * 0.45, top); mg.fill();
+    mg.filter = "none";
+  };
+  const track = async () => {
+    if (busy) return; busy = true;
+    try {
+      if (faces) {
+        const f = (await faces.detect(video))[0];
+        if (f) { const b = f.boundingBox; T.x = (b.x + b.width / 2) * w / video.videoWidth; T.y = (b.y + b.height / 2) * h / video.videoHeight; T.r = Math.max(b.width, b.height) * 0.62 * w / video.videoWidth; lastFace = Date.now(); }
+      }
+      if (!faces || Date.now() - lastFace > 3000) {
+        // Where the picture changes (a person rarely sits perfectly still).
+        smg.drawImage(video, 0, 0, 64, 36); const d = smg.getImageData(0, 0, 64, 36).data;
+        if (prev) { let sx = 0, sy = 0, n = 0; for (let i = 0; i < d.length; i += 4) { const diff = Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]); if (diff > 60) { const p = i / 4; sx += p % 64; sy += Math.floor(p / 64); n++; } }
+          if (n > 12 && n < 1500) { T.x = Math.min(w * 0.8, Math.max(w * 0.2, sx / n * w / 64)); T.y = Math.min(h * 0.55, Math.max(h * 0.25, sy / n * h / 36 - h * 0.08)); } }
+        prev = d;
+      }
+    } catch (e) {} finally { busy = false; }
+  };
+  const frame = () => {
+    if (video.readyState < 2) return;
+    for (const k of ["x", "y", "r"]) F[k] += (T[k] - F[k]) * 0.15;
+    drawMask();
+    // Drawn a little larger, so the blur has no light seam at the edges.
+    const br = Math.max(8, Math.round(h / 40)), pad = br * 2;
+    g.filter = `blur(${br}px)`; g.drawImage(video, -pad, -pad, w + 2 * pad, h + 2 * pad); g.filter = "none";
+    sg.globalCompositeOperation = "source-over"; sg.clearRect(0, 0, w, h); sg.drawImage(video, 0, 0, w, h);
+    sg.globalCompositeOperation = "destination-in"; sg.drawImage(mask, 0, 0);
+    g.drawImage(sharp, 0, 0);
+  };
+  const timer = setInterval(frame, 40), tracker = setInterval(track, 250);
+  frame();
+  const outTrack = out.captureStream(25).getVideoTracks()[0];
+  return { track: outTrack, stop: () => { clearInterval(timer); clearInterval(tracker); outTrack.stop(); video.srcObject = null; } };
 }
 async function toggleCallCam() {
   const cur = callState.cur;
-  if (cur.cam) { cur.cam.stop(); cur.cam = null; }
+  if (cur.cam) { cur.cam.stop(); cur.cam = null; if (cur.blur) { cur.blur.stop(); cur.blur = null; } }
   else {
-    try { cur.cam = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } })).getVideoTracks()[0]; if (callState.blur) cur.cam.applyConstraints({ backgroundBlur: true }).catch(() => {}); }
+    try { cur.cam = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } })).getVideoTracks()[0]; }
     catch (e) { throw new Error(t("callNoCamera")); }
+    if (callState.blur) { if (nativeBlur(cur.cam)) cur.cam.applyConstraints({ backgroundBlur: true }).catch(() => {}); else cur.blur = await ownBlur(cur.cam); }
   }
   await setCallVideo();
 }
@@ -14408,6 +14475,7 @@ function endCall() {
   Object.values(cur.peers).forEach((p) => p.pc.close());
   cur.local.getTracks().forEach((tr) => tr.stop());
   if (cur.cam) cur.cam.stop();
+  if (cur.blur) cur.blur.stop();
   if (cur.screen) cur.screen.stop();
   clearInterval(cur.clock);
   clearInterval(cur.levelTimer); clearInterval(cur.tuneTimer); clearInterval(cur.roomClock);
@@ -14532,10 +14600,9 @@ function drawCall() {
   b("#callMic", mic, mic ? "mic" : "micoff", mic ? "callMute" : "callUnmute");
   b("#callCam", !!cur.cam, cur.cam ? "video" : "camoff", cur.cam ? "callCamOff" : "callCamOn");
   // Background blur where the browser and system offer it for the camera.
-  const blurBtn = v.querySelector("#callBlur"), caps = cur.cam && cur.cam.getCapabilities ? cur.cam.getCapabilities() : {};
-  const canBlur = Array.isArray(caps.backgroundBlur) && caps.backgroundBlur.includes(true);
-  blurBtn.classList.toggle("hidden", !canBlur);
-  if (canBlur) { const on = !!(cur.cam.getSettings && cur.cam.getSettings().backgroundBlur); blurBtn.classList.toggle("active", on); blurBtn.title = t(on ? "callBlurOff" : "callBlur"); }
+  const blurBtn = v.querySelector("#callBlur");
+  blurBtn.classList.toggle("hidden", !cur.cam || !!cur.screen || !!cur.attendee);
+  if (cur.cam) { const on = nativeBlur(cur.cam) ? !!(cur.cam.getSettings && cur.cam.getSettings().backgroundBlur) : !!cur.blur; blurBtn.classList.toggle("active", on); blurBtn.title = t(on ? "callBlurOff" : "callBlur"); }
   v.querySelector("#callScreen").classList.toggle("active", !!cur.screen);
   v.querySelector("#callHand").classList.toggle("active", !!cur.hand);
   v.querySelector("#callHand").title = t(cur.hand ? "callLowerHand" : "callRaiseHand");
