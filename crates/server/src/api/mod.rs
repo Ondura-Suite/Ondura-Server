@@ -190,6 +190,8 @@ fn identity(app: &Shared) -> Value {
         "product": "Ondura Server",
         "api": "ondura-client",
         "version": API_VERSION,
+        // Additions to v1 that clients check for before they rely on them.
+        "features": ["sendAt"],
         "hostname": host,
         "auth": "basic",
         "clientHeader": CLIENT_HEADER,
@@ -506,6 +508,8 @@ mod tests {
         let h = HeaderMap::new();
         let r = handle(app, Method::GET, "/api/v1/identity", "", &h, Bytes::new(), ip()).await;
         assert_eq!(r.status(), StatusCode::OK);
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
+        assert!(v["features"].as_array().unwrap().iter().any(|f| f == "sendAt"));
     }
 
     #[tokio::test]

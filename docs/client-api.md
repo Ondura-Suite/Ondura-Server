@@ -20,7 +20,9 @@ The response lists `protocols` (includes `"OnduraClient"`) and `endpoints`,
 including `clientApi` (`https://<host>/api/v1`) and `clientApiWebsocket`
 (`wss://<host>/api/v1/ws`). Every response from the server also carries an
 `X-Ondura-Server: Ondura-Server/<version>` header. `GET /api/v1/identity`
-returns the same information scoped to the API.
+returns the same information scoped to the API, plus `features`: additions to v1 a
+client checks for before relying on them (`"sendAt"`: `/submit` takes
+`sendAt`, see below).
 
 ## Authentication
 
