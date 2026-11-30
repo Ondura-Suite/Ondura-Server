@@ -304,6 +304,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .fmbranch { font-size: 13px; margin: 4px 0 8px; } .fmbranch summary { cursor: pointer; color: var(--muted); } .fmgo { display: flex; gap: 8px; align-items: center; margin: 4px 0; } .fmgo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fmlikert { margin-bottom: 10px; } .fmlikerth { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
 .fmrank { margin: 4px 0 0; padding-left: 0; list-style: none; } .fmrank li { display: flex; gap: 8px; padding: 3px 0; } .fmrank li span { flex: 1; }
+.pollcard { display: flex; flex-direction: column; gap: 5px; min-width: 220px; max-width: 420px; } .pollq { font-size: 14px; }
+.pollopt { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; overflow: hidden; } .pollopt:disabled { cursor: default; }
+.pollopt .pollbar { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--tint) 18%, transparent); z-index: 0; } .pollopt .polltxt, .pollopt b { position: relative; z-index: 1; } .pollopt .polltxt { flex: 1; } .pollopt.on { border-color: var(--tint); }
+.pollfoot { display: flex; align-items: center; gap: 8px; justify-content: space-between; } .talkpoll { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border); } .talkpoll .field { margin: 0; }
 .fmquiz { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin: 4px 0 8px; border-radius: 8px; background: color-mix(in srgb, var(--tint) 8%, transparent); }
 .fmok { color: #1a8f3c; font-weight: 700; } .fmno { color: #c0392b; font-weight: 700; }
 .fmscore { font-size: 18px; font-weight: 700; text-align: center; } .fmreview { display: flex; flex-direction: column; gap: 8px; text-align: left; } .fmrev { padding: 8px 10px; border-radius: 8px; border-left: 4px solid #1a8f3c; background: var(--panel, transparent); } .fmrev.no { border-left-color: #c0392b; } .fmanswer .fmrev .dm { text-align: left; }
@@ -1272,7 +1276,7 @@ const T = {
     shMerge: "Merge and center",
     shNew: "New spreadsheet", shBookName: "Book", shOpenInBrowser: "Open in the browser", shUndo: "Undo (Ctrl+Z)", shRedo: "Redo (Ctrl+Y)", shUnderline: "Underline", shStrike: "Strikethrough", shAlignLeft: "Align left", shAlignCenter: "Center", shAlignRight: "Align right", shWrap: "Wrap text", shTextColor: "Text colour", shFill: "Fill colour", shNoColor: "No colours", shBorders: "Borders", shNumberFormat: "Number format", shLessDecimals: "Fewer decimals", shMoreDecimals: "More decimals", shAutoSum: "Sum", shSortAsc: "Sort A to Z", shSortDesc: "Sort Z to A", shFreeze: "Freeze panes (rows above and columns left of the selection)", shConflict: "This file was changed somewhere else. Your latest changes were not saved to it.", shReload: "Open the current file", shReadOnly: "You can view this file but not change it.", shSum: "Sum", shAverage: "Average", shCount: "Count", shAddSheet: "New sheet", shDeleteSheet: "Delete sheet", shConfirmDeleteSheet: "Delete this sheet and everything on it?", shNameTaken: "Another sheet already has this name.", shCut: "Cut", shCopy: "Copy", shPaste: "Paste", shPasteKeys: "Use Ctrl+V to paste.", shInsertRowAbove: "Insert rows above", shInsertRowBelow: "Insert rows below", shInsertColLeft: "Insert columns left", shInsertColRight: "Insert columns right", shDeleteRows: "Delete rows", shDeleteCols: "Delete columns", shClear: "Clear contents and formatting", shSaving: "Saving…", shSaved: "Saved", shNotSaved: "Not saved", shGeneral: "General", shNumber0: "Number (0)", shNumber: "Number (1,234.00)", shCurrency: "Currency (€)", shPercent: "Percent", shPercent2: "Percent (0.00%)", shDate: "Date", shTime: "Time", shDateTime: "Date and time", shText: "Text",
     chatPeopleOne: "1 person", channels: "Channels", newChannel: "New channel", channelName: "Name of the channel", channelOf: "Channel of", channelOpenSite: "Open the site", channelDelete: "Delete channel", channelDeleteConfirm: "Delete the channel “{n}” with all posts for everyone?", channelEmpty: "No posts yet", noChannelsYet: "No channels yet. Channels are conversations of everyone in the site, in Ondura Meet.",
-    callRaiseHand: "Raise hand", callLowerHand: "Lower hand", callHandUp: "{n} raised their hand", callChatTitle: "Chat in the call", callChatHint: "Message to everyone in the call", callChatEmpty: "Messages here go to everyone in the call and are gone when it ends.",
+    callRaiseHand: "Raise hand", callLowerHand: "Lower hand", callHandUp: "{n} raised their hand", callChatTitle: "Chat in the call", callChatHint: "Message to everyone in the call", callChatEmpty: "Messages here go to everyone in the call and are gone when it ends.", pollNew: "Poll", pollQuestion: "Question", pollOptions: "Options, one per line", pollMulti: "More than one answer allowed", pollAnon: "Anonymous (nobody sees who voted what)", pollAsk: "Ask", pollVotes: "{n} voted", pollVoteOne: "1 voted", pollClosed: "closed", pollEnd: "End poll", pollEndAsk: "End this poll? Nobody can vote any more.", pollAnonNote: "anonymous", pollMultiNote: "several answers", pollNeedTwo: "A poll needs a question and at least two options.",
     chatReply: "Reply", chatReplyTo: "Replying to {n}", chatSeen: "Seen", chatSeenBy: "Seen by {n}", chatTypingOne: "{n} is typing…", chatTypingMany: "{n} are typing…",
     meetNotFound: "This meeting link doesn't exist (any more).", meetUntitled: "Meeting", meetBy: "Organized by {n}", meetRunning: "{n} in the meeting", meetLeft: "You left the meeting.", meetAs: "You join as {n}.", meetYourName: "Your name", meetJoin: "Join now", meetRejoin: "Join again", meetHaveAccount: "Have an account here?", meetWaiting: "Someone in the meeting will let you in shortly.", meetNameNeeded: "Please enter your name.", meetDenied: "You were not let into the meeting.", meetLobby: "Waiting in the lobby", meetAdmit: "Let in", meetDeny: "Decline", meetKnock: "{n} is waiting in the lobby", meetCopyLink: "Copy meeting link", meetAdd: "Ondura Meet meeting", meetJoinBtn: "Join meeting", meetBodyLine: "Join the Ondura Meet meeting:", meetNow: "Meet now", meetToday: "Meetings today", meetAlone: "Waiting for others…",
     call: "Call", callAudio: "Call", callBlur: "Blur background", callBlurOff: "Don't blur background", callBlurNot: "This camera can't blur the background here.", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
@@ -1559,7 +1563,7 @@ const T = {
     shMerge: "Verbinden und zentrieren",
     shNew: "Neue Tabelle", shBookName: "Mappe", shOpenInBrowser: "Im Browser öffnen", shUndo: "Rückgängig (Strg+Z)", shRedo: "Wiederholen (Strg+Y)", shUnderline: "Unterstrichen", shStrike: "Durchgestrichen", shAlignLeft: "Linksbündig", shAlignCenter: "Zentriert", shAlignRight: "Rechtsbündig", shWrap: "Zeilenumbruch", shTextColor: "Schriftfarbe", shFill: "Füllfarbe", shNoColor: "Keine Farben", shBorders: "Rahmenlinien", shNumberFormat: "Zahlenformat", shLessDecimals: "Weniger Dezimalstellen", shMoreDecimals: "Mehr Dezimalstellen", shAutoSum: "Summe", shSortAsc: "Von A bis Z sortieren", shSortDesc: "Von Z bis A sortieren", shFreeze: "Fenster fixieren (Zeilen oberhalb und Spalten links der Auswahl)", shConflict: "Diese Datei wurde an anderer Stelle geändert. Deine letzten Änderungen wurden nicht darin gespeichert.", shReload: "Aktuelle Datei öffnen", shReadOnly: "Du kannst diese Datei ansehen, aber nicht ändern.", shSum: "Summe", shAverage: "Mittelwert", shCount: "Anzahl", shAddSheet: "Neues Blatt", shDeleteSheet: "Blatt löschen", shConfirmDeleteSheet: "Dieses Blatt samt Inhalt löschen?", shNameTaken: "Ein anderes Blatt heißt schon so.", shCut: "Ausschneiden", shCopy: "Kopieren", shPaste: "Einfügen", shPasteKeys: "Zum Einfügen Strg+V verwenden.", shInsertRowAbove: "Zeilen oberhalb einfügen", shInsertRowBelow: "Zeilen unterhalb einfügen", shInsertColLeft: "Spalten links einfügen", shInsertColRight: "Spalten rechts einfügen", shDeleteRows: "Zeilen löschen", shDeleteCols: "Spalten löschen", shClear: "Inhalt und Formate löschen", shSaving: "Speichert…", shSaved: "Gespeichert", shNotSaved: "Nicht gespeichert", shGeneral: "Standard", shNumber0: "Zahl (0)", shNumber: "Zahl (1.234,00)", shCurrency: "Währung (€)", shPercent: "Prozent", shPercent2: "Prozent (0,00 %)", shDate: "Datum", shTime: "Uhrzeit", shDateTime: "Datum und Uhrzeit", shText: "Text",
     chatPeopleOne: "1 Person", channels: "Kanäle", newChannel: "Neuer Kanal", channelName: "Name des Kanals", channelOf: "Kanal von", channelOpenSite: "Website öffnen", channelDelete: "Kanal löschen", channelDeleteConfirm: "Den Kanal „{n}“ mit allen Beiträgen für alle löschen?", channelEmpty: "Noch keine Beiträge", noChannelsYet: "Noch keine Kanäle. Kanäle sind Unterhaltungen aller Mitglieder der Website, in Ondura Meet.",
-    callRaiseHand: "Hand heben", callLowerHand: "Hand senken", callHandUp: "{n} hat die Hand gehoben", callChatTitle: "Chat im Anruf", callChatHint: "Nachricht an alle im Anruf", callChatEmpty: "Nachrichten hier gehen an alle im Anruf und sind weg, wenn er endet.",
+    callRaiseHand: "Hand heben", callLowerHand: "Hand senken", callHandUp: "{n} hat die Hand gehoben", callChatTitle: "Chat im Anruf", callChatHint: "Nachricht an alle im Anruf", callChatEmpty: "Nachrichten hier gehen an alle im Anruf und sind weg, wenn er endet.", pollNew: "Umfrage", pollQuestion: "Frage", pollOptions: "Antworten, eine pro Zeile", pollMulti: "Mehrere Antworten erlaubt", pollAnon: "Anonym (niemand sieht, wer was gewählt hat)", pollAsk: "Fragen", pollVotes: "{n} haben abgestimmt", pollVoteOne: "1 hat abgestimmt", pollClosed: "beendet", pollEnd: "Umfrage beenden", pollEndAsk: "Diese Umfrage beenden? Dann kann niemand mehr abstimmen.", pollAnonNote: "anonym", pollMultiNote: "mehrere Antworten", pollNeedTwo: "Eine Umfrage braucht eine Frage und mindestens zwei Antworten.",
     chatReply: "Antworten", chatReplyTo: "Antwort an {n}", chatSeen: "Gesehen", chatSeenBy: "Gesehen von {n}", chatTypingOne: "{n} schreibt…", chatTypingMany: "{n} schreiben…",
     meetNotFound: "Diesen Besprechungslink gibt es nicht (mehr).", meetUntitled: "Besprechung", meetBy: "Organisiert von {n}", meetRunning: "{n} in der Besprechung", meetLeft: "Du hast die Besprechung verlassen.", meetAs: "Du nimmst als {n} teil.", meetYourName: "Dein Name", meetJoin: "Jetzt teilnehmen", meetRejoin: "Erneut teilnehmen", meetHaveAccount: "Du hast hier ein Konto?", meetWaiting: "Gleich lässt dich jemand aus der Besprechung herein.", meetNameNeeded: "Bitte gib deinen Namen ein.", meetDenied: "Du wurdest nicht in die Besprechung gelassen.", meetLobby: "Im Wartebereich", meetAdmit: "Zulassen", meetDeny: "Ablehnen", meetKnock: "{n} wartet im Wartebereich", meetCopyLink: "Besprechungslink kopieren", meetAdd: "Ondura Meet-Besprechung", meetJoinBtn: "An Besprechung teilnehmen", meetBodyLine: "An der Ondura Meet-Besprechung teilnehmen:", meetNow: "Jetzt besprechen", meetToday: "Besprechungen heute", meetAlone: "Wartet auf andere…",
     call: "Anruf", callAudio: "Anrufen", callBlur: "Hintergrund weichzeichnen", callBlurOff: "Hintergrund nicht weichzeichnen", callBlurNot: "Diese Kamera kann den Hintergrund hier nicht weichzeichnen.", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
@@ -13170,7 +13174,7 @@ async function openChat(id, quiet) {
     return `${day ? `<div class="chatday">${esc(new Date(m.created * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" }))}</div>` : ""}
       <div class="chatmsg ${mine ? "mine" : ""} ${grouped && !day ? "grouped" : ""}" data-mid="${m.id}">
       ${!mine && !(grouped && !day) && c.kind === "group" ? `<div class="chatauthor">${esc(m.author)}</div>` : ""}
-      <div class="chatbubble">${m.reply && !chatState.inThreadView ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? "📎" : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
+      <div class="chatbubble">${m.reply && !chatState.inThreadView ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? "📎" : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : m.poll ? pollCardHtml(m.poll, m.id, (u) => personOf(c, u), mine) : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
       ${m.deleted ? "" : `<div class="chattools">${CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}">${e}</button>`).join("")}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button>${mine ? `<button data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>`}
       ${(m.reactions || []).length ? `<div class="chatreacts">${m.reactions.map((r) => `<button class="${r.users.includes(chatState.me) ? "on" : ""}" data-react="${r.emoji}" data-rid="${m.id}" title="${esc(r.users.map((u) => personOf(c, u)).join(", "))}">${r.emoji} ${r.users.length}</button>`).join("")}</div>` : ""}
       ${!chatState.inThreadView && threads.has(m.id) ? (() => { const th = threads.get(m.id), last = th[th.length - 1]; return `<button class="chatthreadbtn" data-thread="${m.id}">💬 ${esc(t(th.length === 1 ? "chatThreadOne" : "chatThreadN").replace("{n}", th.length))} · ${hhmm(last.created)}</button>`; })() : ""}
@@ -13191,7 +13195,7 @@ async function openChat(id, quiet) {
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     <div class="chattyping" id="chatTyping"></div>
     ${chatState.replyTo && chatState.replyTo.chat === id ? `<div class="chatreplybar"><div><b>${esc(t("chatReplyTo").replace("{n}", chatState.replyTo.author))}</b><span>${esc(chatState.replyTo.text)}</span></div><button class="iconbtn" id="chatReplyX">${icon("close")}</button></div>` : ""}
-    <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><textarea id="chatText" rows="1" placeholder="${esc(t("chatWrite"))}">${esc(draft)}</textarea><button class="btn primary" id="chatSend">${esc(t("send"))}</button></div>${threadHtml}`;
+    <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><button class="iconbtn" id="chatPoll" title="${esc(t("pollNew"))}">📊</button><textarea id="chatText" rows="1" placeholder="${esc(t("chatWrite"))}">${esc(draft)}</textarea><button class="btn primary" id="chatSend">${esc(t("send"))}</button></div>${threadHtml}`;
   main.classList.toggle("withthread", !!openThread);
   const list = main.querySelector(".chatmsgs");
   if (atBottom) list.scrollTop = list.scrollHeight;
@@ -13210,6 +13214,17 @@ async function openChat(id, quiet) {
   ta.addEventListener("input", () => { if (ta.value.trim() && Date.now() - (chatState.typedAt || 0) > 3000) { chatState.typedAt = Date.now(); api("POST", "/chat/typing", { chat: id }).catch(() => {}); } });
   if ($("#chatReplyX")) $("#chatReplyX").onclick = () => { chatState.replyTo = null; main.querySelector(".chatreplybar").remove(); };
   main.querySelectorAll("[data-react]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/chat/react", { id: +b.dataset.rid, emoji: b.dataset.react }); }));
+  // Polls: vote with a click, end one's own, ask a new one.
+  main.querySelectorAll(".pollcard").forEach((card) => {
+    const m = d.messages.find((x) => x.id === +card.dataset.poll); if (!m || !m.poll) return;
+    card.querySelectorAll("[data-pi]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/chat/vote", { id: m.id, choices: pollChoose(m.poll, +b.dataset.pi) }); }));
+    const end = card.querySelector("[data-pollend]"); if (end) end.onclick = guard(async () => { if (!confirm(t("pollEndAsk"))) return; await api("POST", "/chat/poll/close", { id: m.id }); });
+  });
+  $("#chatPoll").onclick = () => {
+    panel(t("pollNew"), pollFormHtml(), `<div style="flex:1"></div><button class="btn" id="plCancel">${esc(t("cancel"))}</button><button class="btn primary" id="plGo">${esc(t("pollAsk"))}</button>`);
+    $("#plCancel").onclick = closePanel; setTimeout(() => $("#plQ").focus(), 0);
+    $("#plGo").onclick = guard(async () => { const v = pollFormValue($("#overlay")); if (!v) return; await api("POST", "/chat/poll", { chat: id, ...v }); closePanel(); });
+  };
   // Threads (channels): open one, answer in it, close it.
   const showThread = (rootId) => { chatState.thread = { chat: id, root: rootId }; openChatWith(d); setTimeout(() => { const x = $("#chatThreadText"); if (x) x.focus(); const l = main.querySelector(".ctlist"); if (l) l.scrollTop = l.scrollHeight; }, 0); };
   main.querySelectorAll("[data-thread]").forEach((b) => b.onclick = () => showThread(+b.dataset.thread));
@@ -13276,6 +13291,30 @@ async function openChat(id, quiet) {
   drawChatList();
 }
 function openChatWith(d) { chatState.data = d; openChat(d.chat.id, true); }
+// A poll as a card: options with bars and counts; `p` has opts, counts, mine, closed, multi, anon, voters, who.
+function pollCardHtml(p, key, names, canEnd) {
+  const total = Math.max(1, p.counts.reduce((a, b) => Math.max(a, b), 0));
+  const notes = [p.multi ? t("pollMultiNote") : "", p.anon ? t("pollAnonNote") : "", p.closed ? t("pollClosed") : ""].filter(Boolean).join(" · ");
+  return `<div class="pollcard" data-poll="${esc(String(key))}"><b class="pollq">📊 ${esc(p.question)}</b>${notes ? `<div class="dm">${esc(notes)}</div>` : ""}
+    ${p.opts.map((o, i) => `<button class="pollopt${p.mine.includes(i) ? " on" : ""}" data-pi="${i}"${p.closed ? " disabled" : ""}${p.who && p.who[i] && p.who[i].length ? ` title="${esc(p.who[i].map(names).join(", "))}"` : ""}><span class="pollbar" style="width:${Math.round(p.counts[i] / total * 100)}%"></span><span class="polltxt">${p.multi ? (p.mine.includes(i) ? "☑ " : "☐ ") : (p.mine.includes(i) ? "◉ " : "○ ")}${esc(o)}</span><b>${p.counts[i]}</b></button>`).join("")}
+    <div class="pollfoot"><span class="dm">${esc(p.voters === 1 ? t("pollVoteOne") : t("pollVotes").replace("{n}", p.voters))}</span>${canEnd && !p.closed ? `<button class="btn" data-pollend>${esc(t("pollEnd"))}</button>` : ""}</div></div>`;
+}
+// What a click on option i makes of my choices.
+function pollChoose(p, i) {
+  if (p.multi) return p.mine.includes(i) ? p.mine.filter((x) => x !== i) : [...p.mine, i].sort((a, b) => a - b);
+  return p.mine.includes(i) ? [] : [i];
+}
+function pollFormHtml() {
+  return `<div class="field"><label>${esc(t("pollQuestion"))}</label><input id="plQ" maxlength="500"></div>
+    <div class="field"><label>${esc(t("pollOptions"))}</label><textarea id="plO" rows="4"></textarea></div>
+    <label class="fmopt"><input type="checkbox" id="plM"> ${esc(t("pollMulti"))}</label>
+    <label class="fmopt"><input type="checkbox" id="plA"> ${esc(t("pollAnon"))}</label>`;
+}
+function pollFormValue(root) {
+  const q = root.querySelector("#plQ").value.trim(), opts = root.querySelector("#plO").value.split("\n").map((x) => x.trim()).filter(Boolean);
+  if (!q || opts.length < 2) { toast(t("pollNeedTwo"), true); return null; }
+  return { question: q, options: [...new Set(opts)].slice(0, 12), multi: root.querySelector("#plM").checked, anon: root.querySelector("#plA").checked };
+}
 async function newChat() {
   const dir = await loadDirectory().catch(() => []);
   panel(t("newChat"), `<p class="dm" style="margin-top:0">${esc(t("newChatHint"))}</p>
@@ -13517,7 +13556,7 @@ function sendTalkHistory(uid) {
   const cur = callState.cur; if (!cur || !cur.talk.length) return;
   const items = []; let size = 0;
   for (const m of cur.talk.slice().reverse()) { const x = { from: m.from, name: m.name, text: m.text, at: m.at, id: m.id }; size += JSON.stringify(x).length; if (size > 40000) break; items.unshift(x); }
-  sendSignal(uid, { history: items });
+  sendSignal(uid, { history: items, polls: (callState.cur.polls || []).map((p) => ({ id: p.id, from: p.from, q: p.q, opts: p.opts, multi: p.multi, anon: p.anon, closed: p.closed, votes: p.votes, at: (callState.cur.talk.find((m) => m.poll === p.id) || {}).at })) });
 }
 async function connectPeer(uid) {
   const cur = callState.cur, p = makePeer(uid);
@@ -13534,6 +13573,19 @@ async function onPeerMessage(uid, d) {
     if (d.state.hand && !(cur.states[uid] || {}).hand) toast(t("callHandUp").replace("{n}", cur.names[uid] || ""));
     cur.states[uid] = d.state; drawCall();
   }
+  // Polls in the call: asked, voted on and ended through the connections; nothing is kept.
+  const addPoll = (x, from) => {
+    if (!x || typeof x.id !== "string" || typeof x.q !== "string" || !Array.isArray(x.opts) || (cur.polls || []).some((p) => p.id === x.id)) return false;
+    const opts = x.opts.filter((o) => typeof o === "string").slice(0, 12).map((o) => o.slice(0, 200));
+    if (opts.length < 2) return false;
+    (cur.polls = cur.polls || []).push({ id: x.id.slice(0, 40), from: +x.from || from, q: x.q.slice(0, 500), opts, multi: !!x.multi, anon: !!x.anon, closed: !!x.closed, votes: (x.votes && typeof x.votes === "object") ? x.votes : {} });
+    cur.talk.push({ poll: x.id.slice(0, 40), from: +x.from || from, name: cur.names[x.from || from] || "", at: +x.at || Date.now(), id: "p" + x.id.slice(0, 39) });
+    return true;
+  };
+  if (d.poll && addPoll({ ...d.poll, from: +uid }, +uid)) { if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1; drawTalk(); }
+  if (Array.isArray(d.polls)) { let n = 0; for (const x of d.polls.slice(-50)) if (addPoll(x, +uid)) n++; if (n) { cur.talk.sort((a, b) => a.at - b.at); drawTalk(); } }
+  if (d.vote && typeof d.vote.id === "string") { const p = (cur.polls || []).find((x) => x.id === d.vote.id); if (p && !p.closed) { p.votes[uid] = (Array.isArray(d.vote.choices) ? d.vote.choices : []).filter((c) => Number.isInteger(c) && c >= 0 && c < p.opts.length).slice(0, p.multi ? 12 : 1); drawTalk(); } }
+  if (typeof d.pollEnd === "string") { const p = (cur.polls || []).find((x) => x.id === d.pollEnd); if (p && p.from === +uid) { p.closed = true; drawTalk(); } }
   if (typeof d.say === "string" && d.say.trim() && !(d.sid && cur.talk.some((m) => m.id === d.sid))) {
     cur.talk.push({ from: +uid, name: cur.names[uid] || "", text: d.say.slice(0, 2000), at: Date.now(), id: typeof d.sid === "string" ? d.sid.slice(0, 40) : undefined });
     if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1;
@@ -13741,7 +13793,7 @@ function drawCall() {
         <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
       <div class="callgrid"></div>
       <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}">◌</button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
-      <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
+      <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPoll" title="${esc(t("pollNew"))}">📊</button><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
         <form class="talkform"><input id="callTalkText" maxlength="2000" autocomplete="off" placeholder="${esc(t("callChatHint"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>`;
     document.body.appendChild(v);
     v.querySelector("#callMic").onclick = () => toggleCallMic();
@@ -13754,6 +13806,7 @@ function drawCall() {
     const toggleTalk = (open) => { cur.talkOpen = open; if (open) cur.talkUnread = 0; drawTalk(); if (open) setTimeout(() => { const i = v.querySelector("#callTalkText"); if (i) i.focus(); }, 0); };
     v.querySelector("#callTalk").onclick = (e) => { e.stopPropagation(); toggleTalk(!cur.talkOpen); };
     v.querySelector("#callTalkX").onclick = () => toggleTalk(false);
+    v.querySelector("#callPoll").onclick = () => { cur.pollForm = !cur.pollForm; drawTalk(); };
     v.querySelector(".callside").onclick = (e) => e.stopPropagation();
     v.querySelector(".talkform").onsubmit = (e) => {
       e.preventDefault();
@@ -13841,8 +13894,36 @@ function drawTalk() {
   const badge = v.querySelector(".talkbadge");
   badge.textContent = cur.talkUnread || ""; badge.classList.toggle("hidden", !cur.talkUnread);
   const list = v.querySelector(".talklist");
-  list.innerHTML = cur.talk.length ? cur.talk.map((m) => `<div class="talkmsg${m.from === chatState.me ? " mine" : ""}"><span>${esc(m.from === chatState.me ? t("you") : m.name)} · ${new Date(m.at).toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" })}</span><div>${chatLinkify(m.text)}</div></div>`).join("") : `<div class="dm" style="padding:10px">${esc(t("callChatEmpty"))}</div>`;
-  list.scrollTop = list.scrollHeight;
+  // A call poll as the card shows it: counts from everyone's votes.
+  const view = (p) => {
+    const counts = p.opts.map(() => 0), who = p.opts.map(() => []);
+    for (const [u, cs] of Object.entries(p.votes)) for (const c of cs) { counts[c]++; who[c].push(+u); }
+    return { question: p.q, opts: p.opts, multi: p.multi, anon: p.anon, closed: p.closed, counts, who: p.anon ? null : who, mine: p.votes[chatState.me] || [], voters: Object.values(p.votes).filter((v) => v.length).length };
+  };
+  list.innerHTML = (cur.pollForm ? `<form class="talkpoll">${pollFormHtml()}<div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn" type="button" id="plCancel">${esc(t("cancel"))}</button><button class="btn primary">${esc(t("pollAsk"))}</button></div></form>` : "") + (cur.talk.length ? cur.talk.map((m) => {
+    const head = `<span>${esc(m.from === chatState.me ? t("you") : m.name)} · ${new Date(m.at).toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" })}</span>`;
+    const p = m.poll && (cur.polls || []).find((x) => x.id === m.poll);
+    if (p) return `<div class="talkmsg">${head}${pollCardHtml(view(p), p.id, (u) => u === chatState.me ? t("you") : cur.names[u] || "", p.from === chatState.me)}</div>`;
+    return m.poll ? "" : `<div class="talkmsg${m.from === chatState.me ? " mine" : ""}">${head}<div>${chatLinkify(m.text)}</div></div>`;
+  }).join("") : (cur.pollForm ? "" : `<div class="dm" style="padding:10px">${esc(t("callChatEmpty"))}</div>`));
+  list.querySelectorAll(".pollcard").forEach((card) => {
+    const p = (cur.polls || []).find((x) => x.id === card.dataset.poll); if (!p) return;
+    card.querySelectorAll("[data-pi]").forEach((b) => b.onclick = () => { const choices = pollChoose(view(p), +b.dataset.pi); p.votes[chatState.me] = choices; Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { vote: { id: p.id, choices } })); drawTalk(); });
+    const end = card.querySelector("[data-pollend]"); if (end) end.onclick = () => { if (!confirm(t("pollEndAsk"))) return; p.closed = true; Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { pollEnd: p.id })); drawTalk(); };
+  });
+  const pf = list.querySelector(".talkpoll");
+  if (pf) {
+    pf.querySelector("#plCancel").onclick = () => { cur.pollForm = false; drawTalk(); };
+    pf.onsubmit = (e) => {
+      e.preventDefault(); const v = pollFormValue(pf); if (!v) return;
+      const x = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), q: v.question, opts: v.options, multi: v.multi, anon: v.anon, at: Date.now() };
+      cur.polls = cur.polls || []; cur.polls.push({ ...x, from: chatState.me, closed: false, votes: {} });
+      cur.talk.push({ poll: x.id, from: chatState.me, name: cur.myName, at: x.at, id: "p" + x.id });
+      Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { poll: x }));
+      cur.pollForm = false; drawTalk();
+    };
+  }
+  if (!pf) list.scrollTop = list.scrollHeight;
 }
 // Banner over a conversation with a call the caller isn't in.
 async function showCallBanner(chat) {

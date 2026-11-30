@@ -861,6 +861,22 @@ CREATE TABLE IF NOT EXISTS chat_replies (
     reply_to INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_replies_chat ON chat_replies (chat_id);
+CREATE TABLE IF NOT EXISTS chat_polls (
+    message_id INTEGER PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    spec TEXT NOT NULL,
+    closed INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_polls_chat ON chat_polls (chat_id);
+CREATE TABLE IF NOT EXISTS chat_poll_votes (
+    message_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    choice INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id, choice)
+);
+CREATE INDEX IF NOT EXISTS chat_poll_votes_chat ON chat_poll_votes (chat_id);
 CREATE TABLE IF NOT EXISTS site_digests (
     user_id INTEGER PRIMARY KEY,
     last_sent INTEGER NOT NULL

@@ -594,7 +594,17 @@ counts under the message, names on hover, clicking again takes one back),
 to it) and, for one's own, edit and delete. While someone writes, the others
 see "… is typing"; under one's newest message *Seen* (one-to-one) or *Seen by
 n* (groups) shows who has read it. Typing and reading go only to the people
-in the conversation, over the same per-person message queue as calls. Shared
+in the conversation, over the same per-person message queue as calls.
+**Polls** (📊 beside the message box): a question with 2–12 options, one or
+several answers allowed, optionally anonymous; it is a message whose card
+shows the options with bars and counts, updated live for everyone, names on
+hover (not for anonymous polls). A click votes, another click takes it back
+(or, with several answers, toggles); its asker can end it. Tables
+`chat_polls` and `chat_poll_votes` (`polls.rs`); `POST /mail/api/chat/poll`
+(`{ "chat", "question", "options", "multi"?, "anon"? }`), `POST …/chat/vote`
+(`{ "id", "choices": [index…] }`), `POST …/chat/poll/close` (`{ "id" }`);
+messages carry `poll` (question, options, counts, own choices, voters, and
+who chose what unless anonymous). Shared
 and room accounts can't be chatted with. Endpoints: `GET /mail/api/chats`, `GET /mail/api/chat/unread`, `GET
 /mail/api/chat/wait?seq=`, `GET /mail/api/chat?id=&before=`, `POST
 /mail/api/chat` (`{ "email" }` or `{ "emails", "name" }`), `POST
@@ -635,7 +645,10 @@ themselves, turn the camera on and off, share their screen, raise their hand
 ring, from the audio level in the browser), blur the background behind
 themselves (◌, shown only where the browser and camera offer background
 blur themselves, as Chrome does with the system's camera effects; it is
-remembered for the call and put back when the camera comes on again), write in a chat beside the
+remembered for the call and put back when the camera comes on again), ask quick polls in the call chat (📊; votes and results live for everyone in
+the call, anonymous if chosen, ended by the asker; like the chat they are
+only passed along the connections, handed to latecomers, and gone when the
+call ends — guests in meetings vote too), write in a chat beside the
 call (only for those in the call, gone when it ends; sent along with the
 connection messages, and those already in the call hand what was said so
 far to anyone who joins later), record it (⏺, accounts only: the

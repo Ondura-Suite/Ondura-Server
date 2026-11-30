@@ -50,6 +50,9 @@ pub struct ChatMessage {
     pub reply: Option<ChatQuote>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<ChatReaction>,
+    /// A poll asked with the message, as the reader sees it (see `polls`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poll: Option<serde_json::Value>,
 }
 
 /// The start of an answered message.
@@ -150,7 +153,7 @@ impl Store {
 }
 
 /// Something changed in some conversation.
-fn ring() {
+pub(crate) fn ring() {
     SEQ.fetch_add(1, Ordering::SeqCst);
     bell().notify_waiters();
 }
@@ -195,6 +198,7 @@ fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
         },
         reply: None,
         reactions: Vec::new(),
+        poll: None,
     })
 }
 
@@ -302,7 +306,7 @@ impl Store {
     /// files from disk).
     pub fn delete_chat(&self, chat_id: i64) -> Result<()> {
         let db = self.db();
-        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_messages", "site_channels"] {
+        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_messages", "site_channels"] {
             db.execute(&format!("DELETE FROM {table} WHERE chat_id = ?1"), [chat_id])?;
         }
         db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
