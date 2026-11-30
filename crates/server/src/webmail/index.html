@@ -238,6 +238,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callgrid[data-n="2"] .calltile.me { position: absolute; inset: auto 28px 96px auto; width: 220px; height: 140px; z-index: 2; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 .callgrid[data-n="3"], .callgrid[data-n="4"] { grid-template-columns: 1fr 1fr; }
 .callgrid[data-n="5"], .callgrid[data-n="6"], .callgrid[data-n="7"], .callgrid[data-n="8"], .callgrid[data-n="9"] { grid-template-columns: 1fr 1fr 1fr; }
+.callgrid[data-n="10"], .callgrid[data-n="11"], .callgrid[data-n="12"], .callgrid[data-n="13"], .callgrid[data-n="14"], .callgrid[data-n="15"], .callgrid[data-n="16"] { grid-template-columns: repeat(4, 1fr); }
 .calltile { position: relative; border-radius: 14px; overflow: hidden; background: #1d2030; min-height: 0; }
 .calltile.me { order: 99; }
 .calltile video { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -13310,6 +13311,7 @@ function listenLevel(uid, stream) {
     cur.audio.createMediaStreamSource(stream).connect(an);
     cur.levels[uid] = { an, buf: new Uint8Array(an.fftSize), on: false };
     if (!cur.levelTimer) cur.levelTimer = setInterval(drawLevels, 200);
+    if (!cur.tuneTimer) cur.tuneTimer = setInterval(tuneSenders, 1000);
   } catch (e) {}
 }
 function drawLevels() {
@@ -13324,8 +13326,38 @@ function drawLevels() {
     const muted = uid === "me" ? !callMyState().mic : (cur.states[uid] || {}).mic === false;
     // A little hysteresis so the ring doesn't flicker.
     l.on = !muted && (l.on ? rms > 0.02 : rms > 0.045);
+    if (l.on) l.spoke = Date.now();
     const tile = v.querySelector(`[data-tile="${uid}"]`);
     if (tile) tile.classList.toggle("speaking", l.on);
+  }
+}
+// Video sent to each person, by how many there are: everyone sends to
+// everyone, so the upload is shared. Above three people the picture gets
+// smaller; whoever spoke in the last few seconds gets most of it, the others
+// send a small picture. A shared screen stays sharp.
+const CALL_UPLOAD = 2500000;
+function tuneSenders() {
+  const cur = callState.cur; if (!cur) return;
+  const peers = Object.values(cur.peers), n = peers.length;
+  const me = cur.levels.me, speaking = !!(me && me.spoke && Date.now() - me.spoke < 4000);
+  let bitrate = null, scale = 1;
+  if (cur.screen) bitrate = Math.max(600000, Math.round(CALL_UPLOAD / Math.max(n, 1)));
+  else if (n > 2) {
+    const share = Math.round(CALL_UPLOAD / n);
+    bitrate = speaking ? Math.min(1200000, Math.max(300000, share)) : Math.min(share, n > 7 ? 120000 : 250000);
+    scale = speaking ? (n > 7 ? 2 : 1) : n > 7 ? 4 : 2;
+  }
+  const key = `${bitrate}:${scale}`;
+  for (const p of peers) {
+    if (p.tuned === key) continue;
+    const s = p.pc.getSenders().find((x) => x.track && x.track.kind === "video");
+    if (!s || !s.getParameters) continue;
+    const params = s.getParameters();
+    if (!params.encodings || !params.encodings.length) continue;
+    const enc = params.encodings[0];
+    if (bitrate) { enc.maxBitrate = bitrate; enc.scaleResolutionDownBy = scale; } else { delete enc.maxBitrate; enc.scaleResolutionDownBy = 1; }
+    p.tuned = key;
+    s.setParameters(params).catch(() => { p.tuned = null; });
   }
 }
 async function flushPending(uid) {
@@ -13379,6 +13411,11 @@ async function onPeerMessage(uid, d) {
     await pc.setLocalDescription(await pc.createAnswer());
     sendSignal(uid, { sdp: pc.localDescription.toJSON() });
   } else if (d.sdp && d.sdp.type === "offer") {
+    // Both sides offered at once (joining at the same moment): the one with
+    // the lower id keeps its own offer and waits for the answer; the other
+    // gives its offer up and answers.
+    const mine = cur.peers[uid];
+    if (mine && mine.initiator && mine.pc.signalingState === "have-local-offer" && chatState.me < +uid) return;
     // A new offer from someone replaces any earlier connection with them.
     if (cur.peers[uid]) cur.peers[uid].pc.close();
     const p = makePeer(uid);
@@ -13393,7 +13430,7 @@ async function onPeerMessage(uid, d) {
     cur.answered = true;
     await flushPending(uid);
     sendTalkHistory(uid);
-  } else if (d.sdp && cur.peers[uid]) {
+  } else if (d.sdp && cur.peers[uid] && cur.peers[uid].pc.signalingState === "have-local-offer") {
     await cur.peers[uid].pc.setRemoteDescription(d.sdp);
     cur.answered = true;
     await flushPending(uid);
@@ -13536,7 +13573,7 @@ function endCall() {
   if (cur.cam) cur.cam.stop();
   if (cur.screen) cur.screen.stop();
   clearInterval(cur.clock);
-  clearInterval(cur.levelTimer);
+  clearInterval(cur.levelTimer); clearInterval(cur.tuneTimer);
   Object.values(cur.peers).forEach((p) => clearTimeout(p.retry));
   if (cur.audio) cur.audio.close().catch(() => {});
   drawCall();

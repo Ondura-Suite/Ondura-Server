@@ -23,7 +23,9 @@ use tokio::sync::Notify;
 /// Seconds without a request after which someone has left a call.
 pub const GONE_AFTER: i64 = 60;
 /// Most people in one call (every two of them are connected directly).
-pub const MAX_IN_CALL: usize = 8;
+pub const MAX_IN_CALL: usize = 16;
+/// Groups up to this size ring everyone; larger ones join from the conversation.
+pub const RING_UP_TO: usize = 8;
 /// Most messages kept for someone who isn't asking for them.
 const MAX_WAITING: usize = 300;
 /// Seconds a message waits to be picked up.
@@ -453,6 +455,18 @@ mod tests {
         assert_eq!(hub.leave(c.id, 2, t), Left { ended: true, missed: vec![3] });
         assert!(hub.active(5).is_none() && hub.join(c.id, 3, t).is_err());
         assert_eq!(hub.poll(3, 0, t).0.last().map(|s| s.kind.as_str()), Some("ended"));
+    }
+
+    #[test]
+    fn up_to_sixteen_people() {
+        let hub = Hub::default();
+        let t = 1_000;
+        let (c, _) = hub.start(9, 1, &[1], false, t).unwrap();
+        for u in 2..=MAX_IN_CALL as i64 {
+            hub.join(c.id, u, t).unwrap();
+        }
+        assert_eq!(hub.call(c.id).unwrap().members.len(), 16);
+        assert!(hub.join(c.id, 17, t).is_err());
     }
 
     #[test]

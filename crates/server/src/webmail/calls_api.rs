@@ -73,7 +73,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let c = app.store.chat(b.chat).map_err(internal)?.ok_or_else(not_found)?;
     app.store.chat_joined(b.chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
     let members: Vec<i64> = app.store.chat_members(b.chat).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
-    if (members.len() > crate::calls::MAX_IN_CALL || c.kind == "channel") && app.calls.active(b.chat).is_none() {
+    if (members.len() > crate::calls::RING_UP_TO || c.kind == "channel") && app.calls.active(b.chat).is_none() {
         // Channels and large groups: nobody is rung, people join from the conversation.
         let (call, _) = app.calls.start(b.chat, user.id, &[user.id], b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
         return Ok(json!({ "call": call_json(app, &call) }));

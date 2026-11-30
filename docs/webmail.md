@@ -633,7 +633,14 @@ end of one's own file — and everyone in the call sees "● Recording" while
 it runs), shrink the call to a small window while they keep working, and
 leave; it ends when the last one
 leaves. The browsers connect directly to each other (WebRTC, one connection
-between every two people, so up to 8 people); the server only rings and passes
+between every two people, so up to 16 people); everyone sends their
+picture to everyone, so above three people the picture each sends gets
+smaller: whoever spoke in the last few seconds sends a sharper one (about
+2.5 Mbit/s shared out, at most 1.2 Mbit/s), the others a small one (above
+eight people at a quarter of the size); a shared screen stays sharp. When
+two people join at the same moment and both start the connection, the one
+with the lower account number keeps its own and the other answers. The
+server only rings and passes
 the connection messages along, and media never goes through it. Across
 routers and firewalls a STUN and possibly a TURN server is needed, set in the
 Admin Center (see [admin.md](admin.md)). Calls live in the server's memory: a
@@ -661,7 +668,7 @@ the meetings with a link from now to the end of the day above the
 conversations, with *Join* (the calendar list carries the link as `meetUrl`).
 A connection that drops (new network, laptop waking up) is reconnected with
 fresh network paths without leaving the call. Meetings are
-calls like those in conversations (same limits, up to 8 people); guests are
+calls like those in conversations (same limits, up to 16 people); guests are
 known only while they are there. Endpoints: `POST /mail/api/meet` (`{ "title"
 }` → `{ "token", "url" }`), and for accounts and guests (header
 `X-Ondura-Guest` with the key from `…/guest`, valid only for that meeting):
