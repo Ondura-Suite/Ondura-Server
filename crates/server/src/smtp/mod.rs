@@ -431,6 +431,14 @@ impl Session {
                 Err(e) => warn!("rspamd check failed: {e:#}"),
             }
         }
+        match crate::antivirus::check_mail(&self.app, &mail_from, &format!("mail from {} ({})", mail_from, self.peer), &raw).await {
+            crate::antivirus::Verdict::Pass => {}
+            crate::antivirus::Verdict::Infected(name) => {
+                info!(from = %mail_from, peer = %self.peer, %name, "rejected: virus");
+                return format!("550 5.7.1 Message contains a virus ({})", ascii_reply(&name));
+            }
+            crate::antivirus::Verdict::Unavailable => return "451 4.7.1 Virus scanner unavailable, try again later".into(),
+        }
         let raw = mime::prepend_headers(&raw, &headers);
         // Organization-wide transport rules.
         let addresses: Vec<String> = rcpts.iter().map(|r| r.address.to_ascii_lowercase()).collect();

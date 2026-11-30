@@ -36,6 +36,9 @@ pub struct SettingsOverrides {
     /// STUN/TURN servers for calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ice: Option<crate::calls::IceSettings>,
+    /// Virus scanning with ClamAV.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub antivirus: Option<crate::antivirus::AntivirusSettings>,
 }
 
 /// Key under which the overrides are stored in `meta`.
@@ -113,6 +116,11 @@ impl App {
         self.overrides().ice.unwrap_or_default()
     }
 
+    /// Virus scanning settings (off unless set).
+    pub fn antivirus(&self) -> crate::antivirus::AntivirusSettings {
+        self.overrides().antivirus.unwrap_or_default()
+    }
+
     /// Load persisted overrides from the store into memory (called at startup).
     pub fn load_settings(&self) {
         if let Ok(Some(raw)) = self.store.get_meta(SETTINGS_KEY)
@@ -151,6 +159,9 @@ impl App {
             if patch.ice.is_some() {
                 g.ice = patch.ice.clone();
             }
+            if patch.antivirus.is_some() {
+                g.antivirus = patch.antivirus.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -188,6 +199,7 @@ impl App {
                 },
                 // The TURN password never goes back out.
                 "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
+                "antivirus": self.antivirus(),
             },
             "readonly": {
                 "hostname": self.cfg.hostname,

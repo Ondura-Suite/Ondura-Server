@@ -55,6 +55,11 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
     if raw.len() > app.cfg.smtp.max_message_size {
         bail!("The message is larger than the allowed {} MB", app.cfg.smtp.max_message_size / 1024 / 1024);
     }
+    match crate::antivirus::check_mail(app, &user.email, "sent mail", &raw).await {
+        crate::antivirus::Verdict::Pass => {}
+        crate::antivirus::Verdict::Infected(name) => bail!("The message contains a virus ({name}) and was not sent."),
+        crate::antivirus::Verdict::Unavailable => bail!("Mail can't be checked for viruses right now; please try again later."),
+    }
     // Organization-wide transport rules.
     let ruled = app.store.apply_transport_rules(crate::transport::Direction::Outgoing, &from, &recipients, &raw)?;
     if let Some(reason) = ruled.reject {

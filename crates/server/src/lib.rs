@@ -75,6 +75,7 @@ pub mod page_templates;
 pub mod forms;
 pub mod bookings;
 pub mod webauthn;
+pub mod antivirus;
 pub mod site_templates;
 pub mod sites;
 pub mod thumbs;
