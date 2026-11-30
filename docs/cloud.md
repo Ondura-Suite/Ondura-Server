@@ -340,6 +340,9 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live; the word count (characters in its tooltip) beside the
   status; a navigation pane listing the headings (a click goes there).
+- **Pictures** are resized with the corner handle a click shows (the shape
+  is kept): the run's `w`/`hh` (px) change, and a picture of the file gets
+  its `wp:extent` and `a:ext` sizes rewritten (copied as it was otherwise).
 - **Footnotes** (¹): `F\tid\ttext` lines hold the footnotes (those of the
   file are shown, numbered in the order of their marks, and kept as they
   are); a mark is a run `k=fn;fn=<id>`. A new footnote (id not a number,

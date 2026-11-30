@@ -1954,7 +1954,12 @@ impl Writer<'_> {
                 continue;
             }
             if let Some(o) = look.get("o").and_then(|o| o.parse::<usize>().ok()).and_then(|o| self.src.objs.get(o)) {
-                out.push_str(o);
+                // A picture resized in the editor.
+                let size = |k: &str| look.get(k).and_then(|v| v.parse::<u64>().ok()).filter(|v| (1..=5000).contains(v));
+                match (look.get("k").map(String::as_str), size("w"), size("hh")) {
+                    (Some("img"), Some(w), Some(h)) => out.push_str(&resized(o, w, h).unwrap_or_else(|| o.clone())),
+                    _ => out.push_str(o),
+                }
                 continue;
             }
             // A footnote put in.
@@ -2242,6 +2247,19 @@ fn add_lists(xml: Option<String>, w: &str, bullets: bool, numbers: bool) -> Resu
 /// Write the text form onto the docx file it was read from.
 pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
     write_with(orig, text, &|_| None)
+}
+
+/// A drawing with a new size (px), when it differs from its extent.
+fn resized(obj: &str, w: u64, h: u64) -> Option<String> {
+    let at = obj.find("extent ")?;
+    let tag = &obj[at..at + obj[at..].find('>')?];
+    let val = |k: &str| tag.split(&format!("{k}=\"")).nth(1).and_then(|r| r.split('"').next()).and_then(|v| v.parse::<u64>().ok());
+    let (cx, cy) = (val("cx")?, val("cy")?);
+    if (cx / 9525).abs_diff(w) <= 1 && (cy / 9525).abs_diff(h) <= 1 {
+        return None;
+    }
+    let (nx, ny) = (w * 9525, h * 9525);
+    Some(obj.replace(&format!("cx=\"{cx}\""), &format!("cx=\"{nx}\"")).replace(&format!("cy=\"{cy}\""), &format!("cy=\"{ny}\"")))
 }
 
 /// Footnotes of the text form that the file doesn't have, with the ids
@@ -3147,5 +3165,22 @@ mod tests {
         assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("footnotes.xml"));
         assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("footnotes+xml"));
         assert!(read_docx(&out).unwrap().contains("F\t1\tErste"));
+    }
+
+    #[test]
+    fn pictures_are_resized() {
+        let text = read_docx(FILE).unwrap();
+        let line = text.lines().find(|l| l.contains("k=img")).unwrap();
+        let run = line.split(RS).find(|r| r.contains("k=img")).unwrap();
+        let p = props(run.split(US).next().unwrap());
+        let (w, h): (u64, u64) = (p["w"].parse().unwrap(), p["hh"].parse().unwrap());
+        let mut q = p.clone();
+        q.insert("w".into(), (w * 2).to_string());
+        q.insert("hh".into(), (h * 2).to_string());
+        let new_run = format!("{}{US}{}", props_text(&q, &RUN_KEYS), run.split(US).nth(1).unwrap());
+        let edited = text.replace(line, &line.replace(run, &new_run));
+        let back = read_docx(&write_onto(FILE, &edited).unwrap()).unwrap();
+        let bp = props(back.lines().flat_map(|l| l.split(RS)).find(|r| r.contains("k=img")).unwrap().split(US).next().unwrap());
+        assert_eq!((bp["w"].as_str(), bp["hh"].as_str()), ((w * 2).to_string().as_str(), (h * 2).to_string().as_str()));
     }
 }
