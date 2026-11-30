@@ -1142,6 +1142,84 @@ impl<'a> Package<'a> {
     }
 }
 
+/// A chart part with new values in its caches: title, series names,
+/// categories and values from `{ title, cats, series: [{ name, vals }] }`.
+/// Series stay as many as the chart has; the formulas stay as they are.
+fn chart_with_values(xml: &str, c: &serde_json::Value) -> Option<String> {
+    let t = tree(xml).ok()?;
+    let space = t.kids.first()?;
+    let chart = space.child("chart")?;
+    let group = chart.child("plotArea")?.kids.iter().find(|k| k.local().ends_with("Chart"))?;
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    let pts = |v: &[String]| -> String { v.iter().enumerate().map(|(i, s)| format!("<c:pt idx=\"{i}\"><c:v>{}</c:v></c:pt>", x(s))).collect() };
+    let strs = |v: &[String]| format!("<c:strCache><c:ptCount val=\"{}\"/>{}</c:strCache>", v.len(), pts(v));
+    let nums = |v: &[String]| format!("<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\"/>{}</c:numCache>", v.len(), pts(v));
+    let f_of = |n: &Node| n.kids.iter().find_map(|r| r.child("f")).map(|f| format!("<c:f>{}</c:f>", x(&f.text))).unwrap_or_default();
+    // Title: the first text run gets the title, other runs are emptied.
+    if let Some(title) = c.get("title").and_then(|v| v.as_str())
+        && let Some(tn) = chart.child("title")
+    {
+        let mut ts = Vec::new();
+        collect_local(tn, "t", &mut ts);
+        for (i, tt) in ts.iter().enumerate() {
+            let open_end = tt.start + xml[tt.start..].find('>')? + 1;
+            if tt.end > open_end {
+                let inner_end = xml[..tt.end].rfind("</")?;
+                edits.push((open_end, inner_end, if i == 0 { x(title) } else { String::new() }));
+            }
+        }
+    }
+    let cats: Vec<String> = c.get("cats").and_then(|v| v.as_array()).map(|a| a.iter().map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).collect()).unwrap_or_default();
+    let series = c.get("series").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    for (i, ser) in group.children("ser").enumerate() {
+        let Some(sv) = series.get(i) else { break };
+        if let Some(name) = sv.get("name").and_then(|v| v.as_str())
+            && let Some(tx) = ser.child("tx")
+        {
+            let inner = match tx.child("strRef") {
+                Some(_) => format!("<c:strRef>{}{}</c:strRef>", f_of(tx), strs(&[name.to_string()])),
+                None => format!("<c:v>{}</c:v>", x(name)),
+            };
+            edits.push((tx.start, tx.end, format!("<{0}>{inner}</{0}>", tx.name)));
+        }
+        let cat_el = ser.child("cat").or_else(|| ser.child("xVal"));
+        if !cats.is_empty() && let Some(cat) = cat_el {
+            let numeric = cats.iter().all(|v| v.trim().parse::<f64>().is_ok());
+            let f = f_of(cat);
+            let inner = if numeric { format!("<c:numRef>{f}{}</c:numRef>", nums(&cats)) } else { format!("<c:strRef>{f}{}</c:strRef>", strs(&cats)) };
+            let name = cat.name.clone();
+            edits.push((cat.start, cat.end, format!("<{name}>{inner}</{name}>")));
+        }
+        if let Some(vals) = sv.get("vals").and_then(|v| v.as_array())
+            && let Some(val) = ser.child("val").or_else(|| ser.child("yVal"))
+        {
+            let v: Vec<String> = vals.iter().map(|n| n.as_f64().map(|f| f.to_string()).unwrap_or_default()).collect();
+            let name = val.name.clone();
+            edits.push((val.start, val.end, format!("<{name}><c:numRef>{}{}</c:numRef></{name}>", f_of(val), nums(&v))));
+        }
+    }
+    if edits.is_empty() {
+        return None;
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut out = xml.to_string();
+    for (a, b, r) in edits {
+        out.replace_range(a..b, &r);
+    }
+    Some(out)
+}
+
+/// Elements of a local name anywhere below.
+fn collect_local<'a>(n: &'a Node, l: &str, out: &mut Vec<&'a Node>) {
+    for k in &n.kids {
+        if k.local() == l {
+            out.push(k);
+        } else {
+            collect_local(k, l, out);
+        }
+    }
+}
+
 /// The kind of a slide's transition (also inside `mc:AlternateContent`).
 fn transition_of(sld: &Node) -> String {
     let tr = sld.child("transition").or_else(|| sld.children("AlternateContent").find_map(|a| a.child("Fallback").and_then(|f| f.child("transition")).or_else(|| a.child("Choice").and_then(|c| c.child("transition")))));
@@ -1842,6 +1920,22 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
                     Some(was) => {
                         pristine = false;
                         body.push_str(&patch_shape(raw, was, e));
+                        // Chart data changed: the chart part's values (not for copies,
+                        // which share the part with their original).
+                        if !copy
+                            && was.chart != e.chart
+                            && let Some(c) = &e.chart
+                            && let Ok(t) = tree(raw)
+                            && let Some(rid) = t.kids.first().and_then(|n| n.path(&["graphic", "graphicData", "chart"])).and_then(|c| c.attr("id"))
+                            && let Some((_, _, target)) = rels_of(&rels).into_iter().find(|(id, _, _)| *id == rid)
+                        {
+                            let path = part_path(part, &target);
+                            if let Some(xml) = pk.zip.text(&path)?
+                                && let Some(new) = chart_with_values(&xml, c)
+                            {
+                                out.changed.insert(path, new.into_bytes());
+                            }
+                        }
                     }
                     None => body.push_str(raw),
                 }
@@ -2252,6 +2346,29 @@ mod tests {
         assert_eq!(c["series"][0]["name"], "Umsatz");
         assert_eq!(c["series"][1]["vals"], serde_json::json!([20.0, 25.0, 40.0]));
         assert_eq!(c["series"][0]["color"], "#004586");
+    }
+
+    #[test]
+    fn chart_values_are_written() {
+        let data: &[u8] = include_bytes!("testdata/chart.pptx");
+        let text = read_pptx(data).unwrap();
+        let line = text.lines().find(|l| l.starts_with("E ") && l.contains("\"chart\"")).unwrap();
+        let mut e: Elem = serde_json::from_str(&line[2..]).unwrap();
+        let c = e.chart.as_mut().unwrap();
+        c["title"] = "Halbjahr".into();
+        c["cats"] = serde_json::json!(["Jan", "Feb", "Mär", "Apr"]);
+        c["series"][0]["name"] = "Erlös".into();
+        c["series"][0]["vals"] = serde_json::json!([11.0, 31.0, 16.0, 50.0]);
+        c["series"][1]["vals"] = serde_json::json!([1.0, 2.0, 3.0, 4.0]);
+        let out = write_onto(data, &text.replace(line, &format!("E {}", serde_json::to_string(&e).unwrap())), &no_uploads).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let be: Elem = back.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str::<Elem>(l).unwrap()).find(|e| e.chart.is_some()).unwrap();
+        let bc = be.chart.unwrap();
+        assert_eq!(bc["title"], "Halbjahr");
+        assert_eq!(bc["cats"], serde_json::json!(["Jan", "Feb", "Mär", "Apr"]));
+        assert_eq!(bc["series"][0]["name"], "Erlös");
+        assert_eq!(bc["series"][0]["vals"], serde_json::json!([11.0, 31.0, 16.0, 50.0]));
+        assert_eq!(bc["series"][1]["vals"][3], 4.0);
     }
 
     #[test]
