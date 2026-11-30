@@ -62,6 +62,7 @@ pub mod nextcloud;
 pub mod notebooks;
 pub mod office;
 pub mod odf;
+pub mod odswrite;
 pub mod officeprev;
 pub mod oidc;
 pub mod setup;

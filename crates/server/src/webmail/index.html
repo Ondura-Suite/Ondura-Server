@@ -7408,7 +7408,7 @@ function openItem(it) {
   else if (isTextItem(it)) openText(it);
   else if (isPdfFile(it)) openPdf(it);
   else if (isSlidesItem(it)) openSlides(it);
-  else if (isOdfItem(it)) openOdfCopy(it);
+  else if (isOdfItem(it)) openOdf(it);
   else if (canPreview(it.contentType)) previewItem(it);
   else downloadItem(it);
 }
@@ -8192,6 +8192,8 @@ async function openSheet(it) {
   }
   // ---- charts, conditional formats and filters (shown, from the file as opened)
   S.extras = null; S.filters = {};
+  // An ods file keeps what OpenDocument holds: no charts, pictures, conditional formats or pivot tables made here.
+  if (info.format === "ods") ["chart", "pic", "cf"].forEach((k) => { const b = document.querySelector(`#shEditor [data-sh="${k}"]`); if (b) b.remove(); });
   if (info.format === "xlsx") api("GET", offPath(`/sheetextras?item=${info.item}`)).then((x) => { S.extras = x; S.tops = null; draw(); }).catch(() => {});
   // A place of the file as opened, moved along with the rows and columns inserted or deleted since.
   function mapPos(sid, r, c, end) {
@@ -8425,7 +8427,7 @@ async function openSheet(it) {
     const name = (c) => display(s, r1, c) || shColName(c);
     const isNum = (c) => [...Array(r2 - r1)].some((_, i) => typeof valueAt(s, r1 + 1 + i, c) === "number");
     const nums = cols.filter(isNum);
-    const m = fieldsMenu(btn, cols, name, { by: cols.find((c) => !nums.includes(c)) ?? c1, cols: null, of: nums[nums.length - 1] ?? c2, fn: "sum" }, [["pivot", "shPvMake", true], ["sum", "shSumMake"]]);
+    const m = fieldsMenu(btn, cols, name, { by: cols.find((c) => !nums.includes(c)) ?? c1, cols: null, of: nums[nums.length - 1] ?? c2, fn: "sum" }, info.format === "ods" ? [["sum", "shSumMake", true]] : [["pivot", "shPvMake", true], ["sum", "shSumMake"]]);
     m.onpick = (k, v) => {
       if (k === "pivot") makePivot(s, { src: s.id, a: [r1, c1, r2, c2], rows: v.by - c1, cols: v.cols == null ? null : v.cols - c1, val: v.of - c1, fn: v.fn });
       else makeSummary(s, r1, r2, v.by, v.of, { sum: "SUMIF", count: "COUNTIF", average: "AVERAGEIF" }[v.fn] || "SUMIF", name);
@@ -9490,7 +9492,7 @@ async function openSheet(it) {
       { ic: "eye", label: t("shHideCols"), fn: () => hideShow("W", true) },
       { ic: "eye", label: t("shShowCols"), fn: () => hideShow("W", false) },
       { ic: "close", label: t("shClear"), fn: () => setCells(eachSel((r, c) => cell(r, c) && { r, c, raw: "", style: "" })) },
-      W && { ic: "layout", label: t("shDropdown"), fn: () => dropdownFor(n) },
+      W && info.format !== "ods" && { ic: "layout", label: t("shDropdown"), fn: () => dropdownFor(n) },
       W && { ic: "trash", label: t("shRemoveDuplicates"), fn: () => removeDuplicates() },
       W && { ic: "layout", label: t("shTextToColumns"), fn: () => textToColumns() },
       S.book.ownNotes && { sep: true },
@@ -11897,10 +11899,18 @@ async function openSlides(it) {
   ws.addEventListener("open", () => setStatus());
   ws.addEventListener("close", () => setStatus());
 }
-// OpenDocument spreadsheets, text documents and presentations are edited as
-// an xlsx, docx or pptx copy.
+// OpenDocument files: spreadsheets the editor holds completely are edited as
+// themselves, the rest as an xlsx, docx or pptx copy.
 function isOdfItem(it) { return !!it && it.kind === "file" && /\.(ods|odt|odp)$/i.test(it.name || ""); }
 function odfTarget(name) { return /\.ods$/i.test(name) ? "xlsx" : /\.odp$/i.test(name) ? "pptx" : "docx"; }
+// An ods file the editor can hold completely opens as itself; others as a copy.
+async function openOdf(it) {
+  if (/\.ods$/i.test(it.name || "")) {
+    let r = null; try { r = await api("GET", `/cloud/office/odf?item=${it.id}`); } catch (e) { r = null; }
+    if (r && r.direct) { openSheet(it); return; }
+  }
+  openOdfCopy(it);
+}
 async function openOdfCopy(it, asked) {
   const fmt = odfTarget(it.name);
   if (!asked && !confirm(t("odfAsk").replace("{f}", fmt))) return;

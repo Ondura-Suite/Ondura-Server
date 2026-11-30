@@ -442,7 +442,20 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 
 ### OpenDocument files
 
-ods, odt and odp files are edited as a copy: opening one in Files (or *Edit a
+**ods files the editor can hold completely** open as themselves and are
+saved as ods (`odswrite.rs`): sheets, cells, formulas (written in
+OpenFormula with the results the browser worked out), bold, italic,
+underline, strike-through, wrapping, borders, alignment, colours, font
+sizes and names, number formats (decimals, thousands, percentages, dates,
+times, text around them), column widths, row heights, hidden rows and
+columns, merged cells, frozen rows and columns and notes. That is every
+ods file without pictures, charts, drawings, validations, conditional
+formats, named ranges, database ranges, pivot tables or forms (`GET
+/mail/api/cloud/office/odf?item=` → `{ "direct" }`). In them the editor
+offers no charts, pictures, conditional formats, dropdown lists or pivot
+tables, which ods files edited here can't keep.
+
+Other ods files, and odt and odp files, are edited as a copy: opening one in Files (or *Edit a
 copy as .xlsx/.docx/.pptx* in its menu) asks, then `POST
 /mail/api/cloud/office/convert` (`{ "item" }`) writes `<name>.xlsx`,
 `<name>.docx` or `<name>.pptx` beside it — or into the
