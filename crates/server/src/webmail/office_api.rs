@@ -150,6 +150,8 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
             };
             let text = if let Some(t) = odp_text.take() {
                 t
+            } else if format == "whiteboard" {
+                crate::whiteboard::session_text(&data)
             } else if format == "pptx" || format == "odp" {
                 crate::pptxfile::read_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
             } else if format == "pdf" {
@@ -323,6 +325,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             };
             crate::odtwrite::write_odt(&doc.content, &picture).map_err(|e| internal(e.context("writing the document")))?
         }
+        Some("whiteboard") => doc.content.clone().into_bytes(),
         Some("ods") => crate::odswrite::write_ods(&book, values).map_err(|e| internal(e.context("writing the spreadsheet")))?,
         Some("csv") => match text {
             Some(t) => t.into_bytes(),
@@ -351,7 +354,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
     }
-    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, Some("ods") => ODS_TYPE, Some("odt") => "application/vnd.oasis.opendocument.text", Some("odp") => "application/vnd.oasis.opendocument.presentation", _ => "text/csv" } } else { it.content_type.as_str() };
+    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, Some("ods") => ODS_TYPE, Some("odt") => "application/vnd.oasis.opendocument.text", Some("odp") => "application/vnd.oasis.opendocument.presentation", Some("whiteboard") => crate::whiteboard::CONTENT_TYPE, _ => "text/csv" } } else { it.content_type.as_str() };
     app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
     std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
     app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
@@ -432,6 +435,13 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         let name = if format_of(name) == Some("pdf") { name.to_string() } else { format!("{name}.pdf") };
         let (w, h) = crate::pdfedit::create::A4;
         let id = store_new_file(app, user, b.drive, b.parent, &name, "application/pdf", &crate::pdfedit::create::blank(w, h))?;
+        return Ok(json!({ "item": id }));
+    }
+    if b.kind.as_deref() == Some("whiteboard") {
+        let name = b.name.trim();
+        let name = if name.is_empty() { "Whiteboard" } else { name };
+        let name = if format_of(name) == Some("whiteboard") { name.to_string() } else { format!("{name}.whiteboard") };
+        let id = store_new_file(app, user, b.drive, b.parent, &name, crate::whiteboard::CONTENT_TYPE, &crate::whiteboard::empty())?;
         return Ok(json!({ "item": id }));
     }
     if b.kind.as_deref() == Some("slides") {

@@ -271,6 +271,24 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callcaps { position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; max-width: min(900px, 90%); display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 2; }
 .callcaps > div { background: rgba(0,0,0,.72); color: #fff; font-size: 17px; line-height: 1.35; padding: 6px 12px; border-radius: 8px; text-align: center; }
 .callview.mini .callcaps, #callCC.hidden { display: none; }
+.callboard { display: none; }
+.callview.boarding .callboard { display: flex; flex: 1; min-height: 0; margin: 0 252px 0 16px; border-radius: 12px; overflow: hidden; background: var(--bg, #fff); color: var(--text, #1b1f27); }
+.callview.boarding .callgrid { position: absolute; right: 16px; top: 62px; bottom: 90px; width: 220px; padding: 0; grid-template-columns: 1fr !important; grid-auto-rows: 140px; overflow-y: auto; }
+.callview.mini .callboard { display: none; }
+.callview.boarding .callgrid .calltile.me { position: relative; inset: auto; width: auto; height: auto; box-shadow: none; }
+#callBoard.active { color: #f5b83d; } #callBoard.dot::after { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #f5b83d; margin: -10px 0 0 8px; }
+.wbwrap { display: flex; flex-direction: column; height: 100%; width: 100%; }
+.wbwrap.wbembed { background: var(--panel, #fff); }
+.wbarea { flex: 1; position: relative; overflow: hidden; background: #fbfbfd; touch-action: none; }
+.wbsvg { width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
+.wbarea[data-tool="sel"] .wbsvg, .wbarea[data-tool="sel"] .wbsvg * { cursor: default; }
+.wbarea[data-tool="hand"] .wbsvg, .wbarea.panning .wbsvg { cursor: grab; }
+.wbarea[data-tool="erase"] .wbsvg { cursor: cell; }
+.wbsvg text { font-family: "Segoe UI", system-ui, sans-serif; white-space: pre; pointer-events: none; }
+.wbcolors { display: inline-flex; gap: 4px; align-items: center; }
+.wbc { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; }
+.wbc.on { outline: 2px solid var(--tint); outline-offset: 1px; }
+.wbedit { position: absolute; border: 1px dashed var(--tint); resize: none; outline: none; font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.25; z-index: 3; box-sizing: border-box; }
 #callHand.active { background: #f5b83d; }
 #callTalk { position: relative; }
 .talkbadge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #d33a4c; color: #fff; font-size: 11px; line-height: 18px; }
@@ -1529,6 +1547,7 @@ const T = {
     askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
     quarantine: "Quarantine", quarantineHint: "The server held these messages back as likely spam. Release one to get it in your inbox; anything left here is deleted after a while.", quarantinePreview: "Show text", quarantineRelease: "Release", quarantineReleased: "Delivered to your inbox.", quarantineEmpty: "Nothing held back.", quarantineDeleteAsk: "Delete this message for good?", quarantineSpam: "likely spam", quarantineRule: "held by the rule",
     ccOn: "Turn on live captions", ccOff: "Turn off live captions", ccNot: "This browser can't make live captions.", ccStarted: "Live captions are on. What you say is shown to everyone in the call as text.", ccOther: "{n} turned on live captions. Turn on CC to see them and caption yourself.", ccTranscript: "Transcript", ccEmpty: "No captions yet.", ccViewOnly: "This browser can't caption you; you see the others' captions.",
+    wbNew: "New whiteboard", wbName: "Whiteboard", wbFolder: "Whiteboards", wbCall: "Whiteboard", wbHighlighter: "Highlighter", wbEraser: "Eraser", wbNote: "Sticky note", wbRect: "Rectangle", wbEllipse: "Ellipse", wbArrow: "Arrow", wbHand: "Move the view (or hold Space)", wbFit: "Show everything", wbExport: "Download as picture (SVG)", wbShared: "{n} opened a whiteboard – ✎ shows it.", wbNoneYet: "Nobody has opened a whiteboard in this meeting yet.",
     inbox: "Inbox", drafts: "Drafts", sentitems: "Sent Items", deleteditems: "Deleted Items", junkemail: "Junk Email", outbox: "Outbox", archive: "Archive",
     reply: "Reply", replyAll: "Reply all", forward: "Forward", delete: "Delete", move: "Move", markUnread: "Mark unread", markRead: "Mark read", flag: "Flag",
     noMessages: "No messages", selectMessage: "Select a message to read", from: "From", to: "To", cc: "Cc", subject: "Subject", send: "Send", saveDraft: "Save draft", attachments: "Attachments", addFiles: "Attach",
@@ -1820,6 +1839,7 @@ const T = {
     askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
     quarantine: "Quarantäne", quarantineHint: "Diese Nachrichten hat der Server als wahrscheinlichen Spam zurückgehalten. Gib eine frei, um sie im Posteingang zu bekommen; was hier bleibt, wird nach einiger Zeit gelöscht.", quarantinePreview: "Text zeigen", quarantineRelease: "Freigeben", quarantineReleased: "In deinen Posteingang zugestellt.", quarantineEmpty: "Nichts zurückgehalten.", quarantineDeleteAsk: "Diese Nachricht endgültig löschen?", quarantineSpam: "wahrscheinlich Spam", quarantineRule: "zurückgehalten durch die Regel",
     ccOn: "Live-Untertitel einschalten", ccOff: "Live-Untertitel ausschalten", ccNot: "Dieser Browser kann keine Live-Untertitel erzeugen.", ccStarted: "Live-Untertitel sind an. Was du sagst, sehen alle im Anruf als Text.", ccOther: "{n} hat Live-Untertitel eingeschaltet. Schalte CC ein, um sie zu sehen und selbst untertitelt zu werden.", ccTranscript: "Transkript", ccEmpty: "Noch keine Untertitel.", ccViewOnly: "Dieser Browser kann dich nicht untertiteln; du siehst die Untertitel der anderen.",
+    wbNew: "Neues Whiteboard", wbName: "Whiteboard", wbFolder: "Whiteboards", wbCall: "Whiteboard", wbHighlighter: "Textmarker", wbEraser: "Radierer", wbNote: "Haftnotiz", wbRect: "Rechteck", wbEllipse: "Ellipse", wbArrow: "Pfeil", wbHand: "Ansicht verschieben (oder Leertaste halten)", wbFit: "Alles zeigen", wbExport: "Als Bild herunterladen (SVG)", wbShared: "{n} hat ein Whiteboard geöffnet – ✎ zeigt es.", wbNoneYet: "In dieser Besprechung hat noch niemand ein Whiteboard geöffnet.",
     inbox: "Posteingang", drafts: "Entwürfe", sentitems: "Gesendet", deleteditems: "Gelöscht", junkemail: "Junk", outbox: "Postausgang", archive: "Archiv",
     reply: "Antworten", replyAll: "Allen antworten", forward: "Weiterleiten", delete: "Löschen", move: "Verschieben", markUnread: "Als ungelesen", markRead: "Als gelesen", flag: "Kennzeichnen",
     noMessages: "Keine Nachrichten", selectMessage: "Nachricht zum Lesen auswählen", from: "Von", to: "An", cc: "Cc", subject: "Betreff", send: "Senden", saveDraft: "Entwurf speichern", attachments: "Anhänge", addFiles: "Anhängen",
@@ -2312,13 +2332,13 @@ function guestOffice() { return !!(me && me.guest && gs.token); }
 function offPath(p) { return (guestOffice() ? `/cloud/shared/${encodeURIComponent(gs.token)}/office` : "/cloud/office") + p; }
 function fileUrl(item, inline) { return guestOffice() ? `/mail/api/cloud/shared/${encodeURIComponent(gs.token)}/download?item=${item}` + (inline ? "&inline=1" : "") : `/mail/api/cloud/download/${item}`; }
 function guestBack() { if (gs.root && gs.root.kind === "folder") { $("#app").classList.add("norail"); renderGuestFolder(); } else openGuestShare(gs.token); }
-function guestEditable(it) { return isSheetItem(it) || isTextItem(it) || isSlidesItem(it) || isPdfFile(it); }
+function guestEditable(it) { return isSheetItem(it) || isTextItem(it) || isSlidesItem(it) || isPdfFile(it) || isBoardItem(it); }
 function openGuestEditor(it) {
   $("#app").classList.add("norail");
   $("#app").innerHTML = `<div id="top" style="display:flex;gap:10px;align-items:center;padding:0 18px"><img src="/mail/logo.svg" style="height:22px" alt=""><strong style="font-size:15px">Ondura</strong><div class="search hidden"></div><span class="sp" style="flex:1"></span><button id="composeBtn" class="hidden"></button>
     <span class="pill" style="font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:999px;color:var(--muted)">${esc(t("guestBadge"))}</span></div><div id="body"><div id="rail"></div><div id="view"></div></div>`;
   view = "files";
-  if (isSheetItem(it)) openSheet(it); else if (isTextItem(it)) openText(it); else if (isSlidesItem(it)) openSlides(it); else openPdf(it);
+  if (isSheetItem(it)) openSheet(it); else if (isTextItem(it)) openText(it); else if (isSlidesItem(it)) openSlides(it); else if (isBoardItem(it)) openBoard(it); else openPdf(it);
 }
 async function openGuestShare(token) {
   gs.token = token;
@@ -7318,6 +7338,7 @@ async function renderFiles() {
     <button class="btn" id="fNewDoc">${icon("doc")}<span>${esc(t("newDocument"))}</span></button>
     <button class="btn" id="fNewSheet">${icon("sheet")}<span>${esc(t("shNew"))}</span></button>
     <button class="btn" id="fNewSlides">${icon("layout")}<span>${esc(t("psNew"))}</span></button>
+    <button class="btn" id="fNewBoard">✎<span>${esc(t("wbNew"))}</span></button>
     <button class="btn" id="fNewPdf">${icon("doc")}<span>${esc(t("pdfNew"))}</span></button>
     <button class="btn" id="fUpload">${icon("paperclip")}<span>${esc(t("upload"))}</span></button>
     <input type="file" id="fFile" multiple style="display:none">` : "";
@@ -7401,6 +7422,7 @@ async function renderFiles() {
     $("#pdfEmpty").onclick = guard(async () => open(await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: $("#pdfName").value.trim() || t("txDocName"), kind: "pdf" })));
     $("#pdfGo").onclick = guard(async () => open(await api("POST", "/cloud/office/topdf", { drive: fs.driveId, parent: fs.parent, name: $("#pdfName").value.trim() || t("txDocName"), items: order })));
   });
+  const nwb = $("#fNewBoard"); if (nwb) nwb.onclick = guard(async () => { const name = prompt(t("wbNew"), t("wbName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("wbName"), kind: "whiteboard" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openBoard(it); });
   const npp = $("#fNewSlides"); if (npp) npp.onclick = guard(async () => { const name = prompt(t("psNew"), t("psName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("psName"), kind: "slides" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSlides(it); });
   const ns = $("#fNewSheet"); if (ns) ns.onclick = guard(async () => { const name = prompt(t("shNew"), t("shBookName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("shBookName"), sheet: lang === "de" ? "Tabelle1" : "Sheet1" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSheet(it); });
   const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => fi.click(); fi.onchange = () => uploadFiles(fi.files); }
@@ -7633,6 +7655,7 @@ function openItem(it) {
   else if (isTextItem(it)) openText(it);
   else if (isPdfFile(it)) openPdf(it);
   else if (isSlidesItem(it)) openSlides(it);
+  else if (isBoardItem(it)) openBoard(it);
   else if (isOdfItem(it)) openOdf(it);
   else if (canPreview(it.contentType)) previewItem(it);
   else downloadItem(it);
@@ -12775,6 +12798,355 @@ async function openPdf(it) {
   ws.addEventListener("close", () => setStatus());
 }
 
+// ------------------------------------------------------------ WHITEBOARD
+// `.whiteboard` files: one line per thing on the board, shared through a
+// collaborative document of their own (so a board can sit beside a call
+// while another document is open). In Files, or embedded in a call (opts:
+// host element, share-link token, onClose).
+function isBoardItem(it) { return !!it && it.kind === "file" && /\.whiteboard$/i.test(it.name || ""); }
+const WB_COLORS = ["#1b1f27", "#e03131", "#2f9e44", "#1c7ed6", "#f08c00", "#9c36b5", "#ffffff"];
+const WB_NOTES = ["#ffe066", "#b2f2bb", "#a5d8ff", "#ffc9c9", "#e5dbff"];
+async function openBoard(it, opts) {
+  opts = opts || {};
+  const embedded = !!opts.host;
+  const bp = (p) => opts.link ? `/cloud/shared/${encodeURIComponent(opts.link)}/office${p}` : offPath(p);
+  let info;
+  try { info = await api("POST", bp("/open"), { item: it.id }, true); } catch (e) { toast(e.message, true); return null; }
+  const back = (view === "sharepoint") ? "sharepoint" : "files";
+  let host = opts.host;
+  if (!embedded) {
+    view = "docview"; document.getElementById("app").classList.add("norail"); $("#rail").innerHTML = "";
+    $("#composeBtn").style.display = "none";
+    const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
+    host = $("#view");
+  }
+  const W = info.canWrite;
+  const B = { lines: [], text: "", undo: [], redo: [], dirty: false, saving: false, conflict: false, saveTimer: null, inited: false, tool: W ? "pen" : "hand",
+    color: WB_COLORS[0], note: WB_NOTES[0], width: 3, zoom: 1, px: 0, py: 0, sel: null, act: null, closed: false, conn: null };
+  const tool = (k, label, title) => `<button type="button" class="shb" data-wt="${k}" title="${esc(t(title))}">${label}</button>`;
+  host.innerHTML = `<div class="editor wbwrap${embedded ? " wbembed" : ""}" id="wbEditor">
+    <div class="eh">${embedded ? "" : `<button class="iconbtn" id="wbBack" title="${esc(t(back))}">${icon("folder")}</button>`}<span class="pdicon" style="background:#f08c00">✎</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name.replace(/\.whiteboard$/i, ""))}</h2><div class="pres" id="wbPres"></div>
+      <span class="status" id="wbStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
+      <button class="iconbtn" id="wbSvg" title="${esc(t("wbExport"))}">${icon("inbox")}</button>${embedded ? `<button class="iconbtn" id="wbClose" title="${esc(t("close"))}">${icon("close")}</button>` : ""}</div>
+    <div class="shtools">${W ? `<button type="button" class="shb" data-wa="undo" title="${esc(t("shUndo"))}">↶</button><button type="button" class="shb" data-wa="redo" title="${esc(t("shRedo"))}">↷</button><span class="shsep"></span>
+      ${tool("sel", "↖", "pdSelect")}${tool("pen", "✎", "pdPen")}${tool("hl", '<span style="background:#ffd400;padding:0 3px">✎</span>', "wbHighlighter")}${tool("erase", "⌫", "wbEraser")}${tool("note", "🗒", "wbNote")}${tool("text", "T", "pdText")}${tool("rect", "▭", "wbRect")}${tool("ellipse", "◯", "wbEllipse")}${tool("arrow", "→", "wbArrow")}<span class="shsep"></span>
+      <span class="wbcolors">${WB_COLORS.map((c) => `<button type="button" class="wbc" data-wc="${c}" style="background:${c}" title="${c}"></button>`).join("")}</span>
+      <select id="wbWidth" title="${esc(t("pdWidth"))}">${[2, 3, 6, 12].map((w) => `<option value="${w}" ${w === 3 ? "selected" : ""}>${w} px</option>`).join("")}</select>
+      <button type="button" class="shb" data-wa="del" title="${esc(t("pdDelete"))}">🗑</button><span class="shsep"></span>` : ""}${tool("hand", "✋", "wbHand")}
+      <button type="button" class="shb" data-wa="zout" title="${esc(t("pdZoomOut"))}">−</button><span id="wbZoom" class="pdzoom">100 %</span><button type="button" class="shb" data-wa="zin" title="${esc(t("pdZoomIn"))}">+</button><button type="button" class="shb" data-wa="fit" title="${esc(t("wbFit"))}">⤢</button></div>
+    <div class="shconflict hidden" id="wbConflict"><span>${esc(t("shConflict"))}</span></div>
+    <div class="wbarea" id="wbArea"><svg class="wbsvg" id="wbSvgEl"><defs><pattern id="wbDots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c9ced8"/></pattern></defs><rect class="wbbg" width="100%" height="100%" fill="url(#wbDots)"/><g id="wbG"></g><g id="wbTmp"></g><rect id="wbSelBox" class="hidden" fill="none" stroke="#5a75e1" stroke-dasharray="4 3"/></svg></div>
+    ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
+  const ed = host.querySelector("#wbEditor"), area = ed.querySelector("#wbArea"), svg = ed.querySelector("#wbSvgEl"), G = ed.querySelector("#wbG"), TMP = ed.querySelector("#wbTmp");
+  const q = (s) => ed.querySelector(s);
+  const setStatus = (k) => { const el = q("#wbStatus"); if (!el) return; const live = B.conn && B.conn.ws.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (B.dirty || B.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
+  // ---- model
+  const parseLine = (l) => {
+    const p = l.split("\t");
+    if (p[0] === "I" && p.length >= 3) { try { return { key: p[1], raw: l, v: JSON.parse(p.slice(2).join("\t")) }; } catch (e) {} }
+    return { key: "#" + l, raw: l, v: null };
+  };
+  const parse = (text) => text.split("\n").filter((l) => l && !/^W\t/.test(l)).map(parseLine);
+  const textOf = () => "W\t1\n" + B.lines.map((l) => l.raw).join("\n") + (B.lines.length ? "\n" : "");
+  const item = (id) => { const l = B.lines.find((x) => x.key === id); return l && l.v; };
+  const rawOf = (id, v) => "I\t" + id + "\t" + JSON.stringify(v);
+  const newId = () => "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function apply(ops) {
+    const inv = [];
+    for (const op of ops) {
+      const i = B.lines.findIndex((l) => l.key === op.key);
+      inv.push({ key: op.key, raw: i >= 0 ? B.lines[i].raw : null, at: i });
+      if (op.raw == null) { if (i >= 0) B.lines.splice(i, 1); }
+      else if (i >= 0) B.lines[i] = parseLine(op.raw);
+      else if (op.at != null && op.at >= 0) B.lines.splice(Math.min(op.at, B.lines.length), 0, parseLine(op.raw));
+      else B.lines.push(parseLine(op.raw));
+    }
+    return inv.reverse();
+  }
+  const set = (id, v) => ({ key: id, raw: v ? rawOf(id, v) : null });
+  function commit(ops) { if (!W || !ops.length) return; B.undo.push(apply(ops)); if (B.undo.length > 200) B.undo.shift(); B.redo = []; sync(); }
+  function sync() { B.text = textOf(); if (B.conn) B.conn.submit(B.text); B.dirty = true; setStatus(); scheduleSave(); draw(); }
+  function undo(redo) { const from = redo ? B.redo : B.undo, to = redo ? B.undo : B.redo; const ops = from.pop(); if (!ops) return; to.push(apply(ops)); if (B.sel && !item(B.sel)) B.sel = null; sync(); }
+  // ---- drawing
+  const ns = "http://www.w3.org/2000/svg";
+  const svgEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const col = (c, f) => /^#[0-9a-f]{6}$/i.test(c || "") ? c : f;
+  function shape(id, v) {
+    const c = col(v.c, "#1b1f27"), w = Math.max(1, Math.min(60, +v.w || 3)), d = id ? ` data-id="${svgEsc(id)}"` : "";
+    const pts = (p) => { let s = ""; for (let i = 0; i + 1 < (p || []).length; i += 2) s += `${p[i]},${p[i + 1]} `; return s; };
+    switch (v.k) {
+      case "ink": case "hl": return `<polyline${d} points="${pts(v.p)}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${v.k === "hl" ? ' stroke-opacity="0.35"' : ""}/>`;
+      case "note": {
+        const lines = String(v.t || "").split("\n").slice(0, 14);
+        return `<g${d}><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" rx="3" fill="${col(v.c, "#ffe066")}" stroke="#0000001f" filter="drop-shadow(0 1px 2px rgba(0,0,0,.18))"/>${lines.map((l, i) => `<text x="${v.x + 10}" y="${v.y + 26 + 20 * i}" font-size="16" fill="#1b1f27">${svgEsc(l)}</text>`).join("")}</g>`;
+      }
+      case "text": {
+        const s = Math.max(8, Math.min(120, +v.s || 22)), lines = String(v.t || "").split("\n");
+        return `<g${d}><rect x="${v.x - 4}" y="${v.y}" width="${Math.max(30, Math.max(...lines.map((l) => l.length)) * s * 0.58 + 8)}" height="${lines.length * s * 1.25 + 6}" fill="transparent"/>${lines.map((l, i) => `<text x="${v.x}" y="${v.y + s * (1 + 1.25 * i)}" font-size="${s}" fill="${c}">${svgEsc(l)}</text>`).join("")}</g>`;
+      }
+      case "rect": return `<rect${d} x="${Math.min(v.x, v.x2)}" y="${Math.min(v.y, v.y2)}" width="${Math.abs(v.x2 - v.x)}" height="${Math.abs(v.y2 - v.y)}" fill="${col(v.f, "transparent")}" stroke="${c}" stroke-width="${w}" rx="2"/>`;
+      case "ellipse": return `<ellipse${d} cx="${(v.x + v.x2) / 2}" cy="${(v.y + v.y2) / 2}" rx="${Math.abs(v.x2 - v.x) / 2}" ry="${Math.abs(v.y2 - v.y) / 2}" fill="${col(v.f, "transparent")}" stroke="${c}" stroke-width="${w}"/>`;
+      case "line": case "arrow": {
+        let h = "";
+        if (v.k === "arrow") { const a = Math.atan2(v.y2 - v.y, v.x2 - v.x), l = 10 + w * 2.5, p = (dd) => `${v.x2 - l * Math.cos(a + dd)},${v.y2 - l * Math.sin(a + dd)}`; h = `<polyline points="${p(0.45)} ${v.x2},${v.y2} ${p(-0.45)}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`; }
+        return `<g${d}><line x1="${v.x}" y1="${v.y}" x2="${v.x2}" y2="${v.y2}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/><line x1="${v.x}" y1="${v.y}" x2="${v.x2}" y2="${v.y2}" stroke="transparent" stroke-width="${w + 12}"/>${h}</g>`;
+      }
+    }
+    return "";
+  }
+  function draw() {
+    if (B.closed) return;
+    G.setAttribute("transform", `translate(${B.px} ${B.py}) scale(${B.zoom})`);
+    TMP.setAttribute("transform", `translate(${B.px} ${B.py}) scale(${B.zoom})`);
+    G.innerHTML = B.lines.filter((l) => l.v).map((l) => shape(l.key, l.v)).join("");
+    const pat = q("#wbDots"); pat.setAttribute("patternTransform", `translate(${B.px} ${B.py}) scale(${B.zoom})`);
+    const sb = q("#wbSelBox"), el = B.sel && G.querySelector(`[data-id="${CSS.escape(B.sel)}"]`);
+    if (el) { const b = el.getBBox(); sb.setAttribute("x", B.px + (b.x - 6) * B.zoom); sb.setAttribute("y", B.py + (b.y - 6) * B.zoom); sb.setAttribute("width", (b.width + 12) * B.zoom); sb.setAttribute("height", (b.height + 12) * B.zoom); sb.classList.remove("hidden"); } else sb.classList.add("hidden");
+    q("#wbZoom").textContent = Math.round(B.zoom * 100) + " %";
+    area.dataset.tool = B.tool;
+    ed.querySelectorAll("[data-wt]").forEach((b) => b.classList.toggle("on", b.dataset.wt === B.tool));
+    ed.querySelectorAll("[data-wc]").forEach((b) => b.classList.toggle("on", b.dataset.wc === B.color));
+    const del = ed.querySelector('[data-wa="del"]'); if (del) del.disabled = !B.sel;
+  }
+  // ---- pointer
+  const world = (ev) => { const r = svg.getBoundingClientRect(); return { x: (ev.clientX - r.left - B.px) / B.zoom, y: (ev.clientY - r.top - B.py) / B.zoom }; };
+  const r1 = (x) => Math.round(x * 10) / 10;
+  const hit = (ev) => { const el = document.elementFromPoint(ev.clientX, ev.clientY); const g = el && el.closest && el.closest("#wbG [data-id]"); return g ? g.dataset.id : null; };
+  function moved(v, dx, dy) {
+    const n = { ...v };
+    if (n.p) n.p = n.p.map((c, i) => r1(c + (i % 2 ? dy : dx)));
+    for (const k of ["x", "x2"]) if (typeof n[k] === "number") n[k] = r1(n[k] + dx);
+    for (const k of ["y", "y2"]) if (typeof n[k] === "number") n[k] = r1(n[k] + dy);
+    return n;
+  }
+  svg.addEventListener("pointerdown", (ev) => {
+    if (B.closed || ev.button > 1) return;
+    const p = world(ev);
+    svg.setPointerCapture(ev.pointerId);
+    const pan = ev.button === 1 || B.tool === "hand" || B.space;
+    if (pan) { B.act = { kind: "pan", sx: ev.clientX, sy: ev.clientY, px: B.px, py: B.py }; return; }
+    if (!W) { B.act = { kind: "pan", sx: ev.clientX, sy: ev.clientY, px: B.px, py: B.py }; return; }
+    const id = hit(ev);
+    if (B.tool === "sel") {
+      if (id) { B.sel = id; B.act = { kind: "move", id, from: p, v: item(id) }; draw(); }
+      else { B.sel = null; B.act = { kind: "pan", sx: ev.clientX, sy: ev.clientY, px: B.px, py: B.py }; draw(); }
+    } else if (B.tool === "pen" || B.tool === "hl") {
+      B.act = { kind: "ink", v: { k: B.tool === "hl" ? "hl" : "ink", c: B.color, w: B.tool === "hl" ? Math.max(12, B.width * 3) : B.width, p: [r1(p.x), r1(p.y)] } };
+      TMP.innerHTML = shape(null, B.act.v);
+    } else if (B.tool === "erase") {
+      B.act = { kind: "erase", gone: new Set() };
+      if (id) { B.act.gone.add(id); commit([set(id, null)]); }
+    } else if (["rect", "ellipse", "arrow"].includes(B.tool)) {
+      B.act = { kind: "shape", v: { k: B.tool, c: B.color, w: B.width, x: r1(p.x), y: r1(p.y), x2: r1(p.x), y2: r1(p.y) } };
+    } else if (B.tool === "note") {
+      const nid = newId(), v = { k: "note", x: r1(p.x - 90), y: r1(p.y - 70), w: 180, h: 140, c: B.note, t: "" };
+      ev.preventDefault(); commit([set(nid, v)]); B.sel = nid; B.tool = "sel"; draw(); setTimeout(() => editText(nid), 30);
+    } else if (B.tool === "text") {
+      const nid = newId(), v = { k: "text", x: r1(p.x), y: r1(p.y - 14), s: 22, c: B.color, t: "" };
+      ev.preventDefault(); commit([set(nid, v)]); B.sel = nid; B.tool = "sel"; draw(); setTimeout(() => editText(nid), 30);
+    }
+  });
+  svg.addEventListener("pointermove", (ev) => {
+    const a = B.act; if (!a) return;
+    if (a.kind === "pan") { B.px = a.px + ev.clientX - a.sx; B.py = a.py + ev.clientY - a.sy; draw(); return; }
+    const p = world(ev);
+    if (a.kind === "ink") {
+      const pp = a.v.p, lx = pp[pp.length - 2], ly = pp[pp.length - 1];
+      if (Math.hypot(p.x - lx, p.y - ly) * B.zoom < 2) return;
+      pp.push(r1(p.x), r1(p.y)); TMP.innerHTML = shape(null, a.v);
+    } else if (a.kind === "shape") { a.v.x2 = r1(p.x); a.v.y2 = r1(p.y); TMP.innerHTML = shape(null, a.v); }
+    else if (a.kind === "erase") { const id = hit(ev); if (id && !a.gone.has(id)) { a.gone.add(id); commit([set(id, null)]); } }
+    else if (a.kind === "move") {
+      a.now = moved(a.v, p.x - a.from.x, p.y - a.from.y);
+      const l = B.lines.find((x) => x.key === a.id); if (l) { l.v = a.now; draw(); }
+    }
+  });
+  const up = () => {
+    const a = B.act; B.act = null; if (!a) return;
+    TMP.innerHTML = "";
+    if (a.kind === "ink" && a.v.p.length >= 2) { if (a.v.p.length === 2) a.v.p.push(a.v.p[0] + 0.1, a.v.p[1]); commit([set(newId(), a.v)]); }
+    else if (a.kind === "shape" && Math.hypot(a.v.x2 - a.v.x, a.v.y2 - a.v.y) > 4) commit([set(newId(), a.v)]);
+    else if (a.kind === "move") {
+      const l = B.lines.find((x) => x.key === a.id);
+      if (l) { l.v = a.v; l.raw = rawOf(a.id, a.v); }
+      if (a.now) commit([set(a.id, a.now)]);
+    }
+    // What came from others meanwhile.
+    if (B.conn && B.conn.text !== B.text) onRemote();
+    draw();
+  };
+  svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+  svg.addEventListener("dblclick", (ev) => { const id = hit(ev); const v = id && item(id); if (W && v && (v.k === "note" || v.k === "text")) { B.sel = id; editText(id); } });
+  svg.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    if (ev.ctrlKey || ev.metaKey) { const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top; zoomAt(B.zoom * Math.exp(-ev.deltaY / 300), mx, my); }
+    else { B.px -= ev.deltaX; B.py -= ev.deltaY; draw(); }
+  }, { passive: false });
+  function zoomAt(z, mx, my) { z = Math.max(0.1, Math.min(5, z)); B.px = mx - (mx - B.px) * z / B.zoom; B.py = my - (my - B.py) * z / B.zoom; B.zoom = z; draw(); }
+  function fit() {
+    const r = svg.getBoundingClientRect(); if (!G.childNodes.length || !r.width) { B.px = r.width / 2; B.py = r.height / 3; B.zoom = 1; draw(); return; }
+    G.setAttribute("transform", ""); const b = G.getBBox();
+    const z = Math.max(0.1, Math.min(2, Math.min((r.width - 60) / Math.max(b.width, 1), (r.height - 60) / Math.max(b.height, 1))));
+    B.zoom = z; B.px = (r.width - b.width * z) / 2 - b.x * z; B.py = (r.height - b.height * z) / 2 - b.y * z; draw();
+  }
+  // Text of notes and text boxes, edited in place.
+  function editText(id) {
+    const v = item(id); if (!v) return;
+    const r = svg.getBoundingClientRect(), ar = area.getBoundingClientRect();
+    const ta = document.createElement("textarea"); ta.className = "wbedit"; ta.value = v.t || "";
+    const s = v.k === "note" ? 16 : Math.max(8, Math.min(120, +v.s || 22));
+    Object.assign(ta.style, { left: (r.left - ar.left + B.px + v.x * B.zoom) + "px", top: (r.top - ar.top + B.py + v.y * B.zoom) + "px", width: ((v.k === "note" ? v.w : 360) * B.zoom) + "px", height: ((v.k === "note" ? v.h : s * 3) * B.zoom) + "px", fontSize: (s * B.zoom) + "px", background: v.k === "note" ? col(v.c, "#ffe066") : "rgba(255,255,255,.9)", color: v.k === "note" ? "#1b1f27" : col(v.c, "#1b1f27"), padding: v.k === "note" ? (8 * B.zoom) + "px" : "0" });
+    area.appendChild(ta); ta.focus();
+    const done = () => {
+      if (!ta.isConnected) return; const text = ta.value.slice(0, 4000); ta.remove();
+      const cur = item(id); if (!cur) return;
+      if (!text.trim() && cur.k === "text") commit([set(id, null)]);
+      else if (text !== (cur.t || "")) commit([set(id, { ...cur, t: text })]);
+    };
+    ta.addEventListener("blur", done);
+    ta.addEventListener("keydown", (e) => { if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); ta.blur(); } e.stopPropagation(); });
+  }
+  // ---- toolbar and keys
+  ed.querySelectorAll("[data-wt]").forEach((b) => b.onclick = () => { B.tool = b.dataset.wt; if (B.tool !== "sel") B.sel = null; draw(); });
+  ed.querySelectorAll("[data-wc]").forEach((b) => b.onclick = () => {
+    B.color = b.dataset.wc;
+    const v = B.sel && item(B.sel);
+    if (v) commit([set(B.sel, v.k === "note" ? { ...v, c: WB_NOTES[(WB_NOTES.indexOf(v.c) + 1) % WB_NOTES.length] } : { ...v, c: B.color })]);
+    draw();
+  });
+  const wsel = q("#wbWidth"); if (wsel) wsel.onchange = () => { B.width = +wsel.value; const v = B.sel && item(B.sel); if (v && v.w && v.k !== "note") commit([set(B.sel, { ...v, w: B.width })]); };
+  ed.querySelectorAll("[data-wa]").forEach((b) => b.onclick = () => {
+    const a = b.dataset.wa, r = svg.getBoundingClientRect();
+    if (a === "undo") undo(false); else if (a === "redo") undo(true);
+    else if (a === "del" && B.sel) { commit([set(B.sel, null)]); B.sel = null; draw(); }
+    else if (a === "zin") zoomAt(B.zoom * 1.25, r.width / 2, r.height / 2); else if (a === "zout") zoomAt(B.zoom / 1.25, r.width / 2, r.height / 2);
+    else if (a === "fit") fit();
+  });
+  const onKey = (e) => {
+    if (B.closed || !ed.isConnected) return;
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (embedded && !ed.closest(".boarding")) return;
+    if (e.key === " " && !B.space) { B.space = true; area.classList.add("panning"); e.preventDefault(); }
+    if (!W) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && B.sel) { e.preventDefault(); commit([set(B.sel, null)]); B.sel = null; draw(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(e.shiftKey); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); undo(true); }
+    else if (e.key === "Escape") { B.sel = null; draw(); }
+  };
+  const onKeyUp = (e) => { if (e.key === " ") { B.space = false; area.classList.remove("panning"); } };
+  document.addEventListener("keydown", onKey); document.addEventListener("keyup", onKeyUp);
+  const ro = new ResizeObserver(() => draw()); ro.observe(area);
+  q("#wbSvg").onclick = () => {
+    const c = svg.cloneNode(true); const g = c.querySelector("#wbG"); g.removeAttribute("transform"); c.querySelector(".wbbg").remove(); c.querySelector("#wbTmp").remove(); c.querySelector("#wbSelBox").remove();
+    const b = G.getBBox ? (G.setAttribute("transform", ""), G.getBBox()) : { x: 0, y: 0, width: 800, height: 450 }; draw();
+    c.setAttribute("xmlns", ns); c.setAttribute("viewBox", `${b.x - 20} ${b.y - 20} ${b.width + 40} ${b.height + 40}`); c.setAttribute("width", b.width + 40); c.setAttribute("height", b.height + 40);
+    c.insertAdjacentHTML("afterbegin", `<rect x="${b.x - 20}" y="${b.y - 20}" width="${b.width + 40}" height="${b.height + 40}" fill="#fff"/>`);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([c.outerHTML], { type: "image/svg+xml" })); a.download = info.name.replace(/\.whiteboard$/i, "") + ".svg"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  // ---- saving
+  function scheduleSave() { clearTimeout(B.saveTimer); B.saveTimer = setTimeout(() => save(), 1500); }
+  async function save(keepalive) {
+    if (!B.dirty || B.conflict || !B.conn) return;
+    if (B.conn.state !== "sync") { if (!keepalive) B.saveTimer = setTimeout(() => save(), 700); return; }
+    B.saving = true; B.dirty = false; setStatus();
+    try {
+      const res = await fetch("/mail/api" + bp("/save"), { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify({ item: info.item, doc: info.doc, rev: B.conn.rev }) });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || res.statusText);
+      if (r.conflict) { B.conflict = true; q("#wbConflict").classList.remove("hidden"); }
+    } catch (e) { B.dirty = true; if (!keepalive) B.saveTimer = setTimeout(() => save(), 5000); }
+    B.saving = false; setStatus(B.conflict ? "shNotSaved" : null);
+  }
+  // ---- the shared text (a connection of its own)
+  function onRemote() {
+    if (B.act || !B.conn) return;
+    if (B.conn.text === B.text) return;
+    B.text = B.conn.text; B.lines = parse(B.text);
+    if (B.sel && !item(B.sel)) B.sel = null;
+    if (!B.inited) { B.inited = true; fit(); if (info.unsaved && W) { B.dirty = true; scheduleSave(); } }
+    draw(); setStatus();
+  }
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const share = opts.link || (guestOffice() ? gs.token : "");
+    const ws = new WebSocket(`${proto}://${location.host}/collab/ws?doc=${info.doc}` + (share ? `&share=${encodeURIComponent(share)}` : ""));
+    const E = { ws, rev: 0, text: "", state: "sync", pending: null, buffer: null };
+    E.submit = (nv) => {
+      const op = diffOp(E.text, nv); if (!op) return; E.text = nv;
+      if (E.state === "sync") { E.pending = op; E.state = "await"; ws.send(JSON.stringify({ type: "op", rev: E.rev, op })); }
+      else if (E.state === "await") { E.buffer = op; E.state = "awaitBuf"; } else E.buffer = composeOp(E.buffer, op);
+    };
+    ws.onopen = () => setStatus();
+    ws.onclose = () => { setStatus(); if (!B.closed && B.conn === E) setTimeout(() => { if (!B.closed && B.conn === E) connect(); }, 2000); };
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.type === "init") { E.rev = d.rev; E.text = d.content; E.state = "sync"; E.pending = E.buffer = null; onRemote(); setStatus(); }
+      else if (d.type === "ack") { E.rev = d.rev; if (E.state === "await") { E.pending = null; E.state = "sync"; } else if (E.state === "awaitBuf") { E.pending = E.buffer; E.buffer = null; E.state = "await"; ws.send(JSON.stringify({ type: "op", rev: E.rev, op: E.pending })); } setStatus(); }
+      else if (d.type === "op") {
+        E.rev = d.rev; let o = d.op;
+        if (E.state === "await") { const [pp, o1] = transformOp(E.pending, o); E.pending = pp; o = o1; }
+        else if (E.state === "awaitBuf") { const [pp, o1] = transformOp(E.pending, o); const [bb, o2] = transformOp(E.buffer, o1); E.pending = pp; E.buffer = bb; o = o2; }
+        E.text = applyOp(E.text, o); onRemote();
+      } else if (d.type === "presence") { const box = q("#wbPres"); if (box) box.innerHTML = (d.users || []).slice(0, 6).map((u) => `<span class="av" title="${esc(u.name)}" style="background:${esc(u.color)}">${esc((u.name || "?").trim()[0] || "?").toUpperCase()}</span>`).join(""); }
+      else if (d.type === "reset") { try { ws.close(); } catch (e) {} }
+    };
+    B.conn = E;
+  }
+  const close = () => {
+    if (B.closed) return;
+    if (B.dirty) save(true);
+    B.closed = true; clearTimeout(B.saveTimer); ro.disconnect();
+    document.removeEventListener("keydown", onKey); document.removeEventListener("keyup", onKeyUp); window.removeEventListener("beforeunload", B.onUnload);
+    const c = B.conn; B.conn = null; if (c) { try { c.ws.close(); } catch (e) {} }
+  };
+  window.addEventListener("beforeunload", B.onUnload = () => { if (B.dirty) save(true); });
+  if (!embedded) q("#wbBack").onclick = () => { close(); if (guestOffice()) return guestBack(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
+  else q("#wbClose").onclick = () => { if (opts.onClose) opts.onClose(); };
+  connect();
+  draw();
+  return { close, name: info.name };
+}
+// A board beside a call: made by whoever opens it first (in their own
+// files, under Whiteboards), shared with the call through an edit link.
+async function boardsFolder() {
+  const own = ((await api("GET", "/cloud/drives")).drives || []).find((d) => d.kind === "personal");
+  if (!own) throw new Error(t("callRecNoDrive"));
+  const name = t("wbFolder");
+  const items = (await api("GET", `/cloud/items?drive=${own.id}`)).items || [];
+  const f = items.find((x) => x.kind === "folder" && x.name === name);
+  return { drive: own.id, folder: f ? f.id : (await api("POST", "/cloud/folder", { drive: own.id, parent: null, name })).id };
+}
+async function toggleCallBoard(cur) {
+  if (cur.board) { cur.boardOpen = !cur.boardOpen; drawCallBoard(); return; }
+  if (meetGuest) { toast(t("wbNoneYet"), true); return; }
+  const where = await boardsFolder();
+  const d = new Date(), pad = (x) => String(x).padStart(2, "0");
+  const r = await api("POST", "/cloud/office/new", { drive: where.drive, parent: where.folder, kind: "whiteboard", name: `${t("wbName")} ${String(cur.title || "").replace(/[\\/:*?"<>|]/g, " ").trim()} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}` });
+  const link = await api("POST", "/cloud/link", { item: r.item, write: true, expires_days: 30 });
+  if (callState.cur !== cur) return;
+  cur.board = { token: link.token, item: r.item };
+  Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { board: cur.board }));
+  cur.boardOpen = true; drawCallBoard();
+}
+function gotCallBoard(cur, uid, b) {
+  if (cur.board || !b || typeof b.token !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(b.token) || !Number.isInteger(b.item)) return;
+  cur.board = { token: b.token, item: b.item };
+  toast(t("wbShared").replace("{n}", cur.names[uid] || ""));
+  drawCall();
+}
+async function drawCallBoard() {
+  const cur = callState.cur, v = $("#callView"); if (!cur || !v) return;
+  v.classList.toggle("boarding", !!cur.boardOpen);
+  const btn = v.querySelector("#callBoard"); if (btn) btn.classList.toggle("active", !!cur.boardOpen);
+  const wrap = v.querySelector(".callboard");
+  if (cur.boardOpen && cur.board && !cur.boardEd) {
+    cur.boardEd = "…";
+    const h = await openBoard({ id: cur.board.item, name: "" }, { host: wrap, link: cur.board.token, onClose: () => { cur.boardOpen = false; drawCallBoard(); } });
+    if (callState.cur !== cur || !h) { if (h) h.close(); cur.boardEd = null; return; }
+    cur.boardEd = h;
+  }
+}
+
 function openDriveDoc(docId) { openCloudDoc(docId); }
 
 // A collaborative document now lives only inside the cloud; open it in a
@@ -13679,6 +14051,7 @@ async function flushPending(uid) {
 // Someone (re)joining gets the call's chat so far, as much of the newest as fits a signal.
 function sendTalkHistory(uid) {
   const cur = callState.cur; if (!cur) return;
+  if (cur.board) sendSignal(uid, { board: cur.board });
   if (!cur.talk.length) { if ((cur.transcript || []).length) sendSignal(uid, { lines: cur.transcript.slice(-500) }); return; }
   const items = []; let size = 0;
   for (const m of cur.talk.slice().reverse()) { const x = { from: m.from, name: m.name, text: m.text, at: m.at, id: m.id }; size += JSON.stringify(x).length; if (size > 40000) break; items.unshift(x); }
@@ -13714,6 +14087,7 @@ async function onPeerMessage(uid, d) {
   if (d.vote && typeof d.vote.id === "string") { const p = (cur.polls || []).find((x) => x.id === d.vote.id); if (p && !p.closed) { p.votes[uid] = (Array.isArray(d.vote.choices) ? d.vote.choices : []).filter((c) => Number.isInteger(c) && c >= 0 && c < p.opts.length).slice(0, p.multi ? 12 : 1); drawTalk(); } }
   if (typeof d.pollEnd === "string") { const p = (cur.polls || []).find((x) => x.id === d.pollEnd); if (p && p.from === +uid) { p.closed = true; drawTalk(); } }
   if (d.state && d.state.cc && !cur.cc && !(cur.ccTold || {})[uid]) { (cur.ccTold = cur.ccTold || {})[uid] = 1; toast(t("ccOther").replace("{n}", cur.names[uid] || "")); }
+  if (d.board) gotCallBoard(cur, uid, d.board);
   if (typeof d.cap === "string") gotCaption(cur, +uid, cur.names[uid] || "", d.cap, !!d.cf, d.cid);
   if (Array.isArray(d.lines)) for (const l of d.lines.slice(-500)) if (l && typeof l.text === "string") gotCaption(cur, +l.from || 0, String(l.name || "").slice(0, 80), l.text, true, l.id, +l.at);
   if (typeof d.say === "string" && d.say.trim() && !(d.sid && cur.talk.some((m) => m.id === d.sid))) {
@@ -13991,6 +14365,7 @@ function endCall() {
   if (!cur) return;
   if (cur.rec) stopRecording(cur);
   stopCaptions(cur);
+  if (cur.boardEd && cur.boardEd.close) cur.boardEd.close();
   callState.cur = null;
   api("POST", callPath("leave"), { call: cur.id }).catch(() => {});
   Object.values(cur.peers).forEach((p) => p.pc.close());
@@ -14016,8 +14391,8 @@ function drawCall() {
     v = document.createElement("div");
     v.id = "callView"; v.className = "callview";
     v.innerHTML = `<div class="callhd"><div class="callttl"><b></b><span class="calltime"></span></div>
-        <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
-      <div class="callgrid"></div><div class="callcaps hidden"></div>
+        <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callBoard" title="${esc(t("wbCall"))}">✎</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
+      <div class="callboard"></div><div class="callgrid"></div><div class="callcaps hidden"></div>
       <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}">◌</button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b style="font-size:13px;letter-spacing:.5px">CC</b></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
       <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPoll" title="${esc(t("pollNew"))}">📊</button><button class="iconbtn" id="callTranscript" title="${esc(t("ccTranscript"))}">${icon("doc")}</button><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
         <form class="talkform"><input id="callTalkText" maxlength="2000" autocomplete="off" placeholder="${esc(t("callChatHint"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>`;
@@ -14029,6 +14404,8 @@ function drawCall() {
     v.querySelector("#callEnd").onclick = () => endCall();
     v.querySelector("#callHand").onclick = () => { cur.hand = !cur.hand; shareState(); drawCall(); };
     v.querySelector("#callCC").onclick = (e) => { e.stopPropagation(); toggleCaptions(cur); };
+    v.querySelector("#callBoard").onclick = guard(async (e) => { e.stopPropagation(); await toggleCallBoard(cur); });
+    v.querySelector(".callboard").onclick = (e) => e.stopPropagation();
     v.querySelector("#callTranscript").onclick = () => downloadTranscript(cur);
     const recBtn = v.querySelector("#callRec"); if (recBtn) recBtn.onclick = (e) => { e.stopPropagation(); if (cur.rec) stopRecording(cur); else startRecording(cur); };
     const toggleTalk = (open) => { cur.talkOpen = open; if (open) cur.talkUnread = 0; drawTalk(); if (open) setTimeout(() => { const i = v.querySelector("#callTalkText"); if (i) i.focus(); }, 0); };
@@ -14113,6 +14490,8 @@ function drawCall() {
   v.querySelector("#callHand").classList.toggle("active", !!cur.hand);
   v.querySelector("#callHand").title = t(cur.hand ? "callLowerHand" : "callRaiseHand");
   v.querySelector("#callCC").classList.toggle("active", !!(cur.cc || cur.ccView));
+  v.querySelector("#callBoard").classList.toggle("active", !!cur.boardOpen);
+  v.querySelector("#callBoard").classList.toggle("dot", !!cur.board && !cur.boardOpen);
   v.querySelector("#callCC").title = t(cur.cc || cur.ccView ? "ccOff" : "ccOn");
   drawCaptions();
 }

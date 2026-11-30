@@ -43,6 +43,9 @@ pub fn preview(ext: &str, data: &[u8]) -> Option<Picture> {
     if ext == "rtf" {
         return Some(svg(&Outline::Document(rtf_paragraphs(data))));
     }
+    if ext == "whiteboard" {
+        return Some(Picture { content_type: "image/svg+xml", data: crate::whiteboard::svg(&crate::whiteboard::session_text(data)).into_bytes() });
+    }
     let zip = Archive::open(data).ok()?;
     // The picture a file brings along is often tiny or cut off for text and
     // sheets, so the drawing from their content comes first; presentations

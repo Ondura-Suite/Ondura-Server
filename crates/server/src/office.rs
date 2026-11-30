@@ -47,6 +47,7 @@ pub fn format_of(name: &str) -> Option<&'static str> {
         "ods" => Some("ods"),
         "odt" => Some("odt"),
         "odp" => Some("odp"),
+        "whiteboard" => Some("whiteboard"),
         _ => None,
     }
 }
