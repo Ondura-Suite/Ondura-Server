@@ -346,7 +346,9 @@ and endpoints; `pptxfile.rs`).
   themes, transitions, animations and all other parts stay.
 - **Tables:** the text of a cell is edited in place (double-click the
   cell; same formatting tools as text boxes) and written into that cell,
-  which keeps its look; rows and columns stay as they are.
+  which keeps its look; rows and columns stay as they are. The ▦ button
+  inserts a new 3 × 3 table, written as a graphic frame without a table
+  style whose cells carry thin grid lines.
 - **Kept, not edited:** groups, charts, SmartArt and other objects are
   shown (groups drawn, the rest as a box) and can be moved, resized or
   deleted; their content stays. Speaker notes can be changed

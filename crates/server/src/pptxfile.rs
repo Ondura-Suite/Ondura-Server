@@ -1505,6 +1505,28 @@ fn new_shape(e: &Elem, id: u32, rid: Option<&str>, layout_xf: Option<[f64; 4]>) 
             "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture {id}\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"{}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{xf}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
             rid.unwrap_or("")
         ),
+        // A new table: its grid from the element's columns and rows, cells with their text.
+        "obj" if e.tbl.is_some() => {
+            let t = e.tbl.clone().unwrap_or_default();
+            let cols: String = t.cols.iter().map(|w| format!("<a:gridCol w=\"{}\"/>", emu(*w))).collect();
+            let mut rows = String::new();
+            for (ri, row) in t.cells.iter().enumerate() {
+                rows.push_str(&format!("<a:tr h=\"{}\">", emu(t.rows.get(ri).copied().unwrap_or(30.0))));
+                for c in row {
+                    let body = if c.paras.is_empty() { "<a:p><a:endParaRPr lang=\"de-DE\" dirty=\"0\"/></a:p>".to_string() } else { paras_xml(&c.paras, &OrigText::default(), &[]) };
+                    // A new table has no table style, so each cell carries a thin grid line.
+                    let edge = |n: &str| format!("<a:{n} w=\"12700\"><a:solidFill><a:srgbClr val=\"B8BFCC\"/></a:solidFill></a:{n}>");
+                    let lines: String = ["lnL", "lnR", "lnT", "lnB"].iter().map(|n| edge(n)).collect();
+                    let fill = format!("<a:tcPr>{lines}{}</a:tcPr>", c.fill.as_deref().filter(|f| *f != "none").map(solid).unwrap_or_default());
+                    rows.push_str(&format!("<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>{body}</a:txBody>{fill}</a:tc>"));
+                }
+                rows.push_str("</a:tr>");
+            }
+            let pxf = xfrm_xml("p:xfrm", e, None);
+            format!(
+                "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Table {id}\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>{pxf}<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr firstRow=\"1\" bandRow=\"1\"/><a:tblGrid>{cols}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+            )
+        }
         "line" => format!(
             "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id=\"{id}\" name=\"Line {id}\"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>{xf}<a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom><a:ln w=\"{}\">{}</a:ln></p:spPr></p:cxnSp>",
             emu(e.lw.unwrap_or(1.5)),
@@ -2040,6 +2062,23 @@ mod tests {
 
     fn texts(st: &State, slide: &str) -> Vec<String> {
         st.elems.iter().filter(|e| e.s == slide).filter_map(|e| e.paras.as_ref()).map(|p| p.iter().map(|p| p.runs.iter().map(|r| r.t.as_str()).collect::<String>()).collect::<Vec<_>>().join("|")).collect()
+    }
+
+    #[test]
+    fn new_tables() {
+        let text = read_pptx(DECK).unwrap();
+        let slide = text.lines().find(|l| l.starts_with("S ")).map(|l| serde_json::from_str::<serde_json::Value>(&l[2..]).unwrap()["id"].as_str().unwrap().to_string()).unwrap();
+        let cell = |t: &str| Cell { paras: vec![Para { runs: vec![Run { t: t.into(), ..Default::default() }], ..Default::default() }], fill: None };
+        let e = Elem { id: "nt1".into(), s: slide, k: "obj".into(), x: 50.0, y: 100.0, w: 300.0, h: 60.0, tbl: Some(Table { cols: vec![150.0, 150.0], rows: vec![30.0, 30.0], cells: vec![vec![cell("A"), cell("B")], vec![cell("1"), cell("2")]] }), ..Default::default() };
+        let edited = format!("{text}E {}\n", serde_json::to_string(&e).unwrap());
+        let out = write_onto(DECK, &edited, &no_uploads).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let line = back.lines().find(|l| l.starts_with("E ") && l.contains("\"tbl\"")).unwrap();
+        let be: Elem = serde_json::from_str(&line[2..]).unwrap();
+        let t = be.tbl.unwrap();
+        assert_eq!((t.cols.len(), t.rows.len()), (2, 2));
+        assert_eq!(t.cells[1][1].paras[0].runs[0].t, "2");
+        assert_eq!((be.x, be.w), (50.0, 300.0));
     }
 
     #[test]
