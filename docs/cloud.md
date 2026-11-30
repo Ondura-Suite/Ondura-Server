@@ -667,11 +667,20 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   signed.
 - **Changing page text:** with *Ꭲ✎* a click on a line takes its words
   (those close together on the same line, from `pdftotext -bbox`) into a
-  text box over them, with a white background (`bg`, written as the
-  FreeText annotation's `C` and drawn in its appearance), the text and a
-  size from the line's height, open for editing. The page's own text stays
-  underneath (found by search and copying); what is seen and printed is the
-  new text, in Helvetica.
+  text box over them, with a white background, the text and a size from the
+  line's height, open for editing; `rp` keeps the box of the line it
+  replaces. On saving, the line is replaced in the page itself: the glyphs
+  drawn inside that box are taken out of the page's content stream (their
+  advance kept as `TJ` spacing, so the rest of the line stays in place),
+  and the new text is drawn into the page in Helvetica. Search, copying
+  and `pdftotext` then find the new text only. Positions follow the
+  content's matrices and text state; widths come from the fonts' `Widths`
+  (or `W` for two-byte Identity-H CID fonts). Text inside form XObjects or
+  in fonts with other multi-byte encodings, and lines drawn as graphics
+  (link underlines, rules), stay; where nothing could be taken out the
+  white background is painted over the old text instead. In a signed file
+  the text box stays an annotation over the page, so the signature stays
+  valid.
 - `GET /mail/api/cloud/office/pdfpage?item=&page=&w=` → a page as PNG,
   `w` pixels wide (rounded up to 100; cached beside the kept copy);
   `GET /mail/api/cloud/office/pdfwords?item=&page=` → `{ w, h, words:
