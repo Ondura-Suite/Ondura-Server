@@ -207,7 +207,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         }
         // Each app has its own URL; all serve the same SPA shell, which reads the
         // path to decide which app to open. The API and assets stay under /mail.
-        p if p == "/files" || p.starts_with("/files/") || p == "/sharepoint" || p.starts_with("/sharepoint/") || p == "/tasks" || p.starts_with("/tasks/") || p == "/notes" || p.starts_with("/notes/") || p == "/chat" || p.starts_with("/chat/") || p == "/meet" || p.starts_with("/meet/") || p == "/forms" || p.starts_with("/forms/") || p.starts_with("/book/") => {
+        p if p == "/files" || p.starts_with("/files/") || p == "/sharepoint" || p.starts_with("/sharepoint/") || p == "/tasks" || p.starts_with("/tasks/") || p == "/notes" || p.starts_with("/notes/") || p == "/chat" || p.starts_with("/chat/") || p == "/meet" || p.starts_with("/meet/") || p == "/forms" || p.starts_with("/forms/") || p.starts_with("/book/") || p == "/bookings" => {
             if app.cfg.http.webmail && method == axum::http::Method::GET {
                 webmail::shell()
             } else {

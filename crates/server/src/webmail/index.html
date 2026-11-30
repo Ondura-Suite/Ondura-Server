@@ -305,6 +305,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .fmbar div { background: var(--border); border-radius: 6px; height: 14px; overflow: hidden; } .fmbar i { display: block; height: 100%; background: var(--tint); }
 .fmavg { margin: 0; } .fmtexts { margin: 0; padding-left: 18px; font-size: 14px; } .fmtexts li { margin: 3px 0; }
 .fmtable { border-collapse: collapse; font-size: 13px; width: 100%; } .fmtable th, .fmtable td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.bkpage .fmrow { border: 0; padding: 0; } .bklist { list-style: none; margin: 10px 0 0; padding: 0; } .bklist li { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); flex-wrap: wrap; } .bkwhen { font-weight: 600; min-width: 260px; } .bkwho { flex: 1; min-width: 180px; }
+.bkday { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); } .bkdayname { width: 120px; font-weight: 600; } .bkranges { flex: 1; display: flex; flex-wrap: wrap; gap: 8px 14px; } .bkrange { display: inline-flex; align-items: center; gap: 4px; } .bkrange input { width: auto; }
+.bkfacts { text-align: center; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 6px; } .bkfacts svg { width: 16px; height: 16px; } .bkdays { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; } .bkdaybtn { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; min-width: 58px; padding: 6px 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; cursor: pointer; font: inherit; font-size: 12px; } .bkdaybtn b { font-size: 18px; } .bkdaybtn.on { border-color: var(--tint); background: var(--tint); color: #fff; } .bkmore { justify-content: center; }
+.bkdayhd { margin: 10px 0 8px; } .bkslots { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; } .bkslot { justify-content: center; } .bktz { text-align: center; margin-top: 14px; } .bkchosen { text-align: center; margin: 12px 0; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--tint) 10%, transparent); } .bkbtns { display: flex; gap: 8px; justify-content: flex-end; }
 .fmpage { align-items: flex-start; } .meetcard.fmanswer { width: min(640px, 100%); text-align: left; margin: 20px 0; } .fmanswer .field input { width: 100%; box-sizing: border-box; padding: 9px 11px; height: auto; } .fmanswer .dm, .fmanswer .fmdesc { text-align: center; } .fmform .dm { text-align: left; } .fmanswer .meetlogo { display: block; margin: 0 auto 8px; } .fmanswer h1 { text-align: center; }
 .fmdesc { white-space: pre-wrap; } .fmform { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; }
 .fmfield { display: flex; flex-direction: column; gap: 6px; } .fmlabel { font-weight: 600; } .fmreq { color: #e11d48; }
@@ -1507,7 +1511,7 @@ const T = {
     filterAll: "All", filterUnread: "Unread", filterFlagged: "Flagged", filterAttach: "Attachments", selectAll: "Select all",
     conversationView: "Conversation view",
     fwd: "Fwd", re: "Re", on: "On", wrote: "wrote:", message: "Message",
-    forms: "Forms", act_form_response: "{a} answered “{s}”", fmTitle: "Forms and surveys", fmNew: "New form", fmEdit: "Edit form", fmEditBtn: "Edit", fmResults: "Answers", fmCopyLink: "Copy link", fmQuestions: "{n} questions", fmAnswers: "{n} answers", fmClosed: "closed", fmNone: "No forms yet. Make one to ask people something and collect their answers.", fmDeleteAsk: "Delete the form “{n}” with all its answers?", fmFormTitle: "Title of the form", fmDescription: "Description (optional)", fmQuestion: "Question", fmOptions: "Options, one per line", fmOption: "Option", fmRequired: "Required", fmSettings: "Settings", fmWho: "Who may answer", fmWhoOrg: "People of the organisation (signed in)", fmWhoAnyone: "Anyone with the link", fmOnce: "One answer per person (signed in)", fmOpenOpt: "Taking answers", fmCloses: "No more answers after", fmNotify: "Notify me of each answer", fmThanks: "Text after sending", fmThanksDefault: "Thank you, your answer has been sent.", fmK_text: "Short text", fmK_long: "Long text", fmK_choice: "Choice", fmK_multi: "Multiple choice", fmK_rating: "Rating", fmK_number: "Number", fmK_date: "Date", fmNoAnswers: "No answers yet.", fmAverage: "Average", fmMore: "and {n} more", fmCsv: "Export (CSV)", fmClear: "Delete all answers", fmClearAsk: "Delete all answers to this form?", fmEach: "Each answer", fmWhen: "Time", fmPerson: "Person", fmNotFound: "This form doesn't exist (any more).", fmBy: "From {n}", fmClosedNote: "This form doesn't take answers any more.", fmAnsweredNote: "You have answered this form already. Thank you!", fmSignInNote: "Please sign in to answer this form.", fmYourName: "Your name (optional)", fmSend: "Send", fmRequiredMissing: "Please answer “{n}”.", tasks: "Tasks", settings: "Settings", newTask: "New task", editTask: "Task", newNote: "New note", editNote: "Note", noTasks: "No tasks", noNotes: "No notes", due: "Due", complete: "Complete", markComplete: "Mark complete", content: "Content",
+    bookings: "Bookings", act_booking: "{a} booked “{s}”", act_booking_cancel: "{a} cancelled a booking of “{s}”", bkTitle: "Booking pages", bkNew: "New booking page", bkEdit: "Edit booking page", bkMinutes: "{n} minutes", bkUpcoming: "{n} upcoming", bkOff: "off", bkOpen: "Open", bkCancel: "Cancel appointment", bkCancelAsk: "Cancel the appointment with {n}? They get a cancellation by mail.", bkCancelled: "The appointment has been cancelled.", bkNone: "No booking pages yet. Make one and share its link: people pick a free time in your calendar and book it.", bkDeleteAsk: "Delete the booking page “{n}”? Appointments already booked stay in your calendar.", bkPageTitle: "Title, e.g. Consultation", bkAppointment: "Appointment", bkDuration: "Length (minutes)", bkStep: "A start every (minutes)", bkBuffer: "Free before and after (minutes)", bkLocation: "Place (optional)", bkMeet: "Add an Ondura Meet link", bkHours: "Bookable hours", bkTz: "Times in {n}. Anything in your calendar is left out.", bkClosedDay: "not bookable", bkAddHours: "Add hours", bkNotice: "Bookable from (hours ahead)", bkHorizon: "Bookable up to (days ahead)", bkPerDay: "At most per day (0 = any)", bkEnabled: "Taking bookings", bkBadHours: "Each time range needs a start before its end.", bkNotFound: "This booking page doesn't exist (any more).", bkWith: "With {n}", bkOnline: "Online", bkOffNote: "This page takes no bookings at the moment.", bkName: "Your name", bkEmail: "Your email address", bkNote: "Anything to add? (optional)", bkConfirm: "Book", bkDone: "Booked!", bkDoneMail: "You'll get an invitation by mail.", bkCancelLink: "Cancel this appointment", bkLater: "Later", bkNoTimes: "No free times in this period.", bkYourTz: "Times shown in your time zone ({n}).", bkGone: "This appointment doesn't exist (any more).", bkPast: "This appointment is over.", bkCancelQ: "Do you want to cancel this appointment?", bkRebook: "Book another time", forms: "Forms", act_form_response: "{a} answered “{s}”", fmTitle: "Forms and surveys", fmNew: "New form", fmEdit: "Edit form", fmEditBtn: "Edit", fmResults: "Answers", fmCopyLink: "Copy link", fmQuestions: "{n} questions", fmAnswers: "{n} answers", fmClosed: "closed", fmNone: "No forms yet. Make one to ask people something and collect their answers.", fmDeleteAsk: "Delete the form “{n}” with all its answers?", fmFormTitle: "Title of the form", fmDescription: "Description (optional)", fmQuestion: "Question", fmOptions: "Options, one per line", fmOption: "Option", fmRequired: "Required", fmSettings: "Settings", fmWho: "Who may answer", fmWhoOrg: "People of the organisation (signed in)", fmWhoAnyone: "Anyone with the link", fmOnce: "One answer per person (signed in)", fmOpenOpt: "Taking answers", fmCloses: "No more answers after", fmNotify: "Notify me of each answer", fmThanks: "Text after sending", fmThanksDefault: "Thank you, your answer has been sent.", fmK_text: "Short text", fmK_long: "Long text", fmK_choice: "Choice", fmK_multi: "Multiple choice", fmK_rating: "Rating", fmK_number: "Number", fmK_date: "Date", fmNoAnswers: "No answers yet.", fmAverage: "Average", fmMore: "and {n} more", fmCsv: "Export (CSV)", fmClear: "Delete all answers", fmClearAsk: "Delete all answers to this form?", fmEach: "Each answer", fmWhen: "Time", fmPerson: "Person", fmNotFound: "This form doesn't exist (any more).", fmBy: "From {n}", fmClosedNote: "This form doesn't take answers any more.", fmAnsweredNote: "You have answered this form already. Thank you!", fmSignInNote: "Please sign in to answer this form.", fmYourName: "Your name (optional)", fmSend: "Send", fmRequiredMissing: "Please answer “{n}”.", tasks: "Tasks", settings: "Settings", newTask: "New task", editTask: "Task", newNote: "New note", editNote: "Note", noTasks: "No tasks", noNotes: "No notes", due: "Due", complete: "Complete", markComplete: "Mark complete", content: "Content",
     profile: "Profile", displayName: "Display name", signature: "Signature", changePassword: "Change password", currentPassword: "Current password", newPassword: "New password", outOfOffice: "Out of office", oofOff: "Off", oofOn: "On", internalReply: "Reply to internal senders", externalReply: "Reply to external senders", passwordChanged: "Password changed", pwMismatch: "Passwords do not match",
     history: "History", revisions: "Revisions", preview: "Preview", documents: "Documents", newDocument: "New document", share: "Share", sharedWith: "Shared with", canEdit: "Can edit", readOnly: "Read only", addPerson: "Share with (e-mail)", owner: "Owner", connecting: "Connecting…", online: "online", readOnlyDoc: "You can view this document but not edit it.", newFolder: "New folder", folderName: "Folder name", rename: "Rename", moveTo: "Move to", markAllRead: "Mark all read", selected: "selected", confirmDeleteFolder: "Delete this folder and its messages?", add: "Add", files: "Files", myFiles: "My Files", libraries: "Libraries", newLibrary: "New library", libraryName: "Library name", upload: "Upload", uploading: "Uploading…", download: "Download", members: "Members", addMember: "Add member (e-mail)", roleViewer: "Viewer", roleEditor: "Editor", emptyFolder: "This folder is empty", deleteLibrary: "Delete library", confirmDeleteItem: "Move this item to the recycle bin?", confirmDeleteLibrary: "Delete this library and everything in it?", home: "Home", hub: "Your apps", apps: "Apps", sharepoint: "SharePoint", admin: "Admin Center", mobileApp: "Mobile app (Nextcloud)", ncEnable: "Allow the Nextcloud app to access my files", ncHint: "Off by default. When on, add this server in the Nextcloud app:", gMorning: "Good morning", gAfternoon: "Good afternoon", gEvening: "Good evening", recycleBin: "Recycle bin", restore: "Restore", restored: "Restored", back: "Back", binEmpty: "The recycle bin is empty", emptyBin: "Empty recycle bin", confirmEmptyBin: "Permanently delete everything in the recycle bin?", confirmPurge: "Permanently delete this item? This cannot be undone.", recent: "Recent", noRecent: "Nothing here yet", close: "Close", versionHistory: "Version history", currentVersion: "Current version", noVersions: "No earlier versions", expiryNever: "No expiry", expiry7: "Expires in 7 days", expiry30: "Expires in 30 days", expiry90: "Expires in 90 days", expiresOn: "expires", replaceFile: "Replace file", sharedWithMe: "Shared with me", sharedBy: "Shared by", noShared: "Nothing shared with you yet", searchFiles: "Search files", noResults: "No matches", occurrenceOrSeries: "This is a recurring event. Open only this occurrence or the whole series?", openSeries: "Whole series", openOccurrence: "This occurrence", editOccurrence: "Edit occurrence", editSeries: "Edit series", reminderNone: "No reminder", reminderAtStart: "At start", oneDay: "1 day", accepted: "Accepted", declined: "Declined", noResponse: "No response", repeat: "Repeat", repeatNone: "Does not repeat", repeatDaily: "Every day", repeatWeekdays: "Every weekday (Mon–Fri)", repeatWeekly: "Every week", repeatMonthly: "Every month", repeatYearly: "Every year", repeatCustom: "Custom (unchanged)", until: "Until", seriesResetHint: "Changing the time or the repeat pattern of a series resets occurrences that were changed individually.", showAs: "Show as", busyBusy: "Busy", busyFree: "Free", busyOof: "Away", reminder: "Reminder", private: "Private", attendees: "Attendees", attendeesHint: "E-mail addresses, separated by commas", organizer: "Organizer", responses: "Responses", description: "Description", endBeforeStart: "The end is before the start.", confirmDeleteOccurrence: "Delete this occurrence?", enableReminders: "Turn on reminders", mentionNoAccess: "{who} can't open this document and was not notified. Share it first.", comments: "Comments", addComment: "Comment", commentHint: "Select text, then write a comment. Mention people with @address.", replyHint: "Reply…", resolve: "Resolve", reopen: "Reopen", showResolved: "Show resolved", noComments: "No comments yet", export: "Download", exportWord: "Word document (.docx)", exportMd: "Markdown (.md)", exportHtml: "Web page (.html)", exportTxt: "Plain text (.txt)", emptyDoc: "Nothing to show yet", fmt_bold: "Bold", fmt_italic: "Italic", fmt_code: "Code", fmt_h: "Heading", fmt_ul: "Bulleted list", fmt_ol: "Numbered list", fmt_quote: "Quote", fmt_link: "Link", exportIcs: "Export (.ics)", importIcs: "Import .ics file", imported: "{n} added, {m} updated", calendars: "Calendars", myCalendar: "My calendar", shareCalendar: "Share calendar", shareCalendarHint: "Everyone on this server can see when you are busy. Share your calendar to let people see the details or edit it.", shareFreeBusy: "Can see when I'm busy", shareRead: "Can see all details", shareWrite: "Can edit", notShared: "Not shared with anyone yet", event: "Event", me: "Me", scheduling: "Availability", nextFree: "Next free time", noFreeBusy: "No availability information", noFreeSlot: "No free time found in the next two weeks",
     shareLink: "Share link", createLink: "Create link", copyLink: "Copy link", copied: "Link copied", linkView: "View only", linkEdit: "Can edit", anyoneCanView: "Anyone with the link can view", anyoneCanEdit: "Anyone with the link can edit", revoke: "Revoke", noLinks: "No links yet", linkInvalid: "This link is invalid or has been revoked.", guestBadge: "Guest",
@@ -1794,7 +1798,7 @@ const T = {
     filterAll: "Alle", filterUnread: "Ungelesen", filterFlagged: "Gekennzeichnet", filterAttach: "Anhänge", selectAll: "Alle auswählen",
     conversationView: "Konversationsansicht",
     fwd: "WG", re: "AW", on: "Am", wrote: "schrieb:", message: "Nachricht",
-    forms: "Formulare", act_form_response: "{a} hat „{s}“ beantwortet", fmTitle: "Formulare und Umfragen", fmNew: "Neues Formular", fmEdit: "Formular bearbeiten", fmEditBtn: "Bearbeiten", fmResults: "Antworten", fmCopyLink: "Link kopieren", fmQuestions: "{n} Fragen", fmAnswers: "{n} Antworten", fmClosed: "geschlossen", fmNone: "Noch keine Formulare. Leg eines an, um etwas zu fragen und die Antworten zu sammeln.", fmDeleteAsk: "Das Formular „{n}“ mit allen Antworten löschen?", fmFormTitle: "Titel des Formulars", fmDescription: "Beschreibung (optional)", fmQuestion: "Frage", fmOptions: "Antwortmöglichkeiten, eine pro Zeile", fmOption: "Möglichkeit", fmRequired: "Pflichtfrage", fmSettings: "Einstellungen", fmWho: "Wer antworten darf", fmWhoOrg: "Personen der Organisation (angemeldet)", fmWhoAnyone: "Alle mit dem Link", fmOnce: "Eine Antwort pro Person (angemeldet)", fmOpenOpt: "Nimmt Antworten an", fmCloses: "Keine Antworten mehr nach dem", fmNotify: "Bei jeder Antwort benachrichtigen", fmThanks: "Text nach dem Absenden", fmThanksDefault: "Danke, deine Antwort wurde gesendet.", fmK_text: "Kurzer Text", fmK_long: "Langer Text", fmK_choice: "Auswahl", fmK_multi: "Mehrfachauswahl", fmK_rating: "Bewertung", fmK_number: "Zahl", fmK_date: "Datum", fmNoAnswers: "Noch keine Antworten.", fmAverage: "Durchschnitt", fmMore: "und {n} weitere", fmCsv: "Exportieren (CSV)", fmClear: "Alle Antworten löschen", fmClearAsk: "Alle Antworten zu diesem Formular löschen?", fmEach: "Einzelne Antworten", fmWhen: "Zeit", fmPerson: "Person", fmNotFound: "Dieses Formular gibt es nicht (mehr).", fmBy: "Von {n}", fmClosedNote: "Dieses Formular nimmt keine Antworten mehr an.", fmAnsweredNote: "Du hast dieses Formular schon beantwortet. Danke!", fmSignInNote: "Bitte melde dich an, um dieses Formular zu beantworten.", fmYourName: "Dein Name (optional)", fmSend: "Senden", fmRequiredMissing: "Bitte beantworte „{n}“.", tasks: "Aufgaben", settings: "Einstellungen", newTask: "Neue Aufgabe", editTask: "Aufgabe", newNote: "Neue Notiz", editNote: "Notiz", noTasks: "Keine Aufgaben", noNotes: "Keine Notizen", due: "Fällig", complete: "Erledigt", markComplete: "Als erledigt", content: "Inhalt",
+    bookings: "Buchungen", act_booking: "{a} hat „{s}“ gebucht", act_booking_cancel: "{a} hat eine Buchung von „{s}“ abgesagt", bkTitle: "Buchungsseiten", bkNew: "Neue Buchungsseite", bkEdit: "Buchungsseite bearbeiten", bkMinutes: "{n} Minuten", bkUpcoming: "{n} anstehend", bkOff: "aus", bkOpen: "Öffnen", bkCancel: "Termin absagen", bkCancelAsk: "Den Termin mit {n} absagen? Die Person bekommt eine Absage per Mail.", bkCancelled: "Der Termin wurde abgesagt.", bkNone: "Noch keine Buchungsseiten. Leg eine an und teile den Link: Andere wählen eine freie Zeit in deinem Kalender und buchen sie.", bkDeleteAsk: "Die Buchungsseite „{n}“ löschen? Schon gebuchte Termine bleiben im Kalender.", bkPageTitle: "Titel, z. B. Beratung", bkAppointment: "Termin", bkDuration: "Dauer (Minuten)", bkStep: "Beginn alle (Minuten)", bkBuffer: "Frei davor und danach (Minuten)", bkLocation: "Ort (optional)", bkMeet: "Ondura-Meet-Link hinzufügen", bkHours: "Buchbare Zeiten", bkTz: "Zeiten in {n}. Alles, was in deinem Kalender steht, wird ausgelassen.", bkClosedDay: "nicht buchbar", bkAddHours: "Zeiten hinzufügen", bkNotice: "Buchbar ab (Stunden vorher)", bkHorizon: "Buchbar bis (Tage im Voraus)", bkPerDay: "Höchstens pro Tag (0 = beliebig)", bkEnabled: "Nimmt Buchungen an", bkBadHours: "Jeder Zeitraum braucht einen Beginn vor dem Ende.", bkNotFound: "Diese Buchungsseite gibt es nicht (mehr).", bkWith: "Mit {n}", bkOnline: "Online", bkOffNote: "Diese Seite nimmt gerade keine Buchungen an.", bkName: "Dein Name", bkEmail: "Deine E-Mail-Adresse", bkNote: "Noch etwas dazu? (optional)", bkConfirm: "Buchen", bkDone: "Gebucht!", bkDoneMail: "Du bekommst eine Einladung per Mail.", bkCancelLink: "Diesen Termin absagen", bkLater: "Später", bkNoTimes: "Keine freien Zeiten in diesem Zeitraum.", bkYourTz: "Zeiten in deiner Zeitzone ({n}).", bkGone: "Diesen Termin gibt es nicht (mehr).", bkPast: "Dieser Termin ist vorbei.", bkCancelQ: "Möchtest du diesen Termin absagen?", bkRebook: "Eine andere Zeit buchen", forms: "Formulare", act_form_response: "{a} hat „{s}“ beantwortet", fmTitle: "Formulare und Umfragen", fmNew: "Neues Formular", fmEdit: "Formular bearbeiten", fmEditBtn: "Bearbeiten", fmResults: "Antworten", fmCopyLink: "Link kopieren", fmQuestions: "{n} Fragen", fmAnswers: "{n} Antworten", fmClosed: "geschlossen", fmNone: "Noch keine Formulare. Leg eines an, um etwas zu fragen und die Antworten zu sammeln.", fmDeleteAsk: "Das Formular „{n}“ mit allen Antworten löschen?", fmFormTitle: "Titel des Formulars", fmDescription: "Beschreibung (optional)", fmQuestion: "Frage", fmOptions: "Antwortmöglichkeiten, eine pro Zeile", fmOption: "Möglichkeit", fmRequired: "Pflichtfrage", fmSettings: "Einstellungen", fmWho: "Wer antworten darf", fmWhoOrg: "Personen der Organisation (angemeldet)", fmWhoAnyone: "Alle mit dem Link", fmOnce: "Eine Antwort pro Person (angemeldet)", fmOpenOpt: "Nimmt Antworten an", fmCloses: "Keine Antworten mehr nach dem", fmNotify: "Bei jeder Antwort benachrichtigen", fmThanks: "Text nach dem Absenden", fmThanksDefault: "Danke, deine Antwort wurde gesendet.", fmK_text: "Kurzer Text", fmK_long: "Langer Text", fmK_choice: "Auswahl", fmK_multi: "Mehrfachauswahl", fmK_rating: "Bewertung", fmK_number: "Zahl", fmK_date: "Datum", fmNoAnswers: "Noch keine Antworten.", fmAverage: "Durchschnitt", fmMore: "und {n} weitere", fmCsv: "Exportieren (CSV)", fmClear: "Alle Antworten löschen", fmClearAsk: "Alle Antworten zu diesem Formular löschen?", fmEach: "Einzelne Antworten", fmWhen: "Zeit", fmPerson: "Person", fmNotFound: "Dieses Formular gibt es nicht (mehr).", fmBy: "Von {n}", fmClosedNote: "Dieses Formular nimmt keine Antworten mehr an.", fmAnsweredNote: "Du hast dieses Formular schon beantwortet. Danke!", fmSignInNote: "Bitte melde dich an, um dieses Formular zu beantworten.", fmYourName: "Dein Name (optional)", fmSend: "Senden", fmRequiredMissing: "Bitte beantworte „{n}“.", tasks: "Aufgaben", settings: "Einstellungen", newTask: "Neue Aufgabe", editTask: "Aufgabe", newNote: "Neue Notiz", editNote: "Notiz", noTasks: "Keine Aufgaben", noNotes: "Keine Notizen", due: "Fällig", complete: "Erledigt", markComplete: "Als erledigt", content: "Inhalt",
     profile: "Profil", displayName: "Anzeigename", signature: "Signatur", changePassword: "Passwort ändern", currentPassword: "Aktuelles Passwort", newPassword: "Neues Passwort", outOfOffice: "Abwesenheitsnotiz", oofOff: "Aus", oofOn: "An", internalReply: "Antwort an interne Absender", externalReply: "Antwort an externe Absender", passwordChanged: "Passwort geändert", pwMismatch: "Passwörter stimmen nicht überein",
     history: "Verlauf", revisions: "Versionen", preview: "Vorschau", documents: "Dokumente", newDocument: "Neues Dokument", share: "Teilen", sharedWith: "Geteilt mit", canEdit: "Darf bearbeiten", readOnly: "Nur lesen", addPerson: "Teilen mit (E-Mail)", owner: "Besitzer", connecting: "Verbinde…", online: "online", readOnlyDoc: "Du kannst dieses Dokument ansehen, aber nicht bearbeiten.", newFolder: "Neuer Ordner", folderName: "Ordnername", rename: "Umbenennen", moveTo: "Verschieben nach", markAllRead: "Alle als gelesen", selected: "ausgewählt", confirmDeleteFolder: "Diesen Ordner samt Nachrichten löschen?", add: "Hinzufügen", files: "Dateien", myFiles: "Meine Dateien", libraries: "Bibliotheken", newLibrary: "Neue Bibliothek", libraryName: "Name der Bibliothek", upload: "Hochladen", uploading: "Lädt hoch…", download: "Herunterladen", members: "Mitglieder", addMember: "Mitglied hinzufügen (E-Mail)", roleViewer: "Leser", roleEditor: "Bearbeiter", emptyFolder: "Dieser Ordner ist leer", deleteLibrary: "Bibliothek löschen", confirmDeleteItem: "Dieses Element in den Papierkorb verschieben?", confirmDeleteLibrary: "Diese Bibliothek samt Inhalt löschen?", home: "Start", hub: "Deine Apps", apps: "Apps", sharepoint: "SharePoint", admin: "Admin Center", mobileApp: "Mobile App (Nextcloud)", ncEnable: "Nextcloud-App Zugriff auf meine Dateien erlauben", ncHint: "Standardmäßig aus. Wenn aktiv, diesen Server in der Nextcloud-App hinzufügen:", gMorning: "Guten Morgen", gAfternoon: "Guten Tag", gEvening: "Guten Abend", recycleBin: "Papierkorb", restore: "Wiederherstellen", restored: "Wiederhergestellt", back: "Zurück", binEmpty: "Der Papierkorb ist leer", emptyBin: "Papierkorb leeren", confirmEmptyBin: "Alles im Papierkorb endgültig löschen?", confirmPurge: "Dieses Element endgültig löschen? Das kann nicht rückgängig gemacht werden.", recent: "Zuletzt", noRecent: "Noch nichts hier", close: "Schließen", versionHistory: "Versionsverlauf", currentVersion: "Aktuelle Version", noVersions: "Keine früheren Versionen", expiryNever: "Kein Ablauf", expiry7: "Läuft in 7 Tagen ab", expiry30: "Läuft in 30 Tagen ab", expiry90: "Läuft in 90 Tagen ab", expiresOn: "läuft ab am", replaceFile: "Datei ersetzen", sharedWithMe: "Für mich freigegeben", sharedBy: "Geteilt von", noShared: "Noch nichts für dich freigegeben", searchFiles: "Dateien suchen", noResults: "Keine Treffer", occurrenceOrSeries: "Das ist ein Serientermin. Nur dieses Vorkommen oder die ganze Serie öffnen?", openSeries: "Ganze Serie", openOccurrence: "Dieses Vorkommen", editOccurrence: "Vorkommen bearbeiten", editSeries: "Serie bearbeiten", reminderNone: "Keine Erinnerung", reminderAtStart: "Zum Beginn", oneDay: "1 Tag", accepted: "Zugesagt", declined: "Abgesagt", noResponse: "Keine Antwort", repeat: "Wiederholen", repeatNone: "Keine Wiederholung", repeatDaily: "Täglich", repeatWeekdays: "An Werktagen (Mo–Fr)", repeatWeekly: "Wöchentlich", repeatMonthly: "Monatlich", repeatYearly: "Jährlich", repeatCustom: "Benutzerdefiniert (unverändert)", until: "Bis", seriesResetHint: "Wenn Uhrzeit oder Muster einer Serie geändert werden, gehen einzeln geänderte Vorkommen verloren.", showAs: "Anzeigen als", busyBusy: "Gebucht", busyFree: "Frei", busyOof: "Abwesend", reminder: "Erinnerung", private: "Privat", attendees: "Teilnehmer", attendeesHint: "E-Mail-Adressen, durch Kommas getrennt", organizer: "Organisator", responses: "Antworten", description: "Beschreibung", endBeforeStart: "Das Ende liegt vor dem Beginn.", confirmDeleteOccurrence: "Dieses Vorkommen löschen?", enableReminders: "Erinnerungen einschalten", mentionNoAccess: "{who} kann dieses Dokument nicht öffnen und wurde nicht benachrichtigt. Teile es zuerst.", comments: "Kommentare", addComment: "Kommentieren", commentHint: "Text markieren, dann kommentieren. Mit @Adresse erwähnst du jemanden.", replyHint: "Antworten…", resolve: "Erledigt", reopen: "Wieder öffnen", showResolved: "Erledigte zeigen", noComments: "Noch keine Kommentare", export: "Herunterladen", exportWord: "Word-Dokument (.docx)", exportMd: "Markdown (.md)", exportHtml: "Webseite (.html)", exportTxt: "Nur Text (.txt)", emptyDoc: "Noch nichts zu zeigen", fmt_bold: "Fett", fmt_italic: "Kursiv", fmt_code: "Code", fmt_h: "Überschrift", fmt_ul: "Aufzählung", fmt_ol: "Nummerierung", fmt_quote: "Zitat", fmt_link: "Link", exportIcs: "Exportieren (.ics)", importIcs: ".ics-Datei importieren", imported: "{n} hinzugefügt, {m} aktualisiert", calendars: "Kalender", myCalendar: "Mein Kalender", shareCalendar: "Kalender freigeben", shareCalendarHint: "Alle auf diesem Server sehen, wann du gebucht bist. Gib deinen Kalender frei, damit andere die Details sehen oder ihn bearbeiten können.", shareFreeBusy: "Sieht, wann ich gebucht bin", shareRead: "Sieht alle Details", shareWrite: "Darf bearbeiten", notShared: "Noch mit niemandem geteilt", event: "Termin", me: "Ich", scheduling: "Verfügbarkeit", nextFree: "Nächste freie Zeit", noFreeBusy: "Keine Verfügbarkeitsinformationen", noFreeSlot: "In den nächsten zwei Wochen keine freie Zeit gefunden",
     shareLink: "Freigabelink", createLink: "Link erstellen", copyLink: "Link kopieren", copied: "Link kopiert", linkView: "Nur ansehen", linkEdit: "Darf bearbeiten", anyoneCanView: "Jeder mit dem Link kann ansehen", anyoneCanEdit: "Jeder mit dem Link kann bearbeiten", revoke: "Entziehen", noLinks: "Noch keine Links", linkInvalid: "Dieser Link ist ungültig oder wurde entzogen.", guestBadge: "Gast",
@@ -2101,6 +2105,10 @@ async function start() {
   if (meetTok) return openMeeting(meetTok, session);
   const formTok = (location.pathname.match(/^\/forms\/f\/([a-f0-9]{32})/) || [])[1];
   if (formTok) return openFormAnswer(formTok, session);
+  const bookCancel = (location.pathname.match(/^\/book\/c\/([a-f0-9]{32})/) || [])[1];
+  if (bookCancel) return openBookingCancel(bookCancel);
+  const bookTok = (location.pathname.match(/^\/book\/([a-f0-9]{32})/) || [])[1];
+  if (bookTok) return openBookingPage(bookTok, session);
   if (!session) {
     if (linkTok) return openGuestDoc(linkTok);
     showLogin();
@@ -2143,6 +2151,7 @@ function routeFromPath() {
       fs.driveId = seg[1] ? +seg[1] : null; fs.parent = seg[2] ? +seg[2] : null; return { view: "sharepoint" };
     case "tasks": return { view: "tasks" };
     case "forms": return { view: "forms" };
+    case "bookings": return { view: "bookings" };
     case "notes": return { view: "notes" };
     case "chat": case "meet": chatState.current = seg[1] ? +seg[1] : chatState.current; return { view: "chat" };
     default: return { view: "home" };
@@ -2153,7 +2162,7 @@ function routeAndRender() {
   let v = r.view;
   if ((v === "files" || v === "sharepoint") && !(me && me.cloud)) v = "home";
   // Mail, calendar and contacts need a mailbox.
-  if ((v === "mail" || v === "calendar" || v === "contacts") && me && me.mail === false) v = "home";
+  if ((v === "mail" || v === "calendar" || v === "contacts" || v === "bookings") && me && me.mail === false) v = "home";
   view = v;
   render();
 }
@@ -2169,6 +2178,7 @@ function appPath(v, o) {
   if (v === "mail") return "/mail";
   if (v === "tasks") return "/tasks";
   if (v === "forms") return "/forms";
+  if (v === "bookings") return "/bookings";
   if (v === "notes") return "/notes";
   if (v === "chat") return "/meet" + (o.chat ? "/" + o.chat : "");
   return "/";
@@ -2470,6 +2480,7 @@ function appList() {
   a.push({ k: "notes", ic: "note", c: "#8b5cf6" });
   a.push({ k: "chat", ic: "chat", c: "#f59e0b" });
   a.push({ k: "forms", ic: "form", c: "#db2777" });
+  if (!me || me.mail !== false) a.push({ k: "bookings", ic: "calendar", c: "#7c3aed" });
   if (me && me.admin) a.push({ k: "admin", ic: "shield", c: "#e11d48", ext: "/admin/" });
   return a;
 }
@@ -2517,6 +2528,7 @@ function render() {
   else if (view === "contacts") renderContacts();
   else if (view === "tasks") renderTasks();
   else if (view === "forms") renderForms();
+  else if (view === "bookings") renderBookings();
   else if (view === "notes") renderNotes();
   else if (view === "chat") renderChat();
   else if (view === "sharepoint" && sp.pageId) renderPage();
@@ -13999,6 +14011,145 @@ async function openFormAnswer(token, session) {
       const r = await api("POST", `/form/${token}`, { answers, name: $("#fmName") ? $("#fmName").value : "" });
       page.innerHTML = shell(head + `<p class="meetnote fmthanks">✓ ${esc(r.thanks || t("fmThanksDefault"))}</p>`);
     } catch (err) { $("#fmErr").textContent = err.message; }
+  };
+}
+// Booking pages: the owner's list, the editor and the public pages.
+const bkWeekday = (i) => new Date(2024, 0, 1 + i).toLocaleDateString(lang, { weekday: "long" });
+const bkTime = (s) => new Date(s * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+const bkDate = (s) => new Date(s * 1000).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+async function renderBookings() {
+  let r = { pages: [] };
+  try { r = await api("GET", "/bookings"); } catch (e) { toast(e.message, true); }
+  $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><h1>${esc(t("bkTitle"))}</h1><button class="btn primary" id="bkNew">${icon("plus")}<span>${esc(t("bkNew"))}</span></button></div>
+    ${r.pages.length ? r.pages.map((p) => `<div class="fmcard bkpage" data-p="${p.id}"><div class="fmrow"><div class="fmrowmain"><b>${esc(p.title)}</b><span class="dm">${esc(t("bkMinutes").replace("{n}", p.spec.duration))} · ${esc(t("bkUpcoming").replace("{n}", p.bookings.length))}${p.spec.enabled === false ? " · " + esc(t("bkOff")) : ""}</span></div>
+      <button class="btn" data-a="edit">${esc(t("fmEditBtn"))}</button><button class="btn" data-a="open">${esc(t("bkOpen"))}</button><button class="btn" data-a="link">${esc(t("fmCopyLink"))}</button><button class="iconbtn" data-a="del" title="${esc(t("delete"))}">${icon("trash")}</button></div>
+      ${p.bookings.length ? `<ul class="bklist">${p.bookings.map((b) => `<li data-b="${b.id}"><span class="bkwhen">${esc(bkDate(b.start))}, ${esc(bkTime(b.start))}–${esc(bkTime(b.end))}</span><span class="bkwho">${esc(b.name)} &lt;${esc(b.email)}&gt;${b.note ? `<br><span class="dm">${esc(b.note)}</span>` : ""}</span><button class="btn" data-cancel>${esc(t("bkCancel"))}</button></li>`).join("")}</ul>` : ""}</div>`).join("")
+      : `<p class="dm fmempty">${esc(t("bkNone"))}</p>`}</div>`;
+  $("#bkNew").onclick = () => editBookingPage(null, r.timeZone);
+  $("#view").querySelectorAll("[data-p]").forEach((card) => {
+    const p = r.pages.find((x) => x.id === +card.dataset.p);
+    card.querySelector('[data-a="edit"]').onclick = () => editBookingPage(p, r.timeZone);
+    card.querySelector('[data-a="open"]').onclick = () => window.open(p.url, "_blank", "noopener");
+    card.querySelector('[data-a="link"]').onclick = () => navigator.clipboard.writeText(p.url).then(() => toast(t("copied"))).catch(() => prompt(t("fmCopyLink"), p.url));
+    card.querySelector('[data-a="del"]').onclick = guard(async () => { if (!confirm(t("bkDeleteAsk").replace("{n}", p.title))) return; await api("POST", "/bookings/delete", { id: p.id }); renderBookings(); });
+    card.querySelectorAll("[data-b]").forEach((li) => li.querySelector("[data-cancel]").onclick = guard(async () => {
+      const b = p.bookings.find((x) => x.id === +li.dataset.b);
+      if (!confirm(t("bkCancelAsk").replace("{n}", b.name))) return;
+      await api("POST", "/bookings/cancel", { id: b.id }); toast(t("bkCancelled")); renderBookings();
+    }));
+  });
+}
+function editBookingPage(p, tz) {
+  const spec = p ? JSON.parse(JSON.stringify(p.spec)) : { description: "", duration: 30, step: 30, buffer: 0, horizon: 30, notice: 2, perDay: 0, location: "", meet: true, enabled: true, days: [0, 1, 2, 3, 4].map((d) => [d, "09:00", "17:00"]) };
+  let title = p ? p.title : "";
+  const num = (id, v, min, max) => `<input type="number" id="${id}" value="${v}" min="${min}" max="${max}">`;
+  const draw = () => {
+    $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><button class="iconbtn" id="bkBack" title="${esc(t("back"))}">${icon("back")}</button><h1>${esc(t(p ? "bkEdit" : "bkNew"))}</h1><button class="btn primary" id="bkSave">${esc(t("save"))}</button></div>
+      <div class="fmcard"><input id="bkTitleIn" class="fmtitlein" placeholder="${esc(t("bkPageTitle"))}" value="${esc(title)}" maxlength="200"><textarea id="bkDesc" rows="2" placeholder="${esc(t("fmDescription"))}">${esc(spec.description || "")}</textarea></div>
+      <div class="fmcard"><h3>${esc(t("bkAppointment"))}</h3>
+        <label class="fmopt"><span>${esc(t("bkDuration"))}</span>${num("bkDur", spec.duration, 5, 480)}</label>
+        <label class="fmopt"><span>${esc(t("bkStep"))}</span>${num("bkStepIn", spec.step, 5, 480)}</label>
+        <label class="fmopt"><span>${esc(t("bkBuffer"))}</span>${num("bkBuf", spec.buffer, 0, 240)}</label>
+        <label class="fmopt"><span>${esc(t("bkLocation"))}</span><input id="bkLoc" value="${esc(spec.location || "")}" maxlength="300"></label>
+        <label class="fmopt"><input type="checkbox" id="bkMeet"${spec.meet ? " checked" : ""}> ${esc(t("bkMeet"))}</label></div>
+      <div class="fmcard"><h3>${esc(t("bkHours"))}</h3><p class="dm">${esc(t("bkTz").replace("{n}", tz || ""))}</p>
+        ${[0, 1, 2, 3, 4, 5, 6].map((d) => { const rs = spec.days.map((x, i) => [x, i]).filter(([x]) => x[0] === d); return `<div class="bkday" data-d="${d}"><span class="bkdayname">${esc(bkWeekday(d))}</span><div class="bkranges">${rs.length ? rs.map(([x, i]) => `<span class="bkrange" data-i="${i}"><input type="time" data-k="a" value="${x[1]}"> – <input type="time" data-k="b" value="${x[2]}"><button class="iconbtn" data-a="rm" title="${esc(t("delete"))}">✕</button></span>`).join("") : `<span class="dm">${esc(t("bkClosedDay"))}</span>`}</div><button class="iconbtn" data-a="add" title="${esc(t("bkAddHours"))}">＋</button></div>`; }).join("")}</div>
+      <div class="fmcard"><h3>${esc(t("fmSettings"))}</h3>
+        <label class="fmopt"><span>${esc(t("bkNotice"))}</span>${num("bkNot", spec.notice, 0, 720)}</label>
+        <label class="fmopt"><span>${esc(t("bkHorizon"))}</span>${num("bkHor", spec.horizon, 1, 365)}</label>
+        <label class="fmopt"><span>${esc(t("bkPerDay"))}</span>${num("bkPer", spec.perDay, 0, 100)}</label>
+        <label class="fmopt"><input type="checkbox" id="bkOn"${spec.enabled !== false ? " checked" : ""}> ${esc(t("bkEnabled"))}</label></div></div>`;
+    const sync = () => {
+      title = $("#bkTitleIn").value; spec.description = $("#bkDesc").value; spec.location = $("#bkLoc").value;
+      spec.duration = +$("#bkDur").value || 30; spec.step = +$("#bkStepIn").value || spec.duration; spec.buffer = +$("#bkBuf").value || 0;
+      spec.notice = +$("#bkNot").value || 0; spec.horizon = +$("#bkHor").value || 30; spec.perDay = +$("#bkPer").value || 0;
+      spec.meet = $("#bkMeet").checked; spec.enabled = $("#bkOn").checked;
+      document.querySelectorAll(".bkrange").forEach((el) => { const x = spec.days[+el.dataset.i]; x[1] = el.querySelector('[data-k="a"]').value; x[2] = el.querySelector('[data-k="b"]').value; });
+    };
+    $("#bkBack").onclick = () => renderBookings();
+    document.querySelectorAll(".bkday").forEach((el) => {
+      const d = +el.dataset.d;
+      el.querySelector('[data-a="add"]').onclick = () => { sync(); const last = spec.days.filter((x) => x[0] === d).pop(); spec.days.push([d, last ? last[2] : "09:00", last ? "18:00" : "17:00"]); draw(); };
+      el.querySelectorAll('[data-a="rm"]').forEach((b) => b.onclick = () => { sync(); spec.days.splice(+b.closest(".bkrange").dataset.i, 1); draw(); });
+    });
+    $("#bkSave").onclick = guard(async () => {
+      sync();
+      if (spec.days.some((x) => !x[1] || !x[2] || x[2] <= x[1])) { toast(t("bkBadHours"), true); return; }
+      spec.days.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
+      const saved = await api("POST", "/bookings", { id: p ? p.id : undefined, title, spec });
+      toast(t("saved")); p = saved; renderBookings();
+    });
+  };
+  draw();
+}
+// Booking a time through the link (/book/<token>), signed in or not.
+async function openBookingPage(token, session) {
+  $("#login").classList.add("hidden"); $("#app").classList.add("hidden");
+  let page = $("#bkPage");
+  if (!page) { page = document.createElement("div"); page.id = "bkPage"; page.className = "meetpage fmpage"; document.body.appendChild(page); }
+  const shell = (inner) => `<div class="meetcard fmanswer bkpublic"><img src="/mail/logo.svg" alt="" class="meetlogo">${inner}</div>`;
+  let info;
+  try { info = await api("GET", `/book/${token}`); } catch (e) { info = null; }
+  if (!info) { page.innerHTML = shell(`<h1>${esc(t("bkNotFound"))}</h1>`); return; }
+  const head = `<h1>${esc(info.title)}</h1>${info.owner ? `<p class="dm">${esc(t("bkWith").replace("{n}", info.owner))}</p>` : ""}${info.description ? `<p class="fmdesc">${esc(info.description)}</p>` : ""}
+    <p class="bkfacts">${icon("clock")} ${esc(t("bkMinutes").replace("{n}", info.duration))}${info.location ? ` · ${esc(info.location)}` : info.meet ? ` · ${esc(t("bkOnline"))}` : ""}</p>`;
+  if (!info.enabled) { page.innerHTML = shell(head + `<p class="meetnote">${esc(t("bkOffNote"))}</p>`); return; }
+  let slots = info.slots.slice(), more = info.more, next = info.to, day = null, pick = null;
+  const myTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const dayKey = (s) => { const d = new Date(s * 1000); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+  const draw = () => {
+    const days = []; for (const s of slots) { const k = dayKey(s); if (!days.length || days[days.length - 1].k !== k) days.push({ k, s, list: [] }); days[days.length - 1].list.push(s); }
+    if (!day || !days.some((d) => d.k === day)) day = days.length ? days[0].k : null;
+    const cur = days.find((d) => d.k === day);
+    if (pick) {
+      page.innerHTML = shell(head + `<div class="bkchosen">${esc(bkDate(pick))}<br><b>${esc(bkTime(pick))}–${esc(bkTime(pick + info.duration * 60))}</b></div>
+        <form id="bkForm" class="fmform"><div class="fmfield"><div class="fmlabel">${esc(t("bkName"))} <span class="fmreq">*</span></div><input id="bkName" maxlength="200" autocomplete="name" value="${esc(info.me ? info.me.name : "")}"></div>
+        <div class="fmfield"><div class="fmlabel">${esc(t("bkEmail"))} <span class="fmreq">*</span></div><input id="bkEmail" type="email" maxlength="254" autocomplete="email" value="${esc(info.me ? info.me.email : "")}"></div>
+        <div class="fmfield"><div class="fmlabel">${esc(t("bkNote"))}</div><textarea id="bkNoteIn" rows="3" maxlength="2000"></textarea></div>
+        <p id="bkErr" class="fmerr"></p><div class="bkbtns"><button class="btn" type="button" id="bkChange">${esc(t("back"))}</button><button class="btn primary" type="submit">${esc(t("bkConfirm"))}</button></div></form>`);
+      $("#bkChange").onclick = () => { pick = null; draw(); };
+      $("#bkForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = $("#bkForm button[type=submit]"); btn.disabled = true;
+        try {
+          const r = await api("POST", `/book/${token}`, { start: pick, name: $("#bkName").value, email: $("#bkEmail").value, note: $("#bkNoteIn").value });
+          page.innerHTML = shell(head + `<p class="meetnote fmthanks">✓ ${esc(t("bkDone"))}</p><div class="bkchosen">${esc(bkDate(r.start))}<br><b>${esc(bkTime(r.start))}–${esc(bkTime(r.end))}</b></div><p class="dm">${esc(t("bkDoneMail"))}</p><p><a href="${esc(r.cancel)}">${esc(t("bkCancelLink"))}</a></p>`);
+        } catch (err) {
+          btn.disabled = false; $("#bkErr").textContent = err.message;
+          if (/free/i.test(err.message) || /frei/i.test(err.message)) { slots = slots.filter((s) => s !== pick); }
+        }
+      };
+      return;
+    }
+    page.innerHTML = shell(head + (days.length ? `<div class="bkdays">${days.map((d) => `<button class="bkdaybtn${d.k === day ? " on" : ""}" data-k="${d.k}"><span>${esc(new Date(d.s * 1000).toLocaleDateString(lang, { weekday: "short" }))}</span><b>${new Date(d.s * 1000).getDate()}</b><span>${esc(new Date(d.s * 1000).toLocaleDateString(lang, { month: "short" }))}</span></button>`).join("")}${more ? `<button class="bkdaybtn bkmore" id="bkMore">${esc(t("bkLater"))}</button>` : ""}</div>
+      <h3 class="bkdayhd">${esc(bkDate(cur.s))}</h3><div class="bkslots">${cur.list.map((s) => `<button class="btn bkslot" data-s="${s}">${esc(bkTime(s))}</button>`).join("")}</div>`
+      : `<p class="meetnote">${esc(t("bkNoTimes"))}</p>${more ? `<button class="btn" id="bkMore">${esc(t("bkLater"))}</button>` : ""}`)
+      + `<p class="dm bktz">${esc(t("bkYourTz").replace("{n}", myTz))}</p>`);
+    page.querySelectorAll(".bkdaybtn[data-k]").forEach((b) => b.onclick = () => { day = b.dataset.k; draw(); });
+    page.querySelectorAll(".bkslot").forEach((b) => b.onclick = () => { pick = +b.dataset.s; draw(); });
+    const m = $("#bkMore");
+    if (m) m.onclick = async () => {
+      m.disabled = true;
+      try { const r = await api("GET", `/book/${token}?from=${next}`); slots = slots.concat(r.slots.filter((s) => !slots.includes(s))); more = r.more; next = r.to; if (r.slots.length) day = dayKey(r.slots[0]); draw(); } catch (e) { m.disabled = false; toast(e.message, true); }
+    };
+  };
+  draw();
+}
+// Cancelling a booking through the link in the invitation (/book/c/<token>).
+async function openBookingCancel(token) {
+  $("#login").classList.add("hidden"); $("#app").classList.add("hidden");
+  let page = $("#bkPage");
+  if (!page) { page = document.createElement("div"); page.id = "bkPage"; page.className = "meetpage fmpage"; document.body.appendChild(page); }
+  const shell = (inner) => `<div class="meetcard fmanswer bkpublic"><img src="/mail/logo.svg" alt="" class="meetlogo">${inner}</div>`;
+  let b;
+  try { b = await api("GET", `/book/c/${token}`); } catch (e) { b = null; }
+  if (!b) { page.innerHTML = shell(`<h1>${esc(t("bkGone"))}</h1>`); return; }
+  const head = `<h1>${esc(b.title)}</h1>${b.owner ? `<p class="dm">${esc(t("bkWith").replace("{n}", b.owner))}</p>` : ""}<div class="bkchosen">${esc(bkDate(b.start))}<br><b>${esc(bkTime(b.start))}–${esc(bkTime(b.end))}</b></div>`;
+  if (b.past) { page.innerHTML = shell(head + `<p class="meetnote">${esc(t("bkPast"))}</p>`); return; }
+  page.innerHTML = shell(head + `<p class="meetnote">${esc(t("bkCancelQ"))}</p><p id="bkErr" class="fmerr"></p><button class="btn primary meetgo" id="bkDoCancel">${esc(t("bkCancel"))}</button>`);
+  $("#bkDoCancel").onclick = async () => {
+    try { await api("POST", `/book/c/${token}`, {}); page.innerHTML = shell(head + `<p class="meetnote fmthanks">✓ ${esc(t("bkCancelled"))}</p><p><a href="${esc(b.page)}">${esc(t("bkRebook"))}</a></p>`); }
+    catch (e) { $("#bkErr").textContent = e.message; }
   };
 }
 </script>

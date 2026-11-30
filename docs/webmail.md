@@ -17,6 +17,7 @@ has its own URL:
 | Notes | `/notes` | Notebooks with sections, drawings and attachments; shared notebooks. |
 | Meet | `/meet` | Chats, site channels, calls and meetings (Ondura Meet). |
 | Forms | `/forms`, `/forms/<id>`, `/forms/f/<link>` | Forms and surveys: made here, answered through a link, answers summarised and exported. |
+| Bookings | `/bookings`, `/book/<link>`, `/book/c/<link>` | Booking pages: others pick a free time in your calendar and book it (accounts with a mailbox). |
 | Home | `/` | The dashboard. |
 
 Word, Excel, PowerPoint and PDF files open in the browser editors from Files
@@ -855,6 +856,41 @@ account. Tables `forms` (spec as JSON) and `form_responses`
 …/forms/responses/delete` (`{ "form", "id"? }`); through the link, signed in
 or not: `GET /mail/api/form/<link>` and `POST /mail/api/form/<link>` (`{
 "answers": { "<question id>": … }, "name"? }`).
+
+## Booking pages
+
+*Bookings* (`/bookings`, for accounts with a mailbox) makes pages like
+Microsoft Bookings: anyone with the link (`/book/<32 hex>`) picks a free time
+and books it. A page has a title, a description, the length of an
+appointment (5–480 minutes), how often one may start (every n minutes), time
+kept free before and after other appointments, a place, optionally an Ondura
+Meet link, and weekly bookable hours (several ranges per weekday) in the
+owner's time zone (the account's, else the server's). It also says how many
+hours ahead at least and how many days ahead at most one can book, at most
+how many bookings a day (0 = any) and whether it takes bookings at all.
+
+Free times are the bookable hours minus everything busy in all of the
+owner's calendars (free and cancelled items left out, with the buffer) and
+minus days that are full; the page loads 14 days at a time (*Later* for
+more) and shows them in the visitor's own time zone. Booking asks for a name
+and email address (filled in when signed in) and an optional note; the
+server checks the time is still free under a lock (otherwise 409), makes a
+meeting in the owner's default calendar (organizer the owner, the person who
+booked as accepted attendee, the note and a cancel link in the description,
+the Meet link as place and online-meeting link when wanted), sends the
+invitation by mail and leaves a bell notice (`act_booking`). The cancel link
+(`/book/c/<32 hex>`) shows the appointment and cancels it: the meeting goes,
+a cancellation is mailed and the owner gets a notice
+(`act_booking_cancel`). The owner sees the upcoming bookings under each page
+and can cancel them too. One address can hold three open bookings per page;
+a page takes up to 1,000 open bookings, a person up to 50 pages. Deleting a
+page leaves booked meetings in the calendar; an account's pages go with it.
+Tables `booking_pages` (spec as JSON) and `bookings` (`bookings.rs`).
+Endpoints: `GET /mail/api/bookings`, `POST /mail/api/bookings` (`{ "id"?,
+"title", "spec" }`), `POST …/bookings/delete` (`{ "id" }`), `POST
+…/bookings/cancel` (`{ "id" }`); through the link, signed in or not: `GET
+/mail/api/book/<link>?from=` and `POST /mail/api/book/<link>` (`{ "start",
+"name", "email", "note"? }`), `GET`/`POST /mail/api/book/c/<cancel link>`.
 
 ## Turning it off
 

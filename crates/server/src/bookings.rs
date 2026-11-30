@@ -1,0 +1,307 @@
+//! Booking pages: people outside (or inside) pick a free time from
+//! someone's calendar and book it, like Microsoft Bookings.
+//!
+//! A booking page belongs to an account with a mailbox and has a title and a
+//! JSON spec: `description`, `duration` (minutes), `step` (minutes between
+//! possible starts), `buffer` (minutes kept free before and after other
+//! appointments), `days` (weekly hours: `[weekday 0 = Monday, "09:00",
+//! "17:00"]`, several per day allowed), `horizon` (days ahead that can be
+//! booked), `notice` (hours ahead at least), `perDay` (bookings at most per
+//! day through this page, 0 = any), `location`, `meet` (an Ondura Meet link
+//! for each booking) and `enabled`. Hours are in the owner's time zone.
+//!
+//! Free times are the weekly hours minus everything busy in the owner's
+//! calendars (with the buffer). A booking becomes a meeting in the owner's
+//! calendar with the person who booked as attendee, who gets the invitation
+//! by mail with a link to cancel; the owner gets a notice.
+
+use anyhow::{Result, bail};
+use chrono::{Datelike, NaiveTime, TimeZone};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::db::{OptionalExtension, params};
+use crate::store::{Store, now};
+
+pub const MAX_PAGES: i64 = 50;
+pub const MAX_UPCOMING: i64 = 1000;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub id: i64,
+    pub owner_id: i64,
+    pub token: String,
+    pub title: String,
+    pub spec: Value,
+    pub created: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Booking {
+    pub id: i64,
+    pub page_id: i64,
+    pub owner_id: i64,
+    pub item_id: i64,
+    pub uid: String,
+    pub name: String,
+    pub email: String,
+    pub note: String,
+    pub start: i64,
+    pub end: i64,
+    #[serde(skip)]
+    pub cancel_token: String,
+    pub created: i64,
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(n).collect()
+}
+
+pub fn random_bytes() -> [u8; 16] {
+    let mut b = [0u8; 16];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b).expect("random bytes");
+    b
+}
+
+fn token() -> String {
+    hex::encode(random_bytes())
+}
+
+/// A start as the owner reads it, for notices: `2026-12-03 14:30`.
+pub fn when_text(t: i64, tz: chrono_tz::Tz) -> String {
+    chrono::DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&tz).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
+}
+
+fn hm(s: &str) -> Option<NaiveTime> {
+    NaiveTime::parse_from_str(s.trim(), "%H:%M").ok()
+}
+
+/// The spec as kept: known fields, sensible ranges.
+pub fn clean_spec(spec: &Value) -> Result<Value> {
+    let num = |k: &str, d: i64, lo: i64, hi: i64| spec.get(k).and_then(Value::as_i64).unwrap_or(d).clamp(lo, hi);
+    let mut out = Map::new();
+    out.insert("description".into(), Value::from(clip(spec.get("description").and_then(Value::as_str).unwrap_or(""), 2000)));
+    let duration = num("duration", 30, 5, 480);
+    out.insert("duration".into(), Value::from(duration));
+    out.insert("step".into(), Value::from(num("step", duration.min(60), 5, 480)));
+    out.insert("buffer".into(), Value::from(num("buffer", 0, 0, 240)));
+    out.insert("horizon".into(), Value::from(num("horizon", 30, 1, 365)));
+    out.insert("notice".into(), Value::from(num("notice", 2, 0, 720)));
+    out.insert("perDay".into(), Value::from(num("perDay", 0, 0, 100)));
+    out.insert("location".into(), Value::from(clip(spec.get("location").and_then(Value::as_str).unwrap_or(""), 300)));
+    out.insert("meet".into(), Value::from(spec.get("meet").and_then(Value::as_bool) == Some(true)));
+    out.insert("enabled".into(), Value::from(spec.get("enabled").and_then(Value::as_bool) != Some(false)));
+    let mut days = Vec::new();
+    for d in spec.get("days").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().take(50) {
+        let (Some(wd), Some(from), Some(to)) = (d.get(0).and_then(Value::as_i64), d.get(1).and_then(Value::as_str).and_then(hm), d.get(2).and_then(Value::as_str).and_then(hm)) else { continue };
+        if !(0..7).contains(&wd) || to <= from {
+            bail!("Each time range needs a start before its end.");
+        }
+        days.push(Value::Array(vec![Value::from(wd), Value::from(from.format("%H:%M").to_string()), Value::from(to.format("%H:%M").to_string())]));
+    }
+    out.insert("days".into(), Value::Array(days));
+    Ok(Value::Object(out))
+}
+
+/// Possible starts (UTC) between `from` and `to`, before anything busy is
+/// taken out: the weekly hours of each day in `tz`, every `step` minutes.
+pub fn candidate_starts(spec: &Value, tz: chrono_tz::Tz, from: i64, to: i64) -> Vec<i64> {
+    let duration = spec.get("duration").and_then(Value::as_i64).unwrap_or(30) * 60;
+    let step = spec.get("step").and_then(Value::as_i64).unwrap_or(30).max(5) * 60;
+    let days: Vec<(u32, NaiveTime, NaiveTime)> = spec
+        .get("days")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|d| Some((d.get(0)?.as_u64()? as u32, hm(d.get(1)?.as_str()?)?, hm(d.get(2)?.as_str()?)?))).collect())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    let Some(first) = chrono::DateTime::from_timestamp(from, 0) else { return out };
+    let mut day = first.with_timezone(&tz).date_naive();
+    let last = chrono::DateTime::from_timestamp(to, 0).map(|d| d.with_timezone(&tz).date_naive()).unwrap_or(day);
+    while day <= last && out.len() < 5000 {
+        let wd = day.weekday().num_days_from_monday();
+        for (_, a, b) in days.iter().filter(|(d, _, _)| *d == wd) {
+            let (Some(s), Some(e)) = (tz.from_local_datetime(&day.and_time(*a)).earliest(), tz.from_local_datetime(&day.and_time(*b)).earliest()) else { continue };
+            let (s, e) = (s.timestamp(), e.timestamp());
+            let mut t = s;
+            while t + duration <= e {
+                if t >= from && t < to {
+                    out.push(t);
+                }
+                t += step;
+            }
+        }
+        let Some(next) = day.succ_opt() else { break };
+        day = next;
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The starts still free: not too soon, not too far ahead, nothing busy
+/// (with the buffer) and the day not full. `busy` are (start, end) pairs,
+/// `per_day` counts this page's bookings by local day.
+pub fn free_starts(spec: &Value, candidates: &[i64], busy: &[(i64, i64)], booked_on: &dyn Fn(i64) -> i64, at: i64) -> Vec<i64> {
+    let duration = spec.get("duration").and_then(Value::as_i64).unwrap_or(30) * 60;
+    let buffer = spec.get("buffer").and_then(Value::as_i64).unwrap_or(0) * 60;
+    let notice = spec.get("notice").and_then(Value::as_i64).unwrap_or(2) * 3600;
+    let horizon = spec.get("horizon").and_then(Value::as_i64).unwrap_or(30) * 86_400;
+    let per_day = spec.get("perDay").and_then(Value::as_i64).unwrap_or(0);
+    candidates
+        .iter()
+        .copied()
+        .filter(|s| *s >= at + notice && *s <= at + horizon)
+        .filter(|s| !busy.iter().any(|(b0, b1)| *s - buffer < *b1 && s + duration + buffer > *b0))
+        .filter(|s| per_day == 0 || booked_on(*s) < per_day)
+        .collect()
+}
+
+pub fn valid_email(e: &str) -> bool {
+    let e = e.trim();
+    let Some((local, domain)) = e.rsplit_once('@') else { return false };
+    !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') && e.len() <= 254 && !e.contains(char::is_whitespace) && !e.contains(['<', '>', ',', ';', '"'])
+}
+
+const PAGE_COLUMNS: &str = "id, owner_id, token, title, spec, created";
+const BOOKING_COLUMNS: &str = "id, page_id, owner_id, item_id, uid, name, email, note, start_at, end_at, cancel_token, created";
+
+fn page_row(r: &crate::db::Row) -> Result<Page> {
+    let spec: String = r.get(4)?;
+    Ok(Page { id: r.get(0)?, owner_id: r.get(1)?, token: r.get(2)?, title: r.get(3)?, spec: serde_json::from_str(&spec).unwrap_or(Value::Null), created: r.get(5)? })
+}
+
+fn booking_row(r: &crate::db::Row) -> Result<Booking> {
+    Ok(Booking {
+        id: r.get(0)?,
+        page_id: r.get(1)?,
+        owner_id: r.get(2)?,
+        item_id: r.get(3)?,
+        uid: r.get(4)?,
+        name: r.get(5)?,
+        email: r.get(6)?,
+        note: r.get(7)?,
+        start: r.get(8)?,
+        end: r.get(9)?,
+        cancel_token: r.get(10)?,
+        created: r.get(11)?,
+    })
+}
+
+impl Store {
+    pub fn add_booking_page(&self, owner: i64, title: &str, spec: &Value) -> Result<Page> {
+        let title = clip(title, 200);
+        if title.is_empty() {
+            bail!("A booking page needs a title.");
+        }
+        let spec = clean_spec(spec)?;
+        let n: i64 = self.db().query_row("SELECT COUNT(*) FROM booking_pages WHERE owner_id = ?1", [owner], |r| r.get(0))?;
+        if n >= MAX_PAGES {
+            bail!("There are too many booking pages.");
+        }
+        let id: i64 = self.db().query_row("INSERT INTO booking_pages (owner_id, token, title, spec, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id", params![owner, token(), &title, spec.to_string(), now()], |r| r.get(0))?;
+        self.booking_page(id)?.ok_or_else(|| anyhow::anyhow!("page vanished"))
+    }
+
+    pub fn update_booking_page(&self, id: i64, title: &str, spec: &Value) -> Result<()> {
+        let title = clip(title, 200);
+        if title.is_empty() {
+            bail!("A booking page needs a title.");
+        }
+        let spec = clean_spec(spec)?;
+        self.db().execute("UPDATE booking_pages SET title = ?2, spec = ?3 WHERE id = ?1", params![id, &title, spec.to_string()])?;
+        Ok(())
+    }
+
+    pub fn booking_page(&self, id: i64) -> Result<Option<Page>> {
+        self.db().query_row(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE id = ?1"), [id], page_row).optional()
+    }
+
+    pub fn booking_page_by_token(&self, token: &str) -> Result<Option<Page>> {
+        self.db().query_row(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE token = ?1"), [token], page_row).optional()
+    }
+
+    pub fn booking_pages_of(&self, owner: i64) -> Result<Vec<Page>> {
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE owner_id = ?1 ORDER BY LOWER(title), id"))?;
+        st.query_map([owner], page_row)
+    }
+
+    /// The page goes; bookings made through it stay in the calendar.
+    pub fn delete_booking_page(&self, id: i64) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM bookings WHERE page_id = ?1", [id])?;
+        tx.execute("DELETE FROM booking_pages WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_booking(&self, page: &Page, item_id: i64, uid: &str, name: &str, email: &str, note: &str, start: i64, end: i64) -> Result<Booking> {
+        let n: i64 = self.db().query_row("SELECT COUNT(*) FROM bookings WHERE page_id = ?1 AND end_at > ?2", params![page.id, now()], |r| r.get(0))?;
+        if n >= MAX_UPCOMING {
+            bail!("This page takes no more bookings.");
+        }
+        let id: i64 = self.db().query_row(
+            "INSERT INTO bookings (page_id, owner_id, item_id, uid, name, email, note, start_at, end_at, cancel_token, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING id",
+            params![page.id, page.owner_id, item_id, uid, clip(name, 200), email.trim(), clip(note, 2000), start, end, token(), now()],
+            |r| r.get(0),
+        )?;
+        self.booking(id)?.ok_or_else(|| anyhow::anyhow!("booking vanished"))
+    }
+
+    pub fn booking(&self, id: i64) -> Result<Option<Booking>> {
+        self.db().query_row(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE id = ?1"), [id], booking_row).optional()
+    }
+
+    pub fn booking_by_cancel(&self, token: &str) -> Result<Option<Booking>> {
+        self.db().query_row(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE cancel_token = ?1"), [token], booking_row).optional()
+    }
+
+    /// Bookings of a page ending after `after`, by start.
+    pub fn bookings_of(&self, page: i64, after: i64) -> Result<Vec<Booking>> {
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE page_id = ?1 AND end_at > ?2 ORDER BY start_at"))?;
+        st.query_map(params![page, after], booking_row)
+    }
+
+    pub fn set_booking_item(&self, id: i64, item: i64) -> Result<()> {
+        self.db().execute("UPDATE bookings SET item_id = ?2 WHERE id = ?1", [id, item])?;
+        Ok(())
+    }
+
+    pub fn delete_booking(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM bookings WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn free_times() {
+        let spec = clean_spec(&json!({ "duration": 30, "step": 30, "buffer": 15, "notice": 0, "horizon": 30, "perDay": 2,
+            "days": [[0, "09:00", "11:00"], [2, "14:00", "15:00"]] })).unwrap();
+        let tz: chrono_tz::Tz = "Europe/Berlin".parse().unwrap();
+        // Monday 2026-12-07 00:00 Berlin = 2026-12-06 23:00 UTC.
+        let mon = tz.with_ymd_and_hms(2026, 12, 7, 0, 0, 0).unwrap().timestamp();
+        let c = candidate_starts(&spec, tz, mon, mon + 7 * 86_400);
+        let fmt = |t: i64| chrono::DateTime::from_timestamp(t, 0).unwrap().with_timezone(&tz).format("%a %H:%M").to_string();
+        assert_eq!(c.iter().map(|t| fmt(*t)).collect::<Vec<_>>(), ["Mon 09:00", "Mon 09:30", "Mon 10:00", "Mon 10:30", "Wed 14:00", "Wed 14:30"]);
+        // Busy 10:00–10:30 with 15 minutes buffer takes 09:30, 10:00 and 10:30 out.
+        let busy = [(c[2], c[2] + 1800)];
+        let free = free_starts(&spec, &c, &busy, &|_| 0, mon - 86_400);
+        assert_eq!(free.iter().map(|t| fmt(*t)).collect::<Vec<_>>(), ["Mon 09:00", "Wed 14:00", "Wed 14:30"]);
+        // A full day, too soon, too far.
+        assert!(free_starts(&spec, &c, &[], &|t| if fmt(t).starts_with("Mon") { 2 } else { 0 }, mon - 86_400).iter().all(|t| fmt(*t).starts_with("Wed")));
+        assert!(free_starts(&spec, &c, &[], &|_| 0, c[5]).len() == 1);
+        assert!(free_starts(&spec, &c, &[], &|_| 0, mon - 40 * 86_400).is_empty());
+        assert!(clean_spec(&json!({ "days": [[0, "10:00", "09:00"]] })).is_err());
+        assert!(valid_email("anna@example.com") && !valid_email("anna@example") && !valid_email("a b@x.de") && !valid_email("<x>@y.de"));
+    }
+}
