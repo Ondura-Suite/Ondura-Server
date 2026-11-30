@@ -513,6 +513,80 @@ pub fn extract(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "item": id, "name": made.name, "drive": drive, "parent": parent, "elsewhere": !here }))
 }
 
+#[derive(Deserialize)]
+struct MentionBody {
+    item: i64,
+    text: String,
+}
+
+/// `POST /cloud/office/mention { item, text }` — the people a comment in an
+/// open file mentions as `@address`: those who can open the file get a notice
+/// (and an e-mail when they have a mailbox) with a link that opens it; the
+/// addresses of those who can't come back, so the author can share it.
+pub fn mention(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: MentionBody = parse(body)?;
+    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    role_at(app, user, it.drive_id, Some(it.id))?;
+    let text: String = b.text.chars().take(2000).collect();
+    let mut can: Vec<User> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    for word in text.split_whitespace().filter_map(|w| w.strip_prefix('@')).take(20) {
+        let addr = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+        if !addr.contains('@') {
+            continue;
+        }
+        let Some(u) = app.store.resolve_address(addr).ok().flatten().and_then(|(uid, _)| app.store.user(uid).ok().flatten()) else { continue };
+        if u.id == user.id || !u.enabled || can.iter().any(|x| x.id == u.id) || missing.contains(&u.email) {
+            continue;
+        }
+        if role_at(app, &u, it.drive_id, Some(it.id)).is_ok() {
+            can.push(u);
+        } else {
+            missing.push(u.email.clone());
+        }
+    }
+    let who = crate::activity::display_name(user);
+    for u in &can {
+        let _ = app.store.add_activity(u.id, (user.id, &who), "mention", &it.name, text.trim(), &format!("/files#open={}", it.id));
+    }
+    let people: Vec<User> = can.into_iter().filter(|u| u.mailbox).collect();
+    if !people.is_empty() {
+        let link = format!("https://{}/files#open={}", app.cfg.hostname, it.id);
+        let body = format!("{who} mentioned you in a comment on \"{}\":\n\n{}\n\nOpen the file: {link}\n", it.name, text.trim());
+        let out = crate::mime::Outgoing {
+            from: user.person(),
+            to: people.iter().map(|u| u.person()).collect(),
+            subject: format!("{who} mentioned you in \"{}\"", it.name),
+            html: Some(crate::mime::text_to_html(&body)),
+            text: body,
+            ..Default::default()
+        };
+        let (app, author) = (app.clone(), user.clone());
+        tokio::spawn(async move {
+            if let Err(e) = crate::smtp::submit::send_generated(&app, &author, &out, false).await {
+                tracing::warn!("mention notification failed: {e:#}");
+            }
+        });
+    }
+    Ok(json!({ "missing": missing }))
+}
+
+/// `GET /cloud/office/item?item=` — a file one can open, as the file lists
+/// give it (for links that open it).
+pub fn item_info(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let id: i64 = super::mail_api::query_param(query, "item").and_then(|v| v.parse().ok()).ok_or_else(|| bad("item required"))?;
+    let it = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
+    if app.store.is_trashed(it.id).map_err(internal)? {
+        return Err(not_found());
+    }
+    role_at(app, user, it.drive_id, Some(it.id))?;
+    let kind = app.store.list_drives(user.id).map_err(internal)?.into_iter().find(|d| d.id == it.drive_id).map(|d| d.kind).unwrap_or_default();
+    let mut v = super::drive_api::item_json(&it);
+    v["driveId"] = json!(it.drive_id);
+    v["driveKind"] = json!(kind);
+    Ok(v)
+}
+
 /// `GET /cloud/office/media?item=&path=` — a picture inside an open file
 /// (from the copy kept when it was opened), for the editor.
 pub fn media(app: &Shared, who: &Who, query: &str) -> axum::response::Response {

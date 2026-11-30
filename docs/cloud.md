@@ -321,6 +321,12 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   (`word/headerO1.xml` / `footerO1.xml`, a relationship, a reference in the
   last section). Headers with pictures, tables, shapes or content controls
   (or fields other than page numbers) are only shown.
+- **Mentions:** a comment or reply naming `@address` calls
+  `POST /mail/api/cloud/office/mention { item, text }`: people who can open
+  the file get a notice (and an e-mail when they have a mailbox) with the
+  link `/files#open=<item>`, which opens the file in its editor
+  (`GET …/office/item?item=` gives the file to open); the addresses of those
+  who can't come back and the editor says so.
 - **Comments** from the file are shown beside the page (`K` lines; marks
   `k=cs|ce|cr;c=<id>` in the paragraphs), with the text they're about
   highlighted. People who can edit add comments to selected text, reply,

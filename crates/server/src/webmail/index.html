@@ -1181,6 +1181,8 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <div id="overlay"></div>
 
 <script>
+// The address's fragment as the page was loaded (views may replace it).
+const BOOT_HASH = location.hash;
 const T = {
   en: {
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
@@ -2071,6 +2073,12 @@ async function start() {
   // A link to a document by id (as sent in comment mentions).
   const docId = (location.hash.match(/[#&]doc=(\d+)/) || [])[1];
   if (docId) { history.replaceState({}, "", location.pathname); view = "files"; openCloudDoc(+docId); startReminders(); return; }
+  // A link that opens a file (as sent for mentions in Office comments).
+  const openId = (BOOT_HASH.match(/[#&]open=(\d+)/) || [])[1];
+  if (openId) {
+    history.replaceState({}, "", location.pathname);
+    try { const it = await api("GET", "/cloud/office/item?item=" + openId); startReminders(); sendLang(); routeAndRender(); setTimeout(() => openItem(it), 400); return; } catch (e) { toast(e.message, true); }
+  }
   startReminders();
   sendLang();
   routeAndRender();
@@ -9786,11 +9794,18 @@ async function openText(it) {
       return { id: z.id, off: sel.b.off + (a === z ? 3 : 2) };
     });
     T.cmShow = true; T.cmFocus = id; drawDoc();
+    mentionPeople(text);
   }
   function replyComment(to) {
     const text = prompt(t("txReply")); if (!text || !text.trim()) return;
     T.m.comments.push({ id: txNewId(), author: cmAuthor(), date: cmNow(), parent: to, done: false, text: text.trim(), dirty: true });
     commit(); drawComments();
+    mentionPeople(text);
+  }
+  // People mentioned as @address hear about the comment (accounts only).
+  function mentionPeople(text) {
+    if (!/@\S+@/.test(text) || guestOffice()) return;
+    api("POST", "/cloud/office/mention", { item: info.item, text }).then((r) => { for (const who of r.missing || []) toast(t("mentionNoAccess").replace("{who}", who), true); }).catch(() => {});
   }
   function deleteComment(id) {
     const gone = new Set([id, ...T.m.comments.filter((c) => c.parent === id).map((c) => c.id)]);
