@@ -114,7 +114,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 **Sign-in and security**
 
 - **Two-step sign-in** with an authenticator app, and app passwords for mail apps
-- **Single sign-on** with any OpenID Connect provider (Microsoft Entra ID, Keycloak, Authentik, Google …)
+- **Single sign-on** with any OpenID Connect or SAML 2.0 provider (Microsoft Entra ID, ADFS, Keycloak, Authentik, Shibboleth, Google …)
 - **Browser sign-in for apps**: the Ondura apps sign in through the web app (with SSO and two-step sign-in) and get an app password of their own
 - Rate-limited sign-ins, sandboxed HTML mail, and a [security review](docs/security-review.md)
 

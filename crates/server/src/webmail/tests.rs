@@ -2104,6 +2104,61 @@ async fn single_sign_on_endpoints_fail_safely() {
 }
 
 #[tokio::test]
+async fn saml_sign_in() {
+    use axum::http::{HeaderMap, Method, header};
+    use base64::Engine;
+    let (app, user) = App::test();
+    let get = |path: &'static str| {
+        let app = app.clone();
+        async move { super::handle(app, Method::GET, path, "", &HeaderMap::new(), Bytes::new(), "127.0.0.1".parse().unwrap()).await }
+    };
+    let acs = |form: String, cookie: Option<String>| {
+        let app = app.clone();
+        async move {
+            let mut h = HeaderMap::new();
+            h.insert(header::CONTENT_TYPE, "application/x-www-form-urlencoded".parse().unwrap());
+            if let Some(c) = cookie {
+                h.insert(header::COOKIE, c.parse().unwrap());
+            }
+            super::handle(app, Method::POST, "/mail/api/saml/acs", "", &h, Bytes::from(form), "127.0.0.1".parse().unwrap()).await
+        }
+    };
+    // Not set up.
+    assert_eq!(get("/mail/api/saml/start").await.headers()[header::LOCATION], "/mail#sso-error=start");
+    let pem = crate::smime::cert::to_pem(&crate::smime::testdata::cert_der());
+    app.update_settings(&crate::app::SettingsOverrides { saml: Some(crate::saml::SamlSettings { enabled: true, sso_url: "https://idp.example.com/sso".into(), certificate: pem, label: "ADFS".into(), ..Default::default() }), ..Default::default() }).unwrap();
+    assert!(get("/mail/api/saml/metadata").await.status().is_success());
+    // Off to the provider with a request and a state cookie.
+    let r = get("/mail/api/saml/start").await;
+    let loc = r.headers()[header::LOCATION].to_str().unwrap().to_string();
+    assert!(loc.starts_with("https://idp.example.com/sso?SAMLRequest="));
+    let cookie = r.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_string();
+    let state = cookie.trim_start_matches("ondura_saml=").to_string();
+    let packed = super::mail_api::decode(loc.split("SAMLRequest=").nth(1).unwrap().split('&').next().unwrap());
+    let req = String::from_utf8(crate::zipread::inflate(&base64::engine::general_purpose::STANDARD.decode(packed).unwrap(), 1 << 20).unwrap()).unwrap();
+    let id = req.split("ID=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let host = app.hostname().to_string();
+    let resp = crate::saml::tests::signed_response(&crate::saml::entity_id_for(&host), &crate::saml::acs_for(&host), &id, &user.email, crate::store::now());
+    let form = |r: &str, st: &str| format!("SAMLResponse={}&RelayState={st}", crate::saml::url_encode(&base64::engine::general_purpose::STANDARD.encode(r)));
+    // Without the browser's cookie it is refused.
+    assert_eq!(acs(form(&resp, &state), None).await.headers()[header::LOCATION], "/mail#sso-error=failed");
+    // That spent the attempt; a new one signs in.
+    let r = get("/mail/api/saml/start").await;
+    let loc = r.headers()[header::LOCATION].to_str().unwrap().to_string();
+    let cookie = r.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_string();
+    let state = cookie.trim_start_matches("ondura_saml=").to_string();
+    let packed = super::mail_api::decode(loc.split("SAMLRequest=").nth(1).unwrap().split('&').next().unwrap());
+    let req = String::from_utf8(crate::zipread::inflate(&base64::engine::general_purpose::STANDARD.decode(packed).unwrap(), 1 << 20).unwrap()).unwrap();
+    let id = req.split("ID=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let resp = crate::saml::tests::signed_response(&crate::saml::entity_id_for(&host), &crate::saml::acs_for(&host), &id, &user.email, crate::store::now());
+    let r = acs(form(&resp, &state), Some(cookie.clone())).await;
+    assert!(r.status().is_success(), "{:?}", r.headers());
+    assert!(r.headers().get_all(header::SET_COOKIE).iter().any(|c| c.to_str().unwrap().contains("HttpOnly") && !c.to_str().unwrap().starts_with("ondura_saml")));
+    // The same answer again is refused.
+    assert_eq!(acs(form(&resp, &state), Some(cookie)).await.headers()[header::LOCATION], "/mail#sso-error=failed");
+}
+
+#[tokio::test]
 async fn chat_between_accounts() {
     use super::chat_api as chat;
     let (app, user) = App::test();

@@ -161,6 +161,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         return security_headers(r);
     }
     let api = rest.trim_start_matches("/api");
+    // The SAML provider posts its answer from its own site, as a plain form.
+    if api == "/saml/acs" && method == Method::POST {
+        return saml_acs(&app, &body, headers, ip);
+    }
     // Mutating requests must carry the webmail header and, if a browser sends
     // one, a same-origin Origin; both block cross-site POSTs.
     if method != Method::GET && (headers.get("X-Ondura-Mail").is_none() || !crate::http::origin_ok(headers)) {
@@ -235,6 +239,32 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     if method == Method::GET && api == "/oidc/callback" {
         return oidc_callback(&app, query, headers, ip).await;
+    }
+    // The same with SAML 2.0.
+    if method == Method::GET && api == "/saml" {
+        let s = app.saml();
+        return security_headers(axum::Json(json!({ "enabled": s.ready(), "label": s.label })).into_response());
+    }
+    if method == Method::GET && api == "/saml/metadata" {
+        let mut r = (StatusCode::OK, crate::saml::metadata(app.hostname())).into_response();
+        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/samlmetadata+xml"));
+        return security_headers(r);
+    }
+    if method == Method::GET && api == "/saml/start" {
+        return match crate::saml::start(&app) {
+            Ok((url, state)) => {
+                let mut r = axum::response::Redirect::to(&url).into_response();
+                // SameSite=None: it has to come along with the provider's cross-site POST.
+                if let Ok(v) = HeaderValue::from_str(&format!("ondura_saml={state}; Path=/mail/api/saml; HttpOnly; Secure; SameSite=None; Max-Age=600")) {
+                    r.headers_mut().insert(header::SET_COOKIE, v);
+                }
+                r
+            }
+            Err(e) => {
+                tracing::warn!("SAML sign-in could not start: {e:#}");
+                axum::response::Redirect::to("/mail#sso-error=start").into_response()
+            }
+        };
     }
     // Guests on a document's share link see the pictures that document shows.
     if method == Method::GET
@@ -952,10 +982,21 @@ async fn oidc_callback(app: &Shared, query: &str, headers: &HeaderMap, ip: IpAdd
             return fail("failed");
         }
     };
-    let user = match app.store.user_for_login(&email) {
+    sso_sign_in(app, &email, headers, ip, "ondura_oidc=; Path=/mail/api/oidc; HttpOnly; SameSite=Lax; Max-Age=0")
+}
+
+/// Sign in the account of an address a single sign-on provider vouched for;
+/// `clear` removes the cookie of the attempt.
+fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear: &'static str) -> Response {
+    let fail = |why: &str| {
+        let mut r = axum::response::Redirect::to(&format!("/mail#sso-error={why}")).into_response();
+        r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(clear));
+        r
+    };
+    let user = match app.store.user_for_login(email) {
         Ok(Some(u)) if u.kind == "user" && u.enabled => u,
         _ => {
-            crate::audit::failed_sign_in(app, &email, "sso", ip, false);
+            crate::audit::failed_sign_in(app, email, "sso", ip, false);
             return fail("unknown");
         }
     };
@@ -972,6 +1013,27 @@ async fn oidc_callback(app: &Shared, query: &str, headers: &HeaderMap, ip: IpAdd
     let mut r = axum::response::Html("<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/mail\"><a href=\"/mail\">Ondura</a>").into_response();
     let h = r.headers_mut();
     h.append(header::SET_COOKIE, HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie"));
-    h.append(header::SET_COOKIE, HeaderValue::from_static("ondura_oidc=; Path=/mail/api/oidc; HttpOnly; SameSite=Lax; Max-Age=0"));
+    h.append(header::SET_COOKIE, HeaderValue::from_static(clear));
     security_headers(r)
+}
+
+/// The SAML provider posted its answer: sign the person in when it vouches
+/// for the address of an account here.
+fn saml_acs(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAddr) -> Response {
+    const CLEAR: &str = "ondura_saml=; Path=/mail/api/saml; HttpOnly; Secure; SameSite=None; Max-Age=0";
+    let form = String::from_utf8_lossy(body);
+    let field = |k: &str| form.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| mail_api::decode(&v.replace('+', " ")));
+    let cookie_state = headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix("ondura_saml=").map(str::to_string));
+    let (Some(resp), Some(relay)) = (field("SAMLResponse"), field("RelayState")) else {
+        return security_headers(axum::response::Redirect::to("/mail#sso-error=failed").into_response());
+    };
+    match crate::saml::finish(app, &resp, &relay, cookie_state.as_deref()) {
+        Ok(email) => sso_sign_in(app, &email, headers, ip, CLEAR),
+        Err(e) => {
+            tracing::warn!(%ip, "SAML sign-in failed: {e:#}");
+            let mut r = axum::response::Redirect::to("/mail#sso-error=failed").into_response();
+            r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(CLEAR));
+            security_headers(r)
+        }
+    }
 }

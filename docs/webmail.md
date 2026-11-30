@@ -47,7 +47,7 @@ Open `https://<your host name>/mail` and sign in with any enabled user account
 mailbox). The root URL `/` redirects here. Room and shared mailboxes cannot sign
 in interactively.
 
-When the administrator has set up single sign-on (OpenID Connect), the
+When the administrator has set up single sign-on (OpenID Connect or SAML 2.0, each with a button of its own), the
 sign-in page also offers *Sign in with …*: the browser goes to the sign-in
 provider and comes back signed in, provided the provider vouches for a
 verified e-mail address that belongs to an account here (aliases count; no

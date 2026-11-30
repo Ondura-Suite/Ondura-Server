@@ -778,6 +778,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 audit_retention_days: Option<u32>,
                 retention: Option<crate::retention::Retention>,
                 oidc: Option<crate::oidc::OidcSettings>,
+                saml: Option<crate::saml::SamlSettings>,
                 ice: Option<crate::calls::IceSettings>,
             }
             let mut p: Patch = parse(body)?;
@@ -795,6 +796,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                     o.client_secret = app.oidc().client_secret;
                 }
                 o.validate().map_err(|e| bad(e.to_string()))?;
+            }
+            if let Some(sm) = p.saml.as_mut() {
+                sm.validate().map_err(|e| bad(e.to_string()))?;
             }
             if let Some(r) = &p.retention {
                 if [r.deleted_days, r.junk_days, r.mail_days, r.bin_days, r.version_days].iter().any(|d| *d > 36_500) {
@@ -815,6 +819,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 audit_retention_days: p.audit_retention_days,
                 retention: p.retention,
                 oidc: p.oidc,
+                saml: p.saml,
                 ice: p.ice,
             };
             // The client secret stays out of the audit log.

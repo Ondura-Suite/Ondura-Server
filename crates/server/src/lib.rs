@@ -65,6 +65,7 @@ pub mod odf;
 pub mod odswrite;
 pub mod officeprev;
 pub mod oidc;
+pub mod saml;
 pub mod setup;
 pub mod sheetfile;
 pub mod signatures;

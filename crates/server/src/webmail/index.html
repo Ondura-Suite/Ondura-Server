@@ -1165,7 +1165,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
     <div class="field hidden" id="lcWrap"><label data-t="signInCode">Code from your authenticator app</label><input id="lc" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"><div style="font-size:12px;color:var(--muted);margin-top:4px" data-t="signInCodeHint">Or one of your recovery codes.</div></div>
     <div class="error" id="loginError"></div>
     <button class="btn primary" style="width:100%;justify-content:center" type="submit" data-t="signIn">Sign in</button>
-    <div id="ssoWrap" class="hidden" style="margin-top:12px"><div style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:8px" data-t="orSignInWith">or</div><a class="btn" id="ssoBtn" href="/mail/api/oidc/start" style="width:100%;justify-content:center;text-decoration:none"></a></div>
+    <div id="ssoWrap" class="hidden" style="margin-top:12px"><div style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:8px" data-t="orSignInWith">or</div><a class="btn hidden" id="ssoBtn" href="/mail/api/oidc/start" style="width:100%;justify-content:center;text-decoration:none"></a><a class="btn hidden" id="samlBtn" href="/mail/api/saml/start" style="width:100%;justify-content:center;text-decoration:none;margin-top:6px"></a></div>
     <div style="text-align:center;margin-top:14px"><a href="#" id="langToggle" style="font-size:12.5px"></a></div>
   </form>
 </div>
@@ -1919,10 +1919,10 @@ function catChips(list, opts) {
 function showLogin() {
   $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#overlay").innerHTML = ""; $("#le").focus();
   // Single sign-on, when the server offers it; a failed attempt says why.
-  fetch("/mail/api/oidc").then((r) => r.json()).then((o) => {
+  for (const [api, btn] of [["/mail/api/oidc", "#ssoBtn"], ["/mail/api/saml", "#samlBtn"]]) fetch(api).then((r) => r.json()).then((o) => {
     if (!o.enabled) return;
-    $("#ssoBtn").textContent = o.label ? t("ssoWith").replace("{n}", o.label) : t("ssoDefault");
-    $("#ssoWrap").classList.remove("hidden");
+    $(btn).textContent = o.label ? t("ssoWith").replace("{n}", o.label) : t("ssoDefault");
+    $(btn).classList.remove("hidden"); $("#ssoWrap").classList.remove("hidden");
   }).catch(() => {});
   const err = (location.hash.match(/sso-error=(\w+)/) || [])[1];
   if (err) { $("#loginError").textContent = t("ssoError_" + (["denied", "unknown", "start"].includes(err) ? err : "failed")); history.replaceState({}, "", location.pathname); }
