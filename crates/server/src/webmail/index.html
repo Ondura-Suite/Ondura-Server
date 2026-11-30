@@ -9928,7 +9928,12 @@ async function openSlides(it) {
     if (e.k === "obj") {
       if (e.tbl) {
         const tb = e.tbl;
-        const rows = tb.cells.map((row, ri) => `<tr style="height:${(tb.rows[ri] || 20) * s}px">${row.map((c) => `<td style="background:${c.fill && c.fill !== "none" ? esc(c.fill) : "transparent"}">${parasHtml({ ...e, paras: c.paras }, s, false)}</td>`).join("")}</tr>`).join("");
+        // The cell being edited holds the text flow; the others are shown.
+        const ed = P.editing === e.id && P.editCell ? P.editCell : null;
+        const rows = tb.cells.map((row, ri) => `<tr style="height:${(tb.rows[ri] || 20) * s}px">${row.map((c, ci) => {
+          const on = ed && ed[0] === ri && ed[1] === ci, body = parasHtml({ ...e, paras: c.paras }, s, on);
+          return `<td data-c="${ri},${ci}" style="background:${c.fill && c.fill !== "none" ? esc(c.fill) : "transparent"}">${on ? `<div class="psflow" contenteditable="true" spellcheck="true">${body}</div>` : body}</td>`;
+        }).join("")}</tr>`).join("");
         return `<div class="psel${ro}"${id} style="${st}"><table class="pstbl"><colgroup>${tb.cols.map((w) => `<col style="width:${w * s}px">`).join("")}</colgroup>${rows}</table></div>`;
       }
       if (e.kids && e.kids.length) return `<div class="psel psgrp${ro}"${id} style="${st}"></div>`;
@@ -10081,13 +10086,19 @@ async function openSlides(it) {
     }
     return paras;
   }
-  function startEdit(id) {
+  function startEdit(id, cellAt) {
     if (!W) return;
-    const e = elem(id); if (!e || e.k !== "sp") return;
-    if (!e.paras) { e.paras = [{ runs: [] }]; }
-    P.editing = null; P.sel = id; drawStage();
-    P.editing = id;
-    P.editOrig = JSON.stringify(e.paras);
+    const e = elem(id); if (!e) return;
+    // A table's cell is edited like a text box of its own.
+    const cellPos = e.k === "obj" && e.tbl && cellAt ? cellAt.split(",").map(Number) : null;
+    if (e.k !== "sp" && !cellPos) return;
+    const cellOf = (x) => cellPos && x.tbl.cells[cellPos[0]] && x.tbl.cells[cellPos[0]][cellPos[1]];
+    if (cellPos && !cellOf(e)) return;
+    if (!cellPos && !e.paras) { e.paras = [{ runs: [] }]; }
+    if (cellPos && !cellOf(e).paras.length) cellOf(e).paras = [{ runs: [] }];
+    P.editing = null; P.editCell = null; P.sel = id; drawStage();
+    P.editing = id; P.editCell = cellPos;
+    P.editOrig = JSON.stringify(cellPos ? cellOf(e).paras : e.paras);
     const el = stage.querySelector(`.psel[data-id="${CSS.escape(id)}"]`); if (!el) return;
     el.outerHTML = elemHtml(e, P.scale, { prompts: true });
     drawHandles();
@@ -10100,9 +10111,15 @@ async function openSlides(it) {
   }
   function endEdit() {
     const id = P.editing; if (!id) return;
-    const flow = flowOf(id); const e = elem(id);
-    P.editing = null;
-    if (flow && e) {
+    const flow = flowOf(id); const e = elem(id), cellPos = P.editCell;
+    P.editing = null; P.editCell = null;
+    if (flow && e && cellPos && e.tbl) {
+      const paras = parseFlow(flow);
+      if (JSON.stringify(paras) !== P.editOrig) {
+        const cells = e.tbl.cells.map((row, ri) => row.map((c, ci) => (ri === cellPos[0] && ci === cellPos[1] ? { ...c, paras } : c)));
+        setElem({ ...e, tbl: { ...e.tbl, cells } }); return;
+      }
+    } else if (flow && e) {
       const paras = parseFlow(flow);
       if (JSON.stringify(paras) !== P.editOrig) { setElem({ ...e, paras }); return; }
       // Put back what formatting changed in place but nothing came of.
@@ -10229,7 +10246,7 @@ async function openSlides(it) {
   const finish = () => { const A = P.act; P.act = null; if (A && A.moved && A.now) setElem(A.now); };
   stage.addEventListener("pointerup", finish);
   stage.addEventListener("pointercancel", finish);
-  stage.addEventListener("dblclick", (ev) => { const at = document.elementFromPoint(ev.clientX, ev.clientY); const el = at && at.closest(".psel[data-id]"); if (el) startEdit(el.dataset.id); });
+  stage.addEventListener("dblclick", (ev) => { const at = document.elementFromPoint(ev.clientX, ev.clientY); const el = at && at.closest(".psel[data-id]"); const td = at && at.closest("td[data-c]"); if (el) startEdit(el.dataset.id, td ? td.dataset.c : null); });
   // ---- toolbar
   document.querySelectorAll("#psEditor [data-ps]").forEach((b) => {
     b.onmousedown = (ev) => ev.preventDefault();
