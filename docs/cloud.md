@@ -358,6 +358,9 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live; the word count (characters in its tooltip) beside the
   status; a navigation pane listing the headings (a click goes there).
+- **Cell shading** (▦ colour, ▢ none) for the table cells in the selection:
+  `sh=RRGGBB` (or `none`) on the cell's paragraphs, read from and written as
+  the cell's `w:shd` fill in schema order; cells without `sh` keep theirs.
 - **Special characters** (Ω): a menu of common signs (currency, maths,
   quotes, arrows, …) put in at the cursor. **Change case** (Aa) turns the
   selection to upper case, then lower case, then capitalized words (not
