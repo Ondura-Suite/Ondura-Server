@@ -428,6 +428,32 @@ not send get a bounce. Endpoints: `GET /admin/api/groups`, `POST
 /admin/api/groups/<id>` (`{ name, who, members }`), `DELETE
 /admin/api/groups/<id>`; audited as `group.*`.
 
+### Sensitivity labels
+
+*Sensitivity labels* in the Admin Center (`labels.rs`; tables
+`sensitivity_labels`, `item_labels`) are what people put on mail (a list in
+the composer) and on files and folders (*Sensitivity label* in the file's
+menu). Each has a name, a colour, a description everyone sees and two
+rules:
+
+- **Keep inside the organisation** — mail with the label is refused when a
+  recipient is outside the server's domains (checked after distribution
+  lists are expanded, so a list with outside members counts too); files and
+  folders with it (and everything in a folder with it) can't get share
+  links, and existing links stop working.
+- **Only send encrypted** — mail with the label is refused unless it is
+  S/MIME encrypted; choosing the label in the composer turns encryption on
+  where the sender has a certificate.
+
+Mail carries the label in the header `X-Ondura-Label` (and `Sensitivity:
+Company-Confidential` when it has a rule); the checks run in submission for
+every program that sends through the server, and readers see the label
+above the message. Labels are audited (`label.*`; labelling a file as
+`label.file`). Endpoints: `GET/POST /admin/api/labels`, `DELETE
+/admin/api/labels/<id>`; for people `GET /mail/api/labels`, `POST
+/mail/api/cloud/label` (`{ item, label: id | null }`, editors) and `"label":
+<id>` in `POST /mail/api/send`.
+
 ## Directory sync and provisioning
 
 ### LDAP and Active Directory

@@ -897,6 +897,21 @@ CREATE TABLE IF NOT EXISTS chat_poll_votes (
     PRIMARY KEY (message_id, user_id, choice)
 );
 CREATE INDEX IF NOT EXISTS chat_poll_votes_chat ON chat_poll_votes (chat_id);
+CREATE TABLE IF NOT EXISTS sensitivity_labels (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    description TEXT NOT NULL,
+    internal_only INTEGER NOT NULL,
+    encrypt INTEGER NOT NULL,
+    sort INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS item_labels (
+    item_id INTEGER PRIMARY KEY,
+    label_id INTEGER NOT NULL,
+    by_id INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS webinars (
     room_id INTEGER PRIMARY KEY,
     spec TEXT NOT NULL
