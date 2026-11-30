@@ -571,6 +571,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txp.txlk { background: rgba(255, 196, 0, .12); cursor: not-allowed; }
 .txrevbar { display: flex; gap: 8px; align-items: center; padding: 6px 14px; background: color-mix(in srgb, #f5b83d 18%, var(--bg)); border-bottom: 1px solid var(--border); font-size: 13px; }
 .txrevbar span { flex: 1; } .txrevbar .btn { padding: 3px 10px; font-size: 12.5px; }
+.txrevpop { display: flex; gap: 6px; padding: 6px; } .txrevpop .btn { padding: 3px 10px; font-size: 12.5px; }
+[data-rx] { cursor: pointer; }
 .txmark { position: absolute; top: 0; user-select: none; }
 .txo { display: inline; }
 .txo img { vertical-align: bottom; max-width: 100%; height: auto; }
@@ -1099,6 +1101,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
     txHeader: "Header (from the file, not edited here)", txFooter: "Footer (from the file, not edited here)",
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
@@ -1385,6 +1388,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
     txHeader: "Kopfzeile (aus der Datei, wird hier nicht bearbeitet)", txFooter: "Fußzeile (aus der Datei, wird hier nicht bearbeitet)",
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
@@ -9133,7 +9137,7 @@ async function openText(it) {
       }
       const cm = [...cmOpen][0];
       const cls = [r.p.h ? "txlink" : "", cm ? "txcmt" + (cm === T.cmFocus ? " on" : "") : ""].filter(Boolean).join(" ");
-      return `<span data-r="${i}" style="${runCss(r.p, look)}"${cls ? ` class="${cls}"` : ""}${cm ? ` data-c="${esc(cm)}"` : ""}${r.p.h ? ` title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`;
+      return `<span data-r="${i}" style="${runCss(r.p, look)}"${cls ? ` class="${cls}"` : ""}${cm ? ` data-c="${esc(cm)}"` : ""}${r.p.rx != null ? ` data-rx="${esc(r.p.rx)}" title="${esc(t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : ""}${r.p.h ? ` title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`;
     }).join("");
     const marker = mk ? `<span class="txmark" contenteditable="false" style="left:${Math.max(0, ind - 20)}px">${esc(mk.text)}</span>` : "";
     return `<div class="txp${"lk" in b.props ? " txlk" : ""}${look.h ? " txh" : ""}" data-id="${esc(b.id)}" style="${css.join(";")}"${"lk" in b.props ? ' contenteditable="false" title="' + esc(t("txLocked")) + '"' : ""}>${marker}${runs || "<br>"}</div>`;
@@ -9779,13 +9783,27 @@ async function openText(it) {
     docHooks.onText = docHooks.onComments = docHooks.onCursor = null; curDoc = null; docState = null;
   };
   $("#txReload").onclick = () => { leave(); openText(it); };
+  async function settle(accept, id) {
+    const r = await api("POST", "/cloud/office/revisions", { item: info.item, doc: info.doc, rev: docState ? docState.rev : 0, accept, ...(id != null ? { id } : {}) });
+    if (r.conflict || r.stale) { toast(t("txTryAgain"), true); return; }
+    T.dirty = false; leave(); openText(it); toast(t(id != null ? (accept ? "txAcceptedOne" : "txRejectedOne") : (accept ? "txAccepted" : "txRejected")));
+  }
   document.querySelectorAll("#txRev [data-rev]").forEach((b) => b.onclick = guard(async () => {
     const accept = b.dataset.rev === "1";
     if (!confirm(t(accept ? "txAcceptAsk" : "txRejectAsk"))) return;
-    const r = await api("POST", "/cloud/office/revisions", { item: info.item, doc: info.doc, rev: docState ? docState.rev : 0, accept });
-    if (r.conflict || r.stale) { toast(t("txTryAgain"), true); return; }
-    T.dirty = false; leave(); openText(it); toast(t(accept ? "txAccepted" : "txRejected"));
+    await settle(accept);
   }));
+  // A single tracked change: accept or reject it where it is.
+  page.addEventListener("click", (e) => {
+    const ch = e.target.closest && e.target.closest("[data-rx]"); if (!ch || !W || guestOffice()) return;
+    document.querySelectorAll(".txrevpop").forEach((m) => m.remove());
+    const r = ch.getBoundingClientRect(), m = document.createElement("div"); m.className = "txrevpop shfmenu";
+    m.style.left = r.left + "px"; m.style.top = r.bottom + 4 + "px";
+    m.innerHTML = `<button class="btn" data-one="1">✓ ${esc(t("txAcceptOne"))}</button><button class="btn" data-one="0">✕ ${esc(t("txRejectOne"))}</button>`;
+    document.body.appendChild(m);
+    m.querySelectorAll("[data-one]").forEach((b) => b.onclick = guard(async () => { m.remove(); await settle(b.dataset.one === "1", ch.dataset.rx); }));
+    setTimeout(() => document.addEventListener("mousedown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
+  });
   window.addEventListener("beforeunload", T.onUnload = () => { if (T.dirty) save(true); });
   $("#txBack").onclick = () => { leave(); if (guestOffice()) return guestBack(); view = back; history.pushState({}, "", appPath(back, { drive: fs.driveId, parent: fs.parent })); render(); };
   // ---- the document connection
