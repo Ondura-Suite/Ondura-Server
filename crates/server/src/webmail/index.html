@@ -11148,7 +11148,35 @@ const SH_FONTS = ["Calibri", "Arial", "Aptos", "Times New Roman", "Cambria", "Ge
 const TX_SYMBOLS = [..."€£¥©®™§¶°±×÷≈≠≤≥∞√∑πµΩαβγΔ½¼¾²³–—…„“”‚‘’«»•→←↑↓⇒✓✗☐★♥"];
 const PS_BGS = { white: "#ffffff", grey: "#f2f2f2", cream: "#fff2cc", blue: "#1f4e79", navy: "#203864", black: "#000000" };
 const PS_AN = { in: ["appear", "fade", "fly", "wipe", "zoom", "float"], em: ["pulse", "spin"], out: ["out", "vanish"] };
-const anClass = (k) => (PS_AN.em.includes(k) ? "em" : PS_AN.out.includes(k) ? "out" : "in");
+// Motion paths and the file's other emphasis effects leave the element shown; other exits hide it.
+const anClass = (k) => (PS_AN.em.includes(k) || /^(path:|m\d)/.test(k) ? "em" : PS_AN.out.includes(k) || /^x\d/.test(k) ? "out" : "in");
+// The points of a motion path (fractions of the slide), curves in steps.
+function psPathPoints(d) {
+  const tok = String(d).match(/[MLCZEmlcz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) || [];
+  const pts = []; let i = 0, cmd = "M", cur = [0, 0], start = [0, 0];
+  const num = () => +tok[i++] || 0;
+  while (i < tok.length && pts.length < 500) {
+    if (/[A-Za-z]/.test(tok[i])) { cmd = tok[i++]; if (cmd === "E" || cmd === "e") break; if (cmd === "Z" || cmd === "z") { cur = start; pts.push(cur); continue; } }
+    const rel = cmd === cmd.toLowerCase();
+    if ("Mm".includes(cmd) || "Ll".includes(cmd)) { const p = [num(), num()]; cur = rel ? [cur[0] + p[0], cur[1] + p[1]] : p; if ("Mm".includes(cmd)) start = cur; pts.push(cur); }
+    else if ("Cc".includes(cmd)) {
+      const a = [num(), num()], b = [num(), num()], e = [num(), num()], o = cur;
+      const [p1, p2, p3] = rel ? [[o[0] + a[0], o[1] + a[1]], [o[0] + b[0], o[1] + b[1]], [o[0] + e[0], o[1] + e[1]]] : [a, b, e];
+      for (let s = 1; s <= 12; s++) { const t = s / 12, u = 1 - t; pts.push([u * u * u * o[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0], u * u * u * o[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]]); }
+      cur = p3;
+    } else i++;
+  }
+  return pts.length ? pts : [[0, 0]];
+}
+// Move an element along its path (or put it where the path ends).
+function psMotion(el, k, delay, done) {
+  const m = /^path:(\d+):(.*)$/.exec(k); if (!m) return;
+  const frame = el.parentElement, w = frame.offsetWidth, h = frame.offsetHeight;
+  const frames = psPathPoints(m[2]).map(([x, y]) => ({ translate: `${(x * w).toFixed(1)}px ${(y * h).toFixed(1)}px` }));
+  if (done) { el.style.translate = frames[frames.length - 1].translate; return; }
+  if (frames.length < 2) frames.unshift({ translate: "0px 0px" });
+  el.animate(frames, { duration: +m[1], delay: delay * 1000, fill: "forwards", easing: "ease-in-out" });
+}
 const PS_TRANSITIONS = ["", "fade", "push", "wipe", "cover", "split", "zoom", "dissolve", "cut"];
 function isSlidesItem(it) { return !!it && it.kind === "file" && /\.pptx$/i.test(it.name || ""); }
 function psLine(raw) {
@@ -11364,7 +11392,8 @@ async function openSlides(it) {
     anPlan(sl).forEach((p, i) => {
       const el = root.querySelector(`[data-an="${i}"]`); if (!el || p.g > step) return;
       const k = el.dataset.ak || "fade", c = anClass(k);
-      if (p.g === play) { if (c !== "out") el.classList.add("on"); el.style.animationDelay = p.d + "s"; el.classList.add("pa-" + (PS_AN[c].includes(k) ? k : "fade")); }
+      if (k.startsWith("path:")) { psMotion(el, k, p.d, p.g !== play); return; }
+      if (p.g === play) { if (c !== "out") el.classList.add("on"); el.style.animationDelay = p.d + "s"; el.classList.add("pa-" + (PS_AN[c].includes(k) ? k : { in: "fade", em: "pulse", out: "out" }[c])); }
       else if (c === "in") el.classList.add("on");
       else if (c === "out") el.classList.add("off");
     });
