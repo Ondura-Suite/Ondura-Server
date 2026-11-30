@@ -654,6 +654,7 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .psframe .psempty { outline: 1px dashed #9aa3b5; }
 .psobj { display: grid; place-items: center; background: repeating-linear-gradient(45deg, rgba(120,130,150,.12) 0 8px, rgba(120,130,150,.2) 8px 16px); border: 1px dashed #8a93a6; color: #555; font-size: 12px; }
 .psgrp { outline: none; }
+.pschart svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 .pstbl { border-collapse: collapse; table-layout: fixed; width: 100%; height: 100%; }
 .pstbl td { border: 1px solid #b8bfcc; vertical-align: top; padding: 2px 4px; overflow: hidden; }
 .pshandles { position: absolute; inset: 0; pointer-events: none; }
@@ -8149,57 +8150,9 @@ async function openSheet(it) {
       return { name, vals, color: s.color || pal[i % pal.length] };
     });
     const cats = ch.series[0] && ch.series[0].cat ? refCells(ch.series[0].cat).map(([sh, r, c]) => display(sh, r, c)) : (series[0] ? series[0].vals.map((_, i) => String(i + 1)) : []);
-    const n = Math.max(cats.length, ...series.map((s) => s.vals.length), 0);
-    const head = ch.title ? 22 : 6, legend = series.length > 1 || ch.kind === "pie" || ch.kind === "doughnut" ? 20 : 4;
-    const out = [`<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="shchart" font-family="Calibri, Arial, sans-serif" font-size="11">`, `<rect width="${w}" height="${h}" fill="#fff" stroke="#c8ccd4"/>`];
-    if (ch.title) out.push(`<text x="${w / 2}" y="16" text-anchor="middle" font-size="13" font-weight="600">${esc(ch.title)}</text>`);
-    if (ch.kind === "pie" || ch.kind === "doughnut") {
-      const vals = (series[0] || { vals: [] }).vals.map((v) => Math.max(0, v)), sum = vals.reduce((a, b) => a + b, 0) || 1;
-      const cx = w / 2, cy = head + (h - head - legend) / 2, rad = Math.max(10, Math.min(w, h - head - legend) / 2 - 8);
-      let a0 = -Math.PI / 2;
-      vals.forEach((v, i) => { const a1 = a0 + v / sum * Math.PI * 2; const large = a1 - a0 > Math.PI ? 1 : 0; const p = (a) => `${cx + rad * Math.cos(a)},${cy + rad * Math.sin(a)}`; out.push(vals.length === 1 ? `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="${pal[i % pal.length]}"/>` : `<path d="M${cx},${cy} L${p(a0)} A${rad},${rad} 0 ${large} 1 ${p(a1)} Z" fill="${pal[i % pal.length]}" stroke="#fff"/>`); a0 = a1; });
-      if (ch.kind === "doughnut") out.push(`<circle cx="${cx}" cy="${cy}" r="${rad * 0.5}" fill="#fff"/>`);
-      out.push(cats.slice(0, 8).map((c, i) => `<rect x="${8 + i * (w - 16) / Math.min(8, cats.length)}" y="${h - 14}" width="8" height="8" fill="${pal[i % pal.length]}"/><text x="${20 + i * (w - 16) / Math.min(8, cats.length)}" y="${h - 6}">${esc(String(c).slice(0, 14))}</text>`).join(""));
-      out.push("</svg>"); return out.join("");
-    }
-    const horiz = ch.kind === "bar";
-    const left = 40, right = 10, top = head + 4, bottom = legend + 18;
-    const pw = Math.max(10, w - left - right), ph = Math.max(10, h - top - bottom);
-    let lo = 0, hi = 0;
-    if (ch.stacked) for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of series) { const v = s.vals[i] || 0; if (v > 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
-    else for (const s of series) for (const v of s.vals) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
-    if (hi === lo) hi = lo + 1;
-    const step = (() => { const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw; })();
-    hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
-    const vpos = (v) => horiz ? left + (v - lo) / (hi - lo) * pw : top + ph - (v - lo) / (hi - lo) * ph;
-    for (let v = lo; v <= hi + 1e-9; v += step) {
-      const p = vpos(v), lbl = Math.abs(v) >= 1000 ? (v / 1000) + "k" : String(+v.toFixed(6));
-      out.push(horiz ? `<line x1="${p}" y1="${top}" x2="${p}" y2="${top + ph}" stroke="#e3e6ea"/><text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${lbl}</text>` : `<line x1="${left}" y1="${p}" x2="${left + pw}" y2="${p}" stroke="#e3e6ea"/><text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${lbl}</text>`);
-    }
-    const band = (horiz ? ph : pw) / Math.max(1, n);
-    cats.forEach((c, i) => { if (n > 24 && i % Math.ceil(n / 24)) return; const p = (horiz ? top : left) + band * (i + 0.5); out.push(horiz ? `<text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${esc(String(c).slice(0, 10))}</text>` : `<text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${esc(String(c).slice(0, 10))}</text>`); });
-    if (ch.kind === "col" || ch.kind === "bar") {
-      const k = ch.stacked ? 1 : Math.max(1, series.length), bw = band * 0.7 / k;
-      const base = [], neg = [];
-      series.forEach((s, si) => s.vals.forEach((v, i) => {
-        const b0 = ch.stacked ? (v >= 0 ? base[i] || 0 : neg[i] || 0) : 0, b1 = b0 + v;
-        if (ch.stacked) { if (v >= 0) base[i] = b1; else neg[i] = b1; }
-        const o = (horiz ? top : left) + band * i + band * 0.15 + (ch.stacked ? 0 : bw * si);
-        const p0 = vpos(Math.min(b0, b1)), p1 = vpos(Math.max(b0, b1));
-        out.push(horiz ? `<rect x="${p0}" y="${o}" width="${Math.max(0.5, p1 - p0)}" height="${bw}" fill="${s.color}"/>` : `<rect x="${o}" y="${p1}" width="${bw}" height="${Math.max(0.5, p0 - p1)}" fill="${s.color}"/>`);
-      }));
-    } else {
-      series.forEach((s) => {
-        const pts = s.vals.map((v, i) => `${left + band * (i + 0.5)},${vpos(v)}`);
-        if (ch.kind === "area") out.push(`<polygon points="${left + band * 0.5},${vpos(Math.max(lo, 0))} ${pts.join(" ")} ${left + band * (s.vals.length - 0.5)},${vpos(Math.max(lo, 0))}" fill="${s.color}" fill-opacity="0.55"/>`);
-        else if (ch.kind === "scatter") out.push(pts.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3" fill="${s.color}"/>`).join(""));
-        else out.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2"/>`);
-      });
-    }
-    if (legend > 4) out.push(series.map((s, i) => `<rect x="${8 + i * (w - 16) / series.length}" y="${h - 14}" width="8" height="8" fill="${s.color}"/><text x="${20 + i * (w - 16) / series.length}" y="${h - 6}">${esc(String(s.name).slice(0, 20))}</text>`).join(""));
-    out.push("</svg>");
-    return out.join("");
+    return chartPicture(ch, cats, series, w, h);
   }
+
   // ---- charts made here (G lines)
   function setChart(id, spec) {
     if (!W) return;
@@ -8999,6 +8952,60 @@ async function openSheet(it) {
   ws.addEventListener("open", () => { setStatus(); sendCursor(); });
   ws.addEventListener("close", () => setStatus());
   recalc(); drawTabs(); draw(); grid.focus();
+}
+// A chart as SVG: `cats` labels, `series` [{ name, vals, color }].
+function chartPicture(ch, cats, series, w, h) {
+  const pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#264478", "#9e480e"];
+  const n = Math.max(cats.length, ...series.map((s) => s.vals.length), 0);
+  const head = ch.title ? 22 : 6, legend = series.length > 1 || ch.kind === "pie" || ch.kind === "doughnut" ? 20 : 4;
+  const out = [`<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="shchart" font-family="Calibri, Arial, sans-serif" font-size="11">`, `<rect width="${w}" height="${h}" fill="#fff" stroke="#c8ccd4"/>`];
+  if (ch.title) out.push(`<text x="${w / 2}" y="16" text-anchor="middle" font-size="13" font-weight="600">${esc(ch.title)}</text>`);
+  if (ch.kind === "pie" || ch.kind === "doughnut") {
+    const vals = (series[0] || { vals: [] }).vals.map((v) => Math.max(0, v)), sum = vals.reduce((a, b) => a + b, 0) || 1;
+    const cx = w / 2, cy = head + (h - head - legend) / 2, rad = Math.max(10, Math.min(w, h - head - legend) / 2 - 8);
+    let a0 = -Math.PI / 2;
+    vals.forEach((v, i) => { const a1 = a0 + v / sum * Math.PI * 2; const large = a1 - a0 > Math.PI ? 1 : 0; const p = (a) => `${cx + rad * Math.cos(a)},${cy + rad * Math.sin(a)}`; out.push(vals.length === 1 ? `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="${pal[i % pal.length]}"/>` : `<path d="M${cx},${cy} L${p(a0)} A${rad},${rad} 0 ${large} 1 ${p(a1)} Z" fill="${pal[i % pal.length]}" stroke="#fff"/>`); a0 = a1; });
+    if (ch.kind === "doughnut") out.push(`<circle cx="${cx}" cy="${cy}" r="${rad * 0.5}" fill="#fff"/>`);
+    out.push(cats.slice(0, 8).map((c, i) => `<rect x="${8 + i * (w - 16) / Math.min(8, cats.length)}" y="${h - 14}" width="8" height="8" fill="${pal[i % pal.length]}"/><text x="${20 + i * (w - 16) / Math.min(8, cats.length)}" y="${h - 6}">${esc(String(c).slice(0, 14))}</text>`).join(""));
+    out.push("</svg>"); return out.join("");
+  }
+  const horiz = ch.kind === "bar";
+  const left = 40, right = 10, top = head + 4, bottom = legend + 18;
+  const pw = Math.max(10, w - left - right), ph = Math.max(10, h - top - bottom);
+  let lo = 0, hi = 0;
+  if (ch.stacked) for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of series) { const v = s.vals[i] || 0; if (v > 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
+  else for (const s of series) for (const v of s.vals) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
+  if (hi === lo) hi = lo + 1;
+  const step = (() => { const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw; })();
+  hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
+  const vpos = (v) => horiz ? left + (v - lo) / (hi - lo) * pw : top + ph - (v - lo) / (hi - lo) * ph;
+  for (let v = lo; v <= hi + 1e-9; v += step) {
+    const p = vpos(v), lbl = Math.abs(v) >= 1000 ? (v / 1000) + "k" : String(+v.toFixed(6));
+    out.push(horiz ? `<line x1="${p}" y1="${top}" x2="${p}" y2="${top + ph}" stroke="#e3e6ea"/><text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${lbl}</text>` : `<line x1="${left}" y1="${p}" x2="${left + pw}" y2="${p}" stroke="#e3e6ea"/><text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${lbl}</text>`);
+  }
+  const band = (horiz ? ph : pw) / Math.max(1, n);
+  cats.forEach((c, i) => { if (n > 24 && i % Math.ceil(n / 24)) return; const p = (horiz ? top : left) + band * (i + 0.5); out.push(horiz ? `<text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${esc(String(c).slice(0, 10))}</text>` : `<text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${esc(String(c).slice(0, 10))}</text>`); });
+  if (ch.kind === "col" || ch.kind === "bar") {
+    const k = ch.stacked ? 1 : Math.max(1, series.length), bw = band * 0.7 / k;
+    const base = [], neg = [];
+    series.forEach((s, si) => s.vals.forEach((v, i) => {
+      const b0 = ch.stacked ? (v >= 0 ? base[i] || 0 : neg[i] || 0) : 0, b1 = b0 + v;
+      if (ch.stacked) { if (v >= 0) base[i] = b1; else neg[i] = b1; }
+      const o = (horiz ? top : left) + band * i + band * 0.15 + (ch.stacked ? 0 : bw * si);
+      const p0 = vpos(Math.min(b0, b1)), p1 = vpos(Math.max(b0, b1));
+      out.push(horiz ? `<rect x="${p0}" y="${o}" width="${Math.max(0.5, p1 - p0)}" height="${bw}" fill="${s.color}"/>` : `<rect x="${o}" y="${p1}" width="${bw}" height="${Math.max(0.5, p0 - p1)}" fill="${s.color}"/>`);
+    }));
+  } else {
+    series.forEach((s) => {
+      const pts = s.vals.map((v, i) => `${left + band * (i + 0.5)},${vpos(v)}`);
+      if (ch.kind === "area") out.push(`<polygon points="${left + band * 0.5},${vpos(Math.max(lo, 0))} ${pts.join(" ")} ${left + band * (s.vals.length - 0.5)},${vpos(Math.max(lo, 0))}" fill="${s.color}" fill-opacity="0.55"/>`);
+      else if (ch.kind === "scatter") out.push(pts.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3" fill="${s.color}"/>`).join(""));
+      else out.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2"/>`);
+    });
+  }
+  if (legend > 4) out.push(series.map((s, i) => `<rect x="${8 + i * (w - 16) / series.length}" y="${h - 14}" width="8" height="8" fill="${s.color}"/><text x="${20 + i * (w - 16) / series.length}" y="${h - 6}">${esc(String(s.name).slice(0, 20))}</text>`).join(""));
+  out.push("</svg>");
+  return out.join("");
 }
 function isSheetItem(it) { return !!it && it.kind === "file" && /\.(xlsx|csv)$/i.test(it.name || ""); }
 
@@ -10064,6 +10071,14 @@ async function openSlides(it) {
         return `<div class="psel${ro}"${id} style="${st}"><table class="pstbl"><colgroup>${tb.cols.map((w) => `<col style="width:${w * s}px">`).join("")}</colgroup>${rows}</table></div>`;
       }
       if (e.kids && e.kids.length) return `<div class="psel psgrp${ro}"${id} style="${st}"></div>`;
+      if (e.chart && e.chart.series && e.chart.series.length) {
+        // Drawn from the values the chart keeps; the chart itself stays as it is.
+        const ch = e.chart, pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"];
+        const series = ch.series.map((x, i) => ({ name: x.name || "", vals: x.vals || [], color: x.color || pal[i % pal.length] }));
+        const cats = ch.cats && ch.cats.length ? ch.cats : (series[0] ? series[0].vals.map((_, i) => String(i + 1)) : []);
+        const w = Math.max(40, Math.round(e.w * 4 / 3)), h = Math.max(30, Math.round(e.h * 4 / 3));
+        return `<div class="psel pschart${ro}"${id} style="${st}">${chartPicture(ch, cats, series, w, h)}</div>`;
+      }
       return `<div class="psel psobj${ro}"${id} style="${st}"><span>${esc(t("psObj_" + (e.what || "object")))}</span></div>`;
     }
     const fill = e.fill && e.fill !== "none" ? e.fill : (e.fill === "none" ? "transparent" : (e.sf || "transparent"));

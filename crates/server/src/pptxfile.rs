@@ -300,6 +300,9 @@ struct Elem {
     kids: Vec<Elem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tbl: Option<Table>,
+    /// A chart's kind, title and cached values, for drawing it (read only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chart: Option<serde_json::Value>,
 }
 
 fn is_zero_f(v: &f64) -> bool {
@@ -914,6 +917,13 @@ fn read_elem(n: &Node, cx: &Ctx, slide: &str) -> Option<Elem> {
             let gd = n.path(&["graphic", "graphicData"]);
             let uri = gd.and_then(|g| g.attr("uri")).unwrap_or_default();
             e.what = Some(if uri.ends_with("/table") { "table" } else if uri.contains("chart") { "chart" } else if uri.contains("diagram") { "diagram" } else { "object" }.into());
+            // The chart part, read by the slide (see `read_slide`).
+            if uri.contains("chart")
+                && let Some(rid) = gd.and_then(|g| g.child("chart")).and_then(|c| c.attr("id"))
+                && let Some(t) = cx.rels.get(&rid)
+            {
+                e.chart = Some(serde_json::Value::String(part_path(&cx.part, t)));
+            }
             if let Some(tbl) = gd.and_then(|g| g.child("tbl")) {
                 let cols = tbl.path(&["tblGrid"]).map(|g| g.children("gridCol").map(|c| pt(c.num("w").unwrap_or(0.0))).collect()).unwrap_or_default();
                 let mut t = Table { cols, ..Default::default() };
@@ -1098,7 +1108,12 @@ impl<'a> Package<'a> {
         let fallback = Colors::default();
         let colors = master.map(|m| &m.colors).unwrap_or(&fallback);
         let cx = Ctx { part: part.to_string(), rels: rels.clone(), colors, layout_ph: li.map(|l| l.ph.as_slice()).unwrap_or(&[]), master, default_text: &self.default_text };
-        let elems = sp_tree(&root).map(|t| t.kids.iter().filter_map(|k| read_elem(k, &cx, id)).collect()).unwrap_or_default();
+        let mut elems: Vec<Elem> = sp_tree(&root).map(|t| t.kids.iter().filter_map(|k| read_elem(k, &cx, id)).collect()).unwrap_or_default();
+        for e in elems.iter_mut() {
+            if let Some(serde_json::Value::String(path)) = &e.chart {
+                e.chart = self.zip.text(path).ok().flatten().and_then(|x| crate::sheetlook::chart_cached(&x));
+            }
+        }
         let (notes, nz) = match rel_of_type(self.zip, part, "/notesSlide").and_then(|n| self.zip.text(&n).ok().flatten()) {
             Some(nx) => (notes_text(&nx), true),
             None => (String::new(), false),
@@ -2174,6 +2189,18 @@ mod tests {
 
     fn texts(st: &State, slide: &str) -> Vec<String> {
         st.elems.iter().filter(|e| e.s == slide).filter_map(|e| e.paras.as_ref()).map(|p| p.iter().map(|p| p.runs.iter().map(|r| r.t.as_str()).collect::<String>()).collect::<Vec<_>>().join("|")).collect()
+    }
+
+    #[test]
+    fn charts_carry_their_values() {
+        let text = read_pptx(include_bytes!("testdata/chart.pptx")).unwrap();
+        let e: Elem = text.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str::<Elem>(l).unwrap()).find(|e| e.what.as_deref() == Some("chart")).unwrap();
+        let c = e.chart.unwrap();
+        assert_eq!((c["kind"].as_str(), c["title"].as_str()), (Some("col"), Some("Quartal")));
+        assert_eq!(c["cats"], serde_json::json!(["Jan", "Feb", "Mär"]));
+        assert_eq!(c["series"][0]["name"], "Umsatz");
+        assert_eq!(c["series"][1]["vals"], serde_json::json!([20.0, 25.0, 40.0]));
+        assert_eq!(c["series"][0]["color"], "#004586");
     }
 
     #[test]

@@ -125,6 +125,50 @@ fn chart_json(doc: &Node, sheets: &HashMap<String, String>, here: &str) -> Optio
     Some(json!({ "kind": kind, "stacked": stacked, "title": title.unwrap_or_default(), "series": series }))
 }
 
+/// A chart part with the values it keeps itself (the caches of its series),
+/// for drawing it where there are no cells to read (presentations):
+/// `{ kind, stacked, title, cats: ["…"], series: [{ name, vals: [n], color }] }`.
+pub fn chart_cached(xml: &str) -> Option<Value> {
+    let doc = Node::parse(xml).ok()?;
+    let mut base = chart_json(&doc, &HashMap::new(), "")?;
+    let chart = doc.find("chart")?;
+    let plot = chart.child("plotArea")?;
+    let pts = |n: Option<&Node>| -> Vec<String> {
+        let Some(n) = n else { return Vec::new() };
+        let Some(cache) = n.find("numCache").or_else(|| n.find("strCache")).or_else(|| n.find("strLit")).or_else(|| n.find("numLit")) else { return Vec::new() };
+        let count = cache.child("ptCount").and_then(|c| c.attr("val")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(1000);
+        let mut out = vec![String::new(); count];
+        for p in cache.children_named("pt") {
+            let Some(i) = p.attr("idx").and_then(|v| v.parse::<usize>().ok()).filter(|i| *i < 1000) else { continue };
+            if i >= out.len() {
+                out.resize(i + 1, String::new());
+            }
+            out[i] = p.child("v").map(|v| v.text.clone()).unwrap_or_default();
+        }
+        out
+    };
+    let group = plot.children.iter().find(|c| c.name.ends_with("Chart"))?;
+    let mut cats = Vec::new();
+    let mut series = Vec::new();
+    for (i, ser) in group.children_named("ser").enumerate() {
+        if i == 0 {
+            cats = pts(ser.child("cat").or_else(|| ser.child("xVal")));
+        }
+        let vals: Vec<f64> = pts(ser.child("val").or_else(|| ser.child("yVal"))).iter().map(|v| v.parse().unwrap_or(0.0)).collect();
+        let mut s = Map::new();
+        let name = base["series"].get(i).and_then(|x| x["name"].as_str()).map(str::to_string).filter(|n| !n.is_empty()).unwrap_or_else(|| pts(ser.child("tx")).join(" "));
+        s.insert("name".into(), json!(name));
+        s.insert("vals".into(), json!(vals));
+        if let Some(c) = base["series"].get(i).and_then(|x| x.get("color")).cloned() {
+            s.insert("color".into(), c);
+        }
+        series.push(Value::Object(s));
+    }
+    base["cats"] = json!(cats);
+    base["series"] = Value::Array(series);
+    Some(base)
+}
+
 fn rule_json(r: &Node, dxfs: &[Node]) -> Option<Value> {
     let kind = r.attr("type")?;
     let mut o = Map::new();

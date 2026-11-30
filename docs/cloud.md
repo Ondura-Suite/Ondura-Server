@@ -375,7 +375,9 @@ and endpoints; `pptxfile.rs`).
   grid columns. Tables with merged cells (`fixed`) keep their rows and
   columns.
 - **Kept, not edited:** groups, charts, SmartArt and other objects are
-  shown (groups drawn, the rest as a box) and can be moved, resized or
+  shown (groups drawn; charts drawn from the values their chart part keeps
+  — `chart` with kind, title, categories and series, see
+  `sheetlook::chart_cached` — the rest as a box) and can be moved, resized or
   deleted; their content stays. Speaker notes can be changed
   where the file has a notes page for the slide.
 - **Editor:** slide list with drag-and-drop, hide/show, duplicate and
