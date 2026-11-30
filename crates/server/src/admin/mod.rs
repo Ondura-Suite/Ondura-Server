@@ -126,6 +126,17 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     {
         return security_headers(ediscovery_download(&app, &admin, file, query));
     }
+    // A quarantined message as a file.
+    if method == Method::GET
+        && let Some(id) = api.strip_prefix("/quarantine/").and_then(|f| f.strip_suffix(".eml")).and_then(|i| i.parse::<i64>().ok())
+    {
+        let Ok(Some((e, raw))) = app.store.quarantine_entry(id) else { return security_headers(StatusCode::NOT_FOUND.into_response()) };
+        app.store.audit(&admin.email, "quarantine.open", &format!("{} \"{}\"", e.mailbox, e.subject));
+        let mut r = (StatusCode::OK, raw).into_response();
+        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("message/rfc822"));
+        r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"quarantine-{id}.eml\"")).unwrap_or(HeaderValue::from_static("attachment")));
+        return security_headers(r);
+    }
     // Held items as files: one message, or all mail as one mbox.
     if method == Method::GET
         && let Some(rest) = api.strip_prefix("/mailboxes/")
@@ -778,6 +789,24 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             audit("group.delete", &g.address);
             Ok(json!({}))
         }
+        // ----------------------------------------------------- quarantine
+        ("GET", ["quarantine"]) => {
+            let q = crate::webmail::mail_api::query_param(query, "q").map(urldecode).unwrap_or_default();
+            Ok(json!({ "items": store.quarantine_list(None, &q).map_err(internal)?, "days": app.cfg.spam.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
+        }
+        ("POST", ["quarantine", id, "release"]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let e = crate::quarantine::release(app, id).await.map_err(|_| not_found())?;
+            audit("quarantine.release", &format!("{} \"{}\" from {}", e.mailbox, e.subject, e.sender));
+            Ok(json!({}))
+        }
+        ("DELETE", ["quarantine", id]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let (e, _) = store.quarantine_entry(id).map_err(internal)?.ok_or_else(not_found)?;
+            store.quarantine_delete(id).map_err(internal)?;
+            audit("quarantine.delete", &format!("{} \"{}\" from {}", e.mailbox, e.subject, e.sender));
+            Ok(json!({}))
+        }
         ("GET", ["aliases"]) => {
             let users = store.users().map_err(internal)?;
             let list: Vec<Value> = store
@@ -1211,6 +1240,18 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let (_, all, _) = req(&app, "GET", "/admin/api/groups", Some(&c), Value::Null).await;
         assert_eq!(all.as_array().unwrap().len(), 2);
+        // Quarantine: listed, released into the inbox, deleted.
+        let q1 = app.store.quarantine_add(id, b"From: x@spam.example\r\nSubject: Gewinn\r\n\r\nx", "spam 11.0").unwrap();
+        let q2 = app.store.quarantine_add(id, b"From: y@spam.example\r\nSubject: Noch einer\r\n\r\nx", "rule Sperre").unwrap();
+        let (_, v, _) = req(&app, "GET", "/admin/api/quarantine?q=gewinn", Some(&c), Value::Null).await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 1);
+        let (s, _, _) = req(&app, "POST", &format!("/admin/api/quarantine/{q1}/release"), Some(&c), Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        let inbox = app.store.folder_by_role(id, "inbox").unwrap().unwrap();
+        assert!(app.store.items(inbox.id, 0, 10).unwrap().iter().any(|i| i.subject == "Gewinn"));
+        let (s, _, _) = req(&app, "DELETE", &format!("/admin/api/quarantine/{q2}"), Some(&c), Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(app.store.quarantine_count(id).unwrap(), 0);
         let (_, v, _) = req(&app, "GET", &format!("/admin/api/mailboxes/{id}"), Some(&c), Value::Null).await;
         assert_eq!(v["aliases"][0], "info@example.com");
         assert!(v["folders"].as_array().unwrap().len() >= 10);

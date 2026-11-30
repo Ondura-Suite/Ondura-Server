@@ -227,6 +227,13 @@ pub struct Spam {
     /// Score from which mail is rejected.
     #[serde(default)]
     pub reject_score: Option<f64>,
+    /// Score from which mail is held in the quarantine instead of being
+    /// delivered (below `reject_score`).
+    #[serde(default)]
+    pub quarantine_score: Option<f64>,
+    /// Days quarantined mail is kept (default 30).
+    #[serde(default)]
+    pub quarantine_days: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

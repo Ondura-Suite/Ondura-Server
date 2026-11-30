@@ -897,6 +897,17 @@ CREATE TABLE IF NOT EXISTS chat_poll_votes (
     PRIMARY KEY (message_id, user_id, choice)
 );
 CREATE INDEX IF NOT EXISTS chat_poll_votes_chat ON chat_poll_votes (chat_id);
+CREATE TABLE IF NOT EXISTS quarantine (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    received INTEGER NOT NULL,
+    sender TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mime BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS quarantine_user ON quarantine (user_id, received);
 CREATE TABLE IF NOT EXISTS mdn_answered (
     user_id INTEGER NOT NULL,
     message_id TEXT NOT NULL,
@@ -1735,6 +1746,9 @@ impl Store {
         // A team group whose mailbox goes, goes too.
         tx.execute("DELETE FROM mail_group_members WHERE group_id IN (SELECT id FROM mail_groups WHERE mailbox_id = ?1)", [id])?;
         tx.execute("DELETE FROM mail_groups WHERE mailbox_id = ?1 AND kind = 'team'", [id])?;
+        tx.execute("DELETE FROM quarantine WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM mdn_answered WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM mail_receipts WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM bookings WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [id])?;

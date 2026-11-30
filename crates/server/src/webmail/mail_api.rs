@@ -366,6 +366,48 @@ pub async fn recall(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "results": outcomes }))
 }
 
+/// GET /quarantine — mail held for this mailbox.
+pub fn quarantine(app: &Shared, user: &User) -> ApiResult {
+    Ok(json!({ "items": app.store.quarantine_list(Some(user.id), "").map_err(internal)?, "days": app.cfg.spam.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
+}
+
+fn own_held(app: &Shared, user: &User, id: i64) -> Result<(crate::quarantine::Entry, Vec<u8>), (StatusCode, String)> {
+    app.store.quarantine_entry(id).map_err(internal)?.filter(|(e, _)| e.user_id == user.id).ok_or_else(not_found)
+}
+
+/// GET /quarantine/<id> — a held message as plain text only (no HTML, no
+/// pictures, no attachments opened).
+pub fn quarantined(app: &Shared, user: &User, id: &str) -> ApiResult {
+    let (e, raw) = own_held(app, user, id.parse().map_err(|_| not_found())?)?;
+    let meta = mime::parse_meta(&raw);
+    let (text, html) = mime::bodies(&raw);
+    let text = text.or_else(|| html.as_deref().map(mime::html_to_text)).unwrap_or_default();
+    Ok(json!({
+        "entry": e,
+        "from": meta.from.as_ref().map(person_json),
+        "to": meta.to.iter().map(person_json).collect::<Vec<_>>(),
+        "text": text.chars().take(20_000).collect::<String>(),
+        "attachments": mime::attachments(&raw).iter().filter(|a| !a.inline).map(|a| json!({ "name": a.name, "size": a.size })).collect::<Vec<_>>(),
+    }))
+}
+
+/// POST /quarantine/release `{ id }` and /quarantine/delete `{ id }`.
+pub async fn quarantine_act(app: &Shared, user: &User, body: &Bytes, release: bool) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    let (e, _) = own_held(app, user, b.id)?;
+    if release {
+        crate::quarantine::release(app, b.id).await.map_err(internal)?;
+    } else {
+        app.store.quarantine_delete(b.id).map_err(internal)?;
+    }
+    app.store.audit(&user.email, if release { "quarantine.release" } else { "quarantine.delete" }, &format!("{} \"{}\" from {}", e.mailbox, e.subject, e.sender));
+    Ok(json!({ "ok": true }))
+}
+
 /// GET /message/<id>/attachment/<idx> — binary download.
 pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool) -> Response {
     let (Ok(id), Ok(idx)) = (id.parse::<i64>(), idx.parse::<usize>()) else {

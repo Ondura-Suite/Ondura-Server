@@ -74,6 +74,8 @@ pub struct Actions {
     pub header_value: String,
     /// Deliver incoming mail to the recipients' junk folder.
     pub junk: bool,
+    /// Hold incoming mail in the quarantine.
+    pub quarantine: bool,
     /// Text added at the end of the message (as its own text part).
     pub disclaimer: String,
 }
@@ -96,6 +98,8 @@ pub struct Outcome {
     pub recipients: Vec<String>,
     pub reject: Option<String>,
     pub junk: bool,
+    /// Name of the rule that sent it to the quarantine.
+    pub quarantine: Option<String>,
     /// Names of the rules that matched.
     pub matched: Vec<String>,
 }
@@ -153,7 +157,7 @@ impl Rule {
                 bail!("That header can't be added.");
             }
         }
-        let any_action = !a.reject.is_empty() || !a.redirect_to.is_empty() || !a.bcc.is_empty() || !a.subject_prefix.trim().is_empty() || !a.header_name.is_empty() || a.junk || !a.disclaimer.is_empty();
+        let any_action = !a.reject.is_empty() || !a.redirect_to.is_empty() || !a.bcc.is_empty() || !a.subject_prefix.trim().is_empty() || !a.header_name.is_empty() || a.junk || a.quarantine || !a.disclaimer.is_empty();
         if !any_action {
             bail!("Choose at least one action.");
         }
@@ -444,6 +448,9 @@ impl Store {
                 out.raw = mime::prepend_headers(&out.raw, &[(a.header_name.clone(), a.header_value.clone())]);
             }
             out.junk |= a.junk && direction == Direction::Incoming;
+            if a.quarantine && direction == Direction::Incoming && out.quarantine.is_none() {
+                out.quarantine = Some(rule.name.clone());
+            }
             if !a.disclaimer.is_empty() {
                 out.raw = add_disclaimer(&out.raw, &a.disclaimer);
             }
@@ -504,6 +511,7 @@ mod tests {
             rule("External tag", Conditions { direction: Direction::Incoming, ..Default::default() }, Actions { subject_prefix: "[EXTERN]".into(), ..Default::default() }),
             rule("Copy contracts", Conditions { direction: Direction::Outgoing, to_outside: true, subject_words: vec!["vertrag".into()], ..Default::default() }, Actions { bcc: vec![format!("archiv@{local}")], header_name: "X-Archived".into(), header_value: "yes".into(), ..Default::default() }),
             rule("Shop to junk", Conditions { senders: vec!["@shop.de".into()], ..Default::default() }, Actions { junk: true, ..Default::default() }),
+            rule("Hold lottery", Conditions { subject_words: vec!["lotto".into()], ..Default::default() }, Actions { quarantine: true, ..Default::default() }),
         ] {
             s.save_transport_rule(None, &name, true, false, &c, &a).unwrap();
         }
@@ -511,6 +519,9 @@ mod tests {
         let o = s.apply_transport_rules(Direction::Incoming, "a@shop.de", std::slice::from_ref(&me), raw).unwrap();
         assert_eq!(o.matched, vec!["External tag", "Shop to junk"]);
         assert!(o.junk);
+        assert!(o.quarantine.is_none());
+        let lotto = s.apply_transport_rules(Direction::Incoming, "a@x.example", std::slice::from_ref(&me), b"From: a@x.example\r\nSubject: Lotto win\r\n\r\nx").unwrap();
+        assert_eq!(lotto.quarantine.as_deref(), Some("Hold lottery"));
         assert_eq!(mime::parse_meta(&o.raw).subject, "[EXTERN] Hallo");
         assert_eq!(String::from_utf8_lossy(&o.raw).matches("Subject:").count(), 1);
 

@@ -406,6 +406,7 @@ const T = {
     enabled: "Aktiv", disabled: "Deaktiviert", admin: "Administrator", none: "Keine Einträge.", general: "Allgemein", passwordTab: "Kennwort", forwarding: "Weiterleitung",
     permissions: "Berechtigungen", folders: "Ordner", save: "Speichern", cancel: "Abbrechen", close: "Schließen", delete: "Löschen", deleteMailbox: "Postfach löschen",
     quotaMb: "Kontingent (MB, 0 = unbegrenzt)", isAdmin: "Darf das Admin Center verwenden", mailboxEnabled: "Postfach aktiv (Anmeldung und Empfang)", hasMailbox: "Dieses Konto hat ein Postfach (Mail)", hasMailboxHint: "Aus: ein vollwertiges Konto für Dateien, SharePoint, Aufgaben und Notizen, aber ohne Mail.", noMailboxBadge: "kein Postfach",
+    quarantine: "Quarantäne", quarantineLead: "Eingehende Mail, die rspamd ab dem Quarantäne-Wert (spam.quarantine_score) bewertet oder die eine Transportregel zurückhält, wird nicht zugestellt, sondern hier aufbewahrt – {n} Tage lang. Empfänger sehen ihre eigenen Nachrichten in der Web-App und können sie selbst freigeben.", quarantineSearch: "Absender, Betreff oder Postfach suchen", quarantineReceived: "Eingegangen", quarantineFrom: "Absender", quarantineReason: "Grund", quarantineRelease: "Freigeben", quarantineReleased: "In den Posteingang zugestellt.", quarantineEmpty: "Keine zurückgehaltene Mail.", actQuarantineLabel: "Eingehend in Quarantäne zurückhalten", actQuarantine: "Quarantäne",
     groups: "Gruppen", edit: "Bearbeiten", groupHint: "Verteilerlisten leiten E-Mails an ihre Mitglieder weiter (Konten, andere Listen, externe Adressen). Teamgruppen haben ein eigenes Postfach mit Kalender und eine Bibliothek; ihre Mitglieder bekommen Vollzugriff und „Senden als“ und bearbeiten die Bibliothek.", groupList: "Verteilerliste", groupTeam: "Teamgruppe", groupNew: "Neue Gruppe", groupKind: "Art", groupWho: "Wer darf senden", whoAnyone: "Alle, auch von außen", whoOrg: "Personen der Organisation", whoMembers: "Nur Mitglieder", groupMembers: "Mitglieder (Adressen, eine pro Zeile)", groupDeleteAsk: "Die Gruppe {n} löschen? Bei einer Teamgruppe bleiben Postfach und Bibliothek erhalten.", groupMembersN: "{n} Mitglieder",
     emailAddresses: "E-Mail-Adressen", primary: "primär", addAlias: "Adresse hinzufügen", makePrimary: "Als primär festlegen", aliasHint: "Weitere Adresse, z. B. info@domain.de oder @domain.de für alle übrigen Adressen.",
     newPassword: "Neues Kennwort", setPassword: "Kennwort festlegen", generatePassword: "Kennwort erzeugen", passwordShown: "Das Kennwort wird nur jetzt angezeigt:",
@@ -535,6 +536,7 @@ const T = {
     enabled: "Enabled", disabled: "Disabled", admin: "Administrator", none: "Nothing here yet.", general: "General", passwordTab: "Password", forwarding: "Forwarding",
     permissions: "Permissions", folders: "Folders", save: "Save", cancel: "Cancel", close: "Close", delete: "Delete", deleteMailbox: "Delete mailbox",
     quotaMb: "Quota (MB, 0 = unlimited)", isAdmin: "May use the Admin Center", mailboxEnabled: "Mailbox enabled (sign-in and delivery)", hasMailbox: "This account has a mailbox (mail)", hasMailboxHint: "Off: a full account for Files, SharePoint, Tasks and Notes, but without mail.", noMailboxBadge: "no mailbox",
+    quarantine: "Quarantine", quarantineLead: "Incoming mail that rspamd scores at or above the quarantine score (spam.quarantine_score), or that a transport rule holds, isn't delivered but kept here for {n} days. Recipients see their own messages in the web app and can release them themselves.", quarantineSearch: "Search sender, subject or mailbox", quarantineReceived: "Received", quarantineFrom: "Sender", quarantineReason: "Reason", quarantineRelease: "Release", quarantineReleased: "Delivered to the inbox.", quarantineEmpty: "No mail held.", actQuarantineLabel: "Hold incoming mail in the quarantine", actQuarantine: "Quarantine",
     groups: "Groups", edit: "Edit", groupHint: "Distribution lists pass mail on to their members (accounts, other lists, outside addresses). Team groups have a mailbox of their own with a calendar, and a library; their members get full access and send-as and edit the library.", groupList: "Distribution list", groupTeam: "Team group", groupNew: "New group", groupKind: "Kind", groupWho: "Who may send", whoAnyone: "Anyone, also from outside", whoOrg: "People of the organisation", whoMembers: "Members only", groupMembers: "Members (addresses, one per line)", groupDeleteAsk: "Delete the group {n}? A team group's mailbox and library stay.", groupMembersN: "{n} members",
     emailAddresses: "E-mail addresses", primary: "primary", addAlias: "Add address", makePrimary: "Make primary", aliasHint: "Another address, e.g. info@example.com, or @example.com to catch all other addresses.",
     newPassword: "New password", setPassword: "Set password", generatePassword: "Generate password", passwordShown: "The password is only shown now:",
@@ -654,6 +656,7 @@ const PAGES = [
   { id: "domains", icon: "globe", label: "domains" },
   { id: "rules", icon: "rules", label: "rules" },
   { id: "queue", icon: "queue", label: "queue" },
+  { id: "quarantine", icon: "shield", label: "quarantine" },
   { group: "settings" },
   { id: "devices", icon: "phone", label: "devices" },
   { id: "smime", icon: "shield", label: "smimeTrust" },
@@ -693,7 +696,7 @@ function route() {
   renderNav();
   closePanel();
   const page = (location.hash.slice(1) || "home").split("/")[0];
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, quarantine: pageQuarantine, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
   guard(fn)();
 }
 const main = () => $("#main");
@@ -1060,6 +1063,22 @@ async function pageGroups(edit) {
   document.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { const x = list.find((y) => y.id === +b.dataset.del); if (!confirm(t("groupDeleteAsk").replace("{n}", x.address))) return; await api("DELETE", "/groups/" + x.id); pageGroups(); }));
 }
 
+// --------------------------------------------------------- quarantine
+async function pageQuarantine(q) {
+  q = q || "";
+  const r = await api("GET", "/quarantine?q=" + encodeURIComponent(q));
+  main().innerHTML = heading(t("quarantine"), t("quarantineLead").replace("{n}", r.days)) +
+    '<div class="toolbar"><div class="field" style="margin:0;flex:1;max-width:420px"><input id="quQ" value="' + esc(q) + '" placeholder="' + esc(t("quarantineSearch")) + '"></div></div>' +
+    '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("quarantineReceived")) + "</th><th>" + esc(t("edMailbox")) + "</th><th>" + esc(t("quarantineFrom")) + "</th><th>" + esc(t("subject")) + "</th><th>" + esc(t("quarantineReason")) + "</th><th></th></tr></thead><tbody>" +
+    (r.items.length ? r.items.map((x) => "<tr><td>" + esc(fmtTime(x.received)) + "</td><td>" + esc(x.mailbox) + "</td><td>" + esc(x.sender) + "</td><td><b>" + esc(x.subject || "–") + '</b><div class="sub">' + esc(fmtBytes(x.size)) + "</div></td><td>" + esc(x.reason) +
+      '</td><td style="text-align:right;white-space:nowrap"><a class="btn ghost" style="text-decoration:none" href="/admin/api/quarantine/' + x.id + '.eml">' + esc(t("heldOpen")) + '</a><button class="btn ghost" data-rel="' + x.id + '">' + esc(t("quarantineRelease")) + '</button><button class="btn ghost danger" data-del="' + x.id + '">' + esc(t("remove")) + "</button></td></tr>").join("") :
+      '<tr><td colspan="6" class="empty">' + esc(t("quarantineEmpty")) + "</td></tr>") + "</tbody></table></div>";
+  let timer = null;
+  $("#quQ").oninput = () => { clearTimeout(timer); timer = setTimeout(() => pageQuarantine($("#quQ").value).then(() => { const i = $("#quQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }), 300); };
+  document.querySelectorAll("[data-rel]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/quarantine/" + b.dataset.rel + "/release", {}); toast(t("quarantineReleased")); pageQuarantine(q); }));
+  document.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/quarantine/" + b.dataset.del); pageQuarantine(q); }));
+}
+
 // ------------------------------------------------------------ domains
 async function pageDomains() {
   const r = await api("GET", "/domains");
@@ -1101,6 +1120,7 @@ function ruleSummary(r) {
   if (a.subjectPrefix) d.push(t("actPrefix") + " " + a.subjectPrefix);
   if (a.headerName) d.push(a.headerName + ": " + a.headerValue);
   if (a.junk) d.push(t("actJunk"));
+  if (a.quarantine) d.push(t("actQuarantine"));
   if (a.disclaimer) d.push(t("actDisclaimer"));
   return (w.length ? w.join(" · ") : t("condAll")) + " → " + d.join(" · ");
 }
@@ -1161,7 +1181,7 @@ async function pageRules() {
 }
 function editRule(r) {
   const c = r ? r.conditions : { direction: "any", senders: [], recipients: [], toOutside: false, subjectWords: [], hasAttachment: false, largerThanKb: 0, exceptSenders: [], exceptRecipients: [], exceptSubjectWords: [] };
-  const a = r ? r.actions : { reject: "", redirectTo: [], bcc: [], subjectPrefix: "", headerName: "", headerValue: "", junk: false, disclaimer: "" };
+  const a = r ? r.actions : { reject: "", redirectTo: [], bcc: [], subjectPrefix: "", headerName: "", headerValue: "", junk: false, quarantine: false, disclaimer: "" };
   const f = (id, label, v, ph) => '<div class="field"><label>' + esc(t(label)) + '</label><input id="' + id + '" value="' + esc(v || "") + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + "></div>";
   const chk = (id, label, on) => '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + ">" + esc(t(label)) + "</label>";
   const body = openPanel(r ? r.name : t("newRule"), t("rulesLead"), null,
@@ -1183,7 +1203,7 @@ function editRule(r) {
     f("rPrefix", "actPrefixLabel", a.subjectPrefix, "[EXTERN]") + f("rBcc", "actBccLabel", a.bcc.join(", ")) + f("rRedirect", "actRedirectLabel", a.redirectTo.join(", ")) +
     '<div class="row" style="gap:8px">' + f("rHName", "actHeaderName", a.headerName, "X-Org-Policy") + f("rHVal", "actHeaderValue", a.headerValue) + "</div>" +
     '<div class="field"><label>' + esc(t("actDisclaimerLabel")) + '</label><textarea id="rDisc" rows="3" style="width:100%" placeholder="' + esc(t("actDisclaimerPh")) + '">' + esc(a.disclaimer || "") + "</textarea></div>" +
-    f("rReject", "actRejectLabel", a.reject, t("actRejectPh")) + chk("rJunk", "actJunkLabel", a.junk) + "</div>" +
+    f("rReject", "actRejectLabel", a.reject, t("actRejectPh")) + chk("rJunk", "actJunkLabel", a.junk) + chk("rQuar", "actQuarantineLabel", a.quarantine) + "</div>" +
     '<div class="section">' + chk("rStop", "stopLabel", r && r.stop) + chk("rEnabled", "ruleEnabled", r ? r.enabled : true) + "</div>";
   $("#ruleSave").onclick = guard(async () => {
     const payload = {
@@ -1192,7 +1212,7 @@ function editRule(r) {
         headerName: $("#rHdr").value.trim(), headerContains: $("#rHdrVal").value, bodyWords: splitList($("#rBody").value),
         sensitive: [$("#rSensIban").checked ? "iban" : "", $("#rSensCard").checked ? "card" : ""].filter(Boolean), sensitiveMin: Math.max(1, Math.round(+$("#rSensMin").value || 1)), inAttachments: $("#rInAtt").checked,
         exceptSenders: splitList($("#rxFrom").value), exceptRecipients: splitList($("#rxTo").value), exceptSubjectWords: splitList($("#rxSubj").value) },
-      actions: { subjectPrefix: $("#rPrefix").value, bcc: splitList($("#rBcc").value), redirectTo: splitList($("#rRedirect").value), headerName: $("#rHName").value, headerValue: $("#rHVal").value, reject: $("#rReject").value, junk: $("#rJunk").checked, disclaimer: $("#rDisc").value },
+      actions: { subjectPrefix: $("#rPrefix").value, bcc: splitList($("#rBcc").value), redirectTo: splitList($("#rRedirect").value), headerName: $("#rHName").value, headerValue: $("#rHVal").value, reject: $("#rReject").value, junk: $("#rJunk").checked, quarantine: $("#rQuar").checked, disclaimer: $("#rDisc").value },
     };
     if (r) await api("PUT", "/transport-rules/" + r.id, payload); else await api("POST", "/transport-rules", payload);
     closePanel(); toast(t("saved")); pageRules();
