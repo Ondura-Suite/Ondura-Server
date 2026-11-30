@@ -517,6 +517,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/office/save") => office_api::save(app, &office_api::Who::User(user), body),
         (&Method::POST, "/cloud/office/new") => office_api::create(app, user, body),
         (&Method::POST, "/cloud/office/convert") => office_api::convert(app, user, body),
+        (&Method::POST, "/cloud/office/topdf") => office_api::to_pdf(app, user, body),
         (&Method::POST, "/cloud/office/extract") => office_api::extract(app, user, body),
         (&Method::POST, "/cloud/office/redact") => office_api::redact(app, user, body),
         (&Method::POST, "/cloud/office/sign") => office_api::sign(app, user, body),

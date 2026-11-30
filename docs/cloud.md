@@ -744,7 +744,17 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   blank ones `"s": "blank"` with their box. Writing copies each such page
   with what it uses (content, fonts, pictures, annotations — not that
   file's form fields or links to its other pages) into the file, once per
-  shared object. `pdfpage`/`pdfwords` take `src=` for those pages.
+  shared object. `pdfpage`/`pdfwords` take `src=` for those pages. A JPEG or
+  PNG picture uploaded there becomes a page of its own (see below).
+- **New PDFs** (`pdfedit/create.rs`): *New PDF* in Files starts with an empty
+  A4 page (`POST …/office/new` with `kind: "pdf"`) or puts PDFs and pictures
+  of the folder together, in the order they are ticked (`POST
+  …/office/topdf { drive, parent, name, items }`, at most 200 files and
+  the editing size limit together): every page of each PDF and a page per
+  picture. Pictures get an A4 page turned to fit them, fitted inside a 1 cm
+  margin and centred; JPEGs go in as they are, PNGs (8 bits per channel, not
+  interlaced; grey, colour, palette, with transparency as a soft mask) are
+  decoded and compressed again. The new file opens in the editor.
 - **Redaction:** the black *ab* tool marks words (or, dragged where there
   is no text, an area) for redaction; marks are kept in the file as `Redact`
   annotations (red frame, `A` lines with `"k": "redact"`) until applied.
