@@ -705,7 +705,24 @@ recording also draws the captions into the video and, when it ends, saves
 them beside it as a WebVTT file of the same name (`.vtt`, timed to the
 video, with the speakers as voices). Nothing is kept on the server apart
 from that file. In browsers without speech recognition (Firefox), CC shows the
-others' captions but can't caption oneself. The browsers connect directly to each other (WebRTC, one connection
+others' captions but can't caption oneself.
+
+**Whiteboards** — *New whiteboard* in Files makes a `.whiteboard` file that
+opens in a drawing board several people use at once: pen and highlighter,
+eraser (removes whole strokes), sticky notes and text (double-click to
+change), rectangles, ellipses and arrows, seven colours and four widths,
+select and move (Delete removes), undo/redo, an endless canvas moved with ✋,
+the middle mouse button, Space or the wheel and zoomed with Ctrl+wheel, *Show
+everything*, and *Download as picture* (SVG). The file is plain text, one
+line per thing on the board (`whiteboard.rs`), so edits by different people
+merge line by line through the same collaborative documents as the Office
+editors, and it is written back a moment after each change (versions, share
+links and guests work as for other files; Files shows a preview). In a call
+or meeting, ✎ in the call's header opens a board beside the call: the first
+person to open it gets a new board in their own files under *Whiteboards*,
+shared with an edit link (30 days) that goes along the call's connections to
+everyone, latecomers included; the video moves into a strip at the side.
+Guests in meetings can draw on a board someone opened. The browsers connect directly to each other (WebRTC, one connection
 between every two people, so up to 16 people); everyone sends their
 picture to everyone, so above three people the picture each sends gets
 smaller: whoever spoke in the last few seconds sends a sharper one (about

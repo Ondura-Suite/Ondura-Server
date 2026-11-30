@@ -30,7 +30,7 @@ pub enum Source {
     Office,
 }
 
-const OFFICE_EXT: &[&str] = &["docx", "odt", "rtf", "xlsx", "ods", "pptx", "odp"];
+const OFFICE_EXT: &[&str] = &["docx", "odt", "rtf", "xlsx", "ods", "pptx", "odp", "whiteboard"];
 
 /// The kind of preview for a file, by its type and name.
 pub fn source(content_type: &str, name: &str) -> Option<Source> {
