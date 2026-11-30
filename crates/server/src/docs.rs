@@ -29,6 +29,7 @@ pub const PAGES: &[Page] = &[
     Page { slug: "collab", title: "Collaborative documents", group: "Using Ondura", source: "docs/collab.md", markdown: include_str!("../../../docs/collab.md") },
     Page { slug: "imap", title: "IMAP and POP3", group: "Clients", source: "docs/imap.md", markdown: include_str!("../../../docs/imap.md") },
     Page { slug: "nextcloud", title: "Nextcloud clients", group: "Clients", source: "docs/nextcloud.md", markdown: include_str!("../../../docs/nextcloud.md") },
+    Page { slug: "roadmap", title: "Roadmap", group: "Development", source: "docs/roadmap.md", markdown: include_str!("../../../docs/roadmap.md") },
     Page { slug: "client-api", title: "Client API", group: "Development", source: "docs/client-api.md", markdown: include_str!("../../../docs/client-api.md") },
     Page { slug: "development", title: "Development", group: "Development", source: "docs/development.md", markdown: include_str!("../../../docs/development.md") },
     Page { slug: "fuzzing", title: "Fuzzing", group: "Development", source: "docs/fuzzing.md", markdown: include_str!("../../../docs/fuzzing.md") },
