@@ -330,7 +330,8 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   Shift+Tab), links (Ctrl+K), page breaks (Ctrl+Enter or ⤓; a run
   `o=n;k=page` written as `w:br w:type="page"`), pictures shown and
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
-  cursors live.
+  cursors live; the word count (characters in its tooltip) beside the
+  status.
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 
