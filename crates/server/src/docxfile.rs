@@ -12,6 +12,7 @@
 //! P <tab> id <tab> paragraph properties <tab> runs
 //! B <tab> id <tab> properties <tab> label       (a part the editor shows but doesn't edit)
 //! K <tab> id <tab> author <tab> date <tab> answers <tab> done <tab> text   (comments)
+//! R <tab> h|f <tab> text                         (header and footer text, read only)
 //! ```
 //!
 //! Runs are separated by U+001E; a run is its properties, U+001F, and its
@@ -900,6 +901,19 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     head.extend(styles_lines(zip.text(&format!("{dir}styles.xml"))?.as_deref()));
     head.extend(numbering_lines(zip.text(&format!("{dir}numbering.xml"))?.as_deref()));
     let doc_rels = zip.text(&crate::xlsxkeep::rels_path(&main))?.map(|r| rels_of(&r)).unwrap_or_default();
+    // The header and footer of the last section (the default ones), for showing.
+    if let Ok(se) = events(&out.sect) {
+        for (kind, tag_name) in [("h", "headerReference"), ("f", "footerReference")] {
+            let refs: Vec<(String, String)> = se.iter().filter_map(name_of).filter(|(n, _)| local(n.as_bytes()) == tag_name).filter_map(|(_, a)| Some((get_attr(a, "type").unwrap_or("default").to_string(), get_attr(a, "id")?.to_string()))).collect();
+            let Some((_, rid)) = refs.iter().find(|(t, _)| t == "default").or(refs.first()) else { continue };
+            let Some(target) = doc_rels.iter().find(|(id, _, _)| id == rid).map(|(_, _, t)| crate::sheetfile::part_path(&main, t)) else { continue };
+            let Some(hx) = zip.text(&target)? else { continue };
+            let text = part_text(&hx);
+            if !text.trim().is_empty() {
+                head.push(format!("R\t{kind}\t{}", esc(text.trim_end())));
+            }
+        }
+    }
     let part_of = |kind: &str| doc_rels.iter().find(|(_, ty, _)| ty.ends_with(kind)).map(|(_, _, t)| crate::sheetfile::part_path(&main, t));
     if let Some(path) = part_of("/comments")
         && let Some(xml) = zip.text(&path)?
@@ -917,6 +931,36 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     head.append(&mut out.lines);
     out.lines = head;
     Ok(out)
+}
+
+/// The text of a header or footer part, paragraph by paragraph (fields as
+/// their last shown result).
+fn part_text(xml: &str) -> String {
+    let Ok(evs) = events(xml) else { return String::new() };
+    let mut paras: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < evs.len() {
+        if let Some((n, _)) = name_of(&evs[k]) {
+            match local(n.as_bytes()).as_str() {
+                "p" => paras.push(String::new()),
+                "t" if matches!(evs[k].kind, EvKind::Open { .. }) => {
+                    let c = close_of(&evs, k);
+                    if let Some(p) = paras.last_mut() {
+                        p.push_str(&unescape(&xml[evs[k].end..evs[c].start]));
+                    }
+                    k = c;
+                }
+                "tab" => {
+                    if let Some(p) = paras.last_mut() {
+                        p.push('\t');
+                    }
+                }
+                _ => {}
+            }
+        }
+        k += 1;
+    }
+    paras.join("\n")
 }
 
 /// The comments of a comments part (with replies and done marks from the
@@ -2131,6 +2175,7 @@ mod tests {
             println!("{text}");
         }
         assert!(text.starts_with("D\t1\nG\t"));
+        assert!(text.lines().any(|l| l.starts_with("R\th\tKopfzeile Ondura")), "{text}");
         assert!(text.lines().any(|l| l.starts_with("Y\tHeading1\t")));
         assert!(text.lines().any(|l| l.starts_with("N\t2\t0\t")));
         let p: Vec<&str> = text.lines().filter(|l| l.starts_with("P\t")).collect();

@@ -551,6 +551,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txscroll { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 24px 16px 48px; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
 .txpage { margin: 0 auto; min-height: 1000px; box-sizing: border-box; background: #fff; color: #1b1b1b; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: none; line-height: 1.35; white-space: pre-wrap; tab-size: 6; overflow-wrap: break-word; }
 .txp { position: relative; min-height: 1.2em; }
+.txhf { color: #8a8f99; font-size: 9pt; white-space: pre-wrap; user-select: none; border-color: #e3e6ea; border-style: dashed; border-width: 0; }
+.txhf.top { margin: -48px 0 24px; padding-bottom: 4px; border-bottom-width: 1px; }
+.txhf.bottom { margin: 40px 0 -64px; padding-top: 4px; border-top-width: 1px; }
 .txbody { flex: 1; min-height: 0; display: flex; }
 .txbody .txscroll { min-width: 0; }
 .txcomments { width: 290px; flex: none; border-left: 1px solid var(--border); overflow-y: auto; padding: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
@@ -730,6 +733,9 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .shrz { position: absolute; right: -3px; top: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 2; }
 .shcorner { position: absolute; width: 46px; height: 24px; z-index: 6; background: color-mix(in srgb, var(--surface-solid) 85%, var(--text)); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); box-sizing: border-box; }
 .shsel { position: absolute; z-index: 4; box-sizing: border-box; border: 2px solid var(--tint); pointer-events: none; margin: -1px 0 0 -1px; }
+.shnote { position: absolute; width: 0; height: 0; border-top: 7px solid #d93a3a; border-left: 7px solid transparent; z-index: 3; pointer-events: auto; }
+.shnotebox { position: absolute; z-index: 6; width: max-content; max-width: 240px; background: #fffbe6; color: #222; border: 1px solid #e2d48a; box-shadow: 0 2px 8px rgba(0,0,0,.18); padding: 6px 8px; font-size: 12px; white-space: normal; border-radius: 4px; }
+.shnotebox b { display: block; margin-bottom: 2px; }
 .shdvbtn { position: absolute; right: -22px; top: -2px; width: 20px; height: calc(100% + 4px); min-height: 22px; pointer-events: auto; border: 1px solid var(--border); background: var(--bg); border-radius: 4px; cursor: pointer; font-size: 12px; padding: 0; }
 .shsel.multi { background: color-mix(in srgb, var(--tint) 12%, transparent); }
 .shsel .shact { position: absolute; box-sizing: border-box; border: 1px solid var(--tint); }
@@ -1092,6 +1098,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
+    txHeader: "Header (from the file, not edited here)", txFooter: "Footer (from the file, not edited here)",
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
@@ -1377,6 +1384,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    txHeader: "Kopfzeile (aus der Datei, wird hier nicht bearbeitet)", txFooter: "Fußzeile (aus der Datei, wird hier nicht bearbeitet)",
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
@@ -8317,6 +8325,15 @@ async function openSheet(it) {
       if (m.c2 < c0 || m.c1 > c1 || (m.r2 < r0 && m.r1 >= fz) || m.r1 > r1) continue;
       html.push(cellDiv(m.r1, m.c1, colX(m.c2 + 1) - colX(m.c1), rowTop(m.r2 + 1) - rowTop(m.r1), " mg"));
     }
+    // Notes of the file: a red corner, the note when the cell is selected.
+    const x = extrasOf();
+    for (const nt of (x && x.notes) || []) {
+      const [r, c] = mapPos(s.id, nt.r, nt.c, false);
+      if (c < c0 || c > c1 || !width(c) || !rowH(r) || (r < r0 && r >= fz) || r > r1) continue;
+      const tip = (nt.author ? nt.author + ":\n" : "") + nt.text;
+      html.push(`<div class="shnote" title="${esc(tip)}" style="left:${colX(c + 1) - 8}px;top:${yOf(r)}px"></div>`);
+      if (S.sel.r === r && S.sel.c === c && !S.editing) html.push(`<div class="shnotebox" style="left:${colX(c + 1) + 6}px;top:${yOf(r)}px">${nt.author ? `<b>${esc(nt.author)}</b>` : ""}${esc(nt.text).replace(/\n/g, "<br>")}</div>`);
+    }
     cellsEl.innerHTML = html.join("");
     drawCharts();
     drawSel(); drawRemote();
@@ -8972,6 +8989,7 @@ function txParse(text) {
       m.blocks.push(b);
       continue;
     }
+    if (f[0] === "R") { m[f[1] === "f" ? "footer" : "header"] = txUnesc(f.slice(2).join("\t")); }
     if (f[0] === "K") { m.comments.push({ id: f[1], author: txUnesc(f[2] || ""), date: txUnesc(f[3] || ""), parent: f[4] || "", done: f[5] === "1", text: txUnesc(f.slice(6).join("\t")), line }); continue; }
     m.head.push(line);
     if (f[0] === "G") m.page = { w: +f[1] || 11906, l: +f[2] || 1417, r: +f[3] || 1417 };
@@ -9045,7 +9063,7 @@ async function openText(it) {
       ${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("aj", "☰", "txJustify")}<span class="shsep"></span>
       ${tb("ul", "•", "fmt_ul")}${tb("ol", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>${tb("link", "🔗", "fmt_link")}${tb("cmt", "💬", "txAddComment")}${tb("pic", "🖼", "psPicture")}<input type="file" id="txFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>${tb("tbl", "▦", "txTable")}${tb("rowa", "⤒", "txRowAbove")}${tb("rowb", "⤓", "txRowBelow")}${tb("cola", "⇤▮", "txColLeft")}${tb("colb", "▮⇥", "txColRight")}${tb("rowd", "⊟", "txRowDelete")}${tb("cold", "⊠", "txColDelete")}</div>` : ""}
     <div class="shconflict hidden" id="txConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="txReload">${esc(t("shReload"))}</button></div>
-    <div class="txrevbar hidden" id="txRev"><span>${esc(t("txRevisions"))}</span>${W ? `<button class="btn" data-rev="1">${esc(t("txAcceptAll"))}</button><button class="btn" data-rev="0">${esc(t("txRejectAll"))}</button>` : ""}</div>
+    <div class="txrevbar hidden" id="txRev"><span>${esc(t("txRevisions"))}</span>${W && !guestOffice() ? `<button class="btn" data-rev="1">${esc(t("txAcceptAll"))}</button><button class="btn" data-rev="0">${esc(t("txRejectAll"))}</button>` : ""}</div>
     <div class="txbody"><div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div><aside class="txcomments hidden" id="txComments"></aside></div>
     ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
   const page = $("#txPage"), scroll = $("#txScroll");
@@ -9217,7 +9235,9 @@ async function openText(it) {
       if (b.kind === "B") out.push(`<div class="txobj" contenteditable="false" data-id="${esc(b.id)}">${b.props.k === "table" ? "▦ " : ""}${esc(b.label || t("txKept"))}</div>`);
       else out.push(paraHtml(b, mk.get(b.id)));
     }
-    page.innerHTML = out.join("");
+    // The file's header and footer, shown (not edited) at the page's edges.
+    const hf = (k) => T.m[k] ? `<div class="txhf ${k === "header" ? "top" : "bottom"}" contenteditable="false" title="${esc(t(k === "header" ? "txHeader" : "txFooter"))}">${esc(T.m[k]).replace(/\n/g, "<br>")}</div>` : "";
+    page.innerHTML = hf("header") + out.join("") + hf("footer");
     drawCarets();
     updateTools();
     drawComments();
