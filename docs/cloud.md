@@ -376,6 +376,8 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - **Cell shading** (▦ colour, ▢ none) for the table cells in the selection:
   `sh=RRGGBB` (or `none`) on the cell's paragraphs, read from and written as
   the cell's `w:shd` fill in schema order; cells without `sh` keep theirs.
+- **Zoom** (50–200 %, beside the word count) changes only how the page is
+  shown; the choice is kept in the browser.
 - **Special characters** (Ω): a menu of common signs (currency, maths,
   quotes, arrows, …) put in at the cursor. **Change case** (Aa) turns the
   selection to upper case, then lower case, then capitalized words (not
