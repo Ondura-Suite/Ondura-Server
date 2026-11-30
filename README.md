@@ -4,37 +4,42 @@
 
 <h1 align="center">Ondura Server</h1>
 
-<p align="center"><b>Mail · Calendar · Contacts · Tasks · Files</b> – one server for your domain, with Exchange ActiveSync and Exchange Web Services</p>
+<p align="center"><b>Mail · Calendar · Contacts · Tasks · Files · Sites · Meet · Office</b> – one server for your domain, in the style of Microsoft 365</p>
 
 <p align="center"><a href="https://ondura.mirranet.de">ondura.mirranet.de</a></p>
 
-**Ondura Server** is a complete mail and collaboration server for small and medium organisations, in the style of Office 365. It receives and sends e-mail for your domains, keeps calendars, contacts and tasks, and provides cloud file storage with personal drives and shared libraries. Every person has an account; a mailbox is an optional capability of that account, so an account can use files and collaboration without being a mailbox. Phones, tablets and desktop apps connect with the protocols they already speak, so people just enter their e-mail address and password:
+**Ondura Server** is a complete mail and collaboration server for small and medium organisations, in the style of Microsoft 365. It receives and sends e-mail for your domains, keeps calendars, contacts and tasks, stores files in personal drives and shared libraries, runs intranet **sites**, chat, calls and meetings, and edits Word, Excel, PowerPoint and PDF files in the browser. Every person has an account; a mailbox is an optional capability of that account, so an account can use files and collaboration without being a mailbox. Phones, tablets and desktop apps connect with the protocols they already speak, so people just enter their e-mail address and password:
 
-- **Ondura Mail** on Windows, macOS and Linux
-- **Outlook for iOS and Android**, the built-in mail, calendar and contacts apps of **iPhone, iPad** and **Android**
+- **Ondura** on Windows, macOS and Linux – Mail, the office apps, Notes, Planner, Meet, Sites and the **Ondura Drive** sync client ([Ondura Core](https://github.com/Ondura-Suite/Ondura-Core))
+- **Outlook for iOS and Android**, the built-in mail, calendar and contacts apps of **iPhone, iPad** and **Android** (Exchange ActiveSync)
 - Desktop clients with **Exchange Web Services** (EWS)
-- Any other mail program via **SMTP** submission
+- **Thunderbird**, Apple Mail and every other mail program via **IMAP**, **POP3** and **SMTP**; calendars and contacts via **CalDAV** and **CardDAV**
+- The **Nextcloud** desktop and mobile apps for files
+- Any **browser**: the Ondura web app at `/mail`
 
-Everything runs as one program with one database: no separate mail transfer agent, no extra calendar server, no web server in front.
+Everything runs as one program with one database: no separate mail transfer agent, no extra calendar, chat or office server, no web server in front.
 
 ## Features
 
 **Mail**
 
 - Receiving mail for any number of domains, aliases and catch-all addresses, plus addressing (`name+tag@`)
-- Sending with automatic DKIM signatures, a delivery queue with retries and clear non-delivery reports
+- Sending with automatic DKIM signatures, a delivery queue with retries and clear non-delivery reports; MTA-STS is honoured for outgoing mail
 - SPF, DKIM and DMARC checks on incoming mail; optional spam filtering with rspamd
 - Automatic replies (out of office) with separate texts for colleagues and external senders
-- Forwarding, shared mailboxes with full access and send-as rights, opened side by side with your own in the web app
+- Forwarding, shared mailboxes with full access, send-as and send-on-behalf rights, opened side by side with your own in the web app
+- **S/MIME**: signing, encryption and checking signatures in the web app, with certificates per person and per shared mailbox, trusted roots and revocation lists
+- Full-text search over all mail folders; IMAP (with IDLE) and POP3 on the usual ports — see [IMAP and POP3](docs/imap.md)
 
 **Calendar, contacts, tasks**
 
 - Calendars with recurring series, changed and cancelled occurrences and reminders – series are expanded on the server, so every client shows the same dates
-- Meeting invitations, replies and cancellations between mailboxes and with other mail systems (iCalendar)
-- Room mailboxes that accept bookings when free and decline conflicts
-- Free/busy lookups for scheduling assistants
-- Contacts with all common fields, tasks and notes
+- Meeting invitations, replies, cancellations and proposed new times between mailboxes and with other mail systems (iCalendar)
+- **Rooms** and room lists that accept bookings when free and decline conflicts, or wait for a room manager's approval
+- Free/busy lookups for scheduling assistants, shared calendars with permissions, ICS subscriptions
+- Contacts with all common fields and groups, tasks with steps and assignment, and notes
 - Company directory (address book of all mailboxes) with title, department, office, phone, manager and direct reports
+- **CalDAV and CardDAV** for calendars, site calendars, tasks and address books in other apps
 
 **Phones and tablets**
 
@@ -46,36 +51,61 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 - **Personal drives** (like OneDrive) and shared **libraries** (like SharePoint) with members and owner/editor/viewer roles — see [Cloud storage](docs/cloud.md)
 - Library folders with their own permissions, file check-out and check-in, content approval, custom metadata columns with sorting and filtering, and guest links for single items or a whole library
-- Folders, file upload and download, inline previews for images, PDFs and text, a Recent list, rename, move and a per-drive recycle bin
-- **Share links** for files and folders that anyone can open as a read-only guest, and **version history** that keeps previous contents of a file
+- Folders, file upload and download, preview pictures of Office, OpenDocument and PDF files, a Recent list, favorites, *Shared with me*, rename, move and a per-drive recycle bin
+- **Share links** for files and folders (with password and expiry) and **version history** that keeps previous contents of a file
+- **Search** by name and inside the text of Office, OpenDocument and PDF files
+- **Ondura Drive** syncs drives, libraries and shared folders with the computer: the server reports changes to the client as they happen (long poll), so there is no polling — see [Client API](docs/client-api.md)
 - **Nextcloud-compatible** so the official Nextcloud mobile and desktop apps connect to the personal drive and the shared libraries, for automatic photo upload and desktop sync — see [Nextcloud clients](docs/nextcloud.md)
 
-**Collaboration**
+**Office in the browser**
 
-- **Real-time collaborative documents**: several people signed in with their accounts edit the same text at once, with live presence, sharing per account (read-only or read-write), and conflict-free merging via Operational Transform
-- Markdown formatting with a live preview, comments anchored to text with replies and @mentions (mentioned people get an e-mail), and download as Markdown, text, HTML or Word (.docx)
-- Documents live inside the cloud storage next to ordinary files; a document REST API and a WebSocket let the Ondura clients integrate editing — see [Collaborative documents](docs/collab.md)
+- **Word, Excel and PowerPoint files** (docx, xlsx, pptx, and OpenDocument) open in editors in the web app and are edited by several people at once; the file stays the real thing and is written back as people edit, with versions, so the desktop apps, WebDAV and Nextcloud see the same content
+- **PDF files**: annotate, fill in forms, organise pages and sign in the browser
+- **Collaborative documents** in Markdown with live presence, comments anchored to text with replies and @mentions, revision history and download as Markdown, text, HTML or Word — see [Collaborative documents](docs/collab.md)
 
-**Modular**
+| Files | A shared library |
+| --- | --- |
+| ![Files](docs/screenshots/cloud.png) | ![A shared library](docs/screenshots/sharepoint.png) |
 
-- Features are toggles: webmail, the Admin Center, cloud storage (`[cloud]`) and collaboration (`[collab]`) can each be turned off. Turn them all off and Ondura runs as a pure mail server
+**Sites**
 
-**Webmail**
+- Intranet **sites** like SharePoint: from a template (team, project, event, or one saved from another site) or empty, with owners, editors and readers
+- **Pages and news** with sections and web parts, **lists** with typed columns, views, forms, comments and item history, **document libraries**, a site **calendar** and site **notebooks** and **plans**
+- A weekly e-mail digest of what is new in your sites
 
-- **Webmail** in the browser at `/mail`: sign in with any account and read, write and organise mail, calendar and contacts – no extra client needed, in German and English, light and dark
-- A home dashboard with an app for each area — Mail (with calendar and contacts), Files, SharePoint, Tasks and Notes — each at its own URL
-- Compose with attachments, reply and forward, flag, move and delete; month, week and day calendar views with invitations and room booking; a notification bell for mentions, shares, approvals and assigned tasks; contacts with groups, vCard import/export and the organization directory; tasks with steps, reminders, repeats and assignment, a My Day list and a board; team plans (Planner-style boards) per library
-- Two-step sign-in with an authenticator app for the web app, the Admin Center and the Nextcloud login, and app passwords for mail apps
-- Focused Inbox (Focused / Other with sender rules), Quick Steps, send later, snooze, templates, e-mail to task, attachments and share links straight from Files; a storage overview per account; drag-and-drop and subscriptions (ICS by URL) in the calendar; notes with notebooks and search; favorites and password-protected share links
-- Shares the same storage as ActiveSync and EWS, so changes appear everywhere at once
+**Ondura Meet**
+
+- **Chat** one to one, in groups and in the **channels** of sites, with threads, files, reactions, editing, @mentions and read receipts
+- **Audio and video calls** and **meetings** with a link, a lobby for guests, screen sharing, a chat beside the call and recording into the drive; the server only connects the participants, the media goes directly between them
+
+**Notes and plans**
+
+- **Notebooks** with sections and pages, shared with people or belonging to a site, with page templates, comments and version history; also over EWS and ActiveSync
+- **Plans** (like Microsoft Planner): buckets, task cards with assignees, checklists, dependencies, comments and attachments, templates
+
+**Web app**
+
+- The **Ondura web app** in the browser at `/mail`: Mail, Calendar, Contacts, Files, Sites, Meet, Tasks, Plans and Notes, each at its own URL – no extra client needed, in German and English, light and dark
+- Focused Inbox, Quick Steps, rules, sweep, categories, send later, undo send, snooze, templates, mail merge, signatures, e-mail to task, attachments and share links straight from Files
+- A notification bell for mentions, shares, approvals and assigned tasks, and **push notifications** (Web Push) for mail, chat and reminders even when no tab is open
+- Shares the same storage as ActiveSync, EWS, IMAP and the Ondura apps, so changes appear everywhere at once — see [Webmail](docs/webmail.md)
 
 ![Webmail](docs/screenshots/webmail.png)
 
+**Sign-in and security**
+
+- **Two-step sign-in** with an authenticator app, and app passwords for mail apps
+- **Single sign-on** with any OpenID Connect provider (Microsoft Entra ID, Keycloak, Authentik, Google …)
+- **Browser sign-in for apps**: the Ondura apps sign in through the web app (with SSO and two-step sign-in) and get an app password of their own
+- Rate-limited sign-ins, sandboxed HTML mail, and a [security review](docs/security-review.md)
+
 **Administration**
 
-- **Admin Center** in the browser: mailboxes, aliases, permissions, domains with the DNS records to enter, DKIM keys, organization-wide mail flow rules (subject tags, copies, redirects, rejecting), the delivery queue, mobile devices and a searchable audit log (sign-ins and failed sign-ins, admin changes, sharing, work in other mailboxes; CSV export, retention) – in German and English, light and dark
-- Command line for scripts and quick changes
-- TLS certificates (e.g. Let's Encrypt) are picked up automatically after renewal
+- **Admin Center** in the browser: accounts and mailboxes, aliases, permissions, quotas, domains with the DNS records to enter, DKIM keys, rooms, the delivery queue, mobile devices, S/MIME trust, single sign-on – in German and English, light and dark
+- **Transport rules** for the whole organization (conditions on sender, recipient, subject, text, attachments, size, headers and sensitive data such as IBANs and card numbers; subject tags, disclaimers, copies, redirects, rejecting)
+- **Retention** for mail and files, and a searchable **audit log** (sign-ins and failed sign-ins, admin changes, sharing, work in other mailboxes; CSV export)
+- **Modular**: webmail, the Admin Center, cloud storage (`[cloud]`) and collaboration (`[collab]`) can each be turned off – turn them all off and Ondura runs as a pure mail server
+- Command line for scripts and quick changes; TLS certificates (e.g. Let's Encrypt) are picked up automatically after renewal; PostgreSQL or SQLite
 
 ![Admin Center](docs/screenshots/admin-center.png)
 
@@ -114,12 +144,14 @@ Then open `https://<your host name>/admin` and sign in with the mailbox you just
 ## Documentation
 
 - [Admin guide](docs/admin.md) – installation, configuration, DNS, certificates, clients, backups, accounts and mailboxes
-- [Webmail](docs/webmail.md) – browser access to mail, calendar, contacts, files and SharePoint at `/mail`
-- [Cloud storage](docs/cloud.md) – personal drives, shared libraries, sharing and versions
+- [Webmail](docs/webmail.md) – the web app at `/mail`: mail, calendar, contacts, files, sites, Meet, tasks, plans and notes
+- [Cloud storage](docs/cloud.md) – personal drives, shared libraries, sharing, versions and the Office editors in the browser
+- [IMAP and POP3](docs/imap.md) – ports and protocol support for standard mail clients
+- [Client API](docs/client-api.md) – the API the Ondura apps use: discovery, browser sign-in, file sync and push
 - [Nextcloud clients](docs/nextcloud.md) – connecting the Nextcloud apps for photo auto-upload and sync
 - [Collaborative documents](docs/collab.md) – real-time co-editing, sharing, and the client API
 - [Development](docs/development.md) – architecture, protocols, building and testing
-- [Security](SECURITY.md) and [fuzzing](docs/fuzzing.md)
+- [Security](SECURITY.md), the [security review](docs/security-review.md) and [fuzzing](docs/fuzzing.md)
 
 ## License
 
