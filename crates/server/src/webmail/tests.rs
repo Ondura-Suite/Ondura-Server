@@ -2564,6 +2564,22 @@ fn spreadsheets_keep_what_the_editor_does_not_hold() {
     assert_eq!(office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap()["unsaved"], false);
 }
 
+#[tokio::test]
+async fn mentions_in_office_comments() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let item = drive_api::store_new_file(&app, &user, drive, None, "Angebot.docx", "application/octet-stream", include_bytes!("../testdata/libreoffice.docx")).unwrap();
+    // Anna can't open the file: her address comes back, she gets nothing.
+    let r = office_api::mention(&app, &user, &body(serde_json::json!({ "item": item, "text": "Bitte prüfen @anna@example.com und @me" }))).unwrap();
+    assert_eq!(r["missing"], serde_json::json!(["anna@example.com"]));
+    assert!(app.store.activities(anna.id, 10).unwrap().is_empty());
+    assert!(office_api::item_info(&app, &anna, &format!("item={item}")).is_err());
+    let it = office_api::item_info(&app, &user, &format!("item={item}")).unwrap();
+    assert_eq!((it["name"].as_str(), it["driveKind"].as_str()), (Some("Angebot.docx"), Some("personal")));
+    assert!(office_api::mention(&app, &anna, &body(serde_json::json!({ "item": item, "text": "@x@example.com" }))).is_err());
+}
+
 #[test]
 fn word_documents_open_and_save_in_place() {
     let (app, user) = App::test();
