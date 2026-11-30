@@ -18,6 +18,7 @@ pub mod polls;
 pub mod quarantine;
 pub mod recall;
 pub mod scim;
+pub mod ldap;
 pub mod mdn;
 pub mod meetings;
 pub mod notebook_mirror;
@@ -30,6 +31,7 @@ pub mod dav_pim;
 pub mod db;
 pub mod directory;
 pub mod digest;
+pub mod dirsync;
 pub mod dlp;
 pub mod drive_changes;
 pub mod dns;
@@ -749,6 +751,11 @@ async fn serve(cfg: Config) -> Result<()> {
             }
             // Monday mornings: the weekly site digest.
             digest::run(&feeds).await;
+            // Directory sync from LDAP / AD when it is due.
+            {
+                let app = feeds.clone();
+                let _ = tokio::task::spawn_blocking(move || dirsync::run_if_due(&app)).await;
+            }
             // Once a day: old quarantined mail.
             if rounds % 288 == 2 {
                 let app = feeds.clone();
