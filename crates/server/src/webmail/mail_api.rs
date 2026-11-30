@@ -141,7 +141,51 @@ pub fn message(app: &Shared, user: &User, id: &str, use_keys: bool) -> ApiResult
         "attachments": attachments,
         "smime": smime,
         "meeting": meeting_json(app, user, &item),
+        "receipt": receipt_json(app, user, &item, &raw),
     }))
+}
+
+/// Read receipts: the request to answer (someone asked for one and it isn't
+/// answered yet) or, for one's own sent message, the receipts that came back.
+fn receipt_json(app: &Shared, user: &User, item: &crate::store::Item, raw: &[u8]) -> Value {
+    let Some(mid) = item.message_id.as_deref() else { return Value::Null };
+    let own = app.store.send_as_addresses(user.id).unwrap_or_default();
+    let mine = item.sender.as_ref().is_some_and(|p| own.iter().any(|a| a.eq_ignore_ascii_case(&p.email)));
+    if mine {
+        let got = app.store.receipts(user.id, mid).unwrap_or_default();
+        return if got.is_empty() { Value::Null } else { json!({ "receipts": got }) };
+    }
+    let Some(to) = crate::mdn::requested(raw) else { return Value::Null };
+    if item.flags & flags::DRAFT != 0 || app.store.mdn_answered(user.id, mid).unwrap_or(true) {
+        return Value::Null;
+    }
+    // Asked automatically only when the receipt goes back to the sender.
+    let to_sender = item.sender.as_ref().is_some_and(|p| p.email.eq_ignore_ascii_case(&to));
+    json!({ "asked": to, "toSender": to_sender, "mode": app.store.settings(user.id).map(|s| s.read_receipts).unwrap_or_default() })
+}
+
+/// POST /message/receipt `{ id, send }` — answer a read receipt request:
+/// send one, or record that none will be sent.
+pub async fn answer_receipt(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        send: bool,
+    }
+    let b: B = parse(body)?;
+    let item = own_item(app, user, b.id)?;
+    let mid = item.message_id.clone().ok_or_else(|| bad("This message has no id."))?;
+    let raw = app.store.mime(item.id).map_err(internal)?.unwrap_or_default();
+    let to = crate::mdn::requested(&raw).ok_or_else(|| bad("No read receipt was asked for."))?;
+    if app.store.mdn_answered(user.id, &mid).map_err(internal)? {
+        return Ok(json!({ "ok": true }));
+    }
+    app.store.set_mdn_answered(user.id, &mid, b.send).map_err(internal)?;
+    if b.send {
+        let out = crate::mdn::build(&user.person(), &to, &raw, &item.subject, app.hostname());
+        crate::smtp::submit::send_generated(app, user, &out, false).await.map_err(|e| bad(e.to_string()))?;
+    }
+    Ok(json!({ "ok": true }))
 }
 
 /// For a meeting message: what it is about and where the own calendar
@@ -417,6 +461,9 @@ struct Compose {
     /// S/MIME: encrypt for every recipient (and the sender).
     #[serde(default)]
     encrypt: bool,
+    /// Ask for a read receipt (`Disposition-Notification-To`).
+    #[serde(default)]
+    read_receipt: bool,
 }
 
 fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (StatusCode, String)> {
@@ -452,6 +499,9 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
     if !bcc.is_empty() {
         let v = bcc.iter().map(|p| if p.name.is_empty() { p.email.clone() } else { format!("{} <{}>", p.name, p.email) }).collect::<Vec<_>>().join(", ");
         headers.push(("Bcc".to_string(), v));
+    }
+    if c.read_receipt {
+        headers.push(("Disposition-Notification-To".to_string(), from_email.clone()));
     }
     // Another mailbox's address (send as / on behalf) carries that mailbox's
     // name; the account's own aliases keep the account's name.

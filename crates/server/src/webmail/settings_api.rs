@@ -36,6 +36,7 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "signatureNewOnly": s.signature_new_only,
         "siteDigest": !s.no_site_digest,
         "language": s.language,
+        "readReceipts": s.read_receipts,
         "signatures": app.store.signatures(user.id).map_err(internal)?,
         "cloudEnabled": app.cfg.cloud.enabled,
         "host": app.cfg.hostname,
@@ -84,6 +85,8 @@ struct SettingsBody {
     site_digest: Option<bool>,
     #[serde(default)]
     language: Option<String>,
+    #[serde(default)]
+    read_receipts: Option<String>,
 }
 
 /// POST /settings
@@ -110,6 +113,12 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     if let Some(v) = b.site_digest {
         s.no_site_digest = !v;
+    }
+    if let Some(r) = b.read_receipts {
+        if !["", "always", "never"].contains(&r.as_str()) {
+            return Err(bad("unknown read receipt choice"));
+        }
+        s.read_receipts = r;
     }
     if let Some(l) = b.language {
         if !["de", "en"].contains(&l.as_str()) {

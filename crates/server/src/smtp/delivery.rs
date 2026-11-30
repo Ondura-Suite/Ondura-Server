@@ -68,6 +68,14 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
     let item_id = app.store.insert_mail(NewMail { user_id, folder_id: folder.id, mime: raw, flags: 0, received: now(), writer: "smtp" })?;
     debug!(user = %user.email, folder = %folder.name, "delivered");
 
+    // A read receipt for a message sent from here: recorded on it.
+    if let Some((original, receipt)) = crate::mdn::parse(raw)
+        && app.store.sent_message(user_id, &original).unwrap_or(false)
+        && let Err(e) = app.store.add_receipt(user_id, &original, &receipt)
+    {
+        warn!(user = %user.email, "read receipt not recorded: {e:#}");
+    }
+
     // Inbox rules run on freshly delivered mail (not junk).
     if !opts.junk
         && let Err(e) = app.store.apply_rules(user_id, item_id)

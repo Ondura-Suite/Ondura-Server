@@ -183,6 +183,19 @@ compliance. Endpoint: `POST /mail/api/message/recall` (`{ "id" }` →
 `{ "results": [{ "email", "name", "status": "removed"|"read"|"outside" }] }`);
 audited as `mail.recall`.
 
+**Read receipts** — *Read receipt* in the composer asks for one
+(`Disposition-Notification-To` with the sending address; `"readReceipt": true`
+in `POST /mail/api/send`). A message that asks for one shows a bar with *Send
+receipt* and *Don't send*; Settings → *Read receipt requests* can instead
+always send one (only when it goes back to the sender) or never. A receipt
+is a standard `multipart/report` (RFC 8098, `displayed`) and works with other
+mail programs both ways; every request is answered at most once (table
+`mdn_answered`). Receipts that come back are recorded on the sent message and
+listed above it with who and when (table `mail_receipts`). Endpoint: `POST
+/mail/api/message/receipt` (`{ "id", "send": true|false }`); `receipt` in
+`GET /mail/api/message/<id>` holds the request (`asked`, `toSender`, `mode`)
+or the `receipts`.
+
 **S/MIME** — Settings → *S/MIME* imports your certificate with its private
 key, as a PKCS#12 file (`.p12`/`.pfx`, protected with AES/PBKDF2 or the older
 3DES scheme; the RC2 scheme of old exports is refused with a hint) or as PEM

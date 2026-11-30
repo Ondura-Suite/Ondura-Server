@@ -209,6 +209,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn read_receipts_are_sent_and_recorded() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let raw = b"From: niklas@example.com\r\nTo: anna@example.com\r\nDisposition-Notification-To: niklas@example.com\r\nMessage-ID: <rr1@example.com>\r\nSubject: Lesen\r\n\r\nx".to_vec();
+        send(&app, &user, raw.clone(), Options { save_copy: true, ..Default::default() }).await.unwrap();
+        let inbox = |id| app.store.folder_by_role(id, "inbox").unwrap().unwrap().id;
+        let copy = app.store.items(inbox(anna.id), 0, 10).unwrap()[0].id;
+        let body = axum::body::Bytes::from(format!("{{\"id\":{copy},\"send\":true}}"));
+        crate::webmail::mail_api::answer_receipt(&app, &anna, &body).await.unwrap();
+        assert!(app.store.mdn_answered(anna.id, "<rr1@example.com>").unwrap());
+        // The receipt reached Niklas and is recorded on his sent message.
+        let got = app.store.receipts(user.id, "<rr1@example.com>").unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].recipient, "anna@example.com");
+        assert_eq!(got[0].disposition, "displayed");
+        // Asking twice sends nothing more.
+        crate::webmail::mail_api::answer_receipt(&app, &anna, &body).await.unwrap();
+        assert_eq!(app.store.items(inbox(user.id), 0, 10).unwrap().len(), 1);
+    }
+
+    #[tokio::test]
     async fn on_behalf_sets_the_sender() {
         let (app, user) = crate::app::App::test();
         let team = app.store.create_user("team@example.com", "Team", "pw", "shared").unwrap();
