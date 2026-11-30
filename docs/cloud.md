@@ -597,6 +597,11 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   so the removed pages' content is really gone; references to them
   (outlines, links) become null. Files whose cross-references are damaged
   are read by scanning and also written anew.
+- **Pages into a new PDF:** *⎘* asks for page numbers (`1-3, 5`) and
+  `POST /mail/api/cloud/office/extract { item, pages }` (pages by their `o`)
+  writes a PDF of just those pages, as the editor shows them (turned,
+  annotated), beside the file (or in one's own files when one can only read
+  there), named `<name> (n pages).pdf`.
 - **Putting pages in:** *□+* adds a blank page (the current page's size)
   and *📄+* the pages of another PDF after the current page. The other PDF
   is uploaded with `POST …/office/upload?item=` (PDF bytes; answers

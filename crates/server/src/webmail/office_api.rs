@@ -464,6 +464,55 @@ pub fn convert(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "item": id, "name": made.name, "drive": drive, "parent": parent, "elsewhere": !here }))
 }
 
+#[derive(Deserialize)]
+struct ExtractBody {
+    item: i64,
+    /// Pages to keep, by their index in the open document's file, in order.
+    pages: Vec<i64>,
+}
+
+/// `POST /cloud/office/extract { item, pages }` — a new PDF beside the open
+/// one with only the given pages (as they are in the editor: turned,
+/// annotated), named after it.
+pub fn extract(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: ExtractBody = parse(body)?;
+    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    if it.kind != "file" || format_of(&it.name) != Some("pdf") {
+        return Err(not_found());
+    }
+    role_at(app, user, it.drive_id, Some(it.id))?;
+    if b.pages.is_empty() || b.pages.len() > 5000 {
+        return Err(bad("Choose the pages to keep."));
+    }
+    let sess = app.store.office_session(it.id).map_err(internal)?.ok_or_else(not_found)?;
+    let doc = app.store.doc(sess.doc_id).map_err(internal)?.ok_or_else(not_found)?;
+    let page_of = |l: &str, k: &str| serde_json::from_str::<Value>(&l[2..]).ok().and_then(|v| v.get(k).and_then(Value::as_i64));
+    let mut pages: Vec<(usize, &str)> = Vec::new();
+    let mut other: Vec<&str> = Vec::new();
+    for l in doc.content.lines() {
+        if l.starts_with("P ") {
+            if let Some(pos) = page_of(l, "o").and_then(|o| b.pages.iter().position(|p| *p == o)) {
+                pages.push((pos, l));
+            }
+        } else if !(l.starts_with("A ") && page_of(l, "p").is_some_and(|p| !b.pages.contains(&p))) {
+            other.push(l);
+        }
+    }
+    if pages.is_empty() {
+        return Err(bad("Choose the pages to keep."));
+    }
+    pages.sort_by_key(|(pos, _)| *pos);
+    let text: String = other.iter().copied().chain(pages.iter().map(|(_, l)| *l)).map(|l| format!("{l}\n")).collect();
+    let orig = std::fs::read(original_path(app, doc.id)).map_err(|e| internal(e.into()))?;
+    let out = crate::pdfedit::write_with(&orig, &text, &uploads_of(app, doc.id)).map_err(|e| bad(format!("The pages can't be written: {e}")))?;
+    let name = format!("{} ({}).pdf", file_stem(&it.name), if pages.len() == 1 { "1 page".to_string() } else { format!("{} pages", pages.len()) });
+    let here = role_at(app, user, it.drive_id, it.parent_id).is_ok_and(|r| r.can_write());
+    let (drive, parent) = if here { (it.drive_id, it.parent_id) } else { (app.store.ensure_personal_drive(user.id).map_err(internal)?, None) };
+    let id = store_new_file(app, user, drive, parent, &name, "application/pdf", &out)?;
+    let made = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
+    Ok(json!({ "item": id, "name": made.name, "drive": drive, "parent": parent, "elsewhere": !here }))
+}
+
 /// `GET /cloud/office/media?item=&path=` — a picture inside an open file
 /// (from the copy kept when it was opened), for the editor.
 pub fn media(app: &Shared, who: &Who, query: &str) -> axum::response::Response {
