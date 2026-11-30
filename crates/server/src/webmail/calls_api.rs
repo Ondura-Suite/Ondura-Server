@@ -44,6 +44,7 @@ pub(crate) fn call_json(app: &Shared, c: &crate::calls::Call) -> Value {
         "ringing": c.ringing.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
         "lobby": app.calls.lobby(c.chat).iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
         "parent": c.parent, "name": c.name, "roomsOpen": !c.rooms.is_empty(),
+        "attendees": c.attendees,
     })
 }
 

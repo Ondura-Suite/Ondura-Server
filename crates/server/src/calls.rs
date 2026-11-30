@@ -59,6 +59,9 @@ pub struct Call {
     pub rooms: Vec<i64>,
     /// When the breakout rooms close by themselves (0 = when closed).
     pub rooms_until: i64,
+    /// In a webinar: the members who only watch (see [`crate::webinars`]);
+    /// they are connected to the others but not to each other.
+    pub attendees: Vec<i64>,
 }
 
 /// A message for one person: `ring`, `ring-end`, `joined`, `left`,
@@ -502,17 +505,30 @@ impl Hub {
 
     /// Join a call (answering it if it rang).
     pub fn join(&self, id: i64, user: i64, now: i64) -> Result<Call> {
+        self.join_as(id, user, false, now)
+    }
+
+    /// Join a call, in a webinar as an attendee when `attendee`.
+    pub fn join_as(&self, id: i64, user: i64, attendee: bool, now: i64) -> Result<Call> {
         let mut s = self.lock();
         let Some(mut call) = s.calls.get(&id).cloned() else { bail!("The call has ended.") };
         if call.members.contains(&user) {
             return Ok(call);
         }
-        if call.members.len() >= MAX_IN_CALL {
+        let speakers = call.members.len() - call.attendees.len();
+        if (!attendee && speakers >= MAX_IN_CALL) || (attendee && call.attendees.len() >= crate::webinars::MAX_ATTENDEES) {
             bail!("The call is full.");
+        }
+        if attendee {
+            call.attendees.push(user);
         }
         call.ringing.retain(|r| *r != user);
         for m in call.members.clone() {
-            s.send(m, &call, user, "joined", json!({}), now);
+            // Attendees hear of the presenters only.
+            if attendee && call.attendees.contains(&m) {
+                continue;
+            }
+            s.send(m, &call, user, "joined", json!({ "attendee": attendee }), now);
         }
         // Other open windows of the same person stop ringing.
         s.send(user, &call, user, "ring-end", json!({}), now);
@@ -552,7 +568,7 @@ impl Hub {
     pub fn relay(&self, id: i64, from: i64, to: i64, data: Value, now: i64) -> Result<()> {
         let mut s = self.lock();
         let Some(call) = s.calls.get(&id).cloned() else { bail!("The call has ended.") };
-        if from == to || !call.members.contains(&from) || !call.members.contains(&to) {
+        if from == to || !call.members.contains(&from) || !call.members.contains(&to) || (call.attendees.contains(&from) && call.attendees.contains(&to)) {
             bail!("Not in this call.");
         }
         s.send(to, &call, from, "signal", data, now);

@@ -99,6 +99,7 @@ pub mod transport;
 pub mod tzinfo;
 pub mod usage;
 pub mod views;
+pub mod webinars;
 pub mod webpush;
 pub mod whiteboard;
 pub mod zipread;

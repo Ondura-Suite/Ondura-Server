@@ -78,6 +78,7 @@ impl Store {
     }
 
     pub fn delete_meeting_room(&self, id: i64) -> Result<()> {
+        self.delete_webinar(id)?;
         self.db().execute("DELETE FROM meeting_rooms WHERE id = ?1", [id])?;
         Ok(())
     }

@@ -897,6 +897,31 @@ CREATE TABLE IF NOT EXISTS chat_poll_votes (
     PRIMARY KEY (message_id, user_id, choice)
 );
 CREATE INDEX IF NOT EXISTS chat_poll_votes_chat ON chat_poll_votes (chat_id);
+CREATE TABLE IF NOT EXISTS webinars (
+    room_id INTEGER PRIMARY KEY,
+    spec TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS webinar_regs (
+    id INTEGER PRIMARY KEY,
+    room_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS webinar_regs_room ON webinar_regs (room_id);
+CREATE TABLE IF NOT EXISTS webinar_questions (
+    id INTEGER PRIMARY KEY,
+    room_id INTEGER NOT NULL,
+    by_id INTEGER NOT NULL,
+    author TEXT NOT NULL,
+    text TEXT NOT NULL,
+    votes TEXT NOT NULL,
+    answered INTEGER NOT NULL,
+    hidden INTEGER NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS webinar_questions_room ON webinar_questions (room_id);
 CREATE TABLE IF NOT EXISTS ldap_links (
     kind TEXT NOT NULL,
     local_id INTEGER NOT NULL,

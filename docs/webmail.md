@@ -768,6 +768,30 @@ yet), `POST …/admit` (`{ "guest", "admit" }`), `GET …/wait?after=`, `POST
 …/signal`, `POST …/leave`, `GET …/ice`, `GET …/rooms`, `POST …/move` (`{ "to"
 }`).
 
+**Webinars and town halls** — the calendar button beside *Meet now* in
+Ondura Meet makes a webinar (`webinars.rs`): a meeting link with title,
+start and end, description, further presenters (addresses), registration
+and Q&A. The owner and the presenters join as usual and speak, show camera
+and screen, record, caption and open a whiteboard. Everyone else joins as
+an attendee: no camera or microphone is asked for, they watch and listen,
+and they connect to the presenters only, never to each other (so up to 100
+attendees beside up to 16 presenters; presenters' upload grows with the
+audience). Attendees come in without the lobby once a presenter is there
+(before, they wait on the page and are let in when it starts); presenters
+see "n watching" instead of a picture per attendee. With registration on,
+people outside give name and address on the webinar's page and get a
+personal link by mail from the organiser (`?r=<token>`; joining without one
+isn't possible); people with an account here join without registering.
+The owner's list of webinars has the link and the registrations as CSV.
+**Q&A** (questions kept on the server, refreshed every few seconds while
+open): everyone asks and votes; presenters mark questions as answered or
+hide them (hidden ones stay visible to the asker). Endpoints: `POST
+/mail/api/meet/webinar` (`{ title, start, end, description, presenters,
+registration, qa }`), `GET /mail/api/meet/webinars`, and under
+`/mail/api/meet/<token>/`: `register` (`{ name, email }`),
+`registrations` (owner), `qa` (GET, POST `{ text }`), `qa/vote` (`{ id }`),
+`qa/mark` (`{ id, answered, hidden }`, presenters).
+
 **Breakout rooms** — in meetings and group calls (▦ in the call's header) the
 host — the meeting link's owner, or whoever started the call — splits the
 call into rooms: how many (up to 20), who goes where (chosen per person, or
