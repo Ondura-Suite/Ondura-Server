@@ -28,6 +28,35 @@ pub struct Peer(pub IpAddr);
 
 /// Identifies the product and version. The Ondura Mail app uses this header to
 /// recognise that it is talking to an Ondura Server rather than Exchange.
+/// A page, picture or the search index of the documentation.
+fn docs_response(rest: &str) -> Response {
+    use axum::http::{HeaderValue, header};
+    let version = env!("CARGO_PKG_VERSION");
+    let (body, ctype): (Vec<u8>, &'static str) = if rest.is_empty() || rest == "index" {
+        (crate::docs::html_page(&crate::docs::PAGES[0], crate::docs::Links::Server, version).into_bytes(), "text/html; charset=utf-8")
+    } else if rest == "search.json" {
+        static INDEX: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        (INDEX.get_or_init(|| crate::docs::search_index(crate::docs::Links::Server)).clone().into_bytes(), "application/json")
+    } else if let Some(name) = rest.strip_prefix("screenshots/") {
+        match crate::docs::picture(name) {
+            Some(b) => (b.to_vec(), "image/png"),
+            None => return StatusCode::NOT_FOUND.into_response(),
+        }
+    } else {
+        match crate::docs::page(rest.trim_end_matches(".html").trim_end_matches('/')) {
+            Some(p) => (crate::docs::html_page(p, crate::docs::Links::Server, version).into_bytes(), "text/html; charset=utf-8"),
+            None => return StatusCode::NOT_FOUND.into_response(),
+        }
+    };
+    let mut r = (StatusCode::OK, body).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
+    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"));
+    r
+}
+
 pub const SERVER_ID: &str = concat!("Ondura-Server/", env!("CARGO_PKG_VERSION"));
 
 pub fn router(app: Shared) -> Router {
@@ -214,6 +243,10 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
                 StatusCode::NOT_FOUND.into_response()
             }
         }
+        // The documentation of this version.
+        "/docs" if path.ends_with('/') => docs_response(""),
+        "/docs" => Redirect::permanent("/docs/").into_response(),
+        p if p.starts_with("/docs/") && method == axum::http::Method::GET => docs_response(&p["/docs/".len()..]),
         p if p.starts_with("/app-login/") => crate::app_login::handle(&app, &method, &path, &headers, &body),
         p if p.starts_with("/admin") => {
             if !app.cfg.http.admin_center {

@@ -2,26 +2,31 @@
 
 For administrators who run Ondura Server for a company, a club, a family or themselves. End users only need their e-mail address and password.
 
+This guide and the others are also served by every Ondura Server as HTML at `https://<host>/docs/` (the version running there; linked from the Admin Center and the web app's account menu). `ondura-server docs --out <folder>` writes them as static pages for any web server.
+
 Contents:
 
 1. [Requirements](#requirements)
 2. [Installation](#installation)
 3. [Configuration](#configuration)
-4. [TLS certificate](#tls-certificate)
-5. [Domains and DNS](#domains-and-dns)
-6. [Mailboxes](#mailboxes)
-7. [Admin Center](#admin-center)
-8. [Command line](#command-line)
-9. [Clients](#clients)
-10. [Mail flow](#mail-flow)
-11. [Mobile devices](#mobile-devices)
-12. [Spam filtering](#spam-filtering)
-13. [Behind a reverse proxy](#behind-a-reverse-proxy)
-14. [Backup and restore](#backup-and-restore)
-15. [Updates](#updates)
-16. [Troubleshooting](#troubleshooting)
-17. [Protocol support](#protocol-support)
-18. [Legal notes](#legal-notes)
+4. [Storage backend](#storage-backend)
+5. [TLS certificate](#tls-certificate)
+6. [Domains and DNS](#domains-and-dns)
+7. [Mailboxes](#mailboxes)
+8. [Settings and avatars](#settings-and-avatars)
+9. [Admin Center](#admin-center)
+10. [Command line](#command-line)
+11. [Clients](#clients)
+12. [Mail flow](#mail-flow)
+13. [Mobile devices](#mobile-devices)
+14. [Spam filtering](#spam-filtering)
+15. [Virus scanning](#virus-scanning)
+16. [Behind a reverse proxy](#behind-a-reverse-proxy)
+17. [Backup and restore](#backup-and-restore)
+18. [Updates](#updates)
+19. [Troubleshooting](#troubleshooting)
+20. [Protocol support](#protocol-support)
+21. [Legal notes](#legal-notes)
 
 ## Requirements
 

@@ -77,6 +77,7 @@ pub mod bookings;
 pub mod webauthn;
 pub mod antivirus;
 pub mod compliance;
+pub mod docs;
 pub mod site_templates;
 pub mod sites;
 pub mod thumbs;
@@ -121,6 +122,12 @@ struct Cli {
 enum Command {
     /// Run the server (default).
     Serve,
+    /// Write the documentation as static HTML pages into a folder (the
+    /// server also serves it at /docs/).
+    Docs {
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
     /// Write an example configuration file.
     Init {
         #[arg(long)]
@@ -320,6 +327,11 @@ pub fn run() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
     let _ = rustls::crypto::ring::default_provider().install_default();
 
+    if let Some(Command::Docs { out }) = &cli.command {
+        let n = docs::export(out, env!("CARGO_PKG_VERSION"))?;
+        println!("{n} pages written to {} (open index.html).", out.display());
+        return Ok(());
+    }
     if let Some(Command::Init { hostname, force }) = &cli.command {
         if cli.config.exists() && !force {
             bail!("{} already exists (use --force to overwrite)", cli.config.display());
@@ -455,7 +467,7 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
     let cfg = cfg.clone();
     match command {
         Command::Serve | Command::SetupPostgres { .. } => unreachable!(),
-        Command::Init { .. } => unreachable!(),
+        Command::Init { .. } | Command::Docs { .. } => unreachable!(),
         Command::Domain { cmd } => {
             let s = open_store(&cfg)?;
             match cmd {

@@ -162,6 +162,8 @@ Then open `https://<your host name>/admin` and sign in with the mailbox you just
 
 ## Documentation
 
+Every server also serves this documentation as HTML, for exactly its version, at `https://<your host>/docs/` (with navigation, a table of contents per page and search); `ondura-server docs --out <folder>` writes it as static pages.
+
 - [Admin guide](docs/admin.md) – installation, configuration, DNS, certificates, clients, backups, accounts and mailboxes
 - [Webmail](docs/webmail.md) – the web app at `/mail`: mail, calendar, contacts, files, sites, Meet, tasks, plans and notes
 - [Cloud storage](docs/cloud.md) – personal drives, shared libraries, sharing, versions and the Office editors in the browser

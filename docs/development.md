@@ -119,11 +119,24 @@ ONDURA_LOG=debug cargo run -- -c dev.toml serve
 
 `ONDURA_LOG=debug` logs ActiveSync requests and responses as readable XML.
 
+## Documentation
+
+The guides in `docs/` (and the README as the overview) are the documentation
+in both forms: Markdown in the repository and HTML served by every server at
+`/docs/` (`docs.rs`: the files are built into the program with `include_str!`
+and rendered by its own small Markdown renderer; pictures from
+`docs/screenshots/`; a search index per section at `/docs/search.json`).
+`ondura-server docs --out <folder>` writes the same pages as static files.
+Change the Markdown with every change in behaviour; the HTML follows by
+itself. A test fails when a guide or picture in `docs/` isn't listed in
+`docs::PAGES`/`docs::PICTURES`, when a link between guides points at a
+missing page or section, or when the admin guide's contents miss a section.
+
 ## Continuous integration
 
 Builds run only on GitHub Actions.
 
-- **GitHub Actions** (`.github/workflows/build.yml`): clippy, tests and the third-party notices check on every push; Debian packages and tarballs for x86_64 and ARM64 (built on Ubuntu 22.04 for a low glibc requirement). Tags `v*` publish a GitHub release.
+- **GitHub Actions** (`.github/workflows/build.yml`, always the newest stable Rust, so its clippy may know lints a local toolchain doesn't): clippy, tests and the third-party notices check on every push; Debian packages and tarballs for x86_64 and ARM64 (built on Ubuntu 22.04 for a low glibc requirement). Tags `v*` publish a GitHub release.
 - **Release** (`.github/workflows/release.yml`): *Actions › Release › Run workflow* with the version (`X.Y.Z`, empty = next patch version) sets the version, commits, tags and starts the build.
 
 After dependency changes, regenerate the license file:
