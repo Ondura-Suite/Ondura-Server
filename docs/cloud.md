@@ -334,6 +334,13 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live; the word count (characters in its tooltip) beside the
   status; a navigation pane listing the headings (a click goes there).
+- **Footnotes** (¹): `F\tid\ttext` lines hold the footnotes (those of the
+  file are shown, numbered in the order of their marks, and kept as they
+  are); a mark is a run `k=fn;fn=<id>`. A new footnote (id not a number,
+  its text changed with a click) is written into the footnotes part with
+  the next free id — the part, its relationship and content type are made
+  when the file has none — and its mark as a superscript
+  `w:footnoteReference`. Footnotes whose mark was deleted are not written.
 - **Table of contents** (≣): put in before the current paragraph as a `B`
   line `k=toc` (shown with the headings as they are now). Written as a
   content control (`docPartGallery` "Table of Contents") holding a `TOC \o
