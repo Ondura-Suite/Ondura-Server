@@ -158,7 +158,13 @@ fn name_of(app: &Shared, id: i64) -> String {
 pub fn responses(app: &Shared, user: &User, id: i64) -> ApiResult {
     let f = own(app, user, id)?;
     let rs = app.store.form_responses(id).map_err(internal)?;
-    let list: Vec<Value> = rs.iter().map(|r| json!({ "id": r.id, "who": if r.user_id > 0 { name_of(app, r.user_id) } else { r.name.clone() }, "answers": r.answers, "created": r.created })).collect();
+    let list: Vec<Value> = rs
+        .iter()
+        .map(|r| {
+            let quiz = crate::forms::score(&f.spec, &r.answers).map(|(got, max, each)| json!({ "score": got, "max": max, "each": each }));
+            json!({ "id": r.id, "who": if r.user_id > 0 { name_of(app, r.user_id) } else { r.name.clone() }, "answers": r.answers, "created": r.created, "quiz": quiz })
+        })
+        .collect();
     Ok(json!({ "form": form_json(app, &f), "responses": list }))
 }
 
@@ -202,10 +208,7 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
                 Some(u) => once && app.store.form_answered_by(f.id, u.id).map_err(internal)?,
                 None => false,
             };
-            let mut spec = f.spec.clone();
-            if let Some(o) = spec.as_object_mut() {
-                o.remove("notify");
-            }
+            let spec = crate::forms::public_spec(&f.spec);
             Ok(json!({
                 "title": f.title, "spec": spec, "open": is_open(&f.spec, now),
                 "signedIn": user.is_some(), "needsSignIn": (org || once) && user.is_none(), "answered": answered,
@@ -249,7 +252,7 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
                 let who = user.as_ref().map(|u| u.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| if b.name.trim().is_empty() { "?".into() } else { b.name.trim().to_string() });
                 let _ = app.store.add_activity(f.owner_id, (uid, &who), "form_response", &f.title, "", &format!("/forms/{}", f.id));
             }
-            Ok(json!({ "ok": true, "thanks": f.spec.get("thanks").cloned().unwrap_or(Value::from("")) }))
+            Ok(json!({ "ok": true, "thanks": f.spec.get("thanks").cloned().unwrap_or(Value::from("")), "quiz": crate::forms::quiz_result(&f.spec, &answers) }))
         }
         _ => Err(not_found()),
     }
