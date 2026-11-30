@@ -710,8 +710,9 @@ impl Store {
         })
     }
 
-    /// Search files, folders and documents by name across every drive the user
-    /// can see. Folders are included so a matching folder can be opened.
+    /// Search files, folders and documents by name or content (see
+    /// `filetext`) across every drive the user can see. Folders are included
+    /// so a matching folder can be opened.
     pub fn search_items(&self, user_id: i64, query: &str, limit: i64) -> Result<Vec<RecentItem>> {
         self.ensure_personal_drive(user_id)?;
         let cols: String = ITEM_COLUMNS.split(", ").map(|c| format!("i.{c}")).collect::<Vec<_>>().join(", ");
@@ -721,12 +722,15 @@ impl Store {
         let st = db.prepare(&format!(
             "SELECT {cols}, d.id, d.name, d.kind FROM drive_items i \
              JOIN drives d ON d.id = i.drive_id \
-             WHERE i.trashed = 0 AND i.name LIKE ?2 ESCAPE '\\' \
+             WHERE i.trashed = 0 AND (i.name LIKE ?2 ESCAPE '\\' \
+                  OR i.id IN (SELECT item_id FROM drive_text WHERE text LIKE ?4 ESCAPE '\\') \
+                  OR (i.kind = 'doc' AND i.doc_id IN (SELECT id FROM collab_docs WHERE lower(content) LIKE ?4 ESCAPE '\\'))) \
                AND ((d.kind = 'personal' AND d.owner_id = ?1) \
                     OR d.id IN (SELECT drive_id FROM drive_members WHERE user_id = ?1)) \
              ORDER BY i.updated DESC LIMIT ?3"
         ))?;
-        st.query_map(params![user_id, needle, limit], |r| {
+        let lower = format!("%{}%", query.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        st.query_map(params![user_id, needle, limit, lower], |r| {
             Ok(RecentItem {
                 item: item_from_row(r)?,
                 drive_id: r.get(9)?,

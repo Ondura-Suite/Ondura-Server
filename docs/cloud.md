@@ -477,6 +477,14 @@ until the password is changed. Passwords are stored as hashes and set with
 it); link lists report `hasPassword`. Unlocking is
 `POST /mail/api/cloud/shared/{token}/unlock` (`{ "password" }`).
 
+**Search** (`GET /mail/api/cloud/search?q=`) finds files, folders and
+documents in every drive the person can see by name or by what they say: a
+job reads the text of new and changed files every five minutes (Office and
+OpenDocument files, PDF with `pdftotext`, RTF, HTML, plain text; up to 25 MB
+per file, a minute per run) and keeps it lower-cased in `drive_text`
+(`filetext.rs`); documents are searched in their own text. Results found by
+their content carry a `snippet` with the words around the match.
+
 **Favorites**: any file or folder the user can open can be starred; Files lists
 them under **Favorites** (`POST /mail/api/cloud/favorite` with
 `{ "item", "on" }`, `GET /mail/api/cloud/favorites`; listings mark them with

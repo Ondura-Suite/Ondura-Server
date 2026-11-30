@@ -826,6 +826,11 @@ CREATE TABLE IF NOT EXISTS meeting_rooms (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS meeting_rooms_owner ON meeting_rooms(owner_id);
+CREATE TABLE IF NOT EXISTS drive_text (
+    item_id INTEGER PRIMARY KEY,
+    updated INTEGER NOT NULL,
+    text TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS office_sessions (
     item_id INTEGER PRIMARY KEY,
     doc_id INTEGER NOT NULL,
@@ -3253,6 +3258,14 @@ fn postgres_backend_smoke() {
     assert!(s.doc_access(u.id, od).unwrap().unwrap().write);
     assert!(s.prune_office_sessions().unwrap().is_empty());
     assert_eq!(s.office_sessions().unwrap().len(), 1);
+    // File text for search: read, kept, found.
+    assert!(s.files_to_read(500).unwrap().iter().any(|f| f.id == px));
+    s.set_file_text(px, 1, "Angebot  MESSESTAND").unwrap();
+    s.set_file_text(px, i64::MAX / 2, "Angebot  MESSESTAND Köln").unwrap();
+    assert!(!s.files_to_read(500).unwrap().iter().any(|f| f.id == px));
+    assert_eq!(s.file_text(px).unwrap().as_deref(), Some("angebot messestand köln"));
+    assert!(s.search_items(u.id, "Messestand", 10).unwrap().iter().any(|r| r.item.id == px));
+    s.prune_file_text().unwrap();
     s.set_proposal_answer(4242, "declined").unwrap();
     s.set_proposal_answer(4242, "accepted").unwrap();
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));

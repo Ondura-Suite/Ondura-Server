@@ -35,6 +35,7 @@ pub mod sheetchart;
 pub mod sheetlook;
 pub mod eas;
 pub mod fetch;
+pub mod filetext;
 pub mod focused;
 pub mod ews;
 pub mod http;
@@ -703,6 +704,11 @@ async fn serve(cfg: Config) -> Result<()> {
                     Ok(gone) => webmail::office_api::forget_originals(&feeds, &gone),
                     Err(e) => tracing::warn!("clean-up of opened files failed: {e:#}"),
                 }
+            }
+            // The text of new and changed files, for search.
+            {
+                let app = feeds.clone();
+                let _ = tokio::task::spawn_blocking(move || filetext::index_files(&app, 200)).await;
             }
             // Edits in the browser nobody wrote to the file yet.
             {
