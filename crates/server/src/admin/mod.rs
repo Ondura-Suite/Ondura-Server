@@ -222,6 +222,10 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     let res = tokio::task::spawn_blocking(move || auth::login(&store, &req.email, &req.password, Some(ip))).await;
     let user = match res {
         Ok(Ok(u)) => u,
+        Ok(Err(LoginError::Network)) => {
+            crate::audit::failed_sign_in(app, &email, "admin (network)", ip, false);
+            return json_response(Err((StatusCode::FORBIDDEN, "This account can't sign in from this network.".into())));
+        }
         Ok(Err(LoginError::Locked)) => {
             crate::audit::failed_sign_in(app, &email, "admin", ip, true);
             return json_response(Err((StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Try again later.".into())));
@@ -233,6 +237,9 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     };
     if !user.is_admin {
         return json_response(Err((StatusCode::FORBIDDEN, "This account has no administrator rights.".into())));
+    }
+    if app.store.must_set_up_two_step(user.id) {
+        return json_response(Err((StatusCode::FORBIDDEN, "This account needs two-step sign-in. Set it up in the web app first.".into())));
     }
     if let Some(r) = crate::webmail::second_step(app, &user, req.code.as_deref()) {
         return security_headers(r);
@@ -788,6 +795,34 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             store.delete_group(id).map_err(internal)?;
             audit("group.delete", &g.address);
             Ok(json!({}))
+        }
+        // ------------------------------------------------ sign-in rules
+        ("GET", ["signin-rules"]) => Ok(json!({ "rule": store.signin_rule(0).map_err(internal)?.unwrap_or_default() })),
+        ("POST", ["signin-rules"]) => {
+            let r: crate::signin::Rule = parse(body)?;
+            let r = r.clean().map_err(|e| bad(e.to_string()))?;
+            store.set_signin_rule(0, Some(&r)).map_err(internal)?;
+            audit("signin.rule", &format!("all: {} networks, two-step {}", r.networks.len(), r.two_step));
+            Ok(json!({ "rule": r }))
+        }
+        ("GET", ["mailboxes", id, "signin"]) => {
+            let u = find_user(app, id)?;
+            Ok(json!({ "own": store.signin_rule(u.id).map_err(internal)?, "all": store.signin_rule(0).map_err(internal)?.unwrap_or_default(), "hasTwoStep": store.has_two_step(u.id) }))
+        }
+        ("POST", ["mailboxes", id, "signin"]) => {
+            #[derive(Deserialize)]
+            struct B {
+                own: Option<crate::signin::Rule>,
+            }
+            let u = find_user(app, id)?;
+            let b: B = parse(body)?;
+            let own = match b.own {
+                Some(r) => Some(r.clean().map_err(|e| bad(e.to_string()))?),
+                None => None,
+            };
+            store.set_signin_rule(u.id, own.as_ref()).map_err(internal)?;
+            audit("signin.rule", &format!("{}: {}", u.email, own.as_ref().map_or("as for all".to_string(), |r| format!("{} networks, two-step {}", r.networks.len(), r.two_step))));
+            Ok(json!({ "own": own }))
         }
         // ------------------------------------------------ sensitivity labels
         ("GET", ["labels"]) => Ok(json!({ "labels": store.labels().map_err(internal)? })),

@@ -897,6 +897,10 @@ CREATE TABLE IF NOT EXISTS chat_poll_votes (
     PRIMARY KEY (message_id, user_id, choice)
 );
 CREATE INDEX IF NOT EXISTS chat_poll_votes_chat ON chat_poll_votes (chat_id);
+CREATE TABLE IF NOT EXISTS signin_rules (
+    user_id INTEGER PRIMARY KEY,
+    spec TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sensitivity_labels (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -1805,6 +1809,7 @@ impl Store {
         tx.execute("DELETE FROM quarantine WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM scim_links WHERE kind IN ('user', 'ended') AND local_id = ?1", [id])?;
         tx.execute("DELETE FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [id])?;
+        tx.execute("DELETE FROM signin_rules WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM mdn_answered WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM mail_receipts WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;

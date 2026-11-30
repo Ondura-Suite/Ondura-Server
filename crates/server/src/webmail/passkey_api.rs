@@ -146,6 +146,10 @@ pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAdd
         Ok(Some(u)) if u.kind == "user" && u.enabled => u,
         _ => return json_response(Err((StatusCode::FORBIDDEN, "This account cannot sign in here.".into()))),
     };
+    if !crate::signin::allowed_from(&app.store, user.id, Some(ip)) {
+        crate::audit::failed_sign_in(app, &user.email, "passkey (network)", ip, false);
+        return json_response(Err((StatusCode::FORBIDDEN, "This account can't sign in from this network.".into())));
+    }
     let token = match app.store.create_session(user.id, super::SESSION_LIFETIME) {
         Ok(t) => t,
         Err(e) => return json_response(Err(internal(e))),
