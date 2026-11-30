@@ -1697,7 +1697,7 @@ impl Writer<'_> {
         }
         // The paragraph's spacing with a new line spacing (before/after kept);
         // without `ls` the paragraph keeps what it has.
-        if line.props.get("ls").is_some() && line.props.get("ls") != had.get("ls") {
+        if line.props.contains_key("ls") && line.props.get("ls") != had.get("ls") {
             let old = base_ppr.as_deref().map(prop_children).map(|(_, k)| k).unwrap_or_default().into_iter().find(|(n, _)| n == "spacing").map(|(_, x)| x);
             let mut attrs: Vec<(String, String)> = old.as_deref().and_then(|o| events(o).ok()).and_then(|e| e.first().and_then(|ev| name_of(ev).map(|(_, a)| a.clone()))).unwrap_or_default();
             attrs.retain(|(k, _)| !matches!(local(k.as_bytes()).as_str(), "line" | "lineRule"));
