@@ -394,6 +394,11 @@ and endpoints; `pptxfile.rs`).
   and levels; shapes (20 presets and lines), text boxes, pictures (PNG,
   JPEG, GIF), fill and outline colours, front/back; undo/redo; full-screen
   presenting (F5; arrows, Space, click; hidden slides skipped).
+- **New charts:** *📊* puts a column chart with sample data on the slide
+  and opens its data, where the kind (column, bar, line, area, pie,
+  doughnut), title, categories, series and values are set. It is written
+  as a chart part of its own (`ppt/charts/chartO<n>.xml`) with the data in
+  it as literals (`c:strLit` / `c:numLit`, no embedded workbook).
 - **Chart data:** double-clicking a chart opens its data (title,
   categories, series names and values; rows can be added and removed).
   Saving writes them into the chart part's cached values (`c:strCache` /
