@@ -211,8 +211,15 @@ everything out from the cells it holds, so they follow every edit:
 - **Conditional formats:** cell value comparisons, text contains / begins /
   ends, top/bottom N or %, above/below average, duplicate and unique values
   (fill, font colour, bold), colour scales and data bars.
-- **Notes** (cell comments) of the file show as a red corner; selecting
-  the cell shows the note with its author.
+- **Notes** (cell comments) show as a red corner; selecting the cell shows
+  the note with its author. Editors add, change and delete them from the
+  cell's context menu. When opened, a file whose note drawings hold only
+  notes hands them to the document (`O notes`, `N` lines: sheet, cell,
+  author, text; they move with inserted and deleted rows and columns);
+  a sheet whose notes changed gets its comments part and note drawing
+  (VML) written anew (made when missing, with `legacyDrawing` in the
+  sheet). Files with buttons or other shapes in their note drawings keep
+  their notes as they are.
 - **Validation lists:** a cell with a list validation of the file (values
   written out, or from cells) shows ▾ when selected to choose a value; with
   the file's error message on, other typed values aren't taken (the file's

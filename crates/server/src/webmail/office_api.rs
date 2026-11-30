@@ -155,6 +155,15 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
                             sh.charts = charts;
                         }
                     }
+                    // Notes too, when the file's note drawings hold nothing else.
+                    if crate::sheetnotes::can_own(&data) {
+                        book.own_notes = true;
+                        for (sid, notes) in crate::sheetnotes::file_notes(&data) {
+                            if let Some(sh) = book.sheets.iter_mut().find(|s| s.id == sid) {
+                                sh.notes = notes;
+                            }
+                        }
+                    }
                 }
                 book.to_text()
             };
