@@ -11,7 +11,7 @@
 //! `help`) and settings (`who`: `anyone` or `org`; `once`: one
 //! answer per signed-in person; `open`; `closes`, a time after which no
 //! more answers are taken; `notify`: a bell notice for each answer;
-//! `thanks`: the text shown after sending). Answers are kept as JSON by
+//! `thanks`: the text shown after sending; `color`: an accent `#rrggbb`). Answers are kept as JSON by
 //! question id, with the person who answered when they were signed in.
 //!
 //! Branching: a choice question may send people on to a later section (or
@@ -214,6 +214,10 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
         out.insert("closes".into(), Value::from(c));
     }
     out.insert("thanks".into(), Value::from(text(spec, "thanks", 1000)));
+    // The form's accent colour (`#rrggbb`), as the Ondura client's Forms app sets it.
+    if let Some(c) = spec.get("color").and_then(Value::as_str).filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())) {
+        out.insert("color".into(), Value::from(c.to_ascii_lowercase()));
+    }
     // Quiz: whether people see their result, with the right answers, after sending.
     if out["quiz"] == true {
         out.insert("reveal".into(), Value::from(spec.get("reveal").and_then(Value::as_bool) != Some(false)));
@@ -681,6 +685,9 @@ mod tests {
         assert!(q[6].get("evil").is_none());
         assert_eq!(s["who"], "anyone");
         assert!(clean_spec(&json!({ "questions": [{ "k": "choice", "q": "x" }] })).is_err());
+        assert!(s.get("color").is_none());
+        assert_eq!(clean_spec(&json!({ "color": "#C27C0E" })).unwrap()["color"], "#c27c0e");
+        assert!(clean_spec(&json!({ "color": "red;x" })).unwrap().get("color").is_none());
         // Answers.
         let a = clean_answers(&s, &json!({ "name": " Anna ", "q2": "gut", "q3": ["Musik", "Tanz"], "q4": "4", "q5": "2,5", "q6": "2026-12-24", "zzz": "x" })).unwrap();
         assert_eq!(a, json!({ "name": "Anna", "q2": "gut", "q3": ["Musik"], "q4": 4, "q5": 2.5, "q6": "2026-12-24" }));
