@@ -385,8 +385,12 @@ and endpoints; `pptxfile.rs`).
   shown (groups drawn; charts drawn from the values their chart part keeps
   — `chart` with kind, title, categories and series, see
   `sheetlook::chart_cached` — the rest as a box) and can be moved, resized or
-  deleted; their content stays. Speaker notes can be changed
-  where the file has a notes page for the slide.
+  deleted; their content stays.
+- **Speaker notes** are written into the slide's notes page (its body
+  placeholder, not the slide picture). A slide without one gets a notes
+  page when notes are typed (`ppt/notesSlides/notesSlideO<n>.xml`); a file
+  without a notes master gets one too, with its own copy of the theme and
+  a `p:notesMasterIdLst` entry.
 - **Editor:** slide list with drag-and-drop, hide/show, duplicate and
   delete; selecting, moving and resizing (Shift keeps the aspect), arrow
   keys; text editing in place (double-click or Enter) with size, bold,

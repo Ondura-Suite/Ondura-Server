@@ -7,11 +7,12 @@
 //! - `L {"id","name","bg","items","ph"}` — a slide layout (read only): its
 //!   background, what it and its master draw on every slide (`items`), and
 //!   its placeholders (`ph`, for new slides).
-//! - `S {"id","o","from","l","bg","hide","nm","notes","nz"}` — a slide, in the
-//!   order shown: `o` its part in the file (none for new slides), `from` the
-//!   slide a new one was copied from, `l` its layout, `hide` hidden in the
-//!   show, `nm` without the master's drawings, `notes` the speaker notes
-//!   (`nz`: the file has a notes page for it, so they can be changed).
+//! - `S {"id","o","from","l","bg","hide","nm","notes","nz","tr"}` — a slide,
+//!   in the order shown: `o` its part in the file (none for new slides),
+//!   `from` the slide a new one was copied from, `l` its layout, `hide`
+//!   hidden in the show, `nm` without the master's drawings, `notes` the
+//!   speaker notes (`nz`: the file has a notes page for it; one is made
+//!   when notes are written), `tr` its transition.
 //! - `E {"id","s","k",...}` — an element of slide `s`, in drawing order: `k`
 //!   is `sp` (shape or text box), `pic`, `line` or `obj` (groups, tables,
 //!   charts and other things kept as they are); position and size `x`, `y`,
@@ -2065,14 +2066,61 @@ fn notes_part(pk: &Package, slide: &str) -> Option<String> {
     rel_of_type(pk.zip, slide, "/notesSlide")
 }
 
+const REL_NOTES_MASTER: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster";
+
+/// The body paragraphs of notes text.
+fn notes_paras(text: &str) -> String {
+    text.split('\n').map(|l| if l.is_empty() { "<a:p><a:endParaRPr lang=\"de-DE\" dirty=\"0\"/></a:p>".to_string() } else { format!("<a:p><a:r><a:rPr lang=\"de-DE\" dirty=\"0\"/><a:t>{}</a:t></a:r></a:p>", x(l)) }).collect()
+}
+
+/// A new notes page: the slide picture and the notes.
+fn notes_page(text: &str) -> String {
+    format!(
+        "{HEAD}<p:notes {NS}><p:cSld><p:spTree>{GROUP}<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Slide Image Placeholder 1\"/><p:cNvSpPr><a:spLocks noGrp=\"1\" noRot=\"1\" noChangeAspect=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"sldImg\"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Notes Placeholder 2\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"body\" idx=\"1\"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>{}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>",
+        notes_paras(text)
+    )
+}
+
+/// A notes master for a file that has none, with its own copy of the
+/// presentation's theme; answers its part.
+fn add_notes_master(zip: &Archive, pk: &Package, names: &mut HashSet<String>, out: &mut Out) -> Result<String> {
+    let theme_src = zip.text(&rels_path(&pk.pres))?.and_then(|r| rels_of(&r).into_iter().find(|(_, t, _)| t.ends_with("/theme")).map(|(_, _, t)| part_path(&pk.pres, &t)));
+    let theme = theme_src.and_then(|t| zip.text(&t).ok().flatten()).ok_or_else(|| anyhow!("no theme for the notes master"))?;
+    let mut k = 1;
+    while names.contains(&format!("ppt/theme/themeO{k}.xml")) {
+        k += 1;
+    }
+    let tp = format!("ppt/theme/themeO{k}.xml");
+    let mp = "ppt/notesMasters/notesMasterO1.xml".to_string();
+    names.insert(tp.clone());
+    names.insert(mp.clone());
+    let ph = |id: u32, name: &str, kind: &str, xf: (i64, i64, i64, i64), body: &str| {
+        format!("<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph {kind}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"{}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr>{body}</p:sp>", xf.0, xf.1, xf.2, xf.3)
+    };
+    let master = format!(
+        "{HEAD}<p:notesMaster {NS}><p:cSld><p:bg><p:bgRef idx=\"1001\"><a:schemeClr val=\"bg1\"/></p:bgRef></p:bg><p:spTree>{GROUP}{}{}</p:spTree></p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:notesStyle><a:lvl1pPr marL=\"0\" algn=\"l\"><a:defRPr sz=\"1200\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/></a:defRPr></a:lvl1pPr></p:notesStyle></p:notesMaster>",
+        ph(2, "Slide Image Placeholder 1", "type=\"sldImg\" idx=\"2\"", (381000, 685800, 6096000, 3429000), ""),
+        ph(3, "Notes Placeholder 2", "type=\"body\" idx=\"3\"", (685800, 4400550, 5486400, 3600450), "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"de-DE\"/></a:p></p:txBody>")
+    );
+    out.changed.insert(tp.clone(), theme.into_bytes());
+    out.changed.insert(mp.clone(), master.into_bytes());
+    let mut mrels = EMPTY_RELS.to_string();
+    add_rel(&mut mrels, "rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme", &relative(&mp, &tp));
+    out.changed.insert(rels_path(&mp), mrels.into_bytes());
+    out.types.push((format!("/{tp}"), "application/vnd.openxmlformats-officedocument.theme+xml".into()));
+    out.types.push((format!("/{mp}"), "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml".into()));
+    Ok(mp)
+}
+
 /// The notes page with its body text replaced.
 fn write_notes(xml: &str, text: &str) -> Option<String> {
     let root = tree(xml).ok()?;
     let t = sp_tree(&root)?;
-    let sp = t.kids.iter().find(|n| ph_of(n).is_some_and(|(k, _)| ph_class(&k) == "body"))?;
+    // The body placeholder (not the slide picture, which some files put first).
+    let sp = t.kids.iter().find(|n| ph_of(n).is_some_and(|(k, _)| ph_class(&k) == "body" && k != "sldImg") && n.child("txBody").is_some())?;
     let tx = sp.child("txBody")?;
     let keep: String = tx.kids.iter().filter(|k| k.local() != "p").map(|k| &xml[k.start..k.end]).collect();
-    let paras: String = text.split('\n').map(|l| if l.is_empty() { "<a:p><a:endParaRPr lang=\"de-DE\" dirty=\"0\"/></a:p>".to_string() } else { format!("<a:p><a:r><a:rPr lang=\"de-DE\" dirty=\"0\"/><a:t>{}</a:t></a:r></a:p>", x(l)) }).collect();
+    let paras = notes_paras(text);
     let mut out = xml.to_string();
     out.replace_range(tx.start..tx.end, &format!("<{0}>{keep}{paras}</{0}>", tx.name));
     Some(out)
@@ -2105,6 +2153,10 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     for e in &st.elems {
         by_slide.entry(e.s.as_str()).or_default().push(e);
     }
+    // The notes master, when the file has one; one made for new notes pages.
+    let pres_rels_xml = zip.text(&rels_path(&pk.pres))?.unwrap_or_default();
+    let mut notes_master: Option<String> = rels_of(&pres_rels_xml).into_iter().find(|(_, t, _)| t.ends_with("/notesMaster")).map(|(_, _, t)| part_path(&pk.pres, &t));
+    let mut made_master: Option<String> = None;
     // Slides in order: kept, copied and new ones.
     let mut order: Vec<(String, Option<String>)> = Vec::new();
     let mut seen = HashSet::new();
@@ -2135,6 +2187,40 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             && let Some(new) = write_notes(&nx, &s.notes)
         {
             out.changed.insert(np, new.into_bytes());
+        }
+        // Notes on a slide without a notes page: one is made.
+        let rels_name = rels_path(&part);
+        let slide_rels = match out.changed.get(&rels_name) {
+            Some(b) => String::from_utf8_lossy(b).into_owned(),
+            None => zip.text(&rels_name)?.unwrap_or_else(|| EMPTY_RELS.to_string()),
+        };
+        if !s.notes.trim().is_empty() && !rels_of(&slide_rels).iter().any(|(_, t, _)| t.ends_with("/notesSlide")) {
+            let master = match &notes_master {
+                Some(m) => m.clone(),
+                None => {
+                    let m = add_notes_master(&zip, &pk, &mut names, &mut out)?;
+                    made_master = Some(m.clone());
+                    notes_master = Some(m.clone());
+                    m
+                }
+            };
+            let mut k = 1;
+            while names.contains(&format!("ppt/notesSlides/notesSlideO{k}.xml")) {
+                k += 1;
+            }
+            let np = format!("ppt/notesSlides/notesSlideO{k}.xml");
+            names.insert(np.clone());
+            out.changed.insert(np.clone(), notes_page(&s.notes).into_bytes());
+            let mut nrels = EMPTY_RELS.to_string();
+            add_rel(&mut nrels, "rId1", REL_NOTES_MASTER, &relative(&np, &master));
+            add_rel(&mut nrels, "rId2", REL_SLIDE, &relative(&np, &part));
+            out.changed.insert(rels_path(&np), nrels.into_bytes());
+            out.types.push((format!("/{np}"), "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml".into()));
+            let mut srels = slide_rels;
+            let mut used = rel_ids(&srels);
+            let rid = free_rid(&mut used, "rIdON");
+            add_rel(&mut srels, &rid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide", &relative(&part, &np));
+            out.changed.insert(rels_name, srels.into_bytes());
         }
         order.push((part.clone(), s.o.clone().filter(|o| *o == part)));
     }
@@ -2186,6 +2272,14 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             let at = pnode.child("sldMasterIdLst").map(|m| m.end).or_else(|| pnode.child("notesMasterIdLst").map(|m| m.end)).unwrap_or(pnode.start + pres_xml[pnode.start..].find('>').unwrap_or(0) + 1);
             new_pres.insert_str(at, &format!("<p:sldIdLst>{list}</p:sldIdLst>"));
         }
+    }
+    if let Some(m) = &made_master {
+        let rid = free_rid(&mut used, "rIdONM");
+        add_rel(&mut pres_rels, &rid, REL_NOTES_MASTER, &relative(&pk.pres, m));
+        let t = tree(&new_pres)?;
+        let pn = t.child("presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+        let at = pn.child("sldMasterIdLst").map(|m| m.end).unwrap_or(pn.start + new_pres[pn.start..].find('>').unwrap_or(0) + 1);
+        new_pres.insert_str(at, &format!("<p:notesMasterIdLst><p:notesMasterId r:id=\"{rid}\"/></p:notesMasterIdLst>"));
     }
     if new_pres != pres_xml {
         out.changed.insert(pk.pres.clone(), new_pres.into_bytes());
@@ -2427,6 +2521,40 @@ mod tests {
             assert_eq!(c2["cats"], serde_json::json!(["A", "B", "C"]));
             assert!(!crate::zipread::Archive::open(&out2).unwrap().text("ppt/charts/chartO1.xml").unwrap().unwrap().contains("Ref>"));
         }
+    }
+
+    #[test]
+    fn notes_pages_are_made() {
+        let data = empty_pptx();
+        let text = read_pptx(&data).unwrap();
+        let line = text.lines().find(|l| l.starts_with("S ")).unwrap();
+        let mut sl: Slide = serde_json::from_str(&line[2..]).unwrap();
+        assert!(!sl.nz);
+        sl.notes = "Begrüßung\nZweite Zeile".into();
+        let mut second = sl.clone();
+        second.id = "s9".into();
+        second.o = None;
+        second.notes = "Für die neue Folie".into();
+        let edited = text.replace(line, &format!("S {}\nS {}", serde_json::to_string(&sl).unwrap(), serde_json::to_string(&second).unwrap()));
+        let out = write_onto(&data, &edited, &no_uploads).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let slides: Vec<Slide> = back.lines().filter_map(|l| l.strip_prefix("S ")).map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(slides.len(), 2);
+        assert_eq!((slides[0].notes.as_str(), slides[0].nz), ("Begrüßung\nZweite Zeile", true));
+        assert_eq!(slides[1].notes, "Für die neue Folie");
+        let zip = crate::zipread::Archive::open(&out).unwrap();
+        let pres = zip.text("ppt/presentation.xml").unwrap().unwrap();
+        assert!(pres.find("<p:notesMasterIdLst>").unwrap() < pres.find("<p:sldIdLst>").unwrap());
+        let ct = zip.text("[Content_Types].xml").unwrap().unwrap();
+        assert!(ct.contains("notesMaster+xml") && ct.contains("notesSlide+xml"));
+        // Changed again: the page made before is written over.
+        let l0 = back.lines().find(|l| l.starts_with("S ")).unwrap();
+        let mut s0: Slide = serde_json::from_str(&l0[2..]).unwrap();
+        s0.notes = "Neu".into();
+        let out2 = write_onto(&out, &back.replace(l0, &format!("S {}", serde_json::to_string(&s0).unwrap())), &no_uploads).unwrap();
+        let again = read_pptx(&out2).unwrap();
+        assert!(again.contains("\"notes\":\"Neu\""), "{again}");
+        assert_eq!(crate::zipread::Archive::open(&out2).unwrap().names().filter(|n| n.contains("notesMaster") && n.ends_with(".xml") && !n.contains("_rels")).count(), 1);
     }
 
     #[test]
