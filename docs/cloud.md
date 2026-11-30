@@ -369,6 +369,12 @@ the editor opens the copy; the original stays unchanged (`odf.rs`).
   conditional formats, master page drawings, animations and the like stay
   only in the original.
 
+### Format painter
+
+🖌 in the Word and spreadsheet editors copies the look where the cursor is
+(Word: the run's formatting; spreadsheets: the active cell's format) and
+puts it on the next selection made with the mouse.
+
 ### Find and replace
 
 Ctrl+F (or 🔍) opens a find bar in every editor; Ctrl+H opens it with the
