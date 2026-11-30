@@ -671,7 +671,12 @@ and endpoints; `pptxfile.rs`).
 - **Animations:** a slide's `an` lists its effects in order (element `e`,
   kind `k`, start `w`), read from its `p:timing`. Kinds: entrance — appear,
   fade in, fly in, wipe, zoom, float in (others the file has as
-  `e<preset>`); emphasis — pulse, spin; exit — fade out, disappear. Each
+  `e<preset>`); emphasis — pulse, spin (others `m<preset>`, played as a
+  pulse); exit — fade out, disappear (others `x<preset>`, played as fading
+  out); motion paths — `path:<ms>:<path>` with the path as PowerPoint writes
+  it (fractions of the slide, `M`, `L`, `C`, `Z`, relative forms too),
+  played by moving the element along it (curves in steps) for its length,
+  where it stays afterwards. Each
   starts on a click, `with` the previous effect or `after` it; effects at
   the start that don't wait for a click run when the slide comes up. The
   toolbar sets the effect and its start for the selected element (badges

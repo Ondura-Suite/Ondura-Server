@@ -367,7 +367,10 @@ struct Slide {
     tr: String,
     /// Effects in order: entrance (`appear`, `fade`, `fly`, `wipe`, `zoom`,
     /// `float`; others the file names `e<preset>`), emphasis (`pulse`,
-    /// `spin`) and exit (`out`: fade out, `vanish`).
+    /// `spin`; others `m<preset>`), exit (`out`: fade out, `vanish`; others
+    /// `x<preset>`) and motion paths (`path:<ms>:<path>`, the path in
+    /// fractions of the slide as PowerPoint writes it). Effects of the file
+    /// this editor doesn't write (`ae` false) are shown and played only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     an: Vec<Anim>,
     /// The file's animations are simple enough to be changed here.
@@ -1353,6 +1356,20 @@ fn anims_of(sld: &Node) -> (Vec<Effect>, bool) {
                 let k = match kind {
                     Some(k) => Some(k),
                     None if class == "entr" => Some(format!("e{preset}")),
+                    // Motion paths: their length and path (fractions of the slide).
+                    None if class == "path" => {
+                        let mut motion = Vec::new();
+                        collect_local(n, "animMotion", &mut motion);
+                        motion.first().and_then(|m| m.attr("path").map(|p| (m, p))).map(|(m, path)| {
+                            let mut tns = Vec::new();
+                            collect_local(m, "cTn", &mut tns);
+                            let dur = tns.first().and_then(|c| c.attr("dur")).and_then(|d| d.parse::<u32>().ok()).unwrap_or(2000).clamp(100, 20_000);
+                            let clean: String = path.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '+')).take(2000).collect();
+                            format!("path:{dur}:{clean}")
+                        })
+                    }
+                    None if class == "emph" => Some(format!("m{preset}")),
+                    None if class == "exit" => Some(format!("x{preset}")),
                     None => None,
                 };
                 if let Some(k) = k {
@@ -2858,6 +2875,17 @@ mod tests {
             assert_eq!(kind_of(class, &preset.to_string()).as_deref(), Some(k));
             assert!(tree(&timing_xml(&[(2, k.into(), String::new())]).replace("p:", "")).is_ok());
         }
+    }
+
+    #[test]
+    fn motion_paths_and_other_effects_are_read() {
+        let eff = |id: u32, class: &str, preset: &str, spid: u32, inner: &str| format!("<par><cTn id=\"{id}\" presetID=\"{preset}\" presetClass=\"{class}\" nodeType=\"clickEffect\"><childTnLst>{inner}<set><cBhvr><cTn id=\"9{id}\"/><tgtEl><spTgt spid=\"{spid}\"/></tgtEl></cBhvr></set></childTnLst></cTn></par>");
+        let motion = "<animMotion origin=\"layout\" path=\"M 0 0 L 0.25 0.1 E\" pathEditMode=\"relative\"><cBhvr><cTn id=\"8\" dur=\"1500\" fill=\"hold\"/><tgtEl><spTgt spid=\"4\"/></tgtEl></cBhvr></animMotion>";
+        let xml = format!("<sld><timing><tnLst><par><cTn id=\"1\"><childTnLst>{}{}{}</childTnLst></cTn></par></tnLst></timing></sld>", eff(2, "path", "0", 4, motion), eff(3, "emph", "3", 5, ""), eff(4, "exit", "2", 6, ""));
+        let root = tree(&xml).unwrap();
+        let (an, simple) = anims_of(root.child("sld").unwrap_or(&root));
+        assert!(!simple);
+        assert_eq!(an.iter().map(|(_, k, _)| k.as_str()).collect::<Vec<_>>(), ["path:1500:M 0 0 L 0.25 0.1 E", "m3", "x2"]);
     }
 
     #[test]

@@ -24,7 +24,7 @@ every change.
 - [x] WebDAV and Nextcloud clients honour restricted folders for people who
   aren't members of the library
 - [x] PDF: make new PDFs (blank pages, from pictures, from other PDFs)
-- [ ] Presentations: motion paths and the remaining effects played when
+- [x] Presentations: motion paths and the remaining effects played when
   presenting
 - [ ] odt: endnotes, tables of contents and simple fields edited as the file
   itself
