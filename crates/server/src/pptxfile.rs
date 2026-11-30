@@ -1446,6 +1446,37 @@ fn patch_shape(raw: &str, was: &Elem, now: &Elem) -> String {
         }
         raw.replace_range(p.start..p.end, &e.write());
     }
+    // Table cells whose text changed (rows and columns stay as they are).
+    if was.tbl != now.tbl
+        && let (Some(wt), Some(nt)) = (&was.tbl, &now.tbl)
+        && let Ok(t) = tree(&raw)
+        && let Some(root) = t.kids.first()
+        && let Some(tbl) = root.path(&["graphic", "graphicData", "tbl"])
+    {
+        let mut edits: Vec<(usize, usize, String)> = Vec::new();
+        for (ri, tr) in tbl.children("tr").enumerate() {
+            for (ci, tc) in tr.children("tc").enumerate() {
+                let (Some(w), Some(n)) = (wt.cells.get(ri).and_then(|r| r.get(ci)), nt.cells.get(ri).and_then(|r| r.get(ci))) else { continue };
+                if w.paras == n.paras {
+                    continue;
+                }
+                match tc.child("txBody") {
+                    Some(tx) => {
+                        let o = orig_text(&raw, tx);
+                        edits.push((tx.start, tx.end, format!("<{0}>{1}{2}</{0}>", tx.name, o.other.concat(), paras_xml(&n.paras, &o, &w.paras))));
+                    }
+                    None => {
+                        let at = tc.child("tcPr").map(|p| p.start).unwrap_or_else(|| raw[..tc.end].rfind("</").unwrap_or(tc.end));
+                        edits.push((at, at, format!("<a:txBody><a:bodyPr/><a:lstStyle/>{}</a:txBody>", paras_xml(&n.paras, &OrigText::default(), &[]))));
+                    }
+                }
+            }
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+        for (s, e, r) in edits {
+            raw.replace_range(s..e, &r);
+        }
+    }
     if was.paras != now.paras && let Some(paras) = &now.paras && let Ok(t) = tree(&raw) && let Some(root) = t.kids.first() {
         let empty = Vec::new();
         let was_p = was.paras.as_ref().unwrap_or(&empty);
@@ -2009,6 +2040,29 @@ mod tests {
 
     fn texts(st: &State, slide: &str) -> Vec<String> {
         st.elems.iter().filter(|e| e.s == slide).filter_map(|e| e.paras.as_ref()).map(|p| p.iter().map(|p| p.runs.iter().map(|r| r.t.as_str()).collect::<String>()).collect::<Vec<_>>().join("|")).collect()
+    }
+
+    #[test]
+    fn table_cells_are_written() {
+        let data: &[u8] = include_bytes!("testdata/table.pptx");
+        let text = read_pptx(data).unwrap();
+        let line = text.lines().find(|l| l.starts_with("E ") && l.contains("\"tbl\"")).unwrap();
+        let mut e: Elem = serde_json::from_str(&line[2..]).unwrap();
+        let tbl = e.tbl.as_mut().unwrap();
+        assert_eq!(tbl.cells[1][1].paras[0].runs[0].t, "120");
+        tbl.cells[1][1].paras[0].runs[0].t = "135".into();
+        tbl.cells[0][0].paras.push(Para { runs: vec![Run { t: "zweite Zeile".into(), ..Default::default() }], ..Default::default() });
+        let edited = text.replace(line, &format!("E {}", serde_json::to_string(&e).unwrap()));
+        let out = write_onto(data, &edited, &|_: &str| None).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let bl = back.lines().find(|l| l.starts_with("E ") && l.contains("\"tbl\"")).unwrap();
+        let be: Elem = serde_json::from_str(&bl[2..]).unwrap();
+        let bt = be.tbl.unwrap();
+        assert_eq!(bt.cells[1][1].paras[0].runs[0].t, "135");
+        // The cell keeps its look (the run it came from).
+        assert_eq!(bt.cells[1][1].paras[0].runs[0].sz, Some(18.0));
+        assert_eq!(bt.cells[0][0].paras.len(), 2);
+        assert_eq!(bt.cells[1][0].paras[0].runs[0].t, "Nord");
     }
 
     #[test]
