@@ -419,6 +419,12 @@ impl Reader<'_> {
                 }
             }
         }
+        // A chart: its part, for drawing it from the values it keeps.
+        if src.is_empty()
+            && let Some(t) = (i..=end).find(|k| self.l(*k) == "chart").and_then(|k| name_of(&self.evs[k]).and_then(|(_, a)| get_attr(a, "id").map(unescape))).and_then(|id| self.rels.get(&id).cloned())
+        {
+            return format!("k=chart;src={};w={};hh={}", t.replace([';', '='], "_"), w / 9525, h / 9525);
+        }
         if src.is_empty() {
             return "k=obj".into();
         }
@@ -2477,6 +2483,16 @@ mod tests {
     /// Saved by LibreOffice: a heading, bold and red text with a footnote, a
     /// list, a link, a picture, a 2×3 table and a header.
     const FILE: &[u8] = include_bytes!("testdata/libreoffice.docx");
+
+    #[test]
+    fn charts_are_labelled() {
+        let text = read_docx(include_bytes!("testdata/chart.docx")).unwrap();
+        assert!(text.contains("k=chart;src=word/charts/chart1.xml;w="), "{text}");
+        let zip = Archive::open(include_bytes!("testdata/chart.docx")).unwrap();
+        let c = crate::sheetlook::chart_cached(&zip.text("word/charts/chart1.xml").unwrap().unwrap()).unwrap();
+        assert_eq!((c["kind"].as_str(), c["title"].as_str()), (Some("col"), Some("Quartal")));
+        assert_eq!(c["series"][1]["vals"], serde_json::json!([20.0, 25.0, 40.0]));
+    }
 
     #[test]
     fn line_spacing() {

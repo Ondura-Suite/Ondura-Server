@@ -552,6 +552,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txpage { margin: 0 auto; min-height: 1000px; box-sizing: border-box; background: #fff; color: #1b1b1b; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: none; line-height: 1.35; white-space: pre-wrap; tab-size: 6; overflow-wrap: break-word; }
 .txp { position: relative; min-height: 1.2em; }
 .txhf { color: #8a8f99; font-size: 9pt; white-space: pre-wrap; user-select: none; border-color: #e3e6ea; border-style: dashed; border-width: 0; }
+.txchart { display: inline-block; vertical-align: bottom; background: #fafbfc; text-align: center; }
+.txchart svg { display: block; width: 100%; height: 100%; }
 .txwords { color: var(--muted); font-size: 12.5px; margin-right: 10px; white-space: nowrap; }
 .txhf.ed { cursor: text; user-select: none; }
 .txhf.ed:hover { background: rgba(74, 98, 210, .06); }
@@ -9350,7 +9352,7 @@ async function openText(it) {
   const sb = document.querySelector(".search"); if (sb) sb.style.display = "none";
   curDoc = info.doc;
   const W = info.canWrite;
-  const T = { m: txParse(""), text: "", undo: [], redo: [], typing: null, dirty: false, saving: false, conflict: false, saveTimer: null, composing: false, remote: {}, inited: false, pendingRemote: false };
+  const T = { charts: new Map(), m: txParse(""), text: "", undo: [], redo: [], typing: null, dirty: false, saving: false, conflict: false, saveTimer: null, composing: false, remote: {}, inited: false, pendingRemote: false };
   const tb = (k, label, title) => `<button type="button" class="shb" data-tx="${k}" title="${esc(t(title))}">${label}</button>`;
   const fonts = ["Calibri", "Arial", "Times New Roman", "Cambria", "Georgia", "Verdana", "Courier New", "Liberation Serif", "Liberation Sans"];
   const sizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
@@ -9415,6 +9417,14 @@ async function openText(it) {
     const k = p.k || "obj";
     if (k === "img" && p.src) { const w = Math.min(+p.w || 100, 600), h = +p.w ? Math.round((+p.hh || 50) * w / (+p.w)) : (+p.hh || 50); return `<img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(p.src)}" width="${w}" height="${h}" alt="" draggable="false">`; }
     if (k === "fn") return `<sup class="txfn">*</sup>`;
+    if (k === "chart" && p.src) {
+      // Drawn from the values the chart keeps (fetched once per part).
+      const w = Math.min(+p.w || 400, 600), h = +p.w ? Math.round((+p.hh || 240) * w / (+p.w)) : (+p.hh || 240);
+      const c = T.charts.get(p.src);
+      if (c === undefined) { T.charts.set(p.src, null); fetch(`/mail/api${offPath("/chart")}?item=${info.item}&path=${encodeURIComponent(p.src)}`, { credentials: "same-origin" }).then((r) => r.ok ? r.json() : null).then((d) => { T.charts.set(p.src, d || false); if (d) drawDoc(); }).catch(() => T.charts.set(p.src, false)); }
+      if (c && c.series) { const pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"]; const series = c.series.map((x, i) => ({ name: x.name || "", vals: x.vals || [], color: x.color || pal[i % pal.length] })); return `<span class="txchart" style="width:${w}px;height:${h}px">${chartPicture(c, c.cats && c.cats.length ? c.cats : (series[0] ? series[0].vals.map((_, i) => String(i + 1)) : []), series, w, h)}</span>`; }
+      return `<span class="txchart" style="width:${w}px;height:${h}px">📊</span>`;
+    }
     if (k === "page") return `<span class="txpb">${esc(t("txPageBreak"))}</span>`;
     if (k === "mark" || k === "cs" || k === "ce" || k === "cr") return "";
     if (k === "fld") return `<span class="txfld">${esc(txUnesc(p.c || "…"))}</span>`;

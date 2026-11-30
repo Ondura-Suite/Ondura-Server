@@ -670,6 +670,21 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
     Ok(json!({ "src": format!("upload:{name}") }))
 }
 
+/// `GET /cloud/office/chart?item=&path=` — a chart part of the open file
+/// (Word documents) with the values it keeps, for drawing it (see
+/// `sheetlook::chart_cached`).
+pub fn chart(app: &Shared, who: &Who, query: &str) -> ApiResult {
+    let q = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| super::mail_api::decode(v));
+    let item = q("item").and_then(|v| v.parse::<i64>().ok()).ok_or_else(|| bad("item required"))?;
+    let path = q("path").filter(|p| p.ends_with(".xml") && !p.contains("..") && (p.starts_with("word/charts/") || p.starts_with("ppt/charts/"))).ok_or_else(not_found)?;
+    let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
+    who.may(app, item, sess.doc_id).ok_or_else(not_found)?;
+    let orig = std::fs::read(original_path(app, sess.doc_id)).map_err(|_| not_found())?;
+    let zip = crate::zipread::Archive::open(&orig).map_err(|_| not_found())?;
+    let xml = zip.text(&path).ok().flatten().ok_or_else(not_found)?;
+    crate::sheetlook::chart_cached(&xml).ok_or_else(not_found)
+}
+
 /// `GET /cloud/office/sheetextras?item=` — charts, conditional formats and
 /// filter ranges of an open xlsx file as it was opened (see `sheetlook`).
 pub fn sheet_extras(app: &Shared, who: &Who, query: &str) -> ApiResult {
