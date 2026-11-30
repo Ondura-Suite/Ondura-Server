@@ -51,7 +51,48 @@ fn formula(r: &Value, book: &Book) -> Option<String> {
 }
 
 /// The chart part for a chart's JSON.
+/// Where a series' data comes from, as chart XML: its `c:tx`, the inside of
+/// its `c:cat` (or `c:xVal`) and of its `c:val`, and how many points it has.
+pub(crate) struct SerSrc {
+    tx: String,
+    cat: Option<String>,
+    val: String,
+    n: i64,
+}
+
+/// A chart part for a sheet chart: series from cell ranges.
 pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
+    chart_with(spec, &|s: &Value| {
+        let val = s.get("val").and_then(|v| formula(v, book))?;
+        let tx = match (s.get("nameRef").and_then(|v| formula(v, book)), s.get("name").and_then(Value::as_str).filter(|n| !n.is_empty())) {
+            (Some(f), _) => format!("<c:tx><c:strRef><c:f>{}</c:f></c:strRef></c:tx>", x(&f)),
+            (None, Some(n)) => format!("<c:tx><c:v>{}</c:v></c:tx>", x(n)),
+            _ => String::new(),
+        };
+        let v = s.get("val").cloned().unwrap_or_default();
+        let n = ((num(&v, "r2") - num(&v, "r1")).abs() + 1) * ((num(&v, "c2") - num(&v, "c1")).abs() + 1);
+        let scatter = spec.get("kind").and_then(Value::as_str) == Some("scatter");
+        let cat = s.get("cat").and_then(|v| formula(v, book)).map(|f| if scatter { format!("<c:numRef><c:f>{}</c:f></c:numRef>", x(&f)) } else { format!("<c:strRef><c:f>{}</c:f></c:strRef>", x(&f)) });
+        Some(SerSrc { tx, cat, val: format!("<c:numRef><c:f>{}</c:f></c:numRef>", x(&val)), n })
+    })
+}
+
+/// A chart part whose data is in it (presentations): `cats` and each
+/// series' `name` and `vals` written as literals.
+pub(crate) fn chart_xml_values(spec: &Value) -> String {
+    let cats: Vec<String> = spec.get("cats").and_then(Value::as_array).map(|a| a.iter().map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).collect()).unwrap_or_default();
+    let pts = |v: &[String]| -> String { v.iter().enumerate().map(|(i, s)| format!("<c:pt idx=\"{i}\"><c:v>{}</c:v></c:pt>", x(s))).collect() };
+    chart_with(spec, &|s: &Value| {
+        let vals: Vec<String> = s.get("vals").and_then(Value::as_array)?.iter().map(|v| v.as_f64().unwrap_or(0.0).to_string()).collect();
+        let name = s.get("name").and_then(Value::as_str).unwrap_or("");
+        let tx = if name.is_empty() { String::new() } else { format!("<c:tx><c:v>{}</c:v></c:tx>", x(name)) };
+        let numeric = cats.iter().all(|c| c.trim().parse::<f64>().is_ok());
+        let cat = (!cats.is_empty()).then(|| if numeric { format!("<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\"/>{}</c:numLit>", cats.len(), pts(&cats)) } else { format!("<c:strLit><c:ptCount val=\"{}\"/>{}</c:strLit>", cats.len(), pts(&cats)) });
+        Some(SerSrc { tx, cat, n: vals.len() as i64, val: format!("<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\"/>{}</c:numLit>", vals.len(), pts(&vals)) })
+    })
+}
+
+fn chart_with(spec: &Value, source: &dyn Fn(&Value) -> Option<SerSrc>) -> String {
     let kind = spec.get("kind").and_then(Value::as_str).unwrap_or("col");
     let stacked = spec.get("stacked").and_then(Value::as_bool).unwrap_or(false);
     let title = spec.get("title").and_then(Value::as_str).unwrap_or("").trim();
@@ -61,18 +102,12 @@ pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
     let scatter = kind == "scatter";
     let mut sers = String::new();
     for (i, s) in series.iter().take(32).enumerate() {
-        let Some(val) = s.get("val").and_then(|v| formula(v, book)) else { continue };
-        let tx = match (s.get("nameRef").and_then(|v| formula(v, book)), s.get("name").and_then(Value::as_str).filter(|n| !n.is_empty())) {
-            (Some(f), _) => format!("<c:tx><c:strRef><c:f>{}</c:f></c:strRef></c:tx>", x(&f)),
-            (None, Some(n)) => format!("<c:tx><c:v>{}</c:v></c:tx>", x(n)),
-            _ => String::new(),
-        };
+        let Some(src) = source(s) else { continue };
+        let tx = &src.tx;
         let color = s.get("color").and_then(Value::as_str).map(|c| c.trim_start_matches('#').to_ascii_uppercase()).filter(|c| c.len() == 6 && c.chars().all(|h| h.is_ascii_hexdigit())).unwrap_or_else(|| COLORS[i % COLORS.len()].to_string());
         let sp = if pie {
             // Each slice its own colour (without, some readers draw nothing).
-            let v = s.get("val").cloned().unwrap_or_default();
-            let n = ((num(&v, "r2") - num(&v, "r1")).abs() + 1) * ((num(&v, "c2") - num(&v, "c1")).abs() + 1);
-            (0..n.clamp(0, 64)).map(|k| format!("<c:dPt><c:idx val=\"{k}\"/><c:bubble3D val=\"0\"/><c:spPr><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill><a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:ln></c:spPr></c:dPt>", COLORS[k as usize % COLORS.len()])).collect()
+            (0..src.n.clamp(0, 64)).map(|k| format!("<c:dPt><c:idx val=\"{k}\"/><c:bubble3D val=\"0\"/><c:spPr><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill><a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:ln></c:spPr></c:dPt>", COLORS[k as usize % COLORS.len()])).collect()
         } else if scatter {
             format!("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"6\"/><c:spPr><a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>")
         } else if kind == "line" {
@@ -81,13 +116,13 @@ pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
             format!("<c:spPr><a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill></c:spPr>")
         };
         let extra = if matches!(kind, "col" | "bar") { "<c:invertIfNegative val=\"0\"/>" } else { "" };
-        let cat = s.get("cat").and_then(|v| formula(v, book)).map(|f| format!("<c:cat><c:strRef><c:f>{}</c:f></c:strRef></c:cat>", x(&f))).unwrap_or_default();
+        let cat = src.cat.as_ref().map(|c| format!("<c:cat>{c}</c:cat>")).unwrap_or_default();
         let smooth = if matches!(kind, "line" | "scatter") { "<c:smooth val=\"0\"/>" } else { "" };
         if scatter {
-            let xs = s.get("cat").and_then(|v| formula(v, book)).map(|f| format!("<c:xVal><c:numRef><c:f>{}</c:f></c:numRef></c:xVal>", x(&f))).unwrap_or_default();
-            sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{xs}<c:yVal><c:numRef><c:f>{}</c:f></c:numRef></c:yVal>{smooth}</c:ser>", x(&val)));
+            let xs = src.cat.as_ref().map(|c| format!("<c:xVal>{c}</c:xVal>")).unwrap_or_default();
+            sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{xs}<c:yVal>{}</c:yVal>{smooth}</c:ser>", src.val));
         } else {
-            sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{extra}{cat}<c:val><c:numRef><c:f>{}</c:f></c:numRef></c:val>{smooth}</c:ser>", x(&val)));
+            sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{extra}{cat}<c:val>{}</c:val>{smooth}</c:ser>", src.val));
         }
     }
     let grouping = if stacked { "stacked" } else if matches!(kind, "line" | "area") { "standard" } else { "clustered" };

@@ -1186,7 +1186,13 @@ fn chart_with_values(xml: &str, c: &serde_json::Value) -> Option<String> {
         if !cats.is_empty() && let Some(cat) = cat_el {
             let numeric = cats.iter().all(|v| v.trim().parse::<f64>().is_ok());
             let f = f_of(cat);
-            let inner = if numeric { format!("<c:numRef>{f}{}</c:numRef>", nums(&cats)) } else { format!("<c:strRef>{f}{}</c:strRef>", strs(&cats)) };
+            let inner = match (numeric, f.is_empty()) {
+                (true, false) => format!("<c:numRef>{f}{}</c:numRef>", nums(&cats)),
+                (false, false) => format!("<c:strRef>{f}{}</c:strRef>", strs(&cats)),
+                // Data kept in the chart itself.
+                (true, true) => nums(&cats).replace("c:numCache>", "c:numLit>"),
+                (false, true) => strs(&cats).replace("c:strCache>", "c:strLit>"),
+            };
             let name = cat.name.clone();
             edits.push((cat.start, cat.end, format!("<{name}>{inner}</{name}>")));
         }
@@ -1195,7 +1201,9 @@ fn chart_with_values(xml: &str, c: &serde_json::Value) -> Option<String> {
         {
             let v: Vec<String> = vals.iter().map(|n| n.as_f64().map(|f| f.to_string()).unwrap_or_default()).collect();
             let name = val.name.clone();
-            edits.push((val.start, val.end, format!("<{name}><c:numRef>{}{}</c:numRef></{name}>", f_of(val), nums(&v))));
+            let f = f_of(val);
+            let inner = if f.is_empty() { nums(&v).replace("c:numCache>", "c:numLit>") } else { format!("<c:numRef>{f}{}</c:numRef>", nums(&v)) };
+            edits.push((val.start, val.end, format!("<{name}>{inner}</{name}>")));
         }
     }
     if edits.is_empty() {
@@ -1751,6 +1759,13 @@ fn new_shape(e: &Elem, id: u32, rid: Option<&str>, layout_xf: Option<[f64; 4]>) 
             rid.unwrap_or("")
         ),
         // A new table: its grid from the element's columns and rows, cells with their text.
+        "obj" if e.chart.is_some() && e.tbl.is_none() && rid.is_some() => {
+            let pxf = xfrm_xml("p:xfrm", e, None);
+            format!(
+                "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Chart {id}\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>{pxf}<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"{}\"/></a:graphicData></a:graphic></p:graphicFrame>",
+                rid.unwrap_or_default()
+            )
+        }
         "obj" if e.tbl.is_some() => {
             let t = e.tbl.clone().unwrap_or_default();
             let cols: String = t.cols.iter().map(|w| format!("<a:gridCol w=\"{}\"/>", emu(*w))).collect();
@@ -1960,6 +1975,20 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
                     };
                     let r = free_rid(&mut used, "rIdOI");
                     add_rel(&mut rels, &r, REL_IMAGE, &rel_target(&target));
+                    rid = Some(r);
+                }
+                // A new chart: its own chart part with the data in it.
+                if e.k == "obj" && e.tbl.is_none() && let Some(c) = &e.chart {
+                    let mut n = 1;
+                    let taken = |p: &str| pk.zip.names().any(|x| x == p) || out.changed.contains_key(p);
+                    while taken(&format!("ppt/charts/chartO{n}.xml")) {
+                        n += 1;
+                    }
+                    let path = format!("ppt/charts/chartO{n}.xml");
+                    out.changed.insert(path.clone(), crate::sheetchart::chart_xml_values(c).into_bytes());
+                    out.types.push((format!("/{path}"), "application/vnd.openxmlformats-officedocument.drawingml.chart+xml".into()));
+                    let r = free_rid(&mut used, "rIdOC");
+                    add_rel(&mut rels, &r, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart", &rel_target(&path));
                     rid = Some(r);
                 }
                 let lxf = e.ph.as_ref().and_then(|k| layout_ph.iter().find(|p| e.phi.is_some() && p.idx == e.phi).or_else(|| layout_ph.iter().find(|p| p.kind == *k))).map(|p| [p.x, p.y, p.w, p.h]);
@@ -2369,6 +2398,35 @@ mod tests {
         assert_eq!(bc["series"][0]["name"], "Erlös");
         assert_eq!(bc["series"][0]["vals"], serde_json::json!([11.0, 31.0, 16.0, 50.0]));
         assert_eq!(bc["series"][1]["vals"][3], 4.0);
+    }
+
+    #[test]
+    fn new_charts() {
+        let text = read_pptx(DECK).unwrap();
+        let slide = text.lines().find(|l| l.starts_with("S ")).map(|l| serde_json::from_str::<serde_json::Value>(&l[2..]).unwrap()["id"].as_str().unwrap().to_string()).unwrap();
+        for kind in ["col", "line", "pie"] {
+            let chart = serde_json::json!({ "kind": kind, "title": "Neu", "cats": ["A", "B", "C"], "series": [{ "name": "Reihe 1", "vals": [1.0, 2.5, 3.0] }, { "name": "Reihe 2", "vals": [2.0, 1.0, 4.0] }] });
+            let e = Elem { id: "nc1".into(), s: slide.clone(), k: "obj".into(), what: Some("chart".into()), x: 50.0, y: 60.0, w: 400.0, h: 250.0, chart: Some(chart), ..Default::default() };
+            let out = write_onto(DECK, &format!("{text}E {}\n", serde_json::to_string(&e).unwrap()), &no_uploads).unwrap();
+            let back = read_pptx(&out).unwrap();
+            let be: Elem = back.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str::<Elem>(l).unwrap()).find(|e| e.chart.is_some()).expect("chart read back");
+            let c = be.chart.unwrap();
+            assert_eq!((c["kind"].as_str(), c["title"].as_str()), (Some(kind), Some("Neu")));
+            assert_eq!(c["cats"], serde_json::json!(["A", "B", "C"]));
+            assert_eq!(c["series"][0]["vals"], serde_json::json!([1.0, 2.5, 3.0]));
+            let zip = crate::zipread::Archive::open(&out).unwrap();
+            assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("/ppt/charts/chartO1.xml"));
+            // Its data changed later stays in the chart (literals, no formulas).
+            let line = back.lines().find(|l| l.starts_with("E ") && l.contains("\"chart\"")).unwrap();
+            let mut e2: Elem = serde_json::from_str(&line[2..]).unwrap();
+            e2.chart.as_mut().unwrap()["series"][0]["vals"] = serde_json::json!([9.0, 8.0, 7.0]);
+            let out2 = write_onto(&out, &back.replace(line, &format!("E {}", serde_json::to_string(&e2).unwrap())), &no_uploads).unwrap();
+            let again = read_pptx(&out2).unwrap();
+            let c2 = again.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str::<Elem>(l).unwrap()).find_map(|e| e.chart).unwrap();
+            assert_eq!(c2["series"][0]["vals"], serde_json::json!([9.0, 8.0, 7.0]));
+            assert_eq!(c2["cats"], serde_json::json!(["A", "B", "C"]));
+            assert!(!crate::zipread::Archive::open(&out2).unwrap().text("ppt/charts/chartO1.xml").unwrap().unwrap().contains("Ref>"));
+        }
     }
 
     #[test]
