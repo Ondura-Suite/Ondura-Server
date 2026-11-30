@@ -38,9 +38,15 @@ fn note_drawings(zip: &Archive) -> Vec<String> {
 }
 
 /// Whether the editor can take the file's notes over: every note drawing
-/// holds notes only (no buttons, check boxes or other shapes).
+/// holds notes only (no buttons, check boxes or other shapes) and there are
+/// no threaded comments.
 pub fn can_own(data: &[u8]) -> bool {
     let Ok(zip) = Archive::open(data) else { return false };
+    // Threaded comments (Excel 365) live in parts of their own that would no
+    // longer match.
+    if zip.names().any(|n| n.contains("threadedComment")) {
+        return false;
+    }
     note_drawings(&zip).iter().all(|p| match zip.text(p) {
         Ok(Some(v)) => v.matches("<v:shape ").count() == v.matches("ObjectType=\"Note\"").count(),
         _ => true,
