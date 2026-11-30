@@ -34,8 +34,19 @@ pub fn odp_keeps(data: &[u8]) -> bool {
     if !content.contains("<office:presentation") {
         return false;
     }
-    const LOST: [&str; 15] = ["table:template-name=", "<draw:object", "<draw:applet", "<draw:plugin", "<draw:path", "<draw:polygon", "<draw:polyline", "<draw:regular-polygon", "<draw:measure", "<draw:caption", "<draw:control", "<dr3d:", "<anim:par", "smil:type=", "presentation:transition-type"];
-    if LOST.iter().any(|t| content.contains(t)) {
+    const LOST: [&str; 11] = ["table:template-name=", "<draw:applet", "<draw:plugin", "<draw:path", "<draw:polygon", "<draw:polyline", "<draw:regular-polygon", "<draw:measure", "<draw:caption", "<draw:control", "<dr3d:"];
+    if LOST.iter().any(|t| content.contains(t)) || !crate::odf::odp_motion_kept(data) {
+        return false;
+    }
+    // Embedded objects only when they are charts.
+    for t in content.split("<draw:object ").skip(1) {
+        let href = t.split("xlink:href=\"").nth(1).and_then(|h| h.split('"').next()).unwrap_or("");
+        let path = format!("{}/content.xml", href.trim_start_matches("./").trim_end_matches('/'));
+        if !zip.text(&path).ok().flatten().is_some_and(|x| crate::odf::odf_chart(&x).is_some()) {
+            return false;
+        }
+    }
+    if content.contains("<draw:object-ole") {
         return false;
     }
     // Custom shapes only of the kinds the editor draws.
@@ -96,6 +107,8 @@ struct Auto {
     by: HashMap<String, String>,
     xml: String,
     lists: HashMap<String, String>,
+    /// Charts written as embedded objects (`Object <n>/content.xml`).
+    objects: Vec<String>,
 }
 
 impl Auto {
@@ -292,9 +305,16 @@ fn para_xml(p: &Value, lvl: usize, look: &Look, auto: &mut Auto, out: &mut Strin
 }
 
 /// Placement: position and size, or a transform when rotated.
+/// The id a drawing is written with, so effects can name it.
+fn draw_id(e: &Value) -> String {
+    let id: String = e.get("id").and_then(Value::as_str).unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
+    format!("e{id}")
+}
+
 fn place(e: &Value) -> String {
     let (x0, y0, w, h, rot) = (num(e, "x"), num(e, "y"), num(e, "w").max(0.0), num(e, "h").max(0.0), num(e, "rot"));
-    let size = format!("svg:width=\"{}\" svg:height=\"{}\"", pt(w), pt(h));
+    let id = draw_id(e);
+    let size = format!("draw:id=\"{id}\" xml:id=\"{id}\" svg:width=\"{}\" svg:height=\"{}\"", pt(w), pt(h));
     if rot.abs() < 0.01 {
         return format!("svg:x=\"{}\" svg:y=\"{}\" {size}", pt(x0), pt(y0));
     }
@@ -363,7 +383,8 @@ fn element(e: &Value, auto: &mut Auto, picture: Picture, pictures: &mut Vec<(Str
             let (x1, x2) = if fh { (x0 + w, x0) } else { (x0, x0 + w) };
             let (y1, y2) = if fv { (y0 + h, y0) } else { (y0, y0 + h) };
             let gs = graphic(&serde_json::json!({ "fill": "none", "line": e.get("line").cloned().unwrap_or(Value::from("#000000")), "lw": e.get("lw").cloned().unwrap_or(Value::from(1.0)) }), auto, false);
-            out.push_str(&format!("<draw:line draw:style-name=\"{gs}\" svg:x1=\"{}\" svg:y1=\"{}\" svg:x2=\"{}\" svg:y2=\"{}\"/>", pt(x1), pt(y1), pt(x2), pt(y2)));
+            let id = draw_id(e);
+            out.push_str(&format!("<draw:line draw:id=\"{id}\" xml:id=\"{id}\" draw:style-name=\"{gs}\" svg:x1=\"{}\" svg:y1=\"{}\" svg:x2=\"{}\" svg:y2=\"{}\"/>", pt(x1), pt(y1), pt(x2), pt(y2)));
         }
         "pic" => {
             let Some(src) = e.get("src").and_then(Value::as_str) else { return };
@@ -378,6 +399,13 @@ fn element(e: &Value, auto: &mut Auto, picture: Picture, pictures: &mut Vec<(Str
             pictures.push((name.clone(), bytes));
             let gs = auto.style("graphic", "gr", "<style:graphic-properties draw:fill=\"none\" draw:stroke=\"none\"/>");
             out.push_str(&format!("<draw:frame draw:style-name=\"{gs}\" {}><draw:image xlink:href=\"{name}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>", place(e)));
+        }
+        "obj" if e.get("what").and_then(Value::as_str) == Some("chart") => {
+            let Some(chart) = e.get("chart").filter(|c| c.get("series").and_then(Value::as_array).is_some_and(|s| !s.is_empty())) else { return };
+            auto.objects.push(chart_content(chart, num(e, "w"), num(e, "h")));
+            let n = auto.objects.len();
+            let gs = auto.style("graphic", "gr", "<style:graphic-properties draw:fill=\"none\" draw:stroke=\"none\"/>");
+            out.push_str(&format!("<draw:frame draw:style-name=\"{gs}\" {}><draw:object xlink:href=\"./Object {n}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>", place(e)));
         }
         "obj" if e.get("what").and_then(Value::as_str) == Some("table") => {
             let Some(t) = e.get("tbl") else { return };
@@ -408,7 +436,139 @@ fn element(e: &Value, auto: &mut Auto, picture: Picture, pictures: &mut Vec<(Str
     }
 }
 
-const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:presentation=\"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\"";
+/// A slide's effects as ODF animations: a main sequence with a step per
+/// click; within one, effects `with` the previous run alongside and those
+/// `after` it follow it (0.5 s apart), as the editor plays them.
+fn anim_xml(slide: &Value, elems: &[&Value]) -> String {
+    let Some(an) = slide.get("an").and_then(Value::as_array).filter(|a| !a.is_empty()) else { return String::new() };
+    let mut groups: Vec<String> = Vec::new();
+    let mut delay = 0.0f64;
+    for (i, a) in an.iter().enumerate() {
+        let (Some(e), Some(k)) = (a.get("e").and_then(Value::as_str), a.get("k").and_then(Value::as_str)) else { continue };
+        let Some(el) = elems.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(e)) else { continue };
+        let t = draw_id(el);
+        let w = a.get("w").and_then(Value::as_str).unwrap_or("");
+        if w.is_empty() || groups.is_empty() {
+            // A click starts a step (effects before the first click start with the slide).
+            groups.push(String::new());
+            delay = 0.0;
+        } else if w == "after" {
+            delay += 0.5;
+        }
+        let base = if k.starts_with("path:") { "path" } else { k };
+        let (_, class, preset) = crate::odf::EFFECTS.iter().find(|(n, _, _)| *n == base).copied().unwrap_or(("fade", "entrance", "ooo-entrance-fade-in"));
+        let node = match w {
+            "with" => "with-previous",
+            "after" => "after-previous",
+            _ => "on-click",
+        };
+        let set = |val: &str, begin: &str| format!("<anim:set smil:begin=\"{begin}\" smil:dur=\"0.001s\" smil:fill=\"hold\" smil:targetElement=\"{t}\" smil:attributeName=\"visibility\" smil:to=\"{val}\"/>");
+        let filter = |ty: &str, sub: &str, mode: &str| format!("<anim:transitionFilter smil:dur=\"0.5s\" smil:targetElement=\"{t}\" smil:type=\"{ty}\" smil:subtype=\"{sub}\"{mode}/>");
+        let animate = |attr: &str, values: &str| format!("<anim:animate smil:dur=\"0.5s\" smil:fill=\"hold\" smil:targetElement=\"{t}\" smil:attributeName=\"{attr}\" smil:values=\"{values}\" smil:keyTimes=\"0;1\" presentation:additive=\"base\"/>");
+        let body = match base {
+            "appear" => set("visible", "0s"),
+            "fly" => set("visible", "0s") + &animate("x", "x;x") + &animate("y", "1+height/2;y"),
+            "wipe" => set("visible", "0s") + &filter("barWipe", "leftToRight", ""),
+            "zoom" => set("visible", "0s") + &animate("width", "0;width") + &animate("height", "0;height"),
+            "float" => set("visible", "0s") + &filter("fade", "crossfade", "") + &animate("y", "y+0.1;y"),
+            "pulse" => format!("<anim:animateTransform smil:dur=\"0.25s\" smil:autoReverse=\"true\" smil:fill=\"hold\" smil:targetElement=\"{t}\" smil:by=\"1.05,1.05\" svg:type=\"scale\"/>"),
+            "spin" => format!("<anim:animateTransform smil:dur=\"0.5s\" smil:fill=\"hold\" smil:targetElement=\"{t}\" smil:by=\"360\" svg:type=\"rotate\"/>"),
+            "out" => filter("fade", "crossfade", " smil:mode=\"out\"") + &set("hidden", "0.499s"),
+            "vanish" => set("hidden", "0s"),
+            "path" => {
+                let mut parts = k.splitn(3, ':').skip(1);
+                let ms = parts.next().and_then(|d| d.parse::<f64>().ok()).unwrap_or(2000.0);
+                let path: String = parts.next().unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '+')).collect();
+                format!("<anim:animateMotion smil:dur=\"{}s\" smil:fill=\"hold\" smil:targetElement=\"{t}\" svg:path=\"{path}\" presentation:additive=\"sum\"/>", ms / 1000.0)
+            }
+            _ => set("visible", "0s") + &filter("fade", "crossfade", ""),
+        };
+        let fill = if class == "exit" { "remove" } else { "hold" };
+        groups.last_mut().expect("a step").push_str(&format!(
+            "<anim:par smil:begin=\"{delay}s\"><anim:par smil:begin=\"0s\" smil:fill=\"{fill}\" presentation:node-type=\"{node}\" presentation:preset-class=\"{class}\" presentation:preset-id=\"{preset}\" presentation:group-id=\"{i}\">{body}</anim:par></anim:par>"
+        ));
+    }
+    if groups.is_empty() {
+        return String::new();
+    }
+    let auto = an.first().and_then(|a| a.get("w")).and_then(Value::as_str).is_some_and(|w| !w.is_empty());
+    let steps: String = groups.iter().enumerate().map(|(i, g)| format!("<anim:par smil:begin=\"{}\">{g}</anim:par>", if i == 0 && auto { "0s" } else { "next" })).collect();
+    format!("<anim:par presentation:node-type=\"timing-root\"><anim:seq presentation:node-type=\"main-sequence\">{steps}</anim:seq></anim:par>")
+}
+
+/// An OpenDocument chart of the editor's chart (kind, title, categories,
+/// series with values and colours): its own data table, the series reading
+/// from it, a legend; the size of the frame.
+fn chart_content(chart: &Value, w: f64, h: f64) -> String {
+    let kind = chart.get("kind").and_then(Value::as_str).unwrap_or("col");
+    let class = match kind {
+        "line" => "chart:line",
+        "area" => "chart:area",
+        "pie" => "chart:circle",
+        "doughnut" => "chart:ring",
+        "scatter" => "chart:scatter",
+        _ => "chart:bar",
+    };
+    let cats: Vec<String> = chart.get("cats").and_then(Value::as_array).map(|a| a.iter().map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).collect()).unwrap_or_default();
+    let series: Vec<&Value> = chart.get("series").and_then(Value::as_array).map(|a| a.iter().take(50).collect()).unwrap_or_default();
+    let rows = series.iter().filter_map(|s| s.get("vals").and_then(Value::as_array).map(Vec::len)).max().unwrap_or(0).max(cats.len()).min(1000);
+    let stacked = chart.get("stacked").and_then(Value::as_bool) == Some(true);
+    let plot_props = format!("{}{}", if kind == "bar" { " chart:vertical=\"true\"" } else { "" }, if stacked { " chart:stacked=\"true\"" } else { "" });
+    let col = |i: usize| crate::sheetfile::col_name(i as u32);
+    let mut styles = format!("<style:style style:name=\"pa\" style:family=\"chart\"><style:chart-properties{plot_props}/></style:style>");
+    let mut ser = String::new();
+    for (k, s) in series.iter().enumerate() {
+        let c = col(k + 1);
+        let fill = s.get("color").and_then(Value::as_str).and_then(colour);
+        if let Some(f) = &fill {
+            styles.push_str(&format!("<style:style style:name=\"s{k}\" style:family=\"chart\"><style:graphic-properties draw:fill=\"solid\" draw:fill-color=\"{f}\" svg:stroke-color=\"{f}\"/></style:style>"));
+        }
+        ser.push_str(&format!(
+            "<chart:series{} chart:class=\"{class}\" chart:values-cell-range-address=\"local-table.${c}$2:.${c}${}\" chart:label-cell-address=\"local-table.${c}$1\"/>",
+            if fill.is_some() { format!(" chart:style-name=\"s{k}\"") } else { String::new() },
+            rows + 1
+        ));
+    }
+    let cell_s = |t: &str| {
+        let mut x = String::new();
+        text_xml(t, &mut x);
+        format!("<table:table-cell office:value-type=\"string\"><text:p>{x}</text:p></table:table-cell>")
+    };
+    let mut table = format!("<table:table table:name=\"local-table\"><table:table-header-columns><table:table-column/></table:table-header-columns><table:table-columns><table:table-column table:number-columns-repeated=\"{}\"/></table:table-columns><table:table-header-rows><table:table-row><table:table-cell/>", series.len().max(1));
+    for s in &series {
+        table.push_str(&cell_s(s.get("name").and_then(Value::as_str).unwrap_or("")));
+    }
+    table.push_str("</table:table-row></table:table-header-rows><table:table-rows>");
+    for r in 0..rows {
+        table.push_str("<table:table-row>");
+        table.push_str(&cell_s(cats.get(r).map(String::as_str).unwrap_or("")));
+        for s in &series {
+            let v = s.get("vals").and_then(Value::as_array).and_then(|a| a.get(r)).and_then(Value::as_f64).unwrap_or(0.0);
+            table.push_str(&format!("<table:table-cell office:value-type=\"float\" office:value=\"{v}\"><text:p>{v}</text:p></table:table-cell>"));
+        }
+        table.push_str("</table:table-row>");
+    }
+    table.push_str("</table:table-rows></table:table>");
+    let title = chart.get("title").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).map(|t| {
+        let mut x = String::new();
+        text_xml(t, &mut x);
+        format!("<chart:title><text:p>{x}</text:p></chart:title>")
+    }).unwrap_or_default();
+    let last = col(series.len().max(1));
+    let axes = if matches!(kind, "pie" | "doughnut") {
+        format!("<chart:axis chart:dimension=\"x\" chart:name=\"primary-x\"><chart:categories table:cell-range-address=\"local-table.$A$2:.$A${}\"/></chart:axis>", rows + 1)
+    } else {
+        format!("<chart:axis chart:dimension=\"x\" chart:name=\"primary-x\"><chart:categories table:cell-range-address=\"local-table.$A$2:.$A${}\"/></chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\"><chart:grid chart:class=\"major\"/></chart:axis>", rows + 1)
+    };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {NS} xmlns:chart=\"urn:oasis:names:tc:opendocument:xmlns:chart:1.0\" office:version=\"1.3\"><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:chart><chart:chart chart:class=\"{class}\" svg:width=\"{}\" svg:height=\"{}\">{title}<chart:legend chart:legend-position=\"end\" svg:x=\"0cm\" svg:y=\"0cm\"/><chart:plot-area chart:style-name=\"pa\" table:cell-range-address=\"local-table.$A$1:.${last}${}\" chart:data-source-has-labels=\"both\">{axes}{ser}</chart:plot-area>{table}</chart:chart></office:chart></office:body></office:document-content>",
+        pt(w),
+        pt(h),
+        rows + 1
+    )
+}
+
+const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:presentation=\"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\" xmlns:anim=\"urn:oasis:names:tc:opendocument:xmlns:animation:1.0\" xmlns:smil=\"urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0\"";
 
 /// An odp file of the slide editor's text form; `picture` gives the bytes
 /// of pictures by their `src`.
@@ -449,12 +609,16 @@ pub fn write_odp(text: &str, picture: Picture) -> Result<Vec<u8>> {
         if s.get("hide").and_then(Value::as_bool) == Some(true) {
             props.push_str(" presentation:visibility=\"hidden\"");
         }
+        if let Some((_, ty, sub)) = s.get("tr").and_then(Value::as_str).and_then(|t| crate::odf::TRANSITIONS.iter().find(|(k, _, _)| *k == t)) {
+            props.push_str(&format!(" presentation:transition-type=\"manual\" smil:type=\"{ty}\" smil:subtype=\"{sub}\" presentation:transition-speed=\"medium\""));
+        }
         let dp = auto.style("drawing-page", "dp", &format!("<style:drawing-page-properties {props}/>"));
         let master = s.get("l").and_then(Value::as_str).and_then(|l| l.strip_prefix("odp:")).filter(|m| masters.iter().any(|k| k == m)).or(masters.first().map(String::as_str)).unwrap_or("Default");
         body.push_str(&format!("<draw:page draw:name=\"page{}\" draw:style-name=\"{dp}\" draw:master-page-name=\"{}\">", n + 1, x(master)));
         for e in elems.iter().filter(|e| e.get("s").and_then(Value::as_str) == Some(id)) {
             element(e, &mut auto, picture, &mut pictures, &mut body);
         }
+        body.push_str(&anim_xml(s, &elems.iter().filter(|e| e.get("s").and_then(Value::as_str) == Some(id)).collect::<Vec<_>>()));
         let notes = s.get("notes").and_then(Value::as_str).unwrap_or("");
         if !notes.trim().is_empty() {
             let mut t = String::new();
@@ -485,6 +649,9 @@ pub fn write_odp(text: &str, picture: Picture) -> Result<Vec<u8>> {
     }
     let styles = kept.unwrap_or(fresh);
     let mut manifest = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.presentation\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>");
+    for n in 1..=auto.objects.len() {
+        manifest.push_str(&format!("<manifest:file-entry manifest:full-path=\"Object {n}/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.chart\"/><manifest:file-entry manifest:full-path=\"Object {n}/content.xml\" manifest:media-type=\"text/xml\"/>"));
+    }
     for (name, _) in &pictures {
         let t = if name.ends_with(".png") { "image/png" } else if name.ends_with(".gif") { "image/gif" } else if name.ends_with(".svg") { "image/svg+xml" } else { "image/jpeg" };
         manifest.push_str(&format!("<manifest:file-entry manifest:full-path=\"{name}\" manifest:media-type=\"{t}\"/>"));
@@ -499,6 +666,9 @@ pub fn write_odp(text: &str, picture: Picture) -> Result<Vec<u8>> {
     ];
     for (name, bytes) in &pictures {
         entries.push(OutEntry::new(name, bytes));
+    }
+    for (n, xml) in auto.objects.iter().enumerate() {
+        entries.push(OutEntry::new(&format!("Object {}/content.xml", n + 1), xml.as_bytes()));
     }
     Ok(write(&entries))
 }
@@ -576,6 +746,46 @@ mod tests {
         assert!(odp_keeps(&out));
         let (_, again) = crate::odf::odp_session(&out).unwrap();
         assert_eq!(again.lines().filter(|l| l.starts_with("L ")).count(), 2);
+    }
+
+    #[test]
+    fn charts_effects_and_transitions() {
+        const ODP: &[u8] = include_bytes!("testdata/chart-anim.odp");
+        assert!(odp_keeps(ODP));
+        let (pptx, text) = crate::odf::odp_session(ODP).unwrap();
+        let es = elems(&text);
+        let chart = es.iter().find(|e| e["k"] == "obj" && e["what"] == "chart").expect("the chart");
+        let c = &chart["chart"];
+        assert_eq!(c["kind"], "col");
+        assert_eq!(c["title"], "Quartale");
+        assert_eq!(c["cats"], serde_json::json!(["Q1", "Q2", "Q3"]));
+        assert_eq!(c["series"][1]["vals"], serde_json::json!([12.0, 15.0, 20.0]));
+        assert_eq!(c["series"][0]["name"], "2025");
+        let s: Value = serde_json::from_str(text.lines().find(|l| l.starts_with("S ")).unwrap().strip_prefix("S ").unwrap()).unwrap();
+        let title = es.iter().find(|e| e["paras"].to_string().contains("Umsatz")).unwrap();
+        assert_eq!(s["an"], serde_json::json!([{ "e": title["id"], "k": "fade" }]), "{s}");
+        // Edited: the chart's data, more effects, a transition.
+        let mut s2 = s.clone();
+        s2["an"] = serde_json::json!([{ "e": title["id"], "k": "fade" }, { "e": chart["id"], "k": "path:1500:M 0 0 L 0.2 0.1 E", "w": "after" }, { "e": title["id"], "k": "out" }]);
+        s2["tr"] = Value::from("push");
+        let sline = text.lines().find(|l| l.starts_with("S ")).unwrap().to_string();
+        let mut text2 = text.replace(&sline, &format!("S {s2}"));
+        let mut ch2 = chart.clone();
+        ch2["chart"]["series"][0]["vals"] = serde_json::json!([1.0, 2.0, 3.0]);
+        let line = text2.lines().find(|l| l.starts_with("E ") && l.contains("\"what\":\"chart\"")).unwrap().to_string();
+        text2 = text2.replace(&line, &format!("E {ch2}"));
+        let zip = Archive::open(&pptx).unwrap();
+        let out = write_odp(&text2, &|src: &str| zip.read(src).ok().flatten()).unwrap();
+        std::fs::write(std::env::temp_dir().join("ondura-odp-chart.odp"), &out).unwrap();
+        assert!(odp_keeps(&out), "{}", String::from_utf8_lossy(&Archive::open(&out).unwrap().read("content.xml").unwrap().unwrap()));
+        let (_, back) = crate::odf::odp_session(&out).unwrap();
+        let bs: Value = serde_json::from_str(back.lines().find(|l| l.starts_with("S ")).unwrap().strip_prefix("S ").unwrap()).unwrap();
+        assert_eq!(bs["tr"], "push");
+        let kinds: Vec<(&str, &str)> = bs["an"].as_array().unwrap().iter().map(|a| (a["k"].as_str().unwrap(), a["w"].as_str().unwrap_or(""))).collect();
+        assert_eq!(kinds, [("fade", ""), ("path:1500:M 0 0 L 0.2 0.1 E", "after"), ("out", "")]);
+        let bc = elems(&back).into_iter().find(|e| e["what"] == "chart").unwrap();
+        assert_eq!(bc["chart"]["series"][0]["vals"], serde_json::json!([1.0, 2.0, 3.0]));
+        assert_eq!(bc["chart"]["title"], "Quartale");
     }
 
     #[test]

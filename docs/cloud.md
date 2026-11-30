@@ -517,11 +517,23 @@ styles part and the pictures it uses are kept with the session
 (`ondura/odp-styles.xml` in the session's pptx, `odf::odp_session`) and
 written back unchanged, so the masters stay exactly as LibreOffice made
 them (the page size then stays the file's; drawings of a master the editor
-doesn't know are kept but not shown). That is every odp file whose slides
-have no charts or other objects, animations, transitions, table designs,
-custom drawings, connectors or 3D, and whose masters hold no objects, 3D or
-animations. In them the
-editor offers no charts, animations or transitions. (*Edit a copy as
+doesn't know are kept but not shown). **Charts** (embedded chart objects)
+come in as the editor's charts — kind (column, bar, line, area, pie,
+doughnut, scatter), stacking, title, categories, series names, values and
+colours from the chart's own data table (`odf::odf_chart`) — and are written
+back as chart objects (`Object <n>/content.xml` with a data table the series
+read from, a legend and the series colours; other chart formatting starts
+anew); new charts work too. **Effects** of LibreOffice's presets that the
+editor knows (appear, fade, fly, wipe, zoom, ascend, grow and shrink, spin,
+fade out, disappear, custom motion paths) on whole drawings, started on a
+click, with or after the previous, become the slide's `an` and are written
+back as an ODF main sequence (drawings get `draw:id`/`xml:id`);
+**transitions** (fade, push, wipe, cover, split, zoom, dissolve, advanced by
+hand) are kept as `smil:type`/`smil:subtype`. That is every odp file whose
+slides have no other objects, other effects (sounds, text by letters,
+interactive sequences), automatic advance, table designs, custom drawings,
+connectors or 3D, and whose masters hold no objects, 3D or animations.
+(*Edit a copy as
 .pptx* still puts the slides on blank layouts.)
 
 Other ods, odt and odp files are edited as a copy: opening one in Files (or *Edit a
