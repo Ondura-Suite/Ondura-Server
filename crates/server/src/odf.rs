@@ -1198,14 +1198,11 @@ pub fn odt_keeps(data: &[u8]) -> bool {
     let mut cells: Vec<&El> = Vec::new();
     find_all(&doc, &["table-cell"], &mut cells);
     let mut inner: Vec<&El> = Vec::new();
-    if cells.iter().any(|c| {
+    !cells.iter().any(|c| {
         inner.clear();
         find_all(c, &["table"], &mut inner);
         !inner.is_empty()
-    }) {
-        return false;
-    }
-    true
+    })
 }
 
 /// Header or footer text of an odt file, with `{PAGE}`/`{NUMPAGES}`.
