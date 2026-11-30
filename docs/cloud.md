@@ -334,6 +334,12 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live; the word count (characters in its tooltip) beside the
   status; a navigation pane listing the headings (a click goes there).
+- **Page layout** (▭): portrait or landscape, normal, narrow or wide
+  margins. The page is the `G` line: `G\twidth\tleft\tright\theight\ttop\tbottom\torientation`
+  (twips, orientation `landscape` or empty), from the last section's
+  `w:pgSz` / `w:pgMar`. A changed line rewrites those two elements (other
+  attributes such as header and gutter kept); a line with fewer fields
+  (an older session) leaves the page as it is.
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 - **Charts** in a document (`k=chart;src=word/charts/…`, kept as they are)
