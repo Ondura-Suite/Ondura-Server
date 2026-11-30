@@ -233,6 +233,16 @@ struct Table {
     cols: Vec<f64>,
     rows: Vec<f64>,
     cells: Vec<Vec<Cell>>,
+    /// The file's row each row stands for (`null` = a new row looking like
+    /// the row before it). Empty while the rows are the file's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ro: Vec<Option<usize>>,
+    /// The same for columns.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    co: Vec<Option<usize>>,
+    /// Merged cells: rows and columns stay as they are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fixed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -906,8 +916,9 @@ fn read_elem(n: &Node, cx: &Ctx, slide: &str) -> Option<Elem> {
             e.what = Some(if uri.ends_with("/table") { "table" } else if uri.contains("chart") { "chart" } else if uri.contains("diagram") { "diagram" } else { "object" }.into());
             if let Some(tbl) = gd.and_then(|g| g.child("tbl")) {
                 let cols = tbl.path(&["tblGrid"]).map(|g| g.children("gridCol").map(|c| pt(c.num("w").unwrap_or(0.0))).collect()).unwrap_or_default();
-                let mut t = Table { cols, rows: vec![], cells: vec![] };
+                let mut t = Table { cols, ..Default::default() };
                 for tr in tbl.children("tr") {
+                    t.fixed |= tr.children("tc").any(|tc| ["gridSpan", "rowSpan", "hMerge", "vMerge"].iter().any(|a| tc.attr(a).is_some()));
                     t.rows.push(pt(tr.num("h").unwrap_or(0.0)));
                     t.cells.push(tr.children("tc").map(|tc| Cell { paras: tc.child("txBody").map(|b| read_paras(b, cx.colors)).unwrap_or_default(), fill: tc.child("tcPr").and_then(|p| fill_of(p, cx.colors)) }).collect());
                 }
@@ -1446,8 +1457,20 @@ fn patch_shape(raw: &str, was: &Elem, now: &Elem) -> String {
         }
         raw.replace_range(p.start..p.end, &e.write());
     }
-    // Table cells whose text changed (rows and columns stay as they are).
+    // Rows or columns added, removed or moved: the table is rebuilt from the
+    // file's rows, cells and grid columns.
     if was.tbl != now.tbl
+        && let (Some(wt), Some(nt)) = (&was.tbl, &now.tbl)
+        && !wt.fixed
+        && let Ok(t) = tree(&raw)
+        && let Some(root) = t.kids.first()
+        && let Some(tbl) = root.path(&["graphic", "graphicData", "tbl"])
+        && let Some(rebuilt) = rebuild_table(&raw, tbl, wt, nt)
+    {
+        raw.replace_range(tbl.start..tbl.end, &rebuilt);
+    }
+    // Table cells whose text changed.
+    else if was.tbl != now.tbl
         && let (Some(wt), Some(nt)) = (&was.tbl, &now.tbl)
         && let Ok(t) = tree(&raw)
         && let Some(root) = t.kids.first()
@@ -1495,6 +1518,90 @@ fn patch_shape(raw: &str, was: &Elem, now: &Elem) -> String {
         }
     }
     raw
+}
+
+/// A table whose rows or columns changed, built from the file's XML: each
+/// row and column copies the one it stands for (or, when new, the one before
+/// it). `None` while the rows and columns are the file's own.
+fn rebuild_table(raw: &str, tbl: &Node, wt: &Table, nt: &Table) -> Option<String> {
+    let trs: Vec<&Node> = tbl.children("tr").collect();
+    let grid: Vec<&Node> = tbl.path(&["tblGrid"]).map(|g| g.children("gridCol").collect()).unwrap_or_default();
+    let ro: Vec<Option<usize>> = if nt.ro.is_empty() { (0..nt.rows.len()).map(Some).collect() } else { nt.ro.clone() };
+    let co: Vec<Option<usize>> = if nt.co.is_empty() { (0..nt.cols.len()).map(Some).collect() } else { nt.co.clone() };
+    let same = |o: &[Option<usize>], n: usize| o.len() == n && o.iter().enumerate().all(|(i, v)| *v == Some(i));
+    if (same(&ro, trs.len()) && same(&co, grid.len())) || ro.len() != nt.rows.len() || co.len() != nt.cols.len() || nt.cells.len() != ro.len() || trs.is_empty() || grid.is_empty() {
+        return None;
+    }
+    // The file's row/column a position copies, and whether it is that one itself.
+    let pick = |o: &[Option<usize>], i: usize, n: usize| -> (usize, bool) {
+        if let Some(k) = o[i] {
+            return (k.min(n - 1), k < n);
+        }
+        let k = o[..i].iter().rev().flatten().next().or_else(|| o[i..].iter().flatten().next()).copied().unwrap_or(0);
+        (k.min(n - 1), false)
+    };
+    let mut used_rows = HashSet::new();
+    let mut used_cols = HashSet::new();
+    let col_own: Vec<(usize, bool)> = (0..co.len()).map(|j| {
+        let (l, own) = pick(&co, j, grid.len());
+        (l, own && used_cols.insert(l))
+    }).collect();
+    let sl = |n: &Node| raw[n.start..n.end].to_string();
+    let mut out = format!("<{}>", tbl.name);
+    if let Some(p) = tbl.child("tblPr") {
+        out.push_str(&sl(p));
+    }
+    out.push_str("<a:tblGrid>");
+    for (j, (l, own)) in col_own.iter().enumerate() {
+        let mut g = Elt::parse(&sl(grid[*l]))?;
+        g.set("w", Some(emu(nt.cols[j]).to_string()));
+        if !own {
+            g.remove_kids(&["extLst"]);
+        }
+        out.push_str(&g.write());
+    }
+    out.push_str("</a:tblGrid>");
+    for (i, row) in nt.cells.iter().enumerate() {
+        let (k, own) = pick(&ro, i, trs.len());
+        let own = own && used_rows.insert(k);
+        let tr = trs[k];
+        let tcs: Vec<&Node> = tr.children("tc").collect();
+        out.push_str(&format!("<{} h=\"{}\">", tr.name, emu(nt.rows.get(i).copied().unwrap_or(30.0))));
+        for (j, (l, col_is_own)) in col_own.iter().enumerate() {
+            let cell = row.get(j).cloned().unwrap_or_default();
+            let Some(tc) = tcs.get(*l).or(tcs.last()) else { continue };
+            let was = wt.cells.get(k).and_then(|r| r.get(*l));
+            let kept = own && *col_is_own;
+            if kept && was.is_some_and(|w| w.paras == cell.paras) {
+                out.push_str(&sl(tc));
+                continue;
+            }
+            let mut e = Elt::parse(&sl(tc))?;
+            let o = tc.child("txBody").map(|tx| orig_text(raw, tx)).unwrap_or_default();
+            let paras = if cell.paras.is_empty() {
+                format!("<a:p>{}</a:p>", o.end.first().cloned().flatten().unwrap_or_else(|| "<a:endParaRPr lang=\"de-DE\" dirty=\"0\"/>".into()))
+            } else if kept {
+                paras_xml(&cell.paras, &o, was.map(|w| w.paras.as_slice()).unwrap_or(&[]))
+            } else {
+                // A copied cell keeps the look of the copied paragraphs, not their runs.
+                let fresh: Vec<Para> = cell.paras.iter().map(|p| Para { x: None, runs: p.runs.iter().map(|r| Run { x: None, ..r.clone() }).collect(), ..p.clone() }).collect();
+                paras_xml(&fresh, &OrigText::default(), &[])
+            };
+            let body = format!("<a:txBody>{}{paras}</a:txBody>", if o.other.is_empty() { "<a:bodyPr/><a:lstStyle/>".to_string() } else { o.other.concat() });
+            e.remove_kids(&["txBody"]);
+            e.kids.insert(0, ("txBody".into(), body));
+            out.push_str(&e.write());
+        }
+        if own && let Some(x) = tr.child("extLst") {
+            out.push_str(&sl(x));
+        }
+        out.push_str(&format!("</{}>", tr.name));
+    }
+    if let Some(x) = tbl.child("extLst") {
+        out.push_str(&sl(x));
+    }
+    out.push_str(&format!("</{}>", tbl.name));
+    Some(out)
 }
 
 /// A new element's XML.
@@ -2069,7 +2176,7 @@ mod tests {
         let text = read_pptx(DECK).unwrap();
         let slide = text.lines().find(|l| l.starts_with("S ")).map(|l| serde_json::from_str::<serde_json::Value>(&l[2..]).unwrap()["id"].as_str().unwrap().to_string()).unwrap();
         let cell = |t: &str| Cell { paras: vec![Para { runs: vec![Run { t: t.into(), ..Default::default() }], ..Default::default() }], fill: None };
-        let e = Elem { id: "nt1".into(), s: slide, k: "obj".into(), x: 50.0, y: 100.0, w: 300.0, h: 60.0, tbl: Some(Table { cols: vec![150.0, 150.0], rows: vec![30.0, 30.0], cells: vec![vec![cell("A"), cell("B")], vec![cell("1"), cell("2")]] }), ..Default::default() };
+        let e = Elem { id: "nt1".into(), s: slide, k: "obj".into(), x: 50.0, y: 100.0, w: 300.0, h: 60.0, tbl: Some(Table { cols: vec![150.0, 150.0], rows: vec![30.0, 30.0], cells: vec![vec![cell("A"), cell("B")], vec![cell("1"), cell("2")]], ..Default::default() }), ..Default::default() };
         let edited = format!("{text}E {}\n", serde_json::to_string(&e).unwrap());
         let out = write_onto(DECK, &edited, &no_uploads).unwrap();
         let back = read_pptx(&out).unwrap();
@@ -2102,6 +2209,39 @@ mod tests {
         assert_eq!(bt.cells[1][1].paras[0].runs[0].sz, Some(18.0));
         assert_eq!(bt.cells[0][0].paras.len(), 2);
         assert_eq!(bt.cells[1][0].paras[0].runs[0].t, "Nord");
+    }
+
+    #[test]
+    fn table_rows_and_columns_change() {
+        let data: &[u8] = include_bytes!("testdata/table.pptx");
+        let text = read_pptx(data).unwrap();
+        let line = text.lines().find(|l| l.starts_with("E ") && l.contains("\"tbl\"")).unwrap();
+        let mut e: Elem = serde_json::from_str(&line[2..]).unwrap();
+        let t = e.tbl.as_mut().unwrap();
+        assert!(!t.fixed);
+        // A new row between the two, and the first column removed.
+        let new_cell = Cell { paras: vec![Para { runs: vec![Run { t: "neu".into(), ..Default::default() }], ..Default::default() }], fill: None };
+        t.cells.insert(1, vec![Cell::default(), new_cell]);
+        for r in t.cells.iter_mut() {
+            r.remove(0);
+        }
+        t.rows.insert(1, 25.0);
+        t.cols.remove(0);
+        t.ro = vec![Some(0), None, Some(1)];
+        t.co = vec![Some(1)];
+        let edited = text.replace(line, &format!("E {}", serde_json::to_string(&e).unwrap()));
+        let out = write_onto(data, &edited, &|_: &str| None).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let bl = back.lines().find(|l| l.starts_with("E ") && l.contains("\"tbl\"")).unwrap();
+        let bt: Elem = serde_json::from_str(&bl[2..]).unwrap();
+        let bt = bt.tbl.unwrap();
+        assert_eq!((bt.rows.len(), bt.cols.len()), (3, 1));
+        assert_eq!(bt.cells[0][0].paras[0].runs[0].t, "Umsatz");
+        assert_eq!(bt.cells[1][0].paras[0].runs[0].t, "neu");
+        assert_eq!(bt.cells[2][0].paras[0].runs[0].t, "120");
+        // The kept cell keeps its run's look.
+        assert_eq!(bt.cells[2][0].paras[0].runs[0].sz, Some(18.0));
+        assert_eq!(bt.rows[1], 25.0);
     }
 
     #[test]
