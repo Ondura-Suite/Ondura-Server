@@ -290,9 +290,10 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 
 ### OpenDocument files
 
-ods and odt files are edited as a copy: opening one in Files (or *Edit a copy
-as .xlsx/.docx* in its menu) asks, then `POST /mail/api/cloud/office/convert`
-(`{ "item" }`) writes `<name>.xlsx` or `<name>.docx` beside it — or into the
+ods, odt and odp files are edited as a copy: opening one in Files (or *Edit a
+copy as .xlsx/.docx/.pptx* in its menu) asks, then `POST
+/mail/api/cloud/office/convert` (`{ "item" }`) writes `<name>.xlsx`,
+`<name>.docx` or `<name>.pptx` beside it — or into the
 person's own files when they can only read there (`elsewhere: true`) — and
 the editor opens the copy; the original stays unchanged (`odf.rs`).
 
@@ -305,7 +306,14 @@ the editor opens the copy; the original stays unchanged (`odf.rs`).
   levels, bold, italic, underline, strike-through, super/subscript, colours,
   highlighting, font sizes and names, links, line breaks, tabs and tables
   (columns spanned).
-- Pictures, charts, comments, notes, conditional formats and the like stay
+- Presentations bring the page size, slides in order, text boxes and
+  outlines (run looks: bold, italic, underline, strike-through, size, colour,
+  font; alignment; bullets and numbering with levels; line breaks), shapes as
+  the closest preset with fill and outline (text centred), lines, pictures,
+  tables (column widths, row heights, cell colours) and page colours (as a
+  rectangle behind the slide), each on a blank layout.
+- Pictures (in text documents and spreadsheets), charts, comments, notes,
+  conditional formats, master page drawings, animations and the like stay
   only in the original.
 
 ### Printing

@@ -2084,6 +2084,11 @@ fn level(n: u32, sz: u32, bullet: bool) -> String {
 
 /// An empty 16:9 presentation with a title slide and the usual layouts.
 pub fn empty_pptx() -> Vec<u8> {
+    empty_pptx_sized(12192000, 6858000)
+}
+
+/// The same with another slide size (EMU).
+pub fn empty_pptx_sized(cx: i64, cy: i64) -> Vec<u8> {
     let theme = format!("{HEAD}<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Ondura\"><a:themeElements><a:clrScheme name=\"Ondura\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1><a:dk2><a:srgbClr val=\"1F2A44\"/></a:dk2><a:lt2><a:srgbClr val=\"E8EBF4\"/></a:lt2><a:accent1><a:srgbClr val=\"4A62D2\"/></a:accent1><a:accent2><a:srgbClr val=\"E07B39\"/></a:accent2><a:accent3><a:srgbClr val=\"2E9E6A\"/></a:accent3><a:accent4><a:srgbClr val=\"C43C5C\"/></a:accent4><a:accent5><a:srgbClr val=\"2A9DC4\"/></a:accent5><a:accent6><a:srgbClr val=\"8A5CC4\"/></a:accent6><a:hlink><a:srgbClr val=\"304BB4\"/></a:hlink><a:folHlink><a:srgbClr val=\"7A4BA0\"/></a:folHlink></a:clrScheme><a:fontScheme name=\"Ondura\"><a:majorFont><a:latin typeface=\"Calibri Light\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont><a:minorFont><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont></a:fontScheme><a:fmtScheme name=\"Ondura\"><a:fillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w=\"6350\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"12700\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"19050\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>");
     let title_ph = "<p:ph type=\"title\"/>";
     let body = "<a:bodyPr/>";
@@ -2112,7 +2117,7 @@ pub fn empty_pptx() -> Vec<u8> {
         ph_sp(2, "Title 1", "<p:ph type=\"ctrTitle\"/>", None, "<a:bodyPr/>"),
         ph_sp(3, "Subtitle 2", "<p:ph type=\"subTitle\" idx=\"1\"/>", None, "<a:bodyPr/>")
     );
-    let pres = format!("{HEAD}<p:presentation {NS} saveSubsetFonts=\"1\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst><p:sldSz cx=\"12192000\" cy=\"6858000\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/><p:defaultTextStyle><a:defPPr><a:defRPr lang=\"de-DE\"/></a:defPPr></p:defaultTextStyle></p:presentation>");
+    let pres = format!("{HEAD}<p:presentation {NS} saveSubsetFonts=\"1\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst><p:sldSz cx=\"{cx}\" cy=\"{cy}\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/><p:defaultTextStyle><a:defPPr><a:defRPr lang=\"de-DE\"/></a:defPPr></p:defaultTextStyle></p:presentation>");
     let rel = |items: &[(&str, &str, &str)]| {
         let mut s = format!("{HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
         for (id, t, target) in items {

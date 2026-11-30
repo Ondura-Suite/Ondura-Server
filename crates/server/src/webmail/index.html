@@ -1110,7 +1110,7 @@ const T = {
     shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
-    odfAsk: "This is an OpenDocument file. The browser edits Excel and Word files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
+    odfAsk: "This is an OpenDocument file. The browser edits Excel, Word and PowerPoint files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
     guestEditFile: "Edit in the browser",
     chatThread: "Thread", chatThreadOne: "1 reply", chatThreadN: "{n} replies", chatThreadWrite: "Reply in the thread",
     inkTitle: "Drawing", inkDraw: "Draw (or change the drawing at the cursor)", inkMarker: "Highlighter", inkEraser: "Eraser", inkClear: "Clear", inkClearAsk: "Remove everything drawn?", inkInsert: "Insert", inkName: "Drawing", fmt_draw: "Drawing",
@@ -1397,7 +1397,7 @@ const T = {
     shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
-    odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel- und Word-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
+    odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel-, Word- und PowerPoint-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
     guestEditFile: "Im Browser bearbeiten",
     chatThread: "Unterhaltung", chatThreadOne: "1 Antwort", chatThreadN: "{n} Antworten", chatThreadWrite: "In der Unterhaltung antworten",
     inkTitle: "Zeichnung", inkDraw: "Zeichnen (oder die Zeichnung am Cursor ändern)", inkMarker: "Textmarker", inkEraser: "Radierer", inkClear: "Leeren", inkClearAsk: "Alles Gezeichnete entfernen?", inkInsert: "Einfügen", inkName: "Zeichnung", fmt_draw: "Zeichnung",
@@ -10518,16 +10518,18 @@ async function openSlides(it) {
   ws.addEventListener("open", () => setStatus());
   ws.addEventListener("close", () => setStatus());
 }
-// OpenDocument spreadsheets and text documents are edited as an xlsx or docx copy.
-function isOdfItem(it) { return !!it && it.kind === "file" && /\.(ods|odt)$/i.test(it.name || ""); }
+// OpenDocument spreadsheets, text documents and presentations are edited as
+// an xlsx, docx or pptx copy.
+function isOdfItem(it) { return !!it && it.kind === "file" && /\.(ods|odt|odp)$/i.test(it.name || ""); }
+function odfTarget(name) { return /\.ods$/i.test(name) ? "xlsx" : /\.odp$/i.test(name) ? "pptx" : "docx"; }
 async function openOdfCopy(it, asked) {
-  const fmt = /\.ods$/i.test(it.name) ? "xlsx" : "docx";
+  const fmt = odfTarget(it.name);
   if (!asked && !confirm(t("odfAsk").replace("{f}", fmt))) return;
   let r;
   try { r = await api("POST", "/cloud/office/convert", { item: it.id }); } catch (e) { toast(e.message, true); return; }
   if (r.elsewhere) { toast(t("odfElsewhere")); view = "files"; fs.driveId = null; fs.parent = null; }
   const copy = { id: r.item, kind: "file", name: r.name, driveId: r.drive };
-  if (fmt === "xlsx") openSheet(copy); else openText(copy);
+  if (fmt === "xlsx") openSheet(copy); else if (fmt === "pptx") openSlides(copy); else openText(copy);
 }
 function isPdfFile(it) { return !!it && it.kind === "file" && /\.pdf$/i.test(it.name || ""); }
 function pdLine(raw) {
@@ -11201,7 +11203,7 @@ function itemMenu(ev, it) {
   if (isSheetItem(it)) items.push({ ic: "sheet", label: t("shOpenInBrowser"), fn: () => openSheet(it) });
   if (isTextItem(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openText(it) });
   if (isSlidesItem(it)) items.push({ ic: "layout", label: t("shOpenInBrowser"), fn: () => openSlides(it) });
-  if (isOdfItem(it)) items.push({ ic: /\.ods$/i.test(it.name) ? "sheet" : "doc", label: t("odfCopy").replace("{f}", /\.ods$/i.test(it.name) ? "xlsx" : "docx"), fn: () => openOdfCopy(it, true) });
+  if (isOdfItem(it)) items.push({ ic: /\.ods$/i.test(it.name) ? "sheet" : "doc", label: t("odfCopy").replace("{f}", odfTarget(it.name)), fn: () => openOdfCopy(it, true) });
   if (isPdfFile(it)) items.push({ ic: "paperclip", label: t("pdView"), fn: () => previewItem(it) });
   if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });
