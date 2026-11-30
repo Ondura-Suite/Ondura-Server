@@ -9878,6 +9878,8 @@ async function openText(it) {
     <div class="txbody"><aside class="txnav hidden" id="txNav"></aside><div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div><aside class="txcomments hidden" id="txComments"></aside></div>
     ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
   const page = $("#txPage"), scroll = $("#txScroll");
+  // An odt file keeps what OpenDocument text holds here: no pictures, comments, tracked changes, contents or footnotes.
+  if (info.format === "odt") ["pic", "cmt", "track", "toc", "fnote"].forEach((k) => { const b = document.querySelector(`[data-tx="${k}"]`); if (b) b.remove(); });
   const setStatus = (k) => { const el = $("#txStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (T.dirty || T.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
   const block = (id) => T.m.blocks.find((b) => b.id === id);
   const idx = (id) => T.m.blocks.findIndex((b) => b.id === id);
@@ -11899,15 +11901,15 @@ async function openSlides(it) {
   ws.addEventListener("open", () => setStatus());
   ws.addEventListener("close", () => setStatus());
 }
-// OpenDocument files: spreadsheets the editor holds completely are edited as
-// themselves, the rest as an xlsx, docx or pptx copy.
+// OpenDocument files: spreadsheets and text documents the editors hold
+// completely are edited as themselves, the rest as an xlsx, docx or pptx copy.
 function isOdfItem(it) { return !!it && it.kind === "file" && /\.(ods|odt|odp)$/i.test(it.name || ""); }
 function odfTarget(name) { return /\.ods$/i.test(name) ? "xlsx" : /\.odp$/i.test(name) ? "pptx" : "docx"; }
 // An ods file the editor can hold completely opens as itself; others as a copy.
 async function openOdf(it) {
-  if (/\.ods$/i.test(it.name || "")) {
+  if (/\.(ods|odt)$/i.test(it.name || "")) {
     let r = null; try { r = await api("GET", `/cloud/office/odf?item=${it.id}`); } catch (e) { r = null; }
-    if (r && r.direct) { openSheet(it); return; }
+    if (r && r.direct) { if (/\.ods$/i.test(it.name)) openSheet(it); else openText(it); return; }
   }
   openOdfCopy(it);
 }
@@ -13297,9 +13299,12 @@ async function restartPeer(uid, pc) {
 // How loud someone is, for the speaking highlight.
 function listenLevel(uid, stream) {
   const cur = callState.cur;
-  if (!cur || !window.AudioContext) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!cur || !AC) return;
   try {
-    cur.audio = cur.audio || new AudioContext();
+    cur.audio = cur.audio || new AC();
+    // Safari starts it suspended outside a click; the next click in the call wakes it.
+    if (cur.audio.state === "suspended") { cur.audio.resume().catch(() => {}); document.addEventListener("pointerdown", () => cur.audio && cur.audio.resume().catch(() => {}), { once: true }); }
     const an = cur.audio.createAnalyser();
     an.fftSize = 512;
     cur.audio.createMediaStreamSource(stream).connect(an);
@@ -13453,16 +13458,18 @@ async function startRecording(cur) {
   hear(); paint();
   const timer = setInterval(() => { hear(); paint(); }, 1000 / 15);
   const stream = new MediaStream([...canvas.captureStream(15).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-  const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  // Safari records only MP4.
+  const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  const mp4 = mime.startsWith("video/mp4");
   let rec; try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 1200000, audioBitsPerSecond: 96000 } : {}); } catch (e) { clearInterval(timer); ac.close().catch(() => {}); toast(t("callRecNo"), true); return; }
   const when = new Date(), pad = (x) => String(x).padStart(2, "0");
-  const name = `${t("callRecName")} ${String(cur.title || "").replace(/[\\/:*?"<>|]/g, " ").trim()} ${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}-${pad(when.getMinutes())}.webm`;
+  const name = `${t("callRecName")} ${String(cur.title || "").replace(/[\\/:*?"<>|]/g, " ").trim()} ${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}-${pad(when.getMinutes())}.${mp4 ? "mp4" : "webm"}`;
   const R = { rec, timer, ac, where, name, item: null, queue: Promise.resolve(), failed: false };
   // Pieces go up as they come, so a closed window loses at most a few seconds.
   const put = async (blob) => {
     if (R.failed) return;
     const q = R.item ? `drive=${where.drive}&append=${R.item}` : `drive=${where.drive}&parent=${where.folder}&name=${encodeURIComponent(name)}`;
-    const res = await fetch(`/mail/api/cloud/upload?${q}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "video/webm", "X-Ondura-Mail": "1" }, body: blob });
+    const res = await fetch(`/mail/api/cloud/upload?${q}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": mp4 ? "video/mp4" : "video/webm", "X-Ondura-Mail": "1" }, body: blob });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) { R.failed = true; toast(t("callRecFailed") + " " + (d.error || res.statusText), true); if (cur.rec === R) stopRecording(cur); return; }
     if (!R.item) R.item = d.id;

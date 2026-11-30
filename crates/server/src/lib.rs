@@ -63,6 +63,7 @@ pub mod notebooks;
 pub mod office;
 pub mod odf;
 pub mod odswrite;
+pub mod odtwrite;
 pub mod officeprev;
 pub mod oidc;
 pub mod saml;
