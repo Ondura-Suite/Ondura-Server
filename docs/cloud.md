@@ -394,6 +394,13 @@ and endpoints; `pptxfile.rs`).
   and levels; shapes (20 presets and lines), text boxes, pictures (PNG,
   JPEG, GIF), fill and outline colours, front/back; undo/redo; full-screen
   presenting (F5; arrows, Space, click; hidden slides skipped).
+- **Transitions:** each slide's transition is read (`tr` on its `S` line:
+  the kind of `p:transition`, also inside `mc:AlternateContent`) and can be
+  set in the toolbar — fade, push, wipe, cover, split, zoom, dissolve, cut
+  or none; a changed one is written as `p:transition` (medium speed) after
+  `p:clrMapOvr`, replacing the old one. Presenting plays it (as a CSS
+  animation, not with reduced motion) when moving forward. Animations of
+  shapes stay in the file but aren't played.
 - `POST /mail/api/cloud/office/upload?item=` (picture bytes, 15 MB) →
   `{ src: "upload:<name>" }`: a picture kept beside the session until the
   file is written; `GET …/office/media?item=&path=upload:<name>` shows it.
