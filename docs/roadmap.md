@@ -50,13 +50,18 @@ every change.
   Q&A, attendees without camera and microphone
 - [x] Background blur of its own where the camera doesn't offer it (a soft
   oval that follows the face; no segmentation model)
-- [ ] Media server (SFU) for calls with more than 16 people
 
 ## Phase 4 — security and compliance
 
 - [x] Sensitivity labels for mail and files (marking, encryption for mail
   marked confidential, no sharing outside for labelled files)
 - [x] Sign-in rules per account: allowed networks, two-step required
+
+## Later
+
+- [ ] Media server (SFU) for calls with more than 16 people speaking
+  (needs a WebRTC stack on the server: a crate exception, or an external
+  SFU such as LiveKit or mediasoup; webinars already take 100 watching)
 
 ## Needs testing by hand
 
@@ -67,6 +72,10 @@ Built, but only checked with stand-ins here:
 - Signed PDFs in Adobe Acrobat
 - Calls across NAT with coturn, and in Safari, Firefox and on phones
 - Presentations in PowerPoint itself
+- Directory sync against a real Active Directory (tested with OpenLDAP)
+- Live captions with real speech recognition (tested with a stand-in)
+- Focused Inbox and the other EWS additions in Outlook for Mac
+- SCIM provisioning from Entra ID itself (tested with its request shapes)
 
 ## Elsewhere
 
