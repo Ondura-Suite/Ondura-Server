@@ -360,6 +360,24 @@ address belongs to an account here are signed in; no accounts are created,
 and mail apps keep using passwords or app passwords. Changes are audited
 without the secret. See [webmail.md](webmail.md).
 
+**SAML 2.0 sign-in** (its own card) does the same for providers that speak
+SAML (ADFS, Entra ID, Shibboleth, Keycloak and the like). Ondura is the
+service provider: its entity ID is `https://<host>/mail/api/saml/metadata`
+(the metadata are served there) and its assertion consumer service is
+`https://<host>/mail/api/saml/acs` (HTTP-POST). Enter the provider's single
+sign-on address (HTTP-Redirect binding, `https://…`), its signing
+certificate (PEM), optionally its entity ID (then the issuer is checked), the
+attribute holding the e-mail address (empty: `email`, `mail`, the usual
+claim URIs, then a NameID that is an address) and the name on the button.
+The server checks the answer itself (`saml.rs`): an XML signature over the
+response or its assertion made with that certificate (exclusive
+canonicalisation, RSA with SHA-1/256/384/512 or ECDSA), and only what it
+covers is used; the status, destination, the request it answers, audience,
+time limits (three minutes of clock skew), bearer confirmation and that the
+assertion is used only once. Encrypted assertions and sign-ins started at
+the provider aren't accepted. The attempt's cookie needs HTTPS
+(`SameSite=None; Secure`, so it comes along with the provider's post).
+
 **Mail retention** on the same page sets how many days the server keeps mail
 before it removes it for good (0 = forever, the default): in *Deleted Items*
 and *Junk Email*, counted from the day a message lands there (a daily run

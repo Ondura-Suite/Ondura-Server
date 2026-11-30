@@ -30,6 +30,9 @@ pub struct SettingsOverrides {
     /// Single sign-on for the web app.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oidc: Option<crate::oidc::OidcSettings>,
+    /// Single sign-on with SAML 2.0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saml: Option<crate::saml::SamlSettings>,
     /// STUN/TURN servers for calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ice: Option<crate::calls::IceSettings>,
@@ -100,6 +103,11 @@ impl App {
         self.overrides().oidc.unwrap_or_default()
     }
 
+    /// SAML sign-in settings (off unless set).
+    pub fn saml(&self) -> crate::saml::SamlSettings {
+        self.overrides().saml.unwrap_or_default()
+    }
+
     /// STUN/TURN servers for calls (none unless set).
     pub fn ice(&self) -> crate::calls::IceSettings {
         self.overrides().ice.unwrap_or_default()
@@ -137,6 +145,9 @@ impl App {
             if patch.oidc.is_some() {
                 g.oidc = patch.oidc.clone();
             }
+            if patch.saml.is_some() {
+                g.saml = patch.saml.clone();
+            }
             if patch.ice.is_some() {
                 g.ice = patch.ice.clone();
             }
@@ -164,6 +175,16 @@ impl App {
                     "label": self.oidc().label,
                     "secretSet": !self.oidc().client_secret.is_empty(),
                     "redirectUri": crate::oidc::redirect_uri_for(&self.cfg.hostname),
+                },
+                "saml": {
+                    "enabled": self.saml().enabled,
+                    "ssoUrl": self.saml().sso_url,
+                    "entityId": self.saml().entity_id,
+                    "certificate": self.saml().certificate,
+                    "emailAttribute": self.saml().email_attribute,
+                    "label": self.saml().label,
+                    "spEntityId": crate::saml::entity_id_for(&self.cfg.hostname),
+                    "acsUrl": crate::saml::acs_for(&self.cfg.hostname),
                 },
                 // The TURN password never goes back out.
                 "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
