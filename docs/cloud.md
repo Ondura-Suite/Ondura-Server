@@ -461,11 +461,17 @@ headings, title and quotes, alignment, spacing before and after, line
 spacing, bulleted and numbered lists with levels, bold, italic, underline,
 strike-through, super/subscript, colours, highlighting, font sizes and
 names, links, line breaks, tabs, page breaks, tables (columns spanned, rows
-merged, cell shading), the page (size, orientation, margins, columns) and
-plain header and footer text with page numbers. That is every odt file
-without pictures, drawings, comments, notes, tracked changes, sections,
-indexes, fields, tables inside tables or other headers and footers (`odf`
-answers `direct` for it). In them the editor offers no pictures, comments,
+merged, cell shading), the page (size, orientation, margins, columns),
+plain header and footer text with page numbers, **pictures in the text**
+(anchored to a character or paragraph; shown from the file's `Pictures/`,
+new ones put in, written as `draw:frame`s with the bytes in `Pictures/` and
+the manifest) and **comments** (over a range or on a point, with author,
+date, resolved and replies — `office:annotation` with
+`loext:parent-name`/`loext:resolved`; LibreOffice shows them). That is
+every odt file without other drawings (shapes, text boxes, pictures
+anchored to the page), embedded objects, footnotes, tracked changes,
+sections, indexes, fields, tables inside tables or other headers and
+footers (`odf` answers `direct` for it). In them the editor offers no
 tracked changes, table of contents or footnotes.
 
 **odp files the slide editor can hold completely** open in it as themselves
