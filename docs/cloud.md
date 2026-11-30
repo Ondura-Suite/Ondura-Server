@@ -89,6 +89,8 @@ there is none); `GET /mail/api/me` returns `previews: { pdf, office }`.
 
 ### Spreadsheets in the browser
 
+![Excel](screenshots/excel.png)
+
 xlsx and csv files open in the web app's spreadsheet editor (click the
 file, or *Open in the browser*; *New spreadsheet* creates an empty xlsx).
 The file stays the real thing: other apps, WebDAV and Nextcloud see the same
@@ -262,6 +264,8 @@ everything out from the cells it holds, so they follow every edit:
   their own window.
 
 ### Word documents in the browser
+
+![Word](screenshots/word.png)
 
 docx files open in the web app's text editor (click the file, or *Open in
 the browser*; *New document* creates an empty docx). As with spreadsheets,
@@ -466,6 +470,8 @@ pending changes and opens the file itself for printing.
 
 ### Presentations in the browser
 
+![PowerPoint](screenshots/powerpoint.png)
+
 pptx files open in the web app's slide editor (click the file, or *Open in
 the browser*; *New presentation* creates a 16:9 pptx with title, content,
 title-only and blank layouts). As with the other formats, the file stays the
@@ -567,6 +573,8 @@ and endpoints; `pptxfile.rs`).
   file is written; `GET …/office/media?item=&path=upload:<name>` shows it.
 
 ### PDF files in the browser
+
+![PDF](screenshots/pdf.png)
 
 PDF files open in the web app's PDF editor (click the file; *Preview* in the
 item menu shows the plain preview). It needs `pdftoppm` and `pdftotext`

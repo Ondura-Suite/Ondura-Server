@@ -575,8 +575,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txhf.ed:hover { background: rgba(74, 98, 210, .06); }
 .txhfadd { opacity: .7; font-style: italic; }
 .txhfedit { width: 100%; min-height: 3em; font: inherit; color: #333; border: 1px solid #4a62d2; border-radius: 4px; padding: 4px; box-sizing: border-box; resize: vertical; }
-.txhf.top { margin: -48px 0 24px; padding-bottom: 4px; border-bottom-width: 1px; }
-.txhf.bottom { margin: 40px 0 -64px; padding-top: 4px; border-top-width: 1px; }
+.txhf.top { margin: calc(-1 * var(--hft, 48px)) 0 24px; padding-bottom: 4px; border-bottom-width: 1px; }
+.txhf.bottom { margin: 40px 0 calc(-1 * var(--hfb, 64px)); padding-top: 4px; border-top-width: 1px; }
 .txbody { flex: 1; min-height: 0; display: flex; }
 .txbody .txscroll { min-width: 0; }
 .txcomments { width: 290px; flex: none; border-left: 1px solid var(--border); overflow-y: auto; padding: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
@@ -9880,7 +9880,8 @@ async function openText(it) {
     const mk = markers(), out = [];
     T.fnList = [];
     const pg = T.m.page;
-    page.style.width = Math.round(pg.w / 15) + "px"; page.style.columnCount = pg.cols > 1 ? pg.cols : ""; page.style.columnGap = pg.cols > 1 ? "47px" : ""; page.style.padding = `${Math.round((pg.t || 1080) / 15)}px ${Math.round(pg.r / 15)}px ${Math.round((pg.b || 1440) / 15)}px ${Math.round(pg.l / 15)}px`;
+    page.style.width = Math.round(pg.w / 15) + "px"; { const pt = Math.round((pg.t || 1080) / 15), pb = Math.round((pg.b || 1440) / 15); page.style.setProperty("--hft", Math.max(0, Math.min(48, pt - 12)) + "px"); page.style.setProperty("--hfb", Math.max(0, Math.min(64, pb - 12)) + "px"); }
+    page.style.columnCount = pg.cols > 1 ? pg.cols : ""; page.style.columnGap = pg.cols > 1 ? "47px" : ""; page.style.padding = `${Math.round((pg.t || 1080) / 15)}px ${Math.round(pg.r / 15)}px ${Math.round((pg.b || 1440) / 15)}px ${Math.round(pg.l / 15)}px`;
     const base = T.m.styles.get("") ? T.m.styles.get("").look : {};
     page.style.fontFamily = base.f ? `'${base.f}', Calibri, Arial, sans-serif` : "Calibri, Arial, sans-serif"; page.style.fontSize = base.sz ? (+base.sz / 2) + "pt" : "11pt";
     const bl = T.m.blocks;

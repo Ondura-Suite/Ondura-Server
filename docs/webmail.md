@@ -13,9 +13,13 @@ has its own URL:
 | Mail | `/mail` | Mail, calendar and contacts (like Outlook), switched from the app's own left navigation. Present only for accounts with a mailbox. |
 | Files | `/files` | The personal drive (OneDrive-style), with a Recent list, previews, share links and version history. |
 | SharePoint | `/sharepoint`, `/sharepoint/<id>`, `/sharepoint/<id>/<folder>` | Shared libraries with members, folder permissions, check-out, columns and guest links; each library and folder has its own link, so it can be shared or bookmarked. |
-| Tasks | `/tasks` | Tasks. |
-| Notes | `/notes` | Notes. |
+| Tasks | `/tasks` | Tasks (My Day, board) and plans (Planner-style boards with schedule and timeline). |
+| Notes | `/notes` | Notebooks with sections, drawings and attachments; shared notebooks. |
+| Meet | `/meet` | Chats, site channels, calls and meetings (Ondura Meet). |
 | Home | `/` | The dashboard. |
+
+Word, Excel, PowerPoint and PDF files open in the browser editors from Files
+and SharePoint (see [Cloud storage](cloud.md)).
 
 Each app is its own space with its own left navigation. Switch apps from the
 home tiles or the app launcher (the grid button, top left); the Ondura logo
@@ -26,7 +30,15 @@ An account does not have to be a mailbox (see `admin.md`). An account without a
 mailbox signs in and uses Files, SharePoint, Tasks and Notes as usual, but the
 Mail, Calendar and Contacts app is not shown.
 
+![Home](screenshots/home.png)
+
 ![Webmail](screenshots/webmail.png)
+
+![Calendar](screenshots/calendar.png)
+
+![Tasks](screenshots/tasks.png)
+
+![Meet](screenshots/meet.png)
 
 ## Signing in
 
