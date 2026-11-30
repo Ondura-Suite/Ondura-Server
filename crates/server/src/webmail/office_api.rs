@@ -382,10 +382,13 @@ struct RevisionsBody {
     doc: i64,
     rev: i64,
     accept: bool,
+    /// Just this change (its id), not all.
+    #[serde(default)]
+    id: Option<String>,
 }
 
-/// `POST /cloud/office/revisions {item, doc, rev, accept}` — accept or
-/// reject all tracked changes of an open Word file: what was edited so far
+/// `POST /cloud/office/revisions {item, doc, rev, accept, id?}` — accept or
+/// reject all tracked changes of an open Word file (or the one with `id`): what was edited so far
 /// is written first, the file before keeps as a version, and the answer is
 /// the new session (as `open`), which everyone then reopens.
 pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -407,7 +410,7 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let path = file_path(app, it.drive_id, it.id);
     let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
-    let out = crate::docxfile::resolve_revisions(&data, b.accept).map_err(|e| bad(format!("The file can't be read: {e}")))?;
+    let out = crate::docxfile::resolve_revisions(&data, b.accept, b.id.as_deref()).map_err(|e| bad(format!("The file can't be read: {e}")))?;
     if over_quota(app, user, it.drive_id, data.len() as i64, out.len() as i64) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }

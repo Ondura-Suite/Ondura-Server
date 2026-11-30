@@ -262,8 +262,9 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   (both made when the file has none), so Word and LibreOffice show them.
 - **Tracked changes** are shown in colour (inserted text underlined green,
   deleted text struck through red: runs `rv=i` / `rv=d` of the locked
-  paragraphs that hold them). *Accept all* / *Reject all*
-  (`POST …/office/revisions` with `{ item, doc, rev, accept }`) writes what
+  paragraphs that hold them, with `rx` the change's id). A click on a
+  change accepts or rejects just that one; *Accept all* / *Reject all*
+  (`POST …/office/revisions` with `{ item, doc, rev, accept, id? }`) writes what
   was edited so far, settles every change in the document, its headers,
   footers and notes (moves too; rejected formatting changes keep the new
   formatting), keeps the file before as a version and answers the new
