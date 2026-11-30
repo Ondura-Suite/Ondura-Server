@@ -11233,8 +11233,6 @@ async function openSlides(it) {
       <textarea class="psnotes" id="psNotes" placeholder="${esc(t("psNotes"))}"></textarea></div></div>
     ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
   const stage = $("#psStage"), thumbs = $("#psThumbs");
-  // An odp file keeps what OpenDocument slides hold here: no charts, animations or transitions.
-  if (info.format === "odp") ['[data-ps="chart"]', "#psAnim", "#psAnimW", "#psTrans"].forEach((q) => { const b = document.querySelector(q); if (b) b.remove(); });
   const setStatus = (k) => { const el = $("#psStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (P.dirty || P.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
   // ---- the model
   const size = () => { const l = P.lines.find((x) => x.tag === "F"); return l ? l.v : { w: 960, h: 540 }; };

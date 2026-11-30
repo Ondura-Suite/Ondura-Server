@@ -1298,6 +1298,221 @@ impl TextOut<'_> {
     }
 }
 
+/// The drawing-page properties of a page's own style.
+fn page_props<'a>(doc: &'a El, page: &El) -> Option<&'a El> {
+    let name = page.attr("style-name")?;
+    let mut st: Vec<&El> = Vec::new();
+    find_all(doc, &["style"], &mut st);
+    st.into_iter().find(|s| s.attr("name") == Some(name) && s.attr("family") == Some("drawing-page")).and_then(|s| s.child("drawing-page-properties"))
+}
+
+/// Slide transitions as ODF writes them (`smil:type`, `smil:subtype`) and
+/// the editor's names.
+pub const TRANSITIONS: [(&str, &str, &str); 7] = [
+    ("fade", "fade", "crossfade"),
+    ("push", "pushWipe", "fromRight"),
+    ("wipe", "barWipe", "leftToRight"),
+    ("cover", "slideWipe", "fromRight"),
+    ("split", "barnDoorWipe", "vertical"),
+    ("zoom", "zoom", "rotateIn"),
+    ("dissolve", "dissolve", "default"),
+];
+
+/// A page's transition as the editor names it (`None`: none, or one it
+/// doesn't know, see `transition_known`).
+fn page_transition(doc: &El, page: &El) -> Option<String> {
+    let p = page_props(doc, page)?;
+    let t = p.attr("type")?;
+    Some(TRANSITIONS.iter().find(|(_, ty, _)| *ty == t).map(|(k, _, _)| k.to_string()).unwrap_or_else(|| "fade".into()))
+}
+
+/// Effects of the slide editor and the presets LibreOffice names them by.
+pub const EFFECTS: [(&str, &str, &str); 11] = [
+    ("appear", "entrance", "ooo-entrance-appear"),
+    ("fade", "entrance", "ooo-entrance-fade-in"),
+    ("fly", "entrance", "ooo-entrance-fly-in"),
+    ("wipe", "entrance", "ooo-entrance-wipe"),
+    ("zoom", "entrance", "ooo-entrance-zoom"),
+    ("float", "entrance", "ooo-entrance-ascend"),
+    ("pulse", "emphasis", "ooo-emphasis-grow-and-shrink"),
+    ("spin", "emphasis", "ooo-emphasis-spin"),
+    ("out", "exit", "ooo-exit-fade-out"),
+    ("vanish", "exit", "ooo-exit-disappear"),
+    ("path", "motion-path", "ooo-motionpath-user"),
+];
+
+/// The effects of a page in order: target drawing id, kind (motion paths
+/// `path:<ms>:<path>`) and start (`""` on a click, `with`, `after`).
+/// `None` when the page has animations the editor can't hold (other
+/// presets, sounds, text by letters, interactive sequences).
+fn page_effects(page: &El) -> Option<Vec<(String, String, String)>> {
+    let Some(root) = page.els().find(|e| e.name == "par" && e.attr("node-type") == Some("timing-root")) else { return Some(Vec::new()) };
+    let mut out = Vec::new();
+    fn walk(n: &El, out: &mut Vec<(String, String, String)>) -> bool {
+        for k in n.els() {
+            match k.name.as_str() {
+                "par" | "seq" if k.attr("preset-class").is_some() => {
+                    let class = k.attr("preset-class").unwrap_or("");
+                    let preset = k.attr("preset-id").unwrap_or("");
+                    let Some((kind, _, _)) = EFFECTS.iter().find(|(_, c, p)| *c == class && (*p == preset || class == "motion-path")) else { return false };
+                    let w = match k.attr("node-type") {
+                        Some("on-click") => "",
+                        Some("with-previous") => "with",
+                        Some("after-previous") => "after",
+                        _ => return false,
+                    };
+                    let mut targets: Vec<&El> = Vec::new();
+                    find_all(k, &["set", "animate", "animateTransform", "transitionFilter", "animateMotion", "animateColor"], &mut targets);
+                    let mut bad: Vec<&El> = Vec::new();
+                    find_all(k, &["iterate", "audio", "command"], &mut bad);
+                    let Some(t) = targets.first().and_then(|t| t.attr("targetElement")) else { return false };
+                    if !bad.is_empty() || targets.iter().any(|x| x.attr("targetElement") != Some(t)) {
+                        return false;
+                    }
+                    let kind = if *kind == "path" {
+                        let m = targets.iter().find(|x| x.name == "animateMotion");
+                        let path = m.and_then(|m| m.attr("path")).unwrap_or("");
+                        let dur = m.and_then(|m| m.attr("dur")).and_then(|d| d.trim_end_matches('s').parse::<f64>().ok()).unwrap_or(2.0);
+                        let clean: String = path.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '+')).take(2000).collect();
+                        format!("path:{}:{clean}", (dur * 1000.0).round().clamp(100.0, 20_000.0) as u32)
+                    } else {
+                        kind.to_string()
+                    };
+                    out.push((t.to_string(), kind, w.to_string()));
+                }
+                "par" | "seq" => {
+                    if k.attr("node-type").is_some_and(|t| t == "interactive-sequence") || !walk(k, out) {
+                        return false;
+                    }
+                }
+                "iterate" | "audio" | "command" => return false,
+                _ => {}
+            }
+        }
+        true
+    }
+    walk(root, &mut out).then_some(out)
+}
+
+/// Whether the slide editor holds an odp file's animations and transitions:
+/// only its effects (see `EFFECTS`), on whole drawings, and transitions it
+/// knows, without automatic advance.
+pub fn odp_motion_kept(data: &[u8]) -> bool {
+    let Ok(zip) = Archive::open(data) else { return false };
+    let Ok((content, _)) = parts(&zip) else { return false };
+    let Some(doc) = content.find("document-content") else { return false };
+    let Some(body) = office_body(doc, "presentation") else { return false };
+    body.els().filter(|p| p.name == "page").all(|page| {
+        let trans_ok = page_props(doc, page).is_none_or(|p| {
+            p.attr("transition-type").is_none_or(|t| t == "manual") && p.attr("type").is_none_or(|t| TRANSITIONS.iter().any(|(_, ty, _)| *ty == t))
+        });
+        trans_ok && page_effects(page).is_some()
+    })
+}
+
+/// The slide editor's effects of an odp file's slides: per slide, the
+/// index of the element (in the order the slide's elements are made) with
+/// kind and start.
+pub fn odp_effects(data: &[u8]) -> Result<Vec<Vec<(usize, String, String)>>> {
+    let zip = Archive::open(data)?;
+    let (content, styles_part) = parts(&zip)?;
+    let doc = content.find("document-content").ok_or_else(|| anyhow!("not an OpenDocument file"))?;
+    let mut roots: Vec<&El> = Vec::new();
+    if let Some(s) = styles_part.as_ref().and_then(|s| s.find("document-styles")) {
+        roots.push(s);
+    }
+    roots.push(doc);
+    let styles = Styles::read(&roots);
+    let body = office_body(doc, "presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+    let mut out = Vec::new();
+    for page in body.els().filter(|p| p.name == "page") {
+        let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), ids: Vec::new(), pictures: Vec::new(), next: 0 };
+        for e in page.els() {
+            deck.drawing("p", e);
+        }
+        let n = deck.elems.len();
+        let effects = page_effects(page).unwrap_or_default();
+        out.push(effects.into_iter().filter_map(|(t, k, w)| deck.ids.iter().find(|(id, _)| *id == t).map(|(_, i)| *i).filter(|i| *i < n).map(|i| (i, k, w))).collect());
+    }
+    Ok(out)
+}
+
+/// An OpenDocument chart (an embedded object's content) as the editor's
+/// chart: kind, title, categories and series from its own data table.
+pub fn odf_chart(xml: &str) -> Option<Value> {
+    let doc = El::parse(xml).ok()?;
+    let chart = doc.find("chart").filter(|c| c.name == "chart").and_then(|c| c.child("chart")).or_else(|| doc.find("chart").filter(|c| c.attr("class").is_some()))?;
+    let styles = Styles::read(&[doc.find("document-content").unwrap_or(&doc)]);
+    let class = chart.attr("class").unwrap_or("chart:bar");
+    let plot = chart.child("plot-area");
+    // Horizontal bars and stacking live in the plot area's style.
+    let mut pstyle: Vec<&El> = Vec::new();
+    find_all(&doc, &["style"], &mut pstyle);
+    let plot_props = plot.and_then(|p| p.attr("style-name")).and_then(|n| pstyle.iter().find(|s| s.attr("name") == Some(n))).and_then(|s| s.child("chart-properties"));
+    let vertical = plot_props.is_some_and(|c| c.attr("vertical") == Some("true"));
+    let stacked = plot_props.is_some_and(|c| c.attr("stacked") == Some("true") || c.attr("percentage") == Some("true"));
+    let kind = match class.trim_start_matches("chart:") {
+        "bar" if vertical => "bar",
+        "bar" => "col",
+        "line" => "line",
+        "area" => "area",
+        "circle" => "pie",
+        "ring" => "doughnut",
+        "scatter" => "scatter",
+        _ => return None,
+    };
+    let title = chart.child("title").map(|t| t.text()).unwrap_or_default();
+    // The data: header row (series names), then a category and the values per row.
+    let table = chart.find("table")?;
+    let mut rows: Vec<&El> = Vec::new();
+    find_all(table, &["table-row"], &mut rows);
+    let cells = |r: &El| -> Vec<(String, Option<f64>)> {
+        let mut out = Vec::new();
+        for c in r.els().filter(|c| c.name == "table-cell" || c.name == "covered-table-cell") {
+            let n = c.count("number-columns-repeated").min(100);
+            let v = c.attr("value").and_then(|v| v.parse::<f64>().ok());
+            for _ in 0..n {
+                out.push((c.text(), v));
+            }
+        }
+        out
+    };
+    let head = rows.first().map(|r| cells(r)).unwrap_or_default();
+    let mut cats = Vec::new();
+    let mut cols: Vec<Vec<f64>> = vec![Vec::new(); head.len().saturating_sub(1)];
+    for r in rows.iter().skip(1).take(1000) {
+        let cs = cells(r);
+        cats.push(cs.first().map(|c| c.0.clone()).unwrap_or_default());
+        for (k, col) in cols.iter_mut().enumerate() {
+            col.push(cs.get(k + 1).and_then(|c| c.1.or_else(|| c.0.trim().replace(',', ".").parse().ok())).unwrap_or(0.0));
+        }
+    }
+    // Series colours from their styles.
+    let series_styles: Vec<Option<String>> = plot.map(|p| p.els().filter(|e| e.name == "series").map(|e| e.attr("style-name").map(|n| styles.resolved("chart", Some(n))).and_then(|st| st.fill.filter(|f| f != "none")).map(|c| hex(&c))).collect()).unwrap_or_default();
+    let series: Vec<Value> = cols
+        .into_iter()
+        .enumerate()
+        .map(|(k, vals)| {
+            let mut sv = serde_json::json!({ "name": head.get(k + 1).map(|h| h.0.clone()).unwrap_or_default(), "vals": vals });
+            if let Some(Some(c)) = series_styles.get(k) {
+                sv["color"] = Value::from(c.clone());
+            }
+            sv
+        })
+        .collect();
+    if series.is_empty() {
+        return None;
+    }
+    let mut out = serde_json::json!({ "kind": kind, "cats": cats, "series": series });
+    if !title.trim().is_empty() {
+        out["title"] = Value::from(title.trim());
+    }
+    if stacked {
+        out["stacked"] = Value::from(true);
+    }
+    Some(out)
+}
+
 /// The document's body of a kind (`office:body/office:text` and the like);
 /// not just any element of that name, as data styles have `number:text`.
 fn office_body<'a>(doc: &'a El, kind: &str) -> Option<&'a El> {
@@ -1612,6 +1827,9 @@ struct Deck<'a> {
     styles: &'a Styles,
     zip: &'a Archive<'a>,
     elems: Vec<Value>,
+    /// Drawings with an id (`draw:id`/`xml:id`): the id and the index of the
+    /// first element made from them, for the slide's animations.
+    ids: Vec<(String, usize)>,
     /// Pictures taken along: upload name → bytes.
     pictures: Vec<(String, Vec<u8>)>,
     next: usize,
@@ -1739,6 +1957,9 @@ impl Deck<'_> {
             y = cy - hh;
             rot = ((-r.to_degrees()).rem_euclid(360.0) * 100.0).round() / 100.0;
         }
+        if let Some(id) = e.attr("id") {
+            self.ids.push((id.to_string(), self.elems.len()));
+        }
         let look = self.look(e);
         let fill = |d: &str| look.fill.as_deref().map(hex).unwrap_or_else(|| d.to_string());
         let line = |d: &str| look.stroke.as_deref().map(hex).unwrap_or_else(|| d.to_string());
@@ -1765,6 +1986,10 @@ impl Deck<'_> {
                 }
                 if let Some(tb) = e.child("table") {
                     self.table(slide, e, tb, (x, y, w, h));
+                } else if let Some(chart) = e.child("object").and_then(|o| o.attr("href")).and_then(|h| self.zip.text(&format!("{}/content.xml", h.trim_start_matches("./").trim_end_matches('/'))).ok().flatten()).and_then(|x| odf_chart(&x)) {
+                    // A chart: its kind and data, as the editor's charts have them.
+                    let id = self.id();
+                    self.elems.push(serde_json::json!({ "id": id, "s": slide, "k": "obj", "what": "chart", "x": x, "y": y, "w": w, "h": h, "chart": chart }));
                 } else if let Some(img) = e.child("image") {
                     let Some(href) = img.attr("href").filter(|h| !h.contains("://") && !h.starts_with('/')) else { return };
                     let Ok(Some(bytes)) = self.zip.read(href.trim_start_matches("./")) else { return };
@@ -1938,7 +2163,7 @@ pub fn odp_to_pptx(data: &[u8]) -> Result<Vec<u8>> {
         .and_then(|l| l["id"].as_str().map(str::to_string))
         .ok_or_else(|| anyhow!("no blank layout"))?;
     let mut lines: Vec<String> = base.lines().filter(|l| l.starts_with("F ") || l.starts_with("L ")).map(str::to_string).collect();
-    let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), pictures: Vec::new(), next: 0 };
+    let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), ids: Vec::new(), pictures: Vec::new(), next: 0 };
     for (i, page) in body.els().filter(|p| p.name == "page").enumerate() {
         let sid = format!("p{}", i + 1);
         let mut slide = serde_json::json!({ "id": sid, "l": blank });
@@ -1949,6 +2174,9 @@ pub fn odp_to_pptx(data: &[u8]) -> Result<Vec<u8>> {
         }
         if page.attr("style-name").and_then(|n| styles.by.get(&("drawing-page".to_string(), n.to_string()))).is_some_and(|s| s.hidden) {
             slide["hide"] = Value::from(true);
+        }
+        if let Some(tr) = page_transition(doc, page) {
+            slide["tr"] = Value::from(tr);
         }
         if let Some(n) = page.child("notes") {
             let mut ps: Vec<&El> = Vec::new();
@@ -2017,7 +2245,7 @@ pub fn odp_session(data: &[u8]) -> Result<(Vec<u8>, String)> {
     let mut layouts: Vec<String> = Vec::new();
     for (mi, m) in masters.iter().enumerate() {
         let name = m.attr("name").unwrap_or("Default");
-        let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), pictures: Vec::new(), next: 0 };
+        let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), ids: Vec::new(), pictures: Vec::new(), next: 0 };
         let mut ph: Vec<Value> = Vec::new();
         for e in m.els() {
             match e.attr("class") {
@@ -2072,6 +2300,14 @@ pub fn odp_session(data: &[u8]) -> Result<(Vec<u8>, String)> {
             (format!("odp:{master}"), hide)
         })
         .collect();
+    // The slides' effects, by the elements' ids in the text form.
+    let effects = odp_effects(data).unwrap_or_default();
+    let mut elems_of: HashMap<String, Vec<String>> = HashMap::new();
+    for l in text.lines().filter_map(|l| l.strip_prefix("E ")) {
+        if let Ok(e) = serde_json::from_str::<Value>(l) {
+            elems_of.entry(e["s"].as_str().unwrap_or("").to_string()).or_default().push(e["id"].as_str().unwrap_or("").to_string());
+        }
+    }
     let mut out: Vec<String> = Vec::new();
     let mut n = 0;
     for line in text.lines() {
@@ -2080,6 +2316,17 @@ pub fn odp_session(data: &[u8]) -> Result<(Vec<u8>, String)> {
         }
         if let Some(rest) = line.strip_prefix("S ") {
             let mut v: Value = serde_json::from_str(rest)?;
+            let ids = elems_of.get(v["id"].as_str().unwrap_or("")).cloned().unwrap_or_default();
+            let an: Vec<Value> = effects.get(n).map(|ef| ef.iter().filter_map(|(i, k, w)| ids.get(*i).map(|e| {
+                let mut a = serde_json::json!({ "e": e, "k": k });
+                if !w.is_empty() {
+                    a["w"] = Value::from(w.as_str());
+                }
+                a
+            })).collect()).unwrap_or_default();
+            if !an.is_empty() {
+                v["an"] = Value::Array(an);
+            }
             if let Some((l, nm)) = pages.get(n) {
                 v["l"] = Value::from(l.clone());
                 if *nm {
