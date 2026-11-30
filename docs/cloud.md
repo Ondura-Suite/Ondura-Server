@@ -169,6 +169,8 @@ content.
   MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
   (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
+- **Column width to fit:** double-clicking a column's edge fits the column
+  to its widest shown value (fonts and sizes of the cells counted).
 - **Ctrl+;** (or Ctrl+.) enters today's date, with Shift the time now.
   **Ctrl++** inserts as many rows above the selection as it has (columns to
   the left when whole columns are selected), **Ctrl+-** deletes them.

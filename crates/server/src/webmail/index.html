@@ -9233,7 +9233,7 @@ async function openSheet(it) {
     if (rz != null && W) { // column width
       const c = +rz, x0 = ev.clientX, w0 = width(c); ev.preventDefault();
       const mv = (e) => { sheet().widths.set(c, Math.max(24, w0 + e.clientX - x0)); draw(); };
-      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + e.clientX - x0)); submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, w, false)]]))); };
+      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + e.clientX - x0)); if (w === Math.round(w0)) return; submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, w, false)]]))); };
       document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
     }
     const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
@@ -9267,6 +9267,22 @@ async function openSheet(it) {
     if (S.painter != null && W) { const st = S.painter; S.painter = null; grid.classList.remove("painting"); setCells(eachSel((r, c) => ({ r, c, style: st }))); }
     draw(); sendCursor();
   });
+  // Double-clicking a column's edge fits it to its widest shown value.
+  grid.addEventListener("dblclick", (ev) => {
+    const rz = ev.target.dataset && ev.target.dataset.rz; if (rz == null || !W) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const c = +rz, s = sheet(), probe = cellsEl.querySelector(".shc") || cellsEl;
+    const cs = getComputedStyle(probe), ctx = document.createElement("canvas").getContext("2d");
+    let w = 0;
+    for (const [k, cl] of s.cells) {
+      const [r, cc] = k.split(",").map(Number); if (cc !== c || !cl) continue;
+      const st = shStyle(cl.style), px = +st.sz > 0 ? Math.round(+st.sz * 4 / 3) + "px" : cs.fontSize;
+      ctx.font = `${st.b ? "600 " : ""}${st.i ? "italic " : ""}${px} ${st.fn ? `'${st.fn.replace(/['"]/g, "")}', ` : ""}${cs.fontFamily}`;
+      w = Math.max(w, ctx.measureText(display(s, r, c)).width);
+    }
+    const nw = Math.max(24, Math.min(800, Math.ceil(w + 14)));
+    submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, nw, false)]])));
+  }, true);
   grid.addEventListener("dblclick", (ev) => { const b = grid.getBoundingClientRect(); if (ev.clientY - b.top > SH_ROW_H && ev.clientX - b.left > SH_HEAD_W && !S.editing) startEdit(); });
   grid.addEventListener("contextmenu", (ev) => {
     if (!W || ev.target === edit) return;
