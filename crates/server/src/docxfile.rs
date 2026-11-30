@@ -904,20 +904,28 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     // Header lines: page, styles, lists.
     let mut head = vec!["D\t1".to_string()];
     if let Ok(se) = events(&out.sect) {
-        let (mut w, mut l, mut rt) = (11906u32, 1417u32, 1417u32);
+        // Page: width, left and right margin, height, top and bottom margin,
+        // orientation (twips).
+        let (mut w, mut l, mut rt, mut h, mut tp, mut bt, mut orient) = (11906u32, 1417u32, 1417u32, 16838u32, 1417u32, 1134u32, String::new());
         for e in &se {
             if let Some((n, a)) = name_of(e) {
                 match local(n.as_bytes()).as_str() {
-                    "pgSz" => w = get_attr(a, "w").and_then(|v| v.parse().ok()).unwrap_or(w),
+                    "pgSz" => {
+                        w = get_attr(a, "w").and_then(|v| v.parse().ok()).unwrap_or(w);
+                        h = get_attr(a, "h").and_then(|v| v.parse().ok()).unwrap_or(h);
+                        orient = get_attr(a, "orient").filter(|o| *o == "landscape").unwrap_or("").to_string();
+                    }
                     "pgMar" => {
                         l = get_attr(a, "left").and_then(|v| v.parse().ok()).unwrap_or(l);
                         rt = get_attr(a, "right").and_then(|v| v.parse().ok()).unwrap_or(rt);
+                        tp = get_attr(a, "top").and_then(|v| v.parse::<i64>().ok()).map(|v| v.unsigned_abs() as u32).unwrap_or(tp);
+                        bt = get_attr(a, "bottom").and_then(|v| v.parse::<i64>().ok()).map(|v| v.unsigned_abs() as u32).unwrap_or(bt);
                     }
                     _ => {}
                 }
             }
         }
-        head.push(format!("G\t{w}\t{l}\t{rt}"));
+        head.push(format!("G\t{w}\t{l}\t{rt}\t{h}\t{tp}\t{bt}\t{orient}"));
     }
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
     head.extend(styles_lines(zip.text(&format!("{dir}styles.xml"))?.as_deref()));
@@ -973,6 +981,62 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     head.append(&mut out.lines);
     out.lines = head;
     Ok(out)
+}
+
+/// The last section's settings with the page of a `G` line.
+fn with_page(sect: &str, w: &str, g: &str) -> String {
+    let f: Vec<&str> = g.split('\t').collect();
+    let num = |i: usize| f.get(i).and_then(|v| v.parse::<u32>().ok()).filter(|v| *v >= 100 && *v <= 50_000);
+    let Ok(evs) = events(sect) else { return sect.to_string() };
+    let mut out = String::new();
+    let mut last = 0;
+    let mut seen = (false, false);
+    for e in &evs {
+        let Some((n, a)) = name_of(e) else { continue };
+        let l = local(n.as_bytes());
+        if l != "pgSz" && l != "pgMar" {
+            continue;
+        }
+        let mut attrs = a.clone();
+        // A missing value keeps the file's; only orientation is cleared.
+        let set = |attrs: &mut Attrs, k: &str, v: Option<String>| {
+            if v.is_none() && k != "orient" {
+                return;
+            }
+            attrs.retain(|(x, _)| local(x.as_bytes()) != k);
+            if let Some(v) = v {
+                attrs.push((format!("{w}{k}"), v));
+            }
+        };
+        if l == "pgSz" {
+            seen.0 = true;
+            set(&mut attrs, "w", num(1).map(|v| v.to_string()));
+            set(&mut attrs, "h", num(4).map(|v| v.to_string()));
+            set(&mut attrs, "orient", f.get(7).filter(|o| **o == "landscape").map(|o| o.to_string()));
+        } else {
+            seen.1 = true;
+            set(&mut attrs, "left", num(2).map(|v| v.to_string()));
+            set(&mut attrs, "right", num(3).map(|v| v.to_string()));
+            set(&mut attrs, "top", num(5).map(|v| v.to_string()));
+            set(&mut attrs, "bottom", num(6).map(|v| v.to_string()));
+        }
+        out.push_str(&sect[last..e.start]);
+        out.push_str(&tag(n, &attrs, matches!(e.kind, EvKind::Empty { .. })));
+        last = e.end;
+    }
+    out.push_str(&sect[last..]);
+    // A section without them gets them (page size first, after the references).
+    if (!seen.0 || !seen.1) && let Some(close) = out.rfind("</") {
+        let mut add = String::new();
+        if !seen.0 && let (Some(pw), Some(ph)) = (num(1), num(4)) {
+            add.push_str(&format!("<{w}pgSz {w}w=\"{pw}\" {w}h=\"{ph}\"{}/>", if f.get(7) == Some(&"landscape") { format!(" {w}orient=\"landscape\"") } else { String::new() }));
+        }
+        if !seen.1 && let (Some(l), Some(r), Some(t), Some(b)) = (num(2), num(3), num(5), num(6)) {
+            add.push_str(&format!("<{w}pgMar {w}top=\"{t}\" {w}right=\"{r}\" {w}bottom=\"{b}\" {w}left=\"{l}\" {w}header=\"708\" {w}footer=\"708\" {w}gutter=\"0\"/>"));
+        }
+        out.insert_str(close, &add);
+    }
+    out
 }
 
 /// Whether the settings ask for changes to be tracked.
@@ -2101,6 +2165,13 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     }
     // Headers and footers changed in the editor.
     let mut sect = src.sect.clone();
+    // Page size, orientation and margins changed in the editor.
+    if let Some(g) = text.lines().find(|l| l.starts_with("G\t"))
+        && g.split('\t').count() >= 8
+        && src.lines.iter().find(|l| l.starts_with("G\t")).is_some_and(|was| was != g)
+    {
+        sect = with_page(&sect, &src.w, g);
+    }
     let mut new_hf: Vec<(String, String, String)> = Vec::new();
     for l in text.lines().filter_map(|l| l.strip_prefix("R\t")) {
         let mut f = l.splitn(3, '\t');
@@ -2818,5 +2889,22 @@ mod tests {
         assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("numbering.xml"));
         assert!(media(FILE, "word/media/image1.png").is_some_and(|(b, ct)| ct == "image/png" && b.starts_with(b"\x89PNG")));
         assert!(media(FILE, "word/document.xml").is_none());
+    }
+
+    #[test]
+    fn page_setup_is_written() {
+        let d = empty_docx();
+        let text = read_docx(&d).unwrap();
+        let g = text.lines().find(|l| l.starts_with("G\t")).unwrap().to_string();
+        assert_eq!(g.split('\t').count(), 8, "{g}");
+        // Landscape A4 with narrow margins.
+        let edited = text.replace(&g, "G\t16838\t720\t720\t11906\t720\t720\tlandscape");
+        let out = write_onto(&d, &edited).unwrap();
+        let back = read_docx(&out).unwrap();
+        assert!(back.contains("G\t16838\t720\t720\t11906\t720\t720\tlandscape"), "{back}");
+        // An old session line (three fields) keeps the page.
+        let old = text.replace(&g, &g.split('\t').take(4).collect::<Vec<_>>().join("\t"));
+        let kept = read_docx(&write_onto(&d, &old).unwrap()).unwrap();
+        assert!(kept.contains(&g), "{kept}");
     }
 }
