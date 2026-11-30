@@ -169,6 +169,10 @@ content.
   MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
   (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
+- **Number formats:** the usual ones from the menu, or *Custom format…* for
+  a code of one's own (first section; literal text, `0` for least digits,
+  trailing `,` for thousands, dates and times, `%`), shown in the editor and
+  written as the cell's number format.
 - **Remove duplicate rows** (context menu): rows of the selection (or the
   data block around the cell, without a header) whose shown values repeat an
   earlier row go; the rest move up. **Split text into columns** splits the
