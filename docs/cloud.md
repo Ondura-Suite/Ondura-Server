@@ -515,6 +515,10 @@ and endpoints; `pptxfile.rs`).
   or none; a changed one is written as `p:transition` (medium speed) after
   `p:clrMapOvr`, replacing the old one. Presenting plays it (as a CSS
   animation, not with reduced motion) when moving forward.
+- **Slide background** (▨): a colour of its own (`bg.c` on the `S` line,
+  written as `p:bg/p:bgPr` with a solid fill at the start of `p:cSld`) or
+  back to the layout's (the slide's `p:bg` removed). Picture backgrounds
+  are shown and kept as they are.
 - `POST /mail/api/cloud/office/upload?item=` (picture bytes, 15 MB) →
   `{ src: "upload:<name>" }`: a picture kept beside the session until the
   file is written; `GET …/office/media?item=&path=upload:<name>` shows it.
