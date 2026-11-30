@@ -358,6 +358,10 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     {
         return security_headers(smime_api::download(&app, &user, id));
     }
+    // Breakout rooms of a call.
+    if api.starts_with("/call/rooms") || api == "/call/move" {
+        return security_headers(json_response(calls_api::rooms(&app, &user, &method, api, query, &body)));
+    }
     // Passkeys of the account (they need the host name the browser used).
     if api == "/passkeys" || api.starts_with("/passkeys/") {
         return security_headers(json_response(passkey_api::handle(&app, &user, &method, api, headers, &body)));
