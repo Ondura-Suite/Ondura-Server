@@ -9302,6 +9302,14 @@ async function openSheet(it) {
     if (ev.target === edit) return;
     const k = ev.key, mod = ev.ctrlKey || ev.metaKey;
     if (mod && !ev.altKey && (k === "f" || k === "h")) { ev.preventDefault(); find.open(k === "h"); return; }
+    // Ctrl++ inserts rows above (whole columns selected: columns left), Ctrl+- deletes them.
+    if (mod && !ev.altKey && W && (k === "+" || k === "-" || ev.code === "NumpadAdd" || ev.code === "NumpadSubtract")) {
+      ev.preventDefault(); const n = norm(S.sel), add = k === "+" || ev.code === "NumpadAdd";
+      const cols = n.r1 === 0 && n.r2 >= Math.max(S.rows - 1, 999);
+      if (cols) shiftLines("col", n.c1, add ? n.c2 - n.c1 + 1 : -(n.c2 - n.c1 + 1));
+      else shiftLines("row", n.r1, add ? n.r2 - n.r1 + 1 : -(n.r2 - n.r1 + 1));
+      return;
+    }
     // Ctrl+; or Ctrl+. today's date, with Shift the time now (as typed).
     if (mod && !ev.altKey && W && (ev.code === "Semicolon" || ev.code === "Period")) {
       ev.preventDefault(); const d = new Date(), p2 = (x) => String(x).padStart(2, "0");
