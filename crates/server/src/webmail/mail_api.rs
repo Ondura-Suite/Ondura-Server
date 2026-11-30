@@ -303,6 +303,25 @@ pub fn remove_cancelled_meeting(app: &Shared, user: &User, body: &Bytes) -> ApiR
     Ok(json!({ "ok": true }))
 }
 
+/// POST /message/recall `{ id }` — take back a sent message from the
+/// mailboxes here where it is still unread; a report goes to the inbox.
+pub async fn recall(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    let sent = own_item(app, user, b.id)?;
+    let outcomes = crate::recall::recall(&app.store, user, &sent).map_err(|e| bad(e.to_string()))?;
+    let de = app.store.settings(user.id).unwrap_or_default().language.as_deref().unwrap_or("en").starts_with("de");
+    let (subject, text, html) = crate::recall::report(&sent.subject, &outcomes, de);
+    let raw = crate::digest::message(app, user, &subject, &text, &html);
+    if let Err(e) = crate::smtp::delivery::deliver(app, user.id, &raw, Default::default()).await {
+        tracing::warn!("recall report for {} failed: {e:#}", user.email);
+    }
+    Ok(json!({ "results": outcomes }))
+}
+
 /// GET /message/<id>/attachment/<idx> — binary download.
 pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool) -> Response {
     let (Ok(id), Ok(idx)) = (id.parse::<i64>(), idx.parse::<usize>()) else {

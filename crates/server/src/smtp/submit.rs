@@ -181,6 +181,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn recall_removes_unread_copies() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let jonas = app.store.create_user("jonas@example.com", "Jonas", "pw", "user").unwrap();
+        let raw = b"From: niklas@example.com\r\nTo: anna@example.com, jonas@example.com, max@other.org\r\nMessage-ID: <r1@example.com>\r\nSubject: Oops\r\n\r\nx".to_vec();
+        send(&app, &user, raw.clone(), Options::default()).await.unwrap();
+        let sent_folder = app.store.folder_by_role(user.id, "sentitems").unwrap().unwrap();
+        let sent_id = app
+            .store
+            .insert_mail(crate::store::NewMail { user_id: user.id, folder_id: sent_folder.id, mime: &raw, flags: crate::model::flags::READ, received: 0, writer: "test" })
+            .unwrap();
+        let inbox = |id| app.store.folder_by_role(id, "inbox").unwrap().unwrap().id;
+        let jonas_copy = app.store.items(inbox(jonas.id), 0, 10).unwrap()[0].id;
+        app.store.update_flags(jonas_copy, crate::model::flags::READ, 0, None, "test").unwrap();
+        // Someone else can't recall it.
+        let sent = app.store.item(sent_id).unwrap().unwrap();
+        assert!(crate::recall::recall(&app.store, &anna, &sent).is_err());
+        let out = crate::recall::recall(&app.store, &user, &sent).unwrap();
+        let status = |e: &str| out.iter().find(|o| o.email == e).map(|o| o.status);
+        assert_eq!(status("anna@example.com"), Some(crate::recall::Status::Removed));
+        assert_eq!(status("jonas@example.com"), Some(crate::recall::Status::Read));
+        assert_eq!(status("max@other.org"), Some(crate::recall::Status::Outside));
+        assert_eq!(app.store.items(inbox(anna.id), 0, 10).unwrap().len(), 0);
+        assert_eq!(app.store.items(inbox(jonas.id), 0, 10).unwrap().len(), 1);
+        assert!(app.store.item(sent_id).unwrap().is_some());
+    }
+
+    #[tokio::test]
     async fn on_behalf_sets_the_sender() {
         let (app, user) = crate::app::App::test();
         let team = app.store.create_user("team@example.com", "Team", "pw", "shared").unwrap();
