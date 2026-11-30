@@ -97,6 +97,10 @@ impl Node {
     fn num(&self, l: &str) -> Option<f64> {
         self.attr(l)?.parse().ok()
     }
+    /// Whether an element of that local name is anywhere below.
+    fn find_local(&self, l: &str) -> bool {
+        self.kids.iter().any(|k| k.local() == l || k.find_local(l))
+    }
 }
 
 fn tree(xml: &str) -> Result<Node> {
@@ -356,6 +360,10 @@ struct Slide {
     notes: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     nz: bool,
+    /// Transition to the slide: `fade`, `push`, `wipe`, `cover`, `split`,
+    /// `zoom`, `dissolve`, `cut` or another kind the file names.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    tr: String,
 }
 
 #[derive(Debug, Default)]
@@ -1128,9 +1136,46 @@ impl<'a> Package<'a> {
             nm: s.attr("showMasterSp").is_some_and(|v| v == "0"),
             notes,
             nz,
+            tr: transition_of(s),
         };
         Ok((slide, elems))
     }
+}
+
+/// The kind of a slide's transition (also inside `mc:AlternateContent`).
+fn transition_of(sld: &Node) -> String {
+    let tr = sld.child("transition").or_else(|| sld.children("AlternateContent").find_map(|a| a.child("Fallback").and_then(|f| f.child("transition")).or_else(|| a.child("Choice").and_then(|c| c.child("transition")))));
+    tr.and_then(|t| t.kids.iter().find(|k| !matches!(k.local(), "sndAc" | "extLst")).map(|k| k.local().to_string())).unwrap_or_default()
+}
+
+/// Transitions the editor sets.
+const TRANSITIONS: [&str; 8] = ["fade", "push", "wipe", "cover", "split", "zoom", "dissolve", "cut"];
+
+/// A slide's XML with its transition replaced (or removed when empty).
+fn with_transition(xml: &str, tr: &str) -> String {
+    let Ok(t) = tree(xml) else { return xml.to_string() };
+    let Some(sld) = t.kids.first() else { return xml.to_string() };
+    let mut out = xml.to_string();
+    // Old ones go, last first so the places stay right.
+    let mut gone: Vec<(usize, usize)> = sld.kids.iter().filter(|k| k.local() == "transition" || (k.local() == "AlternateContent" && k.find_local("transition"))).map(|k| (k.start, k.end)).collect();
+    gone.sort_by_key(|g| std::cmp::Reverse(g.0));
+    for (a, b) in &gone {
+        out.replace_range(*a..*b, "");
+    }
+    if tr.is_empty() || !TRANSITIONS.contains(&tr) {
+        return out;
+    }
+    let Ok(t) = tree(&out) else { return out };
+    let Some(sld) = t.kids.first() else { return out };
+    let at = sld.child("clrMapOvr").or_else(|| sld.child("cSld")).map(|k| k.end).unwrap_or(out.len());
+    let el = match tr {
+        "push" | "wipe" | "cover" => format!("<p:{tr} dir=\"l\"/>"),
+        "split" => "<p:split orient=\"vert\" dir=\"out\"/>".to_string(),
+        "zoom" => "<p:zoom/>".to_string(),
+        k => format!("<p:{k}/>"),
+    };
+    out.insert_str(at, &format!("<p:transition spd=\"med\">{el}</p:transition>"));
+    out
 }
 
 /// The text of a notes page's body placeholder.
@@ -1855,6 +1900,12 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
         let len = open.len();
         xml.replace_range(sld.start..sld.start + len, &tag);
     }
+    if let Ok(t) = tree(&base_xml)
+        && let Some(root) = t.kids.first()
+        && transition_of(root) != slide.tr
+    {
+        xml = with_transition(&xml, &slide.tr);
+    }
     if xml != base_xml || copy {
         out.changed.insert(part.to_string(), xml.into_bytes());
     }
@@ -2201,6 +2252,29 @@ mod tests {
         assert_eq!(c["series"][0]["name"], "Umsatz");
         assert_eq!(c["series"][1]["vals"], serde_json::json!([20.0, 25.0, 40.0]));
         assert_eq!(c["series"][0]["color"], "#004586");
+    }
+
+    #[test]
+    fn transitions_are_written_and_read() {
+        let text = read_pptx(DECK).unwrap();
+        let line = text.lines().find(|l| l.starts_with("S ")).unwrap();
+        let mut sl: Slide = serde_json::from_str(&line[2..]).unwrap();
+        assert_eq!(sl.tr, "");
+        sl.tr = "push".into();
+        let out = write_onto(DECK, &text.replace(line, &format!("S {}", serde_json::to_string(&sl).unwrap())), &no_uploads).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let bl = back.lines().find(|l| l.starts_with("S ")).unwrap();
+        let bs: Slide = serde_json::from_str(&bl[2..]).unwrap();
+        assert_eq!(bs.tr, "push");
+        let part = bs.o.clone().unwrap();
+        let xml = crate::zipread::Archive::open(&out).unwrap().text(&part).unwrap().unwrap();
+        let (tr, map) = (xml.find("<p:transition").unwrap(), xml.find("<p:clrMapOvr").unwrap_or(0));
+        assert!(tr > map, "after clrMapOvr: {xml}");
+        // Taken out again.
+        let mut none = bs.clone();
+        none.tr = String::new();
+        let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&none).unwrap())), &no_uploads).unwrap();
+        assert!(!crate::zipread::Archive::open(&out2).unwrap().text(&part).unwrap().unwrap().contains("transition"));
     }
 
     #[test]
