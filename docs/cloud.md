@@ -582,15 +582,21 @@ and endpoints; `pptxfile.rs`).
   slide number and the time since starting; *Open audience window* opens a
   window (for the projector) that shows the slides, with transitions, and
   follows the presenter's keys and buttons.
-- **Entrance effects:** a slide's `an` lists them in click order (element
-  and kind: appear, fade in, fly in; others the file has as `e<preset>`),
-  read from its `p:timing`. The toolbar sets one for the selected element
-  (numbered badges show the order); deleting the element removes it. When
-  the file's animations are only such effects (`ae`), a changed list is
-  written as a new `p:timing` (one click each); slides with other
-  animations keep theirs (`ae: false`, the choice is disabled). Presenting
-  and the presenter view play them: each click shows the next element,
-  coming back shows all. LibreOffice reads the written effects.
+- **Animations:** a slide's `an` lists its effects in order (element `e`,
+  kind `k`, start `w`), read from its `p:timing`. Kinds: entrance — appear,
+  fade in, fly in, wipe, zoom, float in (others the file has as
+  `e<preset>`); emphasis — pulse, spin; exit — fade out, disappear. Each
+  starts on a click, `with` the previous effect or `after` it; effects at
+  the start that don't wait for a click run when the slide comes up. The
+  toolbar sets the effect and its start for the selected element (badges
+  show the click it comes with, ▶ for the slide's start); deleting the
+  element removes it. When the file's animations are only such effects,
+  one per element (`ae`), a changed list is written as a new `p:timing`
+  (PowerPoint's preset ids, a click group per click, steps of 0.5 s for
+  `after`); slides with other animations keep theirs (`ae: false`, the
+  choice is disabled). Presenting and the presenter view play them click
+  by click; coming back shows the end state. LibreOffice reads the written
+  effects with their kinds and starts.
 - **Transitions:** each slide's transition is read (`tr` on its `S` line:
   the kind of `p:transition`, also inside `mc:AlternateContent`) and can be
   set in the toolbar — fade, push, wipe, cover, split, zoom, dissolve, cut
