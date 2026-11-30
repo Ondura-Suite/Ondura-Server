@@ -77,7 +77,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
 
     // Authenticate with the account (HTTP Basic), like EWS/ActiveSync.
-    let user = match crate::http::basic_auth(&app, headers, ip).await {
+    let user = match crate::http::client_auth(&app, headers, ip).await {
         Ok(u) => u,
         Err(r) => return *r,
     };
@@ -426,6 +426,32 @@ mod tests {
         // Without the X-Ondura-Client header the API is refused.
         let r = handle(app, Method::GET, "/api/v1/me", "", &h, Bytes::new(), ip()).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn the_client_learns_when_to_sign_in_through_the_browser() {
+        let (app, user) = App::test();
+        let mut s = app.store.settings(user.id).unwrap();
+        s.app_passwords_only = true;
+        app.store.set_settings(user.id, &s).unwrap();
+        let status = |pw: &'static str| {
+            let app = app.clone();
+            let email = user.email.clone();
+            async move {
+                let mut h = HeaderMap::new();
+                h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&email, pw)).unwrap());
+                h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+                let r = handle(app, Method::GET, "/api/v1/me", "", &h, Bytes::new(), ip()).await;
+                let st = r.status();
+                (st, serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap_or(Value::Null))
+            }
+        };
+        // The right password: refused, with the reason; a wrong one says nothing.
+        let (st, v) = status("secret").await;
+        assert_eq!((st, v["appPassword"].as_bool()), (StatusCode::FORBIDDEN, Some(true)));
+        let (st, v) = status("wrong").await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        assert!(v.get("appPassword").is_none());
     }
 
     #[tokio::test]

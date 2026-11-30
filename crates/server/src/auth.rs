@@ -78,6 +78,10 @@ pub enum LoginError {
     Disabled,
     #[error("sign-in from this network is not allowed for this account")]
     Network,
+    /// The password is right, but apps sign in with app passwords only
+    /// (two-step sign-in required, or chosen by the account).
+    #[error("this account signs in to apps with app passwords only")]
+    AppPasswordNeeded,
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -185,8 +189,12 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
     }
     // Accounts that need two-step sign-in use app passwords in apps.
     if user.as_ref().is_some_and(|u| store.settings(u.id).map(|s| s.app_passwords_only).unwrap_or(false) || store.effective_signin_rule(u.id).is_ok_and(|r| r.two_step)) {
-        fail(key);
-        return Err(LoginError::Invalid);
+        // Only who knows the password learns why (the Ondura client then
+        // signs in through the browser); a wrong one counts as a failure.
+        return match login(store, login_name, password, ip) {
+            Ok(_) => Err(LoginError::AppPasswordNeeded),
+            Err(e) => Err(e),
+        };
     }
     login(store, login_name, password, ip)
 }
