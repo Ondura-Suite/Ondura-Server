@@ -1021,6 +1021,11 @@ const AFTER_FILTER: [&str; 28] = [
 ];
 
 /// Elements of a worksheet that come after `mergeCells`.
+/// Sheet elements that come after `dataValidations`.
+const AFTER_DV: [&str; 21] = [
+    "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture",
+    "oleObjects", "controls", "webPublishItems", "tableParts", "extLst",
+];
 const AFTER_MERGES: [&str; 24] = [
     "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
     "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
@@ -1108,6 +1113,17 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
     };
 
     let filter = sheet.filter.as_ref().map(|f| f.xml(&p)).unwrap_or_default();
+    // Dropdown lists made in the editor, added to the file's validations.
+    let lists: String = sheet
+        .lists
+        .iter()
+        .filter_map(|((r1, c1, r2, c2), vals)| {
+            let v: Vec<String> = vals.iter().map(|v| v.replace([',', '"'], " ").trim().to_string()).filter(|v| !v.is_empty()).collect();
+            let joined = v.join(",");
+            (!v.is_empty() && joined.len() <= 255).then(|| format!("<{p}dataValidation type=\"list\" allowBlank=\"1\" showErrorMessage=\"1\" sqref=\"{}:{}\"><{p}formula1>\"{}\"</{p}formula1></{p}dataValidation>", cell_name(*r1, *c1), cell_name(*r2, *c2), x(&joined)))
+        })
+        .collect();
+    let mut lists_done = lists.is_empty();
     let mut out = String::with_capacity(xml.len() + data.len());
     let (mut cols_done, mut merges_done, mut filter_done) = (false, false, false);
     let mut depth = 0usize;
@@ -1126,6 +1142,10 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
                 if l == "worksheet" && !merges_done {
                     out.push_str(&merges);
                     merges_done = true;
+                }
+                if l == "worksheet" && !lists_done {
+                    out.push_str(&format!("<{p}dataValidations>{lists}</{p}dataValidations>"));
+                    lists_done = true;
                 }
                 depth = depth.saturating_sub(1);
                 out.push_str(&xml[e.start..e.end]);
@@ -1180,6 +1200,26 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         if top && !merges_done && AFTER_MERGES.contains(&l.as_str()) {
             out.push_str(&merges);
             merges_done = true;
+        }
+        if top && l == "dataValidations" && !lists_done {
+            let part = rewrite_part(&xml[e.start..evs[end].end], Some(own), names, shifts)?;
+            let at = part.rfind("</").unwrap_or(part.len());
+            // The count is left out, so it can't disagree.
+            let open_end = part.find('>').map(|i| i + 1).unwrap_or(0);
+            let mut open_tag = part[..open_end].to_string();
+            if let Some(i) = open_tag.find(" count=\"")
+                && let Some(j) = open_tag[i + 8..].find('"')
+            {
+                open_tag.replace_range(i..i + 9 + j, "");
+            }
+            out.push_str(&format!("{open_tag}{}{lists}{}", &part[open_end..at], &part[at..]));
+            lists_done = true;
+            i = end + 1;
+            continue;
+        }
+        if top && !lists_done && AFTER_DV.contains(&l.as_str()) {
+            out.push_str(&format!("<{p}dataValidations>{lists}</{p}dataValidations>"));
+            lists_done = true;
         }
         if frozen_changed && l == "sheetView" {
             // The view without its pane and selections, with the new pane.

@@ -224,6 +224,12 @@ everything out from the cells it holds, so they follow every edit:
   written out, or from cells) shows ▾ when selected to choose a value; with
   the file's error message on, other typed values aren't taken (the file's
   message, if it has one, is shown).
+  *Dropdown list…* in a cell's context menu makes one for the selected
+  cells (values separated by semicolons; empty removes it): a `V` line
+  (sheet, area, values) that moves with inserted and deleted rows and
+  columns and is written as a list validation beside the file's own
+  (`dataValidations`, made when missing). Its values are the only ones
+  taken.
 - **Filters:** the file's filter (or one made with the toolbar's filter
   button) gets ▾ buttons with the column's values to show or hide and
   sorting. For people who can edit, the filter is part of the document (an
