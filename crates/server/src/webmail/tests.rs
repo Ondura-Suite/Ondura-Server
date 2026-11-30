@@ -2627,8 +2627,15 @@ async fn pdf_files_open_and_save_in_place() {
         assert_eq!(w["words"][0][4], "Hello");
     }
     assert_eq!(office_api::pdf_page(&app, &office_api::Who::User(&user), &format!("item={item}&page=9&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
+    // Pages copied into a new PDF beside it, with what the editor shows.
+    let x = office_api::extract(&app, &user, &body(serde_json::json!({ "item": item, "pages": [0] }))).unwrap();
+    assert_eq!(x["name"], "Formular (1 page).pdf");
+    let copy = std::fs::read(drive_api::file_path(&app, drive, x["item"].as_i64().unwrap())).unwrap();
+    assert!(crate::pdfedit::read_pdf(&copy).unwrap().contains("Aus dem Browser"));
+    assert!(office_api::extract(&app, &user, &body(serde_json::json!({ "item": item, "pages": [7] }))).is_err());
     // Someone without access to the file gets nothing.
     let other = app.store.create_user("fremd@example.com", "Fremd", "pw", "user").unwrap();
+    assert!(office_api::extract(&app, &other, &body(serde_json::json!({ "item": item, "pages": [0] }))).is_err());
     assert_eq!(office_api::pdf_page(&app, &office_api::Who::User(&other), &format!("item={item}&page=0&w=300")).await.status(), axum::http::StatusCode::NOT_FOUND);
 }
 
