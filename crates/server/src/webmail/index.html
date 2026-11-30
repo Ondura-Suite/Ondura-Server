@@ -9227,7 +9227,7 @@ async function openSheet(it) {
     if (rzr != null && W) { // row height
       const rr = +rzr, y0 = ev.clientY, h0 = rowH(rr); ev.preventDefault();
       const mv = (e) => { sheet().heights.set(rr, Math.max(8, h0 + e.clientY - y0)); S.tops = null; draw(); };
-      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const h = Math.max(8, Math.round(h0 + e.clientY - y0)); submit(shEditText(S.text, new Map([[`H\t${S.sid}\t${rr + 1}`, sizeLine("H", rr, h, sheet().hiddenRows.has(rr))]]))); };
+      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const h = Math.max(8, Math.round(h0 + e.clientY - y0)); if (h === Math.round(h0)) return; submit(shEditText(S.text, new Map([[`H\t${S.sid}\t${rr + 1}`, sizeLine("H", rr, h, sheet().hiddenRows.has(rr))]]))); };
       document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
     }
     const rz = ev.target.dataset && ev.target.dataset.rz;
@@ -9270,6 +9270,21 @@ async function openSheet(it) {
   });
   // Double-clicking a column's edge fits it to its widest shown value.
   grid.addEventListener("dblclick", (ev) => {
+    const rzr = ev.target.dataset && ev.target.dataset.rzr;
+    if (rzr != null && W) {
+      // A row's edge: back to the height its largest text needs (wrapped cells count by lines).
+      ev.preventDefault(); ev.stopPropagation();
+      const r = +rzr, s = sheet(); let h = 0;
+      for (const [k, cl] of s.cells) {
+        const [rr, c] = k.split(",").map(Number); if (rr !== r || !cl) continue;
+        const st = shStyle(cl.style), px = +st.sz > 0 ? +st.sz * 4 / 3 : 13;
+        const lines = st.w ? Math.max(1, Math.ceil((display(s, r, c).length * px * 0.55) / Math.max(20, width(c) - 8))) : 1;
+        h = Math.max(h, Math.ceil(lines * px * 1.35 + 6));
+      }
+      const nh = Math.max(SH_ROW_H, Math.min(400, h || SH_ROW_H));
+      submit(shEditText(S.text, new Map([[`H\t${S.sid}\t${r + 1}`, sizeLine("H", r, nh === SH_ROW_H ? 0 : nh, s.hiddenRows.has(r))]])));
+      return;
+    }
     const rz = ev.target.dataset && ev.target.dataset.rz; if (rz == null || !W) return;
     ev.preventDefault(); ev.stopPropagation();
     const c = +rz, s = sheet(), probe = cellsEl.querySelector(".shc") || cellsEl;

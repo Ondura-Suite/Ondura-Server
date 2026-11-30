@@ -170,7 +170,9 @@ content.
   (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
 - **Column width to fit:** double-clicking a column's edge fits the column
-  to its widest shown value (fonts and sizes of the cells counted).
+  to its widest shown value (fonts and sizes of the cells counted); a row's
+  edge sets the row to the height its largest text needs (wrapped cells by
+  their lines), or back to the default.
 - **Ctrl+;** (or Ctrl+.) enters today's date, with Shift the time now.
   **Ctrl++** inserts as many rows above the selection as it has (columns to
   the left when whole columns are selected), **Ctrl+-** deletes them.
