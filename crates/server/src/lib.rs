@@ -76,6 +76,7 @@ pub mod forms;
 pub mod bookings;
 pub mod webauthn;
 pub mod antivirus;
+pub mod compliance;
 pub mod site_templates;
 pub mod sites;
 pub mod thumbs;
@@ -729,6 +730,15 @@ async fn serve(cfg: Config) -> Result<()> {
             }
             // Monday mornings: the weekly site digest.
             digest::run(&feeds).await;
+            // Once a day: old mail into the online archives.
+            if rounds % 288 == 2 {
+                let store = feeds.store.clone();
+                match tokio::task::spawn_blocking(move || store.run_online_archive(None, store::now())).await {
+                    Ok(Ok(n)) if n > 0 => tracing::info!(moved = n, "messages moved into online archives"),
+                    Ok(Err(e)) => tracing::warn!("online archive failed: {e:#}"),
+                    _ => {}
+                }
+            }
             // Once a day: retention of mail and files.
             if rounds % 288 == 3 {
                 let policy = feeds.retention();
