@@ -220,6 +220,14 @@ everything out from the cells it holds, so they follow every edit:
   (VML) written anew (made when missing, with `legacyDrawing` in the
   sheet). Files with buttons or other shapes in their note drawings keep
   their notes as they are.
+- **New conditional formats:** *◧* applies to the selection: greater
+  than, less than, between, equal to (a value or a cell), text that
+  contains, duplicate values (light red fill, dark red text), a three-colour
+  scale or data bars; *Clear rules of the selection* removes the editor's
+  own. They are `F` lines (sheet, id, `{ ranges, rules }` in the shape
+  `sheetlook` reads) that follow inserted and deleted rows and columns,
+  and are written as `conditionalFormatting` after the file's own, with
+  their looks added to the styles' `dxfs`.
 - **Validation lists:** a cell with a list validation of the file (values
   written out, or from cells) shows ▾ when selected to choose a value; with
   the file's error message on, other typed values aren't taken (the file's

@@ -89,6 +89,9 @@ pub struct Sheet {
     pub notes: BTreeMap<(u32, u32), (String, String)>,
     /// Dropdown lists made in the editor: area and values.
     pub lists: Vec<(Area, Vec<String>)>,
+    /// Conditional formats made in the editor: id and
+    /// `{ ranges: [[r1, c1, r2, c2]], rules: [RULE] }` (rules as `sheetlook` shows them).
+    pub formats: Vec<NewChart>,
 }
 
 /// A chart made in the editor (see `sheetchart`).
@@ -428,6 +431,15 @@ impl Book {
                 }
                 ["O", "charts", ..] => book.own_charts = true,
                 ["O", "notes", ..] => book.own_notes = true,
+                ["F", id, fid, json, ..] => {
+                    let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
+                    let i = sheet(&mut book, id);
+                    let list = &mut book.sheets[i].formats;
+                    list.retain(|c| c.id != *fid);
+                    if list.len() < 200 {
+                        list.push(NewChart { id: fid.to_string(), spec });
+                    }
+                }
                 ["V", id, area, values, ..] => {
                     let Some((a, b)) = area.split_once(':').or(Some((area, area))) else { continue };
                     let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) else { continue };
@@ -517,6 +529,9 @@ impl Book {
             }
             for c in &s.pictures {
                 out.push_str(&format!("I\t{}\t{}\t{}\n", s.id, c.id, esc(&c.spec.to_string())));
+            }
+            for f in &s.formats {
+                out.push_str(&format!("F\t{}\t{}\t{}\n", s.id, f.id, esc(&f.spec.to_string())));
             }
             for ((r1, c1, r2, c2), vals) in &s.lists {
                 out.push_str(&format!("V\t{}\t{}:{}\t{}\n", s.id, cell_name(*r1, *c1), cell_name(*r2, *c2), esc(&vals.join("\u{1f}"))));
