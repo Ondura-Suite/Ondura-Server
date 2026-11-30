@@ -120,6 +120,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             Err(e) => json_response(Err(e)),
         };
     }
+    // eDiscovery downloads: one message, all matches as mbox or as CSV.
+    if method == Method::GET
+        && let Some(file) = api.strip_prefix("/ediscovery/")
+    {
+        return security_headers(ediscovery_download(&app, &admin, file, query));
+    }
     // Held items as files: one message, or all mail as one mbox.
     if method == Method::GET
         && let Some(rest) = api.strip_prefix("/mailboxes/")
@@ -129,6 +135,43 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     let result = route(&app, &admin, &method, api, query, &body, headers).await;
     security_headers(json_response(result))
+}
+
+fn ediscovery_download(app: &Shared, admin: &User, file: &str, query: &str) -> Response {
+    let send = |body: Vec<u8>, name: &str, ctype: &'static str| {
+        let mut r = (StatusCode::OK, body).into_response();
+        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
+        if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+            r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+        }
+        r
+    };
+    if let Some(id) = file.strip_prefix("item/").and_then(|f| f.strip_suffix(".eml")) {
+        return match app.store.ediscovery_message(id) {
+            Ok(Some((mailbox, _, raw))) => {
+                app.store.audit(&admin.email, "ediscovery.open", &format!("{mailbox} {id}"));
+                send(raw, &format!("{id}.eml"), "message/rfc822")
+            }
+            _ => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
+    let q: crate::ediscovery::Query = crate::webmail::mail_api::query_param(query, "q").map(urldecode).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+    if q.is_empty() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let Ok((_, hits)) = app.store.ediscovery(&q, crate::ediscovery::MAX_EXPORT) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let detail = format!("{} ({})", serde_json::to_string(&q).unwrap_or_default(), hits.len());
+    match file {
+        "export.mbox" => {
+            app.store.audit(&admin.email, "ediscovery.export", &detail);
+            send(crate::ediscovery::export_mbox(&app.store, &hits), "ediscovery.mbox", "application/mbox")
+        }
+        "export.csv" => {
+            app.store.audit(&admin.email, "ediscovery.list", &detail);
+            send(crate::ediscovery::to_csv(&hits).into_bytes(), "ediscovery.csv", "text/csv; charset=utf-8")
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 fn held_download(app: &Shared, admin: &User, id: &str, file: &str) -> Response {
@@ -545,6 +588,20 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             store.delete_user(u.id).map_err(internal)?;
             audit("mailbox.delete", &u.email);
             Ok(json!({}))
+        }
+
+        // ------------------------------------------------------- eDiscovery
+        ("POST", ["ediscovery"]) => {
+            let q: crate::ediscovery::Query = parse(body)?;
+            if q.is_empty() {
+                return Err(bad("Enter words, a sender, a recipient or a period."));
+            }
+            let store2 = store.clone();
+            let q2 = q.clone();
+            let (counts, hits) = tokio::task::spawn_blocking(move || store2.ediscovery(&q2, crate::ediscovery::MAX_LIST)).await.map_err(|e| internal(e.into()))?.map_err(internal)?;
+            let total: i64 = counts.iter().map(|c| c.items).sum();
+            audit("ediscovery.search", &format!("{} ({total})", serde_json::to_string(&q).unwrap_or_default()));
+            Ok(json!({ "counts": counts, "hits": hits, "total": total }))
         }
 
         // ------------------------------------- online archive, litigation hold

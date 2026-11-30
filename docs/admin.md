@@ -512,6 +512,25 @@ Below, *Revocation lists* shows the certificate revocation lists the server has 
 
 A shared mailbox's own S/MIME certificate is imported on its *Signature* tab (PKCS#12 with its password, or PEM; it must be for one of the mailbox's addresses). See [webmail.md](webmail.md) for how it is used. Endpoints: `POST /admin/api/mailboxes/<id>/smime` (`{ "data": <base64>, "password" }`), `DELETE /admin/api/mailboxes/<id>/smime/<certificate id>`; recorded as `mailbox.smime.import` / `mailbox.smime.delete`.
 
+### eDiscovery
+
+*eDiscovery* in the Admin Center searches mail across all mailboxes (or
+chosen ones), e.g. for a retention duty or legal proceedings: words (all
+must occur in subject, sender, recipients or text), a sender and a recipient
+(parts of addresses or names), a period and "only with attachments".
+Optionally items kept by a litigation hold are searched too (by subject,
+sender and folder; a recipient or attachment condition leaves them out). It
+shows the count and size per mailbox and the newest 500 matches; each can be
+downloaded as `.eml`, all matches (up to 50,000) exported as one mbox file
+whose `From ` lines name the mailbox, and the list exported as CSV. Searches,
+opened messages and exports are recorded in the audit log
+(`ediscovery.search`, `.open`, `.export`, `.list`). Endpoints: `POST
+/admin/api/ediscovery` (`{ "words", "from", "to", "after", "before",
+"attachments", "mailboxes": [ids], "held" }`), `GET
+/admin/api/ediscovery/item/<m…|h…>.eml`, `GET
+/admin/api/ediscovery/export.mbox?q=<query as JSON>`, `GET …/export.csv?q=`
+(`ediscovery.rs`).
+
 ### Audit log
 
 The *Audit log* page records who did what and when:

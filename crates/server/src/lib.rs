@@ -78,6 +78,7 @@ pub mod webauthn;
 pub mod antivirus;
 pub mod compliance;
 pub mod docs;
+pub mod ediscovery;
 pub mod site_templates;
 pub mod sites;
 pub mod thumbs;
