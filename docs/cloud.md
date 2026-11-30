@@ -348,7 +348,14 @@ and endpoints; `pptxfile.rs`).
   cell; same formatting tools as text boxes) and written into that cell,
   which keeps its look; rows and columns stay as they are. The ▦ button
   inserts a new 3 × 3 table, written as a graphic frame without a table
-  style whose cells carry thin grid lines.
+  style whose cells carry thin grid lines. Right-clicking a cell inserts
+  rows above/below and columns left/right, or deletes the row or column.
+  New rows and columns copy the look of the row or column next to them
+  (the table keeps its width; a new row adds height). The text form keeps
+  which of the file's rows and columns each one stands for (`ro`, `co`),
+  and the writer rebuilds the table from the file's own rows, cells and
+  grid columns. Tables with merged cells (`fixed`) keep their rows and
+  columns.
 - **Kept, not edited:** groups, charts, SmartArt and other objects are
   shown (groups drawn, the rest as a box) and can be moved, resized or
   deleted; their content stays. Speaker notes can be changed
