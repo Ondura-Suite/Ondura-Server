@@ -327,8 +327,9 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   (from the styles part), paragraph style, font, size, bold, italic,
   underline, strikethrough, super/subscript, text colour, highlight, clear
   formatting, alignment, bulleted and numbered lists with levels (Tab /
-  Shift+Tab), links (Ctrl+K), pictures shown and inserted, tables inserted
-  and changed, comments, undo/redo of one's own edits, formatted paste, others'
+  Shift+Tab), links (Ctrl+K), page breaks (Ctrl+Enter or ⤓; a run
+  `o=n;k=page` written as `w:br w:type="page"`), pictures shown and
+  inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live.
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
