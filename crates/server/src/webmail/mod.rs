@@ -23,6 +23,7 @@ use crate::store::User;
 pub(crate) mod calendar_api;
 mod contacts_api;
 mod forms_api;
+mod bookings_api;
 pub(crate) mod calls_api;
 pub(crate) mod meet_api;
 pub(crate) mod drive_api;
@@ -286,6 +287,11 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if let Some(token) = api.strip_prefix("/form/") {
         let user = session_user(&app, headers);
         return security_headers(json_response(forms_api::handle_public(&app, user, &method, token, &body)));
+    }
+    // Booking pages: anyone with the link picks a free time.
+    if let Some(rest) = api.strip_prefix("/book/") {
+        let user = session_user(&app, headers);
+        return security_headers(json_response(bookings_api::handle_public(&app, user, &method, rest, query, &body).await));
     }
     // Meeting rooms: for accounts and for guests with the link.
     if let Some(rest) = api.strip_prefix("/meet/") {
@@ -685,6 +691,10 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/notebook/page/delete") => notebook_api::delete_page(app, user, body),
         (&Method::POST, "/meet") => meet_api::create(app, user, body),
         (&Method::GET, "/forms") => forms_api::list(app, user),
+        (&Method::GET, "/bookings") => bookings_api::list(app, user),
+        (&Method::POST, "/bookings") => bookings_api::save(app, user, body),
+        (&Method::POST, "/bookings/delete") => bookings_api::delete(app, user, body),
+        (&Method::POST, "/bookings/cancel") => bookings_api::cancel(app, user, body).await,
         (&Method::POST, "/forms") => forms_api::save(app, user, body),
         (&Method::POST, "/forms/delete") => forms_api::delete(app, user, body),
         (&Method::POST, "/forms/responses/delete") => forms_api::delete_responses(app, user, body),

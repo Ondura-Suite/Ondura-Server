@@ -73,6 +73,7 @@ pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;
 pub mod forms;
+pub mod bookings;
 pub mod site_templates;
 pub mod sites;
 pub mod thumbs;
