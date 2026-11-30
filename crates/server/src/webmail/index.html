@@ -7571,8 +7571,8 @@ function shTypedFormat(raw) {
 
 // ---- formulas: tokens → tree → value
 // Function names the editor calculates, for suggestions while typing.
-const SH_FN_NAMES = ["SUM", "AVERAGE", "MIN", "MAX", "MEDIAN", "LARGE", "SMALL", "RANK", "COUNT", "COUNTA", "COUNTBLANK", "PRODUCT", "ROUND", "ROUNDUP", "ROUNDDOWN", "INT", "ABS", "SIGN", "SQRT", "POWER", "MOD", "CEILING", "FLOOR", "PI", "RAND", "IF", "IFS", "IFERROR", "AND", "OR", "NOT", "CONCAT", "CONCATENATE", "TEXTJOIN", "LEN", "UPPER", "LOWER", "PROPER", "TRIM", "LEFT", "RIGHT", "MID", "FIND", "SEARCH", "SUBSTITUTE", "REPT", "VALUE", "TEXT", "TODAY", "NOW", "DATE", "YEAR", "MONTH", "DAY", "WEEKDAY", "HOUR", "MINUTE", "EOMONTH", "SUMIF", "AVERAGEIF", "COUNTIF", "SUMIFS", "COUNTIFS", "VLOOKUP", "HLOOKUP", "MATCH", "INDEX", "XLOOKUP", "ISBLANK", "ISNUMBER", "ISTEXT", "ISERROR", "NA"];
-const SH_DE = { SUMME: "SUM", MITTELWERT: "AVERAGE", ANZAHL: "COUNT", ANZAHL2: "COUNTA", ANZAHLLEEREZELLEN: "COUNTBLANK", PRODUKT: "PRODUCT", RUNDEN: "ROUND", AUFRUNDEN: "ROUNDUP", ABRUNDEN: "ROUNDDOWN", GANZZAHL: "INT", BETRAG: "ABS", WURZEL: "SQRT", POTENZ: "POWER", REST: "MOD", WENN: "IF", WENNFEHLER: "IFERROR", WENNS: "IFS", UND: "AND", ODER: "OR", NICHT: "NOT", VERKETTEN: "CONCATENATE", "TEXTVERKETTEN": "TEXTJOIN", "LÄNGE": "LEN", GROSS: "UPPER", KLEIN: "LOWER", "GROSS2": "PROPER", "GLÄTTEN": "TRIM", LINKS: "LEFT", RECHTS: "RIGHT", TEIL: "MID", FINDEN: "FIND", SUCHEN: "SEARCH", WECHSELN: "SUBSTITUTE", WIEDERHOLEN: "REPT", WERT: "VALUE", HEUTE: "TODAY", JETZT: "NOW", DATUM: "DATE", JAHR: "YEAR", MONAT: "MONTH", TAG: "DAY", WOCHENTAG: "WEEKDAY", STUNDE: "HOUR", MINUTE: "MINUTE", MONATSENDE: "EOMONTH", SUMMEWENN: "SUMIF", "ZÄHLENWENN": "COUNTIF", MITTELWERTWENN: "AVERAGEIF", SUMMEWENNS: "SUMIFS", "ZÄHLENWENNS": "COUNTIFS", SVERWEIS: "VLOOKUP", WVERWEIS: "HLOOKUP", INDEX: "INDEX", VERGLEICH: "MATCH", XVERWEIS: "XLOOKUP", ISTLEER: "ISBLANK", ISTZAHL: "ISNUMBER", ISTTEXT: "ISTEXT", ISTFEHLER: "ISERROR", NV: "NA", KGRÖSSTE: "LARGE", KKLEINSTE: "SMALL", OBERGRENZE: "CEILING", UNTERGRENZE: "FLOOR", VORZEICHEN: "SIGN", ZUFALLSZAHL: "RAND", RANG: "RANK", WAHR: "TRUE", FALSCH: "FALSE" };
+const SH_FN_NAMES = ["SUM", "AVERAGE", "MIN", "MAX", "MEDIAN", "LARGE", "SMALL", "RANK", "COUNT", "COUNTA", "COUNTBLANK", "PRODUCT", "ROUND", "ROUNDUP", "ROUNDDOWN", "INT", "ABS", "SIGN", "SQRT", "POWER", "MOD", "CEILING", "FLOOR", "PI", "RAND", "IF", "IFS", "IFERROR", "AND", "OR", "NOT", "CONCAT", "CONCATENATE", "TEXTJOIN", "LEN", "UPPER", "LOWER", "PROPER", "TRIM", "LEFT", "RIGHT", "MID", "FIND", "SEARCH", "SUBSTITUTE", "REPT", "VALUE", "TEXT", "TODAY", "NOW", "DATE", "YEAR", "MONTH", "DAY", "WEEKDAY", "HOUR", "MINUTE", "EOMONTH", "SUMIF", "AVERAGEIF", "COUNTIF", "SUMIFS", "COUNTIFS", "VLOOKUP", "HLOOKUP", "MATCH", "INDEX", "XLOOKUP", "ISBLANK", "ISNUMBER", "ISTEXT", "ISERROR", "NA", "AVERAGEIFS", "MAXIFS", "MINIFS", "SUMPRODUCT", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "VAR", "VAR.S", "VAR.P", "VARP", "LN", "LOG", "LOG10", "EXP", "TRUNC", "MROUND", "EVEN", "ODD", "CHOOSE", "SWITCH", "XOR", "IFNA", "EXACT", "CHAR", "CODE", "SECOND", "TIME", "EDATE", "DAYS", "DATEDIF", "NETWORKDAYS", "WORKDAY", "WEEKNUM", "ISOWEEKNUM", "PMT", "FV", "PV", "NPV", "ROWS", "COLUMNS"];
+const SH_DE = { SUMME: "SUM", MITTELWERT: "AVERAGE", ANZAHL: "COUNT", ANZAHL2: "COUNTA", ANZAHLLEEREZELLEN: "COUNTBLANK", PRODUKT: "PRODUCT", RUNDEN: "ROUND", AUFRUNDEN: "ROUNDUP", ABRUNDEN: "ROUNDDOWN", GANZZAHL: "INT", BETRAG: "ABS", WURZEL: "SQRT", POTENZ: "POWER", REST: "MOD", WENN: "IF", WENNFEHLER: "IFERROR", WENNS: "IFS", UND: "AND", ODER: "OR", NICHT: "NOT", VERKETTEN: "CONCATENATE", "TEXTVERKETTEN": "TEXTJOIN", "LÄNGE": "LEN", GROSS: "UPPER", KLEIN: "LOWER", "GROSS2": "PROPER", "GLÄTTEN": "TRIM", LINKS: "LEFT", RECHTS: "RIGHT", TEIL: "MID", FINDEN: "FIND", SUCHEN: "SEARCH", WECHSELN: "SUBSTITUTE", WIEDERHOLEN: "REPT", WERT: "VALUE", HEUTE: "TODAY", JETZT: "NOW", DATUM: "DATE", JAHR: "YEAR", MONAT: "MONTH", TAG: "DAY", WOCHENTAG: "WEEKDAY", STUNDE: "HOUR", MINUTE: "MINUTE", MONATSENDE: "EOMONTH", SUMMEWENN: "SUMIF", "ZÄHLENWENN": "COUNTIF", MITTELWERTWENN: "AVERAGEIF", SUMMEWENNS: "SUMIFS", "ZÄHLENWENNS": "COUNTIFS", SVERWEIS: "VLOOKUP", WVERWEIS: "HLOOKUP", INDEX: "INDEX", VERGLEICH: "MATCH", XVERWEIS: "XLOOKUP", ISTLEER: "ISBLANK", ISTZAHL: "ISNUMBER", ISTTEXT: "ISTEXT", ISTFEHLER: "ISERROR", NV: "NA", KGRÖSSTE: "LARGE", KKLEINSTE: "SMALL", OBERGRENZE: "CEILING", UNTERGRENZE: "FLOOR", VORZEICHEN: "SIGN", ZUFALLSZAHL: "RAND", RANG: "RANK", MITTELWERTWENNS: "AVERAGEIFS", MAXWENNS: "MAXIFS", MINWENNS: "MINIFS", SUMMENPRODUKT: "SUMPRODUCT", STABW: "STDEV", "STABW.S": "STDEV.S", "STABW.N": "STDEV.P", STABWN: "STDEVP", VARIANZ: "VAR", "VAR.S": "VAR.S", "VAR.P": "VAR.P", VARIANZEN: "VARP", "KÜRZEN": "TRUNC", VRUNDEN: "MROUND", GERADE: "EVEN", UNGERADE: "ODD", WAHL: "CHOOSE", ERSTERWERT: "SWITCH", XODER: "XOR", WENNNV: "IFNA", IDENTISCH: "EXACT", ZEICHEN: "CHAR", SEKUNDE: "SECOND", ZEIT: "TIME", EDATUM: "EDATE", TAGE: "DAYS", NETTOARBEITSTAGE: "NETWORKDAYS", ARBEITSTAG: "WORKDAY", KALENDERWOCHE: "WEEKNUM", ISOKALENDERWOCHE: "ISOWEEKNUM", RMZ: "PMT", ZW: "FV", BW: "PV", NBW: "NPV", ZEILEN: "ROWS", SPALTEN: "COLUMNS", WAHR: "TRUE", FALSCH: "FALSE" };
 function shTokens(src) {
   const out = []; let i = 0;
   const isW = (ch) => /[A-Za-z0-9_.$ÄÖÜäöüß]/.test(ch);
@@ -7826,7 +7826,62 @@ function shCalc(book) {
     ISTEXT: (a, b) => typeof scalar(ev(a[0], b)) === "string",
     ISERROR: (a, b) => { try { return shIsErr(scalar(ev(a[0], b))); } catch (e) { return true; } },
     NA: () => { throw new Error("#N/A"); },
+    // Conditional aggregates over several criteria (like SUMIFS).
+    AVERAGEIFS: (a, b) => { const v = ifs(a, b); if (!v.length) throw new Error("#DIV/0!"); return v.reduce((x, y) => x + y, 0) / v.length; },
+    MAXIFS: (a, b) => { const v = ifs(a, b); return v.length ? Math.max(...v) : 0; },
+    MINIFS: (a, b) => { const v = ifs(a, b); return v.length ? Math.min(...v) : 0; },
+    SUMPRODUCT: (a, b) => { const gs = a.map((x) => grid(ev(x, b))); const g0 = gs[0]; let sum = 0; g0.forEach((row, i) => row.forEach((_, j) => { let p = 1; for (const g of gs) { const y = (g[i] || [])[j]; if (shIsErr(y)) throw new Error(y.e); p *= typeof y === "number" ? y : 0; } sum += p; })); return sum; },
+    STDEV: (a, b) => Math.sqrt(variance(nums(a, b), 1)), "STDEV.S": (a, b) => Math.sqrt(variance(nums(a, b), 1)),
+    STDEVP: (a, b) => Math.sqrt(variance(nums(a, b), 0)), "STDEV.P": (a, b) => Math.sqrt(variance(nums(a, b), 0)),
+    VAR: (a, b) => variance(nums(a, b), 1), "VAR.S": (a, b) => variance(nums(a, b), 1),
+    VARP: (a, b) => variance(nums(a, b), 0), "VAR.P": (a, b) => variance(nums(a, b), 0),
+    LN: (a, b) => { const x = num(ev(a[0], b)); if (x <= 0) throw new Error("#NUM!"); return Math.log(x); },
+    LOG: (a, b) => { const x = num(ev(a[0], b)), base = a[1] ? num(ev(a[1], b)) : 10; if (x <= 0 || base <= 0 || base === 1) throw new Error("#NUM!"); return Math.log(x) / Math.log(base); },
+    LOG10: (a, b) => { const x = num(ev(a[0], b)); if (x <= 0) throw new Error("#NUM!"); return Math.log10(x); },
+    EXP: (a, b) => Math.exp(num(ev(a[0], b))),
+    TRUNC: (a, b) => round(num(ev(a[0], b)), a[1] ? num(ev(a[1], b)) : 0, "down"),
+    MROUND: (a, b) => { const x = num(ev(a[0], b)), m = num(ev(a[1], b)); if (!m) return 0; if (Math.sign(x) * Math.sign(m) < 0) throw new Error("#NUM!"); return round(x / m, 0) * m; },
+    EVEN: (a, b) => { const x = num(ev(a[0], b)), y = Math.ceil(Math.abs(x) / 2 - 1e-12) * 2; return Math.sign(x) * y; },
+    ODD: (a, b) => { const x = num(ev(a[0], b)); let y = Math.ceil(Math.abs(x) - 1e-12); if (y % 2 === 0) y++; return (x < 0 ? -1 : 1) * y; },
+    CHOOSE: (a, b) => { const i = Math.floor(num(ev(a[0], b))); if (i < 1 || i >= a.length) throw new Error("#VALUE!"); return ev(a[i], b); },
+    SWITCH: (a, b) => { const v = scalar(ev(a[0], b)); let i = 1; for (; i + 1 < a.length; i += 2) if (scalar(ev(a[i], b)) === v) return ev(a[i + 1], b); if (i < a.length) return ev(a[i], b); throw new Error("#N/A"); },
+    XOR: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").reduce((acc, { x }) => acc !== bool(x), false),
+    IFNA: (a, b) => { try { return ev(a[0], b); } catch (e) { if (e.message === "#N/A") return ev(a[1], b); throw e; } },
+    EXACT: (a, b) => str(ev(a[0], b)) === str(ev(a[1], b)),
+    CHAR: (a, b) => String.fromCharCode(num(ev(a[0], b))),
+    CODE: (a, b) => { const t = str(ev(a[0], b)); if (!t) throw new Error("#VALUE!"); return t.charCodeAt(0); },
+    SECOND: (a, b) => Math.floor(((num(ev(a[0], b)) % 1) * 86400 + 1e-6) % 60),
+    TIME: (a, b) => ((num(ev(a[0], b)) * 3600 + num(ev(a[1], b)) * 60 + num(ev(a[2], b))) / 86400) % 1,
+    EDATE: (a, b) => { const d = shSerialDate(num(ev(a[0], b))), m = num(ev(a[1], b)); const last = new Date(Date.UTC(d.y, d.m + m, 0)).getUTCDate(); return Math.round((Date.UTC(d.y, d.m - 1 + m, Math.min(d.d, last)) - Date.UTC(1899, 11, 30)) / 86400000); },
+    DAYS: (a, b) => Math.floor(num(ev(a[0], b))) - Math.floor(num(ev(a[1], b))),
+    DATEDIF: (a, b) => {
+      const s = Math.floor(num(ev(a[0], b))), e = Math.floor(num(ev(a[1], b))), u = str(ev(a[2], b)).toUpperCase(); if (s > e) throw new Error("#NUM!");
+      const x = shSerialDate(s), y = shSerialDate(e);
+      const months = (y.y - x.y) * 12 + (y.m - x.m) - (y.d < x.d ? 1 : 0);
+      if (u === "D") return e - s; if (u === "M") return months; if (u === "Y") return Math.floor(months / 12); if (u === "YM") return months % 12;
+      if (u === "MD") { const prev = new Date(Date.UTC(y.y, y.m - 1, 0)).getUTCDate(); return y.d >= x.d ? y.d - x.d : prev - x.d + y.d; }
+      if (u === "YD") { let st = Math.round((Date.UTC(y.y, x.m - 1, x.d) - Date.UTC(1899, 11, 30)) / 86400000); if (st > e) st = Math.round((Date.UTC(y.y - 1, x.m - 1, x.d) - Date.UTC(1899, 11, 30)) / 86400000); return e - st; }
+      throw new Error("#NUM!");
+    },
+    NETWORKDAYS: (a, b) => { const s = Math.floor(num(ev(a[0], b))), e = Math.floor(num(ev(a[1], b))), hol = new Set(a[2] ? nums([a[2]], b).map(Math.floor) : []); const [lo, hi] = s <= e ? [s, e] : [e, s]; if (hi - lo > 100000) throw new Error("#NUM!"); let n = 0; for (let d = lo; d <= hi; d++) { const wd = shSerialDate(d).wd; if (wd !== 0 && wd !== 6 && !hol.has(d)) n++; } return s <= e ? n : -n; },
+    WORKDAY: (a, b) => { let d = Math.floor(num(ev(a[0], b))), n = Math.trunc(num(ev(a[1], b))); const hol = new Set(a[2] ? nums([a[2]], b).map(Math.floor) : []), step = n < 0 ? -1 : 1; if (Math.abs(n) > 100000) throw new Error("#NUM!"); while (n) { d += step; const wd = shSerialDate(d).wd; if (wd !== 0 && wd !== 6 && !hol.has(d)) n -= step; } return d; },
+    WEEKNUM: (a, b) => { const d = Math.floor(num(ev(a[0], b))), t = a[1] ? num(ev(a[1], b)) : 1, x = shSerialDate(d); const jan1 = Math.round((Date.UTC(x.y, 0, 1) - Date.UTC(1899, 11, 30)) / 86400000), start = t === 2 ? 1 : 0, off = (shSerialDate(jan1).wd - start + 7) % 7; return Math.floor((d - jan1 + off) / 7) + 1; },
+    ISOWEEKNUM: (a, b) => { const x = shSerialDate(Math.floor(num(ev(a[0], b)))), dt = new Date(Date.UTC(x.y, x.m - 1, x.d)), wd = (dt.getUTCDay() + 6) % 7; dt.setUTCDate(dt.getUTCDate() - wd + 3); const y1 = new Date(Date.UTC(dt.getUTCFullYear(), 0, 4)); return 1 + Math.round(((dt - y1) / 86400000 - 3 + ((y1.getUTCDay() + 6) % 7)) / 7); },
+    PMT: (a, b) => { const r = num(ev(a[0], b)), n = num(ev(a[1], b)), pv = num(ev(a[2], b)), fv = a[3] ? num(ev(a[3], b)) : 0, ty = a[4] ? num(ev(a[4], b)) : 0; if (!n) throw new Error("#NUM!"); if (!r) return -(pv + fv) / n; const f = Math.pow(1 + r, n); return -(r * (pv * f + fv)) / ((1 + r * ty) * (f - 1)); },
+    FV: (a, b) => { const r = num(ev(a[0], b)), n = num(ev(a[1], b)), pmt = num(ev(a[2], b)), pv = a[3] ? num(ev(a[3], b)) : 0, ty = a[4] ? num(ev(a[4], b)) : 0; if (!r) return -(pv + pmt * n); const f = Math.pow(1 + r, n); return -(pv * f + pmt * (1 + r * ty) * (f - 1) / r); },
+    PV: (a, b) => { const r = num(ev(a[0], b)), n = num(ev(a[1], b)), pmt = num(ev(a[2], b)), fv = a[3] ? num(ev(a[3], b)) : 0, ty = a[4] ? num(ev(a[4], b)) : 0; if (!r) return -(fv + pmt * n); const f = Math.pow(1 + r, n); return -(fv + pmt * (1 + r * ty) * (f - 1) / r) / f; },
+    NPV: (a, b) => { const r = num(ev(a[0], b)); return nums(a.slice(1), b).reduce((acc, v, i) => acc + v / Math.pow(1 + r, i + 1), 0); },
+    ROWS: (a, b) => grid(ev(a[0], b)).length,
+    COLUMNS: (a, b) => (grid(ev(a[0], b))[0] || []).length,
   };
+  // The numbers of a range that meet all criteria: (range, criteria range, criterion, ...).
+  function ifs(a, b) {
+    const s = grid(ev(a[0], b)), cs = [], out = [];
+    for (let i = 1; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]);
+    s.forEach((row, i) => row.forEach((y, j) => { if (typeof y === "number" && cs.every(([g, t]) => t((g[i] || [])[j]))) out.push(y); }));
+    return out;
+  }
+  function variance(n, ddof) { if (n.length <= ddof) throw new Error("#DIV/0!"); const m = n.reduce((x, y) => x + y, 0) / n.length; return n.reduce((acc, x) => acc + (x - m) * (x - m), 0) / (n.length - ddof); }
   function ev(n, base) {
     switch (n.t) {
       case "num": return n.v;
