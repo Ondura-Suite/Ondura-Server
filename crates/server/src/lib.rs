@@ -40,6 +40,7 @@ pub mod docxfile;
 pub mod pdfedit;
 pub mod pptxfile;
 pub mod sheetchart;
+pub mod signin;
 pub mod sheetnotes;
 pub mod sheetpivot;
 pub mod sheetlook;

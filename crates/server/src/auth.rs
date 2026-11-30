@@ -76,6 +76,8 @@ pub enum LoginError {
     Locked,
     #[error("account disabled")]
     Disabled,
+    #[error("sign-in from this network is not allowed for this account")]
+    Network,
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -110,6 +112,9 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
         // Shared and room mailboxes are opened with delegate rights only.
         fail(key);
         return Err(LoginError::Invalid);
+    }
+    if !crate::signin::allowed_from(store, user.id, ip) {
+        return Err(LoginError::Network);
     }
     {
         let st = state().lock().unwrap_or_else(|e| e.into_inner());
@@ -160,6 +165,11 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
         }
     }
     let user = store.user_for_login(login_name)?;
+    if let Some(u) = &user
+        && !crate::signin::allowed_from(store, u.id, ip)
+    {
+        return Err(LoginError::Network);
+    }
     let app_pw = normalize_app_password(password);
     if let Some(u) = &user
         && app_pw.len() >= 16
@@ -173,7 +183,8 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
             return Ok(u.clone());
         }
     }
-    if user.as_ref().is_some_and(|u| store.settings(u.id).map(|s| s.app_passwords_only).unwrap_or(false)) {
+    // Accounts that need two-step sign-in use app passwords in apps.
+    if user.as_ref().is_some_and(|u| store.settings(u.id).map(|s| s.app_passwords_only).unwrap_or(false) || store.effective_signin_rule(u.id).is_ok_and(|r| r.two_step)) {
         fail(key);
         return Err(LoginError::Invalid);
     }

@@ -56,7 +56,7 @@ every change.
 
 - [x] Sensitivity labels for mail and files (marking, encryption for mail
   marked confidential, no sharing outside for labelled files)
-- [ ] Sign-in rules per account: allowed networks, two-step required
+- [x] Sign-in rules per account: allowed networks, two-step required
 
 ## Needs testing by hand
 

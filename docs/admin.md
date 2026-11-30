@@ -454,6 +454,33 @@ above the message. Labels are audited (`label.*`; labelling a file as
 /mail/api/cloud/label` (`{ item, label: id | null }`, editors) and `"label":
 <id>` in `POST /mail/api/send`.
 
+### Sign-in rules
+
+Where an account may sign in from and whether it needs two-step sign-in
+(`signin.rs`, table `signin_rules`): once for all accounts under *Settings
+→ Sign-in rules for all accounts*, or per account in the mailbox's
+*Sign-in* tab (*As for all accounts* or a rule of its own, which replaces
+the general one).
+
+- **Allowed networks** — addresses or ranges (`10.0.0.0/8`,
+  `2001:db8::/32`; IPv4-mapped IPv6 counts as IPv4). Sign-ins from
+  anywhere else are refused for the web app, the Admin Center, passkeys,
+  single sign-on, mail and sync apps and app passwords alike (audited as a
+  failed sign-in with `(network)`). Behind a reverse proxy the address
+  comes from `X-Forwarded-For` (see [Behind a reverse
+  proxy](#behind-a-reverse-proxy)). Careful with the rule for all
+  accounts: a wrong range locks you out too (then remove the row from
+  `signin_rules` in the database).
+- **Require two-step sign-in** — an account without an authenticator app
+  or passkey can sign in to the web app only to set one up (every other
+  call answers `403` with `setup2fa`, and the web app shows the setup); the
+  Admin Center refuses it until then. Mail and sync apps then need app
+  passwords; the account password isn't accepted there.
+
+Changes are audited as `signin.rule`. Endpoints: `GET/POST
+/admin/api/signin-rules` (`{ networks, twoStep }`), `GET/POST
+/admin/api/mailboxes/<id>/signin` (`{ own: rule | null }`).
+
 ## Directory sync and provisioning
 
 ### LDAP and Active Directory

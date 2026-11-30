@@ -1,0 +1,172 @@
+//! Sign-in rules: from which networks an account may sign in, and whether
+//! it needs two-step sign-in. Set per account in the Admin Center, or once
+//! for all accounts (the rule of account 0); an account's own rule replaces
+//! the general one (table `signin_rules`).
+//!
+//! - **Networks** (IPv4/IPv6 addresses or CIDR ranges): sign-ins from
+//!   elsewhere are refused — browser, passkey, single sign-on, mail apps and
+//!   app passwords alike.
+//! - **Two-step required**: an account without an authenticator app or a
+//!   passkey can sign in to the web app only to set one up (everything else
+//!   answers `403` with `setup2fa`), the Admin Center refuses it, and mail
+//!   apps then need app passwords (the account password isn't accepted
+//!   there).
+
+use std::net::IpAddr;
+
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::db::{OptionalExtension, params};
+use crate::store::Store;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rule {
+    pub networks: Vec<String>,
+    pub two_step: bool,
+}
+
+/// An address or range as (network bytes, prefix length).
+fn parse_net(s: &str) -> Option<(IpAddr, u8)> {
+    let s = s.trim();
+    let (a, p) = match s.split_once('/') {
+        Some((a, p)) => (a, Some(p.parse::<u8>().ok()?)),
+        None => (s, None),
+    };
+    let ip: IpAddr = a.parse().ok()?;
+    let max = if ip.is_ipv4() { 32 } else { 128 };
+    let p = p.unwrap_or(max);
+    (p <= max).then_some((ip, p))
+}
+
+fn bits(ip: IpAddr) -> u128 {
+    match ip {
+        IpAddr::V4(v) => u32::from(v) as u128,
+        IpAddr::V6(v) => u128::from(v),
+    }
+}
+
+/// Whether `ip` is in `net` (an IPv4-mapped IPv6 address counts as IPv4).
+pub fn in_net(ip: IpAddr, net: &str) -> bool {
+    let Some((n, p)) = parse_net(net) else { return false };
+    let ip = match ip {
+        IpAddr::V6(v) => v.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+        v => v,
+    };
+    if ip.is_ipv4() != n.is_ipv4() {
+        return false;
+    }
+    let width = if ip.is_ipv4() { 32 } else { 128 };
+    if p == 0 {
+        return true;
+    }
+    let shift = width - p as u32;
+    (bits(ip) >> shift) == (bits(n) >> shift)
+}
+
+impl Rule {
+    pub fn clean(mut self) -> Result<Rule> {
+        let mut nets = Vec::new();
+        for n in &self.networks {
+            let n = n.trim();
+            if n.is_empty() {
+                continue;
+            }
+            if parse_net(n).is_none() {
+                bail!("{n} is not an address or range (like 192.168.0.0/16).");
+            }
+            nets.push(n.to_string());
+        }
+        if nets.len() > 100 {
+            bail!("At most 100 networks.");
+        }
+        self.networks = nets;
+        Ok(self)
+    }
+
+    pub fn allows(&self, ip: Option<IpAddr>) -> bool {
+        match ip {
+            Some(ip) => self.networks.is_empty() || self.networks.iter().any(|n| in_net(ip, n)),
+            None => true,
+        }
+    }
+}
+
+impl Store {
+    /// The rule set for an account itself (0: the one for all).
+    pub fn signin_rule(&self, user_id: i64) -> Result<Option<Rule>> {
+        let raw: Option<String> = self.db().query_row("SELECT spec FROM signin_rules WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
+        Ok(raw.and_then(|r| serde_json::from_str(&r).ok()))
+    }
+
+    pub fn set_signin_rule(&self, user_id: i64, rule: Option<&Rule>) -> Result<()> {
+        match rule {
+            Some(r) => self.db().execute(
+                "INSERT INTO signin_rules (user_id, spec) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET spec = excluded.spec",
+                params![user_id, serde_json::to_string(r)?],
+            )?,
+            None => self.db().execute("DELETE FROM signin_rules WHERE user_id = ?1", [user_id])?,
+        };
+        crate::auth::forget(user_id);
+        Ok(())
+    }
+
+    /// The rule that applies to an account.
+    pub fn effective_signin_rule(&self, user_id: i64) -> Result<Rule> {
+        Ok(match self.signin_rule(user_id)? {
+            Some(r) => r,
+            None => self.signin_rule(0)?.unwrap_or_default(),
+        })
+    }
+
+    /// Whether the account has a second step (authenticator app or passkey).
+    pub fn has_two_step(&self, user_id: i64) -> bool {
+        self.totp_enabled(user_id).unwrap_or(false) || self.passkeys_of(user_id).map(|p| !p.is_empty()).unwrap_or(false)
+    }
+
+    /// Whether the account must set up two-step sign-in before anything else.
+    pub fn must_set_up_two_step(&self, user_id: i64) -> bool {
+        self.effective_signin_rule(user_id).is_ok_and(|r| r.two_step) && !self.has_two_step(user_id)
+    }
+}
+
+/// Whether the account may sign in from `ip`.
+pub fn allowed_from(store: &Store, user_id: i64, ip: Option<IpAddr>) -> bool {
+    store.effective_signin_rule(user_id).map(|r| r.allows(ip)).unwrap_or(true)
+}
+
+/// Web app calls an account that must set up two-step sign-in may still make.
+pub fn setup_path(api: &str) -> bool {
+    matches!(api, "/me" | "/logout" | "/settings" | "/security/2fa" | "/security/2fa/begin" | "/security/2fa/enable") || api.starts_with("/passkeys")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn networks_and_rules() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert!(in_net(ip("192.168.4.7"), "192.168.0.0/16"));
+        assert!(!in_net(ip("192.169.4.7"), "192.168.0.0/16"));
+        assert!(in_net(ip("10.1.2.3"), "10.1.2.3"));
+        assert!(in_net(ip("::ffff:10.1.2.3"), "10.0.0.0/8"));
+        assert!(in_net(ip("2001:db8::1"), "2001:db8::/32"));
+        assert!(!in_net(ip("2001:db9::1"), "2001:db8::/32"));
+        assert!(in_net(ip("8.8.8.8"), "0.0.0.0/0"));
+        assert!(Rule { networks: vec!["10.0.0.0/33".into()], two_step: false }.clean().is_err());
+        let (s, u) = crate::store::test_store();
+        assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
+        s.set_signin_rule(0, Some(&Rule { networks: vec!["10.0.0.0/8".into()], two_step: true })).unwrap();
+        assert!(!allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
+        assert!(allowed_from(&s, u.id, Some(ip("10.9.9.9"))));
+        assert!(allowed_from(&s, u.id, None));
+        assert!(s.must_set_up_two_step(u.id));
+        // The account's own rule replaces the general one.
+        s.set_signin_rule(u.id, Some(&Rule::default())).unwrap();
+        assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
+        assert!(!s.must_set_up_two_step(u.id));
+        assert!(setup_path("/security/2fa/begin") && setup_path("/passkeys/register") && !setup_path("/messages"));
+    }
+}

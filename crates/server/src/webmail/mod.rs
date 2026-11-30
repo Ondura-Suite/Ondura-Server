@@ -320,6 +320,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         }
         return security_headers(json_response(Ok(json!({ "ok": true }))));
     }
+    // Two-step sign-in required but not set up: only setting it up works.
+    if !crate::signin::setup_path(api) && app.store.must_set_up_two_step(user.id) {
+        return security_headers((StatusCode::FORBIDDEN, axum::Json(json!({ "error": "Set up two-step sign-in first.", "setup2fa": true }))).into_response());
+    }
     signed_in(app, user, &method, api, query, headers, body).await
 }
 
@@ -828,6 +832,10 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
             crate::audit::failed_sign_in(app, &email, "webmail", ip, true);
             return json_response(Err((StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Try again later.".into())));
         }
+        Ok(Err(LoginError::Network)) => {
+            crate::audit::failed_sign_in(app, &email, "webmail (network)", ip, false);
+            return json_response(Err((StatusCode::FORBIDDEN, "This account can't sign in from this network.".into())));
+        }
         _ => {
             crate::audit::failed_sign_in(app, &email, "webmail", ip, false);
             return json_response(Err((StatusCode::UNAUTHORIZED, "The e-mail address or password is incorrect.".into())));
@@ -1072,6 +1080,10 @@ fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear
             return fail("unknown");
         }
     };
+    if !crate::signin::allowed_from(&app.store, user.id, Some(ip)) {
+        crate::audit::failed_sign_in(app, email, "sso (network)", ip, false);
+        return fail("network");
+    }
     let token = match app.store.create_session(user.id, SESSION_LIFETIME) {
         Ok(t) => t,
         Err(_) => return fail("failed"),
