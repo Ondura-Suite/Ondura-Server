@@ -133,7 +133,18 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
             // An empty Word file (made elsewhere) starts as a new document.
             let data = if format == "docx" && data.is_empty() { crate::docxfile::empty_docx() } else { data };
             let data = if format == "pptx" && data.is_empty() { crate::pptxfile::empty_pptx() } else { data };
-            let text = if format == "pptx" {
+            // A presentation edited as itself goes through the slide editor's
+            // model; the copy kept for writing is that pptx (pictures come from it).
+            let data = if format != "odp" {
+                data
+            } else if data.is_empty() {
+                crate::pptxfile::empty_pptx()
+            } else if !crate::odpwrite::odp_keeps(&data) {
+                return Err((StatusCode::CONFLICT, "This file has parts the editor can't keep; edit a copy instead.".into()));
+            } else {
+                crate::odf::odp_to_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
+            };
+            let text = if format == "pptx" || format == "odp" {
                 crate::pptxfile::read_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
             } else if format == "pdf" {
                 crate::pdfedit::read_pdf(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
@@ -284,6 +295,16 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             let uploads = uploads_of(app, doc.id);
             crate::pdfedit::write_with(&orig, &doc.content, &uploads).map_err(|e| bad(format!("The file can't be written: {e}")))?
         }
+        Some("odp") => {
+            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::pptxfile::empty_pptx());
+            let zip = crate::zipread::Archive::open(&orig).map_err(|e| internal(e.context("reading the presentation")))?;
+            let uploads = uploads_of(app, doc.id);
+            let picture = |src: &str| match src.strip_prefix("upload:") {
+                Some(name) => uploads(name),
+                None => zip.read(src).ok().flatten(),
+            };
+            crate::odpwrite::write_odp(&doc.content, &picture).map_err(|e| bad(format!("The file can't be written: {e}")))?
+        }
         Some("odt") => crate::odtwrite::write_odt(&doc.content).map_err(|e| internal(e.context("writing the document")))?,
         Some("ods") => crate::odswrite::write_ods(&book, values).map_err(|e| internal(e.context("writing the spreadsheet")))?,
         Some("csv") => match text {
@@ -310,7 +331,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
     }
-    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, Some("ods") => ODS_TYPE, Some("odt") => "application/vnd.oasis.opendocument.text", _ => "text/csv" } } else { it.content_type.as_str() };
+    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, Some("ods") => ODS_TYPE, Some("odt") => "application/vnd.oasis.opendocument.text", Some("odp") => "application/vnd.oasis.opendocument.presentation", _ => "text/csv" } } else { it.content_type.as_str() };
     app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
     std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
     app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
@@ -621,6 +642,7 @@ pub fn odf_info(app: &Shared, user: &User, query: &str) -> ApiResult {
     let direct = match format_of(&it.name) {
         Some("ods") => data.is_empty() || crate::odswrite::ods_keeps(&data),
         Some("odt") => data.is_empty() || crate::odf::odt_keeps(&data),
+        Some("odp") => data.is_empty() || crate::odpwrite::odp_keeps(&data),
         _ => false,
     };
     Ok(json!({ "direct": direct }))

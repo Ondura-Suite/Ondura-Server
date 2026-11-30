@@ -169,6 +169,8 @@ struct Style {
     space_after: Option<f64>,
     line: Option<f64>,
     page_break: Option<bool>,
+    /// A hidden slide (drawing page).
+    hidden: bool,
 }
 
 /// Styles by family and name, from `styles.xml` and `content.xml`.
@@ -274,6 +276,9 @@ fn read_style(st: &El) -> Style {
                 }
             }
             "graphic-properties" | "drawing-page-properties" => {
+                if p.attr("visibility") == Some("hidden") {
+                    s.hidden = true;
+                }
                 match p.attr("fill") {
                     Some("none") => s.fill = Some("none".into()),
                     Some("solid") | None => {
@@ -1417,7 +1422,8 @@ impl Deck<'_> {
                     let mut runs = Vec::new();
                     self.runs(c, &st, &mut runs);
                     let mut p = serde_json::Map::new();
-                    if let Some(a) = ps.align.filter(|a| *a != "l") {
+                    // The paragraph's own alignment, else the frame's (titles are centred by their presentation style).
+                    if let Some(a) = ps.align.or(base.align).filter(|a| *a != "l") {
                         p.insert("a".into(), Value::from(a));
                     }
                     if let Some((num, lvl)) = list {
@@ -1454,11 +1460,31 @@ impl Deck<'_> {
 
     /// One drawing of a page (groups are flattened).
     fn drawing(&mut self, slide: &str, e: &El) {
-        let (x, y, w, h) = (pts(e.attr("x")), pts(e.attr("y")), pts(e.attr("width")), pts(e.attr("height")));
+        let (mut x, mut y, w, h) = (pts(e.attr("x")), pts(e.attr("y")), pts(e.attr("width")), pts(e.attr("height")));
+        // Turned: "rotate (r) translate (x y)" about the origin; back to a box turned about its centre.
+        let mut rot = 0.0;
+        if let Some((r, tx, ty)) = e.attr("transform").and_then(parse_transform) {
+            let (hw, hh) = (w / 2.0, h / 2.0);
+            let cx = tx + hw * r.cos() + hh * r.sin();
+            let cy = ty - hw * r.sin() + hh * r.cos();
+            x = cx - hw;
+            y = cy - hh;
+            rot = ((-r.to_degrees()).rem_euclid(360.0) * 100.0).round() / 100.0;
+        }
         let look = self.look(e);
         let fill = |d: &str| look.fill.as_deref().map(hex).unwrap_or_else(|| d.to_string());
         let line = |d: &str| look.stroke.as_deref().map(hex).unwrap_or_else(|| d.to_string());
         let lw = look.stroke_w.map(|v| (v * 0.75).max(0.25));
+        let before = self.elems.len();
+        self.shape(slide, e, (x, y, w, h), &look, lw, &fill, &line);
+        if rot != 0.0 && self.elems.len() == before + 1 {
+            self.elems[before]["rot"] = Value::from(rot);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shape(&mut self, slide: &str, e: &El, (x, y, w, h): (f64, f64, f64, f64), look: &Style, lw: Option<f64>, fill: &dyn Fn(&str) -> String, line: &dyn Fn(&str) -> String) {
+        let look = look.clone();
         match e.name.as_str() {
             "g" => {
                 for c in e.els() {
@@ -1569,7 +1595,12 @@ impl Deck<'_> {
             rows.push(height);
             let mut row = Vec::new();
             for c in r.els().filter(|c| c.name == "table-cell" || c.name == "covered-table-cell") {
-                let cs = self.styles.resolved("table-cell", c.attr("style-name"));
+                // Impress names graphic styles as the default cell style of a row.
+                let name = c.attr("style-name").or(r.attr("default-cell-style-name"));
+                let mut cs = self.styles.resolved("table-cell", name);
+                if cs.bg.is_none() && cs.fill.is_none() && name.is_some_and(|n| self.styles.by.contains_key(&("graphic".to_string(), n.to_string()))) {
+                    cs = self.styles.resolved("graphic", name);
+                }
                 let mut paras = Vec::new();
                 self.paras(c, &base, None, &mut paras);
                 let mut cell = serde_json::json!({ "paras": paras });
@@ -1587,6 +1618,14 @@ impl Deck<'_> {
         let id = self.id();
         self.elems.push(serde_json::json!({ "id": id, "s": slide, "k": "obj", "what": "table", "x": x, "y": y, "w": w, "h": rows.iter().sum::<f64>().max(h), "tbl": { "cols": cols, "rows": rows, "cells": cells }, "def": Self::def(&base) }));
     }
+}
+
+/// `rotate (r) translate (x y)` of a drawing's transform: angle and the move in points.
+fn parse_transform(t: &str) -> Option<(f64, f64, f64)> {
+    let r = t.split("rotate").nth(1)?.split('(').nth(1)?.split(')').next()?.trim().parse::<f64>().ok()?;
+    let tr = t.split("translate").nth(1)?.split('(').nth(1)?.split(')').next()?;
+    let mut it = tr.split_whitespace();
+    Some((r, pts(it.next()), pts(it.next())))
 }
 
 /// A presentation (odp) as a new PowerPoint file: slides in the page size,
@@ -1634,13 +1673,26 @@ pub fn odp_to_pptx(data: &[u8]) -> Result<Vec<u8>> {
     let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), pictures: Vec::new(), next: 0 };
     for (i, page) in body.els().filter(|p| p.name == "page").enumerate() {
         let sid = format!("p{}", i + 1);
-        lines.push(format!("S {}", serde_json::json!({ "id": sid, "l": blank })));
-        // A page colour becomes a rectangle behind everything.
+        let mut slide = serde_json::json!({ "id": sid, "l": blank });
+        // The page colour as the slide's background; hidden slides; speaker notes.
         let pg = styles.resolved("drawing-page", page.attr("style-name"));
         if let Some(c) = pg.fill.as_ref().filter(|c| *c != "none" && !c.eq_ignore_ascii_case("FFFFFF")) {
-            let id = deck.id();
-            deck.elems.push(serde_json::json!({ "id": id, "s": sid, "k": "sp", "geom": "rect", "fill": hex(c), "line": "none", "x": 0.0, "y": 0.0, "w": size.0, "h": size.1, "paras": [] }));
+            slide["bg"] = serde_json::json!({ "c": hex(c) });
         }
+        if page.attr("style-name").and_then(|n| styles.by.get(&("drawing-page".to_string(), n.to_string()))).is_some_and(|s| s.hidden) {
+            slide["hide"] = Value::from(true);
+        }
+        if let Some(n) = page.child("notes") {
+            let mut ps: Vec<&El> = Vec::new();
+            for f in n.els().filter(|f| f.name == "frame" && f.attr("class") == Some("notes")) {
+                find_all(f, &["p", "h"], &mut ps);
+            }
+            let text = ps.iter().map(|p| inline_text(p)).collect::<Vec<_>>().join("\n");
+            if !text.trim().is_empty() {
+                slide["notes"] = Value::from(text);
+            }
+        }
+        lines.push(format!("S {slide}"));
         for e in page.els() {
             deck.drawing(&sid, e);
         }
@@ -1760,7 +1812,7 @@ mod tests {
         assert!(elems.iter().any(|e| e["k"] == "pic"));
         let tbl = elems.iter().find(|e| e["tbl"].is_object()).expect("table");
         assert_eq!(tbl["tbl"]["cells"][1][1]["paras"][0]["runs"][0]["t"], "B2");
-        assert!(elems.iter().any(|e| e["fill"] == "#1f2a44"), "page colour");
+        assert!(text.lines().any(|l| l.starts_with("S ") && l.contains("\"bg\":{\"c\":\"#1f2a44\"}")), "page colour");
         assert!(elems.iter().any(|e| words(e) == "Dunkle Folie"));
         assert!(crate::zipread::Archive::open(&out).unwrap().names().any(|n| n.starts_with("ppt/media/odp1")));
     }
