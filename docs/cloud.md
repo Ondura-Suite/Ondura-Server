@@ -369,6 +369,15 @@ the editor opens the copy; the original stays unchanged (`odf.rs`).
   conditional formats, master page drawings, animations and the like stay
   only in the original.
 
+### Fill handle
+
+The square at the selection's corner is dragged down or to the right to
+continue each column (or row) of the selection: numbers keep their step
+(one number is copied, one date goes on by a day), text ending in a number
+counts on (`Posten 1, 2, …`), weekday and month names (German or English,
+full or short) continue, formulas move along, anything else repeats. One
+undo step.
+
 ### Format painter
 
 🖌 in the Word and spreadsheet editors copies the look where the cursor is

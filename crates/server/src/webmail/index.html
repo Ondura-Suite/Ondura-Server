@@ -662,6 +662,8 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .psframe .psempty { outline: 1px dashed #9aa3b5; }
 .psobj { display: grid; place-items: center; background: repeating-linear-gradient(45deg, rgba(120,130,150,.12) 0 8px, rgba(120,130,150,.2) 8px 16px); border: 1px dashed #8a93a6; color: #555; font-size: 12px; }
 .psgrp { outline: none; }
+.shfillh { position: absolute; right: -4px; bottom: -4px; width: 7px; height: 7px; background: #1f6f43; border: 1px solid #fff; cursor: crosshair; pointer-events: auto; z-index: 4; }
+#shSel.filling { border-style: dashed; }
 .shnoteedit { padding: 8px; display: grid; gap: 6px; width: 240px; }
 .shnoteedit textarea { min-height: 80px; resize: vertical; font: inherit; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: #ffffe1; color: #222; }
 .shnoteedit div { display: flex; justify-content: flex-end; gap: 6px; }
@@ -1161,7 +1163,7 @@ const T = {
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
-    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shSummary: "Summary of the data (like a pivot table)", shAddNote: "Add note", shCf: "Conditional formatting", shCfGreater: "Greater than…", shCfLess: "Less than…", shCfBetween: "Between…", shCfEqual: "Equal to…", shCfText: "Text that contains…", shCfDup: "Duplicate values", shCfScale: "Colour scale", shCfBar: "Data bars", shCfClear: "Clear rules of the selection", shCfValue: "Value (or a cell like B2):", shCfFrom: "From:", shCfTo: "To:", shCfTextAsk: "Text:", shDropdown: "Dropdown list…", shDropdownAsk: "Values for the dropdown, separated by semicolons (empty: no dropdown):", shEditNote: "Edit note", shDeleteNote: "Delete note", shNoteText: "Note", shSumSelect: "Select the data first (headings in the first row).", shSumBy: "Rows by", shSumOf: "Values of", shSumFn: "Show", shSumSum: "Sum", shSumCount: "Count", shSumAvg: "Average", shSumMake: "Make summary", shSumSheet: "Summary", shSumTotal: "Total", shChartDoughnut: "Doughnut chart", shChartScatter: "Scatter chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
+    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shSummary: "Summary of the data (like a pivot table)", shAddNote: "Add note", shFillHandle: "Drag to continue the selection (numbers, dates, days, months, Item 1, 2, …)", shCf: "Conditional formatting", shCfGreater: "Greater than…", shCfLess: "Less than…", shCfBetween: "Between…", shCfEqual: "Equal to…", shCfText: "Text that contains…", shCfDup: "Duplicate values", shCfScale: "Colour scale", shCfBar: "Data bars", shCfClear: "Clear rules of the selection", shCfValue: "Value (or a cell like B2):", shCfFrom: "From:", shCfTo: "To:", shCfTextAsk: "Text:", shDropdown: "Dropdown list…", shDropdownAsk: "Values for the dropdown, separated by semicolons (empty: no dropdown):", shEditNote: "Edit note", shDeleteNote: "Delete note", shNoteText: "Note", shSumSelect: "Select the data first (headings in the first row).", shSumBy: "Rows by", shSumOf: "Values of", shSumFn: "Show", shSumSum: "Sum", shSumCount: "Count", shSumAvg: "Average", shSumMake: "Make summary", shSumSheet: "Summary", shSumTotal: "Total", shChartDoughnut: "Doughnut chart", shChartScatter: "Scatter chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
     odfAsk: "This is an OpenDocument file. The browser edits Excel, Word and PowerPoint files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
@@ -1448,7 +1450,7 @@ const T = {
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
-    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shSummary: "Zusammenfassung der Daten (wie eine Pivot-Tabelle)", shAddNote: "Notiz hinzufügen", shCf: "Bedingte Formatierung", shCfGreater: "Größer als…", shCfLess: "Kleiner als…", shCfBetween: "Zwischen…", shCfEqual: "Gleich…", shCfText: "Text, der Folgendes enthält…", shCfDup: "Doppelte Werte", shCfScale: "Farbskala", shCfBar: "Datenbalken", shCfClear: "Regeln der Auswahl löschen", shCfValue: "Wert (oder eine Zelle wie B2):", shCfFrom: "Von:", shCfTo: "Bis:", shCfTextAsk: "Text:", shDropdown: "Dropdown-Liste…", shDropdownAsk: "Werte für die Dropdown-Liste, durch Semikolon getrennt (leer: keine Liste):", shEditNote: "Notiz bearbeiten", shDeleteNote: "Notiz löschen", shNoteText: "Notiz", shSumSelect: "Markiere zuerst die Daten (Überschriften in der ersten Zeile).", shSumBy: "Zeilen nach", shSumOf: "Werte aus", shSumFn: "Zeigen", shSumSum: "Summe", shSumCount: "Anzahl", shSumAvg: "Mittelwert", shSumMake: "Zusammenfassung anlegen", shSumSheet: "Zusammenfassung", shSumTotal: "Gesamt", shChartDoughnut: "Ringdiagramm", shChartScatter: "Punktdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
+    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shSummary: "Zusammenfassung der Daten (wie eine Pivot-Tabelle)", shAddNote: "Notiz hinzufügen", shFillHandle: "Ziehen, um die Auswahl fortzusetzen (Zahlen, Daten, Tage, Monate, Posten 1, 2, …)", shCf: "Bedingte Formatierung", shCfGreater: "Größer als…", shCfLess: "Kleiner als…", shCfBetween: "Zwischen…", shCfEqual: "Gleich…", shCfText: "Text, der Folgendes enthält…", shCfDup: "Doppelte Werte", shCfScale: "Farbskala", shCfBar: "Datenbalken", shCfClear: "Regeln der Auswahl löschen", shCfValue: "Wert (oder eine Zelle wie B2):", shCfFrom: "Von:", shCfTo: "Bis:", shCfTextAsk: "Text:", shDropdown: "Dropdown-Liste…", shDropdownAsk: "Werte für die Dropdown-Liste, durch Semikolon getrennt (leer: keine Liste):", shEditNote: "Notiz bearbeiten", shDeleteNote: "Notiz löschen", shNoteText: "Notiz", shSumSelect: "Markiere zuerst die Daten (Überschriften in der ersten Zeile).", shSumBy: "Zeilen nach", shSumOf: "Werte aus", shSumFn: "Zeigen", shSumSum: "Summe", shSumCount: "Anzahl", shSumAvg: "Mittelwert", shSumMake: "Zusammenfassung anlegen", shSumSheet: "Zusammenfassung", shSumTotal: "Gesamt", shChartDoughnut: "Ringdiagramm", shChartScatter: "Punktdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
     odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel-, Word- und PowerPoint-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
@@ -8492,6 +8494,8 @@ async function openSheet(it) {
     selEl.classList.toggle("multi", !single);
     selEl.innerHTML = !single ? `<div class="shact" style="left:${colX(am.c1) - colX(n.c1) - 2}px;top:${yOf(am.r1) - yOf(n.r1) - 2}px;width:${colX(am.c2 + 1) - colX(am.c1)}px;height:${rowTop(am.r2 + 1) - rowTop(am.r1)}px"></div>` : (W && dvAt(S.sel.r, S.sel.c) ? `<button class="shdvbtn" title="${esc(t("shChoose"))}">▾</button>` : "");
     const dvb = selEl.querySelector(".shdvbtn"); if (dvb) dvb.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); dvMenu(dvb); };
+    // The fill handle at the selection's corner.
+    if (W && !S.editing) { selEl.insertAdjacentHTML("beforeend", '<div class="shfillh" title="' + esc(t("shFillHandle")) + '"></div>'); selEl.querySelector(".shfillh").onmousedown = startFill; }
     nameBox.value = single ? shRef(am.r1, am.c1) : `${shRef(n.r1, n.c1)}:${shRef(n.r2, n.c2)}`;
     if (!S.editing) { const a = inArray(S.sel.r, S.sel.c), cl = a ? cell(a.r, a.c) : cell(S.sel.r, S.sel.c); fbar.value = cl ? (a ? `{${cl.raw}}` : cl.raw) : ""; }
     const nf = $("#shNf"); if (nf) { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); nf.value = SH_FORMATS.some(([f]) => f === (st.nf || "")) ? (st.nf || "") : ""; }
@@ -8941,6 +8945,74 @@ async function openSheet(it) {
     if (!list.length) return;
     setCells(list);
     const last = list[list.length - 1]; S.sel = { r: n.r1, c: n.c1, r2: last.r, c2: last.c }; draw();
+  }
+  // ---- fill handle: the selection continued down or to the right
+  const SH_SERIES = [
+    ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag"], ["mo", "di", "mi", "do", "fr", "sa", "so"],
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"],
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
+    ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"],
+    ["jan", "feb", "mär", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "dez"],
+  ];
+  // The raw values of `count` cells after `src` (raw values and styles in order).
+  function seriesAfter(src, count) {
+    const n = src.length, out = [];
+    const isNum = (x) => x.raw !== "" && x.raw[0] !== "=" && /^-?\d+(\.\d+)?(e-?\d+)?$/i.test(x.raw);
+    if (n && src.every(isNum)) {
+      const nums = src.map((x) => +x.raw);
+      // One number copies, unless it is a date (one day on); more continue their step.
+      const date = n === 1 && /[dmyjt]/i.test(shStyle(src[0].style).nf || "");
+      const step = n === 1 ? (date ? 1 : 0) : (nums[n - 1] - nums[0]) / (n - 1);
+      for (let k = 1; k <= count; k++) out.push({ raw: String(+(nums[n - 1] + step * k).toFixed(10)), style: src[(n - 1 + k) % n].style });
+      return out;
+    }
+    const lower = src.map((x) => x.raw.toLowerCase());
+    const list = n && SH_SERIES.find((l) => lower.every((v) => l.includes(v)));
+    if (list) {
+      const i0 = list.indexOf(lower[n - 1]), step = n > 1 ? (list.indexOf(lower[n - 1]) - list.indexOf(lower[0]) + list.length) % list.length / (n - 1) || 1 : 1;
+      const cap = (w, like) => like === like.toUpperCase() ? w.toUpperCase() : like[0] === like[0].toUpperCase() ? w[0].toUpperCase() + w.slice(1) : w;
+      for (let k = 1; k <= count; k++) out.push({ raw: cap(list[(i0 + Math.round(step * k)) % list.length], src[n - 1].raw), style: src[(n - 1 + k) % n].style });
+      return out;
+    }
+    const tail = (x) => /^(.*?)(\d+)$/.exec(x.raw);
+    if (n && src.every((x) => x.raw[0] !== "=" && tail(x) && tail(x)[1] === tail(src[0])[1])) {
+      const pre = tail(src[0])[1], nums = src.map((x) => +tail(x)[2]), step = n === 1 ? 1 : (nums[n - 1] - nums[0]) / (n - 1);
+      for (let k = 1; k <= count; k++) out.push({ raw: pre + Math.round(nums[n - 1] + step * k), style: src[(n - 1 + k) % n].style });
+      return out;
+    }
+    return null;
+  }
+  function startFill(ev) {
+    ev.preventDefault(); ev.stopPropagation();
+    const from = norm(S.sel); let to = { ...from };
+    const mv = (e) => {
+      const p = pointCell(e);
+      to = { ...from };
+      if (p.r > from.r2 && p.r - from.r2 >= p.c - from.c2) to.r2 = p.r; else if (p.c > from.c2) to.c2 = p.c;
+      selEl.style.cssText = boxCss(to.r1, to.c1, to.r2, to.c2); selEl.classList.add("filling");
+    };
+    const up = () => {
+      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); selEl.classList.remove("filling");
+      if (to.r2 === from.r2 && to.c2 === from.c2) { drawSel(); return; }
+      const down = to.r2 > from.r2, list = [];
+      const lines = down ? [...Array(from.c2 - from.c1 + 1)].map((_, i) => from.c1 + i) : [...Array(from.r2 - from.r1 + 1)].map((_, i) => from.r1 + i);
+      for (const ln of lines) {
+        const src = down ? [...Array(from.r2 - from.r1 + 1)].map((_, i) => cell(from.r1 + i, ln) || { raw: "", style: "" }) : [...Array(from.c2 - from.c1 + 1)].map((_, i) => cell(ln, from.c1 + i) || { raw: "", style: "" });
+        const count = down ? to.r2 - from.r2 : to.c2 - from.c2;
+        const series = seriesAfter(src, count);
+        for (let k = 1; k <= count; k++) {
+          const r = down ? from.r2 + k : ln, c = down ? ln : from.c2 + k;
+          if (series) { list.push({ r, c, ...series[k - 1] }); continue; }
+          // Otherwise the block repeats; formulas move along.
+          const i = (src.length - 1 + k) % src.length, x = src[i], dist = src.length - 1 + k - i;
+          list.push({ r, c, raw: down ? shShift(x.raw, dist, 0) : shShift(x.raw, 0, dist), style: x.style });
+        }
+      }
+      setCells(list);
+      S.sel = { r: from.r1, c: from.c1, r2: to.r2, c2: to.c2 }; draw();
+    };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
   }
   function fill(dir) {
     const n = norm(S.sel), list = [];
