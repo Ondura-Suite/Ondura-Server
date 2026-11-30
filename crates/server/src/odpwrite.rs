@@ -46,10 +46,7 @@ pub fn odp_keeps(data: &[u8]) -> bool {
         }
     }
     // Master pages are kept as they are; only what can't be shown is refused.
-    if ["<draw:object", "<draw:applet", "<draw:plugin", "<draw:control", "<dr3d:", "<anim:par"].iter().any(|t| styles.contains(t)) {
-        return false;
-    }
-    true
+    !["<draw:object", "<draw:applet", "<draw:plugin", "<draw:control", "<dr3d:", "<anim:par"].iter().any(|t| styles.contains(t))
 }
 
 /// Custom shape kinds that come in and go out as the editor's presets.
