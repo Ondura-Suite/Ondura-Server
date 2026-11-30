@@ -1,0 +1,73 @@
+# Roadmap
+
+What Ondura Server still lacks compared with Microsoft 365, and the order in
+which it is being built. Items are ticked off as they land. Each one keeps
+to the project's rules: no foreign services, no database migrations (new
+state goes into new tables or JSON fields), tests and documentation with
+every change.
+
+## Done recently
+
+- [x] Forms: sections with branching, Likert scales, rankings, file uploads
+- [x] Forms: quiz mode (right answers, points, results)
+- [x] Meet: quick polls in conversations, channels and calls
+- [x] Bookings: team pages with several people and services
+- [x] OpenDocument: odt footnotes and tracked changes, odp master pages
+  edited as themselves
+
+## Phase 1 — closing gaps in what exists
+
+- [ ] Virus scanning also for files written by the browser editors and for
+  mail stored over IMAP `APPEND`
+- [ ] Transport rules look into ZIP archives attached to mail (words and
+  sensitive data in the files inside)
+- [ ] WebDAV and Nextcloud clients honour restricted folders for people who
+  aren't members of the library
+- [ ] PDF: make new PDFs (blank pages, from pictures, from other PDFs)
+- [ ] Presentations: motion paths and the remaining effects played when
+  presenting
+- [ ] odt: endnotes, tables of contents and simple fields edited as the file
+  itself
+- [ ] odt: whole paragraphs inserted, joined or deleted as tracked changes
+- [ ] odp: charts and animations edited as the file itself
+
+## Phase 2 — mail and directory
+
+- [ ] Distribution lists and group mailboxes (shared inbox, calendar and
+  library for a team, like Microsoft 365 groups)
+- [ ] Message recall for mail inside the organisation
+- [ ] Read receipts (MDN) asked for and answered
+- [ ] Spam quarantine people and admins can review and release
+- [ ] Focused Inbox for Outlook over EWS (inference classification)
+- [ ] Directory sync from LDAP / Active Directory and SCIM provisioning
+
+## Phase 3 — Meet
+
+- [ ] Live captions in calls (from the browser's speech recognition, shared
+  with everyone in the call) and a transcript beside recordings
+- [ ] Whiteboard in calls and as a document of its own
+- [ ] Webinars and town halls: registration, presenters and attendees,
+  Q&A, attendees without camera and microphone
+- [ ] Background blur of its own (segmentation in the browser) where the
+  camera doesn't offer it
+- [ ] Media server (SFU) for calls with more than 16 people
+
+## Phase 4 — security and compliance
+
+- [ ] Sensitivity labels for mail and files (marking, encryption for mail
+  marked confidential, no sharing outside for labelled files)
+- [ ] Sign-in rules per account: allowed networks, two-step required
+
+## Needs testing by hand
+
+Built, but only checked with stand-ins here:
+
+- Passkeys with phones, Windows Hello and security keys
+- Virus scanning with a real ClamAV
+- Signed PDFs in Adobe Acrobat
+- Calls across NAT with coturn, and in Safari, Firefox and on phones
+- Presentations in PowerPoint itself
+
+## Elsewhere
+
+- Ondura Meet in the Ondura desktop client (Ondura-Core repository)
