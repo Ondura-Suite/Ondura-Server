@@ -162,6 +162,27 @@ pub async fn basic_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::r
     basic_login(app, headers, ip, true).await
 }
 
+/// HTTP Basic sign-in of the Ondura client (`/api/v1`): like [`basic_auth`],
+/// but a sign-in refused for a reason the client can act on says so (`403`
+/// with `appPassword`: sign in through the browser; `network`: not from here).
+pub async fn client_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::result::Result<User, Box<Response>> {
+    let Some((login, password)) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(auth::parse_basic) else {
+        return Err(Box::new(unauthorized()));
+    };
+    let store = app.store.clone();
+    match tokio::task::spawn_blocking(move || auth::login_app(&store, &login, &password, Some(ip))).await {
+        Ok(Err(LoginError::AppPasswordNeeded)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "This account signs in to apps with app passwords only.", "appPassword": true }))).into_response())),
+        Ok(Err(LoginError::Network)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "Sign-in from this network is not allowed for this account.", "network": true }))).into_response())),
+        Ok(Ok(u)) if u.mailbox => Ok(u),
+        Ok(Err(LoginError::Locked)) => Err(Box::new((StatusCode::TOO_MANY_REQUESTS, "Too many failed logins").into_response())),
+        Ok(Err(LoginError::Internal(e))) => {
+            warn!("login failed internally: {e:#}");
+            Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+        }
+        _ => Err(Box::new(unauthorized())),
+    }
+}
+
 /// HTTP Basic sign-in with the account or an app password; `mailbox` asks
 /// for an account with a mailbox.
 pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox: bool) -> std::result::Result<User, Box<Response>> {

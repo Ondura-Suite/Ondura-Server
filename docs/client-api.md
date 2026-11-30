@@ -35,6 +35,13 @@ Authorization: Basic base64(email:password)
 X-Ondura-Client: Ondura-Mail/1.0
 ```
 
+A refused sign-in is `401`, except when the password is right but the client
+can't go on with it: `403` with `"appPassword": true` when the account signs
+in to apps with app passwords only (two-step sign-in required by a sign-in
+rule, or chosen by the account) — the client then signs in through the
+browser (below), which gives it an app password — and `403` with
+`"network": true` when a sign-in rule doesn't allow the network.
+
 ## Mailbox endpoints
 
 These mirror the web front end exactly (same request and response shapes):
