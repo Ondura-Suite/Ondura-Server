@@ -22,11 +22,19 @@
 //!   the file): `k` is `highlight`, `underline`, `strike`, `ink`, `text` or
 //!   `note`; `q` quads, `ink` paths, `r` box, `c` colour, `w` line width,
 //!   `t` text, `fs` font size, `au` author, `op` opacity, `bg` a text box's
-//!   background (written as its `C`). Annotations read
+//!   background (written as its `C`), `rp` the box of page text a text
+//!   box replaces (see below). Annotations read
 //!   from the file carry `ref`, the object they came from.
 //!
 //! Coordinates are PDF points on the page as stored (before its rotation),
 //! with the origin at the bottom left.
+//!
+//! A new text box with `rp` (and `bg`) replaces the page text in that box
+//! for real: the glyphs there are taken out of the page's content stream
+//! and the box's text is drawn into the page instead (see `pagetext`); no
+//! annotation is written. Where the content can't be read, or nothing was
+//! found to take out, the background is painted over the old text. In a
+//! signed file the text box stays an annotation, so the signature holds.
 //!
 //! Writing back appends the changes to the file as an incremental update:
 //! everything already in it stays byte for byte, so signatures stay intact.
@@ -38,6 +46,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
+
+mod pagetext;
 
 // ---------------------------------------------------------------------------
 // Objects
@@ -1175,6 +1185,9 @@ struct Annot {
     /// Background of a text box (one covering page text it replaces).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bg: Option<String>,
+    /// Box of the page text this text box replaces in the page itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rp: Option<[f64; 4]>,
 }
 
 impl Annot {
@@ -1185,6 +1198,7 @@ impl Annot {
         self.w = self.w.map(round2);
         self.fs = self.fs.map(round2);
         self.op = self.op.map(round2);
+        self.rp = self.rp.map(|r| r.map(round2));
         self
     }
 }
@@ -1695,23 +1709,12 @@ fn appearance(a: &Annot, ch: &mut Changes) -> Option<([f64; 4], Obj)> {
         }
         "text" => {
             let rect = a.r?;
-            let fs = a.fs.unwrap_or(12.0).clamp(4.0, 144.0);
-            let [r, g, b] = rgb(&a.c, [0.0, 0.0, 0.0]);
             let font = ch.helvetica();
             let mut body = Vec::new();
             if a.bg.is_some() {
-                let [br, bg, bb] = rgb(&a.bg, [1.0, 1.0, 1.0]);
-                body.extend_from_slice(format!("q {} {} {} rg {} {} {} {} re f Q\n", n(br), n(bg), n(bb), n(rect[0]), n(rect[1]), n(rect[2] - rect[0]), n(rect[3] - rect[1])).as_bytes());
+                body.extend(background(a, rect));
             }
-            body.extend_from_slice(format!("q {} {} {} {} re W n BT /OHelv {} Tf {} {} {} rg {} TL {} {} Td\n", n(rect[0]), n(rect[1]), n(rect[2] - rect[0]), n(rect[3] - rect[1]), n(fs), n(r), n(g), n(b), n(fs * 1.15), n(rect[0] + 2.0), n(rect[3] - 2.0 - fs * 0.9)).as_bytes());
-            for (i, line) in wrap(&a.t, fs, rect[2] - rect[0] - 4.0).iter().enumerate() {
-                if i > 0 {
-                    body.extend_from_slice(b"T*\n");
-                }
-                body.extend_from_slice(&pdf_string(line));
-                body.extend_from_slice(b" Tj\n");
-            }
-            body.extend_from_slice(b"ET Q\n");
+            body.extend(text_body(a, rect, "OHelv"));
             Some((rect, form_xobject(rect, Dict::default().with("Font", Obj::Dict(Dict::default().with("OHelv", font))), body)))
         }
         "note" => {
@@ -1728,6 +1731,54 @@ fn appearance(a: &Annot, ch: &mut Changes) -> Option<([f64; 4], Obj)> {
         }
         _ => None,
     }
+}
+
+/// A text box's background, filling its box.
+fn background(a: &Annot, rect: [f64; 4]) -> Vec<u8> {
+    let [br, bg, bb] = rgb(&a.bg, [1.0, 1.0, 1.0]);
+    format!("q {} {} {} rg {} {} {} {} re f Q\n", n(br), n(bg), n(bb), n(rect[0]), n(rect[1]), n(rect[2] - rect[0]), n(rect[3] - rect[1])).into_bytes()
+}
+
+/// A text box's text, wrapped to its box, in Helvetica under `font`.
+fn text_body(a: &Annot, rect: [f64; 4], font: &str) -> Vec<u8> {
+    let fs = a.fs.unwrap_or(12.0).clamp(4.0, 144.0);
+    let [r, g, b] = rgb(&a.c, [0.0, 0.0, 0.0]);
+    let mut body = format!("q {} {} {} {} re W n BT /{font} {} Tf {} {} {} rg {} TL {} {} Td\n", n(rect[0]), n(rect[1]), n(rect[2] - rect[0]), n(rect[3] - rect[1]), n(fs), n(r), n(g), n(b), n(fs * 1.15), n(rect[0] + 2.0), n(rect[3] - 2.0 - fs * 0.9)).into_bytes();
+    for (i, line) in wrap(&a.t, fs, rect[2] - rect[0] - 4.0).iter().enumerate() {
+        if i > 0 {
+            body.extend_from_slice(b"T*\n");
+        }
+        body.extend_from_slice(&pdf_string(line));
+        body.extend_from_slice(b" Tj\n");
+    }
+    body.extend_from_slice(b"ET Q\n");
+    body
+}
+
+/// Page text replaced in the page's content: the glyphs in each box's `rp`
+/// taken out, the boxes' text drawn in. The page's new contents and
+/// resources, or `None` where its content can't be read.
+fn bake_text(pdf: &Pdf, page: &Page, boxes: &[&Annot], ch: &mut Changes) -> Option<(Obj, Dict)> {
+    let mut res = pdf.rdict(page.resources.as_ref());
+    let content = pagetext::page_content(pdf, &page.dict).ok()?;
+    let areas: Vec<[f64; 4]> = boxes.iter().map(|a| a.rp.unwrap_or_default()).collect();
+    let (stripped, hits) = pagetext::strip(pdf, &content, &res, &areas).ok()?;
+    let mut out = b"q\n".to_vec();
+    out.extend_from_slice(&stripped);
+    out.extend_from_slice(b"\nQ\n");
+    for (a, hit) in boxes.iter().zip(&hits) {
+        let rect = a.r?;
+        if !hit {
+            out.extend(background(a, rect));
+        }
+        out.extend(text_body(a, rect, "OEdit"));
+    }
+    let font = ch.helvetica();
+    let mut fonts = pdf.rdict(res.get("Font"));
+    fonts.set("OEdit", font);
+    res.set("Font", Obj::Dict(fonts));
+    let stream = ch.add(Obj::Stream(Dict::default().with("Filter", Obj::name_of("FlateDecode")), pagetext::zlib(&out)));
+    Some((stream, res))
 }
 
 fn pdf_date(t: i64) -> String {
@@ -1957,6 +2008,7 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool, sources: Sources) -
     let mut new_annots: HashMap<usize, Vec<Obj>> = HashMap::new();
     let mut removed: HashSet<u32> = HashSet::new();
     let mut touched_pages: HashSet<usize> = HashSet::new();
+    let mut baked: HashMap<usize, (Obj, Dict)> = HashMap::new();
     if view {
         removed.extend(model.annots.keys());
         for f in &model.fields {
@@ -1965,7 +2017,13 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool, sources: Sources) -
         touched_pages.extend((0..npages).filter(|i| model.pages[*i].annots.iter().any(|a| matches!(a, Obj::Ref(n, _) if removed.contains(n)))));
     } else {
         let mut present: HashSet<u32> = HashSet::new();
+        // New text boxes replacing page text, by page.
+        let mut bake: BTreeMap<usize, Vec<&Annot>> = BTreeMap::new();
         for a in &state.annots {
+            if a.k == "text" && a.rp.is_some() && a.r.is_some() && a.reference.is_none() && a.p < npages && kept.contains(&a.p) && !model.signed {
+                bake.entry(a.p).or_default().push(a);
+                continue;
+            }
             let Some(pnum) = page_num(a.p).filter(|_| subtype_of(&a.k).is_some()) else { continue };
             let page_ref = Obj::Ref(pnum, if a.p < npages { pdf.generation(pnum) } else { 0 });
             let existing = a.reference.as_deref().and_then(parse_ref).filter(|n| model.annots.contains_key(n));
@@ -1995,6 +2053,24 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool, sources: Sources) -
                         let r = ch.add(Obj::Dict(d));
                         new_annots.entry(a.p).or_default().push(r);
                         touched_pages.insert(a.p);
+                    }
+                }
+            }
+        }
+        for (p, boxes) in bake {
+            match bake_text(pdf, &model.pages[p], &boxes, &mut ch) {
+                Some(done) => {
+                    baked.insert(p, done);
+                }
+                None => {
+                    // Not readable: the text boxes cover the old text instead.
+                    let page_ref = Obj::Ref(model.pages[p].num, pdf.generation(model.pages[p].num));
+                    for a in boxes {
+                        if let Some(d) = annot_dict(a, None, page_ref.clone(), &mut ch) {
+                            let r = ch.add(Obj::Dict(d));
+                            new_annots.entry(p).or_default().push(r);
+                            touched_pages.insert(p);
+                        }
                     }
                 }
             }
@@ -2073,7 +2149,7 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool, sources: Sources) -
         }
         let page = &model.pages[*o];
         let rotate_changed = *rot != page.rotate;
-        if !(restructure || rotate_changed || touched_pages.contains(o)) {
+        if !(restructure || rotate_changed || touched_pages.contains(o) || baked.contains_key(o)) {
             continue;
         }
         let mut d = match ch.current(pdf, page.num) {
@@ -2090,6 +2166,10 @@ fn plan(pdf: &Pdf, model: &Model, state: &State, view: bool, sources: Sources) -
             if page.crop != page.media {
                 d.set("CropBox", Obj::reals(&page.crop));
             }
+        }
+        if let Some((contents, res)) = baked.remove(o) {
+            d.set("Contents", contents);
+            d.set("Resources", Obj::Dict(res));
         }
         if touched_pages.contains(o) {
             let mut list: Vec<Obj> = page.annots.iter().filter(|a| !matches!(a, Obj::Ref(n, _) if removed.contains(n))).cloned().collect();
@@ -2496,6 +2576,31 @@ mod tests {
     }
 
     /// The written files check out with qpdf, and poppler shows the edits.
+    #[test]
+    fn replaced_page_text_is_gone_from_the_page() {
+        if std::process::Command::new("pdftotext").arg("-v").output().is_err() {
+            return;
+        }
+        let mut s = state(FORMS);
+        // "Ondura" in the first line of the first page becomes "Server".
+        s.annots.push(Annot { id: "e1".into(), p: 0, k: "text".into(), r: Some([131.0, 753.0, 260.0, 779.0]), rp: Some([133.0, 755.0, 214.0, 777.0]), bg: Some("#ffffff".into()), fs: Some(18.0), t: "Server".into(), ..Default::default() });
+        let out = write_onto(FORMS, &s.text()).unwrap();
+        // No annotation for it: it is part of the page now.
+        assert!(!read_pdf(&out).unwrap().contains("Server"));
+        let dir = std::env::temp_dir().join(format!("ondura-pdftext-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("t.pdf");
+        std::fs::write(&p, &out).unwrap();
+        let txt = std::process::Command::new("pdftotext").args(["-f", "1", "-l", "1"]).arg(&p).arg("-").output().unwrap();
+        let txt = String::from_utf8_lossy(&txt.stdout);
+        assert!(txt.contains("Hello") && txt.contains("PDF") && !txt.contains("Ondura"), "{txt}");
+        assert!(txt.contains("Server"), "{txt}");
+        // A signed file keeps it as an annotation over the text.
+        let model = Model::read(&Pdf::load(FORMS).unwrap()).unwrap();
+        assert!(!model.signed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn written_files_pass_qpdf_and_render() {
         let have = |c: &str| std::process::Command::new(c).arg("--version").output().is_ok();

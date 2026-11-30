@@ -12075,7 +12075,7 @@ async function openPdf(it) {
       const seg = line.slice(a0, b0 + 1).map(([w]) => w);
       const x0 = Math.min(...seg.map((w) => w[0])), x1 = Math.max(...seg.map((w) => w[2])), y0 = Math.min(...seg.map((w) => w[1])), y1 = Math.max(...seg.map((w) => w[3]));
       const fs = Math.max(4, Math.round((y1 - y0) * 0.8 * 2) / 2), top = p.b[3] - y0 + 1;
-      const a = { id: newId(), p: p.o, k: "text", r: [r2(p.b[0] + x0 - 2), r2(Math.min(top - (fs * 1.15 + 4), p.b[3] - y1 - 1)), r2(Math.min(p.b[2], p.b[0] + x1 + 2 + (x1 - x0) * 0.25)), r2(top)], c: "#000000", bg: "#ffffff", fs, au: author(), t: seg.map((w) => w[4]).join(" ") };
+      const a = { id: newId(), p: p.o, k: "text", r: [r2(p.b[0] + x0 - 2), r2(Math.min(top - (fs * 1.15 + 4), p.b[3] - y1 - 1)), r2(Math.min(p.b[2], p.b[0] + x1 + 2 + (x1 - x0) * 0.25)), r2(top)], c: "#000000", bg: "#ffffff", rp: [r2(p.b[0] + x0), r2(p.b[3] - y1), r2(p.b[0] + x1), r2(p.b[3] - y0)], fs, au: author(), t: seg.map((w) => w[4]).join(" ") };
       P.preview = a; P.editing = a.id; P.tool = "sel"; draw();
     } else if (P.tool === "note") {
       const a = { id: newId(), p: p.o, k: "note", r: [r2(pt.x), r2(pt.y - 20), r2(pt.x + 20), r2(pt.y)], c, au: author(), t: "" };
