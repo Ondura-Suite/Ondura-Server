@@ -410,6 +410,10 @@ and endpoints; `pptxfile.rs`).
   workbook embedded in the chart keeps its old values, and a copied slide
   shares the chart part with its original, so its data is changed on the
   original slide only.
+- **Presenter view:** the current slide, the next one, its notes, the
+  slide number and the time since starting; *Open audience window* opens a
+  window (for the projector) that shows the slides, with transitions, and
+  follows the presenter's keys and buttons.
 - **Transitions:** each slide's transition is read (`tr` on its `S` line:
   the kind of `p:transition`, also inside `mc:AlternateContent`) and can be
   set in the toolbar — fade, push, wipe, cover, split, zoom, dissolve, cut
