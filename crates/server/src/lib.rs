@@ -33,6 +33,7 @@ pub mod pdfedit;
 pub mod pptxfile;
 pub mod sheetchart;
 pub mod sheetnotes;
+pub mod sheetpivot;
 pub mod sheetlook;
 pub mod eas;
 pub mod fetch;

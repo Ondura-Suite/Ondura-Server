@@ -155,6 +155,15 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
                             sh.charts = charts;
                         }
                     }
+                    // Pivot tables, when each is of the kind the editor keeps.
+                    if crate::sheetpivot::can_own(&data) {
+                        book.own_pivots = true;
+                        for (sid, list) in crate::sheetpivot::file_pivots(&data) {
+                            if let Some(sh) = book.sheets.iter_mut().find(|s| s.id == sid) {
+                                sh.pivots = list;
+                            }
+                        }
+                    }
                     // Notes too, when the file's note drawings hold nothing else.
                     if crate::sheetnotes::can_own(&data) {
                         book.own_notes = true;
