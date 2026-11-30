@@ -34,6 +34,8 @@ const MAX_SPEC: usize = 200 * 1024;
 const MAX_ANSWER: usize = 10_000;
 
 pub const KINDS: [&str; 11] = ["text", "long", "choice", "multi", "rating", "number", "date", "likert", "ranking", "file", "section"];
+/// Question kinds a quiz scores.
+pub const SCORED: [&str; 4] = ["choice", "multi", "number", "text"];
 /// Largest upload a file question can allow (MB), and its default.
 pub const MAX_FILE_MB: i64 = 25;
 const DEFAULT_FILE_MB: i64 = 10;
@@ -137,6 +139,32 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
         if kind == "section" {
             item.remove("req");
         }
+        // Quiz: the right answer, its points and an explanation.
+        if spec.get("quiz").and_then(Value::as_bool) == Some(true) && SCORED.contains(&kind) {
+            let opts: Vec<String> = item.get("opts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+            let ans = match (kind, q.get("ans")) {
+                ("choice", Some(Value::String(a))) if opts.contains(a) => Some(Value::from(a.as_str())),
+                ("multi", Some(Value::Array(a))) => {
+                    let v: Vec<Value> = a.iter().filter_map(Value::as_str).filter(|o| opts.iter().any(|x| x == o)).map(Value::from).collect();
+                    (!v.is_empty()).then_some(Value::Array(v))
+                }
+                ("number", Some(n)) => n.as_f64().or_else(|| n.as_str().and_then(|s| s.trim().replace(',', ".").parse().ok())).filter(|n| n.is_finite()).map(Value::from),
+                ("text", Some(Value::Array(a))) => {
+                    let v: Vec<Value> = a.iter().filter_map(Value::as_str).map(|t| clip(t, 300)).filter(|t| !t.is_empty()).take(20).map(Value::from).collect();
+                    (!v.is_empty()).then_some(Value::Array(v))
+                }
+                ("text", Some(Value::String(t))) if !t.trim().is_empty() => Some(Value::Array(vec![Value::from(clip(t, 300))])),
+                _ => None,
+            };
+            if let Some(a) = ans {
+                item.insert("ans".into(), a);
+                item.insert("pts".into(), Value::from(q.get("pts").and_then(Value::as_f64).filter(|p| p.is_finite()).unwrap_or(1.0).clamp(0.0, 1000.0)));
+            }
+            let why = text(q, "why", 2000);
+            if !why.is_empty() {
+                item.insert("why".into(), Value::from(why));
+            }
+        }
         // Where an answer or a section leads; checked below.
         if kind == "choice"
             && let Some(go) = q.get("go").and_then(Value::as_object)
@@ -178,7 +206,7 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
     out.insert("questions".into(), Value::Array(questions));
     let who = spec.get("who").and_then(Value::as_str).filter(|w| *w == "anyone").unwrap_or("org");
     out.insert("who".into(), Value::from(who));
-    for k in ["once", "notify"] {
+    for k in ["once", "notify", "quiz"] {
         out.insert(k.into(), Value::from(spec.get(k).and_then(Value::as_bool) == Some(true)));
     }
     out.insert("open".into(), Value::from(spec.get("open").and_then(Value::as_bool) != Some(false)));
@@ -186,6 +214,10 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
         out.insert("closes".into(), Value::from(c));
     }
     out.insert("thanks".into(), Value::from(text(spec, "thanks", 1000)));
+    // Quiz: whether people see their result, with the right answers, after sending.
+    if out["quiz"] == true {
+        out.insert("reveal".into(), Value::from(spec.get("reveal").and_then(Value::as_bool) != Some(false)));
+    }
     let v = Value::Object(out);
     if v.to_string().len() > MAX_SPEC {
         bail!("The form is too long.");
@@ -313,6 +345,74 @@ pub fn clean_answers(spec: &Value, answers: &Value) -> Result<Value> {
         out.insert(id.to_string(), v);
     }
     Ok(Value::Object(out))
+}
+
+/// A quiz answer's result: points, the most there are, and per scored
+/// question whether it was right.
+pub fn score(spec: &Value, answers: &Value) -> Option<(f64, f64, Map<String, Value>)> {
+    if spec.get("quiz").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let (mut got, mut max, mut each) = (0.0, 0.0, Map::new());
+    for q in spec.get("questions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+        let Some(ans) = q.get("ans") else { continue };
+        let id = q["id"].as_str().unwrap_or("");
+        let pts = q.get("pts").and_then(Value::as_f64).unwrap_or(1.0);
+        max += pts;
+        let a = answers.get(id);
+        let right = match q["k"].as_str() {
+            Some("choice") => a.and_then(Value::as_str) == ans.as_str(),
+            Some("multi") => {
+                let mut x: Vec<&str> = a.and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                let mut y: Vec<&str> = ans.as_array().map(|v| v.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                x.sort_unstable();
+                y.sort_unstable();
+                x == y
+            }
+            Some("number") => a.and_then(Value::as_f64).zip(ans.as_f64()).is_some_and(|(x, y)| (x - y).abs() < 1e-9),
+            Some("text") => a.and_then(Value::as_str).is_some_and(|t| ans.as_array().is_some_and(|ok| ok.iter().filter_map(Value::as_str).any(|o| norm(o) == norm(t)))),
+            _ => false,
+        };
+        if right {
+            got += pts;
+        }
+        each.insert(id.to_string(), Value::from(right));
+    }
+    Some((got, max, each))
+}
+
+/// The spec as people answering see it: no right answers or explanations.
+pub fn public_spec(spec: &Value) -> Value {
+    let mut spec = spec.clone();
+    if let Some(o) = spec.as_object_mut() {
+        o.remove("notify");
+        if let Some(qs) = o.get_mut("questions").and_then(Value::as_array_mut) {
+            for q in qs.iter_mut().filter_map(Value::as_object_mut) {
+                q.remove("ans");
+                q.remove("why");
+            }
+        }
+    }
+    spec
+}
+
+/// What someone sees after sending a quiz: their points and, when the
+/// form reveals them, the right answers with explanations.
+pub fn quiz_result(spec: &Value, answers: &Value) -> Value {
+    let Some((got, max, each)) = score(spec, answers) else { return Value::Null };
+    let mut out = serde_json::json!({ "score": got, "max": max });
+    if spec.get("reveal").and_then(Value::as_bool) != Some(false) {
+        let mut per = Map::new();
+        for q in spec.get("questions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+            let id = q["id"].as_str().unwrap_or("");
+            if let Some(r) = each.get(id) {
+                per.insert(id.to_string(), serde_json::json!({ "right": r, "ans": q.get("ans"), "why": q.get("why"), "pts": q.get("pts") }));
+            }
+        }
+        out["each"] = Value::Object(per);
+    }
+    out
 }
 
 /// Whether the form takes answers now.
@@ -517,6 +617,7 @@ pub fn responses_csv(form: &Form, responses: &[Response], names: &dyn Fn(i64) ->
     let head: Vec<String> = [if german { "Zeit (UTC)" } else { "Time (UTC)" }.to_string(), "Person".to_string()]
         .into_iter()
         .chain(questions.iter().map(|q| q.get("q").and_then(Value::as_str).unwrap_or("").to_string()))
+        .chain(form.spec.get("quiz").and_then(Value::as_bool).filter(|q| *q).map(|_| if german { "Punkte".to_string() } else { "Points".to_string() }))
         .map(|h| cell(&h))
         .collect();
     out.push_str(&head.join(&sep.to_string()));
@@ -537,6 +638,9 @@ pub fn responses_csv(form: &Form, responses: &[Response], names: &dyn Fn(i64) ->
                 _ => String::new(),
             };
             row.push(cell(&v));
+        }
+        if let Some((got, max, _)) = score(&form.spec, &r.answers) {
+            row.push(cell(&format!("{got}/{max}")));
         }
         out.push_str(&row.join(&sep.to_string()));
         out.push_str("\r\n");
@@ -633,6 +737,38 @@ mod tests {
         let r = Response { id: 1, form_id: 1, user_id: 0, name: "G".into(), answers: json!({ "art": "online", "technik": ["Chat", "Ton", "Bild"], "essen": { "Menge": "gut" }, "datei": { "f": "x", "name": "a.jpg" } }), created: 0 };
         let csv = responses_csv(&f, &[r], &|_| String::new(), false);
         assert!(csv.contains("Chat > Ton > Bild") && csv.contains("Menge: gut") && csv.contains("a.jpg") && !csv.contains("Vor Ort,"), "{csv}");
+    }
+
+    #[test]
+    fn quizzes_are_scored() {
+        let s = clean_spec(&json!({ "quiz": true, "questions": [
+            { "id": "a", "k": "choice", "q": "Hauptstadt?", "opts": ["Bonn", "Berlin"], "ans": "Berlin", "pts": 2, "why": "Seit 1990" },
+            { "id": "b", "k": "multi", "q": "Primzahlen", "opts": ["2", "4", "5"], "ans": ["5", "2", "9"] },
+            { "id": "c", "k": "number", "q": "3*4", "ans": "12" },
+            { "id": "d", "k": "text", "q": "Farbe des Himmels", "ans": ["blau", "Hellblau"] },
+            { "id": "e", "k": "rating", "q": "Wie schwer?", "ans": 3 },
+            { "id": "f", "k": "choice", "q": "Ohne", "opts": ["x"], "ans": "y" }
+        ] }))
+        .unwrap();
+        let q = s["questions"].as_array().unwrap();
+        assert_eq!(q[0]["pts"], 2.0);
+        assert_eq!(q[1]["ans"], json!(["5", "2"]));
+        assert_eq!(q[2]["ans"], 12.0);
+        assert!(q[4].get("ans").is_none() && q[5].get("ans").is_none());
+        assert_eq!(s["reveal"], true);
+        let (got, max, each) = score(&s, &json!({ "a": "Berlin", "b": ["2", "5"], "c": 12.0, "d": "  BLAU " })).unwrap();
+        assert_eq!((got, max), (5.0, 5.0));
+        assert_eq!(each.len(), 4);
+        let (got, _, each) = score(&s, &json!({ "a": "Bonn", "b": ["2"], "d": "grün" })).unwrap();
+        assert_eq!(got, 0.0);
+        assert_eq!(each["a"], false);
+        // Those answering don't see the answers; afterwards they do.
+        let p = public_spec(&s);
+        assert!(p["questions"].as_array().unwrap().iter().all(|q| q.get("ans").is_none() && q.get("why").is_none()));
+        let r = quiz_result(&s, &json!({ "a": "Berlin" }));
+        assert_eq!(r["score"], 2.0);
+        assert_eq!(r["each"]["a"]["why"], "Seit 1990");
+        assert!(score(&spec(), &json!({})).is_none());
     }
 
     #[test]

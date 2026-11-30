@@ -884,6 +884,17 @@ where to go after it (*Then*). Only forward jumps are kept, so every path
 ends. The server follows the same path (`forms::path`): questions off a
 person's path are neither required nor kept.
 
+**Quizzes:** with *Quiz* on, choice, multiple-choice, number and short-text
+questions get a right answer (the option, the set of options, the number,
+or accepted texts — spaces and case don't matter), points (default 1) and
+an optional explanation. People answering never see them (`forms::public_spec`
+strips `ans` and `why`); the server scores each answer (`forms::score`).
+After sending, people see their points and — unless *Show people their
+result* is off (`reveal`) — which questions were right, the right answers
+and the explanations. *Answers* shows the average points, per question the
+right answer and how many got it right, and ✓/✗ and points per answer; the
+CSV gets a points column.
+
 **Uploads** go up as soon as a file is chosen (`POST
 /mail/api/form/<link>/upload?q=<question>&name=&type=`, the file as the
 body, same rules as answering: open form, sign-in when needed; size checked,
