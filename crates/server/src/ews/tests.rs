@@ -231,3 +231,30 @@ async fn site_calendars_as_calendar_folders() {
     let doc = call(&app, &format!(r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>Default</t:BaseShape></m:ItemShape><m:ParentFolderIds><t:FolderId Id="{id}"/></m:ParentFolderIds></m:FindItem>"#)).await;
     assert!(all(&doc, "Subject").iter().any(|s| s.text == "Aufbau"));
 }
+
+#[tokio::test]
+async fn focused_inbox_over_ews() {
+    let (app, user) = App::test();
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let news = app.store.insert_mail(crate::store::NewMail { user_id: user.id, folder_id: inbox.id, mime: b"From: news@shop.example\r\nSubject: Angebote\r\n\r\nx", flags: 0, received: 1, writer: "t" }).unwrap();
+    let boss = app.store.insert_mail(crate::store::NewMail { user_id: user.id, folder_id: inbox.id, mime: b"From: chef@example.com\r\nSubject: Termin\r\n\r\nx", flags: 0, received: 2, writer: "t" }).unwrap();
+    app.store.set_other(news, true).unwrap();
+    let find = |value: &str| {
+        format!(
+            r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="item:Subject"/><t:FieldURI FieldURI="item:InferenceClassification"/></t:AdditionalProperties></m:ItemShape><m:Restriction><t:IsEqualTo><t:FieldURI FieldURI="item:InferenceClassification"/><t:FieldURIOrConstant><t:Constant Value="{value}"/></t:FieldURIOrConstant></t:IsEqualTo></m:Restriction><m:ParentFolderIds><t:DistinguishedFolderId Id="inbox"/></m:ParentFolderIds></m:FindItem>"#
+        )
+    };
+    let doc = call(&app, &find("Other")).await;
+    let subjects: Vec<String> = all(&doc, "Subject").iter().map(|s| s.text.clone()).collect();
+    assert_eq!(subjects, vec!["Angebote".to_string()]);
+    assert_eq!(all(&doc, "InferenceClassification")[0].text, "Other");
+    // Outlook moves the boss's mail to Other and the newsletter back.
+    for (id, to) in [(boss, "Other"), (news, "Focused")] {
+        call(&app, &format!(r#"<m:UpdateItem ConflictResolution="AlwaysOverwrite" MessageDisposition="SaveOnly"><m:ItemChanges><t:ItemChange><t:ItemId Id="I.{id}"/><t:Updates><t:SetItemField><t:FieldURI FieldURI="item:InferenceClassification"/><t:Message><t:InferenceClassification>{to}</t:InferenceClassification></t:Message></t:SetItemField></t:Updates></t:ItemChange></m:ItemChanges></m:UpdateItem>"#)).await;
+    }
+    assert!(app.store.is_other(boss).unwrap());
+    assert!(!app.store.is_other(news).unwrap());
+    let doc = call(&app, &find("Focused")).await;
+    let subjects: Vec<String> = all(&doc, "Subject").iter().map(|s| s.text.clone()).collect();
+    assert_eq!(subjects, vec!["Angebote".to_string()]);
+}

@@ -258,6 +258,7 @@ fn field_value(ctx: &Ctx, item: &Item, uri: &str) -> Option<String> {
         "calendar:End" => utc(item.event()?.end),
         "contacts:DisplayName" | "contacts:FileAs" => item.subject.clone(),
         "item:ParentFolderId" => format!("F.{}", item.folder_id),
+        "item:InferenceClassification" => (if ctx.app.store.is_other(item.id).unwrap_or(false) { "Other" } else { "Focused" }).to_string(),
         _ => {
             let _ = ctx;
             return None;
@@ -684,6 +685,12 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
             }
             if deletes.iter().any(|(u, _)| u == "item:Flag") {
                 clear |= flags::FLAGGED | flags::COMPLETE;
+            }
+            // Focused Inbox: moving between Focused and Other.
+            if item.kind == ItemKind::Mail
+                && let Some(c) = merged.text_of("InferenceClassification")
+            {
+                store.move_to_view(item.user_id, &[item.id], c.eq_ignore_ascii_case("Other"), false)?;
             }
             store.update_flags(item.id, set, clear, cats.as_deref(), WRITER)?;
             let content_change = ["Subject", "Body", "ToRecipients", "CcRecipients", "BccRecipients", "Importance", "MimeContent"].iter().any(|f| merged.child(f).is_some());
