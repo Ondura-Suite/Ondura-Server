@@ -684,6 +684,12 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .psshow { position: fixed; inset: 0; z-index: 1000; background: #000; display: grid; place-items: center; cursor: none; }
 .psshow .psslide { box-shadow: none; }
 .pstr { overflow: hidden; }
+.psshow [data-an]:not(.on), .ppcur [data-an]:not(.on) { visibility: hidden; }
+.pa-fade, .pa-appear { animation: pstrFade .5s ease-out; }
+.pa-appear { animation-duration: .01s; }
+.pa-fly { animation: paFly .5s ease-out; }
+@keyframes paFly { from { transform: translateY(70vh); } }
+.psanum { position: absolute; z-index: 5; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: #4a62d2; color: #fff; font-size: 11px; line-height: 18px; text-align: center; pointer-events: none; }
 .findbar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface-solid); flex-wrap: wrap; }
 .findbar input:not([type]) { padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; font: inherit; width: 180px; }
 .findn { color: var(--muted); font-size: 12.5px; min-width: 52px; }
@@ -1161,7 +1167,7 @@ const T = {
     inkTitle: "Drawing", inkDraw: "Draw (or change the drawing at the cursor)", inkMarker: "Highlighter", inkEraser: "Eraser", inkClear: "Clear", inkClearAsk: "Remove everything drawn?", inkInsert: "Insert", inkName: "Drawing", fmt_draw: "Drawing",
     shFilter: "Filter (only in this window)", shFilterAll: "Select all", shFilterBlank: "(empty)",
     txNotInTable: "Put the cursor into a table first.", txTable: "Insert table", txRowAbove: "Insert row above", txRowBelow: "Insert row below", txColLeft: "Insert column left", txColRight: "Insert column right", txRowDelete: "Delete row", txColDelete: "Delete column",
-    psNew: "New presentation", psName: "Presentation", psPresent: "Present", psNewSlide: "New slide", psDuplicate: "Duplicate slide", psDeleteSlide: "Delete slide", psHideSlide: "Hide slide", psShowSlide: "Show slide", psLastSlide: "A presentation needs at least one slide.", psTextBox: "Text box", psShape: "Shape", psPicture: "Picture", psTable: "Insert table", findWhat: "Find", findPrev: "Previous (Shift+Enter)", findNext: "Next (Enter)", findCase: "Match case", findNone: "No matches", replaceWith: "Replace with", replaceOne: "Replace", replaceAll: "Replace all", replacedN: "{n} replaced.", findLocked: "This place can't be changed here.", psPresenter: "Presenter view", psPresenterHint: "Notes, next slide and time for you; the slides in a window of their own for the audience", psAudience: "Open audience window", psEndShow: "End of show", psPopupBlocked: "The browser blocked the window. Allow pop-ups for this site.", psChartData: "Chart data", psChartRow: "Row", psChart: "Insert chart", psChartKind: "Kind", psSeries: "Series", psCategory: "Category", psTransition: "Transition to this slide", psTr_none: "No transition", psTr_fade: "Fade", psTr_push: "Push", psTr_wipe: "Wipe", psTr_cover: "Cover", psTr_split: "Split", psTr_zoom: "Zoom", psTr_dissolve: "Dissolve", psTr_cut: "Cut", psRowAbove: "Insert row above", psRowBelow: "Insert row below", psColLeft: "Insert column left", psColRight: "Insert column right", psDelRow: "Delete row", psDelCol: "Delete column", psTableFixed: "This table has merged cells; its rows and columns stay as they are.", psLineColor: "Outline colour", psNoFill: "No fill", psFront: "Bring to front", psBackz: "Send to back", psDelete: "Delete (Del)", psNotes: "Speaker notes", psAddTitle: "Click to add title", psAddText: "Click to add text", psLayout: "Layout", psObj_object: "Object", psObj_chart: "Chart", psObj_diagram: "SmartArt", psObj_group: "Group", psObj_table: "Table", psG_rect: "Rectangle", psG_roundRect: "Rounded rectangle", psG_ellipse: "Ellipse", psG_triangle: "Triangle", psG_rtTriangle: "Right triangle", psG_diamond: "Diamond", psG_pentagon: "Pentagon", psG_hexagon: "Hexagon", psG_rightArrow: "Arrow right", psG_leftArrow: "Arrow left", psG_upArrow: "Arrow up", psG_downArrow: "Arrow down", psG_star5: "Star", psG_chevron: "Chevron", psG_homePlate: "Pentagon arrow", psG_parallelogram: "Parallelogram", psG_trapezoid: "Trapezoid", psG_plus: "Plus", psG_cloud: "Cloud", psG_heart: "Heart", psG_line: "Line",
+    psNew: "New presentation", psName: "Presentation", psPresent: "Present", psNewSlide: "New slide", psDuplicate: "Duplicate slide", psDeleteSlide: "Delete slide", psHideSlide: "Hide slide", psShowSlide: "Show slide", psLastSlide: "A presentation needs at least one slide.", psTextBox: "Text box", psShape: "Shape", psPicture: "Picture", psTable: "Insert table", psAnimation: "Entrance effect of the selected element (one click each when presenting)", psAnimKept: "This slide's animations come from the file and are kept as they are", psAn_none: "No effect", psAn_appear: "Appear", psAn_fade: "Fade in", psAn_fly: "Fly in", findWhat: "Find", findPrev: "Previous (Shift+Enter)", findNext: "Next (Enter)", findCase: "Match case", findNone: "No matches", replaceWith: "Replace with", replaceOne: "Replace", replaceAll: "Replace all", replacedN: "{n} replaced.", findLocked: "This place can't be changed here.", psPresenter: "Presenter view", psPresenterHint: "Notes, next slide and time for you; the slides in a window of their own for the audience", psAudience: "Open audience window", psEndShow: "End of show", psPopupBlocked: "The browser blocked the window. Allow pop-ups for this site.", psChartData: "Chart data", psChartRow: "Row", psChart: "Insert chart", psChartKind: "Kind", psSeries: "Series", psCategory: "Category", psTransition: "Transition to this slide", psTr_none: "No transition", psTr_fade: "Fade", psTr_push: "Push", psTr_wipe: "Wipe", psTr_cover: "Cover", psTr_split: "Split", psTr_zoom: "Zoom", psTr_dissolve: "Dissolve", psTr_cut: "Cut", psRowAbove: "Insert row above", psRowBelow: "Insert row below", psColLeft: "Insert column left", psColRight: "Insert column right", psDelRow: "Delete row", psDelCol: "Delete column", psTableFixed: "This table has merged cells; its rows and columns stay as they are.", psLineColor: "Outline colour", psNoFill: "No fill", psFront: "Bring to front", psBackz: "Send to back", psDelete: "Delete (Del)", psNotes: "Speaker notes", psAddTitle: "Click to add title", psAddText: "Click to add text", psLayout: "Layout", psObj_object: "Object", psObj_chart: "Chart", psObj_diagram: "SmartArt", psObj_group: "Group", psObj_table: "Table", psG_rect: "Rectangle", psG_roundRect: "Rounded rectangle", psG_ellipse: "Ellipse", psG_triangle: "Triangle", psG_rtTriangle: "Right triangle", psG_diamond: "Diamond", psG_pentagon: "Pentagon", psG_hexagon: "Hexagon", psG_rightArrow: "Arrow right", psG_leftArrow: "Arrow left", psG_upArrow: "Arrow up", psG_downArrow: "Arrow down", psG_star5: "Star", psG_chevron: "Chevron", psG_homePlate: "Pentagon arrow", psG_parallelogram: "Parallelogram", psG_trapezoid: "Trapezoid", psG_plus: "Plus", psG_cloud: "Cloud", psG_heart: "Heart", psG_line: "Line",
     pdView: "Preview", pdSelect: "Select and move", pdHighlight: "Highlight text", pdUnderline: "Underline text", pdStrike: "Strike through text", pdPen: "Draw", pdText: "Text box", pdEditText: "Change page text (click a line)", pdEditHint: "Click on a line of text to change it.", pdNote: "Note", pdSign: "Signature", pdColor: "Colour", pdWidth: "Line width", pdDelete: "Delete annotation (Del)", pdRotL: "Turn page left", pdRotR: "Turn page right", pdUp: "Move page up", pdDown: "Move page down", pdDelPage: "Remove page", pdZoomIn: "Zoom in", pdZoomOut: "Zoom out", pdSigned: "This PDF is signed. Annotations and form entries keep the signature intact; turning, moving or removing pages breaks it.", pdSignTitle: "Your signature", pdSignHint: "Draw your signature below. It is kept in this browser for next time.", pdSignClear: "Clear", pdSignUse: "Use", pdSignPlace: "Click where the signature goes.", pdLastPage: "A PDF needs at least one page.", pdNoteText: "Note",
     txStyle: "Paragraph style", txFont: "Font", txSize: "Font size", txSup: "Superscript", txSub: "Subscript", txHighlight: "Highlight", txClear: "Clear formatting", txJustify: "Justify", txOutdent: "Decrease indent", txIndent: "Increase indent", txPageBreak: "Page break", txInsertPageBreak: "Page break (Ctrl+Enter)", txLineSpacing: "Line spacing", txWordCount: "{n} words", txCharCount: "{n} characters (without spaces)", txLocked: "This paragraph has tracked changes or other content edited only in Word.", txKept: "Content kept as it is", txHeading: "Heading {n}", txNormal: "Normal text", txTitle: "Title", txSubtitle: "Subtitle", txDocName: "Document",
     shHideRows: "Hide rows", shShowRows: "Show hidden rows", shHideCols: "Hide columns", shShowCols: "Show hidden columns", shArrayPart: "This is part of an array formula; change the formula in its first cell (Ctrl+Shift+Enter).",
@@ -1448,7 +1454,7 @@ const T = {
     inkTitle: "Zeichnung", inkDraw: "Zeichnen (oder die Zeichnung am Cursor ändern)", inkMarker: "Textmarker", inkEraser: "Radierer", inkClear: "Leeren", inkClearAsk: "Alles Gezeichnete entfernen?", inkInsert: "Einfügen", inkName: "Zeichnung", fmt_draw: "Zeichnung",
     shFilter: "Filter (nur in diesem Fenster)", shFilterAll: "Alle auswählen", shFilterBlank: "(leer)",
     txNotInTable: "Setze den Cursor zuerst in eine Tabelle.", txTable: "Tabelle einfügen", txRowAbove: "Zeile oberhalb einfügen", txRowBelow: "Zeile unterhalb einfügen", txColLeft: "Spalte links einfügen", txColRight: "Spalte rechts einfügen", txRowDelete: "Zeile löschen", txColDelete: "Spalte löschen",
-    psNew: "Neue Präsentation", psName: "Präsentation", psPresent: "Vorführen", psNewSlide: "Neue Folie", psDuplicate: "Folie duplizieren", psDeleteSlide: "Folie löschen", psHideSlide: "Folie ausblenden", psShowSlide: "Folie einblenden", psLastSlide: "Eine Präsentation braucht mindestens eine Folie.", psTextBox: "Textfeld", psShape: "Form", psPicture: "Bild", psTable: "Tabelle einfügen", findWhat: "Suchen", findPrev: "Vorheriger (Umschalt+Eingabe)", findNext: "Nächster (Eingabe)", findCase: "Groß-/Kleinschreibung beachten", findNone: "Keine Treffer", replaceWith: "Ersetzen durch", replaceOne: "Ersetzen", replaceAll: "Alle ersetzen", replacedN: "{n} ersetzt.", findLocked: "Diese Stelle lässt sich hier nicht ändern.", psPresenter: "Referentenansicht", psPresenterHint: "Notizen, nächste Folie und Zeit für dich; die Folien in einem eigenen Fenster für das Publikum", psAudience: "Publikumsfenster öffnen", psEndShow: "Ende der Bildschirmpräsentation", psPopupBlocked: "Der Browser hat das Fenster blockiert. Erlaube Pop-ups für diese Seite.", psChartData: "Diagrammdaten", psChartRow: "Zeile", psChart: "Diagramm einfügen", psChartKind: "Art", psSeries: "Reihe", psCategory: "Kategorie", psTransition: "Übergang zu dieser Folie", psTr_none: "Kein Übergang", psTr_fade: "Verblassen", psTr_push: "Schieben", psTr_wipe: "Wischen", psTr_cover: "Aufdecken", psTr_split: "Teilen", psTr_zoom: "Zoom", psTr_dissolve: "Auflösen", psTr_cut: "Schnitt", psRowAbove: "Zeile oberhalb einfügen", psRowBelow: "Zeile unterhalb einfügen", psColLeft: "Spalte links einfügen", psColRight: "Spalte rechts einfügen", psDelRow: "Zeile löschen", psDelCol: "Spalte löschen", psTableFixed: "Diese Tabelle hat verbundene Zellen; Zeilen und Spalten bleiben wie sie sind.", psLineColor: "Linienfarbe", psNoFill: "Keine Füllung", psFront: "In den Vordergrund", psBackz: "In den Hintergrund", psDelete: "Löschen (Entf)", psNotes: "Notizen für den Vortrag", psAddTitle: "Titel durch Klicken hinzufügen", psAddText: "Text durch Klicken hinzufügen", psLayout: "Layout", psObj_object: "Objekt", psObj_chart: "Diagramm", psObj_diagram: "SmartArt", psObj_group: "Gruppe", psObj_table: "Tabelle", psG_rect: "Rechteck", psG_roundRect: "Abgerundetes Rechteck", psG_ellipse: "Ellipse", psG_triangle: "Dreieck", psG_rtTriangle: "Rechtwinkliges Dreieck", psG_diamond: "Raute", psG_pentagon: "Fünfeck", psG_hexagon: "Sechseck", psG_rightArrow: "Pfeil nach rechts", psG_leftArrow: "Pfeil nach links", psG_upArrow: "Pfeil nach oben", psG_downArrow: "Pfeil nach unten", psG_star5: "Stern", psG_chevron: "Chevron", psG_homePlate: "Richtungspfeil", psG_parallelogram: "Parallelogramm", psG_trapezoid: "Trapez", psG_plus: "Plus", psG_cloud: "Wolke", psG_heart: "Herz", psG_line: "Linie",
+    psNew: "Neue Präsentation", psName: "Präsentation", psPresent: "Vorführen", psNewSlide: "Neue Folie", psDuplicate: "Folie duplizieren", psDeleteSlide: "Folie löschen", psHideSlide: "Folie ausblenden", psShowSlide: "Folie einblenden", psLastSlide: "Eine Präsentation braucht mindestens eine Folie.", psTextBox: "Textfeld", psShape: "Form", psPicture: "Bild", psTable: "Tabelle einfügen", psAnimation: "Eingangseffekt des gewählten Elements (beim Vorführen je ein Klick)", psAnimKept: "Die Animationen dieser Folie stammen aus der Datei und bleiben, wie sie sind", psAn_none: "Kein Effekt", psAn_appear: "Erscheinen", psAn_fade: "Einblenden", psAn_fly: "Hineinfliegen", findWhat: "Suchen", findPrev: "Vorheriger (Umschalt+Eingabe)", findNext: "Nächster (Eingabe)", findCase: "Groß-/Kleinschreibung beachten", findNone: "Keine Treffer", replaceWith: "Ersetzen durch", replaceOne: "Ersetzen", replaceAll: "Alle ersetzen", replacedN: "{n} ersetzt.", findLocked: "Diese Stelle lässt sich hier nicht ändern.", psPresenter: "Referentenansicht", psPresenterHint: "Notizen, nächste Folie und Zeit für dich; die Folien in einem eigenen Fenster für das Publikum", psAudience: "Publikumsfenster öffnen", psEndShow: "Ende der Bildschirmpräsentation", psPopupBlocked: "Der Browser hat das Fenster blockiert. Erlaube Pop-ups für diese Seite.", psChartData: "Diagrammdaten", psChartRow: "Zeile", psChart: "Diagramm einfügen", psChartKind: "Art", psSeries: "Reihe", psCategory: "Kategorie", psTransition: "Übergang zu dieser Folie", psTr_none: "Kein Übergang", psTr_fade: "Verblassen", psTr_push: "Schieben", psTr_wipe: "Wischen", psTr_cover: "Aufdecken", psTr_split: "Teilen", psTr_zoom: "Zoom", psTr_dissolve: "Auflösen", psTr_cut: "Schnitt", psRowAbove: "Zeile oberhalb einfügen", psRowBelow: "Zeile unterhalb einfügen", psColLeft: "Spalte links einfügen", psColRight: "Spalte rechts einfügen", psDelRow: "Zeile löschen", psDelCol: "Spalte löschen", psTableFixed: "Diese Tabelle hat verbundene Zellen; Zeilen und Spalten bleiben wie sie sind.", psLineColor: "Linienfarbe", psNoFill: "Keine Füllung", psFront: "In den Vordergrund", psBackz: "In den Hintergrund", psDelete: "Löschen (Entf)", psNotes: "Notizen für den Vortrag", psAddTitle: "Titel durch Klicken hinzufügen", psAddText: "Text durch Klicken hinzufügen", psLayout: "Layout", psObj_object: "Objekt", psObj_chart: "Diagramm", psObj_diagram: "SmartArt", psObj_group: "Gruppe", psObj_table: "Tabelle", psG_rect: "Rechteck", psG_roundRect: "Abgerundetes Rechteck", psG_ellipse: "Ellipse", psG_triangle: "Dreieck", psG_rtTriangle: "Rechtwinkliges Dreieck", psG_diamond: "Raute", psG_pentagon: "Fünfeck", psG_hexagon: "Sechseck", psG_rightArrow: "Pfeil nach rechts", psG_leftArrow: "Pfeil nach links", psG_upArrow: "Pfeil nach oben", psG_downArrow: "Pfeil nach unten", psG_star5: "Stern", psG_chevron: "Chevron", psG_homePlate: "Richtungspfeil", psG_parallelogram: "Parallelogramm", psG_trapezoid: "Trapez", psG_plus: "Plus", psG_cloud: "Wolke", psG_heart: "Herz", psG_line: "Linie",
     pdView: "Vorschau", pdSelect: "Auswählen und verschieben", pdHighlight: "Text markieren", pdUnderline: "Text unterstreichen", pdStrike: "Text durchstreichen", pdPen: "Zeichnen", pdText: "Textfeld", pdEditText: "Seitentext ändern (Zeile anklicken)", pdEditHint: "Klicke auf eine Textzeile, um sie zu ändern.", pdNote: "Notiz", pdSign: "Unterschrift", pdColor: "Farbe", pdWidth: "Strichstärke", pdDelete: "Anmerkung löschen (Entf)", pdRotL: "Seite nach links drehen", pdRotR: "Seite nach rechts drehen", pdUp: "Seite nach oben", pdDown: "Seite nach unten", pdDelPage: "Seite entfernen", pdZoomIn: "Vergrößern", pdZoomOut: "Verkleinern", pdSigned: "Dieses PDF ist signiert. Anmerkungen und Formulareinträge lassen die Signatur intakt; Seiten drehen, verschieben oder entfernen macht sie ungültig.", pdSignTitle: "Deine Unterschrift", pdSignHint: "Zeichne unten deine Unterschrift. Sie bleibt in diesem Browser für das nächste Mal gespeichert.", pdSignClear: "Löschen", pdSignUse: "Verwenden", pdSignPlace: "Klicke auf die Stelle, an der die Unterschrift stehen soll.", pdLastPage: "Ein PDF braucht mindestens eine Seite.", pdNoteText: "Notiz",
     txStyle: "Absatzformat", txFont: "Schriftart", txSize: "Schriftgröße", txSup: "Hochgestellt", txSub: "Tiefgestellt", txHighlight: "Hervorheben", txClear: "Formatierung löschen", txJustify: "Blocksatz", txOutdent: "Einzug verkleinern", txIndent: "Einzug vergrößern", txPageBreak: "Seitenumbruch", txInsertPageBreak: "Seitenumbruch (Strg+Eingabe)", txLineSpacing: "Zeilenabstand", txWordCount: "{n} Wörter", txCharCount: "{n} Zeichen (ohne Leerzeichen)", txLocked: "Dieser Absatz hat Änderungsverfolgung oder anderen Inhalt, der nur in Word bearbeitet wird.", txKept: "Inhalt bleibt unverändert", txHeading: "Überschrift {n}", txNormal: "Standardtext", txTitle: "Titel", txSubtitle: "Untertitel", txDocName: "Dokument",
     shHideRows: "Zeilen ausblenden", shShowRows: "Ausgeblendete Zeilen einblenden", shHideCols: "Spalten ausblenden", shShowCols: "Ausgeblendete Spalten einblenden", shArrayPart: "Das gehört zu einer Matrixformel; ändere die Formel in ihrer ersten Zelle (Strg+Umschalt+Enter).",
@@ -10331,7 +10337,7 @@ async function openSlides(it) {
       <button class="btn" id="psPresenter" title="${esc(t("psPresenterHint"))}">${esc(t("psPresenter"))}</button><button class="btn primary" id="psShow">▶ ${esc(t("psPresent"))}</button>
       <button class="iconbtn" id="psPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="psHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="psDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>
-      <select id="psNew" title="${esc(t("psNewSlide"))}"></select>${tb("dup", "⧉", "psDuplicate")}${tb("delslide", "✕", "psDeleteSlide")}<select id="psTrans" title="${esc(t("psTransition"))}">${PS_TRANSITIONS.map((k) => `<option value="${k}">${esc(t("psTr_" + (k || "none")))}</option>`).join("")}</select><span class="shsep"></span>
+      <select id="psNew" title="${esc(t("psNewSlide"))}"></select>${tb("dup", "⧉", "psDuplicate")}${tb("delslide", "✕", "psDeleteSlide")}<select id="psAnim" title="${esc(t("psAnimation"))}"><option value="">${esc(t("psAn_none"))}</option>${["appear", "fade", "fly"].map((k) => `<option value="${k}">${esc(t("psAn_" + k))}</option>`).join("")}</select><select id="psTrans" title="${esc(t("psTransition"))}">${PS_TRANSITIONS.map((k) => `<option value="${k}">${esc(t("psTr_" + (k || "none")))}</option>`).join("")}</select><span class="shsep"></span>
       ${tb("text", "T", "psTextBox")}<select id="psShape" title="${esc(t("psShape"))}"><option value="">${esc(t("psShape"))}</option>${psGeoms.map((g) => `<option value="${g}">${esc(t("psG_" + g))}</option>`).join("")}<option value="line">${esc(t("psG_line"))}</option></select>
       ${tb("tbl", "▦", "psTable")}${tb("chart", "📊", "psChart")}${tb("find", "🔍", "findWhat")}${tb("pic", "🖼", "psPicture")}<input type="file" id="psFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>
       <select id="psSize" title="${esc(t("txSize"))}" style="width:60px"><option value=""></option>${sizes.map((z) => `<option value="${z}">${z}</option>`).join("")}</select>
@@ -10419,7 +10425,9 @@ async function openSlides(it) {
   function elemHtml(e, s, opts) {
     const st = `left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;` + ((e.rot || e.fh || e.fv) ? `transform:rotate(${e.rot || 0}deg) scale(${e.fh ? -1 : 1},${e.fv ? -1 : 1});` : "");
     const ro = opts.ro ? " psro" : "";
-    const id = opts.ro ? "" : ` data-id="${esc(e.id)}"`;
+    // In a show, elements with an entrance effect wait for their click.
+    const an = opts.anims && opts.anims.get(e.id);
+    const id = (opts.ro ? "" : ` data-id="${esc(e.id)}"`) + (an ? ` data-an="${an.i}" data-ak="${esc(an.k)}"` : "");
     if (e.k === "pic") return `<div class="psel${ro}"${id} style="${st}"><img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(e.src || "")}" alt="" draggable="false"></div>`;
     if (e.k === "line") { const c = e.line && e.line !== "none" ? e.line : e.sl || "#000"; const w = Math.max(1, (e.lw || 0.75) * s); return `<div class="psel${ro}"${id} style="${st}"><svg viewBox="0 0 ${Math.max(e.w * s, 1)} ${Math.max(e.h * s, 1)}" preserveAspectRatio="none" style="width:100%;height:100%;overflow:visible"><line x1="0" y1="0" x2="${e.w * s}" y2="${e.h * s}" stroke="${esc(c)}" stroke-width="${w}"/></svg></div>`; }
     if (e.k === "obj") {
@@ -10478,6 +10486,7 @@ async function openSlides(it) {
     drawStage(); drawThumbs(); drawNotes(); fillLayouts();
     const del = document.querySelector('#psEditor [data-ps="del"]'); if (del) del.disabled = !P.sel;
     const tr = $("#psTrans"); if (tr && ss[P.cur]) tr.value = PS_TRANSITIONS.includes(ss[P.cur].tr || "") ? ss[P.cur].tr || "" : "";
+    drawAnims();
   }
   function drawStage() {
     if (P.editing) return;
@@ -10486,7 +10495,23 @@ async function openSlides(it) {
     stage.innerHTML = `<div class="psframe">${slideHtml(sl, P.scale, { prompts: true })}<div class="pshandles" id="psHandles"></div></div>`;
     drawHandles();
   }
+  // The selected element's entrance effect, and the order of the slide's
+  // effects beside their elements.
+  function drawAnims() {
+    const sl = curSlide(); if (!sl) return;
+    const anSel = $("#psAnim");
+    if (anSel) {
+      const a = P.sel && (sl.an || []).find((x) => x.e === P.sel);
+      anSel.disabled = !P.sel || sl.ae === false;
+      anSel.title = t(sl.ae === false ? "psAnimKept" : "psAnimation");
+      anSel.value = a ? (["appear", "fade", "fly"].includes(a.k) ? a.k : "fade") : "";
+    }
+    const frame = stage.querySelector(".psframe"); if (!frame) return;
+    frame.querySelectorAll(".psanum").forEach((x) => x.remove());
+    (sl.an || []).forEach((a, i) => { const e = elem(a.e); if (e) frame.insertAdjacentHTML("beforeend", `<span class="psanum" style="left:${e.x * P.scale - 10}px;top:${e.y * P.scale - 10}px">${i + 1}</span>`); });
+  }
   function drawHandles() {
+    drawAnims();
     const h = $("#psHandles"); if (!h) return;
     const e = P.sel && elem(P.sel);
     if (!e || P.editing) { h.innerHTML = ""; return; }
@@ -10529,7 +10554,9 @@ async function openSlides(it) {
     const copy = { ...sl, id: sid, from: sl.o || sl.from }; delete copy.o; delete copy.nz; delete copy.notes;
     if (!copy.from) delete copy.from;
     ss.splice(P.cur + 1, 0, copy);
-    const els = elemsOf(sl.id).map((e) => ({ ...JSON.parse(JSON.stringify(e)), id: newId("e"), s: sid }));
+    const map = {};
+    const els = elemsOf(sl.id).map((e) => { const n = newId("e"); map[e.id] = n; return { ...JSON.parse(JSON.stringify(e)), id: n, s: sid }; });
+    if (sl.an) copy.an = sl.an.map((a) => ({ ...a, e: map[a.e] })).filter((a) => a.e);
     commit([{ key: "S*", raw: ss.map((s) => raw("S", s)) }, ...els.map((e) => ({ key: "E:" + e.id, raw: raw("E", e) }))]);
     P.cur += 1; draw();
   }
@@ -10864,7 +10891,13 @@ async function openSlides(it) {
       else if (k === "del") deleteSel();
     };
   });
-  function deleteSel() { const e = P.sel && elem(P.sel); if (!e || !W) return; P.sel = null; commit([{ key: "E:" + e.id, raw: null }]); }
+  function deleteSel() {
+    const e = P.sel && elem(P.sel); if (!e || !W) return; P.sel = null;
+    const ss = slides(), i = ss.findIndex((x) => x.id === e.s), ops = [{ key: "E:" + e.id, raw: null }];
+    // Its entrance effect goes with it.
+    if (i >= 0 && (ss[i].an || []).some((a) => a.e === e.id)) { ss[i] = { ...ss[i], an: ss[i].an.filter((a) => a.e !== e.id) }; if (!ss[i].an.length) delete ss[i].an; ops.push({ key: "S*", raw: ss.map((x) => raw("S", x)) }); }
+    commit(ops);
+  }
   const sizeEl = $("#psSize"); if (sizeEl) { sizeEl.onmousedown = () => {}; sizeEl.onchange = () => { const v = +sizeEl.value; if (v) format((r) => { r.sz = v; }); sizeEl.value = ""; }; }
   const fgEl = $("#psFg"); if (fgEl) fgEl.oninput = () => format((r) => { r.c = fgEl.value; });
   const fillEl = $("#psFill"); if (fillEl) fillEl.onchange = () => { const e = P.sel && elem(P.sel); if (e && e.k === "sp") setElem({ ...e, fill: fillEl.value }); };
@@ -10906,13 +10939,20 @@ async function openSlides(it) {
     if (!order.length) return;
     let at = Math.max(0, order.indexOf(P.cur));
     const ov = document.createElement("div"); ov.className = "psshow"; document.body.appendChild(ov);
-    // Moving forward plays the next slide's transition.
-    const show = (fwd) => { const sz = size(), s = Math.min(innerWidth / sz.w, innerHeight / sz.h), sl = slides()[order[at]]; ov.innerHTML = `<div class="pstr${fwd && sl.tr && sl.tr !== "cut" ? " pstr-" + esc(sl.tr) : ""}">${slideHtml(sl, s, { ro: true })}</div><span class="psshownum">${at + 1} / ${order.length}</span>`; };
+    // Moving forward plays the next slide's transition; its entrance effects
+    // come one click each (all shown when coming back).
+    let step = 0;
+    const anims = (sl) => new Map((sl.an || []).map((a, i) => [a.e, { i, k: a.k }]));
+    const show = (fwd) => { const sz = size(), s = Math.min(innerWidth / sz.w, innerHeight / sz.h), sl = slides()[order[at]]; step = fwd === false ? (sl.an || []).length : fwd === null ? step : 0; ov.innerHTML = `<div class="pstr${fwd && sl.tr && sl.tr !== "cut" ? " pstr-" + esc(sl.tr) : ""}">${slideHtml(sl, s, { ro: true, anims: anims(sl) })}</div><span class="psshownum">${at + 1} / ${order.length}</span>`; for (let i = 0; i < step; i++) { const el = ov.querySelector(`[data-an="${i}"]`); if (el) el.classList.add("on"); } };
     const close = () => { document.removeEventListener("keydown", key, true); window.removeEventListener("resize", resize); ov.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); P.cur = order[at]; draw(); };
-    const go = (d) => { const n = at + d; if (n < 0) return; if (n >= order.length) { close(); return; } at = n; show(d > 0); };
+    const go = (d) => {
+      const sl = slides()[order[at]];
+      if (d > 0 && step < (sl.an || []).length) { const el = ov.querySelector(`[data-an="${step}"]`); if (el) el.classList.add("on", "pa-" + (el.dataset.ak || "fade")); step++; return; }
+      const n = at + d; if (n < 0) return; if (n >= order.length) { close(); return; } at = n; show(d > 0);
+    };
     const key = (e) => { e.stopPropagation(); if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n"].includes(e.key)) { e.preventDefault(); go(1); } else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(e.key)) { e.preventDefault(); go(-1); } else if (e.key === "Escape") close(); else if (e.key === "Home") { at = 0; show(); } else if (e.key === "End") { at = order.length - 1; show(); } };
     ov.onclick = (e) => go(e.clientX < innerWidth / 4 ? -1 : 1);
-    const resize = () => show(false);
+    const resize = () => show(null);
     document.addEventListener("keydown", key, true); window.addEventListener("resize", resize);
     ov.requestFullscreen && ov.requestFullscreen().catch(() => {});
     document.addEventListener("fullscreenchange", function fc() { if (!document.fullscreenElement && ov.isConnected) { document.removeEventListener("fullscreenchange", fc); close(); } });
@@ -10965,12 +11005,18 @@ async function openSlides(it) {
     const audShow = (fwd) => {
       if (!aud || aud.closed) return;
       const sz = size(), sl = slides()[order[at]], s = Math.min(aud.innerWidth / sz.w, aud.innerHeight / sz.h);
-      aud.document.body.innerHTML = `<div class="psshow" style="cursor:default"><div class="pstr${fwd && sl.tr && sl.tr !== "cut" ? " pstr-" + esc(sl.tr) : ""}">${slideHtml(sl, s, { ro: true })}</div></div>`;
+      aud.document.body.innerHTML = `<div class="psshow" style="cursor:default"><div class="pstr${fwd && sl.tr && sl.tr !== "cut" ? " pstr-" + esc(sl.tr) : ""}">${slideHtml(sl, s, { ro: true, anims: anims(sl) })}</div></div>`;
+      for (let i = 0; i < step; i++) { const el = aud.document.querySelector(`[data-an="${i}"]`); if (el) el.classList.add("on"); }
     };
+    let step = 0;
+    const anims = (sl) => new Map((sl.an || []).map((a, i) => [a.e, { i, k: a.k }]));
+    const reveal = (i) => { for (const root of [ov, aud && !aud.closed ? aud.document : null]) { const el = root && root.querySelector(`[data-an="${i}"]`); if (el) el.classList.add("on", "pa-" + (el.dataset.ak || "fade")); } };
     const show = (fwd) => {
       const sl = slides()[order[at]], nx = order[at + 1] != null ? slides()[order[at + 1]] : null;
       const cur = $("#ppCur"), nxt = $("#ppNext2");
-      cur.innerHTML = slideHtml(sl, fitIn(cur), { ro: true });
+      if (fwd !== null) step = fwd === false ? (sl.an || []).length : 0;
+      cur.innerHTML = slideHtml(sl, fitIn(cur), { ro: true, anims: anims(sl) });
+      for (let i = 0; i < step; i++) { const el = cur.querySelector(`[data-an="${i}"]`); if (el) el.classList.add("on"); }
       nxt.innerHTML = nx ? slideHtml(nx, fitIn(nxt), { ro: true }) : `<div class="ppendnote">${esc(t("psEndShow"))}</div>`;
       $("#ppNotes").textContent = sl.notes || "";
       $("#ppNum").textContent = `${at + 1} / ${order.length}`;
@@ -10978,9 +11024,13 @@ async function openSlides(it) {
     };
     const tick = setInterval(() => { const s = Math.floor((Date.now() - started) / 1000); const el = $("#ppTime"); if (el) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
     const close = () => { clearInterval(tick); document.removeEventListener("keydown", key, true); window.removeEventListener("resize", resize); ov.remove(); if (aud && !aud.closed) aud.close(); P.cur = order[at]; draw(); };
-    const go = (d) => { const n = at + d; if (n < 0 || n >= order.length) return; at = n; show(d > 0); };
+    const go = (d) => {
+      const sl = slides()[order[at]];
+      if (d > 0 && step < (sl.an || []).length) { reveal(step); step++; return; }
+      const n = at + d; if (n < 0 || n >= order.length) return; at = n; show(d > 0);
+    };
     const key = (e) => { e.stopPropagation(); if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n"].includes(e.key)) { e.preventDefault(); go(1); } else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(e.key)) { e.preventDefault(); go(-1); } else if (e.key === "Escape") close(); };
-    const resize = () => show(false);
+    const resize = () => show(null);
     $("#ppPrev").onclick = () => go(-1); $("#ppNext").onclick = () => go(1); $("#ppEnd").onclick = close;
     $("#ppAud").onclick = () => {
       aud = window.open("", "ondura-audience", "popup,width=960,height=540");
@@ -10994,9 +11044,16 @@ async function openSlides(it) {
       audShow(false);
     };
     document.addEventListener("keydown", key, true); window.addEventListener("resize", resize);
-    show(false);
+    show();
   }
   $("#psPresenter").onclick = presenter;
+  const anEl = $("#psAnim");
+  if (anEl) anEl.onchange = () => {
+    const ss = slides(), sl = ss[P.cur]; if (!sl || !P.sel || sl.ae === false) return;
+    let an = (sl.an || []).slice(); const i = an.findIndex((a) => a.e === P.sel);
+    if (!anEl.value) an = an.filter((a) => a.e !== P.sel); else if (i >= 0) an[i] = { e: P.sel, k: anEl.value }; else an.push({ e: P.sel, k: anEl.value });
+    ss[P.cur] = { ...sl, an }; if (!an.length) delete ss[P.cur].an; setSlides(ss);
+  };
   const trSel = $("#psTrans");
   if (trSel) trSel.onchange = () => { const ss = slides(), sl = ss[P.cur]; if (!sl) return; ss[P.cur] = { ...sl, tr: trSel.value }; if (!trSel.value) delete ss[P.cur].tr; setSlides(ss); };
   // ---- keys

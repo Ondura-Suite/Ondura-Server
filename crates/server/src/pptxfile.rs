@@ -365,6 +365,24 @@ struct Slide {
     /// `zoom`, `dissolve`, `cut` or another kind the file names.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     tr: String,
+    /// Entrance effects in click order (`appear`, `fade`, `fly`; others the
+    /// file names `e<preset>`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    an: Vec<Anim>,
+    /// The file's animations are simple enough to be changed here.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    ae: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Anim {
+    /// The element.
+    e: String,
+    k: String,
 }
 
 #[derive(Debug, Default)]
@@ -1138,7 +1156,13 @@ impl<'a> Package<'a> {
             notes,
             nz,
             tr: transition_of(s),
+            an: Vec::new(),
+            ae: true,
         };
+        let (anims, ae) = anims_of(s);
+        let mut slide = slide;
+        slide.ae = ae;
+        slide.an = anims.into_iter().filter_map(|(spid, k)| elems.iter().find(|e| e.reference == Some(spid)).map(|e| Anim { e: e.id.clone(), k })).collect();
         Ok((slide, elems))
     }
 }
@@ -1227,6 +1251,94 @@ fn collect_local<'a>(n: &'a Node, l: &str, out: &mut Vec<&'a Node>) {
             collect_local(k, l, out);
         }
     }
+}
+
+/// A slide's entrance effects in order (shape id, kind) and whether its
+/// animations can be rewritten: only entrance effects on click (appear,
+/// fade, fly in) on whole shapes.
+fn anims_of(sld: &Node) -> (Vec<(u32, String)>, bool) {
+    let Some(timing) = sld.child("timing").or_else(|| sld.children("AlternateContent").find_map(|a| a.child("Fallback").and_then(|f| f.child("timing")).or_else(|| a.child("Choice").and_then(|c| c.child("timing"))))) else { return (Vec::new(), true) };
+    let mut out = Vec::new();
+    let mut simple = true;
+    fn walk(n: &Node, out: &mut Vec<(u32, String)>, simple: &mut bool) {
+        if n.local() == "cTn"
+            && let Some(class) = n.attr("presetClass")
+        {
+            let preset = n.attr("presetID").unwrap_or_default();
+            let mut ts = Vec::new();
+            collect_local(n, "spTgt", &mut ts);
+            let spid = ts.first().and_then(|t| t.attr("spid")).and_then(|v| v.parse::<u32>().ok());
+            if class != "entr" || n.attr("nodeType").as_deref() != Some("clickEffect") || !matches!(preset.as_str(), "1" | "10" | "2") || ts.iter().any(|t| !t.kids.is_empty()) {
+                *simple = false;
+            }
+            if class == "entr"
+                && let Some(id) = spid
+            {
+                let k = match preset.as_str() {
+                    "1" => "appear".to_string(),
+                    "10" => "fade".to_string(),
+                    "2" => "fly".to_string(),
+                    p => format!("e{p}"),
+                };
+                if !out.iter().any(|(s, _)| *s == id) {
+                    out.push((id, k));
+                }
+            }
+            return;
+        }
+        if matches!(n.local(), "iterate" | "audio" | "video" | "cmd") {
+            *simple = false;
+        }
+        for k in &n.kids {
+            walk(k, out, simple);
+        }
+    }
+    walk(timing, &mut out, &mut simple);
+    (out, simple)
+}
+
+/// Timing for entrance effects on click, one click each.
+fn timing_xml(anims: &[(u32, String)]) -> String {
+    let mut id = 3;
+    let mut clicks = String::new();
+    for (spid, k) in anims {
+        let (preset, sub) = match k.as_str() {
+            "appear" => (1, 0),
+            "fly" => (2, 4),
+            _ => (10, 0),
+        };
+        let tgt = format!("<p:tgtEl><p:spTgt spid=\"{spid}\"/></p:tgtEl>");
+        let (a, b, c, d, e) = (id, id + 1, id + 2, id + 3, id + 4);
+        id += 6;
+        let set = format!("<p:set><p:cBhvr><p:cTn id=\"{d}\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn>{tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"visible\"/></p:to></p:set>");
+        let effect = match preset {
+            10 => format!("<p:animEffect transition=\"in\" filter=\"fade\"><p:cBhvr><p:cTn id=\"{e}\" dur=\"500\"/>{tgt}</p:cBhvr></p:animEffect>"),
+            2 => format!("<p:anim calcmode=\"lin\" valueType=\"num\"><p:cBhvr additive=\"base\"><p:cTn id=\"{e}\" dur=\"500\" fill=\"hold\"/>{tgt}<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm=\"0\"><p:val><p:strVal val=\"1+#ppt_h/2\"/></p:val></p:tav><p:tav tm=\"100000\"><p:val><p:strVal val=\"#ppt_y\"/></p:val></p:tav></p:tavLst></p:anim>"),
+            _ => String::new(),
+        };
+        clicks.push_str(&format!("<p:par><p:cTn id=\"{a}\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst><p:childTnLst><p:par><p:cTn id=\"{b}\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst><p:par><p:cTn id=\"{c}\" presetID=\"{preset}\" presetClass=\"entr\" presetSubtype=\"{sub}\" fill=\"hold\" nodeType=\"clickEffect\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>{set}{effect}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"));
+    }
+    format!("<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst><p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst>{clicks}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt=\"onPrev\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt=\"onNext\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>")
+}
+
+/// A slide's XML with its timing replaced (or removed when there are no effects).
+fn with_timing(xml: &str, anims: &[(u32, String)]) -> String {
+    let Ok(t) = tree(xml) else { return xml.to_string() };
+    let Some(sld) = t.kids.first() else { return xml.to_string() };
+    let mut out = xml.to_string();
+    let mut gone: Vec<(usize, usize)> = sld.kids.iter().filter(|k| k.local() == "timing" || (k.local() == "AlternateContent" && k.find_local("timing"))).map(|k| (k.start, k.end)).collect();
+    gone.sort_by_key(|g| std::cmp::Reverse(g.0));
+    for (a, b) in &gone {
+        out.replace_range(*a..*b, "");
+    }
+    if anims.is_empty() {
+        return out;
+    }
+    let Ok(t) = tree(&out) else { return out };
+    let Some(sld) = t.kids.first() else { return out };
+    let at = sld.child("extLst").map(|k| k.start).unwrap_or_else(|| out.rfind("</").unwrap_or(out.len()));
+    out.insert_str(at, &timing_xml(anims));
+    out
 }
 
 /// The kind of a slide's transition (also inside `mc:AlternateContent`).
@@ -1926,11 +2038,14 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
     let shape_order: Vec<u32> = tree_node.kids.iter().filter(|k| shapes.values().any(|n| std::ptr::eq(*n, *k))).filter_map(shape_id).collect();
     let mut kept_order: Vec<u32> = Vec::new();
     let mut pristine = true;
+    // Shape ids of the elements, for the animations.
+    let mut spids: HashMap<String, u32> = HashMap::new();
     for e in elems {
         let raw_of = |id: u32| shapes.get(&id).map(|n| &base_xml[n.start..n.end]);
         match e.reference.and_then(|r| raw_of(r).map(|raw| (r, raw))) {
             Some((r, raw)) => {
                 kept_order.push(r);
+                spids.insert(e.id.clone(), r);
                 match orig.get(&r) {
                     Some(was) if strip(was) == strip(e) => body.push_str(raw),
                     Some(was) => {
@@ -1992,6 +2107,7 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
                     add_rel(&mut rels, &r, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart", &rel_target(&path));
                     rid = Some(r);
                 }
+                spids.insert(e.id.clone(), id);
                 let lxf = e.ph.as_ref().and_then(|k| layout_ph.iter().find(|p| e.phi.is_some() && p.idx == e.phi).or_else(|| layout_ph.iter().find(|p| p.kind == *k))).map(|p| [p.x, p.y, p.w, p.h]);
                 body.push_str(&new_shape(e, id, rid.as_deref(), lxf));
             }
@@ -2029,6 +2145,16 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
         && transition_of(root) != slide.tr
     {
         xml = with_transition(&xml, &slide.tr);
+    }
+    // Animations: rewritten when they changed and the file's were simple.
+    if let Ok(t) = tree(&base_xml)
+        && let Some(root) = t.kids.first()
+    {
+        let (was, simple) = anims_of(root);
+        let now: Vec<(u32, String)> = slide.an.iter().filter_map(|a| spids.get(&a.e).map(|id| (*id, a.k.clone()))).collect();
+        if simple && was != now {
+            xml = with_timing(&xml, &now);
+        }
     }
     if xml != base_xml || copy {
         out.changed.insert(part.to_string(), xml.into_bytes());
@@ -2555,6 +2681,29 @@ mod tests {
         let again = read_pptx(&out2).unwrap();
         assert!(again.contains("\"notes\":\"Neu\""), "{again}");
         assert_eq!(crate::zipread::Archive::open(&out2).unwrap().names().filter(|n| n.contains("notesMaster") && n.ends_with(".xml") && !n.contains("_rels")).count(), 1);
+    }
+
+    #[test]
+    fn animations_are_written_and_read() {
+        let text = read_pptx(DECK).unwrap();
+        let line = text.lines().find(|l| l.starts_with("S ")).unwrap();
+        let mut sl: Slide = serde_json::from_str(&line[2..]).unwrap();
+        assert!(sl.ae && sl.an.is_empty());
+        let ids: Vec<String> = text.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str::<Elem>(l).unwrap()).filter(|e| e.s == sl.id && e.reference.is_some()).map(|e| e.id).take(2).collect();
+        assert_eq!(ids.len(), 2);
+        sl.an = vec![Anim { e: ids[1].clone(), k: "fade".into() }, Anim { e: ids[0].clone(), k: "fly".into() }];
+        let out = write_onto(DECK, &text.replace(line, &format!("S {}", serde_json::to_string(&sl).unwrap())), &no_uploads).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let bl = back.lines().find(|l| l.starts_with("S ")).unwrap();
+        let bs: Slide = serde_json::from_str(&bl[2..]).unwrap();
+        assert!(bs.ae);
+        assert_eq!(bs.an.iter().map(|a| (a.e.as_str(), a.k.as_str())).collect::<Vec<_>>(), vec![(ids[1].as_str(), "fade"), (ids[0].as_str(), "fly")]);
+        // Taken out again.
+        let mut none = bs.clone();
+        none.an.clear();
+        let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&none).unwrap())), &no_uploads).unwrap();
+        let part = bs.o.clone().unwrap();
+        assert!(!crate::zipread::Archive::open(&out2).unwrap().text(&part).unwrap().unwrap().contains("p:timing"));
     }
 
     #[test]
