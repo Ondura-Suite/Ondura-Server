@@ -251,6 +251,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
   .hide-sm { display: none; }
   .kv { grid-template-columns: 1fr; }
 }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 </style>
 </head>
 <body>
@@ -405,6 +406,7 @@ const T = {
     enabled: "Aktiv", disabled: "Deaktiviert", admin: "Administrator", none: "Keine Einträge.", general: "Allgemein", passwordTab: "Kennwort", forwarding: "Weiterleitung",
     permissions: "Berechtigungen", folders: "Ordner", save: "Speichern", cancel: "Abbrechen", close: "Schließen", delete: "Löschen", deleteMailbox: "Postfach löschen",
     quotaMb: "Kontingent (MB, 0 = unbegrenzt)", isAdmin: "Darf das Admin Center verwenden", mailboxEnabled: "Postfach aktiv (Anmeldung und Empfang)", hasMailbox: "Dieses Konto hat ein Postfach (Mail)", hasMailboxHint: "Aus: ein vollwertiges Konto für Dateien, SharePoint, Aufgaben und Notizen, aber ohne Mail.", noMailboxBadge: "kein Postfach",
+    groups: "Gruppen", edit: "Bearbeiten", groupHint: "Verteilerlisten leiten E-Mails an ihre Mitglieder weiter (Konten, andere Listen, externe Adressen). Teamgruppen haben ein eigenes Postfach mit Kalender und eine Bibliothek; ihre Mitglieder bekommen Vollzugriff und „Senden als“ und bearbeiten die Bibliothek.", groupList: "Verteilerliste", groupTeam: "Teamgruppe", groupNew: "Neue Gruppe", groupKind: "Art", groupWho: "Wer darf senden", whoAnyone: "Alle, auch von außen", whoOrg: "Personen der Organisation", whoMembers: "Nur Mitglieder", groupMembers: "Mitglieder (Adressen, eine pro Zeile)", groupDeleteAsk: "Die Gruppe {n} löschen? Bei einer Teamgruppe bleiben Postfach und Bibliothek erhalten.", groupMembersN: "{n} Mitglieder",
     emailAddresses: "E-Mail-Adressen", primary: "primär", addAlias: "Adresse hinzufügen", makePrimary: "Als primär festlegen", aliasHint: "Weitere Adresse, z. B. info@domain.de oder @domain.de für alle übrigen Adressen.",
     newPassword: "Neues Kennwort", setPassword: "Kennwort festlegen", generatePassword: "Kennwort erzeugen", passwordShown: "Das Kennwort wird nur jetzt angezeigt:",
     forwardTo: "Weiterleiten an", keepCopy: "Kopie im Postfach behalten", fullAccess: "Vollzugriff", sendAs: "Senden als", grant: "Berechtigung erteilen",
@@ -533,6 +535,7 @@ const T = {
     enabled: "Enabled", disabled: "Disabled", admin: "Administrator", none: "Nothing here yet.", general: "General", passwordTab: "Password", forwarding: "Forwarding",
     permissions: "Permissions", folders: "Folders", save: "Save", cancel: "Cancel", close: "Close", delete: "Delete", deleteMailbox: "Delete mailbox",
     quotaMb: "Quota (MB, 0 = unlimited)", isAdmin: "May use the Admin Center", mailboxEnabled: "Mailbox enabled (sign-in and delivery)", hasMailbox: "This account has a mailbox (mail)", hasMailboxHint: "Off: a full account for Files, SharePoint, Tasks and Notes, but without mail.", noMailboxBadge: "no mailbox",
+    groups: "Groups", edit: "Edit", groupHint: "Distribution lists pass mail on to their members (accounts, other lists, outside addresses). Team groups have a mailbox of their own with a calendar, and a library; their members get full access and send-as and edit the library.", groupList: "Distribution list", groupTeam: "Team group", groupNew: "New group", groupKind: "Kind", groupWho: "Who may send", whoAnyone: "Anyone, also from outside", whoOrg: "People of the organisation", whoMembers: "Members only", groupMembers: "Members (addresses, one per line)", groupDeleteAsk: "Delete the group {n}? A team group's mailbox and library stay.", groupMembersN: "{n} members",
     emailAddresses: "E-mail addresses", primary: "primary", addAlias: "Add address", makePrimary: "Make primary", aliasHint: "Another address, e.g. info@example.com, or @example.com to catch all other addresses.",
     newPassword: "New password", setPassword: "Set password", generatePassword: "Generate password", passwordShown: "The password is only shown now:",
     forwardTo: "Forward to", keepCopy: "Keep a copy in the mailbox", fullAccess: "Full access", sendAs: "Send as", grant: "Grant permission",
@@ -646,6 +649,7 @@ const PAGES = [
   { group: "recipients" },
   { id: "mailboxes", icon: "mail", label: "mailboxes" },
   { id: "aliases", icon: "at", label: "aliases" },
+  { id: "groups", icon: "mail", label: "groups" },
   { group: "mailflow" },
   { id: "domains", icon: "globe", label: "domains" },
   { id: "rules", icon: "rules", label: "rules" },
@@ -689,7 +693,7 @@ function route() {
   renderNav();
   closePanel();
   const page = (location.hash.slice(1) || "home").split("/")[0];
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
   guard(fn)();
 }
 const main = () => $("#main");
@@ -1027,6 +1031,33 @@ async function pageAliases() {
       '<tr><td colspan="3" class="empty">' + esc(t("none")) + "</td></tr>") + "</tbody></table></div>";
   $("#alAdd").onclick = guard(async () => { await api("POST", "/aliases", { address: $("#alAddr").value.trim(), mailboxId: +$("#alBox").value }); toast(t("saved")); pageAliases(); });
   document.querySelectorAll("[data-rm]").forEach((b) => b.onclick = guard(async () => { await api("DELETE", "/aliases/" + encodeURIComponent(b.dataset.rm)); pageAliases(); }));
+}
+
+async function pageGroups(edit) {
+  const list = await api("GET", "/groups");
+  const g = edit === "new" ? { address: "", name: "", kind: "list", who: "org", members: [] } : list.find((x) => x.id === edit);
+  const whoSel = (v) => '<select id="grWho">' + [["anyone", "whoAnyone"], ["org", "whoOrg"], ["members", "whoMembers"]].map(([k, l]) => '<option value="' + k + '"' + (v === k ? " selected" : "") + ">" + esc(t(l)) + "</option>").join("") + "</select>";
+  const form = g ? '<div class="glass card" style="margin-bottom:14px"><div class="grid2">' +
+      '<div class="field"><label>' + esc(t("email")) + '</label><input id="grAddr" value="' + esc(g.address) + '"' + (g.id ? " disabled" : "") + ' placeholder="team@domain"></div>' +
+      '<div class="field"><label>' + esc(t("name")) + '</label><input id="grName" value="' + esc(g.name) + '"></div>' +
+      '<div class="field"><label>' + esc(t("groupKind")) + '</label><select id="grKind"' + (g.id ? " disabled" : "") + '><option value="list"' + (g.kind === "list" ? " selected" : "") + ">" + esc(t("groupList")) + '</option><option value="team"' + (g.kind === "team" ? " selected" : "") + ">" + esc(t("groupTeam")) + "</option></select></div>" +
+      '<div class="field"><label>' + esc(t("groupWho")) + "</label>" + whoSel(g.who) + "</div></div>" +
+      '<div class="field"><label>' + esc(t("groupMembers")) + '</label><textarea id="grMembers" rows="6">' + esc(g.members.join("\n")) + "</textarea></div>" +
+      '<div class="toolbar" style="justify-content:flex-end"><button class="btn" id="grCancel">' + esc(t("cancel")) + '</button><button class="btn primary" id="grSave">' + esc(t("save")) + "</button></div></div>" : "";
+  main().innerHTML = heading(t("groups"), t("groupHint")) + (g ? "" : '<div class="toolbar"><button class="btn primary" id="grNew">' + icon("plus") + esc(t("groupNew")) + "</button></div>") + form +
+    '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("name")) + "</th><th>" + esc(t("email")) + "</th><th>" + esc(t("groupKind")) + "</th><th>" + esc(t("groupWho")) + "</th><th></th></tr></thead><tbody>" +
+    (list.length ? list.map((x) => '<tr><td><b>' + esc(x.name) + '</b><div class="sub">' + esc(t("groupMembersN").replace("{n}", x.members.length)) + "</div></td><td>" + esc(x.address) + "</td><td>" + esc(t(x.kind === "team" ? "groupTeam" : "groupList")) + "</td><td>" + esc(t({ anyone: "whoAnyone", org: "whoOrg", members: "whoMembers" }[x.who])) + '</td><td style="text-align:right;white-space:nowrap"><button class="btn ghost" data-ed="' + x.id + '">' + esc(t("edit")) + '</button><button class="btn ghost danger" data-del="' + x.id + '">' + esc(t("remove")) + "</button></td></tr>").join("") :
+      '<tr><td colspan="5" class="empty">' + esc(t("none")) + "</td></tr>") + "</tbody></table></div>";
+  if ($("#grNew")) $("#grNew").onclick = () => pageGroups("new");
+  if (g) {
+    $("#grCancel").onclick = () => pageGroups();
+    $("#grSave").onclick = guard(async () => {
+      const body = { address: $("#grAddr").value.trim(), name: $("#grName").value.trim(), kind: $("#grKind").value, who: $("#grWho").value, members: $("#grMembers").value.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean) };
+      await api("POST", g.id ? "/groups/" + g.id : "/groups", body); toast(t("saved")); pageGroups();
+    });
+  }
+  document.querySelectorAll("[data-ed]").forEach((b) => b.onclick = () => pageGroups(+b.dataset.ed));
+  document.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { const x = list.find((y) => y.id === +b.dataset.del); if (!confirm(t("groupDeleteAsk").replace("{n}", x.address))) return; await api("DELETE", "/groups/" + x.id); pageGroups(); }));
 }
 
 // ------------------------------------------------------------ domains

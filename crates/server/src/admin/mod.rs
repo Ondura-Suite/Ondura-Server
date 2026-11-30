@@ -305,6 +305,48 @@ struct PasswordBody {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct GroupBody {
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    who: String,
+    #[serde(default)]
+    members: Vec<String>,
+}
+
+/// A team group's members get full access and send-as on its mailbox and
+/// are editors of its library; those taken out lose both.
+fn sync_team(app: &Shared, g: &crate::groups::Group, added: &[String], removed: &[String]) {
+    if g.kind != "team" {
+        return;
+    }
+    let local = |a: &str| app.store.resolve_address(a).ok().flatten().filter(|(_, exact)| *exact).and_then(|(id, _)| app.store.user(id).ok().flatten()).filter(|u| u.kind == "user");
+    for a in added {
+        if let Some(u) = local(a) {
+            let _ = app.store.grant(g.mailbox_id, u.id, true, true);
+            let _ = app.store.set_drive_member(g.library_id, u.id, crate::cloud::Role::Editor);
+        }
+    }
+    for a in removed {
+        if let Some(u) = local(a) {
+            let _ = app.store.grant(g.mailbox_id, u.id, false, false);
+            let _ = app.store.remove_drive_member(g.library_id, u.id);
+        }
+    }
+}
+
+fn group_json(app: &Shared, g: &crate::groups::Group) -> Value {
+    let mut v = json!(g);
+    v["members"] = json!(app.store.group_members(g.id).unwrap_or_default());
+    v
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AliasBody {
     address: String,
     mailbox_id: i64,
@@ -693,6 +735,47 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             store.user(req.mailbox_id).map_err(internal)?.ok_or_else(not_found)?;
             store.set_primary_address(req.mailbox_id, &req.address).map_err(|e| bad(e.to_string()))?;
             audit("alias.primary", &req.address);
+            Ok(json!({}))
+        }
+        // --------------------------------------------------------- groups
+        ("GET", ["groups"]) => Ok(json!(store.groups().map_err(internal)?.iter().map(|g| group_json(app, g)).collect::<Vec<_>>())),
+        ("POST", ["groups"]) => {
+            let req: GroupBody = parse(body)?;
+            let g = if req.kind == "team" {
+                // The team's own mailbox and library.
+                let name = if req.name.trim().is_empty() { req.address.trim().to_string() } else { req.name.trim().to_string() };
+                let mb = store.create_user(req.address.trim(), &name, &auth::random_password(), "shared").map_err(|e| bad(e.to_string()))?;
+                let lib = store.create_library(admin.id, &name).map_err(internal)?;
+                match store.add_group(&mb.email, &name, "team", &req.who, mb.id, lib) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        let _ = store.delete_user(mb.id);
+                        return Err(bad(e.to_string()));
+                    }
+                }
+            } else {
+                store.add_group(&req.address, &req.name, "list", &req.who, 0, 0).map_err(|e| bad(e.to_string()))?
+            };
+            let (added, removed) = store.set_group_members(g.id, &req.members).map_err(|e| bad(e.to_string()))?;
+            sync_team(app, &g, &added, &removed);
+            audit("group.create", &g.address);
+            Ok(group_json(app, &g))
+        }
+        ("POST", ["groups", id]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let req: GroupBody = parse(body)?;
+            let g = store.group(id).map_err(internal)?.ok_or_else(not_found)?;
+            store.update_group(id, &req.name, &req.who).map_err(|e| bad(e.to_string()))?;
+            let (added, removed) = store.set_group_members(id, &req.members).map_err(|e| bad(e.to_string()))?;
+            sync_team(app, &g, &added, &removed);
+            audit("group.update", &g.address);
+            Ok(group_json(app, &store.group(id).map_err(internal)?.ok_or_else(not_found)?))
+        }
+        ("DELETE", ["groups", id]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let g = store.group(id).map_err(internal)?.ok_or_else(not_found)?;
+            store.delete_group(id).map_err(internal)?;
+            audit("group.delete", &g.address);
             Ok(json!({}))
         }
         ("GET", ["aliases"]) => {
@@ -1114,6 +1197,20 @@ mod tests {
         let id = v["id"].as_i64().unwrap();
         let (s, _, _) = req(&app, "POST", "/admin/api/aliases", Some(&c), json!({ "address": "info@example.com", "mailboxId": id })).await;
         assert_eq!(s, StatusCode::OK);
+        // A team group: its own mailbox and library, the members given access.
+        let (s, g, _) = req(&app, "POST", "/admin/api/groups", Some(&c), json!({ "address": "projekt@example.com", "name": "Projekt", "kind": "team", "who": "anyone", "members": ["anna@example.com"] })).await;
+        assert_eq!(s, StatusCode::OK, "{g}");
+        let mb = g["mailboxId"].as_i64().unwrap();
+        assert!(app.store.permissions().unwrap().iter().any(|(o, gr, full, send)| *o == mb && *gr == id && *full && *send));
+        let lib = g["libraryId"].as_i64().unwrap();
+        assert!(app.store.drive_members(lib).unwrap().iter().any(|m| m.user_id == id));
+        let (s, _, _) = req(&app, "POST", &format!("/admin/api/groups/{}", g["id"]), Some(&c), json!({ "name": "Projekt", "who": "org", "members": [] })).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(!app.store.permissions().unwrap().iter().any(|(o, gr, _, _)| *o == mb && *gr == id));
+        let (s, _, _) = req(&app, "POST", "/admin/api/groups", Some(&c), json!({ "address": "liste@example.com", "name": "Liste", "kind": "list", "members": ["x@other.org"] })).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, all, _) = req(&app, "GET", "/admin/api/groups", Some(&c), Value::Null).await;
+        assert_eq!(all.as_array().unwrap().len(), 2);
         let (_, v, _) = req(&app, "GET", &format!("/admin/api/mailboxes/{id}"), Some(&c), Value::Null).await;
         assert_eq!(v["aliases"][0], "info@example.com");
         assert!(v["folders"].as_array().unwrap().len() >= 10);

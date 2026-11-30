@@ -72,6 +72,28 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
 
     let mut remote = Vec::new();
     let mut local_done = std::collections::HashSet::new();
+    // Distribution lists stand for their members (when the sender may send to them).
+    let mut recipients_all: Vec<String> = Vec::new();
+    for r in &recipients {
+        let domain = r.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
+        if app.store.is_local_domain(domain)
+            && app.store.resolve_address(r)?.is_none()
+            && let Some(g) = app.store.group_by_address(r)?.filter(|g| g.kind == "list")
+        {
+            if !app.store.may_send_to_group(&g, &from, true)? {
+                super::outbound::bounce(app, &envelope_from, &transmit, &[(r.clone(), "550 5.7.1 You may not send to this group".into())]).await;
+                continue;
+            }
+            for m in app.store.expand_group(r)?.unwrap_or_default() {
+                if !recipients_all.contains(&m) {
+                    recipients_all.push(m);
+                }
+            }
+        } else if !recipients_all.contains(r) {
+            recipients_all.push(r.clone());
+        }
+    }
+    let recipients = recipients_all;
     for r in &recipients {
         let domain = r.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
         if app.store.is_local_domain(domain) {
@@ -139,6 +161,23 @@ mod tests {
 
         let spoof = b"From: boss@example.com\r\nTo: anna@example.com\r\n\r\nx".to_vec();
         assert!(send(&app, &user, spoof, Options::default()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn distribution_lists_reach_their_members() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let g = app.store.add_group("team@example.com", "Team", "list", "members", 0, 0).unwrap();
+        app.store.set_group_members(g.id, &["anna@example.com".into(), "max@other.org".into()]).unwrap();
+        let raw = || b"From: niklas@example.com\r\nTo: team@example.com\r\nSubject: Alle\r\n\r\nx".to_vec();
+        // Not a member: refused (bounced), nothing delivered.
+        send(&app, &user, raw(), Options::default()).await.unwrap();
+        let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+        assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 0);
+        app.store.update_group(g.id, "Team", "org").unwrap();
+        send(&app, &user, raw(), Options::default()).await.unwrap();
+        assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 1);
+        assert!(app.store.queue().unwrap().iter().any(|q| q.recipients.contains(&"max@other.org".to_string())));
     }
 
     #[tokio::test]

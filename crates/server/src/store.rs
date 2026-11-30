@@ -865,6 +865,22 @@ CREATE TABLE IF NOT EXISTS chat_replies (
     reply_to INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_replies_chat ON chat_replies (chat_id);
+CREATE TABLE IF NOT EXISTS mail_groups (
+    id INTEGER PRIMARY KEY,
+    address TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    who TEXT NOT NULL,
+    mailbox_id INTEGER NOT NULL,
+    library_id INTEGER NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mail_group_members (
+    group_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    PRIMARY KEY (group_id, address)
+);
+CREATE INDEX IF NOT EXISTS mail_group_members_address ON mail_group_members (address);
 CREATE TABLE IF NOT EXISTS chat_polls (
     message_id INTEGER PRIMARY KEY,
     chat_id INTEGER NOT NULL,
@@ -1699,6 +1715,9 @@ impl Store {
         tx.execute("DELETE FROM page_templates WHERE owner_id = ?1 AND notebook_id = 0", [id])?;
         tx.execute("DELETE FROM form_responses WHERE form_id IN (SELECT id FROM forms WHERE owner_id = ?1)", [id])?;
         tx.execute("DELETE FROM form_files WHERE form_id IN (SELECT id FROM forms WHERE owner_id = ?1)", [id])?;
+        // A team group whose mailbox goes, goes too.
+        tx.execute("DELETE FROM mail_group_members WHERE group_id IN (SELECT id FROM mail_groups WHERE mailbox_id = ?1)", [id])?;
+        tx.execute("DELETE FROM mail_groups WHERE mailbox_id = ?1 AND kind = 'team'", [id])?;
         tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM bookings WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [id])?;
