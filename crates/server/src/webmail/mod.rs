@@ -24,6 +24,7 @@ pub(crate) mod calendar_api;
 mod contacts_api;
 mod forms_api;
 mod bookings_api;
+mod passkey_api;
 pub(crate) mod calls_api;
 pub(crate) mod meet_api;
 pub(crate) mod drive_api;
@@ -174,6 +175,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     if api == "/login" && method == Method::POST {
         return security_headers(login(&app, &body, ip, headers).await);
+    }
+    if method == Method::POST && api == "/passkey/begin" {
+        return security_headers(json_response(passkey_api::sign_in_begin(headers)));
+    }
+    if method == Method::POST && api == "/passkey/finish" {
+        return security_headers(passkey_api::sign_in_finish(&app, &body, headers, ip));
     }
     // Public cloud share links need no account: resolve, browse, download and —
     // for an edit link — upload.
@@ -350,6 +357,10 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         && let Some(id) = api.strip_prefix("/smime/cert/")
     {
         return security_headers(smime_api::download(&app, &user, id));
+    }
+    // Passkeys of the account (they need the host name the browser used).
+    if api == "/passkeys" || api.starts_with("/passkeys/") {
+        return security_headers(json_response(passkey_api::handle(&app, &user, &method, api, headers, &body)));
     }
     // Pictures in notes and documents (binary upload / download).
     if method == Method::POST && api == "/image" {
@@ -805,16 +816,17 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     };
     app.store.audit(&user.email, "webmail.login", &ip.to_string());
     info!(user = %user.email, %ip, "Webmail sign-in");
+    let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
+    r.headers_mut().insert(header::SET_COOKIE, session_cookie(app, headers, &token));
+    r
+}
+
+/// The session cookie. Path=/ so the same session also authorises the
+/// collab endpoints (/collab) that the webmail UI calls, not just /mail.
+pub(crate) fn session_cookie(app: &Shared, headers: &HeaderMap, token: &str) -> HeaderValue {
     let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
     let secure = if plain { "" } else { " Secure;" };
-    let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
-    r.headers_mut().insert(
-        header::SET_COOKIE,
-        // Path=/ so the same session also authorises the collab endpoints
-        // (/collab) that the webmail UI calls, not just /mail.
-        HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie"),
-    );
-    r
+    HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie")
 }
 
 /// GET /activity — the account's newest notices and how many are unread.

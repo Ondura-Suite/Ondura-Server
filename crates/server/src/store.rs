@@ -707,6 +707,18 @@ CREATE TABLE IF NOT EXISTS form_responses (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS form_responses_form ON form_responses(form_id);
+CREATE TABLE IF NOT EXISTS passkeys (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    cred_id TEXT NOT NULL UNIQUE,
+    rp_id TEXT NOT NULL,
+    cose TEXT NOT NULL,
+    sign_count INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    last_used INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys(user_id);
 CREATE TABLE IF NOT EXISTS booking_pages (
     id INTEGER PRIMARY KEY,
     owner_id INTEGER NOT NULL,
@@ -1620,6 +1632,7 @@ impl Store {
         tx.execute("DELETE FROM form_responses WHERE form_id IN (SELECT id FROM forms WHERE owner_id = ?1)", [id])?;
         tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM bookings WHERE owner_id = ?1", [id])?;
+        tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM booking_pages WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM chat_members WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM notebook_mirror_items WHERE folder_id IN (SELECT folder_id FROM notebook_mirror_folders WHERE user_id = ?1)", [id])?;

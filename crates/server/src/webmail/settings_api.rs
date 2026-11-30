@@ -180,7 +180,7 @@ struct CodeOnly {
     code: String,
 }
 
-fn check_password(user: &User, password: &str) -> Result<(), (axum::http::StatusCode, String)> {
+pub(crate) fn check_password(user: &User, password: &str) -> Result<(), (axum::http::StatusCode, String)> {
     if !auth::verify_hash(password, &user.password) {
         return Err((axum::http::StatusCode::FORBIDDEN, "The password is incorrect.".into()));
     }

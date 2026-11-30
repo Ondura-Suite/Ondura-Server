@@ -1,0 +1,158 @@
+//! Passkeys (see [`crate::webauthn`]).
+//!
+//! Signed in: `GET /passkeys`, `POST /passkeys/begin` (`{ password }`),
+//! `POST /passkeys/finish` (`{ name, clientData, attestation }`), `POST
+//! /passkeys/rename` (`{ id, name }`), `POST /passkeys/delete` (`{ id }`).
+//! Signing in: `POST /passkey/begin`, `POST /passkey/finish` (`{ id,
+//! clientData, authData, signature, userHandle? }`).
+
+use std::net::IpAddr;
+
+use axum::body::Bytes;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{ApiResult, bad, internal, json_response, not_found, parse};
+use crate::app::Shared;
+use crate::store::User;
+use crate::webauthn::{self, b64, unb64};
+
+const TIMEOUT_MS: u64 = 120_000;
+
+/// The RP id for this request: the host name in the address bar.
+fn rp_id(headers: &HeaderMap) -> Option<String> {
+    headers.get(header::HOST).and_then(|h| h.to_str().ok()).and_then(webauthn::rp_id_from_host)
+}
+
+fn no_rp() -> (StatusCode, String) {
+    bad("Passkeys need the server to be opened by its name, not by an IP address.")
+}
+
+pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str, headers: &HeaderMap, body: &Bytes) -> ApiResult {
+    use axum::http::Method;
+    match (method, api) {
+        (&Method::GET, "/passkeys") => {
+            let list = app.store.passkeys_of(user.id).map_err(internal)?;
+            Ok(json!({ "passkeys": list, "rpId": rp_id(headers) }))
+        }
+        (&Method::POST, "/passkeys/begin") => {
+            #[derive(Deserialize)]
+            struct B {
+                password: String,
+            }
+            let b: B = parse(body)?;
+            super::settings_api::check_password(user, &b.password)?;
+            let rp = rp_id(headers).ok_or_else(no_rp)?;
+            let exclude: Vec<_> = app.store.passkeys_of(user.id).map_err(internal)?.into_iter().filter(|p| p.rp_id == rp).map(|p| json!({ "type": "public-key", "id": p.cred_id })).collect();
+            Ok(json!({
+                "challenge": webauthn::new_challenge(Some(user.id), &rp),
+                "rp": { "id": rp, "name": "Ondura" },
+                "user": { "id": b64(&webauthn::user_handle(user.id)), "name": user.email, "displayName": if user.name.is_empty() { &user.email } else { &user.name } },
+                "pubKeyCredParams": [{ "type": "public-key", "alg": webauthn::ES256 as i64 }, { "type": "public-key", "alg": webauthn::EDDSA as i64 }, { "type": "public-key", "alg": webauthn::RS256 as i64 }],
+                "authenticatorSelection": { "residentKey": "required", "requireResidentKey": true, "userVerification": "required" },
+                "attestation": "none",
+                "timeout": TIMEOUT_MS,
+                "excludeCredentials": exclude,
+            }))
+        }
+        (&Method::POST, "/passkeys/finish") => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct B {
+                #[serde(default)]
+                name: String,
+                client_data: String,
+                attestation: String,
+            }
+            let b: B = parse(body)?;
+            let rp = rp_id(headers).ok_or_else(no_rp)?;
+            let cd = unb64(&b.client_data).map_err(|e| bad(e.to_string()))?;
+            let att = unb64(&b.attestation).map_err(|e| bad(e.to_string()))?;
+            let pk = webauthn::register(&app.store, user.id, &rp, &cd, &att, &b.name).map_err(|e| bad(e.to_string()))?;
+            app.store.audit(&user.email, "passkey.add", &pk.name);
+            Ok(json!(pk))
+        }
+        (&Method::POST, "/passkeys/rename") => {
+            #[derive(Deserialize)]
+            struct B {
+                id: i64,
+                name: String,
+            }
+            let b: B = parse(body)?;
+            app.store.passkey(b.id).map_err(internal)?.filter(|p| p.user_id == user.id).ok_or_else(not_found)?;
+            app.store.rename_passkey(b.id, &b.name).map_err(|e| bad(e.to_string()))?;
+            Ok(json!({ "ok": true }))
+        }
+        (&Method::POST, "/passkeys/delete") => {
+            #[derive(Deserialize)]
+            struct B {
+                id: i64,
+            }
+            let b: B = parse(body)?;
+            let pk = app.store.passkey(b.id).map_err(internal)?.filter(|p| p.user_id == user.id).ok_or_else(not_found)?;
+            app.store.delete_passkey(pk.id).map_err(internal)?;
+            app.store.audit(&user.email, "passkey.delete", &pk.name);
+            Ok(json!({ "ok": true }))
+        }
+        _ => Err(not_found()),
+    }
+}
+
+/// `POST /passkey/begin`: a challenge for signing in with any passkey of
+/// this site (the browser offers the ones it has).
+pub fn sign_in_begin(headers: &HeaderMap) -> ApiResult {
+    let rp = rp_id(headers).ok_or_else(no_rp)?;
+    Ok(json!({ "challenge": webauthn::new_challenge(None, &rp), "rpId": rp, "timeout": TIMEOUT_MS, "userVerification": "required" }))
+}
+
+/// `POST /passkey/finish`: checks the answer and signs the account in.
+pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAddr) -> Response {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct B {
+        id: String,
+        client_data: String,
+        auth_data: String,
+        signature: String,
+        #[serde(default)]
+        user_handle: Option<String>,
+    }
+    let b: B = match parse(body) {
+        Ok(b) => b,
+        Err(e) => return json_response(Err(e)),
+    };
+    let Some(rp) = rp_id(headers) else { return json_response(Err(no_rp())) };
+    let decoded = (|| -> anyhow::Result<_> {
+        let handle = match b.user_handle.as_deref().filter(|h| !h.is_empty()) {
+            Some(h) => Some(unb64(h)?),
+            None => None,
+        };
+        Ok((unb64(&b.id)?, unb64(&b.client_data)?, unb64(&b.auth_data)?, unb64(&b.signature)?, handle))
+    })();
+    let (id, cd, ad, sig, handle) = match decoded {
+        Ok(v) => v,
+        Err(e) => return json_response(Err(bad(e.to_string()))),
+    };
+    let pk = match webauthn::authenticate(&app.store, &rp, &id, &cd, &ad, &sig, handle.as_deref()) {
+        Ok(pk) => pk,
+        Err(e) => {
+            crate::audit::failed_sign_in(app, "(passkey)", "passkey", ip, false);
+            return json_response(Err((StatusCode::UNAUTHORIZED, e.to_string())));
+        }
+    };
+    let user = match app.store.user(pk.user_id) {
+        Ok(Some(u)) if u.kind == "user" && u.enabled => u,
+        _ => return json_response(Err((StatusCode::FORBIDDEN, "This account cannot sign in here.".into()))),
+    };
+    let token = match app.store.create_session(user.id, super::SESSION_LIFETIME) {
+        Ok(t) => t,
+        Err(e) => return json_response(Err(internal(e))),
+    };
+    app.store.audit(&user.email, "webmail.login.passkey", &format!("{ip} ({})", pk.name));
+    tracing::info!(user = %user.email, %ip, "Webmail sign-in (passkey)");
+    let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
+    r.headers_mut().insert(header::SET_COOKIE, super::session_cookie(app, headers, &token));
+    r
+}
