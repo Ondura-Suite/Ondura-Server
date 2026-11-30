@@ -115,6 +115,11 @@ async fn ondura_mail_requests() {
     // Directory.
     let doc = call(&app, r#"<m:ResolveNames ReturnFullContactData="true" SearchScope="ActiveDirectoryContacts"><m:UnresolvedEntry>nik</m:UnresolvedEntry></m:ResolveNames>"#).await;
     assert_eq!(doc.find("Resolution").unwrap().find("EmailAddress").unwrap().text, "niklas@example.com");
+    // Distribution lists resolve too, as lists.
+    app.store.add_group("vertrieb@example.com", "Vertrieb", "list", "org", 0, 0).unwrap();
+    let doc = call(&app, r#"<m:ResolveNames ReturnFullContactData="false"><m:UnresolvedEntry>vertr</m:UnresolvedEntry></m:ResolveNames>"#).await;
+    let mb = doc.find("Resolution").unwrap().find("Mailbox").unwrap();
+    assert_eq!((mb.text_of("EmailAddress"), mb.text_of("MailboxType")), (Some("vertrieb@example.com"), Some("PublicDL")));
 
     // Streaming subscription exists.
     let doc = call(&app, &format!(r#"<m:Subscribe><m:StreamingSubscriptionRequest><t:FolderIds><t:FolderId Id="{inbox}"/></t:FolderIds><t:EventTypes><t:EventType>NewMailEvent</t:EventType></t:EventTypes></m:StreamingSubscriptionRequest></m:Subscribe>"#)).await;
