@@ -9294,6 +9294,12 @@ async function openSheet(it) {
     if (ev.target === edit) return;
     const k = ev.key, mod = ev.ctrlKey || ev.metaKey;
     if (mod && !ev.altKey && (k === "f" || k === "h")) { ev.preventDefault(); find.open(k === "h"); return; }
+    // Ctrl+; or Ctrl+. today's date, with Shift the time now (as typed).
+    if (mod && !ev.altKey && W && (ev.code === "Semicolon" || ev.code === "Period")) {
+      ev.preventDefault(); const d = new Date(), p2 = (x) => String(x).padStart(2, "0");
+      const raw = ev.shiftKey ? `${p2(d.getHours())}:${p2(d.getMinutes())}` : `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()}`;
+      setCells([{ r: S.sel.r, c: S.sel.c, raw }]); return;
+    }
     const mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
     if (mv) { ev.preventDefault(); if (mod) { // to the edge of the data
         const s = sheet(); let { r, c } = ev.shiftKey ? { r: S.sel.r2, c: S.sel.c2 } : S.sel; const filled = (rr, cc) => s.cells.has(rr + "," + cc);
