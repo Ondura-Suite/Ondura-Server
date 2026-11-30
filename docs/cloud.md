@@ -486,6 +486,10 @@ and endpoints; `pptxfile.rs`).
   workbook embedded in the chart keeps its old values, and a copied slide
   shares the chart part with its original, so its data is changed on the
   original slide only.
+- **Copy and paste:** Ctrl+C / Ctrl+X / Ctrl+V and Ctrl+D (duplicate) for
+  shapes, text boxes, pictures, lines, tables and charts, also onto other
+  slides: pasted as new elements (on the same slide slightly offset);
+  placeholders become plain text boxes, free-form shapes rectangles.
 - **Presenter view:** the current slide, the next one, its notes, the
   slide number and the time since starting; *Open audience window* opens a
   window (for the projector) that shows the slides, with transitions, and

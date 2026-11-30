@@ -1927,7 +1927,8 @@ fn new_shape(e: &Elem, id: u32, rid: Option<&str>, layout_xf: Option<[f64; 4]>) 
                 "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{} {id}\"/><p:cNvSpPr{}/><p:nvPr/></p:nvSpPr><p:spPr>{xf}<a:prstGeom prst=\"{}\"><a:avLst/></a:prstGeom>{fill}{ln}</p:spPr><p:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\" anchor=\"{anchor}\"/><a:lstStyle/>{body}</p:txBody></p:sp>",
                 if text_box { "TextBox" } else { "Shape" },
                 if text_box { " txBox=\"1\"" } else { "" },
-                x(e.geom.as_deref().unwrap_or("rect"))
+                // A free-form geometry of the file has no preset: a rectangle stands in.
+                x(e.geom.as_deref().filter(|g| *g != "custom" && !g.is_empty()).unwrap_or("rect"))
             )
         }
     }
