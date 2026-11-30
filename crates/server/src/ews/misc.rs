@@ -138,6 +138,28 @@ pub fn resolve_names(ctx: &Ctx, op: &Node) -> EwsResult<String> {
         r.push_str("</t:Resolution>");
         resolutions.push(r);
     }
+    // Distribution lists of the organisation (team groups are mailboxes and
+    // come with the accounts above).
+    let q = query.trim().to_lowercase();
+    if !q.is_empty() {
+        for g in ctx.app.store.groups()?.into_iter().filter(|g| g.kind == "list") {
+            if !(g.name.to_lowercase().contains(&q) || g.address.contains(&q)) || !seen.insert(g.address.clone()) {
+                continue;
+            }
+            let p = crate::model::Person::new(if g.name.is_empty() { g.address.clone() } else { g.name.clone() }, g.address.clone());
+            let mut r = String::from("<t:Resolution>");
+            r.push_str(&write::mailbox(&p, "PublicDL"));
+            if full {
+                r.push_str("<t:Contact>");
+                push(&mut r, "DisplayName", &p.name);
+                let _ = write!(r, "<t:EmailAddresses><t:Entry Key=\"EmailAddress1\">SMTP:{}</t:Entry></t:EmailAddresses>", escape(&g.address));
+                push(&mut r, "ContactSource", "ActiveDirectory");
+                r.push_str("</t:Contact>");
+            }
+            r.push_str("</t:Resolution>");
+            resolutions.push(r);
+        }
+    }
     // Own contacts.
     let contact_folders: Vec<i64> = ctx.app.store.folders(ctx.user.id)?.into_iter().filter(|f| f.class == FolderClass::Contacts).map(|f| f.id).collect();
     if !query.is_empty() && !contact_folders.is_empty() {
