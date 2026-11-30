@@ -955,6 +955,20 @@ owner's time zone (the account's, else the server's). It also says how many
 hours ahead at least and how many days ahead at most one can book, at most
 how many bookings a day (0 = any) and whether it takes bookings at all.
 
+**Teams and services:** a page can list the people who take its bookings
+(accounts with a calendar here; empty: the owner alone) and offer several
+services, each with its own name, length, description and the people who
+give it (none ticked: everyone). Visitors choose the service and — when
+*People choose whom they book* is on — a person or *Anyone*. Free times are
+those when at least one of them is free; *Anyone* gives the booking to the
+free person with the fewest bookings that day. The meeting then goes into
+that person's calendar with them as organizer (the per-day limit counts per
+person), they and the page's owner get a bell notice, and both see it under
+the page (with service and person) and can cancel it. The service of a
+booking is kept in `booking_services`; `GET /book/<link>` takes
+`service=` and `staff=` and answers `services` and `staff`, `POST` takes
+`service` and `staff`.
+
 Free times are the bookable hours minus everything busy in all of the
 owner's calendars (free and cancelled items left out, with the buffer) and
 minus days that are full; the page loads 14 days at a time (*Later* for

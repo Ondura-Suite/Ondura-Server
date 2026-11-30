@@ -10,6 +10,15 @@
 //! day through this page, 0 = any), `location`, `meet` (an Ondura Meet link
 //! for each booking) and `enabled`. Hours are in the owner's time zone.
 //!
+//! Teams: `staff` lists the addresses of the accounts that take bookings
+//! (none: the owner alone); `services` offers several kinds of appointment
+//! (`id`, `name`, `duration`, `description`, and the `staff` addresses who
+//! give it, none meaning everyone). With `pickStaff` people choose whom
+//! they book; otherwise (or when they choose "anyone") the free person
+//! with the fewest bookings that day takes it. A booking then goes into
+//! that person's calendar, with them as organizer; the service it was for
+//! is kept in `booking_services`.
+//!
 //! Free times are the weekly hours minus everything busy in the owner's
 //! calendars (with the buffer). A booking becomes a meeting in the owner's
 //! calendar with the person who booked as attendee, who gets the invitation
@@ -93,6 +102,41 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
     out.insert("location".into(), Value::from(clip(spec.get("location").and_then(Value::as_str).unwrap_or(""), 300)));
     out.insert("meet".into(), Value::from(spec.get("meet").and_then(Value::as_bool) == Some(true)));
     out.insert("enabled".into(), Value::from(spec.get("enabled").and_then(Value::as_bool) != Some(false)));
+    // The team and what it offers.
+    let mut staff: Vec<Value> = Vec::new();
+    for e in spec.get("staff").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str).take(50) {
+        let e = e.trim().to_ascii_lowercase();
+        if e.is_empty() {
+            continue;
+        }
+        if !valid_email(&e) {
+            bail!("“{e}” isn't an email address.");
+        }
+        if !staff.iter().any(|x| x == &e) {
+            staff.push(Value::from(e));
+        }
+    }
+    out.insert("staff".into(), Value::Array(staff.clone()));
+    out.insert("pickStaff".into(), Value::from(spec.get("pickStaff").and_then(Value::as_bool) == Some(true) && staff.len() > 1));
+    let mut services: Vec<Value> = Vec::new();
+    for (i, sv) in spec.get("services").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().take(20).enumerate() {
+        let name = clip(sv.get("name").and_then(Value::as_str).unwrap_or(""), 200);
+        if name.is_empty() {
+            continue;
+        }
+        let mut id: String = sv.get("id").and_then(Value::as_str).unwrap_or("").chars().filter(|c| c.is_ascii_alphanumeric()).take(20).collect();
+        if id.is_empty() || services.iter().any(|x| x["id"] == id.as_str()) {
+            id = format!("s{}", i + 1);
+        }
+        let who: Vec<Value> = sv.get("staff").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str).map(|e| e.trim().to_ascii_lowercase()).filter(|e| staff.iter().any(|x| x == e.as_str())).map(Value::from).collect();
+        services.push(serde_json::json!({
+            "id": id, "name": name,
+            "duration": sv.get("duration").and_then(Value::as_i64).unwrap_or(duration).clamp(5, 480),
+            "description": clip(sv.get("description").and_then(Value::as_str).unwrap_or(""), 1000),
+            "staff": who,
+        }));
+    }
+    out.insert("services".into(), Value::Array(services));
     let mut days = Vec::new();
     for d in spec.get("days").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().take(50) {
         let (Some(wd), Some(from), Some(to)) = (d.get(0).and_then(Value::as_i64), d.get(1).and_then(Value::as_str).and_then(hm), d.get(2).and_then(Value::as_str).and_then(hm)) else { continue };
@@ -103,6 +147,20 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
     }
     out.insert("days".into(), Value::Array(days));
     Ok(Value::Object(out))
+}
+
+/// The page's spec for one of its services: its length instead of the page's.
+pub fn for_service(spec: &Value, service: Option<&Value>) -> Value {
+    let mut s = spec.clone();
+    if let Some(d) = service.and_then(|sv| sv.get("duration")).and_then(Value::as_i64) {
+        s["duration"] = Value::from(d);
+    }
+    s
+}
+
+/// A service of the page by its id.
+pub fn service<'a>(spec: &'a Value, id: &str) -> Option<&'a Value> {
+    spec.get("services").and_then(Value::as_array)?.iter().find(|s| s["id"] == id)
 }
 
 /// Possible starts (UTC) between `from` and `to`, before anything busy is
@@ -232,6 +290,7 @@ impl Store {
     pub fn delete_booking_page(&self, id: i64) -> Result<()> {
         let mut db = self.db();
         let tx = db.transaction()?;
+        tx.execute("DELETE FROM booking_services WHERE booking_id IN (SELECT id FROM bookings WHERE page_id = ?1)", [id])?;
         tx.execute("DELETE FROM bookings WHERE page_id = ?1", [id])?;
         tx.execute("DELETE FROM booking_pages WHERE id = ?1", [id])?;
         tx.commit()?;
@@ -240,15 +299,24 @@ impl Store {
 
     #[allow(clippy::too_many_arguments)]
     pub fn add_booking(&self, page: &Page, item_id: i64, uid: &str, name: &str, email: &str, note: &str, start: i64, end: i64) -> Result<Booking> {
+        self.add_team_booking(page, page.owner_id, None, item_id, uid, name, email, note, start, end)
+    }
+
+    /// A booking with whom it is (`staff`) and the service it is for.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_team_booking(&self, page: &Page, staff: i64, service: Option<&str>, item_id: i64, uid: &str, name: &str, email: &str, note: &str, start: i64, end: i64) -> Result<Booking> {
         let n: i64 = self.db().query_row("SELECT COUNT(*) FROM bookings WHERE page_id = ?1 AND end_at > ?2", params![page.id, now()], |r| r.get(0))?;
         if n >= MAX_UPCOMING {
             bail!("This page takes no more bookings.");
         }
         let id: i64 = self.db().query_row(
             "INSERT INTO bookings (page_id, owner_id, item_id, uid, name, email, note, start_at, end_at, cancel_token, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING id",
-            params![page.id, page.owner_id, item_id, uid, clip(name, 200), email.trim(), clip(note, 2000), start, end, token(), now()],
+            params![page.id, staff, item_id, uid, clip(name, 200), email.trim(), clip(note, 2000), start, end, token(), now()],
             |r| r.get(0),
         )?;
+        if let Some(sv) = service {
+            self.db().execute("INSERT INTO booking_services (booking_id, service) VALUES (?1, ?2)", params![id, clip(sv, 200)])?;
+        }
         self.booking(id)?.ok_or_else(|| anyhow::anyhow!("booking vanished"))
     }
 
@@ -273,8 +341,14 @@ impl Store {
     }
 
     pub fn delete_booking(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM booking_services WHERE booking_id = ?1", [id])?;
         self.db().execute("DELETE FROM bookings WHERE id = ?1", [id])?;
         Ok(())
+    }
+
+    /// The name of the service a booking is for (none for single pages).
+    pub fn booking_service(&self, id: i64) -> Result<Option<String>> {
+        self.db().query_row("SELECT service FROM booking_services WHERE booking_id = ?1", [id], |r| r.get(0)).optional()
     }
 }
 
@@ -302,6 +376,16 @@ mod tests {
         assert!(free_starts(&spec, &c, &[], &|_| 0, c[5]).len() == 1);
         assert!(free_starts(&spec, &c, &[], &|_| 0, mon - 40 * 86_400).is_empty());
         assert!(clean_spec(&json!({ "days": [[0, "10:00", "09:00"]] })).is_err());
+        // Teams and services.
+        let t = clean_spec(&json!({ "duration": 30, "staff": ["Anna@Example.com", "ben@example.com", "anna@example.com"], "pickStaff": true,
+            "services": [{ "name": "Beratung", "duration": 60, "staff": ["anna@example.com", "x@example.com"] }, { "name": "" }, { "id": "kurz", "name": "Kurz", "duration": 2 }] })).unwrap();
+        assert_eq!(t["staff"], json!(["anna@example.com", "ben@example.com"]));
+        assert_eq!(t["services"].as_array().unwrap().len(), 2);
+        assert_eq!(t["services"][0]["staff"], json!(["anna@example.com"]));
+        assert_eq!(t["services"][1]["duration"], 5);
+        assert_eq!(for_service(&t, service(&t, "kurz"))["duration"], 5);
+        assert_eq!(for_service(&t, service(&t, "s1"))["duration"], 60);
+        assert!(clean_spec(&json!({ "staff": ["kein"] })).is_err());
         assert!(valid_email("anna@example.com") && !valid_email("anna@example") && !valid_email("a b@x.de") && !valid_email("<x>@y.de"));
     }
 }
