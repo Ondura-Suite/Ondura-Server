@@ -369,6 +369,13 @@ the editor opens the copy; the original stays unchanged (`odf.rs`).
   conditional formats, master page drawings, animations and the like stay
   only in the original.
 
+### Function suggestions
+
+Typing a formula's function name in a cell or the formula bar lists the
+matching functions the editor calculates (with the German names when the
+web app is in German); arrow keys choose, Tab or a click takes one with its
+opening bracket.
+
 ### Fill handle
 
 The square at the selection's corner is dragged down or to the right to

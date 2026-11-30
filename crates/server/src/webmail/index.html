@@ -669,6 +669,9 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .psgrp { outline: none; }
 .shfillh { position: absolute; right: -4px; bottom: -4px; width: 7px; height: 7px; background: #1f6f43; border: 1px solid #fff; cursor: crosshair; pointer-events: auto; z-index: 4; }
 #shSel.filling { border-style: dashed; }
+.shfnlist { padding: 4px; min-width: 160px; font-family: ui-monospace, monospace; font-size: 12.5px; }
+.shfni { padding: 3px 8px; border-radius: 4px; cursor: pointer; }
+.shfni.on, .shfni:hover { background: rgba(74, 98, 210, .14); }
 .shnoteedit { padding: 8px; display: grid; gap: 6px; width: 240px; }
 .shnoteedit textarea { min-height: 80px; resize: vertical; font: inherit; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: #ffffe1; color: #222; }
 .shnoteedit div { display: flex; justify-content: flex-end; gap: 6px; }
@@ -7560,6 +7563,8 @@ function shTypedFormat(raw) {
 }
 
 // ---- formulas: tokens → tree → value
+// Function names the editor calculates, for suggestions while typing.
+const SH_FN_NAMES = ["SUM", "AVERAGE", "MIN", "MAX", "MEDIAN", "LARGE", "SMALL", "RANK", "COUNT", "COUNTA", "COUNTBLANK", "PRODUCT", "ROUND", "ROUNDUP", "ROUNDDOWN", "INT", "ABS", "SIGN", "SQRT", "POWER", "MOD", "CEILING", "FLOOR", "PI", "RAND", "IF", "IFS", "IFERROR", "AND", "OR", "NOT", "CONCAT", "CONCATENATE", "TEXTJOIN", "LEN", "UPPER", "LOWER", "PROPER", "TRIM", "LEFT", "RIGHT", "MID", "FIND", "SEARCH", "SUBSTITUTE", "REPT", "VALUE", "TEXT", "TODAY", "NOW", "DATE", "YEAR", "MONTH", "DAY", "WEEKDAY", "HOUR", "MINUTE", "EOMONTH", "SUMIF", "AVERAGEIF", "COUNTIF", "SUMIFS", "COUNTIFS", "VLOOKUP", "HLOOKUP", "MATCH", "INDEX", "XLOOKUP", "ISBLANK", "ISNUMBER", "ISTEXT", "ISERROR", "NA"];
 const SH_DE = { SUMME: "SUM", MITTELWERT: "AVERAGE", ANZAHL: "COUNT", ANZAHL2: "COUNTA", ANZAHLLEEREZELLEN: "COUNTBLANK", PRODUKT: "PRODUCT", RUNDEN: "ROUND", AUFRUNDEN: "ROUNDUP", ABRUNDEN: "ROUNDDOWN", GANZZAHL: "INT", BETRAG: "ABS", WURZEL: "SQRT", POTENZ: "POWER", REST: "MOD", WENN: "IF", WENNFEHLER: "IFERROR", WENNS: "IFS", UND: "AND", ODER: "OR", NICHT: "NOT", VERKETTEN: "CONCATENATE", "TEXTVERKETTEN": "TEXTJOIN", "LÄNGE": "LEN", GROSS: "UPPER", KLEIN: "LOWER", "GROSS2": "PROPER", "GLÄTTEN": "TRIM", LINKS: "LEFT", RECHTS: "RIGHT", TEIL: "MID", FINDEN: "FIND", SUCHEN: "SEARCH", WECHSELN: "SUBSTITUTE", WIEDERHOLEN: "REPT", WERT: "VALUE", HEUTE: "TODAY", JETZT: "NOW", DATUM: "DATE", JAHR: "YEAR", MONAT: "MONTH", TAG: "DAY", WOCHENTAG: "WEEKDAY", STUNDE: "HOUR", MINUTE: "MINUTE", MONATSENDE: "EOMONTH", SUMMEWENN: "SUMIF", "ZÄHLENWENN": "COUNTIF", MITTELWERTWENN: "AVERAGEIF", SUMMEWENNS: "SUMIFS", "ZÄHLENWENNS": "COUNTIFS", SVERWEIS: "VLOOKUP", WVERWEIS: "HLOOKUP", INDEX: "INDEX", VERGLEICH: "MATCH", XVERWEIS: "XLOOKUP", ISTLEER: "ISBLANK", ISTZAHL: "ISNUMBER", ISTTEXT: "ISTEXT", ISTFEHLER: "ISERROR", NV: "NA", KGRÖSSTE: "LARGE", KKLEINSTE: "SMALL", OBERGRENZE: "CEILING", UNTERGRENZE: "FLOOR", VORZEICHEN: "SIGN", ZUFALLSZAHL: "RAND", RANG: "RANK", WAHR: "TRUE", FALSCH: "FALSE" };
 function shTokens(src) {
   const out = []; let i = 0;
@@ -9180,16 +9185,39 @@ async function openSheet(it) {
   grid.addEventListener("copy", (ev) => { if (S.editing) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", copySel(false)); });
   grid.addEventListener("cut", (ev) => { if (S.editing || !W) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", copySel(true)); });
   grid.addEventListener("paste", (ev) => { if (S.editing || !W) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); });
+  const dropFnList = () => document.querySelectorAll(".shfnlist").forEach((m) => m.remove());
+  for (const inp of [edit, fbar]) inp.addEventListener("blur", () => setTimeout(dropFnList, 150));
   edit.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === "Escape") dropFnList();
     if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey) && ev.shiftKey) { ev.preventDefault(); commitArray(); }
     else if (ev.key === "Enter" && !ev.altKey) { ev.preventDefault(); commit(ev.shiftKey ? [-1, 0] : [1, 0, "enter"]); }
     else if (ev.key === "Enter" && ev.altKey) { ev.preventDefault(); const a = edit.selectionStart; edit.value = edit.value.slice(0, a) + "\n" + edit.value.slice(edit.selectionEnd); edit.setSelectionRange(a + 1, a + 1); }
+    else if (document.querySelector(".shfnlist") && (ev.key === "Tab" || ev.key === "ArrowDown" || ev.key === "ArrowUp")) { ev.preventDefault(); const l = document.querySelector(".shfnlist"); if (ev.key === "Tab") l.take(); else l.move(ev.key === "ArrowDown" ? 1 : -1); }
     else if (ev.key === "Tab") { ev.preventDefault(); commit([0, ev.shiftKey ? -1 : 1, "tab"]); }
     else if (ev.key === "Escape") { ev.preventDefault(); cancelEdit(); }
   });
-  edit.addEventListener("input", () => { fbar.value = edit.value; });
+  edit.addEventListener("input", () => { fbar.value = edit.value; suggestFn(edit); });
   fbar.addEventListener("focus", () => { if (!W) return; if (!S.editing) { startEdit(); fbar.focus(); } });
-  fbar.addEventListener("input", () => { edit.value = fbar.value; });
+  fbar.addEventListener("input", () => { edit.value = fbar.value; suggestFn(fbar); });
+  // Function names offered while a formula's name is typed; Tab or a click takes one.
+  function suggestFn(inp) {
+    document.querySelectorAll(".shfnlist").forEach((m) => m.remove());
+    const v = inp.value, at = inp.selectionStart || v.length;
+    if (v[0] !== "=") return;
+    const m = /([A-Za-zÄÖÜäöü][A-Za-z0-9ÄÖÜäöü.]*)$/.exec(v.slice(0, at)); if (!m || m[1].length < 1) return;
+    const part = m[1].toUpperCase();
+    const de = lang === "de" ? Object.keys(SH_DE) : [];
+    const list = [...new Set([...de, ...SH_FN_NAMES].filter((n) => n.startsWith(part) && n !== part))].slice(0, 8);
+    if (!list.length) return;
+    const r = inp.getBoundingClientRect(), box = document.createElement("div"); box.className = "shfnlist shfmenu";
+    box.style.left = r.left + "px"; box.style.top = r.bottom + 2 + "px";
+    box.innerHTML = list.map((n, i) => `<div class="shfni${i ? "" : " on"}" data-fn="${n}">${n}</div>`).join("");
+    document.body.appendChild(box);
+    const take = (n) => { const before = v.slice(0, at - m[1].length) + n + "(", after = v.slice(at); inp.value = before + after; inp.setSelectionRange(before.length, before.length); (inp === edit ? fbar : edit).value = inp.value; box.remove(); inp.focus(); };
+    box.querySelectorAll("[data-fn]").forEach((x) => x.onmousedown = (e) => { e.preventDefault(); take(x.dataset.fn); });
+    box.take = () => take(box.querySelector(".shfni.on").dataset.fn);
+    box.move = (d) => { const all = [...box.querySelectorAll(".shfni")], i = all.findIndex((x) => x.classList.contains("on")); all[i].classList.remove("on"); all[(i + d + all.length) % all.length].classList.add("on"); };
+  }
   fbar.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); edit.value = fbar.value; commit([1, 0]); } else if (ev.key === "Escape") { ev.preventDefault(); cancelEdit(); } });
   nameBox.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return; ev.preventDefault();
