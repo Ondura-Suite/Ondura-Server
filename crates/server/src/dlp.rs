@@ -278,6 +278,9 @@ pub fn attachment_text(name: &str, content_type: &str, data: &[u8]) -> Option<St
     if matches!(ext.as_str(), "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "docm" | "xlsm") {
         return office_text(data);
     }
+    if ext == "zip" || ct == "application/zip" || ct == "application/x-zip-compressed" {
+        return zip_text(data, 0);
+    }
     if ext == "rtf" {
         return Some(crate::officeprev::rtf_paragraphs(data).into_iter().map(|(t, _)| t).collect::<Vec<_>>().join("\n"));
     }
@@ -288,6 +291,37 @@ pub fn attachment_text(name: &str, content_type: &str, data: &[u8]) -> Option<St
         return Some(String::from_utf8_lossy(data).into_owned());
     }
     None
+}
+
+/// The text of the files inside a ZIP archive (and of archives in it, one
+/// level deep): at most 200 files and `MAX_TEXT` of text; encrypted or
+/// broken entries are skipped.
+fn zip_text(data: &[u8], depth: usize) -> Option<String> {
+    let zip = crate::zipread::Archive::open(data).ok()?;
+    let names: Vec<String> = zip.names().filter(|n| !n.ends_with('/')).take(200).map(str::to_string).collect();
+    let mut out = String::new();
+    // The names of the files count too (a file called "passwords.txt").
+    for n in &names {
+        out.push_str(n);
+        out.push('\n');
+    }
+    for n in &names {
+        if out.len() > MAX_TEXT {
+            break;
+        }
+        let Ok(Some(inner)) = zip.read(n) else { continue };
+        let ext = n.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let t = if ext == "zip" {
+            if depth > 0 { None } else { zip_text(&inner, depth + 1) }
+        } else {
+            attachment_text(n, "", &inner)
+        };
+        if let Some(t) = t {
+            out.push_str(&t);
+            out.push('\n');
+        }
+    }
+    Some(out)
 }
 
 /// The text of all readable attachments of a message.
@@ -346,6 +380,13 @@ mod tests {
         assert_eq!(cards(&attachment_text("Liste.xlsx", "", &zip).unwrap()).len(), 1);
         assert_eq!(attachment_text("a.csv", "text/csv", b"Name;Karte\nMax;5555 5555 5555 4444").map(|t| cards(&t).len()), Some(1));
         assert!(attachment_text("bild.png", "image/png", b"\x89PNG").is_none());
+        // Inside a ZIP archive, and an archive in it.
+        let docx = crate::zipread::tests_support::stored_zip(&[("word/document.xml", doc.as_bytes())]);
+        let inner = crate::zipread::tests_support::stored_zip(&[("liste.csv", b"Karte;4111 1111 1111 1111")]);
+        let outer = crate::zipread::tests_support::stored_zip(&[("ordner/", b""), ("brief.docx", &docx), ("mehr.zip", &inner), ("bild.png", b"\x89PNG")]);
+        let t = attachment_text("Anhang.zip", "application/zip", &outer).unwrap();
+        assert!(t.contains("brief.docx") && t.contains("liste.csv"), "{t}");
+        assert_eq!((ibans(&t).len(), cards(&t).len()), (1, 2), "{t}");
         // A PDF, when pdftotext is there.
         use base64::Engine;
         let pdf = base64::engine::general_purpose::STANDARD.decode("JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTAwXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA1NSA+PgpzdHJlYW0KQlQgL0YxIDEyIFRmIDEwIDUwIFRkIChLYXJ0ZSA0MTExIDExMTEgMTExMSAxMTExKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDM0NiAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjQxNgolJUVPRgo=").unwrap();

@@ -431,12 +431,22 @@ struct Target {
     rel: String,
     writable: bool,
     base: String,
+    /// The drive path the DAV folder starts at: empty for a whole drive,
+    /// the folder's path for a restricted folder shared on its own.
+    root: String,
 }
 
 impl Target {
     /// The DAV-relative path (for hrefs) of `rel` inside this drive.
     fn href(&self, rel: &str) -> String {
-        join(&self.base, rel)
+        let inner = if self.root.is_empty() { rel } else { rel.strip_prefix(self.root.as_str()).map(|r| r.trim_start_matches('/')).unwrap_or("") };
+        join(&self.base, inner)
+    }
+
+    /// Whether this is the top of what the DAV folder shows (a drive root or
+    /// a shared folder itself), which can't be moved or deleted.
+    fn at_root(&self) -> bool {
+        self.rel == self.root
     }
     /// The personal drive root, which is also the WebDAV home.
     fn is_home(&self) -> bool {
@@ -473,23 +483,52 @@ fn library_dirs(app: &Shared, user: &User) -> Vec<(String, i64, bool)> {
         .collect()
 }
 
+/// A folder under the virtual `SharePoint` folder: a library, or a
+/// restricted folder of a library the account was given access to without
+/// being a member (`root` its path in the library).
+struct DavDir {
+    name: String,
+    drive: i64,
+    writable: bool,
+    root: String,
+    item: Option<i64>,
+}
+
+fn dav_dirs(app: &Shared, user: &User) -> Vec<DavDir> {
+    let mut out: Vec<DavDir> = library_dirs(app, user).into_iter().map(|(name, drive, writable)| DavDir { name, drive, writable, root: String::new(), item: None }).collect();
+    for g in app.store.folders_granted_to(user.id).unwrap_or_default() {
+        let path: Vec<String> = app.store.drive_item_path(g.item_id).unwrap_or_default().into_iter().map(|(_, n)| n).collect();
+        if path.is_empty() {
+            continue;
+        }
+        let clean = |n: &str| n.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '-' } else { c }).collect::<String>();
+        let mut name = format!("{} ({})", clean(&g.name), clean(&g.drive_name));
+        if out.iter().any(|d| d.name.eq_ignore_ascii_case(&name)) {
+            name = format!("{name} {}", g.item_id);
+        }
+        out.push(DavDir { name, drive: g.drive_id, writable: crate::cloud::Role::parse(&g.role).can_write(), root: path.join("/"), item: Some(g.item_id) });
+    }
+    out
+}
+
 /// Resolve a DAV-relative path: the personal drive by default, or a library
 /// under the virtual `SharePoint` folder. `None` for an unknown library.
 fn locate(app: &Shared, user: &User, personal: i64, rel: &str) -> Option<Loc> {
     let (first, rest) = rel.split_once('/').unwrap_or((rel, ""));
     if first != LIBRARIES_DIR {
-        return Some(Loc::Drive(Target { drive: personal, rel: rel.to_string(), writable: true, base: String::new() }));
+        return Some(Loc::Drive(Target { drive: personal, rel: rel.to_string(), writable: true, base: String::new(), root: String::new() }));
     }
     if rest.is_empty() {
         return Some(Loc::Libraries);
     }
     let (lib, inner) = rest.split_once('/').unwrap_or((rest, ""));
-    let (n, drive, _) = library_dirs(app, user).into_iter().find(|(n, _, _)| n == lib)?;
+    let dir = dav_dirs(app, user).into_iter().find(|d| d.name == lib)?;
+    let rel = join(&dir.root, inner);
     // Inside a library the access can differ per folder: decide by the deepest
     // existing item on the path. A restricted folder the account isn't on the
     // access list of is treated as if it didn't exist.
-    let role = app.store.item_role(user.id, drive, deepest_item(app, drive, inner)).ok().flatten()?;
-    Some(Loc::Drive(Target { drive, rel: inner.to_string(), writable: role.can_write(), base: format!("{LIBRARIES_DIR}/{n}") }))
+    let role = app.store.item_role(user.id, dir.drive, deepest_item(app, dir.drive, &rel)).ok().flatten()?;
+    Some(Loc::Drive(Target { drive: dir.drive, rel, writable: role.can_write(), base: format!("{LIBRARIES_DIR}/{}", dir.name), root: dir.root }))
 }
 
 /// The deepest existing item on a drive-relative path: the item itself, or the
@@ -669,14 +708,15 @@ fn propfind(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, prefix: 
 fn propfind_libraries(app: &Shared, user: &User, headers: &HeaderMap) -> Response {
     let depth = headers.get("Depth").and_then(|v| v.to_str().ok()).unwrap_or("1");
     let acct = user.email.clone();
-    let libs = library_dirs(app, user);
-    let drives: Vec<i64> = libs.iter().map(|(_, d, _)| *d).collect();
+    let libs = dav_dirs(app, user);
+    let drives: Vec<i64> = libs.iter().map(|d| d.drive).collect();
     let mut body = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.org/ns\">");
     body.push_str(&response_xml(&acct, DAV_FILES, LIBRARIES_DIR, None, &drives_tag(app, "libs", &drives), "GM", None));
     if depth != "0" {
-        for (name, drive, writable) in &libs {
-            let href = format!("{LIBRARIES_DIR}/{name}");
-            body.push_str(&response_xml(&acct, DAV_FILES, &href, None, &collection_tag(app, *drive, None), if *writable { "GCKM" } else { "GM" }, None));
+        for d in &libs {
+            let href = format!("{LIBRARIES_DIR}/{}", d.name);
+            let folder = d.item.and_then(|i| app.store.drive_item(i).ok().flatten());
+            body.push_str(&response_xml(&acct, DAV_FILES, &href, None, &collection_tag(app, d.drive, folder.as_ref()), if d.writable { "GCKM" } else { "GM" }, None));
         }
     }
     body.push_str("</d:multistatus>");
@@ -773,7 +813,7 @@ fn oc_mtime(headers: &HeaderMap) -> Option<i64> {
 
 fn dav_put(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, body: &Bytes) -> Response {
     let drive = t.drive;
-    if t.rel.is_empty() {
+    if t.at_root() {
         return (StatusCode::CONFLICT, "").into_response();
     }
     let (dir, name) = split_parent(&t.rel);
@@ -830,7 +870,7 @@ fn dav_put(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, body: &By
 }
 
 fn dav_mkcol(app: &Shared, user: &User, t: &Target) -> Response {
-    if t.rel.is_empty() {
+    if t.at_root() {
         return (StatusCode::METHOD_NOT_ALLOWED, "").into_response();
     }
     let (dir, name) = split_parent(&t.rel);
@@ -850,7 +890,7 @@ fn dav_mkcol(app: &Shared, user: &User, t: &Target) -> Response {
 /// DELETE moves the item to the drive's recycle bin, like the webmail does, so
 /// a deletion made on a synced device can be undone.
 fn dav_delete(app: &Shared, user: &User, t: &Target) -> Response {
-    if t.rel.is_empty() {
+    if t.at_root() {
         return (StatusCode::FORBIDDEN, "").into_response();
     }
     let it = match app.store.resolve_path(t.drive, &t.rel) {
@@ -882,7 +922,7 @@ fn dest_rel(headers: &HeaderMap) -> Option<String> {
 /// MOVE within a drive, or between drives (the personal drive and a library, or
 /// two libraries). A replaced destination goes to its drive's recycle bin.
 fn dav_move(app: &Shared, user: &User, personal: i64, src: &Target, headers: &HeaderMap) -> Response {
-    if src.rel.is_empty() {
+    if src.at_root() {
         return (StatusCode::FORBIDDEN, "").into_response();
     }
     let item = match app.store.resolve_path(src.drive, &src.rel) {
@@ -895,7 +935,7 @@ fn dav_move(app: &Shared, user: &User, personal: i64, src: &Target, headers: &He
     }
     let Some(dest) = dest_rel(headers) else { return (StatusCode::BAD_REQUEST, "").into_response() };
     let dst = match locate(app, user, personal, &dest) {
-        Some(Loc::Drive(t)) if t.writable && !t.rel.is_empty() => t,
+        Some(Loc::Drive(t)) if t.writable && !t.at_root() => t,
         Some(_) => return (StatusCode::FORBIDDEN, "").into_response(),
         None => return (StatusCode::CONFLICT, "").into_response(),
     };
@@ -977,7 +1017,7 @@ async fn uploads(app: &Shared, user: &User, drive: i64, method: &Method, rest: &
             // MOVE <uploads>/<transfer>/.file -> Destination in the user's files.
             let Some(dest) = dest_rel(headers) else { return (StatusCode::BAD_REQUEST, "").into_response() };
             match locate(app, user, drive, &dest) {
-                Some(Loc::Drive(t)) if t.writable && !t.rel.is_empty() => assemble_upload(app, user, &t, &dir, headers),
+                Some(Loc::Drive(t)) if t.writable && !t.at_root() => assemble_upload(app, user, &t, &dir, headers),
                 Some(_) => (StatusCode::FORBIDDEN, "").into_response(),
                 None => (StatusCode::CONFLICT, "").into_response(),
             }
@@ -1196,6 +1236,44 @@ mod tests {
         let mut h = h.clone();
         h.insert("Depth", HeaderValue::from_static(d));
         h
+    }
+
+    #[tokio::test]
+    async fn restricted_folder_shared_with_a_non_member() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, owner) = App::test_in(dir.clone());
+        let eve = app.store.create_user("eve@example.com", "Eve", "pw", "user").unwrap();
+        let lib = app.store.create_library(owner.id, "Team").unwrap();
+        let owner_auth = nc_auth(&app, &owner);
+        let auth = nc_auth(&app, &eve);
+        let ohome = format!("/remote.php/dav/files/{}/", owner.email);
+        let home = format!("/remote.php/dav/files/{}/", eve.email);
+        for p in ["Projekte/Alpha/plan.txt", "Projekte/Beta/geheim.txt"] {
+            let r = handle(app.clone(), m("PUT"), &format!("{ohome}SharePoint/Team/{p}"), "", &owner_auth, Bytes::from_static(b"x")).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+        }
+        let alpha = app.store.resolve_path(lib, "Projekte/Alpha").unwrap().unwrap().id;
+        app.store.set_restricted(alpha, true).unwrap();
+        app.store.set_item_acl(alpha, eve.id, crate::cloud::Role::Editor).unwrap();
+        // Eve isn't in the library, but its folder Alpha shows under SharePoint.
+        let r = handle(app.clone(), m("PROPFIND"), &format!("{home}SharePoint/"), "", &with_depth(&auth, "1"), Bytes::new()).await;
+        let listing = body_string(r).await;
+        assert!(listing.contains("Alpha%20%28Team%29") && !listing.contains("SharePoint/Team/"), "{listing}");
+        let base = format!("{home}SharePoint/Alpha%20%28Team%29/");
+        let r = handle(app.clone(), m("PROPFIND"), &base, "", &with_depth(&auth, "1"), Bytes::new()).await;
+        let listing = body_string(r).await;
+        assert!(listing.contains("Alpha%20%28Team%29/plan.txt") && !listing.contains("Projekte"), "{listing}");
+        let r = handle(app.clone(), Method::GET, &format!("{base}plan.txt"), "", &auth, Bytes::new()).await;
+        assert_eq!(body_string(r).await, "x");
+        let r = handle(app.clone(), m("PUT"), &format!("{base}neu.txt"), "", &auth, Bytes::from_static(b"n")).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert!(app.store.resolve_path(lib, "Projekte/Alpha/neu.txt").unwrap().is_some());
+        // The folder itself can't go, and nothing beside it is reachable.
+        let r = handle(app.clone(), m("DELETE"), &base, "", &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        let r = handle(app.clone(), Method::GET, &format!("{base}../Beta/geheim.txt"), "", &auth, Bytes::new()).await;
+        assert_ne!(r.status(), StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

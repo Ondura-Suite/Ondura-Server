@@ -699,6 +699,7 @@ pub fn draft(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
     };
     let raw = out.build(app.hostname());
+    crate::antivirus::check_stored_mail_now(app, &user.email, "draft", &raw).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let drafts = role_folder(app, user, "drafts")?;
     if let Some(id) = d.id
         && own_item(app, user, id).is_ok()
