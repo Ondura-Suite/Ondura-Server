@@ -214,7 +214,7 @@ everything out from the cells it holds, so they follow every edit:
 - **Notes** (cell comments) show as a red corner; selecting the cell shows
   the note with its author. Editors add, change and delete them from the
   cell's context menu. When opened, a file whose note drawings hold only
-  notes hands them to the document (`O notes`, `N` lines: sheet, cell,
+  notes (and that has no threaded comments) hands them to the document (`O notes`, `N` lines: sheet, cell,
   author, text; they move with inserted and deleted rows and columns);
   a sheet whose notes changed gets its comments part and note drawing
   (VML) written anew (made when missing, with `legacyDrawing` in the
