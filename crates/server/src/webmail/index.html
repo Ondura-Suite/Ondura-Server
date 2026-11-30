@@ -787,6 +787,10 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .shsizer { position: absolute; left: 0; top: 0; pointer-events: none; }
 .shcells, #shRemote { position: absolute; left: 0; top: 0; }
 .shc { position: absolute; height: 24px; line-height: 23px; padding: 0 4px; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: clip; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface-solid); z-index: 1; }
+.shc.fzc { z-index: 2; border-right-color: color-mix(in srgb, var(--text) 25%, var(--border)); }
+.shc.fz.fzc { z-index: 4; }
+.shch.fzc, .shrh.fz { z-index: 1; }
+.shvl.fzc { z-index: 3; }
 .shc.fz { z-index: 3; border-bottom-color: color-mix(in srgb, var(--text) 25%, var(--border)); }
 .shc.mg { z-index: 2; display: flex; align-items: center; justify-content: flex-start; }
 .shc.mg[style*="text-align:center"] { justify-content: center; }
@@ -1194,7 +1198,7 @@ const T = {
     txStyle: "Paragraph style", txFont: "Font", txSize: "Font size", txSup: "Superscript", txSub: "Subscript", txHighlight: "Highlight", txClear: "Clear formatting", txJustify: "Justify", txOutdent: "Decrease indent", txIndent: "Increase indent", txPageBreak: "Page break", txInsertPageBreak: "Page break (Ctrl+Enter)", txNavigation: "Navigation", txNoHeadings: "No headings yet.", txLineSpacing: "Line spacing", txFootnote: "Insert footnote", txResizePic: "Drag to resize the picture", txFootnoteText: "Footnote text:", txToc: "Table of contents", txInsertToc: "Insert table of contents (from the headings; Word adds page numbers)", txPageSetup: "Page layout", txPortrait: "Portrait", txLandscape: "Landscape", txMarNormal: "Normal margins", txMarNarrow: "Narrow margins", txMarWide: "Wide margins", txColumns: "{n} column(s)", txWordCount: "{n} words", txCharCount: "{n} characters (without spaces)", txLocked: "This paragraph has tracked changes or other content edited only in Word.", txKept: "Content kept as it is", txHeading: "Heading {n}", txNormal: "Normal text", txTitle: "Title", txSubtitle: "Subtitle", txDocName: "Document",
     shHideRows: "Hide rows", shShowRows: "Show hidden rows", shHideCols: "Hide columns", shShowCols: "Show hidden columns", shArrayPart: "This is part of an array formula; change the formula in its first cell (Ctrl+Shift+Enter).",
     shMerge: "Merge and center",
-    shNew: "New spreadsheet", shBookName: "Book", shOpenInBrowser: "Open in the browser", shUndo: "Undo (Ctrl+Z)", shRedo: "Redo (Ctrl+Y)", shUnderline: "Underline", shStrike: "Strikethrough", shAlignLeft: "Align left", shAlignCenter: "Center", shAlignRight: "Align right", shWrap: "Wrap text", shTextColor: "Text colour", shFill: "Fill colour", shNoColor: "No colours", shBorders: "Borders", shNumberFormat: "Number format", shLessDecimals: "Fewer decimals", shMoreDecimals: "More decimals", shAutoSum: "Sum", shSortAsc: "Sort A to Z", shSortDesc: "Sort Z to A", shFreeze: "Freeze top rows", shConflict: "This file was changed somewhere else. Your latest changes were not saved to it.", shReload: "Open the current file", shReadOnly: "You can view this file but not change it.", shSum: "Sum", shAverage: "Average", shCount: "Count", shAddSheet: "New sheet", shDeleteSheet: "Delete sheet", shConfirmDeleteSheet: "Delete this sheet and everything on it?", shNameTaken: "Another sheet already has this name.", shCut: "Cut", shCopy: "Copy", shPaste: "Paste", shPasteKeys: "Use Ctrl+V to paste.", shInsertRowAbove: "Insert rows above", shInsertRowBelow: "Insert rows below", shInsertColLeft: "Insert columns left", shInsertColRight: "Insert columns right", shDeleteRows: "Delete rows", shDeleteCols: "Delete columns", shClear: "Clear contents and formatting", shSaving: "Saving…", shSaved: "Saved", shNotSaved: "Not saved", shGeneral: "General", shNumber0: "Number (0)", shNumber: "Number (1,234.00)", shCurrency: "Currency (€)", shPercent: "Percent", shPercent2: "Percent (0.00%)", shDate: "Date", shTime: "Time", shDateTime: "Date and time", shText: "Text",
+    shNew: "New spreadsheet", shBookName: "Book", shOpenInBrowser: "Open in the browser", shUndo: "Undo (Ctrl+Z)", shRedo: "Redo (Ctrl+Y)", shUnderline: "Underline", shStrike: "Strikethrough", shAlignLeft: "Align left", shAlignCenter: "Center", shAlignRight: "Align right", shWrap: "Wrap text", shTextColor: "Text colour", shFill: "Fill colour", shNoColor: "No colours", shBorders: "Borders", shNumberFormat: "Number format", shLessDecimals: "Fewer decimals", shMoreDecimals: "More decimals", shAutoSum: "Sum", shSortAsc: "Sort A to Z", shSortDesc: "Sort Z to A", shFreeze: "Freeze panes (rows above and columns left of the selection)", shConflict: "This file was changed somewhere else. Your latest changes were not saved to it.", shReload: "Open the current file", shReadOnly: "You can view this file but not change it.", shSum: "Sum", shAverage: "Average", shCount: "Count", shAddSheet: "New sheet", shDeleteSheet: "Delete sheet", shConfirmDeleteSheet: "Delete this sheet and everything on it?", shNameTaken: "Another sheet already has this name.", shCut: "Cut", shCopy: "Copy", shPaste: "Paste", shPasteKeys: "Use Ctrl+V to paste.", shInsertRowAbove: "Insert rows above", shInsertRowBelow: "Insert rows below", shInsertColLeft: "Insert columns left", shInsertColRight: "Insert columns right", shDeleteRows: "Delete rows", shDeleteCols: "Delete columns", shClear: "Clear contents and formatting", shSaving: "Saving…", shSaved: "Saved", shNotSaved: "Not saved", shGeneral: "General", shNumber0: "Number (0)", shNumber: "Number (1,234.00)", shCurrency: "Currency (€)", shPercent: "Percent", shPercent2: "Percent (0.00%)", shDate: "Date", shTime: "Time", shDateTime: "Date and time", shText: "Text",
     chatPeopleOne: "1 person", channels: "Channels", newChannel: "New channel", channelName: "Name of the channel", channelOf: "Channel of", channelOpenSite: "Open the site", channelDelete: "Delete channel", channelDeleteConfirm: "Delete the channel “{n}” with all posts for everyone?", channelEmpty: "No posts yet", noChannelsYet: "No channels yet. Channels are conversations of everyone in the site, in Ondura Meet.",
     callRaiseHand: "Raise hand", callLowerHand: "Lower hand", callHandUp: "{n} raised their hand", callChatTitle: "Chat in the call", callChatHint: "Message to everyone in the call", callChatEmpty: "Messages here go to everyone in the call and are gone when it ends.",
     chatReply: "Reply", chatReplyTo: "Replying to {n}", chatSeen: "Seen", chatSeenBy: "Seen by {n}", chatTypingOne: "{n} is typing…", chatTypingMany: "{n} are typing…",
@@ -1481,7 +1485,7 @@ const T = {
     txStyle: "Absatzformat", txFont: "Schriftart", txSize: "Schriftgröße", txSup: "Hochgestellt", txSub: "Tiefgestellt", txHighlight: "Hervorheben", txClear: "Formatierung löschen", txJustify: "Blocksatz", txOutdent: "Einzug verkleinern", txIndent: "Einzug vergrößern", txPageBreak: "Seitenumbruch", txInsertPageBreak: "Seitenumbruch (Strg+Eingabe)", txNavigation: "Navigation", txNoHeadings: "Noch keine Überschriften.", txLineSpacing: "Zeilenabstand", txFootnote: "Fußnote einfügen", txResizePic: "Ziehen, um die Größe des Bildes zu ändern", txFootnoteText: "Text der Fußnote:", txToc: "Inhaltsverzeichnis", txInsertToc: "Inhaltsverzeichnis einfügen (aus den Überschriften; Word ergänzt die Seitenzahlen)", txPageSetup: "Seitenlayout", txPortrait: "Hochformat", txLandscape: "Querformat", txMarNormal: "Normale Ränder", txMarNarrow: "Schmale Ränder", txMarWide: "Breite Ränder", txColumns: "{n} Spalte(n)", txWordCount: "{n} Wörter", txCharCount: "{n} Zeichen (ohne Leerzeichen)", txLocked: "Dieser Absatz hat Änderungsverfolgung oder anderen Inhalt, der nur in Word bearbeitet wird.", txKept: "Inhalt bleibt unverändert", txHeading: "Überschrift {n}", txNormal: "Standardtext", txTitle: "Titel", txSubtitle: "Untertitel", txDocName: "Dokument",
     shHideRows: "Zeilen ausblenden", shShowRows: "Ausgeblendete Zeilen einblenden", shHideCols: "Spalten ausblenden", shShowCols: "Ausgeblendete Spalten einblenden", shArrayPart: "Das gehört zu einer Matrixformel; ändere die Formel in ihrer ersten Zelle (Strg+Umschalt+Enter).",
     shMerge: "Verbinden und zentrieren",
-    shNew: "Neue Tabelle", shBookName: "Mappe", shOpenInBrowser: "Im Browser öffnen", shUndo: "Rückgängig (Strg+Z)", shRedo: "Wiederholen (Strg+Y)", shUnderline: "Unterstrichen", shStrike: "Durchgestrichen", shAlignLeft: "Linksbündig", shAlignCenter: "Zentriert", shAlignRight: "Rechtsbündig", shWrap: "Zeilenumbruch", shTextColor: "Schriftfarbe", shFill: "Füllfarbe", shNoColor: "Keine Farben", shBorders: "Rahmenlinien", shNumberFormat: "Zahlenformat", shLessDecimals: "Weniger Dezimalstellen", shMoreDecimals: "Mehr Dezimalstellen", shAutoSum: "Summe", shSortAsc: "Von A bis Z sortieren", shSortDesc: "Von Z bis A sortieren", shFreeze: "Obere Zeilen fixieren", shConflict: "Diese Datei wurde an anderer Stelle geändert. Deine letzten Änderungen wurden nicht darin gespeichert.", shReload: "Aktuelle Datei öffnen", shReadOnly: "Du kannst diese Datei ansehen, aber nicht ändern.", shSum: "Summe", shAverage: "Mittelwert", shCount: "Anzahl", shAddSheet: "Neues Blatt", shDeleteSheet: "Blatt löschen", shConfirmDeleteSheet: "Dieses Blatt samt Inhalt löschen?", shNameTaken: "Ein anderes Blatt heißt schon so.", shCut: "Ausschneiden", shCopy: "Kopieren", shPaste: "Einfügen", shPasteKeys: "Zum Einfügen Strg+V verwenden.", shInsertRowAbove: "Zeilen oberhalb einfügen", shInsertRowBelow: "Zeilen unterhalb einfügen", shInsertColLeft: "Spalten links einfügen", shInsertColRight: "Spalten rechts einfügen", shDeleteRows: "Zeilen löschen", shDeleteCols: "Spalten löschen", shClear: "Inhalt und Formate löschen", shSaving: "Speichert…", shSaved: "Gespeichert", shNotSaved: "Nicht gespeichert", shGeneral: "Standard", shNumber0: "Zahl (0)", shNumber: "Zahl (1.234,00)", shCurrency: "Währung (€)", shPercent: "Prozent", shPercent2: "Prozent (0,00 %)", shDate: "Datum", shTime: "Uhrzeit", shDateTime: "Datum und Uhrzeit", shText: "Text",
+    shNew: "Neue Tabelle", shBookName: "Mappe", shOpenInBrowser: "Im Browser öffnen", shUndo: "Rückgängig (Strg+Z)", shRedo: "Wiederholen (Strg+Y)", shUnderline: "Unterstrichen", shStrike: "Durchgestrichen", shAlignLeft: "Linksbündig", shAlignCenter: "Zentriert", shAlignRight: "Rechtsbündig", shWrap: "Zeilenumbruch", shTextColor: "Schriftfarbe", shFill: "Füllfarbe", shNoColor: "Keine Farben", shBorders: "Rahmenlinien", shNumberFormat: "Zahlenformat", shLessDecimals: "Weniger Dezimalstellen", shMoreDecimals: "Mehr Dezimalstellen", shAutoSum: "Summe", shSortAsc: "Von A bis Z sortieren", shSortDesc: "Von Z bis A sortieren", shFreeze: "Fenster fixieren (Zeilen oberhalb und Spalten links der Auswahl)", shConflict: "Diese Datei wurde an anderer Stelle geändert. Deine letzten Änderungen wurden nicht darin gespeichert.", shReload: "Aktuelle Datei öffnen", shReadOnly: "Du kannst diese Datei ansehen, aber nicht ändern.", shSum: "Summe", shAverage: "Mittelwert", shCount: "Anzahl", shAddSheet: "Neues Blatt", shDeleteSheet: "Blatt löschen", shConfirmDeleteSheet: "Dieses Blatt samt Inhalt löschen?", shNameTaken: "Ein anderes Blatt heißt schon so.", shCut: "Ausschneiden", shCopy: "Kopieren", shPaste: "Einfügen", shPasteKeys: "Zum Einfügen Strg+V verwenden.", shInsertRowAbove: "Zeilen oberhalb einfügen", shInsertRowBelow: "Zeilen unterhalb einfügen", shInsertColLeft: "Spalten links einfügen", shInsertColRight: "Spalten rechts einfügen", shDeleteRows: "Zeilen löschen", shDeleteCols: "Spalten löschen", shClear: "Inhalt und Formate löschen", shSaving: "Speichert…", shSaved: "Gespeichert", shNotSaved: "Nicht gespeichert", shGeneral: "Standard", shNumber0: "Zahl (0)", shNumber: "Zahl (1.234,00)", shCurrency: "Währung (€)", shPercent: "Prozent", shPercent2: "Prozent (0,00 %)", shDate: "Datum", shTime: "Uhrzeit", shDateTime: "Datum und Uhrzeit", shText: "Text",
     chatPeopleOne: "1 Person", channels: "Kanäle", newChannel: "Neuer Kanal", channelName: "Name des Kanals", channelOf: "Kanal von", channelOpenSite: "Website öffnen", channelDelete: "Kanal löschen", channelDeleteConfirm: "Den Kanal „{n}“ mit allen Beiträgen für alle löschen?", channelEmpty: "Noch keine Beiträge", noChannelsYet: "Noch keine Kanäle. Kanäle sind Unterhaltungen aller Mitglieder der Website, in Ondura Meet.",
     callRaiseHand: "Hand heben", callLowerHand: "Hand senken", callHandUp: "{n} hat die Hand gehoben", callChatTitle: "Chat im Anruf", callChatHint: "Nachricht an alle im Anruf", callChatEmpty: "Nachrichten hier gehen an alle im Anruf und sind weg, wenn er endet.",
     chatReply: "Antworten", chatReplyTo: "Antwort an {n}", chatSeen: "Gesehen", chatSeenBy: "Gesehen von {n}", chatTypingOne: "{n} schreibt…", chatTypingMany: "{n} schreiben…",
@@ -7444,11 +7448,11 @@ function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); retur
 // The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
 function shParse(text) {
   const book = { sheets: [], shifts: [] }, byId = {};
-  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [], pictures: [], notes: new Map(), lists: [], formats: [] });
+  const blank = (id, name) => ({ id, name, frozen: 0, frozenCols: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [], pictures: [], notes: new Map(), lists: [], formats: [] });
   const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push(blank(id, "Sheet" + (book.sheets.length + 1))), book.sheets[book.sheets.length - 1]));
   for (const line of text.split("\n")) {
     const f = line.split("\t");
-    if (f[0] === "S" && f.length >= 3) { const s = sheet(f[1]); s.name = shUnesc(f[2]); s.frozen = +(f[3] || 0) || 0; }
+    if (f[0] === "S" && f.length >= 3) { const s = sheet(f[1]); s.name = shUnesc(f[2]); s.frozen = +(f[3] || 0) || 0; s.frozenCols = +(f[4] || 0) || 0; }
     else if (f[0] === "A" && f.length >= 3) {
       // The sheet's filter: area, shown values per column (offset from the first), hidden rows.
       const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || ""); if (!p || !q) continue;
@@ -8105,8 +8109,13 @@ async function openSheet(it) {
   const colX = (c) => { let x = SH_HEAD_W; for (let i = 0; i < c; i++) x += width(i); return x; };
   const colAt = (x) => { let p = SH_HEAD_W; for (let c = 0; c < S.cols + 200; c++) { const w = width(c); if (x < p + w) return c; p += w; } return S.cols - 1; };
   const rowY = (r) => SH_ROW_H + rowTop(r);
-  // Frozen rows stay at the top of the view.
+  // Frozen rows stay at the top of the view, frozen columns at the left.
   const yOf = (r) => r < sheet().frozen ? grid.scrollTop + rowY(r) : rowY(r);
+  const xOf = (c) => c < (sheet().frozenCols || 0) ? grid.scrollLeft + colX(c) : colX(c);
+  // The column at a distance from the view's left edge.
+  const colAtV = (x) => { const fc = sheet().frozenCols || 0; return fc && x < colX(fc) ? colAt(x) : colAt(x + grid.scrollLeft); };
+  // The S line of a sheet with its frozen rows and columns.
+  const sLine = (s, name, rows, cols) => `S\t${s.id}\t${shEsc(name)}${rows || cols ? "\t" + (rows || 0) : ""}${cols ? "\t" + cols : ""}`;
   const rowAt = (y) => {
     const fz = sheet().frozen, top = grid.scrollTop;
     const yy = Math.max(0, y - SH_ROW_H); // below the header, in view coordinates
@@ -8484,28 +8493,29 @@ async function openSheet(it) {
   function draw() {
     const s = sheet(), vw = grid.clientWidth, vh = grid.clientHeight, top = grid.scrollTop, left = grid.scrollLeft;
     $("#shSizer").style.cssText = `width:${colX(S.cols) + 40}px;height:${rowY(S.rows) + 40}px`;
-    const c0 = Math.max(0, colAt(left + SH_HEAD_W) - 1), c1 = Math.min(S.cols - 1, colAt(left + vw) + 1);
+    const fc = s.frozenCols || 0, c0 = Math.max(fc, colAt(left + colX(fc)) - 1), c1 = Math.min(S.cols - 1, colAt(left + vw) + 1);
+    const cols = []; for (let c = 0; c < fc; c++) cols.push(c); for (let c = c0; c <= c1; c++) cols.push(c);
     const fz = s.frozen, r0 = Math.max(fz, rowIndex(top + rowTop(fz)) - 1), r1 = Math.min(S.rows - 1, rowIndex(top + vh) + 1);
     const rows = []; for (let r = 0; r < fz; r++) if (rowH(r)) rows.push(r); for (let r = r0; r <= r1; r++) if (rowH(r)) rows.push(r);
     const sel = norm(S.sel);
     colHead.style.top = top + "px";
     const corner = grid.querySelector(".shcorner"); corner.style.top = top + "px"; corner.style.left = left + "px";
-    colHead.innerHTML = Array.from({ length: c1 - c0 + 1 }, (_, i) => { const c = c0 + i; if (!width(c)) return ""; return `<div class="shch${c >= sel.c1 && c <= sel.c2 ? " on" : ""}${c > 0 && !width(c - 1) ? " afterhid" : ""}" data-col="${c}" style="left:${colX(c)}px;width:${width(c)}px">${shColName(c)}<span class="shrz" data-rz="${c}"></span></div>`; }).join("");
+    colHead.innerHTML = cols.map((c) => { if (!width(c)) return ""; return `<div class="shch${c >= sel.c1 && c <= sel.c2 ? " on" : ""}${c < fc ? " fzc" : ""}${c > 0 && !width(c - 1) ? " afterhid" : ""}" data-col="${c}" style="left:${xOf(c)}px;width:${width(c)}px">${shColName(c)}<span class="shrz" data-rz="${c}"></span></div>`; }).join("");
     rowHead.style.left = left + "px";
     rowHead.innerHTML = rows.map((r) => `<div class="shrh${r >= sel.r1 && r <= sel.r2 ? " on" : ""}${r < fz ? " fz" : ""}${r > 0 && !rowH(r - 1) ? " afterhid" : ""}" data-row="${r}" style="top:${yOf(r)}px;height:${rowH(r)}px;line-height:${rowH(r) - 1}px">${r + 1}<span class="shrzr" data-rzr="${r}"></span></div>`).join("");
     const html = [];
-    for (let c = c0; c <= c1; c++) if (width(c)) html.push(`<div class="shvl" style="left:${colX(c + 1) - 1}px;top:${top}px;height:${vh}px"></div>`);
+    for (const c of cols) if (width(c)) html.push(`<div class="shvl${c < fc ? " fzc" : ""}" style="left:${xOf(c) + width(c) - 1}px;top:${top}px;height:${vh}px"></div>`);
     for (const r of rows) html.push(`<div class="shhl" style="left:${left}px;top:${yOf(r) + rowH(r) - 1}px;width:${vw}px"></div>`);
     const areas = shArrayAreas(s);
     const cellDiv = (r, c, w, h, extra) => {
       // Cells an array formula fills show its result, in its format.
       const part = !s.cells.has(r + "," + c) && areas.find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2);
-      const cl = s.cells.get(r + "," + c) || (part ? { raw: "", style: s.cells.get(part.r + "," + part.c).style } : null), fzc = r < fz ? " fz" : "";
-      if (!cl) { const fa = filterArea(), fb = fa && r === fa[0] && c >= fa[1] && c <= fa[3]; return extra || fzc || fb ? `<div class="shc${fzc}${extra}" style="left:${colX(c)}px;top:${yOf(r)}px;width:${w}px;height:${h}px">${fb ? `<span class="shfbtn" data-fcol="${c}">▾</span>` : ""}</div>` : ""; }
+      const cl = s.cells.get(r + "," + c) || (part ? { raw: "", style: s.cells.get(part.r + "," + part.c).style } : null), fzc = (r < fz ? " fz" : "") + (c < fc ? " fzc" : "");
+      if (!cl) { const fa = filterArea(), fb = fa && r === fa[0] && c >= fa[1] && c <= fa[3]; return extra || fzc || fb ? `<div class="shc${fzc}${extra}" style="left:${xOf(c)}px;top:${yOf(r)}px;width:${w}px;height:${h}px">${fb ? `<span class="shfbtn" data-fcol="${c}">▾</span>` : ""}</div>` : ""; }
       const st = shStyle(cl.style), v = valueAt(s, r, c);
       const txt = shFormat(v, st.nf || shTypedFormat(cl.raw));
       const al = st.a || (typeof v === "number" ? "r" : typeof v === "boolean" || shIsErr(v) ? "c" : "l");
-      const css = [`left:${colX(c)}px`, `top:${yOf(r)}px`, `width:${w}px`, `height:${h}px`, `text-align:${al === "r" ? "right" : al === "c" ? "center" : "left"}`];
+      const css = [`left:${xOf(c)}px`, `top:${yOf(r)}px`, `width:${w}px`, `height:${h}px`, `text-align:${al === "r" ? "right" : al === "c" ? "center" : "left"}`];
       if (h !== SH_ROW_H) css.push(`line-height:${h - 1}px`);
       if (st.b) css.push("font-weight:600"); if (st.i) css.push("font-style:italic");
       if (st.u || st.s) css.push(`text-decoration:${[st.u ? "underline" : "", st.s ? "line-through" : ""].join(" ").trim()}`);
@@ -8516,14 +8526,14 @@ async function openSheet(it) {
       return `<div class="shc${fzc}${extra}${st.bd ? " bd" : ""}${st.w ? " wr" : ""}${shIsErr(v) ? " err" : ""}" style="${css.join(";")}">${esc(txt)}${fbtn}</div>`;
     };
     for (const r of rows) {
-      for (let c = c0; c <= c1; c++) {
+      for (const c of cols) {
         if (mergeAt(r, c) || !width(c)) continue;
         html.push(cellDiv(r, c, width(c), rowH(r), ""));
       }
     }
     // Merged areas: one cell over all of them, from their first cell.
     for (const m of s.merges || []) {
-      if (m.c2 < c0 || m.c1 > c1 || (m.r2 < r0 && m.r1 >= fz) || m.r1 > r1) continue;
+      if ((m.c2 < c0 && m.c1 >= fc) || m.c1 > c1 || (m.r2 < r0 && m.r1 >= fz) || m.r1 > r1) continue;
       html.push(cellDiv(m.r1, m.c1, colX(m.c2 + 1) - colX(m.c1), rowTop(m.r2 + 1) - rowTop(m.r1), " mg"));
     }
     // Notes: a red corner, the note when the cell is selected. The document's
@@ -8532,10 +8542,10 @@ async function openSheet(it) {
     const noteList = S.book.ownNotes ? [...s.notes].map(([k, v]) => { const [r, c] = k.split(",").map(Number); return { r, c, ...v, own: true }; }) : ((x && x.notes) || []);
     for (const nt of noteList) {
       const [r, c] = nt.own ? [nt.r, nt.c] : mapPos(s.id, nt.r, nt.c, false);
-      if (c < c0 || c > c1 || !width(c) || !rowH(r) || (r < r0 && r >= fz) || r > r1) continue;
+      if ((c < c0 && c >= fc) || c > c1 || !width(c) || !rowH(r) || (r < r0 && r >= fz) || r > r1) continue;
       const tip = (nt.author ? nt.author + ":\n" : "") + nt.text;
-      html.push(`<div class="shnote" title="${esc(tip)}" style="left:${colX(c + 1) - 8}px;top:${yOf(r)}px"></div>`);
-      if (S.sel.r === r && S.sel.c === c && !S.editing) html.push(`<div class="shnotebox" style="left:${colX(c + 1) + 6}px;top:${yOf(r)}px">${nt.author ? `<b>${esc(nt.author)}</b>` : ""}${esc(nt.text).replace(/\n/g, "<br>")}</div>`);
+      html.push(`<div class="shnote" title="${esc(tip)}" style="left:${xOf(c) + width(c) - 8}px;top:${yOf(r)}px"></div>`);
+      if (S.sel.r === r && S.sel.c === c && !S.editing) html.push(`<div class="shnotebox" style="left:${xOf(c) + width(c) + 6}px;top:${yOf(r)}px">${nt.author ? `<b>${esc(nt.author)}</b>` : ""}${esc(nt.text).replace(/\n/g, "<br>")}</div>`);
     }
     cellsEl.innerHTML = html.join("");
     drawCharts();
@@ -8557,7 +8567,8 @@ async function openSheet(it) {
   };
   function boxCss(r1, c1, r2, c2) {
     const y1 = yOf(r1), y2 = yOf(r2) + rowH(r2);
-    return `left:${colX(c1)}px;top:${y1}px;width:${colX(c2 + 1) - colX(c1)}px;height:${Math.max(4, y2 - y1)}px`;
+    const x1 = xOf(c1), x2 = xOf(c2) + width(c2);
+    return `left:${x1}px;top:${y1}px;width:${Math.max(4, x2 - x1)}px;height:${Math.max(4, y2 - y1)}px`;
   }
   function drawSel() {
     const n = norm(S.sel);
@@ -8566,14 +8577,14 @@ async function openSheet(it) {
     const am = mergeAt(S.sel.r, S.sel.c) || { r1: S.sel.r, c1: S.sel.c, r2: S.sel.r, c2: S.sel.c };
     const single = am.r1 === n.r1 && am.r2 === n.r2 && am.c1 === n.c1 && am.c2 === n.c2;
     selEl.classList.toggle("multi", !single);
-    selEl.innerHTML = !single ? `<div class="shact" style="left:${colX(am.c1) - colX(n.c1) - 2}px;top:${yOf(am.r1) - yOf(n.r1) - 2}px;width:${colX(am.c2 + 1) - colX(am.c1)}px;height:${rowTop(am.r2 + 1) - rowTop(am.r1)}px"></div>` : (W && dvAt(S.sel.r, S.sel.c) ? `<button class="shdvbtn" title="${esc(t("shChoose"))}">▾</button>` : "");
+    selEl.innerHTML = !single ? `<div class="shact" style="left:${xOf(am.c1) - xOf(n.c1) - 2}px;top:${yOf(am.r1) - yOf(n.r1) - 2}px;width:${colX(am.c2 + 1) - colX(am.c1)}px;height:${rowTop(am.r2 + 1) - rowTop(am.r1)}px"></div>` : (W && dvAt(S.sel.r, S.sel.c) ? `<button class="shdvbtn" title="${esc(t("shChoose"))}">▾</button>` : "");
     const dvb = selEl.querySelector(".shdvbtn"); if (dvb) dvb.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); dvMenu(dvb); };
     // The fill handle at the selection's corner.
     if (W && !S.editing) { selEl.insertAdjacentHTML("beforeend", '<div class="shfillh" title="' + esc(t("shFillHandle")) + '"></div>'); selEl.querySelector(".shfillh").onmousedown = startFill; }
     nameBox.value = single ? shRef(am.r1, am.c1) : `${shRef(n.r1, n.c1)}:${shRef(n.r2, n.c2)}`;
     if (!S.editing) { const a = inArray(S.sel.r, S.sel.c), cl = a ? cell(a.r, a.c) : cell(S.sel.r, S.sel.c); fbar.value = cl ? (a ? `{${cl.raw}}` : cl.raw) : ""; }
     const nf = $("#shNf"); if (nf) { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); nf.value = SH_FORMATS.some(([f]) => f === (st.nf || "")) ? (st.nf || "") : ""; }
-    document.querySelectorAll("[data-sh]").forEach((b) => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), k = b.dataset.sh; b.classList.toggle("on", ["b", "i", "u", "s", "w", "bd"].includes(k) ? !!st[k] : k === "al" ? st.a === "l" : k === "ac" ? st.a === "c" : k === "ar" ? st.a === "r" : k === "freeze" ? sheet().frozen > 0 : k === "merge" ? !!mergeAt(S.sel.r, S.sel.c) : false); });
+    document.querySelectorAll("[data-sh]").forEach((b) => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), k = b.dataset.sh; b.classList.toggle("on", ["b", "i", "u", "s", "w", "bd"].includes(k) ? !!st[k] : k === "al" ? st.a === "l" : k === "ac" ? st.a === "c" : k === "ar" ? st.a === "r" : k === "freeze" ? sheet().frozen > 0 || sheet().frozenCols > 0 : k === "merge" ? !!mergeAt(S.sel.r, S.sel.c) : false); });
     // Sum, average and count of the selection.
     const s = sheet(), nums = []; let count = 0;
     if ((n.r2 - n.r1 + 1) * (n.c2 - n.c1 + 1) > 1) for (const k of s.cells.keys()) { const [r, c] = k.split(",").map(Number); if (r < n.r1 || r > n.r2 || c < n.c1 || c > n.c2) continue; const v = valueAt(s, r, c); if (v != null && v !== "") count++; if (typeof v === "number") nums.push(v); }
@@ -8686,7 +8697,7 @@ async function openSheet(it) {
     S.editing = true; S.editFormulaPick = false;
     edit.value = initial != null ? initial : cl ? cl.raw : "";
     const em = mergeAt(S.sel.r, S.sel.c) || { c1: S.sel.c, c2: S.sel.c };
-    edit.style.cssText = `left:${colX(S.sel.c)}px;top:${yOf(S.sel.r)}px;min-width:${colX(em.c2 + 1) - colX(em.c1)}px;height:${Math.max(SH_ROW_H, rowH(S.sel.r))}px`;
+    edit.style.cssText = `left:${xOf(S.sel.c)}px;top:${yOf(S.sel.r)}px;min-width:${colX(em.c2 + 1) - colX(em.c1)}px;height:${Math.max(SH_ROW_H, rowH(S.sel.r))}px`;
     edit.classList.remove("hidden"); edit.focus();
     const n = edit.value.length; edit.setSelectionRange(n, n);
     fbar.value = edit.value;
@@ -8812,8 +8823,11 @@ async function openSheet(it) {
       const fzH = rowTop(fz), y = rowTop(r) - fzH, h = grid.clientHeight - SH_ROW_H - fzH - 16;
       if (y < grid.scrollTop) grid.scrollTop = y; else if (y + rowH(r) > grid.scrollTop + h) grid.scrollTop = y + rowH(r) - h;
     }
-    const x = colX(c) - SH_HEAD_W, w = grid.clientWidth - SH_HEAD_W - 16;
-    if (x < grid.scrollLeft) grid.scrollLeft = x; else if (x + width(c) > grid.scrollLeft + w) grid.scrollLeft = x + width(c) - w;
+    const fc = sheet().frozenCols || 0;
+    if (c >= fc) {
+      const fzW = colX(fc) - SH_HEAD_W, x = colX(c) - SH_HEAD_W - fzW, w = grid.clientWidth - SH_HEAD_W - fzW - 16;
+      if (x < grid.scrollLeft) grid.scrollLeft = x; else if (x + width(c) > grid.scrollLeft + w) grid.scrollLeft = x + width(c) - w;
+    }
   }
   let curTimer;
   function sendCursor() { clearTimeout(curTimer); curTimer = setTimeout(() => { if (docWs && docWs.readyState === 1) docWs.send(JSON.stringify({ type: "cursor", pos: { s: S.sid, r: S.sel.r, c: S.sel.c, r2: S.sel.r2, c2: S.sel.c2 } })); }, 100); }
@@ -8832,7 +8846,7 @@ async function openSheet(it) {
     const nn = name.trim().replace(/[[\]:*?/\\]/g, "").slice(0, 31);
     if (S.book.sheets.some((x) => x.id !== sid && x.name.toUpperCase() === nn.toUpperCase())) { toast(t("shNameTaken"), true); return; }
     // Formulas naming the sheet follow the new name.
-    const keyed = new Map([["S\t" + sid, `S\t${sid}\t${shEsc(nn)}${s.frozen ? "\t" + s.frozen : ""}`]]);
+    const keyed = new Map([["S\t" + sid, sLine(s, nn, s.frozen, s.frozenCols)]]);
     const q = (x) => /^[A-Za-z_][A-Za-z0-9_.]*$/.test(x) ? x : `'${x.replace(/'/g, "''")}'`;
     for (const sh of S.book.sheets) for (const [k, cl] of sh.cells) {
       if (cl.raw[0] !== "=" || !cl.raw.toUpperCase().includes(s.name.toUpperCase())) continue;
@@ -9130,7 +9144,7 @@ async function openSheet(it) {
   // ---- events
   grid.addEventListener("scroll", () => { if (S.scrollRaf) return; S.scrollRaf = requestAnimationFrame(() => { S.scrollRaf = 0; if (grid.scrollTop + grid.clientHeight > rowY(S.rows) - 200) S.rows += 100; if (grid.scrollLeft + grid.clientWidth > colX(S.cols) - 200) S.cols += 10; draw(); }); });
   window.addEventListener("resize", draw);
-  const pointCell = (ev) => { const b = grid.getBoundingClientRect(); return { r: rowAt(ev.clientY - b.top), c: colAt(ev.clientX - b.left + grid.scrollLeft) }; };
+  const pointCell = (ev) => { const b = grid.getBoundingClientRect(); return { r: rowAt(ev.clientY - b.top), c: colAtV(ev.clientX - b.left) }; };
   let dragging = null;
   grid.addEventListener("mousedown", (ev) => {
     if (ev.target === edit || ev.button !== 0) return;
@@ -9150,7 +9164,7 @@ async function openSheet(it) {
       document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
     }
     const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
-    if (y < SH_ROW_H && x > SH_HEAD_W) { const c = colAt(x + grid.scrollLeft); if (S.editing) commit(); S.sel = ev.shiftKey ? { ...S.sel, r2: S.rows - 1, c2: c } : { r: 0, c, r2: Math.max(S.rows - 1, 999), c2: c }; dragging = "col"; draw(); return; }
+    if (y < SH_ROW_H && x > SH_HEAD_W) { const c = colAtV(x); if (S.editing) commit(); S.sel = ev.shiftKey ? { ...S.sel, r2: S.rows - 1, c2: c } : { r: 0, c, r2: Math.max(S.rows - 1, 999), c2: c }; dragging = "col"; draw(); return; }
     if (x < SH_HEAD_W && y > SH_ROW_H) { const r = rowAt(y); if (S.editing) commit(); S.sel = ev.shiftKey ? { ...S.sel, r2: r, c2: S.cols - 1 } : { r, c: 0, r2: r, c2: S.cols - 1 }; dragging = "row"; draw(); return; }
     if (x < SH_HEAD_W || y < SH_ROW_H) return;
     const p = pointCell(ev);
@@ -9168,9 +9182,9 @@ async function openSheet(it) {
   document.addEventListener("mousemove", S.onMove = (ev) => {
     if (!dragging) return;
     const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
-    if (dragging === "col") S.sel.c2 = colAt(Math.max(SH_HEAD_W, x) + grid.scrollLeft);
+    if (dragging === "col") S.sel.c2 = colAtV(Math.max(SH_HEAD_W, x));
     else if (dragging === "row") S.sel.r2 = rowAt(Math.max(SH_ROW_H, y));
-    else { S.sel.r2 = rowAt(Math.max(SH_ROW_H, y)); S.sel.c2 = colAt(Math.max(SH_HEAD_W, x) + grid.scrollLeft); }
+    else { S.sel.r2 = rowAt(Math.max(SH_ROW_H, y)); S.sel.c2 = colAtV(Math.max(SH_HEAD_W, x)); }
     drawSel();
   });
   document.addEventListener("mouseup", S.onUp = () => {
@@ -9312,7 +9326,14 @@ async function openSheet(it) {
     else if (k === "paint") { S.painter = (cell(S.sel.r, S.sel.c) || {}).style || ""; grid.classList.add("painting"); toast(t("painterHint")); }
     else if (k === "find") find.open(true);
     else if (k === "pic") $("#shFile").click();
-    else if (k === "freeze") { const s = sheet(); const fz = s.frozen ? 0 : Math.max(1, Math.min(S.sel.r, 20)) ; submit(shEditText(S.text, new Map([["S\t" + s.id, `S\t${s.id}\t${shEsc(s.name)}${fz ? "\t" + fz : ""}`]]))); }
+    else if (k === "freeze") {
+      // Rows above and columns left of the selection (the top row when the
+      // selection is at A1); again to unfreeze.
+      const s = sheet(), on = s.frozen || s.frozenCols;
+      let rows = on ? 0 : Math.min(S.sel.r, 50), cols = on ? 0 : Math.min(S.sel.c, 20);
+      if (!on && !rows && !cols) rows = 1;
+      submit(shEditText(S.text, new Map([["S\t" + s.id, sLine(s, s.name, rows, cols)]])));
+    }
     grid.focus();
   });
   const fg = $("#shFg"); if (fg) fg.oninput = () => { styleSel((st) => { st.fg = fg.value.slice(1).toUpperCase(); }); };

@@ -116,7 +116,7 @@ content.
 - **Everything else in an xlsx stays.** When a file is opened, a copy is
   kept beside the session (`<data_dir>/office/<doc>.xlsx`), and every write
   starts from that copy (`xlsxkeep.rs`): only the cells, column widths,
-  merged cells, frozen rows, the list of sheets and changed cell formats are
+  merged cells, frozen rows and columns, the list of sheets and changed cell formats are
   written new; charts, pictures, comments, conditional formats, data
   validation, hyperlinks, named ranges, tables, filters, print settings, row
   heights, hidden rows and columns, fonts and theme colours, and parts the
@@ -166,6 +166,10 @@ content.
   MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
   (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
+- **Freeze panes** (❄) freezes the rows above and the columns left of the
+  selection (the top row when A1 is selected); again unfreezes. The `S`
+  line carries them (`S\tid\tname\trows\tcolumns`), written as the
+  sheet view's frozen `pane` (`xSplit`/`ySplit`).
 - Sessions of deleted files and their kept copies are removed hourly.
 
 Endpoints: `POST /mail/api/cloud/office/open { item }` → `{ doc, format,

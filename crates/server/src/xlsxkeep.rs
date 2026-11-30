@@ -876,6 +876,7 @@ struct SheetParts {
     /// Column elements: (first, last, attributes without min/max).
     cols: Vec<ColRange>,
     frozen: u32,
+    frozen_cols: u32,
     /// Cells as written in the file, by position.
     cells: HashMap<(u32, u32), OrigCell>,
 }
@@ -890,7 +891,7 @@ struct OrigCell {
 
 fn sheet_parts(xml: &str) -> Result<SheetParts> {
     let evs = events(xml)?;
-    let mut parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, cells: HashMap::new() };
+    let mut parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, frozen_cols: 0, cells: HashMap::new() };
     for (i, e) in evs.iter().enumerate() {
         if let EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } = &e.kind {
             match local(name.as_bytes()).as_str() {
@@ -923,6 +924,7 @@ fn sheet_parts(xml: &str) -> Result<SheetParts> {
                 }
                 "pane" if get_attr(attrs, "state").is_some_and(|s| s.starts_with("frozen")) => {
                     parts.frozen = get_attr(attrs, "ySplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
+                    parts.frozen_cols = get_attr(attrs, "xSplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
                 }
                 _ => {}
             }
@@ -1224,12 +1226,8 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         mc = mc.max(*c);
     }
     let dimension = format!("A1:{}", cell_name(mr, mc));
-    let frozen_changed = sheet.frozen != parts.frozen;
-    let pane = if sheet.frozen > 0 {
-        format!("<{p}pane ySplit=\"{0}\" topLeftCell=\"A{1}\" activePane=\"bottomLeft\" state=\"frozen\"/>", sheet.frozen, sheet.frozen + 1)
-    } else {
-        String::new()
-    };
+    let frozen_changed = (sheet.frozen, sheet.frozen_cols) != (parts.frozen, parts.frozen_cols);
+    let pane = crate::sheetfile::pane_xml(&p, sheet.frozen, sheet.frozen_cols);
 
     let filter = sheet.filter.as_ref().map(|f| f.xml(&p)).unwrap_or_default();
     // Dropdown lists made in the editor, added to the file's validations.
@@ -1556,7 +1554,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
                 }
                 let part = format!("xl/worksheets/sheet{next_part}.xml");
                 sheet_parts_out.push((sh.id.clone(), part.clone()));
-                let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, cells: HashMap::new() };
+                let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, frozen_cols: 0, cells: HashMap::new() };
                 let skeleton: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/><sheetData/><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>";
                 changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, None, &mut styles, vals, &sh.name, &names, &[])?);
                 while used_ids.contains(&format!("rIdK{next_rid}")) {

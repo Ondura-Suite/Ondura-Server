@@ -6,7 +6,7 @@
 //! different cells touch different lines and merge cleanly:
 //!
 //! ```text
-//! S <tab> sheet id <tab> name [<tab> frozen rows]
+//! S <tab> sheet id <tab> name [<tab> frozen rows [<tab> frozen columns]]
 //! C <tab> sheet id <tab> A1 <tab> input <tab> style
 //! W <tab> sheet id <tab> column letters <tab> width in px [<tab> h]
 //! H <tab> sheet id <tab> row number <tab> height in px [<tab> h]
@@ -70,6 +70,8 @@ pub struct Sheet {
     pub id: String,
     pub name: String,
     pub frozen: u32,
+    /// Frozen columns at the left.
+    pub frozen_cols: u32,
     /// (row, column), zero-based.
     pub cells: BTreeMap<(u32, u32), Cell>,
     /// Column → width in px.
@@ -368,6 +370,7 @@ impl Book {
                     let i = sheet(&mut book, id);
                     book.sheets[i].name = unesc(name);
                     book.sheets[i].frozen = rest.first().and_then(|v| v.parse().ok()).unwrap_or(0);
+                    book.sheets[i].frozen_cols = rest.get(1).and_then(|v| v.parse().ok()).unwrap_or(0);
                 }
                 ["C", id, r, raw, rest @ ..] => {
                     let Some(pos) = parse_ref(r) else { continue };
@@ -503,8 +506,11 @@ impl Book {
         }
         for s in &self.sheets {
             out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
-            if s.frozen > 0 {
+            if s.frozen > 0 || s.frozen_cols > 0 {
                 out.push_str(&format!("\t{}", s.frozen));
+            }
+            if s.frozen_cols > 0 {
+                out.push_str(&format!("\t{}", s.frozen_cols));
             }
             out.push('\n');
             let cols: BTreeSet<u32> = s.widths.keys().chain(s.hidden_cols.iter()).copied().collect();
@@ -790,6 +796,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
             && attr(pane, "state").is_some_and(|s| s.starts_with("frozen"))
         {
             sheet.frozen = attr(pane, "ySplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
+            sheet.frozen_cols = attr(pane, "xSplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
         }
         if let Some(cols) = ws.child("cols") {
             for c in cols.children_named("col") {
@@ -1048,8 +1055,8 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
     for sh in &book.sheets {
         let vals = values.get(&sh.id);
         let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">");
-        if sh.frozen > 0 {
-            s.push_str(&format!("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"{0}\" topLeftCell=\"A{1}\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>", sh.frozen, sh.frozen + 1));
+        if sh.frozen > 0 || sh.frozen_cols > 0 {
+            s.push_str(&format!("<sheetViews><sheetView workbookViewId=\"0\">{}</sheetView></sheetViews>", pane_xml("", sh.frozen, sh.frozen_cols)));
         }
         s.push_str("<sheetFormatPr defaultRowHeight=\"15\"/>");
         let cols: BTreeSet<u32> = sh.widths.keys().chain(sh.hidden_cols.iter()).copied().collect();
@@ -1231,6 +1238,17 @@ pub(crate) fn row_size_attrs(sh: &Sheet, r: u32) -> String {
 pub(crate) fn px_to_pt(px: u32) -> String {
     let pt = (px as f64 * 0.75 * 100.0).round() / 100.0;
     format!("{pt}")
+}
+
+/// A frozen pane: rows at the top, columns at the left (`p` the prefix).
+pub(crate) fn pane_xml(p: &str, rows: u32, cols: u32) -> String {
+    let (split, active) = match (rows > 0, cols > 0) {
+        (true, true) => (format!("xSplit=\"{cols}\" ySplit=\"{rows}\""), "bottomRight"),
+        (false, true) => (format!("xSplit=\"{cols}\""), "topRight"),
+        (true, false) => (format!("ySplit=\"{rows}\""), "bottomLeft"),
+        (false, false) => return String::new(),
+    };
+    format!("<{p}pane {split} topLeftCell=\"{}\" activePane=\"{active}\" state=\"frozen\"/>", cell_name(rows, cols))
 }
 
 /// Functions newer than the file format, which a workbook names with the
@@ -1421,6 +1439,7 @@ mod tests {
         let mut book = Book::empty("Kosten");
         let s = &mut book.sheets[0];
         s.frozen = 1;
+        s.frozen_cols = 2;
         s.widths.insert(0, 180);
         s.cells.insert((0, 0), Cell { raw: "Posten".into(), style: "b;bg=DDEEFF;a=c".into() });
         s.cells.insert((0, 1), Cell { raw: "Betrag".into(), style: "b;bg=DDEEFF;a=c".into() });
@@ -1440,8 +1459,15 @@ mod tests {
         let plain = |c: &Cell| Cell { raw: c.raw.clone(), style: c.style.split(';').filter(|p| !p.starts_with("x=")).collect::<Vec<_>>().join(";") };
         let k = &back.sheets[0];
         assert_eq!(k.name, "Kosten");
-        assert_eq!(k.frozen, 1);
+        assert_eq!((k.frozen, k.frozen_cols), (1, 2));
+        assert!(back.to_text().contains("S\t1\tKosten\t1\t2\n"));
         assert_eq!(k.widths.get(&0), Some(&180));
+        // Kept file: only columns frozen now.
+        let mut cols_only = back.clone();
+        cols_only.sheets[0].frozen = 0;
+        let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &cols_only, &Default::default()).unwrap()).unwrap();
+        assert_eq!((kept.sheets[0].frozen, kept.sheets[0].frozen_cols), (0, 2));
+        assert!(kept.to_text().contains("S\t1\tKosten\t0\t2\n"));
         assert_eq!(plain(&k.cells[&(0, 0)]), Cell { raw: "Posten".into(), style: "b;a=c;bg=DDEEFF".into() });
         assert_eq!(plain(&k.cells[&(1, 0)]).raw, "Miete & Strom <Büro>");
         assert_eq!(plain(&k.cells[&(1, 1)]), Cell { raw: "1200.5".into(), style: "nf=#,##0.00 €".into() });
