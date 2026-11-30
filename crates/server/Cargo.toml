@@ -52,7 +52,7 @@ maintainer = "Niklas Linz <niklas.linz@mirranet.de>"
 copyright = "2026, Niklas Linz"
 license-file = ["../../LICENSE", "0"]
 extended-description = """\
-Mail and collaboration server in the style of Office 365: mail, calendars, \
+Mail and collaboration server in the style of Microsoft 365: mail, calendars, \
 contacts, tasks, plans and notes with Exchange ActiveSync, Exchange Web \
 Services, IMAP, CalDAV and CardDAV; personal drives and SharePoint-style \
 sites; Word, Excel, PowerPoint and PDF files edited in the browser; chat, \
