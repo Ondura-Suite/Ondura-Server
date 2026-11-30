@@ -101,7 +101,7 @@ fn props_text(p: &BTreeMap<String, String>, order: &[&str]) -> String {
 }
 
 const RUN_KEYS: [&str; 13] = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
-const PARA_KEYS: [&str; 12] = ["s", "a", "n", "l", "ls", "sb", "sa", "t", "cs", "vm", "bp", "lk"];
+const PARA_KEYS: [&str; 13] = ["s", "a", "n", "l", "ls", "sb", "sa", "t", "cs", "vm", "sh", "bp", "lk"];
 
 const HIGHLIGHT: [(&str, &str); 16] = [
     ("yellow", "FFFF00"), ("green", "00FF00"), ("cyan", "00FFFF"), ("magenta", "FF00FF"), ("blue", "0000FF"), ("red", "FF0000"), ("darkBlue", "000080"), ("darkCyan", "008080"),
@@ -644,6 +644,11 @@ impl Reader<'_> {
                                         }
                                     }
                                     "vMerge" => look.push_str(&format!(";vm={}", if get_attr(a, "val") == Some("restart") { "r" } else { "c" })),
+                                    "shd" => {
+                                        if let Some(f) = get_attr(a, "fill").filter(|f| f.len() == 6 && f.bytes().all(|b| b.is_ascii_hexdigit())) {
+                                            look.push_str(&format!(";sh={}", f.to_ascii_uppercase()));
+                                        }
+                                    }
                                     _ => {}
                                 }
                             }
@@ -2077,7 +2082,7 @@ impl Writer<'_> {
                     tcpr = strip_tag(&tcpr, "vMerge");
                 }
                 body.push_str(&cell.open);
-                body.push_str(&tcpr);
+                body.push_str(&with_shading(&tcpr, &self.w, ls));
                 body.push_str(&self.cell_content(ls));
                 body.push_str(&cell.close);
             }
@@ -2146,9 +2151,10 @@ impl Writer<'_> {
                 out.push_str(&row.open);
                 out.push_str(&row.pre);
                 for (ci, cell) in row.cells.iter().enumerate() {
+                    let ls = by_cell.get(&(ri, ci)).map(Vec::as_slice).unwrap_or(&[]);
                     out.push_str(&cell.open);
-                    out.push_str(&cell.tcpr);
-                    let content = self.cell_content(by_cell.get(&(ri, ci)).map(Vec::as_slice).unwrap_or(&[]));
+                    out.push_str(&with_shading(&cell.tcpr, &w, ls));
+                    let content = self.cell_content(ls);
                     out.push_str(&content);
                     out.push_str(&cell.close);
                 }
@@ -2170,8 +2176,10 @@ impl Writer<'_> {
         for r in 0..rows {
             out.push_str(&format!("<{w}tr>"));
             for c in 0..cols {
-                let content = self.cell_content(by_cell.get(&(r, c)).map(Vec::as_slice).unwrap_or(&[]));
-                out.push_str(&format!("<{w}tc><{w}tcPr><{w}tcW {w}w=\"{width}\" {w}type=\"dxa\"/></{w}tcPr>{content}</{w}tc>"));
+                let ls = by_cell.get(&(r, c)).map(Vec::as_slice).unwrap_or(&[]);
+                let content = self.cell_content(ls);
+                let tcpr = with_shading(&format!("<{w}tcPr><{w}tcW {w}w=\"{width}\" {w}type=\"dxa\"/></{w}tcPr>"), &w, ls);
+                out.push_str(&format!("<{w}tc>{tcpr}{content}</{w}tc>"));
             }
             out.push_str(&format!("</{w}tr>"));
         }
@@ -2696,6 +2704,38 @@ fn build_body(wr: &mut Writer, lines: &[Line]) -> String {
 }
 
 /// Remove an element (with its content) from a piece of XML, by local name.
+/// A cell's properties with the shading its paragraphs ask for (`sh` =
+/// colour or `none`); without `sh`, or with the shading it has, unchanged.
+fn with_shading(tcpr: &str, w: &str, lines: &[&Line]) -> String {
+    let Some(want) = lines.iter().find_map(|l| l.props.get("sh")) else { return tcpr.to_string() };
+    let want = want.to_ascii_uppercase();
+    let valid = want.len() == 6 && want.bytes().all(|b| b.is_ascii_hexdigit());
+    if !valid && want != "NONE" {
+        return tcpr.to_string();
+    }
+    let has = events(tcpr)
+        .ok()
+        .and_then(|evs| evs.iter().filter_map(name_of).find(|(n, _)| local(n.as_bytes()) == "shd").and_then(|(_, a)| get_attr(a, "fill").map(|f| f.to_ascii_uppercase())));
+    if has.as_deref() == Some(want.as_str()) || (want == "NONE" && has.as_deref().is_none_or(|h| h == "AUTO")) {
+        return tcpr.to_string();
+    }
+    let mut out = strip_tag(tcpr, "shd");
+    if !valid {
+        return out;
+    }
+    let shd = format!("<{w}shd {w}val=\"clear\" {w}color=\"auto\" {w}fill=\"{want}\"/>");
+    if out.trim().is_empty() {
+        return format!("<{w}tcPr>{shd}</{w}tcPr>");
+    }
+    const AFTER: [&str; 11] = ["noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark", "headers", "cellIns", "cellDel", "cellMerge", "tcPrChange"];
+    let at = events(&out).ok().and_then(|evs| evs.iter().skip(1).find(|e| matches!(e.kind, EvKind::Open { .. } | EvKind::Empty { .. }) && name_of(e).is_some_and(|(n, _)| AFTER.contains(&local(n.as_bytes()).as_str()))).map(|e| e.start)).or_else(|| out.rfind("</"));
+    match at {
+        Some(at) => out.insert_str(at, &shd),
+        None => return tcpr.to_string(),
+    }
+    out
+}
+
 fn strip_tag(xml: &str, local_name: &str) -> String {
     let Ok(evs) = events(xml) else { return xml.to_string() };
     let mut out = String::new();
@@ -3217,5 +3257,34 @@ mod tests {
         let bp = props(bl.split('\t').nth(2).unwrap());
         assert_eq!((bp.get("sb").map(String::as_str), bp.get("sa").map(String::as_str)), (Some("24"), Some("0")), "{bl}");
         assert!(Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap().contains("w:before=\"360\""));
+    }
+
+    #[test]
+    fn table_cells_are_shaded() {
+        let text = read_docx(FILE).unwrap();
+        let set = |text: &str, val: &str| -> String {
+            text.lines()
+                .map(|l| {
+                    let f: Vec<&str> = l.splitn(4, '\t').collect();
+                    if f.len() == 4 && f[0] == "P" && f[2].split(';').any(|p| p.starts_with("t=") && p.ends_with(":1:0")) {
+                        let mut pp = props(f[2]);
+                        pp.insert("sh".into(), val.into());
+                        format!("P\t{}\t{}\t{}", f[1], props_text(&pp, &PARA_KEYS), f[3])
+                    } else {
+                        l.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let out = write_onto(FILE, &set(&text, "FFF2CC")).unwrap();
+        let back = read_docx(&out).unwrap();
+        assert!(back.lines().any(|l| l.contains(":1:0;") && l.contains("sh=FFF2CC") || l.contains(":1:0") && l.contains("sh=FFF2CC")), "{back}");
+        let xml = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        let shd = xml.find("w:fill=\"FFF2CC\"").unwrap();
+        let tcpr_end = xml[shd..].find("</w:tcPr>").unwrap();
+        assert!(!xml[shd..shd + tcpr_end].contains("tcW"), "shading after the width");
+        let cleared = read_docx(&write_onto(&out, &set(&back, "none")).unwrap()).unwrap();
+        assert!(!cleared.contains("sh=FFF2CC"));
     }
 }
