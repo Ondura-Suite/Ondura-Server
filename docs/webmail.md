@@ -674,9 +674,16 @@ conversation with a call running shows *Join*. In the call people can mute
 themselves, turn the camera on and off, share their screen, raise their hand
 (✋ on their picture, a notice for the others), see who is speaking (a green
 ring, from the audio level in the browser), blur the background behind
-themselves (◌, shown only where the browser and camera offer background
-blur themselves, as Chrome does with the system's camera effects; it is
-remembered for the call and put back when the camera comes on again), ask quick polls in the call chat (📊; votes and results live for everyone in
+themselves (◌: where the browser and camera offer background blur
+themselves, as Chrome does with the system's camera effects, that is used;
+elsewhere the web app blurs on its own, without a model or outside service:
+the picture is blurred except a soft oval around the face with the
+shoulders below it, which follows the face where the browser finds faces
+(FaceDetector) and otherwise where the picture moves — less exact than real
+segmentation at the edges of hair and hands, but in every browser; the
+blurred picture is what everyone sees and what recordings show; it is
+remembered and put back when the camera comes on again or in the next
+call), ask quick polls in the call chat (📊; votes and results live for everyone in
 the call, anonymous if chosen, ended by the asker; like the chat they are
 only passed along the connections, handed to latecomers, and gone when the
 call ends — guests in meetings vote too), write in a chat beside the
