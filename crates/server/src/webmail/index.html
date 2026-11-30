@@ -7463,6 +7463,7 @@ function shParse(text) {
     }
     else if (f[0] === "O" && f[1] === "charts") book.ownCharts = true;
     else if (f[0] === "O" && f[1] === "notes") book.ownNotes = true;
+    else if (f[0] === "O" && f[1] === "fonts") book.ownFonts = true;
     else if (f[0] === "F" && f.length >= 4) {
       // A conditional format made in the editor (see the server's xlsxkeep.rs).
       let spec = null; try { spec = JSON.parse(shUnesc(f.slice(3).join("\t"))); } catch (e) {}
@@ -8085,6 +8086,7 @@ async function openSheet(it) {
       <button class="iconbtn" id="shPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}${tb("merge", "⊞", "shMerge")}<span class="shsep"></span>
+      <select id="shFont" title="${esc(t("txFont"))}" style="width:96px"><option value="">${esc(t("txFont"))}</option>${SH_FONTS.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select><select id="shSize" title="${esc(t("txSize"))}" style="width:52px"><option value=""></option>${[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36].map((z) => `<option value="${z}">${z}</option>`).join("")}</select><span class="shsep"></span>
       <select id="shNf" title="${esc(t("shNumberFormat"))}">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}</select>${tb("dec-", ".0←", "shLessDecimals")}${tb("dec+", ".00→", "shMoreDecimals")}<span class="shsep"></span>
       ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}${tb("filter", "⏷", "shFilter")}${tb("chart", "📊", "shChart")}${tb("paint", "🖌", "painter")}${tb("cf", "◧", "shCf")}${tb("summary", "Σ▦", "shSummary")}${tb("find", "🔍", "findWhat")}${tb("pic", "🖼", "psPicture")}<input type="file" id="shFile" accept="image/png,image/jpeg,image/gif" hidden></div>` : ""}
     <div class="shbar"><input id="shName" class="shname" spellcheck="false"><span class="shfx">fx</span><input id="shFormula" spellcheck="false" ${W ? "" : "readonly"}></div>
@@ -8520,6 +8522,7 @@ async function openSheet(it) {
       if (st.b) css.push("font-weight:600"); if (st.i) css.push("font-style:italic");
       if (st.u || st.s) css.push(`text-decoration:${[st.u ? "underline" : "", st.s ? "line-through" : ""].join(" ").trim()}`);
       if (st.fg) css.push(`color:#${st.fg}`); if (st.bg) css.push(`background:#${st.bg}`);
+      if (+st.sz > 0) css.push(`font-size:${Math.round(+st.sz * 4 / 3 * 10) / 10}px`); if (st.fn) css.push(`font-family:'${st.fn.replace(/['"<>]/g, "")}', sans-serif`);
       const cf = S.extras ? cfLook(r, c, v) : null;
       if (cf) { if (cf.fill) css.push(`background:${cf.fill}`); if (cf.font) css.push(`color:${cf.font}`); if (cf.b) css.push("font-weight:600"); if (cf.bar) css.push(`background:linear-gradient(90deg, ${cf.bar}aa ${cf.pct}%, transparent ${cf.pct}%)`); }
       const fa = filterArea(), fbtn = fa && r === fa[0] && c >= fa[1] && c <= fa[3] ? `<span class="shfbtn${S.filters[s.id].show[c] ? " on" : ""}" data-fcol="${c}">▾</span>` : "";
@@ -8583,6 +8586,13 @@ async function openSheet(it) {
     if (W && !S.editing) { selEl.insertAdjacentHTML("beforeend", '<div class="shfillh" title="' + esc(t("shFillHandle")) + '"></div>'); selEl.querySelector(".shfillh").onmousedown = startFill; }
     nameBox.value = single ? shRef(am.r1, am.c1) : `${shRef(n.r1, n.c1)}:${shRef(n.r2, n.c2)}`;
     if (!S.editing) { const a = inArray(S.sel.r, S.sel.c), cl = a ? cell(a.r, a.c) : cell(S.sel.r, S.sel.c); fbar.value = cl ? (a ? `{${cl.raw}}` : cl.raw) : ""; }
+    const fo = $("#shFont"), sz = $("#shSize");
+    if (fo && sz) {
+      const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), own = !!(S.book && S.book.ownFonts);
+      fo.disabled = sz.disabled = !own;
+      if (document.activeElement !== fo) fo.value = SH_FONTS.includes(st.fn) ? st.fn : "";
+      if (document.activeElement !== sz) { if (st.sz && ![...sz.options].some((o) => o.value === st.sz)) sz.insertAdjacentHTML("beforeend", `<option value="${esc(st.sz)}">${esc(st.sz)}</option>`); sz.value = st.sz || ""; }
+    }
     const nf = $("#shNf"); if (nf) { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); nf.value = SH_FORMATS.some(([f]) => f === (st.nf || "")) ? (st.nf || "") : ""; }
     document.querySelectorAll("[data-sh]").forEach((b) => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), k = b.dataset.sh; b.classList.toggle("on", ["b", "i", "u", "s", "w", "bd"].includes(k) ? !!st[k] : k === "al" ? st.a === "l" : k === "ac" ? st.a === "c" : k === "ar" ? st.a === "r" : k === "freeze" ? sheet().frozen > 0 || sheet().frozenCols > 0 : k === "merge" ? !!mergeAt(S.sel.r, S.sel.c) : false); });
     // Sum, average and count of the selection.
@@ -9338,6 +9348,9 @@ async function openSheet(it) {
   });
   const fg = $("#shFg"); if (fg) fg.oninput = () => { styleSel((st) => { st.fg = fg.value.slice(1).toUpperCase(); }); };
   const bg = $("#shBg"); if (bg) bg.oninput = () => { styleSel((st) => { st.bg = bg.value.slice(1).toUpperCase(); }); };
+  // Font and size of the selected cells (only when the document carries them).
+  const fos = $("#shFont"); if (fos) fos.onchange = () => { styleSel((st) => { if (fos.value) st.fn = fos.value; else delete st.fn; }); grid.focus(); };
+  const szs = $("#shSize"); if (szs) szs.onchange = () => { styleSel((st) => { if (szs.value) st.sz = szs.value; else delete st.sz; }); grid.focus(); };
   const nfs = $("#shNf"); if (nfs) nfs.onchange = () => { styleSel((st) => { if (nfs.value) st.nf = nfs.value; else delete st.nf; }); grid.focus(); };
   $("#shDl").onclick = () => { location.href = fileUrl(info.item); };
   $("#shHist").onclick = () => openVersions(it);
@@ -10617,6 +10630,7 @@ function findController(pre, h) {
   });
   return api;
 }
+const SH_FONTS = ["Calibri", "Arial", "Aptos", "Times New Roman", "Cambria", "Georgia", "Verdana", "Courier New", "Liberation Sans", "Liberation Serif"];
 const PS_BGS = { white: "#ffffff", grey: "#f2f2f2", cream: "#fff2cc", blue: "#1f4e79", navy: "#203864", black: "#000000" };
 const PS_TRANSITIONS = ["", "fade", "push", "wipe", "cover", "split", "zoom", "dissolve", "cut"];
 function isSlidesItem(it) { return !!it && it.kind === "file" && /\.pptx$/i.test(it.name || ""); }

@@ -166,6 +166,10 @@ content.
   MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
   (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
+- **Font and size** of cells: `sz` (points) and `fn` (name) in the style,
+  given where they differ from the workbook's default font. Documents that
+  carry them have an `O\tfonts` line; without it (sessions from before)
+  the file's sizes and names are kept and the two menus are off.
 - **Freeze panes** (❄) freezes the rows above and the columns left of the
   selection (the top row when A1 is selected); again unfreezes. The `S`
   line carries them (`S\tid\tname\trows\tcolumns`), written as the
