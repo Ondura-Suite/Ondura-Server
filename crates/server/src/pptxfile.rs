@@ -971,6 +971,38 @@ fn sp_tree(root: &Node) -> Option<&Node> {
     root.kids.first()?.path(&["cSld", "spTree"])
 }
 
+/// A slide with its own background colour, or none (the layout's shows).
+fn with_bg(xml: &str, bg: Option<&Bg>) -> Option<String> {
+    let t = tree(xml).ok()?;
+    let root = t.kids.first()?;
+    let csld = root.child("cSld")?;
+    let p = csld.name.strip_suffix("cSld").unwrap_or("");
+    let a = root.attrs.iter().find(|(_, v)| v == "http://schemas.openxmlformats.org/drawingml/2006/main").and_then(|(k, _)| k.strip_prefix("xmlns:")).map(|k| format!("{k}:")).unwrap_or_default();
+    let new = match bg {
+        Some(Bg { c: Some(c), img: None }) => {
+            let hex = c.trim_start_matches('#');
+            if hex.len() != 6 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) || a.is_empty() && !root.attrs.iter().any(|(k, _)| k == "xmlns") {
+                return None;
+            }
+            format!("<{p}bg><{p}bgPr><{a}solidFill><{a}srgbClr val=\"{}\"/></{a}solidFill><{a}effectLst/></{p}bgPr></{p}bg>", hex.to_ascii_uppercase())
+        }
+        None => String::new(),
+        _ => return None,
+    };
+    let mut out = xml.to_string();
+    match csld.child("bg") {
+        Some(old) => out.replace_range(old.start..old.end, &new),
+        None => {
+            let at = csld.start + xml[csld.start..].find('>')? + 1;
+            if xml[..at].ends_with("/>") {
+                return None;
+            }
+            out.insert_str(at, &new);
+        }
+    }
+    Some(out)
+}
+
 fn bg_of(root: &Node, cx: &Colors, part: &str, rels: &HashMap<String, String>) -> Option<Bg> {
     let bg = root.kids.first()?.path(&["cSld", "bg"])?;
     if let Some(pr) = bg.child("bgPr") {
@@ -2306,6 +2338,19 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         let orig = orig_elems.get(&base).unwrap_or(&empty);
         let elems = by_slide.get(s.id.as_str()).cloned().unwrap_or_default();
         write_slide(&pk, s, &part, &base, &elems, orig, uploads, &mut out)?;
+        // A background colour set in the editor (pictures stay as they are).
+        let bg_was = orig_slides.get(&base).and_then(|o| o.bg.clone());
+        if s.bg != bg_was && s.bg.as_ref().is_none_or(|b| b.img.is_none()) {
+            let xml = match out.changed.get(&part) {
+                Some(b) => Some(String::from_utf8_lossy(b).into_owned()),
+                None => zip.text(&part)?,
+            };
+            if let Some(xml) = xml
+                && let Some(new) = with_bg(&xml, s.bg.as_ref())
+            {
+                out.changed.insert(part.clone(), new.into_bytes());
+            }
+        }
         if s.o.as_deref() == Some(part.as_str())
             && let Some(was) = orig_slides.get(&part)
             && was.notes != s.notes
@@ -2728,6 +2773,27 @@ mod tests {
         none.tr = String::new();
         let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&none).unwrap())), &no_uploads).unwrap();
         assert!(!crate::zipread::Archive::open(&out2).unwrap().text(&part).unwrap().unwrap().contains("transition"));
+    }
+
+    #[test]
+    fn slide_backgrounds_are_written() {
+        for deck in [DECK.to_vec(), empty_pptx()] {
+            let text = read_pptx(&deck).unwrap();
+            let line = text.lines().find(|l| l.starts_with("S ")).unwrap();
+            let mut sl: Slide = serde_json::from_str(&line[2..]).unwrap();
+            sl.bg = Some(Bg { c: Some("#1f4e79".into()), img: None });
+            let out = write_onto(&deck, &text.replace(line, &format!("S {}", serde_json::to_string(&sl).unwrap())), &no_uploads).unwrap();
+            let back = read_pptx(&out).unwrap();
+            let bl = back.lines().find(|l| l.starts_with("S ")).unwrap();
+            let bs: Slide = serde_json::from_str(&bl[2..]).unwrap();
+            assert_eq!(bs.bg.as_ref().and_then(|b| b.c.as_deref()), Some("#1f4e79"), "{bl}");
+            // Back to the layout's.
+            let mut none = bs.clone();
+            none.bg = None;
+            let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&none).unwrap())), &no_uploads).unwrap();
+            let part = bs.o.clone().unwrap();
+            assert!(!crate::zipread::Archive::open(&out2).unwrap().text(&part).unwrap().unwrap().contains("bgPr"));
+        }
     }
 
     #[test]
