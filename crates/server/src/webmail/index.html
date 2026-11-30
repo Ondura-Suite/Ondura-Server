@@ -285,6 +285,33 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .calllobby { position: absolute; top: 56px; right: 16px; z-index: 4; width: 320px; padding: 12px 14px; border-radius: 14px; background: var(--surface-solid); color: var(--text); box-shadow: 0 14px 40px rgba(0, 0, 0, .4); display: flex; flex-direction: column; gap: 8px; }
 .calllobby .lobbyrow { display: flex; align-items: center; gap: 6px; }
 .calllobby .lobbyrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmwrap { max-width: 880px; margin: 0 auto; padding: 20px 16px 60px; }
+.fmhd { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.fmhd h1 { flex: 1; margin: 0; font-size: 22px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmlist { display: flex; flex-direction: column; gap: 8px; }
+.fmrow { display: flex; align-items: center; gap: 8px; padding: 12px 14px; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 12px; }
+.fmrowmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fmempty { text-align: center; padding: 40px 0; }
+.fmcard { background: var(--surface-solid); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.fmcard h3 { margin: 0 0 4px; font-size: 15px; }
+.fmcard input:not([type=checkbox]):not([type=radio]), .fmcard textarea, .fmcard select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.fmtitlein { font-size: 20px !important; font-weight: 600; }
+.fmqhd { display: flex; gap: 8px; align-items: center; } .fmqhd input { flex: 1; min-width: 0; }
+.fmnum { width: 24px; height: 24px; border-radius: 12px; background: var(--tint); color: #fff; display: grid; place-items: center; font-size: 12px; flex: none; }
+.fmqft { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.fmadd { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.fmopt { display: flex; align-items: center; gap: 8px; font-size: 14px; } .fmopt > span { min-width: 220px; }
+.fmbar { display: grid; grid-template-columns: minmax(120px, 30%) 1fr 40px; gap: 8px; align-items: center; font-size: 14px; }
+.fmbar div { background: var(--border); border-radius: 6px; height: 14px; overflow: hidden; } .fmbar i { display: block; height: 100%; background: var(--tint); }
+.fmavg { margin: 0; } .fmtexts { margin: 0; padding-left: 18px; font-size: 14px; } .fmtexts li { margin: 3px 0; }
+.fmtable { border-collapse: collapse; font-size: 13px; width: 100%; } .fmtable th, .fmtable td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.fmpage { align-items: flex-start; } .meetcard.fmanswer { width: min(640px, 100%); text-align: left; margin: 20px 0; } .fmanswer .field input { width: 100%; box-sizing: border-box; padding: 9px 11px; height: auto; } .fmanswer .dm, .fmanswer .fmdesc { text-align: center; } .fmform .dm { text-align: left; } .fmanswer .meetlogo { display: block; margin: 0 auto 8px; } .fmanswer h1 { text-align: center; }
+.fmdesc { white-space: pre-wrap; } .fmform { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; }
+.fmfield { display: flex; flex-direction: column; gap: 6px; } .fmlabel { font-weight: 600; } .fmreq { color: #e11d48; }
+.fmfield input:not([type=checkbox]):not([type=radio]), .fmfield textarea { padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+.fmpick { display: flex; gap: 8px; align-items: center; padding: 4px 0; cursor: pointer; }
+.fmstars { display: flex; gap: 4px; font-size: 28px; } .fmstars input { display: none; } .fmstars label { cursor: pointer; color: var(--border); } .fmstars label.on { color: #f59e0b; }
+.fmerr { color: #e11d48; margin: 0; min-height: 1em; } .fmthanks { font-size: 17px; text-align: center; }
 .meetpage { position: fixed; inset: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg); }
 .meetcard { width: min(460px, 100%); background: var(--surface-solid); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow); padding: 28px; text-align: center; }
 .meetcard h1 { font-size: 21px; margin: 6px 0 4px; }
@@ -1480,7 +1507,7 @@ const T = {
     filterAll: "All", filterUnread: "Unread", filterFlagged: "Flagged", filterAttach: "Attachments", selectAll: "Select all",
     conversationView: "Conversation view",
     fwd: "Fwd", re: "Re", on: "On", wrote: "wrote:", message: "Message",
-    tasks: "Tasks", settings: "Settings", newTask: "New task", editTask: "Task", newNote: "New note", editNote: "Note", noTasks: "No tasks", noNotes: "No notes", due: "Due", complete: "Complete", markComplete: "Mark complete", content: "Content",
+    forms: "Forms", act_form_response: "{a} answered “{s}”", fmTitle: "Forms and surveys", fmNew: "New form", fmEdit: "Edit form", fmEditBtn: "Edit", fmResults: "Answers", fmCopyLink: "Copy link", fmQuestions: "{n} questions", fmAnswers: "{n} answers", fmClosed: "closed", fmNone: "No forms yet. Make one to ask people something and collect their answers.", fmDeleteAsk: "Delete the form “{n}” with all its answers?", fmFormTitle: "Title of the form", fmDescription: "Description (optional)", fmQuestion: "Question", fmOptions: "Options, one per line", fmOption: "Option", fmRequired: "Required", fmSettings: "Settings", fmWho: "Who may answer", fmWhoOrg: "People of the organisation (signed in)", fmWhoAnyone: "Anyone with the link", fmOnce: "One answer per person (signed in)", fmOpenOpt: "Taking answers", fmCloses: "No more answers after", fmNotify: "Notify me of each answer", fmThanks: "Text after sending", fmThanksDefault: "Thank you, your answer has been sent.", fmK_text: "Short text", fmK_long: "Long text", fmK_choice: "Choice", fmK_multi: "Multiple choice", fmK_rating: "Rating", fmK_number: "Number", fmK_date: "Date", fmNoAnswers: "No answers yet.", fmAverage: "Average", fmMore: "and {n} more", fmCsv: "Export (CSV)", fmClear: "Delete all answers", fmClearAsk: "Delete all answers to this form?", fmEach: "Each answer", fmWhen: "Time", fmPerson: "Person", fmNotFound: "This form doesn't exist (any more).", fmBy: "From {n}", fmClosedNote: "This form doesn't take answers any more.", fmAnsweredNote: "You have answered this form already. Thank you!", fmSignInNote: "Please sign in to answer this form.", fmYourName: "Your name (optional)", fmSend: "Send", fmRequiredMissing: "Please answer “{n}”.", tasks: "Tasks", settings: "Settings", newTask: "New task", editTask: "Task", newNote: "New note", editNote: "Note", noTasks: "No tasks", noNotes: "No notes", due: "Due", complete: "Complete", markComplete: "Mark complete", content: "Content",
     profile: "Profile", displayName: "Display name", signature: "Signature", changePassword: "Change password", currentPassword: "Current password", newPassword: "New password", outOfOffice: "Out of office", oofOff: "Off", oofOn: "On", internalReply: "Reply to internal senders", externalReply: "Reply to external senders", passwordChanged: "Password changed", pwMismatch: "Passwords do not match",
     history: "History", revisions: "Revisions", preview: "Preview", documents: "Documents", newDocument: "New document", share: "Share", sharedWith: "Shared with", canEdit: "Can edit", readOnly: "Read only", addPerson: "Share with (e-mail)", owner: "Owner", connecting: "Connecting…", online: "online", readOnlyDoc: "You can view this document but not edit it.", newFolder: "New folder", folderName: "Folder name", rename: "Rename", moveTo: "Move to", markAllRead: "Mark all read", selected: "selected", confirmDeleteFolder: "Delete this folder and its messages?", add: "Add", files: "Files", myFiles: "My Files", libraries: "Libraries", newLibrary: "New library", libraryName: "Library name", upload: "Upload", uploading: "Uploading…", download: "Download", members: "Members", addMember: "Add member (e-mail)", roleViewer: "Viewer", roleEditor: "Editor", emptyFolder: "This folder is empty", deleteLibrary: "Delete library", confirmDeleteItem: "Move this item to the recycle bin?", confirmDeleteLibrary: "Delete this library and everything in it?", home: "Home", hub: "Your apps", apps: "Apps", sharepoint: "SharePoint", admin: "Admin Center", mobileApp: "Mobile app (Nextcloud)", ncEnable: "Allow the Nextcloud app to access my files", ncHint: "Off by default. When on, add this server in the Nextcloud app:", gMorning: "Good morning", gAfternoon: "Good afternoon", gEvening: "Good evening", recycleBin: "Recycle bin", restore: "Restore", restored: "Restored", back: "Back", binEmpty: "The recycle bin is empty", emptyBin: "Empty recycle bin", confirmEmptyBin: "Permanently delete everything in the recycle bin?", confirmPurge: "Permanently delete this item? This cannot be undone.", recent: "Recent", noRecent: "Nothing here yet", close: "Close", versionHistory: "Version history", currentVersion: "Current version", noVersions: "No earlier versions", expiryNever: "No expiry", expiry7: "Expires in 7 days", expiry30: "Expires in 30 days", expiry90: "Expires in 90 days", expiresOn: "expires", replaceFile: "Replace file", sharedWithMe: "Shared with me", sharedBy: "Shared by", noShared: "Nothing shared with you yet", searchFiles: "Search files", noResults: "No matches", occurrenceOrSeries: "This is a recurring event. Open only this occurrence or the whole series?", openSeries: "Whole series", openOccurrence: "This occurrence", editOccurrence: "Edit occurrence", editSeries: "Edit series", reminderNone: "No reminder", reminderAtStart: "At start", oneDay: "1 day", accepted: "Accepted", declined: "Declined", noResponse: "No response", repeat: "Repeat", repeatNone: "Does not repeat", repeatDaily: "Every day", repeatWeekdays: "Every weekday (Mon–Fri)", repeatWeekly: "Every week", repeatMonthly: "Every month", repeatYearly: "Every year", repeatCustom: "Custom (unchanged)", until: "Until", seriesResetHint: "Changing the time or the repeat pattern of a series resets occurrences that were changed individually.", showAs: "Show as", busyBusy: "Busy", busyFree: "Free", busyOof: "Away", reminder: "Reminder", private: "Private", attendees: "Attendees", attendeesHint: "E-mail addresses, separated by commas", organizer: "Organizer", responses: "Responses", description: "Description", endBeforeStart: "The end is before the start.", confirmDeleteOccurrence: "Delete this occurrence?", enableReminders: "Turn on reminders", mentionNoAccess: "{who} can't open this document and was not notified. Share it first.", comments: "Comments", addComment: "Comment", commentHint: "Select text, then write a comment. Mention people with @address.", replyHint: "Reply…", resolve: "Resolve", reopen: "Reopen", showResolved: "Show resolved", noComments: "No comments yet", export: "Download", exportWord: "Word document (.docx)", exportMd: "Markdown (.md)", exportHtml: "Web page (.html)", exportTxt: "Plain text (.txt)", emptyDoc: "Nothing to show yet", fmt_bold: "Bold", fmt_italic: "Italic", fmt_code: "Code", fmt_h: "Heading", fmt_ul: "Bulleted list", fmt_ol: "Numbered list", fmt_quote: "Quote", fmt_link: "Link", exportIcs: "Export (.ics)", importIcs: "Import .ics file", imported: "{n} added, {m} updated", calendars: "Calendars", myCalendar: "My calendar", shareCalendar: "Share calendar", shareCalendarHint: "Everyone on this server can see when you are busy. Share your calendar to let people see the details or edit it.", shareFreeBusy: "Can see when I'm busy", shareRead: "Can see all details", shareWrite: "Can edit", notShared: "Not shared with anyone yet", event: "Event", me: "Me", scheduling: "Availability", nextFree: "Next free time", noFreeBusy: "No availability information", noFreeSlot: "No free time found in the next two weeks",
     shareLink: "Share link", createLink: "Create link", copyLink: "Copy link", copied: "Link copied", linkView: "View only", linkEdit: "Can edit", anyoneCanView: "Anyone with the link can view", anyoneCanEdit: "Anyone with the link can edit", revoke: "Revoke", noLinks: "No links yet", linkInvalid: "This link is invalid or has been revoked.", guestBadge: "Guest",
@@ -1767,7 +1794,7 @@ const T = {
     filterAll: "Alle", filterUnread: "Ungelesen", filterFlagged: "Gekennzeichnet", filterAttach: "Anhänge", selectAll: "Alle auswählen",
     conversationView: "Konversationsansicht",
     fwd: "WG", re: "AW", on: "Am", wrote: "schrieb:", message: "Nachricht",
-    tasks: "Aufgaben", settings: "Einstellungen", newTask: "Neue Aufgabe", editTask: "Aufgabe", newNote: "Neue Notiz", editNote: "Notiz", noTasks: "Keine Aufgaben", noNotes: "Keine Notizen", due: "Fällig", complete: "Erledigt", markComplete: "Als erledigt", content: "Inhalt",
+    forms: "Formulare", act_form_response: "{a} hat „{s}“ beantwortet", fmTitle: "Formulare und Umfragen", fmNew: "Neues Formular", fmEdit: "Formular bearbeiten", fmEditBtn: "Bearbeiten", fmResults: "Antworten", fmCopyLink: "Link kopieren", fmQuestions: "{n} Fragen", fmAnswers: "{n} Antworten", fmClosed: "geschlossen", fmNone: "Noch keine Formulare. Leg eines an, um etwas zu fragen und die Antworten zu sammeln.", fmDeleteAsk: "Das Formular „{n}“ mit allen Antworten löschen?", fmFormTitle: "Titel des Formulars", fmDescription: "Beschreibung (optional)", fmQuestion: "Frage", fmOptions: "Antwortmöglichkeiten, eine pro Zeile", fmOption: "Möglichkeit", fmRequired: "Pflichtfrage", fmSettings: "Einstellungen", fmWho: "Wer antworten darf", fmWhoOrg: "Personen der Organisation (angemeldet)", fmWhoAnyone: "Alle mit dem Link", fmOnce: "Eine Antwort pro Person (angemeldet)", fmOpenOpt: "Nimmt Antworten an", fmCloses: "Keine Antworten mehr nach dem", fmNotify: "Bei jeder Antwort benachrichtigen", fmThanks: "Text nach dem Absenden", fmThanksDefault: "Danke, deine Antwort wurde gesendet.", fmK_text: "Kurzer Text", fmK_long: "Langer Text", fmK_choice: "Auswahl", fmK_multi: "Mehrfachauswahl", fmK_rating: "Bewertung", fmK_number: "Zahl", fmK_date: "Datum", fmNoAnswers: "Noch keine Antworten.", fmAverage: "Durchschnitt", fmMore: "und {n} weitere", fmCsv: "Exportieren (CSV)", fmClear: "Alle Antworten löschen", fmClearAsk: "Alle Antworten zu diesem Formular löschen?", fmEach: "Einzelne Antworten", fmWhen: "Zeit", fmPerson: "Person", fmNotFound: "Dieses Formular gibt es nicht (mehr).", fmBy: "Von {n}", fmClosedNote: "Dieses Formular nimmt keine Antworten mehr an.", fmAnsweredNote: "Du hast dieses Formular schon beantwortet. Danke!", fmSignInNote: "Bitte melde dich an, um dieses Formular zu beantworten.", fmYourName: "Dein Name (optional)", fmSend: "Senden", fmRequiredMissing: "Bitte beantworte „{n}“.", tasks: "Aufgaben", settings: "Einstellungen", newTask: "Neue Aufgabe", editTask: "Aufgabe", newNote: "Neue Notiz", editNote: "Notiz", noTasks: "Keine Aufgaben", noNotes: "Keine Notizen", due: "Fällig", complete: "Erledigt", markComplete: "Als erledigt", content: "Inhalt",
     profile: "Profil", displayName: "Anzeigename", signature: "Signatur", changePassword: "Passwort ändern", currentPassword: "Aktuelles Passwort", newPassword: "Neues Passwort", outOfOffice: "Abwesenheitsnotiz", oofOff: "Aus", oofOn: "An", internalReply: "Antwort an interne Absender", externalReply: "Antwort an externe Absender", passwordChanged: "Passwort geändert", pwMismatch: "Passwörter stimmen nicht überein",
     history: "Verlauf", revisions: "Versionen", preview: "Vorschau", documents: "Dokumente", newDocument: "Neues Dokument", share: "Teilen", sharedWith: "Geteilt mit", canEdit: "Darf bearbeiten", readOnly: "Nur lesen", addPerson: "Teilen mit (E-Mail)", owner: "Besitzer", connecting: "Verbinde…", online: "online", readOnlyDoc: "Du kannst dieses Dokument ansehen, aber nicht bearbeiten.", newFolder: "Neuer Ordner", folderName: "Ordnername", rename: "Umbenennen", moveTo: "Verschieben nach", markAllRead: "Alle als gelesen", selected: "ausgewählt", confirmDeleteFolder: "Diesen Ordner samt Nachrichten löschen?", add: "Hinzufügen", files: "Dateien", myFiles: "Meine Dateien", libraries: "Bibliotheken", newLibrary: "Neue Bibliothek", libraryName: "Name der Bibliothek", upload: "Hochladen", uploading: "Lädt hoch…", download: "Herunterladen", members: "Mitglieder", addMember: "Mitglied hinzufügen (E-Mail)", roleViewer: "Leser", roleEditor: "Bearbeiter", emptyFolder: "Dieser Ordner ist leer", deleteLibrary: "Bibliothek löschen", confirmDeleteItem: "Dieses Element in den Papierkorb verschieben?", confirmDeleteLibrary: "Diese Bibliothek samt Inhalt löschen?", home: "Start", hub: "Deine Apps", apps: "Apps", sharepoint: "SharePoint", admin: "Admin Center", mobileApp: "Mobile App (Nextcloud)", ncEnable: "Nextcloud-App Zugriff auf meine Dateien erlauben", ncHint: "Standardmäßig aus. Wenn aktiv, diesen Server in der Nextcloud-App hinzufügen:", gMorning: "Guten Morgen", gAfternoon: "Guten Tag", gEvening: "Guten Abend", recycleBin: "Papierkorb", restore: "Wiederherstellen", restored: "Wiederhergestellt", back: "Zurück", binEmpty: "Der Papierkorb ist leer", emptyBin: "Papierkorb leeren", confirmEmptyBin: "Alles im Papierkorb endgültig löschen?", confirmPurge: "Dieses Element endgültig löschen? Das kann nicht rückgängig gemacht werden.", recent: "Zuletzt", noRecent: "Noch nichts hier", close: "Schließen", versionHistory: "Versionsverlauf", currentVersion: "Aktuelle Version", noVersions: "Keine früheren Versionen", expiryNever: "Kein Ablauf", expiry7: "Läuft in 7 Tagen ab", expiry30: "Läuft in 30 Tagen ab", expiry90: "Läuft in 90 Tagen ab", expiresOn: "läuft ab am", replaceFile: "Datei ersetzen", sharedWithMe: "Für mich freigegeben", sharedBy: "Geteilt von", noShared: "Noch nichts für dich freigegeben", searchFiles: "Dateien suchen", noResults: "Keine Treffer", occurrenceOrSeries: "Das ist ein Serientermin. Nur dieses Vorkommen oder die ganze Serie öffnen?", openSeries: "Ganze Serie", openOccurrence: "Dieses Vorkommen", editOccurrence: "Vorkommen bearbeiten", editSeries: "Serie bearbeiten", reminderNone: "Keine Erinnerung", reminderAtStart: "Zum Beginn", oneDay: "1 Tag", accepted: "Zugesagt", declined: "Abgesagt", noResponse: "Keine Antwort", repeat: "Wiederholen", repeatNone: "Keine Wiederholung", repeatDaily: "Täglich", repeatWeekdays: "An Werktagen (Mo–Fr)", repeatWeekly: "Wöchentlich", repeatMonthly: "Monatlich", repeatYearly: "Jährlich", repeatCustom: "Benutzerdefiniert (unverändert)", until: "Bis", seriesResetHint: "Wenn Uhrzeit oder Muster einer Serie geändert werden, gehen einzeln geänderte Vorkommen verloren.", showAs: "Anzeigen als", busyBusy: "Gebucht", busyFree: "Frei", busyOof: "Abwesend", reminder: "Erinnerung", private: "Privat", attendees: "Teilnehmer", attendeesHint: "E-Mail-Adressen, durch Kommas getrennt", organizer: "Organisator", responses: "Antworten", description: "Beschreibung", endBeforeStart: "Das Ende liegt vor dem Beginn.", confirmDeleteOccurrence: "Dieses Vorkommen löschen?", enableReminders: "Erinnerungen einschalten", mentionNoAccess: "{who} kann dieses Dokument nicht öffnen und wurde nicht benachrichtigt. Teile es zuerst.", comments: "Kommentare", addComment: "Kommentieren", commentHint: "Text markieren, dann kommentieren. Mit @Adresse erwähnst du jemanden.", replyHint: "Antworten…", resolve: "Erledigt", reopen: "Wieder öffnen", showResolved: "Erledigte zeigen", noComments: "Noch keine Kommentare", export: "Herunterladen", exportWord: "Word-Dokument (.docx)", exportMd: "Markdown (.md)", exportHtml: "Webseite (.html)", exportTxt: "Nur Text (.txt)", emptyDoc: "Noch nichts zu zeigen", fmt_bold: "Fett", fmt_italic: "Kursiv", fmt_code: "Code", fmt_h: "Überschrift", fmt_ul: "Aufzählung", fmt_ol: "Nummerierung", fmt_quote: "Zitat", fmt_link: "Link", exportIcs: "Exportieren (.ics)", importIcs: ".ics-Datei importieren", imported: "{n} hinzugefügt, {m} aktualisiert", calendars: "Kalender", myCalendar: "Mein Kalender", shareCalendar: "Kalender freigeben", shareCalendarHint: "Alle auf diesem Server sehen, wann du gebucht bist. Gib deinen Kalender frei, damit andere die Details sehen oder ihn bearbeiten können.", shareFreeBusy: "Sieht, wann ich gebucht bin", shareRead: "Sieht alle Details", shareWrite: "Darf bearbeiten", notShared: "Noch mit niemandem geteilt", event: "Termin", me: "Ich", scheduling: "Verfügbarkeit", nextFree: "Nächste freie Zeit", noFreeBusy: "Keine Verfügbarkeitsinformationen", noFreeSlot: "In den nächsten zwei Wochen keine freie Zeit gefunden",
     shareLink: "Freigabelink", createLink: "Link erstellen", copyLink: "Link kopieren", copied: "Link kopiert", linkView: "Nur ansehen", linkEdit: "Darf bearbeiten", anyoneCanView: "Jeder mit dem Link kann ansehen", anyoneCanEdit: "Jeder mit dem Link kann bearbeiten", revoke: "Entziehen", noLinks: "Noch keine Links", linkInvalid: "Dieser Link ist ungültig oder wurde entzogen.", guestBadge: "Gast",
@@ -1814,6 +1841,8 @@ const ICON = {
   print: '<path d="M7 9V4h10v5M7 18H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 15h10v5H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   tag: '<path d="M4 4h7l9 9-7 7-9-9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor"/>',
   threads: '<rect x="4" y="5" width="16" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 15h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  back: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  form: '<rect x="5" y="3.5" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   trash: '<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   flag: '<path d="M6 21V4h11l-2 4 2 4H6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   phone: '<path d="M6.6 3.5h2.6l1.3 4-2 1.4a11 11 0 0 0 6.6 6.6l1.4-2 4 1.3v2.6a2 2 0 0 1-2.1 2A16.5 16.5 0 0 1 4.6 5.6a2 2 0 0 1 2-2.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
@@ -2070,6 +2099,8 @@ async function start() {
   } catch (e) {}
   const meetTok = (location.pathname.match(/^\/meet\/join\/([a-f0-9]{32})/) || [])[1];
   if (meetTok) return openMeeting(meetTok, session);
+  const formTok = (location.pathname.match(/^\/forms\/f\/([a-f0-9]{32})/) || [])[1];
+  if (formTok) return openFormAnswer(formTok, session);
   if (!session) {
     if (linkTok) return openGuestDoc(linkTok);
     showLogin();
@@ -2111,6 +2142,7 @@ function routeFromPath() {
       if (sp.siteId || sp.listId || sp.pageId) return { view: "sharepoint" };
       fs.driveId = seg[1] ? +seg[1] : null; fs.parent = seg[2] ? +seg[2] : null; return { view: "sharepoint" };
     case "tasks": return { view: "tasks" };
+    case "forms": return { view: "forms" };
     case "notes": return { view: "notes" };
     case "chat": case "meet": chatState.current = seg[1] ? +seg[1] : chatState.current; return { view: "chat" };
     default: return { view: "home" };
@@ -2136,6 +2168,7 @@ function appPath(v, o) {
   if (v === "contacts") return "/mail/contacts";
   if (v === "mail") return "/mail";
   if (v === "tasks") return "/tasks";
+  if (v === "forms") return "/forms";
   if (v === "notes") return "/notes";
   if (v === "chat") return "/meet" + (o.chat ? "/" + o.chat : "");
   return "/";
@@ -2436,6 +2469,7 @@ function appList() {
   a.push({ k: "tasks", ic: "tasks", c: "#0ea5e9" });
   a.push({ k: "notes", ic: "note", c: "#8b5cf6" });
   a.push({ k: "chat", ic: "chat", c: "#f59e0b" });
+  a.push({ k: "forms", ic: "form", c: "#db2777" });
   if (me && me.admin) a.push({ k: "admin", ic: "shield", c: "#e11d48", ext: "/admin/" });
   return a;
 }
@@ -2482,6 +2516,7 @@ function render() {
   else if (view === "calendar") renderCalendar();
   else if (view === "contacts") renderContacts();
   else if (view === "tasks") renderTasks();
+  else if (view === "forms") renderForms();
   else if (view === "notes") renderNotes();
   else if (view === "chat") renderChat();
   else if (view === "sharepoint" && sp.pageId) renderPage();
@@ -13811,6 +13846,161 @@ function startReminders() {
 
 applyTexts();
 guard(start)();
+// ---- Forms and surveys: made here, answered through a link (see the server's forms.rs).
+const FM_KINDS = ["text", "long", "choice", "multi", "rating", "number", "date"];
+let fmState = { open: null };
+async function renderForms() {
+  const seg = location.pathname.split("/").filter(Boolean);
+  if (seg[0] === "forms" && /^\d+$/.test(seg[1] || "")) return openFormResponses(+seg[1]);
+  let r = { forms: [] };
+  try { r = await api("GET", "/forms"); } catch (e) { toast(e.message, true); }
+  $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><h1>${esc(t("fmTitle"))}</h1><button class="btn primary" id="fmNew">${icon("plus")}<span>${esc(t("fmNew"))}</span></button></div>
+    ${r.forms.length ? `<div class="fmlist">${r.forms.map((f) => `<div class="fmrow" data-f="${f.id}"><div class="fmrowmain"><b>${esc(f.title)}</b><span class="dm">${esc(t("fmQuestions").replace("{n}", (f.spec.questions || []).length))} · ${esc(t("fmAnswers").replace("{n}", f.responses))}${f.spec.open === false ? " · " + esc(t("fmClosed")) : ""}</span></div>
+      <button class="btn" data-a="res">${esc(t("fmResults"))}</button><button class="btn" data-a="edit">${esc(t("fmEditBtn"))}</button><button class="btn" data-a="link">${esc(t("fmCopyLink"))}</button><button class="iconbtn" data-a="del" title="${esc(t("delete"))}">${icon("trash")}</button></div>`).join("")}</div>`
+      : `<p class="dm fmempty">${esc(t("fmNone"))}</p>`}</div>`;
+  $("#fmNew").onclick = () => editForm(null);
+  $("#view").querySelectorAll("[data-f]").forEach((row) => {
+    const f = r.forms.find((x) => x.id === +row.dataset.f);
+    row.querySelector('[data-a="res"]').onclick = () => { history.pushState({}, "", "/forms/" + f.id); openFormResponses(f.id); };
+    row.querySelector('[data-a="edit"]').onclick = () => editForm(f);
+    row.querySelector('[data-a="link"]').onclick = () => navigator.clipboard.writeText(f.url).then(() => toast(t("copied"))).catch(() => prompt(t("fmCopyLink"), f.url));
+    row.querySelector('[data-a="del"]').onclick = guard(async () => { if (!confirm(t("fmDeleteAsk").replace("{n}", f.title))) return; await api("POST", "/forms/delete", { id: f.id }); renderForms(); });
+  });
+}
+function editForm(f) {
+  const spec = f ? JSON.parse(JSON.stringify(f.spec)) : { description: "", questions: [{ id: "q1", k: "text", q: "", req: false }], who: "org", once: false, notify: true, open: true, thanks: "" };
+  let title = f ? f.title : "";
+  const draw = () => {
+    const qs = spec.questions;
+    $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><button class="iconbtn" id="fmBack" title="${esc(t("back"))}">${icon("back")}</button><h1>${esc(t(f ? "fmEdit" : "fmNew"))}</h1><button class="btn primary" id="fmSave">${esc(t("save"))}</button></div>
+      <div class="fmcard"><input id="fmTitleIn" class="fmtitlein" placeholder="${esc(t("fmFormTitle"))}" value="${esc(title)}" maxlength="200"><textarea id="fmDesc" rows="2" placeholder="${esc(t("fmDescription"))}">${esc(spec.description || "")}</textarea></div>
+      ${qs.map((q, i) => `<div class="fmcard fmq" data-i="${i}"><div class="fmqhd"><span class="fmnum">${i + 1}</span><input data-k="q" placeholder="${esc(t("fmQuestion"))}" value="${esc(q.q || "")}" maxlength="1000">
+          <select data-k="k">${FM_KINDS.map((k) => `<option value="${k}"${q.k === k ? " selected" : ""}>${esc(t("fmK_" + k))}</option>`).join("")}</select></div>
+        ${q.k === "choice" || q.k === "multi" ? `<textarea data-k="opts" rows="${Math.max(2, (q.opts || []).length + 1)}" placeholder="${esc(t("fmOptions"))}">${esc((q.opts || []).join("\n"))}</textarea>` : ""}
+        <div class="fmqft"><label><input type="checkbox" data-k="req"${q.req ? " checked" : ""}> ${esc(t("fmRequired"))}</label><span style="flex:1"></span>
+          <button class="iconbtn" data-a="up" title="↑">↑</button><button class="iconbtn" data-a="down" title="↓">↓</button><button class="iconbtn" data-a="del" title="${esc(t("delete"))}">${icon("trash")}</button></div></div>`).join("")}
+      <div class="fmadd">${FM_KINDS.map((k) => `<button class="btn" data-add="${k}">＋ ${esc(t("fmK_" + k))}</button>`).join("")}</div>
+      <div class="fmcard"><h3>${esc(t("fmSettings"))}</h3>
+        <label class="fmopt"><span>${esc(t("fmWho"))}</span><select id="fmWho"><option value="org"${spec.who !== "anyone" ? " selected" : ""}>${esc(t("fmWhoOrg"))}</option><option value="anyone"${spec.who === "anyone" ? " selected" : ""}>${esc(t("fmWhoAnyone"))}</option></select></label>
+        <label class="fmopt"><input type="checkbox" id="fmOnce"${spec.once ? " checked" : ""}> ${esc(t("fmOnce"))}</label>
+        <label class="fmopt"><input type="checkbox" id="fmOpen"${spec.open !== false ? " checked" : ""}> ${esc(t("fmOpenOpt"))}</label>
+        <label class="fmopt"><span>${esc(t("fmCloses"))}</span><input type="date" id="fmCloses" value="${spec.closes ? new Date(spec.closes * 1000 - 1).toISOString().slice(0, 10) : ""}"></label>
+        <label class="fmopt"><input type="checkbox" id="fmNotify"${spec.notify ? " checked" : ""}> ${esc(t("fmNotify"))}</label>
+        <label class="fmopt" style="display:block"><span>${esc(t("fmThanks"))}</span><input id="fmThanksIn" value="${esc(spec.thanks || "")}" maxlength="1000" placeholder="${esc(t("fmThanksDefault"))}"></label></div></div>`;
+    const sync = () => {
+      title = $("#fmTitleIn").value; spec.description = $("#fmDesc").value;
+      document.querySelectorAll(".fmq").forEach((el) => {
+        const q = spec.questions[+el.dataset.i];
+        q.q = el.querySelector('[data-k="q"]').value; q.k = el.querySelector('[data-k="k"]').value; q.req = el.querySelector('[data-k="req"]').checked;
+        const o = el.querySelector('[data-k="opts"]'); if (o) q.opts = o.value.split("\n").map((x) => x.trim()).filter(Boolean);
+      });
+      spec.who = $("#fmWho").value; spec.once = $("#fmOnce").checked; spec.open = $("#fmOpen").checked; spec.notify = $("#fmNotify").checked; spec.thanks = $("#fmThanksIn").value;
+      const c = $("#fmCloses").value; if (c) spec.closes = Math.floor(new Date(c + "T23:59:59").getTime() / 1000) + 1; else delete spec.closes;
+    };
+    $("#fmBack").onclick = () => renderForms();
+    document.querySelectorAll(".fmq").forEach((el) => {
+      const i = +el.dataset.i;
+      el.querySelector('[data-k="k"]').onchange = () => { sync(); const q = spec.questions[i]; if ((q.k === "choice" || q.k === "multi") && !(q.opts || []).length) q.opts = [t("fmOption") + " 1", t("fmOption") + " 2"]; draw(); };
+      el.querySelector('[data-a="up"]').onclick = () => { sync(); if (i > 0) { const [q] = spec.questions.splice(i, 1); spec.questions.splice(i - 1, 0, q); } draw(); };
+      el.querySelector('[data-a="down"]').onclick = () => { sync(); if (i < spec.questions.length - 1) { const [q] = spec.questions.splice(i, 1); spec.questions.splice(i + 1, 0, q); } draw(); };
+      el.querySelector('[data-a="del"]').onclick = () => { sync(); spec.questions.splice(i, 1); draw(); };
+    });
+    document.querySelectorAll("[data-add]").forEach((b) => b.onclick = () => {
+      sync(); const k = b.dataset.add; let n = spec.questions.length + 1; while (spec.questions.some((q) => q.id === "q" + n)) n++;
+      spec.questions.push({ id: "q" + n, k, q: "", req: false, opts: k === "choice" || k === "multi" ? [t("fmOption") + " 1", t("fmOption") + " 2"] : undefined }); draw();
+      const last = document.querySelectorAll(".fmq"); if (last.length) last[last.length - 1].querySelector('[data-k="q"]').focus();
+    });
+    $("#fmSave").onclick = guard(async () => {
+      sync();
+      const saved = await api("POST", "/forms", { id: f ? f.id : undefined, title, spec });
+      toast(t("saved")); f = saved; renderForms();
+    });
+  };
+  draw();
+}
+// Counts and averages per question, and every answer.
+async function openFormResponses(id) {
+  let r;
+  try { r = await api("GET", `/forms/${id}/responses`); } catch (e) { toast(e.message, true); history.replaceState({}, "", "/forms"); return renderForms(); }
+  const f = r.form, qs = f.spec.questions || [], rs = r.responses;
+  const val = (a) => Array.isArray(a) ? a.join(", ") : a == null ? "" : String(a);
+  const summary = (q) => {
+    const vals = rs.map((x) => x.answers[q.id]).filter((v) => v != null && v !== "");
+    if (!vals.length) return `<p class="dm">${esc(t("fmNoAnswers"))}</p>`;
+    if (q.k === "choice" || q.k === "multi") {
+      const counts = (q.opts || []).map((o) => [o, vals.filter((v) => Array.isArray(v) ? v.includes(o) : v === o).length]);
+      const max = Math.max(1, ...counts.map((c) => c[1]));
+      return counts.map(([o, n]) => `<div class="fmbar"><span>${esc(o)}</span><div><i style="width:${Math.round(n / max * 100)}%"></i></div><b>${n}</b></div>`).join("");
+    }
+    if (q.k === "rating" || q.k === "number") {
+      const nums = vals.map(Number).filter((n) => !isNaN(n)), avg = nums.reduce((a, b) => a + b, 0) / nums.length;
+      return `<p class="fmavg">${esc(t("fmAverage"))}: <b>${avg.toLocaleString(lang, { maximumFractionDigits: 2 })}</b>${q.k === "rating" ? " / 5" : ""} · ${esc(t("fmAnswers").replace("{n}", nums.length))}</p>`;
+    }
+    return `<ul class="fmtexts">${vals.slice(-20).reverse().map((v) => `<li>${esc(val(v))}</li>`).join("")}</ul>${vals.length > 20 ? `<p class="dm">${esc(t("fmMore").replace("{n}", vals.length - 20))}</p>` : ""}`;
+  };
+  $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><button class="iconbtn" id="fmBack" title="${esc(t("back"))}">${icon("back")}</button><h1>${esc(f.title)}</h1>
+      <a class="btn" href="/mail/api/forms/${f.id}/csv?lang=${lang}" download>${esc(t("fmCsv"))}</a><button class="btn" id="fmLink">${esc(t("fmCopyLink"))}</button>${rs.length ? `<button class="btn" id="fmClear">${esc(t("fmClear"))}</button>` : ""}</div>
+    <p class="dm">${esc(t("fmAnswers").replace("{n}", rs.length))}</p>
+    ${qs.map((q, i) => `<div class="fmcard"><h3>${i + 1}. ${esc(q.q || "")}</h3>${summary(q)}</div>`).join("")}
+    ${rs.length ? `<div class="fmcard" style="overflow:auto"><h3>${esc(t("fmEach"))}</h3><table class="fmtable"><thead><tr><th>${esc(t("fmWhen"))}</th><th>${esc(t("fmPerson"))}</th>${qs.map((q) => `<th>${esc(q.q || "")}</th>`).join("")}<th></th></tr></thead>
+      <tbody>${rs.map((x) => `<tr data-r="${x.id}"><td>${esc(new Date(x.created * 1000).toLocaleString(lang))}</td><td>${esc(x.who || "—")}</td>${qs.map((q) => `<td>${esc(val(x.answers[q.id]))}</td>`).join("")}<td><button class="iconbtn" data-del title="${esc(t("delete"))}">${icon("trash")}</button></td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
+  $("#fmBack").onclick = () => { history.pushState({}, "", "/forms"); renderForms(); };
+  $("#fmLink").onclick = () => navigator.clipboard.writeText(f.url).then(() => toast(t("copied"))).catch(() => prompt(t("fmCopyLink"), f.url));
+  const cl = $("#fmClear"); if (cl) cl.onclick = guard(async () => { if (!confirm(t("fmClearAsk"))) return; await api("POST", "/forms/responses/delete", { form: f.id }); openFormResponses(id); });
+  document.querySelectorAll("[data-r] [data-del]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/forms/responses/delete", { form: f.id, id: +b.closest("[data-r]").dataset.r }); openFormResponses(id); }));
+}
+// Answering a form through its link (/forms/f/<token>), signed in or not.
+async function openFormAnswer(token, session) {
+  $("#login").classList.add("hidden"); $("#app").classList.add("hidden");
+  let page = $("#fmPage");
+  if (!page) { page = document.createElement("div"); page.id = "fmPage"; page.className = "meetpage fmpage"; document.body.appendChild(page); }
+  let info;
+  try { info = await api("GET", `/form/${token}`); } catch (e) { info = null; }
+  const shell = (inner) => `<div class="meetcard fmanswer"><img src="/mail/logo.svg" alt="" class="meetlogo">${inner}</div>`;
+  if (!info) { page.innerHTML = shell(`<h1>${esc(t("fmNotFound"))}</h1>`); return; }
+  const spec = info.spec, qs = spec.questions || [];
+  const head = `<h1>${esc(info.title)}</h1>${spec.description ? `<p class="fmdesc">${esc(spec.description)}</p>` : ""}${info.owner ? `<p class="dm">${esc(t("fmBy").replace("{n}", info.owner))}</p>` : ""}`;
+  if (!info.open) { page.innerHTML = shell(head + `<p class="meetnote">${esc(t("fmClosedNote"))}</p>`); return; }
+  if (info.answered) { page.innerHTML = shell(head + `<p class="meetnote">${esc(t("fmAnsweredNote"))}</p>`); return; }
+  if (info.needsSignIn) {
+    page.innerHTML = shell(head + `<p class="meetnote">${esc(t("fmSignInNote"))}</p><button class="btn primary meetgo" id="fmSignIn">${esc(t("signIn"))}</button>`);
+    $("#fmSignIn").onclick = () => { page.remove(); showLogin(); };
+    return;
+  }
+  const field = (q) => {
+    const name = `fq_${q.id}`;
+    switch (q.k) {
+      case "long": return `<textarea name="${name}" rows="4" maxlength="10000"></textarea>`;
+      case "choice": return (q.opts || []).map((o) => `<label class="fmpick"><input type="radio" name="${name}" value="${esc(o)}"> ${esc(o)}</label>`).join("");
+      case "multi": return (q.opts || []).map((o) => `<label class="fmpick"><input type="checkbox" name="${name}" value="${esc(o)}"> ${esc(o)}</label>`).join("");
+      case "rating": return `<div class="fmstars">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="${name}" value="${n}"><span>★</span></label>`).join("")}</div>`;
+      case "number": return `<input name="${name}" inputmode="decimal">`;
+      case "date": return `<input name="${name}" type="date">`;
+      default: return `<input name="${name}" maxlength="10000">`;
+    }
+  };
+  page.innerHTML = shell(head + `<form id="fmForm" class="fmform">${info.signedIn ? "" : `<div class="fmfield"><div class="fmlabel">${esc(t("fmYourName"))}</div><input id="fmName" maxlength="200" autocomplete="name"></div>`}
+    ${qs.map((q, i) => `<div class="fmfield"><div class="fmlabel">${i + 1}. ${esc(q.q || "")}${q.req ? ' <span class="fmreq">*</span>' : ""}</div>${q.help ? `<div class="dm">${esc(q.help)}</div>` : ""}${field(q)}</div>`).join("")}
+    <p id="fmErr" class="fmerr"></p><button class="btn primary meetgo" type="submit">${esc(t("fmSend"))}</button></form>`);
+  // The stars light up to the one chosen.
+  page.querySelectorAll(".fmstars").forEach((s) => s.onchange = () => { const v = +((s.querySelector("input:checked") || {}).value || 0); s.querySelectorAll("label").forEach((l, i) => l.classList.toggle("on", i < v)); });
+  $("#fmForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const answers = {};
+    for (const q of qs) {
+      const els = [...page.querySelectorAll(`[name="fq_${q.id}"]`)];
+      if (q.k === "multi") answers[q.id] = els.filter((x) => x.checked).map((x) => x.value);
+      else if (q.k === "choice" || q.k === "rating") { const c = els.find((x) => x.checked); if (c) answers[q.id] = q.k === "rating" ? +c.value : c.value; }
+      else if (els[0] && els[0].value.trim()) answers[q.id] = els[0].value;
+      const empty = answers[q.id] == null || (Array.isArray(answers[q.id]) && !answers[q.id].length);
+      if (q.req && empty) { $("#fmErr").textContent = t("fmRequiredMissing").replace("{n}", q.q || ""); return; }
+    }
+    try {
+      const r = await api("POST", `/form/${token}`, { answers, name: $("#fmName") ? $("#fmName").value : "" });
+      page.innerHTML = shell(head + `<p class="meetnote fmthanks">✓ ${esc(r.thanks || t("fmThanksDefault"))}</p>`);
+    } catch (err) { $("#fmErr").textContent = err.message; }
+  };
+}
 </script>
 </body>
 </html>
