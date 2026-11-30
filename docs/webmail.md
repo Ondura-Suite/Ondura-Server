@@ -63,6 +63,18 @@ audience, expiry, nonce). Sign-ins are recorded as `webmail.login.sso`.
 Endpoints (no sign-in): `GET /mail/api/oidc` (`enabled`, `label`), `GET
 /mail/api/oidc/start`, `GET /mail/api/oidc/callback`.
 
+With a passkey added in *Settings → Passkeys* (Windows Hello, Touch ID,
+Android, a security key), *Sign in with a passkey* signs in without address
+and password; the device checks fingerprint, face or PIN, so no two-step code
+is asked. The button shows where the browser supports passkeys and the page
+was opened by a host name (see the Admin Center guide). Endpoints: `GET
+/mail/api/passkeys`, `POST …/passkeys/begin` (`{ "password" }`, returns the
+creation options), `POST …/passkeys/finish` (`{ "name", "clientData",
+"attestation" }`, base64url), `POST …/passkeys/rename` (`{ "id", "name" }`),
+`POST …/passkeys/delete` (`{ "id" }`); without sign-in `POST
+/mail/api/passkey/begin` and `POST /mail/api/passkey/finish` (`{ "id",
+"clientData", "authData", "signature", "userHandle"? }`).
+
 The interface is in German or English (switch with the globe icon) and follows
 the system's light or dark appearance.
 

@@ -74,6 +74,7 @@ pub mod signatures;
 pub mod page_templates;
 pub mod forms;
 pub mod bookings;
+pub mod webauthn;
 pub mod site_templates;
 pub mod sites;
 pub mod thumbs;
@@ -512,7 +513,8 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
                 UserCmd::TwoStepReset { email } => {
                     let u = find(&email)?;
                     s.totp_disable(u.id)?;
-                    println!("Two-step sign-in turned off for {}.", u.email);
+                    let n = s.delete_passkeys_of(u.id)?;
+                    println!("Two-step sign-in turned off for {} ({n} passkeys removed).", u.email);
                 }
                 UserCmd::Delete { email } => {
                     let u = find(&email)?;

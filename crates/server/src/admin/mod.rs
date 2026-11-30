@@ -180,6 +180,7 @@ fn user_json(app: &Shared, u: &User, stats: Option<(i64, i64)>) -> Value {
         "id": u.id, "email": u.email, "name": u.name, "kind": u.kind, "isAdmin": u.is_admin, "enabled": u.enabled,
         "mailbox": u.mailbox,
         "twoStep": app.store.totp_enabled(u.id).unwrap_or(false),
+        "passkeys": app.store.passkeys_of(u.id).map(|p| p.len()).unwrap_or(0),
         "quota": u.quota, "items": items, "used": bytes, "created": u.created,
         "aliases": app.store.aliases_of(u.id).unwrap_or_default(),
     })
@@ -495,10 +496,12 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             Ok(json!(store.room_info(u.id).map_err(internal)?))
         }
         ("POST", ["mailboxes", id, "2fa", "reset"]) => {
-            // For a lost phone: turns two-step sign-in off so the person can
-            // sign in with the password and set it up again.
+            // For a lost phone: turns two-step sign-in off and removes the
+            // passkeys, so the person signs in with the password and sets
+            // them up again.
             let u = find_user(app, id)?;
             store.totp_disable(u.id).map_err(internal)?;
+            store.delete_passkeys_of(u.id).map_err(internal)?;
             audit("mailbox.2fa.reset", &u.email);
             Ok(json!({}))
         }

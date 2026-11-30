@@ -336,9 +336,28 @@ with app passwords* stops mail and sync apps — including the Nextcloud client
 leaves no way in with the password alone.
 
 If someone loses their phone, turn it off for them in the Admin Center (the
-account's *Password* tab shows a reset button when two-step sign-in is on) or
-with `user two-step-reset`; they then sign in with the password and set it up
-again.
+account's *Password* tab shows a reset button when two-step sign-in is on or
+the account has passkeys) or with `user two-step-reset`; both also remove the
+account's passkeys. They then sign in with the password and set it up again.
+
+### Passkeys
+
+People can add **passkeys** in the web app's settings (*Passkeys*, with the
+account password): Windows Hello, Touch ID / iCloud Keychain, Android or
+Google Password Manager, a security key. The sign-in page then offers *Sign in
+with a passkey*: no address or password needed, the browser asks for the
+fingerprint, face or device PIN. As the device verifies the person, a passkey
+counts as two-step sign-in; no code is asked. Passkeys work for the web app
+only (not the Admin Center or mail apps) and only when the server is opened by
+its host name over HTTPS (or `localhost`), because a passkey belongs to the
+host name it was made on; one made on another name of the server shows that
+name in the list. Up to 20 per person; sign-ins are recorded as
+`webmail.login.passkey`, changes as `passkey.add` / `passkey.delete`.
+Technically: WebAuthn with discoverable credentials and required user
+verification, no attestation; ES256 (P-256), EdDSA (Ed25519) and RS256 keys;
+client data (type, challenge, origin), RP id hash, flags, signature and the
+signature counter are checked by the server itself (`webauthn.rs`, table
+`passkeys`).
 
 ## Settings and avatars
 
@@ -465,7 +484,7 @@ The *Audit log* page records who did what and when:
 | `admin.login`, `webmail.login` | Sign-ins to the Admin Center and the web app (with the address they came from). |
 | `login.failed`, `login.locked` | Wrong passwords and sign-ins refused because of too many failures (the typed address, which app, and the address they came from). |
 | `mailbox.*`, `alias.*`, `domain.*`, `permission.*`, `device.*`, `transport-rule.*`, `settings.change`, … | Changes made in the Admin Center. |
-| `2fa.*`, `app-password.*` | Two-step sign-in turned on or off, app passwords created. |
+| `2fa.*`, `app-password.*`, `passkey.*` | Two-step sign-in turned on or off, app passwords created, passkeys added or removed. |
 | `smime.import`, `smime.delete` | S/MIME certificates imported or removed by their owner. |
 | `share.*` | Share links created and revoked, library members, folder permissions, calendars and documents shared. |
 | `delegate.send`, `delegate.delete`, `delegate.move`, `delegate.empty`, `delegate.sweep` | Sending, deleting and moving in a mailbox opened with full access, recorded under the person who did it, with the mailbox in the details. |
@@ -482,7 +501,7 @@ ondura-server user add you@example.com --name "Your Name" [--password …] [--ad
 ondura-server user passwd you@example.com [--password …]     # without --password: random, printed
 ondura-server user admin you@example.com on|off
 ondura-server user mailbox you@example.com on|off            # give or remove the mailbox
-ondura-server user two-step-reset you@example.com            # turn off two-step sign-in (lost phone)
+ondura-server user two-step-reset you@example.com            # turn off two-step sign-in, remove passkeys (lost phone)
 ondura-server user delete you@example.com
 ondura-server user list
 ondura-server alias add info@example.com you@example.com
