@@ -467,12 +467,22 @@ plain header and footer text with page numbers, **pictures in the text**
 new ones put in, written as `draw:frame`s with the bytes in `Pictures/` and
 the manifest) and **comments** (over a range or on a point, with author,
 date, resolved and replies — `office:annotation` with
-`loext:parent-name`/`loext:resolved`; LibreOffice shows them). That is
-every odt file without other drawings (shapes, text boxes, pictures
-anchored to the page), embedded objects, footnotes, tracked changes,
-sections, indexes, fields, tables inside tables or other headers and
-footers (`odf` answers `direct` for it). In them the editor offers no
-tracked changes, table of contents or footnotes.
+`loext:parent-name`/`loext:resolved`; LibreOffice shows them),
+**footnotes** (`text:note`, shown at the end of the page and editable there;
+new ones inserted with *Insert footnote*) and **tracked changes** (text
+inserted or deleted within a paragraph, with author and date:
+`text:tracked-changes` with `text:changed-region`s, `text:change-start`/
+`text:change-end` around inserted text and `text:change` where text was
+deleted; whether changes are recorded is `text:track-changes`). The
+file's changes keep their ids; paragraphs with them are locked until the
+change is accepted or rejected, which `POST …/office/revisions` does for
+odt as for docx (saving first, then settling the changes in the text form
+and writing the file again). That is every odt file without other drawings
+(shapes, text boxes, pictures anchored to the page), embedded objects,
+endnotes, footnotes of more than one plain paragraph, format changes,
+paragraphs inserted, joined or deleted as tracked changes, sections,
+indexes, fields, tables inside tables or other headers and footers (`odf`
+answers `direct` for it). In them the editor offers no table of contents.
 
 **odp files the slide editor can hold completely** open in it as themselves
 and are saved as odp (`odpwrite.rs`; while open, the slides live in the

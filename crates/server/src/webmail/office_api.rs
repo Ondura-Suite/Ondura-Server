@@ -458,9 +458,11 @@ struct RevisionsBody {
 pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: RevisionsBody = parse(body)?;
     let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
-    if format_of(&it.name) != Some("docx") {
-        return Err(bad("Only Word files have tracked changes here."));
-    }
+    let odt = match format_of(&it.name) {
+        Some("docx") => false,
+        Some("odt") => true,
+        _ => return Err(bad("Only text documents have tracked changes here.")),
+    };
     let sess = app.store.office_session(b.item).map_err(internal)?.ok_or_else(not_found)?;
     if sess.doc_id != b.doc {
         return Ok(json!({ "saved": false, "conflict": true }));
@@ -474,7 +476,7 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let path = file_path(app, it.drive_id, it.id);
     let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
-    let out = crate::docxfile::resolve_revisions(&data, b.accept, b.id.as_deref()).map_err(|e| bad(format!("The file can't be read: {e}")))?;
+    let out = if odt { crate::odtwrite::resolve_revisions(&data, b.accept, b.id.as_deref()) } else { crate::docxfile::resolve_revisions(&data, b.accept, b.id.as_deref()) }.map_err(|e| bad(format!("The file can't be read: {e}")))?;
     if over_quota(app, user, it.drive_id, data.len() as i64, out.len() as i64) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
