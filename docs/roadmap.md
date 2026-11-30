@@ -37,7 +37,7 @@ every change.
   library for a team, like Microsoft 365 groups)
 - [x] Message recall for mail inside the organisation
 - [x] Read receipts (MDN) asked for and answered
-- [ ] Spam quarantine people and admins can review and release
+- [x] Spam quarantine people and admins can review and release
 - [ ] Focused Inbox for Outlook over EWS (inference classification)
 - [ ] Directory sync from LDAP / Active Directory and SCIM provisioning
 

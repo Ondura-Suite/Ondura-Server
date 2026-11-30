@@ -14,6 +14,8 @@ use crate::config::Spam;
 pub enum Verdict {
     Clean(f64),
     Junk(f64),
+    /// Held in the quarantine.
+    Quarantine(f64),
     Reject,
 }
 
@@ -55,6 +57,9 @@ fn verdict(action: &str, score: f64, cfg: &Spam) -> Verdict {
     if cfg.reject_score.is_some_and(|r| score >= r) || (cfg.reject_score.is_none() && action == "reject") {
         return Verdict::Reject;
     }
+    if cfg.quarantine_score.is_some_and(|q| score >= q) {
+        return Verdict::Quarantine(score);
+    }
     if cfg.junk_score.is_some_and(|j| score >= j) || (cfg.junk_score.is_none() && matches!(action, "add header" | "rewrite subject" | "soft reject")) {
         return Verdict::Junk(score);
     }
@@ -71,7 +76,9 @@ mod tests {
         assert_eq!(verdict("reject", 20.0, &cfg), Verdict::Reject);
         assert_eq!(verdict("add header", 7.0, &cfg), Verdict::Junk(7.0));
         assert_eq!(verdict("no action", 1.0, &cfg), Verdict::Clean(1.0));
-        let cfg = Spam { rspamd: None, junk_score: Some(5.0), reject_score: Some(15.0) };
+        let cfg = Spam { rspamd: None, junk_score: Some(5.0), reject_score: Some(15.0), quarantine_score: Some(10.0), quarantine_days: None };
         assert_eq!(verdict("no action", 6.0, &cfg), Verdict::Junk(6.0));
+        assert_eq!(verdict("add header", 11.0, &cfg), Verdict::Quarantine(11.0));
+        assert_eq!(verdict("reject", 16.0, &cfg), Verdict::Reject);
     }
 }

@@ -420,6 +420,7 @@ impl Session {
         let single = (rcpts.len() == 1).then(|| rcpts[0].address.as_str());
         let mut headers = vec![self.received_header(tls, single)];
         let mut junk = false;
+        let mut held: Option<String> = None;
         if self.app.cfg.smtp.verify_incoming
             && let Some(dns) = &self.app.dns
         {
@@ -436,6 +437,11 @@ impl Session {
                 Ok(spam::Verdict::Reject) => return "550 5.7.1 Message rejected as spam".into(),
                 Ok(spam::Verdict::Junk(score)) => {
                     junk = true;
+                    headers.push(("X-Spam-Score".into(), format!("{score:.1}")));
+                    headers.push(("X-Spam-Flag".into(), "YES".into()));
+                }
+                Ok(spam::Verdict::Quarantine(score)) => {
+                    held = Some(format!("spam {score:.1}"));
                     headers.push(("X-Spam-Score".into(), format!("{score:.1}")));
                     headers.push(("X-Spam-Flag".into(), "YES".into()));
                 }
@@ -467,6 +473,7 @@ impl Session {
             return format!("550 5.7.1 {}", ascii_reply(reason));
         }
         let junk = junk || ruled.junk;
+        let held = held.or_else(|| ruled.quarantine.as_ref().map(|n| format!("rule {n}")));
         let raw = ruled.raw;
         // Recipients: the accepted ones, unless a rule redirected or added some.
         let mut targets: Vec<(String, Option<i64>)> = rcpts.iter().map(|r| (r.address.to_ascii_lowercase(), r.user_id)).collect();
@@ -510,20 +517,28 @@ impl Session {
             if !delivered.insert(*uid) {
                 continue;
             }
+            if let Some(reason) = &held {
+                if let Err(e) = self.app.store.quarantine_add(*uid, &raw, reason) {
+                    warn!(rcpt = %address, "quarantine failed: {e:#}");
+                    return "451 4.3.0 Try again later".into();
+                }
+                continue;
+            }
             if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone() }).await {
                 warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }
         }
-        // Copies a rule sends to outside addresses go through the queue.
-        if !remote.is_empty() {
+        // Copies a rule sends to outside addresses go through the queue
+        // (not for held mail).
+        if !remote.is_empty() && held.is_none() {
             if let Err(e) = self.app.store.enqueue(&mail_from, &remote, &raw) {
                 warn!("transport rules: queueing failed: {e:#}");
                 return "451 4.3.0 Try again later".into();
             }
             self.app.queue_wake.notify_one();
         }
-        info!(from = %mail_from, rcpts = rcpts.len(), junk, "message received");
+        info!(from = %mail_from, rcpts = rcpts.len(), junk, held = held.is_some(), "message received");
         "250 2.0.0 OK".into()
     }
 }

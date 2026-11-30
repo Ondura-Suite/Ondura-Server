@@ -1524,6 +1524,7 @@ const T = {
     compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail",
     recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
     askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
+    quarantine: "Quarantine", quarantineHint: "The server held these messages back as likely spam. Release one to get it in your inbox; anything left here is deleted after a while.", quarantinePreview: "Show text", quarantineRelease: "Release", quarantineReleased: "Delivered to your inbox.", quarantineEmpty: "Nothing held back.", quarantineDeleteAsk: "Delete this message for good?", quarantineSpam: "likely spam", quarantineRule: "held by the rule",
     inbox: "Inbox", drafts: "Drafts", sentitems: "Sent Items", deleteditems: "Deleted Items", junkemail: "Junk Email", outbox: "Outbox", archive: "Archive",
     reply: "Reply", replyAll: "Reply all", forward: "Forward", delete: "Delete", move: "Move", markUnread: "Mark unread", markRead: "Mark read", flag: "Flag",
     noMessages: "No messages", selectMessage: "Select a message to read", from: "From", to: "To", cc: "Cc", subject: "Subject", send: "Send", saveDraft: "Save draft", attachments: "Attachments", addFiles: "Attach",
@@ -1813,6 +1814,7 @@ const T = {
     compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen",
     recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
     askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
+    quarantine: "Quarantäne", quarantineHint: "Diese Nachrichten hat der Server als wahrscheinlichen Spam zurückgehalten. Gib eine frei, um sie im Posteingang zu bekommen; was hier bleibt, wird nach einiger Zeit gelöscht.", quarantinePreview: "Text zeigen", quarantineRelease: "Freigeben", quarantineReleased: "In deinen Posteingang zugestellt.", quarantineEmpty: "Nichts zurückgehalten.", quarantineDeleteAsk: "Diese Nachricht endgültig löschen?", quarantineSpam: "wahrscheinlich Spam", quarantineRule: "zurückgehalten durch die Regel",
     inbox: "Posteingang", drafts: "Entwürfe", sentitems: "Gesendet", deleteditems: "Gelöscht", junkemail: "Junk", outbox: "Postausgang", archive: "Archiv",
     reply: "Antworten", replyAll: "Allen antworten", forward: "Weiterleiten", delete: "Löschen", move: "Verschieben", markUnread: "Als ungelesen", markRead: "Als gelesen", flag: "Kennzeichnen",
     noMessages: "Keine Nachrichten", selectMessage: "Nachricht zum Lesen auswählen", from: "Von", to: "An", cc: "Cc", subject: "Betreff", send: "Senden", saveDraft: "Entwurf speichern", attachments: "Anhänge", addFiles: "Anhängen",
@@ -2434,6 +2436,37 @@ function mailFolders() {
 // (mail folders, or cloud drives), not a cross-app switcher. Apps are switched
 // from the home dashboard or the app launcher.
 // Messages waiting to be sent later; shown in the mail rail.
+// Spam quarantine: mail the server held back for this mailbox.
+let quarantined = [];
+async function loadQuarantine() {
+  if (!me || me.mail === false) return;
+  const before = quarantined.length;
+  try { quarantined = (await api("GET", "/quarantine", undefined, true)).items || []; } catch (e) { return; }
+  if (view === "mail" && (before || quarantined.length)) renderRail();
+}
+function openQuarantine() {
+  const draw = () => {
+    panel(t("quarantine"), `<p style="font-size:13px;color:var(--muted);margin-top:0">${esc(t("quarantineHint"))}</p>` + (quarantined.length ? quarantined.map((x) => `<div class="card" style="margin-bottom:8px"><div style="display:flex;gap:8px;align-items:baseline"><b style="flex:1;overflow-wrap:anywhere">${esc(x.subject || t("noSubject"))}</b><span style="font-size:12px;color:var(--muted)">${esc(fmtDate(x.received))}</span></div>
+      <div style="font-size:12.5px;color:var(--muted);overflow-wrap:anywhere">${esc(x.sender)} · ${esc(x.reason.startsWith("rule ") ? t("quarantineRule") + " " + x.reason.slice(5) : t("quarantineSpam"))}</div>
+      <div id="qPrev${x.id}"></div>
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" data-qv="${x.id}">${esc(t("quarantinePreview"))}</button><span style="flex:1"></span><button class="btn" data-qr="${x.id}">${esc(t("quarantineRelease"))}</button><button class="btn danger" data-qd="${x.id}">${esc(t("delete"))}</button></div></div>`).join("") : `<p>${esc(t("quarantineEmpty"))}</p>`),
+      `<div style="flex:1"></div><button class="btn primary" id="qClose">${esc(t("close"))}</button>`);
+    $("#qClose").onclick = closePanel;
+    document.querySelectorAll("[data-qv]").forEach((b) => b.onclick = guard(async () => {
+      const r = await api("GET", "/quarantine/" + b.dataset.qv, undefined, true);
+      $("#qPrev" + b.dataset.qv).innerHTML = `<pre class="text" style="max-height:240px;overflow:auto;font-size:12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px;margin:8px 0 0;white-space:pre-wrap">${esc(r.text || "")}</pre>` + (r.attachments.length ? `<div style="font-size:12px;color:var(--muted);margin-top:4px">${icon("paperclip")} ${r.attachments.map((a) => esc(a.name)).join(", ")}</div>` : "");
+    }));
+    const act = (sel, path, msg) => document.querySelectorAll(sel).forEach((b) => b.onclick = guard(async () => {
+      if (path === "/quarantine/delete" && !confirm(t("quarantineDeleteAsk"))) return;
+      await api("POST", path, { id: +b.dataset[sel.slice(6, 8)] }, true);
+      if (msg) toast(t(msg));
+      await loadQuarantine(); refreshFolders(); draw();
+    }));
+    act("[data-qr]", "/quarantine/release", "quarantineReleased");
+    act("[data-qd]", "/quarantine/delete", null);
+  };
+  loadQuarantine().then(draw);
+}
 let scheduledMail = [];
 async function loadScheduled() {
   if (!me || me.mail === false) return;
@@ -2471,6 +2504,7 @@ function renderRail() {
         const custom = !f.role;
         return `<div class="folder ${curFolder && f.id === curFolder.id ? "active" : ""}" data-folder="${f.id}">${icon(f.role || "folder")}<span class="nm">${esc(folderLabel(f))}</span>${custom ? `<button class="iconbtn fmenu" data-fid="${f.id}" data-fname="${esc(f.name)}" style="width:22px;height:22px">${icon("dots")}</button>` : ""}${f.unread ? `<span class="ct">${f.unread}</span>` : ""}</div>`;
       }).join("");
+      if (quarantined.length && !mbox) html += `<div class="folder" id="railQuarantine">${icon("shield")}<span class="nm">${esc(t("quarantine"))}</span><span class="ct">${quarantined.length}</span></div>`;
       if (scheduledMail.length && !mbox) html += `<div class="folder" id="railScheduled">${icon("clock")}<span class="nm">${esc(t("scheduledMail"))}</span><span class="ct">${scheduledMail.length}</span></div>`;
     }
     if (view === "calendar") {
@@ -2527,6 +2561,7 @@ function renderRail() {
     toast(t("imported").replace("{n}", d.added).replace("{m}", d.updated)); renderCalendar();
   }); }
   const rsch = $("#railScheduled"); if (rsch) rsch.onclick = openScheduled;
+  const rq = $("#railQuarantine"); if (rq) rq.onclick = openQuarantine;
   $("#rail").querySelectorAll("[data-mbox]").forEach((e) => e.onclick = guard(async () => { const id = +e.dataset.mbox; await openMailbox(id ? me.mailboxes.find((m) => m.id === id) : null); }));
   $("#rail").querySelectorAll("[data-folder]").forEach((e) => e.onclick = (ev) => { if (ev.target.closest(".fmenu")) return; curFolder = folders.find((f) => f.id == e.dataset.folder); curMsg = null; selected.clear(); catFilter = null; msgFilter = "all"; $("#q").value = ""; render(); });
   const af = $("#addFolder"); if (af) af.onclick = guard(async () => { const name = prompt(t("folderName")); if (!name || !name.trim()) return; await api("POST", "/folder", { name: name.trim() }); await refreshFolders(); renderRail(); toast(t("saved")); });
@@ -14196,6 +14231,7 @@ function startReminders() {
   startChatWatch();
   startCallWatch();
   loadScheduled();
+  loadQuarantine();
   if (reminders.timer) return;
   checkReminders();
   reminders.timer = setInterval(checkReminders, 60000);

@@ -128,7 +128,9 @@ queue_lifetime_days = 5      # then undeliverable mail bounces
 [spam]
 # rspamd = "http://127.0.0.1:11333"
 # junk_score = 6.0
+# quarantine_score = 10.0
 # reject_score = 15.0
+# quarantine_days = 30
 
 [activesync]
 provisioning = true          # devices must accept the security policy
@@ -531,7 +533,7 @@ IBANs are recognized by their country's length and the mod-97 check digits, card
 
 Exceptions — sender, recipient or subject words — keep a rule from applying even when its conditions match.
 
-Actions: put a text in front of the subject (once), append a notice (disclaimer) as its own text part after the message (not on signed or encrypted mail, and only once per message), send a copy (Bcc) to addresses, redirect the message to addresses instead of its recipients, add a header (`X-…`; address, subject, date and authentication headers can't be set), deliver incoming mail to the junk folder, or reject the message with a reason (sent mail is refused with that reason; incoming mail gets `550 5.7.1`). *Don't apply further rules* ends the run after a matching rule. Rules can be switched off, reordered and tried out with *Test rules*, which shows which rules a message with a given sender, recipients, subject, text and extra headers would hit, without sending anything. Copies and redirects to outside addresses go through the delivery queue. Creating, changing, switching and deleting rules is recorded in the audit log (`transport-rule.*`).
+Actions: put a text in front of the subject (once), append a notice (disclaimer) as its own text part after the message (not on signed or encrypted mail, and only once per message), send a copy (Bcc) to addresses, redirect the message to addresses instead of its recipients, add a header (`X-…`; address, subject, date and authentication headers can't be set), deliver incoming mail to the junk folder, hold it in the [quarantine](#quarantine), or reject the message with a reason (sent mail is refused with that reason; incoming mail gets `550 5.7.1`). *Don't apply further rules* ends the run after a matching rule. Rules can be switched off, reordered and tried out with *Test rules*, which shows which rules a message with a given sender, recipients, subject, text and extra headers would hit, without sending anything. Copies and redirects to outside addresses go through the delivery queue. Creating, changing, switching and deleting rules is recorded in the audit log (`transport-rule.*`).
 
 ### S/MIME trust
 
@@ -655,6 +657,15 @@ rspamd = "http://127.0.0.1:11333"
 ```
 
 rspamd's action decides by default (*reject* rejects, *add header*/*rewrite subject* go to junk); `junk_score` and `reject_score` set your own thresholds. Spam score and flag are added as `X-Spam-Score`/`X-Spam-Flag` headers.
+
+### Quarantine
+
+With `quarantine_score` set, mail scoring at or above it (and below `reject_score`) isn't delivered but held on the server (`quarantine.rs`, table `quarantine`), one entry per recipient mailbox. A transport rule can hold mail too (*Hold incoming mail in the quarantine*). Held mail stays `quarantine_days` (default 30) and is then deleted by the daily job; copies that rules would send to outside addresses aren't sent.
+
+- **Recipients** see *Quarantine* with the number of held messages in the web app's folder list: sender, subject, why it was held, the text as plain text only (no HTML, pictures or opened attachments), *Release* (delivered to the inbox with inbox rules and Focused Inbox, marked `X-Ondura-Released: quarantine`) and *Delete*. Endpoints: `GET /mail/api/quarantine`, `GET /mail/api/quarantine/<id>`, `POST /mail/api/quarantine/release` and `/quarantine/delete` (`{ "id" }`).
+- **Administrators** see all held mail under *Mail flow → Quarantine*, search by sender, subject or mailbox, download a message as `.eml`, release or delete it. Endpoints: `GET /admin/api/quarantine?q=`, `GET /admin/api/quarantine/<id>.eml`, `POST /admin/api/quarantine/<id>/release`, `DELETE /admin/api/quarantine/<id>`.
+
+Releases, deletions and downloads are audited (`quarantine.*`).
 
 ## Virus scanning
 
