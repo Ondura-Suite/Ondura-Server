@@ -116,7 +116,8 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         (&Method::POST, "/categories") => webmail::json_response(categories(&app, &user, &body)),
         (&Method::POST, "/destroy") => webmail::json_response(destroy(&app, &user, &body)),
         // Meeting rooms, as for a signed-in account of the web app.
-        (_, p) if p.starts_with("/meet/") => webmail::json_response(webmail::meet_api::handle(&app, Some(user), &method, &p["/meet/".len()..], query, headers, &body).await),
+        // (Webinars of one's own are listed and made by the signed-in routes below.)
+        (_, p) if p.starts_with("/meet/") && p != "/meet/webinar" && p != "/meet/webinars" => webmail::json_response(webmail::meet_api::handle(&app, Some(user), &method, &p["/meet/".len()..], query, headers, &body).await),
         // Everything else is what the web app offers: folders, messages,
         // calendar, contacts, tasks, notes, files, sites, chat, calls, …
         _ => webmail::signed_in(app.clone(), user, &method, rest, query, headers, body).await,
@@ -456,6 +457,16 @@ mod tests {
         // Ondura Meet.
         let r = handle(app.clone(), Method::GET, "/api/v1/chats", "", &h, Bytes::new(), ip()).await;
         assert_eq!(r.status(), StatusCode::OK);
+        // Webinars of one's own: made and listed, then their Q&A by token.
+        let now = crate::store::now();
+        let body = serde_json::json!({ "title": "Einführung", "start": now + 3600, "end": now + 7200, "description": "", "presenters": [], "registration": true, "qa": true });
+        let r = handle(app.clone(), Method::POST, "/api/v1/meet/webinar", "", &h, Bytes::from(body.to_string()), ip()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let token = json(r).await["token"].as_str().expect("webinar token").to_string();
+        let r = handle(app.clone(), Method::GET, "/api/v1/meet/webinars", "", &h, Bytes::new(), ip()).await;
+        assert_eq!(json(r).await["webinars"][0]["token"], token.as_str());
+        let r = handle(app.clone(), Method::GET, &format!("/api/v1/meet/{token}/qa"), "", &h, Bytes::new(), ip()).await;
+        assert_eq!(json(r).await["presenter"], true);
     }
 
     #[tokio::test]
