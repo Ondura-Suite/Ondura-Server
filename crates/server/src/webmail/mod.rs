@@ -304,7 +304,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         return security_headers(json_response(bookings_api::handle_public(&app, user, &method, rest, query, &body).await));
     }
     // Meeting rooms: for accounts and for guests with the link.
-    if let Some(rest) = api.strip_prefix("/meet/") {
+    if let Some(rest) = api.strip_prefix("/meet/")
+        && rest != "webinar"
+        && rest != "webinars"
+    {
         let user = session_user(&app, headers);
         return security_headers(json_response(meet_api::handle(&app, user, &method, rest, query, headers, &body).await));
     }
@@ -720,6 +723,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/notebook/page") => notebook_api::save_page(app, user, body),
         (&Method::POST, "/notebook/page/delete") => notebook_api::delete_page(app, user, body),
         (&Method::POST, "/meet") => meet_api::create(app, user, body),
+        (&Method::POST, "/meet/webinar") => meet_api::create_webinar(app, user, body),
+        (&Method::GET, "/meet/webinars") => meet_api::webinars(app, user),
         (&Method::GET, "/forms") => forms_api::list(app, user),
         (&Method::GET, "/bookings") => bookings_api::list(app, user),
         (&Method::POST, "/bookings") => bookings_api::save(app, user, body),

@@ -272,9 +272,16 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callcaps > div { background: rgba(0,0,0,.72); color: #fff; font-size: 17px; line-height: 1.35; padding: 6px 12px; border-radius: 8px; text-align: center; }
 .callview.mini .callcaps, #callCC.hidden { display: none; }
 .callboard { display: none; }
+.callqa { position: absolute; top: 56px; right: 16px; bottom: 88px; width: 340px; z-index: 4; display: flex; flex-direction: column; background: var(--surface-solid); color: var(--text); border-radius: 14px; overflow: hidden; }
+.qalist { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.qaq { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 13.5px; }
+.qaq.done { opacity: .65; } .qaq.off { border-style: dashed; }
+.qameta { font-size: 12px; color: var(--muted); } .qatext { margin: 4px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.qaacts { display: flex; gap: 6px; flex-wrap: wrap; } .qaacts .btn { padding: 3px 8px; font-size: 12px; }
+.callaud { font-size: 12.5px; color: #aab3c5; margin-left: 8px; }
 .callview.boarding .callboard { display: flex; flex: 1; min-height: 0; margin: 0 252px 0 16px; border-radius: 12px; overflow: hidden; background: var(--bg, #fff); color: var(--text, #1b1f27); }
 .callview.boarding .callgrid { position: absolute; right: 16px; top: 62px; bottom: 90px; width: 220px; padding: 0; grid-template-columns: 1fr !important; grid-auto-rows: 140px; overflow-y: auto; }
-.callview.mini .callboard { display: none; }
+.callview.mini .callboard {display: none; }
 .callview.boarding .callgrid .calltile.me { position: relative; inset: auto; width: auto; height: auto; box-shadow: none; }
 #callBoard.active { color: #f5b83d; } #callBoard.dot::after { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #f5b83d; margin: -10px 0 0 8px; }
 .wbwrap { display: flex; flex-direction: column; height: 100%; width: 100%; }
@@ -1548,6 +1555,7 @@ const T = {
     quarantine: "Quarantine", quarantineHint: "The server held these messages back as likely spam. Release one to get it in your inbox; anything left here is deleted after a while.", quarantinePreview: "Show text", quarantineRelease: "Release", quarantineReleased: "Delivered to your inbox.", quarantineEmpty: "Nothing held back.", quarantineDeleteAsk: "Delete this message for good?", quarantineSpam: "likely spam", quarantineRule: "held by the rule",
     ccOn: "Turn on live captions", ccOff: "Turn off live captions", ccNot: "This browser can't make live captions.", ccStarted: "Live captions are on. What you say is shown to everyone in the call as text.", ccOther: "{n} turned on live captions. Turn on CC to see them and caption yourself.", ccTranscript: "Transcript", ccEmpty: "No captions yet.", ccViewOnly: "This browser can't caption you; you see the others' captions.",
     wbNew: "New whiteboard", wbName: "Whiteboard", wbFolder: "Whiteboards", wbCall: "Whiteboard", wbHighlighter: "Highlighter", wbEraser: "Eraser", wbNote: "Sticky note", wbRect: "Rectangle", wbEllipse: "Ellipse", wbArrow: "Arrow", wbHand: "Move the view (or hold Space)", wbFit: "Show everything", wbExport: "Download as picture (SVG)", wbShared: "{n} opened a whiteboard – ✎ shows it.", wbNoneYet: "Nobody has opened a whiteboard in this meeting yet.",
+    wbnWebinar: "Webinar", wbnNew: "New webinar", wbnOver: "This webinar is over.", wbnRegister: "Register", wbnRegHint: "You get your personal link to join by e-mail.", wbnRegistered: "Registered as {n}.", wbnRegDone: "You're registered. The link is in your e-mail too.", wbnJoin: "Join the webinar", wbnWatchOnly: "You watch and listen; questions go into the Q&A.", wbnNotYet: "The webinar hasn't started yet – you're let in as soon as it does.", wbnAudience: "{n} watching", wbnQA: "Questions & answers", wbnAsk: "Ask a question…", wbnAnswered: "answered", wbnHidden: "hidden", wbnMarkAnswered: "Answered", wbnReopen: "Open again", wbnHide: "Hide", wbnShow: "Show", wbnNoQuestions: "No questions yet.", wbnTitle: "Title", wbnStart: "Starts", wbnEnd: "Ends", wbnDesc: "Description", wbnPresenters: "Presenters besides you (addresses, one per line)", wbnRegOpt: "People outside register first (name and e-mail)", wbnQAOpt: "Q&A", wbnCreate: "Create webinar", wbnMine: "My webinars", wbnRegs: "{n} registered", wbnCsv: "Registrations (CSV)", wbnLink: "Link for everyone", wbnNone: "No webinars yet.",
     inbox: "Inbox", drafts: "Drafts", sentitems: "Sent Items", deleteditems: "Deleted Items", junkemail: "Junk Email", outbox: "Outbox", archive: "Archive",
     reply: "Reply", replyAll: "Reply all", forward: "Forward", delete: "Delete", move: "Move", markUnread: "Mark unread", markRead: "Mark read", flag: "Flag",
     noMessages: "No messages", selectMessage: "Select a message to read", from: "From", to: "To", cc: "Cc", subject: "Subject", send: "Send", saveDraft: "Save draft", attachments: "Attachments", addFiles: "Attach",
@@ -1840,6 +1848,7 @@ const T = {
     quarantine: "Quarantäne", quarantineHint: "Diese Nachrichten hat der Server als wahrscheinlichen Spam zurückgehalten. Gib eine frei, um sie im Posteingang zu bekommen; was hier bleibt, wird nach einiger Zeit gelöscht.", quarantinePreview: "Text zeigen", quarantineRelease: "Freigeben", quarantineReleased: "In deinen Posteingang zugestellt.", quarantineEmpty: "Nichts zurückgehalten.", quarantineDeleteAsk: "Diese Nachricht endgültig löschen?", quarantineSpam: "wahrscheinlich Spam", quarantineRule: "zurückgehalten durch die Regel",
     ccOn: "Live-Untertitel einschalten", ccOff: "Live-Untertitel ausschalten", ccNot: "Dieser Browser kann keine Live-Untertitel erzeugen.", ccStarted: "Live-Untertitel sind an. Was du sagst, sehen alle im Anruf als Text.", ccOther: "{n} hat Live-Untertitel eingeschaltet. Schalte CC ein, um sie zu sehen und selbst untertitelt zu werden.", ccTranscript: "Transkript", ccEmpty: "Noch keine Untertitel.", ccViewOnly: "Dieser Browser kann dich nicht untertiteln; du siehst die Untertitel der anderen.",
     wbNew: "Neues Whiteboard", wbName: "Whiteboard", wbFolder: "Whiteboards", wbCall: "Whiteboard", wbHighlighter: "Textmarker", wbEraser: "Radierer", wbNote: "Haftnotiz", wbRect: "Rechteck", wbEllipse: "Ellipse", wbArrow: "Pfeil", wbHand: "Ansicht verschieben (oder Leertaste halten)", wbFit: "Alles zeigen", wbExport: "Als Bild herunterladen (SVG)", wbShared: "{n} hat ein Whiteboard geöffnet – ✎ zeigt es.", wbNoneYet: "In dieser Besprechung hat noch niemand ein Whiteboard geöffnet.",
+    wbnWebinar: "Webinar", wbnNew: "Neues Webinar", wbnOver: "Dieses Webinar ist vorbei.", wbnRegister: "Anmelden", wbnRegHint: "Deinen persönlichen Link zur Teilnahme bekommst du per E-Mail.", wbnRegistered: "Angemeldet als {n}.", wbnRegDone: "Du bist angemeldet. Der Link kommt auch per E-Mail.", wbnJoin: "Am Webinar teilnehmen", wbnWatchOnly: "Du siehst und hörst zu; Fragen gehen in die Fragerunde.", wbnNotYet: "Das Webinar hat noch nicht begonnen – du kommst herein, sobald es losgeht.", wbnAudience: "{n} schauen zu", wbnQA: "Fragen & Antworten", wbnAsk: "Frage stellen…", wbnAnswered: "beantwortet", wbnHidden: "ausgeblendet", wbnMarkAnswered: "Beantwortet", wbnReopen: "Wieder öffnen", wbnHide: "Ausblenden", wbnShow: "Zeigen", wbnNoQuestions: "Noch keine Fragen.", wbnTitle: "Titel", wbnStart: "Beginn", wbnEnd: "Ende", wbnDesc: "Beschreibung", wbnPresenters: "Weitere Vortragende (Adressen, eine pro Zeile)", wbnRegOpt: "Externe melden sich vorher an (Name und E-Mail)", wbnQAOpt: "Fragerunde (Q&A)", wbnCreate: "Webinar anlegen", wbnMine: "Meine Webinare", wbnRegs: "{n} angemeldet", wbnCsv: "Anmeldungen (CSV)", wbnLink: "Link für alle", wbnNone: "Noch keine Webinare.",
     inbox: "Posteingang", drafts: "Entwürfe", sentitems: "Gesendet", deleteditems: "Gelöscht", junkemail: "Junk", outbox: "Postausgang", archive: "Archiv",
     reply: "Antworten", replyAll: "Allen antworten", forward: "Weiterleiten", delete: "Löschen", move: "Verschieben", markUnread: "Als ungelesen", markRead: "Als gelesen", flag: "Kennzeichnen",
     noMessages: "Keine Nachrichten", selectMessage: "Nachricht zum Lesen auswählen", from: "Von", to: "An", cc: "Cc", subject: "Betreff", send: "Senden", saveDraft: "Entwurf speichern", attachments: "Anhänge", addFiles: "Anhängen",
@@ -2210,7 +2219,7 @@ async function start() {
     if (res.ok) session = await res.json();
   } catch (e) {}
   const meetTok = (location.pathname.match(/^\/meet\/join\/([a-f0-9]{32})/) || [])[1];
-  if (meetTok) return openMeeting(meetTok, session);
+  if (meetTok) { meetState.reg = (location.search.match(/[?&]r=([a-f0-9]{32})/) || [])[1] || ""; return openMeeting(meetTok, session); }
   const formTok = (location.pathname.match(/^\/forms\/f\/([a-f0-9]{32})/) || [])[1];
   if (formTok) return openFormAnswer(formTok, session);
   const bookCancel = (location.pathname.match(/^\/book\/c\/([a-f0-9]{32})/) || [])[1];
@@ -13602,10 +13611,11 @@ async function startChatWatch() {
   }
 }
 async function renderChat() {
-  $("#view").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>Ondura Meet</h2><button class="btn" id="meetNow" title="${esc(t("meetNow"))}">${icon("video")}</button><button class="btn primary" id="chatNew" title="${esc(t("newChat"))}">${icon("plus")}</button></div>
+  $("#view").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>Ondura Meet</h2><button class="btn" id="meetNow" title="${esc(t("meetNow"))}">${icon("video")}</button><button class="btn" id="meetWebinar" title="${esc(t("wbnWebinar"))}">${icon("calendar")}</button><button class="btn primary" id="chatNew" title="${esc(t("newChat"))}">${icon("plus")}</button></div>
       <input id="chatFind" placeholder="${esc(t("chatSearch"))}"><div id="meetToday"></div><div id="chatList"></div></aside><section class="chatmain" id="chatMain"><div class="empty">${esc(t("chatPick"))}</div></section></div>`;
   $("#chatNew").onclick = () => newChat();
   drawMeetToday();
+  $("#meetWebinar").onclick = guard(openWebinars);
   $("#meetNow").onclick = guard(async () => { const url = await newMeetingLink(t("meetNow")); navigator.clipboard.writeText(url).catch(() => {}); window.open(url, "_blank", "noopener"); });
   $("#chatFind").oninput = drawChatList;
   await loadChats();
@@ -13865,7 +13875,7 @@ async function onCallSignal(s) {
   if (s.kind === "ring") { if (!cur) showRing(s); }
   else if (s.kind === "ring-end" || s.kind === "ended") { if (callState.ring && callState.ring.call === s.call) hideRing(); }
   else if (!mine) return;
-  else if (s.kind === "joined") { cur.names[s.from] = s.name; cur.answered = true; drawCall(); }
+  else if (s.kind === "joined") { cur.names[s.from] = s.name; cur.answered = true; if (s.data && s.data.attendee) cur.attendees.add(+s.from); drawCall(); }
   else if (s.kind === "left") { dropPeer(s.from); if (cur.direct) { toast(t("callEnded")); endCall(); } }
   else if (s.kind === "declined") { toast(t("callDeclined").replace("{n}", cur.names[s.from] || "")); if (cur.direct && !Object.keys(cur.peers).length) endCall(); }
   else if (s.kind === "signal") await onPeerMessage(s.from, s.data);
@@ -13928,7 +13938,8 @@ async function enterCall(c, video, opts) {
   opts = opts || {};
   if (!callState.ice) { try { callState.ice = (await api("GET", callPath("ice"))).iceServers; } catch (e) { callState.ice = []; } }
   let local = null;
-  try {
+  if (opts.attendee) local = new MediaStream();
+  else try {
     local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false });
   } catch (e) {
     if (video) { try { local = await navigator.mediaDevices.getUserMedia({ audio: true }); toast(t("callNoCamera"), true); } catch (x) {} }
@@ -13940,11 +13951,13 @@ async function enterCall(c, video, opts) {
   const myName = ((chat && chat.members.find((m) => m.userId === chatState.me)) || {}).name || "";
   const lobby = {};
   (c.lobby || []).forEach((p) => lobby[p.id] = p.name);
-  callState.cur = { levels: {}, talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve() };
+  callState.cur = { levels: {}, talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve(), attendee: !!opts.attendee, webinar: opts.webinar || null, attendees: new Set(c.attendees || []) };
   if (opts.mic === false) { const a = local.getAudioTracks()[0]; if (a) a.enabled = false; }
-  listenLevel("me", new MediaStream(local.getAudioTracks()));
+  if (local.getAudioTracks().length) listenLevel("me", new MediaStream(local.getAudioTracks()));
+  if (opts.attendee) callState.cur.answered = true;
   drawCall(); drawLobby();
-  for (const m of c.members) if (m.id !== chatState.me) await connectPeer(m.id);
+  // In a webinar, attendees connect to the presenters only.
+  for (const m of c.members) if (m.id !== chatState.me && !(opts.attendee && callState.cur.attendees.has(m.id))) await connectPeer(m.id);
 }
 function sendSignal(uid, data) {
   const cur = callState.cur; if (!cur) return;
@@ -14061,8 +14074,11 @@ function sendTalkHistory(uid) {
 async function connectPeer(uid) {
   const cur = callState.cur, p = makePeer(uid);
   p.initiator = true;
-  p.pc.addTransceiver(cur.local.getAudioTracks()[0], { direction: "sendrecv" });
-  p.pc.addTransceiver(callVideo() || "video", { direction: "sendrecv" });
+  if (cur.attendee) { p.pc.addTransceiver("audio", { direction: "recvonly" }); p.pc.addTransceiver("video", { direction: "recvonly" }); }
+  else {
+    p.pc.addTransceiver(cur.local.getAudioTracks()[0], { direction: "sendrecv" });
+    p.pc.addTransceiver(callVideo() || "video", { direction: "sendrecv" });
+  }
   await p.pc.setLocalDescription(await p.pc.createOffer());
   sendSignal(uid, { sdp: p.pc.localDescription.toJSON(), state: callMyState() });
   sendTalkHistory(uid);
@@ -14124,6 +14140,7 @@ async function onPeerMessage(uid, d) {
     const p = makePeer(uid);
     await p.pc.setRemoteDescription(d.sdp);
     for (const tr of p.pc.getTransceivers()) {
+      if (cur.attendee) { tr.direction = "recvonly"; continue; }
       const track = tr.receiver.track.kind === "audio" ? cur.local.getAudioTracks()[0] : callVideo();
       if (track) await tr.sender.replaceTrack(track);
       tr.direction = "sendrecv";
@@ -14226,6 +14243,25 @@ async function startRecording(cur) {
   cur.rec = R; shareState(); drawCall();
   toast(t("callRecStarted"));
 }
+// ---- webinar Q&A: kept on the server, read every few seconds while open.
+async function drawQA(load) {
+  const cur = callState.cur, v = $("#callView"); if (!cur || !v || !cur.room) return;
+  v.querySelector(".callqa").classList.toggle("hidden", !cur.qaOpen);
+  v.classList.toggle("talking", !!cur.qaOpen || !!cur.talkOpen);
+  clearTimeout(cur.qaTimer);
+  if (!cur.qaOpen) return;
+  if (load) { try { cur.qa = await api("GET", `/meet/${cur.room}/qa`); } catch (e) { cur.qa = cur.qa || { questions: [] }; } }
+  if (callState.cur !== cur) return;
+  const qa = cur.qa || { questions: [] }, pres = qa.presenter;
+  const list = qa.questions.slice().sort((a, b) => (a.answered - b.answered) || (b.votes - a.votes) || (a.at - b.at));
+  v.querySelector(".qalist").innerHTML = list.length ? list.map((q) => `<div class="qaq${q.answered ? " done" : ""}${q.hidden ? " off" : ""}"><div class="qameta"><b>${esc(q.author || "?")}</b>${q.answered ? ` · ✓ ${esc(t("wbnAnswered"))}` : ""}${q.hidden ? ` · ${esc(t("wbnHidden"))}` : ""}</div><div class="qatext">${esc(q.text)}</div>
+      <div class="qaacts"><button class="btn${q.voted ? " primary" : ""}" data-qvote="${q.id}">▲ ${q.votes}</button>${pres ? `<button class="btn" data-qans="${q.id}" data-v="${q.answered ? 0 : 1}">${esc(t(q.answered ? "wbnReopen" : "wbnMarkAnswered"))}</button><button class="btn" data-qhide="${q.id}" data-v="${q.hidden ? 0 : 1}">${esc(t(q.hidden ? "wbnShow" : "wbnHide"))}</button>` : ""}</div></div>`).join("") : `<p class="dm" style="padding:12px">${esc(t("wbnNoQuestions"))}</p>`;
+  const act = (sel, path, body) => v.querySelectorAll(sel).forEach((b) => b.onclick = guard(async () => { await api("POST", `/meet/${cur.room}/${path}`, body(b)); drawQA(true); }));
+  act("[data-qvote]", "qa/vote", (b) => ({ id: +b.dataset.qvote }));
+  act("[data-qans]", "qa/mark", (b) => ({ id: +b.dataset.qans, answered: b.dataset.v === "1" }));
+  act("[data-qhide]", "qa/mark", (b) => ({ id: +b.dataset.qhide, hidden: b.dataset.v === "1" }));
+  cur.qaTimer = setTimeout(() => drawQA(true), 4000);
+}
 // ---- live captions: each browser recognises its own person's speech (the
 // browser's speech recognition, on the device where it can) and sends the
 // text along the call's connections; everyone keeps the transcript.
@@ -14254,7 +14290,7 @@ function gotCaption(cur, uid, name, text, final, id, at) {
 }
 async function toggleCaptions(cur) {
   if (cur.cc) { stopCaptions(cur); cur.ccView = false; shareState(); drawCall(); return; }
-  if (!SpeechRec) { cur.ccView = !cur.ccView; if (cur.ccView) toast(t("ccViewOnly")); drawCall(); return; }
+  if (!SpeechRec || cur.attendee) { cur.ccView = !cur.ccView; if (cur.ccView) toast(t("ccViewOnly")); drawCall(); return; }
   const rec = new SpeechRec();
   rec.lang = lang === "de" ? "de-DE" : "en-US"; rec.continuous = true; rec.interimResults = true;
   // Recognition on the device where the browser offers it.
@@ -14365,6 +14401,7 @@ function endCall() {
   if (!cur) return;
   if (cur.rec) stopRecording(cur);
   stopCaptions(cur);
+  clearTimeout(cur.qaTimer);
   if (cur.boardEd && cur.boardEd.close) cur.boardEd.close();
   callState.cur = null;
   api("POST", callPath("leave"), { call: cur.id }).catch(() => {});
@@ -14393,7 +14430,9 @@ function drawCall() {
     v.innerHTML = `<div class="callhd"><div class="callttl"><b></b><span class="calltime"></span></div>
         <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callBoard" title="${esc(t("wbCall"))}">✎</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
       <div class="callboard"></div><div class="callgrid"></div><div class="callcaps hidden"></div>
-      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}">◌</button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b style="font-size:13px;letter-spacing:.5px">CC</b></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
+      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}">◌</button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b style="font-size:13px;letter-spacing:.5px">CC</b></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn hidden" id="callQA" title="${esc(t("wbnQA"))}"><b style="font-size:13px">Q&amp;A</b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
+      <aside class="callqa hidden"><div class="callsidehd"><b>${esc(t("wbnQA"))}</b><span style="flex:1"></span><button class="iconbtn" id="callQAX">${icon("close")}</button></div><div class="qalist"></div>
+        <form class="talkform qaform"><input id="callQAText" maxlength="1000" autocomplete="off" placeholder="${esc(t("wbnAsk"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>
       <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPoll" title="${esc(t("pollNew"))}">📊</button><button class="iconbtn" id="callTranscript" title="${esc(t("ccTranscript"))}">${icon("doc")}</button><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
         <form class="talkform"><input id="callTalkText" maxlength="2000" autocomplete="off" placeholder="${esc(t("callChatHint"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>`;
     document.body.appendChild(v);
@@ -14404,6 +14443,13 @@ function drawCall() {
     v.querySelector("#callEnd").onclick = () => endCall();
     v.querySelector("#callHand").onclick = () => { cur.hand = !cur.hand; shareState(); drawCall(); };
     v.querySelector("#callCC").onclick = (e) => { e.stopPropagation(); toggleCaptions(cur); };
+    v.querySelector("#callQA").onclick = (e) => { e.stopPropagation(); cur.qaOpen = !cur.qaOpen; drawQA(true); };
+    v.querySelector("#callQAX").onclick = () => { cur.qaOpen = false; drawQA(); };
+    v.querySelector(".callqa").onclick = (e) => e.stopPropagation();
+    v.querySelector(".qaform").onsubmit = guard(async (e) => {
+      e.preventDefault(); const i = v.querySelector("#callQAText"), text = i.value.trim(); if (!text) return;
+      await api("POST", `/meet/${cur.room}/qa`, { text }); i.value = ""; drawQA(true);
+    });
     v.querySelector("#callBoard").onclick = guard(async (e) => { e.stopPropagation(); await toggleCallBoard(cur); });
     v.querySelector(".callboard").onclick = (e) => e.stopPropagation();
     v.querySelector("#callTranscript").onclick = () => downloadTranscript(cur);
@@ -14413,7 +14459,7 @@ function drawCall() {
     v.querySelector("#callTalkX").onclick = () => toggleTalk(false);
     v.querySelector("#callPoll").onclick = () => { cur.pollForm = !cur.pollForm; drawTalk(); };
     v.querySelector(".callside").onclick = (e) => e.stopPropagation();
-    v.querySelector(".talkform").onsubmit = (e) => {
+    v.querySelector(".callside .talkform").onsubmit = (e) => {
       e.preventDefault();
       const i = v.querySelector("#callTalkText"), text = i.value.trim();
       if (!text) return;
@@ -14433,7 +14479,7 @@ function drawCall() {
   v.classList.toggle("mini", cur.mini);
   v.classList.toggle("inroom", !!cur.room);
   // Breakout rooms are for group calls and meetings.
-  v.querySelector("#callRooms").classList.toggle("hidden", cur.direct);
+  v.querySelector("#callRooms").classList.toggle("hidden", cur.direct || !!cur.attendee);
   drawRoomBanner();
   v.querySelector(".callttl b").textContent = cur.title;
   // Everyone sees when someone records the call.
@@ -14443,7 +14489,11 @@ function drawCall() {
   const rb = v.querySelector("#callRec"); if (rb) { rb.classList.toggle("active", !!cur.rec); rb.title = t(cur.rec ? "callRecStop" : "callRecStart"); }
   if (!cur.answered) v.querySelector(".calltime").textContent = t(cur.room ? "meetAlone" : "callRinging");
   const grid = v.querySelector(".callgrid");
-  const ids = Object.keys(cur.peers).concat(["me"]);
+  // Webinar attendees aren't shown as pictures; attendees don't show themselves.
+  const ids = Object.keys(cur.peers).filter((id) => !cur.attendees.has(+id)).concat(cur.attendee ? [] : ["me"]);
+  let aud = v.querySelector(".callaud"); if (!aud) { aud = document.createElement("span"); aud.className = "callaud"; v.querySelector(".callttl").appendChild(aud); }
+  const nAud = cur.attendee ? 0 : Object.keys(cur.peers).filter((id) => cur.attendees.has(+id)).length;
+  aud.textContent = nAud ? "· " + t("wbnAudience").replace("{n}", nAud) : ""; aud.classList.toggle("hidden", !nAud);
   grid.querySelectorAll("[data-tile]").forEach((el) => { if (!ids.includes(el.dataset.tile)) el.remove(); });
   for (const id of ids) {
     const me = id === "me";
@@ -14491,6 +14541,10 @@ function drawCall() {
   v.querySelector("#callHand").title = t(cur.hand ? "callLowerHand" : "callRaiseHand");
   v.querySelector("#callCC").classList.toggle("active", !!(cur.cc || cur.ccView));
   v.querySelector("#callBoard").classList.toggle("active", !!cur.boardOpen);
+  // Attendees watch and listen; questions go into the Q&A.
+  for (const id of ["#callMic", "#callCam", "#callScreen", "#callHand", "#callRec", "#callTalk"]) { const el = v.querySelector(id); if (el) el.classList.toggle("hidden", !!cur.attendee); }
+  if (cur.attendee) v.querySelector("#callBlur").classList.add("hidden");
+  v.querySelector("#callQA").classList.toggle("hidden", !(cur.webinar && cur.webinar.qa));
   v.querySelector("#callBoard").classList.toggle("dot", !!cur.board && !cur.boardOpen);
   v.querySelector("#callCC").title = t(cur.cc || cur.ccView ? "ccOff" : "ccOn");
   drawCaptions();
@@ -14556,6 +14610,38 @@ async function showCallBanner(chat) {
 const MEET_RE = /https?:\/\/[^\s<>"']+\/meet\/join\/[a-f0-9]{32}/;
 let meetGuest = null;
 const meetState = { token: null, info: null, waiting: false, video: true, mic: true };
+// Webinars one organises: a new one, and the list with registrations.
+async function openWebinars() {
+  const r = await api("GET", "/meet/webinars");
+  const loc = lang === "de" ? "de-DE" : "en-GB", pad = (x) => String(x).padStart(2, "0");
+  const dl = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const s0 = new Date(Date.now() + 86400000); s0.setMinutes(0, 0, 0); const e0 = new Date(s0.getTime() + 3600000);
+  panel(t("wbnWebinar"), `<h3 style="margin:0 0 8px">${esc(t("wbnNew"))}</h3>
+    <div class="field"><label>${esc(t("wbnTitle"))}</label><input id="wnTitle" maxlength="200"></div>
+    <div style="display:flex;gap:8px"><div class="field" style="flex:1"><label>${esc(t("wbnStart"))}</label><input id="wnStart" type="datetime-local" value="${dl(s0)}"></div><div class="field" style="flex:1"><label>${esc(t("wbnEnd"))}</label><input id="wnEnd" type="datetime-local" value="${dl(e0)}"></div></div>
+    <div class="field"><label>${esc(t("wbnDesc"))}</label><textarea id="wnDesc" rows="3"></textarea></div>
+    <div class="field"><label>${esc(t("wbnPresenters"))}</label><textarea id="wnPres" rows="2"></textarea></div>
+    <label style="display:flex;gap:8px;margin:6px 0"><input type="checkbox" id="wnReg" checked style="width:auto">${esc(t("wbnRegOpt"))}</label>
+    <label style="display:flex;gap:8px;margin:6px 0 10px"><input type="checkbox" id="wnQA" checked style="width:auto">${esc(t("wbnQAOpt"))}</label>
+    <button class="btn primary" id="wnGo">${esc(t("wbnCreate"))}</button>
+    <h3 style="margin:18px 0 8px">${esc(t("wbnMine"))}</h3>
+    ${(r.webinars || []).map((w) => `<div class="card" style="margin-bottom:8px"><b>${esc(w.title || t("meetUntitled"))}</b><div class="dm" style="font-size:12.5px">${esc(new Date(w.spec.start * 1000).toLocaleString(loc, { dateStyle: "medium", timeStyle: "short" }))}${w.spec.registration ? " · " + esc(t("wbnRegs").replace("{n}", w.registrations)) : ""}</div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn" data-wcopy="${esc(w.url)}">${icon("link")}<span>${esc(t("wbnLink"))}</span></button><a class="btn" href="${esc(w.url)}" target="_blank" rel="noopener">${icon("video")}<span>${esc(t("callJoin"))}</span></a>${w.spec.registration ? `<button class="btn" data-wcsv="${esc(w.token)}">${esc(t("wbnCsv"))}</button>` : ""}</div></div>`).join("") || `<p class="dm">${esc(t("wbnNone"))}</p>`}`,
+    `<div style="flex:1"></div><button class="btn" id="wnClose">${esc(t("close"))}</button>`);
+  $("#wnClose").onclick = closePanel;
+  document.querySelectorAll("[data-wcopy]").forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.wcopy).then(() => toast(t("copied"))).catch(() => {}));
+  document.querySelectorAll("[data-wcsv]").forEach((b) => b.onclick = guard(async () => {
+    const regs = (await api("GET", `/meet/${b.dataset.wcsv}/registrations`)).registrations || [];
+    const cell = (x) => { x = String(x); if (/^[=+\-@]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
+    const csv = "﻿" + [["Name", "E-Mail", "Registered"], ...regs.map((x) => [x.name, x.email, new Date(x.created * 1000).toISOString()])].map((row) => row.map(cell).join(lang === "de" ? ";" : ",")).join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "registrations.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }));
+  $("#wnGo").onclick = guard(async () => {
+    const ts = (id) => Math.floor(new Date($(id).value).getTime() / 1000);
+    const w = await api("POST", "/meet/webinar", { title: $("#wnTitle").value.trim() || t("wbnWebinar"), start: ts("#wnStart"), end: ts("#wnEnd"), description: $("#wnDesc").value, presenters: $("#wnPres").value.split(/[\s,;]+/).filter(Boolean), registration: $("#wnReg").checked, qa: $("#wnQA").checked });
+    navigator.clipboard.writeText(w.url).catch(() => {}); toast(t("copied")); openWebinars();
+  });
+}
 async function newMeetingLink(title) {
   const r = await api("POST", "/meet", { title: title || "" });
   return location.origin + "/meet/join/" + r.token;
@@ -14564,12 +14650,13 @@ async function openMeeting(token, session) {
   meetState.token = token;
   $("#login").classList.add("hidden"); $("#app").classList.add("hidden");
   let info;
-  try { info = await api("GET", `/meet/${token}`); } catch (e) { info = null; }
+  try { info = await api("GET", `/meet/${token}` + (meetState.reg ? `?r=${meetState.reg}` : "")); } catch (e) { info = null; }
   let page = $("#meetPage");
   if (!page) { page = document.createElement("div"); page.id = "meetPage"; page.className = "meetpage"; document.body.appendChild(page); }
   if (!info) { page.innerHTML = `<div class="meetcard"><img src="/mail/logo.svg" alt="" class="meetlogo"><h1>Ondura Meet</h1><p>${esc(t("meetNotFound"))}</p></div>`; return; }
   meetState.info = info;
   if (session) chatState.me = info.me ? info.me.id : chatState.me;
+  if (info.webinar && !info.webinar.presenter) return webinarPage(token, session, info, page);
   const ended = meetState.left;
   page.innerHTML = `<div class="meetcard"><img src="/mail/logo.svg" alt="" class="meetlogo"><div class="meetbrand">Ondura Meet</div>
       <h1>${esc(info.title || t("meetUntitled"))}</h1>
@@ -14613,11 +14700,57 @@ async function openMeeting(token, session) {
   });
 }
 async function meetJoin() {
-  const r = await api("POST", `/meet/${meetState.token}/join`, { video: meetState.video });
-  if (r.waiting) { meetState.waiting = true; $("#meetWait").classList.remove("hidden"); return; }
+  const attendee = !!(meetState.info.webinar && !meetState.info.webinar.presenter);
+  const r = await api("POST", `/meet/${meetState.token}/join`, { video: !attendee && meetState.video });
+  if (r.waiting) {
+    meetState.waiting = true; $("#meetWait").classList.remove("hidden");
+    // A webinar that hasn't started: in again as soon as a presenter is there.
+    if (r.webinar) { clearTimeout(meetState.again); meetState.again = setTimeout(() => { if (meetState.waiting) meetJoin().catch(() => {}); }, 5000); }
+    return;
+  }
   meetState.waiting = false;
   if (meetState.stopPreview) meetState.stopPreview();
-  await enterCall(r.call, meetState.video, { room: meetState.token, title: meetState.info.title || t("meetUntitled"), mic: meetState.mic });
+  await enterCall(r.call, !attendee && meetState.video, { room: meetState.token, title: meetState.info.title || t("meetUntitled"), mic: meetState.mic, attendee, webinar: meetState.info.webinar });
+}
+// The page of a webinar for its audience: when, what, registration, join.
+function webinarPage(token, session, info, page) {
+  const w = info.webinar, reg = w.registered;
+  const when = (a, b) => { const o = { dateStyle: "full", timeStyle: "short" }, loc = lang === "de" ? "de-DE" : "en-GB"; return new Date(a * 1000).toLocaleString(loc, o) + " – " + new Date(b * 1000).toLocaleTimeString(loc, { timeStyle: "short" }); };
+  const needReg = w.registration && !session && !reg;
+  const over = w.end * 1000 < Date.now();
+  page.innerHTML = `<div class="meetcard"><img src="/mail/logo.svg" alt="" class="meetlogo"><div class="meetbrand">Ondura Meet · ${esc(t("wbnWebinar"))}</div>
+      <h1>${esc(info.title || t("meetUntitled"))}</h1>
+      <p class="dm">${esc(when(w.start, w.end))}${info.owner ? " · " + esc(t("meetBy").replace("{n}", info.owner)) : ""}</p>
+      ${w.description ? `<p style="white-space:pre-wrap;text-align:left">${esc(w.description)}</p>` : ""}
+      ${meetState.left ? `<p class="meetnote">${esc(t("meetLeft"))}</p>` : ""}
+      ${over ? `<p class="meetnote">${esc(t("wbnOver"))}</p>` : needReg ? `<div style="text-align:left"><div class="field"><label>${esc(t("meetYourName"))}</label><input id="wrName" maxlength="80" autocomplete="name"></div><div class="field"><label>${esc(t("email"))}</label><input id="wrMail" type="email" maxlength="254" autocomplete="email"></div></div>
+        <button class="btn primary meetgo" id="wrGo">${esc(t("wbnRegister"))}</button><p class="dm" style="margin-top:12px">${esc(t("wbnRegHint"))}</p>`
+      : `${reg ? `<p class="dm">${esc(t("wbnRegistered").replace("{n}", reg))}</p>` : session ? `<p class="dm">${esc(t("meetAs").replace("{n}", info.me ? info.me.name : ""))}</p>` : `<div class="field"><label>${esc(t("meetYourName"))}</label><input id="meetName" maxlength="80" autocomplete="name" value="${esc((meetGuest && meetGuest.name) || "")}"></div>`}
+        <button class="btn primary meetgo" id="meetGo">${esc(t("wbnJoin"))}</button><p class="dm" style="margin-top:10px">${esc(t("wbnWatchOnly"))}</p>`}
+      ${session || !needReg ? "" : `<p class="dm" style="margin-top:14px">${esc(t("meetHaveAccount"))} <a href="#" id="meetSignIn">${esc(t("signIn"))}</a></p>`}
+      <div id="meetWait" class="hidden"><div class="meetspin"></div><p>${esc(t("wbnNotYet"))}</p><button class="btn" id="meetCancel">${esc(t("cancel"))}</button></div>
+    </div>`;
+  meetState.stopPreview = null;
+  if ($("#meetSignIn")) $("#meetSignIn").onclick = (e) => { e.preventDefault(); page.remove(); showLogin(); };
+  if ($("#wrGo")) $("#wrGo").onclick = guard(async () => {
+    const r = await api("POST", `/meet/${token}/register`, { name: $("#wrName").value, email: $("#wrMail").value });
+    meetState.reg = r.token; history.replaceState({}, "", `/meet/join/${token}?r=${r.token}`);
+    toast(t("wbnRegDone")); await openMeeting(token, session);
+  });
+  $("#meetCancel").onclick = () => { meetState.waiting = false; clearTimeout(meetState.again); $("#meetWait").classList.add("hidden"); const g = $("#meetGo"); if (g) g.disabled = false; };
+  if ($("#meetGo")) $("#meetGo").onclick = guard(async () => {
+    if (!window.RTCPeerConnection) throw new Error(t("callUnsupported"));
+    if (!session && !meetGuest) {
+      const name = $("#meetName") ? $("#meetName").value.trim() : "";
+      if (!w.registration && !name) { $("#meetName").focus(); throw new Error(t("meetNameNeeded")); }
+      const g = await api("POST", `/meet/${token}/guest`, { name, reg: meetState.reg || "" });
+      meetGuest = { token, key: g.key, id: g.id, name: g.name };
+      chatState.me = g.id;
+    }
+    $("#meetGo").disabled = true;
+    startCallWatch();
+    await meetJoin();
+  });
 }
 // Back on the join page after leaving a meeting.
 function meetAfterCall() {

@@ -56,6 +56,84 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "id": r.id, "token": r.token, "url": link(app, &r) }))
 }
 
+#[derive(Deserialize)]
+struct WebinarBody {
+    #[serde(default)]
+    title: String,
+    #[serde(flatten)]
+    spec: crate::webinars::Spec,
+}
+
+/// POST /meet/webinar — a new webinar (signed in): a meeting room with time,
+/// description, presenters, registration and Q&A.
+pub fn create_webinar(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: WebinarBody = parse(body)?;
+    let spec = b.spec.clean().map_err(|e| bad(e.to_string()))?;
+    let r = app.store.create_meeting_room(user.id, &b.title).map_err(|e| bad(e.to_string()))?;
+    app.store.set_webinar(r.id, &spec).map_err(internal)?;
+    Ok(json!({ "id": r.id, "token": r.token, "url": link(app, &r) }))
+}
+
+/// GET /meet/webinars — one's own webinars with their registration counts.
+pub fn webinars(app: &Shared, user: &User) -> ApiResult {
+    let list: Vec<_> = app
+        .store
+        .webinars_of(user.id)
+        .map_err(internal)?
+        .into_iter()
+        .map(|(r, spec, regs)| json!({ "id": r.id, "token": r.token, "title": r.title, "url": link(app, &r), "spec": spec, "registrations": regs }))
+        .collect();
+    Ok(json!({ "webinars": list }))
+}
+
+/// Whether someone presents in a webinar: the owner and the addresses named.
+fn presenter(app: &Shared, room: &MeetingRoom, spec: &crate::webinars::Spec, w: &Who) -> bool {
+    match w {
+        Who::User(u) => {
+            u.id == room.owner_id || {
+                let mine = app.store.send_as_addresses(u.id).unwrap_or_default();
+                spec.presenters.iter().any(|p| mine.iter().any(|a| a.eq_ignore_ascii_case(p)))
+            }
+        }
+        Who::Guest(_) => false,
+    }
+}
+
+/// The name a question is asked under.
+fn who_name(app: &Shared, w: &Who) -> String {
+    match w {
+        Who::User(u) => crate::activity::display_name(u),
+        Who::Guest(g) => app.calls.guest_name(*g).unwrap_or_default(),
+    }
+}
+
+/// The registration mail with the personal link.
+async fn send_registration(app: &Shared, room: &MeetingRoom, spec: &crate::webinars::Spec, reg: &crate::webinars::Registration) {
+    let Ok(Some(owner)) = app.store.user(room.owner_id) else { return };
+    let tz: chrono_tz::Tz = app.store.settings(owner.id).ok().and_then(|s| s.time_zone).and_then(|z| z.parse().ok()).or_else(|| app.cfg.time_zone.parse().ok()).unwrap_or(chrono_tz::UTC);
+    let when = |t: i64| chrono::DateTime::from_timestamp(t, 0).unwrap_or_default().with_timezone(&tz).format("%d.%m.%Y %H:%M").to_string();
+    let url = format!("{}?r={}", link(app, room), reg.token);
+    let text = format!(
+        "Hello {name},\n\nyou are registered for \u{201c}{title}\u{201d} on {start} – {end} ({tz}).\n\nJoin with your personal link:\n{url}\n\n—\n\nHallo {name},\n\ndu bist für \u{201e}{title}\u{201c} am {start} – {end} ({tz}) angemeldet.\n\nDein persönlicher Link:\n{url}\n",
+        name = reg.name,
+        title = room.title,
+        start = when(spec.start),
+        end = when(spec.end),
+    );
+    let out = crate::mime::Outgoing {
+        from: owner.person(),
+        to: vec![crate::model::Person::new(reg.name.clone(), reg.email.clone())],
+        subject: format!("{} – {}", room.title, when(spec.start)),
+        html: Some(crate::mime::text_to_html(&text)),
+        text,
+        headers: vec![("Auto-Submitted".into(), "auto-generated".into())],
+        ..Default::default()
+    };
+    if let Err(e) = crate::smtp::submit::send_generated(app, &owner, &out, false).await {
+        tracing::warn!("webinar registration mail to {} failed: {e:#}", reg.email);
+    }
+}
+
 /// Requests under `/meet/<token>/…`, for accounts and guests.
 pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> ApiResult {
     let (token, sub) = rest.split_once('/').unwrap_or((rest, ""));
@@ -71,21 +149,107 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
                 Who::User(u) => json!({ "id": u.id, "name": crate::activity::display_name(&u), "guest": false }),
                 Who::Guest(g) => json!({ "id": g, "name": app.calls.guest_name(g).unwrap_or_default(), "guest": true }),
             });
-            Ok(json!({ "title": room.title, "owner": owner, "running": call.as_ref().is_some_and(|c| !c.members.is_empty()), "people": call.map_or(0, |c| c.members.len()), "me": me }))
+            let webinar = app.store.webinar(room.id).map_err(internal)?.map(|spec| {
+                let w = who(app, user.clone(), headers, &room);
+                let reg = crate::webmail::mail_api::query_param(query, "r").and_then(|r| app.store.registration(room.id, r).ok().flatten());
+                json!({
+                    "start": spec.start, "end": spec.end, "description": spec.description, "registration": spec.registration, "qa": spec.qa,
+                    "presenter": w.as_ref().is_some_and(|w| presenter(app, &room, &spec, w)),
+                    "registered": reg.as_ref().map(|r| r.name.clone()),
+                    "owner": user.as_ref().is_some_and(|u| u.id == room.owner_id),
+                })
+            });
+            Ok(json!({ "title": room.title, "owner": owner, "running": call.as_ref().is_some_and(|c| !c.members.is_empty()), "people": call.map_or(0, |c| c.members.len()), "me": me, "webinar": webinar }))
         }
         // A guest gives their name.
         ("POST", "guest") => {
             #[derive(Deserialize)]
             struct B {
+                #[serde(default)]
                 name: String,
+                /// A webinar registration's token.
+                #[serde(default)]
+                reg: String,
             }
             let b: B = parse(body)?;
-            let name: String = b.name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+            let mut name: String = b.name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+            if let Some(spec) = app.store.webinar(room.id).map_err(internal)?
+                && spec.registration
+            {
+                let r = app.store.registration(room.id, &b.reg).map_err(internal)?.ok_or_else(|| (StatusCode::FORBIDDEN, "Please register for the webinar first.".to_string()))?;
+                name = r.name;
+            }
             if name.is_empty() {
                 return Err(bad("Please enter your name."));
             }
             let (id, key) = app.calls.add_guest(at, &name, now).map_err(|e| bad(e.to_string()))?;
             Ok(json!({ "id": id, "key": key, "name": name }))
+        }
+        // Signing up for a webinar (anyone with the link).
+        ("POST", "register") => {
+            #[derive(Deserialize)]
+            struct B {
+                name: String,
+                email: String,
+            }
+            let b: B = parse(body)?;
+            let spec = app.store.webinar(room.id).map_err(internal)?.filter(|s| s.registration).ok_or_else(not_found)?;
+            if spec.end < now {
+                return Err(bad("The webinar is over."));
+            }
+            let r = app.store.register(room.id, &b.name, &b.email).map_err(|e| bad(e.to_string()))?;
+            send_registration(app, &room, &spec, &r).await;
+            Ok(json!({ "token": r.token, "name": r.name }))
+        }
+        ("GET", "registrations") => {
+            match &user {
+                Some(u) if u.id == room.owner_id => {}
+                _ => return Err(not_found()),
+            }
+            Ok(json!({ "registrations": app.store.registrations(room.id).map_err(internal)? }))
+        }
+        ("GET", "qa") => {
+            let w = who(app, user, headers, &room).ok_or_else(not_found)?;
+            let spec = app.store.webinar(room.id).map_err(internal)?.filter(|s| s.qa).ok_or_else(not_found)?;
+            let pres = presenter(app, &room, &spec, &w);
+            let me = w.id();
+            let list: Vec<_> = app
+                .store
+                .questions(room.id)
+                .map_err(internal)?
+                .into_iter()
+                .filter(|q| pres || !q.hidden || q.by == me)
+                .map(|q| json!({ "id": q.id, "author": q.author, "text": q.text, "votes": q.votes.len(), "voted": q.votes.contains(&me), "answered": q.answered, "hidden": q.hidden, "mine": q.by == me, "at": q.created }))
+                .collect();
+            Ok(json!({ "questions": list, "presenter": pres }))
+        }
+        ("POST", "qa") | ("POST", "qa/vote") | ("POST", "qa/mark") => {
+            #[derive(Deserialize)]
+            struct B {
+                #[serde(default)]
+                text: String,
+                #[serde(default)]
+                id: i64,
+                answered: Option<bool>,
+                hidden: Option<bool>,
+            }
+            let b: B = parse(body)?;
+            let w = who(app, user, headers, &room).ok_or_else(not_found)?;
+            let spec = app.store.webinar(room.id).map_err(internal)?.filter(|s| s.qa).ok_or_else(not_found)?;
+            match sub {
+                "qa" => {
+                    let id = app.store.ask(room.id, w.id(), &who_name(app, &w), &b.text).map_err(|e| bad(e.to_string()))?;
+                    return Ok(json!({ "id": id }));
+                }
+                "qa/vote" => app.store.vote(room.id, b.id, w.id()).map_err(|e| bad(e.to_string()))?,
+                _ => {
+                    if !presenter(app, &room, &spec, &w) {
+                        return Err((StatusCode::FORBIDDEN, "Only presenters do that.".into()));
+                    }
+                    app.store.mark_question(room.id, b.id, b.answered, b.hidden).map_err(|e| bad(e.to_string()))?;
+                }
+            }
+            Ok(json!({ "ok": true }))
         }
         ("GET", "ice") => {
             who(app, user, headers, &room).ok_or_else(not_found)?;
@@ -99,7 +263,22 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
                 video: bool,
             }
             let b: B = parse(body)?;
-            match who(app, user, headers, &room).ok_or_else(not_found)? {
+            let w = who(app, user, headers, &room).ok_or_else(not_found)?;
+            if let Some(spec) = app.store.webinar(room.id).map_err(internal)? {
+                if presenter(app, &room, &spec, &w) {
+                    let (c, _) = app.calls.start(at, w.id(), &[w.id()], b.video, now).map_err(|e| bad(e.to_string()))?;
+                    return Ok(json!({ "call": call_json(app, &c), "presenter": true }));
+                }
+                // Attendees come in without the lobby once a presenter is there.
+                return match app.calls.active(at) {
+                    Some(c) => {
+                        let c = app.calls.join_as(c.id, w.id(), true, now).map_err(|e| bad(e.to_string()))?;
+                        Ok(json!({ "call": call_json(app, &c), "attendee": true }))
+                    }
+                    None => Ok(json!({ "waiting": true, "webinar": true })),
+                };
+            }
+            match w {
                 Who::User(u) => {
                     let (c, _) = app.calls.start(at, u.id, &[u.id], b.video, now).map_err(|e| bad(e.to_string()))?;
                     Ok(json!({ "call": call_json(app, &c) }))

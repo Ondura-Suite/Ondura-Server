@@ -46,7 +46,7 @@ every change.
 - [x] Live captions in calls (from the browser's speech recognition, shared
   with everyone in the call) and a transcript beside recordings
 - [x] Whiteboard in calls and as a document of its own
-- [ ] Webinars and town halls: registration, presenters and attendees,
+- [x] Webinars and town halls: registration, presenters and attendees,
   Q&A, attendees without camera and microphone
 - [ ] Background blur of its own (segmentation in the browser) where the
   camera doesn't offer it
