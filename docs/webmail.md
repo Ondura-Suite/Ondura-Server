@@ -16,6 +16,7 @@ has its own URL:
 | Tasks | `/tasks` | Tasks (My Day, board) and plans (Planner-style boards with schedule and timeline). |
 | Notes | `/notes` | Notebooks with sections, drawings and attachments; shared notebooks. |
 | Meet | `/meet` | Chats, site channels, calls and meetings (Ondura Meet). |
+| Forms | `/forms`, `/forms/<id>`, `/forms/f/<link>` | Forms and surveys: made here, answered through a link, answers summarised and exported. |
 | Home | `/` | The dashboard. |
 
 Word, Excel, PowerPoint and PDF files open in the browser editors from Files
@@ -830,6 +831,30 @@ password. The storage overview is `GET /mail/api/storage`.
 assigns aliases in the Admin Center or with `ondura-server alias add`. When a
 mailbox has more than one address, the composer shows a **From** picker so you
 can choose which address a message is sent from.
+
+## Forms and surveys
+
+*Forms* (`/forms`) puts questions together — short and long text, choice,
+multiple choice, rating (1–5 stars), number, date — each optionally
+required, with a title and description, and answers them through a link
+(`/forms/f/<32 hex>`). Settings: who may answer (people of the organisation,
+signed in, or anyone with the link; then a name is asked optionally), one
+answer per signed-in person, taking answers or not, no more answers after a
+day, a bell notice for each answer (`act_form_response`, opening the
+answers) and the text shown after sending. *Answers* shows per question the
+counts of each option, the average of ratings and numbers and the latest
+texts, then every answer in a table (each can be deleted, or all); *Export
+(CSV)* gives them as a file (UTF-8, `;` in German, formula-like cells
+neutralised). Answers are checked on the server against the questions
+(options, ranges, dates, required ones). Up to 500 forms per person, 100
+questions per form, 20,000 answers per form; a person's forms go with the
+account. Tables `forms` (spec as JSON) and `form_responses`
+(`forms.rs`). Endpoints: `GET /mail/api/forms`, `POST /mail/api/forms` (`{
+"id"?, "title", "spec" }`), `POST …/forms/delete` (`{ "id" }`), `GET
+…/forms/<id>/responses`, `GET …/forms/<id>/csv?lang=`, `POST
+…/forms/responses/delete` (`{ "form", "id"? }`); through the link, signed in
+or not: `GET /mail/api/form/<link>` and `POST /mail/api/form/<link>` (`{
+"answers": { "<question id>": … }, "name"? }`).
 
 ## Turning it off
 

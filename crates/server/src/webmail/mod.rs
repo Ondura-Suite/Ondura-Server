@@ -22,6 +22,7 @@ use crate::store::User;
 
 pub(crate) mod calendar_api;
 mod contacts_api;
+mod forms_api;
 pub(crate) mod calls_api;
 pub(crate) mod meet_api;
 pub(crate) mod drive_api;
@@ -281,6 +282,11 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     {
         return security_headers(site_api::feed_ics(&app, token));
     }
+    // Forms answered through their link, signed in or not.
+    if let Some(token) = api.strip_prefix("/form/") {
+        let user = session_user(&app, headers);
+        return security_headers(json_response(forms_api::handle_public(&app, user, &method, token, &body)));
+    }
     // Meeting rooms: for accounts and for guests with the link.
     if let Some(rest) = api.strip_prefix("/meet/") {
         let user = session_user(&app, headers);
@@ -322,6 +328,17 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
             return security_headers(mail_api::attachment(&app, &user, id, idx, use_keys));
         }
         return security_headers(json_response(mail_api::message(&app, &user, rest, use_keys)));
+    }
+    // A form's answers, as a list or a CSV file.
+    if method == Method::GET
+        && let Some((id, what)) = api.strip_prefix("/forms/").and_then(|r| r.split_once('/'))
+        && let Ok(id) = id.parse::<i64>()
+    {
+        return match what {
+            "csv" => security_headers(forms_api::csv(&app, &user, id, query)),
+            "responses" => security_headers(json_response(forms_api::responses(&app, &user, id))),
+            _ => json_response(Err(not_found())),
+        };
     }
     if method == Method::GET
         && let Some(id) = api.strip_prefix("/smime/cert/")
@@ -667,6 +684,10 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/notebook/page") => notebook_api::save_page(app, user, body),
         (&Method::POST, "/notebook/page/delete") => notebook_api::delete_page(app, user, body),
         (&Method::POST, "/meet") => meet_api::create(app, user, body),
+        (&Method::GET, "/forms") => forms_api::list(app, user),
+        (&Method::POST, "/forms") => forms_api::save(app, user, body),
+        (&Method::POST, "/forms/delete") => forms_api::delete(app, user, body),
+        (&Method::POST, "/forms/responses/delete") => forms_api::delete_responses(app, user, body),
         (&Method::GET, "/call/ice") => calls_api::ice(app),
         (&Method::GET, "/call/wait") => calls_api::wait(app, user, query).await,
         (&Method::GET, "/call") => calls_api::active(app, user, query),

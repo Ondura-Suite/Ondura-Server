@@ -1,0 +1,376 @@
+//! Forms and surveys: questions someone puts together, answered through a
+//! link by people of the organisation or by anyone, with the answers kept
+//! for the form's owner.
+//!
+//! A form is its title and a JSON spec: a description, the questions
+//! (`id`, kind `k` — `text`, `long`, `choice`, `multi`, `rating`, `number`,
+//! `date` — the question `q`, `req` for required ones and the options
+//! `opts` of choices) and settings (`who`: `anyone` or `org`; `once`: one
+//! answer per signed-in person; `open`; `closes`, a time after which no
+//! more answers are taken; `notify`: a bell notice for each answer;
+//! `thanks`: the text shown after sending). Answers are kept as JSON by
+//! question id, with the person who answered when they were signed in.
+
+use anyhow::{Result, bail};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::db::{OptionalExtension, params};
+use crate::store::{Store, now};
+
+pub const MAX_FORMS: i64 = 500;
+pub const MAX_QUESTIONS: usize = 100;
+pub const MAX_RESPONSES: i64 = 20_000;
+const MAX_SPEC: usize = 200 * 1024;
+const MAX_ANSWER: usize = 10_000;
+
+pub const KINDS: [&str; 7] = ["text", "long", "choice", "multi", "rating", "number", "date"];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Form {
+    pub id: i64,
+    pub owner_id: i64,
+    pub token: String,
+    pub title: String,
+    pub spec: Value,
+    pub created: i64,
+    pub updated: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    pub id: i64,
+    pub form_id: i64,
+    /// 0 when nobody was signed in.
+    pub user_id: i64,
+    pub name: String,
+    pub answers: Value,
+    pub created: i64,
+}
+
+const COLUMNS: &str = "id, owner_id, token, title, spec, created, updated";
+
+fn row(r: &crate::db::Row) -> Result<Form> {
+    let spec: String = r.get(4)?;
+    Ok(Form { id: r.get(0)?, owner_id: r.get(1)?, token: r.get(2)?, title: r.get(3)?, spec: serde_json::from_str(&spec).unwrap_or(Value::Null), created: r.get(5)?, updated: r.get(6)? })
+}
+
+fn response_row(r: &crate::db::Row) -> Result<Response> {
+    let a: String = r.get(4)?;
+    Ok(Response { id: r.get(0)?, form_id: r.get(1)?, user_id: r.get(2)?, name: r.get(3)?, answers: serde_json::from_str(&a).unwrap_or(Value::Null), created: r.get(5)? })
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.trim().chars().take(n).collect()
+}
+
+/// The spec as kept: known fields only, lengths limited, question ids unique.
+pub fn clean_spec(spec: &Value) -> Result<Value> {
+    let text = |v: &Value, k: &str, n: usize| clip(v.get(k).and_then(Value::as_str).unwrap_or(""), n);
+    let mut out = Map::new();
+    out.insert("description".into(), Value::from(text(spec, "description", 4000)));
+    let mut questions = Vec::new();
+    let mut ids = std::collections::HashSet::new();
+    for (i, q) in spec.get("questions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
+        if questions.len() >= MAX_QUESTIONS {
+            bail!("A form has at most {MAX_QUESTIONS} questions.");
+        }
+        let kind = q.get("k").and_then(Value::as_str).filter(|k| KINDS.contains(k)).unwrap_or("text");
+        let mut id = text(q, "id", 40);
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') || !ids.insert(id.clone()) {
+            id = format!("q{}", i + 1);
+            while !ids.insert(id.clone()) {
+                id.push('x');
+            }
+        }
+        let mut item = Map::new();
+        item.insert("id".into(), Value::from(id));
+        item.insert("k".into(), Value::from(kind));
+        item.insert("q".into(), Value::from(text(q, "q", 1000)));
+        if q.get("req").and_then(Value::as_bool) == Some(true) {
+            item.insert("req".into(), Value::from(true));
+        }
+        let help = text(q, "help", 1000);
+        if !help.is_empty() {
+            item.insert("help".into(), Value::from(help));
+        }
+        if kind == "choice" || kind == "multi" {
+            let opts: Vec<Value> = q.get("opts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str).map(|o| clip(o, 300)).filter(|o| !o.is_empty()).take(50).map(Value::from).collect();
+            if opts.is_empty() {
+                bail!("A choice question needs options.");
+            }
+            item.insert("opts".into(), Value::Array(opts));
+        }
+        questions.push(Value::Object(item));
+    }
+    out.insert("questions".into(), Value::Array(questions));
+    let who = spec.get("who").and_then(Value::as_str).filter(|w| *w == "anyone").unwrap_or("org");
+    out.insert("who".into(), Value::from(who));
+    for k in ["once", "notify"] {
+        out.insert(k.into(), Value::from(spec.get(k).and_then(Value::as_bool) == Some(true)));
+    }
+    out.insert("open".into(), Value::from(spec.get("open").and_then(Value::as_bool) != Some(false)));
+    if let Some(c) = spec.get("closes").and_then(Value::as_i64).filter(|c| *c > 0) {
+        out.insert("closes".into(), Value::from(c));
+    }
+    out.insert("thanks".into(), Value::from(text(spec, "thanks", 1000)));
+    let v = Value::Object(out);
+    if v.to_string().len() > MAX_SPEC {
+        bail!("The form is too long.");
+    }
+    Ok(v)
+}
+
+/// Answers checked against the questions: only known ones, the right kind,
+/// required ones present.
+pub fn clean_answers(spec: &Value, answers: &Value) -> Result<Value> {
+    let mut out = Map::new();
+    for q in spec.get("questions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+        let id = q.get("id").and_then(Value::as_str).unwrap_or("");
+        let kind = q.get("k").and_then(Value::as_str).unwrap_or("text");
+        let opts: Vec<&str> = q.get("opts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let a = answers.get(id).cloned().unwrap_or(Value::Null);
+        let v = match kind {
+            "multi" => {
+                let chosen: Vec<Value> = a.as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str).filter(|o| opts.contains(o)).map(Value::from).collect();
+                if chosen.is_empty() { Value::Null } else { Value::Array(chosen) }
+            }
+            "choice" => match a.as_str() {
+                Some(o) if opts.contains(&o) => Value::from(o),
+                Some(o) if !o.is_empty() => bail!("“{o}” isn't one of the options."),
+                _ => Value::Null,
+            },
+            "rating" => match a.as_i64().or_else(|| a.as_str().and_then(|s| s.parse().ok())) {
+                Some(n) if (1..=5).contains(&n) => Value::from(n),
+                Some(_) => bail!("A rating goes from 1 to 5."),
+                None => Value::Null,
+            },
+            "number" => match a.as_f64().or_else(|| a.as_str().filter(|s| !s.trim().is_empty()).map(|s| s.trim().replace(',', ".").parse::<f64>()).transpose().ok().flatten()) {
+                Some(n) if n.is_finite() => Value::from(n),
+                _ if a.as_str().is_some_and(|s| !s.trim().is_empty()) => bail!("Please enter a number."),
+                _ => Value::Null,
+            },
+            "date" => match a.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(d) if chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok() => Value::from(d),
+                Some(_) => bail!("Please enter a date."),
+                None => Value::Null,
+            },
+            _ => match a.as_str().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                Some(s) => Value::from(s.chars().take(MAX_ANSWER).collect::<String>()),
+                None => Value::Null,
+            },
+        };
+        if v.is_null() {
+            if q.get("req").and_then(Value::as_bool) == Some(true) {
+                bail!("Please answer “{}”.", q.get("q").and_then(Value::as_str).unwrap_or(id));
+            }
+            continue;
+        }
+        out.insert(id.to_string(), v);
+    }
+    Ok(Value::Object(out))
+}
+
+/// Whether the form takes answers now.
+pub fn is_open(spec: &Value, at: i64) -> bool {
+    spec.get("open").and_then(Value::as_bool) != Some(false) && spec.get("closes").and_then(Value::as_i64).is_none_or(|c| c > at)
+}
+
+fn token() -> String {
+    let mut b = [0u8; 16];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b).expect("random bytes");
+    hex::encode(b)
+}
+
+impl Store {
+    pub fn add_form(&self, owner: i64, title: &str, spec: &Value) -> Result<Form> {
+        let title = clip(title, 200);
+        if title.is_empty() {
+            bail!("A form needs a title.");
+        }
+        let spec = clean_spec(spec)?;
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM forms WHERE owner_id = ?1", [owner], |r| r.get(0))?;
+        if n >= MAX_FORMS {
+            bail!("There are too many forms.");
+        }
+        let t = now();
+        let id: i64 = db.query_row(
+            "INSERT INTO forms (owner_id, token, title, spec, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?5) RETURNING id",
+            params![owner, token(), &title, spec.to_string(), t],
+            |r| r.get(0),
+        )?;
+        drop(db);
+        self.form(id)?.ok_or_else(|| anyhow::anyhow!("form vanished"))
+    }
+
+    pub fn update_form(&self, id: i64, title: &str, spec: &Value) -> Result<()> {
+        let title = clip(title, 200);
+        if title.is_empty() {
+            bail!("A form needs a title.");
+        }
+        let spec = clean_spec(spec)?;
+        self.db().execute("UPDATE forms SET title = ?2, spec = ?3, updated = ?4 WHERE id = ?1", params![id, &title, spec.to_string(), now()])?;
+        Ok(())
+    }
+
+    pub fn form(&self, id: i64) -> Result<Option<Form>> {
+        self.db().query_row(&format!("SELECT {COLUMNS} FROM forms WHERE id = ?1"), [id], row).optional()
+    }
+
+    pub fn form_by_token(&self, token: &str) -> Result<Option<Form>> {
+        self.db().query_row(&format!("SELECT {COLUMNS} FROM forms WHERE token = ?1"), [token], row).optional()
+    }
+
+    pub fn forms_of(&self, owner: i64) -> Result<Vec<Form>> {
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT {COLUMNS} FROM forms WHERE owner_id = ?1 ORDER BY updated DESC, id DESC"))?;
+        st.query_map([owner], row)
+    }
+
+    pub fn delete_form(&self, id: i64) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM form_responses WHERE form_id = ?1", [id])?;
+        tx.execute("DELETE FROM forms WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn form_response_count(&self, form: i64) -> Result<i64> {
+        self.db().query_row("SELECT COUNT(*) FROM form_responses WHERE form_id = ?1", [form], |r| r.get(0))
+    }
+
+    pub fn form_answered_by(&self, form: i64, user: i64) -> Result<bool> {
+        Ok(self.db().query_row("SELECT id FROM form_responses WHERE form_id = ?1 AND user_id = ?2", params![form, user], |r| r.get::<_, i64>(0)).optional()?.is_some())
+    }
+
+    pub fn add_form_response(&self, form: i64, user: i64, name: &str, answers: &Value) -> Result<i64> {
+        if self.form_response_count(form)? >= MAX_RESPONSES {
+            bail!("This form takes no more answers.");
+        }
+        self.db().query_row(
+            "INSERT INTO form_responses (form_id, user_id, name, answers, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            params![form, user, clip(name, 200), answers.to_string(), now()],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn form_responses(&self, form: i64) -> Result<Vec<Response>> {
+        let db = self.db();
+        let st = db.prepare("SELECT id, form_id, user_id, name, answers, created FROM form_responses WHERE form_id = ?1 ORDER BY created, id")?;
+        st.query_map([form], response_row)
+    }
+
+    /// Remove one answer, or all of the form's (`id` None).
+    pub fn delete_form_responses(&self, form: i64, id: Option<i64>) -> Result<()> {
+        match id {
+            Some(i) => self.db().execute("DELETE FROM form_responses WHERE form_id = ?1 AND id = ?2", params![form, i])?,
+            None => self.db().execute("DELETE FROM form_responses WHERE form_id = ?1", [form])?,
+        };
+        Ok(())
+    }
+}
+
+/// The answers as CSV (UTF-8 with BOM, `;` in German): time, person, one
+/// column per question; cells that look like formulas are neutralised.
+pub fn responses_csv(form: &Form, responses: &[Response], names: &dyn Fn(i64) -> String, german: bool) -> String {
+    let sep = if german { ';' } else { ',' };
+    let cell = |s: &str| {
+        let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
+        if s.contains([sep, '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
+    };
+    let questions: Vec<&Value> = form.spec.get("questions").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+    let mut out = String::from("\u{feff}");
+    let head: Vec<String> = [if german { "Zeit (UTC)" } else { "Time (UTC)" }.to_string(), "Person".to_string()]
+        .into_iter()
+        .chain(questions.iter().map(|q| q.get("q").and_then(Value::as_str).unwrap_or("").to_string()))
+        .map(|h| cell(&h))
+        .collect();
+    out.push_str(&head.join(&sep.to_string()));
+    out.push_str("\r\n");
+    for r in responses {
+        let when = chrono::DateTime::from_timestamp(r.created, 0).map(|d| d.format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+        let who = if r.user_id > 0 { names(r.user_id) } else { r.name.clone() };
+        let mut row = vec![cell(&when), cell(&who)];
+        for q in &questions {
+            let id = q.get("id").and_then(Value::as_str).unwrap_or("");
+            let v = match r.answers.get(id) {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => String::new(),
+            };
+            row.push(cell(&v));
+        }
+        out.push_str(&row.join(&sep.to_string()));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn spec() -> Value {
+        clean_spec(&json!({
+            "description": "Wie war es?",
+            "questions": [
+                { "id": "name", "k": "text", "q": "Name", "req": true },
+                { "k": "choice", "q": "Essen", "opts": ["gut", "schlecht", ""] },
+                { "k": "multi", "q": "Was noch?", "opts": ["Musik", "Spiele"] },
+                { "k": "rating", "q": "Note" },
+                { "k": "number", "q": "Personen" },
+                { "k": "date", "q": "Wann" },
+                { "k": "bogus", "q": "x", "evil": "<script>" }
+            ],
+            "who": "anyone", "once": true, "thanks": "Danke!"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn specs_and_answers_are_checked() {
+        let s = spec();
+        let q = s["questions"].as_array().unwrap();
+        assert_eq!(q.len(), 7);
+        assert_eq!(q[1]["id"], "q2");
+        assert_eq!(q[1]["opts"], json!(["gut", "schlecht"]));
+        assert_eq!(q[6]["k"], "text");
+        assert!(q[6].get("evil").is_none());
+        assert_eq!(s["who"], "anyone");
+        assert!(clean_spec(&json!({ "questions": [{ "k": "choice", "q": "x" }] })).is_err());
+        // Answers.
+        let a = clean_answers(&s, &json!({ "name": " Anna ", "q2": "gut", "q3": ["Musik", "Tanz"], "q4": "4", "q5": "2,5", "q6": "2026-12-24", "zzz": "x" })).unwrap();
+        assert_eq!(a, json!({ "name": "Anna", "q2": "gut", "q3": ["Musik"], "q4": 4, "q5": 2.5, "q6": "2026-12-24" }));
+        assert!(clean_answers(&s, &json!({})).is_err(), "name is required");
+        assert!(clean_answers(&s, &json!({ "name": "A", "q2": "lecker" })).is_err());
+        assert!(clean_answers(&s, &json!({ "name": "A", "q4": 9 })).is_err());
+        assert!(clean_answers(&s, &json!({ "name": "A", "q6": "morgen" })).is_err());
+        assert!(is_open(&s, 0) && !is_open(&json!({ "closes": 10 }), 20) && !is_open(&json!({ "open": false }), 0));
+    }
+
+    #[test]
+    fn stored_and_exported() {
+        let s = Store::open_memory().unwrap();
+        s.add_domain("example.com").unwrap();
+        let u = s.create_user("niklas@example.com", "Niklas", "pw", "user").unwrap();
+        let f = s.add_form(u.id, "Feier", &spec()).unwrap();
+        assert_eq!(f.token.len(), 32);
+        assert_eq!(s.form_by_token(&f.token).unwrap().unwrap().id, f.id);
+        let a = clean_answers(&f.spec, &json!({ "name": "=HYPERLINK(1)", "q3": ["Musik", "Spiele"] })).unwrap();
+        s.add_form_response(f.id, 0, "Gast", &a).unwrap();
+        s.add_form_response(f.id, u.id, "", &clean_answers(&f.spec, &json!({ "name": "Niklas" })).unwrap()).unwrap();
+        assert!(s.form_answered_by(f.id, u.id).unwrap());
+        let rs = s.form_responses(f.id).unwrap();
+        let csv = responses_csv(&f, &rs, &|_| "Niklas Linz".into(), true);
+        assert!(csv.contains("'=HYPERLINK(1);Musik, Spiele") || csv.contains(";'=HYPERLINK(1);"), "{csv}");
+        assert!(csv.contains("Niklas Linz") && csv.contains("Gast"));
+        s.delete_form(f.id).unwrap();
+        assert!(s.form(f.id).unwrap().is_none() && s.form_responses(f.id).unwrap().is_empty());
+    }
+}

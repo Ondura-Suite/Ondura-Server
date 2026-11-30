@@ -688,6 +688,25 @@ CREATE TABLE IF NOT EXISTS meeting_proposal_answers (
     answer TEXT NOT NULL,
     at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS forms (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    spec TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS forms_owner ON forms(owner_id);
+CREATE TABLE IF NOT EXISTS form_responses (
+    id INTEGER PRIMARY KEY,
+    form_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    answers TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS form_responses_form ON form_responses(form_id);
 CREATE TABLE IF NOT EXISTS page_templates (
     id INTEGER PRIMARY KEY,
     owner_id INTEGER NOT NULL,
@@ -1575,6 +1594,8 @@ impl Store {
         }
         tx.execute("DELETE FROM permissions WHERE owner_id = ?1 OR grantee_id = ?1", [id])?;
         tx.execute("DELETE FROM page_templates WHERE owner_id = ?1 AND notebook_id = 0", [id])?;
+        tx.execute("DELETE FROM form_responses WHERE form_id IN (SELECT id FROM forms WHERE owner_id = ?1)", [id])?;
+        tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM chat_members WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM notebook_mirror_items WHERE folder_id IN (SELECT folder_id FROM notebook_mirror_folders WHERE user_id = ?1)", [id])?;
         tx.execute("DELETE FROM notebook_mirror_folders WHERE user_id = ?1", [id])?;
