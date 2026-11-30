@@ -19,7 +19,7 @@ use crate::smtp::dkim;
 use crate::store::{User, normalize_domain};
 
 const INDEX: &str = include_str!("index.html");
-const LOGO: &str = include_str!("logo.svg");
+pub(crate) const LOGO: &str = include_str!("logo.svg");
 const COOKIE: &str = "ondura_admin";
 const SESSION_LIFETIME: i64 = 8 * 3600;
 
