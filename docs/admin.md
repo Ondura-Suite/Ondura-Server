@@ -430,6 +430,56 @@ not send get a bounce. Endpoints: `GET /admin/api/groups`, `POST
 
 ## Directory sync and provisioning
 
+### LDAP and Active Directory
+
+*Settings → Directory sync* reads the people of an LDAP directory (Active
+Directory, OpenLDAP, 389 DS, FreeIPA …) on a schedule (every 5 minutes to
+7 days, default hourly) and with *Sync now* (`dirsync.rs`, own LDAP v3
+client in `ldap.rs`):
+
+- **Connection**: `ldap://` or `ldaps://` (port 389/636 unless given). The
+  certificate is checked against the Mozilla roots, or against your own CA
+  when its certificate is pasted; *Don't check the server's certificate* is
+  for trusted networks only. The service account (bind DN and password; the
+  password is never shown again) needs read access to the people and
+  groups. *Test connection* binds and counts what the filters find, without
+  saving.
+- **People**: everyone under the base DN who matches the filter (default
+  `(&(objectClass=person)(mail=*))`; for AD e.g.
+  `(&(objectCategory=person)(objectClass=user)(mail=*))`) and has a `mail`
+  on one of the server's domains gets an account with a random password
+  (others are counted as skipped; an existing account with that address is
+  taken over). Name (`displayName`, else `cn`), title, department
+  (`department` or `departmentNumber`), office
+  (`physicalDeliveryOfficeName`), `telephoneNumber`, `mobile` and
+  `manager` fill the directory profile; `smtp:` entries of
+  `proxyAddresses` become aliases; a changed `mail` becomes the primary
+  address. In AD, `userAccountControl` decides whether the account is on.
+  Entries are recognised by `objectGUID` (AD) or `entryUUID` (OpenLDAP),
+  else by DN (table `ldap_links`), so renames and moves keep the account.
+  Results are read in pages of 500 (AD's 1000-entry limit); at most
+  50,000 entries.
+- **Leaving**: with *Switch off accounts whose entry is gone*, accounts
+  synced earlier and no longer found are switched off (not deleted). A run
+  that finds nobody at all switches nobody off.
+- **Groups**: with a group filter (e.g. `(&(objectClass=group)(mail=*))` or
+  `(objectClass=groupOfNames)`), each group becomes a [distribution
+  list](#groups) of its members that have accounts (who may send:
+  organisation); the address is the group's `mail` or its `cn` on the
+  first domain. Lists made this way are deleted when their group is gone.
+- **Sign-in**: with *Check passwords of synced accounts with the directory*,
+  web app, mail apps and app sign-ins of synced accounts bind as the person
+  with the password given (empty passwords are refused before they reach
+  the directory, where they would count as anonymous); the password stored
+  here isn't used. App passwords, passkeys and single sign-on work as
+  before. If the directory can't be reached, those sign-ins fail.
+
+Each run is in the audit log (`ldap.sync` with the counts; created and
+switched-off accounts as `mailbox.*` with `ldap` as the actor) and shown in
+the settings. Endpoints: `POST /admin/api/ldap/test` (settings as body),
+`POST /admin/api/ldap/sync`; the settings go with `PATCH
+/admin/api/settings` (`ldap`).
+
 ### SCIM
 
 Identity providers that provision accounts over SCIM 2.0 (Microsoft Entra

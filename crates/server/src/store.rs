@@ -897,6 +897,15 @@ CREATE TABLE IF NOT EXISTS chat_poll_votes (
     PRIMARY KEY (message_id, user_id, choice)
 );
 CREATE INDEX IF NOT EXISTS chat_poll_votes_chat ON chat_poll_votes (chat_id);
+CREATE TABLE IF NOT EXISTS ldap_links (
+    kind TEXT NOT NULL,
+    local_id INTEGER NOT NULL,
+    guid TEXT NOT NULL,
+    dn TEXT NOT NULL,
+    synced INTEGER NOT NULL,
+    PRIMARY KEY (kind, local_id)
+);
+CREATE INDEX IF NOT EXISTS ldap_links_guid ON ldap_links (kind, guid);
 CREATE TABLE IF NOT EXISTS scim_links (
     kind TEXT NOT NULL,
     local_id INTEGER NOT NULL,
@@ -1755,6 +1764,7 @@ impl Store {
         tx.execute("DELETE FROM mail_groups WHERE mailbox_id = ?1 AND kind = 'team'", [id])?;
         tx.execute("DELETE FROM quarantine WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM scim_links WHERE kind IN ('user', 'ended') AND local_id = ?1", [id])?;
+        tx.execute("DELETE FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [id])?;
         tx.execute("DELETE FROM mdn_answered WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM mail_receipts WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;

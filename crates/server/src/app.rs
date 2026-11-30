@@ -41,10 +41,12 @@ pub struct SettingsOverrides {
     pub antivirus: Option<crate::antivirus::AntivirusSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scim: Option<crate::scim::ScimSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ldap: Option<crate::dirsync::LdapSettings>,
 }
 
 /// Key under which the overrides are stored in `meta`.
-const SETTINGS_KEY: &str = "server_settings";
+pub(crate) const SETTINGS_KEY: &str = "server_settings";
 
 pub struct App {
     pub cfg: Config,
@@ -123,6 +125,11 @@ impl App {
         self.overrides().antivirus.unwrap_or_default()
     }
 
+    /// Directory sync from LDAP / AD (off unless set).
+    pub fn ldap(&self) -> crate::dirsync::LdapSettings {
+        self.overrides().ldap.unwrap_or_default()
+    }
+
     /// SCIM provisioning (off unless set).
     pub fn scim(&self) -> crate::scim::ScimSettings {
         self.overrides().scim.unwrap_or_default()
@@ -172,6 +179,9 @@ impl App {
             if patch.scim.is_some() {
                 g.scim = patch.scim.clone();
             }
+            if patch.ldap.is_some() {
+                g.ldap = patch.ldap.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -211,6 +221,14 @@ impl App {
                 "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
                 "antivirus": self.antivirus(),
                 // Only whether a token exists goes out.
+                // The bind password never goes back out.
+                "ldap": {
+                    "enabled": self.ldap().enabled, "url": self.ldap().url, "skipTlsCheck": self.ldap().skip_tls_check, "caPem": self.ldap().ca_pem,
+                    "bindDn": self.ldap().bind_dn, "passwordSet": !self.ldap().bind_password.is_empty(), "baseDn": self.ldap().base_dn,
+                    "userFilter": self.ldap().user_filter, "groupFilter": self.ldap().group_filter, "signIn": self.ldap().sign_in,
+                    "disableMissing": self.ldap().disable_missing, "intervalMinutes": self.ldap().interval_minutes,
+                    "defaultUserFilter": crate::dirsync::DEFAULT_USER_FILTER, "lastRun": crate::dirsync::last_run(&self.store), "linked": self.store.ldap_linked().unwrap_or(0),
+                },
                 "scim": { "enabled": self.scim().enabled, "tokenSet": !self.scim().token_hash.is_empty(), "url": format!("https://{}/scim/v2", self.cfg.hostname) },
             },
             "readonly": {

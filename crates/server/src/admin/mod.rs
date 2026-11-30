@@ -1042,6 +1042,28 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
 
         ("GET", ["settings"]) => Ok(app.settings_json()),
+        // Directory sync: try settings (not saved yet), or run now.
+        ("POST", ["ldap", "test"]) => {
+            let mut s: crate::dirsync::LdapSettings = parse(body)?;
+            if s.bind_password.is_empty() {
+                s.bind_password = app.ldap().bind_password;
+            }
+            s.enabled = true;
+            s.validate().map_err(|e| bad(e.to_string()))?;
+            let r = tokio::task::spawn_blocking(move || crate::dirsync::test(&s)).await.map_err(|e| internal(e.into()))?;
+            Ok(match r {
+                Ok((users, groups)) => json!({ "ok": true, "users": users, "groups": groups }),
+                Err(e) => json!({ "ok": false, "error": format!("{e:#}") }),
+            })
+        }
+        ("POST", ["ldap", "sync"]) => {
+            if !app.ldap().enabled {
+                return Err(bad("Directory sync is off."));
+            }
+            let a = app.clone();
+            let report = tokio::task::spawn_blocking(move || crate::dirsync::run(&a)).await.map_err(|e| internal(e.into()))?;
+            Ok(json!(report))
+        }
         // SCIM provisioning: on/off, and a new token (shown once).
         ("POST", ["scim"]) => {
             #[derive(Deserialize)]
@@ -1088,8 +1110,16 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 saml: Option<crate::saml::SamlSettings>,
                 ice: Option<crate::calls::IceSettings>,
                 antivirus: Option<crate::antivirus::AntivirusSettings>,
+                ldap: Option<crate::dirsync::LdapSettings>,
             }
             let mut p: Patch = parse(body)?;
+            if let Some(l) = p.ldap.as_mut() {
+                // An empty password keeps the stored one.
+                if l.bind_password.is_empty() {
+                    l.bind_password = app.ldap().bind_password;
+                }
+                l.validate().map_err(|e| bad(e.to_string()))?;
+            }
             if let Some(a) = p.antivirus.as_mut() {
                 a.address = a.address.trim().to_string();
                 a.validate().map_err(|e| bad(e.to_string()))?;
@@ -1135,6 +1165,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 ice: p.ice,
                 antivirus: p.antivirus,
                 scim: None,
+                ldap: p.ldap,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {
@@ -1144,6 +1175,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                     }
                     if let Some(o) = v.get_mut("ice").and_then(|o| o.as_object_mut()) {
                         o.remove("credential");
+                    }
+                    if let Some(o) = v.get_mut("ldap").and_then(|o| o.as_object_mut()) {
+                        o.remove("bindPassword");
                     }
                     v.to_string()
                 }

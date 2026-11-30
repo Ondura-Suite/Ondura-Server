@@ -121,7 +121,12 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
             return Ok(user);
         }
     }
-    if verify_hash(password, &user.password) {
+    // Accounts synced from LDAP / AD check the password there.
+    let ok = match crate::dirsync::check_password(store, user.id, password) {
+        Some(ok) => ok,
+        None => verify_hash(password, &user.password),
+    };
+    if ok {
         let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
         let d = digest(&st.secret, password);
         st.cache.insert(user.id, (d, Instant::now() + CACHE_TTL));

@@ -1,0 +1,209 @@
+//! Directory sync against a small stand-in LDAP server (and, with
+//! `ONDURA_TEST_LDAP=ldap://host:port`, against a real slapd loaded with
+//! `docs`' example people).
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+
+use crate::app::App;
+use crate::smime::asn1;
+
+use super::LdapSettings;
+
+type Attrs = Vec<(&'static str, Vec<&'static str>)>;
+
+fn entry(dn: &str, attrs: &Attrs) -> Vec<u8> {
+    let list: Vec<Vec<u8>> = attrs.iter().map(|(k, vals)| asn1::seq(&[asn1::octets(k.as_bytes()), asn1::set_of(&vals.iter().map(|v| asn1::octets(v.as_bytes())).collect::<Vec<_>>())])).collect();
+    asn1::tlv(0x64, &[asn1::octets(dn.as_bytes()), asn1::seq(&list)].concat())
+}
+
+fn result(tag: u8, code: u8) -> Vec<u8> {
+    asn1::tlv(tag, &[asn1::tlv(0x0a, &[code]), asn1::octets(b""), asn1::octets(b"")].concat())
+}
+
+/// Answers bind and search like a directory with two people and a group.
+fn fake_server(people: Vec<(&'static str, Attrs)>, groups: Vec<(&'static str, Attrs)>) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let people = people.clone();
+            let groups = groups.clone();
+            std::thread::spawn(move || {
+                let mut buf: Vec<u8> = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let (id, op, used) = match asn1::parse(&buf) {
+                        Ok(n) if n.raw.len() <= buf.len() => {
+                            let id = n.children[0].small_int().unwrap();
+                            let op = n.children[1].clone();
+                            (id, (op.tag, op.raw.to_vec()), n.raw.len())
+                        }
+                        _ => {
+                            let Ok(k) = s.read(&mut chunk) else { return };
+                            if k == 0 {
+                                return;
+                            }
+                            buf.extend_from_slice(&chunk[..k]);
+                            continue;
+                        }
+                    };
+                    buf.drain(..used);
+                    let reply = |op: Vec<u8>| asn1::seq(&[asn1::small_uint(id), op]);
+                    let mut out = Vec::new();
+                    match op.0 {
+                        0x60 => {
+                            let n = asn1::parse(&op.1).unwrap();
+                            let dn = String::from_utf8_lossy(&n.children[1].bytes()).to_string();
+                            let pw = String::from_utf8_lossy(&n.children[2].bytes()).to_string();
+                            let ok = (dn == "cn=svc,dc=example,dc=com" && pw == "pw") || (dn == "uid=erika,ou=people,dc=example,dc=com" && pw == "geheim1");
+                            out.extend(reply(result(0x61, if ok { 0 } else { 49 })));
+                        }
+                        0x63 => {
+                            let n = asn1::parse(&op.1).unwrap();
+                            let wanted: Vec<String> = n.children[7].children.iter().map(|a| String::from_utf8_lossy(&a.bytes()).to_string()).collect();
+                            let list = if wanted.iter().any(|a| a == "member") || wanted == ["cn"] { &groups } else { &people };
+                            for (dn, attrs) in list {
+                                out.extend(reply(entry(dn, attrs)));
+                            }
+                            out.extend(reply(result(0x65, 0)));
+                        }
+                        _ => return,
+                    }
+                    if s.write_all(&out).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    format!("ldap://127.0.0.1:{port}")
+}
+
+fn settings(url: String) -> LdapSettings {
+    LdapSettings {
+        enabled: true,
+        url,
+        bind_dn: "cn=svc,dc=example,dc=com".into(),
+        bind_password: "pw".into(),
+        base_dn: "dc=example,dc=com".into(),
+        group_filter: "(objectClass=groupOfNames)".into(),
+        sign_in: true,
+        disable_missing: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn sync_accounts_groups_and_sign_in() {
+    let erika: Attrs = vec![
+        ("mail", vec!["Erika@example.com"]),
+        ("displayName", vec!["Erika Mustermann"]),
+        ("title", vec!["Leiterin Vertrieb"]),
+        ("department", vec!["Vertrieb"]),
+        ("telephoneNumber", vec!["+49 681 1"]),
+        ("objectGUID", vec!["0123456789abcdef"]),
+        ("proxyAddresses", vec!["SMTP:erika@example.com", "smtp:e.mustermann@example.com", "smtp:erika@elsewhere.org"]),
+        ("userAccountControl", vec!["512"]),
+    ];
+    let jan: Attrs = vec![("mail", vec!["jan@example.com"]), ("cn", vec!["Jan Schmidt"]), ("manager", vec!["UID=erika,ou=people,dc=example,dc=com"]), ("entryUUID", vec!["5d1c-77"]), ("userAccountControl", vec!["514"])];
+    let ext: Attrs = vec![("mail", vec!["ext@elsewhere.org"]), ("cn", vec!["Extern"])];
+    let group: Attrs = vec![("cn", vec!["Vertrieb Team"]), ("member", vec!["uid=erika,ou=people,dc=example,dc=com", "uid=jan,ou=people,dc=example,dc=com", "uid=ext,ou=people,dc=example,dc=com"])];
+    let url = fake_server(
+        vec![("uid=erika,ou=people,dc=example,dc=com", erika), ("uid=jan,ou=people,dc=example,dc=com", jan), ("uid=ext,ou=people,dc=example,dc=com", ext)],
+        vec![("cn=vertrieb,ou=groups,dc=example,dc=com", group)],
+    );
+    let (app, _) = App::test();
+    let mut s = settings(url.clone());
+    assert_eq!(super::test(&s).unwrap(), (3, 1));
+    s.bind_password = "wrong".into();
+    assert!(super::test(&s).unwrap_err().to_string().contains("invalid credentials"));
+    app.update_settings(&crate::app::SettingsOverrides { ldap: Some(settings(url)), ..Default::default() }).unwrap();
+
+    let r = super::run(&app);
+    assert_eq!(r.error, None);
+    assert_eq!((r.entries, r.created, r.skipped, r.groups), (3, 2, 1, 1), "{r:?}");
+    let erika = app.store.user_by_email("erika@example.com").unwrap().unwrap();
+    assert_eq!(erika.name, "Erika Mustermann");
+    assert!(erika.enabled);
+    let p = app.store.profile(erika.id).unwrap();
+    assert_eq!((p.title.as_str(), p.department.as_str(), p.phone.as_str()), ("Leiterin Vertrieb", "Vertrieb", "+49 681 1"));
+    assert_eq!(app.store.resolve_address("e.mustermann@example.com").unwrap().map(|(i, _)| i), Some(erika.id));
+    let jan = app.store.user_by_email("jan@example.com").unwrap().unwrap();
+    assert!(!jan.enabled, "disabled in AD");
+    assert_eq!(app.store.profile(jan.id).unwrap().manager, "erika@example.com");
+    let g = app.store.group_by_address("vertrieb-team@example.com").unwrap().unwrap();
+    assert_eq!(app.store.group_members(g.id).unwrap().len(), 2);
+
+    // Passwords are checked by the directory.
+    assert!(crate::auth::login(&app.store, "erika@example.com", "geheim1", None).is_ok());
+    assert!(crate::auth::login(&app.store, "erika@example.com", "falsch", None).is_err());
+    assert!(crate::auth::login(&app.store, "erika@example.com", "", None).is_err());
+
+    // A second run changes nothing; then people leave the directory.
+    let r = super::run(&app);
+    assert_eq!((r.created, r.updated), (0, 0), "{r:?}");
+}
+
+#[test]
+fn people_who_left_are_switched_off() {
+    let one: Attrs = vec![("mail", vec!["anna@example.com"]), ("cn", vec!["Anna"]), ("entryUUID", vec!["a"])];
+    let two: Attrs = vec![("mail", vec!["ben@example.com"]), ("cn", vec!["Ben"]), ("entryUUID", vec!["b"])];
+    let (app, _) = App::test();
+    let both = fake_server(vec![("uid=anna,dc=example,dc=com", one.clone()), ("uid=ben,dc=example,dc=com", two)], vec![]);
+    let mut s = settings(both);
+    s.group_filter.clear();
+    app.update_settings(&crate::app::SettingsOverrides { ldap: Some(s.clone()), ..Default::default() }).unwrap();
+    assert_eq!(super::run(&app).created, 2);
+    s.url = fake_server(vec![("uid=anna,dc=example,dc=com", one)], vec![]);
+    app.update_settings(&crate::app::SettingsOverrides { ldap: Some(s.clone()), ..Default::default() }).unwrap();
+    let r = super::run(&app);
+    assert_eq!(r.disabled, 1, "{r:?}");
+    assert!(!app.store.user_by_email("ben@example.com").unwrap().unwrap().enabled);
+    // Finding nobody switches nobody off.
+    s.url = fake_server(vec![], vec![]);
+    app.update_settings(&crate::app::SettingsOverrides { ldap: Some(s), ..Default::default() }).unwrap();
+    assert_eq!(super::run(&app).disabled, 0);
+    assert!(app.store.user_by_email("anna@example.com").unwrap().unwrap().enabled);
+}
+
+/// Against a real OpenLDAP (see the admin guide for the test data).
+#[test]
+fn real_directory() {
+    let Ok(url) = std::env::var("ONDURA_TEST_LDAP") else { return };
+    let (app, _) = App::test();
+    let s = LdapSettings {
+        enabled: true,
+        url,
+        bind_dn: "cn=admin,dc=example,dc=com".into(),
+        bind_password: "secret".into(),
+        base_dn: "dc=example,dc=com".into(),
+        user_filter: "(&(objectClass=inetOrgPerson)(mail=*))".into(),
+        group_filter: "(objectClass=groupOfNames)".into(),
+        sign_in: true,
+        ..Default::default()
+    };
+    app.update_settings(&crate::app::SettingsOverrides { ldap: Some(s), ..Default::default() }).unwrap();
+    let r = super::run(&app);
+    assert_eq!(r.error, None);
+    assert_eq!((r.created, r.skipped, r.groups), (2, 1, 1), "{r:?}");
+    assert!(crate::auth::login(&app.store, "jan@example.com", "geheim2", None).is_ok());
+    assert!(crate::auth::login(&app.store, "jan@example.com", "x", None).is_err());
+    let jan = app.store.user_by_email("jan@example.com").unwrap().unwrap();
+    assert_eq!(app.store.profile(jan.id).unwrap().manager, "erika@example.com");
+}
+
+/// LDAPS against the real OpenLDAP with its own CA certificate.
+#[test]
+fn real_directory_over_tls() {
+    let (Ok(url), Ok(ca)) = (std::env::var("ONDURA_TEST_LDAPS"), std::env::var("ONDURA_TEST_LDAPS_CA")) else { return };
+    let mut s = LdapSettings { enabled: true, url, bind_dn: "cn=admin,dc=example,dc=com".into(), bind_password: "secret".into(), base_dn: "dc=example,dc=com".into(), ..Default::default() };
+    // The Mozilla roots don't know the test CA.
+    assert!(super::test(&s).is_err());
+    s.ca_pem = std::fs::read_to_string(ca).unwrap();
+    assert_eq!(super::test(&s).unwrap().0, 3);
+    s.ca_pem.clear();
+    s.skip_tls_check = true;
+    assert_eq!(super::test(&s).unwrap().0, 3);
+}
