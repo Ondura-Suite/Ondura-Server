@@ -237,6 +237,27 @@ mod tests {
     }
 
     #[test]
+    fn conditional_formats_are_written() {
+        let file: &[u8] = include_bytes!("testdata/libreoffice-chart.xlsx");
+        let mut book = read_xlsx(file).unwrap();
+        book.sheets[0].formats.push(crate::sheetfile::NewChart { id: "f1".into(), spec: serde_json::json!({ "ranges": [[1, 2, 4, 2]], "rules": [{ "type": "cellIs", "op": "greaterThan", "f": ["65"], "fill": "#ffc7ce", "font": "#9c0006" }] }) });
+        book.sheets[0].formats.push(crate::sheetfile::NewChart { id: "f2".into(), spec: serde_json::json!({ "ranges": [[1, 1, 4, 1]], "rules": [{ "type": "colorScale", "colors": ["#f8696b", "#ffeb84", "#63be7b"] }] }) });
+        book.sheets[0].formats.push(crate::sheetfile::NewChart { id: "f3".into(), spec: serde_json::json!({ "ranges": [[0, 0, 4, 0]], "rules": [{ "type": "containsText", "text": "Feb", "fill": "#c6efce" }] }) });
+        let book = crate::sheetfile::Book::parse(&book.to_text());
+        assert_eq!(book.sheets[0].formats.len(), 3);
+        let out = crate::xlsxkeep::write_onto(file, &book, &Default::default()).unwrap();
+        let v = crate::sheetlook::extras(&out).unwrap();
+        let cf = v["sheets"]["1"]["cf"].as_array().unwrap();
+        let rules: Vec<&serde_json::Value> = cf.iter().flat_map(|c| c["rules"].as_array().unwrap().iter()).collect();
+        assert!(rules.iter().any(|r| r["type"] == "cellIs" && r["op"] == "greaterThan" && r["f"] == serde_json::json!(["65"]) && r["fill"] == "#ffc7ce"), "{cf:?}");
+        assert!(rules.iter().any(|r| r["type"] == "colorScale"));
+        assert!(rules.iter().any(|r| r["type"] == "containsText" && r["text"] == "Feb"));
+        // The file's own rule stays.
+        assert!(rules.iter().any(|r| r["f"] == serde_json::json!(["110"])));
+        assert!(read_xlsx(&out).is_ok());
+    }
+
+    #[test]
     fn dropdown_lists_are_written() {
         let file: &[u8] = include_bytes!("testdata/libreoffice-chart.xlsx");
         let mut book = read_xlsx(file).unwrap();

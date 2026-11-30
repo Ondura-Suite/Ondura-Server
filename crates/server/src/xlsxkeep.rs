@@ -524,6 +524,9 @@ struct Styles {
     new_borders: Vec<String>,
     new_numfmts: Vec<(u32, String)>,
     thin_border: Option<usize>,
+    /// Differential formats (for conditional formats): how many the file has, new ones.
+    dxf_count: usize,
+    new_dxfs: Vec<String>,
     cache: HashMap<String, usize>,
 }
 
@@ -570,6 +573,7 @@ impl Styles {
         let fill_count = children(&xml, &evs, "fills", "fill").len();
         let border_count = children(&xml, &evs, "borders", "border").len();
         let xfs = children(&xml, &evs, "cellXfs", "xf");
+        let dxf_count = evs.iter().filter(|x| matches!(&x.kind, EvKind::Open { name, .. } | EvKind::Empty { name, .. } if local(name.as_bytes()) == "dxf")).count();
         Ok(Styles {
             font_count: fonts.len(),
             fonts,
@@ -586,6 +590,8 @@ impl Styles {
             new_borders: Vec::new(),
             new_numfmts: Vec::new(),
             thin_border: None,
+            dxf_count,
+            new_dxfs: Vec::new(),
             cache: HashMap::new(),
         })
     }
@@ -716,8 +722,37 @@ impl Styles {
     }
 
     /// The styles part with the added formats.
+    /// A differential format with a fill and font colour (`#rrggbb`) and
+    /// bold; answers its index.
+    fn dxf(&mut self, fill: Option<&str>, font: Option<&str>, bold: bool) -> usize {
+        let p = &self.prefix;
+        let argb = |c: &str| format!("FF{}", c.trim_start_matches('#').to_ascii_uppercase());
+        let mut d = format!("<{p}dxf>");
+        if font.is_some() || bold {
+            d.push_str(&format!("<{p}font>"));
+            if bold {
+                d.push_str(&format!("<{p}b/>"));
+            }
+            if let Some(f) = font {
+                d.push_str(&format!("<{p}color rgb=\"{}\"/>", argb(f)));
+            }
+            d.push_str(&format!("</{p}font>"));
+        }
+        if let Some(f) = fill {
+            d.push_str(&format!("<{p}fill><{p}patternFill><{p}bgColor rgb=\"{}\"/></{p}patternFill></{p}fill>", argb(f)));
+        }
+        d.push_str(&format!("</{p}dxf>"));
+        match self.new_dxfs.iter().position(|x| *x == d) {
+            Some(i) => self.dxf_count + i,
+            None => {
+                self.new_dxfs.push(d);
+                self.dxf_count + self.new_dxfs.len() - 1
+            }
+        }
+    }
+
     fn finish(self) -> Result<Option<String>> {
-        if self.new_xfs.is_empty() {
+        if self.new_xfs.is_empty() && self.new_dxfs.is_empty() {
             return Ok(None);
         }
         let mut xml = self.xml;
@@ -759,6 +794,21 @@ impl Styles {
                 let root = evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "styleSheet")).ok_or_else(|| anyhow!("no styleSheet"))?;
                 let at = evs[root].end;
                 xml.insert_str(at, &format!("<{p}numFmts count=\"{}\">{}</{p}numFmts>", items.len(), items.concat()));
+            }
+        }
+        if !self.new_dxfs.is_empty() {
+            let total = self.dxf_count + self.new_dxfs.len();
+            let evs = events(&xml)?;
+            match evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } | EvKind::Empty { name, .. } if local(name.as_bytes()) == "dxfs")) {
+                Some(i) if matches!(evs[i].kind, EvKind::Open { .. }) => add(&mut xml, "dxfs", &self.new_dxfs, total)?,
+                Some(i) => xml.replace_range(evs[i].start..evs[i].end, &format!("<{p}dxfs count=\"{total}\">{}</{p}dxfs>", self.new_dxfs.concat())),
+                None => {
+                    // dxfs comes after cellStyles, before tableStyles, colors and extLst.
+                    let root = evs.iter().position(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "styleSheet")).ok_or_else(|| anyhow!("no styleSheet"))?;
+                    let end = close_of(&evs, root);
+                    let at = evs[root + 1..end].iter().find(|e| matches!(&e.kind, EvKind::Open { name, .. } | EvKind::Empty { name, .. } if matches!(local(name.as_bytes()).as_str(), "tableStyles" | "colors" | "extLst"))).map(|e| e.start).unwrap_or(evs[end].start);
+                    xml.insert_str(at, &format!("<{p}dxfs count=\"{total}\">{}</{p}dxfs>", self.new_dxfs.concat()));
+                }
             }
         }
         Ok(Some(xml))
@@ -1021,6 +1071,75 @@ const AFTER_FILTER: [&str; 28] = [
 ];
 
 /// Elements of a worksheet that come after `mergeCells`.
+/// The editor's conditional formats of a sheet (see `sheetfile::Sheet::formats`).
+fn cf_xml(p: &str, sheet: &crate::sheetfile::Sheet, styles: &mut Styles) -> String {
+    use serde_json::Value as V;
+    let mut out = String::new();
+    let mut priority = 1000;
+    let argb = |c: &str| format!("FF{}", c.trim_start_matches('#').to_ascii_uppercase());
+    let color_ok = |c: &&str| c.trim_start_matches('#').len() == 6 && c.trim_start_matches('#').chars().all(|h| h.is_ascii_hexdigit());
+    for f in &sheet.formats {
+        let ranges: Vec<(u32, u32, u32, u32)> = f.spec.get("ranges").and_then(V::as_array).map(|a| a.iter().filter_map(|r| {
+            let r = r.as_array()?;
+            let n = |i: usize| r.get(i).and_then(V::as_u64).map(|v| v as u32);
+            Some((n(0)?, n(1)?, n(2)?, n(3)?))
+        }).collect()).unwrap_or_default();
+        let Some(first) = ranges.first() else { continue };
+        let sqref = ranges.iter().map(|(r1, c1, r2, c2)| if (r1, c1) == (r2, c2) { cell_name(*r1, *c1) } else { format!("{}:{}", cell_name(*r1, *c1), cell_name(*r2, *c2)) }).collect::<Vec<_>>().join(" ");
+        let mut rules = String::new();
+        for rule in f.spec.get("rules").and_then(V::as_array).into_iter().flatten() {
+            let s = |k: &str| rule.get(k).and_then(V::as_str);
+            let look = |styles: &mut Styles| styles.dxf(s("fill").filter(color_ok), s("font").filter(color_ok), rule.get("b").and_then(V::as_bool).unwrap_or(false));
+            // A value in a formula: numbers and cell references as they are, text quoted.
+            let fx = |v: &str| {
+                let v = v.trim();
+                let is_ref = crate::sheetfile::parse_ref(&v.replace('$', "")).is_some();
+                if v.parse::<f64>().is_ok() || v.starts_with('=') || is_ref { x(v.trim_start_matches('=')) } else { x(&format!("\"{}\"", v.replace('"', "\"\""))) }
+            };
+            priority += 1;
+            match s("type").unwrap_or("") {
+                "cellIs" => {
+                    let op = s("op").filter(|o| matches!(*o, "greaterThan" | "lessThan" | "greaterThanOrEqual" | "lessThanOrEqual" | "equal" | "notEqual" | "between" | "notBetween")).unwrap_or("greaterThan");
+                    let fs: Vec<String> = rule.get("f").and_then(V::as_array).into_iter().flatten().filter_map(V::as_str).take(2).map(|v| format!("<{p}formula>{}</{p}formula>", fx(v))).collect();
+                    if fs.is_empty() {
+                        continue;
+                    }
+                    let d = look(styles);
+                    rules.push_str(&format!("<{p}cfRule type=\"cellIs\" dxfId=\"{d}\" priority=\"{priority}\" operator=\"{op}\">{}</{p}cfRule>", fs.concat()));
+                }
+                "containsText" => {
+                    let Some(t) = s("text").filter(|t| !t.is_empty()) else { continue };
+                    let d = look(styles);
+                    let cell = cell_name(first.0, first.1);
+                    rules.push_str(&format!("<{p}cfRule type=\"containsText\" dxfId=\"{d}\" priority=\"{priority}\" operator=\"containsText\" text=\"{}\"><{p}formula>NOT(ISERROR(SEARCH({},{cell})))</{p}formula></{p}cfRule>", x(t), fx(t)));
+                }
+                "duplicateValues" | "uniqueValues" => {
+                    let d = look(styles);
+                    rules.push_str(&format!("<{p}cfRule type=\"{}\" dxfId=\"{d}\" priority=\"{priority}\"/>", s("type").unwrap_or("duplicateValues")));
+                }
+                "colorScale" => {
+                    let colors: Vec<&str> = rule.get("colors").and_then(V::as_array).into_iter().flatten().filter_map(V::as_str).filter(color_ok).collect();
+                    if !(2..=3).contains(&colors.len()) {
+                        continue;
+                    }
+                    let mid = if colors.len() == 3 { format!("<{p}cfvo type=\"percentile\" val=\"50\"/>") } else { String::new() };
+                    let cs: String = colors.iter().map(|c| format!("<{p}color rgb=\"{}\"/>", argb(c))).collect();
+                    rules.push_str(&format!("<{p}cfRule type=\"colorScale\" priority=\"{priority}\"><{p}colorScale><{p}cfvo type=\"min\"/>{mid}<{p}cfvo type=\"max\"/>{cs}</{p}colorScale></{p}cfRule>"));
+                }
+                "dataBar" => {
+                    let c = s("color").filter(color_ok).unwrap_or("#638EC6");
+                    rules.push_str(&format!("<{p}cfRule type=\"dataBar\" priority=\"{priority}\"><{p}dataBar><{p}cfvo type=\"min\"/><{p}cfvo type=\"max\"/><{p}color rgb=\"{}\"/></{p}dataBar></{p}cfRule>", argb(c)));
+                }
+                _ => {}
+            }
+        }
+        if !rules.is_empty() {
+            out.push_str(&format!("<{p}conditionalFormatting sqref=\"{sqref}\">{rules}</{p}conditionalFormatting>"));
+        }
+    }
+    out
+}
+
 /// Sheet elements that come after `dataValidations`.
 const AFTER_DV: [&str; 21] = [
     "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture",
@@ -1124,6 +1243,8 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         })
         .collect();
     let mut lists_done = lists.is_empty();
+    let cf = cf_xml(&p, sheet, styles);
+    let mut cf_done = cf.is_empty();
     let mut out = String::with_capacity(xml.len() + data.len());
     let (mut cols_done, mut merges_done, mut filter_done) = (false, false, false);
     let mut depth = 0usize;
@@ -1142,6 +1263,10 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
                 if l == "worksheet" && !merges_done {
                     out.push_str(&merges);
                     merges_done = true;
+                }
+                if l == "worksheet" && !cf_done {
+                    out.push_str(&cf);
+                    cf_done = true;
                 }
                 if l == "worksheet" && !lists_done {
                     out.push_str(&format!("<{p}dataValidations>{lists}</{p}dataValidations>"));
@@ -1200,6 +1325,10 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         if top && !merges_done && AFTER_MERGES.contains(&l.as_str()) {
             out.push_str(&merges);
             merges_done = true;
+        }
+        if top && !cf_done && (l == "dataValidations" || AFTER_DV.contains(&l.as_str())) {
+            out.push_str(&cf);
+            cf_done = true;
         }
         if top && l == "dataValidations" && !lists_done {
             let part = rewrite_part(&xml[e.start..evs[end].end], Some(own), names, shifts)?;
