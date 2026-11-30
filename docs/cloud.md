@@ -339,8 +339,8 @@ Ctrl+F (or 🔍) opens a find bar in every editor; Ctrl+H opens it with the
 replace field. Enter and Shift+Enter step through the matches, *Aa* matches
 case, Escape closes it.
 
-- **Word documents:** text of all paragraphs (table cells and headers of
-  the body included); replacing goes through the editor's own editing, so
+- **Word documents:** text of all paragraphs (table cells included; the
+  header and footer are not searched); replacing goes through the editor's own editing, so
   it is one undo step and recorded as a tracked change while tracking is
   on. Paragraphs locked by the file's tracked changes are found but not
   changed.
