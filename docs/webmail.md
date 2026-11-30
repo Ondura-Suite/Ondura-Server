@@ -690,7 +690,22 @@ with `POST /mail/api/cloud/upload?drive=&append=<item>`, which adds to the
 end of one's own file — and everyone in the call sees "● Recording" while
 it runs), shrink the call to a small window while they keep working, and
 leave; it ends when the last one
-leaves. The browsers connect directly to each other (WebRTC, one connection
+leaves.
+
+**Live captions** — **CC** in a call (also for guests in meetings) turns on
+captions for oneself: the browser's own speech recognition turns what one
+says into text (on the device where the browser offers that; otherwise
+Chrome sends the sound to its maker's speech service — that is the
+browser's doing, not the server's), and the text goes along the call's connections to everyone, shown
+under the pictures with the speaker's name for a few seconds. Everyone
+turns CC on for themselves — the others get a notice when someone does.
+The final lines make up the call's transcript, kept in each browser (and
+handed to latecomers); 📄 beside the call chat downloads it as text. A
+recording also draws the captions into the video and, when it ends, saves
+them beside it as a WebVTT file of the same name (`.vtt`, timed to the
+video, with the speakers as voices). Nothing is kept on the server apart
+from that file. In browsers without speech recognition (Firefox), CC shows the
+others' captions but can't caption oneself. The browsers connect directly to each other (WebRTC, one connection
 between every two people, so up to 16 people); everyone sends their
 picture to everyone, so above three people the picture each sends gets
 smaller: whoever spoke in the last few seconds sends a sharper one (about

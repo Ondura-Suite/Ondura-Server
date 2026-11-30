@@ -43,7 +43,7 @@ every change.
 
 ## Phase 3 — Meet
 
-- [ ] Live captions in calls (from the browser's speech recognition, shared
+- [x] Live captions in calls (from the browser's speech recognition, shared
   with everyone in the call) and a transcript beside recordings
 - [ ] Whiteboard in calls and as a document of its own
 - [ ] Webinars and town halls: registration, presenters and attendees,

@@ -268,6 +268,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .calltile.hand { outline: 3px solid #f5b83d; outline-offset: -3px; }
 .callview.talking .callgrid[data-n="2"] .calltile.me { right: 368px; }
 #callHand { font-size: 20px; }
+.callcaps { position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; max-width: min(900px, 90%); display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 2; }
+.callcaps > div { background: rgba(0,0,0,.72); color: #fff; font-size: 17px; line-height: 1.35; padding: 6px 12px; border-radius: 8px; text-align: center; }
+.callview.mini .callcaps, #callCC.hidden { display: none; }
 #callHand.active { background: #f5b83d; }
 #callTalk { position: relative; }
 .talkbadge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #d33a4c; color: #fff; font-size: 11px; line-height: 18px; }
@@ -1525,6 +1528,7 @@ const T = {
     recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
     askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
     quarantine: "Quarantine", quarantineHint: "The server held these messages back as likely spam. Release one to get it in your inbox; anything left here is deleted after a while.", quarantinePreview: "Show text", quarantineRelease: "Release", quarantineReleased: "Delivered to your inbox.", quarantineEmpty: "Nothing held back.", quarantineDeleteAsk: "Delete this message for good?", quarantineSpam: "likely spam", quarantineRule: "held by the rule",
+    ccOn: "Turn on live captions", ccOff: "Turn off live captions", ccNot: "This browser can't make live captions.", ccStarted: "Live captions are on. What you say is shown to everyone in the call as text.", ccOther: "{n} turned on live captions. Turn on CC to see them and caption yourself.", ccTranscript: "Transcript", ccEmpty: "No captions yet.", ccViewOnly: "This browser can't caption you; you see the others' captions.",
     inbox: "Inbox", drafts: "Drafts", sentitems: "Sent Items", deleteditems: "Deleted Items", junkemail: "Junk Email", outbox: "Outbox", archive: "Archive",
     reply: "Reply", replyAll: "Reply all", forward: "Forward", delete: "Delete", move: "Move", markUnread: "Mark unread", markRead: "Mark read", flag: "Flag",
     noMessages: "No messages", selectMessage: "Select a message to read", from: "From", to: "To", cc: "Cc", subject: "Subject", send: "Send", saveDraft: "Save draft", attachments: "Attachments", addFiles: "Attach",
@@ -1815,6 +1819,7 @@ const T = {
     recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
     askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
     quarantine: "Quarantäne", quarantineHint: "Diese Nachrichten hat der Server als wahrscheinlichen Spam zurückgehalten. Gib eine frei, um sie im Posteingang zu bekommen; was hier bleibt, wird nach einiger Zeit gelöscht.", quarantinePreview: "Text zeigen", quarantineRelease: "Freigeben", quarantineReleased: "In deinen Posteingang zugestellt.", quarantineEmpty: "Nichts zurückgehalten.", quarantineDeleteAsk: "Diese Nachricht endgültig löschen?", quarantineSpam: "wahrscheinlich Spam", quarantineRule: "zurückgehalten durch die Regel",
+    ccOn: "Live-Untertitel einschalten", ccOff: "Live-Untertitel ausschalten", ccNot: "Dieser Browser kann keine Live-Untertitel erzeugen.", ccStarted: "Live-Untertitel sind an. Was du sagst, sehen alle im Anruf als Text.", ccOther: "{n} hat Live-Untertitel eingeschaltet. Schalte CC ein, um sie zu sehen und selbst untertitelt zu werden.", ccTranscript: "Transkript", ccEmpty: "Noch keine Untertitel.", ccViewOnly: "Dieser Browser kann dich nicht untertiteln; du siehst die Untertitel der anderen.",
     inbox: "Posteingang", drafts: "Entwürfe", sentitems: "Gesendet", deleteditems: "Gelöscht", junkemail: "Junk", outbox: "Postausgang", archive: "Archiv",
     reply: "Antworten", replyAll: "Allen antworten", forward: "Weiterleiten", delete: "Löschen", move: "Verschieben", markUnread: "Als ungelesen", markRead: "Als gelesen", flag: "Kennzeichnen",
     noMessages: "Keine Nachrichten", selectMessage: "Nachricht zum Lesen auswählen", from: "Von", to: "An", cc: "Cc", subject: "Betreff", send: "Senden", saveDraft: "Entwurf speichern", attachments: "Anhänge", addFiles: "Anhängen",
@@ -13576,7 +13581,7 @@ function sendSignal(uid, data) {
   cur.sendQ = cur.sendQ.then(() => api("POST", callPath("signal"), { call: id, to: +uid, data })).catch(() => {});
 }
 const callVideo = () => callState.cur && (callState.cur.screen || callState.cur.cam);
-const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen, hand: !!c.hand, rec: !!c.rec }; };
+const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen, hand: !!c.hand, rec: !!c.rec, cc: !!c.cc }; };
 function makePeer(uid) {
   const cur = callState.cur;
   const pc = new RTCPeerConnection({ iceServers: callState.ice || [] });
@@ -13673,9 +13678,11 @@ async function flushPending(uid) {
 }
 // Someone (re)joining gets the call's chat so far, as much of the newest as fits a signal.
 function sendTalkHistory(uid) {
-  const cur = callState.cur; if (!cur || !cur.talk.length) return;
+  const cur = callState.cur; if (!cur) return;
+  if (!cur.talk.length) { if ((cur.transcript || []).length) sendSignal(uid, { lines: cur.transcript.slice(-500) }); return; }
   const items = []; let size = 0;
   for (const m of cur.talk.slice().reverse()) { const x = { from: m.from, name: m.name, text: m.text, at: m.at, id: m.id }; size += JSON.stringify(x).length; if (size > 40000) break; items.unshift(x); }
+  if ((cur.transcript || []).length) sendSignal(uid, { lines: cur.transcript.slice(-500) });
   sendSignal(uid, { history: items, polls: (callState.cur.polls || []).map((p) => ({ id: p.id, from: p.from, q: p.q, opts: p.opts, multi: p.multi, anon: p.anon, closed: p.closed, votes: p.votes, at: (callState.cur.talk.find((m) => m.poll === p.id) || {}).at })) });
 }
 async function connectPeer(uid) {
@@ -13706,6 +13713,9 @@ async function onPeerMessage(uid, d) {
   if (Array.isArray(d.polls)) { let n = 0; for (const x of d.polls.slice(-50)) if (addPoll(x, +uid)) n++; if (n) { cur.talk.sort((a, b) => a.at - b.at); drawTalk(); } }
   if (d.vote && typeof d.vote.id === "string") { const p = (cur.polls || []).find((x) => x.id === d.vote.id); if (p && !p.closed) { p.votes[uid] = (Array.isArray(d.vote.choices) ? d.vote.choices : []).filter((c) => Number.isInteger(c) && c >= 0 && c < p.opts.length).slice(0, p.multi ? 12 : 1); drawTalk(); } }
   if (typeof d.pollEnd === "string") { const p = (cur.polls || []).find((x) => x.id === d.pollEnd); if (p && p.from === +uid) { p.closed = true; drawTalk(); } }
+  if (d.state && d.state.cc && !cur.cc && !(cur.ccTold || {})[uid]) { (cur.ccTold = cur.ccTold || {})[uid] = 1; toast(t("ccOther").replace("{n}", cur.names[uid] || "")); }
+  if (typeof d.cap === "string") gotCaption(cur, +uid, cur.names[uid] || "", d.cap, !!d.cf, d.cid);
+  if (Array.isArray(d.lines)) for (const l of d.lines.slice(-500)) if (l && typeof l.text === "string") gotCaption(cur, +l.from || 0, String(l.name || "").slice(0, 80), l.text, true, l.id, +l.at);
   if (typeof d.say === "string" && d.say.trim() && !(d.sid && cur.talk.some((m) => m.id === d.sid))) {
     cur.talk.push({ from: +uid, name: cur.names[uid] || "", text: d.say.slice(0, 2000), at: Date.now(), id: typeof d.sid === "string" ? d.sid.slice(0, 40) : undefined });
     if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1;
@@ -13810,6 +13820,12 @@ async function startRecording(cur) {
       g.font = "500 18px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "alphabetic";
       const tw = g.measureText(name).width; g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(x + 12, y + ch - 40, tw + 16, 28); g.fillStyle = "#fff"; g.fillText(name, x + 20, y + ch - 20);
     });
+    // Live captions, as shown in the call.
+    const lines = captionLines(cur);
+    if (lines.length) {
+      g.font = "500 22px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      lines.forEach((l, i) => { const txt = l.name + ": " + l.text, w = Math.min(1200, g.measureText(txt).width + 28), yy = 720 - 34 - (lines.length - 1 - i) * 38; g.fillStyle = "rgba(0,0,0,.7)"; g.fillRect(640 - w / 2, yy - 17, w, 34); g.fillStyle = "#fff"; g.fillText(txt, 640, yy, 1180); });
+    }
   };
   hear(); paint();
   const timer = setInterval(() => { hear(); paint(); }, 1000 / 15);
@@ -13820,7 +13836,7 @@ async function startRecording(cur) {
   let rec; try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 1200000, audioBitsPerSecond: 96000 } : {}); } catch (e) { clearInterval(timer); ac.close().catch(() => {}); toast(t("callRecNo"), true); return; }
   const when = new Date(), pad = (x) => String(x).padStart(2, "0");
   const name = `${t("callRecName")} ${String(cur.title || "").replace(/[\\/:*?"<>|]/g, " ").trim()} ${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}-${pad(when.getMinutes())}.${mp4 ? "mp4" : "webm"}`;
-  const R = { rec, timer, ac, where, name, item: null, queue: Promise.resolve(), failed: false };
+  const R = { rec, timer, ac, where, name, item: null, queue: Promise.resolve(), failed: false, started: Date.now() };
   // Pieces go up as they come, so a closed window loses at most a few seconds.
   const put = async (blob) => {
     if (R.failed) return;
@@ -13831,10 +13847,99 @@ async function startRecording(cur) {
     if (!R.item) R.item = d.id;
   };
   rec.ondataavailable = (e) => { if (e.data && e.data.size) R.queue = R.queue.then(() => put(e.data)).catch(() => {}); };
-  rec.onstop = () => { clearInterval(R.timer); R.ac.close().catch(() => {}); R.queue.then(() => { if (!R.failed && R.item) toast(t("callRecSaved").replace("{n}", t("callRecFolder"))); }); };
+  rec.onstop = () => { clearInterval(R.timer); R.ac.close().catch(() => {}); R.queue.then(async () => { if (!R.failed && R.item) { await saveRecordingTranscript(cur, R).catch(() => {}); toast(t("callRecSaved").replace("{n}", t("callRecFolder"))); } }); };
   rec.start(4000);
   cur.rec = R; shareState(); drawCall();
   toast(t("callRecStarted"));
+}
+// ---- live captions: each browser recognises its own person's speech (the
+// browser's speech recognition, on the device where it can) and sends the
+// text along the call's connections; everyone keeps the transcript.
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+function captionLines(cur) {
+  const now = Date.now(), out = [];
+  for (const [uid, c] of Object.entries(cur.caps || {})) if (c.text && now - c.at < 5000) out.push({ uid, name: c.name, text: c.text.length > 140 ? "…" + c.text.slice(-140) : c.text, at: c.at });
+  return out.sort((a, b) => a.at - b.at).slice(-3);
+}
+function drawCaptions() {
+  const cur = callState.cur, v = $("#callView"); if (!cur || !v) return;
+  const box = v.querySelector(".callcaps"), lines = cur.ccView ? captionLines(cur) : [];
+  box.classList.toggle("hidden", !lines.length);
+  box.innerHTML = lines.map((l) => `<div><b>${esc(l.name)}</b> ${esc(l.text)}</div>`).join("");
+}
+function gotCaption(cur, uid, name, text, final, id, at) {
+  text = String(text).slice(0, 1000).trim();
+  cur.caps = cur.caps || {}; cur.transcript = cur.transcript || [];
+  if (final) {
+    id = typeof id === "string" ? id.slice(0, 40) : "";
+    if (text && !(id && cur.transcript.some((l) => l.id === id))) { cur.transcript.push({ from: uid, name, text, at: at || Date.now(), id }); cur.transcript.sort((a, b) => a.at - b.at); }
+    if (!at) cur.caps[uid] = { name, text, at: Date.now() };
+  } else cur.caps[uid] = { name, text, at: Date.now() };
+  drawCaptions();
+  clearTimeout(cur.capsTimer); cur.capsTimer = setTimeout(drawCaptions, 5200);
+}
+async function toggleCaptions(cur) {
+  if (cur.cc) { stopCaptions(cur); cur.ccView = false; shareState(); drawCall(); return; }
+  if (!SpeechRec) { cur.ccView = !cur.ccView; if (cur.ccView) toast(t("ccViewOnly")); drawCall(); return; }
+  const rec = new SpeechRec();
+  rec.lang = lang === "de" ? "de-DE" : "en-US"; rec.continuous = true; rec.interimResults = true;
+  // Recognition on the device where the browser offers it.
+  if ("processLocally" in rec) {
+    try { if (!SpeechRec.available || (await SpeechRec.available({ langs: [rec.lang], processLocally: true })) === "available") rec.processLocally = true; } catch (e) {}
+  }
+  let last = 0;
+  rec.onresult = (e) => {
+    if (!callMyState().mic) return;
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i], text = r[0].transcript.trim();
+      if (!text) continue;
+      if (r.isFinal) {
+        const cid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        gotCaption(cur, chatState.me, cur.myName || t("you"), text, true, cid);
+        Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { cap: text, cf: 1, cid }));
+      } else interim += (interim ? " " : "") + text;
+    }
+    if (interim && Date.now() - last > 350) {
+      last = Date.now();
+      gotCaption(cur, chatState.me, cur.myName || t("you"), interim, false);
+      Object.keys(cur.peers).forEach((uid) => sendSignal(uid, { cap: interim }));
+    }
+  };
+  rec.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "language-not-supported") { toast(t("ccNot") + " (" + e.error + ")", true); stopCaptions(cur); shareState(); drawCall(); } };
+  // Recognition stops by itself after pauses; it goes on while captions are on.
+  rec.onend = () => { if (cur.cc === rec && callState.cur === cur) { try { rec.start(); } catch (e) {} } };
+  try { rec.start(); } catch (e) { toast(t("ccNot"), true); return; }
+  cur.cc = rec; cur.ccView = true; shareState(); drawCall();
+  toast(t("ccStarted"));
+}
+function stopCaptions(cur) {
+  const rec = cur.cc; if (!rec) return;
+  cur.cc = null;
+  try { rec.stop(); } catch (e) {}
+}
+function transcriptText(cur) {
+  const pad = (x) => String(x).padStart(2, "0"), hm = (ms) => { const d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); };
+  return (cur.transcript || []).map((l) => `[${hm(l.at)}] ${l.name}: ${l.text}`).join("\n") + "\n";
+}
+function downloadTranscript(cur) {
+  if (!(cur.transcript || []).length) { toast(t("ccEmpty"), true); return; }
+  const a = document.createElement("a"), d = new Date();
+  a.href = URL.createObjectURL(new Blob([transcriptText(cur)], { type: "text/plain;charset=utf-8" }));
+  a.download = `${t("ccTranscript")} ${String(cur.title || "").replace(/[\\/:*?"<>|]/g, " ").trim()} ${d.toISOString().slice(0, 10)}.txt`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Beside a recording: the captions as WebVTT, timed to the video.
+async function saveRecordingTranscript(cur, R) {
+  const lines = (cur.transcript || []).filter((l) => l.at >= R.started - 1000);
+  if (!lines.length) return;
+  const ts = (ms) => { ms = Math.max(0, ms); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`; };
+  const vtt = "WEBVTT\n\n" + lines.map((l, i) => {
+    const start = l.at - R.started - Math.min(4000, l.text.length * 60), end = Math.min(l.at - R.started + 1500, lines[i + 1] ? lines[i + 1].at - R.started : Infinity);
+    return `${i + 1}\n${ts(start)} --> ${ts(Math.max(end, start + 800))}\n<v ${l.name.replace(/[<>]/g, "")}>${l.text.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c])}`;
+  }).join("\n\n") + "\n";
+  const name = R.name.replace(/\.(webm|mp4)$/, ".vtt");
+  await fetch(`/mail/api/cloud/upload?drive=${R.where.drive}&parent=${R.where.folder}&name=${encodeURIComponent(name)}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "text/vtt", "X-Ondura-Mail": "1" }, body: vtt });
 }
 function stopRecording(cur) {
   const R = cur.rec; if (!R) return;
@@ -13885,6 +13990,7 @@ function endCall() {
   const cur = callState.cur;
   if (!cur) return;
   if (cur.rec) stopRecording(cur);
+  stopCaptions(cur);
   callState.cur = null;
   api("POST", callPath("leave"), { call: cur.id }).catch(() => {});
   Object.values(cur.peers).forEach((p) => p.pc.close());
@@ -13911,9 +14017,9 @@ function drawCall() {
     v.id = "callView"; v.className = "callview";
     v.innerHTML = `<div class="callhd"><div class="callttl"><b></b><span class="calltime"></span></div>
         <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
-      <div class="callgrid"></div>
-      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}">◌</button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
-      <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPoll" title="${esc(t("pollNew"))}">📊</button><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
+      <div class="callgrid"></div><div class="callcaps hidden"></div>
+      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}">◌</button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">✋</button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b style="font-size:13px;letter-spacing:.5px">CC</b></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
+      <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPoll" title="${esc(t("pollNew"))}">📊</button><button class="iconbtn" id="callTranscript" title="${esc(t("ccTranscript"))}">${icon("doc")}</button><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
         <form class="talkform"><input id="callTalkText" maxlength="2000" autocomplete="off" placeholder="${esc(t("callChatHint"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>`;
     document.body.appendChild(v);
     v.querySelector("#callMic").onclick = () => toggleCallMic();
@@ -13922,6 +14028,8 @@ function drawCall() {
     v.querySelector("#callScreen").onclick = guard(toggleCallScreen);
     v.querySelector("#callEnd").onclick = () => endCall();
     v.querySelector("#callHand").onclick = () => { cur.hand = !cur.hand; shareState(); drawCall(); };
+    v.querySelector("#callCC").onclick = (e) => { e.stopPropagation(); toggleCaptions(cur); };
+    v.querySelector("#callTranscript").onclick = () => downloadTranscript(cur);
     const recBtn = v.querySelector("#callRec"); if (recBtn) recBtn.onclick = (e) => { e.stopPropagation(); if (cur.rec) stopRecording(cur); else startRecording(cur); };
     const toggleTalk = (open) => { cur.talkOpen = open; if (open) cur.talkUnread = 0; drawTalk(); if (open) setTimeout(() => { const i = v.querySelector("#callTalkText"); if (i) i.focus(); }, 0); };
     v.querySelector("#callTalk").onclick = (e) => { e.stopPropagation(); toggleTalk(!cur.talkOpen); };
@@ -14004,6 +14112,9 @@ function drawCall() {
   v.querySelector("#callScreen").classList.toggle("active", !!cur.screen);
   v.querySelector("#callHand").classList.toggle("active", !!cur.hand);
   v.querySelector("#callHand").title = t(cur.hand ? "callLowerHand" : "callRaiseHand");
+  v.querySelector("#callCC").classList.toggle("active", !!(cur.cc || cur.ccView));
+  v.querySelector("#callCC").title = t(cur.cc || cur.ccView ? "ccOff" : "ccOn");
+  drawCaptions();
 }
 // The chat beside a call: only the people in it, from when one joined.
 function drawTalk() {
