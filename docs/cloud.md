@@ -169,6 +169,7 @@ content.
   MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
   (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
+- **Ctrl+;** (or Ctrl+.) enters today's date, with Shift the time now.
 - **Number formats:** the usual ones from the menu, or *Custom format…* for
   a code of one's own (first section; literal text, `0` for least digits,
   trailing `,` for thousands, dates and times, `%`), shown in the editor and
