@@ -333,7 +333,7 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   `o=n;k=page` written as `w:br w:type="page"`), pictures shown and
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
   cursors live; the word count (characters in its tooltip) beside the
-  status.
+  status; a navigation pane listing the headings (a click goes there).
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 - **Charts** in a document (`k=chart;src=word/charts/…`, kept as they are)
