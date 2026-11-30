@@ -13,6 +13,7 @@
 //!                  "series": [{ "name": "…", "nameRef": REF, "cat": REF, "val": REF, "color": "#rrggbb" }] }],
 //!     "cf": [{ "ranges": [[r1, c1, r2, c2]], "rules": [RULE] }],
 //!     "dv": [{ "ranges": [[r1, c1, r2, c2]], "list": ["…"] | null, "ref": REF | null, "strict": bool, "title": "…", "error": "…" }],
+//!     "notes": [{ "r", "c", "author": "…", "text": "…" }],
 //!     "filter": [r1, c1, r2, c2] } } }
 //! ```
 //!
@@ -242,9 +243,26 @@ pub fn extras(data: &[u8]) -> Result<Value> {
             let strict = v.attr("errorStyle").is_none_or(|e| e == "stop") && v.attr("showErrorMessage").is_some_and(|x| x == "1" || x == "true");
             dv.push(json!({ "ranges": ranges, "list": list, "ref": rref, "strict": strict, "title": v.attr("errorTitle").unwrap_or(""), "error": v.attr("error").unwrap_or("") }));
         }
+        // Notes (comments) on cells.
+        let mut notes = Vec::new();
+        for cpath in srels.values().filter(|p| p.rsplit('/').next().is_some_and(|f| f.starts_with("comments"))).cloned().collect::<Vec<_>>() {
+            let Some(cd) = parse_xml(&zip, &cpath)? else { continue };
+            let Some(root) = cd.child("comments") else { continue };
+            let authors: Vec<String> = root.child("authors").map(|a| a.children_named("author").map(|x| x.text.clone()).collect()).unwrap_or_default();
+            for cm in root.child("commentList").map(|l| l.children_named("comment").collect::<Vec<_>>()).unwrap_or_default() {
+                let Some((r, c)) = cm.attr("ref").and_then(|x| parse_ref(x.split(':').next().unwrap_or(x))) else { continue };
+                let mut ts = Vec::new();
+                if let Some(t) = cm.child("text") {
+                    t.find_all("t", &mut ts);
+                }
+                let text: String = ts.iter().map(|x| x.text.as_str()).collect();
+                let author = cm.attr("authorId").and_then(|a| a.parse::<usize>().ok()).and_then(|a| authors.get(a)).cloned().unwrap_or_default();
+                notes.push(json!({ "r": r, "c": c, "author": author, "text": text }));
+            }
+        }
         let filter = ws.child("autoFilter").and_then(|a| a.attr("ref")).and_then(area);
-        if !charts.is_empty() || !cf.is_empty() || filter.is_some() || !dv.is_empty() {
-            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter, "dv": dv }));
+        if !charts.is_empty() || !cf.is_empty() || filter.is_some() || !dv.is_empty() || !notes.is_empty() {
+            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter, "dv": dv, "notes": notes }));
         }
     }
     Ok(json!({ "sheets": out }))
@@ -292,6 +310,7 @@ mod tests {
         assert_eq!(cf["rules"][0]["f"], json!(["110"]));
         assert_eq!(cf["rules"][0]["fill"], "#ccffcc");
         assert_eq!(cf["rules"][0]["font"], "#006600");
+        assert_eq!(s["notes"][0], json!({ "r": 1, "c": 0, "author": s["notes"][0]["author"], "text": "Erster Monat" }));
         // Validation of a whole number between 0 and 1000 is no list.
         assert!(s["dv"].as_array().is_none_or(Vec::is_empty));
         // Lists, written out and from cells.

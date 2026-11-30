@@ -199,6 +199,8 @@ everything out from the cells it holds, so they follow every edit:
 - **Conditional formats:** cell value comparisons, text contains / begins /
   ends, top/bottom N or %, above/below average, duplicate and unique values
   (fill, font colour, bold), colour scales and data bars.
+- **Notes** (cell comments) of the file show as a red corner; selecting
+  the cell shows the note with its author.
 - **Validation lists:** a cell with a list validation of the file (values
   written out, or from cells) shows ▾ when selected to choose a value; with
   the file's error message on, other typed values aren't taken (the file's
@@ -248,6 +250,9 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - **Pictures** are inserted at the cursor (PNG, JPEG, GIF; sized to fit the
   page, see `POST …/office/upload`): a run `o=n;k=img;src=upload:<name>`
   becomes an inline drawing with the picture in `word/media/`.
+- **Header and footer** of the file (the last section's default ones) are
+  shown greyed at the top and bottom of the page (`R` lines) and printed
+  with it; they're edited in Word or LibreOffice.
 - **Comments** from the file are shown beside the page (`K` lines; marks
   `k=cs|ce|cr;c=<id>` in the paragraphs), with the text they're about
   highlighted. People who can edit add comments to selected text, reply,
