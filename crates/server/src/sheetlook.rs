@@ -14,6 +14,7 @@
 //!     "cf": [{ "ranges": [[r1, c1, r2, c2]], "rules": [RULE] }],
 //!     "dv": [{ "ranges": [[r1, c1, r2, c2]], "list": ["…"] | null, "ref": REF | null, "strict": bool, "title": "…", "error": "…" }],
 //!     "notes": [{ "r", "c", "author": "…", "text": "…" }],
+//!     "pics": [{ "from": [row, col, dy, dx], "to": [row, col, dy, dx], "src": "xl/media/…" }],
 //!     "filter": [r1, c1, r2, c2] } } }
 //! ```
 //!
@@ -181,6 +182,7 @@ pub fn extras(data: &[u8]) -> Result<Value> {
         let Some(ws) = doc.child("worksheet") else { continue };
         let srels = rels(&zip, path);
         let mut charts = Vec::new();
+        let mut pics = Vec::new();
         if let Some(dpath) = ws.child("drawing").and_then(|d| d.attr("id")).and_then(|r| srels.get(r))
             && let Some(dd) = parse_xml(&zip, dpath)?
         {
@@ -202,6 +204,13 @@ pub fn extras(data: &[u8]) -> Result<Value> {
                     Some([from[0], from[1], from[2] + h, from[3] + w])
                 });
                 let Some(to) = to else { continue };
+                // A picture: where it is in the package, for the editor to show.
+                if let Some(pic) = anchor.find("pic")
+                    && let Some(src) = pic.find("blip").and_then(|b| b.attr("embed")).and_then(|r| drels.get(r))
+                {
+                    pics.push(json!({ "from": from, "to": to, "src": src }));
+                    continue;
+                }
                 let Some(cid) = anchor.find("chart").and_then(|c| c.attr("id")) else { continue };
                 let Some(cpath) = drels.get(cid) else { continue };
                 let Some(cd) = parse_xml(&zip, cpath)? else { continue };
@@ -261,8 +270,8 @@ pub fn extras(data: &[u8]) -> Result<Value> {
             }
         }
         let filter = ws.child("autoFilter").and_then(|a| a.attr("ref")).and_then(area);
-        if !charts.is_empty() || !cf.is_empty() || filter.is_some() || !dv.is_empty() || !notes.is_empty() {
-            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter, "dv": dv, "notes": notes }));
+        if !charts.is_empty() || !cf.is_empty() || filter.is_some() || !dv.is_empty() || !notes.is_empty() || !pics.is_empty() {
+            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter, "dv": dv, "notes": notes, "pics": pics }));
         }
     }
     Ok(json!({ "sheets": out }))

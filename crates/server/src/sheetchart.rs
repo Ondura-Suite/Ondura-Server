@@ -211,7 +211,8 @@ fn free_rid(rels: Option<&str>, stem: &str) -> String {
 /// Put the editor's charts of the sheets (`(sheet id, sheet part)`) into
 /// the package being written: chart parts, the sheets' drawings, their
 /// relationships and content types.
-pub(crate) fn add_charts(zip: &Archive, orig: &[u8], changed: &mut BTreeMap<String, String>, book: &Book, parts: &[(String, String)]) -> Result<()> {
+pub(crate) fn add_charts(zip: &Archive, orig: &[u8], changed: &mut BTreeMap<String, String>, book: &Book, parts: &[(String, String)], uploads: crate::docxfile::Uploads) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut media: Vec<(String, Vec<u8>)> = Vec::new();
     let text = |changed: &BTreeMap<String, String>, n: &str| -> Result<Option<String>> {
         Ok(match changed.get(n) {
             Some(t) => Some(t.clone()),
@@ -241,9 +242,19 @@ pub(crate) fn add_charts(zip: &Archive, orig: &[u8], changed: &mut BTreeMap<Stri
                 changed.insert(d.clone(), without_anchors(&xml, ns)?);
             }
         }
-        // Charts to write: new ones and edited ones.
+        // Charts to write: new ones and edited ones; pictures put in.
         let charts: Vec<&crate::sheetfile::NewChart> = sheet.charts.iter().filter(|c| x_of(&c.spec).is_none() || edited(&c.spec)).collect();
-        if charts.is_empty() {
+        let pictures: Vec<(&crate::sheetfile::NewChart, Vec<u8>, &str)> = sheet
+            .pictures
+            .iter()
+            .filter_map(|p| {
+                let name = p.spec.get("src").and_then(Value::as_str)?.strip_prefix("upload:")?;
+                let bytes = uploads(name)?;
+                let ext = name.rsplit('.').next().filter(|e| matches!(*e, "png" | "jpeg" | "jpg" | "gif"))?;
+                Some((p, bytes, ext))
+            })
+            .collect();
+        if charts.is_empty() && pictures.is_empty() {
             continue;
         }
         let Some(mut sheet_xml) = text(changed, part)? else { continue };
@@ -329,6 +340,17 @@ pub(crate) fn add_charts(zip: &Archive, orig: &[u8], changed: &mut BTreeMap<Stri
             anchors.push_str(&anchor_xml(&ch.spec, &rid, next_id, &xdr, &a));
             next_id += 1;
         }
+        for (p, bytes, ext) in pictures {
+            let mpath = free_name(zip, changed, "xl/media/image", ext);
+            // Taken so the next free name differs, then written as bytes.
+            changed.insert(mpath.clone(), String::new());
+            media.push((mpath.clone(), bytes));
+            let rid = free_rid(drels.as_deref(), "rIdP");
+            drels = Some(add_rel(drels, &rid, "image", &format!("../media/{}", mpath.rsplit('/').next().unwrap_or(""))));
+            anchors.push_str(&picture_xml(&p.spec, &rid, next_id, &xdr, &a));
+            next_id += 1;
+            types.push((format!("ext:{ext}"), if ext == "png" { "image/png" } else if ext == "gif" { "image/gif" } else { "image/jpeg" }));
+        }
         let close = format!("</{xdr}wsDr>");
         let at = dxml.rfind(&close).unwrap_or(dxml.len());
         let anchors = if a == "a:" && !dxml.contains("xmlns:a=") { anchors.replace(&format!("<{xdr}graphicFrame "), &format!("<{xdr}graphicFrame xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" ")) } else { anchors };
@@ -338,15 +360,47 @@ pub(crate) fn add_charts(zip: &Archive, orig: &[u8], changed: &mut BTreeMap<Stri
             changed.insert(drels_name, r);
         }
     }
+    // The placeholders that kept media names apart go; the media is written as bytes.
+    for (n, _) in &media {
+        changed.remove(n);
+    }
     if !types.is_empty()
         && let Some(mut ct) = text(changed, "[Content_Types].xml")?
         && let Some(at) = ct.rfind("</Types>")
     {
-        let add: String = types.iter().map(|(p, t)| format!("<Override PartName=\"/{}\" ContentType=\"{t}\"/>", x(p))).collect();
+        let lower = ct.to_ascii_lowercase();
+        let mut add = String::new();
+        for (p, t) in &types {
+            match p.strip_prefix("ext:") {
+                Some(e) if !lower.contains(&format!("extension=\"{e}\"")) && !add.contains(&format!("Extension=\"{e}\"")) => add.push_str(&format!("<Default Extension=\"{e}\" ContentType=\"{t}\"/>")),
+                Some(_) => {}
+                None => add.push_str(&format!("<Override PartName=\"/{}\" ContentType=\"{t}\"/>", x(p))),
+            }
+        }
         ct.insert_str(at, &add);
         changed.insert("[Content_Types].xml".into(), ct);
     }
-    Ok(())
+    Ok(media)
+}
+
+/// The anchor of a picture put in (prefixes `xdr:` and `a:` given).
+fn picture_xml(spec: &Value, rid: &str, id: u32, xdr: &str, a: &str) -> String {
+    let from = spec.get("from").and_then(Value::as_array).cloned().unwrap_or_default();
+    let at = |i: usize| from.get(i).and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
+    let w = spec.get("w").and_then(Value::as_f64).unwrap_or(200.0).clamp(8.0, 4000.0) as u64;
+    let h = spec.get("h").and_then(Value::as_f64).unwrap_or(150.0).clamp(8.0, 4000.0) as u64;
+    format!(
+        "<{xdr}oneCellAnchor><{xdr}from><{xdr}col>{}</{xdr}col><{xdr}colOff>{}</{xdr}colOff><{xdr}row>{}</{xdr}row><{xdr}rowOff>{}</{xdr}rowOff></{xdr}from><{xdr}ext cx=\"{}\" cy=\"{}\"/>\
+         <{xdr}pic><{xdr}nvPicPr><{xdr}cNvPr id=\"{id}\" name=\"Picture {id}\"/><{xdr}cNvPicPr><{a}picLocks noChangeAspect=\"1\"/></{xdr}cNvPicPr></{xdr}nvPicPr>\
+         <{xdr}blipFill><{a}blip xmlns:r=\"{REL_NS}\" r:embed=\"{rid}\"/><{a}stretch><{a}fillRect/></{a}stretch></{xdr}blipFill>\
+         <{xdr}spPr><{a}xfrm><{a}off x=\"0\" y=\"0\"/><{a}ext cx=\"0\" cy=\"0\"/></{a}xfrm><{a}prstGeom prst=\"rect\"><{a}avLst/></{a}prstGeom></{xdr}spPr></{xdr}pic><{xdr}clientData/></{xdr}oneCellAnchor>",
+        at(1),
+        at(3) * 9525,
+        at(0),
+        at(2) * 9525,
+        w * 9525,
+        h * 9525
+    )
 }
 
 #[cfg(test)]
@@ -422,6 +476,22 @@ mod tests {
         deleted.sheets[0].charts.clear();
         let out = crate::xlsxkeep::write_onto(CHART_FILE, &deleted, &Default::default()).unwrap();
         assert!(crate::sheetlook::extras(&out).unwrap()["sheets"]["1"]["charts"].as_array().is_none_or(Vec::is_empty));
+        // Pictures put in: into the drawing and the media folder.
+        let png: &[u8] = b"\x89PNG\r\n\x1a\nfake";
+        let mut book = book_with_chart("col");
+        book.sheets[0].pictures.push(crate::sheetfile::NewChart { id: "p1".into(), spec: serde_json::json!({ "src": "upload:u1.png", "from": [8, 1, 0, 0], "w": 120, "h": 80 }) });
+        let text = book.to_text();
+        assert!(text.contains("I\t1\tp1\t"));
+        let book = Book::parse(&text);
+        let orig = write_xlsx(&Book::parse("S\t1\tUmsatz 2026\n"), &Default::default());
+        let uploads = |n: &str| (n == "u1.png").then(|| png.to_vec());
+        let out = crate::xlsxkeep::write_onto_with(&orig, &book, &Default::default(), &uploads).unwrap();
+        let zip = Archive::open(&out).unwrap();
+        assert_eq!(zip.read("xl/media/image1.png").unwrap().unwrap(), png);
+        assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("Extension=\"png\""));
+        let extras = crate::sheetlook::extras(&out).unwrap();
+        assert_eq!(extras["sheets"]["1"]["pics"][0]["src"], "xl/media/image1.png", "{extras}");
+        assert_eq!(extras["sheets"]["1"]["charts"].as_array().unwrap().len(), 1);
         // A sheet that has a drawing already: the chart joins it.
         let mut book = read_xlsx(CHART_FILE).unwrap();
         book.sheets[0].charts = taken["1"].clone();

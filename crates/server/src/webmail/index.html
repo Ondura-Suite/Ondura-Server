@@ -683,6 +683,7 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .shchartbox { position: absolute; box-shadow: 0 1px 4px rgba(0,0,0,.18); pointer-events: none; }
 .shchartbox svg.shchart { display: block; width: 100%; height: 100%; }
 .shchartbox.own { pointer-events: auto; cursor: move; }
+.shchartbox.shpic { box-shadow: none; } .shchartbox.shpic img { display: block; width: 100%; height: 100%; object-fit: fill; }
 .shchartbox.own.on { outline: 2px solid var(--tint); }
 .shctools { position: absolute; top: 4px; right: 4px; display: none; gap: 4px; }
 .shchartbox.own:hover .shctools, .shchartbox.own.on .shctools { display: flex; }
@@ -7370,7 +7371,7 @@ function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); retur
 // The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
 function shParse(text) {
   const book = { sheets: [], shifts: [] }, byId = {};
-  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [] });
+  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [], pictures: [] });
   const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push(blank(id, "Sheet" + (book.sheets.length + 1))), book.sheets[book.sheets.length - 1]));
   for (const line of text.split("\n")) {
     const f = line.split("\t");
@@ -7384,6 +7385,10 @@ function shParse(text) {
       sheet(f[1]).filter = fl;
     }
     else if (f[0] === "O" && f[1] === "charts") book.ownCharts = true;
+    else if (f[0] === "I" && f.length >= 4) {
+      let spec = null; try { spec = JSON.parse(shUnesc(f.slice(3).join("\t"))); } catch (e) {}
+      if (spec && typeof spec === "object") { const s = sheet(f[1]); s.pictures = s.pictures.filter((c) => c.id !== f[2]); s.pictures.push({ id: f[2], spec, line }); }
+    }
     else if (f[0] === "G" && f.length >= 4) {
       // A chart made in the editor (see the server's sheetchart.rs).
       let spec = null; try { spec = JSON.parse(shUnesc(f.slice(3).join("\t"))); } catch (e) {}
@@ -7415,7 +7420,7 @@ const shCellLine = (sid, r, c, raw, style) => `C\t${sid}\t${shRef(r, c)}\t${shEs
 // Change lines of the text: `keyed` maps a line key ("C\tsid\tA1", "S\tsid",
 // "W\tsid\tA") to its new line (or "" to drop it); new keys are appended.
 function shEditText(text, keyed) {
-  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" || f[0] === "A" ? f[0] + "\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H" || f[0] === "G") ? f.slice(0, 3).join("\t") : null; };
+  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" || f[0] === "A" ? f[0] + "\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H" || f[0] === "G" || f[0] === "I") ? f.slice(0, 3).join("\t") : null; };
   const lines = text ? text.split("\n") : [];
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
   const seen = new Set(), out = [];
@@ -7928,7 +7933,7 @@ async function openSheet(it) {
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}${tb("merge", "⊞", "shMerge")}<span class="shsep"></span>
       <select id="shNf" title="${esc(t("shNumberFormat"))}">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}</select>${tb("dec-", ".0←", "shLessDecimals")}${tb("dec+", ".00→", "shMoreDecimals")}<span class="shsep"></span>
-      ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}${tb("filter", "⏷", "shFilter")}${tb("chart", "📊", "shChart")}</div>` : ""}
+      ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}${tb("filter", "⏷", "shFilter")}${tb("chart", "📊", "shChart")}${tb("pic", "🖼", "psPicture")}<input type="file" id="shFile" accept="image/png,image/jpeg,image/gif" hidden></div>` : ""}
     <div class="shbar"><input id="shName" class="shname" spellcheck="false"><span class="shfx">fx</span><input id="shFormula" spellcheck="false" ${W ? "" : "readonly"}></div>
     <div class="shconflict hidden" id="shConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="shReload">${esc(t("shReload"))}</button></div>
     <div class="shgrid" id="shGrid" tabindex="0"><div class="shsizer" id="shSizer"></div><div class="shcorner"></div><div class="shcolhead" id="shColHead"></div><div class="shrowhead" id="shRowHead"></div><div class="shcells" id="shCells"></div><div id="shCharts"></div><div class="shsel" id="shSel"></div><div id="shRemote"></div><textarea class="shedit hidden" id="shEdit" spellcheck="false"></textarea></div>
@@ -8198,10 +8203,25 @@ async function openSheet(it) {
   // ---- charts made here (G lines)
   function setChart(id, spec) {
     if (!W) return;
-    // Changed by someone here: a chart of the file is then written anew.
-    if (spec) spec = { ...spec, edited: true };
     const sid = sheet().id;
-    submit(shEditText(S.text, new Map([[`G\t${sid}\t${id}`, spec ? `G\t${sid}\t${id}\t${shEsc(JSON.stringify(spec))}` : ""]])));
+    // Pictures put in are I lines; charts G lines (a file's chart changed here is written anew).
+    const pic = (sheet().pictures || []).some((p) => p.id === id), tag = pic ? "I" : "G";
+    if (spec && !pic) spec = { ...spec, edited: true };
+    submit(shEditText(S.text, new Map([[`${tag}\t${sid}\t${id}`, spec ? `${tag}\t${sid}\t${id}\t${shEsc(JSON.stringify(spec))}` : ""]])));
+  }
+  async function insertSheetPicture(file) {
+    if (!file || !W) return;
+    try {
+      const res = await fetch(`/mail/api${offPath("/upload")}?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: file });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || res.statusText);
+      const url = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(""); fr.readAsDataURL(file); });
+      const img = new Image(); img.src = url; await img.decode().catch(() => {});
+      let w = img.naturalWidth || 300, h = img.naturalHeight || 200; if (w > 480) { h = h * 480 / w; w = 480; }
+      const id = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), sid = sheet().id;
+      S.chartSel = id;
+      submit(shEditText(S.text, new Map([[`I\t${sid}\t${id}`, `I\t${sid}\t${id}\t${shEsc(JSON.stringify({ src: r.src, from: [S.sel.r, S.sel.c, 0, 0], w: Math.round(w), h: Math.round(h) }))}`]])));
+    } catch (e) { toast(e.message, true); }
   }
   function newChart(kind) {
     const s = sheet(); let { r1, c1, r2, c2 } = norm(S.sel);
@@ -8233,7 +8253,7 @@ async function openSheet(it) {
     m.querySelectorAll("[data-nk]").forEach((b) => b.onclick = () => { m.remove(); newChart(b.dataset.nk); });
     setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
   }
-  const chartById = (id) => (sheet().charts || []).find((c) => c.id === id);
+  const chartById = (id) => (sheet().charts || []).find((c) => c.id === id) || (sheet().pictures || []).find((c) => c.id === id);
   $("#shCharts").addEventListener("change", (e) => { const id = e.target.dataset.ck; const c = id && chartById(id); if (c) setChart(id, { ...c.spec, kind: e.target.value, series: e.target.value === "pie" ? c.spec.series.slice(0, 1) : c.spec.series }); });
   $("#shCharts").addEventListener("click", (e) => {
     const tb = e.target.closest("[data-ct]"), xb = e.target.closest("[data-cx]");
@@ -8241,6 +8261,7 @@ async function openSheet(it) {
     if (xb) { if (S.chartSel === xb.dataset.cx) S.chartSel = null; setChart(xb.dataset.cx, null); }
   });
   $("#shCharts").addEventListener("mousedown", (e) => { if (e.target.closest(".shchartbox.own")) e.stopPropagation(); });
+  const shFile = $("#shFile"); if (shFile) shFile.onchange = () => { insertSheetPicture(shFile.files[0]); shFile.value = ""; };
   $("#shCharts").addEventListener("dblclick", (e) => e.stopPropagation());
   // Dragging a chart moves it; its corner resizes it.
   $("#shCharts").addEventListener("pointerdown", (e) => {
@@ -8281,6 +8302,18 @@ async function openSheet(it) {
       const w = Math.max(60, to ? colX(to[1]) + (to[3] || 0) - l : sp.w || 480), h = Math.max(40, to ? rowY(to[0]) + (to[2] || 0) - tp : sp.h || 288);
       const tools = W ? `<div class="shctools"><select data-ck="${esc(nc.id)}">${SH_CHART_KINDS.map(([k, label]) => `<option value="${k}"${(sp.kind || "col") === k ? " selected" : ""}>${esc(t(label))}</option>`).join("")}</select><button data-ct="${esc(nc.id)}" title="${esc(t("shChartTitle"))}">T</button><button data-cx="${esc(nc.id)}" title="${esc(t("delete"))}">✕</button></div><div class="shcsize" data-cz="${esc(nc.id)}"></div>` : "";
       html.push(`<div class="shchartbox own${S.chartSel === nc.id ? " on" : ""}" data-chart="${esc(nc.id)}" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${chartSvg(ch, w, h)}${tools}</div>`);
+    }
+    // Pictures: the file's (shown) and those put in here (moved, resized, deleted).
+    for (const pc of (x && x.pics) || []) {
+      const [r1, c1] = mapPos(sid, pc.from[0], pc.from[1], false), [r2, c2] = mapPos(sid, pc.to[0], pc.to[1], true);
+      const l = colX(c1) + pc.from[3], tp = rowY(r1) + pc.from[2], w = Math.max(8, colX(c2) + pc.to[3] - l), h = Math.max(8, rowY(r2) + pc.to[2] - tp);
+      html.push(`<div class="shchartbox shpic" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px"><img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(pc.src)}" alt="" draggable="false"></div>`);
+    }
+    for (const pc of sheet().pictures || []) {
+      const sp = pc.spec, f = sp.from || [0, 0, 0, 0];
+      const l = colX(f[1]) + (f[3] || 0), tp = rowY(f[0]) + (f[2] || 0), w = Math.max(8, sp.w || 200), h = Math.max(8, sp.h || 150);
+      const tools = W ? `<div class="shctools"><button data-cx="${esc(pc.id)}" title="${esc(t("delete"))}">✕</button></div><div class="shcsize" data-cz="${esc(pc.id)}"></div>` : "";
+      html.push(`<div class="shchartbox shpic own${S.chartSel === pc.id ? " on" : ""}" data-chart="${esc(pc.id)}" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px"><img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(sp.src || "")}" alt="" draggable="false">${tools}</div>`);
     }
     box.innerHTML = html.join("");
   }
@@ -8549,7 +8582,7 @@ async function openSheet(it) {
   }
   function deleteSheet(sid) {
     if (S.book.sheets.length < 2 || !confirm(t("shConfirmDeleteSheet"))) return;
-    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "H", "M", "X", "A", "G"].includes(f[0])); });
+    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "H", "M", "X", "A", "G", "I"].includes(f[0])); });
     if (S.sid === sid) S.sid = S.book.sheets.find((s) => s.id !== sid).id;
     S.undo = []; S.redo = [];
     submit(lines.join("\n"));
@@ -8589,6 +8622,13 @@ async function openSheet(it) {
         const c = shColIndex(f[2]); const q = mapPos(0, c); if (q) out.push([f[0], f[1], shColName(q.c), ...f.slice(3)].join("\t"));
       } else if (f[0] === "H" && f[1] === s.id && axis === "row") {
         const q = mapPos((+f[2] || 1) - 1, 0); if (q) out.push([f[0], f[1], q.r + 1, ...f.slice(3)].join("\t"));
+      } else if (f[0] === "I" && f[1] === s.id) {
+        // A picture put in moves with the cell it sits on.
+        const c = shParse(l).sheets[0].pictures[0]; if (!c) continue;
+        const sp = { ...c.spec }, a = sp.from || [0, 0, 0, 0];
+        const q = mapPos(a[0], a[1]) || (axis === "row" ? { r: at, c: a[1] } : { r: a[0], c: at });
+        sp.from = [q.r, q.c, a[2] || 0, a[3] || 0];
+        out.push(`I\t${f[1]}\t${f[2]}\t${shEsc(JSON.stringify(sp))}`);
       } else if (f[0] === "G") {
         // A chart: its place (on this sheet) and the data it shows (from this sheet) move along.
         const c = shParse(l).sheets[0].charts[0]; if (!c) continue;
@@ -8892,6 +8932,7 @@ async function openSheet(it) {
     else if (k === "sortA" || k === "sortZ") sortSel(k === "sortZ");
     else if (k === "filter") toggleFilter();
     else if (k === "chart") chartMenu(b);
+    else if (k === "pic") $("#shFile").click();
     else if (k === "freeze") { const s = sheet(); const fz = s.frozen ? 0 : Math.max(1, Math.min(S.sel.r, 20)) ; submit(shEditText(S.text, new Map([["S\t" + s.id, `S\t${s.id}\t${shEsc(s.name)}${fz ? "\t" + fz : ""}`]]))); }
     grid.focus();
   });
