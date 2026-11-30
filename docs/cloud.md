@@ -262,9 +262,16 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
 - **Pictures** are inserted at the cursor (PNG, JPEG, GIF; sized to fit the
   page, see `POST …/office/upload`): a run `o=n;k=img;src=upload:<name>`
   becomes an inline drawing with the picture in `word/media/`.
-- **Header and footer** of the file (the last section's default ones) are
-  shown greyed at the top and bottom of the page (`R` lines) and printed
-  with it; they're edited in Word or LibreOffice.
+- **Header and footer** (the last section's default ones) are shown
+  greyed at the top and bottom of the page (`R` lines: kind `h`/`f`, text,
+  `e` when editable) and printed with it. Simple ones — only text, tabs and
+  fields — are changed with a double-click as plain text, page fields
+  shown as `{PAGE}` and `{NUMPAGES}`; they are written anew from the text
+  with the settings of their first paragraph and run, the tokens as
+  `w:fldSimple` fields. A document without a header or footer gets one
+  (`word/headerO1.xml` / `footerO1.xml`, a relationship, a reference in the
+  last section). Headers with pictures, tables, shapes or content controls
+  are only shown.
 - **Comments** from the file are shown beside the page (`K` lines; marks
   `k=cs|ce|cr;c=<id>` in the paragraphs), with the text they're about
   highlighted. People who can edit add comments to selected text, reply,
