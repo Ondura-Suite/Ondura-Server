@@ -1108,7 +1108,7 @@ const T = {
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
-    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
+    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartDoughnut: "Doughnut chart", shChartScatter: "Scatter chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
     odfAsk: "This is an OpenDocument file. The browser edits Excel, Word and PowerPoint files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
@@ -1395,7 +1395,7 @@ const T = {
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
-    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
+    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartDoughnut: "Ringdiagramm", shChartScatter: "Punktdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
     odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel-, Word- und PowerPoint-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
@@ -7913,7 +7913,7 @@ function shFormat(v, nf) {
 
 // ---- the editor
 const SH_ROW_H = 24, SH_HEAD_W = 46, SH_COL_W = 100;
-const SH_CHART_KINDS = [["col", "shChartCol"], ["bar", "shChartBar"], ["line", "shChartLine"], ["area", "shChartArea"], ["pie", "shChartPie"]];
+const SH_CHART_KINDS = [["col", "shChartCol"], ["bar", "shChartBar"], ["line", "shChartLine"], ["area", "shChartArea"], ["pie", "shChartPie"], ["doughnut", "shChartDoughnut"], ["scatter", "shChartScatter"]];
 const SH_FORMATS = [["", "shGeneral"], ["0", "shNumber0"], ["#,##0.00", "shNumber"], ["#,##0.00 €", "shCurrency"], ["0%", "shPercent"], ["0.00%", "shPercent2"], ["dd.mm.yyyy", "shDate"], ["hh:mm", "shTime"], ["dd.mm.yyyy hh:mm", "shDateTime"], ["@", "shText"]];
 
 async function openSheet(it) {
@@ -8195,7 +8195,7 @@ async function openSheet(it) {
     const title = series.length === 1 && head ? display(s, r1, v1) : "";
     const id = "k" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     S.chartSel = id;
-    setChart(id, { kind, title, from: [r1, c2 + 2, 0, 0], w: 480, h: 288, series: kind === "pie" ? series.slice(0, 1) : series });
+    setChart(id, { kind, title, from: [r1, c2 + 2, 0, 0], w: 480, h: 288, series: kind === "pie" || kind === "doughnut" ? series.slice(0, 1) : series });
   }
   function chartMenu(btn) {
     document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
@@ -8207,7 +8207,7 @@ async function openSheet(it) {
     setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
   }
   const chartById = (id) => (sheet().charts || []).find((c) => c.id === id) || (sheet().pictures || []).find((c) => c.id === id);
-  $("#shCharts").addEventListener("change", (e) => { const id = e.target.dataset.ck; const c = id && chartById(id); if (c) setChart(id, { ...c.spec, kind: e.target.value, series: e.target.value === "pie" ? c.spec.series.slice(0, 1) : c.spec.series }); });
+  $("#shCharts").addEventListener("change", (e) => { const id = e.target.dataset.ck; const c = id && chartById(id); if (c) setChart(id, { ...c.spec, kind: e.target.value, series: e.target.value === "pie" || e.target.value === "doughnut" ? c.spec.series.slice(0, 1) : c.spec.series }); });
   $("#shCharts").addEventListener("click", (e) => {
     const tb = e.target.closest("[data-ct]"), xb = e.target.closest("[data-cx]");
     if (tb) { const c = chartById(tb.dataset.ct); if (!c) return; const v = prompt(t("shChartTitle"), c.spec.title || ""); if (v !== null) setChart(c.id, { ...c.spec, title: v.trim() }); return; }
@@ -8984,7 +8984,11 @@ function chartPicture(ch, cats, series, w, h) {
     out.push(horiz ? `<line x1="${p}" y1="${top}" x2="${p}" y2="${top + ph}" stroke="#e3e6ea"/><text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${lbl}</text>` : `<line x1="${left}" y1="${p}" x2="${left + pw}" y2="${p}" stroke="#e3e6ea"/><text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${lbl}</text>`);
   }
   const band = (horiz ? ph : pw) / Math.max(1, n);
-  cats.forEach((c, i) => { if (n > 24 && i % Math.ceil(n / 24)) return; const p = (horiz ? top : left) + band * (i + 0.5); out.push(horiz ? `<text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${esc(String(c).slice(0, 10))}</text>` : `<text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${esc(String(c).slice(0, 10))}</text>`); });
+  // Scatter charts with numbers as x values place points by them.
+  const xs = cats.map((c) => parseFloat(String(c).replace(",", "."))), numX = ch.kind === "scatter" && xs.length > 1 && xs.every(Number.isFinite) && Math.max(...xs) > Math.min(...xs);
+  const xlo = numX ? Math.min(...xs) : 0, xhi = numX ? Math.max(...xs) : 1;
+  const xpos = (i) => numX ? left + 8 + (xs[i] - xlo) / (xhi - xlo) * (pw - 16) : left + band * (i + 0.5);
+  cats.forEach((c, i) => { if (n > 24 && i % Math.ceil(n / 24)) return; const p = horiz ? top + band * (i + 0.5) : xpos(i); out.push(horiz ? `<text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${esc(String(c).slice(0, 10))}</text>` : `<text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${esc(String(c).slice(0, 10))}</text>`); });
   if (ch.kind === "col" || ch.kind === "bar") {
     const k = ch.stacked ? 1 : Math.max(1, series.length), bw = band * 0.7 / k;
     const base = [], neg = [];
@@ -8997,7 +9001,7 @@ function chartPicture(ch, cats, series, w, h) {
     }));
   } else {
     series.forEach((s) => {
-      const pts = s.vals.map((v, i) => `${left + band * (i + 0.5)},${vpos(v)}`);
+      const pts = s.vals.map((v, i) => `${xpos(i)},${vpos(v)}`);
       if (ch.kind === "area") out.push(`<polygon points="${left + band * 0.5},${vpos(Math.max(lo, 0))} ${pts.join(" ")} ${left + band * (s.vals.length - 0.5)},${vpos(Math.max(lo, 0))}" fill="${s.color}" fill-opacity="0.55"/>`);
       else if (ch.kind === "scatter") out.push(pts.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3" fill="${s.color}"/>`).join(""));
       else out.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2"/>`);

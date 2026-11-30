@@ -262,7 +262,7 @@ pub fn extras(data: &[u8]) -> Result<Value> {
                     c["from"] = json!(from);
                     c["to"] = json!(to);
                     c["x"] = json!(format!("{dpath}#{ai}"));
-                    let simple = matches!(c["kind"].as_str(), Some("col" | "bar" | "line" | "area" | "pie"));
+                    let simple = matches!(c["kind"].as_str(), Some("col" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter"));
                     let series = c["series"].as_array().map(Vec::as_slice).unwrap_or(&[]);
                     c["edit"] = json!(simple && !series.is_empty() && series.iter().all(|s| s.get("val").is_some()));
                     charts.push(c);

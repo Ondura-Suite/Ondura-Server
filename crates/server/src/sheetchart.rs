@@ -4,7 +4,7 @@
 //! object (see `sheetfile`):
 //!
 //! ```json
-//! { "kind": "col|bar|line|area|pie", "stacked": false, "title": "…",
+//! { "kind": "col|bar|line|area|pie|doughnut|scatter", "stacked": false, "title": "…",
 //!   "from": [row, col, dy, dx], "w": px, "h": px,
 //!   "series": [{ "name": "…", "nameRef": REF, "cat": REF, "val": REF }] }
 //! ```
@@ -56,7 +56,9 @@ pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
     let stacked = spec.get("stacked").and_then(Value::as_bool).unwrap_or(false);
     let title = spec.get("title").and_then(Value::as_str).unwrap_or("").trim();
     let series = spec.get("series").and_then(Value::as_array).cloned().unwrap_or_default();
-    let pie = kind == "pie";
+    // Pie and doughnut: one ring of slices, no axes. Scatter: `cat` holds the x values.
+    let pie = matches!(kind, "pie" | "doughnut");
+    let scatter = kind == "scatter";
     let mut sers = String::new();
     for (i, s) in series.iter().take(32).enumerate() {
         let Some(val) = s.get("val").and_then(|v| formula(v, book)) else { continue };
@@ -71,6 +73,8 @@ pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
             let v = s.get("val").cloned().unwrap_or_default();
             let n = ((num(&v, "r2") - num(&v, "r1")).abs() + 1) * ((num(&v, "c2") - num(&v, "c1")).abs() + 1);
             (0..n.clamp(0, 64)).map(|k| format!("<c:dPt><c:idx val=\"{k}\"/><c:bubble3D val=\"0\"/><c:spPr><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill><a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:ln></c:spPr></c:dPt>", COLORS[k as usize % COLORS.len()])).collect()
+        } else if scatter {
+            format!("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"6\"/><c:spPr><a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>")
         } else if kind == "line" {
             format!("<c:spPr><a:ln w=\"28575\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>")
         } else {
@@ -78,13 +82,20 @@ pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
         };
         let extra = if matches!(kind, "col" | "bar") { "<c:invertIfNegative val=\"0\"/>" } else { "" };
         let cat = s.get("cat").and_then(|v| formula(v, book)).map(|f| format!("<c:cat><c:strRef><c:f>{}</c:f></c:strRef></c:cat>", x(&f))).unwrap_or_default();
-        let smooth = if kind == "line" { "<c:smooth val=\"0\"/>" } else { "" };
-        sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{extra}{cat}<c:val><c:numRef><c:f>{}</c:f></c:numRef></c:val>{smooth}</c:ser>", x(&val)));
+        let smooth = if matches!(kind, "line" | "scatter") { "<c:smooth val=\"0\"/>" } else { "" };
+        if scatter {
+            let xs = s.get("cat").and_then(|v| formula(v, book)).map(|f| format!("<c:xVal><c:numRef><c:f>{}</c:f></c:numRef></c:xVal>", x(&f))).unwrap_or_default();
+            sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{xs}<c:yVal><c:numRef><c:f>{}</c:f></c:numRef></c:yVal>{smooth}</c:ser>", x(&val)));
+        } else {
+            sers.push_str(&format!("<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/>{tx}{sp}{extra}{cat}<c:val><c:numRef><c:f>{}</c:f></c:numRef></c:val>{smooth}</c:ser>", x(&val)));
+        }
     }
     let grouping = if stacked { "stacked" } else if matches!(kind, "line" | "area") { "standard" } else { "clustered" };
     let axes_ids = "<c:axId val=\"500000001\"/><c:axId val=\"500000002\"/>";
     let plot = match kind {
         "pie" => format!("<c:pieChart><c:varyColors val=\"1\"/>{sers}<c:firstSliceAng val=\"0\"/></c:pieChart>"),
+        "doughnut" => format!("<c:doughnutChart><c:varyColors val=\"1\"/>{sers}<c:firstSliceAng val=\"0\"/><c:holeSize val=\"50\"/></c:doughnutChart>"),
+        "scatter" => format!("<c:scatterChart><c:scatterStyle val=\"lineMarker\"/><c:varyColors val=\"0\"/>{sers}{axes_ids}</c:scatterChart>"),
         "line" => format!("<c:lineChart><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{sers}<c:marker val=\"1\"/>{axes_ids}</c:lineChart>"),
         "area" => format!("<c:areaChart><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{sers}{axes_ids}</c:areaChart>"),
         k => format!(
@@ -93,8 +104,12 @@ pub(crate) fn chart_xml(spec: &Value, book: &Book) -> String {
             if stacked { "<c:overlap val=\"100\"/>" } else { "" }
         ),
     };
+    let grid = "<c:majorGridlines><c:spPr><a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"D9D9D9\"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>";
+    let val_ax = |id: &str, pos: &str, cross: &str, lines: &str| format!("<c:valAx><c:axId val=\"{id}\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{pos}\"/>{lines}<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"{cross}\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"midCat\"/></c:valAx>");
     let axes = if pie {
         String::new()
+    } else if scatter {
+        val_ax("500000001", "b", "500000002", "") + &val_ax("500000002", "l", "500000001", grid)
     } else {
         let (cat_pos, val_pos) = if kind == "bar" { ("l", "b") } else { ("b", "l") };
         format!(
@@ -425,7 +440,7 @@ mod tests {
 
     #[test]
     fn charts_made_in_the_editor_go_into_the_file() {
-        for kind in ["col", "bar", "line", "area", "pie"] {
+        for kind in ["col", "bar", "line", "area", "pie", "doughnut", "scatter"] {
             let book = book_with_chart(kind);
             assert_eq!(book.sheets[0].charts.len(), 1);
             assert_eq!(Book::parse(&book.to_text()).sheets[0].charts, book.sheets[0].charts);
