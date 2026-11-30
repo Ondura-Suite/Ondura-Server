@@ -101,7 +101,7 @@ fn props_text(p: &BTreeMap<String, String>, order: &[&str]) -> String {
 }
 
 const RUN_KEYS: [&str; 13] = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
-const PARA_KEYS: [&str; 10] = ["s", "a", "n", "l", "ls", "t", "cs", "vm", "bp", "lk"];
+const PARA_KEYS: [&str; 12] = ["s", "a", "n", "l", "ls", "sb", "sa", "t", "cs", "vm", "bp", "lk"];
 
 const HIGHLIGHT: [(&str, &str); 16] = [
     ("yellow", "FFFF00"), ("green", "00FF00"), ("cyan", "00FFFF"), ("magenta", "FF00FF"), ("blue", "0000FF"), ("red", "FF0000"), ("darkBlue", "000080"), ("darkCyan", "008080"),
@@ -472,6 +472,12 @@ impl Reader<'_> {
                                     && get_attr(a, "lineRule").is_none_or(|r| r == "auto")
                                 {
                                     pp.insert("ls".into(), ((l / 240.0 * 100.0).round() / 100.0).to_string());
+                                }
+                                // Space before and after (px), when the paragraph sets them.
+                                for (k, key) in [("before", "sb"), ("after", "sa")] {
+                                    if let Some(v) = get_attr(a, k).and_then(|v| v.parse::<i64>().ok()) {
+                                        pp.insert(key.into(), (v.max(0) / 15).to_string());
+                                    }
                                 }
                             }
                             "numPr" => {
@@ -1883,15 +1889,24 @@ impl Writer<'_> {
                 add.push(("numPr".into(), format!("<{w}numPr><{w}ilvl {w}val=\"{}\"/><{w}numId {w}val=\"{}\"/></{w}numPr>", x(lvl), x(id))));
             }
         }
-        // The paragraph's spacing with a new line spacing (before/after kept);
-        // without `ls` the paragraph keeps what it has.
-        if line.props.contains_key("ls") && line.props.get("ls") != had.get("ls") {
+        // The paragraph's spacing with a new line spacing or space before or
+        // after; what the line doesn't give stays as the paragraph has it.
+        let spacing = ["ls", "sb", "sa"];
+        if spacing.iter().any(|k| line.props.contains_key(*k) && line.props.get(*k) != had.get(*k)) {
             let old = base_ppr.as_deref().map(prop_children).map(|(_, k)| k).unwrap_or_default().into_iter().find(|(n, _)| n == "spacing").map(|(_, x)| x);
             let mut attrs: Vec<(String, String)> = old.as_deref().and_then(|o| events(o).ok()).and_then(|e| e.first().and_then(|ev| name_of(ev).map(|(_, a)| a.clone()))).unwrap_or_default();
-            attrs.retain(|(k, _)| !matches!(local(k.as_bytes()).as_str(), "line" | "lineRule"));
-            if let Some(v) = line.props.get("ls").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.2 && *v < 10.0) {
-                attrs.push((format!("{w}line"), ((v * 240.0).round() as i64).to_string()));
-                attrs.push((format!("{w}lineRule"), "auto".into()));
+            if line.props.contains_key("ls") {
+                attrs.retain(|(k, _)| !matches!(local(k.as_bytes()).as_str(), "line" | "lineRule"));
+                if let Some(v) = line.props.get("ls").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.2 && *v < 10.0) {
+                    attrs.push((format!("{w}line"), ((v * 240.0).round() as i64).to_string()));
+                    attrs.push((format!("{w}lineRule"), "auto".into()));
+                }
+            }
+            for (key, attr) in [("sb", "before"), ("sa", "after")] {
+                if let Some(v) = line.props.get(key).and_then(|v| v.parse::<i64>().ok()).filter(|v| (0..=400).contains(v)) {
+                    attrs.retain(|(k, _)| !matches!(local(k.as_bytes()).as_str(), a if a == attr || a == format!("{attr}Autospacing") || a == format!("{attr}Lines")));
+                    attrs.push((format!("{w}{attr}"), (v * 15).to_string()));
+                }
             }
             drop.push("spacing");
             if !attrs.is_empty() {
@@ -2844,7 +2859,7 @@ mod tests {
         assert!(text.lines().any(|l| l.starts_with("Y\tHeading1\t")));
         assert!(text.lines().any(|l| l.starts_with("N\t2\t0\t")));
         let p: Vec<&str> = text.lines().filter(|l| l.starts_with("P\t")).collect();
-        assert!(p[0].starts_with("P\tp1\ts=Heading1\t") && p[0].ends_with("Angebot Messestand"));
+        assert!(p[0].starts_with("P\tp1\ts=Heading1") && p[0].ends_with("Angebot Messestand"), "{}", p[0]);
         assert!(p[1].contains(&format!("b;x=2{US}fett")) && p[1].contains(&format!("fg=C00000;x=4{US}rot")) && p[1].contains("k=fn"));
         assert!(p[3].contains("n=2:0"));
         assert!(p[5].contains(&format!("h=k0{US}MirraNET")));
@@ -3182,5 +3197,25 @@ mod tests {
         let back = read_docx(&write_onto(FILE, &edited).unwrap()).unwrap();
         let bp = props(back.lines().flat_map(|l| l.split(RS)).find(|r| r.contains("k=img")).unwrap().split(US).next().unwrap());
         assert_eq!((bp["w"].as_str(), bp["hh"].as_str()), ((w * 2).to_string().as_str(), (h * 2).to_string().as_str()));
+    }
+
+    #[test]
+    fn paragraph_spacing() {
+        let text = read_docx(FILE).unwrap();
+        let line = text.lines().find(|l| l.starts_with("P\t") && l.contains("Zweiter")).unwrap();
+        let (head, rest) = line.split_at(line.find("\t").unwrap() + 1);
+        let mut f: Vec<&str> = rest.splitn(3, '\t').collect();
+        let mut pp = props(f[1]);
+        pp.insert("sb".into(), "24".into());
+        pp.insert("sa".into(), "0".into());
+        let np = props_text(&pp, &PARA_KEYS);
+        f[1] = &np;
+        let edited = text.replace(line, &format!("{head}{}", f.join("\t")));
+        let out = write_onto(FILE, &edited).unwrap();
+        let back = read_docx(&out).unwrap();
+        let bl = back.lines().find(|l| l.starts_with("P\t") && l.contains("Zweiter")).unwrap();
+        let bp = props(bl.split('\t').nth(2).unwrap());
+        assert_eq!((bp.get("sb").map(String::as_str), bp.get("sa").map(String::as_str)), (Some("24"), Some("0")), "{bl}");
+        assert!(Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap().contains("w:before=\"360\""));
     }
 }

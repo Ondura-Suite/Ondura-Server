@@ -343,7 +343,8 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   underline, strikethrough, super/subscript, text colour, highlight, clear
   formatting, alignment, line spacing (`ls`, a multiple; written as
   `w:spacing w:line`, other spacing kept; paragraphs without `ls` keep
-  theirs), bulleted and numbered lists with levels (Tab /
+  theirs), space before and after paragraphs (¶; `sb`/`sa` in px, written
+  as `w:spacing` `before`/`after`, read where a paragraph sets them), bulleted and numbered lists with levels (Tab /
   Shift+Tab), links (Ctrl+K), page breaks (Ctrl+Enter or ⤓; a run
   `o=n;k=page` written as `w:br w:type="page"`), pictures shown and
   inserted, tables inserted and changed, comments, undo/redo of one's own edits, formatted paste, others'
