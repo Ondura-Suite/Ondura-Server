@@ -552,6 +552,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txpage { margin: 0 auto; min-height: 1000px; box-sizing: border-box; background: #fff; color: #1b1b1b; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: none; line-height: 1.35; white-space: pre-wrap; tab-size: 6; overflow-wrap: break-word; }
 .txp { position: relative; min-height: 1.2em; }
 .txhf { color: #8a8f99; font-size: 9pt; white-space: pre-wrap; user-select: none; border-color: #e3e6ea; border-style: dashed; border-width: 0; }
+.txhf.ed { cursor: text; user-select: none; }
+.txhf.ed:hover { background: rgba(74, 98, 210, .06); }
+.txhfadd { opacity: .7; font-style: italic; }
+.txhfedit { width: 100%; min-height: 3em; font: inherit; color: #333; border: 1px solid #4a62d2; border-radius: 4px; padding: 4px; box-sizing: border-box; resize: vertical; }
 .txhf.top { margin: -48px 0 24px; padding-bottom: 4px; border-bottom-width: 1px; }
 .txhf.bottom { margin: 40px 0 -64px; padding-top: 4px; border-top-width: 1px; }
 .txbody { flex: 1; min-height: 0; display: flex; }
@@ -1140,7 +1144,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 const T = {
   en: {
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
-    txHeader: "Header (from the file, not edited here)", txFooter: "Footer (from the file, not edited here)",
+    txHeader: "Header (from the file, not edited here)", txHeaderEdit: "Header — double-click to change; {PAGE} is the page number, {NUMPAGES} the page count", txFooterEdit: "Footer — double-click to change; {PAGE} is the page number, {NUMPAGES} the page count", txAddHeader: "Double-click to add a header", txAddFooter: "Double-click to add a footer", txFooter: "Footer (from the file, not edited here)",
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
@@ -1427,7 +1431,7 @@ const T = {
   },
   de: {
     txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txTrack: "Änderungen nachverfolgen", txTrackOn: "Änderungen werden jetzt nachverfolgt.", txTrackOff: "Änderungen werden nicht mehr nachverfolgt.", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
-    txHeader: "Kopfzeile (aus der Datei, wird hier nicht bearbeitet)", txFooter: "Fußzeile (aus der Datei, wird hier nicht bearbeitet)",
+    txHeader: "Kopfzeile (aus der Datei, wird hier nicht bearbeitet)", txHeaderEdit: "Kopfzeile – Doppelklick zum Ändern; {PAGE} ist die Seitenzahl, {NUMPAGES} die Seitenanzahl", txFooterEdit: "Fußzeile – Doppelklick zum Ändern; {PAGE} ist die Seitenzahl, {NUMPAGES} die Seitenanzahl", txAddHeader: "Doppelklick, um eine Kopfzeile hinzuzufügen", txAddFooter: "Doppelklick, um eine Fußzeile hinzuzufügen", txFooter: "Fußzeile (aus der Datei, wird hier nicht bearbeitet)",
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
@@ -9177,7 +9181,7 @@ function txParse(text) {
       m.blocks.push(b);
       continue;
     }
-    if (f[0] === "R") { m[f[1] === "f" ? "footer" : "header"] = txUnesc(f.slice(2).join("\t")); }
+    if (f[0] === "R") { const k = f[1] === "f" ? "footer" : "header"; m[k] = txUnesc(f[2] || ""); m[k + "Edit"] = f[3] === "e"; }
     if (f[0] === "K") { m.comments.push({ id: f[1], author: txUnesc(f[2] || ""), date: txUnesc(f[3] || ""), parent: f[4] || "", done: f[5] === "1", text: txUnesc(f.slice(6).join("\t")), line }); continue; }
     m.head.push(line);
     if (f[0] === "G") m.page = { w: +f[1] || 11906, l: +f[2] || 1417, r: +f[3] || 1417 };
@@ -9424,8 +9428,13 @@ async function openText(it) {
       if (b.kind === "B") out.push(`<div class="txobj" contenteditable="false" data-id="${esc(b.id)}">${b.props.k === "table" ? "▦ " : ""}${esc(b.label || t("txKept"))}</div>`);
       else out.push(paraHtml(b, mk.get(b.id)));
     }
-    // The file's header and footer, shown (not edited) at the page's edges.
-    const hf = (k) => T.m[k] ? `<div class="txhf ${k === "header" ? "top" : "bottom"}" contenteditable="false" title="${esc(t(k === "header" ? "txHeader" : "txFooter"))}">${esc(T.m[k]).replace(/\n/g, "<br>")}</div>` : "";
+    // Header and footer at the page's edges; simple ones are edited with a double-click.
+    const hf = (k) => {
+      const ed = W && T.m[k + "Edit"];
+      if (!T.m[k] && !ed) return "";
+      const label = T.m[k] ? esc(T.m[k]).replace(/\n/g, "<br>") : `<span class="txhfadd">${esc(t(k === "header" ? "txAddHeader" : "txAddFooter"))}</span>`;
+      return `<div class="txhf ${k === "header" ? "top" : "bottom"}${ed ? " ed" : ""}"${ed ? ` data-hf="${k}"` : ""} contenteditable="false" title="${esc(t(ed ? (k === "header" ? "txHeaderEdit" : "txFooterEdit") : (k === "header" ? "txHeader" : "txFooter")))}">${label}</div>`;
+    };
     page.innerHTML = hf("header") + out.join("") + hf("footer");
     drawCarets();
     updateTools();
@@ -9757,6 +9766,29 @@ async function openText(it) {
     if (sel.collapsed) change(() => { const b = block(sel.a.id); const i = txSplitAt(b, sel.a.off); b.runs.splice(i, 0, { p: { ...lookAt(b, sel.a.off), h }, t: url.trim() }); b.dirty = true; return { id: b.id, off: sel.a.off + url.trim().length }; });
     else change(() => { eachRunIn(sel, (p) => { p.h = h; }); }, { ...sel.a, b: sel.b });
   }
+  // ---- header and footer
+  page.addEventListener("dblclick", (e) => {
+    const box = e.target.closest && e.target.closest(".txhf[data-hf]"); if (!box || !W) return;
+    e.preventDefault();
+    const k = box.dataset.hf, kind = k === "footer" ? "f" : "h";
+    const ta = document.createElement("textarea"); ta.className = "txhfedit"; ta.value = T.m[k] || "";
+    box.innerHTML = ""; box.appendChild(ta); ta.focus();
+    for (const ev of ["beforeinput", "keydown", "input", "paste", "compositionend"]) ta.addEventListener(ev, (x) => x.stopPropagation());
+    let done = false;
+    const finish = (keep) => {
+      if (done) return; done = true;
+      const v = ta.value.replace(/\s+$/, "");
+      if (keep && v !== (T.m[k] || "")) {
+        T.m[k] = v;
+        const line = `R\t${kind}\t${txEsc(v)}\te`;
+        T.m.head = T.m.head.filter((l) => !l.startsWith(`R\t${kind}\t`)).concat([line]);
+        commit();
+      }
+      drawDoc();
+    };
+    ta.addEventListener("keydown", (x) => { if (x.key === "Escape") finish(false); else if (x.key === "Enter" && (x.ctrlKey || x.metaKey)) finish(true); });
+    ta.addEventListener("blur", () => finish(true));
+  });
   // ---- find and replace
   const find = findController("tx", {
     matches(q, cased) {

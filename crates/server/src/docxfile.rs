@@ -146,6 +146,8 @@ pub(crate) struct Parsed {
     comments_part: Option<CommentsPart>,
     /// The settings part: path and XML.
     settings: Option<(String, String)>,
+    /// The default header and footer of the last section.
+    hf: Vec<HfSrc>,
 }
 
 /// A comment as it is in the file.
@@ -851,7 +853,7 @@ fn numbering_lines(xml: Option<&str>) -> Vec<String> {
 }
 
 fn empty_parsed() -> Parsed {
-    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None }
+    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None, hf: Vec::new() }
 }
 
 /// Read a docx file into its parts and the text form.
@@ -907,17 +909,28 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     head.extend(styles_lines(zip.text(&format!("{dir}styles.xml"))?.as_deref()));
     head.extend(numbering_lines(zip.text(&format!("{dir}numbering.xml"))?.as_deref()));
     let doc_rels = zip.text(&crate::xlsxkeep::rels_path(&main))?.map(|r| rels_of(&r)).unwrap_or_default();
-    // The header and footer of the last section (the default ones), for showing.
+    // The header and footer of the last section (the default ones): `R`
+    // lines with their text and `e` when they can be edited here (only text,
+    // tabs and page fields; none yet counts too).
     if let Ok(se) = events(&out.sect) {
         for (kind, tag_name) in [("h", "headerReference"), ("f", "footerReference")] {
             let refs: Vec<(String, String)> = se.iter().filter_map(name_of).filter(|(n, _)| local(n.as_bytes()) == tag_name).filter_map(|(_, a)| Some((get_attr(a, "type").unwrap_or("default").to_string(), get_attr(a, "id")?.to_string()))).collect();
-            let Some((_, rid)) = refs.iter().find(|(t, _)| t == "default").or(refs.first()) else { continue };
-            let Some(target) = doc_rels.iter().find(|(id, _, _)| id == rid).map(|(_, _, t)| crate::sheetfile::part_path(&main, t)) else { continue };
-            let Some(hx) = zip.text(&target)? else { continue };
-            let text = part_text(&hx);
-            if !text.trim().is_empty() {
-                head.push(format!("R\t{kind}\t{}", esc(text.trim_end())));
-            }
+            let found = refs.iter().find(|(t, _)| t == "default").or(refs.first()).and_then(|(_, rid)| doc_rels.iter().find(|(id, _, _)| id == rid).map(|(_, _, t)| crate::sheetfile::part_path(&main, t)));
+            let line = match &found {
+                Some(target) => {
+                    let Some(hx) = zip.text(target)? else { continue };
+                    let simple = simple_part(&hx);
+                    let text = if simple { part_text_fields(&hx) } else { part_text(&hx) };
+                    let text = text.trim_end().to_string();
+                    out.hf.push(HfSrc { kind: kind.into(), path: Some(target.clone()), text: text.clone(), xml: hx, editable: simple });
+                    format!("R\t{kind}\t{}{}", esc(&text), if simple { "\te" } else { "" })
+                }
+                None => {
+                    out.hf.push(HfSrc { kind: kind.into(), path: None, text: String::new(), xml: String::new(), editable: true });
+                    format!("R\t{kind}\t\te")
+                }
+            };
+            head.push(line);
         }
     }
     let part_of = |kind: &str| doc_rels.iter().find(|(_, ty, _)| ty.ends_with(kind)).map(|(_, _, t)| crate::sheetfile::part_path(&main, t));
@@ -967,6 +980,149 @@ fn set_tracking(xml: &str, on: bool) -> String {
     let Some(open_end) = without.find(&format!("<{w}settings")).and_then(|i| without[i..].find('>').map(|j| i + j + 1)) else { return without };
     let at = AFTER_TRACK.iter().filter_map(|n| without[open_end..].find(&format!("<{w}{n}")).map(|i| open_end + i)).min().or_else(|| without.rfind(&format!("</{w}settings>"))).unwrap_or(open_end);
     format!("{}{el}{}", &without[..at], &without[at..])
+}
+
+/// A header or footer as read: kind (`h`, `f`), part (none when the
+/// document has none), its text and XML, and whether it can be edited.
+pub(crate) struct HfSrc {
+    kind: String,
+    path: Option<String>,
+    text: String,
+    xml: String,
+    editable: bool,
+}
+
+/// Whether a header or footer holds only paragraphs of text, tabs, breaks
+/// and fields (so writing it from its text loses nothing that matters).
+fn simple_part(xml: &str) -> bool {
+    let Ok(evs) = events(xml) else { return false };
+    !evs.iter().filter_map(name_of).any(|(n, _)| matches!(local(n.as_bytes()).as_str(), "drawing" | "pict" | "object" | "tbl" | "sdt" | "txbxContent" | "AlternateContent" | "hyperlink" | "ins" | "del"))
+}
+
+/// The text of a simple header or footer with page fields as `{PAGE}` and
+/// `{NUMPAGES}`.
+fn part_text_fields(xml: &str) -> String {
+    let Ok(evs) = events(xml) else { return String::new() };
+    let mut paras: Vec<String> = Vec::new();
+    // Inside a complex field: before its result (`instr`) or in it.
+    let mut instr = String::new();
+    let mut depth = 0usize;
+    let mut in_result = false;
+    let mut k = 0;
+    let token = |i: &str| -> Option<&'static str> {
+        let w = i.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
+        match w.as_str() {
+            "PAGE" => Some("{PAGE}"),
+            "NUMPAGES" | "SECTIONPAGES" => Some("{NUMPAGES}"),
+            _ => None,
+        }
+    };
+    while k < evs.len() {
+        if let Some((n, a)) = name_of(&evs[k]) {
+            match local(n.as_bytes()).as_str() {
+                "p" if matches!(evs[k].kind, EvKind::Open { .. } | EvKind::Empty { .. }) => paras.push(String::new()),
+                "fldSimple" => {
+                    let i = get_attr(a, "instr").map(unescape).unwrap_or_default();
+                    if let Some(tk) = token(&i) && let Some(p) = paras.last_mut() {
+                        p.push_str(tk);
+                        if matches!(evs[k].kind, EvKind::Open { .. }) {
+                            k = close_of(&evs, k);
+                        }
+                    }
+                }
+                "fldChar" => match get_attr(a, "fldCharType") {
+                    Some("begin") => {
+                        depth += 1;
+                        instr.clear();
+                        in_result = false;
+                    }
+                    Some("separate") => {
+                        in_result = true;
+                        if let Some(tk) = token(&instr) && let Some(p) = paras.last_mut() {
+                            p.push_str(tk);
+                        }
+                    }
+                    Some("end") => {
+                        depth = depth.saturating_sub(1);
+                        in_result = false;
+                    }
+                    _ => {}
+                },
+                "instrText" if matches!(evs[k].kind, EvKind::Open { .. }) => {
+                    let c = close_of(&evs, k);
+                    instr.push_str(&unescape(&xml[evs[k].end..evs[c].start]));
+                    k = c;
+                }
+                "t" if matches!(evs[k].kind, EvKind::Open { .. }) => {
+                    let c = close_of(&evs, k);
+                    // A page field's shown number is the token already.
+                    let skip = depth > 0 && in_result && token(&instr).is_some();
+                    if !skip && let Some(p) = paras.last_mut() {
+                        p.push_str(&unescape(&xml[evs[k].end..evs[c].start]));
+                    }
+                    k = c;
+                }
+                "tab" => {
+                    if let Some(p) = paras.last_mut() {
+                        p.push('\t');
+                    }
+                }
+                _ => {}
+            }
+        }
+        k += 1;
+    }
+    paras.join("\n")
+}
+
+/// A header or footer part written from its text: each line a paragraph
+/// with the settings of the part's first paragraph and run, `{PAGE}` and
+/// `{NUMPAGES}` as fields.
+fn hf_xml(kind: &str, old: &str, text: &str) -> String {
+    let w = "w:";
+    let (open, ppr, rpr) = match events(old) {
+        Ok(evs) if !old.is_empty() => {
+            let root = evs.iter().find(|e| matches!(&e.kind, EvKind::Open { name, .. } if matches!(local(name.as_bytes()).as_str(), "hdr" | "ftr")));
+            let open = root.map(|e| old[e.start..e.end].to_string());
+            let span = |l: &str| evs.iter().position(|e| name_of(e).is_some_and(|(n, _)| local(n.as_bytes()) == l)).map(|i| { let c = if matches!(evs[i].kind, EvKind::Open { .. }) { close_of(&evs, i) } else { i }; old[evs[i].start..evs[c].end].to_string() });
+            (open, span("pPr").unwrap_or_default(), span("rPr").unwrap_or_default())
+        }
+        _ => (None, String::new(), String::new()),
+    };
+    let root = if kind == "h" { "hdr" } else { "ftr" };
+    let open = open.filter(|o| o.contains("xmlns:w=")).unwrap_or_else(|| format!("<w:{root} xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"));
+    let close = format!("</{}>", open.trim_start_matches('<').split([' ', '>']).next().unwrap_or("w:hdr"));
+    // The paragraph style of a new one.
+    let ppr = if ppr.is_empty() && old.is_empty() { format!("<{w}pPr><{w}pStyle {w}val=\"{}\"/></{w}pPr>", if kind == "h" { "Header" } else { "Footer" }) } else { ppr };
+    let mut body = String::new();
+    for line in text.split('\n') {
+        body.push_str(&format!("<{w}p>{ppr}"));
+        let mut rest = line;
+        while !rest.is_empty() {
+            let next = [("{PAGE}", "PAGE"), ("{NUMPAGES}", "NUMPAGES")].iter().filter_map(|(tk, f)| rest.find(tk).map(|i| (i, *tk, *f))).min_by_key(|x| x.0);
+            let (plain, field) = match next {
+                Some((i, tk, f)) => (&rest[..i], Some((tk, f))),
+                None => (rest, None),
+            };
+            for (j, part) in plain.split('\t').enumerate() {
+                if j > 0 {
+                    body.push_str(&format!("<{w}r>{rpr}<{w}tab/></{w}r>"));
+                }
+                if !part.is_empty() {
+                    body.push_str(&format!("<{w}r>{rpr}<{w}t xml:space=\"preserve\">{}</{w}t></{w}r>", x(part)));
+                }
+            }
+            match field {
+                Some((tk, f)) => {
+                    body.push_str(&format!("<{w}fldSimple {w}instr=\" {f} \"><{w}r>{rpr}<{w}t>1</{w}t></{w}r></{w}fldSimple>"));
+                    rest = &rest[plain.len() + tk.len()..];
+                }
+                None => rest = "",
+            }
+        }
+        body.push_str(&format!("</{w}p>"));
+    }
+    format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{open}{body}{close}")
 }
 
 /// The text of a header or footer part, paragraph by paragraph (fields as
@@ -1891,7 +2047,38 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         wr.used_rids = used;
         body = build_body(&mut wr, &lines);
     }
-    changed.insert(main.clone(), format!("{}{body}{}{}", src.head, src.sect, src.tail));
+    // Headers and footers changed in the editor.
+    let mut sect = src.sect.clone();
+    let mut new_hf: Vec<(String, String, String)> = Vec::new();
+    for l in text.lines().filter_map(|l| l.strip_prefix("R\t")) {
+        let mut f = l.splitn(3, '\t');
+        let (Some(kind), Some(t)) = (f.next(), f.next()) else { continue };
+        let t = unesc(t);
+        let Some(h) = src.hf.iter().find(|h| h.kind == kind) else { continue };
+        if !h.editable || h.text == t.trim_end() {
+            continue;
+        }
+        match &h.path {
+            Some(p) => {
+                changed.insert(p.clone(), hf_xml(kind, &h.xml, &t));
+            }
+            None if !t.trim().is_empty() => {
+                let name = if kind == "h" { "header" } else { "footer" };
+                let path = format!("{dir}{name}O1.xml");
+                changed.insert(path.clone(), hf_xml(kind, "", &t));
+                let rid = format!("rIdO{name}");
+                let w = &src.w;
+                let reference = format!("<{w}{name}Reference {w}type=\"default\" r:id=\"{rid}\"/>");
+                match sect.find('>') {
+                    Some(i) if !sect.is_empty() && !sect[..i].ends_with('/') => sect.insert_str(i + 1, &reference),
+                    _ => sect = format!("<{w}sectPr>{reference}</{w}sectPr>"),
+                }
+                new_hf.push((name.to_string(), path, rid));
+            }
+            None => {}
+        }
+    }
+    changed.insert(main.clone(), format!("{}{body}{}{}", src.head, sect, src.tail));
     let want_track = text.lines().any(|l| l == "T\ton");
     let mut new_settings = false;
     match &src.settings {
@@ -1938,7 +2125,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             media.push((format!("{dir}media/{name}"), bytes));
         }
     }
-    if !wr.new_links.is_empty() || new_numbering || new_settings || !images.is_empty() || !new_comment_parts.is_empty() {
+    if !wr.new_links.is_empty() || new_numbering || new_settings || !new_hf.is_empty() || !images.is_empty() || !new_comment_parts.is_empty() {
         let mut rx = rels_xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".into());
         let at = rx.rfind("</Relationships>").ok_or_else(|| anyhow!("broken relationships"))?;
         let mut add = String::new();
@@ -1947,6 +2134,10 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         }
         for (name, id) in &images {
             add.push_str(&format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{}\"/>", x(name)));
+        }
+        for (name, path, rid) in &new_hf {
+            let target = path.strip_prefix(&dir).unwrap_or(path);
+            add.push_str(&format!("<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{name}\" Target=\"{}\"/>", x(target)));
         }
         if new_settings {
             add.push_str("<Relationship Id=\"rIdOSet\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>");
@@ -1962,13 +2153,16 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         rx.insert_str(at, &add);
         changed.insert(rels_name, rx);
     }
-    if (new_numbering || new_settings || !media.is_empty() || !new_comment_parts.is_empty())
+    if (new_numbering || new_settings || !new_hf.is_empty() || !media.is_empty() || !new_comment_parts.is_empty())
         && let Some(mut ct) = zip.text("[Content_Types].xml")?
         && let Some(at) = ct.rfind("</Types>")
     {
         let mut add = String::new();
         if new_numbering {
             add.push_str(&format!("<Override PartName=\"/{dir}numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"));
+        }
+        for (name, path, _) in &new_hf {
+            add.push_str(&format!("<Override PartName=\"/{}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{name}+xml\"/>", x(path)));
         }
         if new_settings {
             add.push_str(&format!("<Override PartName=\"/{dir}settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>"));
@@ -2255,6 +2449,24 @@ mod tests {
     /// Saved by LibreOffice: a heading, bold and red text with a footnote, a
     /// list, a link, a picture, a 2×3 table and a header.
     const FILE: &[u8] = include_bytes!("testdata/libreoffice.docx");
+
+    #[test]
+    fn headers_and_footers_are_edited() {
+        let text = read_docx(FILE).unwrap();
+        assert!(text.contains("R\th\tKopfzeile Ondura\te\n") && text.contains("R\tf\t\te\n"), "{text}");
+        let edited = text.replace("R\th\tKopfzeile Ondura\te", "R\th\tMesse 2027\\tVertraulich\te").replace("R\tf\t\te", "R\tf\tSeite {PAGE} von {NUMPAGES}\te");
+        let out = write_onto(FILE, &edited).unwrap();
+        let back = read_docx(&out).unwrap();
+        assert!(back.contains("R\th\tMesse 2027\\tVertraulich\te\n"), "{back}");
+        assert!(back.contains("R\tf\tSeite {PAGE} von {NUMPAGES}\te\n"), "{back}");
+        let zip = Archive::open(&out).unwrap();
+        let doc = zip.text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("w:footerReference w:type=\"default\" r:id=\"rIdOfooter\""));
+        assert!(zip.text("word/footerO1.xml").unwrap().unwrap().contains("w:instr=\" NUMPAGES \""));
+        assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("footer+xml"));
+        // Unchanged: written as it was.
+        assert!(write_onto(&out, &back).is_ok());
+    }
 
     #[test]
     fn text_form_of_a_word_file() {
