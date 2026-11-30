@@ -323,6 +323,7 @@ pub fn run() -> Result<()> {
     }
     let cfg = Config::load(&cli.config)?;
     model::set_default_tz(cfg.time_zone.parse().map_err(|_| anyhow!("invalid time zone"))?);
+    model::set_public_host(&cfg.hostname);
 
     let command = cli.command.unwrap_or(Command::Serve);
     if let Command::SetupPostgres { role, dbname, url, dry_run } = command {

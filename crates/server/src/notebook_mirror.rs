@@ -137,7 +137,7 @@ impl Store {
                         let title = if n.subject.trim().is_empty() { p.title.clone() } else { n.subject.trim().to_string() };
                         let section = n.section.trim().to_string();
                         let _ = self.update_notebook_page(p.id, (title != p.title).then_some(title.as_str()), (section != p.section).then_some(section.as_str()), None, None);
-                        crate::collab::server::replace_text(self, p.doc_id, user_id, by, &n.body)?;
+                        crate::collab::server::replace_text(self, p.doc_id, user_id, by, &from_app_text(&n.body))?;
                     }
                     kept.push(Row { doc_rev: -1, ..row });
                 }
@@ -149,7 +149,7 @@ impl Store {
         for item in items.values().filter(|i| !known.contains(&i.id)) {
             if can_write
                 && let Some(n) = item.note()
-                && let Ok(p) = self.add_notebook_page(notebook_id, &n.section, &n.subject, &n.body, user_id)
+                && let Ok(p) = self.add_notebook_page(notebook_id, &n.section, &n.subject, &from_app_text(&n.body), user_id)
             {
                 kept.push(Row { item_id: item.id, page_id: p.id, doc_rev: -1, item_modseq: 0 });
                 self.db().execute(
@@ -164,13 +164,14 @@ impl Store {
         let pages = self.notebook_pages(notebook_id)?;
         for p in &pages {
             let Some(doc) = self.doc(p.doc_id)? else { continue };
-            let note = Note { subject: p.title.clone(), body: doc.content.clone(), section: p.section.clone(), pinned: p.pinned, ..Default::default() };
+            let comments = self.doc_comments(p.doc_id).unwrap_or_default();
+            let note = Note { subject: p.title.clone(), body: to_app_text(&doc.content, &comments), section: p.section.clone(), pinned: p.pinned, ..Default::default() };
             let data = serde_json::to_string(&note)?;
             let row = kept.iter().find(|r| r.page_id == p.id);
             let item_id = match row {
                 Some(r) => {
                     let item = items.get(&r.item_id);
-                    let stale = r.doc_rev != doc.revision || item.is_none_or(|i| i.modseq != r.item_modseq || i.note().is_none_or(|n| n.subject != note.subject || n.section != note.section || n.pinned != note.pinned));
+                    let stale = r.doc_rev != doc.revision || item.is_none_or(|i| i.modseq != r.item_modseq || i.note().is_none_or(|n| n.subject != note.subject || n.section != note.section || n.pinned != note.pinned || n.body != note.body));
                     if !stale {
                         continue;
                     }
@@ -209,6 +210,41 @@ impl Store {
     pub fn is_notebook_mirror(&self, folder_id: i64) -> Result<bool> {
         use crate::db::OptionalExtension;
         Ok(self.db().query_row("SELECT 1 FROM notebook_mirror_folders WHERE folder_id = ?1", [folder_id], |r| r.get::<_, i64>(0)).optional()?.is_some())
+    }
+}
+
+/// Where the comments of a page start in its copy for mail apps; this part is
+/// shown there but not written back.
+const COMMENTS_MARK: &str = "\n\n———— Comments (answer in Ondura) ————\n";
+
+/// A page's text as mail apps get it: pictures as full addresses (they open
+/// in a browser signed in to Ondura) and the open comments at the end.
+fn to_app_text(text: &str, comments: &[crate::collab::docstore::Comment]) -> String {
+    let mut out = match crate::model::public_host() {
+        Some(h) => text.replace("](/mail/api/image/", &format!("](https://{h}/mail/api/image/")),
+        None => text.to_string(),
+    };
+    let open: Vec<&crate::collab::docstore::Comment> = comments.iter().filter(|c| !c.resolved).collect();
+    if !open.is_empty() {
+        out.push_str(COMMENTS_MARK);
+        for c in open {
+            let who = if c.author.is_empty() { c.email.as_str() } else { c.author.as_str() };
+            let quote = if c.parent_id.is_none() && !c.quote.trim().is_empty() { format!(" (on “{}”)", c.quote.trim().chars().take(60).collect::<String>()) } else { String::new() };
+            let indent = if c.parent_id.is_some() { "  ↳ " } else { "- " };
+            out.push_str(&format!("{indent}{who}{quote}: {}\n", c.body.trim().replace('\n', " ")));
+        }
+    }
+    out
+}
+
+/// A note's text from a mail app as the page keeps it: the comments part
+/// dropped and picture addresses short again.
+fn from_app_text(text: &str) -> String {
+    let body = text.split(COMMENTS_MARK.trim_start_matches('\n')).next().unwrap_or(text).trim_end_matches('\n');
+    let body = if text.contains(COMMENTS_MARK.trim_start_matches('\n')) { body.to_string() } else { text.to_string() };
+    match crate::model::public_host() {
+        Some(h) => body.replace(&format!("](https://{h}/mail/api/image/"), "](/mail/api/image/"),
+        None => body,
     }
 }
 
@@ -285,6 +321,27 @@ mod tests {
         s.mirror_notebooks(anna.id).unwrap();
         assert!(s.notebook_mirror_folders(anna.id).unwrap().is_empty());
         assert!(s.folder(folder.id).unwrap().is_none_or(|f| f.deleted));
+    }
+
+    #[test]
+    fn pictures_and_comments_in_mail_apps() {
+        crate::model::set_public_host("ondura.example");
+        let h = crate::model::public_host().unwrap().to_string();
+        let (s, u) = crate::store::test_store();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let nb = s.create_notebook(u.id, "Projekt", 0).unwrap();
+        s.set_notebook_member(nb, anna.id, true).unwrap();
+        let p = s.add_notebook_page(nb, "", "Messe", "Stand\n![Plan](/mail/api/image/abc123)", u.id).unwrap();
+        s.add_comment(p.doc_id, u.id, None, 0, 5, "Größer bestellen?").unwrap();
+        s.mirror_notebooks(anna.id).unwrap();
+        let folder = s.notebook_mirror_folders(anna.id).unwrap()[0].1;
+        let (iid, mut n) = s.items(folder, 0, 10).unwrap().into_iter().map(|i| (i.id, i.note().unwrap())).next().unwrap();
+        assert!(n.body.contains(&format!("](https://{h}/mail/api/image/abc123)")) && n.body.contains("Größer bestellen?"), "{}", n.body);
+        // Edited in the app: the page gets the text, not the comments, and short picture addresses.
+        n.body = n.body.replacen("Stand", "Stand 6×4", 1);
+        s.update_pim(iid, &serde_json::to_string(&n).unwrap(), "eas").unwrap();
+        s.mirror_notebooks(anna.id).unwrap();
+        assert_eq!(s.doc(p.doc_id).unwrap().unwrap().content, "Stand 6×4\n![Plan](/mail/api/image/abc123)");
     }
 
     #[test]
