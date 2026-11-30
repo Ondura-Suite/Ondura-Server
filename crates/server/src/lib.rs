@@ -64,6 +64,7 @@ pub mod office;
 pub mod odf;
 pub mod odswrite;
 pub mod odtwrite;
+pub mod odpwrite;
 pub mod officeprev;
 pub mod oidc;
 pub mod saml;

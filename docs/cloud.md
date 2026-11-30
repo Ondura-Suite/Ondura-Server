@@ -468,7 +468,21 @@ indexes, fields, tables inside tables or other headers and footers (`odf`
 answers `direct` for it). In them the editor offers no pictures, comments,
 tracked changes, table of contents or footnotes.
 
-Other ods and odt files, and odp files, are edited as a copy: opening one in Files (or *Edit a
+**odp files the slide editor can hold completely** open in it as themselves
+and are saved as odp (`odpwrite.rs`; while open, the slides live in the
+editor's model and a pptx made from the file is kept for its pictures):
+page size, slides in order (hidden ones marked), slide colours, text boxes
+and shapes the editor knows (preset geometry, fill, outline and width,
+rotation, text anchoring) with paragraphs (alignment, bullets and
+numbering with levels) and runs (bold, italic, underline, strike-through,
+size, colour, font), lines, pictures, tables (column widths, row heights,
+cell fills and text) and speaker notes. That is every odp file whose master
+pages hold only placeholders (no colour, picture or drawings) and that has
+no charts or other objects, animations, transitions, table designs, custom
+drawings, connectors or 3D. In them the editor offers no charts,
+animations or transitions.
+
+Other ods, odt and odp files are edited as a copy: opening one in Files (or *Edit a
 copy as .xlsx/.docx/.pptx* in its menu) asks, then `POST
 /mail/api/cloud/office/convert` (`{ "item" }`) writes `<name>.xlsx`,
 `<name>.docx` or `<name>.pptx` beside it — or into the

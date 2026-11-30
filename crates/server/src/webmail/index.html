@@ -11066,6 +11066,8 @@ async function openSlides(it) {
       <textarea class="psnotes" id="psNotes" placeholder="${esc(t("psNotes"))}"></textarea></div></div>
     ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
   const stage = $("#psStage"), thumbs = $("#psThumbs");
+  // An odp file keeps what OpenDocument slides hold here: no charts, animations or transitions.
+  if (info.format === "odp") ['[data-ps="chart"]', "#psAnim", "#psAnimW", "#psTrans"].forEach((q) => { const b = document.querySelector(q); if (b) b.remove(); });
   const setStatus = (k) => { const el = $("#psStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (P.dirty || P.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
   // ---- the model
   const size = () => { const l = P.lines.find((x) => x.tag === "F"); return l ? l.v : { w: 960, h: 540 }; };
@@ -11901,16 +11903,14 @@ async function openSlides(it) {
   ws.addEventListener("open", () => setStatus());
   ws.addEventListener("close", () => setStatus());
 }
-// OpenDocument files: spreadsheets and text documents the editors hold
-// completely are edited as themselves, the rest as an xlsx, docx or pptx copy.
+// OpenDocument files the editors hold completely are edited as themselves,
+// the rest as an xlsx, docx or pptx copy.
 function isOdfItem(it) { return !!it && it.kind === "file" && /\.(ods|odt|odp)$/i.test(it.name || ""); }
 function odfTarget(name) { return /\.ods$/i.test(name) ? "xlsx" : /\.odp$/i.test(name) ? "pptx" : "docx"; }
 // An ods file the editor can hold completely opens as itself; others as a copy.
 async function openOdf(it) {
-  if (/\.(ods|odt)$/i.test(it.name || "")) {
-    let r = null; try { r = await api("GET", `/cloud/office/odf?item=${it.id}`); } catch (e) { r = null; }
-    if (r && r.direct) { if (/\.ods$/i.test(it.name)) openSheet(it); else openText(it); return; }
-  }
+  let r = null; try { r = await api("GET", `/cloud/office/odf?item=${it.id}`); } catch (e) { r = null; }
+  if (r && r.direct) { if (/\.ods$/i.test(it.name)) openSheet(it); else if (/\.odp$/i.test(it.name)) openSlides(it); else openText(it); return; }
   openOdfCopy(it);
 }
 async function openOdfCopy(it, asked) {
