@@ -165,8 +165,10 @@ impl Store {
 
 /// The label a message names in its header.
 pub fn of_mail(store: &Store, raw: &[u8]) -> Result<Option<Label>> {
-    let head = String::from_utf8_lossy(&raw[..crate::mime::find_header_end(raw)]).into_owned();
+    // Folded lines joined; a name with umlauts may come as RFC 2047 words.
+    let head = String::from_utf8_lossy(&raw[..crate::mime::find_header_end(raw)]).replace("\r\n ", " ").replace("\r\n\t", " ").replace("\n ", " ");
     let Some(name) = head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(HEADER)).map(|(_, v)| v.trim().to_string())) else { return Ok(None) };
+    let name = if name.contains("=?") { mail_parser::MessageParser::default().parse(format!("Subject: {name}\r\n\r\n").as_bytes()).and_then(|m| m.subject().map(str::to_string)).unwrap_or(name) } else { name };
     store.label_by_name(&name)
 }
 
@@ -211,6 +213,11 @@ mod tests {
         assert!(check_mail(s, &mail("Streng vertraulich", "text/plain"), &inside).is_err());
         assert!(check_mail(s, &mail("Streng vertraulich", "application/pkcs7-mime; smime-type=enveloped-data"), &inside).is_ok());
         assert!(check_mail(s, &mail("Unbekannt", "text/plain"), &outside).is_ok());
+        // As other mail programs write it: an encoded word, folded.
+        let geheim = s.save_label(&Label { name: "Geschäftlich – nur intern".into(), internal_only: true, ..Default::default() }).unwrap();
+        let encoded = "=?utf-8?b?R2VzY2jDpGZ0bGljaCDigJMg?=\r\n =?utf-8?b?bnVyIGludGVybg==?=";
+        assert_eq!(of_mail(s, &mail(encoded, "text/plain")).unwrap().map(|l| l.id), Some(geheim));
+        assert!(check_mail(s, &mail(encoded, "text/plain"), &outside).is_err());
         // A labelled folder keeps what is in it inside.
         let drive = s.ensure_personal_drive(user.id).unwrap();
         let folder = s.create_drive_folder(drive, None, "Personal", user.id).unwrap();
