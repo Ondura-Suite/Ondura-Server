@@ -2,9 +2,12 @@
 //!
 //! Signed in: `GET /forms`, `POST /forms` (`{ id?, title, spec }`), `POST
 //! /forms/delete` (`{ id }`), `GET /forms/<id>/responses`, `GET
-//! /forms/<id>/csv`, `POST /forms/responses/delete` (`{ form, id? }`).
-//! Through the link, signed in or not: `GET /form/<token>` and `POST
-//! /form/<token>` (`{ answers, name? }`).
+//! /forms/<id>/csv`, `GET /forms/<id>/file/<file token>`, `POST
+//! /forms/responses/delete` (`{ form, id? }`).
+//! Through the link, signed in or not: `GET /form/<token>`, `POST
+//! /form/<token>` (`{ answers, name? }`) and `POST
+//! /form/<token>/upload?q=<question>&name=<file name>` (the file as the
+//! body; answers `{ f, name, size }`, and `{ f }` goes into the answers).
 
 use axum::body::Bytes;
 use axum::http::{Method, StatusCode, header};
@@ -62,7 +65,90 @@ pub fn delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     own(app, user, b.id)?;
     app.store.delete_form(b.id).map_err(internal)?;
+    let _ = std::fs::remove_dir_all(files_dir(app, b.id));
     Ok(json!({ "ok": true }))
+}
+
+/// Where a form's uploaded files are kept.
+fn files_dir(app: &Shared, form: i64) -> std::path::PathBuf {
+    app.cfg.cloud.files_dir(&app.cfg.data_dir).join("form-files").join(form.to_string())
+}
+
+/// Uploads never sent with an answer are removed after a day (daily job).
+pub fn purge_pending(app: &Shared) {
+    match app.store.purge_pending_form_files(86_400) {
+        Ok(gone) => {
+            for (form, token) in gone {
+                let _ = std::fs::remove_file(files_dir(app, form).join(token));
+            }
+        }
+        Err(e) => tracing::warn!("clean-up of form uploads failed: {e:#}"),
+    }
+    // Files of forms that are gone (with their owner's account).
+    let root = app.cfg.cloud.files_dir(&app.cfg.data_dir).join("form-files");
+    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        if let Some(id) = entry.file_name().to_str().and_then(|n| n.parse::<i64>().ok())
+            && matches!(app.store.form(id), Ok(None))
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Whoever may answer the form may upload to its file questions (checked
+/// like sending, before any answer).
+pub fn upload(app: &Shared, user: Option<User>, method: &Method, token: &str, query: &str, body: &Bytes) -> ApiResult {
+    if *method != Method::POST {
+        return Err(not_found());
+    }
+    let f = app.store.form_by_token(token).map_err(internal)?.ok_or_else(not_found)?;
+    let org = f.spec.get("who").and_then(Value::as_str) != Some("anyone");
+    let once = f.spec.get("once").and_then(Value::as_bool) == Some(true);
+    if !is_open(&f.spec, crate::store::now()) {
+        return Err(bad("This form doesn't take answers any more."));
+    }
+    if (org || once) && user.is_none() {
+        return Err((StatusCode::UNAUTHORIZED, "Please sign in to answer this form.".into()));
+    }
+    let q = super::mail_api::query_param(query, "q").unwrap_or("");
+    let question = f.spec.get("questions").and_then(Value::as_array).and_then(|qs| qs.iter().find(|x| x["id"] == q && x["k"] == "file")).ok_or_else(not_found)?;
+    let max = question.get("max").and_then(Value::as_i64).unwrap_or(10) * 1024 * 1024;
+    if body.is_empty() {
+        return Err(bad("The file is empty."));
+    }
+    if body.len() as i64 > max {
+        return Err(bad(format!("The file is larger than {} MB.", max / 1024 / 1024)));
+    }
+    let name = crate::forms::file_name(&super::mail_api::decode(super::mail_api::query_param(query, "name").unwrap_or("file")));
+    let who = user.as_ref().map(|u| u.email.clone()).unwrap_or_else(|| format!("form {}", f.id));
+    crate::antivirus::check_file(app, &who, &name, body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
+    let ft = crate::forms::token();
+    let dir = files_dir(app, f.id);
+    std::fs::create_dir_all(&dir).map_err(|e| internal(e.into()))?;
+    let ctype = super::mail_api::query_param(query, "type").map(super::mail_api::decode).unwrap_or_default();
+    app.store.add_form_file(f.id, q, &ft, &name, body.len() as i64, &ctype).map_err(|e| bad(e.to_string()))?;
+    std::fs::write(dir.join(&ft), body).map_err(|e| internal(e.into()))?;
+    Ok(json!({ "f": ft, "name": crate::forms::file_name(&name), "size": body.len() }))
+}
+
+/// A file sent with an answer, for the form's owner.
+pub fn file(app: &Shared, user: &User, id: i64, token: &str) -> Response {
+    let Ok(f) = own(app, user, id) else { return StatusCode::NOT_FOUND.into_response() };
+    let Ok(Some(ff)) = app.store.form_file(f.id, token) else { return StatusCode::NOT_FOUND.into_response() };
+    if ff.response_id == 0 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Ok(bytes) = std::fs::read(files_dir(app, f.id).join(&ff.token)) else { return StatusCode::NOT_FOUND.into_response() };
+    let mut r = (StatusCode::OK, bytes).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, "application/octet-stream".parse().expect("header"));
+    h.insert(header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'".parse().expect("header"));
+    let ascii: String = ff.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
+    let encoded: String = ff.name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    if let Ok(v) = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}").parse() {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    r
 }
 
 fn name_of(app: &Shared, id: i64) -> String {
@@ -98,7 +184,9 @@ pub fn delete_responses(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     own(app, user, b.form)?;
-    app.store.delete_form_responses(b.form, b.id).map_err(internal)?;
+    for t in app.store.delete_form_responses(b.form, b.id).map_err(internal)? {
+        let _ = std::fs::remove_file(files_dir(app, b.form).join(t));
+    }
     Ok(json!({ "ok": true }))
 }
 
@@ -144,9 +232,19 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
             {
                 return Err(bad("You have answered this form already."));
             }
-            let answers = clean_answers(&f.spec, &b.answers).map_err(|e| bad(e.to_string()))?;
+            let mut answers = clean_answers(&f.spec, &b.answers).map_err(|e| bad(e.to_string()))?;
+            // Uploads named in the answers: this form's, for that question, not used yet.
+            let mut files = Vec::new();
+            if let Some(map) = answers.as_object_mut() {
+                for (qid, a) in map.iter_mut() {
+                    let Some(ft) = a.get("f").and_then(Value::as_str).map(str::to_string) else { continue };
+                    let ff = app.store.form_file(f.id, &ft).map_err(internal)?.filter(|x| x.response_id == 0 && x.question == *qid).ok_or_else(|| bad("The uploaded file is gone; please upload it again."))?;
+                    *a = json!({ "f": ft, "name": ff.name, "size": ff.size });
+                    files.push(ft);
+                }
+            }
             let uid = user.as_ref().map_or(0, |u| u.id);
-            app.store.add_form_response(f.id, uid, &b.name, &answers).map_err(|e| bad(e.to_string()))?;
+            app.store.add_form_response_with_files(f.id, uid, &b.name, &answers, &files).map_err(|e| bad(e.to_string()))?;
             if f.spec.get("notify").and_then(Value::as_bool) == Some(true) {
                 let who = user.as_ref().map(|u| u.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| if b.name.trim().is_empty() { "?".into() } else { b.name.trim().to_string() });
                 let _ = app.store.add_activity(f.owner_id, (uid, &who), "form_response", &f.title, "", &format!("/forms/{}", f.id));

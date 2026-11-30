@@ -22,7 +22,7 @@ use crate::store::User;
 
 pub(crate) mod calendar_api;
 mod contacts_api;
-mod forms_api;
+pub mod forms_api;
 mod bookings_api;
 mod passkey_api;
 pub(crate) mod calls_api;
@@ -293,6 +293,9 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     // Forms answered through their link, signed in or not.
     if let Some(token) = api.strip_prefix("/form/") {
         let user = session_user(&app, headers);
+        if let Some(token) = token.strip_suffix("/upload") {
+            return security_headers(json_response(forms_api::upload(&app, user, &method, token, query, &body)));
+        }
         return security_headers(json_response(forms_api::handle_public(&app, user, &method, token, &body)));
     }
     // Booking pages: anyone with the link picks a free time.
@@ -350,6 +353,7 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         return match what {
             "csv" => security_headers(forms_api::csv(&app, &user, id, query)),
             "responses" => security_headers(json_response(forms_api::responses(&app, &user, id))),
+            w if w.starts_with("file/") => security_headers(forms_api::file(&app, &user, id, &w[5..])),
             _ => json_response(Err(not_found())),
         };
     }

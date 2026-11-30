@@ -5,11 +5,20 @@
 //! A form is its title and a JSON spec: a description, the questions
 //! (`id`, kind `k` — `text`, `long`, `choice`, `multi`, `rating`, `number`,
 //! `date` — the question `q`, `req` for required ones and the options
-//! `opts` of choices) and settings (`who`: `anyone` or `org`; `once`: one
+//! `opts` of choices; `likert` has statements `rows` rated on the scale
+//! `opts`, `ranking` puts `opts` in order, `file` takes an upload of at most
+//! `max` MB, and `section` starts a new page with a title `q` and text
+//! `help`) and settings (`who`: `anyone` or `org`; `once`: one
 //! answer per signed-in person; `open`; `closes`, a time after which no
 //! more answers are taken; `notify`: a bell notice for each answer;
 //! `thanks`: the text shown after sending). Answers are kept as JSON by
 //! question id, with the person who answered when they were signed in.
+//!
+//! Branching: a choice question may send people on to a later section (or
+//! to the end) by their answer (`go`: option → section id or `end`); a
+//! section may name where to go after it (`next`). Only forward jumps are
+//! kept, so every path ends. Questions off a person's path are neither
+//! required nor kept.
 
 use anyhow::{Result, bail};
 use serde::Serialize;
@@ -24,7 +33,12 @@ pub const MAX_RESPONSES: i64 = 20_000;
 const MAX_SPEC: usize = 200 * 1024;
 const MAX_ANSWER: usize = 10_000;
 
-pub const KINDS: [&str; 7] = ["text", "long", "choice", "multi", "rating", "number", "date"];
+pub const KINDS: [&str; 11] = ["text", "long", "choice", "multi", "rating", "number", "date", "likert", "ranking", "file", "section"];
+/// Largest upload a file question can allow (MB), and its default.
+pub const MAX_FILE_MB: i64 = 25;
+const DEFAULT_FILE_MB: i64 = 10;
+/// Uploads not (yet) part of an answer, per form.
+pub const MAX_PENDING_FILES: i64 = 200;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,14 +110,70 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
         if !help.is_empty() {
             item.insert("help".into(), Value::from(help));
         }
-        if kind == "choice" || kind == "multi" {
-            let opts: Vec<Value> = q.get("opts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str).map(|o| clip(o, 300)).filter(|o| !o.is_empty()).take(50).map(Value::from).collect();
-            if opts.is_empty() {
-                bail!("A choice question needs options.");
+        let list = |k: &str, n: usize| -> Vec<Value> {
+            let mut seen = std::collections::HashSet::new();
+            q.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str).map(|o| clip(o, 300)).filter(|o| !o.is_empty() && seen.insert(o.clone())).take(n).map(Value::from).collect()
+        };
+        match kind {
+            "choice" | "multi" | "ranking" | "likert" => {
+                let opts = list("opts", if kind == "likert" { 10 } else { 50 });
+                if opts.len() < if kind == "choice" || kind == "multi" { 1 } else { 2 } {
+                    bail!("“{}” needs more options.", text(q, "q", 100));
+                }
+                item.insert("opts".into(), Value::Array(opts));
             }
-            item.insert("opts".into(), Value::Array(opts));
+            _ => {}
+        }
+        if kind == "likert" {
+            let rows = list("rows", 30);
+            if rows.is_empty() {
+                bail!("“{}” needs statements to rate.", text(q, "q", 100));
+            }
+            item.insert("rows".into(), Value::Array(rows));
+        }
+        if kind == "file" {
+            item.insert("max".into(), Value::from(q.get("max").and_then(Value::as_i64).unwrap_or(DEFAULT_FILE_MB).clamp(1, MAX_FILE_MB)));
+        }
+        if kind == "section" {
+            item.remove("req");
+        }
+        // Where an answer or a section leads; checked below.
+        if kind == "choice"
+            && let Some(go) = q.get("go").and_then(Value::as_object)
+        {
+            let go: Map<String, Value> = go.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), Value::from(clip(v, 40))))).collect();
+            item.insert("go".into(), Value::Object(go));
+        }
+        if kind == "section"
+            && let Some(n) = q.get("next").and_then(Value::as_str)
+        {
+            item.insert("next".into(), Value::from(clip(n, 40)));
         }
         questions.push(Value::Object(item));
+    }
+    // Jumps only forward, to a section of this form or the end.
+    let mut section_at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut group = 0usize;
+    let mut groups = Vec::new();
+    for q in &questions {
+        if q["k"] == "section" {
+            group += 1;
+            section_at.insert(q["id"].as_str().unwrap_or("").to_string(), group);
+        }
+        groups.push(group);
+    }
+    for (q, g) in questions.iter_mut().zip(groups) {
+        let ok = |t: &str| t == "end" || section_at.get(t).is_some_and(|s| *s > g);
+        let opts: Vec<String> = q.get("opts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        if let Some(go) = q.get_mut("go").and_then(Value::as_object_mut) {
+            go.retain(|k, v| opts.contains(k) && v.as_str().is_some_and(ok));
+            if go.is_empty() {
+                q.as_object_mut().map(|o| o.remove("go"));
+            }
+        }
+        if q.get("next").and_then(Value::as_str).is_some_and(|t| !ok(t)) {
+            q.as_object_mut().map(|o| o.remove("next"));
+        }
     }
     out.insert("questions".into(), Value::Array(questions));
     let who = spec.get("who").and_then(Value::as_str).filter(|w| *w == "anyone").unwrap_or("org");
@@ -125,10 +195,55 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
 
 /// Answers checked against the questions: only known ones, the right kind,
 /// required ones present.
+/// The questions a person goes through with these answers: section by
+/// section, following the branches their choices and the sections name.
+pub fn path(spec: &Value, answers: &Value) -> std::collections::HashSet<String> {
+    let qs = spec.get("questions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    // The groups: questions before the first section, then each section with its questions.
+    let mut groups: Vec<Vec<&Value>> = vec![Vec::new()];
+    for q in qs {
+        if q["k"] == "section" {
+            groups.push(Vec::new());
+        }
+        groups.last_mut().expect("a group").push(q);
+    }
+    let index = |id: &str| groups.iter().position(|g| g.first().is_some_and(|q| q["k"] == "section" && q["id"] == id));
+    let mut out = std::collections::HashSet::new();
+    let mut cur = 0usize;
+    while cur < groups.len() {
+        let mut next: Option<&str> = None;
+        for q in &groups[cur] {
+            out.insert(q["id"].as_str().unwrap_or("").to_string());
+            if let Some(n) = q.get("next").and_then(Value::as_str) {
+                next = Some(n);
+            }
+        }
+        // A choice's branch decides over the section's own.
+        for q in &groups[cur] {
+            if let Some(t) = answers.get(q["id"].as_str().unwrap_or("")).and_then(Value::as_str).and_then(|a| q.get("go").and_then(|g| g.get(a))).and_then(Value::as_str) {
+                next = Some(t);
+            }
+        }
+        cur = match next {
+            Some("end") => break,
+            Some(t) => match index(t) {
+                Some(i) if i > cur => i,
+                _ => cur + 1,
+            },
+            None => cur + 1,
+        };
+    }
+    out
+}
+
 pub fn clean_answers(spec: &Value, answers: &Value) -> Result<Value> {
     let mut out = Map::new();
+    let on = path(spec, answers);
     for q in spec.get("questions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
         let id = q.get("id").and_then(Value::as_str).unwrap_or("");
+        if !on.contains(id) || q["k"] == "section" {
+            continue;
+        }
         let kind = q.get("k").and_then(Value::as_str).unwrap_or("text");
         let opts: Vec<&str> = q.get("opts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         let a = answers.get(id).cloned().unwrap_or(Value::Null);
@@ -150,6 +265,33 @@ pub fn clean_answers(spec: &Value, answers: &Value) -> Result<Value> {
             "number" => match a.as_f64().or_else(|| a.as_str().filter(|s| !s.trim().is_empty()).map(|s| s.trim().replace(',', ".").parse::<f64>()).transpose().ok().flatten()) {
                 Some(n) if n.is_finite() => Value::from(n),
                 _ if a.as_str().is_some_and(|s| !s.trim().is_empty()) => bail!("Please enter a number."),
+                _ => Value::Null,
+            },
+            "likert" => {
+                let rows: Vec<&str> = q.get("rows").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                let picked: Map<String, Value> = rows.iter().filter_map(|r| a.get(*r).and_then(Value::as_str).filter(|o| opts.contains(o)).map(|o| (r.to_string(), Value::from(o)))).collect();
+                if q.get("req").and_then(Value::as_bool) == Some(true) && !picked.is_empty() && picked.len() < rows.len() {
+                    bail!("Please answer every line of “{}”.", q.get("q").and_then(Value::as_str).unwrap_or(id));
+                }
+                if picked.is_empty() { Value::Null } else { Value::Object(picked) }
+            }
+            "ranking" => match a.as_array() {
+                Some(order) if !order.is_empty() => {
+                    let order: Vec<&str> = order.iter().filter_map(Value::as_str).collect();
+                    let mut sorted = order.clone();
+                    sorted.sort_unstable();
+                    let mut want = opts.clone();
+                    want.sort_unstable();
+                    if sorted != want {
+                        bail!("Please put all options of “{}” in order.", q.get("q").and_then(Value::as_str).unwrap_or(id));
+                    }
+                    Value::from(order)
+                }
+                _ => Value::Null,
+            },
+            // An upload: its token here, checked and named by the caller (`forms_api`).
+            "file" => match a.get("f").and_then(Value::as_str) {
+                Some(f) if f.len() == 32 && f.chars().all(|c| c.is_ascii_hexdigit()) => serde_json::json!({ "f": f }),
                 _ => Value::Null,
             },
             "date" => match a.as_str().map(str::trim).filter(|s| !s.is_empty()) {
@@ -178,7 +320,34 @@ pub fn is_open(spec: &Value, at: i64) -> bool {
     spec.get("open").and_then(Value::as_bool) != Some(false) && spec.get("closes").and_then(Value::as_i64).is_none_or(|c| c > at)
 }
 
-fn token() -> String {
+/// A file uploaded to a form's file question (`response_id` 0 while it
+/// isn't part of a sent answer yet).
+#[derive(Debug, Clone, Serialize)]
+pub struct FormFile {
+    pub form_id: i64,
+    pub question: String,
+    pub token: String,
+    pub name: String,
+    pub size: i64,
+    pub content_type: String,
+    pub response_id: i64,
+}
+
+fn file_row(r: &crate::db::Row) -> Result<FormFile> {
+    Ok(FormFile { form_id: r.get(0)?, question: r.get(1)?, token: r.get(2)?, name: r.get(3)?, size: r.get(4)?, content_type: r.get(5)?, response_id: r.get(6)? })
+}
+
+const FILE_COLUMNS: &str = "form_id, question, token, name, size, content_type, response_id";
+
+/// A file name as kept: no path, no control characters.
+pub fn file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let clean: String = base.chars().filter(|c| !c.is_control()).take(200).collect();
+    let clean = clean.trim().trim_start_matches('.').to_string();
+    if clean.is_empty() { "file".into() } else { clean }
+}
+
+pub fn token() -> String {
     let mut b = [0u8; 16];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b).expect("random bytes");
     hex::encode(b)
@@ -234,6 +403,7 @@ impl Store {
         let mut db = self.db();
         let tx = db.transaction()?;
         tx.execute("DELETE FROM form_responses WHERE form_id = ?1", [id])?;
+        tx.execute("DELETE FROM form_files WHERE form_id = ?1", [id])?;
         tx.execute("DELETE FROM forms WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -264,13 +434,73 @@ impl Store {
         st.query_map([form], response_row)
     }
 
-    /// Remove one answer, or all of the form's (`id` None).
-    pub fn delete_form_responses(&self, form: i64, id: Option<i64>) -> Result<()> {
-        match id {
-            Some(i) => self.db().execute("DELETE FROM form_responses WHERE form_id = ?1 AND id = ?2", params![form, i])?,
-            None => self.db().execute("DELETE FROM form_responses WHERE form_id = ?1", [form])?,
+    /// Remove one answer, or all of the form's (`id` None); answers the
+    /// tokens of their files, to be removed from disk.
+    pub fn delete_form_responses(&self, form: i64, id: Option<i64>) -> Result<Vec<String>> {
+        let mut db = self.db();
+        let files: Vec<String> = match id {
+            Some(i) => db.prepare("SELECT token FROM form_files WHERE form_id = ?1 AND response_id = ?2")?.query_map(params![form, i], |r| r.get(0))?,
+            None => db.prepare("SELECT token FROM form_files WHERE form_id = ?1 AND response_id > 0")?.query_map([form], |r| r.get(0))?,
         };
+        let tx = db.transaction()?;
+        match id {
+            Some(i) => {
+                tx.execute("DELETE FROM form_responses WHERE form_id = ?1 AND id = ?2", params![form, i])?;
+                tx.execute("DELETE FROM form_files WHERE form_id = ?1 AND response_id = ?2", params![form, i])?;
+            }
+            None => {
+                tx.execute("DELETE FROM form_responses WHERE form_id = ?1", [form])?;
+                tx.execute("DELETE FROM form_files WHERE form_id = ?1 AND response_id > 0", [form])?;
+            }
+        }
+        tx.commit()?;
+        Ok(files)
+    }
+
+    /// An upload to a form, not yet part of an answer.
+    pub fn add_form_file(&self, form: i64, question: &str, token: &str, name: &str, size: i64, content_type: &str) -> Result<()> {
+        let db = self.db();
+        let pending: i64 = db.query_row("SELECT COUNT(*) FROM form_files WHERE form_id = ?1 AND response_id = 0", [form], |r| r.get(0))?;
+        if pending >= MAX_PENDING_FILES {
+            bail!("Too many files are being uploaded to this form right now; please try again later.");
+        }
+        db.execute(
+            "INSERT INTO form_files (form_id, question, token, name, size, content_type, response_id, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+            params![form, question, token, file_name(name), size, clip(content_type, 100), now()],
+        )?;
         Ok(())
+    }
+
+    pub fn form_file(&self, form: i64, token: &str) -> Result<Option<FormFile>> {
+        self.db().query_row(&format!("SELECT {FILE_COLUMNS} FROM form_files WHERE form_id = ?1 AND token = ?2"), params![form, token], file_row).optional()
+    }
+
+    /// An answer with its files: uploads named in it become its own.
+    pub fn add_form_response_with_files(&self, form: i64, user: i64, name: &str, answers: &Value, files: &[String]) -> Result<i64> {
+        let id = self.add_form_response(form, user, name, answers)?;
+        for f in files {
+            self.db().execute("UPDATE form_files SET response_id = ?3 WHERE form_id = ?1 AND token = ?2 AND response_id = 0", params![form, f, id])?;
+        }
+        Ok(id)
+    }
+
+    /// All file tokens of a form (before deleting it).
+    pub fn form_file_tokens(&self, form: i64) -> Result<Vec<String>> {
+        let db = self.db();
+        let st = db.prepare("SELECT token FROM form_files WHERE form_id = ?1")?;
+        st.query_map([form], |r| r.get(0))
+    }
+
+    /// Uploads never sent with an answer, older than `age` seconds: removed,
+    /// answered as (form, token) for their files on disk.
+    pub fn purge_pending_form_files(&self, age: i64) -> Result<Vec<(i64, String)>> {
+        let before = now() - age;
+        let db = self.db();
+        let gone: Vec<(i64, String)> = db.prepare("SELECT form_id, token FROM form_files WHERE response_id = 0 AND created < ?1")?.query_map([before], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        for (form, token) in &gone {
+            db.execute("DELETE FROM form_files WHERE form_id = ?1 AND token = ?2 AND response_id = 0", params![form, token])?;
+        }
+        Ok(gone)
     }
 }
 
@@ -282,7 +512,7 @@ pub fn responses_csv(form: &Form, responses: &[Response], names: &dyn Fn(i64) ->
         let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
         if s.contains([sep, '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
     };
-    let questions: Vec<&Value> = form.spec.get("questions").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+    let questions: Vec<&Value> = form.spec.get("questions").and_then(Value::as_array).map(|a| a.iter().filter(|q| q["k"] != "section").collect()).unwrap_or_default();
     let mut out = String::from("\u{feff}");
     let head: Vec<String> = [if german { "Zeit (UTC)" } else { "Time (UTC)" }.to_string(), "Person".to_string()]
         .into_iter()
@@ -299,7 +529,10 @@ pub fn responses_csv(form: &Form, responses: &[Response], names: &dyn Fn(i64) ->
             let id = q.get("id").and_then(Value::as_str).unwrap_or("");
             let v = match r.answers.get(id) {
                 Some(Value::String(s)) => s.clone(),
+                Some(Value::Array(a)) if q["k"] == "ranking" => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" > "),
                 Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+                Some(Value::Object(o)) if q["k"] == "file" => o.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                Some(Value::Object(o)) => o.iter().map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or(""))).collect::<Vec<_>>().join("; "),
                 Some(Value::Number(n)) => n.to_string(),
                 _ => String::new(),
             };
@@ -352,6 +585,72 @@ mod tests {
         assert!(clean_answers(&s, &json!({ "name": "A", "q4": 9 })).is_err());
         assert!(clean_answers(&s, &json!({ "name": "A", "q6": "morgen" })).is_err());
         assert!(is_open(&s, 0) && !is_open(&json!({ "closes": 10 }), 20) && !is_open(&json!({ "open": false }), 0));
+    }
+
+    #[test]
+    fn sections_branches_and_new_kinds() {
+        let s = clean_spec(&json!({
+            "questions": [
+                { "id": "art", "k": "choice", "q": "Teilnahme", "opts": ["vor Ort", "online", "gar nicht"], "go": { "online": "s2", "gar nicht": "end", "vor Ort": "nowhere" }, "req": true },
+                { "id": "s1", "k": "section", "q": "Vor Ort", "next": "s3", "req": true },
+                { "id": "essen", "k": "likert", "q": "Essen", "rows": ["Geschmack", "Menge"], "opts": ["schlecht", "ok", "gut"], "req": true },
+                { "id": "s2", "k": "section", "q": "Online", "next": "s1" },
+                { "id": "technik", "k": "ranking", "q": "Wichtig", "opts": ["Ton", "Bild", "Chat"], "req": true },
+                { "id": "s3", "k": "section", "q": "Zum Schluss" },
+                { "id": "datei", "k": "file", "q": "Fotos", "max": 99 }
+            ]
+        }))
+        .unwrap();
+        let q = s["questions"].as_array().unwrap();
+        // Unknown targets and jumps back are dropped.
+        assert_eq!(q[0]["go"], json!({ "online": "s2", "gar nicht": "end" }));
+        assert_eq!(q[1]["next"], "s3");
+        assert!(q[1].get("req").is_none() && q[3].get("next").is_none());
+        assert_eq!(q[6]["max"], MAX_FILE_MB);
+        assert!(clean_spec(&json!({ "questions": [{ "k": "likert", "q": "x", "opts": ["a", "b"] }] })).is_err());
+        assert!(clean_spec(&json!({ "questions": [{ "k": "ranking", "q": "x", "opts": ["a"] }] })).is_err());
+        // Paths.
+        let ids = |a: Value| {
+            let mut v: Vec<String> = path(&s, &a).into_iter().collect();
+            v.sort();
+            v
+        };
+        assert_eq!(ids(json!({ "art": "vor Ort" })), ["art", "datei", "essen", "s1", "s3"]);
+        assert_eq!(ids(json!({ "art": "online" })), ["art", "datei", "s2", "s3", "technik"]);
+        assert_eq!(ids(json!({ "art": "gar nicht" })), ["art"]);
+        // Questions off the path aren't required, and are dropped.
+        let a = clean_answers(&s, &json!({ "art": "gar nicht", "essen": { "Menge": "gut" } })).unwrap();
+        assert_eq!(a, json!({ "art": "gar nicht" }));
+        assert!(clean_answers(&s, &json!({ "art": "vor Ort" })).is_err(), "likert required");
+        assert!(clean_answers(&s, &json!({ "art": "vor Ort", "essen": { "Menge": "gut" } })).is_err(), "every line");
+        let a = clean_answers(&s, &json!({ "art": "vor Ort", "essen": { "Menge": "gut", "Geschmack": "ok", "Farbe": "gut" }, "datei": { "f": "0123456789abcdef0123456789abcdef" } })).unwrap();
+        assert_eq!(a["essen"], json!({ "Geschmack": "ok", "Menge": "gut" }));
+        assert_eq!(a["datei"], json!({ "f": "0123456789abcdef0123456789abcdef" }));
+        assert!(clean_answers(&s, &json!({ "art": "online", "technik": ["Ton", "Bild"] })).is_err());
+        let a = clean_answers(&s, &json!({ "art": "online", "technik": ["Chat", "Ton", "Bild"] })).unwrap();
+        assert_eq!(a["technik"], json!(["Chat", "Ton", "Bild"]));
+        let f = Form { id: 1, owner_id: 1, token: String::new(), title: "T".into(), spec: s.clone(), created: 0, updated: 0 };
+        let r = Response { id: 1, form_id: 1, user_id: 0, name: "G".into(), answers: json!({ "art": "online", "technik": ["Chat", "Ton", "Bild"], "essen": { "Menge": "gut" }, "datei": { "f": "x", "name": "a.jpg" } }), created: 0 };
+        let csv = responses_csv(&f, &[r], &|_| String::new(), false);
+        assert!(csv.contains("Chat > Ton > Bild") && csv.contains("Menge: gut") && csv.contains("a.jpg") && !csv.contains("Vor Ort,"), "{csv}");
+    }
+
+    #[test]
+    fn uploaded_files() {
+        let s = Store::open_memory().unwrap();
+        s.add_domain("example.com").unwrap();
+        let u = s.create_user("niklas@example.com", "Niklas", "pw", "user").unwrap();
+        let f = s.add_form(u.id, "Fotos", &json!({ "questions": [{ "id": "d", "k": "file", "q": "Foto" }] })).unwrap();
+        s.add_form_file(f.id, "d", "aa", "../../etc/passwd", 4, "text/plain").unwrap();
+        s.add_form_file(f.id, "d", "bb", "x.png", 4, "image/png").unwrap();
+        assert_eq!(s.form_file(f.id, "aa").unwrap().unwrap().name, "passwd");
+        let r = s.add_form_response_with_files(f.id, 0, "G", &json!({ "d": { "f": "aa" } }), &["aa".into()]).unwrap();
+        assert_eq!(s.form_file(f.id, "aa").unwrap().unwrap().response_id, r);
+        // Pending uploads go after a while, sent ones stay.
+        assert!(s.purge_pending_form_files(3600).unwrap().is_empty());
+        assert_eq!(s.purge_pending_form_files(-10).unwrap(), vec![(f.id, "bb".to_string())]);
+        assert_eq!(s.delete_form_responses(f.id, Some(r)).unwrap(), vec!["aa".to_string()]);
+        assert!(s.form_file(f.id, "aa").unwrap().is_none());
     }
 
     #[test]
