@@ -464,13 +464,21 @@ and endpoints; `pptxfile.rs`).
   slide number and the time since starting; *Open audience window* opens a
   window (for the projector) that shows the slides, with transitions, and
   follows the presenter's keys and buttons.
+- **Entrance effects:** a slide's `an` lists them in click order (element
+  and kind: appear, fade in, fly in; others the file has as `e<preset>`),
+  read from its `p:timing`. The toolbar sets one for the selected element
+  (numbered badges show the order); deleting the element removes it. When
+  the file's animations are only such effects (`ae`), a changed list is
+  written as a new `p:timing` (one click each); slides with other
+  animations keep theirs (`ae: false`, the choice is disabled). Presenting
+  and the presenter view play them: each click shows the next element,
+  coming back shows all. LibreOffice reads the written effects.
 - **Transitions:** each slide's transition is read (`tr` on its `S` line:
   the kind of `p:transition`, also inside `mc:AlternateContent`) and can be
   set in the toolbar — fade, push, wipe, cover, split, zoom, dissolve, cut
   or none; a changed one is written as `p:transition` (medium speed) after
   `p:clrMapOvr`, replacing the old one. Presenting plays it (as a CSS
-  animation, not with reduced motion) when moving forward. Animations of
-  shapes stay in the file but aren't played.
+  animation, not with reduced motion) when moving forward.
 - `POST /mail/api/cloud/office/upload?item=` (picture bytes, 15 MB) →
   `{ src: "upload:<name>" }`: a picture kept beside the session until the
   file is written; `GET …/office/media?item=&path=upload:<name>` shows it.
