@@ -689,7 +689,28 @@ known only while they are there. Endpoints: `POST /mail/api/meet` (`{ "title"
 `GET /mail/api/meet/<token>`, `POST …/guest` (`{ "name" }`), `POST …/join`
 (`{ "video" }` → the call, or `{ "waiting": true }` for guests not let in
 yet), `POST …/admit` (`{ "guest", "admit" }`), `GET …/wait?after=`, `POST
-…/signal`, `POST …/leave`, `GET …/ice`.
+…/signal`, `POST …/leave`, `GET …/ice`, `GET …/rooms`, `POST …/move` (`{ "to"
+}`).
+
+**Breakout rooms** — in meetings and group calls (▦ in the call's header) the
+host — the meeting link's owner, or whoever started the call — splits the
+call into rooms: how many (up to 20), who goes where (chosen per person, or
+*Mix*; people can also stay in the main call) and optionally after how many
+minutes the rooms close by themselves. Opening them moves everyone to their
+room: each room is a call of its own (people connect anew to the others in
+it), with a bar showing the room's name, the time left and *Back to the main
+call*. The host stays in the main call, can visit every room (*Go there*),
+send a message to all rooms (shown as a notice and in the call chat) and
+*Close rooms – everyone back*, which brings everyone into the main call again.
+Others in the call see that rooms are open and can switch between them too.
+Guests take part like everyone else. The main call stays while people are in
+rooms; when everyone has left all rooms, the meeting ends. Endpoints
+(accounts): `GET /mail/api/call/rooms?call=` (main call, rooms with people,
+closing time, whether one is the host), `POST …/call/rooms` (`{ "call",
+"rooms": [{ "name", "members" }], "minutes" }`), `POST …/call/rooms/close`,
+`POST …/call/rooms/announce` (`{ "call", "text" }`), `POST …/call/move` (`{
+"call", "to" }`); people moved get a `moved` message with the new call, the
+people already there and the room's name.
 
 **Calendars and contacts in other apps (CalDAV, CardDAV)** — besides
 ActiveSync and EWS, calendar and contacts apps can use the open standards:

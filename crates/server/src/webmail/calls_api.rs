@@ -43,7 +43,83 @@ pub(crate) fn call_json(app: &Shared, c: &crate::calls::Call) -> Value {
         "members": c.members.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
         "ringing": c.ringing.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
         "lobby": app.calls.lobby(c.chat).iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
+        "parent": c.parent, "name": c.name, "roomsOpen": !c.rooms.is_empty(),
     })
+}
+
+// ------------------------------------------------------------ breakout rooms
+
+/// Whether someone may open and close breakout rooms: whoever started the
+/// call, or the owner of the meeting room.
+fn is_host(app: &Shared, user: &User, main: &crate::calls::Call) -> bool {
+    main.started_by == user.id || (main.chat < 0 && app.store.meeting_room_by_id(-main.chat).ok().flatten().is_some_and(|r| r.owner_id == user.id))
+}
+
+/// The main call of `call`, when `id` is in it or one of its rooms.
+fn family_main(app: &Shared, call: i64, id: i64) -> Result<crate::calls::Call, (StatusCode, String)> {
+    let main = app.calls.main_of(call).ok_or_else(|| bad("The call has ended."))?;
+    if !app.calls.in_family(main.id, id) {
+        return Err(not_found());
+    }
+    Ok(main)
+}
+
+fn rooms_json(app: &Shared, main: &crate::calls::Call) -> Value {
+    let rooms: Vec<Value> = app.calls.rooms(main.id).iter().map(|r| json!({ "id": r.id, "name": r.name, "members": r.members.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>() })).collect();
+    json!({ "main": main.id, "mainMembers": main.members.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(), "rooms": rooms, "until": main.rooms_until })
+}
+
+/// Requests under `/call/rooms…` and `/call/move` from accounts.
+pub fn rooms(app: &Shared, user: &User, method: &axum::http::Method, api: &str, query: &str, body: &Bytes) -> ApiResult {
+    let now = crate::store::now();
+    if api == "/call/rooms" && method == axum::http::Method::GET {
+        let call: i64 = query_param(query, "call").and_then(|v| v.parse().ok()).ok_or_else(|| bad("call missing"))?;
+        let main = family_main(app, call, user.id)?;
+        let mut v = rooms_json(app, &main);
+        v["host"] = json!(is_host(app, user, &main));
+        return Ok(v);
+    }
+    #[derive(Deserialize)]
+    struct Room {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        members: Vec<i64>,
+    }
+    #[derive(Deserialize)]
+    struct B {
+        call: i64,
+        #[serde(default)]
+        rooms: Vec<Room>,
+        #[serde(default)]
+        minutes: i64,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        to: i64,
+    }
+    let b: B = parse(body)?;
+    let main = family_main(app, b.call, user.id)?;
+    let host = || if is_host(app, user, &main) { Ok(()) } else { Err((StatusCode::FORBIDDEN, "Only the host can do this.".to_string())) };
+    match api {
+        "/call/rooms" => {
+            host()?;
+            let rooms: Vec<(String, Vec<i64>)> = b.rooms.into_iter().map(|r| (r.name, r.members)).collect();
+            app.calls.open_rooms(main.id, &rooms, b.minutes, now).map_err(|e| bad(e.to_string()))?;
+        }
+        "/call/rooms/close" => {
+            host()?;
+            app.calls.close_rooms(main.id, now);
+        }
+        "/call/rooms/announce" => {
+            host()?;
+            app.calls.announce(main.id, user.id, &b.text, now);
+        }
+        "/call/move" => app.calls.move_to(main.id, user.id, b.to, now).map_err(|e| bad(e.to_string()))?,
+        _ => return Err(not_found()),
+    }
+    let main = app.calls.call(main.id).unwrap_or(main);
+    Ok(rooms_json(app, &main))
 }
 
 /// Bell notices for people a call rang for without an answer.
@@ -178,6 +254,10 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
             let mut v = serde_json::to_value(s).unwrap_or_default();
             if s.kind == "ring" || s.kind == "joined" {
                 v["name"] = person(app, s.from).map(|p| p["name"].clone()).unwrap_or_default();
+            }
+            if s.kind == "moved" {
+                let people: Vec<Value> = s.data["members"].as_array().map(|a| a.iter().filter_map(|m| m.as_i64().and_then(|m| person(app, m))).collect()).unwrap_or_default();
+                v["data"]["members"] = Value::Array(people);
             }
             v
         })

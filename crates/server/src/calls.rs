@@ -36,8 +36,10 @@ const MAX_GUESTS: usize = 2_000;
 const FORGET_GUEST: i64 = 3_600;
 /// Largest connection message passed on.
 pub const MAX_SIGNAL: usize = 64 * 1024;
+/// Most breakout rooms of one call.
+pub const MAX_ROOMS: usize = 20;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Call {
     pub id: i64,
@@ -49,6 +51,14 @@ pub struct Call {
     pub members: Vec<i64>,
     /// People it rings for who haven't answered.
     pub ringing: Vec<i64>,
+    /// For a breakout room: the main call it belongs to (0 for a main call).
+    pub parent: i64,
+    /// A breakout room's name.
+    pub name: String,
+    /// A main call's open breakout rooms.
+    pub rooms: Vec<i64>,
+    /// When the breakout rooms close by themselves (0 = when closed).
+    pub rooms_until: i64,
 }
 
 /// A message for one person: `ring`, `ring-end`, `joined`, `left`,
@@ -117,7 +127,27 @@ impl State {
         for m in call.members.clone() {
             self.send(m, &call, user, "left", json!({}), now);
         }
+        if call.members.is_empty() && call.parent == 0 && !call.rooms.is_empty() {
+            // People are in breakout rooms: the main call waits for them.
+            self.calls.insert(id, call);
+            return Left::default();
+        }
         if call.members.is_empty() {
+            if call.parent != 0 {
+                // An empty breakout room goes; so does a main call left empty with no rooms.
+                if let Some(mut main) = self.calls.remove(&call.parent) {
+                    main.rooms.retain(|r| *r != id);
+                    if main.rooms.is_empty() {
+                        main.rooms_until = 0;
+                    }
+                    if !(main.members.is_empty() && main.rooms.is_empty()) {
+                        self.calls.insert(main.id, main);
+                    } else {
+                        self.admitted.remove(&main.chat);
+                    }
+                }
+                return Left { ended: true, missed: Vec::new() };
+            }
             self.admitted.remove(&call.chat);
             let missed = std::mem::take(&mut call.ringing);
             for r in &missed {
@@ -129,8 +159,61 @@ impl State {
         Left::default()
     }
 
+    /// Move someone from one call of a family (main call and its breakout
+    /// rooms) to another: the people there connect anew. They get `moved`
+    /// with the call, its people before them and the room's name.
+    fn move_person(&mut self, user: i64, from: i64, to: i64, now: i64) {
+        let Some(mut target) = self.calls.get(&to).cloned() else { return };
+        if target.members.contains(&user) {
+            return;
+        }
+        let before = target.members.clone();
+        for m in &before {
+            self.send(*m, &target, user, "joined", json!({}), now);
+        }
+        target.members.push(user);
+        self.calls.insert(to, target.clone());
+        self.remove(from, user, now);
+        let main = if target.parent != 0 { target.parent } else { target.id };
+        let until = self.calls.get(&main).map_or(0, |c| c.rooms_until);
+        self.send(user, &target, user, "moved", json!({ "members": before, "name": target.name, "main": main, "until": until }), now);
+    }
+
+    /// The main call and its breakout rooms.
+    fn family(&self, main: i64) -> Vec<i64> {
+        let mut out = vec![main];
+        out.extend(self.calls.get(&main).map(|c| c.rooms.clone()).unwrap_or_default());
+        out
+    }
+
+    fn close_rooms(&mut self, main: i64, now: i64) {
+        let Some(m) = self.calls.get(&main) else { return };
+        for room in m.rooms.clone() {
+            for p in self.calls.get(&room).map(|c| c.members.clone()).unwrap_or_default() {
+                self.move_person(p, room, main, now);
+            }
+            self.calls.remove(&room);
+        }
+        if let Some(mut m) = self.calls.remove(&main) {
+            m.rooms.clear();
+            m.rooms_until = 0;
+            for p in m.members.clone() {
+                self.send(p, &m, 0, "rooms-closed", json!({}), now);
+            }
+            if m.members.is_empty() {
+                self.admitted.remove(&m.chat);
+            } else {
+                self.calls.insert(main, m);
+            }
+        }
+    }
+
     /// Take out whoever stopped asking for news.
     fn prune(&mut self, now: i64) -> Vec<(Call, Left)> {
+        let due: Vec<i64> = self.calls.values().filter(|c| c.rooms_until > 0 && c.rooms_until <= now).map(|c| c.id).collect();
+        for main in due {
+            self.close_rooms(main, now);
+        }
         let seen = self.seen.clone();
         for list in self.lobby.values_mut() {
             list.retain(|g| seen.get(g).is_some_and(|t| *t >= now - GONE_AFTER));
@@ -251,16 +334,135 @@ impl Hub {
         Ok(())
     }
 
-    /// The running call of a conversation.
+    /// The running call of a conversation (its main call).
     pub fn active(&self, chat: i64) -> Option<Call> {
-        self.lock().calls.values().find(|c| c.chat == chat).cloned()
+        self.lock().calls.values().find(|c| c.chat == chat && c.parent == 0).cloned()
+    }
+
+    /// The call (main or breakout room) someone is in at a place.
+    pub fn call_with(&self, chat: i64, user: i64) -> Option<Call> {
+        self.lock().calls.values().find(|c| c.chat == chat && c.members.contains(&user)).cloned()
+    }
+
+    /// The main call of a call: itself, or the call a breakout room belongs to.
+    pub fn main_of(&self, id: i64) -> Option<Call> {
+        let s = self.lock();
+        let c = s.calls.get(&id)?;
+        if c.parent == 0 { Some(c.clone()) } else { s.calls.get(&c.parent).cloned() }
+    }
+
+    /// The breakout rooms of a main call.
+    pub fn rooms(&self, main: i64) -> Vec<Call> {
+        let s = self.lock();
+        s.calls.get(&main).map(|m| m.rooms.iter().filter_map(|r| s.calls.get(r).cloned()).collect()).unwrap_or_default()
+    }
+
+    /// Whether someone is in the main call or one of its rooms.
+    pub fn in_family(&self, main: i64, user: i64) -> bool {
+        let s = self.lock();
+        s.family(main).iter().any(|c| s.calls.get(c).is_some_and(|c| c.members.contains(&user)))
+    }
+
+    /// Open breakout rooms: each gets a name and the people (from the main
+    /// call) sent there; `minutes` > 0 closes them by themselves.
+    pub fn open_rooms(&self, main: i64, rooms: &[(String, Vec<i64>)], minutes: i64, now: i64) -> Result<()> {
+        let mut s = self.lock();
+        let Some(m) = s.calls.get(&main).cloned() else { bail!("The call has ended.") };
+        if m.parent != 0 {
+            bail!("This is a breakout room.");
+        }
+        if !m.rooms.is_empty() {
+            bail!("Breakout rooms are open already.");
+        }
+        if rooms.is_empty() || rooms.len() > MAX_ROOMS {
+            bail!("Between 1 and {MAX_ROOMS} rooms.");
+        }
+        let mut seen = Vec::new();
+        for (_, people) in rooms {
+            for p in people {
+                if !m.members.contains(p) {
+                    bail!("Someone isn't in the call any more.");
+                }
+                if seen.contains(p) {
+                    bail!("Everyone goes to one room only.");
+                }
+                seen.push(*p);
+            }
+        }
+        let mut ids = Vec::new();
+        for (i, (name, _)) in rooms.iter().enumerate() {
+            s.next += 1;
+            let name: String = name.trim().chars().filter(|c| !c.is_control()).take(60).collect();
+            let name = if name.is_empty() { format!("{}", i + 1) } else { name };
+            let room = Call { id: s.next, chat: m.chat, started_by: m.started_by, started: now, video: m.video, parent: main, name, ..Default::default() };
+            ids.push(room.id);
+            s.calls.insert(room.id, room);
+        }
+        if let Some(m) = s.calls.get_mut(&main) {
+            m.rooms = ids.clone();
+            m.rooms_until = if minutes > 0 { now + minutes.min(24 * 60) * 60 } else { 0 };
+        }
+        for (id, (_, people)) in ids.iter().zip(rooms) {
+            for p in people {
+                s.move_person(*p, main, *id, now);
+            }
+        }
+        // Rooms nobody was sent to stay open for people to go to.
+        let m = s.calls.get(&main).cloned().unwrap_or_default();
+        for p in m.members.iter() {
+            s.send(*p, &m, 0, "rooms-open", json!({}), now);
+        }
+        drop(s);
+        self.wake();
+        Ok(())
+    }
+
+    /// Everyone comes back from the breakout rooms.
+    pub fn close_rooms(&self, main: i64, now: i64) {
+        self.lock().close_rooms(main, now);
+        self.wake();
+    }
+
+    /// Someone goes to another room of the family (or back to the main call).
+    pub fn move_to(&self, main: i64, user: i64, to: i64, now: i64) -> Result<()> {
+        let mut s = self.lock();
+        let family = s.family(main);
+        if !family.contains(&to) {
+            bail!("There is no such room.");
+        }
+        let Some(from) = family.iter().copied().find(|c| s.calls.get(c).is_some_and(|c| c.members.contains(&user))) else { bail!("Not in this call.") };
+        if from == to {
+            return Ok(());
+        }
+        if s.calls.get(&to).is_some_and(|c| c.members.len() >= MAX_IN_CALL) {
+            bail!("The call is full.");
+        }
+        s.move_person(user, from, to, now);
+        drop(s);
+        self.wake();
+        Ok(())
+    }
+
+    /// A message from the host to everyone in the main call and the rooms.
+    pub fn announce(&self, main: i64, from: i64, text: &str, now: i64) {
+        let mut s = self.lock();
+        let text: String = text.trim().chars().take(500).collect();
+        for c in s.family(main) {
+            if let Some(call) = s.calls.get(&c).cloned() {
+                for p in &call.members {
+                    s.send(*p, &call, from, "announce", json!({ "text": text }), now);
+                }
+            }
+        }
+        drop(s);
+        self.wake();
     }
 
     /// A notice about a conversation (`typing`, `read`) for some people,
     /// outside any call.
     pub fn tell(&self, to: &[i64], chat: i64, from: i64, kind: &str, data: Value, now: i64) {
         let mut s = self.lock();
-        let place = Call { id: 0, chat, started_by: from, started: now, video: false, members: Vec::new(), ringing: Vec::new() };
+        let place = Call { chat, started_by: from, started: now, ..Default::default() };
         for t in to.iter().filter(|t| **t != from) {
             s.send(*t, &place, from, kind, data.clone(), now);
         }
@@ -287,7 +489,7 @@ impl Hub {
         let mut s = self.lock();
         s.next += 1;
         let ringing: Vec<i64> = members.iter().copied().filter(|m| *m != by).collect();
-        let call = Call { id: s.next, chat, started_by: by, started: now, video, members: vec![by], ringing: ringing.clone() };
+        let call = Call { id: s.next, chat, started_by: by, started: now, video, members: vec![by], ringing: ringing.clone(), ..Default::default() };
         s.seen.insert(by, now);
         for r in ringing {
             s.send(r, &call, by, "ring", json!({ "video": video }), now);
@@ -524,6 +726,60 @@ mod tests {
         hub.knock(-4, g2, t);
         hub.poll(1, 0, t + GONE_AFTER + 5);
         assert!(hub.lobby(-4).is_empty());
+    }
+
+    #[test]
+    fn breakout_rooms() {
+        let hub = Hub::default();
+        let t = 1_000;
+        let (main, _) = hub.start(-3, 1, &[1], true, t).unwrap();
+        for u in 2..=5 {
+            hub.join(main.id, u, t).unwrap();
+        }
+        let seq = hub.poll(2, 0, t).1;
+        assert!(hub.open_rooms(main.id, &[("A".into(), vec![2, 9])], 0, t).is_err());
+        assert!(hub.open_rooms(main.id, &[("A".into(), vec![2]), ("B".into(), vec![2])], 0, t).is_err());
+        hub.open_rooms(main.id, &[("A".into(), vec![2, 3]), ("B".into(), vec![4, 5])], 1, t).unwrap();
+        let rooms = hub.rooms(main.id);
+        assert_eq!(rooms.iter().map(|r| (r.name.as_str(), r.members.clone())).collect::<Vec<_>>(), [("A", vec![2, 3]), ("B", vec![4, 5])]);
+        assert_eq!(hub.call(main.id).unwrap().members, [1]);
+        assert_eq!(hub.active(-3).unwrap().id, main.id);
+        assert_eq!(hub.call_with(-3, 3).unwrap().id, rooms[0].id);
+        // 3 hears it moved after 2, so it connects to 2.
+        let moved: Vec<_> = hub.poll(3, 0, t).0.into_iter().filter(|s| s.kind == "moved").collect();
+        assert_eq!((moved[0].call, moved[0].data["members"].clone(), moved[0].data["name"].as_str()), (rooms[0].id, json!([2]), Some("A")));
+        assert!(hub.poll(2, seq, t).0.iter().any(|s| s.kind == "joined" && s.from == 3 && s.call == rooms[0].id));
+        // Connection messages stay inside a room.
+        assert!(hub.relay(rooms[0].id, 2, 3, json!({}), t).is_ok());
+        assert!(hub.relay(rooms[0].id, 2, 4, json!({}), t).is_err());
+        // The host joins a room and comes back; everyone hears announcements.
+        hub.move_to(main.id, 1, rooms[1].id, t).unwrap();
+        assert_eq!(hub.call(rooms[1].id).unwrap().members, [4, 5, 1]);
+        assert!(hub.call(main.id).is_some(), "the main call waits while people are in rooms");
+        hub.move_to(main.id, 1, main.id, t).unwrap();
+        assert!(hub.move_to(main.id, 1, 999, t).is_err());
+        hub.announce(main.id, 1, "2 Minuten", t);
+        assert!(hub.poll(5, 0, t).0.iter().any(|s| s.kind == "announce" && s.data["text"] == "2 Minuten"));
+        // Leaving a room empty removes it.
+        hub.leave(rooms[0].id, 2, t);
+        hub.leave(rooms[0].id, 3, t);
+        assert!(hub.call(rooms[0].id).is_none() && hub.rooms(main.id).len() == 1);
+        // Time is up: everyone is back in the main call.
+        for u in [1, 4, 5] {
+            hub.poll(u, 0, t + 30);
+        }
+        hub.poll(1, 0, t + 61);
+        assert!(hub.rooms(main.id).is_empty() && hub.call(rooms[1].id).is_none());
+        assert_eq!(hub.call(main.id).unwrap().members, [1, 4, 5]);
+        assert!(hub.poll(4, 0, t + 61).0.iter().any(|s| s.kind == "moved" && s.call == main.id));
+        // A main call left empty while rooms are open ends with the last room.
+        hub.open_rooms(main.id, &[("X".into(), vec![1, 4, 5])], 0, t + 70).unwrap();
+        let x = hub.rooms(main.id)[0].id;
+        assert!(hub.call(main.id).unwrap().members.is_empty());
+        for u in [1, 4, 5] {
+            hub.leave(x, u, t + 70);
+        }
+        assert!(hub.call(main.id).is_none() && hub.active(-3).is_none());
     }
 
     #[test]

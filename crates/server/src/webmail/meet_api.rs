@@ -143,9 +143,27 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             let w = who(app, user, headers, &room).ok_or_else(not_found)?;
             signal_from(app, w.id(), body)
         }
+        // Guests go between breakout rooms and the main call too.
+        ("GET", "rooms") => {
+            let w = who(app, user, headers, &room).ok_or_else(not_found)?;
+            let main = app.calls.active(at).filter(|m| app.calls.in_family(m.id, w.id())).ok_or_else(not_found)?;
+            let rooms: Vec<_> = app.calls.rooms(main.id).iter().map(|r| json!({ "id": r.id, "name": r.name, "people": r.members.len() })).collect();
+            Ok(json!({ "main": main.id, "rooms": rooms, "until": main.rooms_until, "host": false }))
+        }
+        ("POST", "move") => {
+            #[derive(Deserialize)]
+            struct B {
+                to: i64,
+            }
+            let b: B = parse(body)?;
+            let w = who(app, user, headers, &room).ok_or_else(not_found)?;
+            let main = app.calls.active(at).ok_or_else(|| bad("The meeting has ended."))?;
+            app.calls.move_to(main.id, w.id(), b.to, now).map_err(|e| bad(e.to_string()))?;
+            Ok(json!({ "ok": true }))
+        }
         ("POST", "leave") => {
             let w = who(app, user, headers, &room).ok_or_else(not_found)?;
-            if let Some(c) = app.calls.active(at) {
+            if let Some(c) = app.calls.call_with(at, w.id()) {
                 let l = app.calls.leave(c.id, w.id(), now);
                 note_missed(app, &c, &l.missed);
             }
