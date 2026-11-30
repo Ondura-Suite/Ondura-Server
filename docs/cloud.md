@@ -336,6 +336,10 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   status.
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
+- **Charts** in a document (`k=chart;src=word/charts/…`, kept as they are)
+  are drawn from the values the chart part keeps:
+  `GET /mail/api/cloud/office/chart?item=&path=` answers its kind, title,
+  categories and series (`sheetlook::chart_cached`).
 
 ### OpenDocument files
 
@@ -601,7 +605,7 @@ Sharing and browsing:
 | GET | `/mail/api/cloud/shared/{token}/items?parent=` | Public: browse a shared folder's subtree. |
 | GET | `/mail/api/cloud/shared/{token}/download?item=` | Public: download a shared file (`item` names a file inside a shared folder). |
 | POST | `/mail/api/cloud/shared/{token}/upload?parent=&name=` | Public, edit links only: upload into a shared folder, or replace a shared file. |
-| POST/GET | `/mail/api/cloud/shared/{token}/office/{open,save,upload,media,sheetextras,pdfpage,pdfwords}` | Public: the browser editors' calls for a file the link reaches (same bodies and queries as `/cloud/office/…`). |
+| POST/GET | `/mail/api/cloud/shared/{token}/office/{open,save,upload,media,sheetextras,chart,pdfpage,pdfwords}` | Public: the browser editors' calls for a file the link reaches (same bodies and queries as `/cloud/office/…`). |
 
 A share link is view or edit and may carry an expiry and a password. A guest
 opening a password-protected link enters the password first (ten wrong tries

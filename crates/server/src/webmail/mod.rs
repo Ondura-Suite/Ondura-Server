@@ -194,6 +194,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
                 (&Method::POST, "upload") => security_headers(json_response(office_api::upload(&app, &who, query, &body))),
                 (&Method::GET, "media") => security_headers(office_api::media(&app, &who, query)),
                 (&Method::GET, "sheetextras") => security_headers(json_response(office_api::sheet_extras(&app, &who, query))),
+                (&Method::GET, "chart") => security_headers(json_response(office_api::chart(&app, &who, query))),
                 (&Method::GET, "pdfpage") => keep_cache(office_api::pdf_page(&app, &who, query).await),
                 (&Method::GET, "pdfwords") => keep_cache(office_api::pdf_words(&app, &who, query).await),
                 _ => json_response(Err((StatusCode::NOT_FOUND, "Not found".into()))),
@@ -354,6 +355,9 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         }
         if method == Method::GET && api == "/cloud/office/media" {
             return security_headers(office_api::media(&app, &office_api::Who::User(&user), query));
+        }
+        if method == Method::GET && api == "/cloud/office/chart" {
+            return security_headers(json_response(office_api::chart(&app, &office_api::Who::User(&user), query)));
         }
         if method == Method::GET && api == "/cloud/office/sheetextras" {
             return security_headers(json_response(office_api::sheet_extras(&app, &office_api::Who::User(&user), query)));
