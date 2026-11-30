@@ -1746,6 +1746,11 @@ impl Writer<'_> {
                 out.push_str(o);
                 continue;
             }
+            // A page break put in.
+            if look.get("k").map(String::as_str) == Some("page") {
+                out.push_str(&format!("<{w}r><{w}br {w}type=\"page\"/></{w}r>"));
+                continue;
+            }
             if look.get("k").map(String::as_str) == Some("img")
                 && let Some(name) = look.get("src").and_then(|s| s.strip_prefix("upload:"))
             {
@@ -2449,6 +2454,18 @@ mod tests {
     /// Saved by LibreOffice: a heading, bold and red text with a footnote, a
     /// list, a link, a picture, a 2×3 table and a header.
     const FILE: &[u8] = include_bytes!("testdata/libreoffice.docx");
+
+    #[test]
+    fn page_breaks_are_put_in() {
+        let text = read_docx(FILE).unwrap();
+        let line = text.lines().find(|l| l.starts_with("P\tp2\t")).unwrap();
+        let edited = text.replace(line, &format!("{line}{RS}o=n;k=page{US}\u{fffc}"));
+        let out = write_onto(FILE, &edited).unwrap();
+        let doc = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("<w:br w:type=\"page\"/>"), "{doc}");
+        let back = read_docx(&out).unwrap();
+        assert!(back.lines().find(|l| l.starts_with("P\tp2\t")).unwrap().contains("k=page"));
+    }
 
     #[test]
     fn headers_and_footers_are_edited() {
