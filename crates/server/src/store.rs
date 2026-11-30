@@ -2699,6 +2699,14 @@ impl Store {
         Ok(rows)
     }
 
+    /// Mail items with this `Message-ID` in every mailbox (for recall).
+    pub fn mail_by_message_id(&self, message_id: &str) -> Result<Vec<Item>> {
+        let db = self.db();
+        let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE kind = 'mail' AND message_id = ?1 ORDER BY user_id, id"))?;
+        let rows = st.query_map([message_id], item_from_row)?;
+        Ok(rows)
+    }
+
     pub fn items_by_uid(&self, user_id: i64, uid: &str) -> Result<Vec<Item>> {
         let db = self.db();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE user_id = ?1 AND uid = ?2"))?;

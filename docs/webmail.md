@@ -171,6 +171,18 @@ appears; **Undo** turns it back into an open draft. The hold is a scheduled
 message (`POST /mail/api/send` with `"hold": <seconds>`, at most 30), so a
 server restart during the hold still sends it.
 
+**Recall** — **Recall** in the reading pane of a message in *Sent Items*
+takes it back from every mailbox on this server where it is still unread
+(also copies that reached people through a distribution list, and Bcc
+recipients); copies that were already read stay. Mail that went to other
+servers can't be recalled. A panel and a report in your inbox list each
+recipient as removed, already read or on another server, and *Edit and send
+again* opens the message as a new draft. Only messages sent from one of your
+own or send-as addresses can be recalled; copies under a hold are kept for
+compliance. Endpoint: `POST /mail/api/message/recall` (`{ "id" }` →
+`{ "results": [{ "email", "name", "status": "removed"|"read"|"outside" }] }`);
+audited as `mail.recall`.
+
 **S/MIME** — Settings → *S/MIME* imports your certificate with its private
 key, as a PKCS#12 file (`.p12`/`.pfx`, protected with AES/PBKDF2 or the older
 3DES scheme; the RC2 scheme of old exports is refused with a hint) or as PEM

@@ -1521,6 +1521,7 @@ const T = {
     shareLibrary: "Share library", libraryLinkHint: "Anyone with the link can open the whole library, except folders with their own permissions.",
     webmail: "Webmail", signInSub: "Sign in to your mailbox", email: "E-mail", password: "Password", signIn: "Sign in",
     compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail",
+    recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
     inbox: "Inbox", drafts: "Drafts", sentitems: "Sent Items", deleteditems: "Deleted Items", junkemail: "Junk Email", outbox: "Outbox", archive: "Archive",
     reply: "Reply", replyAll: "Reply all", forward: "Forward", delete: "Delete", move: "Move", markUnread: "Mark unread", markRead: "Mark read", flag: "Flag",
     noMessages: "No messages", selectMessage: "Select a message to read", from: "From", to: "To", cc: "Cc", subject: "Subject", send: "Send", saveDraft: "Save draft", attachments: "Attachments", addFiles: "Attach",
@@ -1808,6 +1809,7 @@ const T = {
     shareLibrary: "Bibliothek teilen", libraryLinkHint: "Jeder mit dem Link kann die ganze Bibliothek öffnen, außer Ordnern mit eigenen Berechtigungen.",
     webmail: "Webmail", signInSub: "Bei deinem Postfach anmelden", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
     compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen",
+    recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
     inbox: "Posteingang", drafts: "Entwürfe", sentitems: "Gesendet", deleteditems: "Gelöscht", junkemail: "Junk", outbox: "Postausgang", archive: "Archiv",
     reply: "Antworten", replyAll: "Allen antworten", forward: "Weiterleiten", delete: "Löschen", move: "Verschieben", markUnread: "Als ungelesen", markRead: "Als gelesen", flag: "Kennzeichnen",
     noMessages: "Keine Nachrichten", selectMessage: "Nachricht zum Lesen auswählen", from: "Von", to: "An", cc: "Cc", subject: "Betreff", send: "Senden", saveDraft: "Entwurf speichern", attachments: "Anhänge", addFiles: "Anhängen",
@@ -3258,6 +3260,7 @@ async function openMessage(id) {
       <button class="btn" data-a="quick">${icon("threads")}<span>${esc(t("quickSteps"))}</span></button>
       ${splitInbox() ? `<button class="btn" data-a="focused">${icon("inbox")}<span>${esc(t(inboxView === "focused" ? "moveToOther" : "moveToFocused"))}</span></button>` : ""}
       <button class="btn" data-a="print">${icon("print")}<span>${esc(t("print"))}</span></button>
+      ${curFolder && curFolder.role === "sentitems" ? `<button class="btn" data-a="recall">${icon("reply")}<span>${esc(t("recall"))}</span></button>` : ""}
     </div>
     <div class="bodywrap">${bodyHtml}</div>
     ${atts ? `<div class="atts">${atts}</div>` : ""}`;
@@ -3293,6 +3296,7 @@ async function openMessage(id) {
   act("unread").onclick = guard(() => actRead(id, false));
   act("flag").onclick = guard(() => actFlag(id, !(m.flags && m.flags.flagged)));
   act("task").onclick = () => mailToTask(id, m);
+  if (act("recall")) act("recall").onclick = guard(() => recallMessage(id, m));
   act("snooze").onclick = (e) => snoozeMenu(e, id);
   // In the Snoozed folder: when it comes back, and bring it back now.
   if (curFolder && curFolder.role === "snoozed") {
@@ -7077,6 +7081,17 @@ function smimeBanner(sm) {
   }
   if (!parts.length && sm.problem) parts.push(`${icon("lock")}<span>${esc(sm.problem)}</span>`);
   return `<button class="smimebar ${cls}" id="smimeInfo" title="${esc(t("smimeDetails"))}">${parts.join("")}</button>`;
+}
+// Recall: take the message back from mailboxes here where it is still
+// unread, show what happened per recipient, offer to send a corrected copy.
+async function recallMessage(id, m) {
+  if (!confirm(t("recallAsk"))) return;
+  const r = await api("POST", "/message/recall", { id });
+  const rows = (r.results || []).map((o) => `<li><b>${esc(o.name || o.email)}</b>${o.name ? ` &lt;${esc(o.email)}&gt;` : ""} — ${esc(t("recall_" + o.status))}</li>`).join("");
+  panel(t("recall"), `<p>${esc(t("recallDone"))}</p><ul style="padding-left:18px">${rows || `<li>${esc(t("recallNone"))}</li>`}</ul><p style="font-size:12px;color:var(--muted)">${esc(t("recallHint"))}</p>`,
+    `<div style="flex:1"></div><button class="btn" id="rcNew">${esc(t("recallResend"))}</button><button class="btn primary" id="rcClose">${esc(t("close"))}</button>`);
+  $("#rcClose").onclick = closePanel;
+  $("#rcNew").onclick = () => { closePanel(); openCompose({ mode: "draft", msg: m }); };
 }
 function showSmime(sm) {
   const sg = sm.signer;
