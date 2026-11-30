@@ -948,9 +948,54 @@ struct TextOut<'a> {
     tables: usize,
     /// Pictures and comments too (the editor's own session, not a Word copy).
     rich: bool,
-    /// `K` lines of comments, and comment names to their ids.
+    /// Lines after the paragraphs: `K` comments, `F` footnotes and `T on`;
+    /// comment names to their ids.
     comments: Vec<String>,
     names: HashMap<String, String>,
+    /// Tracked changes of the file by id: kind (`i`, `d`), author, date and
+    /// the deleted text; the insertion the text is in now.
+    changes: HashMap<String, Change>,
+    inserting: Option<String>,
+    /// Footnotes so far.
+    notes: usize,
+}
+
+/// A tracked change of an odt file (`text:changed-region`).
+struct Change {
+    kind: &'static str,
+    author: String,
+    date: String,
+    deleted: String,
+}
+
+impl Change {
+    /// The run marks of the change, as the Word editor keeps tracked changes.
+    fn mark(&self, id: &str) -> String {
+        let clean = |v: &str| v.replace(['\t', '\n', '\r', RS, US], " ").replace(';', "%3B").replace('=', "%3D");
+        format!("rv={};rx={};ra={};rd={}", self.kind, clean(id), clean(&self.author), clean(&self.date))
+    }
+}
+
+/// The tracked changes of an odt body: regions by id, and whether new
+/// changes are recorded.
+fn tracked_changes(body: &El) -> (HashMap<String, Change>, bool) {
+    let mut out = HashMap::new();
+    let Some(tc) = body.child("tracked-changes") else { return (out, false) };
+    for r in tc.els().filter(|r| r.name == "changed-region") {
+        let Some(id) = r.attr("id") else { continue };
+        for c in r.els() {
+            let kind = match c.name.as_str() {
+                "insertion" => "i",
+                "deletion" => "d",
+                _ => continue,
+            };
+            let info = c.child("change-info");
+            let field = |n: &str| info.and_then(|i| i.child(n)).map(|e| e.text()).unwrap_or_default();
+            let deleted: Vec<String> = c.els().filter(|e| e.name == "p" || e.name == "h").map(|e| e.text()).collect();
+            out.insert(id.to_string(), Change { kind, author: field("creator"), date: field("date"), deleted: deleted.join("\n") });
+        }
+    }
+    (out, tc.attr("track-changes") != Some("false"))
 }
 
 /// Where a paragraph sits: list level and kind, table cell.
@@ -1113,24 +1158,40 @@ impl TextOut<'_> {
         if merged.is_empty() {
             merged.push((String::new(), String::new()));
         }
+        // Changes of the file are accepted or rejected, not edited.
+        if merged.iter().any(|(p, _)| p.contains(";rx=")) {
+            props.push("lk=1".into());
+        }
         let runs: Vec<String> = merged.iter().map(|(p, t)| format!("{p}{US}{}", esc(t))).collect();
         let id = self.id();
         let props = cell_props(place, &props.join(";"));
         self.lines.push(format!("P\t{id}\t{props}\t{}", runs.join(&RS.to_string())));
     }
 
+    /// A run's marks, with the insertion it is in.
+    fn rp(&self, st: &Style, link: Option<&str>) -> String {
+        let p = run_props(st, link);
+        match self.inserting.as_ref().and_then(|id| self.changes.get(id).map(|c| c.mark(id))) {
+            Some(m) if p.is_empty() => m,
+            Some(m) => format!("{p};{m}"),
+            None => p,
+        }
+    }
+
     fn runs(&mut self, e: &El, st: &Style, link: Option<&str>, out: &mut Vec<(String, String)>) {
         for k in &e.kids {
             match k {
                 Kid::Text(t) => {
+                    // Deleted text stood in a paragraph of its own: its spaces don't count here.
+                    let prev = out.iter().rev().find(|(p, _)| !p.contains("rv=d;")).map(|(_, t)| t.as_str());
                     let mut s = String::new();
-                    if let Some((_, prev)) = out.last() {
-                        s.push_str(if prev.ends_with(' ') { " " } else { "" });
+                    if prev.is_some_and(|p| p.ends_with(' ')) {
+                        s.push(' ');
                     }
                     collapse_into(&mut s, t);
-                    let s = if out.last().is_some_and(|(_, p)| p.ends_with(' ')) { s[1..].to_string() } else { s };
-                    let s = if out.iter().all(|(p, _)| p.starts_with("o=")) { s.trim_start().to_string() } else { s };
-                    out.push((run_props(st, link), s));
+                    let s = if prev.is_some_and(|p| p.ends_with(' ')) { s[1..].to_string() } else { s };
+                    let s = if out.iter().all(|(p, _)| p.starts_with("o=") || p.contains("rv=d;")) { s.trim_start().to_string() } else { s };
+                    out.push((self.rp(st, link), s));
                 }
                 Kid::El(c) => match c.name.as_str() {
                     "span" => {
@@ -1138,9 +1199,25 @@ impl TextOut<'_> {
                         self.runs(c, &over(st, &top), link, out);
                     }
                     "a" => self.runs(c, st, c.attr("href"), out),
-                    "s" => out.push((run_props(st, link), " ".repeat(c.count("c").min(100) as usize))),
-                    "tab" => out.push((run_props(st, link), "\t".into())),
-                    "line-break" => out.push((run_props(st, link), "\n".into())),
+                    "s" => out.push((self.rp(st, link), " ".repeat(c.count("c").min(100) as usize))),
+                    "tab" => out.push((self.rp(st, link), "\t".into())),
+                    "line-break" => out.push((self.rp(st, link), "\n".into())),
+                    "change-start" if self.rich => self.inserting = c.attr("change-id").filter(|id| self.changes.get(*id).is_some_and(|ch| ch.kind == "i")).map(str::to_string),
+                    "change-end" if self.rich => self.inserting = None,
+                    "change" if self.rich => {
+                        if let Some((id, ch)) = c.attr("change-id").and_then(|id| self.changes.get_key_value(id)).filter(|(_, ch)| ch.kind == "d" && !ch.deleted.is_empty()) {
+                            let p = run_props(st, link);
+                            let m = ch.mark(id);
+                            out.push((if p.is_empty() { m } else { format!("{p};{m}") }, ch.deleted.clone()));
+                        }
+                    }
+                    "note" if self.rich && c.attr("note-class") != Some("endnote") => {
+                        self.notes += 1;
+                        let id = format!("of{}", self.notes);
+                        let body: Vec<String> = c.child("note-body").map(|b| b.els().filter(|e| e.name == "p" || e.name == "h").map(|e| e.text()).collect()).unwrap_or_default();
+                        self.comments.push(format!("F\t{id}\t{}", esc(body.join("\n").trim())));
+                        out.push((format!("o=n;k=fn;fn={id}"), OBJ_MARK.to_string()));
+                    }
                     "frame" if self.rich => {
                         if let Some(o) = picture_object(c) {
                             out.push((o, OBJ_MARK.to_string()));
@@ -1250,7 +1327,11 @@ fn odt_text_with(data: &[u8], rich: bool) -> Result<(String, Vec<String>)> {
     roots.push(doc);
     let styles = Styles::read(&roots);
     let body = doc.find("text").filter(|t| t.name == "text").ok_or_else(|| anyhow!("not a text document"))?;
-    let mut out = TextOut { styles: &styles, lines: Vec::new(), next: 0, tables: 0, rich, comments: Vec::new(), names: HashMap::new() };
+    let (changes, tracking) = if rich { tracked_changes(body) } else { (HashMap::new(), false) };
+    let mut out = TextOut { styles: &styles, lines: Vec::new(), next: 0, tables: 0, rich, comments: Vec::new(), names: HashMap::new(), changes, inserting: None, notes: 0 };
+    if tracking {
+        out.comments.push("T\ton".into());
+    }
     for e in body.els() {
         out.block(e, &Place::default(), None, 0);
     }
@@ -1258,6 +1339,70 @@ fn odt_text_with(data: &[u8], rich: bool) -> Result<(String, Vec<String>)> {
         out.lines.push(format!("P\to1\t\t{US}"));
     }
     Ok((out.lines.join("\n"), out.comments))
+}
+
+/// Whether the footnotes and tracked changes of an odt document are ones the
+/// Word editor holds: footnotes (no endnotes) of one plain paragraph, text
+/// inserted or deleted within a paragraph (no format changes, no paragraphs
+/// inserted, joined or deleted).
+fn notes_and_changes_kept(doc: &El) -> bool {
+    let plain = |p: &El| {
+        fn ok(e: &El) -> bool {
+            e.els().all(|k| matches!(k.name.as_str(), "span" | "s" | "tab" | "line-break" | "soft-page-break") && ok(k))
+        }
+        ok(p)
+    };
+    let mut notes: Vec<&El> = Vec::new();
+    find_all(doc, &["note"], &mut notes);
+    for n in &notes {
+        let body: Vec<&El> = n.child("note-body").map(|b| b.els().collect()).unwrap_or_default();
+        if n.attr("note-class") == Some("endnote") || body.len() > 1 || body.iter().any(|p| p.name != "p" || !plain(p)) {
+            return false;
+        }
+    }
+    let Some(text) = doc.find("text").filter(|t| t.name == "text") else { return true };
+    let Some(tc) = text.child("tracked-changes") else {
+        // Marks without their changes.
+        let mut marks: Vec<&El> = Vec::new();
+        find_all(doc, &["change-start", "change-end", "change"], &mut marks);
+        return marks.is_empty();
+    };
+    let mut inserted: Vec<&str> = Vec::new();
+    for r in tc.els() {
+        let kids: Vec<&El> = r.els().collect();
+        let [c] = kids.as_slice() else { return false };
+        let content: Vec<&El> = c.els().filter(|e| e.name != "change-info").collect();
+        match c.name.as_str() {
+            "insertion" if content.is_empty() => inserted.extend(r.attr("id")),
+            "deletion" if content.len() <= 1 && content.iter().all(|p| p.name == "p" && plain(p)) => {}
+            _ => return false,
+        }
+    }
+    // Each insertion starts and ends in the same paragraph.
+    fn marks<'a>(e: &'a El, starts: &mut Vec<&'a str>, ends: &mut Vec<&'a str>) {
+        for k in e.els() {
+            match k.name.as_str() {
+                "change-start" => starts.extend(k.attr("change-id")),
+                "change-end" => ends.extend(k.attr("change-id")),
+                "note" | "annotation" => {}
+                _ => marks(k, starts, ends),
+            }
+        }
+    }
+    let mut paras: Vec<&El> = Vec::new();
+    find_all(text, &["p", "h"], &mut paras);
+    let mut seen = 0;
+    for p in paras {
+        let (mut starts, mut ends) = (Vec::new(), Vec::new());
+        marks(p, &mut starts, &mut ends);
+        starts.sort_unstable();
+        ends.sort_unstable();
+        if starts != ends || starts.iter().any(|s| !inserted.contains(s)) {
+            return false;
+        }
+        seen += starts.len();
+    }
+    seen == inserted.len()
 }
 
 /// Whether the Word editor can hold everything of an odt file, so it is
@@ -1268,7 +1413,7 @@ pub fn odt_keeps(data: &[u8]) -> bool {
         return false;
     }
     let (Ok(Some(content)), styles) = (zip.text("content.xml"), zip.text("styles.xml").ok().flatten().unwrap_or_default()) else { return false };
-    const LOST: [&str; 14] = ["<text:note ", "<text:note>", "<text:tracked-changes", "<text:section ", "<text:table-of-content", "<text:alphabetical-index", "<text:illustration-index", "<text:bibliography", "<text:user-field", "<text:variable", "<text:sequence ", "<form:form", "<office:forms><", "<text:bookmark-ref"];
+    const LOST: [&str; 11] = ["<text:section ", "<text:table-of-content", "<text:alphabetical-index", "<text:illustration-index", "<text:bibliography", "<text:user-field", "<text:variable", "<text:sequence ", "<form:form", "<office:forms><", "<text:bookmark-ref"];
     if !content.contains("<office:text") || LOST.iter().any(|t| content.contains(t)) {
         return false;
     }
@@ -1288,6 +1433,9 @@ pub fn odt_keeps(data: &[u8]) -> bool {
     let mut drawn: Vec<&El> = Vec::new();
     find_all(&doc, &["frame", "custom-shape", "rect", "line", "ellipse", "circle", "polygon", "polyline", "path", "connector", "g", "control", "object", "object-ole", "text-box", "measure", "caption", "regular-polygon"], &mut drawn);
     if drawn.iter().any(|d| d.name != "frame" || picture_object(d).is_none() || d.els().count() != 1) {
+        return false;
+    }
+    if !notes_and_changes_kept(&doc) {
         return false;
     }
     let mut cells: Vec<&El> = Vec::new();

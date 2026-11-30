@@ -8,8 +8,10 @@
 //! highlighting, size, font), links, line breaks, tabs, page breaks, tables
 //! (columns spanned, rows merged, cell shading), the page (size,
 //! orientation, margins, columns) and plain header and footer text with page
-//! numbers. Files with pictures, drawings, comments, notes, tracked changes,
-//! sections, indexes or fields are edited as a docx copy instead.
+//! numbers, pictures in the text, comments with replies, footnotes and
+//! tracked changes (text inserted or deleted, with author and date). Files
+//! with drawings, endnotes, other changes, sections, indexes or fields are
+//! edited as a docx copy instead.
 
 use std::collections::HashMap;
 
@@ -91,6 +93,12 @@ struct Auto<'a> {
     comments: HashMap<String, Comment>,
     /// Comments already written (their start or their mark).
     written: std::collections::HashSet<String>,
+    /// Footnotes by id (`F` lines), and how many were written.
+    notes: HashMap<String, String>,
+    noted: usize,
+    /// Tracked changes written (`text:changed-region`) and their ids.
+    regions: String,
+    region_ids: std::collections::HashSet<String>,
 }
 
 impl Auto<'_> {
@@ -154,6 +162,45 @@ impl Auto<'_> {
         self.written.extend(ids);
         out
     }
+    /// A tracked change of a run (`rv`): its region with author and date,
+    /// for a deletion with the deleted text; answers the region's id, the
+    /// file's own (`rx`) where it has one.
+    fn region(&mut self, rp: &HashMap<String, String>, deleted: Option<&str>) -> String {
+        let own = rp.get("rx").map(|v| v.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')).collect::<String>()).filter(|v| v.starts_with(|c: char| c.is_ascii_alphabetic()) && !self.region_ids.contains(v));
+        let id = own.unwrap_or_else(|| (1..).map(|n| format!("ct{n}")).find(|v| !self.region_ids.contains(v)).unwrap_or_default());
+        self.region_ids.insert(id.clone());
+        let field = |k: &str| rp.get(k).map(|v| v.replace("%3B", ";").replace("%3D", "=")).unwrap_or_default();
+        let date = Some(field("rd")).filter(|d| d.len() >= 19).map(|d| d.trim_end_matches('Z').chars().take(19).collect::<String>()).unwrap_or_else(|| "1970-01-01T00:00:00".into());
+        let (tag, body) = match deleted {
+            Some(t) => {
+                let mut body = String::new();
+                text_xml(t, &mut body);
+                let body = match self.text_style(rp) {
+                    Some(st) => format!("<text:span text:style-name=\"{st}\">{body}</text:span>"),
+                    None => body,
+                };
+                ("deletion", format!("<text:p>{body}</text:p>"))
+            }
+            None => ("insertion", String::new()),
+        };
+        self.regions.push_str(&format!(
+            "<text:changed-region xml:id=\"{id}\" text:id=\"{id}\"><text:{tag}><office:change-info><dc:creator>{}</dc:creator><dc:date>{}</dc:date></office:change-info>{body}</text:{tag}></text:changed-region>",
+            x(&field("ra")),
+            x(&date)
+        ));
+        id
+    }
+
+    /// A footnote with its number and text.
+    fn note(&mut self, id: &str) -> String {
+        let Some(t) = self.notes.get(id).cloned() else { return String::new() };
+        self.noted += 1;
+        let n = self.noted;
+        let mut body = String::new();
+        text_xml(&t, &mut body);
+        format!("<text:note text:id=\"ftn{n}\" text:note-class=\"footnote\"><text:note-citation>{n}</text:note-citation><text:note-body><text:p text:style-name=\"Footnote\">{body}</text:p></text:note-body></text:note>")
+    }
+
     fn text_style(&mut self, p: &HashMap<String, String>) -> Option<String> {
         let mut a = String::new();
         if p.contains_key("b") {
@@ -303,8 +350,32 @@ fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String) {
     };
     out.push_str(&open);
     let mut skip_end: Option<String> = None;
+    // The insertion open now: what it is (`rx`, or author and date) and its region.
+    let mut inserting: Option<(String, String)> = None;
+    let end_insert = |ins: &mut Option<(String, String)>, out: &mut String| {
+        if let Some((_, id)) = ins.take() {
+            out.push_str(&format!("<text:change-end text:change-id=\"{id}\"/>"));
+        }
+    };
     for (k, (rp, t)) in p.runs.iter().enumerate() {
         if k == 0 && leading_break(p) {
+            continue;
+        }
+        let rv = rp.get("rv").map(String::as_str).filter(|_| !rp.contains_key("o"));
+        if rv == Some("i") {
+            let key = rp.get("rx").cloned().unwrap_or_else(|| format!("{}\t{}", rp.get("ra").map(String::as_str).unwrap_or(""), rp.get("rd").map(String::as_str).unwrap_or("")));
+            if inserting.as_ref().is_none_or(|(k, _)| *k != key) {
+                end_insert(&mut inserting, out);
+                let id = auto.region(rp, None);
+                out.push_str(&format!("<text:change-start text:change-id=\"{id}\"/>"));
+                inserting = Some((key, id));
+            }
+        } else {
+            end_insert(&mut inserting, out);
+        }
+        if rv == Some("d") {
+            let id = auto.region(rp, Some(t));
+            out.push_str(&format!("<text:change text:change-id=\"{id}\"/>"));
             continue;
         }
         if rp.get("k").map(String::as_str) == Some("page") {
@@ -343,6 +414,10 @@ fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String) {
                 Some("ce") if skip_end.as_ref() == Some(&c) => skip_end = None,
                 Some("ce") if auto.comments.contains_key(&c) => out.push_str(&format!("<office:annotation-end office:name=\"__Annotation__{}\"/>", x(&c))),
                 Some("cr") if auto.comments.contains_key(&c) && !auto.written.contains(&c) => out.push_str(&auto.annotation(&c, false)),
+                Some("fn") => {
+                    let note = auto.note(rp.get("fn").map(String::as_str).unwrap_or(""));
+                    out.push_str(&note);
+                }
                 // Other objects the editor keeps aren't held by this format.
                 _ => {}
             }
@@ -360,6 +435,7 @@ fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String) {
             None => out.push_str(&body),
         }
     }
+    end_insert(&mut inserting, out);
     out.push_str(close);
 }
 
@@ -551,6 +627,7 @@ fn list_style(name: &str, numbered: bool) -> String {
 pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>> {
     let mut paras: Vec<Para> = Vec::new();
     let mut comments: HashMap<String, Comment> = HashMap::new();
+    let mut notes: HashMap<String, String> = HashMap::new();
     let mut page: Option<Vec<f64>> = None;
     let (mut header, mut footer) = (String::new(), String::new());
     for line in text.lines() {
@@ -567,6 +644,9 @@ pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Resul
             Some("K") if f.len() >= 7 => {
                 comments.insert(f[1].to_string(), Comment { author: f[2].to_string(), date: f[3].to_string(), parent: f[4].to_string(), done: f[5] == "1", text: unesc(f[6]) });
             }
+            Some("F") if f.len() >= 3 => {
+                notes.insert(f[1].to_string(), unesc(f[2]));
+            }
             Some("R") if f.len() >= 3 => {
                 if f[1] == "h" {
                     header = unesc(f[2]);
@@ -577,7 +657,7 @@ pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Resul
             _ => {}
         }
     }
-    let mut auto = Auto { fetch: Some(picture), comments, ..Default::default() };
+    let mut auto = Auto { fetch: Some(picture), comments, notes, ..Default::default() };
     let mut body = String::new();
     let mut lists = Lists { kind: None, items: Vec::new() };
     let mut i = 0;
@@ -607,6 +687,11 @@ pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Resul
     if paras.is_empty() {
         body.push_str("<text:p text:style-name=\"Standard\"/>");
     }
+    // Tracked changes, and whether new ones are recorded.
+    let tracking = text.lines().any(|l| l == "T\ton");
+    if tracking || !auto.regions.is_empty() {
+        body.insert_str(0, &format!("<text:tracked-changes text:track-changes=\"{tracking}\">{}</text:tracked-changes>", auto.regions));
+    }
     // The page: size, margins, orientation, columns.
     let g = page.unwrap_or_default();
     let at = |k: usize, d: f64| g.get(k).copied().filter(|v| *v > 0.0).unwrap_or(d);
@@ -629,7 +714,7 @@ pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Resul
         .map(|n| format!("<style:style style:name=\"Heading_20_{n}\" style:display-name=\"Heading {n}\" style:family=\"paragraph\" style:parent-style-name=\"Heading\" style:next-style-name=\"Standard\" style:default-outline-level=\"{n}\"><style:text-properties fo:font-size=\"{}pt\" fo:font-weight=\"bold\"/></style:style>", [20, 16, 14, 13, 12, 11][n - 1]))
         .collect();
     let styles = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {NS} office:version=\"1.3\"><office:styles><style:default-style style:family=\"paragraph\"><style:paragraph-properties fo:margin-bottom=\"0.212cm\"/><style:text-properties fo:font-size=\"11pt\" fo:font-family=\"'Liberation Sans'\" fo:language=\"de\" fo:country=\"DE\"/></style:default-style><style:style style:name=\"Standard\" style:family=\"paragraph\" style:class=\"text\"/><style:style style:name=\"Heading\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:next-style-name=\"Standard\" style:class=\"text\"><style:paragraph-properties fo:margin-top=\"0.423cm\" fo:margin-bottom=\"0.212cm\" fo:keep-with-next=\"always\"/></style:style>{headings}<style:style style:name=\"Title\" style:family=\"paragraph\" style:parent-style-name=\"Heading\" style:class=\"chapter\"><style:text-properties fo:font-size=\"28pt\"/></style:style><style:style style:name=\"Quotations\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:class=\"html\"><style:paragraph-properties fo:margin-left=\"1cm\" fo:margin-right=\"1cm\"/></style:style><style:style style:name=\"Header\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:class=\"extra\"/>{}{}</office:styles><office:automatic-styles>{layout}</office:automatic-styles><office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\">{master}</style:master-page></office:master-styles></office:document-styles>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {NS} office:version=\"1.3\"><office:styles><style:default-style style:family=\"paragraph\"><style:paragraph-properties fo:margin-bottom=\"0.212cm\"/><style:text-properties fo:font-size=\"11pt\" fo:font-family=\"'Liberation Sans'\" fo:language=\"de\" fo:country=\"DE\"/></style:default-style><style:style style:name=\"Standard\" style:family=\"paragraph\" style:class=\"text\"/><style:style style:name=\"Heading\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:next-style-name=\"Standard\" style:class=\"text\"><style:paragraph-properties fo:margin-top=\"0.423cm\" fo:margin-bottom=\"0.212cm\" fo:keep-with-next=\"always\"/></style:style>{headings}<style:style style:name=\"Title\" style:family=\"paragraph\" style:parent-style-name=\"Heading\" style:class=\"chapter\"><style:text-properties fo:font-size=\"28pt\"/></style:style><style:style style:name=\"Quotations\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:class=\"html\"><style:paragraph-properties fo:margin-left=\"1cm\" fo:margin-right=\"1cm\"/></style:style><style:style style:name=\"Header\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:class=\"extra\"/><style:style style:name=\"Footnote\" style:display-name=\"Footnote\" style:family=\"paragraph\" style:parent-style-name=\"Standard\" style:class=\"extra\"><style:paragraph-properties fo:margin-left=\"0.6cm\" fo:margin-bottom=\"0cm\" fo:text-indent=\"-0.6cm\"/><style:text-properties fo:font-size=\"10pt\"/></style:style>{}{}</office:styles><office:automatic-styles>{layout}</office:automatic-styles><office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\">{master}</style:master-page></office:master-styles></office:document-styles>",
         list_style("LB", false),
         list_style("LN", true)
     );
@@ -659,6 +744,58 @@ pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Resul
         entries.push(OutEntry::new(n, b));
     }
     Ok(write(&entries))
+}
+
+/// Tracked changes of a text form accepted or rejected: all of them, or
+/// those of one change (`rx`).
+pub fn settle_text(text: &str, accept: bool, only: Option<&str>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.splitn(4, '\t').collect();
+        if f.first() != Some(&"P") || f.len() < 4 {
+            out.push(line.to_string());
+            continue;
+        }
+        let mut runs: Vec<String> = Vec::new();
+        for r in f[3].split(RS) {
+            let (p, t) = r.split_once(US).unwrap_or(("", r));
+            let mut marks: Vec<&str> = p.split(';').filter(|m| !m.is_empty()).collect();
+            let rv = marks.iter().find_map(|m| m.strip_prefix("rv=")).map(str::to_string);
+            let rx = marks.iter().find_map(|m| m.strip_prefix("rx=")).map(str::to_string);
+            let mine = rv.is_some() && !p.starts_with("o=") && only.is_none_or(|id| rx.as_deref() == Some(id));
+            if !mine {
+                runs.push(r.to_string());
+                continue;
+            }
+            if (rv.as_deref() == Some("i")) != accept {
+                continue;
+            }
+            marks.retain(|m| !["rv=", "rx=", "ra=", "rd="].iter().any(|k| m.starts_with(k)));
+            runs.push(format!("{}{US}{t}", marks.join(";")));
+        }
+        if runs.is_empty() {
+            runs.push(US.to_string());
+        }
+        // A paragraph without changes of the file is edited again.
+        let changed = runs.iter().any(|r| r.split_once(US).is_some_and(|(p, _)| p.split(';').any(|m| m.starts_with("rx="))));
+        let body = runs.join(&RS.to_string());
+        let props = if changed {
+            f[2].to_string()
+        } else {
+            f[2].split(';').filter(|m| *m != "lk=1").collect::<Vec<_>>().join(";")
+        };
+        out.push(format!("P\t{}\t{props}\t{body}", f[1]));
+    }
+    out.join("\n") + "\n"
+}
+
+/// An odt file with its tracked changes accepted or rejected (all, or the
+/// one with this id).
+pub fn resolve_revisions(data: &[u8], accept: bool, only: Option<&str>) -> Result<Vec<u8>> {
+    let text = crate::odf::odt_session_text(data)?;
+    let zip = crate::zipread::Archive::open(data)?;
+    let picture = |src: &str| if src.starts_with("Pictures/") { zip.read(src).ok().flatten() } else { None };
+    write_odt(&settle_text(&text, accept, only), &picture)
 }
 
 #[cfg(test)]
@@ -731,6 +868,46 @@ mod tests {
         let content = crate::zipread::Archive::open(&out).unwrap().text("content.xml").unwrap().unwrap();
         assert_eq!(content.matches("<office:annotation-end").count(), 1, "{content}");
         std::fs::write(std::env::temp_dir().join("ondura-odt-pictures.odt"), &out).unwrap();
+    }
+
+    #[test]
+    fn footnotes_and_tracked_changes() {
+        const ODT: &[u8] = include_bytes!("testdata/notes-changes.odt");
+        assert!(crate::odf::odt_keeps(ODT));
+        let text = crate::odf::odt_session_text(ODT).unwrap();
+        assert!(text.lines().any(|l| l == "T\ton"), "{text}");
+        let p = paras(&text);
+        let (ins, del) = (p[1].find("rv=i;rx=ct").unwrap(), p[1].find("rv=d;rx=ct").unwrap());
+        assert!(ins < del && p[1].starts_with("lk=1\t"), "{}", p[1]);
+        assert!(p[1].contains(&format!("b;rv=i;rx=ct94560239908640;ra=Anna Berg;rd=2026-11-20T10:00:00{US}120")), "{}", p[1]);
+        assert!(p[1].contains(&format!("ra=Jonas Kern;rd=2026-11-21T11:30:00{US}100{RS}{US} Euro.{RS}o=n;k=fn;fn=of1")), "{}", p[1]);
+        assert!(!p[2].contains("lk=1") && p[2].contains(&format!("Fußnote{RS}o=n;k=fn;fn=of2{US}{OBJ}{RS}{US} am Ende.")), "{}", p[2]);
+        assert!(text.contains("F\tof1\tZzgl. Mehrwertsteuer.") && text.contains("F\tof2\tSiehe Anlage."), "{text}");
+        // Written and read again: the same paragraphs, notes and changes.
+        let out = write_odt(&text, &|_| None).unwrap();
+        assert!(crate::odf::odt_keeps(&out));
+        let again = crate::odf::odt_session_text(&out).unwrap();
+        assert_eq!(paras(&again), p);
+        assert!(again.contains("F\tof1\tZzgl. Mehrwertsteuer.") && again.lines().any(|l| l == "T\ton"));
+        // A change and a footnote made in the editor.
+        let edited = text.replace("\tUnveränderter", "\tNeu: Unveränderter").replace(&format!("{US}Unveränderter Absatz"), &format!("rv=i;ra=Ben;rd=2026-11-30T09:00:00Z{US}Ganz neu. {RS}{US}Unveränderter Absatz")) + "F\tnfx\tNeue Fußnote\n";
+        let edited = edited.replace(&format!("{US} am Ende."), &format!("{US} am Ende.{RS}o=n;k=fn;fn=nfx{US}{OBJ}"));
+        let out = write_odt(&edited, &|_| None).unwrap();
+        let back = crate::odf::odt_session_text(&out).unwrap();
+        let bp = paras(&back);
+        assert!(bp[2].starts_with("lk=1\t") && bp[2].contains(&format!("rx=ct1;ra=Ben;rd=2026-11-30T09:00:00{US}Ganz neu. ")) && bp[2].contains("fn=of3"), "{}", bp[2]);
+        assert!(back.contains("F\tof3\tNeue Fußnote"), "{back}");
+        // Accepted, rejected, or just one.
+        let ok = paras(&settle_text(&text, true, None));
+        assert_eq!(ok[1], format!("\t{US}Der Preis beträgt {RS}b{US}120{RS}{US} Euro.{RS}o=n;k=fn;fn=of1{US}{OBJ}"));
+        let no = paras(&settle_text(&text, false, None));
+        assert_eq!(no[1], format!("\t{US}Der Preis beträgt {RS}{US}100{RS}{US} Euro.{RS}o=n;k=fn;fn=of1{US}{OBJ}"));
+        let one = paras(&settle_text(&text, true, Some("ct94560239964784")));
+        assert!(one[1].starts_with("lk=1") && one[1].contains("rv=i") && !one[1].contains("100"), "{}", one[1]);
+        let file = resolve_revisions(ODT, true, None).unwrap();
+        let t = crate::odf::odt_session_text(&file).unwrap();
+        assert!(!t.contains("rv=") && t.contains("120") && !t.contains("100"), "{t}");
+        std::fs::write(std::env::temp_dir().join("ondura-odt-notes.odt"), &out).unwrap();
     }
 
     #[test]
