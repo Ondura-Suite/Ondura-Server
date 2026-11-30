@@ -305,7 +305,18 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             };
             crate::odpwrite::write_odp(&doc.content, &picture).map_err(|e| bad(format!("The file can't be written: {e}")))?
         }
-        Some("odt") => crate::odtwrite::write_odt(&doc.content).map_err(|e| internal(e.context("writing the document")))?,
+        Some("odt") => {
+            // Pictures come from the opened file or from uploads in the editor.
+            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_default();
+            let zip = crate::zipread::Archive::open(&orig).ok();
+            let uploads = uploads_of(app, doc.id);
+            let picture = |src: &str| match src.strip_prefix("upload:") {
+                Some(name) => uploads(name),
+                None if src.starts_with("Pictures/") => zip.as_ref().and_then(|z| z.read(src).ok().flatten()),
+                None => None,
+            };
+            crate::odtwrite::write_odt(&doc.content, &picture).map_err(|e| internal(e.context("writing the document")))?
+        }
         Some("ods") => crate::odswrite::write_ods(&book, values).map_err(|e| internal(e.context("writing the spreadsheet")))?,
         Some("csv") => match text {
             Some(t) => t.into_bytes(),

@@ -2810,7 +2810,8 @@ pub fn empty_docx() -> Vec<u8> {
 
 /// A file inside the package (pictures for the editor): only media parts.
 pub fn media(data: &[u8], path: &str) -> Option<(Vec<u8>, &'static str)> {
-    if !path.contains("/media/") || path.contains("..") {
+    // Word's media, or an OpenDocument file's pictures.
+    if !(path.contains("/media/") || path.starts_with("Pictures/")) || path.contains("..") {
         return None;
     }
     let zip = Archive::open(data).ok()?;

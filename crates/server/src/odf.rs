@@ -126,6 +126,23 @@ impl El {
         self.els().find_map(|e| e.find(name))
     }
 
+    /// The text inside, spaces and breaks as written.
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for k in &self.kids {
+            match k {
+                Kid::Text(t) => out.push_str(t),
+                Kid::El(e) => match e.name.as_str() {
+                    "s" => out.push_str(&" ".repeat(e.count("c").min(100) as usize)),
+                    "tab" => out.push('\t'),
+                    "line-break" => out.push('\n'),
+                    _ => out.push_str(&e.text()),
+                },
+            }
+        }
+        out
+    }
+
     fn count(&self, k: &str) -> u32 {
         self.attr(k).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).max(1)
     }
@@ -929,6 +946,11 @@ struct TextOut<'a> {
     lines: Vec<String>,
     next: usize,
     tables: usize,
+    /// Pictures and comments too (the editor's own session, not a Word copy).
+    rich: bool,
+    /// `K` lines of comments, and comment names to their ids.
+    comments: Vec<String>,
+    names: HashMap<String, String>,
 }
 
 /// Where a paragraph sits: list level and kind, table cell.
@@ -1097,7 +1119,7 @@ impl TextOut<'_> {
         self.lines.push(format!("P\t{id}\t{props}\t{}", runs.join(&RS.to_string())));
     }
 
-    fn runs(&self, e: &El, st: &Style, link: Option<&str>, out: &mut Vec<(String, String)>) {
+    fn runs(&mut self, e: &El, st: &Style, link: Option<&str>, out: &mut Vec<(String, String)>) {
         for k in &e.kids {
             match k {
                 Kid::Text(t) => {
@@ -1119,6 +1141,50 @@ impl TextOut<'_> {
                     "s" => out.push((run_props(st, link), " ".repeat(c.count("c").min(100) as usize))),
                     "tab" => out.push((run_props(st, link), "\t".into())),
                     "line-break" => out.push((run_props(st, link), "\n".into())),
+                    "frame" if self.rich => {
+                        if let Some(o) = picture_object(c) {
+                            out.push((o, OBJ_MARK.to_string()));
+                        }
+                    }
+                    "annotation" if self.rich => {
+                        let id = format!("a{}", self.comments.len() + 1);
+                        let (mut author, mut date, mut text) = (String::new(), String::new(), Vec::new());
+                        for k in c.els() {
+                            match k.name.as_str() {
+                                "creator" => author = k.text(),
+                                "date" => date = k.text(),
+                                "p" | "h" => text.push(k.text()),
+                                _ => {}
+                            }
+                        }
+                        let parent = c.attr("parent-name").and_then(|n| self.names.get(n)).cloned().unwrap_or_default();
+                        let done = c.attr("resolved") == Some("true");
+                        let field = |v: &str| v.replace(['\t', '\n', '\r'], " ");
+                        self.comments.push(format!("K\t{id}\t{}\t{}\t{}\t{}\t{}", field(&author), field(&date), parent, if done { "1" } else { "" }, esc(&text.join("\n"))));
+                        match c.attr("name") {
+                            // A range: the end marks where it stops.
+                            Some(n) if parent.is_empty() => {
+                                self.names.insert(n.to_string(), id.clone());
+                                out.push((format!("o=n;k=cs;c={id}"), OBJ_MARK.to_string()));
+                            }
+                            Some(n) => {
+                                self.names.insert(n.to_string(), id.clone());
+                            }
+                            // A comment on a point: an empty range, as the editor shows comments.
+                            None if parent.is_empty() => {
+                                for k in ["cs", "ce", "cr"] {
+                                    out.push((format!("o=n;k={k};c={id}"), OBJ_MARK.to_string()));
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                    "annotation-end" if self.rich => {
+                        if let Some(id) = c.attr("name").and_then(|n| self.names.get(n)).cloned() {
+                            out.push((format!("o=n;k=ce;c={id}"), OBJ_MARK.to_string()));
+                            out.push((format!("o=n;k=cr;c={id}"), OBJ_MARK.to_string()));
+                        }
+                    }
                     "note" | "annotation" | "annotation-end" | "bookmark" | "bookmark-start" | "bookmark-end" | "reference-mark" | "reference-mark-start" | "reference-mark-end" | "soft-page-break" | "frame" | "change-start" | "change-end" | "change" => {}
                     _ => self.runs(c, st, link, out),
                 },
@@ -1137,6 +1203,22 @@ fn find_all<'a>(e: &'a El, names: &[&str], out: &mut Vec<&'a El>) {
     }
 }
 
+/// A picture in the text (`draw:frame` with an image from `Pictures/`, kept
+/// with the text) as the Word editor's picture object.
+fn picture_object(frame: &El) -> Option<String> {
+    if matches!(frame.attr("anchor-type"), Some("page") | Some("frame")) {
+        return None;
+    }
+    let img = frame.child("image")?;
+    let href = img.attr("href")?;
+    if !href.starts_with("Pictures/") || href.contains("..") || href.contains([';', '=']) {
+        return None;
+    }
+    let w = frame.attr("width").and_then(px).unwrap_or(96.0).round().max(1.0);
+    let h = frame.attr("height").and_then(px).unwrap_or(96.0).round().max(1.0);
+    Some(format!("o=n;k=img;src={href};w={w};hh={h}"))
+}
+
 /// Paragraph properties with the table cell added.
 fn cell_props(place: &Place, props: &str) -> String {
     let mut p: Vec<String> = props.split(';').filter(|s| !s.is_empty()).map(str::to_string).collect();
@@ -1151,6 +1233,13 @@ fn cell_props(place: &Place, props: &str) -> String {
 
 /// The Word text form (see `docxfile`) of a text document (odt).
 pub fn odt_text(data: &[u8]) -> Result<String> {
+    Ok(odt_text_with(data, false)?.0)
+}
+
+/// The paragraphs, and with `rich` pictures (as `k=img` objects with
+/// `src=Pictures/…`) and comments (`K` lines, marked with `cs`/`ce`/`cr`
+/// objects).
+fn odt_text_with(data: &[u8], rich: bool) -> Result<(String, Vec<String>)> {
     let zip = Archive::open(data)?;
     let (content, styles_part) = parts(&zip)?;
     let doc = content.find("document-content").ok_or_else(|| anyhow!("not an OpenDocument file"))?;
@@ -1161,25 +1250,25 @@ pub fn odt_text(data: &[u8]) -> Result<String> {
     roots.push(doc);
     let styles = Styles::read(&roots);
     let body = doc.find("text").filter(|t| t.name == "text").ok_or_else(|| anyhow!("not a text document"))?;
-    let mut out = TextOut { styles: &styles, lines: Vec::new(), next: 0, tables: 0 };
+    let mut out = TextOut { styles: &styles, lines: Vec::new(), next: 0, tables: 0, rich, comments: Vec::new(), names: HashMap::new() };
     for e in body.els() {
         out.block(e, &Place::default(), None, 0);
     }
     if out.lines.is_empty() {
         out.lines.push(format!("P\to1\t\t{US}"));
     }
-    Ok(out.lines.join("\n"))
+    Ok((out.lines.join("\n"), out.comments))
 }
 
 /// Whether the Word editor can hold everything of an odt file, so it is
 /// edited as itself (see `odtwrite`).
 pub fn odt_keeps(data: &[u8]) -> bool {
     let Ok(zip) = Archive::open(data) else { return false };
-    if zip.names().any(|n| n.starts_with("Pictures/") || n.starts_with("Object ") || n.starts_with("ObjectReplacements/")) {
+    if zip.names().any(|n| n.starts_with("Object ") || n.starts_with("ObjectReplacements/")) {
         return false;
     }
     let (Ok(Some(content)), styles) = (zip.text("content.xml"), zip.text("styles.xml").ok().flatten().unwrap_or_default()) else { return false };
-    const LOST: [&str; 16] = ["<draw:", "<office:annotation", "<text:note ", "<text:note>", "<text:tracked-changes", "<text:section ", "<text:table-of-content", "<text:alphabetical-index", "<text:illustration-index", "<text:bibliography", "<text:user-field", "<text:variable", "<text:sequence ", "<form:form", "<office:forms><", "<text:bookmark-ref"];
+    const LOST: [&str; 14] = ["<text:note ", "<text:note>", "<text:tracked-changes", "<text:section ", "<text:table-of-content", "<text:alphabetical-index", "<text:illustration-index", "<text:bibliography", "<text:user-field", "<text:variable", "<text:sequence ", "<form:form", "<office:forms><", "<text:bookmark-ref"];
     if !content.contains("<office:text") || LOST.iter().any(|t| content.contains(t)) {
         return false;
     }
@@ -1195,6 +1284,12 @@ pub fn odt_keeps(data: &[u8]) -> bool {
     }
     // Tables inside tables and more than one page style become something else.
     let Ok(doc) = El::parse(&content) else { return false };
+    // Drawings: only pictures in the text, which the editor shows and keeps.
+    let mut drawn: Vec<&El> = Vec::new();
+    find_all(&doc, &["frame", "custom-shape", "rect", "line", "ellipse", "circle", "polygon", "polyline", "path", "connector", "g", "control", "object", "object-ole", "text-box", "measure", "caption", "regular-polygon"], &mut drawn);
+    if drawn.iter().any(|d| d.name != "frame" || picture_object(d).is_none() || d.els().count() != 1) {
+        return false;
+    }
     let mut cells: Vec<&El> = Vec::new();
     find_all(&doc, &["table-cell"], &mut cells);
     let mut inner: Vec<&El> = Vec::new();
@@ -1232,7 +1327,7 @@ fn odt_header(e: &El) -> String {
 /// The Word editor's text form of an odt file edited as itself: the empty
 /// document's styles, the file's page, header and footer, and its paragraphs.
 pub fn odt_session_text(data: &[u8]) -> Result<String> {
-    let paras = odt_text(data)?;
+    let (paras, comments) = odt_text_with(data, true)?;
     let base = crate::docxfile::read_docx(&crate::docxfile::empty_docx())?;
     let zip = Archive::open(data)?;
     let styles = zip.text("styles.xml")?.map(|s| El::parse(&s)).transpose()?;
@@ -1280,6 +1375,7 @@ pub fn odt_session_text(data: &[u8]) -> Result<String> {
         }
     }
     text.push(paras);
+    text.extend(comments);
     Ok(text.join("\n") + "\n")
 }
 

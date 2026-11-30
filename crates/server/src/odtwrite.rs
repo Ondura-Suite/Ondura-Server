@@ -63,16 +63,97 @@ fn hex(c: &str) -> Option<String> {
     (c.len() == 6 && c.chars().all(|d| d.is_ascii_hexdigit())).then(|| format!("#{}", c.to_ascii_lowercase()))
 }
 
-/// Automatic styles, made once per distinct look.
+/// Where a picture's bytes come from.
+type Fetch<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
+
+/// A comment of the text form (`K` line).
+struct Comment {
+    author: String,
+    date: String,
+    parent: String,
+    done: bool,
+    text: String,
+}
+
+/// Automatic styles, made once per distinct look; pictures and comments
+/// written along the way.
 #[derive(Default)]
-struct Auto {
+struct Auto<'a> {
     text: HashMap<String, String>,
     para: HashMap<String, String>,
     cell: HashMap<String, String>,
     xml: String,
+    /// Where pictures come from (`Pictures/…` of the file, `upload:…`).
+    fetch: Option<Fetch<'a>>,
+    /// Pictures written: name in the file, bytes; by source.
+    pictures: Vec<(String, Vec<u8>)>,
+    by_src: HashMap<String, String>,
+    comments: HashMap<String, Comment>,
+    /// Comments already written (their start or their mark).
+    written: std::collections::HashSet<String>,
 }
 
-impl Auto {
+impl Auto<'_> {
+    /// The picture's name in the new file, its bytes added once.
+    fn picture(&mut self, src: &str) -> Option<String> {
+        if let Some(n) = self.by_src.get(src) {
+            return Some(n.clone());
+        }
+        let bytes = (self.fetch?)(src)?;
+        let ext = match bytes.get(..4) {
+            Some([0x89, b'P', b'N', b'G']) => "png",
+            Some([0xff, 0xd8, ..]) => "jpg",
+            Some([b'G', b'I', b'F', _]) => "gif",
+            _ if bytes.get(8..12) == Some(b"WEBP") => "webp",
+            _ => src.rsplit('.').next().filter(|e| e.len() <= 4 && e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("png"),
+        };
+        let name = format!("Pictures/{}.{ext}", self.pictures.len() + 1);
+        self.pictures.push((name.clone(), bytes));
+        self.by_src.insert(src.to_string(), name.clone());
+        Some(name)
+    }
+
+    /// An `office:annotation` with its replies; `named` when a range follows.
+    fn annotation(&mut self, id: &str, named: bool) -> String {
+        let Some(c) = self.comments.get(id) else { return String::new() };
+        self.written.insert(id.to_string());
+        let one = |id: &str, c: &Comment, name: bool, parent: Option<&str>| {
+            let mut s = String::from("<office:annotation");
+            if name {
+                s.push_str(&format!(" office:name=\"__Annotation__{}\"", x(id)));
+            }
+            if let Some(p) = parent {
+                s.push_str(&format!(" office:name=\"__Annotation__{}\" loext:parent-name=\"__Annotation__{}\"", x(id), x(p)));
+            }
+            if c.done {
+                s.push_str(" loext:resolved=\"true\"");
+            }
+            s.push('>');
+            if !c.author.is_empty() {
+                s.push_str(&format!("<dc:creator>{}</dc:creator>", x(&c.author)));
+            }
+            if !c.date.is_empty() {
+                s.push_str(&format!("<dc:date>{}</dc:date>", x(&c.date)));
+            }
+            for line in c.text.split('\n') {
+                let mut t = String::new();
+                text_xml(line, &mut t);
+                s.push_str(&format!("<text:p>{t}</text:p>"));
+            }
+            s.push_str("</office:annotation>");
+            s
+        };
+        let mut out = one(id, c, named, None);
+        // Replies follow the comment they answer.
+        let mut replies: Vec<(&String, &Comment)> = self.comments.iter().filter(|(_, r)| r.parent == id).collect();
+        replies.sort_by(|a, b| a.1.date.cmp(&b.1.date).then(a.0.cmp(b.0)));
+        let ids: Vec<String> = replies.iter().map(|(i, _)| (*i).clone()).collect();
+        for (rid, r) in replies {
+            out.push_str(&one(rid, r, false, Some(id)));
+        }
+        self.written.extend(ids);
+        out
+    }
     fn text_style(&mut self, p: &HashMap<String, String>) -> Option<String> {
         let mut a = String::new();
         if p.contains_key("b") {
@@ -213,7 +294,7 @@ fn leading_break(p: &Para) -> bool {
 }
 
 /// A paragraph's runs; a page break inside one starts a new paragraph.
-fn para_xml(p: &Para, auto: &mut Auto, out: &mut String) {
+fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String) {
     let (parent, level) = parent_of(&p.props);
     let first = auto.para_style(&parent, &p.props, leading_break(p));
     let (open, close) = match level {
@@ -221,6 +302,7 @@ fn para_xml(p: &Para, auto: &mut Auto, out: &mut String) {
         None => (format!("<text:p text:style-name=\"{first}\">"), "</text:p>"),
     };
     out.push_str(&open);
+    let mut skip_end: Option<String> = None;
     for (k, (rp, t)) in p.runs.iter().enumerate() {
         if k == 0 && leading_break(p) {
             continue;
@@ -235,7 +317,35 @@ fn para_xml(p: &Para, auto: &mut Auto, out: &mut String) {
             continue;
         }
         if rp.contains_key("o") {
-            // Objects the editor keeps but this format doesn't hold.
+            let c = rp.get("c").cloned().unwrap_or_default();
+            match rp.get("k").map(String::as_str) {
+                Some("img") => {
+                    if let Some(name) = rp.get("src").and_then(|src| auto.picture(src)) {
+                        let dim = |k: &str| rp.get(k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(96.0) * 2.54 / 96.0;
+                        let n = auto.pictures.len();
+                        out.push_str(&format!(
+                            "<draw:frame draw:name=\"Image{n}\" text:anchor-type=\"as-char\" svg:width=\"{:.3}cm\" svg:height=\"{:.3}cm\" draw:z-index=\"{n}\"><draw:image xlink:href=\"{}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>",
+                            dim("w"),
+                            dim("hh"),
+                            x(&name)
+                        ));
+                    }
+                }
+                Some("cs") if auto.comments.contains_key(&c) && !auto.written.contains(&c) => {
+                    // Nothing between start and end: a comment on a point.
+                    let next = p.runs.get(k + 1).map(|(np, _)| np);
+                    let point = next.is_some_and(|np| np.get("k").map(String::as_str) == Some("ce") && np.get("c") == Some(&c));
+                    out.push_str(&auto.annotation(&c, !point));
+                    if point {
+                        skip_end = Some(c.clone());
+                    }
+                }
+                Some("ce") if skip_end.as_ref() == Some(&c) => skip_end = None,
+                Some("ce") if auto.comments.contains_key(&c) => out.push_str(&format!("<office:annotation-end office:name=\"__Annotation__{}\"/>", x(&c))),
+                Some("cr") if auto.comments.contains_key(&c) && !auto.written.contains(&c) => out.push_str(&auto.annotation(&c, false)),
+                // Other objects the editor keeps aren't held by this format.
+                _ => {}
+            }
             continue;
         }
         let link = rp.get("h").and_then(|h| h.strip_prefix("u:")).filter(|l| l.starts_with("http://") || l.starts_with("https://") || l.starts_with("mailto:"));
@@ -311,7 +421,7 @@ fn list_of(p: &HashMap<String, String>) -> Option<(bool, usize)> {
 type Cell<'a> = (u32, u32, String, Vec<&'a Para>);
 
 /// A table from its cell paragraphs (`t=table:row:cell`).
-fn table_xml(paras: &[&Para], auto: &mut Auto, n: usize, out: &mut String) {
+fn table_xml(paras: &[&Para], auto: &mut Auto<'_>, n: usize, out: &mut String) {
     // Rows → cells (column, span, merge, paragraphs).
     let mut rows: Vec<Vec<Cell>> = Vec::new();
     for p in paras {
@@ -421,7 +531,7 @@ fn header_xml(text: &str) -> String {
     out
 }
 
-const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\"";
+const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"";
 
 fn list_style(name: &str, numbered: bool) -> String {
     let mut levels = String::new();
@@ -436,9 +546,11 @@ fn list_style(name: &str, numbered: bool) -> String {
     format!("<text:list-style style:name=\"{name}\">{levels}</text:list-style>")
 }
 
-/// An odt file of the Word editor's text form.
-pub fn write_odt(text: &str) -> Result<Vec<u8>> {
+/// An odt file of the Word editor's text form; `picture` gives the bytes of
+/// pictures by their source (`Pictures/…` of the opened file, `upload:…`).
+pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>> {
     let mut paras: Vec<Para> = Vec::new();
+    let mut comments: HashMap<String, Comment> = HashMap::new();
     let mut page: Option<Vec<f64>> = None;
     let (mut header, mut footer) = (String::new(), String::new());
     for line in text.lines() {
@@ -452,6 +564,9 @@ pub fn write_odt(text: &str) -> Result<Vec<u8>> {
                 paras.push(Para { props: props(f[2]), runs });
             }
             Some("G") => page = Some(f[1..].iter().map(|v| v.parse::<f64>().unwrap_or(0.0)).collect()),
+            Some("K") if f.len() >= 7 => {
+                comments.insert(f[1].to_string(), Comment { author: f[2].to_string(), date: f[3].to_string(), parent: f[4].to_string(), done: f[5] == "1", text: unesc(f[6]) });
+            }
             Some("R") if f.len() >= 3 => {
                 if f[1] == "h" {
                     header = unesc(f[2]);
@@ -462,7 +577,7 @@ pub fn write_odt(text: &str) -> Result<Vec<u8>> {
             _ => {}
         }
     }
-    let mut auto = Auto::default();
+    let mut auto = Auto { fetch: Some(picture), comments, ..Default::default() };
     let mut body = String::new();
     let mut lists = Lists { kind: None, items: Vec::new() };
     let mut i = 0;
@@ -523,10 +638,27 @@ pub fn write_odt(text: &str) -> Result<Vec<u8>> {
         cm(w - l - r),
         auto.xml
     );
-    let manifest = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.text\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>";
+    let pics: String = auto
+        .pictures
+        .iter()
+        .map(|(n, _)| {
+            let t = match n.rsplit('.').next() {
+                Some("jpg") => "image/jpeg",
+                Some("gif") => "image/gif",
+                Some("webp") => "image/webp",
+                _ => "image/png",
+            };
+            format!("<manifest:file-entry manifest:full-path=\"{}\" manifest:media-type=\"{t}\"/>", x(n))
+        })
+        .collect();
+    let manifest = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.text\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>{pics}</manifest:manifest>");
     let mime = b"application/vnd.oasis.opendocument.text";
     let first = OutEntry { name: "mimetype".into(), method: 0, crc: crate::collab::markdown::crc32(mime), size: mime.len() as u32, data: mime.to_vec() };
-    Ok(write(&[first, OutEntry::new("content.xml", content.as_bytes()), OutEntry::new("styles.xml", styles.as_bytes()), OutEntry::new("META-INF/manifest.xml", manifest.as_bytes())]))
+    let mut entries = vec![first, OutEntry::new("content.xml", content.as_bytes()), OutEntry::new("styles.xml", styles.as_bytes()), OutEntry::new("META-INF/manifest.xml", manifest.as_bytes())];
+    for (n, b) in &auto.pictures {
+        entries.push(OutEntry::new(n, b));
+    }
+    Ok(write(&entries))
 }
 
 #[cfg(test)]
@@ -543,11 +675,62 @@ mod tests {
     fn read_back_the_same() {
         assert!(crate::odf::odt_keeps(ODT));
         let text = crate::odf::odt_session_text(ODT).unwrap();
-        let out = write_odt(&text).unwrap();
+        let out = write_odt(&text, &|_| None).unwrap();
         assert!(crate::odf::odt_keeps(&out));
         let again = crate::odf::odt_session_text(&out).unwrap();
         assert_eq!(paras(&again), paras(&text));
         assert_eq!(again.lines().find(|l| l.starts_with("G\t")), text.lines().find(|l| l.starts_with("G\t")));
+    }
+
+    /// A LibreOffice file with a picture in the text and two comments (one
+    /// over a range) is kept: read, written, read again the same, and the
+    /// written file has the picture and the comments.
+    #[test]
+    fn pictures_and_comments() {
+        const PIC: &[u8] = include_bytes!("testdata/pictures-comments.odt");
+        assert!(crate::odf::odt_keeps(PIC));
+        let text = crate::odf::odt_session_text(PIC).unwrap();
+        let p = paras(&text);
+        assert!(p[0].contains("k=img;src=Pictures/") && p[0].contains("w=76;hh=38"), "{}", p[0]);
+        assert!(p[1].contains("k=cs;c=a1") && p[1].contains("k=ce;c=a1") && p[1].contains("k=cr;c=a1"), "{}", p[1]);
+        assert!(p[2].contains("k=cs;c=a2\u{1f}\u{fffc}\u{1e}o=n;k=ce;c=a2\u{1f}\u{fffc}\u{1e}o=n;k=cr;c=a2"), "{}", p[2]);
+        assert!(text.contains("K\ta1\tAnna\t2026-11-30T10:00:00\t\t\tBitte prüfen"), "{text}");
+        let zip = crate::zipread::Archive::open(PIC).unwrap();
+        let out = write_odt(&text, &|src| zip.read(src).ok().flatten()).unwrap();
+        assert!(crate::odf::odt_keeps(&out));
+        let again = crate::odf::odt_session_text(&out).unwrap();
+        // Pictures get new names in the written file.
+        let strip = |t: &str| {
+            t.lines()
+                .map(|l| {
+                    let mut o = String::new();
+                    let mut rest = l;
+                    while let Some(p) = rest.find("src=Pictures/") {
+                        o.push_str(&rest[..p + 13]);
+                        rest = &rest[p + 13..];
+                        rest = &rest[rest.find('.').unwrap_or(0)..];
+                    }
+                    o.push_str(rest);
+                    o
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(strip(&paras(&again).join("\n")), strip(&p.join("\n")));
+        assert_eq!(again.lines().filter(|l| l.starts_with("K\t")).count(), 2);
+        let oz = crate::zipread::Archive::open(&out).unwrap();
+        assert!(oz.names().any(|n| n.starts_with("Pictures/")));
+        let manifest = oz.text("META-INF/manifest.xml").unwrap().unwrap();
+        assert!(manifest.contains("Pictures/1.png"));
+        // A reply in the editor is written after the comment it answers.
+        let with_reply = format!("{text}K\tn1\tBen\t2026-11-30T12:00:00\ta1\t\tErledigt\n");
+        let out = write_odt(&with_reply, &|src| zip.read(src).ok().flatten()).unwrap();
+        let back = crate::odf::odt_session_text(&out).unwrap();
+        assert!(back.lines().any(|l| l.starts_with("K\t") && l.contains("\tBen\t") && l.contains("\ta1\t") && l.ends_with("Erledigt")), "{back}");
+        // The comment on a point stays one (no range).
+        let content = crate::zipread::Archive::open(&out).unwrap().text("content.xml").unwrap().unwrap();
+        assert_eq!(content.matches("<office:annotation-end").count(), 1, "{content}");
+        std::fs::write(std::env::temp_dir().join("ondura-odt-pictures.odt"), &out).unwrap();
     }
 
     #[test]
@@ -558,7 +741,7 @@ P\tp2\t\tb;fg=C00000\u{1f}rot fett\u{1e}\u{1f}  und \u{1e}h=u:https://example.co
 P\tp3\tl=b:0\t\u{1f}eins\nP\tp4\tl=b:1\t\u{1f}eins.a\nP\tp5\tl=b:0\t\u{1f}zwei\nP\tp6\tl=n:0\t\u{1f}nummer\n\
 P\tp7\tt=t1:0:0;cs=2;sh=FFFF00\t\u{1f}breit\nP\tp8\tt=t1:1:0;vm=r\t\u{1f}hoch\nP\tp9\tt=t1:1:1\t\u{1f}b\nP\tp10\tt=t1:2:0;vm=c\t\u{1f}\nP\tp11\tt=t1:2:1\t\u{1f}d\n\
 P\tp12\ta=r;sb=12;ls=1.5\ts\u{1f}rechts\n";
-        let out = write_odt(text).unwrap();
+        let out = write_odt(text, &|_| None).unwrap();
         let back = crate::odf::odt_session_text(&out).unwrap();
         let p = paras(&back);
         assert_eq!(p[0], "s=Title\t\u{1f}Titel");
@@ -568,7 +751,7 @@ P\tp12\ta=r;sb=12;ls=1.5\ts\u{1f}rechts\n";
         assert!(p[7].starts_with("t=t1:0:0;cs=2\t"), "{}", p[7]);
         assert!(back.contains("a=r") && back.lines().find(|l| l.starts_with("G\t")).unwrap().contains("\tl\t2"), "{back}");
         // Written again from what was read: the same.
-        let twice = crate::odf::odt_session_text(&write_odt(&back).unwrap()).unwrap();
+        let twice = crate::odf::odt_session_text(&write_odt(&back, &|_| None).unwrap()).unwrap();
         assert_eq!(paras(&twice), p);
         std::fs::write(std::env::temp_dir().join("ondura-odtwrite.odt"), &out).unwrap();
         let zip = crate::zipread::Archive::open(&out).unwrap();
