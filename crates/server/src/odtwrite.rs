@@ -102,6 +102,10 @@ struct Auto<'a> {
     /// Tracked changes written (`text:changed-region`) and their ids.
     regions: String,
     region_ids: std::collections::HashSet<String>,
+    /// An insertion running on into the next paragraph (its key and region),
+    /// and the run marks of each change of the file, by id.
+    carry: Option<(String, String)>,
+    rx_info: HashMap<String, HashMap<String, String>>,
 }
 
 impl Auto<'_> {
@@ -176,13 +180,20 @@ impl Auto<'_> {
         let date = Some(field("rd")).filter(|d| d.len() >= 19).map(|d| d.trim_end_matches('Z').chars().take(19).collect::<String>()).unwrap_or_else(|| "1970-01-01T00:00:00".into());
         let (tag, body) = match deleted {
             Some(t) => {
-                let mut body = String::new();
-                text_xml(t, &mut body);
-                let body = match self.text_style(rp) {
-                    Some(st) => format!("<text:span text:style-name=\"{st}\">{body}</text:span>"),
-                    None => body,
-                };
-                ("deletion", format!("<text:p>{body}</text:p>"))
+                // Deleted paragraph breaks (`dp`): a paragraph per line.
+                let parts: Vec<&str> = if rp.contains_key("dp") { t.split('\n').collect() } else { vec![t] };
+                let style = self.text_style(rp);
+                let mut all = String::new();
+                for part in parts {
+                    let mut body = String::new();
+                    text_xml(part, &mut body);
+                    let body = match &style {
+                        Some(st) if !body.is_empty() => format!("<text:span text:style-name=\"{st}\">{body}</text:span>"),
+                        _ => body,
+                    };
+                    all.push_str(&format!("<text:p>{body}</text:p>"));
+                }
+                ("deletion", all)
             }
             None => ("insertion", String::new()),
         };
@@ -363,7 +374,7 @@ fn leading_break(p: &Para) -> bool {
 }
 
 /// A paragraph's runs; a page break inside one starts a new paragraph.
-fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String) {
+fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String, next_pi: Option<&str>) {
     let (parent, level) = parent_of(&p.props);
     let first = auto.para_style(&parent, &p.props, leading_break(p));
     let (open, close) = match level {
@@ -372,8 +383,9 @@ fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String) {
     };
     out.push_str(&open);
     let mut skip_end: Option<String> = None;
-    // The insertion open now: what it is (`rx`, or author and date) and its region.
-    let mut inserting: Option<(String, String)> = None;
+    // The insertion open now: what it is (`rx`, or author and date) and its
+    // region; one from the paragraph before when its break was inserted.
+    let mut inserting: Option<(String, String)> = auto.carry.take();
     let end_insert = |ins: &mut Option<(String, String)>, out: &mut String| {
         if let Some((_, id)) = ins.take() {
             out.push_str(&format!("<text:change-end text:change-id=\"{id}\"/>"));
@@ -470,7 +482,18 @@ fn para_xml(p: &Para, auto: &mut Auto<'_>, out: &mut String) {
             None => out.push_str(&body),
         }
     }
-    end_insert(&mut inserting, out);
+    // The break after this paragraph was inserted: the insertion goes on.
+    match next_pi {
+        Some(x) if inserting.as_ref().is_some_and(|(k, _)| k == x) => auto.carry = inserting.take(),
+        Some(x) => {
+            end_insert(&mut inserting, out);
+            let rp = auto.rx_info.get(x).cloned().unwrap_or_else(|| HashMap::from([("rx".to_string(), x.to_string())]));
+            let id = auto.region(&rp, None);
+            out.push_str(&format!("<text:change-start text:change-id=\"{id}\"/>"));
+            auto.carry = Some((x.to_string(), id));
+        }
+        None => end_insert(&mut inserting, out),
+    }
     out.push_str(close);
 }
 
@@ -619,7 +642,7 @@ fn table_xml(paras: &[&Para], auto: &mut Auto<'_>, n: usize, out: &mut String) {
                     Some((num, lvl)) => lists.enter(num, lvl, out),
                     None => lists.close_all(out),
                 }
-                para_xml(p, auto, out);
+                para_xml(p, auto, out, None);
             }
             lists.close_all(out);
             out.push_str("</table:table-cell>");
@@ -718,6 +741,13 @@ pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Resul
         }
     }
     let mut auto = Auto { fetch: Some(picture), comments, notes, ..Default::default() };
+    for p in &paras {
+        for (rp, _) in p.runs.iter().filter(|(rp, _)| rp.get("rv").map(String::as_str) == Some("i")) {
+            if let Some(x) = rp.get("rx") {
+                auto.rx_info.entry(x.clone()).or_insert_with(|| rp.clone());
+            }
+        }
+    }
     let mut body = String::new();
     let mut lists = Lists { kind: None, items: Vec::new() };
     let mut i = 0;
@@ -748,7 +778,7 @@ pub fn write_odt(text: &str, picture: &dyn Fn(&str) -> Option<Vec<u8>>) -> Resul
             Some((num, lvl)) => lists.enter(num, lvl, &mut body),
             None => lists.close_all(&mut body),
         }
-        para_xml(p, &mut auto, &mut body);
+        para_xml(p, &mut auto, &mut body, paras.get(i + 1).and_then(|n| n.props.get("pi")).map(String::as_str));
         i += 1;
     }
     lists.close_all(&mut body);
@@ -831,35 +861,73 @@ pub fn settle_text(text: &str, accept: bool, only: Option<&str>) -> String {
             out.push(line.to_string());
             continue;
         }
-        let mut runs: Vec<String> = Vec::new();
+        let mine = |rx: Option<&str>| only.is_none_or(|id| rx == Some(id));
+        let mut marks_of_para: Vec<String> = f[2].split(';').filter(|m| !m.is_empty()).map(str::to_string).collect();
+        // The break before this paragraph was inserted: kept, or the paragraph
+        // joins the one before.
+        let pi = marks_of_para.iter().find_map(|m| m.strip_prefix("pi=")).map(str::to_string);
+        let join = pi.as_deref().is_some_and(|x| mine(Some(x))) && !accept;
+        if pi.as_deref().is_some_and(|x| mine(Some(x))) {
+            marks_of_para.retain(|m| !m.starts_with("pi="));
+        }
+        // Paragraphs: the runs kept, split where deleted breaks come back.
+        let mut paras: Vec<Vec<String>> = vec![Vec::new()];
         for r in f[3].split(RS) {
             let (p, t) = r.split_once(US).unwrap_or(("", r));
             let mut marks: Vec<&str> = p.split(';').filter(|m| !m.is_empty()).collect();
             let rv = marks.iter().find_map(|m| m.strip_prefix("rv=")).map(str::to_string);
             let rx = marks.iter().find_map(|m| m.strip_prefix("rx=")).map(str::to_string);
-            let mine = rv.is_some() && !p.starts_with("o=") && only.is_none_or(|id| rx.as_deref() == Some(id));
-            if !mine {
-                runs.push(r.to_string());
+            if rv.is_none() || p.starts_with("o=") || !mine(rx.as_deref()) {
+                paras.last_mut().expect("a paragraph").push(r.to_string());
                 continue;
             }
             if (rv.as_deref() == Some("i")) != accept {
                 continue;
             }
-            marks.retain(|m| !["rv=", "rx=", "ra=", "rd="].iter().any(|k| m.starts_with(k)));
-            runs.push(format!("{}{US}{t}", marks.join(";")));
+            let breaks = marks.contains(&"dp=1") && rv.as_deref() == Some("d");
+            marks.retain(|m| !["rv=", "rx=", "ra=", "rd=", "dp="].iter().any(|k| m.starts_with(k)));
+            let look = marks.join(";");
+            if breaks {
+                for (k, piece) in t.split("\\n").enumerate() {
+                    if k > 0 {
+                        paras.push(Vec::new());
+                    }
+                    if !piece.is_empty() {
+                        paras.last_mut().expect("a paragraph").push(format!("{look}{US}{piece}"));
+                    }
+                }
+            } else {
+                paras.last_mut().expect("a paragraph").push(format!("{look}{US}{t}"));
+            }
         }
-        if runs.is_empty() {
-            runs.push(US.to_string());
-        }
-        // A paragraph without changes of the file is edited again.
-        let changed = runs.iter().any(|r| r.split_once(US).is_some_and(|(p, _)| p.split(';').any(|m| m.starts_with("rx="))));
-        let body = runs.join(&RS.to_string());
-        let props = if changed {
-            f[2].to_string()
-        } else {
-            f[2].split(';').filter(|m| *m != "lk=1").collect::<Vec<_>>().join(";")
+        let changed = |runs: &[String]| runs.iter().any(|r| r.split_once(US).is_some_and(|(p, _)| p.split(';').any(|m| m.starts_with("rx="))));
+        let props_for = |runs: &[String], first: bool| {
+            let still = changed(runs) || (first && marks_of_para.iter().any(|m| m.starts_with("pi=")));
+            marks_of_para.iter().filter(|m| still || *m != "lk=1").cloned().collect::<Vec<_>>().join(";")
         };
-        out.push(format!("P\t{}\t{props}\t{body}", f[1]));
+        for (k, runs) in paras.iter().enumerate() {
+            let runs = runs.clone();
+            if k == 0 && join
+                && let Some(prev) = out.iter_mut().rev().find(|l| l.starts_with("P\t"))
+            {
+                // Onto the paragraph before (its own text first).
+                let body = runs;
+                if !body.is_empty() {
+                    let empty = prev.ends_with(&format!("\t{US}"));
+                    if empty {
+                        prev.truncate(prev.len() - US.len_utf8());
+                        prev.push_str(&body.join(&RS.to_string()));
+                    } else {
+                        prev.push(RS);
+                        prev.push_str(&body.join(&RS.to_string()));
+                    }
+                }
+                continue;
+            }
+            let runs = if runs.is_empty() { vec![US.to_string()] } else { runs };
+            let id = if k == 0 { f[1].to_string() } else { format!("{}s{k}", f[1]) };
+            out.push(format!("P\t{id}\t{}\t{}", props_for(&runs, k == 0), runs.join(&RS.to_string())));
+        }
     }
     out.join("\n") + "\n"
 }
@@ -983,6 +1051,37 @@ mod tests {
         let t = crate::odf::odt_session_text(&file).unwrap();
         assert!(!t.contains("rv=") && t.contains("120") && !t.contains("100"), "{t}");
         std::fs::write(std::env::temp_dir().join("ondura-odt-notes.odt"), &out).unwrap();
+    }
+
+    #[test]
+    fn paragraphs_inserted_and_deleted() {
+        const ODT: &[u8] = include_bytes!("testdata/para-changes.odt");
+        assert!(crate::odf::odt_keeps(ODT));
+        let text = crate::odf::odt_session_text(ODT).unwrap();
+        let p = paras(&text);
+        assert_eq!(p.len(), 3, "{text}");
+        assert!(p[1].starts_with("pi=ct") && p[1].contains("rv=i;rx=ct"), "{}", p[1]);
+        assert!(p[2].contains("dp=1") && p[2].contains("Ende des ersten.\\nGanz gelöschter Absatz.\\n"), "{}", p[2]);
+        // Written: one region over the break, a deletion of three paragraphs.
+        let out = write_odt(&text, &|_| None).unwrap();
+        let content = crate::zipread::Archive::open(&out).unwrap().text("content.xml").unwrap().unwrap();
+        let start = content.find("<text:change-start").unwrap();
+        let end = content.find("<text:change-end").unwrap();
+        assert!(content[start..end].contains("</text:p>"), "{content}");
+        assert_eq!(content.matches("<text:p>").count(), 3, "{content}");
+        assert!(crate::odf::odt_keeps(&out));
+        assert_eq!(paras(&crate::odf::odt_session_text(&out).unwrap()), p);
+        std::fs::write(std::env::temp_dir().join("ondura-odt-para.odt"), &out).unwrap();
+        // Rejected: the inserted paragraph goes, the deleted ones come back.
+        let no = paras(&settle_text(&text, false, None));
+        assert_eq!(no.iter().map(|l| l.split('\t').nth(1).unwrap().replace([US, RS], "")).collect::<Vec<_>>(), ["Erster Absatz.", "Dritter Absatz Ende des ersten.", "Ganz gelöschter Absatz.", "und Rest."], "{no:?}");
+        assert!(no.iter().all(|l| !l.contains("lk=1") && !l.contains("pi=")));
+        // Accepted: all stays apart, the deleted text goes.
+        let yes = paras(&settle_text(&text, true, None));
+        assert_eq!(yes.iter().map(|l| l.split('\t').nth(1).unwrap().replace([US, RS], "")).collect::<Vec<_>>(), ["Erster Absatz.", "Neu eingefügter Absatz.", "Dritter Absatz und Rest."]);
+        let file = resolve_revisions(ODT, false, None).unwrap();
+        let t = crate::odf::odt_session_text(&file).unwrap();
+        assert_eq!(paras(&t).len(), 4, "{t}");
     }
 
     #[test]

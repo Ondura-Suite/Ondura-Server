@@ -971,13 +971,16 @@ struct Change {
     author: String,
     date: String,
     deleted: String,
+    /// Paragraphs the deleted text had (more than one: breaks were deleted too).
+    paras: usize,
 }
 
 impl Change {
     /// The run marks of the change, as the Word editor keeps tracked changes.
     fn mark(&self, id: &str) -> String {
         let clean = |v: &str| v.replace(['\t', '\n', '\r', RS, US], " ").replace(';', "%3B").replace('=', "%3D");
-        format!("rv={};rx={};ra={};rd={}", self.kind, clean(id), clean(&self.author), clean(&self.date))
+        let dp = if self.kind == "d" && self.paras > 1 { ";dp=1" } else { "" };
+        format!("rv={};rx={};ra={};rd={}{dp}", self.kind, clean(id), clean(&self.author), clean(&self.date))
     }
 }
 
@@ -997,7 +1000,7 @@ fn tracked_changes(body: &El) -> (HashMap<String, Change>, bool) {
             let info = c.child("change-info");
             let field = |n: &str| info.and_then(|i| i.child(n)).map(|e| e.text()).unwrap_or_default();
             let deleted: Vec<String> = c.els().filter(|e| e.name == "p" || e.name == "h").map(|e| e.text()).collect();
-            out.insert(id.to_string(), Change { kind, author: field("creator"), date: field("date"), deleted: deleted.join("\n") });
+            out.insert(id.to_string(), Change { kind, author: field("creator"), date: field("date"), paras: deleted.len(), deleted: deleted.join("\n") });
         }
     }
     (out, tc.attr("track-changes") != Some("false"))
@@ -1149,6 +1152,10 @@ impl TextOut<'_> {
                 props.push(format!("ls={}", (v / 100.0 * 100.0).round() / 100.0));
             }
         }
+        // The break before this paragraph was inserted (an insertion runs on into it).
+        if let Some(id) = self.inserting.as_ref().filter(|id| self.changes.contains_key(*id)) {
+            props.push(format!("pi={}", id.replace([';', '=', '\t', RS, US], "")));
+        }
         let mut runs: Vec<(String, String)> = Vec::new();
         if pst.page_break == Some(true) {
             runs.push(("o=n;k=page".to_string(), OBJ_MARK.to_string()));
@@ -1173,7 +1180,7 @@ impl TextOut<'_> {
             merged.push((String::new(), String::new()));
         }
         // Changes of the file are accepted or rejected, not edited.
-        if merged.iter().any(|(p, _)| p.contains(";rx=")) {
+        if merged.iter().any(|(p, _)| p.contains(";rx=")) || props.iter().any(|p| p.starts_with("pi=")) {
             props.push("lk=1".into());
         }
         let runs: Vec<String> = merged.iter().map(|(p, t)| format!("{p}{US}{}", esc(t))).collect();
@@ -1401,11 +1408,11 @@ fn notes_and_changes_kept(doc: &El) -> bool {
         let content: Vec<&El> = c.els().filter(|e| e.name != "change-info").collect();
         match c.name.as_str() {
             "insertion" if content.is_empty() => inserted.extend(r.attr("id")),
-            "deletion" if content.len() <= 1 && content.iter().all(|p| p.name == "p" && plain(p)) => {}
+            "deletion" if content.len() <= 200 && content.iter().all(|p| (p.name == "p" || p.name == "h") && plain(p)) => {}
             _ => return false,
         }
     }
-    // Each insertion starts and ends in the same paragraph.
+    // Each insertion starts once and ends once (also in a later paragraph).
     fn marks<'a>(e: &'a El, starts: &mut Vec<&'a str>, ends: &mut Vec<&'a str>) {
         for k in e.els() {
             match k.name.as_str() {
@@ -1416,20 +1423,13 @@ fn notes_and_changes_kept(doc: &El) -> bool {
             }
         }
     }
-    let mut paras: Vec<&El> = Vec::new();
-    find_all(text, &["p", "h"], &mut paras);
-    let mut seen = 0;
-    for p in paras {
-        let (mut starts, mut ends) = (Vec::new(), Vec::new());
-        marks(p, &mut starts, &mut ends);
-        starts.sort_unstable();
-        ends.sort_unstable();
-        if starts != ends || starts.iter().any(|s| !inserted.contains(s)) {
-            return false;
-        }
-        seen += starts.len();
-    }
-    seen == inserted.len()
+    let (mut starts, mut ends) = (Vec::new(), Vec::new());
+    marks(text, &mut starts, &mut ends);
+    starts.sort_unstable();
+    ends.sort_unstable();
+    let mut unique = starts.clone();
+    unique.dedup();
+    starts == ends && unique.len() == starts.len() && starts.iter().all(|s| inserted.contains(s)) && starts.len() == inserted.len()
 }
 
 /// Whether the Word editor can hold everything of an odt file, so it is
