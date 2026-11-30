@@ -1010,7 +1010,25 @@ pub(crate) struct HfSrc {
 /// and fields (so writing it from its text loses nothing that matters).
 fn simple_part(xml: &str) -> bool {
     let Ok(evs) = events(xml) else { return false };
-    !evs.iter().filter_map(name_of).any(|(n, _)| matches!(local(n.as_bytes()).as_str(), "drawing" | "pict" | "object" | "tbl" | "sdt" | "txbxContent" | "AlternateContent" | "hyperlink" | "ins" | "del"))
+    if evs.iter().filter_map(name_of).any(|(n, _)| matches!(local(n.as_bytes()).as_str(), "drawing" | "pict" | "object" | "tbl" | "sdt" | "txbxContent" | "AlternateContent" | "hyperlink" | "ins" | "del")) {
+        return false;
+    }
+    // Only page fields: others (dates, file names, …) would become fixed text.
+    let page_field = |i: &str| matches!(i.split_whitespace().next().unwrap_or("").to_ascii_uppercase().as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES");
+    for (k, e) in evs.iter().enumerate() {
+        let Some((n, a)) = name_of(e) else { continue };
+        match local(n.as_bytes()).as_str() {
+            "fldSimple" if !page_field(&get_attr(a, "instr").map(unescape).unwrap_or_default()) => return false,
+            "instrText" if matches!(e.kind, EvKind::Open { .. }) => {
+                let c = close_of(&evs, k);
+                if !page_field(&unescape(&xml[e.end..evs[c].start])) {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
 }
 
 /// The text of a simple header or footer with page fields as `{PAGE}` and

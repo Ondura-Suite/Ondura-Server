@@ -292,7 +292,7 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   `w:fldSimple` fields. A document without a header or footer gets one
   (`word/headerO1.xml` / `footerO1.xml`, a relationship, a reference in the
   last section). Headers with pictures, tables, shapes or content controls
-  are only shown.
+  (or fields other than page numbers) are only shown.
 - **Comments** from the file are shown beside the page (`K` lines; marks
   `k=cs|ce|cr;c=<id>` in the paragraphs), with the text they're about
   highlighted. People who can edit add comments to selected text, reply,
