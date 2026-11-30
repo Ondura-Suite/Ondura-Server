@@ -12,7 +12,8 @@
 //! P <tab> id <tab> paragraph properties <tab> runs
 //! B <tab> id <tab> properties <tab> label       (a part the editor shows but doesn't edit; `k=toc` new: a table of contents)
 //! K <tab> id <tab> author <tab> date <tab> answers <tab> done <tab> text   (comments)
-//! R <tab> h|f <tab> text                         (header and footer text, read only)
+//! R <tab> h|f <tab> text [<tab> e]              (header and footer text; `e`: editable)
+//! F <tab> id <tab> text                          (footnotes; new ones have ids that aren't numbers)
 //! ```
 //!
 //! Runs are separated by U+001E; a run is its properties, U+001F, and its
@@ -148,6 +149,8 @@ pub(crate) struct Parsed {
     settings: Option<(String, String)>,
     /// The default header and footer of the last section.
     hf: Vec<HfSrc>,
+    /// The footnotes part: path and XML.
+    footnotes: Option<(String, String)>,
 }
 
 /// A comment as it is in the file.
@@ -373,7 +376,8 @@ impl Reader<'_> {
                         "drawing" | "pict" | "object" => self.picture(c, e),
                         "br" => "k=page".to_string(),
                         "sym" => format!("k=sym;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "char")).unwrap_or("")),
-                        "footnoteReference" | "endnoteReference" => "k=fn".to_string(),
+                        "footnoteReference" => format!("k=fn;fn={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
+                        "endnoteReference" => "k=fn".to_string(),
                         "commentReference" => format!("k=cr;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
                         "fldChar" | "instrText" | "annotationRef" | "footnoteRef" | "endnoteRef" | "separator" | "continuationSeparator" => "k=mark".to_string(),
                         _ => "k=obj".to_string(),
@@ -867,7 +871,7 @@ fn numbering_lines(xml: Option<&str>) -> Vec<String> {
 }
 
 fn empty_parsed() -> Parsed {
-    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None, hf: Vec::new() }
+    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None, hf: Vec::new(), footnotes: None }
 }
 
 /// Read a docx file into its parts and the text form.
@@ -980,9 +984,53 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
         }
         out.settings = Some((path, xml));
     }
+    // Footnotes: `F <tab> id <tab> text` (those of the file are read only).
+    if let Some(path) = part_of("/footnotes")
+        && let Some(xml) = zip.text(&path)?
+    {
+        head.extend(read_footnotes(&xml).into_iter().map(|(id, t)| format!("F\t{id}\t{}", esc(&t))));
+        out.footnotes = Some((path, xml));
+    }
     head.append(&mut out.lines);
     out.lines = head;
     Ok(out)
+}
+
+/// The footnotes of a footnotes part (not the separators): id and text.
+fn read_footnotes(xml: &str) -> Vec<(String, String)> {
+    let Ok(evs) = events(xml) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (k, e) in evs.iter().enumerate() {
+        let Some((n, a)) = name_of(e) else { continue };
+        if local(n.as_bytes()) != "footnote" || !matches!(e.kind, EvKind::Open { .. }) || get_attr(a, "type").is_some_and(|t| t != "normal") {
+            continue;
+        }
+        let Some(id) = get_attr(a, "id") else { continue };
+        let c = close_of(&evs, k);
+        out.push((id.to_string(), part_text(&xml[e.start..evs[c].end]).trim().to_string()));
+    }
+    out
+}
+
+/// A footnotes part with new footnotes (made when the file has none).
+fn with_footnotes(xml: Option<&str>, notes: &[(String, String)]) -> Option<String> {
+    let note = |w: &str, id: &str, t: &str| {
+        let x = t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        format!("<{w}footnote {w}id=\"{id}\"><{w}p><{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}footnoteRef/></{w}r><{w}r><{w}t xml:space=\"preserve\"> {x}</{w}t></{w}r></{w}p></{w}footnote>")
+    };
+    match xml {
+        Some(xml) => {
+            let at = xml.rfind("</")?;
+            let w = prefix_of(xml[at + 2..].trim_end_matches(['>', ' ', '\n', '\r']).as_bytes());
+            let mut out = xml.to_string();
+            out.insert_str(at, &notes.iter().map(|(id, t)| note(&w, id, t)).collect::<String>());
+            Some(out)
+        }
+        None => Some(format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>{}</w:footnotes>",
+            notes.iter().map(|(id, t)| note("w:", id, t)).collect::<String>()
+        )),
+    }
 }
 
 /// The last section's settings with the page of a `G` line.
@@ -1575,6 +1623,10 @@ struct Writer<'a> {
     next_rev: u32,
     /// A table of contents put in by the editor, built from the headings.
     toc: String,
+    /// Footnotes made in the editor: id in the text form → (file id, text);
+    /// those whose mark is in the text.
+    new_fns: HashMap<String, (String, String)>,
+    used_fns: BTreeMap<u32, String>,
 }
 
 /// A `K` line of the text form.
@@ -1905,6 +1957,17 @@ impl Writer<'_> {
                 out.push_str(o);
                 continue;
             }
+            // A footnote put in.
+            if look.get("k").map(String::as_str) == Some("fn")
+                && let Some((fid, _)) = look.get("fn").and_then(|f| self.new_fns.get(f))
+            {
+                let fid = fid.clone();
+                if let Ok(n) = fid.parse::<u32>() {
+                    self.used_fns.insert(n, fid.clone());
+                }
+                out.push_str(&format!("<{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}footnoteReference {w}id=\"{fid}\"/></{w}r>"));
+                continue;
+            }
             // A page break put in.
             if look.get("k").map(String::as_str) == Some("page") {
                 out.push_str(&format!("<{w}r><{w}br {w}type=\"page\"/></{w}r>"));
@@ -2181,6 +2244,23 @@ pub fn write_onto(orig: &[u8], text: &str) -> Result<Vec<u8>> {
     write_with(orig, text, &|_| None)
 }
 
+/// Footnotes of the text form that the file doesn't have, with the ids
+/// they get in the file.
+fn new_footnotes(src: &Parsed, text: &str) -> HashMap<String, (String, String)> {
+    let have: Vec<(String, String)> = src.footnotes.as_ref().map(|(_, x)| read_footnotes(x)).unwrap_or_default();
+    let mut next = have.iter().filter_map(|(id, _)| id.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let mut out = HashMap::new();
+    for l in text.lines().filter_map(|l| l.strip_prefix("F\t")) {
+        let (id, t) = l.split_once('\t').unwrap_or((l, ""));
+        if id.is_empty() || have.iter().any(|(h, _)| h == id) {
+            continue;
+        }
+        out.insert(id.to_string(), (next.to_string(), unesc(t)));
+        next += 1;
+    }
+    out
+}
+
 /// A table of contents for the headings of the text form: a `TOC` field
 /// (levels 1–3, marked dirty so Word fills in page numbers when it opens
 /// the file) inside a content control, with the headings as its text.
@@ -2235,7 +2315,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     let lines = lines_of(text);
     let klines = comment_lines(text);
     let (comment_ids, replies) = comment_plan(&src, &klines, &lines);
-    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0, toc: toc_xml(&src.w, text) };
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0, toc: toc_xml(&src.w, text), new_fns: new_footnotes(&src, text), used_fns: BTreeMap::new() };
     // Two passes when new lists need ids: the first finds out.
     let mut body = build_body(&mut wr, &lines);
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
@@ -2293,6 +2373,18 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         }
     }
     changed.insert(main.clone(), format!("{}{body}{}{}", src.head, sect, src.tail));
+    // Footnotes made in the editor whose marks are in the text.
+    let mut new_comment_parts: Vec<(&str, String, &str)> = Vec::new();
+    if !wr.used_fns.is_empty() {
+        let notes: Vec<(String, String)> = wr.used_fns.values().filter_map(|fid| wr.new_fns.values().find(|(f, _)| f == fid).cloned()).collect();
+        let path = src.footnotes.as_ref().map(|(p, _)| p.clone()).unwrap_or_else(|| format!("{dir}footnotes.xml"));
+        if let Some(xml) = with_footnotes(src.footnotes.as_ref().map(|(_, x)| x.as_str()), &notes) {
+            if src.footnotes.is_none() {
+                new_comment_parts.push(("footnotes", path.clone(), "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"));
+            }
+            changed.insert(path, xml);
+        }
+    }
     let want_track = text.lines().any(|l| l == "T\ton");
     let mut new_settings = false;
     match &src.settings {
@@ -2306,7 +2398,6 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         _ => {}
     }
     // Comments that changed: their parts, made when the file had none.
-    let mut new_comment_parts: Vec<(&str, String, &str)> = Vec::new();
     if let Some((cx, ex)) = comment_parts(&src, &klines, &wr.comment_ids) {
         let (cpath, epath) = match &src.comments_part {
             Some(p) => (p.path.clone(), p.ext.clone()),
@@ -2360,7 +2451,11 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             add.push_str("<Relationship Id=\"rIdONum\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>");
         }
         for (kind, path, _) in &new_comment_parts {
-            let ty = if *kind == "comments" { "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" } else { "http://schemas.microsoft.com/office/2011/relationships/commentsExtended" };
+            let ty = match *kind {
+                "comments" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments",
+                "footnotes" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes",
+                _ => "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
+            };
             let target = path.strip_prefix(&dir).unwrap_or(path);
             add.push_str(&format!("<Relationship Id=\"rIdO{kind}\" Type=\"{ty}\" Target=\"{}\"/>", x(target)));
         }
@@ -3026,5 +3121,31 @@ mod tests {
         // Kept as it is when written again.
         let again = write_onto(&out, &back).unwrap();
         assert!(Archive::open(&again).unwrap().text("word/document.xml").unwrap().unwrap().contains("TOC \\o"));
+    }
+
+    #[test]
+    fn footnotes_are_added() {
+        // A file with footnotes: the new one gets the next id.
+        let text = read_docx(FILE).unwrap();
+        assert!(text.lines().any(|l| l.starts_with("F\t") && l.len() > 4), "{text}");
+        assert!(text.contains("fn=2;k=fn"), "{text}");
+        let p = text.lines().find(|l| l.starts_with("P\t") && l.contains("Zweiter")).unwrap();
+        let edited = text.replace(p, &format!("{p}{RS}o=n;k=fn;fn=nf1{US}\u{fffc}")) + "F\tnf1\tQuelle: <Messe>\nF\tnf2\tohne Zeichen\n";
+        let out = write_onto(FILE, &edited).unwrap();
+        let zip = Archive::open(&out).unwrap();
+        let notes = zip.text("word/footnotes.xml").unwrap().unwrap();
+        assert!(notes.contains("Quelle: &lt;Messe&gt;") && !notes.contains("ohne Zeichen"), "{notes}");
+        let back = read_docx(&out).unwrap();
+        assert!(back.lines().any(|l| l.starts_with("F\t") && l.ends_with("Quelle: <Messe>")), "{back}");
+        // A file without: the part is made.
+        let d = empty_docx();
+        let t = read_docx(&d).unwrap();
+        let e = t.replace("P\tp1\t\t", &format!("P\tp1\t\t{US}Text{RS}o=n;k=fn;fn=nf1{US}\u{fffc}")) + "F\tnf1\tErste\n";
+        let out = write_onto(&d, &e).unwrap();
+        let zip = Archive::open(&out).unwrap();
+        assert!(zip.text("word/footnotes.xml").unwrap().unwrap().contains("Erste"));
+        assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("footnotes.xml"));
+        assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("footnotes+xml"));
+        assert!(read_docx(&out).unwrap().contains("F\t1\tErste"));
     }
 }
