@@ -11204,6 +11204,25 @@ async function openSlides(it) {
     if (view !== "docview" || !$("#psEditor") || document.querySelector(".psshow, .pspresenter")) return;
     if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
     const mod = e.ctrlKey || e.metaKey;
+    // Copy, paste and duplicate elements (new elements on the current slide).
+    if (mod && W && !e.altKey && ["c", "v", "d", "x"].includes(e.key.toLowerCase())) {
+      const k = e.key.toLowerCase(), cur = P.sel && elem(P.sel);
+      const copyable = (x) => x && (x.k === "sp" || x.k === "pic" || x.k === "line" || (x.k === "obj" && (x.tbl || x.chart)));
+      if ((k === "c" || k === "x") && copyable(cur)) { e.preventDefault(); P.clip = JSON.parse(JSON.stringify(cur)); if (k === "x") deleteSel(); return; }
+      const src = k === "d" ? (copyable(cur) ? JSON.parse(JSON.stringify(cur)) : null) : P.clip;
+      if ((k === "v" || k === "d") && src && curSlide()) {
+        e.preventDefault();
+        const n = JSON.parse(JSON.stringify(src));
+        delete n.ref; delete n.ph; delete n.phi; delete n.kids;
+        if (n.paras) n.paras = n.paras.map((pa) => ({ ...pa, x: undefined, runs: (pa.runs || []).map((r) => ({ ...r, x: undefined })) }));
+        if (n.tbl) { delete n.tbl.ro; delete n.tbl.co; delete n.tbl.fixed; }
+        if (n.chart && n.chart.ref) delete n.chart.ref;
+        const same = n.s === curSlide().id;
+        n.x = (n.x || 0) + (same ? 12 : 0); n.y = (n.y || 0) + (same ? 12 : 0);
+        addElem(n);
+        return;
+      }
+    }
     if (mod && !e.altKey && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "h")) { e.preventDefault(); find.open(e.key.toLowerCase() === "h"); return; }
     if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undo(e.shiftKey); }
     else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undo(true); }
