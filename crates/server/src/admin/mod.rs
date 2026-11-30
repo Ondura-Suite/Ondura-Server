@@ -1042,6 +1042,25 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
 
         ("GET", ["settings"]) => Ok(app.settings_json()),
+        // SCIM provisioning: on/off, and a new token (shown once).
+        ("POST", ["scim"]) => {
+            #[derive(Deserialize)]
+            struct B {
+                enabled: bool,
+                #[serde(default)]
+                new_token: bool,
+            }
+            let b: B = parse(body)?;
+            let mut s = app.scim();
+            s.enabled = b.enabled;
+            let token = (b.new_token || s.token_hash.is_empty()).then(crate::scim::new_token);
+            if let Some(t) = &token {
+                s.token_hash = crate::scim::hash_token(t);
+            }
+            app.update_settings(&crate::app::SettingsOverrides { scim: Some(s), ..Default::default() }).map_err(internal)?;
+            audit(if b.enabled { "scim.on" } else { "scim.off" }, if token.is_some() { "new token" } else { "" });
+            Ok(json!({ "token": token, "settings": app.settings_json() }))
+        }
         // Asks clamd for its version and has it scan the EICAR test file.
         ("POST", ["antivirus", "test"]) => {
             #[derive(Deserialize)]
@@ -1115,6 +1134,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 saml: p.saml,
                 ice: p.ice,
                 antivirus: p.antivirus,
+                scim: None,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {
@@ -1149,12 +1169,12 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
     }
 }
 
-fn urldecode(s: &str) -> String {
+pub(crate) fn urldecode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len()
+        if b[i] == b'%' && i + 3 <= b.len()
             && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..(i + 3).min(b.len())]).unwrap_or("zz"), 16) {
                 out.push(v);
                 i += 3;

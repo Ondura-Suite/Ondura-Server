@@ -39,6 +39,8 @@ pub struct SettingsOverrides {
     /// Virus scanning with ClamAV.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub antivirus: Option<crate::antivirus::AntivirusSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scim: Option<crate::scim::ScimSettings>,
 }
 
 /// Key under which the overrides are stored in `meta`.
@@ -121,6 +123,11 @@ impl App {
         self.overrides().antivirus.unwrap_or_default()
     }
 
+    /// SCIM provisioning (off unless set).
+    pub fn scim(&self) -> crate::scim::ScimSettings {
+        self.overrides().scim.unwrap_or_default()
+    }
+
     /// Load persisted overrides from the store into memory (called at startup).
     pub fn load_settings(&self) {
         if let Ok(Some(raw)) = self.store.get_meta(SETTINGS_KEY)
@@ -162,6 +169,9 @@ impl App {
             if patch.antivirus.is_some() {
                 g.antivirus = patch.antivirus.clone();
             }
+            if patch.scim.is_some() {
+                g.scim = patch.scim.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -200,6 +210,8 @@ impl App {
                 // The TURN password never goes back out.
                 "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
                 "antivirus": self.antivirus(),
+                // Only whether a token exists goes out.
+                "scim": { "enabled": self.scim().enabled, "tokenSet": !self.scim().token_hash.is_empty(), "url": format!("https://{}/scim/v2", self.cfg.hostname) },
             },
             "readonly": {
                 "hostname": self.cfg.hostname,

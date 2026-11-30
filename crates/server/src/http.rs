@@ -247,6 +247,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         "/docs" if path.ends_with('/') => docs_response(""),
         "/docs" => Redirect::permanent("/docs/").into_response(),
         p if p.starts_with("/docs/") && method == axum::http::Method::GET => docs_response(&p["/docs/".len()..]),
+        p if p == "/scim/v2" || p.starts_with("/scim/v2/") => crate::scim::handle(&app, &method, &raw_path, &query, &headers, &body).await,
         p if p.starts_with("/app-login/") => crate::app_login::handle(&app, &method, &path, &headers, &body),
         p if p.starts_with("/admin") => {
             if !app.cfg.http.admin_center {

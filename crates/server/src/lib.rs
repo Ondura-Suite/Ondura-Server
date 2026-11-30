@@ -17,6 +17,7 @@ pub mod chat;
 pub mod polls;
 pub mod quarantine;
 pub mod recall;
+pub mod scim;
 pub mod mdn;
 pub mod meetings;
 pub mod notebook_mirror;
