@@ -19,6 +19,8 @@
 
 Everything runs as one program with one database: no separate mail transfer agent, no extra calendar, chat or office server, no web server in front.
 
+![Home](docs/screenshots/home.png)
+
 ## Features
 
 **Mail**
@@ -41,6 +43,8 @@ Everything runs as one program with one database: no separate mail transfer agen
 - Company directory (address book of all mailboxes) with title, department, office, phone, manager and direct reports
 - **CalDAV and CardDAV** for calendars, site calendars, tasks and address books in other apps
 
+![Calendar](docs/screenshots/calendar.png)
+
 **Phones and tablets**
 
 - Push e-mail and calendar updates
@@ -60,12 +64,23 @@ Everything runs as one program with one database: no separate mail transfer agen
 **Office in the browser**
 
 - **Word, Excel and PowerPoint files** (docx, xlsx, pptx, and OpenDocument) open in editors in the web app and are edited by several people at once; the file stays the real thing and is written back as people edit, with versions, so the desktop apps, WebDAV and Nextcloud see the same content
-- **PDF files**: annotate, fill in forms, organise pages and sign in the browser
+  - **Documents:** styles, fonts, lists, tables, pictures (insert, resize), links, headers and footers, footnotes, a table of contents, page layout (orientation, margins, columns), comments, tracked changes, find and replace
+  - **Spreadsheets:** about 120 functions (German names accepted), number formats, fonts, colours and borders, merged cells, freeze panes, sort and filter, charts, conditional formats, dropdown lists, notes, a fill handle, pivot-like summaries
+  - **Presentations:** text, shapes, pictures, tables and charts, slide backgrounds, transitions and entrance effects, speaker notes, presenting with a presenter view
+- **PDF files**: annotate, fill in forms, organise pages, save chosen pages as a new PDF and sign in the browser; changes are appended, so existing signatures stay valid
 - **Collaborative documents** in Markdown with live presence, comments anchored to text with replies and @mentions, revision history and download as Markdown, text, HTML or Word — see [Collaborative documents](docs/collab.md)
 
-| Files | A shared library |
+| Word | Excel |
 | --- | --- |
-| ![Files](docs/screenshots/cloud.png) | ![A shared library](docs/screenshots/sharepoint.png) |
+| ![Word](docs/screenshots/word.png) | ![Excel](docs/screenshots/excel.png) |
+
+| PowerPoint | PDF |
+| --- | --- |
+| ![PowerPoint](docs/screenshots/powerpoint.png) | ![PDF](docs/screenshots/pdf.png) |
+
+| Files | A site |
+| --- | --- |
+| ![Files](docs/screenshots/cloud.png) | ![A site](docs/screenshots/sharepoint.png) |
 
 **Sites**
 
@@ -77,6 +92,10 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 - **Chat** one to one, in groups and in the **channels** of sites, with threads, files, reactions, editing, @mentions and read receipts
 - **Audio and video calls** and **meetings** with a link, a lobby for guests, screen sharing, a chat beside the call and recording into the drive; the server only connects the participants, the media goes directly between them
+
+| Meet | Tasks |
+| --- | --- |
+| ![Meet](docs/screenshots/meet.png) | ![Tasks](docs/screenshots/tasks.png) |
 
 **Notes and plans**
 
