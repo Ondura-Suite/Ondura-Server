@@ -1777,6 +1777,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
     }
     let media = crate::sheetchart::add_charts(&zip, orig, &mut changed, book, &sheet_parts_out, uploads)?;
     crate::sheetnotes::write_notes(&zip, orig, &mut changed, book, &sheet_parts_out)?;
+    crate::sheetpivot::write_pivots(&zip, &mut changed, &mut dropped, book, values, &sheet_parts_out)?;
     // The package: unchanged entries as they were, changed ones new.
     let mut entries = Vec::new();
     let mut written: HashSet<String> = HashSet::new();

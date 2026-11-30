@@ -16,6 +16,8 @@
 //! G <tab> sheet id <tab> chart id <tab> JSON          (a chart, see `sheetchart`)
 //! O <tab> charts                                     (the file's charts are G lines)
 //! I <tab> sheet id <tab> picture id <tab> JSON        (a picture put in, see `sheetchart`)
+//! P <tab> sheet id <tab> pivot id <tab> JSON          (a pivot table, see `sheetpivot`)
+//! O <tab> pivots                                     (the file's pivot tables are P lines)
 //! ```
 //!
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
@@ -70,6 +72,9 @@ pub struct Book {
     /// Cell styles carry bordered sides (`bd=…`; `O <tab> borders`); without
     /// it a cell's borders stay as the file has them.
     pub own_borders: bool,
+    /// The file's pivot tables are `P` lines of the document (`O <tab>
+    /// pivots`); without it they're left alone (see `sheetpivot`).
+    pub own_pivots: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -101,6 +106,8 @@ pub struct Sheet {
     /// Conditional formats made in the editor: id and
     /// `{ ranges: [[r1, c1, r2, c2]], rules: [RULE] }` (rules as `sheetlook` shows them).
     pub formats: Vec<NewChart>,
+    /// Pivot tables standing on the sheet (see `sheetpivot`).
+    pub pivots: Vec<NewChart>,
 }
 
 /// A chart made in the editor (see `sheetchart`).
@@ -443,6 +450,16 @@ impl Book {
                 ["O", "notes", ..] => book.own_notes = true,
                 ["O", "fonts", ..] => book.own_fonts = true,
                 ["O", "borders", ..] => book.own_borders = true,
+                ["O", "pivots", ..] => book.own_pivots = true,
+                ["P", id, pid, json, ..] => {
+                    let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
+                    let i = sheet(&mut book, id);
+                    let list = &mut book.sheets[i].pivots;
+                    list.retain(|c| c.id != *pid);
+                    if list.len() < 100 {
+                        list.push(NewChart { id: pid.to_string(), spec });
+                    }
+                }
                 ["F", id, fid, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
                     let i = sheet(&mut book, id);
@@ -519,6 +536,9 @@ impl Book {
         if self.own_borders {
             out.push_str("O\tborders\n");
         }
+        if self.own_pivots {
+            out.push_str("O\tpivots\n");
+        }
         for s in &self.sheets {
             out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
             if s.frozen > 0 || s.frozen_cols > 0 {
@@ -553,6 +573,9 @@ impl Book {
             }
             for f in &s.formats {
                 out.push_str(&format!("F\t{}\t{}\t{}\n", s.id, f.id, esc(&f.spec.to_string())));
+            }
+            for p in &s.pivots {
+                out.push_str(&format!("P\t{}\t{}\t{}\n", s.id, p.id, esc(&p.spec.to_string())));
             }
             for ((r1, c1, r2, c2), vals) in &s.lists {
                 out.push_str(&format!("V\t{}\t{}:{}\t{}\n", s.id, cell_name(*r1, *c1), cell_name(*r2, *c2), esc(&vals.join("\u{1f}"))));

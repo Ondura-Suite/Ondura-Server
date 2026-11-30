@@ -227,13 +227,30 @@ everything out from the cells it holds, so they follow every edit:
   series ranges, which follow inserted and deleted rows and columns) and is
   written into the file as a chart part in the sheet's drawing (made when
   the sheet has none), so Excel and LibreOffice show it.
-- **Summaries** (like a simple pivot table): *Σ▦* takes the data around
-  the selection (headings in the first row) and asks for the column to
-  group by, the column of values and sum, count or average; a new sheet
-  gets one row per value (sorted) with `SUMIF` / `COUNTIF` / `AVERAGEIF`
-  formulas over the data and a total row, so it follows later changes to
-  the data (new values need a new summary). Written as ordinary cells, so
-  Excel and LibreOffice calculate the same.
+- **Pivot tables:** *Σ▦* takes the data around the selection (headings in
+  the first row) and asks for the column whose values make the rows, an
+  optional one for the columns, the column of values and sum, count,
+  average, maximum or minimum. *Make pivot table* puts the table on a new
+  sheet: the editor lays it out in cells (captions in the editor's
+  language, row and column items sorted, totals, the grand total) and keeps
+  it as a `P` line (`sheetpivot.rs`: data sheet and area, place, size,
+  fields, function, captions). The file gets a real pivot table: a pivot
+  cache over the data area (`refreshOnLoad`, no saved records) and a pivot
+  table part with its fields, items, location and data field, so Excel and
+  LibreOffice treat it as a pivot table and refresh it from the data. With
+  the cursor in a pivot table, *Σ▦* changes its fields (*Update* lays it out
+  again from the data as it is now) or removes it. Inserted and deleted
+  rows and columns move its place and data area. The file's own pivot
+  tables of this kind (one row field, at most one column field, one data
+  field over a worksheet area) come in as `P` lines too (`O pivots`, when
+  every pivot table of the file is of this kind): unchanged they stay as
+  they are, a changed one is written anew, a removed one is taken out of
+  the file. Other pivot tables stay as they are, shown as their cells.
+- **Summaries with formulas:** the same menu's *Make summary* (one row
+  field, sum, count or average) makes a new sheet with one row per value
+  (sorted) and `SUMIF` / `COUNTIF` / `AVERAGEIF` formulas over the data and
+  a total row, so it follows later changes to the data (new values need a
+  new summary). Written as ordinary cells.
 - **Pictures:** the file's pictures are shown where it places them; *🖼*
   puts a picture (PNG, JPEG, GIF; uploaded with `…/office/upload`) on the
   selected cell, as an `I` line (`src`, place, size) that editors move,
