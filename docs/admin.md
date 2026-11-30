@@ -619,6 +619,10 @@ the list is removed again when a client sends the body back.
 **Shared notebooks over EWS and ActiveSync.** Every shared or site notebook
 someone can open appears in their mailbox as a notes folder under *Notes*,
 one note per page (title, text as Markdown, section as `Section: <name>`).
+Pictures carry their full address (`https://<host>/mail/api/image/…`, they
+open in a browser signed in to Ondura), and the page's open comments follow
+the text after a "Comments (answer in Ondura)" line; that part and the long
+addresses are dropped again when a note comes back from the app.
 The server keeps both in step: page changes in Ondura reach the notes, and
 notes changed, added or deleted in a mail app change, add or delete pages for
 people who may edit the notebook (a changed text arrives in open editors like

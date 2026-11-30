@@ -484,6 +484,18 @@ pub struct Occurrence {
     pub exception: Option<Exception>,
 }
 
+/// The server's public host name (set from the configuration), for links in
+/// copies that leave the web app.
+static PUBLIC_HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn set_public_host(host: &str) {
+    let _ = PUBLIC_HOST.set(host.to_string());
+}
+
+pub fn public_host() -> Option<&'static str> {
+    PUBLIC_HOST.get().map(String::as_str).filter(|h| !h.is_empty())
+}
+
 /// Default time zone of the server (set from the configuration).
 static DEFAULT_TZ: std::sync::OnceLock<Tz> = std::sync::OnceLock::new();
 
