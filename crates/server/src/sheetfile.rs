@@ -1233,13 +1233,54 @@ pub(crate) fn px_to_pt(px: u32) -> String {
     format!("{pt}")
 }
 
+/// Functions newer than the file format, which a workbook names with the
+/// `_xlfn.` prefix (Excel shows #NAME? without it).
+const XLFN: [&str; 22] = [
+    "IFS", "IFNA", "SWITCH", "XOR", "MAXIFS", "MINIFS", "CONCAT", "TEXTJOIN", "XLOOKUP", "XMATCH", "DAYS", "ISOWEEKNUM", "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "CEILING.MATH", "FLOOR.MATH", "UNIQUE", "SORT", "FILTER", "SEQUENCE",
+];
+
+/// A formula as the file stores it: newer functions get their prefix.
+pub(crate) fn with_xlfn(f: &str) -> String {
+    let mut out = String::with_capacity(f.len() + 8);
+    let mut chars = f.char_indices().peekable();
+    let mut in_str = false;
+    while let Some((i, ch)) = chars.next() {
+        if ch == '"' {
+            in_str = !in_str;
+            out.push(ch);
+            continue;
+        }
+        if in_str || !(ch.is_ascii_alphabetic() || ch == '_') || out.chars().last().is_some_and(|p| p.is_ascii_alphanumeric() || p == '_' || p == '.' || p == '\'' || p == '!') {
+            out.push(ch);
+            continue;
+        }
+        // A name: letters, digits, dots and underscores.
+        let mut end = i + ch.len_utf8();
+        while let Some(&(j, c)) = chars.peek() {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '_' {
+                end = j + c.len_utf8();
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        let name = &f[i..end];
+        let call = f[end..].starts_with('(');
+        if call && XLFN.contains(&name.to_ascii_uppercase().as_str()) {
+            out.push_str(if matches!(name.to_ascii_uppercase().as_str(), "UNIQUE" | "SORT" | "FILTER") { "_xlfn._xlws." } else { "_xlfn." });
+        }
+        out.push_str(name);
+    }
+    out
+}
+
 /// A cell as a worksheet stores it, with cell format `st` and, for a
 /// formula, its result from `vals`.
 pub(crate) fn cell_xml(r: u32, c: u32, cell: &Cell, st: usize, vals: Option<&HashMap<String, Value>>) -> String {
     let name = cell_name(r, c);
     let sa = if st > 0 { format!(" s=\"{st}\"") } else { String::new() };
     if let Some(f) = cell.raw.strip_prefix('=') {
-        let f = x(f);
+        let f = x(&with_xlfn(f));
         // An array formula (style `ar=<area>`) fills its area.
         let f_open = match cell.style.split(';').find_map(|p| p.strip_prefix("ar=")).filter(|a| a.split(':').all(|p| parse_ref(p).is_some())) {
             Some(area) => format!("<f t=\"array\" ref=\"{area}\">"),
@@ -1447,5 +1488,13 @@ mod tests {
         assert_eq!(c[&(2, 0)].raw, "Zitat \"x\"");
         assert!(!c.contains_key(&(2, 1)));
         assert_eq!(c[&(3, 1)].raw, "3");
+    }
+
+    #[test]
+    fn newer_functions_get_their_prefix() {
+        assert_eq!(with_xlfn("IFS(A1>1,\"MAXIFS(\",TRUE,SUM(B1:B3))"), "_xlfn.IFS(A1>1,\"MAXIFS(\",TRUE,SUM(B1:B3))");
+        assert_eq!(with_xlfn("maxifs(C:C,A:A,\"x\")+xlookup(1,A1:A3,B1:B3)"), "_xlfn.maxifs(C:C,A:A,\"x\")+_xlfn.xlookup(1,A1:A3,B1:B3)");
+        assert_eq!(with_xlfn("_xlfn.IFS(1,2)+Concat!A1+STDEV.S(A1:A4)"), "_xlfn.IFS(1,2)+Concat!A1+_xlfn.STDEV.S(A1:A4)");
+        assert_eq!(with_xlfn("SORT(A1:A3)"), "_xlfn._xlws.SORT(A1:A3)");
     }
 }

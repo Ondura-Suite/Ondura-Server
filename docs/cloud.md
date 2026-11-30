@@ -156,9 +156,15 @@ content.
   UPPER, LOWER, PROPER, TRIM, LEFT, RIGHT, MID, FIND, SEARCH, SUBSTITUTE,
   REPT, VALUE, TEXT, TODAY, NOW, DATE, YEAR, MONTH, DAY, WEEKDAY, HOUR,
   MINUTE, EOMONTH, SUMIF, SUMIFS, AVERAGEIF, COUNTIF, COUNTIFS, VLOOKUP,
-  HLOOKUP, MATCH, INDEX, XLOOKUP, ISBLANK, ISNUMBER, ISTEXT, ISERROR, NA.
-  German function names and `;` are accepted when typing and stored in
-  English with `,`.
+  HLOOKUP, MATCH, INDEX, XLOOKUP, ISBLANK, ISNUMBER, ISTEXT, ISERROR, NA,
+  AVERAGEIFS, MAXIFS, MINIFS, SUMPRODUCT, STDEV(.S/.P), STDEVP, VAR(.S/.P),
+  VARP, LN, LOG, LOG10, EXP, TRUNC, MROUND, EVEN, ODD, CHOOSE, SWITCH, XOR,
+  IFNA, EXACT, CHAR, CODE, SECOND, TIME, EDATE, DAYS, DATEDIF,
+  NETWORKDAYS, WORKDAY, WEEKNUM, ISOWEEKNUM, PMT, FV, PV, NPV, ROWS,
+  COLUMNS. German function names and `;` are accepted when typing and
+  stored in English with `,`. Functions newer than the file format (IFS,
+  MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
+  (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
 - Sessions of deleted files and their kept copies are removed hourly.
 
