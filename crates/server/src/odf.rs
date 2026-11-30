@@ -164,6 +164,11 @@ struct Style {
     stroke_w: Option<f64>,
     /// Text anchoring in a drawing (`t`, `ctr`, `b`).
     anchor: Option<&'static str>,
+    /// Paragraph spacing before and after (px), line height (%), page break before.
+    space_before: Option<f64>,
+    space_after: Option<f64>,
+    line: Option<f64>,
+    page_break: Option<bool>,
 }
 
 /// Styles by family and name, from `styles.xml` and `content.xml`.
@@ -241,6 +246,12 @@ fn read_style(st: &El) -> Style {
                 }
             }
             "paragraph-properties" => {
+                s.space_before = p.attr("margin-top").and_then(px).or(s.space_before);
+                s.space_after = p.attr("margin-bottom").and_then(px).or(s.space_after);
+                s.line = p.attr("line-height").and_then(|v| v.strip_suffix('%')).and_then(|v| v.parse().ok()).or(s.line);
+                if let Some(v) = p.attr("break-before") {
+                    s.page_break = Some(v == "page");
+                }
                 if let Some(v) = p.attr("text-align") {
                     s.align = Some(match v {
                         "center" => "c",
@@ -428,7 +439,9 @@ impl Styles {
         macro_rules! take {
             ($($f:ident),*) => { $( out.$f = chain.iter().find_map(|s| s.$f.clone()); )* };
         }
-        take!(b, i, u, s, pos, fg, bg, hl, size, font, align, wrap, border, data_style, list_style, width, height, outline, fill, stroke, stroke_w, anchor);
+        take!(b, i, u, s, pos, fg, bg, hl, size, font, align, wrap, border, data_style, list_style, width, height, outline, fill, stroke, stroke_w, anchor, space_before, space_after, line);
+        // A page break belongs to the paragraph's own (automatic) style, not to what it inherits.
+        out.page_break = chain.first().and_then(|s| s.page_break);
         // The display name of the nearest named (non-automatic) style.
         out.display = chain.iter().find(|s| !s.auto).and_then(|s| s.display.clone());
         out
@@ -861,6 +874,7 @@ fn cell_input(cell: &El) -> (String, Option<Value>) {
 
 const RS: char = '\u{1e}';
 const US: char = '\u{1f}';
+const OBJ_MARK: char = '\u{fffc}';
 
 fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\t', "\\t").replace('\r', "").replace('\n', "\\n")
@@ -946,13 +960,36 @@ impl TextOut<'_> {
                 let tid = format!("ot{}", self.tables);
                 let mut rows: Vec<&El> = Vec::new();
                 collect(e, &["table-row"], &["table-rows", "table-row-group", "table-header-rows"], &mut rows);
+                // Cells merged down: column → (rows still covered, columns spanned).
+                let mut down: HashMap<u32, (u32, u32)> = HashMap::new();
                 for (r, row) in rows.iter().enumerate().take(500) {
                     let mut c = 0u32;
+                    let mut col = 0u32;
+                    let mut skip = 0u32;
                     for cell in row.els().filter(|x| x.name == "table-cell" || x.name == "covered-table-cell") {
                         if cell.name == "covered-table-cell" {
+                            if skip > 0 {
+                                skip -= 1;
+                                col += 1;
+                                continue;
+                            }
+                            // Covered from above: a continued cell, as Word keeps it.
+                            if let Some((left, span)) = down.get(&col).copied().filter(|d| d.0 > 0) {
+                                down.insert(col, (left - 1, span));
+                                let pl = Place { list: None, cell: Some((tid.clone(), r as u32, c, span)) };
+                                let id = self.id();
+                                self.lines.push(format!("P\t{id}\t{}\t{US}", cell_props(&pl, "vm=c")));
+                                c += 1;
+                                skip = span - 1;
+                            }
+                            col += 1;
                             continue;
                         }
                         let span = cell.count("number-columns-spanned");
+                        let rs = cell.count("number-rows-spanned");
+                        if rs > 1 {
+                            down.insert(col, (rs - 1, span));
+                        }
                         let pl = Place { list: None, cell: Some((tid.clone(), r as u32, c, span)) };
                         let before = self.lines.len();
                         for k in cell.els() {
@@ -962,7 +999,19 @@ impl TextOut<'_> {
                             let id = self.id();
                             self.lines.push(format!("P\t{id}\t{}\t{US}", cell_props(&pl, "")));
                         }
+                        if rs > 1 {
+                            // The first paragraph of the cell starts the merge.
+                            if let Some(l) = self.lines.get_mut(before) {
+                                let mut f: Vec<String> = l.splitn(4, '\t').map(str::to_string).collect();
+                                if f.len() >= 3 {
+                                    f[2] = if f[2].is_empty() { "vm=r".into() } else { format!("{};vm=r", f[2]) };
+                                    *l = f.join("\t");
+                                }
+                            }
+                        }
                         c += 1;
+                        skip = span - 1;
+                        col += 1;
                     }
                 }
             }
@@ -1001,7 +1050,23 @@ impl TextOut<'_> {
         if let Some((numbered, level)) = place.list {
             props.push(format!("l={}:{level}", if numbered { "n" } else { "b" }));
         }
+        // Spacing set on the paragraph itself (px, as the Word editor keeps it; line height as a factor).
+        let own = e.attr("style-name").and_then(|n| self.styles.by.get(&("paragraph".to_string(), n.to_string()))).filter(|s| s.auto);
+        if let Some(o) = own {
+            if let Some(v) = o.space_before {
+                props.push(format!("sb={}", v.round() as i64));
+            }
+            if let Some(v) = o.space_after {
+                props.push(format!("sa={}", v.round() as i64));
+            }
+            if let Some(v) = o.line.filter(|v| *v > 20.0 && *v < 1000.0) {
+                props.push(format!("ls={}", (v / 100.0 * 100.0).round() / 100.0));
+            }
+        }
         let mut runs: Vec<(String, String)> = Vec::new();
+        if pst.page_break == Some(true) {
+            runs.push(("o=n;k=page".to_string(), OBJ_MARK.to_string()));
+        }
         // The paragraph's look (not its font, which the Word file's own styles give).
         let base = Style { b: pst.b, i: pst.i, u: pst.u, s: pst.s, pos: pst.pos, fg: pst.fg.clone(), hl: pst.hl.clone(), ..Default::default() };
         // Headings bring their own look.
@@ -1014,7 +1079,7 @@ impl TextOut<'_> {
                 continue;
             }
             match merged.last_mut() {
-                Some((lp, lt)) if *lp == p => lt.push_str(&t),
+                Some((lp, lt)) if *lp == p && !p.starts_with("o=") => lt.push_str(&t),
                 _ => merged.push((p, t)),
             }
         }
@@ -1037,7 +1102,7 @@ impl TextOut<'_> {
                     }
                     collapse_into(&mut s, t);
                     let s = if out.last().is_some_and(|(_, p)| p.ends_with(' ')) { s[1..].to_string() } else { s };
-                    let s = if out.is_empty() { s.trim_start().to_string() } else { s };
+                    let s = if out.iter().all(|(p, _)| p.starts_with("o=")) { s.trim_start().to_string() } else { s };
                     out.push((run_props(st, link), s));
                 }
                 Kid::El(c) => match c.name.as_str() {
@@ -1099,6 +1164,121 @@ pub fn odt_text(data: &[u8]) -> Result<String> {
         out.lines.push(format!("P\to1\t\t{US}"));
     }
     Ok(out.lines.join("\n"))
+}
+
+/// Whether the Word editor can hold everything of an odt file, so it is
+/// edited as itself (see `odtwrite`).
+pub fn odt_keeps(data: &[u8]) -> bool {
+    let Ok(zip) = Archive::open(data) else { return false };
+    if zip.names().any(|n| n.starts_with("Pictures/") || n.starts_with("Object ") || n.starts_with("ObjectReplacements/")) {
+        return false;
+    }
+    let (Ok(Some(content)), styles) = (zip.text("content.xml"), zip.text("styles.xml").ok().flatten().unwrap_or_default()) else { return false };
+    const LOST: [&str; 16] = ["<draw:", "<office:annotation", "<text:note ", "<text:note>", "<text:tracked-changes", "<text:section ", "<text:table-of-content", "<text:alphabetical-index", "<text:illustration-index", "<text:bibliography", "<text:user-field", "<text:variable", "<text:sequence ", "<form:form", "<office:forms><", "<text:bookmark-ref"];
+    if !content.contains("<office:text") || LOST.iter().any(|t| content.contains(t)) {
+        return false;
+    }
+    // Headers and footers with more than plain text and page numbers.
+    for part in ["<style:header>", "<style:footer>", "<style:header-left", "<style:footer-left", "<style:header-first", "<style:footer-first"] {
+        if let Some(p) = styles.find(part) {
+            let end = styles[p..].find("</style:").map(|e| p + e).unwrap_or(styles.len());
+            let inner = &styles[p..end];
+            if part.contains("-left") || part.contains("-first") || ["<draw:", "<table:", "<text:list"].iter().any(|t| inner.contains(t)) {
+                return false;
+            }
+        }
+    }
+    // Tables inside tables and more than one page style become something else.
+    let Ok(doc) = El::parse(&content) else { return false };
+    let mut cells: Vec<&El> = Vec::new();
+    find_all(&doc, &["table-cell"], &mut cells);
+    let mut inner: Vec<&El> = Vec::new();
+    if cells.iter().any(|c| {
+        inner.clear();
+        find_all(c, &["table"], &mut inner);
+        !inner.is_empty()
+    }) {
+        return false;
+    }
+    true
+}
+
+/// Header or footer text of an odt file, with `{PAGE}`/`{NUMPAGES}`.
+fn odt_header(e: &El) -> String {
+    fn walk(e: &El, out: &mut String) {
+        for k in &e.kids {
+            match k {
+                Kid::Text(t) => out.push_str(t),
+                Kid::El(c) => match c.name.as_str() {
+                    "page-number" => out.push_str("{PAGE}"),
+                    "page-count" => out.push_str("{NUMPAGES}"),
+                    "tab" => out.push('\t'),
+                    "s" => out.push_str(&" ".repeat(c.count("c").min(100) as usize)),
+                    "line-break" => out.push('\n'),
+                    _ => walk(c, out),
+                },
+            }
+        }
+    }
+    e.els().filter(|p| p.name == "p" || p.name == "h").map(|p| {
+        let mut s = String::new();
+        walk(p, &mut s);
+        s
+    }).collect::<Vec<_>>().join("\n")
+}
+
+/// The Word editor's text form of an odt file edited as itself: the empty
+/// document's styles, the file's page, header and footer, and its paragraphs.
+pub fn odt_session_text(data: &[u8]) -> Result<String> {
+    let paras = odt_text(data)?;
+    let base = crate::docxfile::read_docx(&crate::docxfile::empty_docx())?;
+    let zip = Archive::open(data)?;
+    let styles = zip.text("styles.xml")?.map(|s| El::parse(&s)).transpose()?;
+    // The page of the first master page.
+    let mut page: Option<String> = None;
+    let (mut header, mut footer) = (String::new(), String::new());
+    if let Some(ss) = styles.as_ref() {
+        let mut masters: Vec<&El> = Vec::new();
+        find_all(ss, &["master-page"], &mut masters);
+        if let Some(m) = masters.first() {
+            if let Some(h) = m.child("header") {
+                header = odt_header(h);
+            }
+            if let Some(f) = m.child("footer") {
+                footer = odt_header(f);
+            }
+            let mut layouts: Vec<&El> = Vec::new();
+            find_all(ss, &["page-layout"], &mut layouts);
+            if let Some(pl) = layouts.iter().find(|l| l.attr("name") == m.attr("page-layout-name")).and_then(|l| l.child("page-layout-properties")) {
+                let tw = |k: &str, d: f64| pl.attr(k).and_then(px).map(|v| (v * 15.0).round()).unwrap_or(d);
+                let cols = pl.child("columns").map(|c| c.count("column-count")).unwrap_or(1).clamp(1, 3);
+                page = Some(format!(
+                    "G\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{cols}",
+                    tw("page-width", 11906.0),
+                    tw("margin-left", 1417.0),
+                    tw("margin-right", 1417.0),
+                    tw("page-height", 16838.0),
+                    tw("margin-top", 1417.0),
+                    tw("margin-bottom", 1134.0),
+                    if pl.attr("print-orientation") == Some("landscape") { "l" } else { "" }
+                ));
+            }
+        }
+    }
+    let mut text: Vec<String> = Vec::new();
+    for l in base.lines().filter(|l| !l.starts_with("P\t")) {
+        if l.starts_with("G\t") {
+            text.push(page.clone().unwrap_or_else(|| l.to_string()));
+        } else if l.starts_with("R\th\t") {
+            text.push(format!("R\th\t{}\te", esc(&header)));
+        } else if l.starts_with("R\tf\t") {
+            text.push(format!("R\tf\t{}\te", esc(&footer)));
+        } else {
+            text.push(l.to_string());
+        }
+    }
+    text.push(paras);
+    Ok(text.join("\n") + "\n")
 }
 
 /// A text document (odt) as a new Word file.

@@ -455,7 +455,20 @@ formats, named ranges, database ranges, pivot tables or forms (`GET
 offers no charts, pictures, conditional formats, dropdown lists or pivot
 tables, which ods files edited here can't keep.
 
-Other ods files, and odt and odp files, are edited as a copy: opening one in Files (or *Edit a
+**odt files the Word editor can hold completely** open in it as themselves
+and are saved as odt (`odtwrite.rs`, from the editor's text form):
+headings, title and quotes, alignment, spacing before and after, line
+spacing, bulleted and numbered lists with levels, bold, italic, underline,
+strike-through, super/subscript, colours, highlighting, font sizes and
+names, links, line breaks, tabs, page breaks, tables (columns spanned, rows
+merged, cell shading), the page (size, orientation, margins, columns) and
+plain header and footer text with page numbers. That is every odt file
+without pictures, drawings, comments, notes, tracked changes, sections,
+indexes, fields, tables inside tables or other headers and footers (`odf`
+answers `direct` for it). In them the editor offers no pictures, comments,
+tracked changes, table of contents or footnotes.
+
+Other ods and odt files, and odp files, are edited as a copy: opening one in Files (or *Edit a
 copy as .xlsx/.docx/.pptx* in its menu) asks, then `POST
 /mail/api/cloud/office/convert` (`{ "item" }`) writes `<name>.xlsx`,
 `<name>.docx` or `<name>.pptx` beside it — or into the

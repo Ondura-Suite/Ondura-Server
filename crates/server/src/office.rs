@@ -45,6 +45,7 @@ pub fn format_of(name: &str) -> Option<&'static str> {
         "pdf" => Some("pdf"),
         "pptx" => Some("pptx"),
         "ods" => Some("ods"),
+        "odt" => Some("odt"),
         _ => None,
     }
 }
@@ -127,7 +128,8 @@ mod tests {
         let item = s.create_drive_file(drive, None, "Budget.xlsx", 10, "application/octet-stream", user.id).unwrap();
         assert_eq!(format_of("Budget.XLSX"), Some("xlsx"));
         assert_eq!(format_of("a.ods"), Some("ods"));
-        assert_eq!(format_of("a.odt"), None);
+        assert_eq!(format_of("a.odt"), Some("odt"));
+        assert_eq!(format_of("a.odp"), None);
         assert_eq!(format_of("Brief.docx"), Some("docx"));
         let doc = s.start_office_session(item, user.id, "Budget.xlsx", "S\t1\tTabelle1\n", "10-0").unwrap();
         assert_eq!(s.office_item_for_doc(doc).unwrap(), Some(item));
