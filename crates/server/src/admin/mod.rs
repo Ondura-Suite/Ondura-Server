@@ -120,8 +120,37 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             Err(e) => json_response(Err(e)),
         };
     }
+    // Held items as files: one message, or all mail as one mbox.
+    if method == Method::GET
+        && let Some(rest) = api.strip_prefix("/mailboxes/")
+        && let Some((id, file)) = rest.split_once("/held/")
+    {
+        return security_headers(held_download(&app, &admin, id, file));
+    }
     let result = route(&app, &admin, &method, api, query, &body, headers).await;
     security_headers(json_response(result))
+}
+
+fn held_download(app: &Shared, admin: &User, id: &str, file: &str) -> Response {
+    let Ok(u) = find_user(app, id) else { return StatusCode::NOT_FOUND.into_response() };
+    let (body, name, ctype) = if file == "export.mbox" {
+        let Ok(ids) = app.store.held_mail_ids(u.id) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+        let mbox = crate::compliance::mbox(ids.into_iter().filter_map(|h| app.store.held_content(u.id, h).ok().flatten().map(|(it, raw)| (it.received, raw))));
+        app.store.audit(&admin.email, "mailbox.held.export", &u.email);
+        (mbox, format!("{}-held.mbox", u.email), "application/mbox")
+    } else {
+        let Some(hid) = file.strip_suffix(".eml").or_else(|| file.strip_suffix(".json")).and_then(|h| h.parse::<i64>().ok()) else { return StatusCode::NOT_FOUND.into_response() };
+        let Ok(Some((it, raw))) = app.store.held_content(u.id, hid) else { return StatusCode::NOT_FOUND.into_response() };
+        app.store.audit(&admin.email, "mailbox.held.open", &format!("{} #{hid}", u.email));
+        if it.kind == "mail" { (raw, format!("held-{hid}.eml"), "message/rfc822") } else { (raw, format!("held-{hid}.json"), "application/json") }
+    };
+    let mut r = (StatusCode::OK, body).into_response();
+    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
+    let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "@.-_".contains(c) { c } else { '_' }).collect();
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{safe}\"")) {
+        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    r
 }
 
 #[derive(Deserialize)]
@@ -510,9 +539,82 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             if u.id == admin.id {
                 return Err(bad("You cannot delete your own mailbox."));
             }
+            if store.hold(u.id).map_err(internal)?.is_some() {
+                return Err(bad("The mailbox is on litigation hold; end the hold before deleting it."));
+            }
             store.delete_user(u.id).map_err(internal)?;
             audit("mailbox.delete", &u.email);
             Ok(json!({}))
+        }
+
+        // ------------------------------------- online archive, litigation hold
+        ("GET", ["mailboxes", id, "compliance"]) => {
+            let u = find_user(app, id)?;
+            let arch = store.online_archive(u.id).map_err(internal)?;
+            let used = if arch.is_some() { store.archive_used(u.id).map_err(internal)? } else { 0 };
+            let (_, held) = store.held_items(u.id, "", 0, 0).map_err(internal)?;
+            Ok(json!({ "archive": arch, "archiveUsed": used, "hold": store.hold(u.id).map_err(internal)?, "held": held }))
+        }
+        ("PATCH", ["mailboxes", id, "compliance"]) => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Arch {
+                on: bool,
+                #[serde(default = "year")]
+                after_days: i64,
+                #[serde(default)]
+                quota_mb: i64,
+            }
+            fn year() -> i64 {
+                365
+            }
+            #[derive(Deserialize)]
+            struct HoldB {
+                on: bool,
+                #[serde(default)]
+                note: String,
+            }
+            #[derive(Deserialize)]
+            struct B {
+                archive: Option<Arch>,
+                hold: Option<HoldB>,
+            }
+            let u = find_user(app, id)?;
+            let b: B = parse(body)?;
+            if let Some(a) = b.archive {
+                store.set_online_archive(u.id, a.on.then_some((a.after_days, a.quota_mb))).map_err(|e| bad(e.to_string()))?;
+                audit(if a.on { "mailbox.archive.on" } else { "mailbox.archive.off" }, &format!("{} ({} days, {} MB)", u.email, a.after_days, a.quota_mb));
+            }
+            if let Some(h) = b.hold {
+                let was = store.hold(u.id).map_err(internal)?.is_some();
+                store.set_hold(u.id, h.on.then_some(h.note.as_str()), &admin.email).map_err(internal)?;
+                if h.on != was {
+                    audit(if h.on { "mailbox.hold.on" } else { "mailbox.hold.off" }, &format!("{} {}", u.email, h.note.trim()));
+                }
+            }
+            let arch = store.online_archive(u.id).map_err(internal)?;
+            let used = if arch.is_some() { store.archive_used(u.id).map_err(internal)? } else { 0 };
+            let (_, held) = store.held_items(u.id, "", 0, 0).map_err(internal)?;
+            Ok(json!({ "archive": arch, "archiveUsed": used, "hold": store.hold(u.id).map_err(internal)?, "held": held }))
+        }
+        ("POST", ["mailboxes", id, "archive", "run"]) => {
+            let u = find_user(app, id)?;
+            let store2 = store.clone();
+            let n = tokio::task::spawn_blocking(move || store2.run_online_archive(Some(u.id), crate::store::now())).await.map_err(|e| internal(e.into()))?.map_err(internal)?;
+            Ok(json!({ "moved": n }))
+        }
+        ("GET", ["mailboxes", id, "held"]) => {
+            let u = find_user(app, id)?;
+            let q = crate::webmail::mail_api::query_param(query, "q").map(urldecode).unwrap_or_default();
+            let offset: i64 = crate::webmail::mail_api::query_param(query, "offset").and_then(|v| v.parse().ok()).unwrap_or(0).max(0);
+            let (items, total) = store.held_items(u.id, &q, offset, 100).map_err(internal)?;
+            Ok(json!({ "items": items, "total": total }))
+        }
+        ("POST", ["mailboxes", id, "held", "delete"]) => {
+            let u = find_user(app, id)?;
+            let n = store.delete_held_items(u.id).map_err(|e| bad(e.to_string()))?;
+            audit("mailbox.held.delete", &format!("{} ({n})", u.email));
+            Ok(json!({ "deleted": n }))
         }
 
         // ---------------------------------------------- aliases, permissions

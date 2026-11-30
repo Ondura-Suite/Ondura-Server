@@ -359,6 +359,38 @@ client data (type, challenge, origin), RP id hash, flags, signature and the
 signature counter are checked by the server itself (`webauthn.rs`, table
 `passkeys`).
 
+### Online archive and litigation hold
+
+A mailbox's *Archive & hold* tab in the Admin Center has two things:
+
+- **Online archive** — once a day, mail older than a set number of days
+  (default 365) moves from the mailbox's folders into a folder *Online
+  Archive*, keeping the folder structure (*Online Archive/Inbox/Projects*).
+  Drafts, outbox, deleted items and junk stay where they are. The archive
+  doesn't count towards the mailbox quota and has a size limit of its own (0
+  = none; when full, nothing more moves). Its folders are ordinary folders, so
+  the web app and all mail apps show them, and people can also move mail
+  there themselves. *Archive now* runs it for the mailbox right away. Turning
+  the archive off leaves folders and mail in place; they count towards the
+  quota again. Settings → Storage in the web app shows the archive's size.
+- **Litigation hold** — with a reason or case number. While it is on,
+  everything deleted from the mailbox for good — by the person, a mail app,
+  emptying a folder, deleting a folder, the retention policy — is copied
+  first and kept out of the person's sight. Calendar, contacts, tasks and
+  notes are kept too (their data as JSON); changes to items are not. *Held
+  items* lists them (search by subject, sender or folder); each can be
+  downloaded (`.eml`), all mail exported as one mbox file. A mailbox on hold
+  can't be deleted, and held items can only be deleted after the hold ends.
+  Setting and ending a hold, exports and downloads are in the audit log
+  (`mailbox.hold.*`, `mailbox.held.*`, `mailbox.archive.*`).
+
+Tables `online_archives`, `online_archive_folders`, `litigation_holds` and
+`held_items` (`compliance.rs`). Endpoints (Admin Center API): `GET`/`PATCH
+/admin/api/mailboxes/<id>/compliance` (`{ "archive": { "on", "afterDays",
+"quotaMb" }, "hold": { "on", "note" } }`), `POST …/archive/run`, `GET
+…/held?q=&offset=`, `GET …/held/<id>.eml`, `GET …/held/export.mbox`, `POST
+…/held/delete`.
+
 ## Settings and avatars
 
 The Admin Center has a **Settings** page for operational settings that take

@@ -707,6 +707,39 @@ CREATE TABLE IF NOT EXISTS form_responses (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS form_responses_form ON form_responses(form_id);
+CREATE TABLE IF NOT EXISTS online_archives (
+    user_id INTEGER PRIMARY KEY,
+    after_days INTEGER NOT NULL,
+    quota_mb INTEGER NOT NULL,
+    since INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS online_archive_folders (
+    folder_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    source_id INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS online_archive_folders_user ON online_archive_folders(user_id, source_id);
+CREATE TABLE IF NOT EXISTS litigation_holds (
+    user_id INTEGER PRIMARY KEY,
+    since INTEGER NOT NULL,
+    by_email TEXT NOT NULL,
+    note TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS held_items (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    received INTEGER NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    writer TEXT NOT NULL,
+    data TEXT,
+    mime BLOB,
+    size INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS held_items_user ON held_items(user_id, deleted_at);
 CREATE TABLE IF NOT EXISTS passkeys (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -1621,6 +1654,9 @@ impl Store {
     }
 
     pub fn delete_user(&self, id: i64) -> Result<()> {
+        if self.hold(id)?.is_some() {
+            bail!("The mailbox is on litigation hold; end the hold before deleting it.");
+        }
         self.hand_over(id)?;
         let mut db = self.db();
         let tx = db.transaction()?;
@@ -1633,6 +1669,9 @@ impl Store {
         tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM bookings WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM online_archives WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM online_archive_folders WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM held_items WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM booking_pages WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM chat_members WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM notebook_mirror_items WHERE folder_id IN (SELECT folder_id FROM notebook_mirror_folders WHERE user_id = ?1)", [id])?;
@@ -1914,8 +1953,14 @@ impl Store {
         Ok(())
     }
 
+    /// What counts towards the mailbox quota: not copies for mail apps, not
+    /// the online archive.
     pub fn used_bytes(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row(&format!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1 AND folder_id NOT IN ({MIRROR_FOLDERS})"), [user_id], |r| r.get(0))
+        self.db().query_row(
+            &format!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1 AND folder_id NOT IN ({MIRROR_FOLDERS}) AND folder_id NOT IN ({})", crate::compliance::ARCHIVE_FOLDERS),
+            [user_id],
+            |r| r.get(0),
+        )
     }
 
     pub fn user_stats(&self) -> Result<HashMap<i64, (i64, i64)>> {
@@ -2286,6 +2331,7 @@ impl Store {
                     "INSERT INTO tombstones (user_id, folder_id, item_id, modseq, writer) SELECT user_id, folder_id, id, ?1, ?2 FROM items WHERE folder_id = ?3",
                     params![modseq, writer, fid],
                 )?;
+                tx.execute(&crate::compliance::hold_copy("i.folder_id"), params![fid, now(), writer])?;
                 tx.execute("DELETE FROM items WHERE folder_id = ?1", [fid])?;
             }
             tx.commit()?;
@@ -2312,6 +2358,7 @@ impl Store {
                 "INSERT INTO tombstones (user_id, folder_id, item_id, modseq, writer) SELECT user_id, folder_id, id, ?1, ?2 FROM items WHERE folder_id = ?3",
                 params![modseq, writer, id],
             )?;
+            tx.execute(&crate::compliance::hold_copy("i.folder_id"), params![id, now(), writer])?;
             tx.execute("DELETE FROM items WHERE folder_id = ?1", [id])?;
             tx.commit()?;
         }
@@ -2551,6 +2598,7 @@ impl Store {
                 "INSERT INTO tombstones (user_id, folder_id, item_id, modseq, writer) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![item.user_id, item.folder_id, id, modseq, writer],
             )?;
+            tx.execute(&crate::compliance::hold_copy("i.id"), params![id, now(), writer])?;
             tx.execute("DELETE FROM items WHERE id = ?1", [id])?;
             tx.commit()?;
         }

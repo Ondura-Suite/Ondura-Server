@@ -45,6 +45,11 @@ pub struct StorageUsage {
     pub largest: Vec<LargeFile>,
     /// Bytes of pictures in notes and documents (not counted against the quota).
     pub images: i64,
+    /// Bytes in the online archive (not part of `mail`, not counted against
+    /// the quota; `None` without an archive).
+    pub archive: Option<i64>,
+    /// The archive's own size limit in bytes (`0` = none).
+    pub archive_quota: i64,
     /// The account's quota in bytes; `0` means unlimited. It applies to mail
     /// and to the personal drive separately.
     pub quota: i64,
@@ -76,7 +81,11 @@ impl Store {
         let folders: Vec<FolderUsage> = st.query_map([user_id], |r| {
             Ok(FolderUsage { id: r.get(0)?, name: r.get(1)?, role: r.get(2)?, class: r.get(3)?, items: r.get(4)?, bytes: r.get(5)? })
         })?;
-        let mail = folders.iter().map(|f| f.bytes).sum();
+        let archive_ids: Vec<i64> = {
+            let st = db.prepare("SELECT folder_id FROM online_archive_folders WHERE user_id = ?1")?;
+            st.query_map([user_id], |r| r.get(0))?
+        };
+        let mail = folders.iter().filter(|f| !archive_ids.contains(&f.id)).map(|f| f.bytes).sum();
         let (mut files, mut files_trash, mut versions, mut largest) = (0, 0, 0, Vec::new());
         if let Some(drive) = drive {
             (files, files_trash) = db.query_row(
@@ -95,7 +104,10 @@ impl Store {
         }
         drop(db);
         let images = self.images_size(user_id)?;
-        Ok(StorageUsage { mail, folders, files, files_trash, versions, largest, images, quota })
+        let arch = self.online_archive(user_id)?;
+        let archive = if arch.is_some() { Some(self.archive_used(user_id)?) } else { None };
+        let archive_quota = arch.map_or(0, |a| a.quota_mb * 1024 * 1024);
+        Ok(StorageUsage { mail, folders, files, files_trash, versions, largest, images, archive, archive_quota, quota })
     }
 
     /// The id of an account's personal drive, if it has one yet.
