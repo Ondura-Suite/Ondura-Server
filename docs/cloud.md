@@ -484,6 +484,9 @@ and endpoints; `pptxfile.rs`).
   (with everything on them, charts and tables included), removed (with their
   notes page) and reordered in the presentation part; masters, layouts,
   themes, transitions, animations and all other parts stay.
+- **Text tools:** font (written as the run's `a:latin`), size, bold,
+  italic, underline, strike-through, colour, alignment, bullets and levels,
+  for the selected text or the whole selected element.
 - **Tables:** the text of a cell is edited in place (double-click the
   cell; same formatting tools as text boxes) and written into that cell,
   which keeps its look; rows and columns stay as they are. The ▦ button
