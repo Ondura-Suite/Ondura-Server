@@ -50,6 +50,9 @@ use crate::zipread::Archive;
 /// Most cells a workbook may have while edited online.
 pub const MAX_CELLS: usize = 200_000;
 
+/// A cell area: first row, first column, last row, last column.
+pub type Area = (u32, u32, u32, u32);
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Book {
     pub sheets: Vec<Sheet>,
@@ -84,6 +87,8 @@ pub struct Sheet {
     pub pictures: Vec<NewChart>,
     /// Cell notes: (row, column) → (author, text).
     pub notes: BTreeMap<(u32, u32), (String, String)>,
+    /// Dropdown lists made in the editor: area and values.
+    pub lists: Vec<(Area, Vec<String>)>,
 }
 
 /// A chart made in the editor (see `sheetchart`).
@@ -423,6 +428,18 @@ impl Book {
                 }
                 ["O", "charts", ..] => book.own_charts = true,
                 ["O", "notes", ..] => book.own_notes = true,
+                ["V", id, area, values, ..] => {
+                    let Some((a, b)) = area.split_once(':').or(Some((area, area))) else { continue };
+                    let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) else { continue };
+                    let ar = (r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2));
+                    let i = sheet(&mut book, id);
+                    let vals: Vec<String> = unesc(values).split('\u{1f}').filter(|v| !v.is_empty()).map(str::to_string).collect();
+                    let lists = &mut book.sheets[i].lists;
+                    lists.retain(|(x, _)| *x != ar);
+                    if !vals.is_empty() && lists.len() < 1000 {
+                        lists.push((ar, vals));
+                    }
+                }
                 ["N", id, cell, author, text, ..] => {
                     let Some((r, c)) = parse_ref(cell) else { continue };
                     let i = sheet(&mut book, id);
@@ -500,6 +517,9 @@ impl Book {
             }
             for c in &s.pictures {
                 out.push_str(&format!("I\t{}\t{}\t{}\n", s.id, c.id, esc(&c.spec.to_string())));
+            }
+            for ((r1, c1, r2, c2), vals) in &s.lists {
+                out.push_str(&format!("V\t{}\t{}:{}\t{}\n", s.id, cell_name(*r1, *c1), cell_name(*r2, *c2), esc(&vals.join("\u{1f}"))));
             }
             for ((r, c), (a, t)) in &s.notes {
                 out.push_str(&format!("N\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(a), esc(t)));

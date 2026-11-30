@@ -235,4 +235,26 @@ mod tests {
         let ct = zip.text("[Content_Types].xml").unwrap().unwrap();
         assert!(ct.contains("comments+xml") && ct.contains("Extension=\"vml\""));
     }
+
+    #[test]
+    fn dropdown_lists_are_written() {
+        let file: &[u8] = include_bytes!("testdata/libreoffice-chart.xlsx");
+        let mut book = read_xlsx(file).unwrap();
+        book.sheets[0].lists.push(((1, 5, 4, 5), vec!["Offen".into(), "In Arbeit".into(), "Erledigt".into()]));
+        let book = crate::sheetfile::Book::parse(&book.to_text());
+        assert_eq!(book.sheets[0].lists.len(), 1);
+        let out = crate::xlsxkeep::write_onto(file, &book, &Default::default()).unwrap();
+        let v = crate::sheetlook::extras(&out).unwrap();
+        let dv = v["sheets"]["1"]["dv"].as_array().unwrap();
+        assert!(dv.iter().any(|d| d["list"] == serde_json::json!(["Offen", "In Arbeit", "Erledigt"]) && d["ranges"] == serde_json::json!([[1, 5, 4, 5]])), "{dv:?}");
+        // The file's own validation stays too.
+        let count = |d: &[u8]| Archive::open(d).unwrap().text("xl/worksheets/sheet1.xml").unwrap().unwrap().matches("dataValidation ").count();
+        assert_eq!(count(&out), count(file) + 1);
+        let plain = write_xlsx(&crate::sheetfile::Book::parse("S\t1\tT\nC\t1\tA1\tx\t\nV\t1\tB2:B3\tja\u{1f}nein\n"), &Default::default());
+        let b2 = crate::sheetfile::Book::parse("S\t1\tT\nC\t1\tA1\tx\t\nV\t1\tB2:B3\tja\u{1f}nein\n");
+        let out2 = crate::xlsxkeep::write_onto(&plain, &b2, &Default::default()).unwrap();
+        let sheet = Archive::open(&out2).unwrap().text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert!(sheet.contains("<formula1>&quot;ja,nein&quot;</formula1>") || sheet.contains("<formula1>\"ja,nein\"</formula1>"), "{sheet}");
+        assert!(read_xlsx(&out2).is_ok());
+    }
 }
