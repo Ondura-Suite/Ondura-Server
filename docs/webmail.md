@@ -975,13 +975,21 @@ can choose which address a message is sent from.
 
 ## Forms and surveys
 
-*Forms* (`/forms`) puts questions together — short and long text, choice,
-multiple choice, rating (1–5 stars), number, date, **Likert scale**
+*Forms* (`/forms`) puts questions together — short and long text, choice
+(optionally shown as a drop-down list), multiple choice, rating (3–10 stars,
+default 5), **scale** (a row of numbers from 0 up to 1–10 with labels at its
+ends; the answers show the average and, for 0–10, the Net Promoter Score),
+number, date, **Likert scale**
 (statements rated on a scale of 2–10 levels; required means every line),
 **ranking** (put 2–50 options in order with arrows; answered once moved, or
 always when required) and **file upload** (one file per question, up to a
 chosen 1–25 MB) — each optionally required, with a title and description,
-and answers them through a link (`/forms/f/<32 hex>`).
+and answers them through a link (`/forms/f/<32 hex>`). Choice and multiple
+choice can allow an answer of one's own (*Other*, up to 300 characters, one
+per answer); the answers list those texts besides the counts. A form can
+carry an accent colour (`color`, `#rrggbb`), shown as a band on its page.
+The Ondura client's *Forms* app edits the same forms (see
+`docs/client-api.md`).
 
 **Sections and branching:** a *section* starts a new page with a title and
 text. Answering goes page by page (*Next* / *Back*; *Send* on the last

@@ -82,7 +82,10 @@ Every other path under `/api/v1` is the web app's API (`/mail/api`, see
 session cookie: files and libraries (`/api/v1/cloud/…`, including the binary
 `/cloud/upload` and `/cloud/download/<id>`), sites, plans, notebooks, Ondura
 Meet (`/api/v1/chats`, `/chat/…`, `/chat/file`, `/chat/wait`), calls
-(`/api/v1/call/…`) and meetings (`/api/v1/meet/<token>/…`). Mutating calls
+(`/api/v1/call/…`), meetings (`/api/v1/meet/<token>/…`) and forms
+(`/api/v1/forms`, `/forms/<id>/responses`, `/forms/<id>/csv`,
+`/forms/<id>/file/<token>`; the client's Forms app keeps every form on the
+server and people answer through the form's link). Mutating calls
 need no `X-Ondura-Mail` header here; `X-Ondura-Client` serves the same purpose.
 App passwords work like the account password, so accounts with two-step
 sign-in use an app password.

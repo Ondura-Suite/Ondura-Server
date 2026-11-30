@@ -8,7 +8,10 @@
 //! `opts` of choices; `likert` has statements `rows` rated on the scale
 //! `opts`, `ranking` puts `opts` in order, `file` takes an upload of at most
 //! `max` MB, and `section` starts a new page with a title `q` and text
-//! `help`) and settings (`who`: `anyone` or `org`; `once`: one
+//! `help`; `rating` has `max` stars (3–10, default 5); `scale` is a row of
+//! numbers from 0 to `max` (1–10, default 10) with labels `lo` and `hi` at
+//! its ends; a choice shown as a drop-down list has `drop`; `other` lets
+//! choices and multiple choices take a text of one's own) and settings (`who`: `anyone` or `org`; `once`: one
 //! answer per signed-in person; `open`; `closes`, a time after which no
 //! more answers are taken; `notify`: a bell notice for each answer;
 //! `thanks`: the text shown after sending; `color`: an accent `#rrggbb`). Answers are kept as JSON by
@@ -33,7 +36,7 @@ pub const MAX_RESPONSES: i64 = 20_000;
 const MAX_SPEC: usize = 200 * 1024;
 const MAX_ANSWER: usize = 10_000;
 
-pub const KINDS: [&str; 11] = ["text", "long", "choice", "multi", "rating", "number", "date", "likert", "ranking", "file", "section"];
+pub const KINDS: [&str; 12] = ["text", "long", "choice", "multi", "rating", "number", "date", "likert", "ranking", "file", "section", "scale"];
 /// Question kinds a quiz scores.
 pub const SCORED: [&str; 4] = ["choice", "multi", "number", "text"];
 /// Largest upload a file question can allow (MB), and its default.
@@ -132,6 +135,24 @@ pub fn clean_spec(spec: &Value) -> Result<Value> {
                 bail!("“{}” needs statements to rate.", text(q, "q", 100));
             }
             item.insert("rows".into(), Value::Array(rows));
+        }
+        if kind == "rating" {
+            item.insert("max".into(), Value::from(q.get("max").and_then(Value::as_i64).unwrap_or(5).clamp(3, 10)));
+        }
+        if kind == "scale" {
+            item.insert("max".into(), Value::from(q.get("max").and_then(Value::as_i64).unwrap_or(10).clamp(1, 10)));
+            for k in ["lo", "hi"] {
+                let t = text(q, k, 100);
+                if !t.is_empty() {
+                    item.insert(k.into(), Value::from(t));
+                }
+            }
+        }
+        if kind == "choice" && q.get("drop").and_then(Value::as_bool) == Some(true) {
+            item.insert("drop".into(), Value::from(true));
+        }
+        if (kind == "choice" || kind == "multi") && q.get("other").and_then(Value::as_bool) == Some(true) {
+            item.insert("other".into(), Value::from(true));
         }
         if kind == "file" {
             item.insert("max".into(), Value::from(q.get("max").and_then(Value::as_i64).unwrap_or(DEFAULT_FILE_MB).clamp(1, MAX_FILE_MB)));
@@ -283,21 +304,44 @@ pub fn clean_answers(spec: &Value, answers: &Value) -> Result<Value> {
         let kind = q.get("k").and_then(Value::as_str).unwrap_or("text");
         let opts: Vec<&str> = q.get("opts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         let a = answers.get(id).cloned().unwrap_or(Value::Null);
+        // A text of one's own besides the options, where the question allows one.
+        let other = q.get("other").and_then(Value::as_bool) == Some(true);
+        let own = |o: &str| -> Option<String> {
+            let o = o.trim();
+            (other && !o.is_empty() && !opts.contains(&o)).then(|| clip(o, 300))
+        };
+        let max = q.get("max").and_then(Value::as_i64);
         let v = match kind {
             "multi" => {
-                let chosen: Vec<Value> = a.as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str).filter(|o| opts.contains(o)).map(Value::from).collect();
+                // The options picked, then at most one text of one's own.
+                let mut chosen: Vec<Value> = Vec::new();
+                let mut mine = None;
+                for o in a.as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(Value::as_str) {
+                    if opts.contains(&o) {
+                        if !chosen.iter().any(|c| c == o) {
+                            chosen.push(Value::from(o));
+                        }
+                    } else if mine.is_none() {
+                        mine = own(o);
+                    }
+                }
+                chosen.extend(mine.map(Value::from));
                 if chosen.is_empty() { Value::Null } else { Value::Array(chosen) }
             }
             "choice" => match a.as_str() {
                 Some(o) if opts.contains(&o) => Value::from(o),
-                Some(o) if !o.is_empty() => bail!("“{o}” isn't one of the options."),
+                Some(o) if own(o).is_some() => Value::from(own(o).unwrap_or_default()),
+                Some(o) if !o.trim().is_empty() => bail!("“{o}” isn't one of the options."),
                 _ => Value::Null,
             },
-            "rating" => match a.as_i64().or_else(|| a.as_str().and_then(|s| s.parse().ok())) {
-                Some(n) if (1..=5).contains(&n) => Value::from(n),
-                Some(_) => bail!("A rating goes from 1 to 5."),
-                None => Value::Null,
-            },
+            "rating" | "scale" => {
+                let (lo, hi) = if kind == "rating" { (1, max.unwrap_or(5)) } else { (0, max.unwrap_or(10)) };
+                match a.as_i64().or_else(|| a.as_str().and_then(|s| s.trim().parse().ok())) {
+                    Some(n) if (lo..=hi).contains(&n) => Value::from(n),
+                    Some(_) => bail!("Please pick a number from {lo} to {hi}."),
+                    None => Value::Null,
+                }
+            }
             "number" => match a.as_f64().or_else(|| a.as_str().filter(|s| !s.trim().is_empty()).map(|s| s.trim().replace(',', ".").parse::<f64>()).transpose().ok().flatten()) {
                 Some(n) if n.is_finite() => Value::from(n),
                 _ if a.as_str().is_some_and(|s| !s.trim().is_empty()) => bail!("Please enter a number."),
@@ -696,6 +740,31 @@ mod tests {
         assert!(clean_answers(&s, &json!({ "name": "A", "q4": 9 })).is_err());
         assert!(clean_answers(&s, &json!({ "name": "A", "q6": "morgen" })).is_err());
         assert!(is_open(&s, 0) && !is_open(&json!({ "closes": 10 }), 20) && !is_open(&json!({ "open": false }), 0));
+    }
+
+    #[test]
+    fn scales_star_counts_drop_downs_and_own_answers() {
+        let s = clean_spec(&json!({
+            "questions": [
+                { "id": "nps", "k": "scale", "q": "Weiterempfehlen?", "lo": "nie", "hi": "sofort" },
+                { "id": "kurz", "k": "scale", "q": "Kurz", "max": 99 },
+                { "id": "sterne", "k": "rating", "q": "Sterne", "max": 10 },
+                { "id": "wenig", "k": "rating", "q": "Wenig", "max": 1 },
+                { "id": "essen", "k": "choice", "q": "Essen", "opts": ["Fleisch", "Vegan"], "drop": true, "other": true },
+                { "id": "was", "k": "multi", "q": "Was noch?", "opts": ["Musik", "Spiele"], "other": true },
+                { "id": "zu", "k": "multi", "q": "Fest", "opts": ["a", "b"], "drop": true }
+            ]
+        }))
+        .unwrap();
+        let q = s["questions"].as_array().unwrap();
+        assert_eq!((q[0]["max"].as_i64(), q[0]["lo"].as_str(), q[0]["hi"].as_str()), (Some(10), Some("nie"), Some("sofort")));
+        assert_eq!((q[1]["max"].as_i64(), q[2]["max"].as_i64(), q[3]["max"].as_i64()), (Some(10), Some(10), Some(3)));
+        assert_eq!((q[4]["drop"].as_bool(), q[4]["other"].as_bool(), q[6].get("drop")), (Some(true), Some(true), None));
+        let a = clean_answers(&s, &json!({ "nps": 0, "sterne": "9", "essen": " Fisch ", "was": ["Spiele", "Tanz", "Kino", "Spiele"], "zu": ["c"] })).unwrap();
+        assert_eq!(a, json!({ "nps": 0, "sterne": 9, "essen": "Fisch", "was": ["Spiele", "Tanz"] }));
+        assert!(clean_answers(&s, &json!({ "nps": 11 })).is_err());
+        assert!(clean_answers(&s, &json!({ "sterne": 0 })).is_err());
+        assert!(clean_answers(&s, &json!({ "wenig": 4 })).is_err());
     }
 
     #[test]
