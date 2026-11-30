@@ -169,6 +169,8 @@ content.
   MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
   (`sheetfile::with_xlfn`), as Excel expects.
 - Merged cells are shown and can be made or undone (*Merge and center*).
+- **Zoom** (50–200 %, beside the status) scales the grid for this browser;
+  clicks, drags and resizing are mapped back to the grid's own pixels.
 - **Column width to fit:** double-clicking a column's edge fits the column
   to its widest shown value (fonts and sizes of the cells counted); a row's
   edge sets the row to the height its largest text needs (wrapped cells by

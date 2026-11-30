@@ -8110,7 +8110,7 @@ async function openSheet(it) {
   $("#view").innerHTML = `<div class="editor sheetwrap" id="shEditor">
     <div class="eh"><button class="iconbtn" id="shBack" title="${esc(t(back))}">${icon("folder")}</button><span class="shicon">▦</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
       <span class="status" id="shStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <button class="iconbtn" id="shPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
+      <select id="shZoom" class="txzoom" title="${esc(t("txZoom"))}">${[50, 75, 90, 100, 125, 150, 200].map((z) => `<option value="${z}"${z === 100 ? " selected" : ""}>${z} %</option>`).join("")}</select><button class="iconbtn" id="shPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="shHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="shDl" title="${esc(t("download"))}">${icon("inbox")}</button></div>
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}${tb("merge", "⊞", "shMerge")}<span class="shsep"></span>
       <select id="shFont" title="${esc(t("txFont"))}" style="width:96px"><option value="">${esc(t("txFont"))}</option>${SH_FONTS.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select><select id="shSize" title="${esc(t("txSize"))}" style="width:52px"><option value=""></option>${[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36].map((z) => `<option value="${z}">${z}</option>`).join("")}</select><span class="shsep"></span>
@@ -9242,7 +9242,18 @@ async function openSheet(it) {
   // ---- events
   grid.addEventListener("scroll", () => { if (S.scrollRaf) return; S.scrollRaf = requestAnimationFrame(() => { S.scrollRaf = 0; if (grid.scrollTop + grid.clientHeight > rowY(S.rows) - 200) S.rows += 100; if (grid.scrollLeft + grid.clientWidth > colX(S.cols) - 200) S.cols += 10; draw(); }); });
   window.addEventListener("resize", draw);
-  const pointCell = (ev) => { const b = grid.getBoundingClientRect(); return { r: rowAt(ev.clientY - b.top), c: colAtV(ev.clientX - b.left) }; };
+  // Zoom of the grid (only how it is shown; kept for this browser).
+  const shZoomEl = $("#shZoom");
+  const setShZoom = (z) => { S.zoom = z / 100; grid.style.zoom = z === 100 ? "" : String(z / 100); try { localStorage.setItem("ondura.shzoom", String(z)); } catch (e) {} };
+  if (shZoomEl) {
+    let z = 100; try { z = +localStorage.getItem("ondura.shzoom") || 100; } catch (e) {}
+    if (![50, 75, 90, 100, 125, 150, 200].includes(z)) z = 100;
+    shZoomEl.value = String(z); setShZoom(z);
+    shZoomEl.onchange = () => { setShZoom(+shZoomEl.value); draw(); grid.focus(); };
+  }
+  // Pointer position in the grid's own (unzoomed) pixels.
+  const gridXY = (ev) => { const b = grid.getBoundingClientRect(), z = S.zoom || 1; return { x: (ev.clientX - b.left) / z, y: (ev.clientY - b.top) / z }; };
+  const pointCell = (ev) => { const q = gridXY(ev); return { r: rowAt(q.y), c: colAtV(q.x) }; };
   let dragging = null;
   // The address of a HYPERLINK cell (a text or a cell given as its first argument).
   function linkAt(r, c) {
@@ -9259,18 +9270,18 @@ async function openSheet(it) {
     const rzr = ev.target.dataset && ev.target.dataset.rzr;
     if (rzr != null && W) { // row height
       const rr = +rzr, y0 = ev.clientY, h0 = rowH(rr); ev.preventDefault();
-      const mv = (e) => { sheet().heights.set(rr, Math.max(8, h0 + e.clientY - y0)); S.tops = null; draw(); };
-      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const h = Math.max(8, Math.round(h0 + e.clientY - y0)); if (h === Math.round(h0)) return; submit(shEditText(S.text, new Map([[`H\t${S.sid}\t${rr + 1}`, sizeLine("H", rr, h, sheet().hiddenRows.has(rr))]]))); };
+      const mv = (e) => { sheet().heights.set(rr, Math.max(8, h0 + (e.clientY - y0) / (S.zoom || 1))); S.tops = null; draw(); };
+      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const h = Math.max(8, Math.round(h0 + (e.clientY - y0) / (S.zoom || 1))); if (h === Math.round(h0)) return; submit(shEditText(S.text, new Map([[`H\t${S.sid}\t${rr + 1}`, sizeLine("H", rr, h, sheet().hiddenRows.has(rr))]]))); };
       document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
     }
     const rz = ev.target.dataset && ev.target.dataset.rz;
     if (rz != null && W) { // column width
       const c = +rz, x0 = ev.clientX, w0 = width(c); ev.preventDefault();
-      const mv = (e) => { sheet().widths.set(c, Math.max(24, w0 + e.clientX - x0)); draw(); };
-      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + e.clientX - x0)); if (w === Math.round(w0)) return; submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, w, false)]]))); };
+      const mv = (e) => { sheet().widths.set(c, Math.max(24, w0 + (e.clientX - x0) / (S.zoom || 1))); draw(); };
+      const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + (e.clientX - x0) / (S.zoom || 1))); if (w === Math.round(w0)) return; submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, w, false)]]))); };
       document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
     }
-    const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+    const { x, y } = gridXY(ev);
     if (y < SH_ROW_H && x > SH_HEAD_W) { const c = colAtV(x); if (S.editing) commit(); S.sel = ev.shiftKey ? { ...S.sel, r2: S.rows - 1, c2: c } : { r: 0, c, r2: Math.max(S.rows - 1, 999), c2: c }; dragging = "col"; draw(); return; }
     if (x < SH_HEAD_W && y > SH_ROW_H) { const r = rowAt(y); if (S.editing) commit(); S.sel = ev.shiftKey ? { ...S.sel, r2: r, c2: S.cols - 1 } : { r, c: 0, r2: r, c2: S.cols - 1 }; dragging = "row"; draw(); return; }
     if (x < SH_HEAD_W || y < SH_ROW_H) return;
@@ -9288,7 +9299,7 @@ async function openSheet(it) {
   });
   document.addEventListener("mousemove", S.onMove = (ev) => {
     if (!dragging) return;
-    const b = grid.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top;
+    const { x, y } = gridXY(ev);
     if (dragging === "col") S.sel.c2 = colAtV(Math.max(SH_HEAD_W, x));
     else if (dragging === "row") S.sel.r2 = rowAt(Math.max(SH_ROW_H, y));
     else { S.sel.r2 = rowAt(Math.max(SH_ROW_H, y)); S.sel.c2 = colAtV(Math.max(SH_HEAD_W, x)); }
@@ -9332,7 +9343,7 @@ async function openSheet(it) {
     const nw = Math.max(24, Math.min(800, Math.ceil(w + 14)));
     submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, nw, false)]])));
   }, true);
-  grid.addEventListener("dblclick", (ev) => { const b = grid.getBoundingClientRect(); if (ev.clientY - b.top > SH_ROW_H && ev.clientX - b.left > SH_HEAD_W && !S.editing) startEdit(); });
+  grid.addEventListener("dblclick", (ev) => { const q = gridXY(ev); if (q.y > SH_ROW_H && q.x > SH_HEAD_W && !S.editing) startEdit(); });
   grid.addEventListener("contextmenu", (ev) => {
     if (!W || ev.target === edit) return;
     ev.preventDefault();
