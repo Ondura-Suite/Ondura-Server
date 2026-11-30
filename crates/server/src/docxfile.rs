@@ -144,6 +144,8 @@ pub(crate) struct Parsed {
     /// Comments of the file in order, and the parts they live in.
     comments: Vec<CommentSrc>,
     comments_part: Option<CommentsPart>,
+    /// The settings part: path and XML.
+    settings: Option<(String, String)>,
 }
 
 /// A comment as it is in the file.
@@ -849,7 +851,7 @@ fn numbering_lines(xml: Option<&str>) -> Vec<String> {
 }
 
 fn empty_parsed() -> Parsed {
-    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None }
+    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None }
 }
 
 /// Read a docx file into its parts and the text form.
@@ -932,9 +934,39 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
         out.comments = comments;
         out.comments_part = Some(CommentsPart { path, open, w, ext: ext_path });
     }
+    if let Some(path) = part_of("/settings")
+        && let Some(xml) = zip.text(&path)?
+    {
+        // `T on`: new changes are recorded as tracked changes.
+        if tracks(&xml) {
+            head.push("T\ton".into());
+        }
+        out.settings = Some((path, xml));
+    }
     head.append(&mut out.lines);
     out.lines = head;
     Ok(out)
+}
+
+/// Whether the settings ask for changes to be tracked.
+fn tracks(settings: &str) -> bool {
+    events(settings).is_ok_and(|evs| evs.iter().filter_map(name_of).any(|(n, a)| local(n.as_bytes()) == "trackRevisions" && !matches!(get_attr(a, "val"), Some("false" | "0" | "off"))))
+}
+
+/// Settings elements that come after `trackRevisions` (schema order).
+const AFTER_TRACK: [&str; 16] = ["doNotTrackMoves", "doNotTrackFormatting", "documentProtection", "autoFormatOverride", "styleLockTheme", "styleLockQFSet", "defaultTabStop", "autoHyphenation", "consecutiveHyphenLimit", "hyphenationZone", "doNotHyphenateCaps", "characterSpacingControl", "compat", "rsids", "themeFontLang", "clrSchemeMapping"];
+
+/// The settings with tracking turned on or off.
+fn set_tracking(xml: &str, on: bool) -> String {
+    let w = events(xml).ok().and_then(|evs| evs.iter().filter_map(name_of).find(|(n, _)| local(n.as_bytes()) == "settings").map(|(n, _)| n.split_once(':').map(|(p, _)| format!("{p}:")).unwrap_or_default())).unwrap_or_else(|| "w:".into());
+    let without = strip_tag(xml, "trackRevisions");
+    if !on {
+        return without;
+    }
+    let el = format!("<{w}trackRevisions/>");
+    let Some(open_end) = without.find(&format!("<{w}settings")).and_then(|i| without[i..].find('>').map(|j| i + j + 1)) else { return without };
+    let at = AFTER_TRACK.iter().filter_map(|n| without[open_end..].find(&format!("<{w}{n}")).map(|i| open_end + i)).min().or_else(|| without.rfind(&format!("</{w}settings>"))).unwrap_or(open_end);
+    format!("{}{el}{}", &without[..at], &without[at..])
 }
 
 /// The text of a header or footer part, paragraph by paragraph (fields as
@@ -1241,6 +1273,8 @@ struct Writer<'a> {
     comment_ids: HashMap<String, String>,
     /// Replies without marks of their own, by the file id of the comment they answer.
     replies: HashMap<String, Vec<String>>,
+    /// Ids for tracked changes made in the editor.
+    next_rev: u32,
 }
 
 /// A `K` line of the text form.
@@ -1574,7 +1608,24 @@ impl Writer<'_> {
                 look.entry("u".into()).or_default();
             }
             let rpr = self.rpr(&look);
-            out.push_str(&format!("<{w}r>{rpr}{}</{w}r>", self.text_xml(&text)));
+            let run = format!("<{w}r>{rpr}{}</{w}r>", self.text_xml(&text));
+            // Changes recorded in the editor (those of the file carry `rx`).
+            match look.get("rv").map(String::as_str).filter(|_| !look.contains_key("rx")) {
+                Some(kind @ ("i" | "d")) => {
+                    self.next_rev += 1;
+                    let id = 90_000_000 + self.next_rev;
+                    let author = look.get("ra").map(|a| a.replace("%3B", ";").replace("%3D", "=")).filter(|a| !a.trim().is_empty()).unwrap_or_else(|| "Ondura".into());
+                    let date = look.get("rd").filter(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | ':' | 'T' | 'Z'))).map(|d| format!(" {w}date=\"{d}\"")).unwrap_or_default();
+                    let attrs = format!(" {w}id=\"{id}\" {w}author=\"{}\"{date}", x(&author));
+                    if kind == "i" {
+                        out.push_str(&format!("<{w}ins{attrs}>{run}</{w}ins>"));
+                    } else {
+                        let del = run.replace(&format!("<{w}t "), &format!("<{w}delText ")).replace(&format!("</{w}t>"), &format!("</{w}delText>"));
+                        out.push_str(&format!("<{w}del{attrs}>{del}</{w}del>"));
+                    }
+                }
+                _ => out.push_str(&run),
+            }
         }
         if cur_link.is_some() {
             out.push_str(&link_close);
@@ -1821,7 +1872,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     let lines = lines_of(text);
     let klines = comment_lines(text);
     let (comment_ids, replies) = comment_plan(&src, &klines, &lines);
-    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies };
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0 };
     // Two passes when new lists need ids: the first finds out.
     let mut body = build_body(&mut wr, &lines);
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
@@ -1841,6 +1892,18 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         body = build_body(&mut wr, &lines);
     }
     changed.insert(main.clone(), format!("{}{body}{}{}", src.head, src.sect, src.tail));
+    let want_track = text.lines().any(|l| l == "T\ton");
+    let mut new_settings = false;
+    match &src.settings {
+        Some((path, xml)) if tracks(xml) != want_track => {
+            changed.insert(path.clone(), set_tracking(xml, want_track));
+        }
+        None if want_track => {
+            new_settings = true;
+            changed.insert(format!("{dir}settings.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:trackRevisions/></w:settings>".into());
+        }
+        _ => {}
+    }
     // Comments that changed: their parts, made when the file had none.
     let mut new_comment_parts: Vec<(&str, String, &str)> = Vec::new();
     if let Some((cx, ex)) = comment_parts(&src, &klines, &wr.comment_ids) {
@@ -1875,7 +1938,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             media.push((format!("{dir}media/{name}"), bytes));
         }
     }
-    if !wr.new_links.is_empty() || new_numbering || !images.is_empty() || !new_comment_parts.is_empty() {
+    if !wr.new_links.is_empty() || new_numbering || new_settings || !images.is_empty() || !new_comment_parts.is_empty() {
         let mut rx = rels_xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".into());
         let at = rx.rfind("</Relationships>").ok_or_else(|| anyhow!("broken relationships"))?;
         let mut add = String::new();
@@ -1884,6 +1947,9 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         }
         for (name, id) in &images {
             add.push_str(&format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{}\"/>", x(name)));
+        }
+        if new_settings {
+            add.push_str("<Relationship Id=\"rIdOSet\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>");
         }
         if new_numbering {
             add.push_str("<Relationship Id=\"rIdONum\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>");
@@ -1896,13 +1962,16 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         rx.insert_str(at, &add);
         changed.insert(rels_name, rx);
     }
-    if (new_numbering || !media.is_empty() || !new_comment_parts.is_empty())
+    if (new_numbering || new_settings || !media.is_empty() || !new_comment_parts.is_empty())
         && let Some(mut ct) = zip.text("[Content_Types].xml")?
         && let Some(at) = ct.rfind("</Types>")
     {
         let mut add = String::new();
         if new_numbering {
             add.push_str(&format!("<Override PartName=\"/{dir}numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"));
+        }
+        if new_settings {
+            add.push_str(&format!("<Override PartName=\"/{dir}settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>"));
         }
         for (_, path, ctype) in &new_comment_parts {
             add.push_str(&format!("<Override PartName=\"/{}\" ContentType=\"{ctype}\"/>", x(path)));
@@ -2380,6 +2449,34 @@ mod tests {
         assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("comments+xml"));
         assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("relationships/comments\""));
         assert!(read_docx(&out).unwrap().contains("K\t0\tAnna\t2026-11-29T00:00:00Z\t\t\tGut"));
+    }
+
+    #[test]
+    fn own_changes_are_tracked() {
+        let empty = empty_docx();
+        let base = read_docx(&empty).unwrap();
+        assert!(!base.contains("T\ton"));
+        let mut lines: Vec<String> = base.lines().filter(|l| !l.starts_with("P\t")).map(str::to_string).collect();
+        lines.push("T\ton".into());
+        lines.push(format!("P\tn1\t\t{US}Der Preis ist {RS}rv=d;ra=Anna B.;rd=2026-11-30T02:00:00Z{US}100{RS}rv=i;ra=Anna B.;rd=2026-11-30T02:00:00Z{US}120{RS}{US} Euro."));
+        let out = write_onto(&empty, &lines.join("\n")).unwrap();
+        let zip = Archive::open(&out).unwrap();
+        let doc = zip.text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("w:author=\"Anna B.\" w:date=\"2026-11-30T02:00:00Z\""), "{doc}");
+        assert!(doc.contains("<w:delText xml:space=\"preserve\">100</w:delText>"));
+        assert!(zip.text("word/settings.xml").unwrap().unwrap().contains("<w:trackRevisions/>"));
+        // Read back: the file's own tracked changes now, and the setting.
+        let back = read_docx(&out).unwrap();
+        assert!(back.contains("T\ton"));
+        let p = back.lines().find(|l| l.starts_with("P\t")).unwrap();
+        assert!(p.contains("lk=1") && p.contains(&format!("rv=d;rx=90000001{US}100")) && p.contains(&format!("rv=i;rx=90000002{US}120")), "{p}");
+        let accepted = read_docx(&resolve_revisions(&out, true, None).unwrap()).unwrap();
+        let p = accepted.lines().find(|l| l.starts_with("P\t")).unwrap();
+        assert!(p.ends_with(&format!("{US}Der Preis ist 120 Euro.")) || (p.contains("120") && !p.contains("100")), "{p}");
+        // Turned off again: the setting goes.
+        let off = back.replace("T\ton\n", "");
+        let out2 = write_onto(&out, &off).unwrap();
+        assert!(!Archive::open(&out2).unwrap().text("word/settings.xml").unwrap().unwrap().contains("trackRevisions"));
     }
 
     /// Saved by LibreOffice with tracked changes: "100" replaced by "120" in

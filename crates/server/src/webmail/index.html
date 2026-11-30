@@ -572,7 +572,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .txrevbar { display: flex; gap: 8px; align-items: center; padding: 6px 14px; background: color-mix(in srgb, #f5b83d 18%, var(--bg)); border-bottom: 1px solid var(--border); font-size: 13px; }
 .txrevbar span { flex: 1; } .txrevbar .btn { padding: 3px 10px; font-size: 12.5px; }
 .txrevpop { display: flex; gap: 6px; padding: 6px; } .txrevpop .btn { padding: 3px 10px; font-size: 12.5px; }
-[data-rx] { cursor: pointer; }
+[data-rx], [data-ro] { cursor: pointer; }
 .txmark { position: absolute; top: 0; user-select: none; }
 .txo { display: inline; }
 .txo img { vertical-align: bottom; max-width: 100%; height: auto; }
@@ -1102,7 +1102,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 <script>
 const T = {
   en: {
-    txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
+    txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
     txHeader: "Header (from the file, not edited here)", txFooter: "Footer (from the file, not edited here)",
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
@@ -1389,7 +1389,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
-    txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
+    txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txTrack: "Änderungen nachverfolgen", txTrackOn: "Änderungen werden jetzt nachverfolgt.", txTrackOff: "Änderungen werden nicht mehr nachverfolgt.", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
     txHeader: "Kopfzeile (aus der Datei, wird hier nicht bearbeitet)", txFooter: "Fußzeile (aus der Datei, wird hier nicht bearbeitet)",
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
@@ -9054,7 +9054,7 @@ const txKLine = (c) => c.dirty ? ["K", c.id, txEsc(c.author), txEsc(c.date), c.p
 const txText = (m) => m.head.concat(m.comments.map(txKLine), m.blocks.map(txLine)).join("\n") + "\n";
 const txLen = (b) => b.runs.reduce((n, r) => n + r.t.length, 0);
 const txPlain = (b) => b.runs.map((r) => r.t).join("");
-const txSame = (a, b) => TX_LOOK.every((k) => (a[k] ?? null) === (b[k] ?? null)) && (a.h ?? null) === (b.h ?? null) && (a.x ?? null) === (b.x ?? null);
+const txSame = (a, b) => TX_LOOK.every((k) => (a[k] ?? null) === (b[k] ?? null)) && ["h", "x", "rv", "rx", "ra"].every((k) => (a[k] ?? null) === (b[k] ?? null));
 function txNormRuns(b) {
   const out = [];
   for (const r of b.runs) {
@@ -9107,7 +9107,7 @@ async function openText(it) {
       ${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}${tb("sup", "x²", "txSup")}${tb("sub", "x₂", "txSub")}
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="txFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("txHighlight"))}">✎<input type="color" id="txHl" value="#ffff00"></label>${tb("clear", "⌀", "txClear")}<span class="shsep"></span>
       ${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("aj", "☰", "txJustify")}<span class="shsep"></span>
-      ${tb("ul", "•", "fmt_ul")}${tb("ol", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>${tb("link", "🔗", "fmt_link")}${tb("cmt", "💬", "txAddComment")}${tb("pic", "🖼", "psPicture")}<input type="file" id="txFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>${tb("tbl", "▦", "txTable")}${tb("rowa", "⤒", "txRowAbove")}${tb("rowb", "⤓", "txRowBelow")}${tb("cola", "⇤▮", "txColLeft")}${tb("colb", "▮⇥", "txColRight")}${tb("rowd", "⊟", "txRowDelete")}${tb("cold", "⊠", "txColDelete")}</div>` : ""}
+      ${tb("ul", "•", "fmt_ul")}${tb("ol", "1.", "fmt_ol")}${tb("out", "⇠", "txOutdent")}${tb("in", "⇢", "txIndent")}<span class="shsep"></span>${tb("link", "🔗", "fmt_link")}${tb("cmt", "💬", "txAddComment")}${tb("track", "⇄", "txTrack")}${tb("pic", "🖼", "psPicture")}<input type="file" id="txFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>${tb("tbl", "▦", "txTable")}${tb("rowa", "⤒", "txRowAbove")}${tb("rowb", "⤓", "txRowBelow")}${tb("cola", "⇤▮", "txColLeft")}${tb("colb", "▮⇥", "txColRight")}${tb("rowd", "⊟", "txRowDelete")}${tb("cold", "⊠", "txColDelete")}</div>` : ""}
     <div class="shconflict hidden" id="txConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="txReload">${esc(t("shReload"))}</button></div>
     <div class="txrevbar hidden" id="txRev"><span>${esc(t("txRevisions"))}</span>${W && !guestOffice() ? `<button class="btn" data-rev="1">${esc(t("txAcceptAll"))}</button><button class="btn" data-rev="0">${esc(t("txRejectAll"))}</button>` : ""}</div>
     <div class="txbody"><div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div><aside class="txcomments hidden" id="txComments"></aside></div>
@@ -9178,7 +9178,7 @@ async function openText(it) {
       }
       const cm = [...cmOpen][0];
       const cls = [r.p.h ? "txlink" : "", cm ? "txcmt" + (cm === T.cmFocus ? " on" : "") : ""].filter(Boolean).join(" ");
-      return `<span data-r="${i}" style="${runCss(r.p, look)}"${cls ? ` class="${cls}"` : ""}${cm ? ` data-c="${esc(cm)}"` : ""}${r.p.rx != null ? ` data-rx="${esc(r.p.rx)}" title="${esc(t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : ""}${r.p.h ? ` title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`;
+      return `<span data-r="${i}" style="${runCss(r.p, look)}"${cls ? ` class="${cls}"` : ""}${cm ? ` data-c="${esc(cm)}"` : ""}${r.p.rx != null ? ` data-rx="${esc(r.p.rx)}" title="${esc(t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : r.p.rv ? ` data-ro="${i}" title="${esc((r.p.ra ? r.p.ra.replace(/%3B/g, ";").replace(/%3D/g, "=") + ": " : "") + t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : ""}${r.p.h ? ` title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`;
     }).join("");
     const marker = mk ? `<span class="txmark" contenteditable="false" style="left:${Math.max(0, ind - 20)}px">${esc(mk.text)}</span>` : "";
     return `<div class="txp${"lk" in b.props ? " txlk" : ""}${look.h ? " txh" : ""}" data-id="${esc(b.id)}" style="${css.join(";")}"${"lk" in b.props ? ' contenteditable="false" title="' + esc(t("txLocked")) + '"' : ""}>${marker}${runs || "<br>"}</div>`;
@@ -9396,12 +9396,25 @@ async function openText(it) {
     const p = prev ? { ...prev.p } : {};
     // Typing at the end of a link doesn't continue it.
     if (p.h && prev && off === (() => { let q = 0; for (const r of b.runs) { q += r.t.length; if (r === prev) return q; } return -1; })()) delete p.h;
-    for (const k of ["o", "k", "src", "w", "hh", "c"]) delete p[k];
+    for (const k of ["o", "k", "src", "w", "hh", "c", "rv", "rx", "ra", "rd"]) delete p[k];
     return p;
+  }
+  // Tracked changes: with tracking on (a `T on` line), new text is marked as
+  // inserted and removed text stays, marked as deleted.
+  const tracking = () => T.m.head.includes("T\ton");
+  function setTracking(on) { T.m.head = T.m.head.filter((l) => l !== "T\ton"); if (on) T.m.head.push("T\ton"); commit(); updateTools(); toast(t(on ? "txTrackOn" : "txTrackOff")); }
+  const revMark = (kind) => ({ rv: kind, ra: cmAuthor().replace(/[\t\n\x1e\x1f]/g, " ").replace(/;/g, "%3B").replace(/=/g, "%3D"), rd: cmNow() });
+  function settleOwn(bid, i, accept) {
+    change(() => {
+      const b = block(bid), r = b && b.runs[i]; if (!r || !r.p.rv || r.p.rx != null) return false;
+      if ((r.p.rv === "i") === accept) { delete r.p.rv; delete r.p.ra; delete r.p.rd; } else b.runs.splice(i, 1);
+      txNormRuns(b); b.dirty = true;
+    });
   }
   function insertText(pos, text) {
     const b = block(pos.id); if (!b || "lk" in b.props) return pos;
     const look = lookAt(b, pos.off);
+    if (tracking()) Object.assign(look, revMark("i"));
     const i = txSplitAt(b, pos.off);
     b.runs.splice(i, 0, { p: look, t: text });
     txNormRuns(b); b.dirty = true;
@@ -9411,9 +9424,25 @@ async function openText(it) {
     const ia = idx(a.id), ib = idx(bpos.id);
     if (ia < 0 || ib < 0) return a;
     const A = T.m.blocks[ia], B = T.m.blocks[ib];
-    const cut = (blk, from, to) => { if ("lk" in blk.props) return; const s = txSplitAt(blk, from), e = txSplitAt(blk, to); blk.runs.splice(s, e - s); txNormRuns(blk); blk.dirty = true; };
-    if (ia === ib) { cut(A, a.off, bpos.off); return a; }
-    if (txContainer(A) === txContainer(B) && !("lk" in A.props) && !("lk" in B.props)) {
+    // Returns how much text stays (marked as deleted while tracking).
+    const cut = (blk, from, to) => {
+      if ("lk" in blk.props) return 0;
+      const s = txSplitAt(blk, from), e = txSplitAt(blk, to);
+      let kept = 0;
+      if (!tracking()) blk.runs.splice(s, e - s);
+      else {
+        const mark = revMark("d"), out = [];
+        for (let k = s; k < e; k++) {
+          const r = blk.runs[k];
+          if ("o" in r.p || (r.p.rv === "i" && r.p.rx == null)) continue; // own insertions simply go
+          out.push(r.p.rv === "d" ? r : { p: { ...r.p, ...mark }, t: r.t }); kept += r.t.length;
+        }
+        blk.runs.splice(s, e - s, ...out);
+      }
+      txNormRuns(blk); blk.dirty = true; return kept;
+    };
+    if (ia === ib) { const kept = cut(A, a.off, bpos.off); return { ...a, kept }; }
+    if (!tracking() && txContainer(A) === txContainer(B) && !("lk" in A.props) && !("lk" in B.props)) {
       // Joined: the start of the first, the end of the last; between goes (same container only).
       cut(A, a.off, txLen(A)); cut(B, 0, bpos.off);
       A.runs = A.runs.concat(B.runs); txNormRuns(A); A.dirty = true;
@@ -9443,6 +9472,7 @@ async function openText(it) {
   function backspaceAtStart(pos) {
     const i = idx(pos.id), b = T.m.blocks[i];
     if (b.props.n || b.props.l) { delete b.props.n; delete b.props.l; b.dirty = true; return pos; }
+    if (tracking()) { let j = i - 1; while (j >= 0 && T.m.blocks[j].kind !== "P") j--; const prev = T.m.blocks[j]; return prev ? { id: prev.id, off: txLen(prev) } : pos; }
     let j = i - 1; while (j >= 0 && T.m.blocks[j].kind !== "P") j--;
     const prev = T.m.blocks[j];
     if (!prev || txContainer(prev) !== txContainer(b) || "lk" in prev.props || "lk" in b.props) return pos;
@@ -9522,12 +9552,14 @@ async function openText(it) {
           if (!sel.collapsed) return deleteRange(sel.a, sel.b);
           const b = block(sel.a.id), len = txLen(b), back = type.includes("Backward");
           if (back && sel.a.off === 0) return backspaceAtStart(sel.a);
-          if (!back && sel.a.off === len) { const i = idx(b.id), nx = T.m.blocks[i + 1]; if (nx && nx.kind === "P" && txContainer(nx) === txContainer(b)) { return deleteRange(sel.a, { id: nx.id, off: 0 }); } return sel.a; }
+          if (!back && sel.a.off === len) { const i = idx(b.id), nx = T.m.blocks[i + 1]; if (nx && nx.kind === "P" && txContainer(nx) === txContainer(b)) { return tracking() ? { id: nx.id, off: 0 } : deleteRange(sel.a, { id: nx.id, off: 0 }); } return sel.a; }
           let n = 1;
           if (type.includes("Word")) { const s = txPlain(b); if (back) { let k = sel.a.off; while (k > 0 && /\s/.test(s[k - 1])) k--; while (k > 0 && !/\s/.test(s[k - 1])) k--; n = sel.a.off - k; } else { let k = sel.a.off; while (k < len && /\s/.test(s[k])) k++; while (k < len && !/\s/.test(s[k])) k++; n = k - sel.a.off; } }
           if (type.includes("Line")) n = back ? sel.a.off : len - sel.a.off;
           n = Math.max(1, n);
-          return back ? deleteRange({ id: b.id, off: sel.a.off - n }, sel.a) : deleteRange(sel.a, { id: b.id, off: sel.a.off + n });
+          if (back) return deleteRange({ id: b.id, off: sel.a.off - n }, sel.a);
+          const r = deleteRange(sel.a, { id: b.id, off: sel.a.off + n });
+          return tracking() ? { id: b.id, off: sel.a.off + (r.kept || 0) } : r;
         });
         return;
       }
@@ -9584,6 +9616,7 @@ async function openText(it) {
   // ---- toolbar
   function updateTools() {
     if (!W) return;
+    const tr = document.querySelector('[data-tx="track"]'); if (tr) tr.classList.toggle("on", tracking());
     const sel = getSel(); if (!sel) return;
     const b = block(sel.a.id); if (!b || b.kind !== "P") return;
     const look = sel.collapsed ? lookAt(b, sel.a.off) : (runsIn(sel)[0] || {});
@@ -9594,6 +9627,7 @@ async function openText(it) {
       if (["b", "i", "u", "s", "sup", "sub"].includes(k)) on = all.length > 0 && all.every((p) => k in p);
       else if (k[0] === "a" && k.length === 2) on = (b.props.a || styleLook(b).a || "l") === k[1];
       else if (k === "ul") on = listKind(b) === "b"; else if (k === "ol") on = listKind(b) === "n";
+      else if (k === "track") on = tracking();
       el.classList.toggle("on", on);
     });
     const st = $("#txStyle"); if (st && document.activeElement !== st) { const sd = b.props.s && T.m.styles.get(b.props.s); st.value = !sd || "def" in sd.look ? "" : b.props.s; }
@@ -9763,6 +9797,7 @@ async function openText(it) {
     else if (k === "in") indent(1); else if (k === "out") indent(-1);
     else if (k === "link") addLink();
     else if (k === "cmt") addComment();
+    else if (k === "track") setTracking(!tracking());
     else if (k === "pic") { picSel = getSel(); $("#txFile").click(); }
     else if (["tbl", "rowa", "rowb", "cola", "colb", "rowd", "cold"].includes(k)) tableOp(k);
   });
@@ -9836,6 +9871,18 @@ async function openText(it) {
   }));
   // A single tracked change: accept or reject it where it is.
   page.addEventListener("click", (e) => {
+    const own = e.target.closest && e.target.closest("[data-ro]");
+    if (own && W) {
+      const bid = own.closest(".txp") && own.closest(".txp").dataset.id, ri = +own.dataset.ro;
+      document.querySelectorAll(".txrevpop").forEach((m) => m.remove());
+      const r = own.getBoundingClientRect(), m = document.createElement("div"); m.className = "txrevpop shfmenu";
+      m.style.left = r.left + "px"; m.style.top = r.bottom + 4 + "px";
+      m.innerHTML = `<button class="btn" data-one="1">✓ ${esc(t("txAcceptOne"))}</button><button class="btn" data-one="0">✕ ${esc(t("txRejectOne"))}</button>`;
+      document.body.appendChild(m);
+      m.querySelectorAll("[data-one]").forEach((b) => b.onmousedown = (ev) => { ev.preventDefault(); m.remove(); settleOwn(bid, ri, b.dataset.one === "1"); });
+      setTimeout(() => document.addEventListener("mousedown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
+      return;
+    }
     const ch = e.target.closest && e.target.closest("[data-rx]"); if (!ch || !W || guestOffice()) return;
     document.querySelectorAll(".txrevpop").forEach((m) => m.remove());
     const r = ch.getBoundingClientRect(), m = document.createElement("div"); m.className = "txrevpop shfmenu";

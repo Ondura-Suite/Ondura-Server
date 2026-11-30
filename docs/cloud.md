@@ -274,6 +274,16 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   footers and notes (moves too; rejected formatting changes keep the new
   formatting), keeps the file before as a version and answers the new
   session, which the editor reopens; others are asked to reopen.
+- **Recording changes:** ⇄ turns tracking on or off for everyone (a `T on`
+  line, written as `w:trackRevisions` in the settings part, which is made
+  when the file has none; a file that tracks opens with it on). While on,
+  typed and pasted text is marked inserted and removed text stays, marked
+  deleted (runs `rv=i` / `rv=d` with the author `ra` and time `rd`, no
+  `rx`); removing one's own new text just removes it. They are written as
+  `w:ins` / `w:del` with that author and date, so Word and LibreOffice show
+  them as changes. A click on one accepts or rejects it in the editor;
+  *Accept all* / *Reject all* include them. New paragraphs, joins and
+  formatting are not recorded.
 - **Pasting** formatted text (from web pages, Word, LibreOffice) keeps bold,
   italic, underline, strike-through, super/subscript and colours,
   paragraphs, headings (as the file's heading styles) and bulleted and
