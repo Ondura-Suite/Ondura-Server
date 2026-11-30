@@ -1072,6 +1072,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .rreq .dm { color: var(--muted); font-size: 12.5px; }
 .sitepage { padding: 18px 22px 30px; overflow: auto; height: 100%; }
 .mtbar { margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; gap: 8px; font-size: 13px; border-left: 4px solid var(--tint); }
+.mbar { margin-top: 10px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; border-left: 4px solid var(--tint); }
 .mtbar.yes { border-left-color: #2e9d5b; } .mtbar.no { border-left-color: var(--danger); }
 .mtinfo { display: flex; gap: 10px; align-items: flex-start; } .mtinfo svg { width: 18px; height: 18px; color: var(--tint); flex: none; margin-top: 1px; }
 .mtstate { font-weight: 600; } .mtbtns { display: flex; gap: 6px; flex-wrap: wrap; } .mtbtns .btn.on { outline: 2px solid var(--tint); outline-offset: 1px; }
@@ -1522,6 +1523,7 @@ const T = {
     webmail: "Webmail", signInSub: "Sign in to your mailbox", email: "E-mail", password: "Password", signIn: "Sign in",
     compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail",
     recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
+    askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
     inbox: "Inbox", drafts: "Drafts", sentitems: "Sent Items", deleteditems: "Deleted Items", junkemail: "Junk Email", outbox: "Outbox", archive: "Archive",
     reply: "Reply", replyAll: "Reply all", forward: "Forward", delete: "Delete", move: "Move", markUnread: "Mark unread", markRead: "Mark read", flag: "Flag",
     noMessages: "No messages", selectMessage: "Select a message to read", from: "From", to: "To", cc: "Cc", subject: "Subject", send: "Send", saveDraft: "Save draft", attachments: "Attachments", addFiles: "Attach",
@@ -1810,6 +1812,7 @@ const T = {
     webmail: "Webmail", signInSub: "Bei deinem Postfach anmelden", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
     compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen",
     recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
+    askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
     inbox: "Posteingang", drafts: "Entwürfe", sentitems: "Gesendet", deleteditems: "Gelöscht", junkemail: "Junk", outbox: "Postausgang", archive: "Archiv",
     reply: "Antworten", replyAll: "Allen antworten", forward: "Weiterleiten", delete: "Löschen", move: "Verschieben", markUnread: "Als ungelesen", markRead: "Als gelesen", flag: "Kennzeichnen",
     noMessages: "Keine Nachrichten", selectMessage: "Nachricht zum Lesen auswählen", from: "Von", to: "An", cc: "Cc", subject: "Betreff", send: "Senden", saveDraft: "Entwurf speichern", attachments: "Anhänge", addFiles: "Anhängen",
@@ -3242,7 +3245,7 @@ async function openMessage(id) {
     <div class="rh"><h1>${esc(m.subject || "")}</h1>
       <div class="meta">${m.onBehalfBy ? `<b>${esc(personStr(m.onBehalfBy))}</b> ${esc(t("onBehalfOf"))} ` : ""}<b>${esc(personStr(m.from))}</b> &lt;${esc(m.from ? m.from.email : "")}&gt; · ${esc(fmtDate(m.date))}<br>
       ${esc(t("to"))}: ${esc(addr(m.to))}${m.cc && m.cc.length ? " · " + esc(t("cc")) + ": " + esc(addr(m.cc)) : ""}</div>
-      <div class="rcats" style="margin-top:8px">${catChips(m.categories, { removable: true })}</div>${smimeBanner(m.smime)}${meetingBar(m.meeting)}</div>
+      <div class="rcats" style="margin-top:8px">${catChips(m.categories, { removable: true })}</div>${smimeBanner(m.smime)}${meetingBar(m.meeting)}${receiptBar(m.receipt)}</div>
     <div class="acts">
       <button class="btn" data-a="reply">${icon("reply")}<span>${esc(t("reply"))}</span></button>
       <button class="btn" data-a="replyAll">${icon("replyall")}<span>${esc(t("replyAll"))}</span></button>
@@ -3266,6 +3269,7 @@ async function openMessage(id) {
     ${atts ? `<div class="atts">${atts}</div>` : ""}`;
   const sb = $("#smimeInfo"); if (sb) sb.onclick = () => showSmime(m.smime);
   wireMeetingBar(m, id);
+  wireReceiptBar(m, id);
   if (m.html) {
     const f = reader.querySelector("iframe");
     // Block remote content (tracking pixels, remote CSS/fonts) via CSP until the
@@ -3418,6 +3422,7 @@ function openCompose(opt) {
         `<button class="btn" id="ctpl">${icon("doc")}<span>${esc(t("templates"))}</span></button>` +
         (!mbox && !opt.mode ? `<button class="btn" id="cmerge" title="${esc(t("mergeTitle"))}">${icon("contacts")}<span>${esc(t("mailMerge"))}</span></button>` : "") +
         (!mbox ? `<button class="btn tog" id="csign" title="${esc(t("smimeSignTitle"))}" style="display:none">${icon("shield")}<span>${esc(t("smimeSign"))}</span></button><button class="btn tog" id="cenc" title="${esc(t("smimeEncryptTitle"))}" style="display:none">${icon("lock")}<span>${esc(t("smimeEncrypt"))}</span></button>` : "") +
+        `<button class="btn tog" id="creceipt" title="${esc(t("askReceiptTitle"))}">${icon("check")}<span>${esc(t("askReceipt"))}</span></button>` +
         `<button class="btn" id="clater" title="${esc(t("sendLater"))}">${icon("clock")}<span>${esc(t("sendLater"))}</span></button>` +
         `<button class="btn primary" id="csend">${esc(t("send"))}</button></div>` +
     `</div>`;
@@ -3511,6 +3516,8 @@ function openCompose(opt) {
     $("#cenc").onclick = () => { sm.enc = !sm.enc; drawSm(); };
     if ($("#cfrom")) $("#cfrom").addEventListener("change", drawSm);
   }
+  let askReceipt = false;
+  $("#creceipt").onclick = () => { askReceipt = !askReceipt; $("#creceipt").classList.toggle("on", askReceipt); };
   // Mail merge: one message per recipient with {{placeholders}} filled in.
   let mergeMode = false;
   const mergeBody = (extra) => Object.assign({ to: $("#cto").value, subject: $("#csub").value, text: $("#cbody").innerText, html: $("#cbody").innerHTML, attachments: pendingFiles }, $("#cfrom") ? { from: $("#cfrom").value } : {}, draftId ? { draftId } : {}, extra || {});
@@ -3556,6 +3563,7 @@ function openCompose(opt) {
     if (answering) body.answering = answering;
     if (draftId) body.draftId = draftId;
     if (sendAt) body.sendAt = sendAt;
+    if (askReceipt) body.readReceipt = true;
     const hold = !sendAt && me && me.undoSend ? me.undoSend : 0;
     if (hold) body.hold = hold;
     if (smOk()) {
@@ -5770,6 +5778,7 @@ async function openSettings() {
      <div class="field"><label><input type="checkbox" id="stSigNew" ${s.signatureNewOnly ? "checked" : ""}> ${esc(t("signatureNewOnly"))}</label></div>
      <div class="field"><label>${esc(t("pushTitle"))}</label><div id="stPush" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"></div></div>
      ${s.cloudEnabled && me && me.mail !== false ? `<div class="field"><label><input type="checkbox" id="stDigest" ${s.siteDigest !== false ? "checked" : ""}> ${esc(t("siteDigestOpt"))}</label><div style="color:var(--muted);font-size:12.5px;margin-top:2px">${esc(t("siteDigestHint"))}</div></div>` : ""}
+     ${me && me.mail !== false ? `<div class="field"><label>${esc(t("readReceipts"))}</label><select id="stReceipts">${["", "always", "never"].map((v) => `<option value="${v}" ${(s.readReceipts || "") === v ? "selected" : ""}>${esc(t("readReceipts_" + (v || "ask")))}</option>`).join("")}</select></div>` : ""}
      ${me && me.mail !== false ? `<div class="field"><label>${esc(t("undoSend"))}</label><select id="stUndo">${[0, 5, 10, 30].map((n) => `<option value="${n}" ${(s.undoSend || 0) === n ? "selected" : ""}>${esc(n ? t("nSeconds").replace("{n}", n) : t("off"))}</option>`).join("")}</select></div>` : ""}
      <h3 style="margin:22px 0 10px">${esc(t("storage"))}</h3>
      <div id="stStorage" class="dm">…</div>
@@ -5849,6 +5858,7 @@ async function openSettings() {
       signature: sigDirty.has("") ? "" : undefined,
       signatureNewOnly: $("#stSigNew").checked,
       undoSend: $("#stUndo") ? +$("#stUndo").value : undefined,
+      readReceipts: $("#stReceipts") ? $("#stReceipts").value : undefined,
       oof: { state: $("#stOof").checked ? "Enabled" : "Disabled", internalReply: $("#stOofInt").value, externalReply: $("#stOofExt").value, externalAudience: "All" },
       nextcloud: $("#stNc") ? $("#stNc").checked : undefined,
       focusedInbox: $("#stFocused") ? $("#stFocused").checked : undefined,
@@ -6987,6 +6997,23 @@ function meetingWhen(mt) {
   if (mt.allDay) { const last = mt.end - 86400; return last > mt.start ? `${d(mt.start)} – ${d(last)}` : `${d(mt.start)} · ${t("allDay")}`; }
   const sameDay = new Date(mt.start * 1000).toDateString() === new Date(mt.end * 1000).toDateString();
   return sameDay ? `${d(mt.start)} ${hhmm(mt.start)} – ${hhmm(mt.end)}` : `${d(mt.start)} ${hhmm(mt.start)} – ${d(mt.end)} ${hhmm(mt.end)}`;
+}
+// Read receipts: answer a request (bar, or automatically as set in
+// Settings), and list the receipts that came back for one's own message.
+function receiptBar(r) {
+  if (!r) return "";
+  if (r.receipts) return `<div class="mbar" id="rcptList">${icon("check")} <span>${esc(t("receiptsGot"))}: ${r.receipts.map((x) => `<b>${esc(x.recipient)}</b> (${esc(x.disposition === "displayed" ? fmtDate(x.at) : t("receiptDeleted") + " " + fmtDate(x.at))})`).join(", ")}</span></div>`;
+  if (!r.asked || r.mode === "never" || (r.mode === "always" && r.toSender)) return "";
+  return `<div class="mbar" id="rcptAsk">${icon("mail")} <span style="flex:1">${esc(t("receiptAsked").replace("{a}", r.asked))}</span><button class="btn" data-rc="1">${esc(t("receiptSend"))}</button><button class="btn" data-rc="0">${esc(t("receiptNo"))}</button></div>`;
+}
+function wireReceiptBar(m, id) {
+  const r = m.receipt; if (!r || !r.asked) return;
+  const own = !!(mbox && !mbox.sendAs);
+  if (r.mode === "never" || (r.mode === "always" && r.toSender)) { api("POST", "/message/receipt", { id, send: r.mode === "always" }, own).catch(() => {}); return; }
+  document.querySelectorAll("#rcptAsk [data-rc]").forEach((b) => b.onclick = guard(async () => {
+    await api("POST", "/message/receipt", { id, send: b.dataset.rc === "1" }, own);
+    $("#rcptAsk").remove(); if (b.dataset.rc === "1") toast(t("receiptSent"));
+  }));
 }
 function meetingBar(mt) {
   if (!mt) return "";

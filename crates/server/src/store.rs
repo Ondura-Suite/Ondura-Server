@@ -897,6 +897,21 @@ CREATE TABLE IF NOT EXISTS chat_poll_votes (
     PRIMARY KEY (message_id, user_id, choice)
 );
 CREATE INDEX IF NOT EXISTS chat_poll_votes_chat ON chat_poll_votes (chat_id);
+CREATE TABLE IF NOT EXISTS mdn_answered (
+    user_id INTEGER NOT NULL,
+    message_id TEXT NOT NULL,
+    sent INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, message_id)
+);
+CREATE TABLE IF NOT EXISTS mail_receipts (
+    user_id INTEGER NOT NULL,
+    message_id TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    disposition TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, message_id, recipient)
+);
 CREATE TABLE IF NOT EXISTS site_digests (
     user_id INTEGER PRIMARY KEY,
     last_sent INTEGER NOT NULL
@@ -1188,6 +1203,8 @@ pub struct UserSettings {
     pub no_site_digest: bool,
     /// The web app's language (`de`, `en`), for mails the server writes.
     pub language: Option<String>,
+    /// Answering read receipt requests: `""` (ask), `always`, `never`.
+    pub read_receipts: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

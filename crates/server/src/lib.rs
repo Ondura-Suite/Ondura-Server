@@ -16,6 +16,7 @@ pub mod channels;
 pub mod chat;
 pub mod polls;
 pub mod recall;
+pub mod mdn;
 pub mod meetings;
 pub mod notebook_mirror;
 pub mod plan_mirror;
