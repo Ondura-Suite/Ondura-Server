@@ -161,7 +161,8 @@ content.
   VARP, LN, LOG, LOG10, EXP, TRUNC, MROUND, EVEN, ODD, CHOOSE, SWITCH, XOR,
   IFNA, EXACT, CHAR, CODE, SECOND, TIME, EDATE, DAYS, DATEDIF,
   NETWORKDAYS, WORKDAY, WEEKNUM, ISOWEEKNUM, PMT, FV, PV, NPV, ROWS,
-  COLUMNS. German function names and `;` are accepted when typing and
+  COLUMNS, HYPERLINK (shown as a link; Ctrl+click opens http(s) and mailto
+  addresses). German function names and `;` are accepted when typing and
   stored in English with `,`. Functions newer than the file format (IFS,
   MAXIFS, XLOOKUP, TEXTJOIN, …) are written with the `_xlfn.` prefix
   (`sheetfile::with_xlfn`), as Excel expects.
