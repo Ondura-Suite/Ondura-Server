@@ -344,6 +344,9 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if user.map_or_else(|| super::drive_api::guest_over_quota(app, it.drive_id, old.len() as i64, data.len() as i64), |u| over_quota(app, u, it.drive_id, old.len() as i64, data.len() as i64)) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
+    // What the editor wrote is scanned like any stored file.
+    let who = user.map_or_else(|| "(browser editor)".to_string(), |u| u.email.clone());
+    crate::antivirus::check_file(app, &who, &it.name, &data).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     // Keep what was there before a round of editing as a version.
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
@@ -923,6 +926,11 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
     if who.may(app, item, sess.doc_id) != Some(true) {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
+    let who = match who {
+        Who::User(u) => u.email.clone(),
+        _ => "(share link)".to_string(),
+    };
+    crate::antivirus::check_file(app, &who, "picture or page for an opened file", body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     // Into a PDF: pages of another PDF.
     let into_pdf = app.store.drive_item(item).ok().flatten().is_some_and(|it| format_of(&it.name) == Some("pdf"));
     if into_pdf && body.starts_with(b"%PDF") {

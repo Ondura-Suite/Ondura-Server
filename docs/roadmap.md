@@ -17,11 +17,11 @@ every change.
 
 ## Phase 1 — closing gaps in what exists
 
-- [ ] Virus scanning also for files written by the browser editors and for
-  mail stored over IMAP `APPEND`
-- [ ] Transport rules look into ZIP archives attached to mail (words and
+- [x] Virus scanning also for files written by the browser editors and for
+  mail stored over IMAP `APPEND` (and EWS, drafts, imports)
+- [x] Transport rules look into ZIP archives attached to mail (words and
   sensitive data in the files inside)
-- [ ] WebDAV and Nextcloud clients honour restricted folders for people who
+- [x] WebDAV and Nextcloud clients honour restricted folders for people who
   aren't members of the library
 - [ ] PDF: make new PDFs (blank pages, from pictures, from other PDFs)
 - [ ] Presentations: motion paths and the remaining effects played when

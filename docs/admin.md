@@ -498,7 +498,7 @@ Sessions last eight hours. Sign-ins are rate limited per user name and address. 
 | Text | the subject or the message text contains one of the words (case-insensitive) |
 | Sensitive data | the subject and text hold at least the given number of IBANs and/or credit card numbers |
 
-IBANs are recognized by their country's length and the mod-97 check digits, card numbers by a known issuer prefix (Visa, Mastercard, American Express, Discover, Diners, JCB, Maestro, UnionPay), a fitting length and the Luhn check; both may be written with single spaces (cards also with hyphens) between groups. With *Also look in attachments*, text words and sensitive data are also searched in attachments: plain text (txt, csv, md, html and the like), PDF (with `pdftotext` from poppler-utils, at most 20 seconds), Word, Excel and PowerPoint (docx, xlsx, pptx), OpenDocument (odt, ods, odp) and RTF — all pages, sheets and slides; files over 25 MB, pictures and archives are skipped. A rule such as "sent, to outside, contains a credit card number → reject" keeps card data from leaving by mail.
+IBANs are recognized by their country's length and the mod-97 check digits, card numbers by a known issuer prefix (Visa, Mastercard, American Express, Discover, Diners, JCB, Maestro, UnionPay), a fitting length and the Luhn check; both may be written with single spaces (cards also with hyphens) between groups. With *Also look in attachments*, text words and sensitive data are also searched in attachments: plain text (txt, csv, md, html and the like), PDF (with `pdftotext` from poppler-utils, at most 20 seconds), Word, Excel and PowerPoint (docx, xlsx, pptx), OpenDocument (odt, ods, odp) and RTF — all pages, sheets and slides — and inside ZIP archives (the names of the files in it and the text of those files, also of a ZIP inside, at most 200 files); files over 25 MB, pictures, other archives and encrypted ZIP entries are skipped. A rule such as "sent, to outside, contains a credit card number → reject" keeps card data from leaving by mail.
 
 Exceptions — sender, recipient or subject words — keep a rule from applying even when its conditions match.
 
@@ -644,9 +644,14 @@ version and has it check the EICAR test file. What is checked:
 - **Mail** — incoming mail from other servers is refused with `550 5.7.1
   Message contains a virus (<name>)`; mail sent by people here (web app,
   mail apps, ActiveSync, EWS) is not sent and the sender gets the reason.
+  Mail that apps store themselves — IMAP `APPEND` (answered `NO [CANNOT]`),
+  messages and drafts saved over EWS (`ErrorVirusDetected`), drafts of the
+  web app and messages imported through the client API — is not stored.
 - **Files** — uploads in Files and libraries, through share links (guest
-  uploads), WebDAV/Nextcloud (single and chunked uploads) and files sent in
-  chats are not stored; the person sees the reason.
+  uploads), WebDAV/Nextcloud (single and chunked uploads), files sent in
+  chats, uploads to form questions, pictures and pages put into files open
+  in the browser editors, and every file the editors write back are not
+  stored when something is found; the person sees the reason.
 
 Files and messages larger than the size limit (25 MB by default; clamd's own
 `StreamMaxLength` is 25 MB too) aren't checked. When clamd can't be reached,

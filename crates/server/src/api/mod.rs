@@ -325,6 +325,7 @@ fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if b.draft {
         bits |= flags::DRAFT;
     }
+    crate::antivirus::check_stored_mail_now(app, &user.email, "import", &raw).map_err(|m| (axum::http::StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let id = app
         .store
         .insert_mail(NewMail { user_id: user.id, folder_id: folder.id, mime: &raw, flags: bits, received: b.received.unwrap_or_else(crate::store::now), writer: WRITER })

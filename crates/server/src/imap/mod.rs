@@ -650,6 +650,12 @@ impl Session {
                 _ => {}
             }
         }
+        let who = self.user.as_ref().map(|u| u.email.clone()).unwrap_or_default();
+        if let Err(m) = crate::antivirus::check_stored_mail(&self.app, &who, "IMAP APPEND", raw).await {
+            let m = m.replace(['\r', '\n'], " ");
+            conn.write(format!("{tag} NO [CANNOT] {m}\r\n").as_bytes()).await?;
+            return Ok(());
+        }
         match self.app.store.insert_mail(NewMail { user_id: self.uid(), folder_id: folder.id, mime: raw, flags: set, received: now(), writer: "imap" }) {
             Ok(id) => {
                 let uid = self.app.store.item(id).ok().flatten().and_then(|i| i.imap_uid).unwrap_or(0);

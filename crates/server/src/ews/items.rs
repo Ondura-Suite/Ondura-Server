@@ -503,6 +503,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
                 f |= flags::DRAFT;
             }
             let raw = mime::complete_headers(&raw, ctx.app.hostname());
+            crate::antivirus::check_stored_mail(&ctx.app, &ctx.user.email, "EWS CreateItem", &raw).await.map_err(|m| EwsError::new("ErrorVirusDetected", m))?;
             let id = store.insert_mail(NewMail { user_id: folder.user_id, folder_id: folder.id, mime: &raw, flags: f, received: now(), writer: "ews" })?;
             let item = store.item(id)?.ok_or_else(EwsError::not_found)?;
             Ok(id_only("Message", id, item.modseq))
@@ -608,6 +609,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
                 Ok(String::new())
             } else {
                 let drafts = saved_folder(ctx, op, "drafts")?;
+                crate::antivirus::check_stored_mail(&ctx.app, &ctx.user.email, "EWS draft", &combined).await.map_err(|m| EwsError::new("ErrorVirusDetected", m))?;
                 let id = store.insert_mail(NewMail { user_id: drafts.user_id, folder_id: drafts.id, mime: &combined, flags: flags::READ | flags::DRAFT, received: now(), writer: WRITER })?;
                 let item = store.item(id)?.ok_or_else(EwsError::not_found)?;
                 Ok(id_only("Message", id, item.modseq))

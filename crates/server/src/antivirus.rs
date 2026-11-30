@@ -193,6 +193,25 @@ pub fn check_file(app: &Shared, who: &str, name: &str, data: &[u8]) -> std::resu
     }
 }
 
+/// Scans a message a client stores itself (IMAP `APPEND`, EWS, drafts);
+/// `Err` with a message when it must not be stored.
+pub async fn check_stored_mail(app: &Shared, who: &str, what: &str, raw: &[u8]) -> std::result::Result<(), String> {
+    match check_mail(app, who, what, raw).await {
+        Verdict::Pass => Ok(()),
+        Verdict::Infected(v) => Err(format!("The message contains a virus ({v}) and was not stored.")),
+        Verdict::Unavailable => Err("Mail can't be checked for viruses right now; please try again later.".into()),
+    }
+}
+
+/// The same, scanning right here (for callers that aren't async).
+pub fn check_stored_mail_now(app: &Shared, who: &str, what: &str, raw: &[u8]) -> std::result::Result<(), String> {
+    match check(app, raw, true, who, what) {
+        Verdict::Pass => Ok(()),
+        Verdict::Infected(v) => Err(format!("The message contains a virus ({v}) and was not stored.")),
+        Verdict::Unavailable => Err("Mail can't be checked for viruses right now; please try again later.".into()),
+    }
+}
+
 /// Scans a message (in a blocking thread).
 pub async fn check_mail(app: &Shared, who: &str, what: &str, raw: &[u8]) -> Verdict {
     let s = app.antivirus();
@@ -291,5 +310,16 @@ pub mod tests {
         assert!(err.to_string().contains("virus"));
         crate::smtp::submit::send(&app, &user, mail(b"hello"), Default::default()).await.unwrap();
         assert!(app.store.audit_actions().unwrap().iter().any(|a| a == "antivirus.found"));
+    }
+
+    #[tokio::test]
+    async fn stored_mail_is_scanned() {
+        let (app, _) = crate::app::App::test();
+        let mail = [b"Subject: t\r\n\r\n".as_slice(), EICAR].concat();
+        assert!(check_stored_mail(&app, "a", "APPEND", &mail).await.is_ok(), "off");
+        app.update_settings(&crate::app::SettingsOverrides { antivirus: Some(AntivirusSettings { enabled: true, address: fake_clamd(), ..Default::default() }), ..Default::default() }).unwrap();
+        assert!(check_stored_mail(&app, "a", "APPEND", &mail).await.unwrap_err().contains("virus"));
+        assert!(check_stored_mail_now(&app, "a", "draft", &mail).is_err());
+        assert!(check_stored_mail_now(&app, "a", "draft", b"Subject: t\r\n\r\nhello").is_ok());
     }
 }

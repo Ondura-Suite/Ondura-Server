@@ -59,7 +59,11 @@ upload reliably.
 - Folders with their own permissions (see `cloud.md`) follow their access list:
   a folder the account isn't on is not listed and can't be reached, and a
   read-only entry makes it read-only. Accounts that only have access to such a
-  folder, without being library members, reach it through the webmail.
+  folder, without being library members, find it in `SharePoint/` as a folder
+  of its own named `<folder> (<library>)`: its contents can be read (and, with
+  an editor entry, changed) as in the library, while the rest of the library
+  stays out of reach and the folder itself can't be renamed, moved or
+  deleted.
 - A file checked out by someone else can't be overwritten, moved or deleted;
   those requests get `423 Locked`, as does deleting or moving a folder that
   contains one.
