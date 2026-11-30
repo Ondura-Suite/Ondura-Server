@@ -328,6 +328,10 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
             crate::dav_pim::collection(&app, &method, &crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Calendar), name.as_deref(), headers, &body).await
         }
         (_, Loc::Tasks(folder, name)) => {
+            // The plan tasks assigned to the person are brought up to date first.
+            if app.store.plan_mirror_folder(user.id).ok().flatten() == Some(folder) {
+                crate::calendar_mirror::mirror_soon(&app, &user).await;
+            }
             let Some(f) = crate::dav_pim::own_folder(&app, &user, folder, crate::dav_pim::Kind::Tasks) else { return status(StatusCode::NOT_FOUND) };
             crate::dav_pim::collection(&app, &method, &crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Tasks), name.as_deref(), headers, &body).await
         }

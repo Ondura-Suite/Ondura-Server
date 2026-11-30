@@ -109,7 +109,13 @@ impl Store {
 
 /// The caller's own folder of the given kind.
 pub(crate) fn own_folder(app: &Shared, user: &User, id: i64, kind: Kind) -> Option<Folder> {
-    app.store.folder(id).ok().flatten().filter(|f| f.user_id == user.id && f.class == kind.class() && !f.deleted && !app.store.is_mirror_folder(f.id).unwrap_or(false))
+    app.store.folder(id).ok().flatten().filter(|f| f.user_id == user.id && f.class == kind.class() && !f.deleted && offered(app, user, f, kind))
+}
+
+/// Copies for mail apps stay out (CalDAV has the site calendars), except the
+/// plan tasks assigned to the person, whose changes go back to the plans.
+fn offered(app: &Shared, user: &User, f: &Folder, kind: Kind) -> bool {
+    !app.store.is_mirror_folder(f.id).unwrap_or(false) || (kind == Kind::Tasks && app.store.plan_mirror_folder(user.id).ok().flatten() == Some(f.id))
 }
 
 /// One calendar or contact folder as a DAV collection, with what the caller
@@ -187,8 +193,7 @@ pub(crate) fn shared_folders(app: &Shared, user: &User) -> Vec<Coll> {
 
 /// The folders of a kind the caller has.
 pub(crate) fn own_folders(app: &Shared, user: &User, kind: Kind) -> Vec<Folder> {
-    // Copies of site calendars and notebooks for mail apps stay out (CalDAV has the site calendars).
-    app.store.folders(user.id).unwrap_or_default().into_iter().filter(|f| f.class == kind.class() && !f.deleted && !app.store.is_mirror_folder(f.id).unwrap_or(false)).collect()
+    app.store.folders(user.id).unwrap_or_default().into_iter().filter(|f| f.class == kind.class() && !f.deleted && offered(app, user, f, kind)).collect()
 }
 
 struct Obj {
@@ -706,6 +711,25 @@ mod tests {
         assert!(xml.contains("todo-1.ics") && xml.contains("component=vtodo"));
         assert_eq!(call(&app, &user, "DELETE", &path, &[], "").await.0, StatusCode::NO_CONTENT);
         assert!(app.store.item(item.id).unwrap().is_none_or(|i| i.kind != crate::model::ItemKind::Task || i.folder_id != tasks));
+        // Plan tasks assigned to the person are a task list too; completing one finishes the plan task.
+        let s = &app.store;
+        let lib = s.create_library(user.id, "Projekte").unwrap();
+        let plan = s.create_plan(lib, "Messe", "To do", user.id).unwrap();
+        let bucket = s.buckets(plan).unwrap()[0].id;
+        let card = crate::plans::Card { plan_id: plan, bucket_id: bucket, title: "Stand bestellen".into(), assignees: vec![user.id], ..Default::default() };
+        let cid = s.save_card(&card, user.id).unwrap();
+        crate::plan_mirror::mirror_plan_tasks(&app, &user).await.unwrap();
+        let pf = s.plan_mirror_folder(user.id).unwrap().unwrap();
+        let (_, _, xml) = call(&app, &user, "PROPFIND", "/caldav/sites/", &[("Depth", "1")], "").await;
+        assert!(xml.contains(&format!("/caldav/sites/tasks-{pf}/")));
+        let (_, _, xml) = call(&app, &user, "PROPFIND", &format!("/caldav/sites/tasks-{pf}/"), &[("Depth", "1")], "").await;
+        let href = xml.split("<d:href>").filter_map(|x| x.split_once("</d:href>").map(|(h, _)| h.to_string())).find(|h| h.ends_with(".ics")).unwrap();
+        let (_, _, body) = call(&app, &user, "GET", &href, &[], "").await;
+        assert!(body.contains("Stand bestellen"));
+        let done = body.replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED").replace("PERCENT-COMPLETE:0", "PERCENT-COMPLETE:100");
+        assert_eq!(call(&app, &user, "PUT", &href, &[], &done).await.0, StatusCode::NO_CONTENT);
+        crate::plan_mirror::mirror_plan_tasks(&app, &user).await.unwrap();
+        assert_eq!(s.card(cid).unwrap().unwrap().progress, 100);
     }
 
     #[tokio::test]

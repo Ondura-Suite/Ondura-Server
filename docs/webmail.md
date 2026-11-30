@@ -686,7 +686,9 @@ Thunderbird, Apple Reminders and Tasks.org with DAVx⁵: title, notes, start
 and due (dates at local midnight as dates), status and percent complete,
 completion time, priority (1–4 high, 5 normal, 6–9 low), private, categories,
 repetition and a reminder (an absolute or relative alarm). Steps, assignment
-and *My Day* stay with the task when an app changes it. The address book home
+and *My Day* stay with the task when an app changes it. The plan tasks
+assigned to the person (*Assigned to me*, see Plans) are a task list too;
+completing or changing one there goes back to the plan. The address book home
 `/carddav/books/` lists the contact folders. Events and contacts can be
 read, created, changed and deleted (ETags with `If-Match`/`If-None-Match`);
 an object created by an app keeps the name it was given, and changes show up
