@@ -2,12 +2,13 @@
 //! form, so an odp file is edited and saved as itself.
 //!
 //! Only files the editor can hold completely are edited this way (see
-//! `odp_keeps`): plain master pages, and on the slides text boxes, shapes
-//! the editor knows, lines, pictures and tables, slide colours, hidden slides
-//! and speaker notes. Files with master page designs, charts or other
-//! objects, animations, transitions, table designs, custom drawings or
-//! connectors are
-//! edited as a pptx copy instead.
+//! `odp_keeps`): on the slides text boxes, shapes the editor knows, lines,
+//! pictures and tables, slide colours, hidden slides and speaker notes.
+//! Master pages with their designs (backgrounds, drawings, pictures) are
+//! shown as the slides' layouts and written back as they were, from the
+//! styles part kept with the session. Files with charts or other objects,
+//! animations, transitions, table designs, custom drawings or connectors on
+//! the slides are edited as a pptx copy instead.
 //!
 //! Written: the page size, slides in order (hidden ones marked), each
 //! slide's own colour, its elements in their order — text boxes and shapes
@@ -44,20 +45,9 @@ pub fn odp_keeps(data: &[u8]) -> bool {
             return false;
         }
     }
-    // Master pages hold only placeholders, and have no colour or picture of their own.
-    for m in styles.split("<style:master-page ").skip(1) {
-        let body = m.split("</style:master-page>").next().unwrap_or("");
-        let stripped: String = body.split("<draw:frame").skip(1).filter(|f| !f.contains("presentation:placeholder=\"true\"") && !f.split('>').next().unwrap_or("").contains("presentation:class=")).collect();
-        if !stripped.is_empty() || ["<draw:custom-shape", "<draw:rect", "<draw:ellipse", "<draw:line", "<draw:g", "<draw:connector", "<draw:image"].iter().any(|t| body.contains(t)) {
-            return false;
-        }
-    }
-    // Page styles of masters with a fill or a picture.
-    for s in styles.split("style:family=\"drawing-page\"").skip(1) {
-        let props = s.split("</style:style>").next().unwrap_or("");
-        if props.contains("draw:fill=\"bitmap\"") || props.contains("draw:fill=\"gradient\"") || props.contains("draw:fill=\"hatch\"") || (props.contains("draw:fill=\"solid\"") && !props.contains("draw:fill-color=\"#ffffff\"")) {
-            return false;
-        }
+    // Master pages are kept as they are; only what can't be shown is refused.
+    if ["<draw:object", "<draw:applet", "<draw:plugin", "<draw:control", "<dr3d:", "<anim:par"].iter().any(|t| styles.contains(t)) {
+        return false;
     }
     true
 }
@@ -442,21 +432,29 @@ pub fn write_odp(text: &str, picture: Picture) -> Result<Vec<u8>> {
     if slides.is_empty() {
         bail!("a presentation needs at least one slide");
     }
+    // The file's own masters, kept as they were (see `odf::odp_session`).
+    let kept = picture("ondura/odp-styles.xml").and_then(|b| String::from_utf8(b).ok());
+    let masters: Vec<String> = kept
+        .as_deref()
+        .map(|k| k.split("<style:master-page ").skip(1).filter_map(|m| m.split("style:name=\"").nth(1)).filter_map(|n| n.split('"').next()).map(str::to_string).collect())
+        .unwrap_or_default();
     let mut auto = Auto::default();
     let mut pictures: Vec<(String, Vec<u8>)> = Vec::new();
     let mut body = String::new();
     for (n, s) in slides.iter().enumerate() {
         let id = s.get("id").and_then(Value::as_str).unwrap_or("");
-        let mut props = String::from("presentation:background-visible=\"true\" presentation:background-objects-visible=\"true\"");
-        match s.get("bg").and_then(|b| b.get("c")).and_then(Value::as_str).and_then(colour) {
-            Some(c) => props.push_str(&format!(" draw:fill=\"solid\" draw:fill-color=\"{c}\"")),
-            None => props.push_str(" draw:fill=\"none\""),
+        let objects = s.get("nm").and_then(Value::as_bool) != Some(true);
+        let mut props = format!("presentation:background-visible=\"true\" presentation:background-objects-visible=\"{objects}\"");
+        // Without a colour of its own the slide shows its master's background.
+        if let Some(c) = s.get("bg").and_then(|b| b.get("c")).and_then(Value::as_str).and_then(colour) {
+            props.push_str(&format!(" draw:fill=\"solid\" draw:fill-color=\"{c}\""));
         }
         if s.get("hide").and_then(Value::as_bool) == Some(true) {
             props.push_str(" presentation:visibility=\"hidden\"");
         }
         let dp = auto.style("drawing-page", "dp", &format!("<style:drawing-page-properties {props}/>"));
-        body.push_str(&format!("<draw:page draw:name=\"page{}\" draw:style-name=\"{dp}\" draw:master-page-name=\"Default\">", n + 1));
+        let master = s.get("l").and_then(Value::as_str).and_then(|l| l.strip_prefix("odp:")).filter(|m| masters.iter().any(|k| k == m)).or(masters.first().map(String::as_str)).unwrap_or("Default");
+        body.push_str(&format!("<draw:page draw:name=\"page{}\" draw:style-name=\"{dp}\" draw:master-page-name=\"{}\">", n + 1, x(master)));
         for e in elems.iter().filter(|e| e.get("s").and_then(Value::as_str) == Some(id)) {
             element(e, &mut auto, picture, &mut pictures, &mut body);
         }
@@ -473,14 +471,25 @@ pub fn write_odp(text: &str, picture: Picture) -> Result<Vec<u8>> {
         body.push_str("</draw:page>");
     }
     let content = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {NS} office:version=\"1.3\"><office:automatic-styles>{}</office:automatic-styles><office:body><office:presentation>{body}</office:presentation></office:body></office:document-content>", auto.xml);
-    let styles = format!(
+    let fresh = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {NS} office:version=\"1.3\"><office:styles><style:default-style style:family=\"graphic\"><style:graphic-properties draw:fill=\"none\" draw:stroke=\"none\"/><style:paragraph-properties fo:margin-top=\"0cm\" fo:margin-bottom=\"0cm\"/><style:text-properties fo:font-size=\"18pt\" fo:font-family=\"'Liberation Sans'\" fo:language=\"de\" fo:country=\"DE\"/></style:default-style></office:styles><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0cm\" fo:margin-bottom=\"0cm\" fo:margin-left=\"0cm\" fo:margin-right=\"0cm\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"landscape\"/></style:page-layout><style:style style:name=\"Mdp1\" style:family=\"drawing-page\"><style:drawing-page-properties draw:fill=\"none\"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\" draw:style-name=\"Mdp1\"/></office:master-styles></office:document-styles>",
         pt(size.0),
         pt(size.1)
     );
+    // Pictures the kept masters use (backgrounds, drawings) go along.
+    if let Some(k) = kept.as_deref() {
+        for path in k.split("xlink:href=\"").skip(1).filter_map(|t| t.split('"').next()).map(|p| p.trim_start_matches("./")) {
+            if path.starts_with("Pictures/") && !pictures.iter().any(|(n, _)| n == path)
+                && let Some(b) = picture(path)
+            {
+                pictures.push((path.to_string(), b));
+            }
+        }
+    }
+    let styles = kept.unwrap_or(fresh);
     let mut manifest = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.presentation\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/><manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>");
     for (name, _) in &pictures {
-        let t = if name.ends_with(".png") { "image/png" } else if name.ends_with(".gif") { "image/gif" } else { "image/jpeg" };
+        let t = if name.ends_with(".png") { "image/png" } else if name.ends_with(".gif") { "image/gif" } else if name.ends_with(".svg") { "image/svg+xml" } else { "image/jpeg" };
         manifest.push_str(&format!("<manifest:file-entry manifest:full-path=\"{name}\" manifest:media-type=\"{t}\"/>"));
     }
     manifest.push_str("</manifest:manifest>");
@@ -535,6 +544,41 @@ mod tests {
         }
         // Bold and colour survive; bullets too.
         assert!(back.contains("\"b\":true") && back.contains("#c00000") && back.contains("\"bu\":\"•\""));
+    }
+
+    #[test]
+    fn master_designs_kept() {
+        const M: &[u8] = include_bytes!("testdata/masters.odp");
+        assert!(odp_keeps(M));
+        let (pptx, text) = crate::odf::odp_session(M).unwrap();
+        let ls: Vec<Value> = text.lines().filter_map(|l| l.strip_prefix("L ")).map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(ls.len(), 2, "{text}");
+        assert_eq!(ls[0]["id"], "odp:Firma");
+        assert_eq!(ls[0]["bg"]["c"], "#eef2ff");
+        assert_eq!(ls[1]["bg"]["c"], "#1f3a93");
+        let items = ls[0]["master"].as_array().unwrap();
+        assert!(items.iter().any(|i| i["k"] == "sp" && i["fill"] == "#f2a900"), "{text}");
+        let pic = items.iter().find(|i| i["k"] == "pic").unwrap();
+        let zip = Archive::open(&pptx).unwrap();
+        assert!(zip.read(pic["src"].as_str().unwrap()).unwrap().is_some());
+        assert_eq!(ls[0]["ph"].as_array().unwrap().len(), 2);
+        let slides: Vec<Value> = text.lines().filter_map(|l| l.strip_prefix("S ")).map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(slides.iter().map(|s| s["l"].as_str().unwrap()).collect::<Vec<_>>(), ["odp:Titel", "odp:Firma", "odp:Firma"]);
+        assert!(slides[2]["nm"] == true && slides[1].get("nm").is_none());
+        // Written back: the masters as they were, slides on them.
+        let picture = |src: &str| zip.read(src).ok().flatten();
+        let edited = text.replace("\"l\":\"odp:Titel\"", "\"l\":\"odp:Firma\"");
+        let out = write_odp(&edited, &picture).unwrap();
+        std::fs::write(std::env::temp_dir().join("ondura-odp-masters.odp"), &out).unwrap();
+        let oz = Archive::open(&out).unwrap();
+        assert_eq!(oz.text("styles.xml").unwrap(), Archive::open(M).unwrap().text("styles.xml").unwrap());
+        assert!(oz.read("Pictures/10000000000000280000001432F32C6A.png").unwrap().is_some());
+        let content = oz.text("content.xml").unwrap().unwrap();
+        assert_eq!(content.matches("draw:master-page-name=\"Firma\"").count(), 3, "{content}");
+        assert!(content.contains("background-objects-visible=\"false\""));
+        assert!(odp_keeps(&out));
+        let (_, again) = crate::odf::odp_session(&out).unwrap();
+        assert_eq!(again.lines().filter(|l| l.starts_with("L ")).count(), 2);
     }
 
     #[test]
