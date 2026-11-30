@@ -426,6 +426,14 @@ struct NewBody {
 /// `kind: "slides"`, presentation (pptx) in a folder.
 pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: NewBody = parse(body)?;
+    if b.kind.as_deref() == Some("pdf") {
+        let name = b.name.trim();
+        let name = if name.is_empty() { "Document" } else { name };
+        let name = if format_of(name) == Some("pdf") { name.to_string() } else { format!("{name}.pdf") };
+        let (w, h) = crate::pdfedit::create::A4;
+        let id = store_new_file(app, user, b.drive, b.parent, &name, "application/pdf", &crate::pdfedit::create::blank(w, h))?;
+        return Ok(json!({ "item": id }));
+    }
     if b.kind.as_deref() == Some("slides") {
         let name = b.name.trim();
         let name = if name.is_empty() { "Presentation" } else { name };
@@ -495,6 +503,45 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     file_changed(app, it.id, Some(user));
     app.store.audit(&user.email, if b.accept { "office.revisions.accept" } else { "office.revisions.reject" }, &format!("{} (#{})", it.name, it.id));
     open(app, &Who::User(user), &Bytes::from(json!({ "item": it.id }).to_string()))
+}
+
+/// `POST /cloud/office/topdf {drive, parent, name, items}` — one new PDF
+/// from PDFs and pictures (JPEG, PNG) the caller can open, in the order
+/// given: every page of each PDF, a page per picture.
+pub fn to_pdf(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        drive: i64,
+        #[serde(default)]
+        parent: Option<i64>,
+        name: String,
+        items: Vec<i64>,
+    }
+    let b: B = parse(body)?;
+    if b.items.is_empty() || b.items.len() > 200 {
+        return Err(bad("Choose between 1 and 200 files."));
+    }
+    let mut parts = Vec::new();
+    let mut total = 0u64;
+    for id in &b.items {
+        let it = app.store.drive_item(*id).map_err(internal)?.ok_or_else(not_found)?;
+        if it.kind != "file" || app.store.is_trashed(it.id).map_err(internal)? {
+            return Err(not_found());
+        }
+        role_at(app, user, it.drive_id, Some(it.id))?;
+        let path = file_path(app, it.drive_id, it.id);
+        total += std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if total > MAX_FILE {
+            return Err(bad("The files are too large together."));
+        }
+        parts.push((it.name.clone(), std::fs::read(&path).map_err(|e| internal(e.into()))?));
+    }
+    let out = crate::pdfedit::create::combine(&parts).map_err(|e| bad(e.to_string()))?;
+    let name = b.name.trim();
+    let name = if name.is_empty() { "Document" } else { name };
+    let name = if format_of(name) == Some("pdf") { name.to_string() } else { format!("{name}.pdf") };
+    let id = store_new_file(app, user, b.drive, b.parent, &name, "application/pdf", &out)?;
+    Ok(json!({ "item": id }))
 }
 
 /// `POST /cloud/office/convert {item}` — an OpenDocument spreadsheet, text
@@ -933,6 +980,14 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
     crate::antivirus::check_file(app, &who, "picture or page for an opened file", body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     // Into a PDF: pages of another PDF.
     let into_pdf = app.store.drive_item(item).ok().flatten().is_some_and(|it| format_of(&it.name) == Some("pdf"));
+    // A picture put into a PDF becomes a page of its own.
+    let converted;
+    let body: &Bytes = if into_pdf && crate::pdfedit::create::is_picture(body) {
+        converted = Bytes::from(crate::pdfedit::create::from_picture(body).map_err(|e| bad(e.to_string()))?);
+        &converted
+    } else {
+        body
+    };
     if into_pdf && body.starts_with(b"%PDF") {
         if body.len() as u64 > MAX_FILE {
             return Err((StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()));

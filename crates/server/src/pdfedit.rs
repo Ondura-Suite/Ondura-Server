@@ -47,6 +47,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+pub mod create;
 mod pagetext;
 mod redact;
 mod sign;
