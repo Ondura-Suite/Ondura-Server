@@ -134,7 +134,9 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
             let data = if format == "docx" && data.is_empty() { crate::docxfile::empty_docx() } else { data };
             let data = if format == "pptx" && data.is_empty() { crate::pptxfile::empty_pptx() } else { data };
             // A presentation edited as itself goes through the slide editor's
-            // model; the copy kept for writing is that pptx (pictures come from it).
+            // model; the copy kept for writing is that pptx (pictures come
+            // from it, and the file's masters are kept in it).
+            let mut odp_text: Option<String> = None;
             let data = if format != "odp" {
                 data
             } else if data.is_empty() {
@@ -142,9 +144,13 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
             } else if !crate::odpwrite::odp_keeps(&data) {
                 return Err((StatusCode::CONFLICT, "This file has parts the editor can't keep; edit a copy instead.".into()));
             } else {
-                crate::odf::odp_to_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
+                let (pptx, text) = crate::odf::odp_session(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?;
+                odp_text = Some(text);
+                pptx
             };
-            let text = if format == "pptx" || format == "odp" {
+            let text = if let Some(t) = odp_text.take() {
+                t
+            } else if format == "pptx" || format == "odp" {
                 crate::pptxfile::read_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
             } else if format == "pdf" {
                 crate::pdfedit::read_pdf(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?

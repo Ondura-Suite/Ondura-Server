@@ -1949,6 +1949,148 @@ pub fn odp_to_pptx(data: &[u8]) -> Result<Vec<u8>> {
     crate::pptxfile::write_onto(&empty, &lines.join("\n"), &uploads)
 }
 
+/// The background of a master page: its colour, or a picture of the file
+/// (`Pictures/…`); gradients show as their first colour.
+fn master_bg(ss: &El, style: Option<&str>) -> Value {
+    let mut all: Vec<&El> = Vec::new();
+    find_all(ss, &["style", "fill-image", "gradient"], &mut all);
+    let Some(props) = all.iter().find(|e| e.name == "style" && e.attr("family") == Some("drawing-page") && e.attr("name") == style).and_then(|e| e.child("drawing-page-properties")) else { return serde_json::json!({}) };
+    let named = |kind: &str, n: Option<&str>| all.iter().find(|e| e.name == kind && e.attr("name") == n).copied();
+    match props.attr("fill") {
+        Some("solid") => props.attr("fill-color").and_then(colour).map(|c| serde_json::json!({ "c": hex(&c) })),
+        Some("bitmap") => named("fill-image", props.attr("fill-image-name")).and_then(|i| i.attr("href")).filter(|h| h.starts_with("Pictures/")).map(|h| serde_json::json!({ "img": h })),
+        Some("gradient") => named("gradient", props.attr("fill-gradient-name")).and_then(|g| g.attr("start-color")).and_then(colour).map(|c| serde_json::json!({ "c": hex(&c) })),
+        _ => None,
+    }
+    .unwrap_or_else(|| serde_json::json!({}))
+}
+
+/// An odp file opened in the slide editor: the pptx kept for the session
+/// and its text form. Master pages become the layouts (`L` lines with id
+/// `odp:<master name>`, their background and drawings shown on every slide
+/// that uses them, title and outline frames as placeholders); slides name
+/// their master. The pptx also keeps the file's styles part
+/// (`ondura/odp-styles.xml`) and its pictures, so the masters are written
+/// back unchanged (`odpwrite::write_odp`).
+pub fn odp_session(data: &[u8]) -> Result<(Vec<u8>, String)> {
+    let pptx = odp_to_pptx(data)?;
+    let text = crate::pptxfile::read_pptx(&pptx)?;
+    let zip = Archive::open(data)?;
+    let Some(styles_xml) = zip.text("styles.xml")? else { return Ok((pptx, text)) };
+    let (content, styles_part) = parts(&zip)?;
+    let Some(ss) = styles_part.as_ref() else { return Ok((pptx, text)) };
+    let doc = content.find("document-content").ok_or_else(|| anyhow!("not an OpenDocument file"))?;
+    let styles = Styles::read(&[ss.find("document-styles").unwrap_or(ss), doc]);
+    let mut masters: Vec<&El> = Vec::new();
+    find_all(ss, &["master-page"], &mut masters);
+    if masters.is_empty() {
+        return Ok((pptx, text));
+    }
+    let mut extra: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut layouts: Vec<String> = Vec::new();
+    for (mi, m) in masters.iter().enumerate() {
+        let name = m.attr("name").unwrap_or("Default");
+        let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), pictures: Vec::new(), next: 0 };
+        let mut ph: Vec<Value> = Vec::new();
+        for e in m.els() {
+            match e.attr("class") {
+                Some(c @ ("title" | "outline" | "subtitle")) => {
+                    let kind = if c == "title" { "title" } else { "body" };
+                    // The text look the master gives it (outline: bulleted).
+                    let mut def = Deck::def(&deck.look(e));
+                    if kind == "body" {
+                        def["bu"] = serde_json::json!(["•", "–", "•", "–", "•"]);
+                    }
+                    ph.push(serde_json::json!({ "type": kind, "x": pts(e.attr("x")), "y": pts(e.attr("y")), "w": pts(e.attr("width")), "h": pts(e.attr("height")), "def": def }));
+                }
+                Some(_) => {}
+                None if e.name == "notes" => {}
+                None => deck.drawing("m", e),
+            }
+        }
+        // Empty frames without fill or outline show nothing.
+        let mut items: Vec<Value> = deck
+            .elems
+            .into_iter()
+            .filter(|e| !(e["k"] == "sp" && e["fill"] == "none" && e["line"] == "none" && e["paras"].as_array().is_none_or(|p| p.iter().all(|p| p["runs"].as_array().is_none_or(|r| r.iter().all(|r| r["t"].as_str().is_none_or(|t| t.trim().is_empty())))))))
+            .collect();
+        // Pictures of the master's drawings are kept beside the session for showing.
+        for it in items.iter_mut() {
+            if let Some(id) = it["id"].as_str() {
+                it["id"] = Value::from(format!("m{mi}{id}"));
+            }
+            if let Some(src) = it["src"].as_str().and_then(|s| s.strip_prefix("upload:")) {
+                let path = format!("Pictures/ondura-master-{mi}-{src}");
+                if let Some((_, b)) = deck.pictures.iter().find(|(n, _)| n == src) {
+                    extra.push((path.clone(), b.clone()));
+                }
+                it["src"] = Value::from(path);
+            }
+        }
+        let bg = master_bg(ss, m.attr("style-name"));
+        let shown = m.attr("display-name").unwrap_or(name).to_string();
+        layouts.push(format!("L {}", serde_json::json!({ "id": format!("odp:{name}"), "name": shown, "bg": bg, "items": [], "master": items, "ph": ph })));
+    }
+    // Which master each slide uses, and whether it shows the master's drawings.
+    let body = doc.find("presentation").filter(|t| t.name == "presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+    let first = masters[0].attr("name").unwrap_or("Default");
+    let mut page_styles: Vec<&El> = Vec::new();
+    find_all(doc, &["style"], &mut page_styles);
+    let pages: Vec<(String, bool)> = body
+        .els()
+        .filter(|p| p.name == "page")
+        .map(|p| {
+            let master = p.attr("master-page-name").filter(|n| masters.iter().any(|m| m.attr("name") == Some(n))).unwrap_or(first);
+            let hide = page_styles.iter().find(|s| s.attr("name") == p.attr("style-name")).and_then(|s| s.child("drawing-page-properties")).is_some_and(|d| d.attr("background-objects-visible") == Some("false"));
+            (format!("odp:{master}"), hide)
+        })
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut n = 0;
+    for line in text.lines() {
+        if line.starts_with("L ") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("S ") {
+            let mut v: Value = serde_json::from_str(rest)?;
+            if let Some((l, nm)) = pages.get(n) {
+                v["l"] = Value::from(l.clone());
+                if *nm {
+                    v["nm"] = Value::from(true);
+                }
+            }
+            n += 1;
+            if out.iter().all(|l| !l.starts_with("L ")) {
+                out.extend(layouts.iter().cloned());
+            }
+            out.push(format!("S {v}"));
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    // The styles part and the pictures it uses, for writing back.
+    extra.push(("ondura/odp-styles.xml".into(), styles_xml.clone().into_bytes()));
+    for part in styles_xml.split("xlink:href=\"").skip(1).filter_map(|t| t.split('"').next()) {
+        let path = part.trim_start_matches("./");
+        if path.starts_with("Pictures/") && !extra.iter().any(|(n, _)| n == path)
+            && let Ok(Some(b)) = zip.read(path)
+        {
+            extra.push((path.to_string(), b));
+        }
+    }
+    let pz = Archive::open(&pptx)?;
+    let mut entries = Vec::new();
+    for name in pz.names().map(str::to_string).collect::<Vec<_>>() {
+        if let Some(raw) = pz.raw(&name)? {
+            entries.push(raw);
+        }
+    }
+    for (n, b) in &extra {
+        entries.push(crate::zipread::OutEntry::new(n, b));
+    }
+    Ok((crate::zipread::write(&entries), out.join("\n") + "\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -492,11 +492,24 @@ and shapes the editor knows (preset geometry, fill, outline and width,
 rotation, text anchoring) with paragraphs (alignment, bullets and
 numbering with levels) and runs (bold, italic, underline, strike-through,
 size, colour, font), lines, pictures, tables (column widths, row heights,
-cell fills and text) and speaker notes. That is every odp file whose master
-pages hold only placeholders (no colour, picture or drawings) and that has
-no charts or other objects, animations, transitions, table designs, custom
-drawings, connectors or 3D. In them the editor offers no charts,
-animations or transitions.
+cell fills and text) and speaker notes. **Master pages with their designs**
+are kept: each master becomes a layout of the editor (`L` line with id
+`odp:<master name>`; its background — colour, picture, or a gradient's
+first colour — and its drawings shown on every slide that uses it, its
+title and outline frames as placeholders for new slides, *New slide* lists
+the masters by name). Slides name their master (`l`) and whether they show
+its drawings (`nm` ↔ `presentation:background-objects-visible`); a slide
+without a colour of its own shows its master's background. The file's
+styles part and the pictures it uses are kept with the session
+(`ondura/odp-styles.xml` in the session's pptx, `odf::odp_session`) and
+written back unchanged, so the masters stay exactly as LibreOffice made
+them (the page size then stays the file's; drawings of a master the editor
+doesn't know are kept but not shown). That is every odp file whose slides
+have no charts or other objects, animations, transitions, table designs,
+custom drawings, connectors or 3D, and whose masters hold no objects, 3D or
+animations. In them the
+editor offers no charts, animations or transitions. (*Edit a copy as
+.pptx* still puts the slides on blank layouts.)
 
 Other ods, odt and odp files are edited as a copy: opening one in Files (or *Edit a
 copy as .xlsx/.docx/.pptx* in its menu) asks, then `POST
