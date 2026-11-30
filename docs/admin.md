@@ -13,20 +13,21 @@ Contents:
 5. [TLS certificate](#tls-certificate)
 6. [Domains and DNS](#domains-and-dns)
 7. [Mailboxes](#mailboxes)
-8. [Settings and avatars](#settings-and-avatars)
-9. [Admin Center](#admin-center)
-10. [Command line](#command-line)
-11. [Clients](#clients)
-12. [Mail flow](#mail-flow)
-13. [Mobile devices](#mobile-devices)
-14. [Spam filtering](#spam-filtering)
-15. [Virus scanning](#virus-scanning)
-16. [Behind a reverse proxy](#behind-a-reverse-proxy)
-17. [Backup and restore](#backup-and-restore)
-18. [Updates](#updates)
-19. [Troubleshooting](#troubleshooting)
-20. [Protocol support](#protocol-support)
-21. [Legal notes](#legal-notes)
+8. [Directory sync and provisioning](#directory-sync-and-provisioning)
+9. [Settings and avatars](#settings-and-avatars)
+10. [Admin Center](#admin-center)
+11. [Command line](#command-line)
+12. [Clients](#clients)
+13. [Mail flow](#mail-flow)
+14. [Mobile devices](#mobile-devices)
+15. [Spam filtering](#spam-filtering)
+16. [Virus scanning](#virus-scanning)
+17. [Behind a reverse proxy](#behind-a-reverse-proxy)
+18. [Backup and restore](#backup-and-restore)
+19. [Updates](#updates)
+20. [Troubleshooting](#troubleshooting)
+21. [Protocol support](#protocol-support)
+22. [Legal notes](#legal-notes)
 
 ## Requirements
 
@@ -426,6 +427,40 @@ not send get a bounce. Endpoints: `GET /admin/api/groups`, `POST
 "anyone"|"org"|"members", members: [addresses] }`), `POST
 /admin/api/groups/<id>` (`{ name, who, members }`), `DELETE
 /admin/api/groups/<id>`; audited as `group.*`.
+
+## Directory sync and provisioning
+
+### SCIM
+
+Identity providers that provision accounts over SCIM 2.0 (Microsoft Entra
+ID, Okta, authentik, JumpCloud …) can create, change and switch off
+accounts here (`scim.rs`). Turn it on under *Settings → Provisioning (SCIM)*,
+make a token (shown once; only its SHA-256 is kept) and enter the tenant URL
+`https://<host>/scim/v2` and the token at the provider.
+
+- **Users** are the accounts of kind *user*: `id` is the account number,
+  `userName` the primary address (it must be on one of the server's
+  domains). New users get a mailbox with a random password; they sign in
+  through [single sign-on](#admin-center) or get a password from you.
+  `displayName` / `name`, `title`, work and mobile `phoneNumbers`, the work
+  address (as office), and the enterprise extension's `department` and
+  `manager` fill the directory profile. A new `userName` becomes the primary
+  address and the old one stays as alias. `active: false` switches the
+  account off. `DELETE` switches it off and ends provisioning for it (it no
+  longer shows in `/Users`), but the mailbox and its data stay until you
+  delete them; provisioned again, the same account comes back.
+- **Groups** become [distribution lists](#groups) (who may send:
+  organisation): the address is the work e-mail the provider sends or is made
+  from the display name on the first domain (`Team Einkauf` →
+  `team-einkauf@…`); members are accounts. Members can be added, removed or
+  replaced with PATCH.
+- Supported: `GET/POST /Users`, `GET/PUT/PATCH/DELETE /Users/<id>`, the same
+  for `/Groups`, `eq` filters on `userName`, `emails.value`, `externalId`,
+  `id` and `displayName`, paging with `startIndex`/`count` (at most 200),
+  `excludedAttributes=members`, `/ServiceProviderConfig` and
+  `/ResourceTypes`. No bulk, sort or ETags. The provider's ids are kept as
+  `externalId` (table `scim_links`). Changes are audited with `scim` as the
+  actor.
 
 ## Settings and avatars
 
