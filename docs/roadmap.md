@@ -28,7 +28,7 @@ every change.
   presenting
 - [x] odt: endnotes, tables of contents and simple fields edited as the file
   itself
-- [ ] odt: whole paragraphs inserted, joined or deleted as tracked changes
+- [x] odt: whole paragraphs inserted, joined or deleted as tracked changes
 - [ ] odp: charts and animations edited as the file itself
 
 ## Phase 2 — mail and directory

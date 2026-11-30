@@ -481,14 +481,18 @@ the document's metadata is kept, so the title field still shows it) and **tracke
 inserted or deleted within a paragraph, with author and date:
 `text:tracked-changes` with `text:changed-region`s, `text:change-start`/
 `text:change-end` around inserted text and `text:change` where text was
-deleted; whether changes are recorded is `text:track-changes`). The
+deleted; whether changes are recorded is `text:track-changes`). Changes
+across paragraphs are kept too: an insertion running on into the next
+paragraph marks it `pi=<id>` (its break was inserted; rejecting joins it to
+the paragraph before), and deleted text with paragraph breaks carries
+`dp=1` (written back as a deletion of several paragraphs; rejecting splits
+the paragraph there again). The
 file's changes keep their ids; paragraphs with them are locked until the
 change is accepted or rejected, which `POST …/office/revisions` does for
 odt as for docx (saving first, then settling the changes in the text form
 and writing the file again). That is every odt file without other drawings
 (shapes, text boxes, pictures anchored to the page), embedded objects,
-notes of more than one plain paragraph, format changes,
-paragraphs inserted, joined or deleted as tracked changes, sections,
+notes of more than one plain paragraph, format changes, sections,
 other indexes, other fields (user fields, variables, sequences, references),
 tables inside tables or other headers and footers (`odf` answers `direct`
 for it).
