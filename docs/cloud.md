@@ -184,6 +184,11 @@ content.
   data block around the cell, without a header) whose shown values repeat an
   earlier row go; the rest move up. **Split text into columns** splits the
   selected column's text at a separator into the columns to its right.
+- **Borders** (▦ menu): all, outside the selection, bottom, top, left,
+  right, thick bottom, none. A style's `bd` is a thin box, `bd=<sides>` the
+  bordered sides (`t`, `b`, `l`, `r`; upper case medium), read from and
+  written as the cell format's border. Documents with `O\tborders` carry
+  them; older ones keep the file's sides unless the box is switched on or off.
 - **Font and size** of cells: `sz` (points) and `fn` (name) in the style,
   given where they differ from the workbook's default font. Documents that
   carry them have an `O\tfonts` line; without it (sessions from before)

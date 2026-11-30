@@ -515,6 +515,7 @@ struct Styles {
     /// Whether styles carry font sizes and names (else the file's stay),
     /// and the default font's.
     own_fonts: bool,
+    own_borders: bool,
     default_font: (String, String),
     xfs: Vec<String>,
     fonts: Vec<String>,
@@ -527,7 +528,8 @@ struct Styles {
     new_fills: Vec<String>,
     new_borders: Vec<String>,
     new_numfmts: Vec<(u32, String)>,
-    thin_border: Option<usize>,
+    /// Borders added, by their bordered sides.
+    made_borders: HashMap<String, usize>,
     /// Differential formats (for conditional formats): how many the file has, new ones.
     dxf_count: usize,
     new_dxfs: Vec<String>,
@@ -558,7 +560,7 @@ fn children(xml: &str, evs: &[Ev], parent: &str, child: &str) -> Vec<String> {
 }
 
 impl Styles {
-    fn new(xml: Option<String>, decoded: Vec<String>, own_fonts: bool) -> Result<Styles> {
+    fn new(xml: Option<String>, decoded: Vec<String>, own_fonts: bool, own_borders: bool) -> Result<Styles> {
         let xml = xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs></styleSheet>".to_string());
         let evs = events(&xml)?;
         let prefix = evs.iter().find_map(|e| match &e.kind {
@@ -591,6 +593,7 @@ impl Styles {
             xfs,
             decoded,
             own_fonts,
+            own_borders,
             default_font,
             prefix,
             xml,
@@ -599,7 +602,7 @@ impl Styles {
             new_fills: Vec::new(),
             new_borders: Vec::new(),
             new_numfmts: Vec::new(),
-            thin_border: None,
+            made_borders: HashMap::new(),
             dxf_count,
             new_dxfs: Vec::new(),
             cache: HashMap::new(),
@@ -620,6 +623,11 @@ impl Styles {
         if !self.own_fonts {
             want.size = have.size.clone();
             want.font = have.font.clone();
+        }
+        // Older documents knew only "bd" (any border): what the file has stays
+        // unless the box was switched on or off.
+        if !self.own_borders && (want.border.is_empty() == have.border.is_empty()) {
+            want.border = have.border.clone();
         }
         let i = if want == have { base } else { self.derive(base, &want, &have) };
         self.cache.insert(style.to_string(), i);
@@ -654,18 +662,18 @@ impl Styles {
             set_attr(&mut attrs, "applyFill", "1");
         }
         if want.border != have.border {
-            let id = if want.border {
-                match self.thin_border {
-                    Some(b) => b,
+            let id = if want.border.is_empty() {
+                0
+            } else {
+                match self.made_borders.get(&want.border) {
+                    Some(b) => *b,
                     None => {
-                        self.new_borders.push(format!("<{p}border><{p}left style=\"thin\"><{p}color auto=\"1\"/></{p}left><{p}right style=\"thin\"><{p}color auto=\"1\"/></{p}right><{p}top style=\"thin\"><{p}color auto=\"1\"/></{p}top><{p}bottom style=\"thin\"><{p}color auto=\"1\"/></{p}bottom><{p}diagonal/></{p}border>"));
+                        self.new_borders.push(crate::sheetfile::border_xml(&p, &want.border));
                         let b = self.border_count + self.new_borders.len() - 1;
-                        self.thin_border = Some(b);
+                        self.made_borders.insert(want.border.clone(), b);
                         b
                     }
                 }
-            } else {
-                0
             };
             set_attr(&mut attrs, "borderId", &id.to_string());
             set_attr(&mut attrs, "applyBorder", "1");
@@ -1521,7 +1529,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
     let decoded = crate::sheetfile::xlsx_styles(&zip).unwrap_or_default();
     // The file as the editor read it, to know which cells are unchanged.
     let read = crate::sheetfile::read_xlsx(orig).ok();
-    let mut styles = Styles::new(text("xl/styles.xml")?, decoded, book.own_fonts)?;
+    let mut styles = Styles::new(text("xl/styles.xml")?, decoded, book.own_fonts, book.own_borders)?;
 
     let mut changed: BTreeMap<String, String> = BTreeMap::new();
     let mut dropped: HashSet<String> = HashSet::new();

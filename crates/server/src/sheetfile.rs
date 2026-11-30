@@ -67,6 +67,9 @@ pub struct Book {
     /// Cell styles carry font sizes and names (`sz`, `fn`; `O <tab> fonts`);
     /// without it the file's are kept.
     pub own_fonts: bool,
+    /// Cell styles carry bordered sides (`bd=…`; `O <tab> borders`); without
+    /// it a cell's borders stay as the file has them.
+    pub own_borders: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -439,6 +442,7 @@ impl Book {
                 ["O", "charts", ..] => book.own_charts = true,
                 ["O", "notes", ..] => book.own_notes = true,
                 ["O", "fonts", ..] => book.own_fonts = true,
+                ["O", "borders", ..] => book.own_borders = true,
                 ["F", id, fid, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
                     let i = sheet(&mut book, id);
@@ -512,6 +516,9 @@ impl Book {
         if self.own_fonts {
             out.push_str("O\tfonts\n");
         }
+        if self.own_borders {
+            out.push_str("O\tborders\n");
+        }
         for s in &self.sheets {
             out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
             if s.frozen > 0 || s.frozen_cols > 0 {
@@ -582,7 +589,9 @@ pub(crate) struct Style {
     pub(crate) underline: bool,
     pub(crate) strike: bool,
     pub(crate) wrap: bool,
-    pub(crate) border: bool,
+    /// Bordered sides in the order t, b, l, r: lower case thin, upper case
+    /// medium (`tblr` is a thin box).
+    pub(crate) border: String,
     pub(crate) align: Option<char>,
     pub(crate) fg: Option<String>,
     pub(crate) bg: Option<String>,
@@ -601,6 +610,7 @@ impl Style {
                 Some(("fg", v)) => st.fg = hex6(v),
                 Some(("bg", v)) => st.bg = hex6(v),
                 Some(("nf", v)) if !v.is_empty() => st.numfmt = Some(v.to_string()),
+                Some(("bd", v)) => st.border = border_sides(v),
                 Some(("sz", v)) => st.size = font_size(v),
                 Some(("fn", v)) => st.font = Some(v.trim()).filter(|v| !v.is_empty() && v.len() <= 60 && !v.contains(['"', '<', '>', '&'])).map(str::to_string),
                 Some(_) => {}
@@ -610,7 +620,7 @@ impl Style {
                     "u" => st.underline = true,
                     "s" => st.strike = true,
                     "w" => st.wrap = true,
-                    "bd" => st.border = true,
+                    "bd" => st.border = "tblr".into(),
                     _ => {}
                 },
             }
@@ -620,10 +630,13 @@ impl Style {
 
     pub(crate) fn text(&self) -> String {
         let mut p: Vec<String> = Vec::new();
-        for (on, k) in [(self.bold, "b"), (self.italic, "i"), (self.underline, "u"), (self.strike, "s"), (self.wrap, "w"), (self.border, "bd")] {
+        for (on, k) in [(self.bold, "b"), (self.italic, "i"), (self.underline, "u"), (self.strike, "s"), (self.wrap, "w"), (self.border == "tblr", "bd")] {
             if on {
                 p.push(k.into());
             }
+        }
+        if !self.border.is_empty() && self.border != "tblr" {
+            p.push(format!("bd={}", self.border));
         }
         if let Some(a) = self.align {
             p.push(format!("a={a}"));
@@ -646,6 +659,21 @@ impl Style {
         }
         p.join(";")
     }
+}
+
+/// Bordered sides as the style keeps them: each of t, b, l, r once, in that
+/// order, upper case for medium lines.
+pub(crate) fn border_sides(v: &str) -> String {
+    "tblr".chars().filter_map(|side| v.chars().find(|c| c.to_ascii_lowercase() == side)).collect()
+}
+
+/// A border element for bordered sides (`p` the prefix).
+pub(crate) fn border_xml(p: &str, sides: &str) -> String {
+    let side = |name: &str, k: char| match sides.chars().find(|c| c.to_ascii_lowercase() == k) {
+        Some(c) => format!("<{p}{name} style=\"{}\"><{p}color auto=\"1\"/></{p}{name}>", if c.is_ascii_uppercase() { "medium" } else { "thin" }),
+        None => format!("<{p}{name}/>"),
+    };
+    format!("<{p}border>{}{}{}{}<{p}diagonal/></{p}border>", side("left", 'l'), side("right", 'r'), side("top", 't'), side("bottom", 'b'))
 }
 
 /// A font size in points (1–409), as written.
@@ -769,9 +797,21 @@ pub(crate) fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
                 .collect()
         })
         .unwrap_or_default();
-    let borders: Vec<bool> = root
+    let borders: Vec<String> = root
         .child("borders")
-        .map(|b| b.children_named("border").map(|br| br.children.iter().any(|side| attr(side, "style").is_some())).collect())
+        .map(|b| {
+            b.children_named("border")
+                .map(|br| {
+                    let mut out = String::new();
+                    for (name, k) in [("top", 't'), ("bottom", 'b'), ("left", 'l'), ("right", 'r')] {
+                        if let Some(style) = br.child(name).and_then(|n| attr(n, "style")).filter(|s| *s != "none") {
+                            out.push(if matches!(style, "medium" | "thick" | "double" | "mediumDashed" | "mediumDashDot" | "mediumDashDotDot" | "slantDashDot") { k.to_ascii_uppercase() } else { k });
+                        }
+                    }
+                    out
+                })
+                .collect()
+        })
         .unwrap_or_default();
     let mut out = Vec::new();
     if let Some(xfs) = root.child("cellXfs") {
@@ -779,7 +819,7 @@ pub(crate) fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
             let idx = |k: &str| attr(xf, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
             let mut st = fonts.get(idx("fontId")).cloned().unwrap_or_default();
             st.bg = fills.get(idx("fillId")).cloned().flatten();
-            st.border = borders.get(idx("borderId")).copied().unwrap_or(false);
+            st.border = borders.get(idx("borderId")).cloned().unwrap_or_default();
             let nf = idx("numFmtId") as u32;
             if nf != 0 {
                 st.numfmt = fmts.get(&nf).cloned().filter(|f| f != "General");
@@ -933,6 +973,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
         book = Book::empty("Sheet1");
     }
     book.own_fonts = true;
+    book.own_borders = true;
     Ok(book)
 }
 
@@ -1138,7 +1179,7 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
     let mut numfmts: Vec<(u32, String)> = Vec::new();
     let mut fonts = vec![String::from("<font><sz val=\"11\"/><name val=\"Calibri\"/></font>")];
     let mut fills = vec![String::from("<fill><patternFill patternType=\"none\"/></fill>"), String::from("<fill><patternFill patternType=\"gray125\"/></fill>")];
-    let borders = ["<border><left/><right/><top/><bottom/><diagonal/></border>", "<border><left style=\"thin\"><color auto=\"1\"/></left><right style=\"thin\"><color auto=\"1\"/></right><top style=\"thin\"><color auto=\"1\"/></top><bottom style=\"thin\"><color auto=\"1\"/></bottom><diagonal/></border>"];
+    let mut borders = vec![border_xml("", "")];
     let mut xfs = Vec::new();
     for st in &styles {
         let numfmt = match &st.numfmt {
@@ -1185,23 +1226,32 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
                 if w { " wrapText=\"1\"" } else { "" }
             ),
         };
+        let border = if st.border.is_empty() {
+            0
+        } else {
+            let b = border_xml("", &st.border);
+            borders.iter().position(|x| *x == b).unwrap_or_else(|| {
+                borders.push(b);
+                borders.len() - 1
+            })
+        };
         xfs.push(format!(
-            "<xf numFmtId=\"{numfmt}\" fontId=\"{font}\" fillId=\"{fill}\" borderId=\"{}\" xfId=\"0\"{}{}{}{}{}>{align}</xf>",
-            st.border as u8,
+            "<xf numFmtId=\"{numfmt}\" fontId=\"{font}\" fillId=\"{fill}\" borderId=\"{border}\" xfId=\"0\"{}{}{}{}{}>{align}</xf>",
             if numfmt > 0 { " applyNumberFormat=\"1\"" } else { "" },
             if font > 0 { " applyFont=\"1\"" } else { "" },
             if fill > 0 { " applyFill=\"1\"" } else { "" },
-            if st.border { " applyBorder=\"1\"" } else { "" },
+            if border > 0 { " applyBorder=\"1\"" } else { "" },
             if align.is_empty() { "" } else { " applyAlignment=\"1\"" },
         ));
     }
     let styles_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">{}<fonts count=\"{}\">{}</fonts><fills count=\"{}\">{}</fills><borders count=\"2\">{}</borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"{}\">{}</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">{}<fonts count=\"{}\">{}</fonts><fills count=\"{}\">{}</fills><borders count=\"{}\">{}</borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"{}\">{}</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>",
         if numfmts.is_empty() { String::new() } else { format!("<numFmts count=\"{}\">{}</numFmts>", numfmts.len(), numfmts.iter().map(|(i, f)| format!("<numFmt numFmtId=\"{i}\" formatCode=\"{}\"/>", x(f))).collect::<String>()) },
         fonts.len(),
         fonts.concat(),
         fills.len(),
         fills.concat(),
+        borders.len(),
         borders.concat(),
         xfs.len(),
         xfs.concat()
@@ -1582,5 +1632,32 @@ mod tests {
         c.style = c.style.split(';').filter(|p| !p.starts_with("sz=") && !p.starts_with("fn=")).chain(["i"]).collect::<Vec<_>>().join(";");
         let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &old, &Default::default()).unwrap()).unwrap();
         assert_eq!((st(&kept, 0).size.as_deref(), st(&kept, 0).italic), (Some("16"), true));
+    }
+
+    #[test]
+    fn bordered_sides() {
+        assert_eq!(Style::parse("bd").border, "tblr");
+        assert_eq!(Style::parse("bd=rBx").border, "Br");
+        assert_eq!(Style::parse("bd=tblr").text(), "bd");
+        let mut book = Book::empty("Rahmen");
+        book.sheets[0].cells.insert((0, 0), Cell { raw: "Summe".into(), style: "bd=B".into() });
+        book.sheets[0].cells.insert((1, 0), Cell { raw: "Box".into(), style: "bd".into() });
+        let bytes = write_xlsx(&book, &HashMap::new());
+        let back = read_xlsx(&bytes).unwrap();
+        let st = |b: &Book, r: u32| Style::parse(&b.sheets[0].cells[&(r, 0)].style).border;
+        assert_eq!((st(&back, 0), st(&back, 1)), ("B".to_string(), "tblr".to_string()));
+        // Kept file: the bottom line becomes a thin top and bottom.
+        let mut edited = back.clone();
+        let c = edited.sheets[0].cells.get_mut(&(0, 0)).unwrap();
+        c.style = c.style.replace("bd=B", "bd=tb");
+        let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &edited, &Default::default()).unwrap()).unwrap();
+        assert_eq!(st(&kept, 0), "tb");
+        // An older session ("bd" for any border, no marker): the file's sides stay.
+        let mut old = back.clone();
+        old.own_borders = false;
+        let c = old.sheets[0].cells.get_mut(&(0, 0)).unwrap();
+        c.style = c.style.replace("bd=B", "bd") + ";i";
+        let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &old, &Default::default()).unwrap()).unwrap();
+        assert_eq!(st(&kept, 0), "B");
     }
 }
