@@ -155,7 +155,8 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let id = query_param(query, "id").and_then(|v| v.parse().ok()).ok_or_else(|| bad("id missing"))?;
     let before = query_param(query, "before").and_then(|v| v.parse().ok()).unwrap_or(0);
     let (chat, joined_at) = joined(app, user, id)?;
-    let messages = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
+    let mut messages = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
+    app.store.fill_polls(id, user.id, &mut messages).map_err(internal)?;
     Ok(json!({ "chat": chat, "members": app.store.chat_members(id).map_err(internal)?, "messages": messages, "more": messages.len() == 50 }))
 }
 
@@ -295,6 +296,48 @@ pub fn typing(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
     joined(app, user, b.chat)?;
     app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "typing", json!({ "name": crate::activity::display_name(user) }), crate::store::now());
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /chat/poll { chat, question, options, multi?, anon? } — ask a poll.
+pub fn poll(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        chat: i64,
+        question: String,
+        options: Vec<String>,
+        #[serde(default)]
+        multi: bool,
+        #[serde(default)]
+        anon: bool,
+    }
+    let b: B = parse(body)?;
+    joined(app, user, b.chat)?;
+    let mut m = vec![app.store.post_chat_poll(b.chat, user.id, &b.question, &b.options, b.multi, b.anon).map_err(|e| bad(e.to_string()))?];
+    app.store.fill_polls(b.chat, user.id, &mut m).map_err(internal)?;
+    Ok(json!({ "message": m.remove(0) }))
+}
+
+/// POST /chat/vote { id, choices } — vote (an empty list takes the vote
+/// back); POST /chat/poll/close { id } — the poll's author ends it.
+pub fn vote(app: &Shared, user: &User, body: &Bytes, close: bool) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        #[serde(default)]
+        choices: Vec<usize>,
+    }
+    let b: B = parse(body)?;
+    let m = app.store.chat_message(b.id).map_err(internal)?.filter(|m| !m.deleted).ok_or_else(not_found)?;
+    joined(app, user, m.chat_id)?;
+    if close {
+        if m.user_id != user.id {
+            return Err((axum::http::StatusCode::FORBIDDEN, "Only who asked can end the poll.".into()));
+        }
+        app.store.close_chat_poll(b.id).map_err(internal)?;
+    } else {
+        app.store.vote_chat_poll(b.id, user.id, &b.choices).map_err(|e| bad(e.to_string()))?;
+    }
     Ok(json!({ "ok": true }))
 }
 
