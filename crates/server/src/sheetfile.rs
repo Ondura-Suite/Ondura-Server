@@ -57,6 +57,9 @@ pub struct Book {
     /// The file's charts the editor can change are `G` lines of the
     /// document (`O <tab> charts`); without it they're left alone.
     pub own_charts: bool,
+    /// The file's notes are `N` lines of the document (`O <tab> notes`);
+    /// without it they're left alone (see `sheetnotes`).
+    pub own_notes: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -79,6 +82,8 @@ pub struct Sheet {
     pub charts: Vec<NewChart>,
     /// Pictures put in in the editor (`src` an upload, `from`, `w`, `h`).
     pub pictures: Vec<NewChart>,
+    /// Cell notes: (row, column) → (author, text).
+    pub notes: BTreeMap<(u32, u32), (String, String)>,
 }
 
 /// A chart made in the editor (see `sheetchart`).
@@ -417,6 +422,17 @@ impl Book {
                     book.sheets[i].filter = Filter::parse(area, rest.first().unwrap_or(&""), rest.get(1).unwrap_or(&""));
                 }
                 ["O", "charts", ..] => book.own_charts = true,
+                ["O", "notes", ..] => book.own_notes = true,
+                ["N", id, cell, author, text, ..] => {
+                    let Some((r, c)) = parse_ref(cell) else { continue };
+                    let i = sheet(&mut book, id);
+                    let text = unesc(text);
+                    if text.is_empty() {
+                        book.sheets[i].notes.remove(&(r, c));
+                    } else if book.sheets[i].notes.len() < 10_000 {
+                        book.sheets[i].notes.insert((r, c), (unesc(author), text));
+                    }
+                }
                 ["I", id, pic, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
                     let i = sheet(&mut book, id);
@@ -453,6 +469,9 @@ impl Book {
         if self.own_charts {
             out.push_str("O\tcharts\n");
         }
+        if self.own_notes {
+            out.push_str("O\tnotes\n");
+        }
         for s in &self.sheets {
             out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
             if s.frozen > 0 {
@@ -481,6 +500,9 @@ impl Book {
             }
             for c in &s.pictures {
                 out.push_str(&format!("I\t{}\t{}\t{}\n", s.id, c.id, esc(&c.spec.to_string())));
+            }
+            for ((r, c), (a, t)) in &s.notes {
+                out.push_str(&format!("N\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(a), esc(t)));
             }
             for ((r, c), cell) in &s.cells {
                 out.push_str(&format!("C\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(&cell.raw), esc(&cell.style)));

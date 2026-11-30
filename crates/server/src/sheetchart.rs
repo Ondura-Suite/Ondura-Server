@@ -230,7 +230,7 @@ fn without_anchors(xml: &str, gone: &[usize]) -> Result<String> {
 /// Elements of a worksheet that come after `drawing`.
 const AFTER_DRAWING: [&str; 9] = ["legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"];
 
-fn free_name(zip: &Archive, changed: &BTreeMap<String, String>, stem: &str, ext: &str) -> String {
+pub(crate) fn free_name(zip: &Archive, changed: &BTreeMap<String, String>, stem: &str, ext: &str) -> String {
     let mut n = 1;
     loop {
         let name = format!("{stem}{n}.{ext}");
@@ -241,7 +241,7 @@ fn free_name(zip: &Archive, changed: &BTreeMap<String, String>, stem: &str, ext:
     }
 }
 
-fn add_rel(rels: Option<String>, id: &str, ty: &str, target: &str) -> String {
+pub(crate) fn add_rel(rels: Option<String>, id: &str, ty: &str, target: &str) -> String {
     let rel = format!("<Relationship Id=\"{id}\" Type=\"{REL_NS}/{ty}\" Target=\"{}\"/>", x(target));
     match rels {
         Some(mut r) if r.contains("</Relationships>") => {
@@ -253,7 +253,7 @@ fn add_rel(rels: Option<String>, id: &str, ty: &str, target: &str) -> String {
     }
 }
 
-fn free_rid(rels: Option<&str>, stem: &str) -> String {
+pub(crate) fn free_rid(rels: Option<&str>, stem: &str) -> String {
     let used: Vec<String> = rels.map(rels_of).unwrap_or_default().into_iter().map(|(id, _, _)| id).collect();
     (1..).map(|n| format!("{stem}{n}")).find(|id| !used.contains(id)).unwrap_or_default()
 }

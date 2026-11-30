@@ -658,6 +658,9 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .psframe .psempty { outline: 1px dashed #9aa3b5; }
 .psobj { display: grid; place-items: center; background: repeating-linear-gradient(45deg, rgba(120,130,150,.12) 0 8px, rgba(120,130,150,.2) 8px 16px); border: 1px dashed #8a93a6; color: #555; font-size: 12px; }
 .psgrp { outline: none; }
+.shnoteedit { padding: 8px; display: grid; gap: 6px; width: 240px; }
+.shnoteedit textarea { min-height: 80px; resize: vertical; font: inherit; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: #ffffe1; color: #222; }
+.shnoteedit div { display: flex; justify-content: flex-end; gap: 6px; }
 .shsummary { padding: 10px; display: grid; gap: 8px; min-width: 220px; }
 .shsummary label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
 .pschartdlg { width: 560px; }
@@ -1148,7 +1151,7 @@ const T = {
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
-    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shSummary: "Summary of the data (like a pivot table)", shSumSelect: "Select the data first (headings in the first row).", shSumBy: "Rows by", shSumOf: "Values of", shSumFn: "Show", shSumSum: "Sum", shSumCount: "Count", shSumAvg: "Average", shSumMake: "Make summary", shSumSheet: "Summary", shSumTotal: "Total", shChartDoughnut: "Doughnut chart", shChartScatter: "Scatter chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
+    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shSummary: "Summary of the data (like a pivot table)", shAddNote: "Add note", shEditNote: "Edit note", shDeleteNote: "Delete note", shNoteText: "Note", shSumSelect: "Select the data first (headings in the first row).", shSumBy: "Rows by", shSumOf: "Values of", shSumFn: "Show", shSumSum: "Sum", shSumCount: "Count", shSumAvg: "Average", shSumMake: "Make summary", shSumSheet: "Summary", shSumTotal: "Total", shChartDoughnut: "Doughnut chart", shChartScatter: "Scatter chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
     odfAsk: "This is an OpenDocument file. The browser edits Excel, Word and PowerPoint files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
@@ -1435,7 +1438,7 @@ const T = {
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
-    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shSummary: "Zusammenfassung der Daten (wie eine Pivot-Tabelle)", shSumSelect: "Markiere zuerst die Daten (Überschriften in der ersten Zeile).", shSumBy: "Zeilen nach", shSumOf: "Werte aus", shSumFn: "Zeigen", shSumSum: "Summe", shSumCount: "Anzahl", shSumAvg: "Mittelwert", shSumMake: "Zusammenfassung anlegen", shSumSheet: "Zusammenfassung", shSumTotal: "Gesamt", shChartDoughnut: "Ringdiagramm", shChartScatter: "Punktdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
+    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shSummary: "Zusammenfassung der Daten (wie eine Pivot-Tabelle)", shAddNote: "Notiz hinzufügen", shEditNote: "Notiz bearbeiten", shDeleteNote: "Notiz löschen", shNoteText: "Notiz", shSumSelect: "Markiere zuerst die Daten (Überschriften in der ersten Zeile).", shSumBy: "Zeilen nach", shSumOf: "Werte aus", shSumFn: "Zeigen", shSumSum: "Summe", shSumCount: "Anzahl", shSumAvg: "Mittelwert", shSumMake: "Zusammenfassung anlegen", shSumSheet: "Zusammenfassung", shSumTotal: "Gesamt", shChartDoughnut: "Ringdiagramm", shChartScatter: "Punktdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
     odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel-, Word- und PowerPoint-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
@@ -7412,7 +7415,7 @@ function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); retur
 // The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
 function shParse(text) {
   const book = { sheets: [], shifts: [] }, byId = {};
-  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [], pictures: [] });
+  const blank = (id, name) => ({ id, name, frozen: 0, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [], pictures: [], notes: new Map() });
   const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push(blank(id, "Sheet" + (book.sheets.length + 1))), book.sheets[book.sheets.length - 1]));
   for (const line of text.split("\n")) {
     const f = line.split("\t");
@@ -7426,6 +7429,13 @@ function shParse(text) {
       sheet(f[1]).filter = fl;
     }
     else if (f[0] === "O" && f[1] === "charts") book.ownCharts = true;
+    else if (f[0] === "O" && f[1] === "notes") book.ownNotes = true;
+    else if (f[0] === "N" && f.length >= 5) {
+      // A cell note (see the server's sheetnotes.rs).
+      const p = shParseRef(f[2]); if (!p) continue;
+      const s = sheet(f[1]), text = shUnesc(f[4]);
+      if (text) s.notes.set(p.r + "," + p.c, { author: shUnesc(f[3]), text }); else s.notes.delete(p.r + "," + p.c);
+    }
     else if (f[0] === "I" && f.length >= 4) {
       let spec = null; try { spec = JSON.parse(shUnesc(f.slice(3).join("\t"))); } catch (e) {}
       if (spec && typeof spec === "object") { const s = sheet(f[1]); s.pictures = s.pictures.filter((c) => c.id !== f[2]); s.pictures.push({ id: f[2], spec, line }); }
@@ -7461,7 +7471,7 @@ const shCellLine = (sid, r, c, raw, style) => `C\t${sid}\t${shRef(r, c)}\t${shEs
 // Change lines of the text: `keyed` maps a line key ("C\tsid\tA1", "S\tsid",
 // "W\tsid\tA") to its new line (or "" to drop it); new keys are appended.
 function shEditText(text, keyed) {
-  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" || f[0] === "A" ? f[0] + "\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H" || f[0] === "G" || f[0] === "I") ? f.slice(0, 3).join("\t") : null; };
+  const keyOf = (l) => { const f = l.split("\t"); return f[0] === "S" || f[0] === "A" ? f[0] + "\t" + f[1] : (f[0] === "C" || f[0] === "W" || f[0] === "M" || f[0] === "H" || f[0] === "G" || f[0] === "I" || f[0] === "N") ? f.slice(0, 3).join("\t") : null; };
   const lines = text ? text.split("\n") : [];
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
   const seen = new Set(), out = [];
@@ -8414,10 +8424,12 @@ async function openSheet(it) {
       if (m.c2 < c0 || m.c1 > c1 || (m.r2 < r0 && m.r1 >= fz) || m.r1 > r1) continue;
       html.push(cellDiv(m.r1, m.c1, colX(m.c2 + 1) - colX(m.c1), rowTop(m.r2 + 1) - rowTop(m.r1), " mg"));
     }
-    // Notes of the file: a red corner, the note when the cell is selected.
+    // Notes: a red corner, the note when the cell is selected. The document's
+    // own ones when it took them over, else the file's as opened.
     const x = extrasOf();
-    for (const nt of (x && x.notes) || []) {
-      const [r, c] = mapPos(s.id, nt.r, nt.c, false);
+    const noteList = S.book.ownNotes ? [...s.notes].map(([k, v]) => { const [r, c] = k.split(",").map(Number); return { r, c, ...v, own: true }; }) : ((x && x.notes) || []);
+    for (const nt of noteList) {
+      const [r, c] = nt.own ? [nt.r, nt.c] : mapPos(s.id, nt.r, nt.c, false);
       if (c < c0 || c > c1 || !width(c) || !rowH(r) || (r < r0 && r >= fz) || r > r1) continue;
       const tip = (nt.author ? nt.author + ":\n" : "") + nt.text;
       html.push(`<div class="shnote" title="${esc(tip)}" style="left:${colX(c + 1) - 8}px;top:${yOf(r)}px"></div>`);
@@ -8596,6 +8608,23 @@ async function openSheet(it) {
     scrollInto(extend ? S.sel.r2 : r, extend ? S.sel.c2 : c);
     draw(); sendCursor();
   }
+  // ---- notes
+  function setNote(r, c, text) {
+    const s = sheet(), key = `N\t${s.id}\t${shRef(r, c)}`, author = (me && (me.name || me.email)) || t("guestName");
+    submit(shEditText(S.text, new Map([[key, text ? `${key}\t${shEsc(author)}\t${shEsc(text)}` : ""]])));
+  }
+  function editNote(r, c) {
+    document.querySelectorAll(".shnoteedit").forEach((m) => m.remove());
+    const cur = sheet().notes.get(r + "," + c), g = grid.getBoundingClientRect();
+    const box = document.createElement("div"); box.className = "shnoteedit shfmenu";
+    box.style.left = Math.min(innerWidth - 260, g.left + colX(c + 1) - grid.scrollLeft + 6) + "px"; box.style.top = Math.min(innerHeight - 160, g.top + rowTop(r) - grid.scrollTop + SH_ROW_H) + "px";
+    box.innerHTML = `<textarea placeholder="${esc(t("shNoteText"))}">${esc(cur ? cur.text : "")}</textarea><div><button class="btn" data-n="0">${esc(t("cancel"))}</button><button class="btn primary" data-n="1">${esc(t("save"))}</button></div>`;
+    document.body.appendChild(box);
+    const ta = box.querySelector("textarea"); ta.focus();
+    const done = (save) => { if (save) setNote(r, c, ta.value.trim()); box.remove(); grid.focus(); };
+    box.querySelector('[data-n="1"]').onclick = () => done(true); box.querySelector('[data-n="0"]').onclick = () => done(false);
+    ta.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") done(false); else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) done(true); };
+  }
   // ---- find and replace: shown values on every sheet; replacing changes
   // typed values (formulas are left alone).
   const find = findController("sh", {
@@ -8667,7 +8696,7 @@ async function openSheet(it) {
   }
   function deleteSheet(sid) {
     if (S.book.sheets.length < 2 || !confirm(t("shConfirmDeleteSheet"))) return;
-    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "H", "M", "X", "A", "G", "I"].includes(f[0])); });
+    const lines = S.text.split("\n").filter((l) => { const f = l.split("\t"); return !(f[1] === sid && ["S", "C", "W", "H", "M", "X", "A", "G", "I", "N"].includes(f[0])); });
     if (S.sid === sid) S.sid = S.book.sheets.find((s) => s.id !== sid).id;
     S.undo = []; S.redo = [];
     submit(lines.join("\n"));
@@ -8732,6 +8761,9 @@ async function openSheet(it) {
         const cols = Object.entries(fl.show).map(([c, set]) => { const q = mapPos(0, +c); return q && q.c >= m[1] && q.c <= m[3] ? `${q.c - m[1]}=${[...set].join("\u001f")}` : null; }).filter(Boolean).join("\u001e");
         const rows = [...fl.rows].map((r) => mapPos(r, 0)).filter((q) => q && q.r > m[0]).map((q) => q.r + 1).join(",");
         out.push(`A\t${s.id}\t${shRef(m[0], m[1])}:${shRef(m[2], m[3])}\t${shEsc(cols)}\t${rows}`);
+      } else if (f[0] === "N" && f[1] === s.id) {
+        // A note moves with its cell and goes with it.
+        const p = shParseRef(f[2]), q = p && mapPos(p.r, p.c); if (q) out.push([f[0], f[1], shRef(q.r, q.c), ...f.slice(3)].join("\t"));
       } else if (f[0] === "M" && f[1] === s.id) {
         // A merged area grows or shrinks; it goes when nothing of it is left.
         const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || ""); if (!p || !q) continue;
@@ -8941,6 +8973,9 @@ async function openSheet(it) {
       { ic: "eye", label: t("shHideCols"), fn: () => hideShow("W", true) },
       { ic: "eye", label: t("shShowCols"), fn: () => hideShow("W", false) },
       { ic: "close", label: t("shClear"), fn: () => setCells(eachSel((r, c) => cell(r, c) && { r, c, raw: "", style: "" })) },
+      S.book.ownNotes && { sep: true },
+      S.book.ownNotes && { ic: "note", label: t(sheet().notes.has(n.r1 + "," + n.c1) ? "shEditNote" : "shAddNote"), fn: () => editNote(n.r1, n.c1) },
+      S.book.ownNotes && sheet().notes.has(n.r1 + "," + n.c1) && { ic: "trash", label: t("shDeleteNote"), danger: true, fn: () => setNote(n.r1, n.c1, "") },
     ]);
   });
   grid.addEventListener("keydown", (ev) => {
