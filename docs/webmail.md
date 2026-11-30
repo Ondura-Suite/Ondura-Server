@@ -618,7 +618,10 @@ ringing, and a call nobody answered shows as a missed call in the bell. A
 conversation with a call running shows *Join*. In the call people can mute
 themselves, turn the camera on and off, share their screen, raise their hand
 (✋ on their picture, a notice for the others), see who is speaking (a green
-ring, from the audio level in the browser), write in a chat beside the
+ring, from the audio level in the browser), blur the background behind
+themselves (◌, shown only where the browser and camera offer background
+blur themselves, as Chrome does with the system's camera effects; it is
+remembered for the call and put back when the camera comes on again), write in a chat beside the
 call (only for those in the call, gone when it ends; sent along with the
 connection messages, and those already in the call hand what was said so
 far to anyone who joins later), record it (⏺, accounts only: the
