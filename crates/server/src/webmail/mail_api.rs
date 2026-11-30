@@ -142,6 +142,7 @@ pub fn message(app: &Shared, user: &User, id: &str, use_keys: bool) -> ApiResult
         "smime": smime,
         "meeting": meeting_json(app, user, &item),
         "receipt": receipt_json(app, user, &item, &raw),
+        "label": crate::labels::of_mail(&app.store, &raw).ok().flatten(),
     }))
 }
 
@@ -506,6 +507,9 @@ struct Compose {
     /// Ask for a read receipt (`Disposition-Notification-To`).
     #[serde(default)]
     read_receipt: bool,
+    /// Sensitivity label (its id).
+    #[serde(default)]
+    label: Option<i64>,
 }
 
 fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (StatusCode, String)> {
@@ -544,6 +548,13 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
     }
     if c.read_receipt {
         headers.push(("Disposition-Notification-To".to_string(), from_email.clone()));
+    }
+    if let Some(id) = c.label {
+        let l = app.store.label(id).map_err(internal)?.ok_or_else(|| bad("unknown label"))?;
+        headers.push((crate::labels::HEADER.to_string(), l.name.clone()));
+        if l.restricted() {
+            headers.push(("Sensitivity".to_string(), "Company-Confidential".to_string()));
+        }
     }
     // Another mailbox's address (send as / on behalf) carries that mailbox's
     // name; the account's own aliases keep the account's name.

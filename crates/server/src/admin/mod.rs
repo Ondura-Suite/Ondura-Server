@@ -789,6 +789,21 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             audit("group.delete", &g.address);
             Ok(json!({}))
         }
+        // ------------------------------------------------ sensitivity labels
+        ("GET", ["labels"]) => Ok(json!({ "labels": store.labels().map_err(internal)? })),
+        ("POST", ["labels"]) => {
+            let l: crate::labels::Label = parse(body)?;
+            let id = store.save_label(&l).map_err(|e| bad(e.to_string()))?;
+            audit(if l.id > 0 { "label.update" } else { "label.create" }, &l.name);
+            Ok(json!({ "id": id }))
+        }
+        ("DELETE", ["labels", id]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let l = store.label(id).map_err(internal)?.ok_or_else(not_found)?;
+            store.delete_label(id).map_err(internal)?;
+            audit("label.delete", &l.name);
+            Ok(json!({}))
+        }
         // ----------------------------------------------------- quarantine
         ("GET", ["quarantine"]) => {
             let q = crate::webmail::mail_api::query_param(query, "q").map(urldecode).unwrap_or_default();

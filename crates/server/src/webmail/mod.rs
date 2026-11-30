@@ -546,6 +546,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/version/restore") => drive_api::restore_version(app, user, body),
         (&Method::GET, "/cloud/links") => drive_api::item_links(app, user, query),
         (&Method::POST, "/cloud/link") => drive_api::create_item_link(app, user, body),
+        (&Method::POST, "/cloud/label") => drive_api::set_label(app, user, body),
+        (&Method::GET, "/labels") => drive_api::labels(app),
         (&Method::POST, "/cloud/link/update") => drive_api::update_item_link(app, user, body),
         (&Method::POST, "/cloud/link/revoke") => drive_api::revoke_item_link(app, user, body),
         (&Method::GET, "/cloud/library/links") => drive_api::library_links(app, user, query),

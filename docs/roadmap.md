@@ -54,7 +54,7 @@ every change.
 
 ## Phase 4 — security and compliance
 
-- [ ] Sensitivity labels for mail and files (marking, encryption for mail
+- [x] Sensitivity labels for mail and files (marking, encryption for mail
   marked confidential, no sharing outside for labelled files)
 - [ ] Sign-in rules per account: allowed networks, two-step required
 

@@ -18,6 +18,7 @@ pub mod polls;
 pub mod quarantine;
 pub mod recall;
 pub mod scim;
+pub mod labels;
 pub mod ldap;
 pub mod mdn;
 pub mod meetings;

@@ -321,6 +321,7 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
     let approvals = app.store.approvals_in_folder(drive_id, parent).map_err(internal)?;
     let favs = app.store.favorite_ids(user.id).map_err(internal)?;
     let require_approval = app.store.requires_approval(drive_id).map_err(internal)?;
+    let labels = app.store.item_labels(&items.iter().map(|it| it.id).collect::<Vec<_>>()).map_err(internal)?;
     Ok(json!({
         "requireApproval": require_approval,
         "drive": drive_id,
@@ -342,6 +343,9 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
             }
             if favs.contains(&it.id) {
                 v["favorite"] = json!(true);
+            }
+            if let Some(l) = labels.get(&it.id) {
+                v["label"] = json!(l);
             }
             if require_approval && let Some((_, a)) = approvals.iter().find(|(id, _)| *id == it.id) {
                 v["approval"] = json!({ "status": a.status, "note": a.note, "by": a.submitted_by, "at": a.submitted_at, "mine": a.submitted_by == user.id });
@@ -920,6 +924,9 @@ pub fn create_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
+    if let Some(l) = app.store.kept_inside(it.id).map_err(internal)? {
+        return Err(bad(format!("This is labelled \u{201c}{}\u{201d} and stays inside the organisation; it can't get a share link.", l.name)));
+    }
     let token = app.store.create_item_link(b.item, b.write, expiry_from_days(b.expires_days), user.id).map_err(internal)?;
     app.store.set_link_password(&token, b.password.as_deref()).map_err(internal)?;
     app.store.audit(&user.email, "share.link.create", &link_detail(&it.name, it.id, b.write, b.password.as_deref()));
@@ -986,6 +993,10 @@ struct LinkScope {
 
 fn link_scope(app: &Shared, token: &str) -> Option<LinkScope> {
     if let Some((it, can_write)) = app.store.item_by_link(token).ok().flatten() {
+        // Labelled to stay inside: links stop working.
+        if app.store.kept_inside(it.id).ok().flatten().is_some() {
+            return None;
+        }
         let by = app.store.item_link_creator(token).ok().flatten().unwrap_or(0);
         return Some(LinkScope { drive: it.drive_id, name: it.name.clone(), root: Some(it), can_write, by });
     }
@@ -1017,6 +1028,9 @@ impl LinkScope {
             None => path.iter().map(|(id, _)| *id).collect(),
         };
         if below.iter().any(|id| app.store.is_restricted(*id).unwrap_or(true)) {
+            return false;
+        }
+        if path.iter().any(|(id, _)| app.store.item_label(*id).ok().flatten().is_some_and(|l| l.internal_only)) {
             return false;
         }
         // Guests only see approved files in a library that requires approval.
@@ -1628,4 +1642,31 @@ pub fn delete_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     view_writable(app, user, &v)?;
     app.store.delete_library_view(v.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
+}
+
+/// `POST /cloud/label {item, label}` — set or remove (`null`) the
+/// sensitivity label of a file or folder (editors).
+pub fn set_label(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        item: i64,
+        label: Option<i64>,
+    }
+    let b: B = parse(body)?;
+    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
+        return Err(forbidden());
+    }
+    let label = match b.label {
+        Some(id) => Some(app.store.label(id).map_err(internal)?.ok_or_else(not_found)?),
+        None => None,
+    };
+    app.store.set_item_label(it.id, label.as_ref().map(|l| l.id), user.id).map_err(internal)?;
+    app.store.audit(&user.email, "label.file", &format!("{} #{}: {}", it.name, it.id, label.as_ref().map_or("—", |l| l.name.as_str())));
+    Ok(json!({ "ok": true }))
+}
+
+/// `GET /labels` — the organisation's sensitivity labels.
+pub fn labels(app: &Shared) -> ApiResult {
+    Ok(json!({ "labels": app.store.labels().map_err(internal)? }))
 }

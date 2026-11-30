@@ -272,6 +272,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callcaps > div { background: rgba(0,0,0,.72); color: #fff; font-size: 17px; line-height: 1.35; padding: 6px 12px; border-radius: 8px; text-align: center; }
 .callview.mini .callcaps, #callCC.hidden { display: none; }
 .callboard { display: none; }
+.lblchip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; color: var(--lc); border: 1px solid var(--lc); background: color-mix(in srgb, var(--lc) 10%, transparent); vertical-align: 1px; }
+.lblchip svg { width: 11px; height: 11px; }
+.lblopt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.lblopt .dm { flex-basis: 100%; font-size: 12px; margin-left: 24px; }
 .callqa { position: absolute; top: 56px; right: 16px; bottom: 88px; width: 340px; z-index: 4; display: flex; flex-direction: column; background: var(--surface-solid); color: var(--text); border-radius: 14px; overflow: hidden; }
 .qalist { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .qaq { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 13.5px; }
@@ -1556,6 +1560,7 @@ const T = {
     ccOn: "Turn on live captions", ccOff: "Turn off live captions", ccNot: "This browser can't make live captions.", ccStarted: "Live captions are on. What you say is shown to everyone in the call as text.", ccOther: "{n} turned on live captions. Turn on CC to see them and caption yourself.", ccTranscript: "Transcript", ccEmpty: "No captions yet.", ccViewOnly: "This browser can't caption you; you see the others' captions.",
     wbNew: "New whiteboard", wbName: "Whiteboard", wbFolder: "Whiteboards", wbCall: "Whiteboard", wbHighlighter: "Highlighter", wbEraser: "Eraser", wbNote: "Sticky note", wbRect: "Rectangle", wbEllipse: "Ellipse", wbArrow: "Arrow", wbHand: "Move the view (or hold Space)", wbFit: "Show everything", wbExport: "Download as picture (SVG)", wbShared: "{n} opened a whiteboard – ✎ shows it.", wbNoneYet: "Nobody has opened a whiteboard in this meeting yet.",
     wbnWebinar: "Webinar", wbnNew: "New webinar", wbnOver: "This webinar is over.", wbnRegister: "Register", wbnRegHint: "You get your personal link to join by e-mail.", wbnRegistered: "Registered as {n}.", wbnRegDone: "You're registered. The link is in your e-mail too.", wbnJoin: "Join the webinar", wbnWatchOnly: "You watch and listen; questions go into the Q&A.", wbnNotYet: "The webinar hasn't started yet – you're let in as soon as it does.", wbnAudience: "{n} watching", wbnQA: "Questions & answers", wbnAsk: "Ask a question…", wbnAnswered: "answered", wbnHidden: "hidden", wbnMarkAnswered: "Answered", wbnReopen: "Open again", wbnHide: "Hide", wbnShow: "Show", wbnNoQuestions: "No questions yet.", wbnTitle: "Title", wbnStart: "Starts", wbnEnd: "Ends", wbnDesc: "Description", wbnPresenters: "Presenters besides you (addresses, one per line)", wbnRegOpt: "People outside register first (name and e-mail)", wbnQAOpt: "Q&A", wbnCreate: "Create webinar", wbnMine: "My webinars", wbnRegs: "{n} registered", wbnCsv: "Registrations (CSV)", wbnLink: "Link for everyone", wbnNone: "No webinars yet.",
+    lblSet: "Sensitivity label", lblNone: "No label", lblInsideHint: "Stays inside the organisation: no share links.", lblMail: "Sensitivity label", lblMailNone: "No label", lblNeedsCert: "This label needs encrypted mail, and you have no S/MIME certificate for this address.",
     inbox: "Inbox", drafts: "Drafts", sentitems: "Sent Items", deleteditems: "Deleted Items", junkemail: "Junk Email", outbox: "Outbox", archive: "Archive",
     reply: "Reply", replyAll: "Reply all", forward: "Forward", delete: "Delete", move: "Move", markUnread: "Mark unread", markRead: "Mark read", flag: "Flag",
     noMessages: "No messages", selectMessage: "Select a message to read", from: "From", to: "To", cc: "Cc", subject: "Subject", send: "Send", saveDraft: "Save draft", attachments: "Attachments", addFiles: "Attach",
@@ -1849,6 +1854,7 @@ const T = {
     ccOn: "Live-Untertitel einschalten", ccOff: "Live-Untertitel ausschalten", ccNot: "Dieser Browser kann keine Live-Untertitel erzeugen.", ccStarted: "Live-Untertitel sind an. Was du sagst, sehen alle im Anruf als Text.", ccOther: "{n} hat Live-Untertitel eingeschaltet. Schalte CC ein, um sie zu sehen und selbst untertitelt zu werden.", ccTranscript: "Transkript", ccEmpty: "Noch keine Untertitel.", ccViewOnly: "Dieser Browser kann dich nicht untertiteln; du siehst die Untertitel der anderen.",
     wbNew: "Neues Whiteboard", wbName: "Whiteboard", wbFolder: "Whiteboards", wbCall: "Whiteboard", wbHighlighter: "Textmarker", wbEraser: "Radierer", wbNote: "Haftnotiz", wbRect: "Rechteck", wbEllipse: "Ellipse", wbArrow: "Pfeil", wbHand: "Ansicht verschieben (oder Leertaste halten)", wbFit: "Alles zeigen", wbExport: "Als Bild herunterladen (SVG)", wbShared: "{n} hat ein Whiteboard geöffnet – ✎ zeigt es.", wbNoneYet: "In dieser Besprechung hat noch niemand ein Whiteboard geöffnet.",
     wbnWebinar: "Webinar", wbnNew: "Neues Webinar", wbnOver: "Dieses Webinar ist vorbei.", wbnRegister: "Anmelden", wbnRegHint: "Deinen persönlichen Link zur Teilnahme bekommst du per E-Mail.", wbnRegistered: "Angemeldet als {n}.", wbnRegDone: "Du bist angemeldet. Der Link kommt auch per E-Mail.", wbnJoin: "Am Webinar teilnehmen", wbnWatchOnly: "Du siehst und hörst zu; Fragen gehen in die Fragerunde.", wbnNotYet: "Das Webinar hat noch nicht begonnen – du kommst herein, sobald es losgeht.", wbnAudience: "{n} schauen zu", wbnQA: "Fragen & Antworten", wbnAsk: "Frage stellen…", wbnAnswered: "beantwortet", wbnHidden: "ausgeblendet", wbnMarkAnswered: "Beantwortet", wbnReopen: "Wieder öffnen", wbnHide: "Ausblenden", wbnShow: "Zeigen", wbnNoQuestions: "Noch keine Fragen.", wbnTitle: "Titel", wbnStart: "Beginn", wbnEnd: "Ende", wbnDesc: "Beschreibung", wbnPresenters: "Weitere Vortragende (Adressen, eine pro Zeile)", wbnRegOpt: "Externe melden sich vorher an (Name und E-Mail)", wbnQAOpt: "Fragerunde (Q&A)", wbnCreate: "Webinar anlegen", wbnMine: "Meine Webinare", wbnRegs: "{n} angemeldet", wbnCsv: "Anmeldungen (CSV)", wbnLink: "Link für alle", wbnNone: "Noch keine Webinare.",
+    lblSet: "Vertraulichkeit", lblNone: "Keine Bezeichnung", lblInsideHint: "Bleibt in der Organisation: keine Freigabelinks.", lblMail: "Vertraulichkeitsbezeichnung", lblMailNone: "Keine Bezeichnung", lblNeedsCert: "Diese Bezeichnung verlangt verschlüsselte Mail, und du hast für diese Adresse kein S/MIME-Zertifikat.",
     inbox: "Posteingang", drafts: "Entwürfe", sentitems: "Gesendet", deleteditems: "Gelöscht", junkemail: "Junk", outbox: "Postausgang", archive: "Archiv",
     reply: "Antworten", replyAll: "Allen antworten", forward: "Weiterleiten", delete: "Löschen", move: "Verschieben", markUnread: "Als ungelesen", markRead: "Als gelesen", flag: "Kennzeichnen",
     noMessages: "Keine Nachrichten", selectMessage: "Nachricht zum Lesen auswählen", from: "Von", to: "An", cc: "Cc", subject: "Betreff", send: "Senden", saveDraft: "Entwurf speichern", attachments: "Anhänge", addFiles: "Anhängen",
@@ -3314,7 +3320,7 @@ async function openMessage(id) {
     <div class="rh"><h1>${esc(m.subject || "")}</h1>
       <div class="meta">${m.onBehalfBy ? `<b>${esc(personStr(m.onBehalfBy))}</b> ${esc(t("onBehalfOf"))} ` : ""}<b>${esc(personStr(m.from))}</b> &lt;${esc(m.from ? m.from.email : "")}&gt; · ${esc(fmtDate(m.date))}<br>
       ${esc(t("to"))}: ${esc(addr(m.to))}${m.cc && m.cc.length ? " · " + esc(t("cc")) + ": " + esc(addr(m.cc)) : ""}</div>
-      <div class="rcats" style="margin-top:8px">${catChips(m.categories, { removable: true })}</div>${smimeBanner(m.smime)}${meetingBar(m.meeting)}${receiptBar(m.receipt)}</div>
+      <div class="rcats" style="margin-top:8px">${catChips(m.categories, { removable: true })}</div>${m.label ? `<div style="margin-top:8px">${labelChip(m.label)}</div>` : ""}${smimeBanner(m.smime)}${meetingBar(m.meeting)}${receiptBar(m.receipt)}</div>
     <div class="acts">
       <button class="btn" data-a="reply">${icon("reply")}<span>${esc(t("reply"))}</span></button>
       <button class="btn" data-a="replyAll">${icon("replyall")}<span>${esc(t("replyAll"))}</span></button>
@@ -3491,6 +3497,7 @@ function openCompose(opt) {
         `<button class="btn" id="ctpl">${icon("doc")}<span>${esc(t("templates"))}</span></button>` +
         (!mbox && !opt.mode ? `<button class="btn" id="cmerge" title="${esc(t("mergeTitle"))}">${icon("contacts")}<span>${esc(t("mailMerge"))}</span></button>` : "") +
         (!mbox ? `<button class="btn tog" id="csign" title="${esc(t("smimeSignTitle"))}" style="display:none">${icon("shield")}<span>${esc(t("smimeSign"))}</span></button><button class="btn tog" id="cenc" title="${esc(t("smimeEncryptTitle"))}" style="display:none">${icon("lock")}<span>${esc(t("smimeEncrypt"))}</span></button>` : "") +
+        `<select id="clabel" class="hidden" title="${esc(t("lblMail"))}" style="max-width:170px"></select>` +
         `<button class="btn tog" id="creceipt" title="${esc(t("askReceiptTitle"))}">${icon("check")}<span>${esc(t("askReceipt"))}</span></button>` +
         `<button class="btn" id="clater" title="${esc(t("sendLater"))}">${icon("clock")}<span>${esc(t("sendLater"))}</span></button>` +
         `<button class="btn primary" id="csend">${esc(t("send"))}</button></div>` +
@@ -3585,6 +3592,13 @@ function openCompose(opt) {
     $("#cenc").onclick = () => { sm.enc = !sm.enc; drawSm(); };
     if ($("#cfrom")) $("#cfrom").addEventListener("change", drawSm);
   }
+  // Sensitivity label: a label that needs encryption turns S/MIME encryption on.
+  loadLabels().then((ls) => {
+    const sel = $("#clabel"); if (!sel || !ls.length) return;
+    sel.innerHTML = `<option value="">${esc(t("lblMailNone"))}</option>` + ls.map((l) => `<option value="${l.id}">${l.internalOnly || l.encrypt ? "🔒 " : ""}${esc(l.name)}</option>`).join("");
+    sel.classList.remove("hidden");
+    sel.onchange = () => { const l = ls.find((x) => x.id === +sel.value); if (l && l.encrypt) { if (smOk()) { sm.enc = true; drawSm(); } else toast(t("lblNeedsCert"), true); } };
+  });
   let askReceipt = false;
   $("#creceipt").onclick = () => { askReceipt = !askReceipt; $("#creceipt").classList.toggle("on", askReceipt); };
   // Mail merge: one message per recipient with {{placeholders}} filled in.
@@ -3633,6 +3647,7 @@ function openCompose(opt) {
     if (draftId) body.draftId = draftId;
     if (sendAt) body.sendAt = sendAt;
     if (askReceipt) body.readReceipt = true;
+    if ($("#clabel") && $("#clabel").value) body.label = +$("#clabel").value;
     const hold = !sendAt && me && me.undoSend ? me.undoSend : 0;
     if (hold) body.hold = hold;
     if (smOk()) {
@@ -7306,6 +7321,7 @@ function fmtSize(n) { if (n < 1024) return n + " B"; if (n < 1048576) return (n 
 // Serves both the Files app (personal drive, OneDrive-style) and the SharePoint
 // app (shared libraries), depending on `view`.
 async function renderFiles() {
+  if (!orgLabels) await loadLabels();
   if (!fs.drives.length) { try { const r = await api("GET", "/cloud/drives"); fs.drives = r.drives || []; } catch (e) { fs.drives = []; } }
   if (fs.trashView) return renderTrash();
   if (fs.recentView && view === "files") { renderRail(); return renderRecent(); }
@@ -7532,6 +7548,10 @@ function fileTile(it) {
     <div class="ftm">${esc(it.kind === "file" ? fmtSize(it.size) : it.kind === "doc" ? t("documents") : "")}<button class="iconbtn" data-menu="${it.id}">${icon("dots")}</button></div></div>`;
 }
 // Render the markup for one item row (shared by the listing and search results).
+// Sensitivity labels of the organisation (loaded once, when needed).
+let orgLabels = null;
+async function loadLabels() { if (!orgLabels) { try { orgLabels = (await api("GET", "/labels", undefined, true)).labels || []; } catch (e) { orgLabels = []; } } return orgLabels; }
+function labelChip(l) { return l ? `<span class="lblchip" style="--lc:${esc(/^#[0-9a-f]{6}$/i.test(l.color) ? l.color : "#5a75e1")}" title="${esc(l.description || "")}">${l.internalOnly || l.encrypt ? icon("lock") : ""}${esc(l.name)}</span>` : ""; }
 function fileRow(it, showLoc) {
   const ic = it.kind === "folder" ? "folder" : it.kind === "doc" || isTextItem(it) ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
   const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
@@ -7539,6 +7559,7 @@ function fileRow(it, showLoc) {
   const badges = [];
   if (it.favorite) badges.push(`<span title="${esc(t("favorite"))}" style="color:#f5b301">★</span>`);
   if (it.restricted) badges.push(`<span title="${esc(t("restrictedFolder"))}" style="display:inline-flex;vertical-align:-3px;color:var(--muted)">${icon("lock")}</span>`);
+  if (it.label && orgLabels) badges.push(labelChip(orgLabels.find((l) => l.id === it.label)));
   const ap = it.approval && it.approval.status !== "approved" ? `<div style="font-size:11px;color:${it.approval.status === "rejected" ? "var(--danger)" : "var(--muted)"}">${esc(it.approval.status === "rejected" ? t("approvalRejected") + (it.approval.note ? ": " + it.approval.note : "") : t("approvalPending"))}</div>` : "";
   const co = it.checkedOut ? `<div style="font-size:11px;color:var(--accent)">${esc(it.checkedOut.mine ? t("checkedOutByYou") : `${t("checkedOutBy")} ${it.checkedOut.name || it.checkedOut.email}`)}</div>` : "";
   const fv = (fs.columns || []).filter((c) => it.fields && it.fields[c.id] != null && (!(fs.viewCols || []).length || fs.viewCols.includes(c.id))).map((c) => `${esc(c.name)}: ${esc(fieldText(c, it.fields[c.id]))}`).join(" · ");
@@ -13298,6 +13319,12 @@ async function uploadFiles(files) {
   renderFiles();
 }
 
+function labelMenu(it) {
+  panel(t("lblSet"), `<p class="dm" style="margin-top:0">${esc(it.name)}</p>` + [{ id: null, name: t("lblNone") }, ...orgLabels].map((l) => `<label class="lblopt"><input type="radio" name="lbl" value="${l.id == null ? "" : l.id}" ${(it.label || null) === l.id ? "checked" : ""} style="width:auto"> ${l.id == null ? esc(l.name) : labelChip(l)}${l.description ? `<span class="dm">${esc(l.description)}</span>` : ""}${l.internalOnly ? `<span class="dm">${esc(t("lblInsideHint"))}</span>` : ""}</label>`).join(""),
+    `<div style="flex:1"></div><button class="btn" id="lblCancel">${esc(t("cancel"))}</button><button class="btn primary" id="lblSave">${esc(t("save"))}</button>`);
+  $("#lblCancel").onclick = closePanel;
+  $("#lblSave").onclick = guard(async () => { const v = (document.querySelector('input[name="lbl"]:checked') || {}).value; await api("POST", "/cloud/label", { item: it.id, label: v ? +v : null }); closePanel(); renderFiles(); });
+}
 function itemMenu(ev, it) {
   if (!it) return;
   const items = [];
@@ -13309,6 +13336,7 @@ function itemMenu(ev, it) {
   if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });
   if (it.kind === "file") items.push({ ic: "clock", label: t("versionHistory"), fn: () => openVersions(it) });
+  if (fs.canWrite && it.kind !== "doc" && (orgLabels || []).length) items.push({ ic: "tag", label: t("lblSet"), fn: (e) => labelMenu(it) });
   items.push({ ic: "star", label: it.favorite ? t("unfavorite") : t("favorite"), fn: guard(async () => { await api("POST", "/cloud/favorite", { item: it.id, on: !it.favorite }); it.favorite = !it.favorite; if (fs.favView) renderFavorites(); else renderFiles(); }) });
   if (fs.isLibrary && it.kind === "file") {
     const co = it.checkedOut;

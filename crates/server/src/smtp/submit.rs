@@ -94,6 +94,8 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
         }
     }
     let recipients = recipients_all;
+    // What the message's sensitivity label allows.
+    crate::labels::check_mail(&app.store, &raw, &recipients)?;
     for r in &recipients {
         let domain = r.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
         if app.store.is_local_domain(domain) {
@@ -227,6 +229,22 @@ mod tests {
         // Asking twice sends nothing more.
         crate::webmail::mail_api::answer_receipt(&app, &anna, &body).await.unwrap();
         assert_eq!(app.store.items(inbox(user.id), 0, 10).unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sensitivity_labels_keep_mail_inside() {
+        let (app, user) = crate::app::App::test();
+        app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        app.store.save_label(&crate::labels::Label { name: "Intern".into(), internal_only: true, ..Default::default() }).unwrap();
+        let raw = |to: &str| format!("From: niklas@example.com\r\nTo: {to}\r\nX-Ondura-Label: Intern\r\nSubject: Zahlen\r\n\r\nx").into_bytes();
+        assert!(send(&app, &user, raw("anna@example.com"), Options::default()).await.is_ok());
+        let e = send(&app, &user, raw("anna@example.com, max@other.org"), Options::default()).await.unwrap_err();
+        assert!(e.to_string().contains("max@other.org"));
+        assert!(app.store.queue().unwrap().is_empty());
+        // Not through a list with outside members either.
+        let g = app.store.add_group("alle@example.com", "Alle", "list", "anyone", 0, 0).unwrap();
+        app.store.set_group_members(g.id, &["anna@example.com".into(), "max@other.org".into()]).unwrap();
+        assert!(send(&app, &user, raw("alle@example.com"), Options::default()).await.is_err());
     }
 
     #[tokio::test]
