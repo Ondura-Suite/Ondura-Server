@@ -1193,7 +1193,7 @@ mod tests {
         assert_eq!((info.issuer.as_str(), info.entries, info.error.as_str()), ("Ondura Test Mail CA (Ondura Test)", 2, ""));
         // Due again after a day, or when the list runs out.
         assert!(s.smime_crls_due(t + CRL_RETRY + 1).unwrap().is_empty());
-        assert_eq!(s.smime_crls_due(t + CRL_MAX_AGE + 1).unwrap().len(), 1);
+        assert_eq!(s.smime_crls_due(t + CRL_MAX_AGE + 60).unwrap().len(), 1);
         // Lists nobody needs any more go away.
         assert!(s.smime_crls_due(t + CRL_UNUSED + 1).unwrap().is_empty());
         assert!(s.smime_crl_list().unwrap().is_empty());
@@ -1277,7 +1277,8 @@ mod tests {
         assert_eq!(s.smime_ocsp(&url), Some(der));
         let info = &s.smime_ocsp_list().unwrap()[0];
         assert_eq!((info.responder.as_str(), info.subject.as_str(), info.status.as_str(), info.error.as_str()), ("http://ocsp.example.com/", "Ocsp Tester", "revoked", ""));
-        assert_eq!(s.smime_ocsp_due(t + CRL_MAX_AGE + 1).unwrap().len(), 1);
+        // A minute of slack: the answer is stored with the clock read again, which may have moved on.
+        assert_eq!(s.smime_ocsp_due(t + CRL_MAX_AGE + 60).unwrap().len(), 1);
         assert!(s.smime_ocsp_due(t + CRL_UNUSED + 1).unwrap().is_empty());
         assert!(s.smime_ocsp_list().unwrap().is_empty());
     }
