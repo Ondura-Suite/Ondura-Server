@@ -333,6 +333,24 @@ the editor opens the copy; the original stays unchanged (`odf.rs`).
   conditional formats, master page drawings, animations and the like stay
   only in the original.
 
+### Find and replace
+
+Ctrl+F (or 🔍) opens a find bar in every editor; Ctrl+H opens it with the
+replace field. Enter and Shift+Enter step through the matches, *Aa* matches
+case, Escape closes it.
+
+- **Word documents:** text of all paragraphs (table cells and headers of
+  the body included); replacing goes through the editor's own editing, so
+  it is one undo step and recorded as a tracked change while tracking is
+  on. Paragraphs locked by the file's tracked changes are found but not
+  changed.
+- **Spreadsheets:** shown values on every sheet; replacing changes typed
+  values, not formulas.
+- **Presentations:** text in shapes and table cells on every slide, run by
+  run; the slide is opened and the shape selected.
+- **PDF files:** the pages' text (from `pdftotext`), also across words; the
+  match is marked and scrolled to. Nothing is replaced.
+
 ### Printing
 
 The text, spreadsheet and slide editors have a *Print* button that prints
