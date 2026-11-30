@@ -2365,6 +2365,26 @@ fn site_digest_and_language_settings() {
 }
 
 #[test]
+fn files_are_found_by_what_they_say() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let item = drive_api::store_new_file(&app, &user, drive, None, "Brief.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", include_bytes!("../testdata/libreoffice.docx")).unwrap();
+    assert!(crate::filetext::index_files(&app, 100) >= 1);
+    let r = drive_api::search(&app, &user, "q=messestand").unwrap();
+    let hit = r["items"].as_array().unwrap().iter().find(|i| i["id"] == item).unwrap().clone();
+    assert!(hit["snippet"].as_str().unwrap().contains("angebot messestand"), "{hit}");
+    // Only for those who can open the file.
+    assert!(drive_api::search(&app, &anna, "q=messestand").unwrap()["items"].as_array().unwrap().is_empty());
+    // Changed files are read again.
+    std::fs::write(drive_api::file_path(&app, drive, item), crate::docxfile::empty_docx()).unwrap();
+    app.store.set_file_meta(item, 10, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", user.id).unwrap();
+    app.store.db().execute("UPDATE drive_items SET updated = updated + 10 WHERE id = ?1", [item]).unwrap();
+    crate::filetext::index_files(&app, 100);
+    assert!(drive_api::search(&app, &user, "q=messestand").unwrap()["items"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn tracked_changes_are_accepted_for_everyone() {
     let (app, user) = App::test();
     let drive = app.store.ensure_personal_drive(user.id).unwrap();

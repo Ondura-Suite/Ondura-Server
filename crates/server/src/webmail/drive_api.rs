@@ -817,12 +817,23 @@ pub fn search(app: &Shared, user: &User, query: &str) -> ApiResult {
         return Ok(json!({ "items": [] }));
     }
     let items = app.store.search_items(user.id, q, 50).map_err(internal)?;
+    let needle = crate::filetext::normalize(q);
     Ok(json!({
         "items": items.iter().filter(|r| visible(app, user, &r.item)).map(|r| {
             let mut v = item_json(&r.item);
             v["driveId"] = json!(r.drive_id);
             v["driveName"] = json!(r.drive_name);
             v["driveKind"] = json!(r.drive_kind);
+            // Found by what it says: where.
+            if !r.item.name.to_lowercase().contains(&needle) {
+                let text = match r.item.doc_id {
+                    Some(d) => app.store.doc(d).ok().flatten().map(|d| crate::filetext::normalize(&d.content)),
+                    None => app.store.file_text(r.item.id).ok().flatten(),
+                };
+                if let Some(s) = text.and_then(|t| crate::filetext::snippet(&t, &needle)) {
+                    v["snippet"] = json!(s);
+                }
+            }
             v
         }).collect::<Vec<_>>(),
     }))

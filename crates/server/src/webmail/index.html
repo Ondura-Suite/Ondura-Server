@@ -733,6 +733,7 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .shrz { position: absolute; right: -3px; top: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 2; }
 .shcorner { position: absolute; width: 46px; height: 24px; z-index: 6; background: color-mix(in srgb, var(--surface-solid) 85%, var(--text)); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); box-sizing: border-box; }
 .shsel { position: absolute; z-index: 4; box-sizing: border-box; border: 2px solid var(--tint); pointer-events: none; margin: -1px 0 0 -1px; }
+.fsnip { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
 .shnote { position: absolute; width: 0; height: 0; border-top: 7px solid #d93a3a; border-left: 7px solid transparent; z-index: 3; pointer-events: auto; }
 .shnotebox { position: absolute; z-index: 6; width: max-content; max-width: 240px; background: #fffbe6; color: #222; border: 1px solid #e2d48a; box-shadow: 0 2px 8px rgba(0,0,0,.18); padding: 6px 8px; font-size: 12px; white-space: normal; border-radius: 4px; }
 .shnotebox b { display: block; margin-bottom: 2px; }
@@ -7170,7 +7171,7 @@ function fileTile(it) {
 function fileRow(it, showLoc) {
   const ic = it.kind === "folder" ? "folder" : it.kind === "doc" || isTextItem(it) ? "doc" : isSheetItem(it) ? "sheet" : "paperclip";
   const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
-  const loc = showLoc ? `<div style="font-size:11px;color:var(--muted)">${esc(it.driveKind === "personal" ? t("myFiles") : (it.driveName || ""))}</div>` : "";
+  const loc = showLoc ? `<div style="font-size:11px;color:var(--muted)">${esc(it.driveKind === "personal" ? t("myFiles") : (it.driveName || ""))}</div>${it.snippet ? `<div class="fsnip">${esc(it.snippet)}</div>` : ""}` : "";
   const badges = [];
   if (it.favorite) badges.push(`<span title="${esc(t("favorite"))}" style="color:#f5b301">★</span>`);
   if (it.restricted) badges.push(`<span title="${esc(t("restrictedFolder"))}" style="display:inline-flex;vertical-align:-3px;color:var(--muted)">${icon("lock")}</span>`);
