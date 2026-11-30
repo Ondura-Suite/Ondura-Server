@@ -27,7 +27,9 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 - Receiving mail for any number of domains, aliases and catch-all addresses, plus addressing (`name+tag@`)
 - Sending with automatic DKIM signatures, a delivery queue with retries and clear non-delivery reports; MTA-STS is honoured for outgoing mail
-- SPF, DKIM and DMARC checks on incoming mail; optional spam filtering with rspamd
+- SPF, DKIM and DMARC checks on incoming mail; optional spam filtering with rspamd and a **spam quarantine** that people and admins review and release
+- **Distribution lists** (also nested, with outside members and a rule for who may send) and **team groups** with a shared mailbox, calendar and library, like Microsoft 365 groups
+- **Message recall** inside the organisation, and **read receipts** asked for, answered and listed on the sent message
 - Automatic replies (out of office) with separate texts for colleagues and external senders
 - Forwarding, shared mailboxes with full access, send-as and send-on-behalf rights, opened side by side with your own in the web app
 - **S/MIME**: signing, encryption and checking signatures in the web app, with certificates per person and per shared mailbox, trusted roots and revocation lists
@@ -91,11 +93,19 @@ Everything runs as one program with one database: no separate mail transfer agen
 **Ondura Meet**
 
 - **Chat** one to one, in groups and in the **channels** of sites, with threads, files, reactions, editing, @mentions and read receipts
-- **Audio and video calls** and **meetings** with a link, a lobby for guests, screen sharing, a chat beside the call and recording into the drive; the server only connects the participants, the media goes directly between them
+- **Audio and video calls** and **meetings** with a link, a lobby for guests, screen sharing, a chat and polls beside the call, breakout rooms, background blur and recording into the drive; the server only connects the participants, the media goes directly between them
+- **Live captions** in calls with a transcript, also saved beside recordings
+- **Whiteboards** drawn on together, on their own in Files or beside a call
+- **Webinars and town halls** with registration, presenters, up to 100 watching attendees and a moderated Q&A
 
 | Meet | Tasks |
 | --- | --- |
 | ![Meet](docs/screenshots/meet.png) | ![Tasks](docs/screenshots/tasks.png) |
+
+**Forms and bookings**
+
+- **Forms and quizzes** like Microsoft Forms: sections with branching, Likert scales, rankings, file uploads, points and right answers, answered through a link by the organisation or anyone, with summaries and CSV export
+- **Booking pages** like Microsoft Bookings, also for teams with several people and services
 
 **Notes and plans**
 
@@ -116,12 +126,18 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **Two-step sign-in** with an authenticator app, and app passwords for mail apps
 - **Single sign-on** with any OpenID Connect or SAML 2.0 provider (Microsoft Entra ID, ADFS, Keycloak, Authentik, Shibboleth, Google …)
 - **Browser sign-in for apps**: the Ondura apps sign in through the web app (with SSO and two-step sign-in) and get an app password of their own
+- **Passkeys** (Windows Hello, Touch ID, phones, security keys)
+- **Sign-in rules** per account or for everyone: allowed networks and required two-step sign-in
+- **Sensitivity labels** on mail and files that keep them inside the organisation or require encrypted mail
+- **Virus scanning** of mail and files with ClamAV
 - Rate-limited sign-ins, sandboxed HTML mail, and a [security review](docs/security-review.md)
 
 **Administration**
 
 - **Admin Center** in the browser: accounts and mailboxes, aliases, permissions, quotas, domains with the DNS records to enter, DKIM keys, rooms, the delivery queue, mobile devices, S/MIME trust, single sign-on – in German and English, light and dark
 - **Transport rules** for the whole organization (conditions on sender, recipient, subject, text, attachments, size, headers and sensitive data such as IBANs and card numbers; subject tags, disclaimers, copies, redirects, rejecting)
+- **Directory sync** from LDAP / Active Directory and **SCIM provisioning** (Entra ID, Okta, authentik)
+- **Online archive**, **litigation hold** and **eDiscovery** search across mailboxes
 - **Retention** for mail and files, and a searchable **audit log** (sign-ins and failed sign-ins, admin changes, sharing, work in other mailboxes; CSV export)
 - **Modular**: webmail, the Admin Center, cloud storage (`[cloud]`) and collaboration (`[collab]`) can each be turned off – turn them all off and Ondura runs as a pure mail server
 - Command line for scripts and quick changes; TLS certificates (e.g. Let's Encrypt) are picked up automatically after renewal; PostgreSQL or SQLite
