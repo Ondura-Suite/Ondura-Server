@@ -347,6 +347,69 @@ pub(super) fn strip(pdf: &Pdf, content: &[u8], resources: &Dict, boxes: &[[f64; 
     Ok((result, hits))
 }
 
+/// Whether two boxes `[x0, y0, x1, y1]` overlap.
+pub(super) fn overlaps(a: [f64; 4], b: [f64; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// The content without pictures and form XObjects (drawn things that may
+/// hold text) that overlap `boxes`: their `Do` operators and inline images
+/// are taken out. Returns the content and how many were taken out.
+pub(super) fn drop_pictures(pdf: &Pdf, content: &[u8], resources: &Dict, boxes: &[[f64; 4]]) -> Result<(Vec<u8>, usize)> {
+    let ops = operators(content)?;
+    let xobjects = pdf.rdict(resources.get("XObject"));
+    let mut ctm = M::I;
+    let mut stack: Vec<M> = Vec::new();
+    let mut cut: Vec<(usize, usize)> = Vec::new();
+    let area = |m: M, b: [f64; 4]| {
+        let pts = [m.apply(b[0], b[1]), m.apply(b[2], b[1]), m.apply(b[0], b[3]), m.apply(b[2], b[3])];
+        let xs = pts.iter().map(|p| p.0);
+        let ys = pts.iter().map(|p| p.1);
+        [xs.clone().fold(f64::MAX, f64::min), ys.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max), ys.fold(f64::MIN, f64::max)]
+    };
+    for op in &ops {
+        let nums: Vec<f64> = op.args.iter().map(|o| o.num().unwrap_or(0.0)).collect();
+        match op.name.as_str() {
+            "q" => stack.push(ctm),
+            "Q" => ctm = stack.pop().unwrap_or(M::I),
+            "cm" if nums.len() == 6 => ctm = M::of(&nums).mul(ctm),
+            "BI" => {
+                if boxes.iter().any(|b| overlaps(area(ctm, [0.0, 0.0, 1.0, 1.0]), *b)) {
+                    cut.push((op.start, op.end));
+                }
+            }
+            "Do" => {
+                let Some(name) = op.args.first().and_then(Obj::name) else { continue };
+                let x = pdf.resolve(xobjects.get(name).unwrap_or(&Obj::Null));
+                let Some(d) = x.dict() else { continue };
+                let drawn = match d.get("Subtype").and_then(Obj::name) {
+                    Some("Image") => area(ctm, [0.0, 0.0, 1.0, 1.0]),
+                    Some("Form") => {
+                        let bb = pdf.rect(d.get("BBox")).unwrap_or([0.0, 0.0, 0.0, 0.0]);
+                        let mm: Vec<f64> = d.get("Matrix").map(|o| pdf.resolve(o)).and_then(|o| o.array().map(|a| a.iter().filter_map(|x| pdf.resolve(x).num()).collect())).unwrap_or_default();
+                        let m = if mm.len() == 6 { M::of(&mm).mul(ctm) } else { ctm };
+                        area(m, bb)
+                    }
+                    _ => continue,
+                };
+                if boxes.iter().any(|b| overlaps(drawn, *b)) {
+                    cut.push((op.start, op.end));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::with_capacity(content.len());
+    let mut at = 0;
+    for (s, e) in &cut {
+        out.extend_from_slice(&content[at..*s]);
+        out.push(b' ');
+        at = *e;
+    }
+    out.extend_from_slice(&content[at..]);
+    Ok((out, cut.len()))
+}
+
 /// The decoded content of a page (its streams joined).
 pub(super) fn page_content(pdf: &Pdf, page: &Dict) -> Result<Vec<u8>> {
     let list = match page.get("Contents").map(|o| pdf.resolve(o)) {

@@ -716,6 +716,29 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   with what it uses (content, fonts, pictures, annotations — not that
   file's form fields or links to its other pages) into the file, once per
   shared object. `pdfpage`/`pdfwords` take `src=` for those pages.
+- **Redaction:** the black *ab* tool marks words (or, dragged where there
+  is no text, an area) for redaction; marks are kept in the file as `Redact`
+  annotations (red frame, `A` lines with `"k": "redact"`) until applied.
+  *⬛✓* (`POST /mail/api/cloud/office/redact { item }`) applies them into a
+  new file beside this one, `<name> (redacted).pdf`: on each marked page the
+  glyphs inside the areas are taken out of the page's own text, pictures and
+  form XObjects that overlap them are removed, black boxes are drawn over
+  them, and annotations and form fields there go (field values too). The
+  file is written anew with only what is still used, so neither the removed
+  content nor earlier revisions remain. Vector drawings under a mark stay,
+  covered. The open file keeps its marks. Recorded as `pdf.redact`.
+- **Signing with a certificate:** *🔏* signs the file as the editor shows it
+  with the account's S/MIME certificate (Settings → S/MIME) into a new file
+  `<name> (signed).pdf`: an incremental update adds a signature field with an
+  `adbe.pkcs7.detached` CMS signature (SHA-256, RSA or ECDSA) over the whole
+  file except the signature, the signer's name, time and an optional reason;
+  visible at the bottom right of the current page or invisible. Earlier
+  signatures stay valid. Checked with poppler's `pdfsig` ("Signature is
+  Valid"). `POST /mail/api/cloud/office/sign { item, page, rect?, reason? }`.
+  *🛡* lists a file's signatures (`GET …/office/signatures?item=`): signer,
+  address, issuer, time, reason, whether the signature matches and whether
+  the file was changed after signing. The certificate chain isn't checked
+  against trusted roots here. Recorded as `pdf.sign`.
 - **Not edited:** encrypted files can't be opened; existing annotations of
   other kinds (stamps, links, shapes…) and pushbuttons and signature fields
   stay and are shown as part of the page. Only Flate-compressed

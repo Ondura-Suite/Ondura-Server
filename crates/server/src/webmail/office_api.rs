@@ -558,6 +558,83 @@ pub fn extract(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "item": id, "name": made.name, "drive": drive, "parent": parent, "elsewhere": !here }))
 }
 
+type PdfNow = (crate::cloud::Item, Vec<u8>, String, (i64, Option<i64>), bool);
+
+/// The open PDF's current state written out (marks and all), with its item
+/// and where a new file beside it goes.
+fn current_pdf(app: &Shared, user: &User, item: i64) -> Result<PdfNow, (axum::http::StatusCode, String)> {
+    let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
+    if it.kind != "file" || format_of(&it.name) != Some("pdf") {
+        return Err(not_found());
+    }
+    role_at(app, user, it.drive_id, Some(it.id))?;
+    let sess = app.store.office_session(it.id).map_err(internal)?.ok_or_else(not_found)?;
+    let doc = app.store.doc(sess.doc_id).map_err(internal)?.ok_or_else(not_found)?;
+    let orig = std::fs::read(original_path(app, doc.id)).map_err(|e| internal(e.into()))?;
+    let here = role_at(app, user, it.drive_id, it.parent_id).is_ok_and(|r| r.can_write());
+    let place = if here { (it.drive_id, it.parent_id) } else { (app.store.ensure_personal_drive(user.id).map_err(internal)?, None) };
+    Ok((it, orig, doc.content, place, !here))
+}
+
+/// `POST /cloud/office/redact { item }` — applies the redaction marks of the
+/// open PDF into a new file beside it ("… (redacted).pdf"); the open file
+/// keeps its marks.
+pub fn redact(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        item: i64,
+    }
+    let b: B = parse(body)?;
+    let (it, orig, text, (drive, parent), elsewhere) = current_pdf(app, user, b.item)?;
+    let sess = app.store.office_session(it.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (out, n) = crate::pdfedit::redact(&orig, &text, &uploads_of(app, sess.doc_id)).map_err(|e| bad(e.to_string()))?;
+    let name = format!("{} (redacted).pdf", file_stem(&it.name));
+    let id = store_new_file(app, user, drive, parent, &name, "application/pdf", &out)?;
+    let made = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
+    app.store.audit(&user.email, "pdf.redact", &format!("{} → {} ({n} areas)", it.name, made.name));
+    Ok(json!({ "item": id, "name": made.name, "drive": drive, "parent": parent, "elsewhere": elsewhere, "areas": n }))
+}
+
+/// `POST /cloud/office/sign { item, page?, rect?, reason? }` — the open PDF,
+/// as it stands, signed with the account's S/MIME certificate into a new file
+/// beside it ("… (signed).pdf"). With `rect` the signature is visible there.
+pub fn sign(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        item: i64,
+        #[serde(default)]
+        page: usize,
+        rect: Option<[f64; 4]>,
+        #[serde(default)]
+        reason: String,
+    }
+    let b: B = parse(body)?;
+    let (it, orig, text, (drive, parent), elsewhere) = current_pdf(app, user, b.item)?;
+    let id = app.store.smime_signer(&app.cfg.data_dir, user.id, &user.email).map_err(internal)?.ok_or_else(|| bad("Signing needs an S/MIME certificate for your address (Settings → S/MIME)."))?;
+    let key = id.key().map_err(internal)?;
+    let sess = app.store.office_session(it.id).map_err(internal)?.ok_or_else(not_found)?;
+    let current = crate::pdfedit::write_with(&orig, &text, &uploads_of(app, sess.doc_id)).map_err(|e| bad(format!("The file can't be written: {e}")))?;
+    let name_shown = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
+    let reason: String = b.reason.chars().filter(|c| !c.is_control()).take(200).collect();
+    let place = b.rect.map(|r| crate::pdfedit::Place { page: b.page, rect: [r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])] });
+    let out = crate::pdfedit::sign(&current, &id.cert, &id.chain, &key, crate::store::now(), &name_shown, &reason, place).map_err(|e| bad(e.to_string()))?;
+    let name = format!("{} (signed).pdf", file_stem(&it.name));
+    let nid = store_new_file(app, user, drive, parent, &name, "application/pdf", &out)?;
+    let made = app.store.drive_item(nid).map_err(internal)?.ok_or_else(not_found)?;
+    app.store.audit(&user.email, "pdf.sign", &format!("{} → {}", it.name, made.name));
+    Ok(json!({ "item": nid, "name": made.name, "drive": drive, "parent": parent, "elsewhere": elsewhere }))
+}
+
+/// `GET /cloud/office/signatures?item=` — the signatures in a PDF file, checked.
+pub fn signatures(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let item: i64 = super::mail_api::query_param(query, "item").and_then(|v| v.parse().ok()).ok_or_else(|| bad("item missing"))?;
+    let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
+    role_at(app, user, it.drive_id, Some(it.id))?;
+    let data = std::fs::read(super::drive_api::file_path(app, it.drive_id, it.id)).map_err(|e| internal(e.into()))?;
+    let list = crate::pdfedit::signatures(&data).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "signatures": list }))
+}
+
 #[derive(Deserialize)]
 struct MentionBody {
     item: i64,

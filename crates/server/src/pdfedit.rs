@@ -48,6 +48,11 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 mod pagetext;
+mod redact;
+mod sign;
+
+pub use redact::redact;
+pub use sign::{Place, SignatureInfo, sign, signatures};
 
 // ---------------------------------------------------------------------------
 // Objects
@@ -1310,6 +1315,7 @@ fn kind_of(subtype: &str) -> Option<&'static str> {
         "Ink" => "ink",
         "FreeText" => "text",
         "Text" => "note",
+        "Redact" => "redact",
         _ => return None,
     })
 }
@@ -1322,6 +1328,7 @@ fn subtype_of(kind: &str) -> Option<&'static str> {
         "ink" => "Ink",
         "text" => "FreeText",
         "note" => "Text",
+        "redact" => "Redact",
         _ => return None,
     })
 }
@@ -1441,7 +1448,7 @@ fn read_annot(pdf: &Pdf, d: &Dict, kind: &str, page: usize) -> Option<Annot> {
     let w = pdf.rdict(d.get("BS")).get("W").and_then(|w| pdf.resolve(w).num()).or_else(|| nums("Border").get(2).copied());
     let mut a = Annot { id: String::new(), p: page, k: kind.to_string(), t: text_at(pdf, d, "Contents"), au: text_at(pdf, d, "T"), op: pdf.rnum(d.get("CA")).filter(|o| *o < 1.0), ..Default::default() };
     match kind {
-        "highlight" | "underline" | "strike" => {
+        "highlight" | "underline" | "strike" | "redact" => {
             let q = nums("QuadPoints");
             a.q = if q.len() >= 8 { q[..q.len() / 8 * 8].to_vec() } else { vec![rect[0], rect[3], rect[2], rect[3], rect[0], rect[1], rect[2], rect[1]] };
             a.c = c;
@@ -1684,6 +1691,15 @@ fn appearance(a: &Annot, ch: &mut Changes) -> Option<([f64; 4], Obj)> {
             }
             Some((rect, form_xobject(rect, Dict::default().with("ExtGState", Obj::Dict(gs)), s.into_bytes())))
         }
+        "redact" => {
+            // Marked, not yet applied: a red frame around each area.
+            let rect = bbox_of(a.q.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])), 1.0)?;
+            s.push_str("0.85 0.1 0.1 RG 1 w\n");
+            for [ul, ur, ll, lr] in &quads(&a.q) {
+                s.push_str(&format!("{} {} m {} {} l {} {} l {} {} l h S\n", n(ul.0), n(ul.1), n(ur.0), n(ur.1), n(lr.0), n(lr.1), n(ll.0), n(ll.1)));
+            }
+            Some((rect, form_xobject(rect, Dict::default(), s.into_bytes())))
+        }
         "ink" => {
             let w = a.w.unwrap_or(1.0).max(0.1);
             let rect = bbox_of(a.ink.iter().flat_map(|p| p.as_chunks::<2>().0.iter().map(|c| (c[0], c[1]))), w + 1.0)?;
@@ -1825,6 +1841,11 @@ fn annot_dict(a: &Annot, base: Option<Dict>, page: Obj, ch: &mut Changes) -> Opt
         d.set("CA", real(op));
     }
     match a.k.as_str() {
+        "redact" => {
+            d.set("QuadPoints", Obj::reals(&a.q));
+            d.set("C", Obj::reals(&[0.85, 0.1, 0.1]));
+            d.set("IC", Obj::reals(&[0.0, 0.0, 0.0]));
+        }
         "highlight" | "underline" | "strike" => {
             d.set("QuadPoints", Obj::reals(&a.q));
             d.set("C", Obj::reals(&rgb(&a.c, if a.k == "highlight" { [1.0, 0.92, 0.23] } else { [0.85, 0.1, 0.1] })));
