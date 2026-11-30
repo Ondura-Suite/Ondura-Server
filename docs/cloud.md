@@ -188,6 +188,13 @@ everything out from the cells it holds, so they follow every edit:
   series ranges, which follow inserted and deleted rows and columns) and is
   written into the file as a chart part in the sheet's drawing (made when
   the sheet has none), so Excel and LibreOffice show it.
+- **Summaries** (like a simple pivot table): *Σ▦* takes the data around
+  the selection (headings in the first row) and asks for the column to
+  group by, the column of values and sum, count or average; a new sheet
+  gets one row per value (sorted) with `SUMIF` / `COUNTIF` / `AVERAGEIF`
+  formulas over the data and a total row, so it follows later changes to
+  the data (new values need a new summary). Written as ordinary cells, so
+  Excel and LibreOffice calculate the same.
 - **Pictures:** the file's pictures are shown where it places them; *🖼*
   puts a picture (PNG, JPEG, GIF; uploaded with `…/office/upload`) on the
   selected cell, as an `I` line (`src`, place, size) that editors move,

@@ -654,6 +654,8 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .psframe .psempty { outline: 1px dashed #9aa3b5; }
 .psobj { display: grid; place-items: center; background: repeating-linear-gradient(45deg, rgba(120,130,150,.12) 0 8px, rgba(120,130,150,.2) 8px 16px); border: 1px dashed #8a93a6; color: #555; font-size: 12px; }
 .psgrp { outline: none; }
+.shsummary { padding: 10px; display: grid; gap: 8px; min-width: 220px; }
+.shsummary label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
 .pschart svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 .pstbl { border-collapse: collapse; table-layout: fixed; width: 100%; height: 100%; }
 .pstbl td { border: 1px solid #b8bfcc; vertical-align: top; padding: 2px 4px; overflow: hidden; }
@@ -1108,7 +1110,7 @@ const T = {
     shChoose: "Choose a value", shNotInList: "This value isn't in the cell's list.",
     txRevisions: "This document has tracked changes (shown in colour; paragraphs with them can't be edited here).", txAcceptAll: "Accept all", txRejectAll: "Reject all", txAcceptAsk: "Accept all tracked changes? The file as it is now is kept as a version.", txRejectAsk: "Reject all tracked changes? The file as it is now is kept as a version.", txAccepted: "All changes accepted.", txRejected: "All changes rejected.", txTryAgain: "Someone is editing right now. Try again in a moment.",
     callRecStart: "Record the call", callRecStop: "Stop recording", callRecRunning: "Recording", callRecStarted: "Recording. Everyone in the call sees that it's being recorded.", callRecSaved: "The recording is in your files under “{n}”.", callRecFolder: "Recordings", callRecName: "Recording", callRecNo: "This browser can't record calls.", callRecNoDrive: "Recordings need your own files.", callRecFailed: "The recording stopped:",
-    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shChartDoughnut: "Doughnut chart", shChartScatter: "Scatter chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
+    shChart: "Chart from the selection", shChartCol: "Column chart", shChartBar: "Bar chart", shChartLine: "Line chart", shChartArea: "Area chart", shChartPie: "Pie chart", shSummary: "Summary of the data (like a pivot table)", shSumSelect: "Select the data first (headings in the first row).", shSumBy: "Rows by", shSumOf: "Values of", shSumFn: "Show", shSumSum: "Sum", shSumCount: "Count", shSumAvg: "Average", shSumMake: "Make summary", shSumSheet: "Summary", shSumTotal: "Total", shChartDoughnut: "Doughnut chart", shChartScatter: "Scatter chart", shChartTitle: "Chart title", shChartSelect: "Select the data for the chart first (headings in the first row, categories in the first column).",
     pdInsertBlank: "Insert a blank page after this one", pdInsertPdf: "Insert the pages of another PDF after this one", pdInserted: "{n} pages inserted",
     txComments: "Comments", txAddComment: "Comment on the selection", txCommentAsk: "Your comment", txCommentSelect: "Select the text you want to comment on first.", txReply: "Reply", txResolve: "Resolve", txReopen: "Reopen", txResolved: "Resolved", txNoComments: "No comments yet. Select text and use 💬 to add one.", txDeleteComment: "Delete this comment and its replies?", guestName: "Guest",
     odfAsk: "This is an OpenDocument file. The browser edits Excel, Word and PowerPoint files: make a copy as .{f} beside it and edit that? The original stays as it is.", odfCopy: "Edit a copy as .{f}", odfElsewhere: "You can't add files here, so the copy is in your own files.",
@@ -1395,7 +1397,7 @@ const T = {
     shChoose: "Wert auswählen", shNotInList: "Dieser Wert steht nicht in der Liste der Zelle.",
     txRevisions: "Dieses Dokument enthält nachverfolgte Änderungen (farbig; Absätze mit Änderungen lassen sich hier nicht bearbeiten).", txAcceptAll: "Alle annehmen", txRejectAll: "Alle ablehnen", txAcceptAsk: "Alle nachverfolgten Änderungen annehmen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txRejectAsk: "Alle nachverfolgten Änderungen ablehnen? Die Datei bleibt so, wie sie jetzt ist, als Version erhalten.", txAccepted: "Alle Änderungen angenommen.", txRejected: "Alle Änderungen abgelehnt.", txTryAgain: "Gerade bearbeitet jemand die Datei. Versuche es gleich noch einmal.",
     callRecStart: "Anruf aufzeichnen", callRecStop: "Aufzeichnung beenden", callRecRunning: "Aufzeichnung läuft", callRecStarted: "Die Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird.", callRecSaved: "Die Aufzeichnung liegt in deinen Dateien unter „{n}“.", callRecFolder: "Aufzeichnungen", callRecName: "Aufzeichnung", callRecNo: "Mit diesem Browser kann man Anrufe nicht aufzeichnen.", callRecNoDrive: "Aufzeichnungen brauchen eigene Dateien.", callRecFailed: "Die Aufzeichnung wurde beendet:",
-    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shChartDoughnut: "Ringdiagramm", shChartScatter: "Punktdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
+    shChart: "Diagramm aus der Auswahl", shChartCol: "Säulendiagramm", shChartBar: "Balkendiagramm", shChartLine: "Liniendiagramm", shChartArea: "Flächendiagramm", shChartPie: "Kreisdiagramm", shSummary: "Zusammenfassung der Daten (wie eine Pivot-Tabelle)", shSumSelect: "Markiere zuerst die Daten (Überschriften in der ersten Zeile).", shSumBy: "Zeilen nach", shSumOf: "Werte aus", shSumFn: "Zeigen", shSumSum: "Summe", shSumCount: "Anzahl", shSumAvg: "Mittelwert", shSumMake: "Zusammenfassung anlegen", shSumSheet: "Zusammenfassung", shSumTotal: "Gesamt", shChartDoughnut: "Ringdiagramm", shChartScatter: "Punktdiagramm", shChartTitle: "Diagrammtitel", shChartSelect: "Markiere zuerst die Daten für das Diagramm (Überschriften in der ersten Zeile, Kategorien in der ersten Spalte).",
     pdInsertBlank: "Leere Seite nach dieser einfügen", pdInsertPdf: "Seiten einer anderen PDF nach dieser einfügen", pdInserted: "{n} Seiten eingefügt",
     txComments: "Kommentare", txAddComment: "Markierten Text kommentieren", txCommentAsk: "Dein Kommentar", txCommentSelect: "Markiere zuerst den Text, den du kommentieren willst.", txReply: "Antworten", txResolve: "Erledigt", txReopen: "Wieder öffnen", txResolved: "Erledigt", txNoComments: "Noch keine Kommentare. Text markieren und mit 💬 einen hinzufügen.", txDeleteComment: "Diesen Kommentar samt Antworten löschen?", guestName: "Gast",
     odfAsk: "Das ist eine OpenDocument-Datei. Im Browser werden Excel-, Word- und PowerPoint-Dateien bearbeitet: daneben eine Kopie als .{f} anlegen und diese bearbeiten? Das Original bleibt unverändert.", odfCopy: "Als .{f}-Kopie bearbeiten", odfElsewhere: "Hier kannst du keine Dateien anlegen, die Kopie liegt deshalb in deinen eigenen Dateien.",
@@ -7934,7 +7936,7 @@ async function openSheet(it) {
     ${W ? `<div class="shtools">${tb("undo", "↶", "shUndo")}${tb("redo", "↷", "shRedo")}<span class="shsep"></span>${tb("b", "<b>B</b>", "fmt_bold")}${tb("i", "<i>I</i>", "fmt_italic")}${tb("u", "<u>U</u>", "shUnderline")}${tb("s", "<s>S</s>", "shStrike")}<span class="shsep"></span>${tb("al", "⇤", "shAlignLeft")}${tb("ac", "↔", "shAlignCenter")}${tb("ar", "⇥", "shAlignRight")}${tb("w", "↵", "shWrap")}<span class="shsep"></span>
       <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="shFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("shFill"))}">▇<input type="color" id="shBg" value="#fff2a8"></label>${tb("nofill", "⌀", "shNoColor")}${tb("bd", "▦", "shBorders")}${tb("merge", "⊞", "shMerge")}<span class="shsep"></span>
       <select id="shNf" title="${esc(t("shNumberFormat"))}">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}</select>${tb("dec-", ".0←", "shLessDecimals")}${tb("dec+", ".00→", "shMoreDecimals")}<span class="shsep"></span>
-      ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}${tb("filter", "⏷", "shFilter")}${tb("chart", "📊", "shChart")}${tb("pic", "🖼", "psPicture")}<input type="file" id="shFile" accept="image/png,image/jpeg,image/gif" hidden></div>` : ""}
+      ${tb("sum", "Σ", "shAutoSum")}${tb("sortA", "A↓Z", "shSortAsc")}${tb("sortZ", "Z↓A", "shSortDesc")}${tb("freeze", "❄", "shFreeze")}${tb("filter", "⏷", "shFilter")}${tb("chart", "📊", "shChart")}${tb("summary", "Σ▦", "shSummary")}${tb("pic", "🖼", "psPicture")}<input type="file" id="shFile" accept="image/png,image/jpeg,image/gif" hidden></div>` : ""}
     <div class="shbar"><input id="shName" class="shname" spellcheck="false"><span class="shfx">fx</span><input id="shFormula" spellcheck="false" ${W ? "" : "readonly"}></div>
     <div class="shconflict hidden" id="shConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="shReload">${esc(t("shReload"))}</button></div>
     <div class="shgrid" id="shGrid" tabindex="0"><div class="shsizer" id="shSizer"></div><div class="shcorner"></div><div class="shcolhead" id="shColHead"></div><div class="shrowhead" id="shRowHead"></div><div class="shcells" id="shCells"></div><div id="shCharts"></div><div class="shsel" id="shSel"></div><div id="shRemote"></div><textarea class="shedit hidden" id="shEdit" spellcheck="false"></textarea></div>
@@ -8196,6 +8198,63 @@ async function openSheet(it) {
     const id = "k" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     S.chartSel = id;
     setChart(id, { kind, title, from: [r1, c2 + 2, 0, 0], w: 480, h: 288, series: kind === "pie" || kind === "doughnut" ? series.slice(0, 1) : series });
+  }
+  // A summary of the data around the selection (like a simple pivot table):
+  // one row per value of a column with the sum, count or average of
+  // another, on a new sheet, as SUMIF/COUNTIF/AVERAGEIF formulas that follow
+  // the data.
+  function summaryMenu(btn) {
+    const s = sheet(); let { r1, c1, r2, c2 } = norm(S.sel);
+    if (r1 === r2 && c1 === c2) {
+      while (c1 > 0 && cell(r1, c1 - 1)) c1--; while (cell(r1, c2 + 1)) c2++;
+      while (r1 > 0 && cell(r1 - 1, c1)) r1--; r2 = lastRow(c1, c2);
+    }
+    if (r2 <= r1) { toast(t("shSumSelect"), true); return; }
+    const cols = [...Array(c2 - c1 + 1)].map((_, i) => c1 + i);
+    const name = (c) => display(s, r1, c) || shColName(c);
+    const isNum = (c) => [...Array(r2 - r1)].some((_, i) => typeof valueAt(s, r1 + 1 + i, c) === "number");
+    const nums = cols.filter(isNum);
+    document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
+    const r = btn.getBoundingClientRect(), m = document.createElement("div"); m.className = "shfmenu shsummary";
+    m.style.left = r.left + "px"; m.style.top = r.bottom + 4 + "px";
+    const opts = (list, sel) => list.map((c) => `<option value="${c}" ${c === sel ? "selected" : ""}>${esc(name(c))}</option>`).join("");
+    m.innerHTML = `<label>${esc(t("shSumBy"))}<select data-by>${opts(cols, cols.find((c) => !nums.includes(c)) ?? c1)}</select></label>
+      <label>${esc(t("shSumOf"))}<select data-of>${opts(cols, nums[0] ?? c2)}</select></label>
+      <label>${esc(t("shSumFn"))}<select data-fn><option value="SUMIF">${esc(t("shSumSum"))}</option><option value="COUNTIF">${esc(t("shSumCount"))}</option><option value="AVERAGEIF">${esc(t("shSumAvg"))}</option></select></label>
+      <button class="btn primary" data-ok>${esc(t("shSumMake"))}</button>`;
+    document.body.appendChild(m);
+    m.querySelector("[data-ok]").onclick = () => {
+      const by = +m.querySelector("[data-by]").value, of = +m.querySelector("[data-of]").value, fn = m.querySelector("[data-fn]").value;
+      m.remove(); makeSummary(s, r1, r2, by, of, fn, name);
+    };
+    setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
+  }
+  function makeSummary(s, r1, r2, by, of, fn, name) {
+    const vals = new Map();
+    for (let r = r1 + 1; r <= r2; r++) { const v = valueAt(s, r, by); if (v === "" || v == null) continue; vals.set(typeof v + ":" + v, v); }
+    const groups = [...vals.values()].sort((a, b) => typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true }));
+    if (!groups.length) { toast(t("shSumSelect"), true); return; }
+    const q = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(s.name) ? s.name : `'${s.name.replace(/'/g, "''")}'`;
+    const rng = (c) => `${q}!$${shColName(c)}$${r1 + 2}:$${shColName(c)}$${r2 + 1}`;
+    let n = 1; const base = t("shSumSheet");
+    while (S.book.sheets.some((x) => x.name === (n > 1 ? `${base} ${n}` : base))) n++;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const keyed = new Map([["S\t" + id, `S\t${id}\t${shEsc(n > 1 ? `${base} ${n}` : base)}`]]);
+    const put = (r, c, raw, style) => keyed.set(`C\t${id}\t${shRef(r, c)}`, shCellLine(id, r, c, raw, style || ""));
+    const label = t(fn === "SUMIF" ? "shSumSum" : fn === "COUNTIF" ? "shSumCount" : "shSumAvg");
+    put(0, 0, name(by), "b;bd"); put(0, 1, `${label}: ${name(of)}`, "b;bd");
+    groups.forEach((g, i) => {
+      const text = typeof g === "number" ? String(g) : (/^[=+\-'0-9.,]/.test(g) ? "'" + g : g);
+      put(i + 1, 0, text);
+      put(i + 1, 1, fn === "COUNTIF" ? `=COUNTIF(${rng(by)},A${i + 2})` : `=${fn}(${rng(by)},A${i + 2},${rng(of)})`);
+    });
+    const last = groups.length + 1;
+    put(last, 0, t("shSumTotal"), "b");
+    put(last, 1, fn === "AVERAGEIF" ? `=AVERAGE(${rng(of)})` : `=SUM(B2:B${last})`, "b");
+    keyed.set(`W\t${id}\tA`, `W\t${id}\tA\t160`); keyed.set(`W\t${id}\tB`, `W\t${id}\tB\t160`);
+    S.sid = id; S.sel = { r: 0, c: 0, r2: 0, c2: 0 };
+    submit(shEditText(S.text, keyed));
+    grid.focus();
   }
   function chartMenu(btn) {
     document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
@@ -8885,6 +8944,7 @@ async function openSheet(it) {
     else if (k === "sortA" || k === "sortZ") sortSel(k === "sortZ");
     else if (k === "filter") toggleFilter();
     else if (k === "chart") chartMenu(b);
+    else if (k === "summary") summaryMenu(b);
     else if (k === "pic") $("#shFile").click();
     else if (k === "freeze") { const s = sheet(); const fz = s.frozen ? 0 : Math.max(1, Math.min(S.sel.r, 20)) ; submit(shEditText(S.text, new Map([["S\t" + s.id, `S\t${s.id}\t${shEsc(s.name)}${fz ? "\t" + fz : ""}`]]))); }
     grid.focus();
