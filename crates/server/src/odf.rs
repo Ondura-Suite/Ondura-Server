@@ -677,7 +677,7 @@ pub fn read_ods(data: &[u8]) -> Result<(Book, Values)> {
     }
     roots.push(doc);
     let styles = Styles::read(&roots);
-    let body = doc.find("spreadsheet").ok_or_else(|| anyhow!("not a spreadsheet"))?;
+    let body = office_body(doc, "spreadsheet").ok_or_else(|| anyhow!("not a spreadsheet"))?;
     let mut book = Book::default();
     let mut values: Values = HashMap::new();
     let mut count = 0usize;
@@ -960,6 +960,11 @@ struct TextOut<'a> {
     notes: usize,
 }
 
+/// Fields of odt text kept as fields (`k=fld` objects with `fk` the
+/// element and `fa` its attributes, hex-encoded JSON).
+pub const FIELDS: [&str; 12] = ["page-number", "page-count", "date", "time", "author-name", "author-initials", "title", "subject", "file-name", "chapter", "initial-creator", "creation-date"];
+pub const FIELD_ATTRS: [&str; 8] = ["select-page", "page-adjust", "date-value", "time-value", "fixed", "display", "outline-level", "data-style-name"];
+
 /// A tracked change of an odt file (`text:changed-region`).
 struct Change {
     kind: &'static str,
@@ -1095,6 +1100,15 @@ impl TextOut<'_> {
                     self.para(p, place);
                 }
             }
+            // In the editor's own session a table of contents is a block it
+            // remakes from the headings.
+            "table-of-content" if self.rich => {
+                let mut title: Vec<&El> = Vec::new();
+                find_all(e, &["index-title"], &mut title);
+                let label = title.first().map(|t| t.text()).unwrap_or_default();
+                let id = self.id();
+                self.lines.push(format!("B\t{id}\tk=toc\t{}", esc(label.trim())));
+            }
             "section" | "index-body" | "table-of-content" | "alphabetical-index" | "illustration-index" | "table-index" | "bibliography" | "user-index" | "object-index" => {
                 for k in e.els() {
                     self.block(k, place, list_style, depth);
@@ -1202,6 +1216,12 @@ impl TextOut<'_> {
                     "s" => out.push((self.rp(st, link), " ".repeat(c.count("c").min(100) as usize))),
                     "tab" => out.push((self.rp(st, link), "\t".into())),
                     "line-break" => out.push((self.rp(st, link), "\n".into())),
+                    f if self.rich && FIELDS.contains(&f) => {
+                        let attrs: serde_json::Map<String, Value> = c.attrs.iter().filter(|(k, _)| FIELD_ATTRS.contains(&k.as_str())).map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect();
+                        let label = c.text().replace([';', RS, US, '\t', '\n'], " ");
+                        let fa = if attrs.is_empty() { String::new() } else { format!(";fa={}", hex::encode(Value::Object(attrs).to_string())) };
+                        out.push((format!("o=n;k=fld;c={};fk={f}{fa}", esc(&label)), OBJ_MARK.to_string()));
+                    }
                     "change-start" if self.rich => self.inserting = c.attr("change-id").filter(|id| self.changes.get(*id).is_some_and(|ch| ch.kind == "i")).map(str::to_string),
                     "change-end" if self.rich => self.inserting = None,
                     "change" if self.rich => {
@@ -1211,9 +1231,10 @@ impl TextOut<'_> {
                             out.push((if p.is_empty() { m } else { format!("{p};{m}") }, ch.deleted.clone()));
                         }
                     }
-                    "note" if self.rich && c.attr("note-class") != Some("endnote") => {
+                    "note" if self.rich => {
                         self.notes += 1;
-                        let id = format!("of{}", self.notes);
+                        // Endnotes keep their kind in the id.
+                        let id = format!("{}{}", if c.attr("note-class") == Some("endnote") { "oe" } else { "of" }, self.notes);
                         let body: Vec<String> = c.child("note-body").map(|b| b.els().filter(|e| e.name == "p" || e.name == "h").map(|e| e.text()).collect()).unwrap_or_default();
                         self.comments.push(format!("F\t{id}\t{}", esc(body.join("\n").trim())));
                         out.push((format!("o=n;k=fn;fn={id}"), OBJ_MARK.to_string()));
@@ -1268,6 +1289,12 @@ impl TextOut<'_> {
             }
         }
     }
+}
+
+/// The document's body of a kind (`office:body/office:text` and the like);
+/// not just any element of that name, as data styles have `number:text`.
+fn office_body<'a>(doc: &'a El, kind: &str) -> Option<&'a El> {
+    doc.find("body").and_then(|b| b.child(kind))
 }
 
 fn find_all<'a>(e: &'a El, names: &[&str], out: &mut Vec<&'a El>) {
@@ -1326,7 +1353,7 @@ fn odt_text_with(data: &[u8], rich: bool) -> Result<(String, Vec<String>)> {
     }
     roots.push(doc);
     let styles = Styles::read(&roots);
-    let body = doc.find("text").filter(|t| t.name == "text").ok_or_else(|| anyhow!("not a text document"))?;
+    let body = office_body(doc, "text").ok_or_else(|| anyhow!("not a text document"))?;
     let (changes, tracking) = if rich { tracked_changes(body) } else { (HashMap::new(), false) };
     let mut out = TextOut { styles: &styles, lines: Vec::new(), next: 0, tables: 0, rich, comments: Vec::new(), names: HashMap::new(), changes, inserting: None, notes: 0 };
     if tracking {
@@ -1342,7 +1369,7 @@ fn odt_text_with(data: &[u8], rich: bool) -> Result<(String, Vec<String>)> {
 }
 
 /// Whether the footnotes and tracked changes of an odt document are ones the
-/// Word editor holds: footnotes (no endnotes) of one plain paragraph, text
+/// Word editor holds: footnotes and endnotes of one plain paragraph, text
 /// inserted or deleted within a paragraph (no format changes, no paragraphs
 /// inserted, joined or deleted).
 fn notes_and_changes_kept(doc: &El) -> bool {
@@ -1356,11 +1383,11 @@ fn notes_and_changes_kept(doc: &El) -> bool {
     find_all(doc, &["note"], &mut notes);
     for n in &notes {
         let body: Vec<&El> = n.child("note-body").map(|b| b.els().collect()).unwrap_or_default();
-        if n.attr("note-class") == Some("endnote") || body.len() > 1 || body.iter().any(|p| p.name != "p" || !plain(p)) {
+        if body.len() > 1 || body.iter().any(|p| p.name != "p" || !plain(p)) {
             return false;
         }
     }
-    let Some(text) = doc.find("text").filter(|t| t.name == "text") else { return true };
+    let Some(text) = office_body(doc, "text") else { return true };
     let Some(tc) = text.child("tracked-changes") else {
         // Marks without their changes.
         let mut marks: Vec<&El> = Vec::new();
@@ -1413,7 +1440,7 @@ pub fn odt_keeps(data: &[u8]) -> bool {
         return false;
     }
     let (Ok(Some(content)), styles) = (zip.text("content.xml"), zip.text("styles.xml").ok().flatten().unwrap_or_default()) else { return false };
-    const LOST: [&str; 11] = ["<text:section ", "<text:table-of-content", "<text:alphabetical-index", "<text:illustration-index", "<text:bibliography", "<text:user-field", "<text:variable", "<text:sequence ", "<form:form", "<office:forms><", "<text:bookmark-ref"];
+    const LOST: [&str; 10] = ["<text:section ", "<text:alphabetical-index", "<text:illustration-index", "<text:bibliography", "<text:user-field", "<text:variable", "<text:sequence ", "<form:form", "<office:forms><", "<text:bookmark-ref"];
     if !content.contains("<office:text") || LOST.iter().any(|t| content.contains(t)) {
         return false;
     }
@@ -1883,7 +1910,7 @@ pub fn odp_to_pptx(data: &[u8]) -> Result<Vec<u8>> {
     }
     roots.push(doc);
     let styles = Styles::read(&roots);
-    let body = doc.find("presentation").filter(|t| t.name == "presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+    let body = office_body(doc, "presentation").ok_or_else(|| anyhow!("not a presentation"))?;
     // The page size, from the page layout of the first slide's master page.
     let mut size = (793.7, 446.46);
     if let Some(ss) = styles_part.as_ref() {
@@ -2032,7 +2059,7 @@ pub fn odp_session(data: &[u8]) -> Result<(Vec<u8>, String)> {
         layouts.push(format!("L {}", serde_json::json!({ "id": format!("odp:{name}"), "name": shown, "bg": bg, "items": [], "master": items, "ph": ph })));
     }
     // Which master each slide uses, and whether it shows the master's drawings.
-    let body = doc.find("presentation").filter(|t| t.name == "presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+    let body = office_body(doc, "presentation").ok_or_else(|| anyhow!("not a presentation"))?;
     let first = masters[0].attr("name").unwrap_or("Default");
     let mut page_styles: Vec<&El> = Vec::new();
     find_all(doc, &["style"], &mut page_styles);

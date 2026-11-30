@@ -10019,8 +10019,6 @@ async function openText(it) {
     <div class="txbody"><aside class="txnav hidden" id="txNav"></aside><div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div><aside class="txcomments hidden" id="txComments"></aside></div>
     ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
   const page = $("#txPage"), scroll = $("#txScroll");
-  // An odt file keeps what OpenDocument text holds here: no table of contents.
-  if (info.format === "odt") ["toc"].forEach((k) => { const b = document.querySelector(`[data-tx="${k}"]`); if (b) b.remove(); });
   const setStatus = (k) => { const el = $("#txStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (T.dirty || T.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
   const block = (id) => T.m.blocks.find((b) => b.id === id);
   const idx = (id) => T.m.blocks.findIndex((b) => b.id === id);
