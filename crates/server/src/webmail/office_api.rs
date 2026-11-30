@@ -421,8 +421,9 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     open(app, &Who::User(user), &Bytes::from(json!({ "item": it.id }).to_string()))
 }
 
-/// `POST /cloud/office/convert {item}` — an OpenDocument spreadsheet or text
-/// document (ods, odt) copied as an xlsx or docx file beside it, for the
+/// `POST /cloud/office/convert {item}` — an OpenDocument spreadsheet, text
+/// document or presentation (ods, odt, odp) copied as an xlsx, docx or pptx
+/// file beside it, for the
 /// editors (see `odf`); answers the new item. The original stays as it is.
 pub fn convert(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ItemRef = parse(body)?;
@@ -443,7 +444,8 @@ pub fn convert(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             (format!("{}.xlsx", file_stem(&it.name)), XLSX_TYPE, write_xlsx(&book, &values))
         }
         "odt" => (format!("{}.docx", file_stem(&it.name)), DOCX_TYPE, crate::odf::odt_to_docx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?),
-        _ => return Err(bad("Only OpenDocument spreadsheets and text documents are copied this way.")),
+        "odp" => (format!("{}.pptx", file_stem(&it.name)), PPTX_TYPE, crate::odf::odp_to_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?),
+        _ => return Err(bad("Only OpenDocument spreadsheets, text documents and presentations are copied this way.")),
     };
     // Beside the file, or in one's own files when one can only read there.
     let here = role_at(app, user, it.drive_id, it.parent_id).is_ok_and(|r| r.can_write());

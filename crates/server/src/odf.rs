@@ -1,7 +1,8 @@
-//! OpenDocument files (ods, odt) for the browser editors: a spreadsheet is
-//! read into the spreadsheet model (`sheetfile::Book`) and a text document
-//! is turned into a Word document, so either can be edited as a copy in the
-//! formats the editors write (xlsx, docx).
+//! OpenDocument files (ods, odt, odp) for the browser editors: a spreadsheet
+//! is read into the spreadsheet model (`sheetfile::Book`), a text document is
+//! turned into a Word document and a presentation into a PowerPoint file, so
+//! each can be edited as a copy in the formats the editors write (xlsx, docx,
+//! pptx; presentations: see `odp_to_pptx`).
 //!
 //! What comes along: for spreadsheets the sheets, values, formulas (from
 //! OpenFormula to the editor's syntax, with the results the file holds),
@@ -157,6 +158,12 @@ struct Style {
     /// Made by the application for one place (automatic styles have no name of their own).
     auto: bool,
     outline: Option<u32>,
+    /// Drawing fill and outline (`none` or a colour), outline width in px.
+    fill: Option<String>,
+    stroke: Option<String>,
+    stroke_w: Option<f64>,
+    /// Text anchoring in a drawing (`t`, `ctr`, `b`).
+    anchor: Option<&'static str>,
 }
 
 /// Styles by family and name, from `styles.xml` and `content.xml`.
@@ -253,6 +260,37 @@ fn read_style(st: &El) -> Style {
                 let sides = ["border", "border-top", "border-bottom", "border-left", "border-right"];
                 if sides.iter().any(|k| p.attr(k).is_some()) {
                     s.border = Some(sides.iter().any(|k| p.attr(k).is_some_and(|v| v != "none" && !v.starts_with("0pt") && !v.starts_with("0in"))));
+                }
+            }
+            "graphic-properties" | "drawing-page-properties" => {
+                match p.attr("fill") {
+                    Some("none") => s.fill = Some("none".into()),
+                    Some("solid") | None => {
+                        if let Some(c) = p.attr("fill-color").and_then(colour) {
+                            s.fill = Some(c);
+                        }
+                    }
+                    Some(_) => {}
+                }
+                match p.attr("stroke") {
+                    Some("none") => s.stroke = Some("none".into()),
+                    Some(_) | None => {
+                        if let Some(c) = p.attr("stroke-color").and_then(colour) {
+                            s.stroke = Some(c);
+                        } else if p.attr("stroke").is_some() && s.stroke.is_none() {
+                            s.stroke = Some("000000".into());
+                        }
+                    }
+                }
+                if let Some(w) = p.attr("stroke-width").and_then(px) {
+                    s.stroke_w = Some(w);
+                }
+                if let Some(v) = p.attr("textarea-vertical-align") {
+                    s.anchor = Some(match v {
+                        "middle" => "ctr",
+                        "bottom" => "b",
+                        _ => "t",
+                    });
                 }
             }
             "table-column-properties" => s.width = p.attr("column-width").and_then(px),
@@ -390,7 +428,7 @@ impl Styles {
         macro_rules! take {
             ($($f:ident),*) => { $( out.$f = chain.iter().find_map(|s| s.$f.clone()); )* };
         }
-        take!(b, i, u, s, pos, fg, bg, hl, size, font, align, wrap, border, data_style, list_style, width, height, outline);
+        take!(b, i, u, s, pos, fg, bg, hl, size, font, align, wrap, border, data_style, list_style, width, height, outline, fill, stroke, stroke_w, anchor);
         // The display name of the nearest named (non-automatic) style.
         out.display = chain.iter().find(|s| !s.auto).and_then(|s| s.display.clone());
         out
@@ -1053,6 +1091,364 @@ fn paragraphs(text: &str) -> Vec<String> {
     text.lines().filter_map(|l| l.strip_prefix("P\t")).filter_map(|l| l.split_once('\t')).map(|(_, rest)| rest.to_string()).collect()
 }
 
+// ------------------------------------------------------------ presentations
+
+/// Slide units: ODF lengths (px at 96 per inch) in points.
+fn pts(len: Option<&str>) -> f64 {
+    len.and_then(px).map(|v| (v * 0.75 * 100.0).round() / 100.0).unwrap_or(0.0)
+}
+
+fn hex(c: &str) -> String {
+    if c == "none" { c.to_string() } else { format!("#{}", c.to_ascii_lowercase()) }
+}
+
+/// The preset shape an ODF custom shape or drawing element is closest to.
+fn preset(kind: &str) -> &'static str {
+    match kind {
+        "ellipse" | "circle" | "ring" => "ellipse",
+        "round-rectangle" | "round-square" => "roundRect",
+        "isosceles-triangle" => "triangle",
+        "right-triangle" => "rtTriangle",
+        "diamond" => "diamond",
+        "pentagon" => "pentagon",
+        "hexagon" => "hexagon",
+        "right-arrow" => "rightArrow",
+        "left-arrow" => "leftArrow",
+        "up-arrow" => "upArrow",
+        "down-arrow" => "downArrow",
+        "star5" => "star5",
+        "chevron" => "chevron",
+        "pentagon-right" => "homePlate",
+        "parallelogram" => "parallelogram",
+        "trapezoid" => "trapezoid",
+        "cross" => "plus",
+        "cloud" => "cloud",
+        "heart" => "heart",
+        _ => "rect",
+    }
+}
+
+struct Deck<'a> {
+    styles: &'a Styles,
+    zip: &'a Archive<'a>,
+    elems: Vec<Value>,
+    /// Pictures taken along: upload name → bytes.
+    pictures: Vec<(String, Vec<u8>)>,
+    next: usize,
+}
+
+impl Deck<'_> {
+    /// The look of a drawing: its presentation style when it has one, else its graphic style.
+    fn look(&self, e: &El) -> Style {
+        let name = e.attr("style-name");
+        let has = |f: &str| name.is_some_and(|n| self.styles.by.contains_key(&(f.to_string(), n.to_string())));
+        if has("presentation") {
+            self.styles.resolved("presentation", name)
+        } else {
+            self.styles.resolved("graphic", name)
+        }
+    }
+
+    fn run(&self, base: &Style, t: String) -> Value {
+        let mut r = serde_json::Map::new();
+        r.insert("t".into(), Value::from(t));
+        for (on, k) in [(base.b, "b"), (base.i, "i"), (base.u, "u"), (base.s, "s")] {
+            if on == Some(true) {
+                r.insert(k.into(), Value::from(true));
+            }
+        }
+        if let Some(sz) = base.size {
+            r.insert("sz".into(), Value::from(sz));
+        }
+        if let Some(c) = base.fg.as_ref().filter(|c| !c.is_empty()) {
+            r.insert("c".into(), Value::from(hex(c)));
+        }
+        if let Some(f) = base.font.as_ref().filter(|f| !f.is_empty()) {
+            r.insert("f".into(), Value::from(f.clone()));
+        }
+        Value::Object(r)
+    }
+
+    /// The runs of a paragraph, spans keeping their own look.
+    fn runs(&self, e: &El, base: &Style, out: &mut Vec<Value>) {
+        let mut text = String::new();
+        let flush = |text: &mut String, out: &mut Vec<Value>| {
+            if !text.is_empty() {
+                out.push(self.run(base, std::mem::take(text)));
+            }
+        };
+        for k in &e.kids {
+            match k {
+                Kid::Text(t) => collapse_into(&mut text, t),
+                Kid::El(c) => match c.name.as_str() {
+                    "s" => text.push_str(&" ".repeat(c.count("c").min(100) as usize)),
+                    "tab" => text.push('\t'),
+                    "line-break" => {
+                        flush(&mut text, out);
+                        out.push(self.run(base, "\n".into()));
+                    }
+                    "span" | "a" => {
+                        flush(&mut text, out);
+                        let st = over(base, &self.styles.resolved("text", c.attr("style-name")));
+                        self.runs(c, &st, out);
+                    }
+                    "annotation" | "note" | "bookmark-start" | "bookmark-end" | "bookmark" => {}
+                    _ => text.push_str(&inline_text(c)),
+                },
+            }
+        }
+        flush(&mut text, out);
+    }
+
+    /// Paragraphs of a text box (lists become bulleted paragraphs with levels).
+    fn paras(&self, e: &El, base: &Style, list: Option<(bool, u8)>, out: &mut Vec<Value>) {
+        for c in e.els() {
+            match c.name.as_str() {
+                "p" | "h" => {
+                    let ps = self.styles.resolved("paragraph", c.attr("style-name"));
+                    let st = over(base, &ps);
+                    let mut runs = Vec::new();
+                    self.runs(c, &st, &mut runs);
+                    let mut p = serde_json::Map::new();
+                    if let Some(a) = ps.align.filter(|a| *a != "l") {
+                        p.insert("a".into(), Value::from(a));
+                    }
+                    if let Some((num, lvl)) = list {
+                        if lvl > 0 {
+                            p.insert("lvl".into(), Value::from(lvl));
+                        }
+                        p.insert("bu".into(), Value::from(if num { "1." } else { "•" }));
+                    }
+                    p.insert("runs".into(), Value::Array(runs));
+                    out.push(Value::Object(p));
+                }
+                "list" => {
+                    let numbered = c.attr("style-name").and_then(|n| self.styles.lists.get(n)).and_then(|l| l.get(list.map_or(0, |l| l.1 as usize + 1).min(9)).copied());
+                    let lvl = list.map_or(0, |l| (l.1 + 1).min(8));
+                    let lvl = if list.is_none() { 0 } else { lvl };
+                    for item in c.els().filter(|i| i.name == "list-item" || i.name == "list-header") {
+                        self.paras(item, base, Some((numbered.unwrap_or(list.is_some_and(|l| l.0)), lvl)), out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn id(&mut self) -> String {
+        self.next += 1;
+        format!("d{}", self.next)
+    }
+
+    fn def(look: &Style) -> Value {
+        let sz = look.size.unwrap_or(18.0);
+        serde_json::json!({ "sz": [sz, sz, sz, sz, sz], "a": ["l", "l", "l", "l", "l"], "bu": ["", "", "", "", ""], "c": "#000000", "f": look.font.clone().unwrap_or_else(|| "Calibri".into()), "anchor": look.anchor.unwrap_or("t"), "ins": [7.2, 3.6, 7.2, 3.6] })
+    }
+
+    /// One drawing of a page (groups are flattened).
+    fn drawing(&mut self, slide: &str, e: &El) {
+        let (x, y, w, h) = (pts(e.attr("x")), pts(e.attr("y")), pts(e.attr("width")), pts(e.attr("height")));
+        let look = self.look(e);
+        let fill = |d: &str| look.fill.as_deref().map(hex).unwrap_or_else(|| d.to_string());
+        let line = |d: &str| look.stroke.as_deref().map(hex).unwrap_or_else(|| d.to_string());
+        let lw = look.stroke_w.map(|v| (v * 0.75).max(0.25));
+        match e.name.as_str() {
+            "g" => {
+                for c in e.els() {
+                    self.drawing(slide, c);
+                }
+            }
+            "frame" => {
+                if e.attr("placeholder") == Some("true") {
+                    return;
+                }
+                if let Some(tb) = e.child("table") {
+                    self.table(slide, e, tb, (x, y, w, h));
+                } else if let Some(img) = e.child("image") {
+                    let Some(href) = img.attr("href").filter(|h| !h.contains("://") && !h.starts_with('/')) else { return };
+                    let Ok(Some(bytes)) = self.zip.read(href.trim_start_matches("./")) else { return };
+                    let ext = match bytes.get(..4) {
+                        Some([0x89, b'P', b'N', b'G']) => "png",
+                        Some([0xff, 0xd8, ..]) => "jpeg",
+                        Some([b'G', b'I', b'F', _]) => "gif",
+                        _ => return,
+                    };
+                    let name = format!("odp{}.{ext}", self.pictures.len() + 1);
+                    self.pictures.push((name.clone(), bytes));
+                    let id = self.id();
+                    self.elems.push(serde_json::json!({ "id": id, "s": slide, "k": "pic", "x": x, "y": y, "w": w, "h": h, "src": format!("upload:{name}") }));
+                } else if let Some(text) = e.child("text-box") {
+                    let mut paras = Vec::new();
+                    let outline = e.attr("class").is_some_and(|c| c == "outline" || c == "subtitle");
+                    self.paras(text, &look, None, &mut paras);
+                    if outline {
+                        // Outline boxes are bulleted in presentations.
+                        for p in paras.iter_mut().filter_map(Value::as_object_mut) {
+                            p.entry("bu").or_insert(Value::from(if e.attr("class") == Some("subtitle") { "" } else { "•" }));
+                        }
+                    }
+                    let id = self.id();
+                    self.elems.push(serde_json::json!({ "id": id, "s": slide, "k": "sp", "geom": "rect", "fill": fill("none"), "line": line("none"), "x": x, "y": y, "w": w, "h": h, "paras": paras, "def": Self::def(&look) }));
+                }
+            }
+            "custom-shape" | "rect" | "ellipse" | "circle" => {
+                let kind = match e.name.as_str() {
+                    "custom-shape" => preset(e.child("enhanced-geometry").and_then(|g| g.attr("type")).unwrap_or("rectangle")),
+                    "rect" if e.attr("corner-radius").is_some() => "roundRect",
+                    "rect" => "rect",
+                    _ => "ellipse",
+                };
+                let mut paras = Vec::new();
+                self.paras(e, &look, None, &mut paras);
+                // Text in shapes is centred unless its paragraph says otherwise.
+                for p in paras.iter_mut().filter_map(Value::as_object_mut) {
+                    p.entry("a").or_insert(Value::from("c"));
+                }
+                let mut def = Self::def(&look);
+                def["anchor"] = Value::from(look.anchor.unwrap_or("ctr"));
+                let id = self.id();
+                let mut el = serde_json::json!({ "id": id, "s": slide, "k": "sp", "geom": kind, "fill": fill("#729fcf"), "line": line("#3465a4"), "x": x, "y": y, "w": w, "h": h, "paras": paras, "def": def });
+                if let Some(lw) = lw {
+                    el["lw"] = Value::from(lw);
+                }
+                self.elems.push(el);
+            }
+            "line" | "connector" => {
+                let (x1, y1, x2, y2) = (pts(e.attr("x1")), pts(e.attr("y1")), pts(e.attr("x2")), pts(e.attr("y2")));
+                let id = self.id();
+                let mut el = serde_json::json!({ "id": id, "s": slide, "k": "line", "x": x1.min(x2), "y": y1.min(y2), "w": (x2 - x1).abs(), "h": (y2 - y1).abs(), "line": line("#000000"), "lw": lw.unwrap_or(1.0) });
+                if x2 < x1 {
+                    el["fh"] = Value::from(true);
+                }
+                if y2 < y1 {
+                    el["fv"] = Value::from(true);
+                }
+                self.elems.push(el);
+            }
+            _ => {}
+        }
+    }
+
+    fn table(&mut self, slide: &str, frame: &El, tb: &El, (x, y, w, h): (f64, f64, f64, f64)) {
+        let mut cols: Vec<f64> = Vec::new();
+        for c in tb.els().filter(|c| c.name == "table-column") {
+            let width = self.styles.resolved("table-column", c.attr("style-name")).width.map(|v| v * 0.75);
+            for _ in 0..c.count("number-columns-repeated").min(64) {
+                cols.push(width.unwrap_or(0.0));
+            }
+        }
+        let mut rows_el = Vec::new();
+        collect(tb, &["table-row"], &["table-rows", "table-header-rows"], &mut rows_el);
+        let n = cols.len().max(rows_el.iter().map(|r| r.els().filter(|c| c.name == "table-cell" || c.name == "covered-table-cell").count()).max().unwrap_or(0)).max(1);
+        cols.resize(n, 0.0);
+        // Columns of optimal width (0) get a share of the rest of the frame.
+        let zeros = cols.iter().filter(|c| **c < 1.0).count();
+        if zeros > 0 && zeros < n {
+            let known: f64 = cols.iter().sum();
+            let share = ((w - known) / zeros as f64).max(w / n as f64);
+            cols.iter_mut().filter(|c| **c < 1.0).for_each(|c| *c = share);
+        }
+        let known: f64 = cols.iter().sum();
+        if known <= 0.0 {
+            cols = vec![w / n as f64; n];
+        } else if (known - w).abs() > 1.0 && w > 0.0 {
+            cols = cols.iter().map(|c| c * w / known).collect();
+        }
+        let base = self.look(frame);
+        let mut rows = Vec::new();
+        let mut cells = Vec::new();
+        for r in &rows_el {
+            let height = self.styles.resolved("table-row", r.attr("style-name")).height.map(|v| v * 0.75).unwrap_or(h / rows_el.len().max(1) as f64);
+            rows.push(height);
+            let mut row = Vec::new();
+            for c in r.els().filter(|c| c.name == "table-cell" || c.name == "covered-table-cell") {
+                let cs = self.styles.resolved("table-cell", c.attr("style-name"));
+                let mut paras = Vec::new();
+                self.paras(c, &base, None, &mut paras);
+                let mut cell = serde_json::json!({ "paras": paras });
+                if let Some(bg) = cs.bg.as_ref().or(cs.fill.as_ref()).filter(|b| !b.is_empty() && *b != "none") {
+                    cell["fill"] = Value::from(hex(bg));
+                }
+                row.push(cell);
+            }
+            row.resize(n, serde_json::json!({ "paras": [] }));
+            cells.push(Value::Array(row));
+        }
+        if cells.is_empty() {
+            return;
+        }
+        let id = self.id();
+        self.elems.push(serde_json::json!({ "id": id, "s": slide, "k": "obj", "what": "table", "x": x, "y": y, "w": w, "h": rows.iter().sum::<f64>().max(h), "tbl": { "cols": cols, "rows": rows, "cells": cells }, "def": Self::def(&base) }));
+    }
+}
+
+/// A presentation (odp) as a new PowerPoint file: slides in the page size,
+/// text boxes and outlines with their run looks and bullets, shapes (closest
+/// preset, fill, outline), lines, pictures, tables and page colours. Notes,
+/// animations, transitions and master pages' drawings stay in the original.
+pub fn odp_to_pptx(data: &[u8]) -> Result<Vec<u8>> {
+    let zip = Archive::open(data)?;
+    let (content, styles_part) = parts(&zip)?;
+    let doc = content.find("document-content").ok_or_else(|| anyhow!("not an OpenDocument file"))?;
+    let mut roots: Vec<&El> = Vec::new();
+    if let Some(s) = styles_part.as_ref().and_then(|s| s.find("document-styles")) {
+        roots.push(s);
+    }
+    roots.push(doc);
+    let styles = Styles::read(&roots);
+    let body = doc.find("presentation").filter(|t| t.name == "presentation").ok_or_else(|| anyhow!("not a presentation"))?;
+    // The page size, from the page layout of the first slide's master page.
+    let mut size = (793.7, 446.46);
+    if let Some(ss) = styles_part.as_ref() {
+        let master = body.els().find(|p| p.name == "page").and_then(|p| p.attr("master-page-name"));
+        let mut masters = Vec::new();
+        find_all(ss, &["master-page"], &mut masters);
+        let layout = masters.iter().find(|m| master.is_none() || m.attr("name") == master).and_then(|m| m.attr("page-layout-name"));
+        let mut layouts = Vec::new();
+        find_all(ss, &["page-layout"], &mut layouts);
+        if let Some(pl) = layouts.iter().find(|l| l.attr("name") == layout).and_then(|l| l.child("page-layout-properties")) {
+            let (w, h) = (pts(pl.attr("page-width")), pts(pl.attr("page-height")));
+            if w > 10.0 && h > 10.0 {
+                size = (w, h);
+            }
+        }
+    }
+    let emu = |v: f64| (v * 12700.0).round() as i64;
+    let empty = crate::pptxfile::empty_pptx_sized(emu(size.0), emu(size.1));
+    let base = crate::pptxfile::read_pptx(&empty)?;
+    let blank = base
+        .lines()
+        .filter_map(|l| l.strip_prefix("L "))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|l| l["ph"].as_array().is_some_and(|p| p.is_empty()))
+        .and_then(|l| l["id"].as_str().map(str::to_string))
+        .ok_or_else(|| anyhow!("no blank layout"))?;
+    let mut lines: Vec<String> = base.lines().filter(|l| l.starts_with("F ") || l.starts_with("L ")).map(str::to_string).collect();
+    let mut deck = Deck { styles: &styles, zip: &zip, elems: Vec::new(), pictures: Vec::new(), next: 0 };
+    for (i, page) in body.els().filter(|p| p.name == "page").enumerate() {
+        let sid = format!("p{}", i + 1);
+        lines.push(format!("S {}", serde_json::json!({ "id": sid, "l": blank })));
+        // A page colour becomes a rectangle behind everything.
+        let pg = styles.resolved("drawing-page", page.attr("style-name"));
+        if let Some(c) = pg.fill.as_ref().filter(|c| *c != "none" && !c.eq_ignore_ascii_case("FFFFFF")) {
+            let id = deck.id();
+            deck.elems.push(serde_json::json!({ "id": id, "s": sid, "k": "sp", "geom": "rect", "fill": hex(c), "line": "none", "x": 0.0, "y": 0.0, "w": size.0, "h": size.1, "paras": [] }));
+        }
+        for e in page.els() {
+            deck.drawing(&sid, e);
+        }
+    }
+    if !lines.iter().any(|l| l.starts_with("S ")) {
+        bail!("the presentation has no slides");
+    }
+    for e in &deck.elems {
+        lines.push(format!("E {e}"));
+    }
+    let pictures = deck.pictures;
+    let uploads = move |name: &str| pictures.iter().find(|(n, _)| n == name).map(|(_, b)| b.clone());
+    crate::pptxfile::write_onto(&empty, &lines.join("\n"), &uploads)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1129,5 +1525,36 @@ mod tests {
         assert!(back.contains("Angebot Messestand") && back.contains("kursiv rot") && back.contains("Ende mit Link"));
         assert!(back.lines().any(|l| l.starts_with("P\t") && l.contains("s=Heading1")));
         assert!(back.lines().filter(|l| l.contains("t=")).count() >= 6);
+    }
+    /// Saved by LibreOffice: a title + outline page, a page with formatted
+    /// text, an ellipse, a line, a picture and a table, and a dark page.
+    const ODP: &[u8] = include_bytes!("testdata/libreoffice.odp");
+
+    #[test]
+    fn odp_becomes_pptx() {
+        let out = odp_to_pptx(ODP).unwrap();
+        let text = crate::pptxfile::read_pptx(&out).unwrap();
+        assert_eq!(text.lines().filter(|l| l.starts_with("S ")).count(), 3);
+        let size: Value = serde_json::from_str(&text.lines().find(|l| l.starts_with("F ")).unwrap()[2..]).unwrap();
+        assert!((size["w"].as_f64().unwrap() - 793.7).abs() < 1.0, "{size}");
+        let elems: Vec<Value> = text.lines().filter_map(|l| l.strip_prefix("E ")).map(|l| serde_json::from_str(l).unwrap()).collect();
+        let words = |e: &Value| e["paras"].as_array().map(|ps| ps.iter().map(|p| p["runs"].as_array().unwrap().iter().map(|r| r["t"].as_str().unwrap_or("")).collect::<String>()).collect::<Vec<_>>().join("|")).unwrap_or_default();
+        let title = elems.iter().find(|e| words(e) == "Quartalsbericht").expect("title");
+        assert!(title["paras"][0]["runs"][0]["sz"].as_f64().unwrap() >= 30.0, "{title}");
+        let outline = elems.iter().find(|e| words(e) == "Umsatz gestiegen|Kosten gesenkt").expect("outline");
+        assert_eq!(outline["paras"][1]["bu"], "•");
+        let fmt = elems.iter().find(|e| words(e) == "Fett und rot").expect("text box");
+        let runs = fmt["paras"][0]["runs"].as_array().unwrap();
+        assert_eq!(runs[0]["b"], true);
+        assert_eq!(runs.last().unwrap()["c"], "#c00000");
+        let circle = elems.iter().find(|e| words(e) == "Kreis").expect("ellipse");
+        assert_eq!((circle["geom"].as_str(), circle["fill"].as_str()), (Some("ellipse"), Some("#2e9e6a")));
+        assert!(elems.iter().any(|e| e["k"] == "line"));
+        assert!(elems.iter().any(|e| e["k"] == "pic"));
+        let tbl = elems.iter().find(|e| e["tbl"].is_object()).expect("table");
+        assert_eq!(tbl["tbl"]["cells"][1][1]["paras"][0]["runs"][0]["t"], "B2");
+        assert!(elems.iter().any(|e| e["fill"] == "#1f2a44"), "page colour");
+        assert!(elems.iter().any(|e| words(e) == "Dunkle Folie"));
+        assert!(crate::zipread::Archive::open(&out).unwrap().names().any(|n| n.starts_with("ppt/media/odp1")));
     }
 }
