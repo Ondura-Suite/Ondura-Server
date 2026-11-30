@@ -274,8 +274,11 @@ fn decode_mime(data: &str) -> Result<Vec<u8>, (StatusCode, String)> {
 }
 
 /// POST /submit — send a message the client built itself.
-/// Body: `{ mime: base64, recipients?: [..], saveCopy?: true }`. `recipients`
-/// is the envelope (it carries Bcc, which the message itself does not).
+/// Body: `{ mime: base64, recipients?: [..], saveCopy?: true, sendAt? }`.
+/// `recipients` is the envelope (it carries Bcc, which the message itself
+/// does not). With `sendAt` (Unix seconds, later than in half a minute) the
+/// server keeps the message and sends it then, also while the client is off;
+/// it is listed and taken back like the web app's (`/scheduled`).
 async fn submit(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -285,10 +288,22 @@ async fn submit(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         recipients: Option<Vec<String>>,
         #[serde(default = "crate::serde_true")]
         save_copy: bool,
+        #[serde(default)]
+        send_at: Option<i64>,
     }
     let b: B = webmail::parse(body)?;
     let raw = decode_mime(&b.mime)?;
     let recipients = b.recipients.filter(|r| !r.is_empty());
+    if let Some(at) = b.send_at.filter(|t| *t > crate::store::now() + 30) {
+        if at > crate::store::now() + 366 * 86_400 {
+            return Err(bad("That is too far ahead."));
+        }
+        let meta = crate::mime::parse_meta(&raw);
+        let to = meta.to.iter().chain(&meta.cc).map(|p| p.email.clone()).collect::<Vec<_>>().join(", ");
+        let n = webmail::mail_api::NativeScheduled { mime: raw, recipients, save_copy: b.save_copy };
+        let id = app.store.schedule_mail(user.id, at, &meta.subject, &to, &n.to_json()).map_err(internal)?;
+        return Ok(json!({ "ok": true, "scheduled": id }));
+    }
     crate::smtp::submit::send(app, user, raw, crate::smtp::submit::Options { recipients, save_copy: b.save_copy, ..Default::default() })
         .await
         .map_err(|e| bad(e.to_string()))?;
@@ -452,6 +467,37 @@ mod tests {
         let (st, v) = status("wrong").await;
         assert_eq!(st, StatusCode::UNAUTHORIZED);
         assert!(v.get("appPassword").is_none());
+    }
+
+    #[tokio::test]
+    async fn send_later_from_the_client() {
+        let (app, user) = App::test();
+        let mut h = HeaderMap::new();
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, "secret")).unwrap());
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        let json = |r: Response| async move { serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap() };
+        let mime = |subject: &str| B64.encode(format!("From: {0}\r\nTo: {0}\r\nSubject: {subject}\r\nMessage-ID: <{subject}@test>\r\n\r\nHallo", user.email));
+        let at = crate::store::now() + 3600;
+        for subject in ["Spaeter", "Zurueck"] {
+            let body = serde_json::json!({ "mime": mime(subject), "sendAt": at }).to_string();
+            let r = handle(app.clone(), Method::POST, "/api/v1/submit", "", &h, Bytes::from(body), ip()).await;
+            assert!(json(r).await["scheduled"].as_i64().is_some());
+        }
+        let r = handle(app.clone(), Method::GET, "/api/v1/scheduled", "", &h, Bytes::new(), ip()).await;
+        let items = json(r).await["items"].as_array().unwrap().clone();
+        assert_eq!(items.iter().map(|i| i["subject"].as_str().unwrap()).collect::<Vec<_>>(), ["Spaeter", "Zurueck"]);
+        // Taken back: a draft again.
+        let back = serde_json::json!({ "id": items[1]["id"] }).to_string();
+        let r = handle(app.clone(), Method::POST, "/api/v1/scheduled/cancel", "", &h, Bytes::from(back), ip()).await;
+        let draft = json(r).await["draft"].as_i64().expect("draft id");
+        assert!(app.store.item(draft).unwrap().is_some());
+        // Due: sent by the server, a copy in Sent Items.
+        app.store.db().execute("UPDATE scheduled_mail SET send_at = 0", crate::db::params![]).unwrap();
+        crate::webmail::mail_api::send_due(&app).await;
+        assert!(app.store.scheduled_mail(user.id).unwrap().is_empty());
+        let sent = app.store.ensure_folder(user.id, "sentitems").unwrap();
+        let subjects: Vec<String> = app.store.items(sent.id, 0, 50).unwrap().into_iter().map(|i| i.subject).collect();
+        assert!(subjects.iter().any(|s| s == "Spaeter"), "{subjects:?}");
     }
 
     #[tokio::test]

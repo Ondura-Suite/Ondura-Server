@@ -1058,6 +1058,10 @@ pub fn cancel_scheduled(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let stored = app.store.take_scheduled_mail(user.id, b.id).map_err(internal)?.ok_or_else(not_found)?;
+    if let Some(n) = NativeScheduled::of(&stored) {
+        let id = n.back_to_drafts(app, user).map_err(internal)?;
+        return Ok(json!({ "ok": true, "draft": id }));
+    }
     let draft = draft(app, user, &Bytes::from(stored))?;
     Ok(json!({ "ok": true, "draft": draft["id"] }))
 }
@@ -1081,6 +1085,17 @@ pub async fn send_due(app: &Shared) {
 async fn send_scheduled(app: &Shared, id: i64, user_id: i64) {
     let Ok(Some(body)) = app.store.take_scheduled_mail(user_id, id) else { return };
     let Ok(Some(user)) = app.store.user(user_id) else { return };
+    // A message the Ondura client built itself (`/api/v1/submit` with `sendAt`).
+    if let Some(n) = NativeScheduled::of(&body) {
+        let options = crate::smtp::submit::Options { recipients: n.recipients.clone(), save_copy: n.save_copy, ..Default::default() };
+        if let Err(e) = crate::smtp::submit::send(app, &user, n.mime.clone(), options).await {
+            let msg = e.to_string();
+            tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
+            let _ = n.back_to_drafts(app, &user);
+            let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &n.subject(), &msg, "/mail");
+        }
+        return;
+    }
     let result = async {
         let c: Compose = serde_json::from_str(&body).map_err(|e| bad(e.to_string()))?;
         let out = build_outgoing(app, &user, &c)?;
@@ -1092,6 +1107,38 @@ async fn send_scheduled(app: &Shared, id: i64, user_id: i64) {
         let subject = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["subject"].as_str().map(str::to_string)).unwrap_or_default();
         let _ = draft(app, &user, &Bytes::from(body));
         let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &subject, &msg, "/mail");
+    }
+}
+
+/// A scheduled message as the Ondura client built it: the whole message and
+/// its envelope (stored as `{ "native": { mime, recipients, saveCopy } }`).
+pub(crate) struct NativeScheduled {
+    pub mime: Vec<u8>,
+    pub recipients: Option<Vec<String>>,
+    pub save_copy: bool,
+}
+
+impl NativeScheduled {
+    pub fn to_json(&self) -> String {
+        json!({ "native": { "mime": B64.encode(&self.mime), "recipients": self.recipients, "saveCopy": self.save_copy } }).to_string()
+    }
+
+    pub fn of(stored: &str) -> Option<NativeScheduled> {
+        let v: Value = serde_json::from_str(stored).ok()?;
+        let n = v.get("native")?;
+        let mime = B64.decode(n.get("mime")?.as_str()?).ok()?;
+        let recipients = n.get("recipients").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).filter(|r| !r.is_empty());
+        Some(NativeScheduled { mime, recipients, save_copy: n.get("saveCopy").and_then(Value::as_bool) != Some(false) })
+    }
+
+    pub fn subject(&self) -> String {
+        mime::parse_meta(&self.mime).subject
+    }
+
+    /// The message filed in Drafts again (not sent, or taken back).
+    pub fn back_to_drafts(&self, app: &Shared, user: &User) -> anyhow::Result<i64> {
+        let drafts = app.store.ensure_folder(user.id, "drafts")?;
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: drafts.id, mime: &mime::crlf(&self.mime), flags: flags::DRAFT | flags::READ, received: crate::store::now(), writer: WRITER })
     }
 }
 

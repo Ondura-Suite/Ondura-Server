@@ -77,7 +77,7 @@ On top, for a client that renders and composes messages itself:
 | --- | --- |
 | `GET /api/v1/message/<id>/raw` | Message source (RFC 5322, `message/rfc822`) |
 | `GET /api/v1/message/<id>/attachment/<index>` | One attachment (binary) |
-| `POST /api/v1/submit` | Send a message built by the client: `{ "mime": base64, "recipients": [..], "saveCopy": true }`. `recipients` is the envelope (include Bcc there; it is not in the message). The From address must be one the user may send as. A copy goes to Sent Items unless `saveCopy` is `false`. |
+| `POST /api/v1/submit` | Send a message built by the client: `{ "mime": base64, "recipients": [..], "saveCopy": true }`. `recipients` is the envelope (include Bcc there; it is not in the message). The From address must be one the user may send as. A copy goes to Sent Items unless `saveCopy` is `false`. With `"sendAt"` (Unix seconds, more than half a minute ahead, at most a year) the server keeps the message and sends it then, also while the client is off (`{ "scheduled": id }`); `GET /api/v1/scheduled` lists such messages and `POST /api/v1/scheduled/cancel` `{ id }` files one back into Drafts. |
 | `POST /api/v1/import` | File a message into a folder: `{ "folder": id, "mime": base64, "read", "flagged", "draft", "received": unix }` → `{ "id" }` (drafts, imports) |
 | `POST /api/v1/categories` | `{ "id", "categories": [..] }` |
 | `POST /api/v1/destroy` | `{ "id" }` — delete permanently (`/delete` moves to Deleted Items) |
