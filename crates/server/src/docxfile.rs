@@ -100,7 +100,7 @@ fn props_text(p: &BTreeMap<String, String>, order: &[&str]) -> String {
 }
 
 const RUN_KEYS: [&str; 13] = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
-const PARA_KEYS: [&str; 9] = ["s", "a", "n", "l", "t", "cs", "vm", "bp", "lk"];
+const PARA_KEYS: [&str; 10] = ["s", "a", "n", "l", "ls", "t", "cs", "vm", "bp", "lk"];
 
 const HIGHLIGHT: [(&str, &str); 16] = [
     ("yellow", "FFFF00"), ("green", "00FF00"), ("cyan", "00FFFF"), ("magenta", "FF00FF"), ("blue", "0000FF"), ("red", "FF0000"), ("darkBlue", "000080"), ("darkCyan", "008080"),
@@ -454,6 +454,14 @@ impl Reader<'_> {
                                 };
                                 if v != "l" {
                                     pp.insert("a".into(), v.into());
+                                }
+                            }
+                            // Line spacing as a multiple (`ls`), when the paragraph sets one.
+                            "spacing" => {
+                                if let Some(l) = get_attr(a, "line").and_then(|v| v.parse::<f64>().ok())
+                                    && get_attr(a, "lineRule").is_none_or(|r| r == "auto")
+                                {
+                                    pp.insert("ls".into(), ((l / 240.0 * 100.0).round() / 100.0).to_string());
                                 }
                             }
                             "numPr" => {
@@ -1687,6 +1695,21 @@ impl Writer<'_> {
                 add.push(("numPr".into(), format!("<{w}numPr><{w}ilvl {w}val=\"{}\"/><{w}numId {w}val=\"{}\"/></{w}numPr>", x(lvl), x(id))));
             }
         }
+        // The paragraph's spacing with a new line spacing (before/after kept);
+        // without `ls` the paragraph keeps what it has.
+        if line.props.get("ls").is_some() && line.props.get("ls") != had.get("ls") {
+            let old = base_ppr.as_deref().map(prop_children).map(|(_, k)| k).unwrap_or_default().into_iter().find(|(n, _)| n == "spacing").map(|(_, x)| x);
+            let mut attrs: Vec<(String, String)> = old.as_deref().and_then(|o| events(o).ok()).and_then(|e| e.first().and_then(|ev| name_of(ev).map(|(_, a)| a.clone()))).unwrap_or_default();
+            attrs.retain(|(k, _)| !matches!(local(k.as_bytes()).as_str(), "line" | "lineRule"));
+            if let Some(v) = line.props.get("ls").and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.2 && *v < 10.0) {
+                attrs.push((format!("{w}line"), ((v * 240.0).round() as i64).to_string()));
+                attrs.push((format!("{w}lineRule"), "auto".into()));
+            }
+            drop.push("spacing");
+            if !attrs.is_empty() {
+                add.push(("spacing".into(), crate::xlsxkeep::tag(&format!("{w}spacing"), &attrs, true)));
+            }
+        }
         let ppr = if drop.is_empty() && add.is_empty() { base_ppr.clone().unwrap_or_default() } else { rebuild(base_ppr.as_deref(), &w, "pPr", &drop, add, &PPR_ORDER) };
         let open = src.map(|s| s.open.clone()).unwrap_or_else(|| format!("<{w}p>"));
         let close = format!("</{}>", open.trim_start_matches('<').split([' ', '>']).next().unwrap_or("w:p"));
@@ -2454,6 +2477,20 @@ mod tests {
     /// Saved by LibreOffice: a heading, bold and red text with a footnote, a
     /// list, a link, a picture, a 2×3 table and a header.
     const FILE: &[u8] = include_bytes!("testdata/libreoffice.docx");
+
+    #[test]
+    fn line_spacing() {
+        let text = read_docx(FILE).unwrap();
+        let line = text.lines().find(|l| l.starts_with("P\tp2\t")).unwrap();
+        let f: Vec<&str> = line.splitn(4, '\t').collect();
+        let props = if f[2].is_empty() { "ls=1.5".to_string() } else { format!("{};ls=1.5", f[2]) };
+        let edited = text.replace(line, &format!("P\tp2\t{props}\t{}", f[3]));
+        let out = write_onto(FILE, &edited).unwrap();
+        let doc = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("w:line=\"360\" w:lineRule=\"auto\""), "{doc}");
+        let back = read_docx(&out).unwrap();
+        assert!(back.lines().find(|l| l.starts_with("P\tp2\t")).unwrap().contains("ls=1.5"));
+    }
 
     #[test]
     fn page_breaks_are_put_in() {
