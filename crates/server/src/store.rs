@@ -787,6 +787,10 @@ CREATE TABLE IF NOT EXISTS bookings (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS bookings_page ON bookings(page_id, end_at);
+CREATE TABLE IF NOT EXISTS booking_services (
+    booking_id INTEGER PRIMARY KEY,
+    service TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS page_templates (
     id INTEGER PRIMARY KEY,
     owner_id INTEGER NOT NULL,
