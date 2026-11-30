@@ -468,8 +468,16 @@ new ones put in, written as `draw:frame`s with the bytes in `Pictures/` and
 the manifest) and **comments** (over a range or on a point, with author,
 date, resolved and replies — `office:annotation` with
 `loext:parent-name`/`loext:resolved`; LibreOffice shows them),
-**footnotes** (`text:note`, shown at the end of the page and editable there;
-new ones inserted with *Insert footnote*) and **tracked changes** (text
+**footnotes and endnotes** (`text:note`, shown at the end of the page and
+editable there; endnotes keep their kind through their id `oe…` and are
+written back as endnotes; new ones inserted with *Insert footnote*), a
+**table of contents** (a block the editor shows; written as
+`text:table-of-content` over headings of levels 1–3 with its title, entries
+filled in, page numbers added when LibreOffice updates it; ≣ inserts one),
+**fields** (page number and count, date, time, author, title, subject, file
+name, chapter, creator and creation date — `k=fld` objects with the
+element in `fk` and its attributes in `fa`, written back as they were;
+the document's metadata is kept, so the title field still shows it) and **tracked changes** (text
 inserted or deleted within a paragraph, with author and date:
 `text:tracked-changes` with `text:changed-region`s, `text:change-start`/
 `text:change-end` around inserted text and `text:change` where text was
@@ -479,10 +487,11 @@ change is accepted or rejected, which `POST …/office/revisions` does for
 odt as for docx (saving first, then settling the changes in the text form
 and writing the file again). That is every odt file without other drawings
 (shapes, text boxes, pictures anchored to the page), embedded objects,
-endnotes, footnotes of more than one plain paragraph, format changes,
+notes of more than one plain paragraph, format changes,
 paragraphs inserted, joined or deleted as tracked changes, sections,
-indexes, fields, tables inside tables or other headers and footers (`odf`
-answers `direct` for it). In them the editor offers no table of contents.
+other indexes, other fields (user fields, variables, sequences, references),
+tables inside tables or other headers and footers (`odf` answers `direct`
+for it).
 
 **odp files the slide editor can hold completely** open in it as themselves
 and are saved as odp (`odpwrite.rs`; while open, the slides live in the

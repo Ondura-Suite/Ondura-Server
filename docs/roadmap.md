@@ -26,7 +26,7 @@ every change.
 - [x] PDF: make new PDFs (blank pages, from pictures, from other PDFs)
 - [x] Presentations: motion paths and the remaining effects played when
   presenting
-- [ ] odt: endnotes, tables of contents and simple fields edited as the file
+- [x] odt: endnotes, tables of contents and simple fields edited as the file
   itself
 - [ ] odt: whole paragraphs inserted, joined or deleted as tracked changes
 - [ ] odp: charts and animations edited as the file itself

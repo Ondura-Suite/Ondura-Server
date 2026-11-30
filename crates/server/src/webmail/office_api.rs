@@ -318,7 +318,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             let uploads = uploads_of(app, doc.id);
             let picture = |src: &str| match src.strip_prefix("upload:") {
                 Some(name) => uploads(name),
-                None if src.starts_with("Pictures/") => zip.as_ref().and_then(|z| z.read(src).ok().flatten()),
+                None if src.starts_with("Pictures/") || src == "meta.xml" => zip.as_ref().and_then(|z| z.read(src).ok().flatten()),
                 None => None,
             };
             crate::odtwrite::write_odt(&doc.content, &picture).map_err(|e| internal(e.context("writing the document")))?
