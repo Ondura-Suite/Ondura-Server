@@ -271,6 +271,8 @@ enum Loc {
     Mine(i64, Option<String>),
     /// A calendar folder someone shares with the person (`of-<folder>`).
     Theirs(i64, Option<String>),
+    /// One of the person's own task folders (`tasks-<folder>`), as a task list.
+    Tasks(i64, Option<String>),
     /// Scheduling inbox and outbox (RFC 6638).
     Inbox,
     Outbox,
@@ -286,6 +288,7 @@ fn locate(path: &str) -> Option<Loc> {
         ["outbox"] => Some(Loc::Outbox),
         ["sites"] => Some(Loc::Home),
         ["sites", id] if id.starts_with("me-") => Some(Loc::Mine(id[3..].parse().ok()?, None)),
+        ["sites", id] if id.starts_with("tasks-") => Some(Loc::Tasks(id[6..].parse().ok()?, None)),
         ["sites", id] if id.starts_with("of-") => Some(Loc::Theirs(id[3..].parse().ok()?, None)),
         ["sites", id] => Some(Loc::Calendar(id.parse().ok()?)),
         ["sites", id, name] => {
@@ -295,6 +298,9 @@ fn locate(path: &str) -> Option<Loc> {
             }
             if let Some(f) = id.strip_prefix("me-") {
                 return Some(Loc::Mine(f.parse().ok()?, Some(name)));
+            }
+            if let Some(f) = id.strip_prefix("tasks-") {
+                return Some(Loc::Tasks(f.parse().ok()?, Some(name)));
             }
             if let Some(f) = id.strip_prefix("of-") {
                 return Some(Loc::Theirs(f.parse().ok()?, Some(name)));
@@ -320,6 +326,10 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
         (_, Loc::Mine(folder, name)) => {
             let Some(f) = user.mailbox.then(|| crate::dav_pim::own_folder(&app, &user, folder, crate::dav_pim::Kind::Calendar)).flatten() else { return status(StatusCode::NOT_FOUND) };
             crate::dav_pim::collection(&app, &method, &crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Calendar), name.as_deref(), headers, &body).await
+        }
+        (_, Loc::Tasks(folder, name)) => {
+            let Some(f) = crate::dav_pim::own_folder(&app, &user, folder, crate::dav_pim::Kind::Tasks) else { return status(StatusCode::NOT_FOUND) };
+            crate::dav_pim::collection(&app, &method, &crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Tasks), name.as_deref(), headers, &body).await
         }
         (_, Loc::Theirs(folder, name)) => {
             let Some(c) = user.mailbox.then(|| crate::dav_pim::shared_folder(&app, &user, folder)).flatten() else { return status(StatusCode::NOT_FOUND) };
@@ -559,6 +569,13 @@ fn propfind_home(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -
     if depth(headers) > 0 && user.mailbox {
         let own = crate::dav_pim::own_folders(app, user, crate::dav_pim::Kind::Calendar).into_iter().map(|f| crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Calendar));
         for c in own.chain(crate::dav_pim::shared_folders(app, user)) {
+            out.push_str(&response(&c.base, &crate::dav_pim::collection_props(app, &c), &wanted));
+        }
+    }
+    // Task folders (accounts without a mailbox have tasks too).
+    if depth(headers) > 0 {
+        for f in crate::dav_pim::own_folders(app, user, crate::dav_pim::Kind::Tasks) {
+            let c = crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Tasks);
             out.push_str(&response(&c.base, &crate::dav_pim::collection_props(app, &c), &wanted));
         }
     }

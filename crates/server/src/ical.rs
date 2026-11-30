@@ -634,6 +634,143 @@ pub fn write_many(events: &[Event], name: &str) -> String {
     s
 }
 
+// ------------------------------------------------------------ tasks (VTODO)
+
+/// A task as a VCALENDAR with one VTODO (for CalDAV task lists). Dates at
+/// local midnight are written as dates.
+pub fn write_todo(t: &crate::model::Task, uid: &str, tz: Tz, modified: i64) -> String {
+    use crate::model::Importance;
+    let day = |ts: i64| {
+        let local = DateTime::from_timestamp(ts, 0).unwrap_or_default().with_timezone(&tz);
+        local.time() == chrono::NaiveTime::MIN
+    };
+    let when = |name: &str, ts: i64| if day(ts) { fmt_time(name, ts, true, tz) } else { format!("{name}:{}", fmt_utc(ts)) };
+    let mut out = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Ondura//Ondura Server//EN\r\nBEGIN:VTODO\r\n");
+    out.push_str(&fold(&format!("UID:{}", escape(uid))));
+    out.push_str(&fold(&format!("DTSTAMP:{}", fmt_utc(modified))));
+    out.push_str(&fold(&format!("SUMMARY:{}", escape(&t.subject))));
+    if !t.body.trim().is_empty() {
+        out.push_str(&fold(&format!("DESCRIPTION:{}", escape(&t.body))));
+    }
+    if let Some(st) = t.start {
+        out.push_str(&fold(&when("DTSTART", st)));
+    }
+    if let Some(d) = t.due {
+        out.push_str(&fold(&when("DUE", d)));
+    }
+    let status = if t.complete { "COMPLETED" } else if t.percent_complete > 0 { "IN-PROCESS" } else { "NEEDS-ACTION" };
+    out.push_str(&format!("STATUS:{status}\r\n"));
+    out.push_str(&format!("PERCENT-COMPLETE:{}\r\n", if t.complete { 100 } else { t.percent_complete.min(100) }));
+    if t.complete {
+        out.push_str(&format!("COMPLETED:{}\r\n", fmt_utc(t.completed_at.unwrap_or(modified))));
+    }
+    out.push_str(match t.importance {
+        Importance::High => "PRIORITY:1\r\n",
+        Importance::Low => "PRIORITY:9\r\n",
+        Importance::Normal => "PRIORITY:5\r\n",
+    });
+    if matches!(t.sensitivity, Sensitivity::Private | Sensitivity::Confidential) {
+        out.push_str("CLASS:PRIVATE\r\n");
+    }
+    if !t.categories.is_empty() {
+        out.push_str(&fold(&format!("CATEGORIES:{}", t.categories.iter().map(|c| escape(c)).collect::<Vec<_>>().join(","))));
+    }
+    if let Some(r) = &t.recurrence
+        && (t.due.is_some() || t.start.is_some())
+    {
+        out.push_str(&fold(&rrule(r)));
+    }
+    if let Some(rem) = t.reminder {
+        out.push_str(&format!("BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:{}\r\nTRIGGER;VALUE=DATE-TIME:{}\r\nEND:VALARM\r\n", escape(&t.subject), fmt_utc(rem)));
+    }
+    out.push_str("END:VTODO\r\nEND:VCALENDAR\r\n");
+    out
+}
+
+/// The first VTODO of a calendar: the task as far as iCalendar says, and its
+/// UID. Fields iCalendar doesn't carry (steps, assignment, My Day) are left
+/// at their defaults for the caller to keep.
+pub fn parse_todo(text: &str) -> Option<(crate::model::Task, String)> {
+    use crate::model::{Importance, Task};
+    let mut props: Vec<Prop> = Vec::new();
+    let mut alarm: Option<Prop> = None;
+    let mut depth: Vec<String> = Vec::new();
+    let mut seen = false;
+    for line in unfold(text) {
+        let Some(p) = parse_line(&line) else { continue };
+        match p.name.as_str() {
+            "BEGIN" => {
+                let c = p.value.trim().to_ascii_uppercase();
+                if c == "VTODO" {
+                    if seen {
+                        break;
+                    }
+                    seen = true;
+                }
+                depth.push(c);
+            }
+            "END" => {
+                if depth.pop().as_deref() == Some("VTODO") {
+                    break;
+                }
+            }
+            _ => match depth.last().map(String::as_str) {
+                Some("VTODO") => props.push(p),
+                Some("VALARM") if p.name == "TRIGGER" && alarm.is_none() => alarm = Some(p),
+                _ => {}
+            },
+        }
+    }
+    if !seen {
+        return None;
+    }
+    let get = |n: &str| props.iter().find(|p| p.name == n);
+    let mut t = Task { subject: get("SUMMARY").map(|p| unescape(&p.value)).unwrap_or_default(), body: get("DESCRIPTION").map(|p| unescape(&p.value)).unwrap_or_default(), ..Default::default() };
+    let start = get("DTSTART").and_then(parse_time);
+    t.start = start.map(|x| x.0);
+    t.due = get("DUE").and_then(parse_time).map(|x| x.0).or_else(|| {
+        let (st, _, _) = start?;
+        get("DURATION").and_then(|d| parse_duration(d.value.trim())).map(|d| st + d)
+    });
+    let status = get("STATUS").map(|p| p.value.trim().to_ascii_uppercase()).unwrap_or_default();
+    t.percent_complete = get("PERCENT-COMPLETE").and_then(|p| p.value.trim().parse::<u8>().ok()).unwrap_or(0).min(100);
+    t.completed_at = get("COMPLETED").and_then(parse_time).map(|x| x.0);
+    t.complete = status == "COMPLETED" || t.completed_at.is_some() && status != "NEEDS-ACTION" && status != "IN-PROCESS";
+    if t.complete {
+        t.percent_complete = 100;
+    } else if t.percent_complete == 100 {
+        t.percent_complete = 0;
+    }
+    t.importance = match get("PRIORITY").and_then(|p| p.value.trim().parse::<u8>().ok()).unwrap_or(0) {
+        1..=4 => Importance::High,
+        6..=9 => Importance::Low,
+        _ => Importance::Normal,
+    };
+    if get("CLASS").is_some_and(|p| matches!(p.value.trim().to_ascii_uppercase().as_str(), "PRIVATE" | "CONFIDENTIAL")) {
+        t.sensitivity = Sensitivity::Private;
+    }
+    t.categories = props.iter().filter(|p| p.name == "CATEGORIES").flat_map(|p| p.value.split(',').map(|c| unescape(c.trim())).filter(|c| !c.is_empty()).collect::<Vec<_>>()).collect();
+    if let Some(r) = get("RRULE") {
+        let anchor = t.due.or(t.start);
+        if let Some(a) = anchor {
+            let tz = start.map(|x| x.2).unwrap_or_else(default_tz);
+            let local = DateTime::from_timestamp(a, 0).unwrap_or_default().with_timezone(&tz).naive_local();
+            t.recurrence = parse_rrule(r.value.trim(), local, tz);
+        }
+    }
+    if let Some(a) = alarm {
+        let v = a.value.trim();
+        if a.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE-TIME")) || v.ends_with('Z') && !v.starts_with(['-', '+', 'P']) {
+            t.reminder = parse_time(&a).map(|x| x.0);
+        } else if let Some(d) = parse_duration(v.trim_start_matches('+')).map(|d| if v.starts_with('-') { -d.abs() } else { d }) {
+            let base = if a.param("RELATED").is_some_and(|r| r.eq_ignore_ascii_case("END")) { t.due } else { t.start.or(t.due) };
+            t.reminder = base.map(|b| b + d);
+        }
+    }
+    let uid = get("UID").map(|p| p.value.trim().to_string()).unwrap_or_default();
+    Some((t, uid))
+}
+
 pub fn summary_text(e: &Event) -> String {
     let tz = e.zone();
     let start = DateTime::from_timestamp(e.start, 0).unwrap_or_default().with_timezone(&tz);

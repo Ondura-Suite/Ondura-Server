@@ -657,7 +657,7 @@ list leaves it out (My Day shows plan tasks itself).
 (`rooms-<building>@<domain>`, e.g. `rooms-haus-sued@example.com`), so Outlook's
 room finder can pick a building; `GetRooms` returns the rooms of a list.
 
-Not supported: MAPI/HTTP (classic Outlook for Windows), IMAP/POP3, CalDAV/CardDAV, public folders.
+Not supported over Exchange protocols: MAPI/HTTP (classic Outlook for Windows), public folders. (IMAP/POP3 and CalDAV/CardDAV, including task lists, are separate services; see [imap.md](imap.md) and [webmail.md](webmail.md).)
 
 ## Legal notes
 

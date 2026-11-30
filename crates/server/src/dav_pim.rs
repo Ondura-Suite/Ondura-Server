@@ -37,6 +37,8 @@ const WRITER: &str = "dav";
 pub(crate) enum Kind {
     Calendar,
     Contacts,
+    /// Task folders as CalDAV task lists (VTODO).
+    Tasks,
 }
 
 impl Kind {
@@ -44,29 +46,32 @@ impl Kind {
         match self {
             Kind::Calendar => FolderClass::Calendar,
             Kind::Contacts => FolderClass::Contacts,
+            Kind::Tasks => FolderClass::Tasks,
         }
     }
     fn item_kind(self) -> ItemKind {
         match self {
             Kind::Calendar => ItemKind::Event,
             Kind::Contacts => ItemKind::Contact,
+            Kind::Tasks => ItemKind::Task,
         }
     }
     fn ext(self) -> &'static str {
         match self {
-            Kind::Calendar => "ics",
+            Kind::Calendar | Kind::Tasks => "ics",
             Kind::Contacts => "vcf",
         }
     }
     fn data_prop(self) -> &'static str {
         match self {
-            Kind::Calendar => "calendar-data",
+            Kind::Calendar | Kind::Tasks => "calendar-data",
             Kind::Contacts => "address-data",
         }
     }
     fn content_type(self) -> &'static str {
         match self {
             Kind::Calendar => "text/calendar; charset=utf-8; component=vevent",
+            Kind::Tasks => "text/calendar; charset=utf-8; component=vtodo",
             Kind::Contacts => "text/vcard; charset=utf-8",
         }
     }
@@ -128,6 +133,7 @@ impl Coll {
     pub(crate) fn own(folder: Folder, kind: Kind) -> Coll {
         let base = match kind {
             Kind::Calendar => format!("/caldav/sites/me-{}/", folder.id),
+            Kind::Tasks => format!("/caldav/sites/tasks-{}/", folder.id),
             Kind::Contacts => format!("/carddav/books/{}/", folder.id),
         };
         Coll { label: folder.name.clone(), base, folder, kind, write: true, shared: false }
@@ -209,6 +215,9 @@ impl Obj {
                 }
                 crate::ical::write(&e, &crate::ical::WriteOptions { method: "PUBLISH", reply_from: None, occurrence: None }).replace("METHOD:PUBLISH\r\n", "")
             }
+            Kind::Tasks => {
+                crate::ical::write_todo(&self.item.task().unwrap_or_default(), &self.uid(app, kind), crate::model::default_tz(), chrono::Utc::now().timestamp())
+            }
             Kind::Contacts => crate::contacts::to_vcard(&self.item.contact().unwrap_or_default(), Some(&self.uid(app, kind))),
         }
     }
@@ -263,9 +272,10 @@ pub(crate) fn collection_props(app: &Shared, c: &Coll) -> Vec<(&'static str, Str
     }
     let color = if c.shared { ["#2E9E6BFF", "#D2694AFF", "#9B4AD2FF", "#D2A84AFF", "#4AA8D2FF"][(c.folder.user_id as usize) % 5] } else { "#4A62D2FF" };
     match c.kind {
-        Kind::Calendar => {
+        Kind::Calendar | Kind::Tasks => {
+            let comp = if c.kind == Kind::Tasks { "VTODO" } else { "VEVENT" };
             v.push(("resourcetype", "<d:resourcetype><d:collection /><c:calendar /></d:resourcetype>".to_string()));
-            v.push(("supported-calendar-component-set", "<c:supported-calendar-component-set><c:comp name=\"VEVENT\" /></c:supported-calendar-component-set>".to_string()));
+            v.push(("supported-calendar-component-set", format!("<c:supported-calendar-component-set><c:comp name=\"{comp}\" /></c:supported-calendar-component-set>")));
             v.push((
                 "supported-report-set",
                 "<d:supported-report-set><d:supported-report><d:report><c:calendar-multiget /></d:report></d:supported-report><d:supported-report><d:report><c:calendar-query /></d:report></d:supported-report></d:supported-report-set>".to_string(),
@@ -292,7 +302,7 @@ fn object_response(app: &Shared, c: &Coll, o: &Obj, wanted: &Option<Vec<String>>
         ("getcontenttype", format!("<d:getcontenttype>{}</d:getcontenttype>", kind.content_type())),
     ];
     if wanted.as_ref().is_some_and(|w| w.iter().any(|n| n == kind.data_prop())) {
-        let tag = if kind == Kind::Calendar { "c:calendar-data" } else { "card:address-data" };
+        let tag = if kind == Kind::Contacts { "card:address-data" } else { "c:calendar-data" };
         props.push((kind.data_prop(), format!("<{tag}>{}</{tag}>", escape(&o.body(app, kind)))));
     }
     response(&format!("{base}{}", pct_encode(&o.name)), &props, wanted)
@@ -429,6 +439,29 @@ async fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Byt
         Kind::Contacts => {
             let Some(c) = crate::contacts::parse_vcards(text).into_iter().next() else { return status(StatusCode::BAD_REQUEST) };
             (vcard_uid(text).unwrap_or_default(), serde_json::to_string(&c).unwrap_or_default())
+        }
+        Kind::Tasks => {
+            let Some((mut t, uid)) = crate::ical::parse_todo(text) else { return status(StatusCode::BAD_REQUEST) };
+            // What iCalendar doesn't carry stays as the task has it.
+            let old = object(app, c, name).and_then(|o| o.item.task()).or_else(|| {
+                (!uid.is_empty()).then(|| app.store.items_by_uid(folder.user_id, &uid).ok()).flatten()?.into_iter().find(|i| i.folder_id == folder.id && i.kind == ItemKind::Task)?.task()
+            });
+            if let Some(o) = old {
+                t.steps = o.steps;
+                t.assigned_to = o.assigned_to;
+                t.assigned_copy = o.assigned_copy;
+                t.assigned_by = o.assigned_by;
+                t.assigned_origin = o.assigned_origin;
+                t.source_message = o.source_message;
+                t.my_day = o.my_day;
+                if t.complete && o.complete {
+                    t.completed_at = t.completed_at.or(o.completed_at);
+                }
+            }
+            if t.complete && t.completed_at.is_none() {
+                t.completed_at = Some(chrono::Utc::now().timestamp());
+            }
+            (uid, serde_json::to_string(&t).unwrap_or_default())
         }
     };
     let existing = object(app, c, name).or_else(|| {
@@ -641,6 +674,38 @@ mod tests {
         let r = if path.starts_with("/carddav") { carddav(app.clone(), user.clone(), m, path, &h, Bytes::from(body.to_string())).await } else { crate::caldav::handle(app.clone(), user.clone(), m, path, &h, Bytes::from(body.to_string())).await };
         let (parts, b) = r.into_parts();
         (parts.status, parts.headers, String::from_utf8(axum::body::to_bytes(b, usize::MAX).await.unwrap().to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn task_lists() {
+        let (app, user) = crate::app::App::test();
+        let tasks = app.store.folder_by_role(user.id, "tasks").unwrap().unwrap().id;
+        let (_, _, xml) = call(&app, &user, "PROPFIND", "/caldav/sites/", &[("Depth", "1")], "").await;
+        assert!(xml.contains(&format!("/caldav/sites/tasks-{tasks}/")) && xml.contains("VTODO"), "{xml}");
+        // A task from an app, with a due date, a reminder and a priority.
+        let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:todo-1\r\nSUMMARY:Angebot prüfen\r\nDESCRIPTION:Bis Freitag\\, bitte\r\nDUE;VALUE=DATE:20261204\r\nPRIORITY:1\r\nSTATUS:NEEDS-ACTION\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;RELATED=END:-PT1H\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        let path = format!("/caldav/sites/tasks-{tasks}/todo-1.ics");
+        assert_eq!(call(&app, &user, "PUT", &path, &[("If-None-Match", "*")], ics).await.0, StatusCode::CREATED);
+        let item = app.store.items_by_uid(user.id, "todo-1").unwrap().into_iter().next().unwrap();
+        let mut t = item.task().unwrap();
+        assert_eq!((item.folder_id, t.subject.as_str(), t.body.as_str(), t.importance, t.complete), (tasks, "Angebot prüfen", "Bis Freitag, bitte", crate::model::Importance::High, false));
+        assert_eq!(t.reminder, t.due.map(|d| d - 3600));
+        // Steps made in the web app stay when the app completes the task.
+        t.steps = vec![crate::model::TaskStep { text: "Preise".into(), done: false }];
+        app.store.update_pim(item.id, &serde_json::to_string(&t).unwrap(), "web").unwrap();
+        let (_, _, body) = call(&app, &user, "GET", &path, &[], "").await;
+        assert!(body.contains("BEGIN:VTODO") && body.contains("DUE;VALUE=DATE:20261204") && body.contains("PRIORITY:1") && body.contains("STATUS:NEEDS-ACTION"), "{body}");
+        let done = ics.replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED\r\nPERCENT-COMPLETE:100");
+        assert_eq!(call(&app, &user, "PUT", &path, &[], &done).await.0, StatusCode::NO_CONTENT);
+        let t = app.store.item(item.id).unwrap().unwrap().task().unwrap();
+        assert!(t.complete && t.completed_at.is_some() && t.steps.len() == 1);
+        let (_, _, body) = call(&app, &user, "GET", &path, &[], "").await;
+        assert!(body.contains("STATUS:COMPLETED") && body.contains("COMPLETED:"));
+        // Listed and deleted like events.
+        let (_, _, xml) = call(&app, &user, "PROPFIND", &format!("/caldav/sites/tasks-{tasks}/"), &[("Depth", "1")], "").await;
+        assert!(xml.contains("todo-1.ics") && xml.contains("component=vtodo"));
+        assert_eq!(call(&app, &user, "DELETE", &path, &[], "").await.0, StatusCode::NO_CONTENT);
+        assert!(app.store.item(item.id).unwrap().is_none_or(|i| i.kind != crate::model::ItemKind::Task || i.folder_id != tasks));
     }
 
     #[tokio::test]

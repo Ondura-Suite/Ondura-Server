@@ -680,7 +680,13 @@ others share with them (`/caldav/sites/of-<folder>/`, named "<calendar> –
 calendar shared for reading is read-only and leaves out private events; one
 shared for editing (or of a mailbox with full access) shows everything and
 takes new and changed events, except meetings, which stay with their owner.
-Free/busy sharing doesn't show a calendar. The address book home
+Free/busy sharing doesn't show a calendar. The person's task folders are
+task lists in the same home (`/caldav/sites/tasks-<folder>/`, `VTODO`), for
+Thunderbird, Apple Reminders and Tasks.org with DAVx⁵: title, notes, start
+and due (dates at local midnight as dates), status and percent complete,
+completion time, priority (1–4 high, 5 normal, 6–9 low), private, categories,
+repetition and a reminder (an absolute or relative alarm). Steps, assignment
+and *My Day* stay with the task when an app changes it. The address book home
 `/carddav/books/` lists the contact folders. Events and contacts can be
 read, created, changed and deleted (ETags with `If-Match`/`If-None-Match`);
 an object created by an app keeps the name it was given, and changes show up
