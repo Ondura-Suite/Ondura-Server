@@ -512,6 +512,10 @@ struct Styles {
     xml: String,
     prefix: String,
     decoded: Vec<String>,
+    /// Whether styles carry font sizes and names (else the file's stay),
+    /// and the default font's.
+    own_fonts: bool,
+    default_font: (String, String),
     xfs: Vec<String>,
     fonts: Vec<String>,
     font_count: usize,
@@ -554,7 +558,7 @@ fn children(xml: &str, evs: &[Ev], parent: &str, child: &str) -> Vec<String> {
 }
 
 impl Styles {
-    fn new(xml: Option<String>, decoded: Vec<String>) -> Result<Styles> {
+    fn new(xml: Option<String>, decoded: Vec<String>, own_fonts: bool) -> Result<Styles> {
         let xml = xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs></styleSheet>".to_string());
         let evs = events(&xml)?;
         let prefix = evs.iter().find_map(|e| match &e.kind {
@@ -570,6 +574,10 @@ impl Styles {
             })
             .collect();
         let fonts = children(&xml, &evs, "fonts", "font");
+        let default_font = {
+            let v = |k: &str| fonts.first().and_then(|f| f.split(&format!("{k} val=\"")).nth(1)).and_then(|r| r.split('"').next()).map(unescape);
+            (v("sz").unwrap_or_else(|| "11".into()), v("name").unwrap_or_else(|| "Calibri".into()))
+        };
         let fill_count = children(&xml, &evs, "fills", "fill").len();
         let border_count = children(&xml, &evs, "borders", "border").len();
         let xfs = children(&xml, &evs, "cellXfs", "xf");
@@ -582,6 +590,8 @@ impl Styles {
             numfmts,
             xfs,
             decoded,
+            own_fonts,
+            default_font,
             prefix,
             xml,
             new_xfs: Vec::new(),
@@ -605,8 +615,12 @@ impl Styles {
             return i;
         }
         let base = style.split(';').find_map(|p| p.strip_prefix("x=")).and_then(|v| v.parse::<usize>().ok()).filter(|i| *i < self.xfs.len()).unwrap_or(0);
-        let want = Style::parse(style);
+        let mut want = Style::parse(style);
         let have = Style::parse(self.decoded.get(base).map(String::as_str).unwrap_or(""));
+        if !self.own_fonts {
+            want.size = have.size.clone();
+            want.font = have.font.clone();
+        }
         let i = if want == have { base } else { self.derive(base, &want, &have) };
         self.cache.insert(style.to_string(), i);
         i
@@ -621,10 +635,10 @@ impl Styles {
             _ => return base,
         };
         let num = |a: &[(String, String)], k: &str| get_attr(a, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
-        if (want.bold, want.italic, want.underline, want.strike, &want.fg) != (have.bold, have.italic, have.underline, have.strike, &have.fg) {
+        if (want.bold, want.italic, want.underline, want.strike, &want.fg, &want.size, &want.font) != (have.bold, have.italic, have.underline, have.strike, &have.fg, &have.size, &have.font) {
             let font = self.fonts.get(num(&attrs, "fontId")).cloned().unwrap_or_else(|| format!("<{p}font/>"));
             let id = self.font_count + self.new_fonts.len();
-            self.new_fonts.push(edit_font(&font, want, have));
+            self.new_fonts.push(edit_font(&font, want, have, &self.default_font));
             set_attr(&mut attrs, "fontId", &id.to_string());
             set_attr(&mut attrs, "applyFont", "1");
         }
@@ -817,7 +831,7 @@ impl Styles {
 
 /// A font with bold, italic, underline, strike and colour as wanted; what
 /// didn't change stays as it was.
-fn edit_font(font: &str, want: &Style, have: &Style) -> String {
+fn edit_font(font: &str, want: &Style, have: &Style, default: &(String, String)) -> String {
     let Ok(evs) = events(font) else { return font.to_string() };
     let (name, attrs) = match &evs[0].kind {
         EvKind::Open { name, attrs } | EvKind::Empty { name, attrs } => (name.clone(), attrs.clone()),
@@ -839,6 +853,16 @@ fn edit_font(font: &str, want: &Style, have: &Style) -> String {
         if let Some(c) = &want.fg {
             add.push_str(&format!("<{p}color rgb=\"FF{c}\"/>"));
         }
+    }
+    if want.size != have.size {
+        drop.insert("sz");
+        add.push_str(&format!("<{p}sz val=\"{}\"/>", want.size.as_deref().unwrap_or(&default.0)));
+    }
+    if want.font != have.font {
+        drop.insert("name");
+        drop.insert("family");
+        drop.insert("scheme");
+        add.push_str(&format!("<{p}name val=\"{}\"/>", crate::xml::escape(want.font.as_deref().unwrap_or(&default.1))));
     }
     let mut kept = String::new();
     if let EvKind::Open { .. } = evs[0].kind {
@@ -1497,7 +1521,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
     let decoded = crate::sheetfile::xlsx_styles(&zip).unwrap_or_default();
     // The file as the editor read it, to know which cells are unchanged.
     let read = crate::sheetfile::read_xlsx(orig).ok();
-    let mut styles = Styles::new(text("xl/styles.xml")?, decoded)?;
+    let mut styles = Styles::new(text("xl/styles.xml")?, decoded, book.own_fonts)?;
 
     let mut changed: BTreeMap<String, String> = BTreeMap::new();
     let mut dropped: HashSet<String> = HashSet::new();

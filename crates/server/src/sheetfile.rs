@@ -21,6 +21,7 @@
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
 //! `;`-separated flags: `b`, `i`, `u`, `s` (strike), `w` (wrap), `bd`
 //! (thin borders), `a=l|c|r`, `fg=RRGGBB`, `bg=RRGGBB`, `nf=<number format>`,
+//! `sz=<points>` and `fn=<font>` (where not the default font; with `O fonts`),
 //! and `x=<n>`: the cell format of the file the cell came with, which keeps
 //! what the editor doesn't show (fonts, sizes, theme colours, …).
 //!
@@ -63,6 +64,9 @@ pub struct Book {
     /// The file's notes are `N` lines of the document (`O <tab> notes`);
     /// without it they're left alone (see `sheetnotes`).
     pub own_notes: bool,
+    /// Cell styles carry font sizes and names (`sz`, `fn`; `O <tab> fonts`);
+    /// without it the file's are kept.
+    pub own_fonts: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -434,6 +438,7 @@ impl Book {
                 }
                 ["O", "charts", ..] => book.own_charts = true,
                 ["O", "notes", ..] => book.own_notes = true,
+                ["O", "fonts", ..] => book.own_fonts = true,
                 ["F", id, fid, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
                     let i = sheet(&mut book, id);
@@ -503,6 +508,9 @@ impl Book {
         }
         if self.own_notes {
             out.push_str("O\tnotes\n");
+        }
+        if self.own_fonts {
+            out.push_str("O\tfonts\n");
         }
         for s in &self.sheets {
             out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
@@ -579,6 +587,9 @@ pub(crate) struct Style {
     pub(crate) fg: Option<String>,
     pub(crate) bg: Option<String>,
     pub(crate) numfmt: Option<String>,
+    /// Font size in points and font name, when not the workbook's default.
+    pub(crate) size: Option<String>,
+    pub(crate) font: Option<String>,
 }
 
 impl Style {
@@ -590,6 +601,8 @@ impl Style {
                 Some(("fg", v)) => st.fg = hex6(v),
                 Some(("bg", v)) => st.bg = hex6(v),
                 Some(("nf", v)) if !v.is_empty() => st.numfmt = Some(v.to_string()),
+                Some(("sz", v)) => st.size = font_size(v),
+                Some(("fn", v)) => st.font = Some(v.trim()).filter(|v| !v.is_empty() && v.len() <= 60 && !v.contains(['"', '<', '>', '&'])).map(str::to_string),
                 Some(_) => {}
                 None => match part {
                     "b" => st.bold = true,
@@ -625,8 +638,20 @@ impl Style {
             // ';' separates style parts, so a format with sections keeps only the first.
             p.push(format!("nf={}", n.split(';').next().unwrap_or("")));
         }
+        if let Some(z) = &self.size {
+            p.push(format!("sz={z}"));
+        }
+        if let Some(f) = &self.font {
+            p.push(format!("fn={f}"));
+        }
         p.join(";")
     }
+}
+
+/// A font size in points (1–409), as written.
+pub(crate) fn font_size(v: &str) -> Option<String> {
+    let n: f64 = v.trim().parse().ok()?;
+    (1.0..=409.0).contains(&n).then(|| format!("{}", (n * 2.0).round() / 2.0))
 }
 
 fn hex6(v: &str) -> Option<String> {
@@ -712,6 +737,10 @@ pub(crate) fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
         }
     }
     let rgb = |n: Option<&Node>| n.and_then(|c| attr(c, "rgb")).and_then(hex6);
+    // Sizes and names are given where they differ from the default font's.
+    let val = |font: &Node, k: &str| font.child(k).and_then(|c| attr(c, "val")).map(str::to_string);
+    let first = root.child("fonts").and_then(|f| f.children_named("font").next());
+    let (def_sz, def_name) = (first.and_then(|f| val(f, "sz")).and_then(|v| font_size(&v)), first.and_then(|f| val(f, "name")));
     let fonts: Vec<Style> = root
         .child("fonts")
         .map(|f| {
@@ -724,6 +753,8 @@ pub(crate) fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
                         underline: on("u"),
                         strike: on("strike"),
                         fg: rgb(font.child("color")).filter(|c| c != "000000"),
+                        size: val(font, "sz").and_then(|v| font_size(&v)).filter(|v| Some(v) != def_sz.as_ref()),
+                        font: val(font, "name").filter(|v| Some(v) != def_name.as_ref()),
                         ..Default::default()
                     }
                 })
@@ -901,6 +932,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
     if book.sheets.is_empty() {
         book = Book::empty("Sheet1");
     }
+    book.own_fonts = true;
     Ok(book)
 }
 
@@ -1123,14 +1155,16 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
                 },
             },
         };
-        let font = if st.bold || st.italic || st.underline || st.strike || st.fg.is_some() {
+        let font = if st.bold || st.italic || st.underline || st.strike || st.fg.is_some() || st.size.is_some() || st.font.is_some() {
             fonts.push(format!(
-                "<font>{}{}{}{}<sz val=\"11\"/>{}<name val=\"Calibri\"/></font>",
+                "<font>{}{}{}{}<sz val=\"{}\"/>{}<name val=\"{}\"/></font>",
                 if st.bold { "<b/>" } else { "" },
                 if st.italic { "<i/>" } else { "" },
                 if st.strike { "<strike/>" } else { "" },
                 if st.underline { "<u/>" } else { "" },
-                st.fg.as_ref().map(|c| format!("<color rgb=\"FF{c}\"/>")).unwrap_or_default()
+                st.size.as_deref().unwrap_or("11"),
+                st.fg.as_ref().map(|c| format!("<color rgb=\"FF{c}\"/>")).unwrap_or_default(),
+                x(st.font.as_deref().unwrap_or("Calibri"))
             ));
             fonts.len() - 1
         } else {
@@ -1209,7 +1243,7 @@ pub(crate) fn cells_with_array_fill(sh: &Sheet) -> BTreeMap<(u32, u32), Cell> {
         let Some(area) = cell.style.split(';').find_map(|p| p.strip_prefix("ar=")) else { continue };
         let (a, b) = area.split_once(':').unwrap_or((area, area));
         let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) else { continue };
-        if (r2.saturating_sub(r1) as u64 + 1) * (c2.saturating_sub(c1) as u64 + 1) > 100_000 {
+        if (r2.abs_diff(r1) as u64 + 1) * (c2.abs_diff(c1) as u64 + 1) > 100_000 {
             continue;
         }
         let style: String = cell.style.split(';').filter(|p| !p.starts_with("ar=")).collect::<Vec<_>>().join(";");
@@ -1522,5 +1556,31 @@ mod tests {
         assert_eq!(with_xlfn("maxifs(C:C,A:A,\"x\")+xlookup(1,A1:A3,B1:B3)"), "_xlfn.maxifs(C:C,A:A,\"x\")+_xlfn.xlookup(1,A1:A3,B1:B3)");
         assert_eq!(with_xlfn("_xlfn.IFS(1,2)+Concat!A1+STDEV.S(A1:A4)"), "_xlfn.IFS(1,2)+Concat!A1+_xlfn.STDEV.S(A1:A4)");
         assert_eq!(with_xlfn("SORT(A1:A3)"), "_xlfn._xlws.SORT(A1:A3)");
+    }
+
+    #[test]
+    fn font_sizes_and_names() {
+        let mut book = Book::empty("Fonts");
+        book.sheets[0].cells.insert((0, 0), Cell { raw: "Groß".into(), style: "b;sz=16;fn=Arial".into() });
+        book.sheets[0].cells.insert((1, 0), Cell { raw: "Normal".into(), style: String::new() });
+        let bytes = write_xlsx(&book, &HashMap::new());
+        let back = read_xlsx(&bytes).unwrap();
+        assert!(back.own_fonts && back.to_text().contains("O\tfonts\n"));
+        let st = |b: &Book, r: u32| Style::parse(&b.sheets[0].cells[&(r, 0)].style);
+        assert_eq!((st(&back, 0).size.as_deref(), st(&back, 0).font.as_deref(), st(&back, 0).bold), (Some("16"), Some("Arial"), true));
+        assert_eq!((st(&back, 1).size, st(&back, 1).font), (None, None));
+        // Kept file: the size changes, the bold and the name stay.
+        let mut edited = back.clone();
+        let c = edited.sheets[0].cells.get_mut(&(0, 0)).unwrap();
+        c.style = c.style.replace("sz=16", "sz=9");
+        let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &edited, &Default::default()).unwrap()).unwrap();
+        assert_eq!((st(&kept, 0).size.as_deref(), st(&kept, 0).font.as_deref(), st(&kept, 0).bold), (Some("9"), Some("Arial"), true));
+        // An older session (no fonts line): sizes and names of the file stay.
+        let mut old = back.clone();
+        old.own_fonts = false;
+        let c = old.sheets[0].cells.get_mut(&(0, 0)).unwrap();
+        c.style = c.style.split(';').filter(|p| !p.starts_with("sz=") && !p.starts_with("fn=")).chain(["i"]).collect::<Vec<_>>().join(";");
+        let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &old, &Default::default()).unwrap()).unwrap();
+        assert_eq!((st(&kept, 0).size.as_deref(), st(&kept, 0).italic), (Some("16"), true));
     }
 }
