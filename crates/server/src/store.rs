@@ -707,6 +707,18 @@ CREATE TABLE IF NOT EXISTS form_responses (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS form_responses_form ON form_responses(form_id);
+CREATE TABLE IF NOT EXISTS form_files (
+    id INTEGER PRIMARY KEY,
+    form_id INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    content_type TEXT NOT NULL,
+    response_id INTEGER NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS form_files_form ON form_files(form_id);
 CREATE TABLE IF NOT EXISTS online_archives (
     user_id INTEGER PRIMARY KEY,
     after_days INTEGER NOT NULL,
@@ -1666,6 +1678,7 @@ impl Store {
         tx.execute("DELETE FROM permissions WHERE owner_id = ?1 OR grantee_id = ?1", [id])?;
         tx.execute("DELETE FROM page_templates WHERE owner_id = ?1 AND notebook_id = 0", [id])?;
         tx.execute("DELETE FROM form_responses WHERE form_id IN (SELECT id FROM forms WHERE owner_id = ?1)", [id])?;
+        tx.execute("DELETE FROM form_files WHERE form_id IN (SELECT id FROM forms WHERE owner_id = ?1)", [id])?;
         tx.execute("DELETE FROM forms WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM bookings WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [id])?;

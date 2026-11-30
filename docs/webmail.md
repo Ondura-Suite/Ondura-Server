@@ -869,26 +869,55 @@ can choose which address a message is sent from.
 ## Forms and surveys
 
 *Forms* (`/forms`) puts questions together — short and long text, choice,
-multiple choice, rating (1–5 stars), number, date — each optionally
-required, with a title and description, and answers them through a link
-(`/forms/f/<32 hex>`). Settings: who may answer (people of the organisation,
-signed in, or anyone with the link; then a name is asked optionally), one
-answer per signed-in person, taking answers or not, no more answers after a
-day, a bell notice for each answer (`act_form_response`, opening the
-answers) and the text shown after sending. *Answers* shows per question the
-counts of each option, the average of ratings and numbers and the latest
-texts, then every answer in a table (each can be deleted, or all); *Export
-(CSV)* gives them as a file (UTF-8, `;` in German, formula-like cells
-neutralised). Answers are checked on the server against the questions
-(options, ranges, dates, required ones). Up to 500 forms per person, 100
-questions per form, 20,000 answers per form; a person's forms go with the
-account. Tables `forms` (spec as JSON) and `form_responses`
-(`forms.rs`). Endpoints: `GET /mail/api/forms`, `POST /mail/api/forms` (`{
-"id"?, "title", "spec" }`), `POST …/forms/delete` (`{ "id" }`), `GET
-…/forms/<id>/responses`, `GET …/forms/<id>/csv?lang=`, `POST
-…/forms/responses/delete` (`{ "form", "id"? }`); through the link, signed in
-or not: `GET /mail/api/form/<link>` and `POST /mail/api/form/<link>` (`{
-"answers": { "<question id>": … }, "name"? }`).
+multiple choice, rating (1–5 stars), number, date, **Likert scale**
+(statements rated on a scale of 2–10 levels; required means every line),
+**ranking** (put 2–50 options in order with arrows; answered once moved, or
+always when required) and **file upload** (one file per question, up to a
+chosen 1–25 MB) — each optionally required, with a title and description,
+and answers them through a link (`/forms/f/<32 hex>`).
+
+**Sections and branching:** a *section* starts a new page with a title and
+text. Answering goes page by page (*Next* / *Back*; *Send* on the last
+page of the person's path). A choice question can send each answer on to a
+later section or to the end of the form (*Branching*); a section can say
+where to go after it (*Then*). Only forward jumps are kept, so every path
+ends. The server follows the same path (`forms::path`): questions off a
+person's path are neither required nor kept.
+
+**Uploads** go up as soon as a file is chosen (`POST
+/mail/api/form/<link>/upload?q=<question>&name=&type=`, the file as the
+body, same rules as answering: open form, sign-in when needed; size checked,
+scanned for viruses when scanning is set up) and are kept under
+`<files>/form-files/<form>/` (table `form_files`); the answer names the
+upload and it becomes part of it. Uploads never sent are removed after a
+day (daily job, which also removes files of forms that are gone); at most
+200 waiting uploads per form. The owner downloads them from the answers
+(`GET …/forms/<id>/file/<token>`, as an attachment in a sandbox); deleting
+answers or the form deletes their files.
+
+Settings: who may answer (people of the organisation, signed in, or anyone
+with the link; then a name is asked optionally), one answer per signed-in
+person, taking answers or not, no more answers after a day, a bell notice
+for each answer (`act_form_response`, opening the answers) and the text
+shown after sending. *Answers* shows per question the counts of each option
+(per statement for Likert scales), the average place of ranked options,
+the average of ratings and numbers, the uploaded files and the latest
+texts, grouped by section, then every answer in a table (each can be
+deleted, or all); *Export (CSV)* gives them as a file (UTF-8, `;` in
+German, formula-like cells neutralised; rankings as `A > B > C`, Likert as
+`statement: level; …`, files by name). Answers are checked on the server
+against the questions (options, ranges, dates, rankings complete, uploads
+of this form and question, required ones on the path). Up to 500 forms per
+person, 100 questions per form, 20,000 answers per form; a person's forms
+go with the account. Tables `forms` (spec as JSON), `form_responses` and
+`form_files` (`forms.rs`). Endpoints: `GET /mail/api/forms`, `POST
+/mail/api/forms` (`{ "id"?, "title", "spec" }`), `POST …/forms/delete` (`{
+"id" }`), `GET …/forms/<id>/responses`, `GET …/forms/<id>/csv?lang=`, `GET
+…/forms/<id>/file/<token>`, `POST …/forms/responses/delete` (`{ "form",
+"id"? }`); through the link, signed in or not: `GET /mail/api/form/<link>`,
+`POST /mail/api/form/<link>` (`{ "answers": { "<question id>": … }, "name"?
+}`; a file question's answer is `{ "f": "<upload token>" }`) and the upload
+above.
 
 ## Booking pages
 

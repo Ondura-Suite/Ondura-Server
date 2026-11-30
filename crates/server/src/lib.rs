@@ -743,6 +743,11 @@ async fn serve(cfg: Config) -> Result<()> {
             }
             // Monday mornings: the weekly site digest.
             digest::run(&feeds).await;
+            // Once a day: form uploads never sent with an answer.
+            if rounds % 288 == 2 {
+                let app = feeds.clone();
+                let _ = tokio::task::spawn_blocking(move || webmail::forms_api::purge_pending(&app)).await;
+            }
             // Once a day: old mail into the online archives.
             if rounds % 288 == 2 {
                 let store = feeds.store.clone();
