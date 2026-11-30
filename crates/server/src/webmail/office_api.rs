@@ -21,7 +21,6 @@ use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
 use crate::office::{format_of, signature};
 use crate::sheetfile::{read_csv, read_xlsx, write_xlsx, Book};
-use crate::xlsxkeep::write_onto;
 use crate::store::User;
 
 /// One write-back at a time, so two people's saves don't interleave.
@@ -259,7 +258,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             None => csv_from_inputs(&book, &old).into_bytes(),
         },
         Some(_) => match std::fs::read(original_path(app, doc.id)) {
-            Ok(orig) => match write_onto(&orig, &book, values) {
+            Ok(orig) => match crate::xlsxkeep::write_onto_with(&orig, &book, values, &uploads_of(app, doc.id)) {
                 Ok(d) => d,
                 Err(e) => {
                     // Never lose the edit: without the file's extras rather than not at all.

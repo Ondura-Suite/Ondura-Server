@@ -188,6 +188,11 @@ everything out from the cells it holds, so they follow every edit:
   series ranges, which follow inserted and deleted rows and columns) and is
   written into the file as a chart part in the sheet's drawing (made when
   the sheet has none), so Excel and LibreOffice show it.
+- **Pictures:** the file's pictures are shown where it places them; *🖼*
+  puts a picture (PNG, JPEG, GIF; uploaded with `…/office/upload`) on the
+  selected cell, as an `I` line (`src`, place, size) that editors move,
+  resize and delete; written as a picture in the sheet's drawing with the
+  bytes in `xl/media/`.
 - **The file's charts** of those kinds (every series with its values on a
   sheet) come into the document as `G` lines too (with `x`, where they are
   in the file, and their two-cell anchor; the document starts with

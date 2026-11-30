@@ -15,6 +15,7 @@
 //! A <tab> sheet id <tab> A1:D9 <tab> shown values <tab> hidden rows   (filter)
 //! G <tab> sheet id <tab> chart id <tab> JSON          (a chart, see `sheetchart`)
 //! O <tab> charts                                     (the file's charts are G lines)
+//! I <tab> sheet id <tab> picture id <tab> JSON        (a picture put in, see `sheetchart`)
 //! ```
 //!
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
@@ -76,6 +77,8 @@ pub struct Sheet {
     pub filter: Option<Filter>,
     /// Charts made in the editor.
     pub charts: Vec<NewChart>,
+    /// Pictures put in in the editor (`src` an upload, `from`, `w`, `h`).
+    pub pictures: Vec<NewChart>,
 }
 
 /// A chart made in the editor (see `sheetchart`).
@@ -414,6 +417,15 @@ impl Book {
                     book.sheets[i].filter = Filter::parse(area, rest.first().unwrap_or(&""), rest.get(1).unwrap_or(&""));
                 }
                 ["O", "charts", ..] => book.own_charts = true,
+                ["I", id, pic, json, ..] => {
+                    let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
+                    let i = sheet(&mut book, id);
+                    let pics = &mut book.sheets[i].pictures;
+                    pics.retain(|c| c.id != *pic);
+                    if pics.len() < 100 {
+                        pics.push(NewChart { id: pic.to_string(), spec });
+                    }
+                }
                 ["G", id, chart, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
                     let i = sheet(&mut book, id);
@@ -466,6 +478,9 @@ impl Book {
             }
             for c in &s.charts {
                 out.push_str(&format!("G\t{}\t{}\t{}\n", s.id, c.id, esc(&c.spec.to_string())));
+            }
+            for c in &s.pictures {
+                out.push_str(&format!("I\t{}\t{}\t{}\n", s.id, c.id, esc(&c.spec.to_string())));
             }
             for ((r, c), cell) in &s.cells {
                 out.push_str(&format!("C\t{}\t{}\t{}\t{}\n", s.id, cell_name(*r, *c), esc(&cell.raw), esc(&cell.style)));

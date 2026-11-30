@@ -1290,6 +1290,11 @@ pub(crate) fn rels_path(part: &str) -> String {
 
 /// Write `book` onto the original xlsx file `orig`.
 pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<String, Value>>) -> Result<Vec<u8>> {
+    write_onto_with(orig, book, values, &|_: &str| None)
+}
+
+/// As `write_onto`, with the pictures put in in the editor (by upload name).
+pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<String, Value>>, uploads: crate::docxfile::Uploads) -> Result<Vec<u8>> {
     let zip = Archive::open(orig)?;
     let text = |n: &str| -> Result<Option<String>> { zip.text(n) };
     let wb_xml = text("xl/workbook.xml")?.ok_or_else(|| anyhow!("not a spreadsheet"))?;
@@ -1571,7 +1576,7 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
     if let Some(st) = styles.finish()? {
         changed.insert("xl/styles.xml".into(), st);
     }
-    crate::sheetchart::add_charts(&zip, orig, &mut changed, book, &sheet_parts_out)?;
+    let media = crate::sheetchart::add_charts(&zip, orig, &mut changed, book, &sheet_parts_out, uploads)?;
     // The package: unchanged entries as they were, changed ones new.
     let mut entries = Vec::new();
     let mut written: HashSet<String> = HashSet::new();
@@ -1591,6 +1596,11 @@ pub fn write_onto(orig: &[u8], book: &Book, values: &HashMap<String, HashMap<Str
     for (n, c) in &changed {
         if !written.contains(n) {
             entries.push(OutEntry::new(n, c.as_bytes()));
+        }
+    }
+    for (n, b) in &media {
+        if !written.contains(n) && !changed.contains_key(n) {
+            entries.push(OutEntry::new(n, b));
         }
     }
     Ok(write(&entries))
