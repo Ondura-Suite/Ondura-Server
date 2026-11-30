@@ -396,6 +396,35 @@ Tables `online_archives`, `online_archive_folders`, `litigation_holds` and
 …/held?q=&offset=`, `GET …/held/<id>.eml`, `GET …/held/export.mbox`, `POST
 …/held/delete`.
 
+### Groups
+
+*Groups* in the Admin Center (`groups.rs`; tables `mail_groups`,
+`mail_group_members`) makes two kinds:
+
+- **Distribution lists** — an address of one of the server's domains that
+  stands for its members: accounts here, other lists (nested lists are
+  followed, each address reached once, at most 5,000) and outside
+  addresses. Mail to the list from other servers and from people here
+  (web app, mail apps, ActiveSync, EWS) is delivered to every member;
+  copies for outside members go through the queue. The list's address
+  must not be a mailbox or alias. People find lists among the recipients
+  in the web app (`GET /mail/api/directory/groups`).
+- **Team groups** — like Microsoft 365 groups: a shared mailbox of its own
+  (inbox and calendar, at the group's address) and a library (owned by the
+  admin who made it). Members who have an account here get full access and
+  send-as on the mailbox and are editors of the library; taking someone out
+  takes both away. Deleting the group keeps mailbox and library; deleting
+  the mailbox deletes the group.
+
+*Who may send*: anyone (also from outside), people of the organisation
+(signed in here; mail from other servers is refused with `550 5.7.1` at
+`RCPT`), or members only (by any of their addresses). People here who may
+not send get a bounce. Endpoints: `GET /admin/api/groups`, `POST
+/admin/api/groups` (`{ address, name, kind: "list"|"team", who:
+"anyone"|"org"|"members", members: [addresses] }`), `POST
+/admin/api/groups/<id>` (`{ name, who, members }`), `DELETE
+/admin/api/groups/<id>`; audited as `group.*`.
+
 ## Settings and avatars
 
 The Admin Center has a **Settings** page for operational settings that take

@@ -74,6 +74,7 @@ pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;
 pub mod forms;
+pub mod groups;
 pub mod bookings;
 pub mod webauthn;
 pub mod antivirus;

@@ -33,7 +33,7 @@ every change.
 
 ## Phase 2 — mail and directory
 
-- [ ] Distribution lists and group mailboxes (shared inbox, calendar and
+- [x] Distribution lists and group mailboxes (shared inbox, calendar and
   library for a team, like Microsoft 365 groups)
 - [ ] Message recall for mail inside the organisation
 - [ ] Read receipts (MDN) asked for and answered

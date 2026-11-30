@@ -227,6 +227,18 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 let domain = addr.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_default();
                 let local = s.app.store.is_local_domain(&domain);
                 let user_id = if local { s.app.store.resolve_address(&addr).ok().flatten().map(|(id, _)| id) } else { None };
+                // A distribution list: whoever may send to it.
+                let list = if local && user_id.is_none() { s.app.store.group_by_address(&addr).ok().flatten().filter(|g| g.kind == "list") } else { None };
+                if let Some(g) = &list {
+                    let sender = s.mail_from.clone().unwrap_or_default();
+                    if !s.app.store.may_send_to_group(g, &sender, s.mode != Mode::Inbound).unwrap_or(false) {
+                        conn.reply("550 5.7.1 You may not send to this group").await?;
+                        continue;
+                    }
+                    s.rcpts.push(Rcpt { address: addr, user_id: None });
+                    conn.reply("250 2.1.5 OK").await?;
+                    continue;
+                }
                 match (s.mode, local, user_id) {
                     (_, true, None) => {
                         conn.reply("550 5.1.1 Mailbox unavailable").await?;
@@ -473,10 +485,24 @@ impl Session {
         }
         let mut remote = Vec::new();
         let mut delivered = std::collections::HashSet::new();
+        // Distribution lists stand for their members.
+        let mut expanded: Vec<(String, Option<i64>)> = Vec::new();
         for (address, uid) in &targets {
+            let domain = address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
+            match (uid, self.app.store.is_local_domain(domain)) {
+                (None, true) => {
+                    for m in self.app.store.expand_group(address).ok().flatten().unwrap_or_default() {
+                        let uid = self.app.store.resolve_address(&m).ok().flatten().map(|(id, _)| id);
+                        expanded.push((m, uid));
+                    }
+                }
+                _ => expanded.push((address.clone(), *uid)),
+            }
+        }
+        for (address, uid) in &expanded {
             let Some(uid) = uid else {
                 let domain = address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-                if !self.app.store.is_local_domain(domain) {
+                if !self.app.store.is_local_domain(domain) && !remote.contains(address) {
                     remote.push(address.clone());
                 }
                 continue;

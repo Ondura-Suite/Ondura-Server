@@ -3693,6 +3693,8 @@ async function loadContacts() {
     (await loadDirectory()).forEach((d) => { if (d.email && !known.has(d.email.toLowerCase())) recips.push({ name: d.name || d.email, email: d.email }); });
   } catch (e) {}
   try { ((await api("GET", "/contact-groups")).groups || []).forEach((g) => { if (g.members.length) recips.unshift({ name: g.name, email: "", group: g.members }); }); } catch (e) {}
+  // The organisation's distribution lists, by their own address.
+  try { (await api("GET", "/directory/groups")).forEach((g) => recips.push({ name: g.name, email: g.email })); } catch (e) {}
   contactsCache = recips; return recips;
 }
 function attachAutocomplete(input) {

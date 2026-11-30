@@ -458,7 +458,9 @@ person. Contacts whose address belongs to an account on the server show that
 account's picture. Everyone keeps their own details under **Settings → Profile**
 (title, department, office, work and mobile phone, manager); administrators can
 edit them in the Admin Center. Directory entries are also offered when typing
-recipients. Endpoints: `GET /mail/api/directory`, `GET /mail/api/profile`,
+recipients, and so are the distribution lists and team groups of the
+organisation (`GET /mail/api/directory/groups`; see Groups in the admin
+guide). Endpoints: `GET /mail/api/directory`, `GET /mail/api/profile`,
 `POST /mail/api/profile` (`{ "title", "department", "office", "phone",
 "mobile", "manager" }`).
 
