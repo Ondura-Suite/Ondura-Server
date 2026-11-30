@@ -342,11 +342,13 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   numbers when it updates the field. Tables of contents of the file are
   read as `k=toc` blocks and kept.
 - **Page layout** (▭): portrait or landscape, normal, narrow or wide
-  margins. The page is the `G` line: `G\twidth\tleft\tright\theight\ttop\tbottom\torientation`
+  margins, one to three columns. The page is the `G` line:
+  `G\twidth\tleft\tright\theight\ttop\tbottom\torientation\tcolumns`
   (twips, orientation `landscape` or empty), from the last section's
-  `w:pgSz` / `w:pgMar`. A changed line rewrites those two elements (other
-  attributes such as header and gutter kept); a line with fewer fields
-  (an older session) leaves the page as it is.
+  `w:pgSz` / `w:pgMar` / `w:cols`. A changed line rewrites those elements
+  (other attributes such as header and gutter kept; changed columns become
+  equal columns) or adds them in schema order; a line with fewer fields
+  (an older session) leaves what it doesn't state as it is.
 - `GET /mail/api/cloud/office/media?item=&path=word/media/…` serves the
   pictures of an open file to people who can open it.
 - **Charts** in a document (`k=chart;src=word/charts/…`, kept as they are)

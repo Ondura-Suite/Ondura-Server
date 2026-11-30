@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! D <tab> 1                                     (format version)
-//! G <tab> page width <tab> left <tab> right <tab> height <tab> top <tab> bottom margin <tab> landscape?  (twips)
+//! G <tab> page width <tab> left <tab> right <tab> height <tab> top <tab> bottom margin <tab> landscape? <tab> columns  (twips)
 //! Y <tab> style id <tab> name <tab> p|c <tab> look         (styles, read only)
 //! N <tab> list id <tab> level <tab> format <tab> text <tab> indent px (lists, read only)
 //! P <tab> id <tab> paragraph properties <tab> runs
@@ -906,8 +906,8 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     let mut head = vec!["D\t1".to_string()];
     if let Ok(se) = events(&out.sect) {
         // Page: width, left and right margin, height, top and bottom margin,
-        // orientation (twips).
-        let (mut w, mut l, mut rt, mut h, mut tp, mut bt, mut orient) = (11906u32, 1417u32, 1417u32, 16838u32, 1417u32, 1134u32, String::new());
+        // orientation (twips), columns.
+        let (mut w, mut l, mut rt, mut h, mut tp, mut bt, mut orient, mut cols) = (11906u32, 1417u32, 1417u32, 16838u32, 1417u32, 1134u32, String::new(), 1u32);
         for e in &se {
             if let Some((n, a)) = name_of(e) {
                 match local(n.as_bytes()).as_str() {
@@ -916,6 +916,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
                         h = get_attr(a, "h").and_then(|v| v.parse().ok()).unwrap_or(h);
                         orient = get_attr(a, "orient").filter(|o| *o == "landscape").unwrap_or("").to_string();
                     }
+                    "cols" => cols = get_attr(a, "num").and_then(|v| v.parse().ok()).unwrap_or(1),
                     "pgMar" => {
                         l = get_attr(a, "left").and_then(|v| v.parse().ok()).unwrap_or(l);
                         rt = get_attr(a, "right").and_then(|v| v.parse().ok()).unwrap_or(rt);
@@ -926,7 +927,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
                 }
             }
         }
-        head.push(format!("G\t{w}\t{l}\t{rt}\t{h}\t{tp}\t{bt}\t{orient}"));
+        head.push(format!("G\t{w}\t{l}\t{rt}\t{h}\t{tp}\t{bt}\t{orient}\t{cols}"));
     }
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
     head.extend(styles_lines(zip.text(&format!("{dir}styles.xml"))?.as_deref()));
@@ -988,13 +989,35 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
 fn with_page(sect: &str, w: &str, g: &str) -> String {
     let f: Vec<&str> = g.split('\t').collect();
     let num = |i: usize| f.get(i).and_then(|v| v.parse::<u32>().ok()).filter(|v| *v >= 100 && *v <= 50_000);
+    let cols = f.get(8).and_then(|v| v.parse::<u32>().ok()).filter(|n| (1..=4).contains(n));
     let Ok(evs) = events(sect) else { return sect.to_string() };
     let mut out = String::new();
     let mut last = 0;
-    let mut seen = (false, false);
-    for e in &evs {
+    let mut seen = (false, false, false);
+    let mut skip_to: Option<usize> = None;
+    for (k, e) in evs.iter().enumerate() {
+        if skip_to.is_some_and(|s| k <= s) {
+            continue;
+        }
         let Some((n, a)) = name_of(e) else { continue };
         let l = local(n.as_bytes());
+        if l == "cols" {
+            seen.2 = true;
+            let was = get_attr(a, "num").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+            let Some(c) = cols.filter(|c| *c != was) else { continue };
+            // Equal columns replace the element (and any column widths in it).
+            let end = match e.kind {
+                EvKind::Open { .. } => evs.iter().enumerate().skip(k + 1).find(|(_, x)| matches!(&x.kind, EvKind::Close { name } if name == n)).map(|(ki, x)| (ki, x.end)),
+                _ => Some((k, e.end)),
+            };
+            let Some((ki, end)) = end else { continue };
+            let space = get_attr(a, "space").unwrap_or("708");
+            out.push_str(&sect[last..e.start]);
+            out.push_str(&format!("<{w}cols {w}space=\"{space}\" {w}num=\"{c}\"/>"));
+            last = end;
+            skip_to = Some(ki);
+            continue;
+        }
         if l != "pgSz" && l != "pgMar" {
             continue;
         }
@@ -1026,16 +1049,38 @@ fn with_page(sect: &str, w: &str, g: &str) -> String {
         last = e.end;
     }
     out.push_str(&sect[last..]);
-    // A section without them gets them (page size first, after the references).
-    if (!seen.0 || !seen.1) && let Some(close) = out.rfind("</") {
-        let mut add = String::new();
-        if !seen.0 && let (Some(pw), Some(ph)) = (num(1), num(4)) {
-            add.push_str(&format!("<{w}pgSz {w}w=\"{pw}\" {w}h=\"{ph}\"{}/>", if f.get(7) == Some(&"landscape") { format!(" {w}orient=\"landscape\"") } else { String::new() }));
-        }
-        if !seen.1 && let (Some(l), Some(r), Some(t), Some(b)) = (num(2), num(3), num(5), num(6)) {
-            add.push_str(&format!("<{w}pgMar {w}top=\"{t}\" {w}right=\"{r}\" {w}bottom=\"{b}\" {w}left=\"{l}\" {w}header=\"708\" {w}footer=\"708\" {w}gutter=\"0\"/>"));
-        }
-        out.insert_str(close, &add);
+    // A section without them gets them, where the schema puts them.
+    let mut add_page = String::new();
+    if !seen.0 && let (Some(pw), Some(ph)) = (num(1), num(4)) {
+        add_page.push_str(&format!("<{w}pgSz {w}w=\"{pw}\" {w}h=\"{ph}\"{}/>", if f.get(7) == Some(&"landscape") { format!(" {w}orient=\"landscape\"") } else { String::new() }));
+    }
+    if !seen.1 && let (Some(l), Some(r), Some(t), Some(b)) = (num(2), num(3), num(5), num(6)) {
+        add_page.push_str(&format!("<{w}pgMar {w}top=\"{t}\" {w}right=\"{r}\" {w}bottom=\"{b}\" {w}left=\"{l}\" {w}header=\"708\" {w}footer=\"708\" {w}gutter=\"0\"/>"));
+    }
+    const AFTER_COLS: [&str; 10] = ["formProt", "vAlign", "noEndnote", "titlePg", "textDirection", "bidi", "rtlGutter", "docGrid", "printerSettings", "sectPrChange"];
+    if !add_page.is_empty() {
+        let after: Vec<&str> = ["paperSrc", "pgBorders", "lnNumType", "pgNumType", "cols"].into_iter().chain(AFTER_COLS).collect();
+        out = insert_in_sect(&out, &after, &add_page);
+    }
+    if !seen.2 && let Some(c) = cols.filter(|c| *c > 1) {
+        out = insert_in_sect(&out, &AFTER_COLS, &format!("<{w}cols {w}space=\"708\" {w}num=\"{c}\"/>"));
+    }
+    out
+}
+
+/// A section's settings with `add` before the first child named in `after`
+/// (or at the end).
+fn insert_in_sect(sect: &str, after: &[&str], add: &str) -> String {
+    let Ok(evs) = events(sect) else { return sect.to_string() };
+    let at = evs
+        .iter()
+        .skip(1)
+        .find(|e| matches!(e.kind, EvKind::Open { .. } | EvKind::Empty { .. }) && name_of(e).is_some_and(|(n, _)| after.contains(&local(n.as_bytes()).as_str())))
+        .map(|e| e.start)
+        .or_else(|| sect.rfind("</"));
+    let mut out = sect.to_string();
+    if let Some(at) = at {
+        out.insert_str(at, add);
     }
     out
 }
@@ -2944,12 +2989,22 @@ mod tests {
         let d = empty_docx();
         let text = read_docx(&d).unwrap();
         let g = text.lines().find(|l| l.starts_with("G\t")).unwrap().to_string();
-        assert_eq!(g.split('\t').count(), 8, "{g}");
-        // Landscape A4 with narrow margins.
-        let edited = text.replace(&g, "G\t16838\t720\t720\t11906\t720\t720\tlandscape");
+        assert_eq!(g.split('\t').count(), 9, "{g}");
+        // Landscape A4 with narrow margins and two columns.
+        let edited = text.replace(&g, "G\t16838\t720\t720\t11906\t720\t720\tlandscape\t2");
         let out = write_onto(&d, &edited).unwrap();
         let back = read_docx(&out).unwrap();
-        assert!(back.contains("G\t16838\t720\t720\t11906\t720\t720\tlandscape"), "{back}");
+        assert!(back.contains("G\t16838\t720\t720\t11906\t720\t720\tlandscape\t2"), "{back}");
+        let xml = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        let sect = &xml[xml.rfind("<w:sectPr").unwrap()..];
+        let order: Vec<usize> = ["<w:pgSz", "<w:pgMar", "<w:cols"].iter().map(|t| sect.find(t).unwrap()).collect();
+        assert!(order.windows(2).all(|p| p[0] < p[1]), "{sect}");
+        if let Some(grid) = sect.find("<w:docGrid") {
+            assert!(order[2] < grid, "{sect}");
+        }
+        // Back to one column.
+        let one = back.replace("landscape\t2", "landscape\t1");
+        assert!(read_docx(&write_onto(&out, &one).unwrap()).unwrap().contains("landscape\t1"));
         // An old session line (three fields) keeps the page.
         let old = text.replace(&g, &g.split('\t').take(4).collect::<Vec<_>>().join("\t"));
         let kept = read_docx(&write_onto(&d, &old).unwrap()).unwrap();
