@@ -696,6 +696,17 @@ pub fn read_ods(data: &[u8]) -> Result<(Book, Values)> {
                 let mut c = 0u32;
                 for cell in row.els().filter(|e| e.name == "table-cell" || e.name == "covered-table-cell") {
                     let crep = cell.count("number-columns-repeated");
+                    // A note on the cell.
+                    if let Some(a) = cell.child("annotation")
+                        && rr < 100_000
+                        && sheet.notes.len() < 10_000
+                    {
+                        let author = a.child("creator").map(inline_text).unwrap_or_default();
+                        let text = a.els().filter(|e| e.name == "p").map(inline_text).collect::<Vec<_>>().join("\n");
+                        if !text.is_empty() {
+                            sheet.notes.insert((rr, c), (author, text));
+                        }
+                    }
                     let content = cell.name == "table-cell" && (cell.attr("value-type").is_some() || cell.attr("formula").is_some() || cell.child("p").is_some());
                     let ctimes = if content { crep.min(1024) } else { 0 };
                     for j in 0..ctimes {
@@ -747,6 +758,22 @@ pub fn read_ods(data: &[u8]) -> Result<(Book, Values)> {
     }
     if book.sheets.is_empty() {
         book = Book::empty("Sheet1");
+    }
+    // Frozen rows and columns from the view settings.
+    if let Ok(Some(settings)) = zip.text("settings.xml")
+        && let Ok(set) = El::parse(&settings)
+    {
+        let mut tables: Vec<&El> = Vec::new();
+        find_all(&set, &["config-item-map-named"], &mut tables);
+        if let Some(t) = tables.into_iter().find(|t| t.attr("name") == Some("Tables")) {
+            for e in t.els().filter(|e| e.name == "config-item-map-entry") {
+                let item = |k: &str| e.els().find(|i| i.name == "config-item" && i.attr("name") == Some(k)).map(inline_text);
+                let Some(sheet) = book.sheets.iter_mut().find(|s| Some(s.name.as_str()) == e.attr("name")) else { continue };
+                let frozen = |mode: &str, pos: &str| -> u32 { if item(mode).as_deref() == Some("2") { item(pos).and_then(|v| v.trim().parse().ok()).unwrap_or(0).min(1000) } else { 0 } };
+                sheet.frozen = frozen("VerticalSplitMode", "VerticalSplitPosition");
+                sheet.frozen_cols = frozen("HorizontalSplitMode", "HorizontalSplitPosition");
+            }
+        }
     }
     Ok((book, values))
 }

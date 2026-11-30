@@ -448,6 +448,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/office/extract") => office_api::extract(app, user, body),
         (&Method::POST, "/cloud/office/mention") => office_api::mention(app, user, body),
         (&Method::GET, "/cloud/office/item") => office_api::item_info(app, user, query),
+        (&Method::GET, "/cloud/office/odf") => office_api::odf_info(app, user, query),
         (&Method::POST, "/cloud/office/revisions") => office_api::revisions(app, user, body),
         (&Method::POST, "/cloud/rename") => drive_api::rename_item(app, user, body),
         (&Method::POST, "/cloud/move") => drive_api::move_item(app, user, body),

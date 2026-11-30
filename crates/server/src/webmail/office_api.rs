@@ -65,6 +65,7 @@ const MAX_TEXT: usize = 1_900_000;
 const XLSX_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const DOCX_TYPE: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PPTX_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const ODS_TYPE: &str = "application/vnd.oasis.opendocument.spreadsheet";
 
 #[derive(Deserialize)]
 struct ItemRef {
@@ -141,6 +142,12 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
             } else {
                 let book = if data.is_empty() {
                     Book::empty("Sheet1")
+                } else if format == "ods" {
+                    // Only files the editor holds completely are edited as themselves.
+                    if !crate::odswrite::ods_keeps(&data) {
+                        return Err((StatusCode::CONFLICT, "This file has parts the editor can't keep; edit a copy instead.".into()));
+                    }
+                    crate::odf::read_ods(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?.0
                 } else if format == "csv" {
                     read_csv(&data, file_stem(&it.name)).map_err(|e| bad(format!("The file can't be read: {e}")))?
                 } else {
@@ -271,6 +278,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
             let uploads = uploads_of(app, doc.id);
             crate::pdfedit::write_with(&orig, &doc.content, &uploads).map_err(|e| bad(format!("The file can't be written: {e}")))?
         }
+        Some("ods") => crate::odswrite::write_ods(&book, values).map_err(|e| internal(e.context("writing the spreadsheet")))?,
         Some("csv") => match text {
             Some(t) => t.into_bytes(),
             None => csv_from_inputs(&book, &old).into_bytes(),
@@ -295,7 +303,7 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
     }
-    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, _ => "text/csv" } } else { it.content_type.as_str() };
+    let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, Some("ods") => ODS_TYPE, _ => "text/csv" } } else { it.content_type.as_str() };
     app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
     std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
     app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
@@ -594,6 +602,16 @@ pub fn item_info(app: &Shared, user: &User, query: &str) -> ApiResult {
     v["driveId"] = json!(it.drive_id);
     v["driveKind"] = json!(kind);
     Ok(v)
+}
+
+/// `GET /cloud/office/odf?item=` — whether an OpenDocument file is edited
+/// as itself (`direct`) or as an xlsx, docx or pptx copy.
+pub fn odf_info(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let id: i64 = super::mail_api::query_param(query, "item").and_then(|v| v.parse().ok()).ok_or_else(|| bad("item required"))?;
+    let it = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
+    role_at(app, user, it.drive_id, Some(it.id))?;
+    let direct = format_of(&it.name) == Some("ods") && std::fs::read(file_path(app, it.drive_id, it.id)).is_ok_and(|d| d.is_empty() || crate::odswrite::ods_keeps(&d));
+    Ok(json!({ "direct": direct }))
 }
 
 /// `GET /cloud/office/media?item=&path=` — a picture inside an open file
