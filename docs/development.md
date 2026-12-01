@@ -56,7 +56,7 @@ So the Ondura Mail app can tell it is talking to an Ondura Server (rather than
 Exchange), the server identifies itself two ways:
 
 - **Response header** — every HTTP response carries
-  `X-Ondura-Server: Ondura-Server/<version>` (e.g. `Ondura-Server/0.1.0`). It is
+  `X-Ondura-Server: Ondura-Server/<version>` (e.g. `Ondura-Server/1.0.0`). It is
   present on any request, including unauthenticated ones such as the `401` from
   `EWS/Exchange.asmx`, so the app can detect the server on first contact without
   signing in. The value is `http::SERVER_ID`.
@@ -68,7 +68,7 @@ Exchange), the server identifies itself two ways:
     "product": "Ondura Server",
     "vendor": "Ondura",
     "identifier": "ondura-server",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "hostname": "mail.example.com",
     "protocols": ["EWS", "ActiveSync", "Autodiscover", "SMTP"],
     "endpoints": {

@@ -220,14 +220,30 @@ pub fn parse_basic(header: &str) -> Option<(String, String)> {
 /// Random password for new mailboxes created without one.
 pub fn random_password() -> String {
     const CHARS: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let mut bytes = [0u8; 16];
-    rand::fill(&mut bytes);
-    bytes.iter().map(|b| CHARS[*b as usize % CHARS.len()] as char).collect()
+    // Bytes at or above the largest multiple of the alphabet's size are
+    // drawn again, so every character is equally likely.
+    let limit = (256 / CHARS.len() * CHARS.len()) as u8;
+    let mut out = String::with_capacity(16);
+    while out.len() < 16 {
+        let mut bytes = [0u8; 32];
+        rand::fill(&mut bytes);
+        out.extend(bytes.iter().filter(|b| **b < limit).map(|b| CHARS[*b as usize % CHARS.len()] as char).take(16 - out.len()));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_passwords_use_the_alphabet() {
+        for _ in 0..200 {
+            let p = random_password();
+            assert_eq!(p.len(), 16);
+            assert!(p.chars().all(|c| c.is_ascii_alphanumeric() && !"lIO01".contains(c)), "{p}");
+        }
+    }
 
     #[test]
     fn login_flow() {
