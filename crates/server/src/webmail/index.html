@@ -99,8 +99,8 @@ svg { width: 18px; height: 18px; display: block; }
 .panel .cont input:not([type=checkbox]):not([type=file]):not([type=radio]), .panel .cont select { height: 34px; }
 .panel .cont input:focus, .panel .cont select:focus, .panel .cont textarea:focus { border-color: var(--tint); }
 /* Search boxes above lists. */
-#chatFind, #ctFind { width: 100%; height: 32px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text); outline: none; font: inherit; font-size: 13.5px; box-sizing: border-box; }
-#chatFind:focus, #ctFind:focus { border-color: var(--tint); }
+#chatFind, #ctFind, #pvAdd, #pvDur { width: 100%; height: 32px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-solid); color: var(--text); outline: none; font: inherit; font-size: 13.5px; box-sizing: border-box; }
+#chatFind:focus, #ctFind:focus, #pvAdd:focus, #pvDur:focus { border-color: var(--tint); }
 .field select { padding-top: 0; padding-bottom: 0; }
 .raillabel { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 10px; }
 .calrow { cursor: default; }
@@ -1109,16 +1109,16 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .phero { display: flex; gap: 22px; align-items: flex-start; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .phero h1 { margin: 4px 0 2px; font-size: 24px; } .phero .sub { color: var(--muted); font-size: 15px; }
 .phero .dm { display: flex; gap: 6px; align-items: center; margin-top: 4px; } .phero .dm svg { width: 15px; height: 15px; }
-.pgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 18px; }
+.prgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 18px; }
 .pbox { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--surface); }
 .pbox h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .pchip { display: inline-flex; gap: 6px; align-items: center; padding: 2px 10px 2px 2px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: inherit; }
 .pchip:hover { border-color: var(--tint); } .pchips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pcacts { display: flex; gap: 8px; flex-wrap: wrap; }
 .plink { color: inherit; text-decoration: none; } .plink:hover { color: var(--tint); text-decoration: underline; }
-.pcard { position: fixed; z-index: 450; width: 380px; padding: 16px; background: var(--surface-solid); }
+.personcard { position: fixed; z-index: 450; width: 380px; padding: 16px; background: var(--surface-solid); }
 .pchead { display: flex; gap: 14px; align-items: center; } .pcname { font-size: 17px; font-weight: 600; }
-.pcard .pcacts { margin: 14px 0 10px; } .pcard .pcacts .btn { padding: 6px 10px; font-size: 13px; }
+.personcard .pcacts { margin: 14px 0 10px; } .personcard .pcacts .btn { padding: 6px 10px; font-size: 13px; }
 .pcrows { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; font-size: 13px; padding-top: 10px; border-top: 1px solid var(--border); } .pcrows .k { color: var(--muted); }
 .pcrows > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pcfoot { margin-top: 12px; font-size: 13px; }
@@ -1939,6 +1939,8 @@ function applyTexts(root) {
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtDate = (s) => s ? new Date(s * 1000).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { dateStyle: "medium", timeStyle: "short" }) : "";
+// Due dates are days: the time only when one was set (not midnight).
+const fmtDueDay = (s) => { if (!s) return ""; const d = new Date(s * 1000); return d.getHours() || d.getMinutes() ? fmtDate(s) : d.toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { dateStyle: "medium" }); };
 const fmtShort = (s) => { if (!s) return ""; const d = new Date(s * 1000); const now = new Date(); const o = d.toDateString() === now.toDateString() ? { timeStyle: "short" } : { day: "2-digit", month: "short" }; return d.toLocaleString(lang === "de" ? "de-DE" : "en-GB", o); };
 const fmtBytes = (b) => { if (!b) return "0 KB"; const u = ["B", "KB", "MB", "GB"]; let i = Math.floor(Math.log(b) / Math.log(1024)); i = Math.min(i, 3); return (b / Math.pow(1024, i)).toFixed(i ? 1 : 0) + " " + u[i]; };
 const personStr = (p) => p ? (p.name || p.email) : "";
@@ -4768,7 +4770,7 @@ async function openPersonCard(email, name, anchor) {
   const tel = (n) => n ? `<a href="tel:${esc(n.replace(/[^+\d]/g, ""))}">${esc(n)}</a>` : "";
   const mgr = p && p.manager ? (people.find((y) => y.email.toLowerCase() === p.manager.toLowerCase()) || { name: p.manager }) : null;
   const card = document.createElement("div");
-  card.id = "personCard"; card.className = "pcard glass";
+  card.id = "personCard"; card.className = "personcard glass";
   card.innerHTML = `<div class="pchead">${dirAvatar(x, 56)}<div style="min-width:0"><div class="pcname">${esc(x.name || x.email)}</div>
       <div class="dm">${esc([x.title, x.department].filter(Boolean).join(" · ") || (known ? "" : t("pcNotInDir")))}</div>${x.office ? `<div class="dm">${esc(x.office)}</div>` : ""}</div></div>
     <div class="pcacts"><button class="btn primary" data-pc="mail">${icon("mail")}<span>${esc(t("sendEmail"))}</span></button>${known && x.id !== (me && me.id) ? `<button class="btn" data-pc="chat">${icon("chat")}<span>${esc(t("pcChat"))}</span></button>` : ""}${me && me.mail !== false ? `<button class="btn" data-pc="meet">${icon("calendar")}<span>${esc(t("pcMeeting"))}</span></button>` : ""}</div>
@@ -4847,7 +4849,7 @@ function showPerson(people, id) {
         ${!self && !room && !shared ? `<button class="btn" id="dpChat">${icon("chat")}<span>${esc(t("pcChat"))}</span></button>` : ""}
         ${!self && me && me.mail !== false ? `<button class="btn" id="dpMeet">${icon("calendar")}<span>${esc(t("pcMeeting"))}</span></button>` : ""}
         ${self ? `<button class="btn" id="dpEdit">${esc(t("pcEditProfile"))}</button>` : `<button class="btn" id="dpAdd">${icon("contacts")}<span>${esc(t("addToContacts"))}</span></button>`}</div></div></div>
-    <div class="pgrid">
+    <div class="prgrid">
       <section class="pbox"><h3>${esc(t("pcContact"))}</h3><div class="kv" style="margin-top:0">${row(t("email"), `<a href="#" id="dpMail2">${esc(p.email)}</a>`)}${row(t("workPhone"), tel(p.phone))}${row(t("mobile"), tel(p.mobile))}${row(t("office"), esc(p.office))}</div></section>
       <section class="pbox"><h3>${esc(t("pcOrg"))}</h3><div class="kv" style="margin-top:0">${row(t("jobTitle"), esc(p.title))}${row(t("department"), esc(p.department))}${row(t("manager"), mgr ? chip(mgr) : esc(p.manager))}${row(t("directReports"), reports.length ? `<div class="pchips">${reports.map(chip).join("")}</div>` : "")}</div>
         ${!p.title && !p.department && !mgr && !reports.length ? `<div class="dm">${esc(t(self ? "pcEmptySelf" : "pcEmpty"))}</div>` : ""}</section>
@@ -4980,7 +4982,7 @@ async function renderTasks() {
     return `<div class="taskrow ${tk.complete ? "done" : ""}" data-id="${tk.id}" draggable="${taskMode === "board"}">
     <div class="tck ${tk.complete ? "done" : ""}" data-toggle="${tk.id}">${tk.complete ? icon("check") : ""}</div>
     <div class="tt" data-edit="${tk.id}">${tk.importance === "high" ? `<b style="color:var(--danger)">!</b> ` : ""}${esc(tk.subject)}${meta.length ? `<div style="font-size:11.5px;color:var(--muted)">${esc(meta.join(" · "))}</div>` : ""}</div>
-    ${tk.due ? `<div class="td" style="${overdue ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDate(tk.due))}</div>` : ""}
+    ${tk.due ? `<div class="td" style="${overdue ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDueDay(tk.due))}</div>` : ""}
     ${tk.complete ? "" : `<button class="iconbtn myday ${onDay ? "on" : ""}" data-day="${tk.id}" title="${esc(onDay ? t("removeFromMyDay") : t("addToMyDay"))}">${icon("sun")}</button>`}</div>`;
   };
   const empty = (k) => `<div class="empty" style="height:auto;padding:40px">${esc(t(k))}</div>`;
@@ -4998,7 +5000,7 @@ async function renderTasks() {
       if (!due.length || !$("#mdPlans")) return;
       $("#mdPlans").innerHTML = `<div class="clabel" style="padding:14px 16px 4px">${esc(t("fromPlans"))}</div>` + due.map((a) => `<div class="taskrow">
         <div class="tck" data-pdone="${a.card.id}"></div><div class="tt click" data-goplan="${a.card.planId}">${esc(a.card.title)}<div style="font-size:11.5px;color:var(--muted)">${esc(a.plan)}</div></div>
-        <div class="td" style="${a.card.due < dayStart.getTime() / 1000 ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDate(a.card.due))}</div></div>`).join("");
+        <div class="td" style="${a.card.due < dayStart.getTime() / 1000 ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDueDay(a.card.due))}</div></div>`).join("");
       $("#mdPlans").querySelectorAll("[data-goplan]").forEach((e) => e.onclick = () => { taskMode = "plans"; planOpen = +e.dataset.goplan; renderTasks(); });
       $("#mdPlans").querySelectorAll("[data-pdone]").forEach((e) => e.onclick = guard(async () => {
         const a = due.find((x) => x.card.id === +e.dataset.pdone);
@@ -5061,7 +5063,7 @@ async function renderPlans() {
       `<div class="plancard" data-plan="${p.id}"><div class="pn">${esc(p.name)}</div><div class="dm">${esc(t("planCounts").replace("{o}", p.open).replace("{n}", p.total))}${p.late ? ` · <span style="color:var(--danger)">${esc(t("planLate").replace("{n}", p.late))}</span>` : ""}</div></div>`).join("")}</div>`).join("")
       : `<div class="empty" style="height:auto;padding:30px">${esc(t(libs.length ? "noPlans" : "noPlansNoLib"))}</div>`) +
     `<div class="clabel" style="padding:18px 16px 4px">${esc(t("assignedToMe"))}</div>` +
-    (r.assigned.length ? r.assigned.map((a) => `<div class="taskrow click" data-goplan="${a.card.planId}"><div class="tt">${esc(a.card.title)}<div style="font-size:11.5px;color:var(--muted)">${esc(a.plan)}</div></div>${a.card.due ? `<div class="td" style="${a.card.due < now ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDate(a.card.due))}</div>` : ""}</div>`).join("")
+    (r.assigned.length ? r.assigned.map((a) => `<div class="taskrow click" data-goplan="${a.card.planId}"><div class="tt">${esc(a.card.title)}<div style="font-size:11.5px;color:var(--muted)">${esc(a.plan)}</div></div>${a.card.due ? `<div class="td" style="${a.card.due < now ? "color:var(--danger)" : ""}">${esc(t("due"))}: ${esc(fmtDueDay(a.card.due))}</div>` : ""}</div>`).join("")
       : `<div class="empty" style="height:auto;padding:20px">${esc(t("nothingAssigned"))}</div>`);
   box.querySelectorAll("[data-plan]").forEach((e) => e.onclick = () => { planOpen = +e.dataset.plan; renderPlan(planOpen); });
   box.querySelectorAll("[data-goplan]").forEach((e) => e.onclick = () => { planOpen = +e.dataset.goplan; renderPlan(planOpen); });
@@ -13775,7 +13777,7 @@ async function checkReminders() {
       if (tk.complete || tk.reminder == null) continue;
       const key = `task:${tk.id}:${tk.reminder}`;
       if (reminders.seen.has(key) || now < tk.reminder || now > tk.reminder + 3600) continue;
-      announce(key, tk.subject || t("tasks"), tk.due ? `${t("due")}: ${fmtDate(tk.due)}` : "", "tasks");
+      announce(key, tk.subject || t("tasks"), tk.due ? `${t("due")}: ${fmtDueDay(tk.due)}` : "", "tasks");
     }
   } catch (e) {}
   if (me.mail === false) { try { localStorage.setItem("ondura.reminders", JSON.stringify([...reminders.seen].slice(-500))); } catch (e) {} return; }
