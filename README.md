@@ -130,7 +130,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **Sign-in rules** per account or for everyone: allowed networks and required two-step sign-in
 - **Sensitivity labels** on mail and files that keep them inside the organisation or require encrypted mail
 - **Virus scanning** of mail and files with ClamAV
-- Rate-limited sign-ins, sandboxed HTML mail, and a [security review](docs/security-review.md)
+- Rate-limited sign-ins, sandboxed HTML mail, and the security model and hardening in [SECURITY.md](SECURITY.md)
 
 **Administration**
 
@@ -188,7 +188,7 @@ Every server also serves this documentation as HTML, for exactly its version, at
 - [Nextcloud clients](docs/nextcloud.md) – connecting the Nextcloud apps for photo auto-upload and sync
 - [Collaborative documents](docs/collab.md) – real-time co-editing, sharing, and the client API
 - [Development](docs/development.md) – architecture, protocols, building and testing
-- [Security](SECURITY.md), the [security review](docs/security-review.md) and [fuzzing](docs/fuzzing.md)
+- [Security](SECURITY.md) and [fuzzing](docs/fuzzing.md)
 
 ## License
 

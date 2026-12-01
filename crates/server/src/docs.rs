@@ -23,7 +23,7 @@ pub struct Page {
 pub const PAGES: &[Page] = &[
     Page { slug: "index", title: "Overview", group: "Start", source: "README.md", markdown: include_str!("../../../README.md") },
     Page { slug: "admin", title: "Admin guide", group: "Running the server", source: "docs/admin.md", markdown: include_str!("../../../docs/admin.md") },
-    Page { slug: "security-review", title: "Security review", group: "Running the server", source: "docs/security-review.md", markdown: include_str!("../../../docs/security-review.md") },
+    Page { slug: "security", title: "Security", group: "Running the server", source: "SECURITY.md", markdown: include_str!("../../../SECURITY.md") },
     Page { slug: "webmail", title: "Web app", group: "Using Ondura", source: "docs/webmail.md", markdown: include_str!("../../../docs/webmail.md") },
     Page { slug: "cloud", title: "Files, sites and Office", group: "Using Ondura", source: "docs/cloud.md", markdown: include_str!("../../../docs/cloud.md") },
     Page { slug: "collab", title: "Collaborative documents", group: "Using Ondura", source: "docs/collab.md", markdown: include_str!("../../../docs/collab.md") },

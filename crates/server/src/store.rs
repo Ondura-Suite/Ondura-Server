@@ -18,6 +18,10 @@ use tokio::sync::broadcast;
 use crate::mime;
 use crate::model::{self, DEFAULT_FOLDERS, FolderClass, ItemKind, Person};
 
+/// Version of the database schema; raise it with every schema change and
+/// upgrade older databases in `init`.
+pub const SCHEMA_VERSION: u32 = 1;
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS domains (
@@ -1673,6 +1677,10 @@ impl Store {
 
     fn init(mut db: Db) -> Result<Store> {
         db.execute_batch(SCHEMA)?;
+        // Schema version of this release, so later releases know what to upgrade.
+        db.execute_batch(&format!(
+            "INSERT INTO meta (key, value) VALUES ('schema_version', '{SCHEMA_VERSION}') ON CONFLICT (key) DO NOTHING"
+        ))?;
         let (notify, _) = broadcast::channel(1024);
         Ok(Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify })
     }
@@ -1686,7 +1694,7 @@ impl Store {
     pub(crate) fn db_read(&self) -> MutexGuard<'_, Db> {
         let pool = &self.readers.pool;
         if pool.is_empty() {
-            return self.db_read();
+            return self.db();
         }
         let start = self.readers.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         for i in 0..pool.len() {

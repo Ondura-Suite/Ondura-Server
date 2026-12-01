@@ -896,7 +896,7 @@ Also back up `/etc/ondura-server`. To restore SQLite, stop the service, copy the
 
 ## Updates
 
-Install the new package over the old one (`apt install ./ondura-server_<new>.deb`) and restart the service. The database is upgraded automatically; clients keep their sync state.
+Install the new package over the old one (`apt install ./ondura-server_<new>.deb`) and restart the service. Schema changes are applied to the database when the server starts; clients keep their sync state.
 
 ## Troubleshooting
 
@@ -905,7 +905,7 @@ Install the new package over the old one (`apt install ./ondura-server_<new>.deb
 - **Phones do not find the server**: test `https://autodiscover.example.com/autodiscover/autodiscover.xml` (should ask for a password) or enter `mail.example.com` as server manually.
 - **iPhone keeps asking for the password**: the certificate must be valid for the name the phone uses.
 - **Device stuck**: remove it in the Admin Center; it will resynchronise.
-- **`attempt to write a readonly database`**: the SQLite database or its directory is not writable by the `ondura` service user — usually because the server or a CLI command was once run as root. Fix ownership: `sudo systemctl stop ondura-server && sudo chown -R ondura:ondura /var/lib/ondura-server && sudo systemctl start ondura-server`. The server now checks this at startup and reports it clearly.
+- **`attempt to write a readonly database`**: the SQLite database or its directory is not writable by the `ondura` service user — usually because the server or a CLI command was once run as root. Fix ownership: `sudo systemctl stop ondura-server && sudo chown -R ondura:ondura /var/lib/ondura-server && sudo systemctl start ondura-server`. The server checks this at startup and reports it clearly.
 - **More details**: `ONDURA_LOG=debug` (see [Configuration](#configuration)).
 
 ## Protocol support
