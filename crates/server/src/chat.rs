@@ -680,8 +680,11 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         s2.post_chat_message(d, anna.id, "Ping").unwrap();
         assert!(h.await.unwrap() > seen);
-        // Nothing new: back after the timeout.
+        // Nothing new: back after the timeout. Other tests may post meanwhile
+        // (the sequence is process-wide), which ends the wait early.
         let now = seq();
-        assert_eq!(wait(now, Duration::from_millis(30)).await, now);
+        let start = std::time::Instant::now();
+        let got = wait(now, Duration::from_millis(30)).await;
+        assert!(got > now || start.elapsed() >= Duration::from_millis(25));
     }
 }
