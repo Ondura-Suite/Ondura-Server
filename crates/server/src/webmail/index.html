@@ -1251,6 +1251,20 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
   .cal .grid { grid-template-rows: none; grid-auto-rows: auto; }
 }
 </style>
+<script>
+// Light or dark as chosen in the web app's settings (stored per account and
+// here for the first paint), else as the system: the dark rules then apply
+// always, never, or by the system's choice.
+const ondThemeRules = [];
+for (const sheet of document.styleSheets) {
+  try { for (const r of sheet.cssRules) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) ondThemeRules.push([r, r.media.mediaText]); } catch (e) {}
+}
+function ondApplyTheme(v) {
+  for (const [r, orig] of ondThemeRules) r.media.mediaText = v === "dark" ? "all" : v === "light" ? "not all" : orig;
+  try { if (v) localStorage.setItem("ondura-theme", v); else localStorage.removeItem("ondura-theme"); } catch (e) {}
+}
+try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
+</script>
 </head>
 <body>
 
@@ -1561,7 +1575,7 @@ const T = {
     libColumns: "Columns", addColumn: "Add column", columnName: "Column name", columnType: "Type", colText: "Text", colNumber: "Number", colDate: "Date", colChoice: "Choice", colYesno: "Yes/No",
     choicesHint: "Choices, one per line", noColumns: "This library has no columns yet.", properties: "Properties", yes: "Yes", no: "No", confirmDeleteColumn: "Delete this column and its values?",
     shareLibrary: "Share library", libraryLinkHint: "Anyone with the link can open the whole library, except folders with their own permissions.",
-    signInSub: "Sign in with your Ondura account", loginName: "User name", email: "E-mail", password: "Password", signIn: "Sign in",
+    signInSub: "Sign in with your Ondura account", loginName: "User name", theme: "Appearance", theme_: "Same as the system", theme_light: "Light", theme_dark: "Dark", email: "E-mail", password: "Password", signIn: "Sign in",
     compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail",
     recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
     askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
@@ -1856,7 +1870,7 @@ const T = {
     libColumns: "Spalten", addColumn: "Spalte hinzufügen", columnName: "Spaltenname", columnType: "Typ", colText: "Text", colNumber: "Zahl", colDate: "Datum", colChoice: "Auswahl", colYesno: "Ja/Nein",
     choicesHint: "Auswahlwerte, einer pro Zeile", noColumns: "Diese Bibliothek hat noch keine Spalten.", properties: "Eigenschaften", yes: "Ja", no: "Nein", confirmDeleteColumn: "Diese Spalte samt Werten löschen?",
     shareLibrary: "Bibliothek teilen", libraryLinkHint: "Jeder mit dem Link kann die ganze Bibliothek öffnen, außer Ordnern mit eigenen Berechtigungen.",
-    signInSub: "Mit deinem Ondura-Konto anmelden", loginName: "Benutzername", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
+    signInSub: "Mit deinem Ondura-Konto anmelden", loginName: "Benutzername", theme: "Darstellung", theme_: "Wie das System", theme_light: "Hell", theme_dark: "Dunkel", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
     compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen",
     recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
     askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
@@ -2271,6 +2285,7 @@ async function start() {
     return;
   }
   me = session; mailMe = session; mbox = null;
+  if (typeof session.theme === "string") ondApplyTheme(session.theme);
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   renderAcct();
   folders = me.folders.filter((f) => f.role !== "root");
@@ -5900,6 +5915,8 @@ async function openSettings() {
      <div class="row2"><div class="field"><label>${esc(t("office"))}</label><input id="stPfOffice"></div><div class="field" style="position:relative"><label>${esc(t("manager"))}</label><input id="stPfMgr" autocomplete="off" placeholder="name@example.com"></div></div>
      <div class="row2"><div class="field"><label>${esc(t("workPhone"))}</label><input id="stPfPhone" type="tel"></div><div class="field"><label>${esc(t("mobile"))}</label><input id="stPfMobile" type="tel"></div></div>
      <div style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px">${esc(t("profileHint"))}</div>
+     <h3 style="margin:22px 0 10px">${esc(t("theme"))}</h3>
+     <div class="field"><select id="stTheme">${["", "light", "dark"].map((v) => `<option value="${v}" ${(s.theme || "") === v ? "selected" : ""}>${esc(t("theme_" + v))}</option>`).join("")}</select></div>
      <h3 style="margin:22px 0 10px">${esc(t("signature"))}</h3>
      <div class="field"><select id="stSigAddr"><option value="">${esc(t("defaultSignature"))}</option>${((me && me.addresses) || []).map((a) => `<option value="${esc(a.toLowerCase())}">${esc(a)}</option>`).join("")}</select></div>
      <div id="stSigShared" style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px;display:none">${esc(t("sharedSigNote"))}</div>
@@ -6004,6 +6021,8 @@ async function openSettings() {
     me = await api("GET", "/me"); renderAcct(); if (view === "mail" && !mbox) { mailMe = me; renderMail(); }
     closePanel(); toast(t("saved"));
   });
+  // Takes effect and is kept at once, like the language.
+  $("#stTheme").onchange = guard(async () => { const v = $("#stTheme").value; ondApplyTheme(v); await api("POST", "/settings", { theme: v }); });
   draw2fa(); drawPasskeys(); drawAppPasswords(); drawSmime();
   $("#stPwBtn").onclick = guard(async () => {
     if ($("#stPwNew").value !== $("#stPwNew2").value) { toast(t("pwMismatch"), true); return; }

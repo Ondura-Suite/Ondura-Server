@@ -253,6 +253,20 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 </style>
+<script>
+// Light or dark as chosen in the web app's settings (stored per account and
+// here for the first paint), else as the system: the dark rules then apply
+// always, never, or by the system's choice.
+const ondThemeRules = [];
+for (const sheet of document.styleSheets) {
+  try { for (const r of sheet.cssRules) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) ondThemeRules.push([r, r.media.mediaText]); } catch (e) {}
+}
+function ondApplyTheme(v) {
+  for (const [r, orig] of ondThemeRules) r.media.mediaText = v === "dark" ? "all" : v === "light" ? "not all" : orig;
+  try { if (v) localStorage.setItem("ondura-theme", v); else localStorage.removeItem("ondura-theme"); } catch (e) {}
+}
+try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
+</script>
 </head>
 <body>
 
@@ -281,6 +295,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
     <div class="who" id="menuName"></div>
     <div class="mail" id="menuMail"></div>
     <div class="lang"><button class="btn" data-lang="de">Deutsch</button><button class="btn" data-lang="en">English</button></div>
+    <div class="lang"><button class="btn" data-theme="" data-t="themeSystem"></button><button class="btn" data-theme="light" data-t="themeLight"></button><button class="btn" data-theme="dark" data-t="themeDark"></button></div>
     <button class="btn" style="width:100%;justify-content:center" id="logout" data-t="signOut"></button>
   </div>
   <div class="body">
@@ -389,7 +404,7 @@ const T = {
     dns_submission: "Versand für andere Mail-Programme", hostText: "{host} braucht A-/AAAA-Einträge auf diesen Server. Der Reverse-DNS-Eintrag (PTR) dieser Adressen sollte {host} lauten.",
     inTotal: "insgesamt", sharedCount: "freigegebene", roomCount: "Räume",
     adminCenter: "Admin Center", signInLead: "Melde dich mit einem Ondura-Konto mit Administratorrechten an.", email: "E-Mail-Adresse", loginName: "Benutzername", password: "Kennwort",
-    signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
+    themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
     mailflow: "Nachrichtenfluss", queue: "Warteschlange", domains: "Domänen", devices: "Mobile Geräte", settings: "Einstellungen", audit: "Überwachungsprotokoll",
     settingsPage: "Einstellungen", settingsLead: "Betriebseinstellungen des Servers. Änderungen wirken sofort.", settingsSaved: "Einstellungen gespeichert",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Geräte-Richtlinien (Provisioning)", optProvisioningHint: "Erzwingt Sicherheitsrichtlinien und erlaubt Remote-Wipe auf Mobilgeräten.",
@@ -523,7 +538,7 @@ const T = {
     dns_submission: "Mail submission for other clients", hostText: "{host} needs A/AAAA records pointing to this server, and the reverse DNS (PTR) of these addresses should be {host}.",
     inTotal: "in total", sharedCount: "shared", roomCount: "rooms",
     adminCenter: "Admin Center", signInLead: "Sign in with an Ondura account that has administrator rights.", email: "E-mail address", loginName: "User name", password: "Password",
-    signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
+    themeSystem: "System", themeLight: "Light", themeDark: "Dark", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
     mailflow: "Mail flow", queue: "Queue", domains: "Domains", devices: "Mobile devices", settings: "Settings", audit: "Audit log",
     settingsPage: "Settings", settingsLead: "Operational settings of the server. Changes take effect immediately.", settingsSaved: "Settings saved",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Device policies (provisioning)", optProvisioningHint: "Enforces security policies and enables remote wipe on mobile devices.",
@@ -694,7 +709,14 @@ async function start() {
 $("#avatar").addEventListener("click", (e) => { e.stopPropagation(); $("#menu").classList.toggle("hidden"); markLang(); });
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) $("#menu").classList.add("hidden"); });
 $("#logout").addEventListener("click", guard(async () => { await api("POST", "/logout", {}); showLogin(); }));
-function markLang() { document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang)); }
+function markLang() {
+  document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
+  let theme = "";
+  try { theme = localStorage.getItem("ondura-theme") || ""; } catch (e) { /* private mode */ }
+  document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("on", b.dataset.theme === theme));
+}
+// Shared with the web app on this browser (same origin).
+document.querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("click", () => { ondApplyTheme(b.dataset.theme); markLang(); }));
 document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
   lang = b.dataset.lang;
   try { localStorage.setItem("ondura-admin-lang", lang); } catch (e) { /* private mode */ }
