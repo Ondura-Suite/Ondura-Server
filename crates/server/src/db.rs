@@ -1,9 +1,9 @@
 //! Backend-agnostic database layer.
 //!
 //! Ondura stores everything through [`Store`](crate::store::Store), which keeps
-//! a single connection behind a `Mutex`. That connection is a [`Db`], which is
-//! either an embedded SQLite database (the default, zero configuration) or a
-//! PostgreSQL server.
+//! one connection for writing behind a `Mutex` and a few read-only ones that
+//! reads take in parallel. A connection is a [`Db`], either an embedded SQLite
+//! database or a PostgreSQL server.
 //!
 //! The two backends are hidden behind one small synchronous API that mirrors
 //! the shape of `rusqlite` (`execute`, `query_one`, `query_opt`, `query_all`,
@@ -13,10 +13,10 @@
 //!
 //! The synchronous `postgres` client drives an internal Tokio runtime and calls
 //! `block_on`. Ondura's HTTP front ends already run inside a Tokio runtime, and
-//! calling `block_on` from within a runtime panics. Because every `Store`
-//! method takes the connection `Mutex` first, database access is already fully
-//! serialised, so the PostgreSQL connection lives on a dedicated worker thread
-//! and is reached over a channel. Statements block the caller just like the
+//! calling `block_on` from within a runtime panics. Every `Store` method takes
+//! a connection's `Mutex` first, so each connection is used by one caller at a
+//! time; each PostgreSQL connection lives on a dedicated worker thread and is
+//! reached over a channel. Statements block the caller just like the
 //! SQLite path does, without ever nesting runtimes.
 
 use std::marker::PhantomData;
@@ -270,10 +270,13 @@ impl Db {
         Ok(Db::Sqlite(conn))
     }
 
-    /// Open an in-memory SQLite database (tests).
-    pub fn open_sqlite_memory() -> Result<Db> {
-        let conn = rusqlite::Connection::open_in_memory()?;
-        conn.execute_batch("PRAGMA foreign_keys=ON;")?;
+    /// Open a read-only connection to the SQLite database at `path` (already
+    /// set up by the main connection). With WAL, readers run alongside each
+    /// other and alongside the writer; `query_only` makes any write through
+    /// one fail instead of slipping past the writer's lock.
+    pub fn open_sqlite_reader(path: &Path) -> Result<Db> {
+        let conn = rusqlite::Connection::open(path)?;
+        conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000;")?;
         Ok(Db::Sqlite(conn))
     }
 
@@ -282,6 +285,14 @@ impl Db {
     /// `host=/var/run/postgresql user=ondura dbname=ondura`.
     pub fn connect_postgres(url: &str) -> Result<Db> {
         Ok(Db::Postgres(pg::spawn(url)?))
+    }
+
+    /// A read-only connection to the PostgreSQL server (any write through it
+    /// fails), on a worker thread of its own like the main connection.
+    pub fn connect_postgres_reader(url: &str) -> Result<Db> {
+        let h = pg::spawn(url)?;
+        h.batch("SET default_transaction_read_only = on")?;
+        Ok(Db::Postgres(h))
     }
 
     pub fn backend(&self) -> Backend {

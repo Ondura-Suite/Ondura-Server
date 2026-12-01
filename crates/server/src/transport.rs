@@ -285,7 +285,7 @@ fn has_attachment(raw: &[u8]) -> bool {
 
 impl Store {
     pub fn transport_rules(&self) -> Result<Vec<Rule>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, enabled, stop, conditions, actions FROM transport_rules ORDER BY pos, id")?;
         st.query_map(params![], |r| {
             Ok(Rule {
@@ -350,7 +350,7 @@ impl Store {
     }
 
     pub fn transport_rule_name(&self, id: i64) -> Result<Option<String>> {
-        self.db().query_row("SELECT name FROM transport_rules WHERE id = ?1", [id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT name FROM transport_rules WHERE id = ?1", [id], |r| r.get(0)).optional()
     }
 
     /// Run the enabled rules on a message.

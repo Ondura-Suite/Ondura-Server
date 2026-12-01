@@ -88,21 +88,21 @@ impl Store {
     }
 
     pub fn webinar(&self, room_id: i64) -> Result<Option<Spec>> {
-        let raw: Option<String> = self.db().query_row("SELECT spec FROM webinars WHERE room_id = ?1", [room_id], |r| r.get(0)).optional()?;
+        let raw: Option<String> = self.db_read().query_row("SELECT spec FROM webinars WHERE room_id = ?1", [room_id], |r| r.get(0)).optional()?;
         Ok(raw.and_then(|r| serde_json::from_str(&r).ok()))
     }
 
     /// Rooms of this owner that are webinars, with their spec.
     pub fn webinars_of(&self, owner: i64) -> Result<Vec<(crate::meetings::MeetingRoom, Spec, i64)>> {
         let ids: Vec<(i64, String)> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT w.room_id, w.spec FROM webinars w JOIN meeting_rooms m ON m.id = w.room_id WHERE m.owner_id = ?1")?;
             st.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))?
         };
         let mut out = Vec::new();
         for (id, spec) in ids {
             if let (Some(room), Ok(spec)) = (self.meeting_room_by_id(id)?, serde_json::from_str::<Spec>(&spec)) {
-                let regs: i64 = self.db().query_row("SELECT COUNT(*) FROM webinar_regs WHERE room_id = ?1", [id], |r| r.get(0))?;
+                let regs: i64 = self.db_read().query_row("SELECT COUNT(*) FROM webinar_regs WHERE room_id = ?1", [id], |r| r.get(0))?;
                 out.push((room, spec, regs));
             }
         }
@@ -134,7 +134,7 @@ impl Store {
     }
 
     pub fn registrations(&self, room_id: i64) -> Result<Vec<Registration>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, email, token, created FROM webinar_regs WHERE room_id = ?1 ORDER BY id")?;
         let rows = st.query_map([room_id], |r| Ok(Registration { id: r.get(0)?, name: r.get(1)?, email: r.get(2)?, token: r.get(3)?, created: r.get(4)? }))?;
         Ok(rows)
@@ -145,7 +145,7 @@ impl Store {
     }
 
     pub fn questions(&self, room_id: i64) -> Result<Vec<Question>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, by_id, author, text, votes, answered, hidden, created FROM webinar_questions WHERE room_id = ?1 ORDER BY id")?;
         let rows = st.query_map([room_id], |r| {
             let votes: String = r.get(4)?;

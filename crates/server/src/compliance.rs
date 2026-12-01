@@ -98,7 +98,7 @@ impl Store {
     // ------------------------------------------------------------ archive
 
     pub fn online_archive(&self, user: i64) -> Result<Option<OnlineArchive>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT after_days, quota_mb, since FROM online_archives WHERE user_id = ?1", [user], |r| Ok(OnlineArchive { after_days: r.get(0)?, quota_mb: r.get(1)?, since: r.get(2)? }))
             .optional()
     }
@@ -132,7 +132,7 @@ impl Store {
 
     /// Bytes in the archive's folders.
     pub fn archive_used(&self, user: i64) -> Result<i64> {
-        self.db().query_row(
+        self.db_read().query_row(
             &format!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1 AND folder_id IN ({ARCHIVE_FOLDERS})"),
             [user],
             |r| r.get(0),
@@ -189,7 +189,7 @@ impl Store {
     /// many messages moved.
     pub fn run_online_archive(&self, only: Option<i64>, at: i64) -> Result<usize> {
         let list: Vec<(i64, i64, i64)> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT user_id, after_days, quota_mb FROM online_archives ORDER BY user_id")?;
             st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         };
@@ -201,7 +201,7 @@ impl Store {
             let mut used = self.archive_used(user)?;
             let limit = quota_mb * 1024 * 1024;
             let rows: Vec<(i64, i64, i64)> = {
-                let db = self.db();
+                let db = self.db_read();
                 let st = db.prepare(&format!(
                     "SELECT i.id, i.folder_id, i.size FROM items i JOIN folders f ON f.id = i.folder_id WHERE i.user_id = ?1 AND i.kind = 'mail' AND f.deleted = 0 \
                      AND COALESCE(f.role, '') NOT IN ('drafts', 'outbox', 'deleteditems', 'junkemail', 'msgfolderroot') \
@@ -227,7 +227,7 @@ impl Store {
     // ------------------------------------------------------------ hold
 
     pub fn hold(&self, user: i64) -> Result<Option<Hold>> {
-        self.db().query_row("SELECT since, by_email, note FROM litigation_holds WHERE user_id = ?1", [user], |r| Ok(Hold { since: r.get(0)?, by: r.get(1)?, note: r.get(2)? })).optional()
+        self.db_read().query_row("SELECT since, by_email, note FROM litigation_holds WHERE user_id = ?1", [user], |r| Ok(Hold { since: r.get(0)?, by: r.get(1)?, note: r.get(2)? })).optional()
     }
 
     /// Puts a mailbox on hold (or changes the note), or ends the hold.
@@ -251,7 +251,7 @@ impl Store {
     /// sender and folder.
     pub fn held_items(&self, user: i64, q: &str, offset: i64, limit: i64) -> Result<(Vec<HeldItem>, i64)> {
         let like = format!("%{}%", q.trim().to_lowercase());
-        let db = self.db();
+        let db = self.db_read();
         let total: i64 = db.query_row(
             "SELECT COUNT(*) FROM held_items WHERE user_id = ?1 AND (LOWER(subject) LIKE ?2 OR LOWER(sender) LIKE ?2 OR LOWER(folder) LIKE ?2)",
             params![user, like.clone()],
@@ -266,7 +266,7 @@ impl Store {
 
     /// A held item's message (mail) or data (other items).
     pub fn held_content(&self, user: i64, id: i64) -> Result<Option<(HeldItem, Vec<u8>)>> {
-        let db = self.db();
+        let db = self.db_read();
         db.query_row(&format!("SELECT {HELD_COLUMNS}, mime, data FROM held_items WHERE id = ?1 AND user_id = ?2"), params![id, user], |r| {
             let item = held_row(r)?;
             let mime: Option<Vec<u8>> = r.get(9)?;
@@ -278,7 +278,7 @@ impl Store {
 
     /// Ids of a mailbox's held mail, oldest first (for the export).
     pub fn held_mail_ids(&self, user: i64) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id FROM held_items WHERE user_id = ?1 AND kind = 'mail' ORDER BY received, id")?;
         st.query_map([user], |r| r.get(0))
     }

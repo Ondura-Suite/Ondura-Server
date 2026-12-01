@@ -47,19 +47,19 @@ pub struct ClientName {
 
 impl Store {
     pub fn caldav_name(&self, event_id: i64) -> Result<Option<ClientName>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT name, uid FROM caldav_site_events WHERE event_id = ?1", [event_id], |r| Ok(ClientName { name: r.get(0)?, uid: r.get(1)? }))
             .optional()
     }
 
     /// The event a client name stands for in a site's calendar.
     pub fn caldav_event_by_name(&self, site_id: i64, name: &str) -> Result<Option<i64>> {
-        self.db().query_row("SELECT event_id FROM caldav_site_events WHERE site_id = ?1 AND name = ?2", params![site_id, name], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT event_id FROM caldav_site_events WHERE site_id = ?1 AND name = ?2", params![site_id, name], |r| r.get(0)).optional()
     }
 
     /// The event a client UID stands for in a site's calendar.
     pub fn caldav_event_by_uid(&self, site_id: i64, uid: &str) -> Result<Option<i64>> {
-        self.db().query_row("SELECT event_id FROM caldav_site_events WHERE site_id = ?1 AND uid = ?2", params![site_id, uid], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT event_id FROM caldav_site_events WHERE site_id = ?1 AND uid = ?2", params![site_id, uid], |r| r.get(0)).optional()
     }
 
     pub fn set_caldav_name(&self, event_id: i64, site_id: i64, name: &str, uid: &str) -> Result<()> {

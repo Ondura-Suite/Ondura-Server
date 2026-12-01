@@ -114,7 +114,7 @@ impl Store {
 
     /// Documents the user owns or that are shared with them, most recent first.
     pub fn docs_for(&self, user_id: i64) -> Result<Vec<DocMeta>> {
-        let db = self.db();
+        let db = self.db_read();
         let stmt = db.prepare(
             "SELECT d.id, d.owner_id, d.name, d.revision, d.updated,
                     CASE WHEN d.owner_id = ?1 THEN 1 ELSE COALESCE(s.can_write, 0) END AS can_write,
@@ -155,7 +155,7 @@ impl Store {
             let write = role.can_write() && !self.locked_for(item, Some(user_id))?;
             return Ok(Some(Access { read: true, write }));
         }
-        let db = self.db();
+        let db = self.db_read();
         let owner: Option<i64> = db.query_row("SELECT owner_id FROM collab_docs WHERE id = ?1", [doc_id], |r| r.get(0)).optional()?;
         let Some(owner) = owner else { return Ok(None) };
         if owner == user_id {
@@ -204,7 +204,7 @@ impl Store {
     /// Returns, per document, its id, name, the drive item wrapping it, the
     /// owner's display name and the last-updated time.
     pub fn docs_shared_with(&self, user_id: i64) -> Result<Vec<crate::cloud::SharedDoc>> {
-        let db = self.db();
+        let db = self.db_read();
         let stmt = db.prepare(
             "SELECT d.id, d.name, i.id, COALESCE(NULLIF(u.name, ''), u.email), d.updated \
              FROM collab_shares s \
@@ -220,7 +220,7 @@ impl Store {
     }
 
     pub fn doc_shares(&self, doc_id: i64) -> Result<Vec<(i64, String, String, bool)>> {
-        let db = self.db();
+        let db = self.db_read();
         let stmt = db.prepare(
             "SELECT u.id, u.email, u.name, s.can_write FROM collab_shares s JOIN users u ON u.id = s.user_id WHERE s.doc_id = ?1 ORDER BY u.email",
         )?;
@@ -270,7 +270,7 @@ impl Store {
 
     /// A document's comments, threads first and replies after, oldest first.
     pub fn doc_comments(&self, doc_id: i64) -> Result<Vec<Comment>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT c.id, c.parent_id, c.user_id, COALESCE(NULLIF(u.name, ''), u.email), u.email, c.start_pos, c.end_pos, c.quote, c.body, c.created, c.resolved \
              FROM collab_comments c JOIN users u ON u.id = c.user_id WHERE c.doc_id = ?1 ORDER BY c.created, c.id",
@@ -325,14 +325,14 @@ impl Store {
 
     /// Resolve a link token to (doc_id, can_write), if it exists.
     pub fn link(&self, token: &str) -> Result<Option<(i64, bool)>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT doc_id, can_write FROM collab_links WHERE token = ?1", [token], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? != 0)))
             .optional()
     }
 
     /// The owner of the document a link points to (for authorizing changes).
     pub fn link_owner(&self, token: &str) -> Result<Option<i64>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "SELECT d.owner_id FROM collab_links l JOIN collab_docs d ON d.id = l.doc_id WHERE l.token = ?1",
                 [token],
@@ -343,7 +343,7 @@ impl Store {
 
     /// A document's links: (token, can_write, created).
     pub fn doc_links(&self, doc_id: i64) -> Result<Vec<(String, bool, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let stmt = db.prepare("SELECT token, can_write, created FROM collab_links WHERE doc_id = ?1 ORDER BY created")?;
         stmt.query_map([doc_id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?)))
     }
@@ -361,7 +361,7 @@ impl Store {
     /// Revision history, newest first: (revision, editor email, editor name,
     /// timestamp, units added, units deleted).
     pub fn doc_history(&self, doc_id: i64, limit: i64) -> Result<Vec<HistoryEntry>> {
-        let db = self.db();
+        let db = self.db_read();
         let stmt = db.prepare(
             "SELECT o.revision, COALESCE(u.email, '?'), COALESCE(u.name, ''), o.ts, o.op
              FROM collab_ops o LEFT JOIN users u ON u.id = o.user_id
@@ -389,7 +389,7 @@ impl Store {
     /// the operation log from the start.
     pub fn doc_content_at(&self, doc_id: i64, revision: i64) -> Result<String> {
         let ops = {
-            let db = self.db();
+            let db = self.db_read();
             let stmt = db.prepare("SELECT op, base_len FROM collab_ops WHERE doc_id = ?1 AND revision <= ?2 ORDER BY revision")?;
             stmt.query_map(params![doc_id, revision], |r| {
                 let op: String = r.get(0)?;
@@ -409,7 +409,7 @@ impl Store {
 
     /// Operations with revision greater than `since`, for client catch-up.
     pub fn ops_since(&self, doc_id: i64, since: i64) -> Result<Vec<(i64, Value)>> {
-        let db = self.db();
+        let db = self.db_read();
         let stmt = db.prepare("SELECT revision, op FROM collab_ops WHERE doc_id = ?1 AND revision > ?2 ORDER BY revision")?;
         let rows = stmt
             .query_map(params![doc_id, since], |r| {

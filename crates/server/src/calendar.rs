@@ -529,7 +529,7 @@ impl crate::store::Store {
     /// How the organizer answered a proposal message, if they did.
     pub fn proposal_answer(&self, message_id: i64) -> Result<Option<String>> {
         use crate::db::OptionalExtension;
-        self.db().query_row("SELECT answer FROM meeting_proposal_answers WHERE message_id = ?1", [message_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT answer FROM meeting_proposal_answers WHERE message_id = ?1", [message_id], |r| r.get(0)).optional()
     }
 
     pub fn set_proposal_answer(&self, message_id: i64, answer: &str) -> Result<()> {

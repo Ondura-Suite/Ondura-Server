@@ -141,7 +141,7 @@ fn resource_types(base: &str) -> Value {
 
 impl Store {
     pub fn scim_external(&self, kind: &str, local: i64) -> anyhow::Result<Option<String>> {
-        self.db().query_row("SELECT external_id FROM scim_links WHERE kind = ?1 AND local_id = ?2", params![kind, local], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT external_id FROM scim_links WHERE kind = ?1 AND local_id = ?2", params![kind, local], |r| r.get(0)).optional()
     }
 
     pub fn set_scim_external(&self, kind: &str, local: i64, external: Option<&str>) -> anyhow::Result<()> {
@@ -157,12 +157,12 @@ impl Store {
     }
 
     fn scim_by_external(&self, kind: &str, external: &str) -> anyhow::Result<Option<i64>> {
-        self.db().query_row("SELECT local_id FROM scim_links WHERE kind = ?1 AND external_id = ?2", params![kind, external], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT local_id FROM scim_links WHERE kind = ?1 AND external_id = ?2", params![kind, external], |r| r.get(0)).optional()
     }
 
     /// Accounts whose provisioning ended (`DELETE`): not offered any more.
     fn scim_ended(&self, user_id: i64) -> anyhow::Result<bool> {
-        Ok(self.db().query_row("SELECT 1 FROM scim_links WHERE kind = 'ended' AND local_id = ?1", [user_id], |_| Ok(())).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT 1 FROM scim_links WHERE kind = 'ended' AND local_id = ?1", [user_id], |_| Ok(())).optional()?.is_some())
     }
 }
 

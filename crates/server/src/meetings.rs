@@ -56,7 +56,7 @@ impl Store {
         if !is_token(token) {
             return Ok(None);
         }
-        self.db()
+        self.db_read()
             .query_row("SELECT id, token, owner_id, title, created FROM meeting_rooms WHERE token = ?1", [token], |r| {
                 Ok(MeetingRoom { id: r.get(0)?, token: r.get(1)?, owner_id: r.get(2)?, title: r.get(3)?, created: r.get(4)? })
             })
@@ -64,7 +64,7 @@ impl Store {
     }
 
     pub fn meeting_room_by_id(&self, id: i64) -> Result<Option<MeetingRoom>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT id, token, owner_id, title, created FROM meeting_rooms WHERE id = ?1", [id], |r| {
                 Ok(MeetingRoom { id: r.get(0)?, token: r.get(1)?, owner_id: r.get(2)?, title: r.get(3)?, created: r.get(4)? })
             })

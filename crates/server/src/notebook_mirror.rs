@@ -39,14 +39,14 @@ struct Row {
 impl Store {
     /// The folders of a person's notebook copies.
     pub fn notebook_mirror_folders(&self, user_id: i64) -> Result<Vec<(i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT notebook_id, folder_id FROM notebook_mirror_folders WHERE user_id = ?1")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// Everyone with notebook copies.
     pub fn notebook_mirror_users(&self) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT DISTINCT user_id FROM notebook_mirror_folders")?;
         st.query_map(params![], |r| r.get(0))
     }
@@ -209,7 +209,7 @@ impl Store {
     /// Whether a folder holds a notebook copy (kept out of the web app's notes).
     pub fn is_notebook_mirror(&self, folder_id: i64) -> Result<bool> {
         use crate::db::OptionalExtension;
-        Ok(self.db().query_row("SELECT 1 FROM notebook_mirror_folders WHERE folder_id = ?1", [folder_id], |r| r.get::<_, i64>(0)).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT 1 FROM notebook_mirror_folders WHERE folder_id = ?1", [folder_id], |r| r.get::<_, i64>(0)).optional()?.is_some())
     }
 }
 

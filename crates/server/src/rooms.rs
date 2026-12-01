@@ -135,20 +135,20 @@ impl Store {
 
     /// Waiting requests of the rooms in `rooms`, oldest first.
     pub fn room_requests(&self, rooms: &[i64]) -> Result<Vec<RoomRequest>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, room_id, organizer, created FROM room_requests ORDER BY created")?;
         let all: Vec<RoomRequest> = st.query_map(params![], |r| Ok(RoomRequest { item: r.get(0)?, room: r.get(1)?, organizer: r.get(2)?, created: r.get(3)? }))?;
         Ok(all.into_iter().filter(|r| rooms.contains(&r.room)).collect())
     }
 
     pub fn room_info(&self, user_id: i64) -> Result<RoomInfo> {
-        let data: Option<String> = self.db().query_row("SELECT data FROM room_info WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
+        let data: Option<String> = self.db_read().query_row("SELECT data FROM room_info WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
         Ok(data.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default())
     }
 
     /// Details of every room that has any, by account id.
     pub fn room_infos(&self) -> Result<HashMap<i64, RoomInfo>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT user_id, data FROM room_info")?;
         let rows: Vec<(i64, String)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.into_iter().filter_map(|(id, d)| serde_json::from_str(&d).ok().map(|i| (id, i))).collect())

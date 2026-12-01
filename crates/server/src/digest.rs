@@ -26,7 +26,7 @@ pub struct SiteNews {
 
 impl Store {
     pub fn digest_sent(&self, user_id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT last_sent FROM site_digests WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT last_sent FROM site_digests WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
     }
 
     pub fn set_digest_sent(&self, user_id: i64, at: i64) -> Result<()> {

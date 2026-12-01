@@ -91,14 +91,14 @@ impl Store {
             push(&mut sql, " AND id < ?", b.into());
         }
         push(&mut sql, " ORDER BY id DESC LIMIT ?", f.limit.clamp(1, 50_000).into());
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&sql)?;
         st.query_map(args, |r| Ok(Entry { id: r.get(0)?, time: r.get(1)?, actor: r.get(2)?, action: r.get(3)?, detail: r.get(4)? }))
     }
 
     /// The distinct action names in the log, for the filter list.
     pub fn audit_actions(&self) -> Result<Vec<String>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT DISTINCT action FROM audit ORDER BY action")?;
         st.query_map(params![], |r| r.get(0))
     }

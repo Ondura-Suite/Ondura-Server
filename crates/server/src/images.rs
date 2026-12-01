@@ -53,7 +53,7 @@ impl Store {
         if !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
-        self.db().query_row("SELECT content_type, data FROM user_images WHERE token = ?1", [token], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+        self.db_read().query_row("SELECT content_type, data FROM user_images WHERE token = ?1", [token], |r| Ok((r.get(0)?, r.get(1)?))).optional()
     }
 
     /// Delete pictures older than `min_age` seconds that no note and no
@@ -123,7 +123,7 @@ impl Store {
 
     /// Bytes of pictures an account has stored.
     pub fn images_size(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM user_images WHERE user_id = ?1", [user_id], |r| r.get(0))
+        self.db_read().query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM user_images WHERE user_id = ?1", [user_id], |r| r.get(0))
     }
 }
 

@@ -71,7 +71,7 @@ impl Store {
     /// The account's app passwords: `(id, name, created, last_used)`. The id
     /// is derived from the password, which itself isn't shown again.
     pub fn app_passwords(&self, user_id: i64) -> anyhow::Result<Vec<(String, String, i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT token, name, created, last_used FROM app_passwords WHERE user_id = ?1 ORDER BY created")?;
         st.query_map([user_id], |r| {
             let t: String = r.get(0)?;
@@ -91,7 +91,7 @@ impl Store {
     }
 
     pub fn app_password_user(&self, token: &str) -> anyhow::Result<Option<i64>> {
-        self.db().query_row("SELECT user_id FROM app_passwords WHERE token = ?1", [token], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT user_id FROM app_passwords WHERE token = ?1", [token], |r| r.get(0)).optional()
     }
 
     pub fn touch_app_password(&self, token: &str) {
@@ -182,7 +182,10 @@ fn authenticate(app: &Shared, headers: &HeaderMap) -> Result<User, Box<Response>
         return Ok(user);
     }
     let only_app = app.store.settings(user.id).map(|s| s.app_passwords_only).unwrap_or(false);
-    if !only_app && crate::auth::verify_hash(&secret, &user.password) {
+    // Through the login check: cached for a while (WebDAV sends the password
+    // with every request), rate limited, and against the directory for
+    // accounts synced from LDAP.
+    if !only_app && crate::blocking(|| crate::auth::login(&app.store, &login, &secret, None)).is_ok_and(|u| u.id == user.id) {
         return Ok(user);
     }
     Err(fail())
@@ -359,7 +362,7 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, _headers: &Header
             let form = String::from_utf8_lossy(body);
             let email = form_value(&form, "user").unwrap_or_default();
             let password = form_value(&form, "password").unwrap_or_default();
-            match crate::auth::login(&app.store, &email, &password, None) {
+            match crate::blocking(|| crate::auth::login(&app.store, &email, &password, None)) {
                 Ok(u) if u.kind == "user" && u.enabled && !nextcloud_on(app, u.id) => {
                     return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("Nextcloud access is turned off for this account. Enable it in Ondura webmail settings, then try again.")).into_response();
                 }

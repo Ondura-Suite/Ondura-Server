@@ -192,7 +192,7 @@ fn allowed_attribute(tag: &str, key: &str, value: &str) -> Option<String> {
 impl Store {
     /// An account's signatures by sending address (`""` is the default).
     pub fn signatures(&self, user_id: i64) -> Result<BTreeMap<String, String>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT address, html FROM mail_signatures WHERE user_id = ?1 ORDER BY address")?;
         Ok(st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?.into_iter().collect())
     }

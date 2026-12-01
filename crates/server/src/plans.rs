@@ -334,7 +334,7 @@ impl Store {
     /// Templates of the given libraries.
     pub fn plan_templates(&self, drive_ids: &[i64]) -> Result<Vec<SavedTemplate>> {
         let mut out = Vec::new();
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, drive_id, name, data, created, created_by FROM plan_templates WHERE drive_id = ?1 ORDER BY LOWER(name)")?;
         for d in drive_ids {
             out.extend(st.query_map([*d], |r| {
@@ -374,13 +374,13 @@ impl Store {
     }
 
     pub fn plan(&self, id: i64) -> Result<Option<Plan>> {
-        self.db().query_row("SELECT id, drive_id, name, labels, created, created_by FROM plans WHERE id = ?1", [id], plan_from_row).optional()
+        self.db_read().query_row("SELECT id, drive_id, name, labels, created, created_by FROM plans WHERE id = ?1", [id], plan_from_row).optional()
     }
 
     /// Plans of every library the account is a member of, with the library's
     /// name and the account's role there.
     pub fn plans_for(&self, user_id: i64) -> Result<Vec<(Plan, String, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT p.id, p.drive_id, p.name, p.labels, p.created, p.created_by, d.name, m.role FROM plans p \
              JOIN drives d ON d.id = p.drive_id JOIN drive_members m ON m.drive_id = p.drive_id AND m.user_id = ?1 \
@@ -391,7 +391,7 @@ impl Store {
 
     /// Libraries the account belongs to: (id, name, may write).
     pub fn plans_libraries(&self, user_id: i64) -> Result<Vec<(i64, String, bool)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT d.id, d.name, m.role FROM drives d JOIN drive_members m ON m.drive_id = d.id AND m.user_id = ?1 WHERE d.kind = 'library' ORDER BY d.name")?;
         st.query_map([user_id], |r| {
             let role: String = r.get(2)?;
@@ -424,14 +424,14 @@ impl Store {
     // -------------------------------------------------------------- buckets
 
     pub fn buckets(&self, plan_id: i64) -> Result<Vec<Bucket>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, pos FROM plan_buckets WHERE plan_id = ?1 ORDER BY pos, id")?;
         st.query_map([plan_id], |r| Ok(Bucket { id: r.get(0)?, name: r.get(1)?, pos: r.get(2)? }))
     }
 
     /// The plan a bucket belongs to.
     pub fn bucket_plan(&self, bucket_id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT plan_id FROM plan_buckets WHERE id = ?1", [bucket_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT plan_id FROM plan_buckets WHERE id = ?1", [bucket_id], |r| r.get(0)).optional()
     }
 
     pub fn add_bucket(&self, plan_id: i64, name: &str) -> Result<i64> {
@@ -490,7 +490,7 @@ impl Store {
             return Ok(out);
         }
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT task_id, user_id FROM plan_assignees WHERE task_id IN ({list}) ORDER BY user_id"))?;
         for (t, u) in st.query_map(params![], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
             out.entry(t).or_default().push(u);
@@ -515,7 +515,7 @@ impl Store {
             return Ok(out);
         }
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT task_id, depends_on FROM plan_task_deps WHERE task_id IN ({list}) ORDER BY depends_on"))?;
         for (t, d) in st.query_map(params![], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
             out.entry(t).or_default().push(d);
@@ -555,7 +555,7 @@ impl Store {
 
     pub fn cards(&self, plan_id: i64) -> Result<Vec<Card>> {
         let cards = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE plan_id = ?1 ORDER BY bucket_id, pos, id"))?;
             st.query_map([plan_id], card_from_row)?
         };
@@ -563,7 +563,7 @@ impl Store {
     }
 
     pub fn card(&self, id: i64) -> Result<Option<Card>> {
-        let c = self.db().query_row(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE id = ?1"), [id], card_from_row).optional()?;
+        let c = self.db_read().query_row(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE id = ?1"), [id], card_from_row).optional()?;
         Ok(match c {
             Some(c) => self.with_assignees(vec![c])?.pop(),
             None => None,
@@ -660,7 +660,7 @@ impl Store {
     /// member of: (card, plan name).
     pub fn cards_assigned_to(&self, user_id: i64) -> Result<Vec<(Card, String)>> {
         let rows: Vec<(Card, String)> = {
-            let db = self.db();
+            let db = self.db_read();
             let cols = CARD_COLUMNS.split(", ").map(|c| format!("t.{c}")).collect::<Vec<_>>().join(", ");
             let st = db.prepare(&format!(
                 "SELECT {cols}, p.name FROM plan_tasks t JOIN plan_assignees a ON a.task_id = t.id AND a.user_id = ?1 \
@@ -703,7 +703,7 @@ pub struct Attachment {
 
 impl Store {
     pub fn plan_comments(&self, task_id: i64) -> Result<Vec<Comment>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT c.id, c.user_id, CASE WHEN u.name = '' THEN u.email ELSE u.name END, c.body, c.created FROM plan_comments c \
              JOIN users u ON u.id = c.user_id WHERE c.task_id = ?1 ORDER BY c.id",
@@ -725,7 +725,7 @@ impl Store {
 
     /// (card id, author id) of a comment.
     pub fn plan_comment(&self, id: i64) -> Result<Option<(i64, i64)>> {
-        self.db().query_row("SELECT task_id, user_id FROM plan_comments WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+        self.db_read().query_row("SELECT task_id, user_id FROM plan_comments WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
     }
 
     pub fn delete_plan_comment(&self, id: i64) -> Result<()> {
@@ -734,7 +734,7 @@ impl Store {
     }
 
     pub fn plan_attachments(&self, task_id: i64) -> Result<Vec<Attachment>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT a.id, a.item_id, COALESCE(i.kind, 'link'), CASE WHEN a.item_id IS NULL THEN a.name ELSE i.name END, a.url, COALESCE(i.size, 0), i.doc_id \
              FROM plan_attachments a LEFT JOIN drive_items i ON i.id = a.item_id WHERE a.task_id = ?1 AND (a.item_id IS NULL OR i.trashed = 0) ORDER BY a.id",
@@ -765,7 +765,7 @@ impl Store {
 
     /// The card an attachment belongs to.
     pub fn plan_attachment_task(&self, id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT task_id FROM plan_attachments WHERE id = ?1", [id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT task_id FROM plan_attachments WHERE id = ?1", [id], |r| r.get(0)).optional()
     }
 
     pub fn delete_plan_attachment(&self, id: i64) -> Result<()> {
@@ -775,7 +775,7 @@ impl Store {
 
     /// Comment and attachment counts per card of a plan.
     pub fn plan_card_counts(&self, plan_id: i64) -> Result<HashMap<i64, (i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let mut out: HashMap<i64, (i64, i64)> = HashMap::new();
         let st = db.prepare("SELECT c.task_id, COUNT(*) FROM plan_comments c JOIN plan_tasks t ON t.id = c.task_id WHERE t.plan_id = ?1 GROUP BY c.task_id")?;
         for (t, n) in st.query_map([plan_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {

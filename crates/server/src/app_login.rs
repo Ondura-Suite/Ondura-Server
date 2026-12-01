@@ -113,7 +113,7 @@ pub fn handle(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bo
         let email = form_value(&form, "user").unwrap_or_default();
         let password = form_value(&form, "password").unwrap_or_default();
         let code = form_value(&form, "code").unwrap_or_default();
-        if let Ok(u) = crate::auth::login(&app.store, &email, &password, None)
+        if let Ok(u) = crate::blocking(|| crate::auth::login(&app.store, &email, &password, None))
             && u.kind == "user"
             && u.enabled
             && (!app.store.totp_enabled(u.id).unwrap_or(true) || app.store.totp_check(u.id, &code).ok() == Some(crate::totp::CodeCheck::Ok))

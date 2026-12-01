@@ -273,15 +273,15 @@ impl Store {
     }
 
     pub fn booking_page(&self, id: i64) -> Result<Option<Page>> {
-        self.db().query_row(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE id = ?1"), [id], page_row).optional()
+        self.db_read().query_row(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE id = ?1"), [id], page_row).optional()
     }
 
     pub fn booking_page_by_token(&self, token: &str) -> Result<Option<Page>> {
-        self.db().query_row(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE token = ?1"), [token], page_row).optional()
+        self.db_read().query_row(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE token = ?1"), [token], page_row).optional()
     }
 
     pub fn booking_pages_of(&self, owner: i64) -> Result<Vec<Page>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {PAGE_COLUMNS} FROM booking_pages WHERE owner_id = ?1 ORDER BY LOWER(title), id"))?;
         st.query_map([owner], page_row)
     }
@@ -321,16 +321,16 @@ impl Store {
     }
 
     pub fn booking(&self, id: i64) -> Result<Option<Booking>> {
-        self.db().query_row(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE id = ?1"), [id], booking_row).optional()
+        self.db_read().query_row(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE id = ?1"), [id], booking_row).optional()
     }
 
     pub fn booking_by_cancel(&self, token: &str) -> Result<Option<Booking>> {
-        self.db().query_row(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE cancel_token = ?1"), [token], booking_row).optional()
+        self.db_read().query_row(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE cancel_token = ?1"), [token], booking_row).optional()
     }
 
     /// Bookings of a page ending after `after`, by start.
     pub fn bookings_of(&self, page: i64, after: i64) -> Result<Vec<Booking>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE page_id = ?1 AND end_at > ?2 ORDER BY start_at"))?;
         st.query_map(params![page, after], booking_row)
     }
@@ -348,7 +348,7 @@ impl Store {
 
     /// The name of the service a booking is for (none for single pages).
     pub fn booking_service(&self, id: i64) -> Result<Option<String>> {
-        self.db().query_row("SELECT service FROM booking_services WHERE booking_id = ?1", [id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT service FROM booking_services WHERE booking_id = ?1", [id], |r| r.get(0)).optional()
     }
 }
 

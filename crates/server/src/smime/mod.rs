@@ -272,7 +272,7 @@ impl Store {
     }
 
     pub fn smime_certs_own(&self, user_id: i64) -> Result<Vec<OwnCert>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, email, subject, issuer, not_after, fingerprint, created FROM smime_keys WHERE user_id = ?1 ORDER BY not_after DESC, id DESC")?;
         st.query_map([user_id], |r| {
             Ok(OwnCert { id: r.get(0)?, email: r.get(1)?, subject: r.get(2)?, issuer: r.get(3)?, not_after: r.get(4)?, fingerprint: r.get(5)?, created: r.get(6)? })
@@ -281,7 +281,7 @@ impl Store {
 
     /// The DER of one of the account's own certificates.
     pub fn smime_own_cert(&self, user_id: i64, id: i64) -> Result<Option<Vec<u8>>> {
-        let c: Option<String> = self.db().query_row("SELECT cert FROM smime_keys WHERE id = ?1 AND user_id = ?2", params![id, user_id], |r| r.get(0)).optional()?;
+        let c: Option<String> = self.db_read().query_row("SELECT cert FROM smime_keys WHERE id = ?1 AND user_id = ?2", params![id, user_id], |r| r.get(0)).optional()?;
         Ok(c.and_then(|c| STANDARD.decode(c).ok()))
     }
 
@@ -292,7 +292,7 @@ impl Store {
 
     /// The account's keys, newest first (for decrypting).
     pub fn smime_identities(&self, dir: &Path, user_id: i64) -> Result<Vec<Identity>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT cert, chain, key FROM smime_keys WHERE user_id = ?1 ORDER BY not_after DESC, id DESC")?;
         let rows: Vec<(String, String, String)> = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         let mut out = Vec::new();
@@ -330,7 +330,7 @@ impl Store {
     }
 
     pub fn smime_known(&self, user_id: i64) -> Result<Vec<KnownCert>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT email, subject, issuer, not_after, fingerprint, seen FROM smime_known WHERE user_id = ?1 ORDER BY email, seen DESC")?;
         st.query_map([user_id], |r| Ok(KnownCert { email: r.get(0)?, subject: r.get(1)?, issuer: r.get(2)?, not_after: r.get(3)?, fingerprint: r.get(4)?, seen: r.get(5)? }))
     }
@@ -346,7 +346,7 @@ impl Store {
         let t = now();
         let email = email.trim().to_ascii_lowercase();
         if let Some((owner, _)) = self.resolve_address(&email)? {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT cert FROM smime_keys WHERE user_id = ?1 ORDER BY not_after DESC, id DESC")?;
             let rows: Vec<String> = st.query_map([owner], |r| r.get(0))?;
             let found = rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && key::usable(c));
@@ -354,7 +354,7 @@ impl Store {
                 return Ok(found);
             }
         }
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT cert FROM smime_known WHERE user_id = ?1 AND email = ?2 ORDER BY seen DESC")?;
         let rows: Vec<String> = st.query_map(params![user_id, &email], |r| r.get(0))?;
         Ok(rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && key::usable(c)))
@@ -378,7 +378,7 @@ pub const MAX_ROOTS: i64 = 200;
 
 impl Store {
     pub fn smime_roots(&self) -> Result<Vec<(RootInfo, Cert)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, cert FROM smime_roots ORDER BY LOWER(subject), id")?;
         let rows: Vec<(i64, String)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows
@@ -506,7 +506,7 @@ impl Store {
     }
 
     pub fn smime_crl_list(&self) -> Result<Vec<CrlInfo>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT url, issuer, data, this_update, next_update, fetched, error FROM smime_crls ORDER BY LOWER(issuer), url")?;
         let rows: Vec<(String, String, String, i64, i64, i64, String)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
         Ok(rows
@@ -589,7 +589,7 @@ impl Store {
     }
 
     pub fn smime_ocsp_list(&self) -> Result<Vec<OcspInfo>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT url, subject, status, this_update, next_update, fetched, error FROM smime_ocsp ORDER BY LOWER(subject), url")?;
         st.query_map(params![], |r| {
             let url: String = r.get(0)?;

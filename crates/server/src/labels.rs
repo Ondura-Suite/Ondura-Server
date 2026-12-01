@@ -60,7 +60,7 @@ fn row(r: &crate::db::Row) -> Result<Label> {
 
 impl Store {
     pub fn labels(&self) -> Result<Vec<Label>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, color, description, internal_only, encrypt, sort FROM sensitivity_labels ORDER BY sort, id")?;
         let rows = st.query_map(params![], row)?;
         Ok(rows)
@@ -107,7 +107,7 @@ impl Store {
 
     /// The label of a file or folder.
     pub fn item_label(&self, item: i64) -> Result<Option<Label>> {
-        let id: Option<i64> = self.db().query_row("SELECT label_id FROM item_labels WHERE item_id = ?1", [item], |r| r.get(0)).optional()?;
+        let id: Option<i64> = self.db_read().query_row("SELECT label_id FROM item_labels WHERE item_id = ?1", [item], |r| r.get(0)).optional()?;
         match id {
             Some(id) => self.label(id),
             None => Ok(None),
@@ -120,7 +120,7 @@ impl Store {
         if items.is_empty() {
             return Ok(out);
         }
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, label_id FROM item_labels")?;
         let rows: Vec<(i64, i64)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let want: std::collections::HashSet<i64> = items.iter().copied().collect();

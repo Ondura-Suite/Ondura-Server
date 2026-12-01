@@ -155,7 +155,7 @@ fn sender_text(raw: &str) -> String {
 impl Store {
     /// Counts per mailbox and the newest `limit` matches.
     pub fn ediscovery(&self, q: &Query, limit: i64) -> Result<(Vec<Count>, Vec<Hit>)> {
-        let db = self.db();
+        let db = self.db_read();
         let mut counts: Vec<Count> = Vec::new();
         let mut hits: Vec<Hit> = Vec::new();
         {
@@ -202,7 +202,7 @@ impl Store {
 
     /// The message of a match (`m<id>` or `h<id>`) with its mailbox.
     pub fn ediscovery_message(&self, id: &str) -> Result<Option<(String, i64, Vec<u8>)>> {
-        let db = self.db();
+        let db = self.db_read();
         if let Some(n) = id.strip_prefix('m').and_then(|n| n.parse::<i64>().ok()) {
             return db.query_opt("SELECT u.email, i.received, i.mime FROM items i JOIN users u ON u.id = i.user_id WHERE i.id = ?1 AND i.kind = 'mail'", params![n], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<Vec<u8>>>(2)?.unwrap_or_default()))

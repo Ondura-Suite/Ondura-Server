@@ -50,7 +50,7 @@ impl Store {
     }
 
     fn chat_poll_row(&self, message_id: i64) -> Result<Option<(i64, Value, bool)>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT chat_id, spec, closed FROM chat_polls WHERE message_id = ?1", [message_id], |r| {
                 let spec: String = r.get(1)?;
                 Ok((r.get(0)?, serde_json::from_str(&spec).unwrap_or(Value::Null), r.get::<_, i64>(2)? != 0))
@@ -94,7 +94,7 @@ impl Store {
     pub fn fill_polls(&self, chat_id: i64, viewer: i64, v: &mut [ChatMessage]) -> Result<()> {
         let (Some(lo), Some(hi)) = (v.iter().map(|m| m.id).min(), v.iter().map(|m| m.id).max()) else { return Ok(()) };
         let polls: Vec<(i64, String, i64)> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT message_id, spec, closed FROM chat_polls WHERE chat_id = ?1 AND message_id BETWEEN ?2 AND ?3")?;
             st.query_map(params![chat_id, lo, hi], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         };
@@ -102,7 +102,7 @@ impl Store {
             return Ok(());
         }
         let votes: Vec<(i64, i64, i64)> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT message_id, user_id, choice FROM chat_poll_votes WHERE chat_id = ?1 AND message_id BETWEEN ?2 AND ?3 ORDER BY created, user_id")?;
             st.query_map(params![chat_id, lo, hi], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         };

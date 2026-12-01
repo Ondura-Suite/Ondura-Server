@@ -1593,36 +1593,108 @@ pub struct NewMail<'a> {
 
 #[derive(Clone)]
 pub struct Store {
+    /// The connection everything that writes goes through, one at a time.
     conn: Arc<Mutex<Db>>,
+    /// Read-only connections (SQLite in WAL mode, or PostgreSQL): reads run
+    /// on them in parallel, on as many threads as ask, instead of queueing
+    /// behind the writer.
+    readers: Arc<Readers>,
     notify: broadcast::Sender<Notice>,
+}
+
+#[derive(Default)]
+struct Readers {
+    pool: Vec<Mutex<Db>>,
+    next: std::sync::atomic::AtomicUsize,
+    /// A test database's file, removed when the last clone of the store goes.
+    #[cfg(test)]
+    temp: Option<std::path::PathBuf>,
+}
+
+#[cfg(test)]
+impl Drop for Readers {
+    fn drop(&mut self) {
+        if let Some(p) = &self.temp {
+            for ext in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
+            }
+        }
+    }
+}
+
+/// How many read connections a SQLite store opens: one per core, at most 8.
+fn reader_count() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8)
 }
 
 impl Store {
     /// Open the embedded SQLite database at `path` (the default backend).
     pub fn open(path: &Path) -> Result<Store> {
         let db = Db::open_sqlite(path).with_context(|| format!("open database {}", path.display()))?;
-        Self::init(db)
+        let mut store = Self::init(db)?;
+        let pool = (0..reader_count()).map(|_| Db::open_sqlite_reader(path).map(Mutex::new)).collect::<Result<Vec<_>>>().context("open read connections")?;
+        store.readers = Arc::new(Readers {
+            pool,
+            next: Default::default(),
+            #[cfg(test)]
+            temp: None,
+        });
+        Ok(store)
     }
 
     /// Connect to a PostgreSQL server with the given libpq connection string.
     pub fn connect_postgres(url: &str) -> Result<Store> {
         let db = Db::connect_postgres(url).context("connect PostgreSQL")?;
-        Self::init(db)
+        let mut store = Self::init(db)?;
+        let pool = (0..reader_count()).map(|_| Db::connect_postgres_reader(url).map(Mutex::new)).collect::<Result<Vec<_>>>().context("open PostgreSQL read connections")?;
+        store.readers = Arc::new(Readers {
+            pool,
+            next: Default::default(),
+            #[cfg(test)]
+            temp: None,
+        });
+        Ok(store)
     }
 
+    /// A fresh database for a test: a temporary file, so that it has read
+    /// connections like a real one (and a write through one of them fails).
     #[cfg(test)]
     pub fn open_memory() -> Result<Store> {
-        Self::init(Db::open_sqlite_memory()?)
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("ondura-test-{}-{n}.db", std::process::id()));
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        let mut store = Self::open(&path)?;
+        Arc::get_mut(&mut store.readers).expect("new store").temp = Some(path);
+        Ok(store)
     }
 
     fn init(mut db: Db) -> Result<Store> {
         db.execute_batch(SCHEMA)?;
         let (notify, _) = broadcast::channel(1024);
-        Ok(Store { conn: Arc::new(Mutex::new(db)), notify })
+        Ok(Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify })
     }
 
     pub(crate) fn db(&self) -> MutexGuard<'_, Db> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A connection for reading only: a free read connection, else the next
+    /// one in turn (the main connection where there are none).
+    pub(crate) fn db_read(&self) -> MutexGuard<'_, Db> {
+        let pool = &self.readers.pool;
+        if pool.is_empty() {
+            return self.db_read();
+        }
+        let start = self.readers.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        for i in 0..pool.len() {
+            if let Ok(g) = pool[(start + i) % pool.len()].try_lock() {
+                return g;
+            }
+        }
+        pool[start % pool.len()].lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Notice> {
@@ -1638,7 +1710,7 @@ impl Store {
     }
 
     pub fn current_modseq(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row("SELECT modseq FROM users WHERE id = ?1", [user_id], |r| r.get(0))
+        self.db_read().query_row("SELECT modseq FROM users WHERE id = ?1", [user_id], |r| r.get(0))
     }
 
 
@@ -1669,14 +1741,14 @@ impl Store {
     }
 
     pub fn domains(&self) -> Result<Vec<String>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT name FROM domains ORDER BY name")?;
         let rows = st.query_map(params![], |r| r.get(0))?;
         Ok(rows)
     }
 
     pub fn is_local_domain(&self, domain: &str) -> bool {
-        self.db()
+        self.db_read()
             .query_row("SELECT 1 FROM domains WHERE name = ?1", [domain.trim().trim_end_matches('.').to_ascii_lowercase()], |_| Ok(()))
             .optional()
             .ok()
@@ -1722,12 +1794,12 @@ impl Store {
     }
 
     pub fn user(&self, id: i64) -> Result<Option<User>> {
-        self.db().query_row(&format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?1"), [id], user_from_row).optional()
+        self.db_read().query_row(&format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?1"), [id], user_from_row).optional()
     }
 
     pub fn user_by_email(&self, email: &str) -> Result<Option<User>> {
         let email = email.trim().to_ascii_lowercase();
-        self.db().query_row(&format!("SELECT {USER_COLUMNS} FROM users WHERE email = ?1"), [email], user_from_row).optional()
+        self.db_read().query_row(&format!("SELECT {USER_COLUMNS} FROM users WHERE email = ?1"), [email], user_from_row).optional()
     }
 
     /// Find the mailbox for a login name: the address, an alias, or a bare
@@ -1742,14 +1814,14 @@ impl Store {
                 None => Ok(None),
             };
         }
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {USER_COLUMNS} FROM users WHERE email LIKE ?1"))?;
         let found: Vec<User> = st.query_map([format!("{login}@%")], user_from_row)?;
         Ok(if found.len() == 1 { found.into_iter().next() } else { None })
     }
 
     pub fn users(&self) -> Result<Vec<User>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {USER_COLUMNS} FROM users ORDER BY email"))?;
         let rows = st.query_map(params![], user_from_row)?;
         Ok(rows)
@@ -1868,7 +1940,7 @@ impl Store {
     }
 
     pub fn settings(&self, id: i64) -> Result<UserSettings> {
-        let s: String = self.db().query_row("SELECT settings FROM users WHERE id = ?1", [id], |r| r.get(0))?;
+        let s: String = self.db_read().query_row("SELECT settings FROM users WHERE id = ?1", [id], |r| r.get(0))?;
         Ok(serde_json::from_str(&s).unwrap_or_default())
     }
 
@@ -1876,7 +1948,7 @@ impl Store {
 
     /// Read a value from the key/value `meta` table.
     pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
-        self.db().query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional()
     }
 
     /// Store a value in the `meta` table.
@@ -1910,7 +1982,7 @@ impl Store {
     /// When a user's avatar was last set (for cache-busting), without loading
     /// the image. `None` means no avatar.
     pub fn avatar_updated(&self, user_id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT updated FROM avatars WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT updated FROM avatars WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
     }
 
     pub fn delete_avatar(&self, user_id: i64) -> Result<()> {
@@ -1922,7 +1994,7 @@ impl Store {
 
     /// A user's named colour categories: (id, name, colour), in display order.
     pub fn categories(&self, user_id: i64) -> Result<Vec<(i64, String, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, color FROM mail_categories WHERE user_id = ?1 ORDER BY sort, id")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
@@ -1976,7 +2048,7 @@ impl Store {
     /// Replace (Some) or remove (None) a category name across all of a user's
     /// items, bumping each changed item's modseq so clients resync.
     fn remap_category_in_items(&self, user_id: i64, old: &str, new: Option<&str>) -> Result<()> {
-        let db = self.db();
+        let db = self.db_read();
         let pattern = format!("%\"{old}\"%");
         let ids: Vec<i64> = {
             let st = db.prepare("SELECT id FROM items WHERE user_id = ?1 AND categories LIKE ?2")?;
@@ -2001,7 +2073,7 @@ impl Store {
 
     /// A user's inbox rules, in evaluation order.
     pub fn rules(&self, user_id: i64) -> Result<Vec<Rule>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, enabled, match_all, stop, conditions, actions FROM mail_rules WHERE user_id = ?1 ORDER BY sort, id")?;
         st.query_map([user_id], |r| {
             let conditions: String = r.get(5)?;
@@ -2102,7 +2174,7 @@ impl Store {
     /// What counts towards the mailbox quota: not copies for mail apps, not
     /// the online archive.
     pub fn used_bytes(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row(
+        self.db_read().query_row(
             &format!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1 AND folder_id NOT IN ({MIRROR_FOLDERS}) AND folder_id NOT IN ({})", crate::compliance::ARCHIVE_FOLDERS),
             [user_id],
             |r| r.get(0),
@@ -2110,7 +2182,7 @@ impl Store {
     }
 
     pub fn user_stats(&self) -> Result<HashMap<i64, (i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT user_id, COUNT(*), CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE folder_id NOT IN ({MIRROR_FOLDERS}) GROUP BY user_id"))?;
         let rows = st.query_map(params![], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
         Ok(rows.into_iter().collect())
@@ -2169,14 +2241,14 @@ impl Store {
     }
 
     pub fn aliases(&self) -> Result<Vec<(String, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT address, user_id FROM aliases ORDER BY address")?;
         let rows = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows)
     }
 
     pub fn aliases_of(&self, user_id: i64) -> Result<Vec<String>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT address FROM aliases WHERE user_id = ?1 ORDER BY address")?;
         let rows = st.query_map([user_id], |r| r.get(0))?;
         Ok(rows)
@@ -2188,7 +2260,7 @@ impl Store {
     pub fn resolve_address(&self, address: &str) -> Result<Option<(i64, bool)>> {
         let address = address.trim().trim_matches(['<', '>']).to_ascii_lowercase();
         let Some((local, domain)) = address.rsplit_once('@') else { return Ok(None) };
-        let db = self.db();
+        let db = self.db_read();
         let lookup = |addr: &str| -> Result<Option<i64>> {
             if let Some(id) = db.query_row("SELECT id FROM users WHERE email = ?1", [addr], |r| r.get(0)).optional()? {
                 return Ok(Some(id));
@@ -2213,7 +2285,7 @@ impl Store {
             out.push(u.email);
         }
         out.extend(self.aliases_of(user_id)?.into_iter().filter(|a| !a.starts_with('@')));
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT u.email FROM permissions p JOIN users u ON u.id = p.owner_id WHERE p.grantee_id = ?1 AND p.send_as = 1")?;
         let rows = st.query_map([user_id], |r| r.get::<_, String>(0))?;
         for r in rows {
@@ -2238,7 +2310,7 @@ impl Store {
 
     /// (owner id, grantee id, full access, send as)
     pub fn permissions(&self) -> Result<Vec<(i64, i64, bool, bool)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT owner_id, grantee_id, full_access, send_as FROM permissions")?;
         let rows = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get::<_, i64>(3)? != 0)))?;
         Ok(rows)
@@ -2266,28 +2338,28 @@ impl Store {
 
     /// The level at which `owner` shares their calendar with `grantee`, if any.
     pub fn calendar_share_level(&self, owner: i64, grantee: i64) -> Result<Option<String>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT level FROM calendar_shares WHERE owner_id = ?1 AND grantee_id = ?2", params![owner, grantee], |r| r.get(0))
             .optional()
     }
 
     /// Who `owner` shares their calendar with: (grantee id, level).
     pub fn calendar_shares_of(&self, owner: i64) -> Result<Vec<(i64, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT grantee_id, level FROM calendar_shares WHERE owner_id = ?1")?;
         st.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// Whose calendars are shared with `grantee`: (owner id, level).
     pub fn calendars_shared_with(&self, grantee: i64) -> Result<Vec<(i64, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT owner_id, level FROM calendar_shares WHERE grantee_id = ?1")?;
         st.query_map([grantee], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// The mailboxes `user` has full access to (their owners' ids).
     pub fn full_access_owners(&self, user: i64) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT owner_id FROM permissions WHERE grantee_id = ?1 AND full_access = 1")?;
         st.query_map([user], |r| r.get(0))
     }
@@ -2320,13 +2392,13 @@ impl Store {
 
     /// All on-behalf grants: (owner id, grantee id).
     pub fn send_on_behalf_grants(&self) -> Result<Vec<(i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT owner_id, grantee_id FROM send_on_behalf")?;
         st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     pub fn can_send_on_behalf(&self, user: i64, owner: i64) -> bool {
-        self.db()
+        self.db_read()
             .query_row("SELECT 1 FROM send_on_behalf WHERE owner_id = ?1 AND grantee_id = ?2", params![owner, user], |_| Ok(()))
             .optional()
             .ok()
@@ -2336,7 +2408,7 @@ impl Store {
 
     /// Primary addresses `user_id` may send on behalf of.
     pub fn on_behalf_addresses(&self, user_id: i64) -> Result<Vec<String>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT u.email FROM send_on_behalf b JOIN users u ON u.id = b.owner_id WHERE b.grantee_id = ?1 AND u.enabled = 1")?;
         st.query_map([user_id], |r| r.get(0))
     }
@@ -2356,7 +2428,7 @@ impl Store {
     // ------------------------------------------------------------ folders
 
     pub fn folders(&self, user_id: i64) -> Result<Vec<Folder>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {FOLDER_COLUMNS} FROM folders WHERE user_id = ?1 AND deleted = 0 ORDER BY id"))?;
         let rows = st.query_map([user_id], folder_from_row)?;
         Ok(rows)
@@ -2513,7 +2585,7 @@ impl Store {
     }
 
     pub fn hierarchy_changes(&self, user_id: i64, since: i64) -> Result<HierarchyChanges> {
-        let db = self.db();
+        let db = self.db_read();
         let current: i64 = db.query_row("SELECT modseq FROM users WHERE id = ?1", [user_id], |r| r.get(0))?;
         let st = db.prepare(&format!("SELECT {FOLDER_COLUMNS}, created_modseq FROM folders WHERE user_id = ?1 AND modseq > ?2 ORDER BY id"))?;
         let rows: Vec<(Folder, i64)> = st.query_map(params![user_id, since], |r| Ok((folder_from_row(r)?, r.get(8)?)))?;
@@ -2534,7 +2606,7 @@ impl Store {
     }
 
     pub fn unread_count(&self, folder_id: i64) -> Result<(i64, i64)> {
-        self.db().query_row(
+        self.db_read().query_row(
             "SELECT COUNT(*), COALESCE(SUM(CASE WHEN flags & 1 = 0 THEN 1 ELSE 0 END), 0) FROM items WHERE folder_id = ?1",
             [folder_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -2542,7 +2614,7 @@ impl Store {
     }
 
     pub fn folder_size(&self, folder_id: i64) -> Result<i64> {
-        self.db().query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE folder_id = ?1", [folder_id], |r| r.get(0))
+        self.db_read().query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE folder_id = ?1", [folder_id], |r| r.get(0))
     }
 
     // -------------------------------------------------------------- items
@@ -2753,16 +2825,16 @@ impl Store {
     }
 
     pub fn item(&self, id: i64) -> Result<Option<Item>> {
-        self.db().query_row(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?1"), [id], item_from_row).optional()
+        self.db_read().query_row(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?1"), [id], item_from_row).optional()
     }
 
     pub fn mime(&self, id: i64) -> Result<Option<Vec<u8>>> {
-        Ok(self.db().query_row("SELECT mime FROM items WHERE id = ?1", [id], |r| r.get::<_, Option<Vec<u8>>>(0)).optional()?.flatten())
+        Ok(self.db_read().query_row("SELECT mime FROM items WHERE id = ?1", [id], |r| r.get::<_, Option<Vec<u8>>>(0)).optional()?.flatten())
     }
 
     /// Items of a folder, newest first.
     pub fn items(&self, folder_id: i64, offset: i64, limit: i64) -> Result<Vec<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 ORDER BY received DESC, id DESC LIMIT ?2 OFFSET ?3"))?;
         let rows = st.query_map(params![folder_id, limit, offset], item_from_row)?;
         Ok(rows)
@@ -2771,21 +2843,21 @@ impl Store {
     /// All mail items in a folder, ordered by IMAP UID ascending — the message
     /// sequence an IMAP client sees. (Backs SELECT/FETCH/SEARCH.)
     pub fn mailbox_items(&self, folder_id: i64) -> Result<Vec<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 AND kind = 'mail' ORDER BY imap_uid"))?;
         st.query_map([folder_id], item_from_row)
     }
 
     /// The next IMAP UID a folder would assign (max UID in the mailbox + 1).
     pub fn imap_uidnext(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row("SELECT COALESCE(MAX(imap_uid), 0) + 1 FROM items WHERE user_id = ?1", [user_id], |r| r.get(0))
+        self.db_read().query_row("SELECT COALESCE(MAX(imap_uid), 0) + 1 FROM items WHERE user_id = ?1", [user_id], |r| r.get(0))
     }
 
 
 
     /// Calendar items that may have occurrences in `[from, to)`.
     pub fn events_in_range(&self, folder_id: i64, from: i64, to: i64) -> Result<Vec<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 AND kind = 'event' AND range_start < ?3 AND (range_end IS NULL OR range_end > ?2)"
         ))?;
@@ -2795,14 +2867,14 @@ impl Store {
 
     /// Mail items with this `Message-ID` in every mailbox (for recall).
     pub fn mail_by_message_id(&self, message_id: &str) -> Result<Vec<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE kind = 'mail' AND message_id = ?1 ORDER BY user_id, id"))?;
         let rows = st.query_map([message_id], item_from_row)?;
         Ok(rows)
     }
 
     pub fn items_by_uid(&self, user_id: i64, uid: &str) -> Result<Vec<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE user_id = ?1 AND uid = ?2"))?;
         let rows = st.query_map(params![user_id, uid], item_from_row)?;
         Ok(rows)
@@ -2814,7 +2886,7 @@ impl Store {
     /// All words must match.
     pub fn search(&self, user_id: i64, folder_ids: &[i64], query: &str, limit: i64) -> Result<Vec<Item>> {
         let words: Vec<String> = query.split_whitespace().map(|w| format!("%{}%", w.replace(['%', '_'], ""))).filter(|w| w.len() > 2).collect();
-        let db = self.db();
+        let db = self.db_read();
         let mut sql = format!("SELECT {ITEM_COLUMNS} FROM items WHERE user_id = ?1");
         if !folder_ids.is_empty() {
             sql.push_str(&format!(" AND folder_id IN ({})", folder_ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")));
@@ -2836,7 +2908,7 @@ impl Store {
     /// Changes in a folder after `since`, oldest first. Changes made by
     /// `exclude_writer` (the asking client itself) are left out.
     pub fn changes(&self, folder_id: i64, since: i64, exclude_writer: Option<&str>) -> Result<Vec<Change>> {
-        let db = self.db();
+        let db = self.db_read();
         // Omit the writer filter entirely when there is nothing to exclude. (A
         // sentinel value can't be used: PostgreSQL rejects NUL in text and the
         // empty string is a real writer.)
@@ -2891,7 +2963,7 @@ impl Store {
     }
 
     pub fn has_changes(&self, folder_id: i64, since: i64, exclude_writer: Option<&str>) -> Result<bool> {
-        let db = self.db();
+        let db = self.db_read();
         let filter = if exclude_writer.is_some() { " AND writer != ?3" } else { "" };
         let mut p: Vec<crate::db::Val> = vec![folder_id.into(), since.into()];
         if let Some(w) = exclude_writer {
@@ -3005,7 +3077,7 @@ impl Store {
     }
 
     pub fn devices(&self, user_id: Option<i64>) -> Result<Vec<Device>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             // CAST so PostgreSQL can infer the parameter type (a bare `?1 IS
             // NULL` leaves it undetermined); harmless under SQLite.
@@ -3057,14 +3129,14 @@ impl Store {
     }
 
     pub fn due_messages(&self, limit: i64) -> Result<Vec<QueuedMessage>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, sender, recipients, mime, attempts, next_attempt, created, last_error FROM queue WHERE next_attempt <= ?1 ORDER BY next_attempt LIMIT ?2")?;
         let rows = st.query_map(params![now(), limit], queue_from_row)?;
         Ok(rows)
     }
 
     pub fn queue(&self) -> Result<Vec<QueuedMessage>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, sender, recipients, mime, attempts, next_attempt, created, last_error FROM queue ORDER BY created")?;
         let rows = st.query_map(params![], queue_from_row)?;
         Ok(rows)

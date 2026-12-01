@@ -96,7 +96,7 @@ impl Rule {
 impl Store {
     /// The rule set for an account itself (0: the one for all).
     pub fn signin_rule(&self, user_id: i64) -> Result<Option<Rule>> {
-        let raw: Option<String> = self.db().query_row("SELECT spec FROM signin_rules WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
+        let raw: Option<String> = self.db_read().query_row("SELECT spec FROM signin_rules WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
         Ok(raw.and_then(|r| serde_json::from_str(&r).ok()))
     }
 

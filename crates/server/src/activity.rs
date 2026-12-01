@@ -57,7 +57,7 @@ impl Store {
 
     /// The newest notices for an account.
     pub fn activities(&self, user_id: i64, limit: i64) -> Result<Vec<Activity>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, kind, actor, subject, detail, link, created, seen FROM activity WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2")?;
         st.query_map(params![user_id, limit], |r| {
             Ok(Activity {
@@ -74,7 +74,7 @@ impl Store {
     }
 
     pub fn unread_activities(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row("SELECT COUNT(*) FROM activity WHERE user_id = ?1 AND seen = 0", [user_id], |r| r.get(0))
+        self.db_read().query_row("SELECT COUNT(*) FROM activity WHERE user_id = ?1 AND seen = 0", [user_id], |r| r.get(0))
     }
 
     /// Mark one notice (or, with `None`, all of them) as read.

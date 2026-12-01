@@ -51,7 +51,7 @@ impl Store {
     /// subject or mailbox.
     pub fn quarantine_list(&self, user_id: Option<i64>, query: &str) -> Result<Vec<Entry>> {
         let q = format!("%{}%", query.trim().to_lowercase().replace(['%', '_'], ""));
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT q.id, q.user_id, u.email, q.received, q.sender, q.subject, q.reason, q.size FROM quarantine q JOIN users u ON u.id = q.user_id
              WHERE (?1 = 0 OR q.user_id = ?1) AND (LOWER(q.sender) LIKE ?2 OR LOWER(q.subject) LIKE ?2 OR LOWER(u.email) LIKE ?2)
@@ -64,12 +64,12 @@ impl Store {
     }
 
     pub fn quarantine_count(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row("SELECT COUNT(*) FROM quarantine WHERE user_id = ?1", [user_id], |r| r.get(0))
+        self.db_read().query_row("SELECT COUNT(*) FROM quarantine WHERE user_id = ?1", [user_id], |r| r.get(0))
     }
 
     /// The entry and its message.
     pub fn quarantine_entry(&self, id: i64) -> Result<Option<(Entry, Vec<u8>)>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "SELECT q.id, q.user_id, u.email, q.received, q.sender, q.subject, q.reason, q.size, q.mime FROM quarantine q JOIN users u ON u.id = q.user_id WHERE q.id = ?1",
                 [id],
