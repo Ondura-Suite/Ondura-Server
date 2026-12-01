@@ -12,7 +12,7 @@ Contents:
 4. [Storage backend](#storage-backend)
 5. [TLS certificate](#tls-certificate)
 6. [Domains and DNS](#domains-and-dns)
-7. [Mailboxes](#mailboxes)
+7. [Accounts and mailboxes](#accounts-and-mailboxes)
 8. [Directory sync and provisioning](#directory-sync-and-provisioning)
 9. [Settings and avatars](#settings-and-avatars)
 10. [Admin Center](#admin-center)
@@ -255,7 +255,9 @@ Notes:
 - Start DMARC with `p=none` if you are not sure all senders of the domain sign correctly, and tighten it later.
 - Long DKIM records: most DNS providers split them automatically. At Hetzner DNS, enter the value as one string.
 
-## Mailboxes
+## Accounts and mailboxes
+
+The Admin Center lists them under *Accounts*. An Ondura account is the sign-in for the whole suite (mail, files, Office, chat, Meet), not only for mail; an account can exist without a mailbox. Its sign-in name has the form `name@domain`, like a user principal name (UPN) at Microsoft, and is usually also its primary mail address.
 
 For a fresh server, the quickest start is one command, which creates your mail domain (derived from the host name, or pass `--domain`) and an admin mailbox with a generated password:
 
@@ -269,7 +271,7 @@ There are three kinds of mailbox:
 
 | Kind | Use |
 | --- | --- |
-| `user` | A person: signs in with address and password. |
+| `user` | A person: an Ondura account, signs in with its user name (`name@domain`) and password. |
 | `shared` | A team address (info@, support@): no own login, opened by users with *full access*. |
 | `room` | A meeting room or resource: no login, books itself – it accepts invitations when free and declines conflicts. |
 
