@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ondura Webmail</title>
+<title>Ondura</title>
 <link rel="icon" href="/mail/logo.svg">
 <style>
 :root {
@@ -1254,12 +1254,12 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 </head>
 <body>
 
-<div id="login">
+<div id="login" class="hidden">
   <form class="card glass" id="loginForm">
     <img src="/mail/logo.svg" alt="Ondura">
-    <h1 data-t="webmail">Webmail</h1>
-    <p class="sub" data-t="signInSub">Sign in to your mailbox</p>
-    <div class="field"><label data-t="email">E-mail</label><input id="le" type="email" autocomplete="username" required></div>
+    <h1>Ondura</h1>
+    <p class="sub" data-t="signInSub">Sign in with your Ondura account</p>
+    <div class="field"><label data-t="loginName">User name</label><input id="le" type="email" autocomplete="username" placeholder="name@example.com" required></div>
     <div class="field"><label data-t="password">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
     <div class="field hidden" id="lcWrap"><label data-t="signInCode">Code from your authenticator app</label><input id="lc" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"><div style="font-size:12px;color:var(--muted);margin-top:4px" data-t="signInCodeHint">Or one of your recovery codes.</div></div>
     <div class="error" id="loginError"></div>
@@ -1278,7 +1278,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
     <div class="sp"></div>
     <button class="btn primary" id="composeBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span data-t="compose">Compose</span></button>
     <button class="iconbtn" id="bellBtn" title="Notifications" style="position:relative"><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="bellCount" class="bellcount hidden"></span></button>
-    <button class="iconbtn" id="settingsBtn" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2M12 19.5v2M21.5 12h-2M4.5 12h-2M18.4 5.6l-1.4 1.4M7 17l-1.4 1.4M18.4 18.4 17 17M7 7 5.6 5.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+    <button class="iconbtn" id="settingsBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M18.86 10.61 L21.13 10.90 L21.13 13.10 L18.86 13.39 L17.83 15.87 L19.24 17.68 L17.68 19.24 L15.87 17.83 L13.39 18.86 L13.10 21.13 L10.90 21.13 L10.61 18.86 L8.13 17.83 L6.32 19.24 L4.76 17.68 L6.17 15.87 L5.14 13.39 L2.87 13.10 L2.87 10.90 L5.14 10.61 L6.17 8.13 L4.76 6.32 L6.32 4.76 L8.13 6.17 L10.61 5.14 L10.90 2.87 L13.10 2.87 L13.39 5.14 L15.87 6.17 L17.68 4.76 L19.24 6.32 L17.83 8.13Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
     <button class="iconbtn" id="langBtn" title="Language"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
     <div class="acctwrap">
       <button class="acctbtn" id="acctBtn" aria-label="Account"></button>
@@ -1561,7 +1561,7 @@ const T = {
     libColumns: "Columns", addColumn: "Add column", columnName: "Column name", columnType: "Type", colText: "Text", colNumber: "Number", colDate: "Date", colChoice: "Choice", colYesno: "Yes/No",
     choicesHint: "Choices, one per line", noColumns: "This library has no columns yet.", properties: "Properties", yes: "Yes", no: "No", confirmDeleteColumn: "Delete this column and its values?",
     shareLibrary: "Share library", libraryLinkHint: "Anyone with the link can open the whole library, except folders with their own permissions.",
-    webmail: "Webmail", signInSub: "Sign in to your mailbox", email: "E-mail", password: "Password", signIn: "Sign in",
+    signInSub: "Sign in with your Ondura account", loginName: "User name", email: "E-mail", password: "Password", signIn: "Sign in",
     compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail",
     recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
     askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
@@ -1856,7 +1856,7 @@ const T = {
     libColumns: "Spalten", addColumn: "Spalte hinzufügen", columnName: "Spaltenname", columnType: "Typ", colText: "Text", colNumber: "Zahl", colDate: "Datum", colChoice: "Auswahl", colYesno: "Ja/Nein",
     choicesHint: "Auswahlwerte, einer pro Zeile", noColumns: "Diese Bibliothek hat noch keine Spalten.", properties: "Eigenschaften", yes: "Ja", no: "Nein", confirmDeleteColumn: "Diese Spalte samt Werten löschen?",
     shareLibrary: "Bibliothek teilen", libraryLinkHint: "Jeder mit dem Link kann die ganze Bibliothek öffnen, außer Ordnern mit eigenen Berechtigungen.",
-    webmail: "Webmail", signInSub: "Bei deinem Postfach anmelden", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
+    signInSub: "Mit deinem Ondura-Konto anmelden", loginName: "Benutzername", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
     compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen",
     recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
     askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
