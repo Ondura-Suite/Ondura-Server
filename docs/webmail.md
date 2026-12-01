@@ -485,11 +485,25 @@ Endpoints: `GET /mail/api/contacts/export.vcf`, `POST /mail/api/contacts/import`
 
 **Directory** — the **Directory** tab in Contacts lists everyone with an
 account on the server (rooms and shared mailboxes included), searchable by
-name, title, department or office. A person's page shows their work details,
-their manager and their direct reports, and starts a message or adds them to
-your contacts. Below the details, an organization chart shows the chain of
-managers above the person and their direct reports; every box opens that
-person. Contacts whose address belongs to an account on the server show that
+name, title, department or office. A person's profile shows their picture,
+title, department and office, with buttons to send an e-mail, start a chat in
+Meet, plan a meeting with them or add them to your contacts; below, their
+contact details and their place in the organisation (manager and direct
+reports, each a click away) side by side, and an organization chart of the
+managers above them and their direct reports. Your own profile (*My profile*
+in the account menu) has *Edit profile* instead.
+
+**Person card** — a name in a message header (sender, To, Cc) opens a card
+with the person's picture, title, department, office, phones and manager,
+and buttons for e-mail, chat and a meeting; *Show profile* opens the full
+profile. People outside the organisation get *Add to contacts* instead.
+
+**Suggestions for people** — every field that takes people (recipients,
+meeting attendees, a new chat in Meet, webinar presenters, sharing, members of
+libraries, sites, notebooks and calendars) suggests matching contacts, contact
+groups, distribution lists and accounts of the organisation after the first
+letter, best match first (start of the name or address, then a word of the
+name), with their picture. Contacts whose address belongs to an account on the server show that
 account's picture. Everyone keeps their own details under **Settings → Profile**
 (title, department, office, work and mobile phone, manager); administrators can
 edit them in the Admin Center. Directory entries are also offered when typing
