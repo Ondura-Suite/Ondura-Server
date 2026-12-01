@@ -44,7 +44,7 @@ impl Store {
 
     /// A site's channels: (conversation, name), by name.
     pub fn site_channels(&self, site_id: i64) -> Result<Vec<(i64, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT c.id, c.name FROM site_channels s JOIN chats c ON c.id = s.chat_id WHERE s.site_id = ?1 ORDER BY LOWER(c.name)")?;
         st.query_map([site_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
@@ -52,7 +52,7 @@ impl Store {
     /// The site a channel belongs to.
     pub fn channel_site(&self, chat_id: i64) -> Result<Option<i64>> {
         use crate::db::OptionalExtension;
-        self.db().query_row("SELECT site_id FROM site_channels WHERE chat_id = ?1", [chat_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT site_id FROM site_channels WHERE chat_id = ?1", [chat_id], |r| r.get(0)).optional()
     }
 
     /// Bring someone's channel memberships in line with their sites. New

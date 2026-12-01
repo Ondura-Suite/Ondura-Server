@@ -54,7 +54,7 @@ pub fn format_of(name: &str) -> Option<&'static str> {
 
 impl Store {
     pub fn office_session(&self, item_id: i64) -> Result<Option<Session>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT item_id, doc_id, sig, saved_rev, saved_at FROM office_sessions WHERE item_id = ?1", [item_id], |r| {
                 Ok(Session { item_id: r.get(0)?, doc_id: r.get(1)?, sig: r.get(2)?, saved_rev: r.get(3)?, saved_at: r.get(4)? })
             })
@@ -63,7 +63,7 @@ impl Store {
 
     /// The file a document holds, if it is an open file's document.
     pub fn office_item_for_doc(&self, doc_id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT item_id FROM office_sessions WHERE doc_id = ?1", [doc_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT item_id FROM office_sessions WHERE doc_id = ?1", [doc_id], |r| r.get(0)).optional()
     }
 
     /// Start a session for a file with a new document holding `content`.
@@ -91,12 +91,12 @@ impl Store {
 
     /// When a document last changed.
     pub fn doc_updated(&self, doc: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT updated FROM collab_docs WHERE id = ?1", [doc], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT updated FROM collab_docs WHERE id = ?1", [doc], |r| r.get(0)).optional()
     }
 
     /// Every open file's session.
     pub fn office_sessions(&self) -> Result<Vec<Session>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, doc_id, sig, saved_rev, saved_at FROM office_sessions")?;
         let rows = st.query_map([] as [i64; 0], |r| Ok(Session { item_id: r.get(0)?, doc_id: r.get(1)?, sig: r.get(2)?, saved_rev: r.get(3)?, saved_at: r.get(4)? }))?;
         Ok(rows)

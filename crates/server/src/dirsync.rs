@@ -136,7 +136,7 @@ pub struct Report {
 
 impl Store {
     fn ldap_link_by_guid(&self, kind: &str, guid: &str) -> Result<Option<i64>> {
-        self.db().query_row("SELECT local_id FROM ldap_links WHERE kind = ?1 AND guid = ?2", params![kind, guid], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT local_id FROM ldap_links WHERE kind = ?1 AND guid = ?2", params![kind, guid], |r| r.get(0)).optional()
     }
 
     fn set_ldap_link(&self, kind: &str, local: i64, guid: &str, dn: &str, at: i64) -> Result<()> {
@@ -150,7 +150,7 @@ impl Store {
     }
 
     fn ldap_links(&self, kind: &str) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT local_id FROM ldap_links WHERE kind = ?1")?;
         let rows = st.query_map([kind], |r| r.get(0))?;
         Ok(rows)
@@ -163,12 +163,12 @@ impl Store {
 
     /// The directory entry (DN) of a synced account.
     pub fn ldap_dn(&self, user_id: i64) -> Result<Option<String>> {
-        self.db().query_row("SELECT dn FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [user_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT dn FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [user_id], |r| r.get(0)).optional()
     }
 
     /// How many accounts are synced from the directory.
     pub fn ldap_linked(&self) -> Result<i64> {
-        self.db().query_row("SELECT COUNT(*) FROM ldap_links WHERE kind = 'user'", crate::db::params![], |r| r.get(0))
+        self.db_read().query_row("SELECT COUNT(*) FROM ldap_links WHERE kind = 'user'", crate::db::params![], |r| r.get(0))
     }
 }
 

@@ -204,20 +204,20 @@ fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
 
 impl Store {
     pub fn chat(&self, id: i64) -> Result<Option<Chat>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT id, kind, name, created_by, created FROM chats WHERE id = ?1", [id], |r| Ok(Chat { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, created_by: r.get(3)?, created: r.get(4)? }))
             .optional()
     }
 
     pub fn chat_members(&self, chat_id: i64) -> Result<Vec<ChatMember>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT m.user_id, u.email, u.name, m.last_read FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?1 ORDER BY LOWER(COALESCE(NULLIF(u.name, ''), u.email))")?;
         st.query_map([chat_id], |r| Ok(ChatMember { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, last_read: r.get(3)? }))
     }
 
     /// When `user` joined the conversation, if they are in it.
     pub fn chat_joined(&self, chat_id: i64, user_id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT joined FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT joined FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id], |r| r.get(0)).optional()
     }
 
     /// The direct conversation of two people, made when needed.
@@ -382,20 +382,20 @@ impl Store {
 
     /// A file of a conversation: (chat, message, name, content type).
     pub fn chat_file(&self, id: i64) -> Result<Option<(i64, i64, String, String)>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT f.chat_id, f.message_id, f.name, f.content_type FROM chat_files f JOIN chat_messages m ON m.id = f.message_id WHERE f.id = ?1 AND m.deleted = 0", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .optional()
     }
 
     /// The ids of a message's files (to remove them from disk).
     pub fn chat_message_files(&self, message_id: i64) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id FROM chat_files WHERE message_id = ?1")?;
         st.query_map([message_id], |r| r.get(0))
     }
 
     pub fn chat_message(&self, id: i64) -> Result<Option<ChatMessage>> {
-        self.db()
+        self.db_read()
             .query_row(&format!("SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.id = ?1"), [id], msg_row)
             .optional()
     }
@@ -424,7 +424,7 @@ impl Store {
     /// Messages of a conversation since `joined`, older than `before` (0 =
     /// newest), oldest first.
     pub fn chat_messages(&self, chat_id: i64, joined: i64, before: i64, limit: i64) -> Result<Vec<ChatMessage>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.chat_id = ?1 AND m.created >= ?2 AND (?3 = 0 OR m.id < ?3) ORDER BY m.id DESC LIMIT ?4"
         ))?;
@@ -440,7 +440,7 @@ impl Store {
     fn add_extras(&self, chat_id: i64, v: &mut [ChatMessage]) -> Result<()> {
         let (Some(lo), Some(hi)) = (v.iter().map(|m| m.id).min(), v.iter().map(|m| m.id).max()) else { return Ok(()) };
         let quotes: Vec<(i64, ChatQuote)> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare(&format!(
                 "SELECT r.message_id, {MSG_COLS} FROM chat_replies r JOIN chat_messages m ON m.id = r.reply_to LEFT JOIN users u ON u.id = m.user_id LEFT JOIN chat_files f ON f.message_id = m.id WHERE r.chat_id = ?1 AND r.message_id BETWEEN ?2 AND ?3"
             ))?;
@@ -452,7 +452,7 @@ impl Store {
             })?
         };
         let reactions: Vec<(i64, String, i64)> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT message_id, emoji, user_id FROM chat_reactions WHERE chat_id = ?1 AND message_id BETWEEN ?2 AND ?3 ORDER BY created, user_id")?;
             st.query_map(params![chat_id, lo, hi], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         };
@@ -497,7 +497,7 @@ impl Store {
     /// Someone's conversations, the latest first.
     pub fn chats_for(&self, user_id: i64) -> Result<Vec<ChatSummary>> {
         let rows: Vec<(i64, i64, i64)> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare(
                 "SELECT c.id, m.joined, m.last_read FROM chats c JOIN chat_members m ON m.chat_id = c.id AND m.user_id = ?1 ORDER BY COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = c.id), 0) DESC, c.id DESC",
             )?;
@@ -507,7 +507,7 @@ impl Store {
         for (id, joined, last_read) in rows {
             let Some(chat) = self.chat(id)? else { continue };
             let last = self.chat_messages(id, joined, 0, 1)?.into_iter().next();
-            let unread: i64 = self.db().query_row(
+            let unread: i64 = self.db_read().query_row(
                 "SELECT COUNT(*) FROM chat_messages WHERE chat_id = ?1 AND id > ?2 AND user_id <> ?3 AND created >= ?4 AND deleted = 0",
                 params![id, last_read, user_id, joined],
                 |r| r.get(0),
@@ -519,7 +519,7 @@ impl Store {
 
     /// Unread messages newer than `after` from others, for notifications.
     pub fn chat_to_notify(&self, user_id: i64, after: i64) -> Result<Vec<ChatNotice>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, ''), x.body, c.name, c.kind FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id \
              WHERE x.id > ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined ORDER BY x.id LIMIT 200",
@@ -529,11 +529,11 @@ impl Store {
 
     /// The newest message id of all conversations.
     pub fn chat_last_id(&self) -> Result<i64> {
-        self.db().query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages", params![], |r| r.get(0))
+        self.db_read().query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages", params![], |r| r.get(0))
     }
 
     pub fn chat_push_mark(&self, user_id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT last_id FROM chat_push WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT last_id FROM chat_push WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
     }
 
     pub fn set_chat_push_mark(&self, user_id: i64, last: i64) -> Result<()> {
@@ -543,7 +543,7 @@ impl Store {
 
     /// How many unread messages someone has in all conversations.
     pub fn chat_unread(&self, user_id: i64) -> Result<i64> {
-        self.db().query_row(
+        self.db_read().query_row(
             "SELECT COUNT(*) FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 WHERE x.id > m.last_read AND x.user_id <> ?1 AND x.created >= m.joined AND x.deleted = 0",
             [user_id],
             |r| r.get(0),

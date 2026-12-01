@@ -534,15 +534,15 @@ impl Store {
     }
 
     pub fn form(&self, id: i64) -> Result<Option<Form>> {
-        self.db().query_row(&format!("SELECT {COLUMNS} FROM forms WHERE id = ?1"), [id], row).optional()
+        self.db_read().query_row(&format!("SELECT {COLUMNS} FROM forms WHERE id = ?1"), [id], row).optional()
     }
 
     pub fn form_by_token(&self, token: &str) -> Result<Option<Form>> {
-        self.db().query_row(&format!("SELECT {COLUMNS} FROM forms WHERE token = ?1"), [token], row).optional()
+        self.db_read().query_row(&format!("SELECT {COLUMNS} FROM forms WHERE token = ?1"), [token], row).optional()
     }
 
     pub fn forms_of(&self, owner: i64) -> Result<Vec<Form>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {COLUMNS} FROM forms WHERE owner_id = ?1 ORDER BY updated DESC, id DESC"))?;
         st.query_map([owner], row)
     }
@@ -558,11 +558,11 @@ impl Store {
     }
 
     pub fn form_response_count(&self, form: i64) -> Result<i64> {
-        self.db().query_row("SELECT COUNT(*) FROM form_responses WHERE form_id = ?1", [form], |r| r.get(0))
+        self.db_read().query_row("SELECT COUNT(*) FROM form_responses WHERE form_id = ?1", [form], |r| r.get(0))
     }
 
     pub fn form_answered_by(&self, form: i64, user: i64) -> Result<bool> {
-        Ok(self.db().query_row("SELECT id FROM form_responses WHERE form_id = ?1 AND user_id = ?2", params![form, user], |r| r.get::<_, i64>(0)).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT id FROM form_responses WHERE form_id = ?1 AND user_id = ?2", params![form, user], |r| r.get::<_, i64>(0)).optional()?.is_some())
     }
 
     pub fn add_form_response(&self, form: i64, user: i64, name: &str, answers: &Value) -> Result<i64> {
@@ -577,7 +577,7 @@ impl Store {
     }
 
     pub fn form_responses(&self, form: i64) -> Result<Vec<Response>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, form_id, user_id, name, answers, created FROM form_responses WHERE form_id = ?1 ORDER BY created, id")?;
         st.query_map([form], response_row)
     }
@@ -620,7 +620,7 @@ impl Store {
     }
 
     pub fn form_file(&self, form: i64, token: &str) -> Result<Option<FormFile>> {
-        self.db().query_row(&format!("SELECT {FILE_COLUMNS} FROM form_files WHERE form_id = ?1 AND token = ?2"), params![form, token], file_row).optional()
+        self.db_read().query_row(&format!("SELECT {FILE_COLUMNS} FROM form_files WHERE form_id = ?1 AND token = ?2"), params![form, token], file_row).optional()
     }
 
     /// An answer with its files: uploads named in it become its own.
@@ -634,7 +634,7 @@ impl Store {
 
     /// All file tokens of a form (before deleting it).
     pub fn form_file_tokens(&self, form: i64) -> Result<Vec<String>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT token FROM form_files WHERE form_id = ?1")?;
         st.query_map([form], |r| r.get(0))
     }

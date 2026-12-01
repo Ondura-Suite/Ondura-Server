@@ -638,14 +638,14 @@ pub struct Subscription {
 
 impl crate::store::Store {
     pub fn subscriptions(&self, user_id: i64) -> anyhow::Result<Vec<Subscription>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, user_id, name, url, fetched, error FROM calendar_subscriptions WHERE user_id = ?1 ORDER BY LOWER(name), id")?;
         st.query_map([user_id], |r| Ok(Subscription { id: r.get(0)?, user_id: r.get(1)?, name: r.get(2)?, url: r.get(3)?, fetched: r.get(4)?, error: r.get(5)? }))
     }
 
     pub fn subscription_data(&self, user_id: i64, id: i64) -> anyhow::Result<Option<String>> {
         use crate::db::OptionalExtension;
-        self.db().query_row("SELECT data FROM calendar_subscriptions WHERE id = ?1 AND user_id = ?2", crate::db::params![id, user_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT data FROM calendar_subscriptions WHERE id = ?1 AND user_id = ?2", crate::db::params![id, user_id], |r| r.get(0)).optional()
     }
 
     pub fn add_subscription(&self, user_id: i64, name: &str, url: &str, data: &str) -> anyhow::Result<i64> {
@@ -672,7 +672,7 @@ impl crate::store::Store {
 
     /// Subscriptions last fetched before `older_than`, oldest first.
     pub fn stale_subscriptions(&self, older_than: i64, limit: i64) -> anyhow::Result<Vec<Subscription>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, user_id, name, url, fetched, error FROM calendar_subscriptions WHERE fetched < ?1 ORDER BY fetched LIMIT ?2")?;
         st.query_map(crate::db::params![older_than, limit], |r| Ok(Subscription { id: r.get(0)?, user_id: r.get(1)?, name: r.get(2)?, url: r.get(3)?, fetched: r.get(4)?, error: r.get(5)? }))
     }

@@ -334,6 +334,17 @@ fn fix_ownership(cfg: &Config) {
     }
 }
 
+/// Runs blocking work (password hashing, parsing a large file) from async
+/// code without holding up the other tasks of this worker thread: on the
+/// multi-threaded runtime the worker hands them to another thread while this
+/// runs. On a single-threaded runtime (tests) it just runs.
+pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
+        _ => f(),
+    }
+}
+
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
     let filter = tracing_subscriber::EnvFilter::try_from_env("ONDURA_LOG").unwrap_or_else(|_| "info".into());

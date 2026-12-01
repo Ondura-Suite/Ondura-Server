@@ -98,7 +98,7 @@ impl Store {
     pub fn cards_for_copies(&self, user_id: i64, done_since: i64) -> Result<Vec<(Card, String)>> {
         let mut list = self.cards_assigned_to(user_id)?;
         let done: Vec<i64> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare(
                 "SELECT t.id FROM plan_tasks t JOIN plan_assignees a ON a.task_id = t.id AND a.user_id = ?1 \
                  JOIN plans p ON p.id = t.plan_id JOIN drive_members m ON m.drive_id = p.drive_id AND m.user_id = ?1 \
@@ -118,18 +118,18 @@ impl Store {
 
     pub fn plan_mirror_folder(&self, user_id: i64) -> Result<Option<i64>> {
         use crate::db::OptionalExtension;
-        self.db().query_row("SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
     }
 
     /// Everyone with plan task copies.
     pub fn plan_mirror_users(&self) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT user_id FROM plan_mirror_folders")?;
         st.query_map(params![], |r| r.get(0))
     }
 
     fn plan_rows(&self, folder: i64) -> Result<Vec<Row>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, task_id, sig, item_modseq FROM plan_mirror_items WHERE folder_id = ?1")?;
         st.query_map([folder], |r| Ok(Row { item_id: r.get(0)?, task_id: r.get(1)?, sig: r.get(2)?, item_modseq: r.get(3)? }))
     }

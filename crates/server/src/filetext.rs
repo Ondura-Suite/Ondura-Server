@@ -68,7 +68,7 @@ pub fn snippet(text: &str, needle: &str) -> Option<String> {
 impl Store {
     /// Files whose text is missing or older than the file, newest first.
     pub fn files_to_read(&self, limit: i64) -> Result<Vec<Pending>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT i.id, i.drive_id, i.name, i.content_type, i.updated FROM drive_items i LEFT JOIN drive_text t ON t.item_id = i.id \
              WHERE i.kind = 'file' AND i.trashed = 0 AND i.size <= ?1 AND (t.item_id IS NULL OR t.updated < i.updated) \
@@ -88,7 +88,7 @@ impl Store {
 
     /// A file's kept text.
     pub fn file_text(&self, item: i64) -> Result<Option<String>> {
-        self.db().query_row("SELECT text FROM drive_text WHERE item_id = ?1", [item], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT text FROM drive_text WHERE item_id = ?1", [item], |r| r.get(0)).optional()
     }
 
     /// Forget the text of files that are gone.

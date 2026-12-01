@@ -97,7 +97,7 @@ fn excerpt_of(text: &str) -> String {
 
 impl Store {
     pub fn notebook(&self, id: i64) -> Result<Option<Notebook>> {
-        self.db().query_row(&format!("SELECT {NB_COLS} FROM notebooks WHERE id = ?1"), [id], nb_row).optional()
+        self.db_read().query_row(&format!("SELECT {NB_COLS} FROM notebooks WHERE id = ?1"), [id], nb_row).optional()
     }
 
     /// A person's role in a notebook: the owner, a member, or the site role.
@@ -108,7 +108,7 @@ impl Store {
         if nb.owner_id == user_id {
             return Ok(Some(Role::Owner));
         }
-        let role: Option<String> = self.db().query_row("SELECT role FROM notebook_members WHERE notebook_id = ?1 AND user_id = ?2", params![nb.id, user_id], |r| r.get(0)).optional()?;
+        let role: Option<String> = self.db_read().query_row("SELECT role FROM notebook_members WHERE notebook_id = ?1 AND user_id = ?2", params![nb.id, user_id], |r| r.get(0)).optional()?;
         Ok(role.map(|r| if r == "viewer" { Role::Viewer } else { Role::Editor }))
     }
 
@@ -156,12 +156,12 @@ impl Store {
     }
 
     pub fn site_notebook_ids(&self, site_id: i64) -> Result<Vec<i64>> {
-        self.db().prepare("SELECT id FROM notebooks WHERE site_id = ?1")?.query_map([site_id], |r| r.get(0))
+        self.db_read().prepare("SELECT id FROM notebooks WHERE site_id = ?1")?.query_map([site_id], |r| r.get(0))
     }
 
     /// Remove the notebooks of a site (when the site goes).
     pub fn delete_site_notebooks(&self, site_id: i64) -> Result<()> {
-        let ids: Vec<i64> = self.db().prepare("SELECT id FROM notebooks WHERE site_id = ?1")?.query_map([site_id], |r| r.get(0))?;
+        let ids: Vec<i64> = self.db_read().prepare("SELECT id FROM notebooks WHERE site_id = ?1")?.query_map([site_id], |r| r.get(0))?;
         for id in ids {
             self.delete_notebook(id)?;
         }
@@ -171,7 +171,7 @@ impl Store {
     /// The notebooks someone can open: their own, those shared with them and
     /// those of their sites.
     pub fn notebooks_for(&self, user_id: i64) -> Result<Vec<NotebookEntry>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {NB_COLS} FROM notebooks n WHERE n.owner_id = ?1 AND n.site_id = 0
              OR n.id IN (SELECT notebook_id FROM notebook_members WHERE user_id = ?1)
@@ -183,7 +183,7 @@ impl Store {
         for nb in list {
             let Some(role) = self.notebook_role(user_id, &nb)? else { continue };
             let can_manage = self.notebook_can_manage(user_id, &nb)?;
-            let db = self.db();
+            let db = self.db_read();
             let owner_name: String = db
                 .query_row("SELECT COALESCE(NULLIF(name, ''), email) FROM users WHERE id = ?1", [nb.owner_id], |r| r.get(0))
                 .optional()?
@@ -225,7 +225,7 @@ impl Store {
     // -------------------------------------------------------------- members
 
     pub fn notebook_members(&self, id: i64) -> Result<Vec<NotebookMember>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT m.user_id, u.email, u.name, m.role FROM notebook_members m JOIN users u ON u.id = m.user_id WHERE m.notebook_id = ?1 ORDER BY LOWER(u.email)")?;
         st.query_map([id], |r| Ok(NotebookMember { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, role: if r.get::<_, String>(3)? == "viewer" { "viewer" } else { "editor" } }))
     }
@@ -253,7 +253,7 @@ impl Store {
 
     /// A notebook's pages: by section, pinned first, newest change first.
     pub fn notebook_pages(&self, id: i64) -> Result<Vec<NotebookPage>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT p.id, p.notebook_id, p.section, d.name, p.doc_id, p.pinned, d.content, p.created, COALESCE(NULLIF(u.name, ''), u.email, ''), d.updated
              FROM notebook_pages p JOIN collab_docs d ON d.id = p.doc_id LEFT JOIN users u ON u.id = p.created_by
@@ -276,14 +276,14 @@ impl Store {
     }
 
     pub fn notebook_page(&self, id: i64) -> Result<Option<NotebookPage>> {
-        let nb: Option<i64> = self.db().query_row("SELECT notebook_id FROM notebook_pages WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        let nb: Option<i64> = self.db_read().query_row("SELECT notebook_id FROM notebook_pages WHERE id = ?1", [id], |r| r.get(0)).optional()?;
         let Some(nb) = nb else { return Ok(None) };
         Ok(self.notebook_pages(nb)?.into_iter().find(|p| p.id == id))
     }
 
     /// The notebook a page document belongs to.
     pub fn notebook_for_doc(&self, doc_id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT notebook_id FROM notebook_pages WHERE doc_id = ?1", [doc_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT notebook_id FROM notebook_pages WHERE doc_id = ?1", [doc_id], |r| r.get(0)).optional()
     }
 
     /// Add a page; `body` becomes the document's first text.

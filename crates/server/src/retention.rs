@@ -99,7 +99,7 @@ impl Store {
         let mut out = FilesRemoved::default();
         if r.version_days > 0 {
             out.versions = {
-                let db = self.db();
+                let db = self.db_read();
                 let st = db.prepare("SELECT i.drive_id, v.item_id, v.id FROM drive_file_versions v JOIN drive_items i ON i.id = v.item_id WHERE v.created < ?1 ORDER BY v.created LIMIT ?2")?;
                 st.query_map(params![at - r.version_days as i64 * 86_400, BATCH], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             };
@@ -109,7 +109,7 @@ impl Store {
         }
         if r.bin_days > 0 {
             let roots: Vec<(i64, i64)> = {
-                let db = self.db();
+                let db = self.db_read();
                 let st = db.prepare("SELECT drive_id, id FROM drive_items WHERE trashed = 1 AND trashed_at < ?1 ORDER BY trashed_at LIMIT ?2")?;
                 st.query_map(params![at - r.bin_days as i64 * 86_400, BATCH], |r| Ok((r.get(0)?, r.get(1)?)))?
             };

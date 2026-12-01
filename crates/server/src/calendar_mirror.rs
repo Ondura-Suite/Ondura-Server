@@ -56,14 +56,14 @@ fn as_event(e: &SiteEvent, uid: String, tz: &str) -> Event {
 
 impl Store {
     pub fn site_calendar_mirror_folders(&self, user_id: i64) -> Result<Vec<(i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT site_id, folder_id FROM site_calendar_mirror_folders WHERE user_id = ?1")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// Everyone with site calendar copies.
     pub fn site_calendar_mirror_users(&self) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT DISTINCT user_id FROM site_calendar_mirror_folders")?;
         st.query_map(params![], |r| r.get(0))
     }
@@ -79,7 +79,7 @@ impl Store {
     }
 
     fn mirror_rows(&self, folder: i64) -> Result<Vec<Row>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, event_id, sig, item_modseq FROM site_calendar_mirror_items WHERE folder_id = ?1")?;
         st.query_map([folder], |r| Ok(Row { item_id: r.get(0)?, event_id: r.get(1)?, sig: r.get(2)?, item_modseq: r.get(3)? }))
     }

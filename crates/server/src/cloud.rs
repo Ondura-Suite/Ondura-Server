@@ -161,7 +161,7 @@ impl Store {
     /// shared libraries they are a member of, by name.
     pub fn list_drives(&self, user_id: i64) -> Result<Vec<Drive>> {
         let personal = self.ensure_personal_drive(user_id)?;
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT d.id, d.kind, d.name, d.owner_id, \
                     CASE WHEN d.kind = 'personal' THEN 'owner' ELSE COALESCE(m.role, '') END AS role \
@@ -223,7 +223,7 @@ impl Store {
 
     /// The user's role in a drive, or `None` if they have no access.
     pub fn role_in_drive(&self, user_id: i64, drive_id: i64) -> Result<Option<Role>> {
-        let db = self.db();
+        let db = self.db_read();
         let row: Option<(String, i64)> = db
             .query_row("SELECT kind, owner_id FROM drives WHERE id = ?1", [drive_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
             .optional()?;
@@ -240,7 +240,7 @@ impl Store {
     // ------------------------------------------------------------- members
 
     pub fn drive_members(&self, drive_id: i64) -> Result<Vec<Member>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT u.id, u.email, u.name, m.role FROM drive_members m \
              JOIN users u ON u.id = m.user_id WHERE m.drive_id = ?1 \
@@ -269,7 +269,7 @@ impl Store {
     /// List the direct children of a folder (or the drive root when `parent`
     /// is `None`), folders first and then by name.
     pub fn drive_items(&self, drive_id: i64, parent: Option<i64>) -> Result<Vec<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         let order = "ORDER BY CASE kind WHEN 'folder' THEN 0 ELSE 1 END, LOWER(name), id";
         match parent {
             None => {
@@ -287,7 +287,7 @@ impl Store {
     /// recycle bin), with the folder path they sit in, for embedding on site
     /// pages.
     pub fn embeddable_items(&self, drive_id: i64) -> Result<Vec<(Item, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 "
         ))?;
@@ -319,28 +319,28 @@ impl Store {
 
     /// Who made an item.
     pub fn item_creator(&self, id: i64) -> Result<Option<i64>> {
-        self.db().query_row("SELECT created_by FROM drive_items WHERE id = ?1", [id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT created_by FROM drive_items WHERE id = ?1", [id], |r| r.get(0)).optional()
     }
 
     pub fn drive_item(&self, id: i64) -> Result<Option<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         db.query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE id = ?1"), [id], item_from_row).optional()
     }
 
     /// Whether an item sits in the recycle bin.
     pub fn is_trashed(&self, id: i64) -> Result<bool> {
-        Ok(self.db().query_row("SELECT trashed FROM drive_items WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).optional()?.unwrap_or(1) != 0)
+        Ok(self.db_read().query_row("SELECT trashed FROM drive_items WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).optional()?.unwrap_or(1) != 0)
     }
 
     /// The drive_item that wraps a given collab document, if any.
     pub fn drive_item_for_doc(&self, doc_id: i64) -> Result<Option<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         db.query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE doc_id = ?1"), [doc_id], item_from_row).optional()
     }
 
     /// Total bytes stored in a drive (sum of file sizes), for quota reporting.
     pub fn drive_total_size(&self, drive_id: i64) -> Result<i64> {
-        self.db().query_row(
+        self.db_read().query_row(
             "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM drive_items WHERE drive_id = ?1 AND kind = 'file'",
             [drive_id],
             |r| r.get(0),
@@ -351,7 +351,7 @@ impl Store {
     /// drive's owner quota (`0` = unlimited). Libraries are not metered, so this
     /// returns `None` for them.
     pub fn drive_quota(&self, drive_id: i64) -> Result<Option<i64>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "SELECT u.quota FROM drives d JOIN users u ON u.id = d.owner_id WHERE d.id = ?1 AND d.kind = 'personal'",
                 [drive_id],
@@ -363,7 +363,7 @@ impl Store {
     /// Find a direct child of a folder by exact name (case-sensitive), for
     /// path-based access such as WebDAV.
     pub fn child_by_name(&self, drive_id: i64, parent: Option<i64>, name: &str) -> Result<Option<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         match parent {
             None => db
                 .query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND parent_id IS NULL AND trashed = 0 AND name = ?2"), params![drive_id, name], item_from_row)
@@ -427,7 +427,7 @@ impl Store {
     /// it would create a cycle.
     pub fn is_within(&self, ancestor: i64, node: Option<i64>) -> Result<bool> {
         let mut cur = node;
-        let db = self.db();
+        let db = self.db_read();
         let mut hops = 0;
         while let Some(c) = cur {
             if c == ancestor {
@@ -463,7 +463,7 @@ impl Store {
 
     /// Tells sync clients that the drive of `item` changed.
     fn item_changed(&self, item: i64) {
-        if let Ok(Some(drive)) = self.db().query_row("SELECT drive_id FROM drive_items WHERE id = ?1", [item], |r| r.get::<_, i64>(0)).optional() {
+        if let Ok(Some(drive)) = self.db_read().query_row("SELECT drive_id FROM drive_items WHERE id = ?1", [item], |r| r.get::<_, i64>(0)).optional() {
             crate::drive_changes::bump(drive);
         }
     }
@@ -548,7 +548,7 @@ impl Store {
         while let Some(cur) = stack.pop() {
             all.push(cur);
             let children: Vec<i64> = {
-                let db = self.db();
+                let db = self.db_read();
                 let st = db.prepare("SELECT id FROM drive_items WHERE parent_id = ?1")?;
                 st.query_map([cur], |r| r.get::<_, i64>(0))?
             };
@@ -561,7 +561,7 @@ impl Store {
     pub fn subtree_file_size(&self, id: i64) -> Result<i64> {
         let mut total = 0;
         for item in self.subtree_ids(id)? {
-            let size: Option<i64> = self.db().query_row("SELECT size FROM drive_items WHERE id = ?1 AND kind = 'file'", [item], |r| r.get(0)).optional()?;
+            let size: Option<i64> = self.db_read().query_row("SELECT size FROM drive_items WHERE id = ?1 AND kind = 'file'", [item], |r| r.get(0)).optional()?;
             total += size.unwrap_or(0);
         }
         Ok(total)
@@ -600,7 +600,7 @@ impl Store {
     /// Sync clients compare folder ETags to decide where to look for changes, so
     /// a folder's ETag must change whenever anything inside it does.
     pub fn subtree_state(&self, drive_id: i64, folder: Option<i64>) -> Result<(i64, i64)> {
-        let db = self.db();
+        let db = self.db_read();
         let tail = "SELECT COALESCE(MAX(i.updated), 0), COUNT(CASE WHEN i.trashed = 0 THEN 1 END) FROM drive_items i JOIN sub ON i.id = sub.id";
         match folder {
             Some(f) => db.query_row(
@@ -665,7 +665,7 @@ impl Store {
 
     /// The items currently in a drive's recycle bin, most recent first.
     pub fn trashed_items(&self, drive_id: i64) -> Result<Vec<Item>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 1 ORDER BY trashed_at DESC, id DESC"))?;
         st.query_map([drive_id], item_from_row)
     }
@@ -674,7 +674,7 @@ impl Store {
     /// Returns the file ids whose on-disk contents the caller must remove.
     pub fn empty_trash(&self, drive_id: i64) -> Result<Vec<i64>> {
         let roots: Vec<i64> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT id FROM drive_items WHERE drive_id = ?1 AND trashed = 1")?;
             st.query_map([drive_id], |r| r.get::<_, i64>(0))?
         };
@@ -691,7 +691,7 @@ impl Store {
     pub fn recent_items(&self, user_id: i64, limit: i64) -> Result<Vec<RecentItem>> {
         self.ensure_personal_drive(user_id)?;
         let cols: String = ITEM_COLUMNS.split(", ").map(|c| format!("i.{c}")).collect::<Vec<_>>().join(", ");
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {cols}, d.id, d.name, d.kind FROM drive_items i \
              JOIN drives d ON d.id = i.drive_id \
@@ -718,7 +718,7 @@ impl Store {
         let cols: String = ITEM_COLUMNS.split(", ").map(|c| format!("i.{c}")).collect::<Vec<_>>().join(", ");
         // Escape LIKE wildcards in the user's query, then match it anywhere.
         let needle = format!("%{}%", query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {cols}, d.id, d.name, d.kind FROM drive_items i \
              JOIN drives d ON d.id = i.drive_id \
@@ -764,7 +764,7 @@ impl Store {
 
     /// A file's stored versions, newest first.
     pub fn item_versions(&self, item_id: i64) -> Result<Vec<FileVersion>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, item_id, size, content_type, created, created_by FROM drive_file_versions WHERE item_id = ?1 ORDER BY created DESC, id DESC")?;
         st.query_map([item_id], |r| {
             Ok(FileVersion { id: r.get(0)?, item_id: r.get(1)?, size: r.get(2)?, content_type: r.get(3)?, created: r.get(4)?, created_by: r.get(5)? })
@@ -773,7 +773,7 @@ impl Store {
 
     /// Look up one stored version by its id.
     pub fn file_version(&self, version_id: i64) -> Result<Option<FileVersion>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "SELECT id, item_id, size, content_type, created, created_by FROM drive_file_versions WHERE id = ?1",
                 [version_id],
@@ -828,7 +828,7 @@ impl Store {
             return Ok(None);
         }
         // A trashed item's links stop resolving until it is restored.
-        let live: Option<i64> = self.db().query_row("SELECT 1 FROM drive_items WHERE id = ?1 AND trashed = 0", [item_id], |r| r.get(0)).optional()?;
+        let live: Option<i64> = self.db_read().query_row("SELECT 1 FROM drive_items WHERE id = ?1 AND trashed = 0", [item_id], |r| r.get(0)).optional()?;
         if live.is_none() {
             return Ok(None);
         }
@@ -841,7 +841,7 @@ impl Store {
     /// A share link's item id, regardless of trashed state (for authorizing
     /// changes to the link itself).
     pub fn item_link_item(&self, token: &str) -> Result<Option<i64>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT item_id FROM drive_links WHERE token = ?1", [token], |r| r.get(0))
             .optional()
     }
@@ -849,14 +849,14 @@ impl Store {
     /// The account that created a share link (a guest's edits are attributed to
     /// the person who shared the link).
     pub fn item_link_creator(&self, token: &str) -> Result<Option<i64>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT created_by FROM drive_links WHERE token = ?1", [token], |r| r.get(0))
             .optional()
     }
 
     /// An item's share links.
     pub fn item_links(&self, item_id: i64) -> Result<Vec<ItemLink>> {
-        let db = self.db();
+        let db = self.db_read();
         let stmt = db.prepare("SELECT token, can_write, created, expires FROM drive_links WHERE item_id = ?1 ORDER BY created")?;
         stmt.query_map([item_id], |r| Ok(ItemLink { token: r.get(0)?, can_write: r.get::<_, i64>(1)? != 0, created: r.get(2)?, expires: r.get(3)? }))
     }
@@ -876,7 +876,7 @@ impl Store {
     pub fn drive_item_path(&self, id: i64) -> Result<Vec<(i64, String)>> {
         let mut trail = Vec::new();
         let mut cur = Some(id);
-        let db = self.db();
+        let db = self.db_read();
         while let Some(c) = cur {
             let row: Option<(i64, String, Option<i64>)> = db
                 .query_row("SELECT id, name, parent_id FROM drive_items WHERE id = ?1", [c], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))

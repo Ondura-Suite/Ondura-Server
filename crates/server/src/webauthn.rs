@@ -370,15 +370,15 @@ impl Store {
     }
 
     pub fn passkey(&self, id: i64) -> Result<Option<Passkey>> {
-        self.db().query_row(&format!("SELECT {COLUMNS} FROM passkeys WHERE id = ?1"), [id], row).optional()
+        self.db_read().query_row(&format!("SELECT {COLUMNS} FROM passkeys WHERE id = ?1"), [id], row).optional()
     }
 
     pub fn passkey_by_cred(&self, cred_id: &[u8]) -> Result<Option<Passkey>> {
-        self.db().query_row(&format!("SELECT {COLUMNS} FROM passkeys WHERE cred_id = ?1"), [b64(cred_id)], row).optional()
+        self.db_read().query_row(&format!("SELECT {COLUMNS} FROM passkeys WHERE cred_id = ?1"), [b64(cred_id)], row).optional()
     }
 
     pub fn passkeys_of(&self, user: i64) -> Result<Vec<Passkey>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {COLUMNS} FROM passkeys WHERE user_id = ?1 ORDER BY created, id"))?;
         st.query_map([user], row)
     }

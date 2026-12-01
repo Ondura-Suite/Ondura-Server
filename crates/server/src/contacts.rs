@@ -289,7 +289,7 @@ pub struct ContactGroup {
 
 impl Store {
     pub fn contact_groups(&self, user_id: i64) -> Result<Vec<ContactGroup>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, members FROM contact_groups WHERE user_id = ?1 ORDER BY LOWER(name), id")?;
         st.query_map([user_id], |r| {
             let m: String = r.get(2)?;
@@ -332,7 +332,7 @@ impl Store {
     }
 
     pub fn contact_group(&self, user_id: i64, id: i64) -> Result<Option<ContactGroup>> {
-        self.db()
+        self.db_read()
             .query_row("SELECT id, name, members FROM contact_groups WHERE id = ?1 AND user_id = ?2", params![id, user_id], |r| {
                 let m: String = r.get(2)?;
                 Ok(ContactGroup { id: r.get(0)?, name: r.get(1)?, members: serde_json::from_str(&m).unwrap_or_default() })

@@ -82,11 +82,11 @@ impl Kind {
 impl Store {
     /// The item a client name stands for in a folder.
     pub fn dav_item_by_name(&self, folder_id: i64, name: &str) -> anyhow::Result<Option<i64>> {
-        self.db().query_row("SELECT item_id FROM dav_names WHERE folder_id = ?1 AND name = ?2", params![folder_id, name], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT item_id FROM dav_names WHERE folder_id = ?1 AND name = ?2", params![folder_id, name], |r| r.get(0)).optional()
     }
 
     pub fn dav_names(&self, folder_id: i64) -> anyhow::Result<Vec<(i64, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, name FROM dav_names WHERE folder_id = ?1")?;
         st.query_map([folder_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }

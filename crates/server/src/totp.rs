@@ -115,13 +115,13 @@ pub enum CodeCheck {
 impl Store {
     /// Whether the account signs in with a code as well as its password.
     pub fn totp_enabled(&self, user_id: i64) -> Result<bool> {
-        let v: Option<i64> = self.db().query_row("SELECT enabled FROM totp WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
+        let v: Option<i64> = self.db_read().query_row("SELECT enabled FROM totp WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
         Ok(v == Some(1))
     }
 
     /// How many unused recovery codes are left.
     pub fn totp_recovery_left(&self, user_id: i64) -> Result<usize> {
-        let v: Option<String> = self.db().query_row("SELECT recovery FROM totp WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
+        let v: Option<String> = self.db_read().query_row("SELECT recovery FROM totp WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
         Ok(v.map(|s| s.lines().filter(|l| !l.is_empty()).count()).unwrap_or(0))
     }
 

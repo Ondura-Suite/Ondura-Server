@@ -1153,14 +1153,14 @@ impl crate::store::Store {
 
     /// An account's scheduled messages: `(id, send_at, subject, recipients)`.
     pub fn scheduled_mail(&self, user_id: i64) -> anyhow::Result<Vec<(i64, i64, String, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, send_at, subject, recipients FROM scheduled_mail WHERE user_id = ?1 ORDER BY send_at, id")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
     }
 
     /// Scheduled messages due at `now`: `(id, user_id)`.
     pub fn due_scheduled_mail(&self, now: i64) -> anyhow::Result<Vec<(i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, user_id FROM scheduled_mail WHERE send_at <= ?1 ORDER BY send_at, id LIMIT 200")?;
         st.query_map([now], |r| Ok((r.get(0)?, r.get(1)?)))
     }
@@ -1316,7 +1316,7 @@ impl crate::store::Store {
     /// The folder a snoozed message came from.
     pub fn snoozed_origin(&self, item_id: i64) -> anyhow::Result<Option<i64>> {
         use crate::db::OptionalExtension;
-        self.db().query_row("SELECT folder_id FROM snoozed_mail WHERE item_id = ?1", [item_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT folder_id FROM snoozed_mail WHERE item_id = ?1", [item_id], |r| r.get(0)).optional()
     }
 
     pub fn unsnooze_mail(&self, item_id: i64) -> anyhow::Result<()> {
@@ -1325,20 +1325,20 @@ impl crate::store::Store {
     }
 
     pub fn snoozed_mail(&self, user_id: i64) -> anyhow::Result<Vec<(i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, until FROM snoozed_mail WHERE user_id = ?1")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// Snoozed messages due at `now`: `(item, user, folder to return to)`.
     pub fn due_snoozed_mail(&self, now: i64) -> anyhow::Result<Vec<(i64, i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id, user_id, folder_id FROM snoozed_mail WHERE until <= ?1 LIMIT 500")?;
         st.query_map([now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
 
     pub fn mail_templates(&self, user_id: i64) -> anyhow::Result<Vec<(i64, String, String, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, subject, html FROM mail_templates WHERE user_id = ?1 ORDER BY LOWER(name), id")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
     }

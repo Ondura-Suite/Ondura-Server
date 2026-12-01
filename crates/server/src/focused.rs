@@ -79,7 +79,7 @@ impl Store {
     /// A person's rule for a sender: `Some(true)` always Focused,
     /// `Some(false)` always Other.
     pub fn sender_rule(&self, user_id: i64, sender: &str) -> Result<Option<bool>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "SELECT focused FROM focused_senders WHERE user_id = ?1 AND sender = ?2",
                 params![user_id, sender.trim().to_ascii_lowercase()],
@@ -89,7 +89,7 @@ impl Store {
     }
 
     pub fn sender_rules(&self, user_id: i64) -> Result<Vec<(String, bool)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT sender, focused FROM focused_senders WHERE user_id = ?1 ORDER BY sender")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)))
     }
@@ -128,7 +128,7 @@ impl Store {
     }
 
     pub fn is_other(&self, item_id: i64) -> Result<bool> {
-        Ok(self.db().query_row("SELECT 1 FROM mail_other WHERE item_id = ?1", [item_id], |_| Ok(())).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT 1 FROM mail_other WHERE item_id = ?1", [item_id], |_| Ok(())).optional()?.is_some())
     }
 
     /// Sort a freshly delivered inbox message. `known` says whether the sender
@@ -150,7 +150,7 @@ impl Store {
     pub fn items_split(&self, folder_id: i64, other: bool, offset: i64, limit: i64) -> Result<Vec<Item>> {
         let cols = crate::store::item_columns("i");
         let cond = if other { "EXISTS" } else { "NOT EXISTS" };
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {cols} FROM items i WHERE i.folder_id = ?1 AND {cond} (SELECT 1 FROM mail_other o WHERE o.item_id = i.id) \
              ORDER BY i.received DESC, i.id DESC LIMIT ?2 OFFSET ?3"
@@ -160,7 +160,7 @@ impl Store {
 
     /// Unread messages of a folder in the Other view.
     pub fn other_unread(&self, folder_id: i64) -> Result<i64> {
-        self.db().query_row(
+        self.db_read().query_row(
             "SELECT COUNT(*) FROM items i JOIN mail_other o ON o.item_id = i.id WHERE i.folder_id = ?1 AND i.flags & 1 = 0",
             [folder_id],
             |r| r.get(0),
@@ -200,7 +200,7 @@ impl Store {
     // --------------------------------------------------------- quick steps
 
     pub fn quick_steps(&self, user_id: i64) -> Result<Vec<QuickStep>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, actions FROM quick_steps WHERE user_id = ?1 ORDER BY pos, id")?;
         st.query_map([user_id], |r| {
             let raw: String = r.get(2)?;

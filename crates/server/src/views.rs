@@ -83,13 +83,13 @@ const COLS: &str = "id, drive_id, owner_id, name, shared, is_default, data";
 impl Store {
     /// The views someone sees in a library: shared ones, then their own.
     pub fn library_views(&self, drive_id: i64, user_id: i64) -> Result<Vec<View>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {COLS} FROM library_views WHERE drive_id = ?1 AND (shared = 1 OR owner_id = ?2) ORDER BY shared DESC, name"))?;
         st.query_map(params![drive_id, user_id], row)
     }
 
     pub fn library_view(&self, id: i64) -> Result<Option<View>> {
-        let found = self.db().query_row(&format!("SELECT {COLS} FROM library_views WHERE id = ?1"), [id], row).optional()?;
+        let found = self.db_read().query_row(&format!("SELECT {COLS} FROM library_views WHERE id = ?1"), [id], row).optional()?;
         Ok(found)
     }
 

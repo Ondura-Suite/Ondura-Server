@@ -181,14 +181,14 @@ impl Store {
     }
 
     pub fn push_subscriptions(&self, user_id: i64) -> Result<Vec<Subscription>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT endpoint, p256dh, auth, lang FROM push_subscriptions WHERE user_id = ?1")?;
         st.query_map([user_id], |r| Ok(Subscription { endpoint: r.get(0)?, p256dh: r.get(1)?, auth: r.get(2)?, lang: r.get(3)? }))
     }
 
     /// Accounts with at least one subscription.
     pub fn push_users(&self) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT DISTINCT user_id FROM push_subscriptions")?;
         st.query_map(params![], |r| r.get(0))
     }
@@ -196,7 +196,7 @@ impl Store {
     /// The newest notice already pushed to an account.
     fn push_mark(&self, user_id: i64) -> Result<Option<i64>> {
         use crate::db::OptionalExtension;
-        let mark = self.db().query_row("SELECT last_activity FROM push_state WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
+        let mark = self.db_read().query_row("SELECT last_activity FROM push_state WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
         Ok(mark)
     }
 

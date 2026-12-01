@@ -231,7 +231,7 @@ impl Store {
         let mut bp = Blueprint::default();
         let drives = self.site_drives(site)?;
         for d in &drives {
-            let name: String = self.db().query_row("SELECT name FROM drives WHERE id = ?1", [d], |r| r.get(0)).optional()?.unwrap_or_default();
+            let name: String = self.db_read().query_row("SELECT name FROM drives WHERE id = ?1", [d], |r| r.get(0)).optional()?.unwrap_or_default();
             let folders = self.drive_items(*d, None)?.into_iter().filter(|i| i.kind == "folder").map(|i| i.name).collect();
             bp.libraries.push(LibrarySpec { name, folders });
         }
@@ -306,7 +306,7 @@ impl Store {
     }
 
     pub fn saved_site_templates(&self) -> Result<Vec<SavedTemplate>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT t.id, t.name, t.description, t.created_by, COALESCE(NULLIF(u.name, ''), u.email, ''), t.created, t.data FROM site_templates t LEFT JOIN users u ON u.id = t.created_by ORDER BY LOWER(t.name)")?;
         st.query_map(params![], |r| {
             let bp: Blueprint = serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default();
@@ -323,7 +323,7 @@ impl Store {
     }
 
     pub fn saved_site_template(&self, id: i64) -> Result<Option<(i64, Blueprint)>> {
-        let row: Option<(i64, String)> = self.db().query_row("SELECT created_by, data FROM site_templates WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let row: Option<(i64, String)> = self.db_read().query_row("SELECT created_by, data FROM site_templates WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         Ok(row.map(|(by, d)| (by, serde_json::from_str(&d).unwrap_or_default())))
     }
 

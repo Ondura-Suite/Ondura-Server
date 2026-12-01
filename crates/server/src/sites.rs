@@ -800,13 +800,13 @@ impl Store {
 
     /// The views someone sees in a list: shared ones, then their own.
     pub fn list_views(&self, list_id: i64, user_id: i64) -> Result<Vec<ListView>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, list_id, owner_id, name, shared, is_default, data FROM site_list_views WHERE list_id = ?1 AND (shared = 1 OR owner_id = ?2) ORDER BY shared DESC, name")?;
         st.query_map(params![list_id, user_id], view_row)
     }
 
     pub fn list_view(&self, id: i64) -> Result<Option<ListView>> {
-        let found = self.db().query_row("SELECT id, list_id, owner_id, name, shared, is_default, data FROM site_list_views WHERE id = ?1", [id], view_row).optional()?;
+        let found = self.db_read().query_row("SELECT id, list_id, owner_id, name, shared, is_default, data FROM site_list_views WHERE id = ?1", [id], view_row).optional()?;
         Ok(found)
     }
 
@@ -850,7 +850,7 @@ impl Store {
     /// A site's events that may touch `from..to`, series not expanded: single
     /// events that overlap, and every series that starts before `to`.
     pub fn site_event_series(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {EVENT_COLS} FROM {EVENT_FROM} \
              WHERE e.site_id = ?1 AND e.start_at < ?3 AND (e.end_at > ?2 OR r.data IS NOT NULL) ORDER BY e.start_at, e.id"
@@ -994,7 +994,7 @@ impl Store {
     }
 
     pub fn site_invite(&self, event_id: i64) -> Result<Option<SiteInvite>> {
-        let data: Option<String> = self.db().query_row("SELECT data FROM site_event_invites WHERE event_id = ?1", [event_id], |r| r.get(0)).optional()?;
+        let data: Option<String> = self.db_read().query_row("SELECT data FROM site_event_invites WHERE event_id = ?1", [event_id], |r| r.get(0)).optional()?;
         Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
     }
 
@@ -1045,7 +1045,7 @@ impl Store {
 
     /// The person and site a subscription link belongs to.
     pub fn site_feed(&self, token: &str) -> Result<Option<(i64, i64)>> {
-        let found = self.db().query_row("SELECT user_id, site_id FROM site_feeds WHERE token = ?1", [token], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let found = self.db_read().query_row("SELECT user_id, site_id FROM site_feeds WHERE token = ?1", [token], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         Ok(found)
     }
 
@@ -1053,13 +1053,13 @@ impl Store {
 
     /// A site's pages, newest change first.
     pub fn site_pages(&self, site_id: i64) -> Result<Vec<Page>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {PAGE_COLS} FROM site_pages WHERE site_id = ?1 ORDER BY updated DESC"))?;
         st.query_map([site_id], page_row)
     }
 
     pub fn site_page(&self, id: i64) -> Result<Option<Page>> {
-        let db = self.db();
+        let db = self.db_read();
         let Some(mut page) = db.query_row(&format!("SELECT {PAGE_COLS} FROM site_pages WHERE id = ?1"), [id], page_row).optional()? else {
             return Ok(None);
         };
@@ -1170,18 +1170,18 @@ impl Store {
 
     /// The sites someone is a member of, with their role.
     pub fn sites_for(&self, user_id: i64) -> Result<Vec<(Site, Role)>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT s.id, s.name, s.description, s.created, m.role FROM sites s JOIN site_members m ON m.site_id = s.id WHERE m.user_id = ?1 ORDER BY LOWER(s.name)")?;
         st.query_map([user_id], |r| Ok((Site { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, created: r.get(3)? }, Role::parse(&r.get::<_, String>(4)?))))
     }
 
     pub fn site_role(&self, site_id: i64, user_id: i64) -> Result<Option<Role>> {
-        let role: Option<String> = self.db().query_row("SELECT role FROM site_members WHERE site_id = ?1 AND user_id = ?2", params![site_id, user_id], |r| r.get(0)).optional()?;
+        let role: Option<String> = self.db_read().query_row("SELECT role FROM site_members WHERE site_id = ?1 AND user_id = ?2", params![site_id, user_id], |r| r.get(0)).optional()?;
         Ok(role.map(|r| Role::parse(&r)))
     }
 
     pub fn site_members(&self, site_id: i64) -> Result<Vec<SiteMember>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT u.id, u.email, u.name, m.role FROM site_members m JOIN users u ON u.id = m.user_id WHERE m.site_id = ?1 \
              ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, LOWER(u.email)",
@@ -1219,14 +1219,14 @@ impl Store {
     // ------------------------------------------------------------ libraries
 
     pub fn site_drives(&self, site_id: i64) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT drive_id FROM site_drives WHERE site_id = ?1 ORDER BY pos, drive_id")?;
         st.query_map([site_id], |r| r.get(0))
     }
 
     /// The site a library belongs to, if any.
     pub fn drive_site(&self, drive_id: i64) -> Result<Option<i64>> {
-        let found = self.db().query_row("SELECT site_id FROM site_drives WHERE drive_id = ?1", [drive_id], |r| r.get(0)).optional()?;
+        let found = self.db_read().query_row("SELECT site_id FROM site_drives WHERE drive_id = ?1", [drive_id], |r| r.get(0)).optional()?;
         Ok(found)
     }
 
@@ -1255,13 +1255,13 @@ impl Store {
     // ---------------------------------------------------------------- lists
 
     pub fn site_lists(&self, site_id: i64) -> Result<Vec<List>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {LIST_COLS} FROM site_lists l WHERE l.site_id = ?1 ORDER BY LOWER(l.name)"))?;
         st.query_map([site_id], list_row)
     }
 
     pub fn site_list(&self, id: i64) -> Result<Option<List>> {
-        let found = self.db().query_row(&format!("SELECT {LIST_COLS} FROM site_lists l WHERE l.id = ?1"), [id], list_row).optional()?;
+        let found = self.db_read().query_row(&format!("SELECT {LIST_COLS} FROM site_lists l WHERE l.id = ?1"), [id], list_row).optional()?;
         Ok(found)
     }
 
@@ -1295,26 +1295,26 @@ impl Store {
     }
 
     pub fn list_items(&self, list_id: i64) -> Result<Vec<ListItem>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLS} FROM site_list_items i WHERE i.list_id = ?1 ORDER BY i.id"))?;
         st.query_map([list_id], item_row)
     }
 
     pub fn list_item(&self, id: i64) -> Result<Option<ListItem>> {
-        let found = self.db().query_row(&format!("SELECT {ITEM_COLS} FROM site_list_items i WHERE i.id = ?1"), [id], item_row).optional()?;
+        let found = self.db_read().query_row(&format!("SELECT {ITEM_COLS} FROM site_list_items i WHERE i.id = ?1"), [id], item_row).optional()?;
         Ok(found)
     }
 
     // ---------------------------------------------------------------- files
 
     pub fn item_files(&self, item_id: i64) -> Result<Vec<ItemFile>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, item_id, site_id, name, content_type, size, created, created_by FROM site_list_files WHERE item_id = ?1 ORDER BY id")?;
         st.query_map([item_id], file_row)
     }
 
     pub fn item_file(&self, id: i64) -> Result<Option<ItemFile>> {
-        let found = self.db().query_row("SELECT id, item_id, site_id, name, content_type, size, created, created_by FROM site_list_files WHERE id = ?1", [id], file_row).optional()?;
+        let found = self.db_read().query_row("SELECT id, item_id, site_id, name, content_type, size, created, created_by FROM site_list_files WHERE id = ?1", [id], file_row).optional()?;
         Ok(found)
     }
 
@@ -1356,7 +1356,7 @@ impl Store {
     /// Ids of the files of an item, a list or a site (to remove them from
     /// disk together with the rows).
     pub fn files_below(&self, item: Option<i64>, list: Option<i64>, site: Option<i64>) -> Result<Vec<(i64, i64)>> {
-        let db = self.db();
+        let db = self.db_read();
         let (sql, id) = match (item, list, site) {
             (Some(i), _, _) => ("SELECT id, site_id FROM site_list_files WHERE item_id = ?1", i),
             (_, Some(l), _) => ("SELECT f.id, f.site_id FROM site_list_files f JOIN site_list_items i ON i.id = f.item_id WHERE i.list_id = ?1", l),
@@ -1370,14 +1370,14 @@ impl Store {
     // ------------------------------------------------------------- comments
 
     pub fn item_comments(&self, item_id: i64) -> Result<Vec<ItemComment>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, author_id, author, body, created FROM site_list_comments WHERE item_id = ?1 ORDER BY id")?;
         st.query_map([item_id], |r| Ok(ItemComment { id: r.get(0)?, author_id: r.get(1)?, author: r.get(2)?, body: r.get(3)?, created: r.get(4)? }))
     }
 
     /// The item a comment belongs to and who wrote it.
     pub fn item_comment_owner(&self, id: i64) -> Result<Option<(i64, i64)>> {
-        let found = self.db().query_row("SELECT item_id, author_id FROM site_list_comments WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let found = self.db_read().query_row("SELECT item_id, author_id FROM site_list_comments WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         Ok(found)
     }
 
@@ -1410,7 +1410,7 @@ impl Store {
 
     /// An item's history, newest first.
     pub fn item_history(&self, item_id: i64) -> Result<Vec<ItemVersion>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT by_name, at, changes FROM site_list_history WHERE item_id = ?1 ORDER BY id DESC")?;
         st.query_map([item_id], |r| {
             let raw: String = r.get(2)?;
@@ -1432,7 +1432,7 @@ impl Store {
 
     /// The list an item belongs to.
     pub fn list_item_list(&self, item_id: i64) -> Result<Option<i64>> {
-        let found = self.db().query_row("SELECT list_id FROM site_list_items WHERE id = ?1", [item_id], |r| r.get(0)).optional()?;
+        let found = self.db_read().query_row("SELECT list_id FROM site_list_items WHERE id = ?1", [item_id], |r| r.get(0)).optional()?;
         Ok(found)
     }
 

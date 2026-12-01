@@ -59,20 +59,20 @@ impl Store {
 
     /// The person's own templates.
     pub fn personal_page_templates(&self, owner: i64) -> Result<Vec<PageTemplate>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {COLUMNS} FROM page_templates WHERE owner_id = ?1 AND notebook_id = 0 ORDER BY LOWER(name), id"))?;
         st.query_map([owner], row)
     }
 
     /// The templates of a shared notebook.
     pub fn notebook_page_templates(&self, notebook: i64) -> Result<Vec<PageTemplate>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {COLUMNS} FROM page_templates WHERE notebook_id = ?1 ORDER BY LOWER(name), id"))?;
         st.query_map([notebook], row)
     }
 
     pub fn page_template(&self, id: i64) -> Result<Option<PageTemplate>> {
-        self.db().query_row(&format!("SELECT {COLUMNS} FROM page_templates WHERE id = ?1"), [id], row).optional()
+        self.db_read().query_row(&format!("SELECT {COLUMNS} FROM page_templates WHERE id = ?1"), [id], row).optional()
     }
 
     pub fn delete_page_template(&self, id: i64) -> Result<()> {

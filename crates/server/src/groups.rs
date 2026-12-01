@@ -86,22 +86,22 @@ impl Store {
     }
 
     pub fn group(&self, id: i64) -> Result<Option<Group>> {
-        self.db().query_row(&format!("SELECT {COLUMNS} FROM mail_groups WHERE id = ?1"), [id], row).optional()
+        self.db_read().query_row(&format!("SELECT {COLUMNS} FROM mail_groups WHERE id = ?1"), [id], row).optional()
     }
 
     pub fn group_by_address(&self, address: &str) -> Result<Option<Group>> {
         let a = address.trim().trim_matches(['<', '>']).to_ascii_lowercase();
-        self.db().query_row(&format!("SELECT {COLUMNS} FROM mail_groups WHERE address = ?1"), [a], row).optional()
+        self.db_read().query_row(&format!("SELECT {COLUMNS} FROM mail_groups WHERE address = ?1"), [a], row).optional()
     }
 
     pub fn groups(&self) -> Result<Vec<Group>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {COLUMNS} FROM mail_groups ORDER BY LOWER(name), id"))?;
         st.query_map(params![], row)
     }
 
     pub fn group_members(&self, id: i64) -> Result<Vec<String>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT address FROM mail_group_members WHERE group_id = ?1 ORDER BY address")?;
         st.query_map([id], |r| r.get(0))
     }
@@ -194,7 +194,7 @@ impl Store {
     /// The groups an address is a direct member of.
     pub fn groups_of_member(&self, address: &str) -> Result<Vec<Group>> {
         let a = address.trim().to_ascii_lowercase();
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(&format!("SELECT {} FROM mail_groups g JOIN mail_group_members m ON m.group_id = g.id WHERE m.address = ?1 ORDER BY LOWER(g.name)", COLUMNS.split(", ").map(|c| format!("g.{c}")).collect::<Vec<_>>().join(", ")))?;
         st.query_map([a], row)
     }

@@ -58,7 +58,7 @@ pub struct StorageUsage {
 impl Store {
     /// Drive usage of every account's personal drive, keyed by account id.
     pub fn drive_usage_by_owner(&self) -> Result<HashMap<i64, i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT d.owner_id, CAST(COALESCE(SUM(i.size), 0) AS BIGINT) FROM drives d JOIN drive_items i ON i.drive_id = d.id \
              WHERE d.kind = 'personal' AND i.kind = 'file' GROUP BY d.owner_id",
@@ -70,7 +70,7 @@ impl Store {
     /// The breakdown shown in Settings → Storage.
     pub fn storage_usage(&self, user_id: i64, quota: i64) -> Result<StorageUsage> {
         let drive = self.personal_drive_id(user_id)?;
-        let db = self.db();
+        let db = self.db_read();
         // Copies of shared things for mail apps are not the person's own storage.
         let st = db.prepare(&format!(
             "SELECT f.id, f.name, f.role, f.class, COUNT(i.id), CAST(COALESCE(SUM(i.size), 0) AS BIGINT) FROM folders f \
@@ -113,7 +113,7 @@ impl Store {
     /// The id of an account's personal drive, if it has one yet.
     fn personal_drive_id(&self, user_id: i64) -> Result<Option<i64>> {
         use crate::db::OptionalExtension;
-        self.db()
+        self.db_read()
             .query_row("SELECT id FROM drives WHERE owner_id = ?1 AND kind = 'personal'", [user_id], |r| r.get(0))
             .optional()
     }

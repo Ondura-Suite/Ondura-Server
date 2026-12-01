@@ -137,18 +137,13 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, headers: 
     ws.max_message_size(1 << 16).max_frame_size(1 << 16).on_upgrade(move |socket| push_loop(app, socket, user.id))
 }
 
-/// Resolve HTTP Basic credentials to a user without rate-limiting side effects
-/// of a full login (used on the WebSocket upgrade, already past Basic on the
-/// REST side). Returns None when absent or invalid.
+/// Resolve HTTP Basic credentials to a user (used on the WebSocket upgrade).
+/// Returns None when absent or invalid.
 fn basic_user(app: &Shared, headers: &HeaderMap) -> Option<crate::store::User> {
     let raw = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
     let (login, password) = crate::auth::parse_basic(raw)?;
-    let user = app.store.user_for_login(&login).ok()??;
-    if crate::auth::verify_hash(&password, &user.password) {
-        Some(user)
-    } else {
-        None
-    }
+    // The same check as the REST side: cached, rate limited, app passwords.
+    crate::blocking(|| crate::auth::login_app(&app.store, &login, &password, None)).ok().filter(|u| u.mailbox)
 }
 
 async fn push_loop(app: Shared, socket: WebSocket, user_id: i64) {

@@ -117,7 +117,7 @@ pub fn parse(raw: &[u8]) -> Option<(String, Receipt)> {
 impl Store {
     /// Whether `user` already answered the receipt request of `message_id`.
     pub fn mdn_answered(&self, user_id: i64, message_id: &str) -> Result<bool> {
-        Ok(self.db().query_row("SELECT sent FROM mdn_answered WHERE user_id = ?1 AND message_id = ?2", params![user_id, message_id], |r| r.get::<_, i64>(0)).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT sent FROM mdn_answered WHERE user_id = ?1 AND message_id = ?2", params![user_id, message_id], |r| r.get::<_, i64>(0)).optional()?.is_some())
     }
 
     pub fn set_mdn_answered(&self, user_id: i64, message_id: &str, sent: bool) -> Result<()> {
@@ -139,7 +139,7 @@ impl Store {
     }
 
     pub fn receipts(&self, user_id: i64, message_id: &str) -> Result<Vec<Receipt>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT recipient, disposition, at FROM mail_receipts WHERE user_id = ?1 AND message_id = ?2 ORDER BY at")?;
         let rows = st.query_map(params![user_id, message_id], |r| Ok(Receipt { recipient: r.get(0)?, disposition: r.get(1)?, at: r.get(2)? }))?;
         Ok(rows)

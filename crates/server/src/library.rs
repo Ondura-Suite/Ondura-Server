@@ -61,18 +61,18 @@ pub const COLUMN_KINDS: [&str; 5] = ["text", "number", "date", "choice", "yesno"
 impl Store {
     /// `personal` or `library`, or `None` for an unknown drive.
     pub fn drive_kind(&self, drive_id: i64) -> Result<Option<String>> {
-        self.db().query_row("SELECT kind FROM drives WHERE id = ?1", [drive_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT kind FROM drives WHERE id = ?1", [drive_id], |r| r.get(0)).optional()
     }
 
     pub fn drive_name(&self, drive_id: i64) -> Result<Option<String>> {
-        self.db().query_row("SELECT name FROM drives WHERE id = ?1", [drive_id], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT name FROM drives WHERE id = ?1", [drive_id], |r| r.get(0)).optional()
     }
 
     // ---------------------------------------------------------- permissions
 
     /// The nearest restricted folder at or above `item`, if any.
     pub fn restriction_of(&self, item: i64) -> Result<Option<i64>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "WITH RECURSIVE up(id, parent_id, depth) AS ( \
                      SELECT id, parent_id, 0 FROM drive_items WHERE id = ?1 \
@@ -85,7 +85,7 @@ impl Store {
     }
 
     pub fn is_restricted(&self, item: i64) -> Result<bool> {
-        Ok(self.db().query_row("SELECT 1 FROM drive_restricted WHERE item_id = ?1", [item], |r| r.get::<_, i64>(0)).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT 1 FROM drive_restricted WHERE item_id = ?1", [item], |r| r.get::<_, i64>(0)).optional()?.is_some())
     }
 
     /// The user's effective role on `item` (or the drive root when `None`):
@@ -132,7 +132,7 @@ impl Store {
 
     /// The access list of a restricted folder.
     pub fn item_acl(&self, item: i64) -> Result<Vec<Member>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT u.id, u.email, u.name, a.role FROM drive_item_acl a JOIN users u ON u.id = a.user_id \
              WHERE a.item_id = ?1 ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, LOWER(u.email)",
@@ -157,7 +157,7 @@ impl Store {
     /// Restricted folders the user was added to without being a member of the
     /// library, for "Shared with me".
     pub fn folders_granted_to(&self, user_id: i64) -> Result<Vec<GrantedFolder>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare(
             "SELECT i.id, i.drive_id, d.name, i.name, a.role, i.updated FROM drive_item_acl a \
              JOIN drive_restricted r ON r.item_id = a.item_id \
@@ -194,7 +194,7 @@ impl Store {
     }
 
     pub fn checkout_of(&self, item: i64) -> Result<Option<Checkout>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "SELECT c.user_id, u.name, u.email, c.since FROM drive_checkouts c JOIN users u ON u.id = c.user_id WHERE c.item_id = ?1",
                 [item],
@@ -205,7 +205,7 @@ impl Store {
 
     /// Check-outs of the direct children of a folder (or the drive root).
     pub fn checkouts_in_folder(&self, drive_id: i64, parent: Option<i64>) -> Result<Vec<(i64, Checkout)>> {
-        let db = self.db();
+        let db = self.db_read();
         let sql = "SELECT c.item_id, c.user_id, u.name, u.email, c.since FROM drive_checkouts c \
                    JOIN users u ON u.id = c.user_id JOIN drive_items i ON i.id = c.item_id WHERE i.drive_id = ?1 AND ";
         let row = |r: &crate::db::Row| Ok((r.get(0)?, Checkout { user_id: r.get(1)?, name: r.get(2)?, email: r.get(3)?, since: r.get(4)? }));
@@ -233,7 +233,7 @@ impl Store {
     // -------------------------------------------------------------- columns
 
     pub fn drive_columns(&self, drive_id: i64) -> Result<Vec<Column>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT id, name, kind, choices FROM drive_columns WHERE drive_id = ?1 ORDER BY position, id")?;
         st.query_map([drive_id], |r| {
             let choices: String = r.get(3)?;
@@ -269,7 +269,7 @@ impl Store {
 
     /// Metadata values of the direct children of a folder: `(item, column, value)`.
     pub fn fields_in_folder(&self, drive_id: i64, parent: Option<i64>) -> Result<Vec<(i64, i64, String)>> {
-        let db = self.db();
+        let db = self.db_read();
         let sql = "SELECT f.item_id, f.column_id, f.value FROM drive_item_fields f JOIN drive_items i ON i.id = f.item_id WHERE i.drive_id = ?1 AND ";
         let row = |r: &crate::db::Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
         match parent {
@@ -317,7 +317,7 @@ impl Store {
 
     /// Whether new and changed files in a library wait for an owner's approval.
     pub fn requires_approval(&self, drive_id: i64) -> Result<bool> {
-        let v: Option<i64> = self.db().query_row("SELECT require_approval FROM drive_settings WHERE drive_id = ?1", [drive_id], |r| r.get(0)).optional()?;
+        let v: Option<i64> = self.db_read().query_row("SELECT require_approval FROM drive_settings WHERE drive_id = ?1", [drive_id], |r| r.get(0)).optional()?;
         Ok(v.unwrap_or(0) != 0)
     }
 
@@ -331,7 +331,7 @@ impl Store {
     }
 
     pub fn approval_of(&self, item: i64) -> Result<Option<Approval>> {
-        self.db()
+        self.db_read()
             .query_row(
                 "SELECT status, submitted_by, submitted_at, reviewed_by, reviewed_at, note FROM drive_approvals WHERE item_id = ?1",
                 [item],
@@ -342,7 +342,7 @@ impl Store {
 
     /// Approval states of the direct children of a folder (or the drive root).
     pub fn approvals_in_folder(&self, drive_id: i64, parent: Option<i64>) -> Result<Vec<(i64, Approval)>> {
-        let db = self.db();
+        let db = self.db_read();
         let sql = "SELECT a.item_id, a.status, a.submitted_by, a.submitted_at, a.reviewed_by, a.reviewed_at, a.note FROM drive_approvals a \
                    JOIN drive_items i ON i.id = a.item_id WHERE i.drive_id = ?1 AND ";
         let row = |r: &crate::db::Row| {
@@ -419,7 +419,7 @@ impl Store {
     }
 
     pub fn link_password_hash(&self, token: &str) -> Result<Option<String>> {
-        self.db().query_row("SELECT hash FROM link_passwords WHERE token = ?1", [token], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT hash FROM link_passwords WHERE token = ?1", [token], |r| r.get(0)).optional()
     }
 
     // ------------------------------------------------------------ favorites
@@ -439,7 +439,7 @@ impl Store {
     /// The user's favorite items (live ones), most recently added first.
     pub fn favorites(&self, user_id: i64) -> Result<Vec<crate::cloud::Item>> {
         let ids: Vec<i64> = {
-            let db = self.db();
+            let db = self.db_read();
             let st = db.prepare("SELECT f.item_id FROM drive_favorites f JOIN drive_items i ON i.id = f.item_id WHERE f.user_id = ?1 AND i.trashed = 0 ORDER BY f.created DESC")?;
             st.query_map([user_id], |r| r.get(0))?
         };
@@ -447,7 +447,7 @@ impl Store {
     }
 
     pub fn favorite_ids(&self, user_id: i64) -> Result<Vec<i64>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT item_id FROM drive_favorites WHERE user_id = ?1")?;
         st.query_map([user_id], |r| r.get(0))
     }
@@ -483,11 +483,11 @@ impl Store {
 
     /// The library a link belongs to, regardless of expiry.
     pub fn library_link_drive(&self, token: &str) -> Result<Option<i64>> {
-        self.db().query_row("SELECT drive_id FROM library_links WHERE token = ?1", [token], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT drive_id FROM library_links WHERE token = ?1", [token], |r| r.get(0)).optional()
     }
 
     pub fn library_links(&self, drive_id: i64) -> Result<Vec<ItemLink>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT token, can_write, created, expires FROM library_links WHERE drive_id = ?1 ORDER BY created")?;
         st.query_map([drive_id], |r| Ok(ItemLink { token: r.get(0)?, can_write: r.get::<_, i64>(1)? != 0, created: r.get(2)?, expires: r.get(3)? }))
     }

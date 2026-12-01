@@ -165,6 +165,11 @@ Ondura stores all data through one database. Two backends are supported:
   (`/var/lib/ondura-server/ondura.db`). No database server; useful for a minimal
   setup or when PostgreSQL is unavailable.
 
+Writes go through one connection, one at a time; reads (most requests) run in
+parallel on read-only connections, one per CPU core and at most eight. With
+PostgreSQL the server therefore holds up to nine connections; with SQLite the
+extra connections read the same file alongside the writer (WAL mode).
+
 Both speak the same schema; you pick one in the configuration:
 
 ```toml

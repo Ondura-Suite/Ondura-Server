@@ -87,7 +87,7 @@ impl crate::store::Store {
 
     /// Every stored profile, keyed by account id.
     pub fn profiles(&self) -> anyhow::Result<std::collections::HashMap<i64, Profile>> {
-        let db = self.db();
+        let db = self.db_read();
         let st = db.prepare("SELECT title, department, office, phone, mobile, manager, user_id FROM user_profiles")?;
         let rows: Vec<(i64, Profile)> = st.query_map(crate::db::params![], |r| Ok((r.get(6)?, profile_from_row(r)?)))?;
         Ok(rows.into_iter().collect())
