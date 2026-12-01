@@ -18,14 +18,16 @@ has its own URL:
 | Meet | `/meet` | Chats, site channels, calls and meetings (Ondura Meet). |
 | Forms | `/forms`, `/forms/<id>`, `/forms/f/<link>` | Forms and surveys: made here, answered through a link, answers summarised and exported. |
 | Bookings | `/bookings`, `/book/<link>`, `/book/c/<link>` | Booking pages: others pick a free time in your calendar and book it (accounts with a mailbox). |
-| Home | `/` | The dashboard. |
+| Home | `/` | The dashboard: the apps, and below them the files and documents used last (as on the start page of the Ondura apps). |
 
 Word, Excel, PowerPoint and PDF files open in the browser editors from Files
 and SharePoint (see [Cloud storage](cloud.md)).
 
 Each app is its own space with its own left navigation. Switch apps from the
 home tiles or the app launcher (the grid button, top left); the Ondura logo
-returns to the dashboard. Admins also get an **Admin Center** tile linking to
+returns to the dashboard. Below the tiles, *Recently used* lists the eight
+files and documents worked on last, in My Files and the libraries; a click
+opens them in their editor. Admins also get an **Admin Center** tile linking to
 `/admin`. The Compose button and mail search appear only inside the Mail app.
 
 An account does not have to be a mailbox (see `admin.md`). An account without a
