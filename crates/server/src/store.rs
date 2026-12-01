@@ -1280,6 +1280,8 @@ pub struct UserSettings {
     pub language: Option<String>,
     /// Answering read receipt requests: `""` (ask), `always`, `never`.
     pub read_receipts: String,
+    /// Colours of the web app: `""` (as the system), `light`, `dark`.
+    pub theme: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

@@ -969,6 +969,7 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "focusedInbox": settings.focused_inbox,
         "undoSend": settings.undo_send,
         "signatureNewOnly": settings.signature_new_only,
+        "theme": settings.theme,
         // S/MIME addresses with a usable certificate, and the defaults.
         "smime": {
             "addresses": smime_addresses(app, user),

@@ -37,6 +37,7 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "siteDigest": !s.no_site_digest,
         "language": s.language,
         "readReceipts": s.read_receipts,
+        "theme": s.theme,
         "signatures": app.store.signatures(user.id).map_err(internal)?,
         "cloudEnabled": app.cfg.cloud.enabled,
         "host": app.cfg.hostname,
@@ -87,6 +88,8 @@ struct SettingsBody {
     language: Option<String>,
     #[serde(default)]
     read_receipts: Option<String>,
+    #[serde(default)]
+    theme: Option<String>,
 }
 
 /// POST /settings
@@ -119,6 +122,12 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             return Err(bad("unknown read receipt choice"));
         }
         s.read_receipts = r;
+    }
+    if let Some(v) = b.theme {
+        if !["", "light", "dark"].contains(&v.as_str()) {
+            return Err(bad("unknown theme"));
+        }
+        s.theme = v;
     }
     if let Some(l) = b.language {
         if !["de", "en"].contains(&l.as_str()) {

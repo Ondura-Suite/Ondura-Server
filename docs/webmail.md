@@ -46,9 +46,9 @@ Mail, Calendar and Contacts app is not shown.
 
 ## Signing in
 
-Open `https://<your host name>/mail` and sign in with any enabled user account
-(the same address and password used for a mail client, when the account has a
-mailbox). The root URL `/` redirects here. Room and shared mailboxes cannot sign
+Open `https://<your host name>/mail` and sign in with any enabled Ondura
+account: its user name (`name@domain`, like a UPN) and password, the same as
+for a mail client when the account has a mailbox. The root URL `/` redirects here. Room and shared mailboxes cannot sign
 in interactively.
 
 When the administrator has set up single sign-on (OpenID Connect or SAML 2.0, each with a button of its own), the
@@ -77,8 +77,12 @@ creation options), `POST …/passkeys/finish` (`{ "name", "clientData",
 /mail/api/passkey/begin` and `POST /mail/api/passkey/finish` (`{ "id",
 "clientData", "authData", "signature", "userHandle"? }`).
 
-The interface is in German or English (switch with the globe icon) and follows
-the system's light or dark appearance.
+The interface is in German or English (switch with the globe icon). It follows
+the system's light or dark appearance unless *Settings → Appearance* says
+*Light* or *Dark*; that choice is kept with the account (`theme` in `POST
+/settings`, `""`, `light` or `dark`) and applies on every device after
+sign-in. The Admin Center has the same three buttons in its account menu and
+shares the choice with the web app in the same browser.
 
 ## What it does
 

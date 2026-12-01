@@ -204,6 +204,14 @@ fn settings_and_signature() {
     assert_eq!(s["oof"]["state"], "Enabled");
     // Signature surfaces in /me.
     assert_eq!(me(&app, &user).unwrap()["signature"], "Regards");
+    // The theme: as the system until chosen, then light or dark everywhere.
+    assert_eq!(me(&app, &user).unwrap()["theme"], "");
+    settings_api::save(&app, &user, &body(serde_json::json!({ "theme": "dark" }))).unwrap();
+    assert_eq!(settings_api::get(&app, &user).unwrap()["theme"], "dark");
+    assert_eq!(me(&app, &user).unwrap()["theme"], "dark");
+    assert!(settings_api::save(&app, &user, &body(serde_json::json!({ "theme": "pink" }))).is_err());
+    // Settings stored before there was a theme still load.
+    assert_eq!(serde_json::from_str::<crate::store::UserSettings>(r#"{"signature":"x"}"#).unwrap().theme, "");
 }
 
 #[test]
