@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{Context, Result, anyhow, bail};
-use crate::db::{Db, OptionalExtension, Row, params};
+use crate::db::{Backend, Db, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -1627,6 +1627,98 @@ impl Drop for Readers {
 }
 
 /// How many read connections a SQLite store opens: one per core, at most 8.
+/// The tables of [`SCHEMA`] with their column definitions, in order.
+fn schema_tables(schema: &str) -> Vec<(&str, Vec<&str>)> {
+    let mut tables = Vec::new();
+    for stmt in schema.split(';') {
+        let Some(rest) = stmt.trim().strip_prefix("CREATE TABLE IF NOT EXISTS ") else { continue };
+        let (Some(open), Some(close)) = (rest.find('('), rest.rfind(')')) else { continue };
+        let name = rest[..open].trim();
+        let body = &rest[open + 1..close];
+        // Split at commas outside parentheses and quotes.
+        let (mut depth, mut quoted, mut start, mut parts) = (0, false, 0, Vec::new());
+        for (i, c) in body.char_indices() {
+            match c {
+                '\'' => quoted = !quoted,
+                '(' if !quoted => depth += 1,
+                ')' if !quoted => depth -= 1,
+                ',' if !quoted && depth == 0 => {
+                    parts.push(body[start..i].trim());
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        parts.push(body[start..].trim());
+        let columns = parts
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .filter(|p| !["PRIMARY KEY", "UNIQUE", "FOREIGN KEY", "CHECK", "CONSTRAINT"].iter().any(|k| p.to_ascii_uppercase().starts_with(k)))
+            .collect();
+        tables.push((name, columns));
+    }
+    tables
+}
+
+/// The columns a table has in the database (none when it doesn't exist yet).
+fn table_columns(db: &Db, table: &str) -> Result<Vec<String>> {
+    let sql = match db.backend() {
+        Backend::Sqlite => "SELECT name FROM pragma_table_info(?1)",
+        Backend::Postgres => "SELECT column_name::text FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?1",
+    };
+    db.query_all(sql, [table], |r| r.get::<_, String>(0)).map(|v| v.into_iter().map(|c| c.to_ascii_lowercase()).collect())
+}
+
+/// How to add a column of the schema to an existing table: SQLite can't add
+/// key columns, and a new NOT NULL column needs a default for the rows there.
+fn added_column(def: &str, backend: Backend) -> Option<String> {
+    let upper = def.to_ascii_uppercase();
+    if upper.contains("PRIMARY KEY") || upper.contains("UNIQUE") {
+        return None;
+    }
+    if !upper.contains("NOT NULL") || upper.contains("DEFAULT") {
+        return Some(def.to_string());
+    }
+    if upper.contains("REFERENCES") {
+        // A reference can't have a made-up default: rows there get NULL.
+        return Some(def.replacen("NOT NULL", "", 1).replace("  ", " "));
+    }
+    let ty = upper.split_whitespace().nth(1).unwrap_or("");
+    let default = match ty {
+        "INTEGER" | "REAL" => "0",
+        "TEXT" => "''",
+        "BLOB" if backend == Backend::Sqlite => "x''",
+        "BLOB" => "''",
+        _ => return None,
+    };
+    Some(format!("{def} DEFAULT {default}"))
+}
+
+/// Bring tables made by an earlier release up to [`SCHEMA`]: columns added
+/// since then are added to the existing table. New tables and indexes come
+/// from `SCHEMA` itself; changes beyond added columns need a step of their
+/// own keyed to `meta.schema_version`.
+fn add_missing_columns(db: &mut Db) -> Result<()> {
+    for (table, columns) in schema_tables(SCHEMA) {
+        let have = table_columns(db, table)?;
+        if have.is_empty() {
+            continue;
+        }
+        for def in columns {
+            let name = def.split_whitespace().next().unwrap_or("").trim_matches('"').to_ascii_lowercase();
+            if have.contains(&name) {
+                continue;
+            }
+            let Some(add) = added_column(def, db.backend()) else {
+                anyhow::bail!("table {table} lacks column {name}, which can't be added to an existing table");
+            };
+            tracing::info!(%table, column = %name, "adding column to the database");
+            db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {add}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn reader_count() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8)
 }
@@ -1676,6 +1768,11 @@ impl Store {
     }
 
     fn init(mut db: Db) -> Result<Store> {
+        if db.backend() == Backend::Postgres {
+            // "relation already exists, skipping" on every start is noise.
+            db.execute_batch("SET client_min_messages = warning")?;
+        }
+        add_missing_columns(&mut db).context("upgrade the database schema")?;
         db.execute_batch(SCHEMA)?;
         // Schema version of this release, so later releases know what to upgrade.
         db.execute_batch(&format!(
@@ -3654,6 +3751,50 @@ fn postgres_backend_smoke() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schema_columns_can_be_added_later() {
+        let tables = schema_tables(SCHEMA);
+        assert_eq!(tables.len(), SCHEMA.matches("CREATE TABLE IF NOT EXISTS").count());
+        let users = tables.iter().find(|(t, _)| *t == "users").unwrap();
+        assert!(users.1.iter().any(|c| c.starts_with("mailbox ")));
+        // Every column but a key one can be added to an existing table.
+        for (table, columns) in &tables {
+            for c in columns {
+                let key = c.contains("PRIMARY KEY") || c.contains("UNIQUE");
+                for backend in [Backend::Sqlite, Backend::Postgres] {
+                    assert!(key || added_column(c, backend).is_some(), "{table}: {c}");
+                }
+            }
+        }
+        assert_eq!(added_column("n INTEGER NOT NULL", Backend::Sqlite).as_deref(), Some("n INTEGER NOT NULL DEFAULT 0"));
+        assert_eq!(added_column("n TEXT NOT NULL DEFAULT 'x'", Backend::Postgres).as_deref(), Some("n TEXT NOT NULL DEFAULT 'x'"));
+    }
+
+    #[test]
+    fn database_of_an_earlier_release_is_upgraded() {
+        let path = std::env::temp_dir().join(format!("ondura-upgrade-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            // `users` as it was before the mailbox and settings columns.
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', password TEXT NOT NULL,
+                 is_admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, quota INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'user', created INTEGER NOT NULL);
+                 INSERT INTO users (email, name, password, created) VALUES ('anna@example.com', 'Anna', 'x', 1);",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&path).unwrap();
+        let anna = s.user_by_email("anna@example.com").unwrap().unwrap();
+        assert_eq!(anna.name, "Anna");
+        assert!(anna.mailbox);
+        assert_eq!(s.get_meta("schema_version").unwrap().as_deref(), Some("1"));
+        drop(s);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+    }
 
     #[test]
     fn mailbox_and_changes() {
