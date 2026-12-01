@@ -1312,9 +1312,9 @@ try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
     <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="q" placeholder=""></div>
     <div class="sp"></div>
     <button class="btn primary" id="composeBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span data-t="compose">Compose</span></button>
-    <button class="iconbtn" id="bellBtn" title="Notifications" style="position:relative"><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="bellCount" class="bellcount hidden"></span></button>
-    <button class="iconbtn" id="settingsBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M18.86 10.61 L21.13 10.90 L21.13 13.10 L18.86 13.39 L17.83 15.87 L19.24 17.68 L17.68 19.24 L15.87 17.83 L13.39 18.86 L13.10 21.13 L10.90 21.13 L10.61 18.86 L8.13 17.83 L6.32 19.24 L4.76 17.68 L6.17 15.87 L5.14 13.39 L2.87 13.10 L2.87 10.90 L5.14 10.61 L6.17 8.13 L4.76 6.32 L6.32 4.76 L8.13 6.17 L10.61 5.14 L10.90 2.87 L13.10 2.87 L13.39 5.14 L15.87 6.17 L17.68 4.76 L19.24 6.32 L17.83 8.13Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
-    <button class="iconbtn" id="langBtn" title="Language"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+    <button class="iconbtn" id="bellBtn" data-tt="notifications" title="Notifications" style="position:relative"><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="bellCount" class="bellcount hidden"></span></button>
+    <button class="iconbtn" id="settingsBtn" data-tt="settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M18.86 10.61 L21.13 10.90 L21.13 13.10 L18.86 13.39 L17.83 15.87 L19.24 17.68 L17.68 19.24 L15.87 17.83 L13.39 18.86 L13.10 21.13 L10.90 21.13 L10.61 18.86 L8.13 17.83 L6.32 19.24 L4.76 17.68 L6.17 15.87 L5.14 13.39 L2.87 13.10 L2.87 10.90 L5.14 10.61 L6.17 8.13 L4.76 6.32 L6.32 4.76 L8.13 6.17 L10.61 5.14 L10.90 2.87 L13.10 2.87 L13.39 5.14 L15.87 6.17 L17.68 4.76 L19.24 6.32 L17.83 8.13Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+    <button class="iconbtn" id="langBtn" data-tt="language" title="Language"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
     <div class="acctwrap">
       <button class="acctbtn" id="acctBtn" aria-label="Account"></button>
       <div class="acctmenu hidden" id="acctMenu"></div>
@@ -1587,7 +1587,7 @@ const T = {
     sortBy: "Sort:", sortName: "Name", sortModified: "Modified", sortSize: "Size", filterAllItems: "All items",
     librarySettings: "Settings", requireApproval: "Require approval", requireApprovalHint: "New and changed files from editors wait until an owner approves them; until then, people with view access don't see them.",
     approvalPending: "Waiting for approval", approvalRejected: "Rejected", approve: "Approve", reject: "Reject", rejectReason: "Reason (optional)",
-    notifications: "Notifications", noNotifications: "Nothing new.", markAllReadN: "Mark all as read",
+    notifications: "Notifications", language: "Language", noNotifications: "Nothing new.", markAllReadN: "Mark all as read",
     act_mention: "{a} mentioned you in “{s}”", act_doc_shared: "{a} shared “{s}” with you", act_folder_access: "{a} gave you access to the folder “{s}”", act_library_member: "{a} added you to the library “{s}”",
     act_calendar_shared: "{a} shared their calendar with you", act_approval_requested: "{a} submitted “{s}” for approval", act_approved: "{a} approved “{s}”", act_rejected: "{a} rejected “{s}”",
     checkOut: "Check out", checkIn: "Check in", discardCheckout: "Discard check-out", checkedOutBy: "Checked out by", checkedOutByYou: "Checked out by you",
@@ -1882,7 +1882,7 @@ const T = {
     sortBy: "Sortieren:", sortName: "Name", sortModified: "Geändert", sortSize: "Größe", filterAllItems: "Alle Elemente",
     librarySettings: "Einstellungen", requireApproval: "Freigabe erforderlich", requireApprovalHint: "Neue und geänderte Dateien von Bearbeitern warten, bis ein Besitzer sie freigibt; bis dahin sehen Personen mit Lesezugriff sie nicht.",
     approvalPending: "Wartet auf Freigabe", approvalRejected: "Abgelehnt", approve: "Freigeben", reject: "Ablehnen", rejectReason: "Begründung (optional)",
-    notifications: "Benachrichtigungen", noNotifications: "Nichts Neues.", markAllReadN: "Alle als gelesen markieren",
+    notifications: "Benachrichtigungen", language: "Sprache", noNotifications: "Nichts Neues.", markAllReadN: "Alle als gelesen markieren",
     act_mention: "{a} hat dich in „{s}“ erwähnt", act_doc_shared: "{a} hat „{s}“ mit dir geteilt", act_folder_access: "{a} hat dir Zugriff auf den Ordner „{s}“ gegeben", act_library_member: "{a} hat dich zur Bibliothek „{s}“ hinzugefügt",
     act_calendar_shared: "{a} hat den Kalender mit dir geteilt", act_approval_requested: "{a} hat „{s}“ zur Freigabe eingereicht", act_approved: "{a} hat „{s}“ freigegeben", act_rejected: "{a} hat „{s}“ abgelehnt",
     checkOut: "Auschecken", checkIn: "Einchecken", discardCheckout: "Auschecken verwerfen", checkedOutBy: "Ausgecheckt von", checkedOutByYou: "Von dir ausgecheckt",
@@ -1930,6 +1930,7 @@ if (!T[lang]) lang = "en";
 const t = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
 function applyTexts(root) {
   (root || document).querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
+  (root || document).querySelectorAll("[data-tt]").forEach((el) => { el.title = t(el.dataset.tt); el.setAttribute("aria-label", t(el.dataset.tt)); });
   document.documentElement.lang = lang;
   $("#q").placeholder = t("search");
   if (me) renderAcct();
@@ -2273,8 +2274,10 @@ document.addEventListener("keydown", (e) => {
   if (isTypingTarget() || composeOpen() || overlayOpen()) return;
   if (e.key === "/") { e.preventDefault(); $("#q").focus(); return; }
   if (e.key === "?") { e.preventDefault(); showShortcuts(); return; }
-  if (e.key === "c" || e.key === "n") { e.preventDefault(); openCompose({}); return; }
+  // Mail's own keys only in Mail: elsewhere (Files, Meet, an open sheet or
+  // whiteboard) letters belong to that app.
   if (view !== "mail") return;
+  if (e.key === "c" || e.key === "n") { e.preventDefault(); openCompose({}); return; }
   if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); focusAdjacent(1); return; }
   if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); focusAdjacent(-1); return; }
   if (e.key === "Enter") { if (curMsg) { e.preventDefault(); openMessage(curMsg); } return; }
