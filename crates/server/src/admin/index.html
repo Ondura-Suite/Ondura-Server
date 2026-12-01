@@ -402,7 +402,7 @@ const T = {
     dns_mx: "E-Mail für die Domäne wird an diesen Server zugestellt", dns_spf: "SPF: Dieser Server darf für die Domäne senden", dns_dkim: "DKIM-Signaturschlüssel",
     dns_dmarc: "DMARC-Richtlinie", dns_autodiscover: "Autodiscover für Outlook, Smartphones und Ondura", dns_autodiscoverSrv: "Autodiscover (Alternative zum CNAME)",
     dns_submission: "Versand für andere Mail-Programme", hostText: "{host} braucht A-/AAAA-Einträge auf diesen Server. Der Reverse-DNS-Eintrag (PTR) dieser Adressen sollte {host} lauten.",
-    inTotal: "insgesamt", sharedCount: "freigegebene", roomCount: "Räume",
+    inTotal: "insgesamt", sharedCount: "freigegebene", roomCount: "Räume", roomCountOne: "Raum",
     adminCenter: "Admin Center", signInLead: "Melde dich mit einem Ondura-Konto mit Administratorrechten an.", email: "E-Mail-Adresse", loginName: "Benutzername", password: "Kennwort",
     themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
     mailflow: "Nachrichtenfluss", queue: "Warteschlange", domains: "Domänen", devices: "Mobile Geräte", settings: "Einstellungen", audit: "Überwachungsprotokoll",
@@ -536,7 +536,7 @@ const T = {
     dns_mx: "Mail for the domain is delivered to this server", dns_spf: "SPF: this server may send mail for the domain", dns_dkim: "DKIM signature key",
     dns_dmarc: "DMARC policy", dns_autodiscover: "Autodiscover for Outlook, phones and Ondura", dns_autodiscoverSrv: "Autodiscover (alternative to the CNAME)",
     dns_submission: "Mail submission for other clients", hostText: "{host} needs A/AAAA records pointing to this server, and the reverse DNS (PTR) of these addresses should be {host}.",
-    inTotal: "in total", sharedCount: "shared", roomCount: "rooms",
+    inTotal: "in total", sharedCount: "shared", roomCount: "rooms", roomCountOne: "room",
     adminCenter: "Admin Center", signInLead: "Sign in with an Ondura account that has administrator rights.", email: "E-mail address", loginName: "User name", password: "Password",
     themeSystem: "System", themeLight: "Light", themeDark: "Dark", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
     mailflow: "Mail flow", queue: "Queue", domains: "Domains", devices: "Mobile devices", settings: "Settings", audit: "Audit log",
@@ -624,7 +624,11 @@ function toast(msg, bad) {
   setTimeout(() => el.remove(), bad ? 5000 : 2200);
 }
 
+// Bumped on every page change: a page still loading when another was opened
+// must not draw over it, so its reads end there.
+let routeSeq = 0;
 async function api(method, path, body) {
+  const seq = routeSeq;
   const res = await fetch("/admin/api" + path, {
     method, credentials: "same-origin",
     headers: { "Content-Type": "application/json", "X-Ondura-Admin": "1" },
@@ -634,9 +638,10 @@ async function api(method, path, body) {
   try { data = await res.json(); } catch (e) { data = null; }
   if (res.status === 401 && path !== "/login") { showLogin(); throw new Error("unauthorized"); }
   if (!res.ok) { const msg = (data && data.error) || res.statusText; const err = new Error(msg); err.data = data; throw err; }
+  if (method === "GET" && seq !== routeSeq) { const err = new Error("stale"); err.stale = true; throw err; }
   return data;
 }
-const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { if (e.message !== "unauthorized") toast(e.message, true); } };
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { if (e.message !== "unauthorized" && !e.stale) toast(e.message, true); } };
 
 document.addEventListener("click", (e) => {
   const c = e.target.closest("[data-copy]");
@@ -725,12 +730,33 @@ document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("clic
 window.addEventListener("hashchange", route);
 
 function route() {
+  routeSeq++;
   renderNav();
   closePanel();
   const page = (location.hash.slice(1) || "home").split("/")[0];
   const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, quarantine: pageQuarantine, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
   guard(fn)();
 }
+const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
+// A page drawn again after an action (save, refresh) only while it is still
+// the one open: an action that ends after the admin moved on leaves the new
+// page alone.
+const onlyOn = (name, fn) => (...a) => (currentPage() === name || (name === "home" && !PAGE_NAMES.includes(currentPage())) ? fn(...a) : Promise.resolve());
+const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "quarantine", "labels", "domains", "queue", "rules", "devices", "smime", "settings", "audit", "ediscovery"];
+pageHome = onlyOn("home", pageHome);
+pageMailboxes = onlyOn("mailboxes", pageMailboxes);
+pageAliases = onlyOn("aliases", pageAliases);
+pageGroups = onlyOn("groups", pageGroups);
+pageQuarantine = onlyOn("quarantine", pageQuarantine);
+pageLabels = onlyOn("labels", pageLabels);
+pageDomains = onlyOn("domains", pageDomains);
+pageQueue = onlyOn("queue", pageQueue);
+pageRules = onlyOn("rules", pageRules);
+pageDevices = onlyOn("devices", pageDevices);
+pageSmime = onlyOn("smime", pageSmime);
+pageSettings = onlyOn("settings", pageSettings);
+pageAudit = onlyOn("audit", pageAudit);
+pageEdiscovery = onlyOn("ediscovery", pageEdiscovery);
 const main = () => $("#main");
 const heading = (title, lead) => "<h1>" + esc(title) + '</h1><p class="lead">' + esc(lead) + "</p>";
 
@@ -739,7 +765,7 @@ async function pageHome() {
   const o = await api("GET", "/overview");
   const tile = (label, value, note) => '<div class="tile glass"><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + "</div>" + (note ? '<div class="note">' + esc(note) + "</div>" : "") + "</div>";
   main().innerHTML = heading(t("home"), t("overviewLead")) +
-    '<div class="tiles">' + tile(t("users"), o.mailboxes, o.shared + " " + t("sharedCount") + " · " + o.rooms + " " + t("roomCount")) +
+    '<div class="tiles">' + tile(t("users"), o.mailboxes, o.shared + " " + t("sharedCount") + " · " + o.rooms + " " + t(o.rooms === 1 ? "roomCountOne" : "roomCount")) +
     tile(t("storage"), fmtBytes(o.storage)) + tile(t("activeDevices"), o.activeDevices, o.devices + " " + t("inTotal")) +
     tile(t("queued"), o.queue, o.queueDeferred + " " + t("deferred")) + tile(t("domains"), o.domains) + "</div>" +
     '<div class="card glass"><h2>' + esc(t("server")) + '</h2><div class="kv">' +
