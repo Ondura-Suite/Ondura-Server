@@ -356,6 +356,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .fmfile { display: flex; flex-direction: column; gap: 4px; } .fmsecans h2 { font-size: 18px; margin: 4px 0; text-align: left; } .fmgroup { display: flex; flex-direction: column; gap: 16px; } .fmgroup.hidden { display: none; }
 .fmnav { display: flex; gap: 8px; justify-content: space-between; } .fmnav #fmGo { margin-left: auto; }
 .fmopt { display: flex; align-items: center; gap: 8px; font-size: 14px; } .fmopt > span { min-width: 220px; }
+@media (max-width: 760px) { .fmopt { flex-wrap: wrap; } .fmopt > span { min-width: 0; flex: 1 1 100%; } .fmopt > input, .fmopt > select { max-width: 100%; flex: 1 1 auto; min-width: 0; } }
 .fmbar { display: grid; grid-template-columns: minmax(120px, 30%) 1fr 40px; gap: 8px; align-items: center; font-size: 14px; }
 .fmbar div { background: var(--border); border-radius: 6px; height: 14px; overflow: hidden; } .fmbar i { display: block; height: 100%; background: var(--tint); }
 .fmavg { margin: 0; } .fmtexts { margin: 0; padding-left: 18px; font-size: 14px; } .fmtexts li { margin: 3px 0; }
@@ -651,7 +652,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .editor { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .txwrap { background: var(--bg); }
 .txwrap .txicon { color: #fff; background: #2b5797; font-weight: 700; font-size: 12px; width: 20px; height: 20px; border-radius: 4px; display: inline-grid; place-items: center; }
-.txscroll { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 24px 16px 48px; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
+.txscroll { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 24px 12px 48px; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
 .txpage { margin: 0 auto; min-height: 1000px; box-sizing: border-box; background: #fff; color: #1b1b1b; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: none; line-height: 1.35; white-space: pre-wrap; tab-size: 6; overflow-wrap: break-word; }
 .txp { position: relative; min-height: 1.2em; }
 .txhf, .txtoc, .txfns { column-span: all; }
@@ -1262,7 +1263,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .sitehead h1 { margin: 0; font-size: 22px; } .sitehead p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; }
 .sitelogo { width: 52px; height: 52px; border-radius: 14px; background: var(--brand-gradient, var(--tint)); color: #fff; display: grid; place-items: center; font-size: 24px; font-weight: 700; flex: none; }
 .sitepage section { margin-bottom: 22px; }
-.sechead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; } .sechead h2 { font-size: 15px; margin: 0; flex: 1; }
+.sechead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; } .sechead h2 { font-size: 15px; margin: 0; flex: 1; min-width: 120px; }
 .sitecards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .sitecard { display: flex; gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); cursor: pointer; }
 .sitecard:hover { border-color: color-mix(in srgb, var(--tint) 40%, var(--border)); box-shadow: var(--shadow); }
@@ -4926,7 +4927,19 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePerso
 // shows more than its "nothing selected" note; Back empties it again.
 const DETAIL_PANES = ["#reader", "#cdetail", "#noteDetail", "#chatMain"];
 const isPhone = () => matchMedia("(max-width: 760px)").matches;
+// On a phone a document page fits the width when it opens.
+function fitPageOnPhone() {
+  const page = document.getElementById("txPage"), box = document.getElementById("txScroll"), sel = document.getElementById("txZoom");
+  if (!page || !box || !sel || page.dataset.fit || !isPhone() || !page.offsetWidth) return;
+  const avail = box.clientWidth - 24, w = page.offsetWidth;
+  if (w <= avail || page.style.zoom) return;
+  page.dataset.fit = "1";
+  const fit = Math.max(25, Math.floor(avail / w * 100));
+  sel.insertAdjacentHTML("afterbegin", `<option value="${fit}">${fit} %</option>`);
+  sel.value = String(fit); page.style.zoom = String(fit / 100);
+}
 function syncDetail() {
+  fitPageOnPhone();
   const open = DETAIL_PANES.some((sel) => { const el = document.querySelector(sel); return el && [...el.children].some((c) => !c.classList.contains("empty")); });
   document.getElementById("app").classList.toggle("mdetail", open);
 }
@@ -10814,7 +10827,7 @@ async function openText(it) {
   if (zoomEl) {
     let z = 100; try { z = +localStorage.getItem("ondura.txzoom") || 100; } catch (e) {}
     if (![50, 75, 90, 100, 125, 150, 200].includes(z)) z = 100;
-    zoomEl.value = String(z); setZoom(z);
+    zoomEl.value = String(z); page.style.zoom = z === 100 ? "" : String(z / 100);
     zoomEl.onchange = () => { setZoom(+zoomEl.value); page.focus(); };
   }
   $("#txNavBtn").onclick = () => { $("#txNav").classList.toggle("hidden"); drawNav(); };
