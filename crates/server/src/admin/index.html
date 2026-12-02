@@ -250,6 +250,12 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
   main { padding: 16px; }
   .hide-sm { display: none; }
   .kv { grid-template-columns: 1fr; }
+  /* DNS records: one record per block, value wrapping, instead of a table too wide for a phone. */
+  table.dns thead { display: none; }
+  table.dns, table.dns tbody, table.dns tr, table.dns td { display: block; width: auto; }
+  table.dns tr { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  table.dns td { border: 0; padding: 2px 0; overflow-wrap: anywhere; white-space: normal; }
+  .grid2 { grid-template-columns: 1fr !important; }
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 </style>
