@@ -148,12 +148,13 @@ label.calrow { cursor: pointer; }
 
 /* ---------- shell ---------- */
 #app { height: 100%; display: grid; grid-template-rows: 54px 1fr; }
-#top { display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--surface); backdrop-filter: blur(24px); }
+#top { display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--surface); backdrop-filter: blur(24px); position: relative; z-index: 80; }
+html, body { overflow-x: hidden; }
 #top .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; }
 #top .brand img { width: 24px; height: 24px; }
 #top .search { flex: 0 1 420px; margin-left: 10px; position: relative; }
 #top .search input { width: 100%; height: 34px; padding: 0 10px 0 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-solid); outline: none; }
-#top .search svg { position: absolute; left: 9px; top: 8px; width: 16px; height: 16px; color: var(--muted); }
+#top .search > svg { position: absolute; left: 9px; top: 8px; width: 16px; height: 16px; color: var(--muted); }
 .acctwrap { position: relative; }
 .acctbtn { width: 34px; height: 34px; border-radius: 50%; border: none; cursor: pointer; overflow: hidden; background: var(--brand-gradient); color: #fff; font-weight: 600; font-size: 14px; display: grid; place-items: center; flex: none; padding: 0; }
 .acctbtn img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -164,6 +165,7 @@ label.calrow { cursor: pointer; }
 .acctmenu .nm { font-weight: 600; }
 .acctmenu .em { color: var(--muted); font-size: 12.5px; word-break: break-all; }
 .acctmenu hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+.acctmenu a.row { padding: 8px 6px; border-radius: 8px; } .acctmenu a.row:hover { background: var(--surface-hover); }
 .acctmenu button.row { display: block; width: 100%; text-align: left; background: none; border: none; padding: 8px 6px; border-radius: 8px; cursor: pointer; color: var(--text); font: inherit; }
 .acctmenu button.row:hover { background: var(--surface-hover); }
 .acctmenu button.row.danger { color: var(--danger); }
@@ -1015,7 +1017,7 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .empty { color: var(--muted); display: grid; place-items: center; height: 100%; text-align: center; padding: 20px; }
 
 /* ---------- panels ---------- */
-#overlay:not(:empty) { position: fixed; inset: 0; z-index: 50; }
+#overlay:not(:empty) { position: fixed; inset: 0; z-index: 90; }
 .scrim { position: absolute; inset: 0; background: rgba(15,23,42,.28); }
 .panel { position: absolute; top: 0; right: 0; height: 100%; width: 620px; max-width: 100%; background: var(--surface-solid); border-left: 1px solid var(--border); box-shadow: var(--shadow); display: flex; flex-direction: column; animation: slide .16s ease-out; }
 @keyframes slide { from { transform: translateX(16px); opacity: .6; } to { transform: none; opacity: 1; } }
@@ -1116,6 +1118,19 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .pchip:hover { border-color: var(--tint); } .pchips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pcacts { display: flex; gap: 8px; flex-wrap: wrap; }
 .plink { color: inherit; text-decoration: none; } .plink:hover { color: var(--tint); text-decoration: underline; }
+.tbrow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tbmenu { position: relative; } .tbmenu > summary { list-style: none; } .tbmenu > summary::-webkit-details-marker { display: none; }
+.tbpop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 70; min-width: 220px; display: flex; flex-direction: column; padding: 6px; gap: 2px; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.tbpop.right { left: auto; right: 0; } .tbpop .btn { justify-content: flex-start; border: 0; background: none; width: 100%; } .tbpop .btn:hover { background: color-mix(in srgb, var(--tint) 10%, transparent); }
+#fView, #fSort, #fFilter { border: 1px solid var(--border); border-radius: 6px; background: var(--surface-solid); color: var(--text); padding: 0 6px; }
+.meetprofile { height: 100%; overflow: auto; padding: 28px 36px; box-sizing: border-box; } .meetprofile > div { max-width: 980px; }
+.ppanel .phero { flex-direction: column; align-items: flex-start; gap: 12px; } .ppanel .prgrid { grid-template-columns: 1fr; }
+#gsDrop { position: absolute; left: 0; right: 0; top: 40px; z-index: 300; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px 0; max-height: 70vh; overflow: auto; }
+#gsDrop .gshd { padding: 6px 12px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+#gsDrop .gsrow { display: flex; gap: 10px; align-items: center; padding: 6px 12px; cursor: pointer; }
+#gsDrop .gsrow.sel, #gsDrop .gsrow:hover { background: color-mix(in srgb, var(--tint) 10%, transparent); }
+#gsDrop .gsrow .tx { display: flex; flex-direction: column; min-width: 0; } #gsDrop .gsrow .tx span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#gsDrop .gsrow .tx .em { font-size: 12px; color: var(--muted); } #gsDrop .gsrow svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .personcard { position: fixed; z-index: 450; width: 380px; padding: 16px; background: var(--surface-solid); }
 .pchead { display: flex; gap: 14px; align-items: center; } .pcname { font-size: 17px; font-weight: 600; }
 .personcard .pcacts { margin: 14px 0 10px; } .personcard .pcacts .btn { padding: 6px 10px; font-size: 13px; }
@@ -1469,7 +1484,7 @@ const T = {
     alwaysFocused: "always Focused",
     alwaysOther: "always Other",
     attachedToTask: "Attached to the task",
-    orgChart: "Organization", pcChat: "Chat", pcMeeting: "Meeting", pcProfile: "Show profile", pcContact: "Contact", pcOrg: "Organization", pcEditProfile: "Edit profile", pcMyProfile: "My profile", pcNotInDir: "Not in the organization directory", pcEmpty: "No work details yet.", pcEmptySelf: "Add your job title, department and manager under Edit profile – others see them here.",
+    orgChart: "Organization", pcChat: "Chat", pcCall: "Call", pcMeeting: "Meeting", pcProfile: "Show profile", pcContact: "Contact", pcOrg: "Organization", pcEditProfile: "Edit profile", pcMyProfile: "My profile", pcNotInDir: "Not in the organization directory", pcEmpty: "No work details yet.", pcEmptySelf: "Add your job title, department and manager under Edit profile – others see them here.",
     noAttachments: "No attachments.",
     attach: "Attach",
     fromLibrary: "From the library",
@@ -1597,7 +1612,7 @@ const T = {
     choicesHint: "Choices, one per line", noColumns: "This library has no columns yet.", properties: "Properties", yes: "Yes", no: "No", confirmDeleteColumn: "Delete this column and its values?",
     shareLibrary: "Share library", libraryLinkHint: "Anyone with the link can open the whole library, except folders with their own permissions.",
     signInSub: "Sign in with your Ondura account", loginName: "User name", theme: "Appearance", theme_: "Same as the system", theme_light: "Light", theme_dark: "Dark", email: "E-mail", password: "Password", signIn: "Sign in",
-    compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail",
+    compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail", tbNew: "New", tbMore: "More", gsMail: "Search mail and people", gsFiles: "Search files and people", gsChat: "Search conversations and people", gsPeople: "Search people", gsPeopleHd: "People", gsNoPeople: "No people found", gsInMail: "Mail with “{q}” is listed below", gsInFiles: "Files with “{q}” are listed below", gsInChat: "Conversations with “{q}” are listed on the left",
     recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
     askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
     quarantine: "Quarantine", quarantineHint: "The server held these messages back as likely spam. Release one to get it in your inbox; anything left here is deleted after a while.", quarantinePreview: "Show text", quarantineRelease: "Release", quarantineReleased: "Delivered to your inbox.", quarantineEmpty: "Nothing held back.", quarantineDeleteAsk: "Delete this message for good?", quarantineSpam: "likely spam", quarantineRule: "held by the rule",
@@ -1764,7 +1779,7 @@ const T = {
     alwaysFocused: "immer „Relevant“",
     alwaysOther: "immer „Sonstige“",
     attachedToTask: "An die Aufgabe angehängt",
-    orgChart: "Organigramm", pcChat: "Chat", pcMeeting: "Besprechung", pcProfile: "Profil anzeigen", pcContact: "Kontakt", pcOrg: "Organisation", pcEditProfile: "Profil bearbeiten", pcMyProfile: "Mein Profil", pcNotInDir: "Nicht im Verzeichnis der Organisation", pcEmpty: "Noch keine Angaben zur Arbeit.", pcEmptySelf: "Trage unter „Profil bearbeiten“ Position, Abteilung und Vorgesetzte(n) ein – andere sehen sie hier.",
+    orgChart: "Organigramm", pcChat: "Chat", pcCall: "Anrufen", pcMeeting: "Besprechung", pcProfile: "Profil anzeigen", pcContact: "Kontakt", pcOrg: "Organisation", pcEditProfile: "Profil bearbeiten", pcMyProfile: "Mein Profil", pcNotInDir: "Nicht im Verzeichnis der Organisation", pcEmpty: "Noch keine Angaben zur Arbeit.", pcEmptySelf: "Trage unter „Profil bearbeiten“ Position, Abteilung und Vorgesetzte(n) ein – andere sehen sie hier.",
     noAttachments: "Keine Anhänge.",
     attach: "Anhängen",
     fromLibrary: "Aus der Bibliothek",
@@ -1892,7 +1907,7 @@ const T = {
     choicesHint: "Auswahlwerte, einer pro Zeile", noColumns: "Diese Bibliothek hat noch keine Spalten.", properties: "Eigenschaften", yes: "Ja", no: "Nein", confirmDeleteColumn: "Diese Spalte samt Werten löschen?",
     shareLibrary: "Bibliothek teilen", libraryLinkHint: "Jeder mit dem Link kann die ganze Bibliothek öffnen, außer Ordnern mit eigenen Berechtigungen.",
     signInSub: "Mit deinem Ondura-Konto anmelden", loginName: "Benutzername", theme: "Darstellung", theme_: "Wie das System", theme_light: "Hell", theme_dark: "Dunkel", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
-    compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen",
+    compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen", tbNew: "Neu", tbMore: "Weitere", gsMail: "E-Mails und Personen suchen", gsFiles: "Dateien und Personen suchen", gsChat: "Unterhaltungen und Personen suchen", gsPeople: "Personen suchen", gsPeopleHd: "Personen", gsNoPeople: "Keine Personen gefunden", gsInMail: "E-Mails mit „{q}“ stehen in der Liste", gsInFiles: "Dateien mit „{q}“ stehen in der Liste", gsInChat: "Unterhaltungen mit „{q}“ stehen links",
     recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
     askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
     quarantine: "Quarantäne", quarantineHint: "Diese Nachrichten hat der Server als wahrscheinlichen Spam zurückgehalten. Gib eine frei, um sie im Posteingang zu bekommen; was hier bleibt, wird nach einiger Zeit gelöscht.", quarantinePreview: "Text zeigen", quarantineRelease: "Freigeben", quarantineReleased: "In deinen Posteingang zugestellt.", quarantineEmpty: "Nichts zurückgehalten.", quarantineDeleteAsk: "Diese Nachricht endgültig löschen?", quarantineSpam: "wahrscheinlich Spam", quarantineRule: "zurückgehalten durch die Regel",
@@ -1949,6 +1964,7 @@ const personStr = (p) => p ? (p.name || p.email) : "";
 const personLink = (p) => p && p.email ? `<a href="#" class="plink" data-person="${esc(p.email)}" data-pname="${esc(p.name || "")}">${esc(p.name || p.email)}</a>` : esc(personStr(p));
 
 const ICON = {
+  search: '<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   sheet: '<rect x="4" y="4" width="16" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 9.5h16M4 14.5h16M9.5 4v16" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   shield: '<path d="M12 3l7 3v5.5c0 4.3-3 7.4-7 8.5-4-1.1-7-4.2-7-8.5V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   cloud: '<path d="M7 18a4 4 0 0 1-.4-7.98A5 5 0 0 1 16 9.5a3.5 3.5 0 0 1 .5 6.98" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
@@ -2231,7 +2247,59 @@ $("#avFile").addEventListener("change", guard(async () => {
 }));
 $("#settingsBtn").addEventListener("click", () => openSettings());
 let searchTimer;
-$("#q").addEventListener("input", (e) => { clearTimeout(searchTimer); const v = e.target.value.trim(); searchTimer = setTimeout(() => { if (view !== "mail") { view = "mail"; renderRail(); } loadMessages(v); }, 250); });
+$("#q").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  const v = e.target.value.trim();
+  drawGlobalSearch(v);
+  searchTimer = setTimeout(() => {
+    // What the open app searches itself; Mail is searched from Mail only.
+    if (view === "mail") loadMessages(v);
+    else if ((view === "files" || view === "sharepoint") && typeof doFileSearch === "function" && $("#fSearch")) { $("#fSearch").value = v; doFileSearch(v); }
+    else if (view === "chat" && $("#chatFind")) { $("#chatFind").value = v; drawChatList(); }
+  }, 250);
+});
+// The people part of the search in the top bar, like in Teams: everyone in
+// the organisation and your contacts; a person opens their profile here.
+let lastSearchView = null, gsMatches = [], gsSel = -1;
+function closeGlobalSearch() { const d = $("#gsDrop"); if (d) d.remove(); gsMatches = []; gsSel = -1; }
+async function drawGlobalSearch(v) {
+  if (!v) return closeGlobalSearch();
+  const [dir, contacts] = await Promise.all([loadDirectory().catch(() => []), loadContacts().catch(() => [])]);
+  if ($("#q").value.trim() !== v) return;
+  const ql = v.toLowerCase();
+  const rank = (r) => { const n = (r.name || "").toLowerCase(), e = (r.email || "").toLowerCase(); if (n.startsWith(ql) || e.startsWith(ql)) return 0; if (n.split(/\s+/).some((w) => w.startsWith(ql))) return 1; if ([r.title, r.department].some((x) => x && x.toLowerCase().includes(ql))) return 2; return n.includes(ql) || e.includes(ql) ? 3 : 9; };
+  const inDir = new Set((dir || []).map((p) => p.email.toLowerCase()));
+  const people = (dir || []).filter((p) => p.kind !== "shared").map((p) => ({ ...p, dir: true }))
+    .concat((contacts || []).filter((c) => c.email && !c.group && !inDir.has(c.email.toLowerCase())))
+    .map((p) => [rank(p), p]).filter(([k]) => k < 9).sort((a, b) => a[0] - b[0]).map(([, p]) => p).slice(0, 8);
+  gsMatches = people;
+  if (gsSel >= people.length) gsSel = people.length - 1;
+  let d = $("#gsDrop");
+  if (!d) { d = document.createElement("div"); d.id = "gsDrop"; document.querySelector("#top .search").appendChild(d); }
+  const appLine = view === "mail" ? t("gsInMail") : view === "files" || view === "sharepoint" ? t("gsInFiles") : view === "chat" ? t("gsInChat") : "";
+  d.innerHTML = (people.length ? `<div class="gshd">${esc(t("gsPeopleHd"))}</div>` + people.map((p, i) => `<div class="gsrow ${i === gsSel ? "sel" : ""}" data-i="${i}">${p.dir ? dirAvatar(p, 32) : `<div class="avatar" style="width:32px;height:32px;font-size:12px;flex:none">${esc(initials(p.name || p.email))}</div>`}<div class="tx"><span>${esc(p.name || p.email)}</span><span class="em">${esc([p.title, p.department].filter(Boolean).join(" · ") || p.email)}</span></div></div>`).join("") : `<div class="gshd">${esc(t("gsNoPeople"))}</div>`)
+    + (appLine ? `<div class="gsrow" data-app="1">${icon("search")}<div class="tx"><span>${esc(appLine.replace("{q}", v))}</span></div></div>` : "");
+  d.querySelectorAll("[data-i]").forEach((r) => r.onmousedown = (e) => { e.preventDefault(); openSearchPerson(gsMatches[+r.dataset.i]); });
+  const ap = d.querySelector("[data-app]"); if (ap) ap.onmousedown = (e) => { e.preventDefault(); closeGlobalSearch(); };
+}
+function openSearchPerson(p) {
+  closeGlobalSearch(); $("#q").blur();
+  // Found: the search is done, like in Teams.
+  $("#q").value = "";
+  if ($("#chatFind") && $("#chatFind").value) { $("#chatFind").value = ""; drawChatList(); }
+  if ($("#fSearch") && $("#fSearch").value) { $("#fSearch").value = ""; doFileSearch(""); }
+  if (p.dir) return showProfileOf(p.email);
+  openPersonCard(p.email, p.name, $("#q"));
+}
+$("#q").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeGlobalSearch(); return; }
+  if (!gsMatches.length) return;
+  if (e.key === "ArrowDown") { e.preventDefault(); gsSel = Math.min(gsSel + 1, gsMatches.length - 1); drawGlobalSearch($("#q").value.trim()); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); gsSel = Math.max(gsSel - 1, 0); drawGlobalSearch($("#q").value.trim()); }
+  else if (e.key === "Enter" && gsSel >= 0) { e.preventDefault(); openSearchPerson(gsMatches[gsSel]); }
+});
+$("#q").addEventListener("blur", () => setTimeout(closeGlobalSearch, 150));
+$("#q").addEventListener("focus", () => { const v = $("#q").value.trim(); if (v) drawGlobalSearch(v); });
 
 // ---------------------------------------------------------- KEYBOARD SHORTCUTS
 function isTypingTarget() { const el = document.activeElement; if (!el) return false; const tag = el.tagName; return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable; }
@@ -2776,7 +2844,10 @@ function render() {
   document.getElementById("app").classList.toggle("norail", !hasRail);
   // Compose and mail search belong to the Mail app only.
   $("#composeBtn").style.display = mailApp ? "" : "none";
-  const sb = document.querySelector(".search"); if (sb) sb.style.display = mailApp ? "" : "none";
+  // The search in the top bar is everywhere: people always, plus what the app has.
+  const sb = document.querySelector(".search"); if (sb) sb.style.display = "";
+  $("#q").placeholder = t(view === "mail" ? "gsMail" : view === "files" || view === "sharepoint" ? "gsFiles" : view === "chat" ? "gsChat" : "gsPeople");
+  if (!view || view !== lastSearchView) { $("#q").value = ""; closeGlobalSearch(); lastSearchView = view; }
   renderRail();
   if (view === "home") renderHome();
   else if (view === "mail") renderMail();
@@ -4736,14 +4807,22 @@ async function renderDirectory() {
 }
 let pendingPerson = null;
 // The full profile of a person of the organisation (Contacts → Directory).
+// A person's profile where you are, like in Teams: in Meet in the
+// conversation pane, in Contacts in the directory, elsewhere in a panel.
 async function showProfileOf(email) {
   const people = await loadDirectory();
   const p = (people || []).find((x) => x.email.toLowerCase() === (email || "").toLowerCase());
   if (!p) return;
   closePersonCard();
-  ctMode = "dir"; pendingPerson = p.id;
-  if (view === "contacts") return renderContacts();
-  history.pushState({}, "", "/mail/contacts"); routeAndRender();
+  if (view === "contacts") { ctMode = "dir"; pendingPerson = p.id; return renderContacts(); }
+  if (view === "chat" && $("#chatMain")) {
+    chatState.current = null; drawChatList();
+    history.replaceState({}, "", appPath("chat", {}));
+    $("#chatMain").innerHTML = `<div class="meetprofile"><div id="mpHost"></div></div>`;
+    return showPerson(people, p.id, $("#mpHost"));
+  }
+  panel(p.name || p.email, `<div id="ppHost" class="ppanel"></div>`, "");
+  showPerson(people, p.id, $("#ppHost"));
 }
 async function chatWithPerson(email) {
   const r = await api("POST", "/chat", { email });
@@ -4801,6 +4880,10 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#personCard")) closePersonCard();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePersonCard(); });
+// Toolbar menus close after a choice and on a click elsewhere.
+document.addEventListener("click", (e) => {
+  document.querySelectorAll("details.tbmenu[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".tbpop button")) d.open = false; });
+});
 // A contact's own photo, else the picture of the account with its address.
 function contactAvatar(c, size) {
   const pic = c.contact && c.contact.picture;
@@ -4836,7 +4919,9 @@ function orgChart(people, p) {
   const reports = people.filter((x) => x.manager && x.manager.toLowerCase() === p.email.toLowerCase());
   return `<div class="org">${chain.map((m) => node(m) + '<div class="oline"></div>').join("")}${node(p, "me")}${reports.length ? `<div class="oline"></div><div class="oreports">${reports.map((r) => node(r)).join("")}</div>` : ""}</div>`;
 }
-function showPerson(people, id) {
+function showPerson(people, id, host) {
+  host = host || $("#cdetail");
+  const q = (sel) => host.querySelector(sel);
   const p = people.find((x) => x.id === id); if (!p) return;
   const byMail = (em) => people.find((x) => x.email.toLowerCase() === (em || "").toLowerCase());
   const mgr = byMail(p.manager);
@@ -4846,10 +4931,11 @@ function showPerson(people, id) {
   const chip = (x) => `<a href="#" class="pchip" data-goto="${x.id}">${dirAvatar(x, 24)}<span>${esc(x.name || x.email)}</span></a>`;
   const self = me && p.id === me.id;
   const room = p.kind === "room", shared = p.kind === "shared";
-  $("#cdetail").innerHTML = `<div class="phero">${dirAvatar(p, 88)}<div style="min-width:0;flex:1"><h1>${esc(p.name || p.email)}</h1>
+  host.innerHTML = `<div class="phero">${dirAvatar(p, 88)}<div style="min-width:0;flex:1"><h1>${esc(p.name || p.email)}</h1>
       <div class="sub">${esc([p.title, p.department].filter(Boolean).join(" · ") || (room ? t("room") : ""))}</div>${p.office ? `<div class="dm">${icon("pin")}<span>${esc(p.office)}</span></div>` : ""}
       <div class="pcacts" style="margin-top:12px"><button class="btn primary" id="dpMail">${icon("mail")}<span>${esc(t("sendEmail"))}</span></button>
         ${!self && !room && !shared ? `<button class="btn" id="dpChat">${icon("chat")}<span>${esc(t("pcChat"))}</span></button>` : ""}
+        ${!self && !room && !shared && window.RTCPeerConnection ? `<button class="btn" id="dpCall">${icon("phone")}<span>${esc(t("pcCall"))}</span></button>` : ""}
         ${!self && me && me.mail !== false ? `<button class="btn" id="dpMeet">${icon("calendar")}<span>${esc(t("pcMeeting"))}</span></button>` : ""}
         ${self ? `<button class="btn" id="dpEdit">${esc(t("pcEditProfile"))}</button>` : `<button class="btn" id="dpAdd">${icon("contacts")}<span>${esc(t("addToContacts"))}</span></button>`}</div></div></div>
     <div class="prgrid">
@@ -4858,13 +4944,14 @@ function showPerson(people, id) {
         ${!p.title && !p.department && !mgr && !reports.length ? `<div class="dm">${esc(t(self ? "pcEmptySelf" : "pcEmpty"))}</div>` : ""}</section>
     </div>
     ${mgr || reports.length ? `<section class="pbox" style="margin-top:14px"><h3>${esc(t("orgChart"))}</h3>${orgChart(people, p)}</section>` : ""}`;
-  $("#cdetail").querySelectorAll("[data-goto]").forEach((a) => a.onclick = (e) => { e.preventDefault(); showPerson(people, +a.dataset.goto); });
-  $("#dpMail").onclick = () => openCompose({ to: p.email });
-  $("#dpMail2").onclick = (e) => { e.preventDefault(); openCompose({ to: p.email }); };
-  if ($("#dpChat")) $("#dpChat").onclick = guard(() => chatWithPerson(p.email));
-  if ($("#dpMeet")) $("#dpMeet").onclick = () => meetingWithPerson(p.email);
-  if ($("#dpEdit")) $("#dpEdit").onclick = () => openSettings();
-  if ($("#dpAdd")) $("#dpAdd").onclick = guard(async () => {
+  host.querySelectorAll("[data-goto]").forEach((a) => a.onclick = (e) => { e.preventDefault(); showPerson(people, +a.dataset.goto, host); });
+  q("#dpMail").onclick = () => { closePanel(); openCompose({ to: p.email }); };
+  q("#dpMail2").onclick = (e) => { e.preventDefault(); closePanel(); openCompose({ to: p.email }); };
+  if (q("#dpChat")) q("#dpChat").onclick = guard(() => { closePanel(); return chatWithPerson(p.email); });
+  if (q("#dpMeet")) q("#dpMeet").onclick = () => { closePanel(); meetingWithPerson(p.email); };
+  if (q("#dpCall")) q("#dpCall").onclick = guard(async () => { closePanel(); const r = await api("POST", "/chat", { email: p.email }); await startCall(r.id, false); });
+  if (q("#dpEdit")) q("#dpEdit").onclick = () => { closePanel(); openSettings(); };
+  if (q("#dpAdd")) q("#dpAdd").onclick = guard(async () => {
     const parts = (p.name || "").trim().split(/\s+/);
     const last = parts.length > 1 ? parts.pop() : (parts[0] || "");
     await api("POST", "/contact", { contact: { display_name: p.name || p.email, first_name: parts.join(" "), last_name: last, emails: [p.email], department: p.department || "", office: p.office || "", job_title: p.title || "", business_phone: p.phone || "", mobile_phone: p.mobile || "" } });
@@ -7581,12 +7668,15 @@ async function renderFiles() {
   history.replaceState({}, "", appPath(view, { drive: view === "sharepoint" ? fs.driveId : null, parent: fs.parent }));
   const driveName = (d) => d.kind === "personal" ? t("myFiles") : d.name;
   const rootName = drive ? driveName(drive) : (view === "sharepoint" ? t("sharepoint") : t("myFiles"));
-  const tools = fs.canWrite ? `<button class="btn" id="fNewFolder">${icon("folder")}<span>${esc(t("newFolder"))}</span></button>
+  // Like OneDrive: one "New" menu and Upload; the rest of a library's
+  // commands under "…", so the bar stays one row.
+  const tools = fs.canWrite ? `<details class="tbmenu"><summary class="btn primary">${icon("plus")}<span>${esc(t("tbNew"))}</span></summary><div class="tbpop">
+    <button class="btn" id="fNewFolder">${icon("folder")}<span>${esc(t("newFolder"))}</span></button>
     <button class="btn" id="fNewDoc">${icon("doc")}<span>${esc(t("newDocument"))}</span></button>
     <button class="btn" id="fNewSheet">${icon("sheet")}<span>${esc(t("shNew"))}</span></button>
     <button class="btn" id="fNewSlides">${icon("layout")}<span>${esc(t("psNew"))}</span></button>
     <button class="btn" id="fNewBoard">✎<span>${esc(t("wbNew"))}</span></button>
-    <button class="btn" id="fNewPdf">${icon("doc")}<span>${esc(t("pdfNew"))}</span></button>
+    <button class="btn" id="fNewPdf">${icon("doc")}<span>${esc(t("pdfNew"))}</span></button></div></details>
     <button class="btn" id="fUpload">${icon("paperclip")}<span>${esc(t("upload"))}</span></button>
     <input type="file" id="fFile" multiple style="display:none">` : "";
   const member = fs.isLibrary && !fs.grant;
@@ -7629,8 +7719,9 @@ async function renderFiles() {
     <div class="glass" style="display:flex;gap:8px;align-items:center;padding:10px 16px;flex-wrap:wrap;border-radius:0">
       ${view === "sharepoint" && fs.isLibrary && siteOfDrive(fs.driveId) ? `<button class="btn" id="fSiteBack">← ${esc(siteOfDrive(fs.driveId).name)}</button>` : ""}
       <h2 style="font-size:16px;margin:0">${esc(rootName)}</h2>
-      <input id="fSearch" placeholder="${esc(t("searchFiles"))}" style="flex:1;min-width:120px;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
-      <div style="display:flex;gap:6px;flex-wrap:wrap">${tools}${accessBtn}${plansBtn}${linkBtn}${libShareBtn}${colBtn}${memBtn}${trashBtn}${delLibBtn}</div>
+      <input id="fSearch" placeholder="${esc(t("searchFiles"))}" style="flex:1;min-width:120px;max-width:420px;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
+      <span style="flex:1"></span>
+      <div class="tbrow">${tools}${libShareBtn}${accessBtn}${plansBtn || linkBtn || colBtn || memBtn || trashBtn || delLibBtn ? `<details class="tbmenu"><summary class="btn" title="${esc(t("tbMore"))}">⋯</summary><div class="tbpop right">${memBtn}${plansBtn}${linkBtn}${colBtn}${trashBtn}${delLibBtn}</div></details>` : ""}</div>
     </div>
     <div id="fCrumbs" style="display:flex;gap:4px;align-items:center;padding:8px 16px;font-size:13px;flex-wrap:wrap">${crumbs}${viewCtl}</div>
     <div id="fRows" style="flex:1;overflow:auto;padding:0 10px 16px">${rows}</div></div>`;

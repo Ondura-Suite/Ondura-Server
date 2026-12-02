@@ -493,6 +493,14 @@ reports, each a click away) side by side, and an organization chart of the
 managers above them and their direct reports. Your own profile (*My profile*
 in the account menu) has *Edit profile* instead.
 
+**Search in the top bar** — like in Teams, the search field at the top is
+there in every app. As you type it lists people of the organisation and your
+contacts (name, address, title or department); choosing one opens their
+profile right where you are: in Meet in place of the conversation (with
+Chat, Call, Meeting and E-mail), in Contacts in the directory, elsewhere in a
+panel. At the same time it searches what the open app has: mail in Mail,
+files in Files and SharePoint, conversations in Meet.
+
 **Person card** — a name in a message header (sender, To, Cc) opens a card
 with the person's picture, title, department, office, phones and manager,
 and buttons for e-mail, chat and a meeting; *Show profile* opens the full
