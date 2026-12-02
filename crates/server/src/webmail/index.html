@@ -1280,11 +1280,48 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .roomfilt { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; }
 .roomfilt select, .roomfilt input { width: auto; padding: 4px 8px; font-size: 12.5px; }
 @keyframes undoBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@media (max-width: 820px) {
-  #body { grid-template-columns: 1fr; }
+/* ---------- phones (and narrow windows) ----------
+   One pane at a time: the list, or what is open in it (with a back button
+   in the top bar); folders and calendars in a drawer from the left. */
+#mBack, #mMenu, #mScrim { display: none; }
+.grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+@media (max-width: 760px) {
+  #app { grid-template-rows: 52px 1fr; }
+  #top { gap: 4px; padding: 0 6px; }
+  #top .brand span, #langBtn, #composeBtn span { display: none; }
+  #top .brand { gap: 0; }
+  #top .search { flex: 1 1 auto; min-width: 0; margin-left: 4px; }
+  #top .iconbtn { width: 36px; height: 36px; }
+  #composeBtn { padding: 0 10px; min-width: 0; }
+  .acctmenu { position: fixed; right: 6px; left: 6px; top: 52px; width: auto; }
+  #gsDrop { position: fixed; left: 6px; right: 6px; top: 50px; }
+  #app.hasrail #mMenu { display: inline-grid; }
+  #app.mdetail #mBack { display: inline-grid; }
+  #app.mdetail #mMenu, #app.mdetail #appLauncher { display: none; }
+  #body, #app.norail #body { grid-template-columns: 1fr; }
   #rail { display: none; }
-  .mailgrid, .cgrid, .cal .grid { grid-template-columns: 1fr; }
-  .cal .grid { grid-template-rows: none; grid-auto-rows: auto; }
+  #app.mrail #rail { display: flex; position: fixed; left: 0; top: 52px; bottom: 0; width: min(290px, 84vw); z-index: 86; background: var(--surface-solid); box-shadow: var(--shadow); }
+  #app.mrail #mScrim { display: block; position: fixed; inset: 52px 0 0 0; z-index: 85; background: rgba(0,0,0,.28); }
+  .mailgrid, .cgrid, .chatgrid { grid-template-columns: 1fr; }
+  .chatside { display: flex; border-right: 0; }
+  #app:not(.mdetail) .mailgrid > .reader, #app:not(.mdetail) .cgrid > .cdetail, #app:not(.mdetail) .chatgrid > .chatmain { display: none !important; }
+  #app.mdetail .mailgrid > .list, #app.mdetail .cgrid > .clist, #app.mdetail .chatgrid > .chatside { display: none !important; }
+  #fShareLib span, #fAccess span { display: none; }
+  .list, .clist { border-right: 0; }
+  .cdetail { padding: 18px 16px; }
+  .reader .rh { padding: 12px 14px; } .reader .acts { padding: 8px 12px; } .reader h1 { font-size: 18px; }
+  .panel { width: 100%; border-left: 0; }
+  .cal .bar { flex-wrap: wrap; gap: 6px; padding: 8px 10px; } .cal .bar h2 { font-size: 16px; flex-basis: 100%; }
+  .cell { padding: 2px 3px; } .cell .ev, .ev { font-size: 10px; padding: 1px 3px; }
+  .segs { max-width: 100%; overflow-x: auto; } .segs button { padding: 0 9px; white-space: nowrap; }
+  .phero { flex-direction: column; gap: 12px; } .phero h1 { font-size: 21px; } .prgrid { grid-template-columns: 1fr; }
+  .meetprofile { padding: 16px; }
+  .kv { grid-template-columns: minmax(96px, max-content) minmax(0, 1fr); } .kv > div { overflow-wrap: anywhere; }
+  .personcard { width: auto; left: 8px !important; right: 8px; }
+  .homewrap { padding: 18px 14px !important; }
+  .tbrow { flex-wrap: nowrap; } #fSearch { display: none; }
+  h1, h2 { overflow-wrap: anywhere; }
+  .toast { left: 10px; right: 10px; bottom: 12px; }
 }
 </style>
 <script>
@@ -1322,6 +1359,8 @@ try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
 
 <div id="app" class="hidden">
   <div id="top">
+    <button class="iconbtn" id="mBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="iconbtn" id="mMenu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     <button class="iconbtn" id="appLauncher" title="Apps"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="1.8"/><circle cx="12" cy="5" r="1.8"/><circle cx="19" cy="5" r="1.8"/><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/><circle cx="5" cy="19" r="1.8"/><circle cx="12" cy="19" r="1.8"/><circle cx="19" cy="19" r="1.8"/></svg></button>
     <div class="brand" id="brandHome" style="cursor:pointer"><img src="/mail/logo.svg" alt=""><span>Ondura</span></div>
     <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="q" placeholder=""></div>
@@ -1337,6 +1376,7 @@ try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
     <input type="file" id="avFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
   </div>
   <div id="body">
+    <div id="mScrim"></div>
     <div id="rail"></div>
     <div id="view"></div>
   </div>
@@ -2842,6 +2882,8 @@ function render() {
   const mailApp = inMailApp(view);
   const hasRail = mailApp || view === "sharepoint" || view === "files";
   document.getElementById("app").classList.toggle("norail", !hasRail);
+  document.getElementById("app").classList.toggle("hasrail", hasRail);
+  document.getElementById("app").classList.remove("mrail");
   // Compose and mail search belong to the Mail app only.
   $("#composeBtn").style.display = mailApp ? "" : "none";
   // The search in the top bar is everywhere: people always, plus what the app has.
@@ -4090,7 +4132,7 @@ function fileB64(file) { return new Promise((res) => { const r = new FileReader(
 // ------------------------------------------------------------ CALENDAR
 let calRef = new Date();
 // Calendars shared with this account, and which of them are overlaid.
-const cal = { mode: (() => { try { return localStorage.getItem("ondura.calMode") || "month"; } catch (e) { return "month"; } })(), shared: null, loadedAt: 0, visible: new Set(), palette: ["#0ea5e9", "#16a34a", "#f59e0b", "#e11d48", "#8b5cf6", "#14b8a6", "#f97316"] };
+const cal = { mode: (() => { try { return localStorage.getItem("ondura.calMode") || (matchMedia("(max-width: 760px)").matches ? "day" : "month"); } catch (e) { return "month"; } })(), shared: null, loadedAt: 0, visible: new Set(), palette: ["#0ea5e9", "#16a34a", "#f59e0b", "#e11d48", "#8b5cf6", "#14b8a6", "#f97316"] };
 try { JSON.parse(localStorage.getItem("ondura.cal.visible") || "[]").forEach((id) => cal.visible.add(id)); } catch (e) {}
 cal.subVisible = new Set();
 // Site calendars show unless hidden.
@@ -4880,6 +4922,28 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#personCard")) closePersonCard();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePersonCard(); });
+// Phones: one pane at a time. A list's detail pane counts as open when it
+// shows more than its "nothing selected" note; Back empties it again.
+const DETAIL_PANES = ["#reader", "#cdetail", "#noteDetail", "#chatMain"];
+const isPhone = () => matchMedia("(max-width: 760px)").matches;
+function syncDetail() {
+  const open = DETAIL_PANES.some((sel) => { const el = document.querySelector(sel); return el && [...el.children].some((c) => !c.classList.contains("empty")); });
+  document.getElementById("app").classList.toggle("mdetail", open);
+}
+new MutationObserver(syncDetail).observe(document.getElementById("app"), { childList: true, subtree: true });
+function mobileBack() {
+  if (view === "chat" && chatState.current) { chatState.current = null; history.replaceState({}, "", appPath("chat", {})); drawChatList(); }
+  if (view === "mail") curMsg = null;
+  if (view === "notes") notesState.current = null;
+  for (const sel of DETAIL_PANES) { const el = document.querySelector(sel); if (el) el.innerHTML = `<div class="empty"></div>`; }
+  document.querySelectorAll(".msg.sel, .msg.active, .citem.active, .chatrow.on").forEach((e) => e.classList.remove("sel", "active", "on"));
+  syncDetail();
+}
+document.getElementById("mBack").onclick = mobileBack;
+document.getElementById("mMenu").onclick = () => document.getElementById("app").classList.toggle("mrail");
+document.getElementById("mScrim").onclick = () => document.getElementById("app").classList.remove("mrail");
+// A choice in the drawer closes it.
+document.getElementById("rail").addEventListener("click", (e) => { if (isPhone() && e.target.closest("[data-folder], .navitem, a, button") && !e.target.closest(".fmenu")) setTimeout(() => document.getElementById("app").classList.remove("mrail"), 0); });
 // Toolbar menus close after a choice and on a click elsewhere.
 document.addEventListener("click", (e) => {
   document.querySelectorAll("details.tbmenu[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".tbpop button")) d.open = false; });

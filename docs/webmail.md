@@ -493,6 +493,12 @@ reports, each a click away) side by side, and an organization chart of the
 managers above them and their direct reports. Your own profile (*My profile*
 in the account menu) has *Edit profile* instead.
 
+**On a phone** — the web app and the Admin Center fit small screens: one
+pane at a time (the list, or the message, contact, note or conversation
+opened from it, with a back arrow at the top left), folders, calendars,
+sites and libraries in a menu that slides in from the left, the calendar
+starting on the day view, and panels over the whole screen.
+
 **Search in the top bar** — like in Teams, the search field at the top is
 there in every app. As you type it lists people of the organisation and your
 contacts (name, address, title or department); choosing one opens their
