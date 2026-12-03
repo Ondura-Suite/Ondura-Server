@@ -1073,10 +1073,14 @@ fn password_protected_links_and_favorites() {
 #[test]
 fn directory_profile_and_storage() {
     let (app, user) = App::test();
-    let r = settings_api::save_profile(&app, &user, &body(serde_json::json!({ "title": "CTO", "department": "IT", "manager": user.email }))).err();
-    assert!(r.is_some());
-    let p = settings_api::save_profile(&app, &user, &body(serde_json::json!({ "title": " CTO ", "department": "IT" }))).unwrap();
+    // The manager is set by an administrator; a user's own save keeps it.
+    let boss = app.store.create_user("boss@example.com", "Boss", "pw", "user").unwrap();
+    app.store.set_profile(user.id, &crate::directory::Profile { manager_id: boss.id, ..Default::default() }).unwrap();
+    let p = settings_api::save_profile(&app, &user, &body(serde_json::json!({ "title": " CTO ", "department": "IT", "manager": "", "managerId": 0 }))).unwrap();
     assert_eq!(p["title"], "CTO");
+    assert_eq!((p["manager"].as_str(), p["managerId"].as_i64()), (Some("boss@example.com"), Some(boss.id)));
+    let p = settings_api::save_profile(&app, &user, &body(serde_json::json!({ "title": "CTO", "manager": user.email }))).unwrap();
+    assert_eq!(p["managerId"], boss.id);
     let list = crate::directory::listing(&app);
     assert_eq!(list.iter().find(|v| v["id"] == user.id).unwrap()["title"], "CTO");
     let usage = app.store.storage_usage(user.id, user.quota).unwrap();

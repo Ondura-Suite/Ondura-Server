@@ -296,7 +296,7 @@ direct reports. The manager is picked from the accounts (search by name or
 address) and kept by account, not by address: when the manager gets a new
 primary address, the profile shows it, and when their account is deleted,
 the profile has no manager. An address of no account (someone outside) is
-kept as text. People edit their own under *Settings → Profile*.
+kept as text. People edit their own details under *Settings → Profile*, except the manager: only administrators set it (Admin Center, directory sync, SCIM); a user's own save keeps it.
 Endpoint: `POST /admin/api/mailboxes/{id}/profile` with `managerId` (account
 id, 0 for none) or `manager` (an address or alias of an account). Managers
 saved by address in earlier releases are linked to their accounts at start.

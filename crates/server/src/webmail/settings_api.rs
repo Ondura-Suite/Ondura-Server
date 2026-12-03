@@ -297,15 +297,15 @@ pub fn set_app_passwords_only(app: &Shared, user: &User, body: &Bytes) -> ApiRes
     Ok(json!({ "ok": true }))
 }
 
-/// POST /profile — the caller's own directory details.
+/// POST /profile — the caller's own directory details. The manager is
+/// set by an administrator only (Admin Center, directory sync, SCIM): the
+/// stored one is kept whatever the request says.
 pub fn save_profile(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let p: crate::directory::Profile = parse(body)?;
-    let p = p.cleaned();
-    if app.store.manager_account(&p).map_err(internal)? == Some(user.id) {
-        return Err(bad("You can't be your own manager."));
-    }
+    let current = app.store.profile(user.id).map_err(internal)?;
+    let p = crate::directory::Profile { manager: current.manager, manager_id: current.manager_id, ..p.cleaned() };
     app.store.set_profile(user.id, &p).map_err(internal)?;
-    Ok(json!(p))
+    Ok(json!(app.store.profile(user.id).map_err(internal)?))
 }
 
 /// GET /quick-steps
