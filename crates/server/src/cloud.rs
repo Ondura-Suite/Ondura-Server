@@ -128,10 +128,74 @@ fn item_from_row(r: &crate::db::Row) -> Result<Item> {
         kind: r.get(3)?,
         name: r.get(4)?,
         size: r.get(5)?,
-        content_type: r.get(6)?,
+        content_type: {
+            let ct: String = r.get(6)?;
+            let name: String = r.get(4)?;
+            effective_type(&name, ct)
+        },
         doc_id: r.get(7)?,
         updated: r.get(8)?,
     })
+}
+
+/// The type a file is handled as. Clients that upload without a type (sync
+/// clients, WebDAV) leave `application/octet-stream`; then the name's
+/// extension decides, so pictures, PDFs and text still preview. Files stored
+/// that way earlier are covered too, as this applies whenever an item is read.
+pub fn effective_type(name: &str, ct: String) -> String {
+    let generic = ct.is_empty() || ct.eq_ignore_ascii_case("application/octet-stream") || ct.eq_ignore_ascii_case("binary/octet-stream");
+    if !generic {
+        return ct;
+    }
+    type_for_name(name).map(str::to_string).unwrap_or(ct)
+}
+
+/// A content type for a file name's extension, for the common types.
+pub fn type_for_name(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "jpg" | "jpeg" | "jfif" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "txt" | "log" => "text/plain",
+        "md" | "markdown" => "text/markdown",
+        "csv" => "text/csv",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "html" | "htm" => "text/html",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" | "oga" => "audio/ogg",
+        "opus" => "audio/opus",
+        "flac" => "audio/flac",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "zip" => "application/zip",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod type_tests {
+    use super::*;
+    #[test]
+    fn guesses_generic_types_from_the_name() {
+        assert_eq!(effective_type("Bild.JPG", "application/octet-stream".into()), "image/jpeg");
+        assert_eq!(effective_type("a.png", String::new()), "image/png");
+        assert_eq!(effective_type("a.png", "image/x-custom".into()), "image/x-custom");
+        assert_eq!(effective_type("daten.bin", "application/octet-stream".into()), "application/octet-stream");
+        assert_eq!(effective_type("ohne", "application/octet-stream".into()), "application/octet-stream");
+    }
 }
 
 const ITEM_COLUMNS: &str = "id, drive_id, parent_id, kind, name, size, content_type, doc_id, updated";
