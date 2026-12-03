@@ -426,6 +426,9 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/thumb/") {
             return keep_cache(drive_api::thumb(&app, &user, id).await);
         }
+        if method == Method::GET && api == "/cloud/zip" {
+            return security_headers(crate::blocking(|| drive_api::download_zip(&app, &user, query)));
+        }
         if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/download/") {
             return security_headers(drive_api::download(&app, &user, id));
         }

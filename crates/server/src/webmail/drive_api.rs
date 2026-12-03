@@ -681,6 +681,69 @@ pub fn download(app: &Shared, user: &User, item_id: &str) -> Response {
     serve_file(app, &it, inline_wanted(&it))
 }
 
+/// `GET /mail/api/cloud/zip?items=1,2,3` — several files (folders with
+/// everything in them) as one zip archive, for downloading a selection the
+/// way OneDrive does. Items the user can't see are left out.
+pub fn download_zip(app: &Shared, user: &User, query: &str) -> Response {
+    const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
+    let ids: Vec<i64> = query_param(query, "items").map(decode).unwrap_or_default().split(',').filter_map(|v| v.trim().parse().ok()).take(500).collect();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total: u64 = 0;
+    let mut too_big = false;
+    // Walk each picked item; folders add their contents under their own name.
+    let mut stack: Vec<(crate::cloud::Item, String)> = ids.iter().filter_map(|id| app.store.drive_item(*id).ok().flatten()).filter(|it| visible(app, user, it) && !app.store.is_trashed(it.id).unwrap_or(true)).map(|it| { let n = it.name.clone(); (it, n) }).collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some((it, path)) = stack.pop() {
+        if !seen.insert(it.id) || files.len() >= 5000 {
+            continue;
+        }
+        match it.kind.as_str() {
+            "folder" => {
+                for child in app.store.drive_items(it.drive_id, Some(it.id)).unwrap_or_default() {
+                    if visible(app, user, &child) {
+                        let p = format!("{path}/{}", child.name);
+                        stack.push((child, p));
+                    }
+                }
+            }
+            "file" => {
+                let Ok(data) = std::fs::read(file_path(app, it.drive_id, it.id)) else { continue };
+                total += data.len() as u64;
+                if total > MAX_TOTAL {
+                    too_big = true;
+                    break;
+                }
+                files.push((unique_name(&files, &path), data));
+            }
+            _ => {}
+        }
+    }
+    if too_big {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "The selection is too large to download at once.").into_response();
+    }
+    if files.is_empty() {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let mut r = crate::collab::markdown::zip_stored(&refs).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment; filename=\"Ondura.zip\""));
+    r
+}
+
+/// `path`, or `path (2)` and so on when the archive already has that name.
+fn unique_name(files: &[(String, Vec<u8>)], path: &str) -> String {
+    if !files.iter().any(|(n, _)| n == path) {
+        return path.to_string();
+    }
+    let (stem, ext) = match path.rfind('.') {
+        Some(i) if i > path.rfind('/').map(|j| j + 1).unwrap_or(0) => (&path[..i], &path[i..]),
+        _ => (path, ""),
+    };
+    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|c| !files.iter().any(|(n, _)| n == c)).unwrap_or_default()
+}
+
 /// `GET /mail/api/cloud/thumb/{item}` — a preview picture of a PDF or Office
 /// file (`404` when there is none; the web app then shows the icon).
 pub async fn thumb(app: &Shared, user: &User, item_id: &str) -> Response {
