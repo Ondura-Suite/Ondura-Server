@@ -52,6 +52,8 @@ echo "deb [signed-by=/etc/apt/keyrings/mirranet.gpg] https://apt.mirranet.de sta
 sudo apt update && sudo apt install ondura-server
 ```
 
+Development builds of `main` (not released, for testing) are in the `dev` suite instead of `stable`; see [packaging/apt/README.md](../packaging/apt/README.md).
+
 Or download a release package from GitHub and install the file directly:
 
 ```sh

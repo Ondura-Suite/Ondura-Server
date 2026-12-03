@@ -119,9 +119,15 @@ jobs:
   apt:
     # Publish the release packages to the MirraNET APT repository (apt.mirranet.de). The reprepro
     # repository and the signing key live on the server; the deploy user reaches it over SSH and
-    # reprepro signs the index there. Runs only for tags, and is skipped when the deploy secrets
-    # are not configured.
-    if: startsWith(github.ref, 'refs/tags/v')
+    # reprepro signs the index there. Release tags go to the "stable" suite; builds of main go to
+    # the "dev" suite with a development version (packaging/apt/dev-version.sh). Pull requests
+    # never publish. Skipped when the deploy secrets are not configured, and for dev when the
+    # server has no "dev" suite yet.
+    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    # One publish at a time: reprepro locks the repository while it writes.
+    concurrency:
+      group: apt-${{ startsWith(github.ref, 'refs/tags/v') && github.ref || 'dev' }}
+      cancel-in-progress: false
     needs: package
     runs-on: ubuntu-24.04
     steps:
@@ -137,11 +143,14 @@ jobs:
           APT_KNOWN_HOSTS: ${{ secrets.APT_KNOWN_HOSTS }}
           APT_REPO: ${{ secrets.APT_REPO }}
           APT_PORT: ${{ secrets.APT_PORT }}
-          APT_SUITE: stable
+          APT_SUITE: ${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || 'dev' }}
         run: |
           if [ -z "${APT_HOST:-}" ]; then
             echo "::notice::APT deploy secrets not set; skipping APT publish."
             exit 0
+          fi
+          if [ "$APT_SUITE" = dev ]; then
+            bash packaging/apt/dev-version.sh "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" dist/*.deb
           fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$APT_SSH_KEY" > ~/.ssh/id_deploy
@@ -153,8 +162,19 @@ jobs:
           tmp=$(ssh $opt "$APT_HOST" mktemp -d)
           scp $opt -q packaging/apt/publish.sh dist/*.deb "$APT_HOST:$tmp/"
           ssh $opt "$APT_HOST" bash -s -- "$tmp" "$APT_REPO" "$APT_SUITE" <<'EOF'
-          rc=0
-          bash "$1/publish.sh" "$2" "$3" "$1"/*.deb || rc=$?
+          if [ "$3" != stable ] && ! grep -qE "^(Codename|Suite):[[:space:]]*$3[[:space:]]*$" "$2/conf/distributions"; then
+            echo "::warning::The APT repository has no '$3' suite yet; skipping (see packaging/apt/README.md)."
+            rm -rf "$1"
+            exit 0
+          fi
+          # Another repository may be publishing right now: retry while reprepro's lock is held.
+          for attempt in 1 2 3 4 5 6; do
+            rc=0
+            out=$(bash "$1/publish.sh" "$2" "$3" "$1"/*.deb 2>&1) || rc=$?
+            echo "$out"
+            if [ "$rc" -eq 0 ] || ! grep -qi "lock" <<<"$out"; then break; fi
+            sleep 20
+          done
           rm -rf "$1"
           exit $rc
           EOF
