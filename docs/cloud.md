@@ -727,6 +727,17 @@ and endpoints; `pptxfile.rs`).
   `{ src: "upload:<name>" }`: a picture kept beside the session until the
   file is written; `GET …/office/media?item=&path=upload:<name>` shows it.
 
+### Opening files in the web app
+
+Clicking a file never downloads it by itself, as in OneDrive:
+
+- Word, Excel, PowerPoint, OpenDocument, PDF and whiteboard files open in their editors.
+- Plain-text files (text, Markdown, logs, JSON, XML, YAML, configuration and source code, up to 5 MB) open in a text editor. Saving (also Ctrl+S) uploads the new text over the file, so the previous contents stay as a version. Markdown has a preview.
+- Pictures, video and audio open in the viewer.
+- Any other type shows "This file type can't be opened in the browser" with a download button.
+
+Downloading is in the right-click menu (the same as the ⋯ menu) and for a selection: tick files with the circle in front of them (or Ctrl/Cmd-click) and use the bar at the bottom; more than one file comes as a zip archive.
+
 ### PDF files in the browser
 
 ![PDF](screenshots/pdf.png)
@@ -876,6 +887,7 @@ Items:
 | POST | `/mail/api/cloud/delete` | Move an item (and its subtree) to the recycle bin (`{ "item" }`). |
 | POST | `/mail/api/cloud/upload?drive=&parent=&name=` | Upload a file; the body is the raw file content and `Content-Type` its type. Uploading over a same-name file overwrites it and keeps the previous contents as a version. |
 | GET | `/mail/api/cloud/download/{item}` | Download a file. Pictures (not SVG), PDFs and plain text, Markdown and CSV are served inline so they can be previewed; HTML, SVG and everything else always as a download. Every file response carries a sandbox Content-Security-Policy (PDFs one without script), so a stored file can never run script in the server's origin. |
+| GET | `/mail/api/cloud/zip?items=1,2,3` | Download several files (folders with everything in them) as one zip archive. Items the user can't see are left out; at most 1 GiB in one archive (`413` above that). |
 
 Sharing and browsing:
 

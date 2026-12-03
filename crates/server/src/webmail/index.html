@@ -13,6 +13,7 @@
   --brand-wave: #d4dbf7;
   --brand-gradient: linear-gradient(180deg, #5a75e1 0%, #3d56c4 100%);
   --tint: #4a62d2;
+  --bubble-mine: #4a62d2;
   --tint-strong: #3449a8;
   --tint-soft: rgba(90, 117, 225, 0.12);
   --bg: #f3f4f8;
@@ -32,6 +33,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --tint: #8da1f3;
+    --bubble-mine: #4c5fc2;
     --tint-strong: #a9b8f7;
     --tint-soft: rgba(141, 161, 243, 0.14);
     --bg: #0c0f19;
@@ -488,7 +490,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .bellcount { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }
 .actitem { display: flex; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; align-items: flex-start; }
 .actitem:hover { background: var(--hover, rgba(127,127,127,.12)); }
-.actitem .dot { width: 8px; height: 8px; border-radius: 4px; margin-top: 6px; flex: none; background: var(--accent); }
+.actitem .dot { width: 8px; height: 8px; border-radius: 4px; margin-top: 6px; flex: none; background: var(--tint); }
 .actitem.read .dot { background: transparent; }
 .actitem .at { font-size: 13px; line-height: 1.35; } .actitem .ad { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 #ctxMenu .navitem.danger { color: var(--danger); }
@@ -591,6 +593,92 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 #viewer .vnav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px; background: rgba(255,255,255,.08); color: #fff; font-size: 30px; cursor: pointer; }
 #viewer .vnav:hover { background: rgba(255,255,255,.16); } #viewer .vnav.prev { left: 12px; } #viewer .vnav.next { right: 12px; }
 .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; padding: 6px 6px 16px; }
+#profModal { position: fixed; inset: 0; z-index: 95; background: rgba(0,0,0,.45); display: flex; justify-content: center; align-items: flex-start; padding: 6vh 16px 16px; }
+#profModal .pmcard { position: relative; width: min(760px, 100%); max-height: 88vh; display: flex; flex-direction: column; background: var(--surface-solid); color: var(--text); border-radius: 10px; box-shadow: 0 24px 70px rgba(0,0,0,.45); border: 1px solid var(--border); overflow: hidden; }
+#profModal .pmclose { position: absolute; top: 12px; right: 12px; }
+#profModal .pmhead { display: flex; gap: 20px; align-items: center; padding: 26px 28px 14px; }
+#profModal .pmhead h2 { margin: 0 0 2px; font-size: 24px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+#profModal .pmacts { display: flex; gap: 4px; margin-top: 10px; margin-left: -6px; }
+#profModal .pmact { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
+#profModal .pmact:hover { background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
+#profModal .pmact svg { width: 20px; height: 20px; }
+#profModal .pmtabs { display: flex; gap: 22px; padding: 0 28px; border-bottom: 1px solid var(--border); }
+#profModal .pmtabs button { border: 0; background: none; color: var(--text); padding: 10px 2px; font: inherit; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+#profModal .pmtabs button.on { color: var(--tint); border-bottom-color: var(--tint); font-weight: 600; }
+#profModal .pmbody { overflow: auto; padding: 18px 28px 28px; min-height: 280px; display: flex; flex-direction: column; gap: 12px; }
+#profModal .pmsec { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: 8px; padding: 14px 16px; }
+#profModal .pmsec h3 { margin: 0 0 10px; font-size: 14px; }
+@media (max-width: 760px) { #profModal { padding: 0; align-items: stretch; } #profModal .pmcard { max-height: none; height: 100%; border-radius: 0; } #profModal .pmhead { padding: 22px 18px 12px; gap: 14px; } #profModal .pmhead .avatar { width: 72px !important; height: 72px !important; } #profModal .pmtabs { padding: 0 18px; } #profModal .pmbody { padding: 14px 18px 22px; } }
+/* Meet, laid out like Teams: chat list with filters and sections, a head
+   with tabs, others' messages on the left with their picture, mine on the right. */
+.chatside { background: color-mix(in srgb, var(--text) 2.5%, transparent); padding: 14px 8px 0; gap: 8px; }
+.chathd { padding: 0 8px; } .chathd h2 { font-size: 20px; font-weight: 700; }
+.chatfindbox { display: flex; align-items: center; gap: 6px; margin: 0 8px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-solid); }
+.chatfindbox svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.chatfindbox input { border: 0 !important; background: none !important; box-shadow: none !important; padding: 7px 0 !important; flex: 1; min-width: 0; outline: none; }
+.chatchips { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 8px; }
+.chatchips button { border: 1px solid var(--border); background: none; color: var(--text); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chatchips button:hover { border-color: var(--tint); } .chatchips button.on { background: var(--bubble-mine); border-color: var(--bubble-mine); color: #fff; }
+#chatList { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: 10px; }
+.chatsec { margin-top: 4px; }
+.chatsechd { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; padding: 6px 8px; cursor: pointer; text-align: left; }
+.chatsechd .chev { display: inline-block; width: 12px; color: var(--muted); transition: transform .12s ease; }
+.chatsec.fold .chev { transform: rotate(-90deg); } .chatsec.fold .chatsecrows { display: none; }
+.chatrow { border-left: 0; border-radius: 6px; margin: 1px 4px; padding: 8px 10px; position: relative; }
+.chatrow.on { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.chatrow.unread .chatrowtop b, .chatrow.unread .chatrowlast { font-weight: 700; color: var(--text); }
+.chatrowmenu { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: var(--surface-solid) !important; }
+.chatrow:hover .chatrowmenu { display: inline-grid; }
+.chattop { gap: 10px; padding: 10px 18px; flex-wrap: wrap; }
+.chattop .cthav, .chattop .cthead b[data-prof] { cursor: pointer; }
+.cthead { min-width: 0; max-width: 40%; } .cthead b { font-size: 16px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cthead .dm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.cttabs { display: flex; gap: 14px; align-self: stretch; align-items: stretch; margin-left: 6px; }
+.cttabs button { border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; padding: 0 2px; cursor: pointer; border-bottom: 2px solid transparent; }
+.cttabs button.on { font-weight: 600; border-bottom-color: var(--tint); }
+.chatmain.cttab-other .chatmsgs, .chatmain.cttab-other .chatcompose, .chatmain.cttab-other .chattyping, .chatmain.cttab-other .chatreplybar { display: none; }
+.chatfiles { flex: 1; overflow: auto; padding: 12px 18px; display: flex; flex-direction: column; gap: 2px; }
+.chatfilerow { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 14px; align-items: center; padding: 9px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.chatfilerow:hover { background: color-mix(in srgb, var(--text) 6%, transparent); } .chatfilerow .cfn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+div.chatfilerow { grid-template-columns: auto 1fr auto; }
+.chatmsgs { padding: 16px max(18px, 6%); }
+.chatmsg:not(.mine) { padding-left: 40px; }
+.chatav { position: absolute; left: 0; top: 20px; cursor: pointer; }
+.chatmsg:not(.mine) .chatauthor { margin: 0 0 3px 2px; font-size: 12px; color: var(--text); } .chatauthor span { color: var(--muted); margin-left: 6px; }
+.chatmsg:not(.mine):not(.grouped) .chatbubble .chattime { display: none; }
+.chatbubble { border: 0; border-radius: 8px; padding: 8px 12px; background: color-mix(in srgb, var(--text) 7%, var(--surface-solid)); }
+.chatmsg.mine .chatbubble { background: var(--bubble-mine); color: #fff; border: 0; }
+.chatmsg.mine .chatbubble a { color: inherit; } .chatmsg.mine .chattime { color: rgba(255,255,255,.75); }
+.chatmsg.mine .chatquote { border-left-color: rgba(255,255,255,.7); }
+.chatcompose { border-top: 0; padding: 6px max(18px, 6%) 16px; align-items: center; gap: 2px; }
+.chatcompose { position: relative; }
+.chatcompose::before { content: ""; position: absolute; inset: 6px max(18px, 6%) 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-solid); pointer-events: none; z-index: 0; }
+.chatcompose > * { position: relative; z-index: 1; }
+.chatcompose textarea { order: -1; border: 0 !important; background: none !important; box-shadow: none !important; padding: 10px 12px !important; outline: none; }
+.chatcompose:focus-within::before { border-color: var(--tint); border-bottom-width: 2px; }
+.chatsendbtn { color: var(--tint); margin-right: 4px; }
+@media (max-width: 760px) { .cttabs { order: 5; width: 100%; height: 34px; margin-left: 0; } .cthead { max-width: none; flex: 1; } .chatmsgs, .chatcompose { padding-left: 12px; padding-right: 12px; } .chatcompose::before { inset: 6px 12px 16px; } .chatfilerow { grid-template-columns: auto 1fr; } .chatfilerow .dm { display: none; } }
+.fpick { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--muted); opacity: 0; cursor: pointer; transition: opacity .1s ease; display: inline-grid; place-items: center; background: var(--surface-solid); }
+.taskrow:hover .fpick, .ftile:hover .fpick, .picking .fpick, .fsel-on .fpick { opacity: 1; }
+.fsel-on .fpick { background: var(--bubble-mine); border-color: var(--bubble-mine); }
+.fsel-on .fpick::after { content: ""; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: translate(0, -1px) rotate(45deg); }
+.taskrow.fsel-on, .ftile.fsel-on { background: color-mix(in srgb, var(--tint) 12%, transparent); }
+.ftile { position: relative; } .ftile .fpick { position: absolute; top: 8px; left: 8px; z-index: 2; }
+#fSelBar { position: sticky; bottom: 10px; margin: 8px 10px; display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 12px; box-shadow: var(--shadow); z-index: 5; flex-wrap: wrap; }
+@media (hover: none) { .fpick { opacity: .6; } }
+#viewer .vunsup { background: var(--surface-solid); color: var(--text); border-radius: 14px; padding: 32px 40px; text-align: center; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#viewer .vunsup h3 { margin: 6px 0 0; font-size: 17px; } #viewer .vunsup p { margin: 0; word-break: break-word; }
+#viewer .vunsup .btn { margin-top: 12px; } #viewer .vuic svg { width: 40px; height: 40px; color: var(--muted); }
+#viewer .vbody video { max-width: 100%; max-height: calc(100vh - 100px); border-radius: 6px; } #viewer .vbody audio { width: min(520px, 100%); }
+#viewer.txe { background: var(--bg, #10131c); color: var(--text); }
+#viewer.txe .vbar { border-bottom: 1px solid var(--border); background: var(--surface-solid); }
+#viewer.txe .vbar .btn { background: var(--surface); color: var(--text); border-color: var(--border); } #viewer.txe .vbar .btn.primary { background: var(--bubble-mine); color: #fff; } #viewer.txe .iconbtn { color: var(--text); }
+#viewer.txe .vbar .btn.on { border-color: var(--tint); }
+#viewer.txe .txebody { flex: 1; min-height: 0; display: flex; justify-content: center; padding: 16px; background: var(--bg, transparent); }
+#viewer.txe textarea { flex: 1; max-width: 1100px; resize: none; border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; background: var(--surface-solid); color: var(--text); font: 13.5px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; outline: none; }
+#viewer.txe textarea:focus { border-color: var(--tint); }
+#viewer.txe .vdoc { max-height: none; height: 100%; width: min(1100px, 100%); }
+@media (max-width: 760px) { #viewer.txe .txebody { padding: 0; } #viewer.txe textarea { border-radius: 0; border: 0; } #viewer .vbody { padding: 8px; } }
 .ftile { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer; background: var(--surface); transition: border-color .12s ease, box-shadow .12s ease; }
 .ftile:hover { border-color: color-mix(in srgb, var(--tint) 40%, var(--border)); box-shadow: var(--shadow); }
 .fthumb { aspect-ratio: 4 / 3; display: grid; place-items: center; background: rgba(127,127,127,.06); overflow: hidden; }
@@ -1681,6 +1769,8 @@ const T = {
     documentation: "Help and documentation", pdRedact: "Mark for redaction (words or an area)", pdRedactApply: "Apply redactions (new file)", pdRedactNone: "Nothing is marked for redaction yet.", pdRedactAsk: "Take the marked areas out for real (text, pictures, notes and form fields there) and save the result as a new file beside this one? The marks stay in this file.", pdRedacted: "{n} areas redacted: {name}", pdSignCert: "Sign with your certificate (new file)", pdSignReason: "Reason for signing (optional)", pdSignVisible: "Show the signature on this page (bottom right)? Cancel signs invisibly.", pdSignedNew: "Signed: {name}", pdSigs: "Signatures", pdSigNone: "This file has no digital signatures.", pdSigOk: "Valid, nothing changed since signing", pdSigChanged: "Valid, but the file was changed after signing", pdSigBad: "Not valid: the signed content was changed", pdSigIssuer: "issued by {n}", onlineArchive: "Online archive", archiveNote: "old mail moves there by itself; it doesn't count towards your storage", brTitle: "Breakout rooms", brHost: "Host", brMovedTo: "You are now in “{n}”.", brBack: "Back in the main call.", brInRoom: "Breakout room “{n}”", brOpenNote: "Breakout rooms are open", brLeft: "{n} left", brBackBtn: "Back to the main call", brView: "Show", brNone: "No breakout rooms are open.", brHint: "Put people into rooms; they talk there and come back when you close the rooms. You stay in the main call and can visit any room.", brCount: "Rooms", brMinutes: "Close after (minutes, 0 = when closed)", brRoom: "Room {n}", brStay: "Stays in the main call", brNobody: "Nobody else is in the call yet.", brShuffle: "Mix", brOpenBtn: "Open rooms", brMain: "Main call", brGo: "Go there", brEmpty: "empty", brPeople: "{n} people", brUntil: "Rooms close at {n}.", brAnnounce: "Message to all rooms", brSent: "Sent to everyone.", brCloseAll: "Close rooms – everyone back", pkTitle: "Passkeys", pkHint: "Sign in to the web app with your fingerprint, face or device PIN instead of the password (Windows Hello, Touch ID, Android, a security key). A passkey counts as two-step sign-in.", pkAdded: "added {d}", pkUsed: "last used {d}", pkNever: "never", pkNoBrowser: "This browser can't use passkeys.", pkNoHost: "Passkeys need the server to be opened by its name, not by an IP address.", pkNamePh: "Name, e.g. Laptop", pkAdd: "Add passkey", pkExists: "This device already has a passkey for your account.", pkCancelled: "No passkey was made.", pkAddedToast: "Passkey added.", pkDeleteAsk: "Remove the passkey “{n}”? It can't be used to sign in any more.", pkSignIn: "Sign in with a passkey", bookings: "Bookings", act_booking: "{a} booked “{s}”", act_booking_cancel: "{a} cancelled a booking of “{s}”", bkTitle: "Booking pages", bkNew: "New booking page", bkEdit: "Edit booking page", bkMinutes: "{n} minutes", bkUpcoming: "{n} upcoming", bkOff: "off", bkOpen: "Open", bkCancel: "Cancel appointment", bkCancelAsk: "Cancel the appointment with {n}? They get a cancellation by mail.", bkCancelled: "The appointment has been cancelled.", bkNone: "No booking pages yet. Make one and share its link: people pick a free time in your calendar and book it.", bkDeleteAsk: "Delete the booking page “{n}”? Appointments already booked stay in your calendar.", bkPageTitle: "Title, e.g. Consultation", bkAppointment: "Appointment", bkDuration: "Length (minutes)", bkStep: "A start every (minutes)", bkBuffer: "Free before and after (minutes)", bkLocation: "Place (optional)", bkMeet: "Add an Ondura Meet link", bkHours: "Bookable hours", bkTz: "Times in {n}. Anything in your calendar is left out.", bkClosedDay: "not bookable", bkAddHours: "Add hours", bkNotice: "Bookable from (hours ahead)", bkHorizon: "Bookable up to (days ahead)", bkPerDay: "At most per day (0 = any)", bkEnabled: "Taking bookings", bkBadHours: "Each time range needs a start before its end.", bkNotFound: "This booking page doesn't exist (any more).", bkWith: "With {n}", bkOnline: "Online", bkOffNote: "This page takes no bookings at the moment.", bkName: "Your name", bkEmail: "Your email address", bkNote: "Anything to add? (optional)", bkConfirm: "Book", bkDone: "Booked!", bkDoneMail: "You'll get an invitation by mail.", bkCancelLink: "Cancel this appointment", bkLater: "Later", bkNoTimes: "No free times in this period.", bkYourTz: "Times shown in your time zone ({n}).", bkGone: "This appointment doesn't exist (any more).", bkPast: "This appointment is over.", bkCancelQ: "Do you want to cancel this appointment?", bkRebook: "Book another time", bkTeam: "Team and services", bkStaff: "People who take bookings (addresses, one per line; empty: only you)", bkPickStaff: "People choose whom they book", bkServices: "Services (empty: one kind of appointment as above)", bkService: "Service", bkServiceName: "Name, e.g. First consultation", bkAddService: "Add service", bkWhoGives: "Given by", bkEveryone: "none ticked: everyone", bkAnyone: "Anyone", bkPerson: "Person", forms: "Forms", act_form_response: "{a} answered “{s}”", fmTitle: "Forms and surveys", fmNew: "New form", fmEdit: "Edit form", fmEditBtn: "Edit", fmResults: "Answers", fmCopyLink: "Copy link", fmQuestions: "{n} questions", fmAnswers: "{n} answers", fmClosed: "closed", fmNone: "No forms yet. Make one to ask people something and collect their answers.", fmDeleteAsk: "Delete the form “{n}” with all its answers?", fmFormTitle: "Title of the form", fmDescription: "Description (optional)", fmQuestion: "Question", fmOptions: "Options, one per line", fmOption: "Option", fmRequired: "Required", fmSettings: "Settings", fmWho: "Who may answer", fmWhoOrg: "People of the organisation (signed in)", fmWhoAnyone: "Anyone with the link", fmOnce: "One answer per person (signed in)", fmOpenOpt: "Taking answers", fmCloses: "No more answers after", fmNotify: "Notify me of each answer", fmThanks: "Text after sending", fmThanksDefault: "Thank you, your answer has been sent.", fmK_text: "Short text", fmK_long: "Long text", fmK_choice: "Choice", fmK_multi: "Multiple choice", fmK_rating: "Rating", fmK_number: "Number", fmK_date: "Date", fmNoAnswers: "No answers yet.", fmAverage: "Average", fmMore: "and {n} more", fmCsv: "Export (CSV)", fmClear: "Delete all answers", fmClearAsk: "Delete all answers to this form?", fmEach: "Each answer", fmWhen: "Time", fmPerson: "Person", fmNotFound: "This form doesn't exist (any more).", fmBy: "From {n}", fmClosedNote: "This form doesn't take answers any more.", fmAnsweredNote: "You have answered this form already. Thank you!", fmSignInNote: "Please sign in to answer this form.", fmYourName: "Your name (optional)", fmSend: "Send", fmRequiredMissing: "Please answer “{n}”.", fmK_likert: "Likert scale", fmK_ranking: "Ranking", fmK_file: "File upload", fmK_section: "Section", fmK_scale: "Scale (0–10)", fmStars: "Stars", fmScaleTo: "Up to", fmLo: "Label of the lowest", fmHi: "Label of the highest", fmDrop: "Show as a drop-down list", fmOther: "Allow an answer of one's own (“Other”)", fmOtherLabel: "Other:", fmPick: "Please choose", fmNps: "Net Promoter Score", fmRows: "Statements, one per line", fmScale: "Scale, one level per line", fmScaleDefault: "Strongly disagree|Disagree|Neutral|Agree|Strongly agree", fmStatement: "Statement", fmMaxMb: "Largest file (MB)", fmSectionTitle: "Title of the section", fmSectionText: "Text (optional)", fmAfter: "Then", fmNextSection: "Next section", fmGoSection: "Go to “{n}”", fmEnd: "End the form", fmBranch: "Branching: where each answer leads", fmUsual: "As usual", fmNext: "Next", fmPrev: "Back", fmUploading: "Uploading…", fmUp: "Move up", fmDown: "Move down", fmAvgRank: "Average place", fmEveryLine: "Please answer every line of “{n}”.", fmFileMax: "The file is larger than {n} MB.", fmRankHint: "Put them in order with the arrows (top = first).", fmRemoveFile: "Remove file", fmQuiz: "Quiz: questions have right answers and points", fmReveal: "Show people their result and the right answers after sending", fmRight: "Right answer", fmRightMulti: "Right answers", fmRightText: "Accepted answers, one per line (case doesn't matter)", fmPoints: "Points", fmWhy: "Explanation (shown with the result, optional)", fmScore: "{a} of {b} points", fmYourScore: "Your result: {a} of {b} points", fmCorrect: "Right", fmWrong: "Not right", fmCorrectIs: "Right: {n}", fmAvgScore: "Average", fmRightPct: "{n} % answered right", fmNoRight: "no right answer set", tasks: "Tasks", settings: "Settings", newTask: "New task", editTask: "Task", newNote: "New note", editNote: "Note", noTasks: "No tasks", noNotes: "No notes", due: "Due", complete: "Complete", markComplete: "Mark complete", content: "Content",
     profile: "Profile", displayName: "Display name", signature: "Signature", changePassword: "Change password", currentPassword: "Current password", newPassword: "New password", outOfOffice: "Out of office", oofOff: "Off", oofOn: "On", internalReply: "Reply to internal senders", externalReply: "Reply to external senders", passwordChanged: "Password changed", pwMismatch: "Passwords do not match",
     history: "History", revisions: "Revisions", preview: "Preview", documents: "Documents", newDocument: "New document", share: "Share", sharedWith: "Shared with", canEdit: "Can edit", readOnly: "Read only", addPerson: "Share with (e-mail)", owner: "Owner", connecting: "Connecting…", online: "online", readOnlyDoc: "You can view this document but not edit it.", newFolder: "New folder", folderName: "Folder name", rename: "Rename", moveTo: "Move to", markAllRead: "Mark all read", selected: "selected", confirmDeleteFolder: "Delete this folder and its messages?", add: "Add", files: "Files", myFiles: "My Files", libraries: "Libraries", newLibrary: "New library", libraryName: "Library name", upload: "Upload", uploading: "Uploading…", download: "Download", members: "Members", addMember: "Add member (e-mail)", roleViewer: "Viewer", roleEditor: "Editor", emptyFolder: "This folder is empty", deleteLibrary: "Delete library", confirmDeleteItem: "Move this item to the recycle bin?", confirmDeleteLibrary: "Delete this library and everything in it?", home: "Home", hub: "Your apps", recentHome: "Recently used", noRecentHome: "The files and documents you work on show up here.", apps: "Apps", sharepoint: "SharePoint", admin: "Admin Center", mobileApp: "Mobile app (Nextcloud)", ncEnable: "Allow the Nextcloud app to access my files", ncHint: "Off by default. When on, add this server in the Nextcloud app:", gMorning: "Good morning", gAfternoon: "Good afternoon", gEvening: "Good evening", recycleBin: "Recycle bin", restore: "Restore", restored: "Restored", back: "Back", binEmpty: "The recycle bin is empty", emptyBin: "Empty recycle bin", confirmEmptyBin: "Permanently delete everything in the recycle bin?", confirmPurge: "Permanently delete this item? This cannot be undone.", recent: "Recent", noRecent: "Nothing here yet", close: "Close", versionHistory: "Version history", currentVersion: "Current version", noVersions: "No earlier versions", expiryNever: "No expiry", expiry7: "Expires in 7 days", expiry30: "Expires in 30 days", expiry90: "Expires in 90 days", expiresOn: "expires", replaceFile: "Replace file", sharedWithMe: "Shared with me", sharedBy: "Shared by", noShared: "Nothing shared with you yet", searchFiles: "Search files", noResults: "No matches", occurrenceOrSeries: "This is a recurring event. Open only this occurrence or the whole series?", openSeries: "Whole series", openOccurrence: "This occurrence", editOccurrence: "Edit occurrence", editSeries: "Edit series", reminderNone: "No reminder", reminderAtStart: "At start", oneDay: "1 day", accepted: "Accepted", declined: "Declined", noResponse: "No response", repeat: "Repeat", repeatNone: "Does not repeat", repeatDaily: "Every day", repeatWeekdays: "Every weekday (Mon–Fri)", repeatWeekly: "Every week", repeatMonthly: "Every month", repeatYearly: "Every year", repeatCustom: "Custom (unchanged)", until: "Until", seriesResetHint: "Changing the time or the repeat pattern of a series resets occurrences that were changed individually.", showAs: "Show as", busyBusy: "Busy", busyFree: "Free", busyOof: "Away", reminder: "Reminder", private: "Private", attendees: "Attendees", attendeesHint: "E-mail addresses, separated by commas", organizer: "Organizer", responses: "Responses", description: "Description", endBeforeStart: "The end is before the start.", confirmDeleteOccurrence: "Delete this occurrence?", enableReminders: "Turn on reminders", mentionNoAccess: "{who} can't open this document and was not notified. Share it first.", comments: "Comments", addComment: "Comment", commentHint: "Select text, then write a comment. Mention people with @address.", replyHint: "Reply…", resolve: "Resolve", reopen: "Reopen", showResolved: "Show resolved", noComments: "No comments yet", export: "Download", exportWord: "Word document (.docx)", exportMd: "Markdown (.md)", exportHtml: "Web page (.html)", exportTxt: "Plain text (.txt)", emptyDoc: "Nothing to show yet", fmt_bold: "Bold", fmt_italic: "Italic", fmt_code: "Code", fmt_h: "Heading", fmt_ul: "Bulleted list", fmt_ol: "Numbered list", fmt_quote: "Quote", fmt_link: "Link", exportIcs: "Export (.ics)", importIcs: "Import .ics file", imported: "{n} added, {m} updated", calendars: "Calendars", myCalendar: "My calendar", shareCalendar: "Share calendar", shareCalendarHint: "Everyone on this server can see when you are busy. Share your calendar to let people see the details or edit it.", shareFreeBusy: "Can see when I'm busy", shareRead: "Can see all details", shareWrite: "Can edit", notShared: "Not shared with anyone yet", event: "Event", me: "Me", scheduling: "Availability", nextFree: "Next free time", noFreeBusy: "No availability information", noFreeSlot: "No free time found in the next two weeks",
+    pmOverview: "Overview", copyAddress: "Copy e-mail address", pmVideo: "Video call", pmAudio: "Audio call", mtFilterUnread: "Unread", mtFilterChannels: "Channels", mtFilterGroups: "Group chats", mtFavorites: "Favorites", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Files", mtTabPeople: "People", mtNoFiles: "No files shared in this chat yet.", mtFavAdd: "Add to favorites", mtFavRemove: "Remove from favorites", mtTypeMsg: "Type a message", mtYou: "You",
+    fUnsupported: "This file type can't be opened in the browser", fUnsupportedHint: "Download the file to open it with an app on your device.", fSelected: "{n} selected", fDownloadSel: "Download", fClearSel: "Clear selection", fSelect: "Select", txeUnsaved: "You have unsaved changes. Close anyway?", txeSaveFailed: "Could not save the file", txeReadOnly: "You can only read this file.", txeTooLarge: "The file is too large to edit in the browser.", zipTooLarge: "The selection is too large to download at once.",
     shareLink: "Share link", createLink: "Create link", copyLink: "Copy link", copied: "Link copied", linkView: "View only", linkEdit: "Can edit", anyoneCanView: "Anyone with the link can view", anyoneCanEdit: "Anyone with the link can edit", revoke: "Revoke", noLinks: "No links yet", linkInvalid: "This link is invalid or has been revoked.", guestBadge: "Guest",
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
@@ -1976,6 +2066,8 @@ const T = {
     documentation: "Hilfe und Dokumentation", pdRedact: "Zum Schwärzen markieren (Wörter oder Bereich)", pdRedactApply: "Schwärzungen anwenden (neue Datei)", pdRedactNone: "Es ist noch nichts zum Schwärzen markiert.", pdRedactAsk: "Die markierten Bereiche wirklich entfernen (Text, Bilder, Notizen und Formularfelder dort) und das Ergebnis als neue Datei neben dieser speichern? Die Markierungen bleiben in dieser Datei.", pdRedacted: "{n} Bereiche geschwärzt: {name}", pdSignCert: "Mit Zertifikat signieren (neue Datei)", pdSignReason: "Grund der Signatur (optional)", pdSignVisible: "Signatur auf dieser Seite sichtbar zeigen (unten rechts)? Abbrechen signiert unsichtbar.", pdSignedNew: "Signiert: {name}", pdSigs: "Signaturen", pdSigNone: "Diese Datei hat keine digitalen Signaturen.", pdSigOk: "Gültig, seit dem Signieren unverändert", pdSigChanged: "Gültig, aber die Datei wurde nach dem Signieren geändert", pdSigBad: "Ungültig: Der signierte Inhalt wurde verändert", pdSigIssuer: "ausgestellt von {n}", onlineArchive: "Online-Archiv", archiveNote: "alte E-Mails wandern automatisch dorthin; zählt nicht zu deinem Speicher", brTitle: "Breakout-Räume", brHost: "Moderation", brMovedTo: "Du bist jetzt in „{n}“.", brBack: "Zurück im Hauptanruf.", brInRoom: "Breakout-Raum „{n}“", brOpenNote: "Breakout-Räume sind offen", brLeft: "noch {n}", brBackBtn: "Zurück zum Hauptanruf", brView: "Anzeigen", brNone: "Es sind keine Breakout-Räume offen.", brHint: "Verteile die Leute auf Räume; sie sprechen dort und kommen zurück, wenn du die Räume schließt. Du bleibst im Hauptanruf und kannst jeden Raum besuchen.", brCount: "Räume", brMinutes: "Schließen nach (Minuten, 0 = von Hand)", brRoom: "Raum {n}", brStay: "Bleibt im Hauptanruf", brNobody: "Noch niemand sonst im Anruf.", brShuffle: "Mischen", brOpenBtn: "Räume öffnen", brMain: "Hauptanruf", brGo: "Hingehen", brEmpty: "leer", brPeople: "{n} Personen", brUntil: "Die Räume schließen um {n}.", brAnnounce: "Nachricht an alle Räume", brSent: "An alle gesendet.", brCloseAll: "Räume schließen – alle zurück", pkTitle: "Passkeys", pkHint: "Melde dich an der Web-App mit Fingerabdruck, Gesicht oder Geräte-PIN statt mit dem Passwort an (Windows Hello, Touch ID, Android, Sicherheitsschlüssel). Ein Passkey zählt als Zwei-Faktor-Anmeldung.", pkAdded: "hinzugefügt am {d}", pkUsed: "zuletzt benutzt: {d}", pkNever: "nie", pkNoBrowser: "Dieser Browser kann keine Passkeys verwenden.", pkNoHost: "Passkeys gehen nur, wenn der Server über seinen Namen geöffnet wird, nicht über eine IP-Adresse.", pkNamePh: "Name, z. B. Laptop", pkAdd: "Passkey hinzufügen", pkExists: "Dieses Gerät hat schon einen Passkey für dein Konto.", pkCancelled: "Es wurde kein Passkey angelegt.", pkAddedToast: "Passkey hinzugefügt.", pkDeleteAsk: "Den Passkey „{n}“ entfernen? Damit kann man sich dann nicht mehr anmelden.", pkSignIn: "Mit Passkey anmelden", bookings: "Buchungen", act_booking: "{a} hat „{s}“ gebucht", act_booking_cancel: "{a} hat eine Buchung von „{s}“ abgesagt", bkTitle: "Buchungsseiten", bkNew: "Neue Buchungsseite", bkEdit: "Buchungsseite bearbeiten", bkMinutes: "{n} Minuten", bkUpcoming: "{n} anstehend", bkOff: "aus", bkOpen: "Öffnen", bkCancel: "Termin absagen", bkCancelAsk: "Den Termin mit {n} absagen? Die Person bekommt eine Absage per Mail.", bkCancelled: "Der Termin wurde abgesagt.", bkNone: "Noch keine Buchungsseiten. Leg eine an und teile den Link: Andere wählen eine freie Zeit in deinem Kalender und buchen sie.", bkDeleteAsk: "Die Buchungsseite „{n}“ löschen? Schon gebuchte Termine bleiben im Kalender.", bkPageTitle: "Titel, z. B. Beratung", bkAppointment: "Termin", bkDuration: "Dauer (Minuten)", bkStep: "Beginn alle (Minuten)", bkBuffer: "Frei davor und danach (Minuten)", bkLocation: "Ort (optional)", bkMeet: "Ondura-Meet-Link hinzufügen", bkHours: "Buchbare Zeiten", bkTz: "Zeiten in {n}. Alles, was in deinem Kalender steht, wird ausgelassen.", bkClosedDay: "nicht buchbar", bkAddHours: "Zeiten hinzufügen", bkNotice: "Buchbar ab (Stunden vorher)", bkHorizon: "Buchbar bis (Tage im Voraus)", bkPerDay: "Höchstens pro Tag (0 = beliebig)", bkEnabled: "Nimmt Buchungen an", bkBadHours: "Jeder Zeitraum braucht einen Beginn vor dem Ende.", bkNotFound: "Diese Buchungsseite gibt es nicht (mehr).", bkWith: "Mit {n}", bkOnline: "Online", bkOffNote: "Diese Seite nimmt gerade keine Buchungen an.", bkName: "Dein Name", bkEmail: "Deine E-Mail-Adresse", bkNote: "Noch etwas dazu? (optional)", bkConfirm: "Buchen", bkDone: "Gebucht!", bkDoneMail: "Du bekommst eine Einladung per Mail.", bkCancelLink: "Diesen Termin absagen", bkLater: "Später", bkNoTimes: "Keine freien Zeiten in diesem Zeitraum.", bkYourTz: "Zeiten in deiner Zeitzone ({n}).", bkGone: "Diesen Termin gibt es nicht (mehr).", bkPast: "Dieser Termin ist vorbei.", bkCancelQ: "Möchtest du diesen Termin absagen?", bkRebook: "Eine andere Zeit buchen", bkTeam: "Team und Leistungen", bkStaff: "Personen, die Buchungen annehmen (Adressen, eine pro Zeile; leer: nur du)", bkPickStaff: "Man wählt, bei wem man bucht", bkServices: "Leistungen (leer: eine Terminart wie oben)", bkService: "Leistung", bkServiceName: "Name, z. B. Erstberatung", bkAddService: "Leistung hinzufügen", bkWhoGives: "Angeboten von", bkEveryone: "nichts angehakt: alle", bkAnyone: "Egal wer", bkPerson: "Person", forms: "Formulare", act_form_response: "{a} hat „{s}“ beantwortet", fmTitle: "Formulare und Umfragen", fmNew: "Neues Formular", fmEdit: "Formular bearbeiten", fmEditBtn: "Bearbeiten", fmResults: "Antworten", fmCopyLink: "Link kopieren", fmQuestions: "{n} Fragen", fmAnswers: "{n} Antworten", fmClosed: "geschlossen", fmNone: "Noch keine Formulare. Leg eines an, um etwas zu fragen und die Antworten zu sammeln.", fmDeleteAsk: "Das Formular „{n}“ mit allen Antworten löschen?", fmFormTitle: "Titel des Formulars", fmDescription: "Beschreibung (optional)", fmQuestion: "Frage", fmOptions: "Antwortmöglichkeiten, eine pro Zeile", fmOption: "Möglichkeit", fmRequired: "Pflichtfrage", fmSettings: "Einstellungen", fmWho: "Wer antworten darf", fmWhoOrg: "Personen der Organisation (angemeldet)", fmWhoAnyone: "Alle mit dem Link", fmOnce: "Eine Antwort pro Person (angemeldet)", fmOpenOpt: "Nimmt Antworten an", fmCloses: "Keine Antworten mehr nach dem", fmNotify: "Bei jeder Antwort benachrichtigen", fmThanks: "Text nach dem Absenden", fmThanksDefault: "Danke, deine Antwort wurde gesendet.", fmK_text: "Kurzer Text", fmK_long: "Langer Text", fmK_choice: "Auswahl", fmK_multi: "Mehrfachauswahl", fmK_rating: "Bewertung", fmK_number: "Zahl", fmK_date: "Datum", fmNoAnswers: "Noch keine Antworten.", fmAverage: "Durchschnitt", fmMore: "und {n} weitere", fmCsv: "Exportieren (CSV)", fmClear: "Alle Antworten löschen", fmClearAsk: "Alle Antworten zu diesem Formular löschen?", fmEach: "Einzelne Antworten", fmWhen: "Zeit", fmPerson: "Person", fmNotFound: "Dieses Formular gibt es nicht (mehr).", fmBy: "Von {n}", fmClosedNote: "Dieses Formular nimmt keine Antworten mehr an.", fmAnsweredNote: "Du hast dieses Formular schon beantwortet. Danke!", fmSignInNote: "Bitte melde dich an, um dieses Formular zu beantworten.", fmYourName: "Dein Name (optional)", fmSend: "Senden", fmRequiredMissing: "Bitte beantworte „{n}“.", fmK_likert: "Likert-Skala", fmK_ranking: "Rangfolge", fmK_file: "Datei hochladen", fmK_section: "Abschnitt", fmK_scale: "Skala (0–10)", fmStars: "Sterne", fmScaleTo: "Bis", fmLo: "Beschriftung ganz links", fmHi: "Beschriftung ganz rechts", fmDrop: "Als Dropdown-Liste zeigen", fmOther: "Eigene Antwort erlauben („Sonstiges“)", fmOtherLabel: "Sonstiges:", fmPick: "Bitte auswählen", fmNps: "Net Promoter Score", fmRows: "Aussagen, eine pro Zeile", fmScale: "Skala, eine Stufe pro Zeile", fmScaleDefault: "Stimme gar nicht zu|Stimme nicht zu|Neutral|Stimme zu|Stimme voll zu", fmStatement: "Aussage", fmMaxMb: "Größte Datei (MB)", fmSectionTitle: "Titel des Abschnitts", fmSectionText: "Text (optional)", fmAfter: "Danach", fmNextSection: "Nächster Abschnitt", fmGoSection: "Weiter mit „{n}“", fmEnd: "Formular beenden", fmBranch: "Verzweigung: wohin jede Antwort führt", fmUsual: "Wie üblich", fmNext: "Weiter", fmPrev: "Zurück", fmUploading: "Wird hochgeladen…", fmUp: "Nach oben", fmDown: "Nach unten", fmAvgRank: "Durchschnittlicher Platz", fmEveryLine: "Bitte beantworte jede Zeile von „{n}“.", fmFileMax: "Die Datei ist größer als {n} MB.", fmRankHint: "Bring sie mit den Pfeilen in die Reihenfolge (oben = zuerst).", fmRemoveFile: "Datei entfernen", fmQuiz: "Quiz: Fragen haben richtige Antworten und Punkte", fmReveal: "Nach dem Absenden Ergebnis und richtige Antworten zeigen", fmRight: "Richtige Antwort", fmRightMulti: "Richtige Antworten", fmRightText: "Akzeptierte Antworten, eine pro Zeile (Groß-/Kleinschreibung egal)", fmPoints: "Punkte", fmWhy: "Erklärung (wird mit dem Ergebnis gezeigt, optional)", fmScore: "{a} von {b} Punkten", fmYourScore: "Dein Ergebnis: {a} von {b} Punkten", fmCorrect: "Richtig", fmWrong: "Nicht richtig", fmCorrectIs: "Richtig: {n}", fmAvgScore: "Durchschnitt", fmRightPct: "{n} % richtig beantwortet", fmNoRight: "keine richtige Antwort festgelegt", tasks: "Aufgaben", settings: "Einstellungen", newTask: "Neue Aufgabe", editTask: "Aufgabe", newNote: "Neue Notiz", editNote: "Notiz", noTasks: "Keine Aufgaben", noNotes: "Keine Notizen", due: "Fällig", complete: "Erledigt", markComplete: "Als erledigt", content: "Inhalt",
     profile: "Profil", displayName: "Anzeigename", signature: "Signatur", changePassword: "Passwort ändern", currentPassword: "Aktuelles Passwort", newPassword: "Neues Passwort", outOfOffice: "Abwesenheitsnotiz", oofOff: "Aus", oofOn: "An", internalReply: "Antwort an interne Absender", externalReply: "Antwort an externe Absender", passwordChanged: "Passwort geändert", pwMismatch: "Passwörter stimmen nicht überein",
     history: "Verlauf", revisions: "Versionen", preview: "Vorschau", documents: "Dokumente", newDocument: "Neues Dokument", share: "Teilen", sharedWith: "Geteilt mit", canEdit: "Darf bearbeiten", readOnly: "Nur lesen", addPerson: "Teilen mit (E-Mail)", owner: "Besitzer", connecting: "Verbinde…", online: "online", readOnlyDoc: "Du kannst dieses Dokument ansehen, aber nicht bearbeiten.", newFolder: "Neuer Ordner", folderName: "Ordnername", rename: "Umbenennen", moveTo: "Verschieben nach", markAllRead: "Alle als gelesen", selected: "ausgewählt", confirmDeleteFolder: "Diesen Ordner samt Nachrichten löschen?", add: "Hinzufügen", files: "Dateien", myFiles: "Meine Dateien", libraries: "Bibliotheken", newLibrary: "Neue Bibliothek", libraryName: "Name der Bibliothek", upload: "Hochladen", uploading: "Lädt hoch…", download: "Herunterladen", members: "Mitglieder", addMember: "Mitglied hinzufügen (E-Mail)", roleViewer: "Leser", roleEditor: "Bearbeiter", emptyFolder: "Dieser Ordner ist leer", deleteLibrary: "Bibliothek löschen", confirmDeleteItem: "Dieses Element in den Papierkorb verschieben?", confirmDeleteLibrary: "Diese Bibliothek samt Inhalt löschen?", home: "Start", hub: "Deine Apps", recentHome: "Zuletzt verwendet", noRecentHome: "Hier erscheinen die Dateien und Dokumente, an denen du arbeitest.", apps: "Apps", sharepoint: "SharePoint", admin: "Admin Center", mobileApp: "Mobile App (Nextcloud)", ncEnable: "Nextcloud-App Zugriff auf meine Dateien erlauben", ncHint: "Standardmäßig aus. Wenn aktiv, diesen Server in der Nextcloud-App hinzufügen:", gMorning: "Guten Morgen", gAfternoon: "Guten Tag", gEvening: "Guten Abend", recycleBin: "Papierkorb", restore: "Wiederherstellen", restored: "Wiederhergestellt", back: "Zurück", binEmpty: "Der Papierkorb ist leer", emptyBin: "Papierkorb leeren", confirmEmptyBin: "Alles im Papierkorb endgültig löschen?", confirmPurge: "Dieses Element endgültig löschen? Das kann nicht rückgängig gemacht werden.", recent: "Zuletzt", noRecent: "Noch nichts hier", close: "Schließen", versionHistory: "Versionsverlauf", currentVersion: "Aktuelle Version", noVersions: "Keine früheren Versionen", expiryNever: "Kein Ablauf", expiry7: "Läuft in 7 Tagen ab", expiry30: "Läuft in 30 Tagen ab", expiry90: "Läuft in 90 Tagen ab", expiresOn: "läuft ab am", replaceFile: "Datei ersetzen", sharedWithMe: "Für mich freigegeben", sharedBy: "Geteilt von", noShared: "Noch nichts für dich freigegeben", searchFiles: "Dateien suchen", noResults: "Keine Treffer", occurrenceOrSeries: "Das ist ein Serientermin. Nur dieses Vorkommen oder die ganze Serie öffnen?", openSeries: "Ganze Serie", openOccurrence: "Dieses Vorkommen", editOccurrence: "Vorkommen bearbeiten", editSeries: "Serie bearbeiten", reminderNone: "Keine Erinnerung", reminderAtStart: "Zum Beginn", oneDay: "1 Tag", accepted: "Zugesagt", declined: "Abgesagt", noResponse: "Keine Antwort", repeat: "Wiederholen", repeatNone: "Keine Wiederholung", repeatDaily: "Täglich", repeatWeekdays: "An Werktagen (Mo–Fr)", repeatWeekly: "Wöchentlich", repeatMonthly: "Monatlich", repeatYearly: "Jährlich", repeatCustom: "Benutzerdefiniert (unverändert)", until: "Bis", seriesResetHint: "Wenn Uhrzeit oder Muster einer Serie geändert werden, gehen einzeln geänderte Vorkommen verloren.", showAs: "Anzeigen als", busyBusy: "Gebucht", busyFree: "Frei", busyOof: "Abwesend", reminder: "Erinnerung", private: "Privat", attendees: "Teilnehmer", attendeesHint: "E-Mail-Adressen, durch Kommas getrennt", organizer: "Organisator", responses: "Antworten", description: "Beschreibung", endBeforeStart: "Das Ende liegt vor dem Beginn.", confirmDeleteOccurrence: "Dieses Vorkommen löschen?", enableReminders: "Erinnerungen einschalten", mentionNoAccess: "{who} kann dieses Dokument nicht öffnen und wurde nicht benachrichtigt. Teile es zuerst.", comments: "Kommentare", addComment: "Kommentieren", commentHint: "Text markieren, dann kommentieren. Mit @Adresse erwähnst du jemanden.", replyHint: "Antworten…", resolve: "Erledigt", reopen: "Wieder öffnen", showResolved: "Erledigte zeigen", noComments: "Noch keine Kommentare", export: "Herunterladen", exportWord: "Word-Dokument (.docx)", exportMd: "Markdown (.md)", exportHtml: "Webseite (.html)", exportTxt: "Nur Text (.txt)", emptyDoc: "Noch nichts zu zeigen", fmt_bold: "Fett", fmt_italic: "Kursiv", fmt_code: "Code", fmt_h: "Überschrift", fmt_ul: "Aufzählung", fmt_ol: "Nummerierung", fmt_quote: "Zitat", fmt_link: "Link", exportIcs: "Exportieren (.ics)", importIcs: ".ics-Datei importieren", imported: "{n} hinzugefügt, {m} aktualisiert", calendars: "Kalender", myCalendar: "Mein Kalender", shareCalendar: "Kalender freigeben", shareCalendarHint: "Alle auf diesem Server sehen, wann du gebucht bist. Gib deinen Kalender frei, damit andere die Details sehen oder ihn bearbeiten können.", shareFreeBusy: "Sieht, wann ich gebucht bin", shareRead: "Sieht alle Details", shareWrite: "Darf bearbeiten", notShared: "Noch mit niemandem geteilt", event: "Termin", me: "Ich", scheduling: "Verfügbarkeit", nextFree: "Nächste freie Zeit", noFreeBusy: "Keine Verfügbarkeitsinformationen", noFreeSlot: "In den nächsten zwei Wochen keine freie Zeit gefunden",
+    pmOverview: "Übersicht", copyAddress: "E-Mail-Adresse kopieren", pmVideo: "Videoanruf", pmAudio: "Audioanruf", mtFilterUnread: "Ungelesen", mtFilterChannels: "Kanäle", mtFilterGroups: "Gruppenchats", mtFavorites: "Favoriten", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Dateien", mtTabPeople: "Personen", mtNoFiles: "In diesem Chat wurden noch keine Dateien geteilt.", mtFavAdd: "Zu Favoriten hinzufügen", mtFavRemove: "Aus Favoriten entfernen", mtTypeMsg: "Nachricht eingeben", mtYou: "Du",
+    fUnsupported: "Dieser Dateityp wird nicht unterstützt", fUnsupportedHint: "Lade die Datei herunter, um sie mit einer App auf deinem Gerät zu öffnen.", fSelected: "{n} ausgewählt", fDownloadSel: "Herunterladen", fClearSel: "Auswahl aufheben", fSelect: "Auswählen", txeUnsaved: "Es gibt ungespeicherte Änderungen. Trotzdem schließen?", txeSaveFailed: "Die Datei konnte nicht gespeichert werden", txeReadOnly: "Du kannst diese Datei nur lesen.", txeTooLarge: "Die Datei ist zu groß, um sie im Browser zu bearbeiten.", zipTooLarge: "Die Auswahl ist zu groß, um sie auf einmal herunterzuladen.",
     shareLink: "Freigabelink", createLink: "Link erstellen", copyLink: "Link kopieren", copied: "Link kopiert", linkView: "Nur ansehen", linkEdit: "Darf bearbeiten", anyoneCanView: "Jeder mit dem Link kann ansehen", anyoneCanEdit: "Jeder mit dem Link kann bearbeiten", revoke: "Entziehen", noLinks: "Noch keine Links", linkInvalid: "Dieser Link ist ungültig oder wurde entzogen.", guestBadge: "Gast",
     remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden",
   },
@@ -2648,7 +2740,7 @@ async function guestUpload(files) {
   renderGuestFolder();
 }
 
-function canPreview(ct) { ct = (ct || "").toLowerCase(); return (ct.startsWith("image/") && !ct.includes("svg")) || ct === "application/pdf" || /^text\/(plain|markdown|csv)/.test(ct); }
+function canPreview(ct) { ct = (ct || "").toLowerCase(); return (ct.startsWith("image/") && !ct.includes("svg")) || ct === "application/pdf" || /^text\/(plain|markdown|csv)/.test(ct) || ct.startsWith("video/") || ct.startsWith("audio/"); }
 function isThumb(it) { const ct = (it.contentType || "").toLowerCase(); return it.kind === "file" && ct.startsWith("image/") && !ct.includes("svg"); }
 function previewHtml(ct, url, name) {
   if ((ct || "").startsWith("image/")) return `<img src="${esc(url)}" alt="${esc(name)}" style="max-width:100%;border-radius:10px;border:1px solid var(--border)">`;
@@ -2829,6 +2921,17 @@ function appList() {
   if (!me || me.mail !== false) a.push({ k: "bookings", ic: "calendar", c: "#7c3aed" });
   if (me && me.admin) a.push({ k: "admin", ic: "shield", c: "#e11d48", ext: "/admin/" });
   return a;
+}
+// "Send e-mail" from anywhere: go to Mail (folders and inbox loaded) and
+// open a new message there, the way Outlook does from a profile card.
+function composeTo(to) {
+  const go = () => openCompose({ to });
+  if (view === "mail") return go();
+  if (me && me.mail === false) return go();
+  navTo("mail");
+  let tries = 0;
+  const wait = () => { if ($(".mailgrid") || ++tries > 30) go(); else setTimeout(wait, 100); };
+  setTimeout(wait, 50);
 }
 function navTo(k) {
   const a = appList().find((x) => x.k === k);
@@ -4857,15 +4960,74 @@ async function showProfileOf(email) {
   const p = (people || []).find((x) => x.email.toLowerCase() === (email || "").toLowerCase());
   if (!p) return;
   closePersonCard();
-  if (view === "contacts") { ctMode = "dir"; pendingPerson = p.id; return renderContacts(); }
-  if (view === "chat" && $("#chatMain")) {
-    chatState.current = null; drawChatList();
-    history.replaceState({}, "", appPath("chat", {}));
-    $("#chatMain").innerHTML = `<div class="meetprofile"><div id="mpHost"></div></div>`;
-    return showPerson(people, p.id, $("#mpHost"));
-  }
-  panel(p.name || p.email, `<div id="ppHost" class="ppanel"></div>`, "");
-  showPerson(people, p.id, $("#ppHost"));
+  // The Contacts app shows a directory person in its own detail pane;
+  // everywhere else a profile opens as a pop-up over the app, as in Teams.
+  if (view === "contacts" && ctMode === "dir") { pendingPerson = p.id; return renderContacts(); }
+  openProfileModal(people, p.id);
+}
+
+// The profile pop-up: picture, name and quick actions on top, then the
+// Overview, Contact and Organization tabs.
+function closeProfileModal() { const m = $("#profModal"); if (m) { m.remove(); document.removeEventListener("keydown", profileKey); } }
+function profileKey(e) { if (e.key === "Escape") closeProfileModal(); }
+function openProfileModal(people, id, tab) {
+  closeProfileModal();
+  const p = people.find((x) => x.id === id); if (!p) return;
+  const byMail = (em) => people.find((x) => x.email.toLowerCase() === (em || "").toLowerCase());
+  const mgr = byMail(p.manager);
+  const reports = people.filter((x) => x.manager && x.manager.toLowerCase() === p.email.toLowerCase());
+  const self = me && p.id === me.id;
+  const room = p.kind === "room", shared = p.kind === "shared";
+  const person = !self && !room && !shared;
+  tab = tab || "overview";
+  const row = (k, v) => v ? `<div class="k">${esc(k)}</div><div>${v}</div>` : "";
+  const tel = (n) => n ? `<a href="tel:${esc(n.replace(/[^+\d]/g, ""))}">${esc(n)}</a>` : "";
+  const chip = (x) => `<a href="#" class="pchip" data-goto="${x.id}">${dirAvatar(x, 24)}<span>${esc(x.name || x.email)}</span></a>`;
+  const act = (k, ic, label) => `<button class="pmact" data-pm="${k}" title="${esc(label)}" aria-label="${esc(label)}">${icon(ic)}</button>`;
+  const contact = `<div class="kv" style="margin-top:0">${row(t("email"), `<a href="#" data-pm="mail">${esc(p.email)}</a>`)}${row(t("workPhone"), tel(p.phone))}${row(t("mobile"), tel(p.mobile))}${row(t("office"), esc(p.office))}</div>`;
+  const org = `<div class="kv" style="margin-top:0">${row(t("jobTitle"), esc(p.title))}${row(t("department"), esc(p.department))}${row(t("manager"), mgr ? chip(mgr) : esc(p.manager))}${row(t("directReports"), reports.length ? `<div class="pchips">${reports.map(chip).join("")}</div>` : "")}</div>`;
+  const body = tab === "contact" ? `<section class="pmsec"><h3>${esc(t("pcContact"))}</h3>${contact}</section>`
+    : tab === "org" ? `<section class="pmsec">${mgr || reports.length ? orgChart(people, p) : `<div class="dm">${esc(t(self ? "pcEmptySelf" : "pcEmpty"))}</div>`}</section>`
+    : `<section class="pmsec"><h3>${esc(t("pcContact"))}</h3>${contact}</section>
+       ${p.title || p.department || mgr || reports.length ? `<section class="pmsec"><h3>${esc(t("pcOrg"))}</h3>${org}</section>` : ""}`;
+  const m = document.createElement("div");
+  m.id = "profModal";
+  m.innerHTML = `<div class="pmcard" role="dialog" aria-modal="true" aria-label="${esc(p.name || p.email)}">
+    <button class="iconbtn pmclose" data-pm="close" title="${esc(t("close"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+    <div class="pmhead">${dirAvatar(p, 96)}<div style="min-width:0">
+      <h2>${esc(p.name || p.email)}</h2>
+      <div class="dm">${esc([p.title, p.department].filter(Boolean).join(" · ") || (room ? t("room") : p.email))}</div>
+      <div class="pmacts">${person ? act("chat", "chat", t("pcChat")) : ""}${person && window.RTCPeerConnection ? act("video", "video", t("pmVideo")) + act("call", "phone", t("pmAudio")) : ""}${act("mail", "mail", t("sendEmail"))}${act("more", "dots", t("more"))}</div>
+    </div></div>
+    <div class="pmtabs">${[["overview", t("pmOverview")], ["contact", t("pcContact")], ["org", t("pcOrg")]].map(([k, l]) => `<button data-pmtab="${k}" class="${k === tab ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+    <div class="pmbody">${body}</div></div>`;
+  document.body.appendChild(m);
+  document.addEventListener("keydown", profileKey);
+  m.onclick = (e) => { if (e.target === m) closeProfileModal(); };
+  m.querySelectorAll("[data-pmtab]").forEach((b) => b.onclick = () => openProfileModal(people, id, b.dataset.pmtab));
+  m.querySelectorAll("[data-goto]").forEach((a) => a.onclick = (e) => { e.preventDefault(); openProfileModal(people, +a.dataset.goto); });
+  m.querySelectorAll("[data-pm]").forEach((b) => b.onclick = guard(async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const a = b.dataset.pm;
+    if (a === "close") return closeProfileModal();
+    if (a === "more") {
+      const items = [];
+      if (!self && me && me.mail !== false) items.push({ ic: "calendar", label: t("pcMeeting"), fn: () => { closeProfileModal(); meetingWithPerson(p.email); } });
+      if (self) items.push({ ic: "settings", label: t("pcEditProfile"), fn: () => { closeProfileModal(); openSettings(); } });
+      else items.push({ ic: "contacts", label: t("addToContacts"), fn: guard(async () => {
+        const parts = (p.name || "").trim().split(/\s+/);
+        const last = parts.length > 1 ? parts.pop() : (parts[0] || "");
+        await api("POST", "/contact", { contact: { display_name: p.name || p.email, first_name: parts.join(" "), last_name: last, emails: [p.email], department: p.department || "", office: p.office || "", job_title: p.title || "", business_phone: p.phone || "", mobile_phone: p.mobile || "" } });
+        contactsCache = null; toast(t("saved"));
+      }) });
+      items.push({ ic: "link", label: t("copyAddress"), fn: () => { navigator.clipboard && navigator.clipboard.writeText(p.email); toast(t("copied")); } });
+      return openMenu(e, items);
+    }
+    closeProfileModal();
+    if (a === "mail") composeTo(p.email);
+    else if (a === "chat") await chatWithPerson(p.email);
+    else if (a === "video" || a === "call") { const r = await api("POST", "/chat", { email: p.email }); await startCall(r.id, a === "video"); }
+  }));
 }
 async function chatWithPerson(email) {
   const r = await api("POST", "/chat", { email });
@@ -4910,7 +5072,7 @@ async function openPersonCard(email, name, anchor) {
   card.querySelectorAll("[data-pc]").forEach((b) => b.onclick = guard(async (e) => {
     e.preventDefault();
     const a = b.dataset.pc;
-    if (a === "mail") { closePersonCard(); openCompose({ to: x.email }); }
+    if (a === "mail") { closePersonCard(); composeTo(x.email); }
     else if (a === "chat") await chatWithPerson(x.email);
     else if (a === "meet") meetingWithPerson(x.email);
     else if (a === "profile") await showProfileOf(x.email);
@@ -5022,8 +5184,8 @@ function showPerson(people, id, host) {
     </div>
     ${mgr || reports.length ? `<section class="pbox" style="margin-top:14px"><h3>${esc(t("orgChart"))}</h3>${orgChart(people, p)}</section>` : ""}`;
   host.querySelectorAll("[data-goto]").forEach((a) => a.onclick = (e) => { e.preventDefault(); showPerson(people, +a.dataset.goto, host); });
-  q("#dpMail").onclick = () => { closePanel(); openCompose({ to: p.email }); };
-  q("#dpMail2").onclick = (e) => { e.preventDefault(); closePanel(); openCompose({ to: p.email }); };
+  q("#dpMail").onclick = () => { closePanel(); closePersonCard(); composeTo(p.email); };
+  q("#dpMail2").onclick = (e) => { e.preventDefault(); closePanel(); closePersonCard(); composeTo(p.email); };
   if (q("#dpChat")) q("#dpChat").onclick = guard(() => { closePanel(); return chatWithPerson(p.email); });
   if (q("#dpMeet")) q("#dpMeet").onclick = () => { closePanel(); meetingWithPerson(p.email); };
   if (q("#dpCall")) q("#dpCall").onclick = guard(async () => { closePanel(); const r = await api("POST", "/chat", { email: p.email }); await startCall(r.id, false); });
@@ -5040,7 +5202,7 @@ function showGroup(id) {
   $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center"><div class="avatar">${icon("share")}</div><div><h1 style="margin:0;font-size:22px">${esc(g.name)}</h1><div style="color:var(--muted)">${esc(t("groupMembers").replace("{n}", g.members.length))}</div></div><div style="flex:1"></div><button class="btn" id="grMail">${icon("mail")}<span>${esc(t("newMessage"))}</span></button><button class="btn" id="grEdit">${esc(t("editGroup"))}</button></div>
     <div class="kv">${g.members.map((m) => `<div class="k">${esc(m.name || "")}</div><div>${esc(m.email)}</div>`).join("")}</div>`;
   $("#grEdit").onclick = () => openGroup(g);
-  $("#grMail").onclick = () => openCompose({ to: g.members.map((m) => m.email).join(", ") });
+  $("#grMail").onclick = () => composeTo(g.members.map((m) => m.email).join(", "));
 }
 // A group's members are edited as lines of "Name <address>" (or just the address).
 function openGroup(g) {
@@ -7920,8 +8082,91 @@ function sortFilterItems(items) {
 
 // Attach open/menu handlers to the rows currently in #fRows against fs.items.
 function wireFileRows() {
-  $("#fRows").querySelectorAll("[data-open]").forEach((el) => el.onclick = () => openItem(fs.items.find((x) => x.id === +el.dataset.open)));
-  $("#fRows").querySelectorAll("[data-menu]").forEach((el) => el.onclick = (ev) => { ev.stopPropagation(); itemMenu(ev, fs.items.find((x) => x.id === +el.dataset.menu)); });
+  const box = $("#fRows"); if (!box) return;
+  if (!fs.sel) fs.sel = new Set();
+  // Drop selected ids that are no longer listed.
+  for (const id of [...fs.sel]) if (!(fs.items || []).some((x) => x.id === id)) fs.sel.delete(id);
+  box.querySelectorAll("[data-open]").forEach((el) => {
+    const id = +el.dataset.open;
+    const it = () => fs.items.find((x) => x.id === id);
+    el.classList.toggle("fsel-on", fs.sel.has(id));
+    el.onclick = (ev) => {
+      // Ctrl/Cmd-click (or any click while picking) selects instead of opening.
+      if (ev.ctrlKey || ev.metaKey || fs.sel.size) { ev.preventDefault(); toggleFileSel(id); return; }
+      const x = it(); if (!x) return;
+      if (fs.search && x.kind !== "folder") openFileOnly(x); else openItem(x);
+    };
+    el.oncontextmenu = (ev) => {
+      ev.preventDefault();
+      if (fs.sel.size > 1 && fs.sel.has(id)) return selectionMenu(ev);
+      itemMenu(ev, it());
+    };
+  });
+  box.querySelectorAll("[data-pick]").forEach((el) => el.onclick = (ev) => { ev.stopPropagation(); toggleFileSel(+el.dataset.pick); });
+  box.querySelectorAll("[data-menu]").forEach((el) => el.onclick = (ev) => { ev.stopPropagation(); itemMenu(ev, fs.items.find((x) => x.id === +el.dataset.menu)); });
+  drawSelBar();
+}
+
+// Open a file found somewhere else (search, favorites, recent) without
+// leaving the current list behind it.
+function openFileOnly(it) {
+  if (!it) return;
+  if (it.kind === "folder") return openItem(it);
+  if (it.kind === "doc") return openDriveDoc(it.doc);
+  if (!it.drive && it.driveId) it.drive = it.driveId;
+  const keep = { view, driveId: fs.driveId, parent: fs.parent, search: fs.search };
+  openItem(Object.assign({}, it, { driveId: undefined }));
+  view = keep.view; fs.driveId = keep.driveId; fs.parent = keep.parent; fs.search = keep.search;
+}
+
+function toggleFileSel(id) {
+  if (!fs.sel) fs.sel = new Set();
+  if (fs.sel.has(id)) fs.sel.delete(id); else fs.sel.add(id);
+  const row = $("#fRows") && $("#fRows").querySelector(`[data-open="${id}"]`);
+  if (row) row.classList.toggle("fsel-on", fs.sel.has(id));
+  drawSelBar();
+}
+function clearFileSel() {
+  if (fs.sel) fs.sel.clear();
+  document.querySelectorAll("#fRows .fsel-on").forEach((r) => r.classList.remove("fsel-on"));
+  drawSelBar();
+}
+function selectedItems() { return (fs.items || []).filter((x) => fs.sel && fs.sel.has(x.id)); }
+
+// Download one file as itself, or several (and folders) as one zip archive.
+function downloadSelection(list) {
+  list = (list || selectedItems()).filter((x) => x.kind === "file" || x.kind === "folder");
+  if (!list.length) return;
+  if (list.length === 1 && list[0].kind === "file") return downloadItem(list[0]);
+  const a = document.createElement("a");
+  a.href = "/mail/api/cloud/zip?items=" + list.map((x) => x.id).join(",");
+  a.download = "Ondura.zip";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function selectionMenu(ev) {
+  const list = selectedItems();
+  const items = [{ ic: "inbox", label: t("fDownloadSel"), fn: () => downloadSelection(list) }];
+  if (fs.canWrite && !fs.search) items.push({ ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { if (!confirm(t("confirmDeleteItem"))) return; for (const x of list) await api("POST", "/cloud/delete", { item: x.id }); clearFileSel(); renderFiles(); }) });
+  items.push({ ic: "check", label: t("fClearSel"), fn: () => clearFileSel() });
+  openMenu(ev, items);
+}
+
+// The bar at the bottom of the list while files are selected.
+function drawSelBar() {
+  let bar = $("#fSelBar");
+  const n = fs.sel ? fs.sel.size : 0;
+  const box = $("#fRows");
+  if (box) box.classList.toggle("picking", n > 0);
+  if (!n || !box) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement("div"); bar.id = "fSelBar"; bar.className = "glass"; box.parentElement.appendChild(bar); }
+  bar.innerHTML = `<b>${esc(t("fSelected").replace("{n}", n))}</b><span style="flex:1"></span>
+    <button class="btn primary" id="fSelDl">${icon("inbox")}<span>${esc(t("fDownloadSel"))}</span></button>
+    ${fs.canWrite && !fs.search ? `<button class="btn" id="fSelDel">${icon("trash")}<span>${esc(t("delete"))}</span></button>` : ""}
+    <button class="iconbtn" id="fSelX" title="${esc(t("fClearSel"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>`;
+  $("#fSelDl").onclick = () => downloadSelection();
+  const del = $("#fSelDel"); if (del) del.onclick = guard(async () => { if (!confirm(t("confirmDeleteItem"))) return; for (const x of selectedItems()) await api("POST", "/cloud/delete", { item: x.id }); clearFileSel(); renderFiles(); });
+  $("#fSelX").onclick = () => clearFileSel();
 }
 
 // A tile for the grid view: a picture's own thumbnail, otherwise an icon.
@@ -7934,7 +8179,7 @@ function fileTile(it) {
   const thumb = isThumb(it) ? `<img src="/mail/api/cloud/download/${it.id}" alt="" loading="lazy">`
     : it.kind === "file" && prev ? `${fallback}<img class="fprev" src="/mail/api/cloud/thumb/${it.id}?v=${it.updated || 0}" alt="" loading="lazy" onload="this.previousElementSibling.remove();this.classList.add('ok')" onerror="this.remove()">`
     : fallback;
-  return `<div class="ftile" data-open="${it.id}"><div class="fthumb ${it.kind}">${thumb}</div><div class="ftn" title="${esc(it.name)}">${it.favorite ? "★ " : ""}${esc(it.name)}</div>
+  return `<div class="ftile" data-open="${it.id}"><span class="fpick" data-pick="${it.id}" title="${esc(t("fSelect"))}"></span><div class="fthumb ${it.kind}">${thumb}</div><div class="ftn" title="${esc(it.name)}">${it.favorite ? "★ " : ""}${esc(it.name)}</div>
     <div class="ftm">${esc(it.kind === "file" ? fmtSize(it.size) : it.kind === "doc" ? t("documents") : "")}<button class="iconbtn" data-menu="${it.id}">${icon("dots")}</button></div></div>`;
 }
 // Render the markup for one item row (shared by the listing and search results).
@@ -7951,10 +8196,10 @@ function fileRow(it, showLoc) {
   if (it.restricted) badges.push(`<span title="${esc(t("restrictedFolder"))}" style="display:inline-flex;vertical-align:-3px;color:var(--muted)">${icon("lock")}</span>`);
   if (it.label && orgLabels) badges.push(labelChip(orgLabels.find((l) => l.id === it.label)));
   const ap = it.approval && it.approval.status !== "approved" ? `<div style="font-size:11px;color:${it.approval.status === "rejected" ? "var(--danger)" : "var(--muted)"}">${esc(it.approval.status === "rejected" ? t("approvalRejected") + (it.approval.note ? ": " + it.approval.note : "") : t("approvalPending"))}</div>` : "";
-  const co = it.checkedOut ? `<div style="font-size:11px;color:var(--accent)">${esc(it.checkedOut.mine ? t("checkedOutByYou") : `${t("checkedOutBy")} ${it.checkedOut.name || it.checkedOut.email}`)}</div>` : "";
+  const co = it.checkedOut ? `<div style="font-size:11px;color:var(--tint)">${esc(it.checkedOut.mine ? t("checkedOutByYou") : `${t("checkedOutBy")} ${it.checkedOut.name || it.checkedOut.email}`)}</div>` : "";
   const fv = (fs.columns || []).filter((c) => it.fields && it.fields[c.id] != null && (!(fs.viewCols || []).length || fs.viewCols.includes(c.id))).map((c) => `${esc(c.name)}: ${esc(fieldText(c, it.fields[c.id]))}`).join(" · ");
   const fields = fv && !showLoc ? `<div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${fv}</div>` : "";
-  return `<div class="taskrow" data-open="${it.id}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)} ${badges.join("")}</div>${loc}${co}${ap}${fields}</div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div><button class="iconbtn" data-menu="${it.id}">${icon("dots")}</button></div>`;
+  return `<div class="taskrow" data-open="${it.id}" style="cursor:pointer"><span class="fpick" data-pick="${it.id}" title="${esc(t("fSelect"))}"></span><div style="color:var(--muted);display:flex">${icon(ic)}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)} ${badges.join("")}</div>${loc}${co}${ap}${fields}</div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div><button class="iconbtn" data-menu="${it.id}">${icon("dots")}</button></div>`;
 }
 
 // Search across the user's drives; results replace the file rows in place.
@@ -8005,7 +8250,11 @@ async function renderFavorites() {
   $("#view").innerHTML = `<div style="display:flex;flex-direction:column;height:100%">
     <div class="glass" style="display:flex;gap:8px;align-items:center;padding:10px 16px;border-radius:0"><h2 style="flex:1;font-size:16px;margin:0">${esc(t("favorites"))}</h2></div>
     <div id="fRows" style="flex:1;overflow:auto;padding:8px 10px 16px">${items.length ? items.map((it) => fileRow(it, true)).join("") : `<div class="empty">${esc(t("noFavorites"))}</div>`}</div></div>`;
-  $("#fRows").querySelectorAll("[data-open]").forEach((el) => el.onclick = () => { const it = fs.items.find((x) => x.id === +el.dataset.open); fs.favView = false; openItem(it); });
+  $("#fRows").querySelectorAll("[data-open]").forEach((el) => {
+    const it = fs.items.find((x) => x.id === +el.dataset.open);
+    el.onclick = () => { if (it.kind === "folder") { fs.favView = false; openItem(it); } else openFileOnly(it); };
+    el.oncontextmenu = (ev) => { ev.preventDefault(); itemMenu(ev, it); };
+  });
   $("#fRows").querySelectorAll("[data-menu]").forEach((el) => el.onclick = (ev) => { ev.stopPropagation(); itemMenu(ev, fs.items.find((x) => x.id === +el.dataset.menu)); });
 }
 
@@ -8026,11 +8275,11 @@ async function renderRecent() {
       <h2 style="flex:1;font-size:16px;margin:0">${esc(t("recent"))}</h2>
     </div>
     <div style="flex:1;overflow:auto;padding:8px 10px 16px">${rows}</div></div>`;
-  $("#view").querySelectorAll("[data-ropen]").forEach((el) => el.onclick = () => {
-    const kind = el.dataset.rkind;
-    if (kind === "doc") return openCloudDoc(+el.dataset.rdoc);
-    const it = { id: +el.dataset.ropen, kind: "file", contentType: el.dataset.rct, name: el.dataset.rname };
-    if (canPreview(it.contentType)) previewItem(it); else downloadItem(it);
+  fs.items = items;
+  $("#view").querySelectorAll("[data-ropen]").forEach((el) => {
+    const it = items.find((x) => x.id === +el.dataset.ropen);
+    el.onclick = () => { if (it.kind === "doc") return openCloudDoc(it.doc); if (it.driveId) { it.drive = it.drive || it.driveId; } openFileOnly(it); };
+    el.oncontextmenu = (ev) => { ev.preventDefault(); itemMenu(ev, it); };
   });
 }
 
@@ -8077,8 +8326,101 @@ function openItem(it) {
   else if (isSlidesItem(it)) openSlides(it);
   else if (isBoardItem(it)) openBoard(it);
   else if (isOdfItem(it)) openOdf(it);
+  else if (isPlainTextFile(it)) openPlainText(it);
   else if (canPreview(it.contentType)) previewItem(it);
-  else downloadItem(it);
+  else unsupportedItem(it);
+}
+
+// Plain-text files (notes, Markdown, logs, configuration, source code) open
+// in a simple editor in the browser; CSV goes to the spreadsheet editor.
+const PLAIN_TEXT_EXT = /\.(txt|text|md|markdown|log|json|jsonc|xml|ya?ml|ini|conf|cfg|toml|env|properties|js|mjs|cjs|ts|tsx|jsx|css|scss|less|html?|svg|rs|py|java|kt|kts|groovy|gradle|c|h|cc|cpp|hpp|cs|go|rb|php|pl|lua|swift|sh|bash|zsh|ps1|bat|cmd|sql|vtt|srt|tex|rst|adoc|gitignore|dockerfile)$/i;
+function isPlainTextFile(it) {
+  if (!it || it.kind !== "file" || isSheetItem(it)) return false;
+  const ct = (it.contentType || "").toLowerCase();
+  return PLAIN_TEXT_EXT.test(it.name || "") || (ct.startsWith("text/") && !ct.startsWith("text/csv")) || ct === "application/json" || ct === "application/xml";
+}
+function isMediaFile(it) { const ct = ((it && it.contentType) || "").toLowerCase(); return ct.startsWith("video/") || ct.startsWith("audio/"); }
+
+// A file the browser can't show: say so, with an explicit download button
+// (nothing downloads by itself, as in OneDrive).
+function unsupportedItem(it) {
+  if (isMediaFile(it)) return previewItem(it, [it]);
+  const ov = document.createElement("div");
+  ov.id = "viewer";
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  ov.innerHTML = `<div class="vbar"><b class="vname">${esc(it.name)}</b><span class="dm">${esc(fmtSize(it.size || 0))}</span><span style="flex:1"></span>
+    <button class="iconbtn" id="vClose" title="${esc(t("close"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none"/></svg></button></div>
+    <div class="vbody"><div class="vunsup"><div class="vuic">${icon("paperclip")}</div><h3>${esc(t("fUnsupported"))}</h3><p>${esc(it.name)}</p><p class="dm">${esc(t("fUnsupportedHint"))}</p>
+    <button class="btn primary" id="vDl">${icon("inbox")}<span>${esc(t("download"))}</span></button></div></div>`;
+  $("#vClose").onclick = close;
+  $("#vDl").onclick = () => downloadItem(it);
+  ov.onclick = (e) => { if (e.target === ov || e.target.classList.contains("vbody")) close(); };
+  document.addEventListener("keydown", onKey);
+}
+
+// The plain-text editor: the file's text in a full-window editor; saving
+// uploads the new text over the file, which keeps the old contents as a
+// version (the way OneDrive does).
+async function openPlainText(it) {
+  if ((it.size || 0) > 5 * 1048576) { toast(t("txeTooLarge")); return previewItem(it, [it]); }
+  const url = "/mail/api/cloud/download/" + it.id;
+  let text = "";
+  try { const r = await fetch(url, { credentials: "same-origin" }); if (!r.ok) throw new Error(); text = await r.text(); } catch (e) { toast(t("txeSaveFailed")); return; }
+  const md = /\.(md|markdown)$/i.test(it.name) || (it.contentType || "").startsWith("text/markdown");
+  const ov = document.createElement("div");
+  ov.id = "viewer"; ov.className = "txe";
+  document.body.appendChild(ov);
+  let saved = text, busy = false;
+  ov.innerHTML = `<div class="vbar"><b class="vname">${esc(it.name)}</b><span class="dm" id="txeState"></span><span style="flex:1"></span>
+    ${md ? `<button class="btn" id="txePrev">${icon("eye")}<span>${esc(t("preview"))}</span></button>` : ""}
+    <button class="btn primary" id="txeSave" disabled>${icon("check")}<span>${esc(t("save"))}</span></button>
+    <button class="iconbtn" id="vClose" title="${esc(t("close"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none"/></svg></button></div>
+    <div class="txebody"><textarea id="txeArea" spellcheck="${md || /\.txt$/i.test(it.name) ? "true" : "false"}"></textarea><div id="txeView" class="vdoc md" hidden></div></div>`;
+  const area = $("#txeArea"), state = $("#txeState"), saveBtn = $("#txeSave");
+  area.value = text;
+  const dirty = () => area.value !== saved;
+  const mark = () => { saveBtn.disabled = !dirty() || busy; state.textContent = dirty() ? "●" : ""; };
+  area.oninput = mark;
+  area.onkeydown = (e) => {
+    if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); const a = area.selectionStart, b = area.selectionEnd; area.setRangeText("\t", a, b, "end"); mark(); }
+  };
+  const save = async () => {
+    if (!dirty() || busy) return;
+    busy = true; mark();
+    const body = area.value;
+    try {
+      const q = `drive=${it.drive || it.driveId || fs.driveId}` + (it.parent ? `&parent=${it.parent}` : "") + `&name=${encodeURIComponent(it.name)}`;
+      const r = await fetch("/mail/api/cloud/upload?" + q, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": it.contentType || "text/plain" }, body });
+      if (r.status === 403) throw new Error(t("txeReadOnly"));
+      if (!r.ok) { let m = ""; try { m = (await r.json()).error; } catch (e) {} throw new Error(m || t("txeSaveFailed")); }
+      saved = body; it.size = new Blob([body]).size;
+      toast(t("saved"));
+    } catch (e) { toast(e.message || t("txeSaveFailed")); }
+    busy = false; mark();
+  };
+  saveBtn.onclick = save;
+  const prev = $("#txePrev");
+  if (prev) prev.onclick = async () => {
+    const v = $("#txeView");
+    if (v.hidden) {
+      let html = ""; try { html = (await capi("POST", "/render", { text: area.value })).html; } catch (e) { html = `<pre>${esc(area.value)}</pre>`; }
+      v.innerHTML = html; v.hidden = false; area.hidden = true; prev.classList.add("on");
+    } else { v.hidden = true; area.hidden = false; prev.classList.remove("on"); area.focus(); }
+  };
+  const close = () => {
+    if (dirty() && !confirm(t("txeUnsaved"))) return;
+    ov.remove(); document.removeEventListener("keydown", onKey);
+    if ((view === "files" || view === "sharepoint") && !fs.search && !fs.favView && !fs.recentView && !fs.sharedView) renderFiles();
+  };
+  $("#vClose").onclick = close;
+  const onKey = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+    else if (e.key === "Escape") close();
+  };
+  document.addEventListener("keydown", onKey);
+  area.focus();
 }
 
 // Full-window viewer for pictures, PDFs, text, Markdown and CSV files, with
@@ -8104,6 +8446,8 @@ function previewItem(it, items) {
     if ($("#vPrev")) { $("#vPrev").onclick = () => { idx = (idx - 1 + list.length) % list.length; show(); }; $("#vNext").onclick = () => { idx = (idx + 1) % list.length; show(); }; }
     const body = $("#vBody");
     if (ct.startsWith("image/")) body.innerHTML = `<img src="${esc(url)}" alt="${esc(cur.name)}">`;
+    else if (ct.startsWith("video/")) body.innerHTML = `<video src="${esc(url)}" controls autoplay playsinline></video>`;
+    else if (ct.startsWith("audio/")) body.innerHTML = `<audio src="${esc(url)}" controls autoplay></audio>`;
     else if (ct === "application/pdf") body.innerHTML = `<iframe src="${esc(url)}" title="${esc(cur.name)}"></iframe>`;
     else {
       const text = cur.size > 2 * 1048576 ? null : await fetch(url, { credentials: "same-origin" }).then((r) => r.ok ? r.text() : null).catch(() => null);
@@ -13722,8 +14066,12 @@ function itemMenu(ev, it) {
   if (isTextItem(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openText(it) });
   if (isSlidesItem(it)) items.push({ ic: "layout", label: t("shOpenInBrowser"), fn: () => openSlides(it) });
   if (isOdfItem(it)) items.push({ ic: /\.ods$/i.test(it.name) ? "sheet" : "doc", label: t("odfCopy").replace("{f}", odfTarget(it.name)), fn: () => openOdfCopy(it, true) });
-  if (isPdfFile(it)) items.push({ ic: "paperclip", label: t("pdView"), fn: () => previewItem(it) });
-  if (it.kind === "file") items.push({ ic: "paperclip", label: t("download"), fn: () => downloadItem(it) });
+  if (isPdfFile(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openPdf(it) }, { ic: "eye", label: t("pdView"), fn: () => previewItem(it, [it]) });
+  if (isPlainTextFile(it)) items.push({ ic: "doc", label: t("shOpenInBrowser"), fn: () => openPlainText(it) });
+  if (isBoardItem(it)) items.push({ ic: "layout", label: t("shOpenInBrowser"), fn: () => openBoard(it) });
+  if (it.kind === "file" && canPreview(it.contentType) && !isPdfFile(it) && !isPlainTextFile(it)) items.push({ ic: "eye", label: t("preview"), fn: () => previewItem(it) });
+  if (it.kind === "folder") items.push({ ic: "folder", label: t("open"), fn: () => openItem(it) });
+  if (it.kind === "file" || it.kind === "folder") items.push({ ic: "inbox", label: t("download"), fn: () => downloadSelection([it]) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });
   if (it.kind === "file") items.push({ ic: "clock", label: t("versionHistory"), fn: () => openVersions(it) });
   if (fs.canWrite && it.kind !== "doc" && (orgLabels || []).length) items.push({ ic: "tag", label: t("lblSet"), fn: (e) => labelMenu(it) });
@@ -14029,8 +14377,17 @@ async function startChatWatch() {
   }
 }
 async function renderChat() {
-  $("#view").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>Ondura Meet</h2><button class="btn" id="meetNow" title="${esc(t("meetNow"))}">${icon("video")}</button><button class="btn" id="meetWebinar" title="${esc(t("wbnWebinar"))}">${icon("calendar")}</button><button class="btn primary" id="chatNew" title="${esc(t("newChat"))}">${icon("plus")}</button></div>
-      <input id="chatFind" placeholder="${esc(t("chatSearch"))}"><div id="meetToday"></div><div id="chatList"></div></aside><section class="chatmain" id="chatMain"><div class="empty">${esc(t("chatPick"))}</div></section></div>`;
+  $("#view").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>Chat</h2>
+      <button class="iconbtn" id="meetNow" title="${esc(t("meetNow"))}">${icon("video")}</button><button class="iconbtn" id="meetWebinar" title="${esc(t("wbnWebinar"))}">${icon("calendar")}</button><button class="iconbtn" id="chatNew" title="${esc(t("newChat"))}">${icon("note")}</button></div>
+      <div class="chatfindbox">${icon("search")}<input id="chatFind" placeholder="${esc(t("chatSearch"))}"></div>
+      <div class="chatchips">${[["unread", t("mtFilterUnread")], ["channel", t("mtFilterChannels")], ["group", t("mtFilterGroups")]].map(([k, l]) => `<button data-cf="${k}" class="${chatState.filter === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+      <div id="meetToday"></div><div id="chatList"></div></aside><section class="chatmain" id="chatMain"><div class="empty">${esc(t("chatPick"))}</div></section></div>`;
+  $("#view").querySelectorAll("[data-cf]").forEach((b) => b.onclick = () => {
+    chatState.filter = chatState.filter === b.dataset.cf ? null : b.dataset.cf;
+    $("#view").querySelectorAll("[data-cf]").forEach((x) => x.classList.toggle("on", x.dataset.cf === chatState.filter));
+    drawChatList();
+  });
+  loadDirectory().then((p) => { chatState.people = p || []; }).catch(() => {});
   $("#chatNew").onclick = () => newChat();
   drawMeetToday();
   $("#meetWebinar").onclick = guard(openWebinars);
@@ -14049,18 +14406,48 @@ async function drawMeetToday() {
   const box = $("#meetToday"); if (!box) return;
   box.innerHTML = list.length ? `<div class="meettoday"><b>${esc(t("meetToday"))}</b>${list.map((e) => `<div class="mtrow"><span class="mttime">${hhmm(e.start)}</span><span class="mtsub">${esc(e.subject || t("meetUntitled"))}</span><a class="btn ${e.start - now < 600 ? "primary" : ""}" href="${esc(e.meetUrl)}" target="_blank" rel="noopener">${esc(t("callJoin"))}</a></div>`).join("")}</div>` : "";
 }
+// Favorite chats are kept per browser, as pinned chats in Teams.
+function chatFavs() { try { return new Set(JSON.parse(localStorage.getItem("ondura.meetFavs") || "[]")); } catch (e) { return new Set(); } }
+function setChatFav(id, on) { const f = chatFavs(); if (on) f.add(id); else f.delete(id); try { localStorage.setItem("ondura.meetFavs", JSON.stringify([...f])); } catch (e) {} drawChatList(); }
+function chatFolded(k) { try { return localStorage.getItem("ondura.meetFold." + k) === "1"; } catch (e) { return false; } }
+// The picture of a chat member: their account picture when the directory knows them.
+function chatPersonAvatar(x, size) {
+  const em = (x.email || "").toLowerCase();
+  const p = (chatState.people || []).find((y) => (em && y.email.toLowerCase() === em) || (x.userId && y.id === x.userId));
+  return dirAvatar(p || { name: x.name || x.author || x.email, email: x.email || "" }, size);
+}
 function drawChatList() {
   const box = $("#chatList"); if (!box) return;
-  const q = ($("#chatFind").value || "").toLowerCase();
-  const list = chatState.list.filter((c) => !q || chatTitle(c).toLowerCase().includes(q) || c.members.some((m) => m.email.includes(q)));
-  box.innerHTML = list.length ? list.map((c) => {
+  const q = (($("#chatFind") || {}).value || "").toLowerCase();
+  const f = chatState.filter;
+  const list = chatState.list.filter((c) => (!q || chatTitle(c).toLowerCase().includes(q) || c.members.some((m) => m.email.includes(q)))
+    && (!f || (f === "unread" ? c.unread > 0 : c.kind === f)));
+  const favs = chatFavs();
+  const rowHtml = (c) => {
     const o = c.kind === "direct" ? c.members.find((m) => m.userId !== chatState.me) || {} : { name: chatTitle(c) };
-    return `<div class="chatrow ${c.id === chatState.current ? "on" : ""}" data-chat="${c.id}">${c.kind === "channel" ? `<div class="avatar grp chan" style="width:38px;height:38px">#</div>` : c.kind === "group" ? `<div class="avatar grp" style="width:38px;height:38px">${icon("contacts")}</div>` : dirAvatar(o, 38)}
+    const av = c.kind === "channel" ? `<div class="avatar grp chan" style="width:36px;height:36px">#</div>` : c.kind === "group" ? `<div class="avatar grp" style="width:36px;height:36px">${icon("contacts")}</div>` : chatPersonAvatar(o, 36);
+    return `<div class="chatrow ${c.id === chatState.current ? "on" : ""} ${c.unread ? "unread" : ""}" data-chat="${c.id}">${av}
       <div class="chatrowtx"><div class="chatrowtop"><b>${esc(chatTitle(c))}</b><span>${c.last ? esc(fmtShort(c.last.created)) : ""}</span></div>
       <div class="chatrowlast">${c.last ? esc((c.last.userId === chatState.me ? t("you") + ": " : c.kind === "group" ? c.last.author.split(" ")[0] + ": " : "") + (c.last.deleted ? t("chatDeleted") : c.last.body.replace(/\s+/g, " ") || "📎 " + ((c.last.file || {}).name || ""))) : `<i>${esc(t("chatEmpty"))}</i>`}</div></div>
-      ${c.unread ? `<span class="chatunread">${c.unread}</span>` : ""}</div>`;
-  }).join("") : `<div class="empty" style="padding:30px 10px">${esc(t("noChats"))}</div>`;
-  box.querySelectorAll("[data-chat]").forEach((r) => r.onclick = () => { history.pushState({}, "", appPath("chat", { chat: +r.dataset.chat })); openChat(+r.dataset.chat); });
+      ${c.unread ? `<span class="chatunread">${c.unread}</span>` : ""}<button class="iconbtn chatrowmenu" data-chatmenu="${c.id}" title="${esc(t("more"))}">${icon("dots")}</button></div>`;
+  };
+  const section = (k, title, rows) => rows.length ? `<div class="chatsec ${chatFolded(k) ? "fold" : ""}" data-sec="${k}"><button class="chatsechd" data-fold="${k}"><span class="chev">▾</span>${esc(title)}</button><div class="chatsecrows">${rows.map(rowHtml).join("")}</div></div>` : "";
+  const fav = list.filter((c) => favs.has(c.id)), rest = list.filter((c) => !favs.has(c.id));
+  box.innerHTML = list.length ? section("fav", t("mtFavorites"), fav) + section("chats", t("mtChats"), rest) : `<div class="empty" style="padding:30px 10px">${esc(t("noChats"))}</div>`;
+  box.querySelectorAll("[data-fold]").forEach((b) => b.onclick = () => {
+    const sec = b.closest(".chatsec"); sec.classList.toggle("fold");
+    try { localStorage.setItem("ondura.meetFold." + b.dataset.fold, sec.classList.contains("fold") ? "1" : "0"); } catch (e) {}
+  });
+  const menu = (ev, id) => {
+    ev.preventDefault(); ev.stopPropagation();
+    const on = favs.has(id);
+    openMenu(ev, [{ ic: "star", label: t(on ? "mtFavRemove" : "mtFavAdd"), fn: () => setChatFav(id, !on) }]);
+  };
+  box.querySelectorAll("[data-chat]").forEach((r) => {
+    r.onclick = () => { chatState.tab = "chat"; history.pushState({}, "", appPath("chat", { chat: +r.dataset.chat })); openChat(+r.dataset.chat); };
+    r.oncontextmenu = (ev) => menu(ev, +r.dataset.chat);
+  });
+  box.querySelectorAll("[data-chatmenu]").forEach((b) => b.onclick = (ev) => menu(ev, +b.dataset.chatmenu));
 }
 async function openChat(id, quiet) {
   chatState.current = id;
@@ -14098,7 +14485,7 @@ async function openChat(id, quiet) {
     prev = m;
     return `${day ? `<div class="chatday">${esc(new Date(m.created * 1000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" }))}</div>` : ""}
       <div class="chatmsg ${mine ? "mine" : ""} ${grouped && !day ? "grouped" : ""}" data-mid="${m.id}">
-      ${!mine && !(grouped && !day) && c.kind === "group" ? `<div class="chatauthor">${esc(m.author)}</div>` : ""}
+      ${!mine && !(grouped && !day) ? `<div class="chatav" data-person="${esc(((c.members.find((x) => x.userId === m.userId) || {}).email) || "")}" data-pname="${esc(m.author)}">${chatPersonAvatar(c.members.find((x) => x.userId === m.userId) || { name: m.author }, 30)}</div><div class="chatauthor">${esc(m.author)} <span>${hhmm(m.created)}</span></div>` : ""}
       <div class="chatbubble">${m.reply && !chatState.inThreadView ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? "📎" : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : m.poll ? pollCardHtml(m.poll, m.id, (u) => personOf(c, u), mine) : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
       ${m.deleted ? "" : `<div class="chattools">${CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}">${e}</button>`).join("")}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button>${mine ? `<button data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>`}
       ${(m.reactions || []).length ? `<div class="chatreacts">${m.reactions.map((r) => `<button class="${r.users.includes(chatState.me) ? "on" : ""}" data-react="${r.emoji}" data-rid="${m.id}" title="${esc(r.users.map((u) => personOf(c, u)).join(", "))}">${r.emoji} ${r.users.length}</button>`).join("")}</div>` : ""}
@@ -14115,13 +14502,26 @@ async function openChat(id, quiet) {
   }
   const others = c.members.filter((m) => m.userId !== chatState.me);
   const site = c.kind === "channel" ? ((chatState.list.find((x) => x.id === id) || {}).site || null) : null;
-  main.innerHTML = `<div class="chattop"><div style="min-width:0;flex:1"><b>${c.kind === "channel" ? "# " : ""}${esc(chatTitle(c))}</b><div class="dm">${c.kind === "channel" ? `${esc(t("channelOf"))} <a href="#" id="chatSite">${esc(site ? site.name : "")}</a> · ${esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))}` : esc(c.kind === "group" ? t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length) : (others[0] || {}).email || "")}</div></div>
+  const tab = c.kind === "channel" || !["files", "people"].includes(chatState.tab) ? (chatState.tab === "files" ? "files" : "chat") : chatState.tab;
+  const headAv = c.kind === "channel" ? `<div class="avatar grp chan" style="width:34px;height:34px">#</div>` : c.kind === "group" ? `<div class="avatar grp" style="width:34px;height:34px">${icon("contacts")}</div>` : `<span class="cthav" data-prof="${esc((others[0] || {}).email || "")}">${chatPersonAvatar(others[0] || {}, 34)}</span>`;
+  const files = d.messages.filter((m) => m.file && !m.deleted);
+  const tabBody = tab === "files"
+    ? `<div class="chatfiles">${files.length ? files.slice().reverse().map((m) => `<a class="chatfilerow" href="/mail/api/chat/file/${m.file.id}" download="${esc(m.file.name)}">${icon("paperclip")}<span class="cfn">${esc(m.file.name)}</span><span class="dm">${esc(m.author)}</span><span class="dm">${esc(fmtShort(m.created))}</span><span class="dm">${esc(fmtBytes(m.file.size))}</span></a>`).join("") : `<div class="empty">${esc(t("mtNoFiles"))}</div>`}</div>`
+    : tab === "people"
+    ? `<div class="chatfiles">${c.members.map((x) => `<div class="chatfilerow" data-prof="${esc(x.email)}" style="cursor:pointer">${chatPersonAvatar(x, 30)}<span class="cfn">${esc(x.name || x.email)}${x.userId === chatState.me ? ` (${esc(t("mtYou"))})` : ""}</span><span class="dm">${esc(x.email)}</span></div>`).join("")}</div>`
+    : "";
+  main.innerHTML = `<div class="chattop">${headAv}<div class="cthead"><b ${c.kind === "direct" ? `data-prof="${esc((others[0] || {}).email || "")}"` : ""}>${c.kind === "channel" ? "# " : ""}${esc(chatTitle(c))}</b><div class="dm">${c.kind === "channel" ? `${esc(t("channelOf"))} <a href="#" id="chatSite">${esc(site ? site.name : "")}</a> · ${esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))}` : esc(c.kind === "group" ? t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length) : (others[0] || {}).email || "")}</div></div>
+      <nav class="cttabs"><button data-ctab="chat" class="${tab === "chat" ? "on" : ""}">${esc(t("mtTabChat"))}</button><button data-ctab="files" class="${tab === "files" ? "on" : ""}">${esc(t("mtTabFiles"))}</button>${c.kind !== "direct" ? `<button data-ctab="people" class="${tab === "people" ? "on" : ""}">${esc(t("mtTabPeople"))}</button>` : ""}</nav><span style="flex:1"></span>
       ${window.RTCPeerConnection ? `<button class="iconbtn" id="chatCallVideo" title="${esc(t("callVideo"))}">${icon("video")}</button><button class="iconbtn" id="chatCall" title="${esc(t("callAudio"))}">${icon("phone")}</button>` : ""}${c.kind === "group" ? `<button class="iconbtn" id="chatAdd" title="${esc(t("chatAdd"))}">${icon("plus")}</button>` : ""}<button class="iconbtn" id="chatMenu" title="${esc(t("more"))}">${icon("dots")}</button></div>
+    ${tabBody}
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     <div class="chattyping" id="chatTyping"></div>
     ${chatState.replyTo && chatState.replyTo.chat === id ? `<div class="chatreplybar"><div><b>${esc(t("chatReplyTo").replace("{n}", chatState.replyTo.author))}</b><span>${esc(chatState.replyTo.text)}</span></div><button class="iconbtn" id="chatReplyX">${icon("close")}</button></div>` : ""}
-    <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><button class="iconbtn" id="chatPoll" title="${esc(t("pollNew"))}">📊</button><textarea id="chatText" rows="1" placeholder="${esc(t("chatWrite"))}">${esc(draft)}</textarea><button class="btn primary" id="chatSend">${esc(t("send"))}</button></div>${threadHtml}`;
+    <div class="chatcompose"><label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><button class="iconbtn" id="chatPoll" title="${esc(t("pollNew"))}">📊</button><textarea id="chatText" rows="1" placeholder="${esc(t("mtTypeMsg"))}">${esc(draft)}</textarea><button class="iconbtn chatsendbtn" id="chatSend" title="${esc(t("send"))}"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4-6.5L4 12zm8 1.5L20 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></div>${threadHtml}`;
   main.classList.toggle("withthread", !!openThread);
+  main.classList.toggle("cttab-other", tab !== "chat");
+  main.querySelectorAll("[data-ctab]").forEach((b) => b.onclick = () => { chatState.tab = b.dataset.ctab; openChatWith(d); });
+  main.querySelectorAll("[data-prof]").forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); if (b.dataset.prof) showProfileOf(b.dataset.prof); });
   const list = main.querySelector(".chatmsgs");
   if (atBottom) list.scrollTop = list.scrollHeight;
   const ta = $("#chatText");
@@ -14195,7 +14595,7 @@ async function openChat(id, quiet) {
     ev.stopPropagation();
     openMenu(ev, [
       c.kind !== "direct" ? { ic: "note", label: t("chatRename"), fn: guard(async () => { const name = prompt(t("chatName"), c.name); if (name === null) return; await api("POST", "/chat/rename", { chat: id, name }); }) } : null,
-      c.kind === "direct" && others[0] ? { ic: "mail", label: t("chatMail"), fn: () => { navTo("mail"); setTimeout(() => openCompose({ to: others[0].email }), 300); } } : null,
+      c.kind === "direct" && others[0] ? { ic: "mail", label: t("chatMail"), fn: () => composeTo(others[0].email) } : null,
       site ? { ic: "share", label: t("channelOpenSite"), fn: () => { navTo("sharepoint"); openSite(site.id); } } : null,
       c.kind === "channel"
         ? { ic: "trash", label: t("channelDelete"), danger: true, fn: guard(async () => { if (!confirm(t("channelDeleteConfirm").replace("{n}", c.name))) return; await api("POST", "/site/channel/delete", { chat: id }); chatState.current = null; history.pushState({}, "", "/meet"); renderChat(); }) }
