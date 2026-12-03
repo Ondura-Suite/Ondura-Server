@@ -1700,7 +1700,7 @@ const T = {
     department: "Department",
     office: "Office",
     mobile: "Mobile",
-    manager: "Manager",
+    manager: "Manager", managerByAdmin: "Set by an administrator.",
     directReports: "Direct reports",
     myDay: "My Day",
     allTasks: "All",
@@ -1997,7 +1997,7 @@ const T = {
     department: "Abteilung",
     office: "Büro",
     mobile: "Mobil",
-    manager: "Vorgesetzte(r)",
+    manager: "Vorgesetzte(r)", managerByAdmin: "Wird von einem Administrator festgelegt.",
     directReports: "Direkt unterstellt",
     myDay: "Mein Tag",
     allTasks: "Alle",
@@ -4184,7 +4184,7 @@ async function loadContacts() {
 // People fields: after a letter or two, the matching contacts, groups and
 // accounts of the organisation. Fields for one person take just the address;
 // the others a list separated by commas.
-const AC_SINGLE = new Set(["acEmail", "csEmail", "mEmail", "nbmEmail", "shEmail", "smEmail", "stPfMgr"]);
+const AC_SINGLE = new Set(["acEmail", "csEmail", "mEmail", "nbmEmail", "shEmail", "smEmail"]);
 const AC_PEOPLE = ["evAtt", "seAtt", "ncWho", "wnPres", ...AC_SINGLE];
 function attachAutocomplete(input) {
   if (!input || input.dataset.ac) return;
@@ -6460,7 +6460,7 @@ async function openSettings() {
     `<h3 style="margin:0 0 10px">${esc(t("profile"))}</h3>
      <div class="field"><label>${esc(t("displayName"))}</label><input id="stName" value="${esc(s.name || "")}"></div>
      <div class="row2"><div class="field"><label>${esc(t("jobTitle"))}</label><input id="stPfTitle"></div><div class="field"><label>${esc(t("department"))}</label><input id="stPfDept"></div></div>
-     <div class="row2"><div class="field"><label>${esc(t("office"))}</label><input id="stPfOffice"></div><div class="field" style="position:relative"><label>${esc(t("manager"))}</label><input id="stPfMgr" autocomplete="off" placeholder="name@example.com"></div></div>
+     <div class="row2"><div class="field"><label>${esc(t("office"))}</label><input id="stPfOffice"></div><div class="field" style="position:relative"><label>${esc(t("manager"))}</label><input id="stPfMgr" readonly tabindex="-1" title="${esc(t("managerByAdmin"))}"><div class="dm" style="font-size:11.5px;margin-top:3px">${esc(t("managerByAdmin"))}</div></div></div>
      <div class="row2"><div class="field"><label>${esc(t("workPhone"))}</label><input id="stPfPhone" type="tel"></div><div class="field"><label>${esc(t("mobile"))}</label><input id="stPfMobile" type="tel"></div></div>
      <div style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px">${esc(t("profileHint"))}</div>
      <h3 style="margin:22px 0 10px">${esc(t("theme"))}</h3>
@@ -6509,9 +6509,14 @@ async function openSettings() {
        <p class="dm" style="font-size:12px">${esc(t("davUser").replace("{e}", me.email || ""))}</p>` : ""}
      ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">S/MIME</h3><div id="stSmime"></div>` : ""}`,
     `<div style="flex:1"></div><button class="btn primary" id="stSave">${esc(t("save"))}</button>`);
-  const pfFields = [["stPfTitle", "title"], ["stPfDept", "department"], ["stPfOffice", "office"], ["stPfMgr", "manager"], ["stPfPhone", "phone"], ["stPfMobile", "mobile"]];
-  api("GET", "/profile").then((p) => pfFields.forEach(([id, k]) => { $("#" + id).value = p[k] || ""; })).catch(() => {});
-  attachAutocomplete($("#stPfMgr"));
+  // The manager is set by an administrator; shown here, not sent.
+  const pfFields = [["stPfTitle", "title"], ["stPfDept", "department"], ["stPfOffice", "office"], ["stPfPhone", "phone"], ["stPfMobile", "mobile"]];
+  api("GET", "/profile").then(async (p) => {
+    pfFields.forEach(([id, k]) => { $("#" + id).value = p[k] || ""; });
+    let mgr = p.manager || "";
+    if (p.managerId) { const d = await loadDirectory().catch(() => []); const x = (d || []).find((y) => y.id === p.managerId); if (x) mgr = x.name ? `${x.name} <${x.email}>` : x.email; }
+    $("#stPfMgr").value = mgr || "—";
+  }).catch(() => {});
   drawStorage();
   drawPushSetting();
   // Signature editor: one per sending address, edited in place.
