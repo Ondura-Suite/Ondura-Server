@@ -573,6 +573,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         ("POST", ["mailboxes", id, "profile"]) => {
             let u = find_user(app, id)?;
             let p: crate::directory::Profile = parse(body)?;
+            if store.manager_account(&p).map_err(internal)? == Some(u.id) {
+                return Err(bad("An account can't be its own manager."));
+            }
             store.set_profile(u.id, &p.cleaned()).map_err(internal)?;
             audit("mailbox.profile", &u.email);
             Ok(json!(store.profile(u.id).map_err(internal)?))

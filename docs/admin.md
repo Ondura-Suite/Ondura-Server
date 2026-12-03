@@ -291,9 +291,15 @@ in the web app.
 
 **Profile**: the *Profile* tab holds the details shown in the organization
 directory (Contacts → Directory in the web app): job title, department, office,
-work and mobile phone, and the manager's address, from which the directory
-also lists direct reports. People edit their own under *Settings → Profile*.
-Endpoint: `POST /admin/api/mailboxes/{id}/profile`.
+work and mobile phone, and the manager, from which the directory also lists
+direct reports. The manager is picked from the accounts (search by name or
+address) and kept by account, not by address: when the manager gets a new
+primary address, the profile shows it, and when their account is deleted,
+the profile has no manager. An address of no account (someone outside) is
+kept as text. People edit their own under *Settings → Profile*.
+Endpoint: `POST /admin/api/mailboxes/{id}/profile` with `managerId` (account
+id, 0 for none) or `manager` (an address or alias of an account). Managers
+saved by address in earlier releases are linked to their accounts at start.
 
 **Shared mailbox signature**: for `shared` accounts the *Signature* tab (in
 place of *Profile*) holds a formatted signature. Anyone sending from the
