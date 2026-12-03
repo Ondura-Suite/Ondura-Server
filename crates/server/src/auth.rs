@@ -174,16 +174,26 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
     // there. Behind NAT or a tunnel every client shares one address, and
     // strangers guessing a public address must not stop the owner's apps.
     let app_pw = normalize_app_password(password);
-    if let Some(u) = &user
-        && app_pw.len() >= 16
-        && store.app_password_user(&app_pw).ok().flatten() == Some(u.id)
-    {
+    // The app password names its account. The name given with it only has
+    // to agree when it still names an account: an app signed in under an
+    // address that was since renamed or removed (a new primary address)
+    // keeps working until it learns the new one.
+    let app_owner = if app_pw.len() >= 16 { store.app_password_user(&app_pw).ok().flatten() } else { None };
+    let app_user = match (&user, app_owner) {
+        (Some(u), Some(owner)) if u.id == owner => Some(u.clone()),
+        (None, Some(owner)) => store.user(owner).ok().flatten(),
+        _ => None,
+    };
+    if let Some(u) = app_user {
+        if !crate::signin::allowed_from(store, u.id, ip) {
+            return Err(LoginError::Network);
+        }
         if !u.enabled {
             return Err(LoginError::Disabled);
         }
         if u.kind == "user" {
             store.touch_app_password(&app_pw);
-            return Ok(u.clone());
+            return Ok(u);
         }
     }
     {
@@ -276,6 +286,26 @@ mod tests {
         assert!(login(&s, "niklas@example.com", "secret", None).is_err());
         assert!(login(&s, "niklas", "neu", None).is_ok());
         assert_eq!(parse_basic("Basic bmlrbGFzOnNlY3JldA==").unwrap(), ("niklas".into(), "secret".into()));
+    }
+
+    #[test]
+    fn old_primary_address_still_signs_in() {
+        let (s, u) = crate::store::test_store();
+        let app = s.create_app_password(u.id, "Ondura Drive").unwrap();
+        s.add_alias("niklas.linz@example.com", u.id).unwrap();
+        s.set_primary_address(u.id, "niklas.linz@example.com").unwrap();
+        for who in ["niklas@example.com", "niklas.linz@example.com"] {
+            assert_eq!(login_app(&s, who, "secret", None).unwrap().id, u.id, "{who} password");
+            assert_eq!(login_app(&s, who, &app, None).unwrap().id, u.id, "{who} app");
+        }
+        // The old address removed: the app password still signs in; the
+        // account password needs a current address.
+        s.remove_alias("niklas@example.com").unwrap();
+        assert_eq!(login_app(&s, "niklas@example.com", &app, None).unwrap().id, u.id);
+        assert!(login_app(&s, "niklas@example.com", "secret", None).is_err());
+        // Never under another account's name.
+        let other = s.create_user("other@example.com", "Other", "pw", "user").unwrap();
+        assert!(login_app(&s, &other.email, &app, None).is_err());
     }
 
     #[test]
