@@ -199,6 +199,16 @@ table.kv th { text-align: left; font-weight: 500; color: var(--muted); padding: 
 table.kv td { padding: 9px 0; text-align: right; }
 table.kv tr + tr th, table.kv tr + tr td { border-top: 1px solid var(--border); }
 .avatarbox { display: flex; align-items: center; gap: 16px; }
+.mgrpick { position: relative; }
+.mgrpick input { width: 100%; box-sizing: border-box; }
+.mgrchip { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-solid); }
+.mgrav { width: 32px; height: 32px; border-radius: 50%; flex: none; overflow: hidden; display: grid; place-items: center; background: var(--surface-hover); color: var(--muted); font-size: 12px; font-weight: 600; }
+.mgrav img { width: 100%; height: 100%; object-fit: cover; }
+.mgrlist { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: 4px; max-height: 300px; overflow: auto; }
+.mgropt { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.mgropt.on, .mgropt:hover { background: var(--surface-hover); }
+.mgrchip .name, .mgropt .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgrchip .sub, .mgropt .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatarbox img, .avatarbox .ph { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: var(--surface-hover); display: flex; align-items: center; justify-content: center; color: var(--muted); font-weight: 600; font-size: 24px; }
 .kv { display: grid; grid-template-columns: 200px 1fr; gap: 8px 16px; }
 .kv div:nth-child(odd) { color: var(--muted); }
@@ -401,7 +411,7 @@ const T = {
     office: "Büro",
     phone: "Telefon",
     mobile: "Mobil",
-    manager: "Vorgesetzte(r) (E-Mail-Adresse)",
+    manager: "Vorgesetzte(r)", mgrSearch: "Person suchen (Name oder Adresse)", mgrNone: "Keine(r)", mgrNoMatch: "Kein Konto gefunden", mgrRemove: "Entfernen",
     profileLead: "Diese Angaben erscheinen im Firmenverzeichnis unter Kontakte. Jede Person kann ihre eigenen auch in den Einstellungen ändern.",
     signInCode: "Code aus der Authenticator-App (oder Wiederherstellungscode)", twoStep: "Zwei-Faktor-Anmeldung", twoStepReset: "Zwei-Faktor-Anmeldung zurücksetzen", passkeysResetHint: "Das Konto hat {n} Passkey(s); sie werden dabei ebenfalls entfernt.",
     twoStepResetHint: "Für dieses Konto ist die Zwei-Faktor-Anmeldung aktiv. Bei verlorenem Handy hier ausschalten; die Person meldet sich dann mit dem Passwort an und richtet sie neu ein.", twoStepResetConfirm: "Zwei-Faktor-Anmeldung für dieses Konto ausschalten?",
@@ -535,7 +545,7 @@ const T = {
     office: "Office",
     phone: "Phone",
     mobile: "Mobile",
-    manager: "Manager (e-mail address)",
+    manager: "Manager", mgrSearch: "Search for a person (name or address)", mgrNone: "None", mgrNoMatch: "No account found", mgrRemove: "Remove",
     profileLead: "These details appear in the organization directory in Contacts. People can also edit their own in Settings.",
     signInCode: "Code from the authenticator app (or a recovery code)", twoStep: "Two-step sign-in", twoStepReset: "Reset two-step sign-in", passkeysResetHint: "The account has {n} passkey(s); they are removed too.",
     twoStepResetHint: "This account uses two-step sign-in. If the phone is lost, turn it off here; the person then signs in with the password and sets it up again.", twoStepResetConfirm: "Turn off two-step sign-in for this account?",
@@ -937,16 +947,55 @@ function tabGeneral(c, m, foot) {
   });
   if ($("#avRm")) $("#avRm").onclick = guard(async () => { await api("DELETE", "/mailboxes/" + m.id + "/avatar"); m.avatar = null; toast(t("deleted")); openMailbox(m.id); });
 }
-// Directory details shown to everyone in the organization directory.
+// Directory details shown to everyone in the organization directory. The
+// manager is picked from the accounts and saved by account id, so it stays
+// right when their primary address changes.
 function tabProfile(c, m, foot) {
   const p = m.profile || {};
   const f = (id, label, v, type) => '<div class="field"><label>' + esc(t(label)) + '</label><input id="' + id + '"' + (type ? ' type="' + type + '"' : "") + ' value="' + esc(v || "") + '"></div>';
   c.innerHTML = f("pfTitle", "jobTitle", p.title) + f("pfDept", "department", p.department) + f("pfOffice", "office", p.office) +
-    f("pfPhone", "phone", p.phone, "tel") + f("pfMobile", "mobile", p.mobile, "tel") + f("pfMgr", "manager", p.manager, "email") +
+    f("pfPhone", "phone", p.phone, "tel") + f("pfMobile", "mobile", p.mobile, "tel") +
+    '<div class="field"><label>' + esc(t("manager")) + '</label><div id="pfMgr" class="mgrpick"></div></div>' +
     '<p class="muted">' + esc(t("profileLead")) + "</p>";
+  // { id, name, email } of the chosen manager; id 0 for an address of no account.
+  let mgr = p.managerId ? { id: p.managerId, email: p.manager } : (p.manager ? { id: 0, email: p.manager } : null);
+  let people = [];
+  const av = (x) => x.avatar ? '<img src="/admin/api/mailboxes/' + x.id + '/avatar?v=' + x.avatar + '" alt="">' : '<span>' + esc(((x.name || x.email || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("")).toUpperCase()) + "</span>";
+  const draw = () => {
+    const box = $("#pfMgr");
+    if (mgr) {
+      const full = people.find((x) => x.id === mgr.id) || mgr;
+      box.innerHTML = '<div class="mgrchip"><span class="mgrav">' + av(full) + '</span><div style="min-width:0;flex:1"><div class="name">' + esc(full.name || full.email) + '</div><div class="sub">' + esc(full.email || "") + '</div></div>' +
+        '<button class="btn ghost" id="pfMgrX" title="' + esc(t("mgrRemove")) + '">' + icon("close") + "</button></div>";
+      $("#pfMgrX").onclick = () => { mgr = null; draw(); $("#pfMgrQ").focus(); };
+      return;
+    }
+    box.innerHTML = '<input id="pfMgrQ" autocomplete="off" placeholder="' + esc(t("mgrSearch")) + '"><div class="mgrlist hidden" id="pfMgrL"></div>';
+    const q = $("#pfMgrQ"), list = $("#pfMgrL");
+    let sel = 0, hits = [];
+    const show = () => {
+      const v = q.value.trim().toLowerCase();
+      hits = !v ? [] : people.filter((x) => x.id !== m.id && ((x.name || "").toLowerCase().includes(v) || x.email.includes(v) || (x.aliases || []).some((a) => a.includes(v)))).slice(0, 8);
+      sel = 0;
+      list.classList.toggle("hidden", !v);
+      list.innerHTML = hits.length ? hits.map((x, i) => '<div class="mgropt' + (i === sel ? " on" : "") + '" data-i="' + i + '"><span class="mgrav">' + av(x) + '</span><div style="min-width:0"><div class="name">' + esc(x.name || x.email) + '</div><div class="sub">' + esc(x.email) + "</div></div></div>").join("")
+        : '<div class="mgropt muted">' + esc(t("mgrNoMatch")) + "</div>";
+      list.querySelectorAll("[data-i]").forEach((o) => o.onmousedown = (e) => { e.preventDefault(); pick(hits[+o.dataset.i]); });
+    };
+    const pick = (x) => { if (!x) return; mgr = { id: x.id, name: x.name, email: x.email }; draw(); };
+    q.oninput = show;
+    q.onkeydown = (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!hits.length) return; sel = (sel + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; list.querySelectorAll("[data-i]").forEach((o, i) => o.classList.toggle("on", i === sel)); }
+      else if (e.key === "Enter") { e.preventDefault(); pick(hits[sel]); }
+      else if (e.key === "Escape") list.classList.add("hidden");
+    };
+    q.onblur = () => setTimeout(() => list.classList.add("hidden"), 150);
+  };
+  draw();
+  api("GET", "/mailboxes").then((l) => { people = (l.mailboxes || l).filter((x) => x.kind === "user" && x.enabled !== false); draw(); }).catch(() => {});
   foot.innerHTML = '<button class="btn primary" id="savePf">' + esc(t("save")) + "</button>";
   $("#savePf").onclick = guard(async () => {
-    m.profile = await api("POST", "/mailboxes/" + m.id + "/profile", { title: $("#pfTitle").value, department: $("#pfDept").value, office: $("#pfOffice").value, phone: $("#pfPhone").value, mobile: $("#pfMobile").value, manager: $("#pfMgr").value });
+    m.profile = await api("POST", "/mailboxes/" + m.id + "/profile", { title: $("#pfTitle").value, department: $("#pfDept").value, office: $("#pfOffice").value, phone: $("#pfPhone").value, mobile: $("#pfMobile").value, managerId: mgr ? mgr.id : 0, manager: mgr && !mgr.id ? mgr.email : "" });
     toast(t("saved"));
   });
 }

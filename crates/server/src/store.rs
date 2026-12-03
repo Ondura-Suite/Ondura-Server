@@ -1097,6 +1097,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
     phone TEXT NOT NULL DEFAULT '',
     mobile TEXT NOT NULL DEFAULT '',
     manager TEXT NOT NULL DEFAULT '',
+    manager_id INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id)
 );
 CREATE TABLE IF NOT EXISTS totp (
@@ -1781,7 +1782,10 @@ impl Store {
             "INSERT INTO meta (key, value) VALUES ('schema_version', '{SCHEMA_VERSION}') ON CONFLICT (key) DO NOTHING"
         ))?;
         let (notify, _) = broadcast::channel(1024);
-        Ok(Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify })
+        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify };
+        // Data from before managers were linked by account: link them now.
+        store.link_managers().context("link managers to their accounts")?;
+        Ok(store)
     }
 
     pub(crate) fn db(&self) -> MutexGuard<'_, Db> {
