@@ -158,6 +158,11 @@ pub fn origin_ok(headers: &HeaderMap) -> bool {
     !host.is_empty() && origin_host.eq_ignore_ascii_case(host)
 }
 
+/// `429` for a locked sign-in, with the time until a new try makes sense.
+fn locked_response() -> Response {
+    (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "900")], "Too many failed logins").into_response()
+}
+
 pub async fn basic_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::result::Result<User, Box<Response>> {
     basic_login(app, headers, ip, true).await
 }
@@ -174,7 +179,7 @@ pub async fn client_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::
         Ok(Err(LoginError::AppPasswordNeeded)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "This account signs in to apps with app passwords only.", "appPassword": true }))).into_response())),
         Ok(Err(LoginError::Network)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "Sign-in from this network is not allowed for this account.", "network": true }))).into_response())),
         Ok(Ok(u)) if u.mailbox => Ok(u),
-        Ok(Err(LoginError::Locked)) => Err(Box::new((StatusCode::TOO_MANY_REQUESTS, "Too many failed logins").into_response())),
+        Ok(Err(LoginError::Locked)) => Err(Box::new(locked_response())),
         Ok(Err(LoginError::Internal(e))) => {
             warn!("login failed internally: {e:#}");
             Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response()))
@@ -196,7 +201,7 @@ pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox:
         // without a mailbox cannot use them even though its credentials are valid.
         Ok(Ok(u)) if mailbox && !u.mailbox => Err(Box::new(unauthorized())),
         Ok(Ok(u)) => Ok(u),
-        Ok(Err(LoginError::Locked)) => Err(Box::new((StatusCode::TOO_MANY_REQUESTS, "Too many failed logins").into_response())),
+        Ok(Err(LoginError::Locked)) => Err(Box::new(locked_response())),
         Ok(Err(LoginError::Internal(e))) => {
             warn!("login failed internally: {e:#}");
             Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response()))

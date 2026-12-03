@@ -113,6 +113,15 @@ The page confirms with the web session (*Allow*) or asks for e-mail,
 password and code. The app gets an app password of its own, named
 "Ondura (browser sign-in)" in the account's list of app passwords.
 
+## App password of the device
+
+`POST /api/v1/app-password` `{ "name": "Ondura (PC-NAME)" }`, signed in
+with the account password, makes an app password for the device and answers
+`{ "password", "name" }`; the client keeps that instead of the account
+password, so it goes on working when the account password changes or failed
+guesses by others lock password sign-ins. Signed in with an app password
+already, the answer is `{ "password": null }` and nothing is made.
+
 ## File sync (Ondura Drive)
 
 Sync clients don't poll folder by folder:

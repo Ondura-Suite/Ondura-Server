@@ -463,6 +463,25 @@ above the message. Labels are audited (`label.*`; labelling a file as
 /mail/api/cloud/label` (`{ item, label: id | null }`, editors) and `"label":
 <id>` in `POST /mail/api/send`.
 
+### Failed sign-ins
+
+After 10 wrong passwords for one name from one address within 15 minutes,
+or 50 from one address on any accounts, sign-ins with a password from there
+are refused for 15 minutes (`429` with `Retry-After: 900`, audited as
+`login.locked`; the server log says when a lock starts). App passwords are
+not affected: they are long and random, so a valid one always signs in.
+The Ondura client trades the password it was signed in with for an app
+password of its own device (`POST /api/v1/app-password`).
+
+The lock counts by the client's address. When every client reaches the
+server from the same address — a NAT or tunnel in front that rewrites the
+sender (masquerade), so the log shows one private address for everyone —
+strangers guessing passwords lock out everybody, and the address-wide
+limit is reached quickly. Forward connections without rewriting the sender
+(DNAT only, with the replies routed back the same way), or put a reverse
+proxy in front and list it in `trusted_proxies`, so the server sees the
+real addresses.
+
 ### Sign-in rules
 
 Where an account may sign in from and whether it needs two-step sign-in

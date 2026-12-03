@@ -162,18 +162,17 @@ pub fn normalize_app_password(p: &str) -> String {
 /// Browser sign-ins use [`login`] (and a second step where it is turned on).
 pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
     let key = (login_name.trim().to_ascii_lowercase(), ip);
-    {
-        let st = state().lock().unwrap_or_else(|e| e.into_inner());
-        if st.failures.get(&key).is_some_and(|(n, first)| *n >= MAX_FAILURES && first.elapsed() < FAILURE_WINDOW) {
-            return Err(LoginError::Locked);
-        }
-    }
     let user = store.user_for_login(login_name)?;
     if let Some(u) = &user
         && !crate::signin::allowed_from(store, u.id, ip)
     {
         return Err(LoginError::Network);
     }
+    // A valid app password signs in even while failed guesses have locked
+    // this name or address: app passwords are random and long, so the lock
+    // (which slows guessing of account passwords) has nothing to protect
+    // there. Behind NAT or a tunnel every client shares one address, and
+    // strangers guessing a public address must not stop the owner's apps.
     let app_pw = normalize_app_password(password);
     if let Some(u) = &user
         && app_pw.len() >= 16
@@ -185,6 +184,12 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
         if u.kind == "user" {
             store.touch_app_password(&app_pw);
             return Ok(u.clone());
+        }
+    }
+    {
+        let st = state().lock().unwrap_or_else(|e| e.into_inner());
+        if st.failures.get(&key).is_some_and(|(n, first)| *n >= MAX_FAILURES && first.elapsed() < FAILURE_WINDOW) {
+            return Err(LoginError::Locked);
         }
     }
     // Accounts that need two-step sign-in use app passwords in apps.
@@ -202,9 +207,24 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
 fn fail(key: (String, Option<IpAddr>)) {
     let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
     let ip = key.1;
-    st.failures.entry(key).or_insert((0, Instant::now())).0 += 1;
+    let login = key.0.clone();
+    let n = {
+        let e = st.failures.entry(key).or_insert((0, Instant::now()));
+        e.0 += 1;
+        e.0
+    };
+    // Say once when a lock starts, so an administrator can see who is locked
+    // and from where (all clients showing one private address means a NAT or
+    // tunnel in front hides their real addresses).
+    if n == MAX_FAILURES {
+        tracing::warn!("sign-in for {login} from {} locked for {} minutes after {n} failed attempts", ip.map(|i| i.to_string()).unwrap_or_else(|| "-".into()), FAILURE_WINDOW.as_secs() / 60);
+    }
     if let Some(ip) = ip {
-        st.ip_failures.entry(ip).or_insert((0, Instant::now())).0 += 1;
+        let e = st.ip_failures.entry(ip).or_insert((0, Instant::now()));
+        e.0 += 1;
+        if e.0 == MAX_IP_FAILURES {
+            tracing::warn!("sign-ins from {ip} locked for {} minutes after {MAX_IP_FAILURES} failed attempts on any account", FAILURE_WINDOW.as_secs() / 60);
+        }
     }
 }
 
@@ -256,6 +276,20 @@ mod tests {
         assert!(login(&s, "niklas@example.com", "secret", None).is_err());
         assert!(login(&s, "niklas", "neu", None).is_ok());
         assert_eq!(parse_basic("Basic bmlrbGFzOnNlY3JldA==").unwrap(), ("niklas".into(), "secret".into()));
+    }
+
+    #[test]
+    fn app_passwords_sign_in_while_locked() {
+        let (s, u) = crate::store::test_store();
+        let ip: IpAddr = "10.30.0.1".parse().unwrap();
+        let app = s.create_app_password(u.id, "Ondura Drive").unwrap();
+        for _ in 0..MAX_FAILURES {
+            let _ = login_app(&s, "niklas@example.com", "wrong", Some(ip));
+        }
+        assert!(matches!(login_app(&s, "niklas@example.com", "secret", Some(ip)), Err(LoginError::Locked)));
+        assert_eq!(login_app(&s, "niklas@example.com", &app, Some(ip)).unwrap().id, u.id);
+        // A wrong app-password-shaped guess is still refused as locked.
+        assert!(matches!(login_app(&s, "niklas@example.com", "abcdefghijklmnopqrst", Some(ip)), Err(LoginError::Locked)));
     }
 
     #[test]
