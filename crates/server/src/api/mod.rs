@@ -83,6 +83,11 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     };
 
     match (&method, rest) {
+        // Trade the account password the client signed in with for an app
+        // password of its own, so the client keeps working when the account
+        // password changes or failed guesses lock it. `password` is null when
+        // the client already uses an app password.
+        (&Method::POST, "/app-password") => webmail::json_response(client_app_password(&app, &user, headers, &body)),
         // Avatars: set/remove the caller's own, fetch anyone's by id or email.
         (&Method::POST, "/avatar") => set_avatar(&app, user.id, content_type_header(headers), &body),
         (&Method::DELETE, "/avatar") => delete_avatar(&app, user.id),
@@ -122,6 +127,19 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         // calendar, contacts, tasks, notes, files, sites, chat, calls, …
         _ => webmail::signed_in(app.clone(), user, &method, rest, query, headers, body).await,
     }
+}
+
+/// `POST /api/v1/app-password { name }`: see the route.
+fn client_app_password(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, String)> {
+    let presented = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| crate::auth::normalize_app_password(&p)).unwrap_or_default();
+    if presented.len() >= 16 && app.store.app_password_user(&presented).ok().flatten() == Some(user.id) {
+        return Ok(json!({ "password": Value::Null }));
+    }
+    let name = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["name"].as_str().map(str::to_string)).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Ondura".to_string());
+    let name: String = name.trim().chars().take(80).collect();
+    let pw = app.store.create_mail_app_password(user.id, &name).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    app.store.audit(&user.email, "app-password.create", &name);
+    Ok(json!({ "password": pw, "name": name }))
 }
 
 /// WebSocket push: notify the client whenever something in its mailbox changes,
@@ -438,6 +456,24 @@ mod tests {
         // Without the X-Ondura-Client header the API is refused.
         let r = handle(app, Method::GET, "/api/v1/me", "", &h, Bytes::new(), ip()).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn the_client_trades_its_password_for_an_app_password() {
+        let (app, user) = App::test();
+        let mut h = HeaderMap::new();
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, "secret")).unwrap());
+        let r = handle(app.clone(), Method::POST, "/api/v1/app-password", "", &h, Bytes::from_static(br#"{"name":"Ondura (PC)"}"#), ip()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
+        let pw = v["password"].as_str().unwrap().to_string();
+        // With the app password, nothing new is made.
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, &pw)).unwrap());
+        let r = handle(app.clone(), Method::POST, "/api/v1/app-password", "", &h, Bytes::from_static(b"{}"), ip()).await;
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
+        assert!(v["password"].is_null());
+        assert_eq!(app.store.app_passwords(user.id).unwrap().len(), 1);
     }
 
     #[tokio::test]
