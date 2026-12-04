@@ -10,10 +10,10 @@ has its own URL:
 
 | App | URL | Contents |
 | --- | --- | --- |
-| Mail | `/mail` | Mail, calendar and contacts (like Outlook), switched from the app's own left navigation. Present only for accounts with a mailbox. |
-| Files | `/files` | The personal drive (OneDrive-style), with a Recent list, previews, share links and version history. |
-| SharePoint | `/sharepoint`, `/sharepoint/<id>`, `/sharepoint/<id>/<folder>` | Shared libraries with members, folder permissions, check-out, columns and guest links; each library and folder has its own link, so it can be shared or bookmarked. |
-| Tasks | `/tasks` | Tasks (My Day, board) and plans (Planner-style boards with schedule and timeline). |
+| Mail | `/mail` | Mail, calendar and contacts, switched from the app's own left navigation. Present only for accounts with a mailbox. |
+| Files | `/files` | The personal drive, with a Recent list, previews, share links and version history. |
+| Sites | `/sites`, `/sites/<id>`, `/sites/<id>/<folder>` (before 1.0.112 `/sharepoint…`, still accepted) | Shared libraries with members, folder permissions, check-out, columns and guest links; each library and folder has its own link, so it can be shared or bookmarked. |
+| Tasks | `/tasks` | Tasks (My Day, board) and plans (boards with schedule and timeline). |
 | Notes | `/notes` | Notebooks with sections, drawings and attachments; shared notebooks. |
 | Meet | `/meet` | Chats, site channels, calls and meetings (Ondura Meet). |
 | Forms | `/forms`, `/forms/<id>`, `/forms/f/<link>` | Forms and surveys: made here, answered through a link, answers summarised and exported. |
@@ -21,7 +21,7 @@ has its own URL:
 | Home | `/` | The dashboard: the apps, and below them the files and documents used last (as on the start page of the Ondura apps). |
 
 Word, Excel, PowerPoint and PDF files open in the browser editors from Files
-and SharePoint (see [Cloud storage](cloud.md)).
+and Sites (see [Cloud storage](cloud.md)).
 
 Each app is its own space with its own left navigation. Switch apps from the
 home tiles or the app launcher (the grid button, top left); the Ondura logo
@@ -31,7 +31,7 @@ opens them in their editor. Admins also get an **Admin Center** tile linking to
 `/admin`. The Compose button and mail search appear only inside the Mail app.
 
 An account does not have to be a mailbox (see `admin.md`). An account without a
-mailbox signs in and uses Files, SharePoint, Tasks and Notes as usual, but the
+mailbox signs in and uses Files, Sites, Tasks and Notes as usual, but the
 Mail, Calendar and Contacts app is not shown.
 
 ![Home](screenshots/home.png)
@@ -454,7 +454,7 @@ network addresses), files up to 5 MB, at most 20 per account. Endpoints: `GET
 (`{ "url", "name"? }`), `POST /mail/api/calendar/subscription/delete`, `GET
 /mail/api/calendar/subscription/events?id=&from=&to=`.
 
-**Site calendars** — the calendars of the SharePoint sites you belong to are
+**Site calendars** — the calendars of the sites you belong to are
 listed under *Sites* in the side bar and show in each site's colour; untick a
 site to hide its events. Clicking an event opens it for reading, or for
 changing if you edit that site (see [cloud.md](cloud.md)). Site events can't be
@@ -499,13 +499,13 @@ opened from it, with a back arrow at the top left), folders, calendars,
 sites and libraries in a menu that slides in from the left, the calendar
 starting on the day view, and panels over the whole screen.
 
-**Search in the top bar** — like in Teams, the search field at the top is
+**Search in the top bar** — the search field at the top is
 there in every app. As you type it lists people of the organisation and your
 contacts (name, address, title or department); choosing one opens their
 profile right where you are: in Meet in place of the conversation (with
 Chat, Call, Meeting and E-mail), in Contacts in the directory, elsewhere in a
 panel. At the same time it searches what the open app has: mail in Mail,
-files in Files and SharePoint, conversations in Meet.
+files in Files and Sites, conversations in Meet.
 
 **Person card** — a name in a message header (sender, To, Cc) opens a card
 with the person's picture, title, department, office, phones and manager,
@@ -928,7 +928,7 @@ card to another column sets its progress (a card moved to *In progress* gets
 50 % unless it already had some). The day a task was added to My Day is stored
 in the task as `my_day` (`YYYY-MM-DD`).
 
-**Plans** — team boards that belong to a SharePoint library (the **Plans**
+**Plans** — team boards that belong to a library (the **Plans**
 view in Tasks, or **Plans** in the library's toolbar). Every member of the
 library sees its plans; editors and owners change them, and only owners delete
 a plan. A plan has buckets (columns, added, renamed, reordered by dragging

@@ -329,7 +329,7 @@ shows such rooms as not bookable. Endpoint: `POST
 ### Accounts without a mailbox
 
 An account does not have to be a mailbox. Every `user` account is first of all an
-account — it signs in and can use Files, SharePoint, Tasks and Notes — and a
+account — it signs in and can use Files, Sites, Tasks and Notes — and a
 mailbox is an optional capability on top. With the mailbox turned off the account
 receives no mail and cannot use the mail protocols (SMTP, IMAP, POP3, EWS,
 ActiveSync) or the Mail app, but everything else works and the Nextcloud file
@@ -427,7 +427,7 @@ Tables `online_archives`, `online_archive_folders`, `litigation_holds` and
   copies for outside members go through the queue. The list's address
   must not be a mailbox or alias. People find lists among the recipients
   in the web app (`GET /mail/api/directory/groups`).
-- **Team groups** — like Microsoft 365 groups: a shared mailbox of its own
+- **Team groups** — a shared mailbox of its own
   (inbox and calendar, at the group's address) and a library (owned by the
   admin who made it). Members who have an account here get full access and
   send-as on the mailbox and are editors of the library; taking someone out

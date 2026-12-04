@@ -86,7 +86,7 @@ pub fn render(sites: &[SiteNews], de: bool, base: &str, tz: chrono_tz::Tz) -> (S
         esc(&subject)
     );
     for s in sites {
-        let site_url = format!("{base}/sharepoint/site/{}", s.id);
+        let site_url = format!("{base}/sites/site/{}", s.id);
         text.push_str(&format!("== {} ==\n{site_url}\n", s.name));
         html.push_str(&format!(
             "<h2 style=\"font-size:17px;margin:22px 0 6px\"><a href=\"{}\" style=\"color:#161a2e;text-decoration:none\">{}</a></h2>",
@@ -97,7 +97,7 @@ pub fn render(sites: &[SiteNews], de: bool, base: &str, tz: chrono_tz::Tz) -> (S
             text.push_str(&format!("{h_news}:\n"));
             html.push_str(&format!("<div style=\"font-weight:600;color:#5e6580;font-size:13px;margin-top:8px\">{h_news}</div>"));
             for (id, title, excerpt, by) in &s.news {
-                let url = format!("{base}/sharepoint/page/{id}");
+                let url = format!("{base}/sites/page/{id}");
                 text.push_str(&format!("- {title} ({by})\n  {excerpt}\n  {url}\n"));
                 html.push_str(&format!(
                     "<div style=\"margin:6px 0 10px\"><a href=\"{}\" style=\"color:#304bb4;font-weight:600\">{}</a> <span style=\"color:#5e6580\">· {}</span><div style=\"color:#3a3f55\">{}</div></div>",
@@ -227,7 +227,7 @@ mod tests {
         let (subject, text, html) = render(&news, true, "https://mail.example.com", chrono_tz::Europe::Berlin);
         assert_eq!(subject, "Neues aus deinen Websites");
         assert!(text.contains("Stand steht") && text.contains("Eröffnung") && text.contains("#Allgemein: 1"));
-        assert!(html.contains(&format!("https://mail.example.com/sharepoint/page/{page}")) && html.contains(&format!("/meet/{ch}")));
+        assert!(html.contains(&format!("https://mail.example.com/sites/page/{page}")) && html.contains(&format!("/meet/{ch}")));
         let raw = message(&app, &anna, &subject, &text, &html);
         let meta = crate::mime::parse_meta(&raw);
         assert_eq!(meta.subject, "Neues aus deinen Websites");

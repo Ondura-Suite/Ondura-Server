@@ -1225,7 +1225,7 @@ pub struct User {
     pub created: i64,
     /// Whether this account has a mailbox: receives mail and can use the mail
     /// protocols (SMTP/IMAP/POP3/EWS/ActiveSync) and the Mail app. An account
-    /// without a mailbox is still a full account for Files, SharePoint, Tasks
+    /// without a mailbox is still a full account for Files, Sites, Tasks
     /// and Notes.
     pub mailbox: bool,
 }

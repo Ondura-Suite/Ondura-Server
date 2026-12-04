@@ -1,5 +1,5 @@
 //! Cloud storage: personal drives and shared libraries (an Office-365 /
-//! SharePoint-style layer) that hold folders, uploaded files and collaborative
+//! Sites layer) that hold folders, uploaded files and collaborative
 //! documents. File contents live on disk under the configured directory; this
 //! module owns the metadata in the database. The HTTP surface is in
 //! `webmail::drive_api`, and the whole feature is gated behind `[cloud] enabled`.

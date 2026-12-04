@@ -45,7 +45,7 @@ pub const PICTURES: &[(&str, &[u8])] = &[
     ("meet.png", include_bytes!("../../../docs/screenshots/meet.png")),
     ("pdf.png", include_bytes!("../../../docs/screenshots/pdf.png")),
     ("powerpoint.png", include_bytes!("../../../docs/screenshots/powerpoint.png")),
-    ("sharepoint.png", include_bytes!("../../../docs/screenshots/sharepoint.png")),
+    ("sites.png", include_bytes!("../../../docs/screenshots/sites.png")),
     ("tasks.png", include_bytes!("../../../docs/screenshots/tasks.png")),
     ("webmail.png", include_bytes!("../../../docs/screenshots/webmail.png")),
     ("word.png", include_bytes!("../../../docs/screenshots/word.png")),

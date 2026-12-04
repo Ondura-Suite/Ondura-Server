@@ -4,11 +4,11 @@
 
 <h1 align="center">Ondura Server</h1>
 
-<p align="center"><b>Mail · Calendar · Contacts · Tasks · Files · Sites · Meet · Office</b> – one server for your domain, in the style of Microsoft 365</p>
+<p align="center"><b>Mail · Calendar · Contacts · Tasks · Files · Sites · Meet · Office</b> – one server for your domain</p>
 
 <p align="center"><a href="https://ondura.mirranet.de">ondura.mirranet.de</a></p>
 
-**Ondura Server** is a complete mail and collaboration server for small and medium organisations, in the style of Microsoft 365. It receives and sends e-mail for your domains, keeps calendars, contacts and tasks, stores files in personal drives and shared libraries, runs intranet **sites**, chat, calls and meetings, and edits Word, Excel, PowerPoint and PDF files in the browser. Every person has an account; a mailbox is an optional capability of that account, so an account can use files and collaboration without being a mailbox. Phones, tablets and desktop apps connect with the protocols they already speak, so people just enter their e-mail address and password:
+**Ondura Server** is a complete mail and collaboration server for small and medium organisations. It receives and sends e-mail for your domains, keeps calendars, contacts and tasks, stores files in personal drives and shared libraries, runs intranet **sites**, chat, calls and meetings, and edits Word, Excel, PowerPoint and PDF files in the browser. Every person has an account; a mailbox is an optional capability of that account, so an account can use files and collaboration without being a mailbox. Phones, tablets and desktop apps connect with the protocols they already speak, so people just enter their e-mail address and password:
 
 - **Ondura** on Windows, macOS and Linux – Mail, the office apps, Notes, Planner, Meet, Sites and the **Ondura Drive** sync client ([Ondura Core](https://github.com/Ondura-Suite/Ondura-Core))
 - **Outlook for iOS and Android**, the built-in mail, calendar and contacts apps of **iPhone, iPad** and **Android** (Exchange ActiveSync)
@@ -28,7 +28,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 - Receiving mail for any number of domains, aliases and catch-all addresses, plus addressing (`name+tag@`)
 - Sending with automatic DKIM signatures, a delivery queue with retries and clear non-delivery reports; MTA-STS is honoured for outgoing mail
 - SPF, DKIM and DMARC checks on incoming mail; optional spam filtering with rspamd and a **spam quarantine** that people and admins review and release
-- **Distribution lists** (also nested, with outside members and a rule for who may send) and **team groups** with a shared mailbox, calendar and library, like Microsoft 365 groups
+- **Distribution lists** (also nested, with outside members and a rule for who may send) and **team groups** with a shared mailbox, calendar and library
 - **Message recall** inside the organisation, and **read receipts** asked for, answered and listed on the sent message
 - Automatic replies (out of office) with separate texts for colleagues and external senders
 - Forwarding, shared mailboxes with full access, send-as and send-on-behalf rights, opened side by side with your own in the web app
@@ -55,7 +55,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 **Cloud storage**
 
-- **Personal drives** (like OneDrive) and shared **libraries** (like SharePoint) with members and owner/editor/viewer roles — see [Cloud storage](docs/cloud.md)
+- **Personal drives** and shared **libraries** with members and owner/editor/viewer roles — see [Cloud storage](docs/cloud.md)
 - Library folders with their own permissions, file check-out and check-in, content approval, custom metadata columns with sorting and filtering, and guest links for single items or a whole library
 - Folders, file upload and download, preview pictures of Office, OpenDocument and PDF files, a Recent list, favorites, *Shared with me*, rename, move and a per-drive recycle bin
 - **Share links** for files and folders (with password and expiry) and **version history** that keeps previous contents of a file
@@ -82,11 +82,11 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 | Files | A site |
 | --- | --- |
-| ![Files](docs/screenshots/cloud.png) | ![A site](docs/screenshots/sharepoint.png) |
+| ![Files](docs/screenshots/cloud.png) | ![A site](docs/screenshots/sites.png) |
 
 **Sites**
 
-- Intranet **sites** like SharePoint: from a template (team, project, event, or one saved from another site) or empty, with owners, editors and readers
+- Intranet **sites** (Ondura Sites): from a template (team, project, event, or one saved from another site) or empty, with owners, editors and readers
 - **Pages and news** with sections and web parts, **lists** with typed columns, views, forms, comments and item history, **document libraries**, a site **calendar** and site **notebooks** and **plans**
 - A weekly e-mail digest of what is new in your sites
 
@@ -104,13 +104,13 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 **Forms and bookings**
 
-- **Forms and quizzes** like Microsoft Forms: sections with branching, Likert scales, rankings, file uploads, points and right answers, answered through a link by the organisation or anyone, with summaries and CSV export
-- **Booking pages** like Microsoft Bookings, also for teams with several people and services
+- **Forms and quizzes**: sections with branching, Likert scales, rankings, file uploads, points and right answers, answered through a link by the organisation or anyone, with summaries and CSV export
+- **Booking pages**, also for teams with several people and services
 
 **Notes and plans**
 
 - **Notebooks** with sections and pages, shared with people or belonging to a site, with page templates, comments and version history; also over EWS and ActiveSync
-- **Plans** (like Microsoft Planner): buckets, task cards with assignees, checklists, dependencies, comments and attachments, templates
+- **Plans**: buckets, task cards with assignees, checklists, dependencies, comments and attachments, templates
 
 **Web app**
 
@@ -196,4 +196,4 @@ Every server also serves this documentation as HTML, for exactly its version, at
 
 Ondura Server is free software under the [GNU Affero General Public License v3.0](LICENSE) or later. Third-party components and their licenses are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-Exchange ActiveSync and Exchange Web Services are implemented from the protocol documentation Microsoft publishes in its Open Specifications; no Microsoft source code is used. Microsoft holds patents it actively licenses chiefly around **Exchange ActiveSync**; the EWS specifications largely fall under the Open Specifications Promise. Publishing and self-hosting this source is common practice for open-source ActiveSync servers (e.g. Z-Push) — a patent license mainly matters when you **operate the server for third parties or distribute it commercially**, and is primarily a US concern. This is not legal advice; see [Legal notes](docs/admin.md#legal-notes). Microsoft, Exchange, ActiveSync and Outlook are trademarks of the Microsoft group of companies; Ondura Server is not affiliated with or endorsed by Microsoft.
+Exchange ActiveSync and Exchange Web Services are implemented from the protocol documentation Microsoft publishes in its Open Specifications; no Microsoft source code is used. Microsoft holds patents it actively licenses chiefly around **Exchange ActiveSync**; the EWS specifications largely fall under the Open Specifications Promise. Publishing and self-hosting this source is common practice for open-source ActiveSync servers (e.g. Z-Push) — a patent license mainly matters when you **operate the server for third parties or distribute it commercially**, and is primarily a US concern. This is not legal advice; see [Legal notes](docs/admin.md#legal-notes). Microsoft, Microsoft 365, Exchange, ActiveSync, Outlook, Word, Excel and PowerPoint are trademarks of the Microsoft group of companies; Ondura Server is not affiliated with or endorsed by Microsoft.
