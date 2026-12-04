@@ -36,6 +36,17 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           ONDURA_TEST_PG: host=localhost port=5432 user=postgres password=postgres dbname=ondura
+      # The whole suite once more on PostgreSQL, each test in a schema of its
+      # own: SQL that only SQLite accepts fails here (see Store::open_memory).
+      # Every statement PostgreSQL refuses is listed, also those the code
+      # shrugs off; there must be none.
+      - name: Tests on PostgreSQL
+        run: |
+          cargo test -p ondura-server --lib --locked -- --test-threads 4
+          if [ -s pg-errors.log ]; then echo "::error::PostgreSQL refused statements:"; sort pg-errors.log | uniq -c; exit 1; fi
+        env:
+          ONDURA_TEST_PG_ALL: host=localhost port=5432 user=postgres password=postgres dbname=ondura
+          ONDURA_TEST_PG_ERRORS: ${{ github.workspace }}/pg-errors.log
       - name: Third-party notices up to date
         # Regenerate with `python3 scripts/third-party-notices.py` after dependency changes.
         run: |

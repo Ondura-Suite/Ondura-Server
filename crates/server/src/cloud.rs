@@ -856,8 +856,10 @@ impl Store {
     /// the versions dropped so the caller can delete their files.
     pub fn prune_file_versions(&self, item_id: i64, keep: i64) -> Result<Vec<i64>> {
         let db = self.db();
-        let st = db.prepare("SELECT id FROM drive_file_versions WHERE item_id = ?1 ORDER BY created DESC, id DESC LIMIT -1 OFFSET ?2")?;
-        let gone: Vec<i64> = st.query_map(params![item_id, keep], |r| r.get(0))?;
+        // All but the newest `keep` (no `LIMIT -1`: PostgreSQL refuses it).
+        let st = db.prepare("SELECT id FROM drive_file_versions WHERE item_id = ?1 ORDER BY created DESC, id DESC")?;
+        let all: Vec<i64> = st.query_map(params![item_id], |r| r.get(0))?;
+        let gone: Vec<i64> = all.into_iter().skip(usize::try_from(keep).unwrap_or(0)).collect();
         for id in &gone {
             db.execute("DELETE FROM drive_file_versions WHERE id = ?1", [*id])?;
         }

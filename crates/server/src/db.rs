@@ -561,6 +561,15 @@ mod pg {
     fn pg_err(e: postgres::Error, sql: &str) -> anyhow::Error {
         use std::error::Error;
         let detail = e.source().map(|s| s.to_string()).unwrap_or_else(|| e.to_string());
+        // The whole suite on PostgreSQL (ONDURA_TEST_PG_ALL): every refused
+        // statement goes to a list, also those the code shrugs off.
+        #[cfg(test)]
+        if let Some(path) = std::env::var_os("ONDURA_TEST_PG_ERRORS") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{detail} || {}", sql.replace('\n', " "));
+            }
+        }
         anyhow!("{detail} (while running: {sql})")
     }
 
