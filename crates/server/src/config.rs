@@ -102,8 +102,8 @@ impl Default for Collab {
     }
 }
 
-/// Cloud storage: personal drives and shared libraries (Office-365/SharePoint
-/// style), on which the collaborative documents live. An optional module that
+/// Cloud storage: personal drives and shared libraries
+/// (Sites), on which the collaborative documents live. An optional module that
 /// can be turned off independently of mail and collab.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]

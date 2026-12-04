@@ -24,7 +24,8 @@ app password. The administrator can also turn the whole module off with
    e-mail and password and press **Grant access**.
 3. The app receives an **app password** and connects. The home folder is the
    user's personal drive (**My Files**); the shared libraries appear inside it in
-   a **SharePoint** folder.
+   an **Ondura Sites** folder (called **SharePoint** before 1.0.112; a client
+   shows the renamed folder and syncs it again under the new name).
 4. Turn on **Auto upload** for the camera folder in the app; photos and videos
    are uploaded into the chosen folder in the personal drive.
 
@@ -50,16 +51,17 @@ upload reliably.
 ## Folder layout
 
 - The WebDAV home is the personal drive.
-- `SharePoint/` is a virtual folder with one folder per library the user is a
+- `Ondura Sites/` is a virtual folder with one folder per library the user is a
   member of (two libraries with the same name get the library id appended). A
-  personal item named `SharePoint` at the root of the personal drive is not
+  personal item named `Ondura Sites` (or `SharePoint`, the folder's name before
+  1.0.112, which requests may still use) at the root of the personal drive is not
   reachable over WebDAV.
 - Library members with the **viewer** role get read-only access: the folders
   report read-only permissions and writes are refused with `403`.
 - Folders with their own permissions (see `cloud.md`) follow their access list:
   a folder the account isn't on is not listed and can't be reached, and a
   read-only entry makes it read-only. Accounts that only have access to such a
-  folder, without being library members, find it in `SharePoint/` as a folder
+  folder, without being library members, find it in `Ondura Sites/` as a folder
   of its own named `<folder> (<library>)`: its contents can be read (and, with
   an editor entry, changed) as in the library, while the rest of the library
   stays out of reach and the folder itself can't be renamed, moved or
@@ -67,7 +69,7 @@ upload reliably.
 - A file checked out by someone else can't be overwritten, moved or deleted;
   those requests get `423 Locked`, as does deleting or moving a folder that
   contains one.
-- Nothing can be created directly in `SharePoint/`, and a library folder cannot
+- Nothing can be created directly in `Ondura Sites/`, and a library folder cannot
   be renamed, moved or deleted over WebDAV.
 - `MOVE` works within a drive and between drives (personal drive ↔ library, or
   library ↔ library); the contents and version history follow the item.

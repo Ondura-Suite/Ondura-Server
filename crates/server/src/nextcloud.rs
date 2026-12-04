@@ -415,9 +415,13 @@ fn grant_page_inner(token: &str, err: &str) -> String {
 // --------------------------------------------------------------- WebDAV
 
 /// Name of the virtual folder at the WebDAV home root that holds one folder per
-/// shared library (SharePoint) the account belongs to. A personal item with this
+/// shared library (Sites) the account belongs to. A personal item with this
 /// name at the drive root is not reachable over WebDAV.
-const LIBRARIES_DIR: &str = "SharePoint";
+const LIBRARIES_DIR: &str = "Ondura Sites";
+/// The folder's name before 1.0.112. Requests under it still reach the
+/// libraries (a client that hasn't listed the home again yet); listings
+/// show only the new name.
+const OLD_LIBRARIES_DIR: &str = "SharePoint";
 
 /// Where a WebDAV path points.
 enum Loc {
@@ -486,7 +490,7 @@ fn library_dirs(app: &Shared, user: &User) -> Vec<(String, i64, bool)> {
         .collect()
 }
 
-/// A folder under the virtual `SharePoint` folder: a library, or a
+/// A folder under the virtual `Ondura Sites` folder: a library, or a
 /// restricted folder of a library the account was given access to without
 /// being a member (`root` its path in the library).
 struct DavDir {
@@ -515,10 +519,10 @@ fn dav_dirs(app: &Shared, user: &User) -> Vec<DavDir> {
 }
 
 /// Resolve a DAV-relative path: the personal drive by default, or a library
-/// under the virtual `SharePoint` folder. `None` for an unknown library.
+/// under the virtual `Ondura Sites` folder. `None` for an unknown library.
 fn locate(app: &Shared, user: &User, personal: i64, rel: &str) -> Option<Loc> {
     let (first, rest) = rel.split_once('/').unwrap_or((rel, ""));
-    if first != LIBRARIES_DIR {
+    if first != LIBRARIES_DIR && first != OLD_LIBRARIES_DIR {
         return Some(Loc::Drive(Target { drive: personal, rel: rel.to_string(), writable: true, base: String::new(), root: String::new() }));
     }
     if rest.is_empty() {
@@ -675,7 +679,7 @@ fn propfind(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, prefix: 
     if is_collection && depth != "0" {
         let parent_id = target.as_ref().map(|it| it.id);
         if let Ok(items) = app.store.drive_items(t.drive, parent_id) {
-            for it in items.iter().filter(|it| !(t.is_home() && it.name == LIBRARIES_DIR)) {
+            for it in items.iter().filter(|it| !(t.is_home() && (it.name == LIBRARIES_DIR || it.name == OLD_LIBRARIES_DIR))) {
                 let href = t.href(&join(&t.rel, &it.name));
                 let (tag, perms) = if it.kind == "folder" {
                     // A restricted subfolder has its own audience and access.
@@ -707,7 +711,7 @@ fn propfind(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, prefix: 
     (StatusCode::MULTI_STATUS, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response()
 }
 
-/// PROPFIND of the virtual `SharePoint` folder: one entry per library.
+/// PROPFIND of the virtual `Ondura Sites` folder: one entry per library.
 fn propfind_libraries(app: &Shared, user: &User, headers: &HeaderMap) -> Response {
     let depth = headers.get("Depth").and_then(|v| v.to_str().ok()).unwrap_or("1");
     let acct = user.email.clone();
@@ -1252,17 +1256,17 @@ mod tests {
         let ohome = format!("/remote.php/dav/files/{}/", owner.email);
         let home = format!("/remote.php/dav/files/{}/", eve.email);
         for p in ["Projekte/Alpha/plan.txt", "Projekte/Beta/geheim.txt"] {
-            let r = handle(app.clone(), m("PUT"), &format!("{ohome}SharePoint/Team/{p}"), "", &owner_auth, Bytes::from_static(b"x")).await;
+            let r = handle(app.clone(), m("PUT"), &format!("{ohome}Ondura%20Sites/Team/{p}"), "", &owner_auth, Bytes::from_static(b"x")).await;
             assert_eq!(r.status(), StatusCode::CREATED);
         }
         let alpha = app.store.resolve_path(lib, "Projekte/Alpha").unwrap().unwrap().id;
         app.store.set_restricted(alpha, true).unwrap();
         app.store.set_item_acl(alpha, eve.id, crate::cloud::Role::Editor).unwrap();
-        // Eve isn't in the library, but its folder Alpha shows under SharePoint.
-        let r = handle(app.clone(), m("PROPFIND"), &format!("{home}SharePoint/"), "", &with_depth(&auth, "1"), Bytes::new()).await;
+        // Eve isn't in the library, but its folder Alpha shows under Ondura Sites.
+        let r = handle(app.clone(), m("PROPFIND"), &format!("{home}Ondura%20Sites/"), "", &with_depth(&auth, "1"), Bytes::new()).await;
         let listing = body_string(r).await;
-        assert!(listing.contains("Alpha%20%28Team%29") && !listing.contains("SharePoint/Team/"), "{listing}");
-        let base = format!("{home}SharePoint/Alpha%20%28Team%29/");
+        assert!(listing.contains("Alpha%20%28Team%29") && !listing.contains("Ondura%20Sites/Team/"), "{listing}");
+        let base = format!("{home}Ondura%20Sites/Alpha%20%28Team%29/");
         let r = handle(app.clone(), m("PROPFIND"), &base, "", &with_depth(&auth, "1"), Bytes::new()).await;
         let listing = body_string(r).await;
         assert!(listing.contains("Alpha%20%28Team%29/plan.txt") && !listing.contains("Projekte"), "{listing}");
@@ -1291,39 +1295,39 @@ mod tests {
         let ohome = format!("/remote.php/dav/files/{}/", owner.email);
         let home = format!("/remote.php/dav/files/{}/", bob.email);
 
-        let r = handle(app.clone(), m("PUT"), &format!("{ohome}SharePoint/Team/HR/salaries.txt"), "", &owner_auth, Bytes::from_static(b"x")).await;
+        let r = handle(app.clone(), m("PUT"), &format!("{ohome}Ondura%20Sites/Team/HR/salaries.txt"), "", &owner_auth, Bytes::from_static(b"x")).await;
         assert_eq!(r.status(), StatusCode::CREATED);
-        let r = handle(app.clone(), m("PUT"), &format!("{ohome}SharePoint/Team/Open/spec.txt"), "", &owner_auth, Bytes::from_static(b"v1")).await;
+        let r = handle(app.clone(), m("PUT"), &format!("{ohome}Ondura%20Sites/Team/Open/spec.txt"), "", &owner_auth, Bytes::from_static(b"v1")).await;
         assert_eq!(r.status(), StatusCode::CREATED);
         let hr = app.store.resolve_path(lib, "HR").unwrap().unwrap().id;
         app.store.set_restricted(hr, true).unwrap();
         app.store.remove_item_acl(hr, bob.id).unwrap();
 
         // Bob doesn't see HR at all, but still sees and edits the rest.
-        let r = handle(app.clone(), m("PROPFIND"), &format!("{home}SharePoint/Team/"), "", &with_depth(&auth, "1"), Bytes::new()).await;
+        let r = handle(app.clone(), m("PROPFIND"), &format!("{home}Ondura%20Sites/Team/"), "", &with_depth(&auth, "1"), Bytes::new()).await;
         let listing = body_string(r).await;
         assert!(listing.contains("/Open/") && !listing.contains("/HR/"));
-        let r = handle(app.clone(), Method::GET, &format!("{home}SharePoint/Team/HR/salaries.txt"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), Method::GET, &format!("{home}Ondura%20Sites/Team/HR/salaries.txt"), "", &auth, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
-        let r = handle(app.clone(), m("PUT"), &format!("{home}SharePoint/Team/HR/new.txt"), "", &auth, Bytes::from_static(b"x")).await;
+        let r = handle(app.clone(), m("PUT"), &format!("{home}Ondura%20Sites/Team/HR/new.txt"), "", &auth, Bytes::from_static(b"x")).await;
         assert_eq!(r.status(), StatusCode::FORBIDDEN);
 
         // Read-only on the folder: listed, readable, not writable.
         app.store.set_item_acl(hr, bob.id, crate::cloud::Role::Viewer).unwrap();
-        let r = handle(app.clone(), Method::GET, &format!("{home}SharePoint/Team/HR/salaries.txt"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), Method::GET, &format!("{home}Ondura%20Sites/Team/HR/salaries.txt"), "", &auth, Bytes::new()).await;
         assert_eq!(body_string(r).await, "x");
-        let r = handle(app.clone(), m("DELETE"), &format!("{home}SharePoint/Team/HR/salaries.txt"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), m("DELETE"), &format!("{home}Ondura%20Sites/Team/HR/salaries.txt"), "", &auth, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::FORBIDDEN);
 
         // A file checked out by the owner can't be changed by Bob until it's checked in.
         let spec = app.store.resolve_path(lib, "Open/spec.txt").unwrap().unwrap().id;
         app.store.check_out(spec, owner.id).unwrap();
-        let put = format!("{home}SharePoint/Team/Open/spec.txt");
+        let put = format!("{home}Ondura%20Sites/Team/Open/spec.txt");
         let r = handle(app.clone(), m("PUT"), &put, "", &auth, Bytes::from_static(b"v2")).await;
         assert_eq!(r.status(), StatusCode::LOCKED);
-        let r = handle(app.clone(), m("DELETE"), &format!("{home}SharePoint/Team/Open"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), m("DELETE"), &format!("{home}Ondura%20Sites/Team/Open"), "", &auth, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::LOCKED);
-        let r = handle(app.clone(), m("PUT"), &format!("{ohome}SharePoint/Team/Open/spec.txt"), "", &owner_auth, Bytes::from_static(b"v2")).await;
+        let r = handle(app.clone(), m("PUT"), &format!("{ohome}Ondura%20Sites/Team/Open/spec.txt"), "", &owner_auth, Bytes::from_static(b"v2")).await;
         assert_eq!(r.status(), StatusCode::NO_CONTENT);
         app.store.check_in(spec).unwrap();
         let r = handle(app.clone(), m("PUT"), &put, "", &auth, Bytes::from_static(b"v3")).await;
@@ -1332,37 +1336,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn libraries_appear_under_sharepoint_and_are_writable() {
+    async fn libraries_appear_under_ondura_sites_and_are_writable() {
         let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
         let (app, user) = App::test_in(dir.clone());
         let auth = nc_auth(&app, &user);
         let home = format!("/remote.php/dav/files/{}/", user.email);
 
-        // Without libraries there is no SharePoint folder in the home.
+        // Without libraries there is no Ondura Sites folder in the home.
         let r = handle(app.clone(), m("PROPFIND"), &home, "", &with_depth(&auth, "1"), Bytes::new()).await;
-        assert!(!body_string(r).await.contains("SharePoint"));
+        let b = body_string(r).await;
+        assert!(!b.contains("Ondura Sites") && !b.contains("Ondura%20Sites"));
 
         let lib = app.store.create_library(user.id, "Team").unwrap();
         let r = handle(app.clone(), m("PROPFIND"), &home, "", &with_depth(&auth, "1"), Bytes::new()).await;
-        assert!(body_string(r).await.contains("/SharePoint/"));
-        let libs = format!("{home}SharePoint/");
+        assert!(body_string(r).await.contains("/Ondura%20Sites/"));
+        let libs = format!("{home}Ondura%20Sites/");
         let r = handle(app.clone(), m("PROPFIND"), &libs, "", &with_depth(&auth, "1"), Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::MULTI_STATUS);
-        assert!(body_string(r).await.contains("/SharePoint/Team/"));
+        assert!(body_string(r).await.contains("/Ondura%20Sites/Team/"));
 
         // Write into the library and read it back; it lands in the library drive.
-        let put = format!("{home}SharePoint/Team/Docs/plan.txt");
+        let put = format!("{home}Ondura%20Sites/Team/Docs/plan.txt");
         let r = handle(app.clone(), m("PUT"), &put, "", &auth, Bytes::from_static(b"plan")).await;
         assert_eq!(r.status(), StatusCode::CREATED);
         assert!(app.store.resolve_path(lib, "Docs/plan.txt").unwrap().is_some());
         let r = handle(app.clone(), Method::GET, &put, "", &auth, Bytes::new()).await;
         assert_eq!(body_string(r).await, "plan");
+        // The folder's old name still reaches the libraries, but isn't listed.
+        let r = handle(app.clone(), Method::GET, &format!("{home}SharePoint/Team/Docs/plan.txt"), "", &auth, Bytes::new()).await;
+        assert_eq!(body_string(r).await, "plan");
+        let r = handle(app.clone(), m("PROPFIND"), &home, "", &with_depth(&auth, "1"), Bytes::new()).await;
+        assert!(!body_string(r).await.contains("SharePoint"));
 
         // Nothing can be created directly in the virtual folder, and an unknown
         // library is not found.
-        let r = handle(app.clone(), m("MKCOL"), &format!("{home}SharePoint/New"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), m("MKCOL"), &format!("{home}Ondura%20Sites/New"), "", &auth, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::FORBIDDEN);
-        let r = handle(app.clone(), m("PROPFIND"), &format!("{home}SharePoint/Nope/"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), m("PROPFIND"), &format!("{home}Ondura%20Sites/Nope/"), "", &auth, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1377,11 +1387,11 @@ mod tests {
         let owner_auth = nc_auth(&app, &owner);
         let bob_auth = nc_auth(&app, &bob);
 
-        let put = format!("/remote.php/dav/files/{}/SharePoint/Team/a.txt", owner.email);
+        let put = format!("/remote.php/dav/files/{}/Ondura%20Sites/Team/a.txt", owner.email);
         let r = handle(app.clone(), m("PUT"), &put, "", &owner_auth, Bytes::from_static(b"hi")).await;
         assert_eq!(r.status(), StatusCode::CREATED);
 
-        let bob_file = format!("/remote.php/dav/files/{}/SharePoint/Team/a.txt", bob.email);
+        let bob_file = format!("/remote.php/dav/files/{}/Ondura%20Sites/Team/a.txt", bob.email);
         let r = handle(app.clone(), Method::GET, &bob_file, "", &bob_auth, Bytes::new()).await;
         assert_eq!(body_string(r).await, "hi");
         for method in ["PUT", "DELETE", "MKCOL"] {
@@ -1389,7 +1399,7 @@ mod tests {
             assert_eq!(r.status(), StatusCode::FORBIDDEN, "{method}");
         }
         // The listing advertises read-only permissions.
-        let r = handle(app.clone(), m("PROPFIND"), &format!("/remote.php/dav/files/{}/SharePoint/Team/", bob.email), "", &with_depth(&bob_auth, "1"), Bytes::new()).await;
+        let r = handle(app.clone(), m("PROPFIND"), &format!("/remote.php/dav/files/{}/Ondura%20Sites/Team/", bob.email), "", &with_depth(&bob_auth, "1"), Bytes::new()).await;
         assert!(body_string(r).await.contains("<oc:permissions>G</oc:permissions>"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1412,14 +1422,14 @@ mod tests {
 
         // Move the whole folder into the library under a new name.
         let mut h = auth.clone();
-        h.insert("Destination", HeaderValue::from_str(&format!("https://mail.example.com{home}SharePoint/Team/Archive")).unwrap());
+        h.insert("Destination", HeaderValue::from_str(&format!("https://mail.example.com{home}Ondura%20Sites/Team/Archive")).unwrap());
         let r = handle(app.clone(), m("MOVE"), &format!("{home}Old"), "", &h, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::CREATED);
         assert!(app.store.resolve_path(personal, "Old").unwrap().is_none());
         assert!(app.store.resolve_path(lib, "Archive/report.txt").unwrap().is_some());
 
         // The contents (and its version) followed the item to the library.
-        let r = handle(app.clone(), Method::GET, &format!("{home}SharePoint/Team/Archive/report.txt"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), Method::GET, &format!("{home}Ondura%20Sites/Team/Archive/report.txt"), "", &auth, Bytes::new()).await;
         assert_eq!(body_string(r).await, "v2");
         let item = app.store.drive_item(id).unwrap().unwrap();
         assert_eq!(item.drive_id, lib);
@@ -1462,7 +1472,7 @@ mod tests {
         handle(app.clone(), m("PUT"), &format!("{up}/00001"), "", &auth, Bytes::from_static(b"hello ")).await;
         handle(app.clone(), m("PUT"), &format!("{up}/00002"), "", &auth, Bytes::from_static(b"world")).await;
         let mut h = auth.clone();
-        h.insert("Destination", HeaderValue::from_str(&format!("/remote.php/dav/files/{}/SharePoint/Team/big.bin", user.email)).unwrap());
+        h.insert("Destination", HeaderValue::from_str(&format!("/remote.php/dav/files/{}/Ondura%20Sites/Team/big.bin", user.email)).unwrap());
         let r = handle(app.clone(), m("MOVE"), &format!("{up}/.file"), "", &h, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::CREATED);
         let it = app.store.resolve_path(lib, "big.bin").unwrap().unwrap();

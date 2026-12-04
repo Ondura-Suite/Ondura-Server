@@ -1,8 +1,7 @@
 # Cloud storage
 
-Ondura Server is more than a mail server: it also provides cloud file storage in
-the style of Office 365, with personal drives (like OneDrive) and shared
-libraries (like SharePoint).
+Ondura Server is more than a mail server: it also provides cloud file storage, with
+personal drives (the **Files** app) and shared libraries (the **Sites** app).
 
 ![Cloud](screenshots/cloud.png)
 
@@ -729,7 +728,7 @@ and endpoints; `pptxfile.rs`).
 
 ### Opening files in the web app
 
-Clicking a file never downloads it by itself, as in OneDrive:
+Clicking a file never downloads it by itself:
 
 - Word, Excel, PowerPoint, OpenDocument, PDF and whiteboard files open in their editors.
 - Plain-text files (text, Markdown, logs, JSON, XML, YAML, configuration and source code, up to 5 MB) open in a text editor. Saving (also Ctrl+S) uploads the new text over the file, so the previous contents stay as a version. Markdown has a preview.
@@ -974,7 +973,7 @@ Recycle bin (per drive):
 
 Deleting an item is a soft delete: it moves to the drive's recycle bin and stays
 out of the normal listings, but still counts toward the storage quota until the
-bin is emptied, matching OneDrive and SharePoint. With file retention set, the
+bin is emptied. With file retention set, the
 server removes items from every bin a number of days after they were deleted;
 the bin says so. Older versions of a file
 don't count toward it. Each person sees how much their drive, its bin and its
@@ -1043,9 +1042,9 @@ folder someone was added to opens from **Shared with me** inside its library.
 Opening a document hands over to the
 collaborative editor described in `collab.md`.
 
-**Sites** — a site is a team's home in SharePoint: a name, a description,
+**Sites** — a site is a team's home in Ondura Sites: a name, a description,
 members, several document libraries and lists. Sites are listed at the top of
-the SharePoint side bar; libraries that belong to no site follow. Anyone can
+the Sites side bar; libraries that belong to no site follow. Anyone can
 create a site and becomes its owner.
 
 - **Members** have the same roles as in libraries (owner, editor, viewer). A
@@ -1146,7 +1145,7 @@ create a site and becomes its owner.
   can be pasted, dropped or picked like in notes. A page marked as news shows
   as a card with a short plain-text excerpt in the *News* section of the
   site's home (the six newest); other pages are listed under *Pages*. Each page
-  has its own address (`/sharepoint/page/<id>`) and shows who wrote and last
+  has its own address (`/sites/page/<id>`) and shows who wrote and last
   changed it. Editors and owners write and delete pages; viewers read them. At
   most 500 pages per site and 200 KiB of text per page.
 - **Sections and web parts**: *Sections & web parts* in the page editor turns
@@ -1260,16 +1259,16 @@ Collaborative documents live **only** inside the cloud: they are created as item
 in a drive and opened from Files, with no separate documents section.
 
 The cloud is split into two apps with their own URLs: **Files** (`/files`, the
-personal drive, OneDrive-style) and **SharePoint** (`/sharepoint`, the shared
-libraries). Each library has its own link (`/sharepoint/<id>`) — the **Copy
-link** button copies it — so a library can be shared or bookmarked like a
-SharePoint site.
+personal drive) and **Sites** (`/sites`, the shared libraries; before 1.0.112
+its address was `/sharepoint`, which still works). Each library has its own
+link (`/sites/<id>`) — the **Copy link** button copies it — so a library can be
+shared or bookmarked.
 
-![SharePoint](screenshots/sharepoint.png)
+![Sites](screenshots/sites.png)
 
 ## Nextcloud clients
 
-Each user's personal drive, and the libraries they belong to (in a `SharePoint`
+Each user's personal drive, and the libraries they belong to (in an `Ondura Sites`
 folder), are reachable by the official Nextcloud mobile and desktop clients
 (WebDAV, Login Flow, chunked uploads) — that is how photo auto-upload and desktop
 sync work. See `nextcloud.md`.

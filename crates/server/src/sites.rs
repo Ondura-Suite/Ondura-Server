@@ -1,5 +1,5 @@
 //! Sites: a home for a team with several document libraries and simple
-//! lists (SharePoint style).
+//! lists.
 //!
 //! A site has members with the same roles as libraries (owner, editor,
 //! viewer). Its libraries are ordinary libraries; the site's members are
@@ -1504,7 +1504,7 @@ mod tests {
         links.links = vec![
             PageLink { title: " Wiki ".into(), url: "https://wiki.example".into() },
             PageLink { title: "".into(), url: "  ".into() },
-            PageLink { title: "Intern".into(), url: "/sharepoint".into() },
+            PageLink { title: "Intern".into(), url: "/sites".into() },
         ];
         let mut text2 = part("text");
         text2.text = "Zweiter Teil".into();

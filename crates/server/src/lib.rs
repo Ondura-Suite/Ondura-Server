@@ -232,7 +232,7 @@ enum UserCmd {
         /// user, shared or room
         #[arg(long, default_value = "user")]
         kind: String,
-        /// Create the account without a mailbox (no mail; Files, SharePoint,
+        /// Create the account without a mailbox (no mail; Files, Sites,
         /// Tasks and Notes still work). A mailbox can be added later.
         #[arg(long)]
         no_mailbox: bool,
