@@ -1761,6 +1761,15 @@ impl Store {
     pub fn open_memory() -> Result<Store> {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // ONDURA_TEST_PG_ALL (a libpq connection string to a throwaway
+        // database): every test runs on PostgreSQL instead, in a schema of
+        // its own, so the whole suite checks the SQL of both backends.
+        if let Ok(base) = std::env::var("ONDURA_TEST_PG_ALL") {
+            let schema = format!("t{}_{n}", std::process::id());
+            // Through a worker thread like the store's: tokio tests can't block here.
+            Db::connect_postgres(&base)?.execute_batch(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"))?;
+            return Self::connect_postgres(&format!("{base} options='-c search_path={schema}'"));
+        }
         let path = std::env::temp_dir().join(format!("ondura-test-{}-{n}.db", std::process::id()));
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));

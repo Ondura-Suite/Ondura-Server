@@ -92,6 +92,18 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+The tests use SQLite. To run the whole suite on PostgreSQL as well – each test
+in a schema of its own, so SQL that only SQLite accepts shows up – point
+`ONDURA_TEST_PG_ALL` at a throwaway database; `ONDURA_TEST_PG_ERRORS` lists
+every statement PostgreSQL refused, also those the code shrugs off (CI requires
+the list to be empty):
+
+```sh
+ONDURA_TEST_PG_ALL="host=/var/run/postgresql dbname=ondura_test" \
+ONDURA_TEST_PG_ERRORS=/tmp/pg-errors.log \
+cargo test -p ondura-server --lib -- --test-threads 4
+```
+
 A local instance without TLS, for clients on the same machine:
 
 ```toml
