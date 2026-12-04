@@ -214,6 +214,19 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
     login(store, login_name, password, ip)
 }
 
+/// A private, loopback or carrier-grade NAT address: many people can reach
+/// the server from it at once (a router, a NAT or tunnel in front of the
+/// server, a proxy), so a limit on all sign-ins from it would lock out
+/// everyone behind it. The limit per name still applies.
+pub fn shared_address(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => v.is_private() || v.is_loopback() || v.is_link_local() || (v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64),
+        IpAddr::V6(v) => {
+            v.is_loopback() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80 || v.to_ipv4_mapped().is_some_and(|m| shared_address(IpAddr::V4(m)))
+        }
+    }
+}
+
 fn fail(key: (String, Option<IpAddr>)) {
     let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
     let ip = key.1;
@@ -229,7 +242,7 @@ fn fail(key: (String, Option<IpAddr>)) {
     if n == MAX_FAILURES {
         tracing::warn!("sign-in for {login} from {} locked for {} minutes after {n} failed attempts", ip.map(|i| i.to_string()).unwrap_or_else(|| "-".into()), FAILURE_WINDOW.as_secs() / 60);
     }
-    if let Some(ip) = ip {
+    if let Some(ip) = ip.filter(|i| !shared_address(*i)) {
         let e = st.ip_failures.entry(ip).or_insert((0, Instant::now()));
         e.0 += 1;
         if e.0 == MAX_IP_FAILURES {
@@ -306,6 +319,20 @@ mod tests {
         // Never under another account's name.
         let other = s.create_user("other@example.com", "Other", "pw", "user").unwrap();
         assert!(login_app(&s, &other.email, &app, None).is_err());
+    }
+
+    #[test]
+    fn no_address_wide_limit_behind_a_nat() {
+        let (s, _u) = crate::store::test_store();
+        let gw: IpAddr = "10.99.0.1".parse().unwrap();
+        // Guesses on many names from the gateway's address...
+        for i in 0..MAX_IP_FAILURES + 5 {
+            let _ = login_app(&s, &format!("bot{i}@example.com"), "x", Some(gw));
+        }
+        // ...don't lock out the people behind it.
+        assert!(login_app(&s, "niklas@example.com", "secret", Some(gw)).is_ok());
+        assert!(shared_address("100.64.1.2".parse().unwrap()) && shared_address("fd00::1".parse().unwrap()));
+        assert!(!shared_address("178.105.24.89".parse().unwrap()));
     }
 
     #[test]

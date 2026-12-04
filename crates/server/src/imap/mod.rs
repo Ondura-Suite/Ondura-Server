@@ -280,6 +280,10 @@ struct Mailbox {
     read_only: bool,
 }
 
+/// Sign-in refused for a while (RFC 5530 UNAVAILABLE: temporary, not a
+/// wrong password).
+const LOCKED_REPLY: &str = "[UNAVAILABLE] Too many failed sign-ins, try again later";
+
 struct Session {
     app: Shared,
     user: Option<crate::store::User>,
@@ -287,6 +291,10 @@ struct Session {
     /// Message ids marked \Deleted this session.
     deleted: std::collections::HashSet<i64>,
     ip: std::net::IpAddr,
+    /// The last sign-in was refused because of too many failed ones (not a
+    /// wrong password): answered as temporary, so apps don't ask for the
+    /// password again.
+    locked: bool,
 }
 
 async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::IpAddr) -> io::Result<()> {
@@ -295,7 +303,7 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
         let Some(tls) = app.imap_tls() else { return Ok(()) };
         conn.start_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, user: None, mailbox: None, deleted: std::collections::HashSet::new(), ip };
+    let mut s = Session { app, user: None, mailbox: None, deleted: std::collections::HashSet::new(), ip, locked: false };
     conn.write(format!("* OK [CAPABILITY {}] Ondura IMAP ready\r\n", s.capability(&conn)).as_bytes()).await?;
     loop {
         let Some((tag, args)) = read_command(&mut conn).await? else { return Ok(()) };
@@ -386,6 +394,7 @@ impl Session {
         let store = self.app.store.clone();
         let (l, p, ip) = (login.to_string(), password.to_string(), self.ip);
         let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &l, &p, Some(ip))).await;
+        self.locked = matches!(res, Ok(Err(auth::LoginError::Locked)));
         match res {
             // A valid account with no mailbox cannot use IMAP.
             Ok(Ok(user)) if user.mailbox => {
@@ -415,7 +424,7 @@ impl Session {
         if self.authed(conn, &user, &pass).await? {
             conn.write(format!("{tag} OK [CAPABILITY {}] LOGIN completed\r\n", self.capability(conn)).as_bytes()).await?;
         } else {
-            conn.write(format!("{tag} NO LOGIN failed\r\n").as_bytes()).await?;
+            conn.write(format!("{tag} NO {}\r\n", if self.locked { LOCKED_REPLY } else { "LOGIN failed" }).as_bytes()).await?;
         }
         Ok(())
     }
@@ -448,7 +457,7 @@ impl Session {
                 return Ok(());
             }
         }
-        conn.write(format!("{tag} NO AUTHENTICATE failed\r\n").as_bytes()).await?;
+        conn.write(format!("{tag} NO {}\r\n", if self.locked { LOCKED_REPLY } else { "AUTHENTICATE failed" }).as_bytes()).await?;
         Ok(())
     }
 

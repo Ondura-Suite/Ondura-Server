@@ -95,6 +95,8 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                         user = Some(u);
                         conn.write(b"+OK mailbox ready\r\n").await?;
                     }
+                    // Temporary (RFC 3206), so the app doesn't ask for the password again.
+                    Ok(Err(auth::LoginError::Locked)) => conn.write(b"-ERR [SYS/TEMP] too many failed sign-ins, try again later\r\n").await?,
                     _ => {
                         tokio::time::sleep(Duration::from_millis(500)).await;
                         conn.write(b"-ERR authentication failed\r\n").await?;

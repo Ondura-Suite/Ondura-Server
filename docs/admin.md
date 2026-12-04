@@ -472,9 +472,14 @@ above the message. Labels are audited (`label.*`; labelling a file as
 ### Failed sign-ins
 
 After 10 wrong passwords for one name from one address within 15 minutes,
-or 50 from one address on any accounts, sign-ins with a password from there
-are refused for 15 minutes (`429` with `Retry-After: 900`, audited as
-`login.locked`; the server log says when a lock starts). App passwords are
+or 50 from one public address on any accounts, sign-ins with a password from
+there are refused for 15 minutes (`429` with `Retry-After: 900` over HTTP,
+`NO [UNAVAILABLE]` in IMAP, `454 4.7.0` in SMTP, `-ERR [SYS/TEMP]` in POP3 —
+answers that mail apps take as temporary, so they don't ask for the password
+again; audited as `login.locked`; the server log says when a lock starts).
+The limit on all sign-ins from one address doesn't apply to private,
+loopback and carrier-grade NAT addresses, since a router, NAT or proxy in
+front of the server makes everybody come from such an address. App passwords are
 not affected: they are long and random, so a valid one always signs in.
 The Ondura client trades the password it was signed in with for an app
 password of its own device (`POST /api/v1/app-password`).
