@@ -78,7 +78,27 @@ fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
     app.store.session_user(&token).ok().flatten().filter(|u| u.is_admin && u.enabled)
 }
 
+/// An Admin Center session ends after eight hours without use; using it
+/// (at most once an hour) moves the end on.
 pub async fn handle(app: Shared, method: Method, path: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: IpAddr) -> Response {
+    let renew = path.starts_with("/admin/api") && session_user(&app, headers).is_some();
+    let mut r = handle_inner(app.clone(), method, path, query, headers, body, ip).await;
+    if renew
+        && let Some(t) = session_token(headers)
+        && app.store.renew_session(&t, SESSION_LIFETIME).unwrap_or(false)
+    {
+        r.headers_mut().append(header::SET_COOKIE, admin_cookie(&app, headers, &t));
+    }
+    r
+}
+
+fn admin_cookie(app: &Shared, headers: &HeaderMap, token: &str) -> HeaderValue {
+    let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
+    let secure = if plain { "" } else { " Secure;" };
+    HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/admin; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie")
+}
+
+async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: IpAddr) -> Response {
     let _ = started();
     let rest = path.trim_start_matches("/admin");
     if !rest.starts_with("/api") {
@@ -250,13 +270,8 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     };
     app.store.audit(&user.email, "admin.login", &ip.to_string());
     info!(user = %user.email, %ip, "Admin Center sign-in");
-    let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
-    let secure = if plain { "" } else { " Secure;" };
     let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
-    r.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/admin; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie"),
-    );
+    r.headers_mut().insert(header::SET_COOKIE, admin_cookie(app, headers, &token));
     r
 }
 

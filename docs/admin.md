@@ -687,7 +687,7 @@ Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
 - device actions (block, remote wipe),
 - an audit log (see below).
 
-Sessions last eight hours. Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
+Admin Center sessions end after eight hours without use; web app sessions after two weeks without use (each use moves the end on, so people who keep working stay signed in). Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
 
 ### Transport rules
 
