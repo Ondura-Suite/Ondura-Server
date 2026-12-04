@@ -82,6 +82,8 @@ struct Session {
     rcpts: Vec<Rcpt>,
     bad_commands: u32,
     auth_failures: u32,
+    /// The last AUTH was refused because of too many failed ones.
+    locked: bool,
 }
 
 const MAX_RCPTS: usize = 500;
@@ -93,7 +95,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0 };
+    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false };
     conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.hostname())).await?;
     loop {
         let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
@@ -164,6 +166,8 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                         s.user = Some(u);
                         conn.reply("235 2.7.0 Authentication successful").await?;
                     }
+                    // Temporary (RFC 4954), so the app doesn't ask for the password again.
+                    None if s.locked => conn.reply("454 4.7.0 Too many failed sign-ins, try again later").await?,
                     None => {
                         s.auth_failures += 1;
                         conn.reply("535 5.7.8 Authentication credentials invalid").await?;
@@ -332,7 +336,7 @@ impl Session {
         self.peer.ip()
     }
 
-    async fn auth(&self, conn: &mut Conn, arg: &str) -> std::io::Result<Option<User>> {
+    async fn auth(&mut self, conn: &mut Conn, arg: &str) -> std::io::Result<Option<User>> {
         let (mech, initial) = match arg.split_once(' ') {
             Some((m, i)) => (m.to_ascii_uppercase(), Some(i.trim().to_string())),
             None => (arg.to_ascii_uppercase(), None),
@@ -373,6 +377,7 @@ impl Session {
         let store = self.app.store.clone();
         let ip = self.ip();
         let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &login, &password, Some(ip))).await;
+        self.locked = matches!(res, Ok(Err(auth::LoginError::Locked)));
         // Submission is a mail function, so an account without a mailbox can't use it.
         Ok(res.ok().and_then(|r| r.ok()).filter(|u| u.mailbox))
     }
