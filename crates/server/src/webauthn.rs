@@ -255,11 +255,14 @@ pub fn check_client_data(json: &[u8], kind: &str, rp_id: &str) -> Result<String>
     v.get("challenge").and_then(|c| c.as_str()).map(str::to_string).ok_or_else(|| anyhow!("no challenge"))
 }
 
-/// `https://<rp id>[:port]`, or plain http on localhost (for testing).
+/// `https://<rp id>[:port]` or a host below it (an app's own host name, see
+/// `apphosts.rs`; the browser only offers an RP id that is the page's host or
+/// a domain it belongs to), or plain http on localhost (for testing).
 pub fn origin_matches(origin: &str, rp_id: &str) -> bool {
     let host_ok = |rest: &str| {
-        let host = rest.split(':').next().unwrap_or("");
-        host.eq_ignore_ascii_case(rp_id) && rest.split(':').nth(1).is_none_or(|p| p.parse::<u16>().is_ok()) && !rest.contains('/')
+        let host = rest.split(':').next().unwrap_or("").to_ascii_lowercase();
+        let rp = rp_id.to_ascii_lowercase();
+        (host == rp || host.ends_with(&format!(".{rp}"))) && rest.split(':').nth(1).is_none_or(|p| p.parse::<u16>().is_ok()) && !rest.contains('/')
     };
     if let Some(rest) = origin.strip_prefix("https://") {
         return host_ok(rest);

@@ -115,30 +115,35 @@ fn security_headers(mut r: Response) -> Response {
     r
 }
 
-fn session_token(headers: &HeaderMap) -> Option<String> {
+/// The session cookies sent: usually one; with apps under host names of
+/// their own a host-only cookie from before may come along with the shared one.
+fn session_tokens(headers: &HeaderMap) -> impl Iterator<Item = String> + '_ {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|c| c.trim().split_once('='))
-        .find(|(k, _)| *k == COOKIE)
+        .filter(|(k, _)| *k == COOKIE)
         .map(|(_, v)| v.to_string())
 }
 
 pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
-    let token = session_token(headers)?;
     // Any enabled mailbox may use webmail; room and shared mailboxes are not
     // meant for interactive sign-in.
-    app.store.session_user(&token).ok().flatten().filter(|u| u.enabled && u.kind == "user")
+    session_tokens(headers).find_map(|token| app.store.session_user(&token).ok().flatten()).filter(|u| u.enabled && u.kind == "user")
 }
 
 /// The webmail single-page app shell (index.html). Served under `/mail` and the
 /// other per-app paths (`/files`, `/sharepoint`, `/tasks`, `/notes`, `/`); the
 /// SPA reads its path to decide which app to open. The JSON API and assets stay
 /// under `/mail`.
-pub fn shell() -> Response {
-    let mut r = (StatusCode::OK, INDEX).into_response();
+pub fn shell(app: &Shared) -> Response {
+    let mut r = match crate::apphosts::meta(&app.cfg) {
+        // With apps under host names of their own the page learns them.
+        Some(meta) => (StatusCode::OK, INDEX.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
+        None => (StatusCode::OK, INDEX).into_response(),
+    };
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
     security_headers(r)
 }
@@ -161,9 +166,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
             return security_headers(r);
         }
-        let mut r = (StatusCode::OK, INDEX).into_response();
-        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-        return security_headers(r);
+        return shell(&app);
     }
     let api = rest.trim_start_matches("/api");
     // The SAML provider posts its answer from its own site, as a plain form.
@@ -179,7 +182,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         return security_headers(login(&app, &body, ip, headers).await);
     }
     if method == Method::POST && api == "/passkey/begin" {
-        return security_headers(json_response(passkey_api::sign_in_begin(headers)));
+        return security_headers(json_response(passkey_api::sign_in_begin(&app, headers)));
     }
     if method == Method::POST && api == "/passkey/finish" {
         return security_headers(passkey_api::sign_in_finish(&app, &body, headers, ip));
@@ -317,7 +320,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         return json_response(Err((StatusCode::UNAUTHORIZED, "Not signed in".into())));
     };
     if api == "/logout" && method == Method::POST {
-        if let Some(t) = session_token(headers) {
+        for t in session_tokens(headers) {
             let _ = app.store.delete_session(&t);
         }
         return security_headers(json_response(Ok(json!({ "ok": true }))));
@@ -326,10 +329,11 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if !crate::signin::setup_path(api) && app.store.must_set_up_two_step(user.id) {
         return security_headers((StatusCode::FORBIDDEN, axum::Json(json!({ "error": "Set up two-step sign-in first.", "setup2fa": true }))).into_response());
     }
-    let renewed = session_token(headers).is_some_and(|t| app.store.renew_session(&t, SESSION_LIFETIME).unwrap_or(false));
+    let token = session_tokens(headers).find(|t| app.store.session_user(t).ok().flatten().is_some());
+    let renewed = token.as_ref().is_some_and(|t| app.store.renew_session(t, SESSION_LIFETIME).unwrap_or(false));
     let mut r = signed_in(app.clone(), user, &method, api, query, headers, body).await;
-    if renewed && let Some(t) = session_token(headers) {
-        r.headers_mut().append(header::SET_COOKIE, session_cookie(&app, headers, &t));
+    if renewed && let Some(t) = token {
+        set_session_cookie(r.headers_mut(), &app, headers, &t);
     }
     r
 }
@@ -864,16 +868,27 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     app.store.audit(&user.email, "webmail.login", &ip.to_string());
     info!(user = %user.email, %ip, "Webmail sign-in");
     let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
-    r.headers_mut().insert(header::SET_COOKIE, session_cookie(app, headers, &token));
+    set_session_cookie(r.headers_mut(), app, headers, &token);
     r
 }
 
 /// The session cookie. Path=/ so the same session also authorises the
 /// collab endpoints (/collab) that the webmail UI calls, not just /mail.
-pub(crate) fn session_cookie(app: &Shared, headers: &HeaderMap, token: &str) -> HeaderValue {
+/// Sets the session cookie. With apps under host names of their own it
+/// counts for all of them ([`Config::cookie_domain`](crate::config::Config::cookie_domain)),
+/// and a host-only cookie from before is removed.
+pub(crate) fn set_session_cookie(h: &mut HeaderMap, app: &Shared, headers: &HeaderMap, token: &str) {
     let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
     let secure = if plain { "" } else { " Secure;" };
-    HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie")
+    // Asked for under an address that isn't one of the server's names (an IP, localhost): host-only.
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let domain = app.cfg.cookie_domain().filter(|_| app.cfg.is_own_host(host));
+    if let Some(d) = &domain {
+        h.append(header::SET_COOKIE, HeaderValue::from_str(&format!("{COOKIE}=; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age=0")).expect("cookie"));
+        h.append(header::SET_COOKIE, HeaderValue::from_str(&format!("{COOKIE}={token}; Domain={d}; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie"));
+    } else {
+        h.append(header::SET_COOKIE, HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie"));
+    }
 }
 
 /// GET /activity — the account's newest notices and how many are unread.
@@ -1101,13 +1116,11 @@ fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear
     };
     app.store.audit(&user.email, "webmail.login.sso", &ip.to_string());
     info!(user = %user.email, %ip, "Webmail sign-in (single sign-on)");
-    let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
-    let secure = if plain { "" } else { " Secure;" };
     // A page that moves on by itself: a cookie set on a redirect that started
     // at another site would not count as first-party for SameSite=Strict.
     let mut r = axum::response::Html("<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/mail\"><a href=\"/mail\">Ondura</a>").into_response();
     let h = r.headers_mut();
-    h.append(header::SET_COOKIE, HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly;{secure} SameSite=Strict; Max-Age={SESSION_LIFETIME}")).expect("cookie"));
+    set_session_cookie(h, app, headers, &token);
     h.append(header::SET_COOKIE, HeaderValue::from_static(clear));
     security_headers(r)
 }

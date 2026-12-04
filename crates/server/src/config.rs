@@ -158,11 +158,21 @@ pub struct Http {
     /// Allow webmail (`/mail`) for end users.
     #[serde(default = "crate::serde_true")]
     pub webmail: bool,
+    /// Apps of the web app under host names of their own, e.g.
+    /// `files = "files.example.com"` (see [`APPS`]). Optional: every app
+    /// stays reachable under its path on the main host name, which then
+    /// redirects to the app's host.
+    #[serde(default)]
+    pub apps: std::collections::BTreeMap<String, String>,
 }
+
+/// Apps of the web app that can have a host name of their own, with the
+/// path they have on the main host.
+pub const APPS: &[(&str, &str)] = &[("mail", "/mail"), ("files", "/files"), ("sites", "/sites"), ("tasks", "/tasks"), ("notes", "/notes"), ("meet", "/meet"), ("forms", "/forms"), ("bookings", "/bookings")];
 
 impl Default for Http {
     fn default() -> Self {
-        Http { https: default_https(), http: vec![], behind_proxy: false, trusted_proxies: vec![], admin_center: true, webmail: true }
+        Http { https: default_https(), http: vec![], behind_proxy: false, trusted_proxies: vec![], admin_center: true, webmail: true, apps: Default::default() }
     }
 }
 
@@ -264,6 +274,14 @@ fn default_data_dir() -> PathBuf {
 fn default_tz() -> String {
     "Europe/Berlin".into()
 }
+/// A `Host` header without its port.
+pub fn strip_port(host: &str) -> &str {
+    if host.starts_with('[') {
+        return host.split(']').next().map_or(host, |h| &host[..h.len() + 1]);
+    }
+    host.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h)
+}
+
 fn default_https() -> Vec<SocketAddr> {
     vec!["[::]:443".parse().expect("address")]
 }
@@ -292,7 +310,11 @@ fn default_heartbeat() -> u64 {
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {
         let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-        let cfg: Config = toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+        let mut cfg: Config = toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+        cfg.hostname = cfg.hostname.trim().to_ascii_lowercase();
+        for host in cfg.http.apps.values_mut() {
+            *host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        }
         cfg.validate()?;
         Ok(cfg)
     }
@@ -307,10 +329,54 @@ impl Config {
         if self.tls.cert.is_some() != self.tls.key.is_some() {
             bail!("tls.cert and tls.key must be set together");
         }
+        let mut seen = std::collections::HashSet::new();
+        for (app, host) in &self.http.apps {
+            if !APPS.iter().any(|(a, _)| a == app) {
+                bail!("http.apps: unknown app {app:?} (known: {})", APPS.iter().map(|(a, _)| *a).collect::<Vec<_>>().join(", "));
+            }
+            let valid = host.contains('.') && host.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+            if !valid {
+                bail!("http.apps.{app}: {host:?} is not a host name");
+            }
+            if host.eq_ignore_ascii_case(&self.hostname) || !seen.insert(host.to_ascii_lowercase()) {
+                bail!("http.apps.{app}: {host} is already used (each app needs a host name of its own, other than hostname)");
+            }
+        }
         if self.database.backend == DbBackend::Postgres && self.database.url.trim().is_empty() {
             bail!("database.url must be set when database.backend = \"postgres\"");
         }
         Ok(())
+    }
+
+    /// The app whose own host name `host` (a `Host` header, maybe with a port) is.
+    pub fn app_of_host(&self, host: &str) -> Option<&'static str> {
+        let host = strip_port(host);
+        let (app, _) = self.http.apps.iter().find(|(_, h)| h.eq_ignore_ascii_case(host))?;
+        APPS.iter().find(|(a, _)| a == app).map(|(a, _)| *a)
+    }
+
+    /// Whether `host` is one of the server's names: the host name or an app's.
+    pub fn is_own_host(&self, host: &str) -> bool {
+        let host = strip_port(host);
+        host.eq_ignore_ascii_case(&self.hostname) || self.app_of_host(host).is_some()
+    }
+
+    /// Domain of the web app's session cookie when apps have host names of
+    /// their own: the longest domain shared by the host name and all app
+    /// hosts (at least two labels), so one sign-in counts for all of them.
+    /// `None` without app hosts (a host-only cookie, as always).
+    pub fn cookie_domain(&self) -> Option<String> {
+        if self.http.apps.is_empty() {
+            return None;
+        }
+        let labels = |h: &str| h.split('.').rev().map(str::to_ascii_lowercase).collect::<Vec<_>>();
+        let mut common = labels(&self.hostname);
+        for host in self.http.apps.values() {
+            let other = labels(host);
+            let n = common.iter().zip(&other).take_while(|(a, b)| a == b).count();
+            common.truncate(n);
+        }
+        (common.len() >= 2).then(|| common.into_iter().rev().collect::<Vec<_>>().join("."))
     }
 
     /// Path to the embedded SQLite database file (for `backend = "sqlite"`).

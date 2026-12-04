@@ -234,6 +234,17 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         Err(_) => return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response(),
     };
     
+    // Apps under host names of their own (`[http.apps]`).
+    if !app.cfg.http.apps.is_empty() && (method == axum::http::Method::GET || method == axum::http::Method::HEAD) {
+        let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
+        if let Some(to) = crate::apphosts::redirect(&app.cfg, if plain { "http" } else { "https" }, host, &raw_path, &query) {
+            return Redirect::temporary(&to).into_response();
+        }
+        if app.cfg.http.webmail && crate::apphosts::serves_app(&app.cfg, host, &path) {
+            return webmail::shell(&app);
+        }
+    }
     match path.trim_end_matches('/') {
         "/microsoft-server-activesync" => {
             if method == axum::http::Method::OPTIONS && !headers.contains_key(header::AUTHORIZATION) {
@@ -264,7 +275,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         },
         "" => {
             if app.cfg.http.webmail {
-                webmail::shell()
+                webmail::shell(&app)
             } else {
                 Redirect::temporary("/admin/").into_response()
             }
@@ -273,7 +284,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         // path to decide which app to open. The API and assets stay under /mail.
         p if p == "/files" || p.starts_with("/files/") || p == "/sites" || p.starts_with("/sites/") || p == "/sharepoint" || p.starts_with("/sharepoint/") || p == "/tasks" || p.starts_with("/tasks/") || p == "/notes" || p.starts_with("/notes/") || p == "/chat" || p.starts_with("/chat/") || p == "/meet" || p.starts_with("/meet/") || p == "/forms" || p.starts_with("/forms/") || p.starts_with("/book/") || p == "/bookings" => {
             if app.cfg.http.webmail && method == axum::http::Method::GET {
-                webmail::shell()
+                webmail::shell(&app)
             } else {
                 StatusCode::NOT_FOUND.into_response()
             }
@@ -368,12 +379,13 @@ pub async fn serve_http(app: Shared, addr: SocketAddr) -> Result<()> {
     let router = if app.cfg.http.behind_proxy {
         router(app.clone())
     } else {
-        let host = app.cfg.hostname.clone();
         let acme = app.clone();
         Router::new().fallback(move |req: Request| {
-            let host = host.clone();
             let acme = acme.clone();
             async move {
+                // The host name asked for, if it is one of the server's (an app's own host stays).
+                let asked = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).map(crate::config::strip_port).filter(|h| acme.cfg.is_own_host(h));
+                let host = asked.map(str::to_ascii_lowercase).unwrap_or_else(|| acme.cfg.hostname.clone());
                 // Let's Encrypt's HTTP-01 check (`ondura-server certificate`) is answered here, not redirected.
                 if req.uri().path().starts_with("/.well-known/acme-challenge/") {
                     return acme_challenge(&acme, req.uri().path());

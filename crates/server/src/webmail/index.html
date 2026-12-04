@@ -1494,6 +1494,67 @@ try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
 <script>
 // The address's fragment as the page was loaded (views may replace it).
 const BOOT_HASH = location.hash;
+// Apps under host names of their own (`[http.apps]` of the server, see
+// apphosts.rs): the server names them in a <meta>. On an app's host its path
+// prefix is left out of the address (files.example.com/12 is /files/12), so
+// the code below always works with the paths of the main host: curPath()
+// gives the address shown in that form, and history entries for paths of
+// another host load that host.
+const HOSTS = (() => { try { return JSON.parse((document.querySelector('meta[name="ondura-hosts"]') || {}).content || "null"); } catch (e) { return null; } })();
+const APP_HOME = { mail: "/mail", files: "/files", sites: "/sites", tasks: "/tasks", notes: "/notes", meet: "/meet", forms: "/forms", bookings: "/bookings" };
+const HOST_APP = HOSTS ? Object.keys(HOSTS.apps || {}).find((a) => HOSTS.apps[a] === location.hostname) || null : null;
+const HOST_PORT = location.port ? ":" + location.port : "";
+function curPath() {
+  if (!HOST_APP) return location.pathname;
+  return APP_HOME[HOST_APP] + (location.pathname === "/" ? "" : location.pathname);
+}
+// The app a path of the main host belongs to (null: the hub and other pages).
+function appOfPath(p) {
+  const base = p.split(/[?#]/)[0].toLowerCase(), seg = base.split("/")[1] || "";
+  // Under /mail only the app's pages: the API and the assets are on every host.
+  if (seg === "mail") return /^\/mail(\/calendar|\/contacts)?\/?$/.test(base) ? "mail" : null;
+  if (seg === "sharepoint") return "sites";
+  if (seg === "chat") return "meet";
+  return APP_HOME[seg] ? seg : null;
+}
+// [host, path on it] for a path of the main host.
+function hostPath(url) {
+  if (!HOSTS) return [location.host, url];
+  const a = appOfPath(url), own = a && HOSTS.apps[a];
+  if (!own) return [HOSTS.main + HOST_PORT, url];
+  let rest = url.slice(1 + url.split(/[/?#]/)[1].length);
+  if (!rest.startsWith("/")) rest = "/" + rest;
+  return [own + HOST_PORT, rest];
+}
+// The address of a path of the main host, for links others open.
+function siteUrl(path) {
+  const [host, p] = hostPath(path);
+  return location.protocol + "//" + host + p;
+}
+// Whether a URL is one of this server's addresses.
+function ownUrl(u) {
+  if (u.startsWith(location.origin + "/")) return true;
+  if (!HOSTS) return false;
+  return [HOSTS.main, ...Object.values(HOSTS.apps || {})].some((h) => u.startsWith(location.protocol + "//" + h + HOST_PORT + "/"));
+}
+if (HOSTS) {
+  for (const m of ["pushState", "replaceState"]) {
+    const orig = history[m].bind(history);
+    history[m] = (state, title, url) => {
+      if (url == null) return orig(state, title);
+      url = String(url);
+      // Only a fragment or a query: stays on this page.
+      if (/^[?#]/.test(url)) return orig(state, title, url);
+      const [host, path] = hostPath(url);
+      if (host !== location.host) {
+        const to = location.protocol + "//" + host + path;
+        if (m === "pushState") location.assign(to); else location.replace(to);
+        return;
+      }
+      return orig(state, title, path);
+    };
+  }
+}
 const T = {
   en: {
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
@@ -2276,7 +2337,7 @@ function showLogin() {
     $(btn).classList.remove("hidden"); $("#ssoWrap").classList.remove("hidden");
   }).catch(() => {});
   const err = (location.hash.match(/sso-error=(\w+)/) || [])[1];
-  if (err) { $("#loginError").textContent = t("ssoError_" + (["denied", "unknown", "start"].includes(err) ? err : "failed")); history.replaceState({}, "", location.pathname); }
+  if (err) { $("#loginError").textContent = t("ssoError_" + (["denied", "unknown", "start"].includes(err) ? err : "failed")); history.replaceState({}, "", curPath()); }
 }
 
 $("#loginForm").addEventListener("submit", async (e) => {
@@ -2556,13 +2617,13 @@ async function start() {
     const res = await fetch("/mail/api/me", { credentials: "same-origin", headers: { "X-Ondura-Mail": "1" } });
     if (res.ok) session = await res.json();
   } catch (e) {}
-  const meetTok = (location.pathname.match(/^\/meet\/join\/([a-f0-9]{32})/) || [])[1];
+  const meetTok = (curPath().match(/^\/meet\/join\/([a-f0-9]{32})/) || [])[1];
   if (meetTok) { meetState.reg = (location.search.match(/[?&]r=([a-f0-9]{32})/) || [])[1] || ""; return openMeeting(meetTok, session); }
-  const formTok = (location.pathname.match(/^\/forms\/f\/([a-f0-9]{32})/) || [])[1];
+  const formTok = (curPath().match(/^\/forms\/f\/([a-f0-9]{32})/) || [])[1];
   if (formTok) return openFormAnswer(formTok, session);
-  const bookCancel = (location.pathname.match(/^\/book\/c\/([a-f0-9]{32})/) || [])[1];
+  const bookCancel = (curPath().match(/^\/book\/c\/([a-f0-9]{32})/) || [])[1];
   if (bookCancel) return openBookingCancel(bookCancel);
-  const bookTok = (location.pathname.match(/^\/book\/([a-f0-9]{32})/) || [])[1];
+  const bookTok = (curPath().match(/^\/book\/([a-f0-9]{32})/) || [])[1];
   if (bookTok) return openBookingPage(bookTok, session);
   if (!session) {
     if (linkTok) return openGuestDoc(linkTok);
@@ -2582,11 +2643,11 @@ async function start() {
   }
   // A link to a document by id (as sent in comment mentions).
   const docId = (location.hash.match(/[#&]doc=(\d+)/) || [])[1];
-  if (docId) { history.replaceState({}, "", location.pathname); view = "files"; openCloudDoc(+docId); startReminders(); return; }
+  if (docId) { history.replaceState({}, "", curPath()); view = "files"; openCloudDoc(+docId); startReminders(); return; }
   // A link that opens a file (as sent for mentions in Office comments).
   const openId = (BOOT_HASH.match(/[#&]open=(\d+)/) || [])[1];
   if (openId) {
-    history.replaceState({}, "", location.pathname);
+    history.replaceState({}, "", curPath());
     try { const it = await api("GET", "/cloud/office/item?item=" + openId); startReminders(); sendLang(); routeAndRender(); setTimeout(() => openItem(it), 400); return; } catch (e) { toast(e.message, true); }
   }
   startReminders();
@@ -2599,13 +2660,13 @@ async function start() {
 // /tasks, /notes, / for the hub); the SPA reads the path to decide what to show.
 let fromHistory = false;
 function routeFromPath() {
-  const seg = location.pathname.split("/").filter(Boolean);
+  const seg = curPath().split("/").filter(Boolean);
   switch (seg[0]) {
     case "mail": return { view: seg[1] === "calendar" ? "calendar" : seg[1] === "contacts" ? "contacts" : "mail" };
     case "files": fs.parent = seg[1] ? +seg[1] : null; filesViewFromQuery(); return { view: "files" };
     case "sharepoint":
       // Old address of Sites: show the new one.
-      history.replaceState(history.state, "", "/sites" + location.pathname.slice("/sharepoint".length) + location.search + location.hash);
+      history.replaceState(history.state, "", "/sites" + curPath().slice("/sharepoint".length) + location.search + location.hash);
     // falls through
     case "sites":
       sp.siteId = seg[1] === "site" ? +seg[2] || null : null; sp.listId = seg[1] === "list" ? +seg[2] || null : null; sp.pageId = seg[1] === "page" ? +seg[2] || null : null;
@@ -2668,7 +2729,7 @@ function syncFilesUrl(hist) {
   if (view === "sharepoint" && (sp.siteId || sp.listId || sp.pageId)) return;
   const list = fs.trashView ? "trash" : view === "files" && fs.recentView ? "recent" : view === "files" && fs.favView ? "favorites" : view === "files" && fs.sharedView ? "shared" : "";
   const want = appPath(view, { drive: fs.driveId, parent: list && list !== "trash" ? null : fs.parent }) + (list ? "?v=" + list : "");
-  if (location.pathname + location.search === want) return;
+  if (curPath() + location.search === want) return;
   if (hist) history.replaceState(history.state, "", want); else history.pushState({}, "", want);
 }
 
@@ -3017,6 +3078,8 @@ function composeTo(to) {
 function navTo(k) {
   const a = appList().find((x) => x.k === k);
   if (a && a.ext) { location.href = a.ext; return; }
+  // An app on a host of its own: load it there (nothing to draw here first).
+  if (HOSTS) { const [h, p] = hostPath(appPath(k, {})); if (h !== location.host) { location.assign(location.protocol + "//" + h + p); return; } }
   view = k; curMsg = null; selected.clear(); catFilter = null; msgFilter = "all";
   fs.trashView = false; fs.recentView = false; fs.sharedView = false;
   if (k === "files") fs.parent = null;
@@ -4156,7 +4219,7 @@ async function drawPushSetting() {
 // A clicked notification asks an open tab to show its page.
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
   const d = e.data || {};
-  if (d.type === "open" && typeof d.url === "string" && d.url.startsWith(location.origin + "/")) location.href = d.url;
+  if (d.type === "open" && typeof d.url === "string" && ownUrl(d.url)) location.href = d.url;
 });
 function textToHtml(s) { return esc(s || "").replace(/\n/g, "<br>"); }
 // The signature for a sending address: the person's own for it, else the
@@ -6006,7 +6069,7 @@ async function renderNotes() {
   await loadSharedNotebooks();
   // A link to a shared notebook (from a notice).
   const linked = +((location.hash.match(/#notebook=(\d+)/) || [])[1] || 0);
-  if (linked) { history.replaceState({}, "", location.pathname); notesState.sharedId = linked; }
+  if (linked) { history.replaceState({}, "", curPath()); notesState.sharedId = linked; }
   if (notesState.sharedId && notesState.shared.some((x) => x.id === notesState.sharedId)) { await openSharedNotebook(notesState.sharedId); return; }
   notesState.sharedId = null; notesState.nb = null;
   drawNoteList();
@@ -6535,7 +6598,7 @@ async function openSettings() {
      <h3 style="margin:22px 0 10px">${esc(t("appPasswords"))}</h3>
      <div id="stApp"></div>
      ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">${esc(t("davTitle"))}</h3><p class="dm" style="margin:0 0 8px;font-size:13px">${esc(t("davHint"))}</p>
-       <div class="field"><label>CalDAV</label><input readonly value="${esc(location.origin + "/caldav/")}"></div><div class="field"><label>CardDAV</label><input readonly value="${esc(location.origin + "/carddav/")}"></div>
+       <div class="field"><label>CalDAV</label><input readonly value="${esc(siteUrl("/caldav/"))}"></div><div class="field"><label>CardDAV</label><input readonly value="${esc(siteUrl("/carddav/"))}"></div>
        <p class="dm" style="font-size:12px">${esc(t("davUser").replace("{e}", me.email || ""))}</p>` : ""}
      ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">S/MIME</h3><div id="stSmime"></div>` : ""}`,
     `<div style="flex:1"></div><button class="btn primary" id="stSave">${esc(t("save"))}</button>`);
@@ -6859,7 +6922,7 @@ async function openHistory(id) {
     $("#histPrev").innerHTML = `<div class="hd" style="margin-top:12px">${esc(t("preview"))} · v${rev}</div><div class="histprev">${esc(res.content) || "<span style='color:var(--muted)'>—</span>"}</div>`;
   }));
 }
-function docLinkUrl(token) { return `${location.origin}/mail#link=${token}`; }
+function docLinkUrl(token) { return siteUrl(`/mail#link=${token}`); }
 function openShare(id, meta) {
   panel(t("share"),
     `<div class="field"><label>${esc(t("shareLink"))}</label><div id="shLinks"></div>
@@ -6884,7 +6947,7 @@ function openShare(id, meta) {
   $("#shClose").onclick = closePanel;
 }
 
-function itemShareUrl(token) { return `${location.origin}/mail#s=${token}`; }
+function itemShareUrl(token) { return siteUrl(`/mail#s=${token}`); }
 // Share a file or folder with a link anyone can open (guests included), as view
 // or edit, optionally with an expiry.
 // Set, change or remove a share link's password (the link keeps its access
@@ -7561,7 +7624,7 @@ async function renderList() {
   if (own) $("#lsEdit").onclick = () => editList(L);
   const fromLink = sp.openItem || +((location.hash.match(/#item=(\d+)/) || [])[1] || 0);
   sp.openItem = null;
-  if (fromLink) { history.replaceState({}, "", location.pathname); const it = d.items.find((x) => x.id === fromLink); if (it) editItem(L, it, canEdit); }
+  if (fromLink) { history.replaceState({}, "", curPath()); const it = d.items.find((x) => x.id === fromLink); if (it) editItem(L, it, canEdit); }
   renderRail();
 }
 // The value an item has for filtering and grouping, as text.
@@ -7651,7 +7714,7 @@ function editItem(L, it, canEdit) {
 // A personal link for calendar apps (phone, Outlook, Thunderbird).
 async function siteFeedPanel(site, renew) {
   const r = await api("POST", "/site/feed", { site: site.id, renew: !!renew });
-  const https = location.origin + r.path, webcal = https.replace(/^https?:/, "webcal:");
+  const https = siteUrl(r.path), webcal = https.replace(/^https?:/, "webcal:");
   panel(t("subscribeOnPhone"), `<p style="margin:0 0 10px">${esc(t("siteFeedHint").replace("{s}", site.name))}</p>
     <div class="field"><label>${esc(t("siteFeedLink"))}</label><div style="display:flex;gap:6px"><input id="sfUrl" readonly value="${esc(https)}" style="flex:1;font-size:12.5px"><button class="btn" id="sfCopy">${icon("copy")}</button></div></div>
     <p><a class="btn primary" style="text-decoration:none;display:inline-flex" href="${esc(webcal)}">${icon("calendar")}<span>${esc(t("siteFeedOpen"))}</span></a></p>
@@ -7659,7 +7722,7 @@ async function siteFeedPanel(site, renew) {
     <p style="font-size:12px;color:var(--muted)">${esc(t("siteFeedPrivate"))}</p>
     <h4 style="margin:18px 0 6px">${esc(t("caldavTitle"))}</h4>
     <p style="margin:0 0 8px;font-size:13px">${esc(t("caldavHint"))}</p>
-    <div class="field"><label>${esc(t("caldavServer"))}</label><div style="display:flex;gap:6px"><input id="sfDav" readonly value="${esc(location.origin + "/caldav/")}" style="flex:1;font-size:12.5px"><button class="btn" id="sfDavCopy">${icon("copy")}</button></div></div>
+    <div class="field"><label>${esc(t("caldavServer"))}</label><div style="display:flex;gap:6px"><input id="sfDav" readonly value="${esc(siteUrl("/caldav/"))}" style="flex:1;font-size:12.5px"><button class="btn" id="sfDavCopy">${icon("copy")}</button></div></div>
     <div class="field"><label>${esc(t("caldavUser"))}</label><input readonly value="${esc(me ? me.email : "")}" style="font-size:12.5px"></div>
     <p style="font-size:12px;color:var(--muted)">${esc(t("caldavPassword"))}</p>`,
     `<button class="btn" id="sfRenew">${esc(t("siteFeedRenew"))}</button><div style="flex:1"></div><button class="btn" id="sfClose">${esc(t("close"))}</button>`);
@@ -8113,7 +8176,7 @@ async function renderFiles() {
   const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => fi.click(); fi.onchange = () => uploadFiles(fi.files); }
   const mb = $("#fMembers"); if (mb) mb.onclick = () => openMembers(fs.driveId);
   const pb = $("#fPlans"); if (pb) pb.onclick = () => { taskMode = "plans"; planOpen = null; navTo("tasks"); };
-  const lb = $("#fLink"); if (lb) lb.onclick = () => { const url = location.origin + appPath("sharepoint", { drive: fs.driveId }); if (navigator.clipboard) navigator.clipboard.writeText(url); toast(t("copied")); };
+  const lb = $("#fLink"); if (lb) lb.onclick = () => { const url = siteUrl(appPath("sharepoint", { drive: fs.driveId })); if (navigator.clipboard) navigator.clipboard.writeText(url); toast(t("copied")); };
   const dl = $("#fDelLib"); if (dl) dl.onclick = guard(async () => { if (!confirm(t("confirmDeleteLibrary"))) return; await api("POST", "/cloud/library/delete", { drive: fs.driveId }); fs.drives = []; fs.driveId = null; fs.parent = null; navTo("sharepoint"); });
   const tb = $("#fTrash"); if (tb) tb.onclick = () => { fs.trashView = true; renderFiles(); };
   const sl = $("#fShareLib"); if (sl) sl.onclick = () => openLibraryShare(fs.driveId);
@@ -15466,7 +15529,7 @@ function drawCall() {
     };
     v.querySelector("#callMini").onclick = (e) => { e.stopPropagation(); cur.mini = !cur.mini; drawCall(); };
     v.querySelector("#callRooms").onclick = (e) => { e.stopPropagation(); cur.roomsOpen = !cur.roomsOpen; drawRooms(); };
-    v.querySelector("#callLink").onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(location.origin + "/meet/join/" + cur.room).then(() => toast(t("copied"))).catch(() => {}); };
+    v.querySelector("#callLink").onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(siteUrl("/meet/join/" + cur.room)).then(() => toast(t("copied"))).catch(() => {}); };
     v.querySelector("#callChat").onclick = (e) => { e.stopPropagation(); cur.mini = true; drawCall(); history.pushState({}, "", appPath("chat", { chat: cur.chat })); chatState.current = cur.chat; navTo("chat"); };
     v.onclick = () => { if (cur.mini) { cur.mini = false; drawCall(); } };
     cur.clock = setInterval(() => { const s = Math.floor((Date.now() - cur.started) / 1000), el = v.querySelector(".calltime"); if (el && cur.answered) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
@@ -15638,7 +15701,7 @@ async function openWebinars() {
 }
 async function newMeetingLink(title) {
   const r = await api("POST", "/meet", { title: title || "" });
-  return location.origin + "/meet/join/" + r.token;
+  return siteUrl("/meet/join/" + r.token);
 }
 async function openMeeting(token, session) {
   meetState.token = token;
@@ -15872,7 +15935,7 @@ function fmNextPage(groups, cur, answers) {
 }
 let fmState = { open: null };
 async function renderForms() {
-  const seg = location.pathname.split("/").filter(Boolean);
+  const seg = curPath().split("/").filter(Boolean);
   if (seg[0] === "forms" && /^\d+$/.test(seg[1] || "")) return openFormResponses(+seg[1]);
   let r = { forms: [] };
   try { r = await api("GET", "/forms"); } catch (e) { toast(e.message, true); }

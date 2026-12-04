@@ -99,7 +99,14 @@ pub fn obtain(config_path: &Path, cfg: &Config, req: Request) -> Result<()> {
     cmd.args(["certonly", "--non-interactive", "--agree-tos", "--expand", "--webroot"]);
     cmd.arg("--webroot-path").arg(webroot(&cfg.data_dir));
     cmd.arg("--cert-name").arg(&cfg.hostname);
-    for domain in std::iter::once(&cfg.hostname).chain(req.domains.iter().filter(|d| **d != cfg.hostname)) {
+    // The host name, the apps' own host names ([http.apps]) and any more asked for.
+    let mut domains = vec![cfg.hostname.clone()];
+    for d in cfg.http.apps.values().chain(&req.domains).map(|d| d.to_ascii_lowercase()) {
+        if !domains.contains(&d) {
+            domains.push(d);
+        }
+    }
+    for domain in &domains {
         cmd.arg("-d").arg(domain);
     }
     match &req.email {
