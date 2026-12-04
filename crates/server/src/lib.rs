@@ -79,6 +79,7 @@ pub mod oidc;
 pub mod saml;
 pub mod setup;
 pub mod certificate;
+pub mod apphosts;
 pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;

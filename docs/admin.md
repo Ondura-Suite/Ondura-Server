@@ -156,6 +156,26 @@ modules; set `enabled = false` on either to run without it.
 
 Logs go to the journal. `ONDURA_LOG=debug` in the service environment (`systemctl edit ondura-server`) shows every request, including decoded ActiveSync traffic.
 
+### Apps under host names of their own
+
+The apps of the web app can also have host names of their own, for example Mail under `mail.ondura.example.com` and Files under `files.ondura.example.com`, with the hub at the server's host name `ondura.example.com`. This is optional; without it every app is under its path on the host name (`/mail`, `/files`, …), as before.
+
+```toml
+hostname = "ondura.example.com"
+
+[http.apps]
+mail = "mail.ondura.example.com"      # Mail, calendar, contacts
+files = "files.ondura.example.com"
+sites = "sites.ondura.example.com"
+# also: tasks, notes, meet (chat and meetings), forms, bookings
+```
+
+- Each name needs a DNS record (A/AAAA, or a CNAME to the host name) and must be in the certificate: `ondura-server certificate` adds the configured names by itself; run it again after adding one.
+- On an app's host its path is left out: `files.ondura.example.com/12` is folder 12, `mail.ondura.example.com/calendar` the calendar. The old addresses (`ondura.example.com/files/12`) redirect there, so links in mails, notifications and bookmarks keep working. Apps without a host of their own stay under their path on the host name.
+- One sign-in counts for all of them: the session cookie is set for the domain shared by the host name and the app hosts (here `ondura.example.com`). Names below the host name, as above, keep it narrow; with names beside it (`files.example.com` next to `ondura.example.com`) the cookie is sent to every host of `example.com`.
+- Passkeys work on every app host when the app hosts are below the host name; otherwise each host has passkeys of its own.
+- The Admin Center and sign-in with an identity provider (OpenID Connect, SAML) stay on the host name. Mail programs, the Ondura apps, ActiveSync, EWS, CalDAV/CardDAV and Autodiscover keep using the host name; nothing changes for them.
+
 ## Storage backend
 
 Ondura stores all data through one database. Two backends are supported:

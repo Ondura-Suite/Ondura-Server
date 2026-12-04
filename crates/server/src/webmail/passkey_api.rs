@@ -21,9 +21,16 @@ use crate::webauthn::{self, b64, unb64};
 
 const TIMEOUT_MS: u64 = 120_000;
 
-/// The RP id for this request: the host name in the address bar.
-fn rp_id(headers: &HeaderMap) -> Option<String> {
-    headers.get(header::HOST).and_then(|h| h.to_str().ok()).and_then(webauthn::rp_id_from_host)
+/// The RP id for this request: the host name in the address bar – or, on an
+/// app's own host below the server's host name (`files.<hostname>`), the
+/// host name, so the same passkeys work on every host.
+fn rp_id(app: &Shared, headers: &HeaderMap) -> Option<String> {
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok())?;
+    let id = webauthn::rp_id_from_host(host)?;
+    if app.cfg.app_of_host(&id).is_some() && id.ends_with(&format!(".{}", app.cfg.hostname)) {
+        return Some(app.cfg.hostname.clone());
+    }
+    Some(id)
 }
 
 fn no_rp() -> (StatusCode, String) {
@@ -35,7 +42,7 @@ pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str,
     match (method, api) {
         (&Method::GET, "/passkeys") => {
             let list = app.store.passkeys_of(user.id).map_err(internal)?;
-            Ok(json!({ "passkeys": list, "rpId": rp_id(headers) }))
+            Ok(json!({ "passkeys": list, "rpId": rp_id(app, headers) }))
         }
         (&Method::POST, "/passkeys/begin") => {
             #[derive(Deserialize)]
@@ -44,7 +51,7 @@ pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str,
             }
             let b: B = parse(body)?;
             super::settings_api::check_password(user, &b.password)?;
-            let rp = rp_id(headers).ok_or_else(no_rp)?;
+            let rp = rp_id(app, headers).ok_or_else(no_rp)?;
             let exclude: Vec<_> = app.store.passkeys_of(user.id).map_err(internal)?.into_iter().filter(|p| p.rp_id == rp).map(|p| json!({ "type": "public-key", "id": p.cred_id })).collect();
             Ok(json!({
                 "challenge": webauthn::new_challenge(Some(user.id), &rp),
@@ -67,7 +74,7 @@ pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str,
                 attestation: String,
             }
             let b: B = parse(body)?;
-            let rp = rp_id(headers).ok_or_else(no_rp)?;
+            let rp = rp_id(app, headers).ok_or_else(no_rp)?;
             let cd = unb64(&b.client_data).map_err(|e| bad(e.to_string()))?;
             let att = unb64(&b.attestation).map_err(|e| bad(e.to_string()))?;
             let pk = webauthn::register(&app.store, user.id, &rp, &cd, &att, &b.name).map_err(|e| bad(e.to_string()))?;
@@ -102,8 +109,8 @@ pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str,
 
 /// `POST /passkey/begin`: a challenge for signing in with any passkey of
 /// this site (the browser offers the ones it has).
-pub fn sign_in_begin(headers: &HeaderMap) -> ApiResult {
-    let rp = rp_id(headers).ok_or_else(no_rp)?;
+pub fn sign_in_begin(app: &Shared, headers: &HeaderMap) -> ApiResult {
+    let rp = rp_id(app, headers).ok_or_else(no_rp)?;
     Ok(json!({ "challenge": webauthn::new_challenge(None, &rp), "rpId": rp, "timeout": TIMEOUT_MS, "userVerification": "required" }))
 }
 
@@ -123,7 +130,7 @@ pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAdd
         Ok(b) => b,
         Err(e) => return json_response(Err(e)),
     };
-    let Some(rp) = rp_id(headers) else { return json_response(Err(no_rp())) };
+    let Some(rp) = rp_id(app, headers) else { return json_response(Err(no_rp())) };
     let decoded = (|| -> anyhow::Result<_> {
         let handle = match b.user_handle.as_deref().filter(|h| !h.is_empty()) {
             Some(h) => Some(unb64(h)?),
@@ -157,6 +164,6 @@ pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAdd
     app.store.audit(&user.email, "webmail.login.passkey", &format!("{ip} ({})", pk.name));
     tracing::info!(user = %user.email, %ip, "Webmail sign-in (passkey)");
     let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
-    r.headers_mut().insert(header::SET_COOKIE, super::session_cookie(app, headers, &token));
+    super::set_session_cookie(r.headers_mut(), app, headers, &token);
     r
 }
