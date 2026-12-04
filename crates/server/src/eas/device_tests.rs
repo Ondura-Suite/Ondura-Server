@@ -61,6 +61,36 @@ fn sync_req(key: &str, collection: &str, commands: Option<Element>) -> Element {
     Element::new("AirSync:Sync").with(Element::new("AirSync:Collections").with(c))
 }
 
+/// Outlook for iOS and Android starts each session with FolderSync 0 and goes
+/// on with the sync keys it has: those stay valid.
+#[tokio::test]
+async fn folder_sync_zero_keeps_collection_keys() {
+    let (app, _user) = App::test();
+    let mut dev = Device { app: app.clone(), id: "outlook1", policy: "0".into() };
+    dev.provision().await;
+    let fs0 = || Element::new("FolderHierarchy:FolderSync").with_text("FolderHierarchy:SyncKey", "0");
+    let (_, r) = dev.call("FolderSync", Some(fs0())).await;
+    let r = r.unwrap();
+    let calendar = r.child("FolderHierarchy:Changes").unwrap().children_named("FolderHierarchy:Add").find(|a| a.text_of("Type").as_deref() == Some("8")).and_then(|a| a.text_of("ServerId")).unwrap();
+    let (_, r) = dev.call("Sync", Some(sync_req("0", &calendar, None))).await;
+    let key = r.unwrap().path("Collections/Collection").unwrap().text_of("SyncKey").unwrap();
+    // A new session: the folder list from the start, then the calendar with its key.
+    let (_, _) = dev.call("FolderSync", Some(fs0())).await;
+    let add = Element::new("AirSync:Commands").with(
+        Element::new("AirSync:Add").with_text("AirSync:ClientId", "c1").with(
+            Element::new("AirSync:ApplicationData")
+                .with_text("Calendar:Subject", "From the phone")
+                .with_text("Calendar:StartTime", "20261205T090000Z")
+                .with_text("Calendar:EndTime", "20261205T100000Z")
+                .with_text("Calendar:UID", "phone-1"),
+        ),
+    );
+    let (_, r) = dev.call("Sync", Some(sync_req(&key, &calendar, Some(add)))).await;
+    let col = r.unwrap().path("Collections/Collection").unwrap().clone();
+    assert_eq!(col.text_of("Status").as_deref(), Some("1"));
+    assert_eq!(col.path("Responses/Add").and_then(|a| a.text_of("Status")).as_deref(), Some("1"));
+}
+
 #[tokio::test]
 async fn device_flow() {
     let (app, user) = App::test();

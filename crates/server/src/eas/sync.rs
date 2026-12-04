@@ -51,9 +51,13 @@ fn next_hierarchy_key(ctx: &Ctx, modseq: i64) -> Result<i64> {
 
 pub fn folder_sync(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let key = doc.and_then(|d| d.text_of("FolderHierarchy:SyncKey")).unwrap_or_else(|| "0".into());
+    // Key 0: the whole folder list again. The folders' own sync states stay
+    // valid, as with Exchange: Outlook for iOS and Android (through its
+    // cloud service) starts every session with FolderSync 0 and then goes
+    // on with the keys it has. Dropping them answered its next Sync with
+    // status 3, which made it start over – in a loop that never reached the
+    // calendar. A collection starts over with its own Sync key 0.
     let base = if key.trim() == "0" {
-        // A full resync invalidates all item sync states of the device.
-        ctx.app.store.reset_sync(ctx.user.id, &ctx.device_id, None)?;
         0
     } else {
         match hierarchy_key(ctx, &key) {
