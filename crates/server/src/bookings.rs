@@ -1,5 +1,5 @@
 //! Booking pages: people outside (or inside) pick a free time from
-//! someone's calendar and book it, like Microsoft Bookings.
+//! someone's calendar and book it.
 //!
 //! A booking page belongs to an account with a mailbox and has a title and a
 //! JSON spec: `description`, `duration` (minutes), `step` (minutes between

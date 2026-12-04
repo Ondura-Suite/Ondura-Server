@@ -1,4 +1,4 @@
-//! Team plans (like Planner): boards that belong to a library and
+//! Team plans: boards that belong to a library and
 //! are shared by its members. A plan has buckets (columns) holding cards;
 //! a card has assignees, a due date, a priority, a progress state, labels
 //! and a checklist. Library viewers can read a plan, editors and owners can
