@@ -193,6 +193,38 @@ pub async fn basic_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::r
     basic_login(app, headers, ip, true).await
 }
 
+/// A mail program's sign-in (ActiveSync, EWS, CalDAV/CardDAV) failed: into the
+/// audit log and the server log, with the reason, so an administrator sees
+/// why a phone doesn't sync. A program retries all the time, so the same
+/// failure is written at most every ten minutes.
+fn app_sign_in_failed(app: &Shared, login: &str, e: &LoginError, ip: IpAddr) {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    let why = match e {
+        LoginError::Invalid => "wrong user name or password",
+        LoginError::Locked => "locked after failed attempts",
+        LoginError::Disabled => "account disabled",
+        LoginError::Network => "not allowed from this network",
+        LoginError::AppPasswordNeeded => "needs an app password",
+        LoginError::Internal(_) => return,
+        #[allow(unreachable_patterns)]
+        _ => "refused",
+    };
+    static SEEN: OnceLock<Mutex<HashMap<(String, IpAddr, &'static str), Instant>>> = OnceLock::new();
+    let key = (login.trim().to_ascii_lowercase(), ip, why);
+    {
+        let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
+        seen.retain(|_, t| t.elapsed() < Duration::from_secs(600));
+        if seen.contains_key(&key) {
+            return;
+        }
+        seen.insert(key, Instant::now());
+    }
+    warn!(%ip, user = %login, "mail program sign-in refused: {why}");
+    crate::audit::failed_sign_in(app, login, &format!("apps ({why})"), ip, matches!(e, LoginError::Locked));
+}
+
 /// HTTP Basic sign-in of the Ondura client (`/api/v1`): like [`basic_auth`],
 /// but a sign-in refused for a reason the client can act on says so (`403`
 /// with `appPassword`: sign in through the browser; `network`: not from here).
@@ -221,7 +253,11 @@ pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox:
         return Err(Box::new(unauthorized()));
     };
     let store = app.store.clone();
+    let name = login.clone();
     let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &login, &password, Some(ip))).await;
+    if let Ok(Err(e)) = &res {
+        app_sign_in_failed(app, &name, e, ip);
+    }
     match res {
         // EWS, ActiveSync and Autodiscover are mail/PIM protocols, so an account
         // without a mailbox cannot use them even though its credentials are valid.
