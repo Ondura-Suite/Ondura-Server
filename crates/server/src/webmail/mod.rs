@@ -44,7 +44,9 @@ const INDEX: &str = include_str!("index.html");
 const LOGO: &str = include_str!("../admin/logo.svg");
 const SERVICE_WORKER: &str = include_str!("sw.js");
 const COOKIE: &str = "ondura_webmail";
-const SESSION_LIFETIME: i64 = 8 * 3600;
+/// A web app session ends after two weeks without use; every use (at most
+/// once an hour) moves the end on, so people who keep working stay signed in.
+const SESSION_LIFETIME: i64 = 14 * 24 * 3600;
 /// Writer tag for changes made through webmail, so a user's own clients can tell
 /// their echoes apart (same role as "ews" or an ActiveSync device id).
 pub(crate) const WRITER: &str = "webmail";
@@ -324,7 +326,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if !crate::signin::setup_path(api) && app.store.must_set_up_two_step(user.id) {
         return security_headers((StatusCode::FORBIDDEN, axum::Json(json!({ "error": "Set up two-step sign-in first.", "setup2fa": true }))).into_response());
     }
-    signed_in(app, user, &method, api, query, headers, body).await
+    let renewed = session_token(headers).is_some_and(|t| app.store.renew_session(&t, SESSION_LIFETIME).unwrap_or(false));
+    let mut r = signed_in(app.clone(), user, &method, api, query, headers, body).await;
+    if renewed && let Some(t) = session_token(headers) {
+        r.headers_mut().append(header::SET_COOKIE, session_cookie(&app, headers, &t));
+    }
+    r
 }
 
 /// Every API call of a signed-in account: the binary up- and downloads and

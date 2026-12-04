@@ -3312,6 +3312,17 @@ impl Store {
         }
     }
 
+    /// Keeps a session in use alive: its end moves to `lifetime` from now
+    /// (at most once an hour). `true` when it moved, so the cookie is renewed
+    /// too.
+    pub fn renew_session(&self, token: &str, lifetime: i64) -> Result<bool> {
+        let n = self.db().execute(
+            "UPDATE sessions SET expires = ?1 WHERE token = ?2 AND expires > ?3 AND expires < ?4",
+            params![now() + lifetime, token, now(), now() + lifetime - 3600],
+        )?;
+        Ok(n > 0)
+    }
+
     pub fn delete_session(&self, token: &str) -> Result<()> {
         self.db().execute("DELETE FROM sessions WHERE token = ?1", [token])?;
         Ok(())
@@ -3882,5 +3893,24 @@ mod tests {
         s.delete_folder(f.id, "ews").unwrap();
         let ch = s.hierarchy_changes(u.id, ch.modseq).unwrap();
         assert_eq!(ch.deleted.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    #[test]
+    fn sessions_in_use_stay_alive() {
+        let (s, u) = crate::store::test_store();
+        let t = s.create_session(u.id, 3600).unwrap();
+        // Fresh with the full lifetime: nothing to move yet.
+        assert!(!s.renew_session(&t, 3600).unwrap());
+        // A longer lifetime (or an end coming close) moves the end on.
+        assert!(s.renew_session(&t, 14 * 24 * 3600).unwrap());
+        assert!(!s.renew_session(&t, 14 * 24 * 3600).unwrap());
+        assert!(s.session_user(&t).unwrap().is_some());
+        // An ended session isn't brought back.
+        s.db().execute("UPDATE sessions SET expires = 1 WHERE token = ?1", [&t]).unwrap();
+        assert!(!s.renew_session(&t, 3600).unwrap());
+        assert!(s.session_user(&t).unwrap().is_none());
     }
 }
