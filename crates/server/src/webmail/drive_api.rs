@@ -595,7 +595,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
         return json_err(StatusCode::UNPROCESSABLE_ENTITY, &msg);
     }
     // Uploading over an existing file of the same name overwrites it and keeps
-    // the previous contents as a version, the way OneDrive does.
+    // the previous contents as a version.
     let existing = app.store.child_by_name(drive_id, parent, &name).ok().flatten().filter(|e| e.kind == "file");
     if existing.as_ref().is_some_and(|e| app.store.locked_for(e.id, Some(user.id)).unwrap_or(true)) {
         return json_err(StatusCode::LOCKED, "checked out by someone else");

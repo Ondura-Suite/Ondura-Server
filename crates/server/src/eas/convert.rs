@@ -1075,7 +1075,7 @@ mod tests {
         assert_eq!(back.birthday.as_deref(), Some("1990-05-01"));
         assert_eq!(back.business_address.city, "Homburg");
         assert_eq!(back.display_name, "Max Becker");
-        // Outlook-style addresses with names.
+        // Addresses with display names.
         let mut d2 = Element::new("AirSync:ApplicationData").with_text("Contacts:FileAs", "X").with_text("Contacts:Email1Address", "\"Max\" <max@example.com>");
         d2.push_text("Contacts:Birthday", "1990-04-30T22:00:00.000Z");
         let b = apply_contact(&d2, Contact::default());

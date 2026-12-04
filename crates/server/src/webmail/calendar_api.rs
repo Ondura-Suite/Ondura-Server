@@ -193,7 +193,7 @@ pub async fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             req.event.organizer = old.organizer.clone();
         }
         // Changing a series' time or pattern resets its changed occurrences,
-        // since their original start times no longer line up (as Outlook does).
+        // since their original start times no longer line up.
         if old.recurrence.is_some() && (old.recurrence != req.event.recurrence || old.start != req.event.start || old.end != req.event.end) {
             req.event.exceptions.clear();
         }
@@ -249,7 +249,7 @@ pub async fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// GET /calendar/freebusy?emails=a,b&from=&to= — when each person is busy, for
 /// scheduling. Accounts on this server report their busy blocks (free/busy is
-/// visible across the organisation, as in Exchange); subjects are included only
+/// visible across the organisation); subjects are included only
 /// where the caller may see that calendar's details. Other addresses are
 /// reported as unknown.
 pub fn freebusy(app: &Shared, user: &User, query: &str) -> ApiResult {

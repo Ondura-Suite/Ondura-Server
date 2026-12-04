@@ -5,7 +5,7 @@
 //! it is delivered to each of them. A **team group** is a shared mailbox of
 //! its own (inbox and calendar) together with a library; its members get
 //! full access and send-as on the mailbox and are editors of the library,
-//! kept in step when members change (like a Microsoft 365 group).
+//! kept in step when members change.
 //!
 //! Who may send to a group (`who`): `anyone` (also from outside),
 //! `org` (people of the organisation) or `members` (only its members).

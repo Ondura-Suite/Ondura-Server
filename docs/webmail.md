@@ -1153,7 +1153,7 @@ webmail = true   # set to false to disable browser webmail
 saving it sends an iCalendar invitation (iMIP `METHOD:REQUEST`) to each
 attendee, an update raises the meeting's sequence so clients accept it, an
 attendee taken off the list gets a cancellation, and deleting the meeting — or a
-single occurrence of it — sends a cancellation, matching Outlook and ActiveSync.
+single occurrence of it — sends a cancellation, as ActiveSync clients expect.
 The editor lists each attendee's response. Below the attendees an availability view
 shows everyone's busy times for the meeting day next to the chosen slot, and
 **Next free time** moves the meeting to the first weekday slot within working

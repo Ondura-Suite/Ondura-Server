@@ -1,5 +1,4 @@
-//! Signing in the Ondura desktop apps through the browser, like Office's
-//! "Sign in with your browser": the app starts a request, opens
+//! Signing in the Ondura desktop apps through the browser: the app starts a request, opens
 //! `/app-login/<token>` in the browser and waits. There the person confirms
 //! with their web session (so single sign-on and two-step sign-in work as
 //! usual) or signs in with password and code. The app then receives an app

@@ -1,5 +1,5 @@
-//! Autodiscover: POX (`/autodiscover/autodiscover.xml`) for Outlook-style
-//! and mobile clients, and the JSON variant used by newer clients.
+//! Autodiscover: POX (`/autodiscover/autodiscover.xml`) for desktop
+//! and mobile mail clients, and the JSON variant used by newer clients.
 
 use std::net::IpAddr;
 

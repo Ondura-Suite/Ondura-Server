@@ -166,7 +166,7 @@ html, body { overflow-x: hidden; }
 #top .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; }
 #top .brand img { width: 24px; height: 24px; }
 #top .search { flex: 0 1 420px; margin-left: 10px; position: relative; }
-/* Wide screens: the search sits in the middle of the bar, as in Teams. */
+/* Wide screens: the search sits in the middle of the bar. */
 @media (min-width: 1100px) { #top .search { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(600px, calc(100vw - 780px)); min-width: 340px; margin: 0; } }
 #top .search input { width: 100%; height: 34px; padding: 0 10px 0 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-solid); outline: none; }
 #top .search > svg { position: absolute; left: 9px; top: 8px; width: 16px; height: 16px; color: var(--muted); }
@@ -622,7 +622,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 #profModal .pmsec { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: 8px; padding: 14px 16px; }
 #profModal .pmsec h3 { margin: 0 0 10px; font-size: 14px; }
 @media (max-width: 760px) { #profModal { padding: 0; align-items: stretch; } #profModal .pmcard { max-height: none; height: 100%; border-radius: 0; } #profModal .pmhead { padding: 22px 18px 12px; gap: 14px; } #profModal .pmhead .avatar { width: 72px !important; height: 72px !important; } #profModal .pmtabs { padding: 0 18px; } #profModal .pmbody { padding: 14px 18px 22px; } }
-/* Meet, laid out like Teams: chat list with filters and sections, a head
+/* Meet: chat list with filters and sections, a head
    with tabs, others' messages on the left with their picture, mine on the right. */
 .chatside { background: color-mix(in srgb, var(--text) 2.5%, transparent); padding: 14px 8px 0; gap: 8px; }
 .chathd { padding: 0 8px; } .chathd h2 { font-size: 20px; font-weight: 700; }
@@ -2242,7 +2242,7 @@ async function capi(method, path, body) {
 
 // ------------------------------------------------------------ state
 let me = null, view = "home", folders = [], curFolder = null, curMsg = null, messages = [];
-// The Mail app bundles mail, calendar and contacts (like Outlook). Tasks, Notes
+// The Mail app bundles mail, calendar and contacts. Tasks, Notes
 // and Files are separate apps.
 const MAIL_VIEWS = ["mail", "calendar", "contacts"];
 function inMailApp(v) { return MAIL_VIEWS.includes(v); }
@@ -2409,11 +2409,11 @@ $("#q").addEventListener("input", (e) => {
     else if (view === "chat" && $("#chatFind")) { $("#chatFind").value = v; drawChatList(); }
   }, 250);
 });
-// The people part of the search in the top bar, like in Teams: everyone in
+// The people part of the search in the top bar: everyone in
 // the organisation and your contacts; a person opens their profile here.
 let lastSearchView = null, gsMatches = [], gsSel = -1;
 function closeGlobalSearch() { const d = $("#gsDrop"); if (d) d.remove(); gsMatches = []; gsSel = -1; }
-// A short search history, as in Teams: people opened from the search and
+// A short search history: people opened from the search and
 // words searched for, newest first (kept in this browser).
 function gsHistory() { try { const h = JSON.parse(localStorage.getItem("ondura.searchHist") || "{}"); return { people: h.people || [], terms: h.terms || [] }; } catch (e) { return { people: [], terms: [] }; } }
 function gsSaveHistory(h) { try { localStorage.setItem("ondura.searchHist", JSON.stringify(h)); } catch (e) {} }
@@ -2466,7 +2466,7 @@ async function drawGlobalSearch(v) {
 }
 function openSearchPerson(p) {
   gsRememberPerson(p);
-  // Found: the search is done, like in Teams.
+  // Found: the search is done.
   $("#q").value = "";
   closeGlobalSearch(); $("#q").blur();
   if ($("#chatFind") && $("#chatFind").value) { $("#chatFind").value = ""; drawChatList(); }
@@ -2869,7 +2869,7 @@ function openScheduled() {
 function renderRail() {
   let html = "";
   if (inMailApp(view)) {
-    // Inner navigation of the Mail app (Outlook-style): mail, calendar, contacts.
+    // Inner navigation of the Mail app: mail, calendar, contacts.
     const inner = [["mail", "mail"], ["calendar", "calendar"], ["contacts", "contacts"]];
     html += inner.map(([k, ic]) => `<div class="navitem ${view === k ? "active" : ""}" data-view="${k}">${icon(ic)}<span>${esc(t(k))}</span></div>`).join("");
     if (view === "mail") {
@@ -2962,8 +2962,7 @@ function renderRail() {
 }
 
 // Top-level apps shown on the home dashboard and in the app launcher. Mail
-// bundles mail, calendar and contacts (Outlook-style); Files (personal, like
-// OneDrive), Sites (shared libraries; view key "sharepoint"), Tasks and Notes are their own apps.
+// bundles mail, calendar and contacts; Files (personal), Sites (shared libraries; view key "sharepoint"), Tasks and Notes are their own apps.
 // Admins also get a link to the Admin Center.
 function appList() {
   const a = [];
@@ -2979,7 +2978,7 @@ function appList() {
   return a;
 }
 // "Send e-mail" from anywhere: go to Mail (folders and inbox loaded) and
-// open a new message there, the way Outlook does from a profile card.
+// open a new message there.
 function composeTo(to) {
   const go = () => openCompose({ to });
   if (view === "mail") return go();
@@ -3360,7 +3359,7 @@ function snoozeMenu(ev, id) {
 }
 // Turn an e-mail into a task: the subject becomes the title, the sender and
 // the start of the text the notes, and the task links back to the message.
-// The message is flagged, as in Outlook.
+// The message is flagged.
 function mailToTask(id, m) {
   const head = `${t("from")}: ${personStr(m.from)}${m.from && m.from.email ? " <" + m.from.email + ">" : ""}\n${fmtDate(m.date)}`;
   const text = (m.text || "").trim();
@@ -3851,7 +3850,7 @@ function openCompose(opt) {
   const fromField = addrs.length > 1 || mbox
     ? `<div class="field"><label>${esc(t("from"))}</label><select id="cfrom">${addrs.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join("")}</select></div>`
     : "";
-  // Compose takes over the reading pane (like Exchange Online), not a drawer.
+  // Compose takes over the reading pane, not a drawer.
   if (view !== "mail") { view = "mail"; renderMail(); }
   const reader = $("#reader");
   if (!reader) return;
@@ -5029,7 +5028,7 @@ async function renderDirectory() {
 }
 let pendingPerson = null;
 // The full profile of a person of the organisation (Contacts → Directory).
-// A person's profile where you are, like in Teams: in Meet in the
+// A person's profile where you are: in Meet in the
 // conversation pane, in Contacts in the directory, elsewhere in a panel.
 async function showProfileOf(email) {
   const people = await loadDirectory();
@@ -5037,7 +5036,7 @@ async function showProfileOf(email) {
   if (!p) return;
   closePersonCard();
   // The Contacts app shows a directory person in its own detail pane;
-  // everywhere else a profile opens as a pop-up over the app, as in Teams.
+  // everywhere else a profile opens as a pop-up over the app.
   if (view === "contacts" && ctMode === "dir") { pendingPerson = p.id; return renderContacts(); }
   openProfileModal(people, p.id);
 }
@@ -8424,7 +8423,7 @@ function isPlainTextFile(it) {
 function isMediaFile(it) { const ct = ((it && it.contentType) || "").toLowerCase(); return ct.startsWith("video/") || ct.startsWith("audio/"); }
 
 // A file the browser can't show: say so, with an explicit download button
-// (nothing downloads by itself, as in OneDrive).
+// (nothing downloads by itself).
 function unsupportedItem(it) {
   if (isMediaFile(it)) return previewItem(it, [it]);
   const ov = document.createElement("div");
@@ -8444,7 +8443,7 @@ function unsupportedItem(it) {
 
 // The plain-text editor: the file's text in a full-window editor; saving
 // uploads the new text over the file, which keeps the old contents as a
-// version (the way OneDrive does).
+// version.
 async function openPlainText(it) {
   if ((it.size || 0) > 5 * 1048576) { toast(t("txeTooLarge")); return previewItem(it, [it]); }
   const url = "/mail/api/cloud/download/" + it.id;
@@ -9943,7 +9942,7 @@ async function openSheet(it) {
   function commit(move) {
     if (!S.editing) return;
     const v = edit.value;
-    // A value outside a strict validation list isn't taken (as in Excel).
+    // A value outside a strict validation list isn't taken.
     const dv = dvAt(S.sel.r, S.sel.c);
     if (dv && dv.strict && v.trim() && !dv.values.includes(v.trim())) { toast(dv.error || t("shNotInList"), true); return; }
     S.editing = false; edit.classList.add("hidden");
@@ -14489,7 +14488,7 @@ async function drawMeetToday() {
   const box = $("#meetToday"); if (!box) return;
   box.innerHTML = list.length ? `<div class="meettoday"><b>${esc(t("meetToday"))}</b>${list.map((e) => `<div class="mtrow"><span class="mttime">${hhmm(e.start)}</span><span class="mtsub">${esc(e.subject || t("meetUntitled"))}</span><a class="btn ${e.start - now < 600 ? "primary" : ""}" href="${esc(e.meetUrl)}" target="_blank" rel="noopener">${esc(t("callJoin"))}</a></div>`).join("")}</div>` : "";
 }
-// Favorite chats are kept per browser, as pinned chats in Teams.
+// Favorite chats are kept per browser.
 function chatFavs() { try { return new Set(JSON.parse(localStorage.getItem("ondura.meetFavs") || "[]")); } catch (e) { return new Set(); } }
 function setChatFav(id, on) { const f = chatFavs(); if (on) f.add(id); else f.delete(id); try { localStorage.setItem("ondura.meetFavs", JSON.stringify([...f])); } catch (e) {} drawChatList(); }
 function chatFolded(k) { try { return localStorage.getItem("ondura.meetFold." + k) === "1"; } catch (e) { return false; } }
