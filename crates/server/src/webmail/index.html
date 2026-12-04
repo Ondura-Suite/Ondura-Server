@@ -2597,11 +2597,12 @@ async function start() {
 // Each app has its own URL (/mail, /files, /sites[/<id>[/<folder>]] — also
 // still /sharepoint, its address before 1.0.112 —,
 // /tasks, /notes, / for the hub); the SPA reads the path to decide what to show.
+let fromHistory = false;
 function routeFromPath() {
   const seg = location.pathname.split("/").filter(Boolean);
   switch (seg[0]) {
     case "mail": return { view: seg[1] === "calendar" ? "calendar" : seg[1] === "contacts" ? "contacts" : "mail" };
-    case "files": fs.parent = seg[1] ? +seg[1] : null; return { view: "files" };
+    case "files": fs.parent = seg[1] ? +seg[1] : null; filesViewFromQuery(); return { view: "files" };
     case "sharepoint":
       // Old address of Sites: show the new one.
       history.replaceState(history.state, "", "/sites" + location.pathname.slice("/sharepoint".length) + location.search + location.hash);
@@ -2609,7 +2610,7 @@ function routeFromPath() {
     case "sites":
       sp.siteId = seg[1] === "site" ? +seg[2] || null : null; sp.listId = seg[1] === "list" ? +seg[2] || null : null; sp.pageId = seg[1] === "page" ? +seg[2] || null : null;
       if (sp.siteId || sp.listId || sp.pageId) return { view: "sharepoint" };
-      fs.driveId = seg[1] ? +seg[1] : null; fs.parent = seg[2] ? +seg[2] : null; return { view: "sharepoint" };
+      fs.driveId = seg[1] ? +seg[1] : null; fs.parent = seg[2] ? +seg[2] : null; filesViewFromQuery(); return { view: "sharepoint" };
     case "tasks": return { view: "tasks" };
     case "forms": return { view: "forms" };
     case "bookings": return { view: "bookings" };
@@ -2625,7 +2626,11 @@ function routeAndRender() {
   // Mail, calendar and contacts need a mailbox.
   if ((v === "mail" || v === "calendar" || v === "contacts" || v === "bookings") && me && me.mail === false) v = "home";
   view = v;
-  render();
+  // The address is already the one shown (opened, or a step through the
+  // browser's history): rendering only refines it, without a new entry.
+  const prev = fromHistory;
+  fromHistory = true;
+  try { render(); } finally { fromHistory = prev; }
 }
 function appPath(v, o) {
   o = o || {};
@@ -2644,7 +2649,28 @@ function appPath(v, o) {
   if (v === "chat") return "/meet" + (o.chat ? "/" + o.chat : "");
   return "/";
 }
+// The browser's back and forward buttons go through the app's own history:
+// each folder, list (recent, favorites, shared, recycle bin) and app has its
+// address. Rendering after such a step must not add a history entry itself.
 window.addEventListener("popstate", () => { if (me) routeAndRender(); });
+
+// Files and Sites: which list `?v=` names (recent, favorites, shared, trash).
+function filesViewFromQuery() {
+  const v = new URLSearchParams(location.search).get("v") || "";
+  fs.recentView = v === "recent"; fs.favView = v === "favorites"; fs.sharedView = v === "shared"; fs.trashView = v === "trash";
+  fs.search = false;
+}
+// Puts the folder or list shown in Files or Sites into the address bar: a new
+// history entry when the user went there, none when the step came from the
+// browser's own history (`hist`).
+function syncFilesUrl(hist) {
+  if (view !== "files" && view !== "sharepoint") return;
+  if (view === "sharepoint" && (sp.siteId || sp.listId || sp.pageId)) return;
+  const list = fs.trashView ? "trash" : view === "files" && fs.recentView ? "recent" : view === "files" && fs.favView ? "favorites" : view === "files" && fs.sharedView ? "shared" : "";
+  const want = appPath(view, { drive: fs.driveId, parent: list && list !== "trash" ? null : fs.parent }) + (list ? "?v=" + list : "");
+  if (location.pathname + location.search === want) return;
+  if (hist) history.replaceState(history.state, "", want); else history.pushState({}, "", want);
+}
 
 // Open a document from a share link without an account (guest mode).
 async function openGuestDoc(token) {
@@ -7949,12 +7975,13 @@ function fmtSize(n) { if (n < 1024) return n + " B"; if (n < 1048576) return (n 
 // Serves both the Files app (personal drive) and the Sites
 // app (shared libraries), depending on `view`.
 async function renderFiles() {
+  const hist = fromHistory;
   if (!orgLabels) await loadLabels();
   if (!fs.drives.length) { try { const r = await api("GET", "/cloud/drives"); fs.drives = r.drives || []; } catch (e) { fs.drives = []; } }
-  if (fs.trashView) return renderTrash();
-  if (fs.recentView && view === "files") { renderRail(); return renderRecent(); }
-  if (fs.favView && view === "files") { renderRail(); return renderFavorites(); }
-  if (fs.sharedView && view === "files") { renderRail(); return renderSharedWithMe(); }
+  if (fs.trashView) { syncFilesUrl(hist); return renderTrash(); }
+  if (fs.recentView && view === "files") { syncFilesUrl(hist); renderRail(); return renderRecent(); }
+  if (fs.favView && view === "files") { syncFilesUrl(hist); renderRail(); return renderFavorites(); }
+  if (fs.sharedView && view === "files") { syncFilesUrl(hist); renderRail(); return renderSharedWithMe(); }
   // A folder someone was given access to in a library they aren't a member
   // of (from "Shared with me") is browsed inside that library.
   if (fs.grant && (view !== "sharepoint" || fs.driveId !== fs.grant.drive)) fs.grant = null;
@@ -7969,6 +7996,7 @@ async function renderFiles() {
     else if (!fs.driveId || !libs.some((d) => d.id === fs.driveId)) fs.driveId = libs.length ? libs[0].id : null;
   }
   if (fs.grant && !fs.parent) fs.parent = fs.grant.item;
+  syncFilesUrl(hist);
   let data = { items: [], path: [], role: "viewer", canWrite: false };
   if (fs.driveId) { try { data = await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : "")); } catch (e) {} }
   fs.items = data.items || []; fs.path = data.path || []; fs.role = data.role || "viewer"; fs.canWrite = !!data.canWrite;
