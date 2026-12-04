@@ -78,6 +78,7 @@ pub mod officeprev;
 pub mod oidc;
 pub mod saml;
 pub mod setup;
+pub mod certificate;
 pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;
@@ -129,6 +130,17 @@ struct Cli {
     config: PathBuf,
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum CertificateAction {
+    /// Copy the certificate from certbot to the paths in [tls] (certbot's
+    /// deploy hook; `--lineage` defaults to $RENEWED_LINEAGE or
+    /// /etc/letsencrypt/live/<hostname>).
+    Install {
+        #[arg(long)]
+        lineage: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -186,6 +198,28 @@ enum Command {
         /// Print the steps without changing anything.
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Get a Let's Encrypt certificate for the host name with certbot and
+    /// keep it renewed. The running server answers the challenge itself, so
+    /// port 80 stays with it. Run as root.
+    Certificate {
+        #[command(subcommand)]
+        action: Option<CertificateAction>,
+        /// Address for Let's Encrypt's expiry notices.
+        #[arg(long)]
+        email: Option<String>,
+        /// More host names in the certificate (repeatable), e.g. autodiscover.example.com.
+        #[arg(long = "domain")]
+        domains: Vec<String>,
+        /// Let's Encrypt's staging environment (untrusted test certificates).
+        #[arg(long)]
+        staging: bool,
+        /// Test run with Let's Encrypt; nothing is saved.
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't check that the host name reaches this server first.
+        #[arg(long)]
+        skip_check: bool,
     },
     /// First-run setup: ensure a mail domain exists and create an admin
     /// mailbox. Safe to run again — existing domain and admin are kept.
@@ -375,6 +409,12 @@ pub fn run() -> Result<()> {
     if let Command::SetupPostgres { role, dbname, url, dry_run } = command {
         return setup::setup_postgres(&cli.config, &role, &dbname, url, dry_run);
     }
+    if let Command::Certificate { action, email, domains, staging, dry_run, skip_check } = command {
+        return match action {
+            Some(CertificateAction::Install { lineage }) => certificate::install(&cfg, lineage),
+            None => certificate::obtain(&cli.config, &cfg, certificate::Request { email, domains, staging, dry_run, skip_check }),
+        };
+    }
     if matches!(command, Command::Serve) {
         // Hand any root-created database files to the data-directory owner (in
         // case the server was ever started by hand as root), then fail early
@@ -490,7 +530,7 @@ fn preflight_storage(cfg: &Config) -> Result<()> {
 fn run_command(cfg: &Config, command: Command) -> Result<()> {
     let cfg = cfg.clone();
     match command {
-        Command::Serve | Command::SetupPostgres { .. } => unreachable!(),
+        Command::Serve | Command::SetupPostgres { .. } | Command::Certificate { .. } => unreachable!(),
         Command::Init { .. } | Command::Docs { .. } => unreachable!(),
         Command::Domain { cmd } => {
             let s = open_store(&cfg)?;
