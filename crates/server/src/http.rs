@@ -211,7 +211,8 @@ fn app_sign_in_failed(app: &Shared, login: &str, e: &LoginError, ip: IpAddr) {
         #[allow(unreachable_patterns)]
         _ => "refused",
     };
-    static SEEN: OnceLock<Mutex<HashMap<(String, IpAddr, &'static str), Instant>>> = OnceLock::new();
+    type Seen = HashMap<(String, IpAddr, &'static str), Instant>;
+    static SEEN: OnceLock<Mutex<Seen>> = OnceLock::new();
     let key = (login.trim().to_ascii_lowercase(), ip, why);
     {
         let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
