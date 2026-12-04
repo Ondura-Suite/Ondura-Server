@@ -3169,7 +3169,7 @@ impl Store {
             let db = self.db();
             db.execute(
                 "INSERT INTO devices (user_id, device_id, device_type, user_agent, first_seen, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-                 ON CONFLICT(user_id, device_id) DO UPDATE SET last_seen = excluded.last_seen, device_type = excluded.device_type, user_agent = CASE WHEN excluded.user_agent = '' THEN user_agent ELSE excluded.user_agent END",
+                 ON CONFLICT(user_id, device_id) DO UPDATE SET last_seen = excluded.last_seen, device_type = excluded.device_type, user_agent = CASE WHEN excluded.user_agent = '' THEN devices.user_agent ELSE excluded.user_agent END",
                 params![user_id, device, device_type, user_agent, t],
             )?;
         }
