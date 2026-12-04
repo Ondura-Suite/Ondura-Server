@@ -112,6 +112,7 @@ http = ["[::]:80"]           # redirects to HTTPS unless behind_proxy = true
 behind_proxy = false
 trusted_proxies = []         # proxies whose X-Forwarded-For is trusted
 admin_center = true          # serve the Admin Center at /admin
+only_known_hosts = true      # answer only under the server's own names (see below)
 
 [smtp]
 inbound = ["[::]:25"]        # mail from other servers
@@ -175,6 +176,17 @@ sites = "sites.ondura.example.com"
 - One sign-in counts for all of them: the session cookie is set for the domain shared by the host name and the app hosts (here `ondura.example.com`). Names below the host name, as above, keep it narrow; with names beside it (`files.example.com` next to `ondura.example.com`) the cookie is sent to every host of `example.com`.
 - Passkeys work on every app host when the app hosts are below the host name; otherwise each host has passkeys of its own.
 - The Admin Center and sign-in with an identity provider (OpenID Connect, SAML) stay on the host name. Mail programs, the Ondura apps, ActiveSync, EWS, CalDAV/CardDAV and Autodiscover keep using the host name; nothing changes for them.
+
+### Only under the server's own names
+
+With `only_known_hosts = true` under `[http]` the server answers HTTP and HTTPS only under its own names; any other name gets `421 Misdirected Request`. That keeps it from answering under its IP address or under a stranger's DNS record that points here. Its own names are:
+
+- the host name and the apps' host names (`[http.apps]`),
+- `autodiscover.<domain>` for every mail domain of the server,
+- the names in `extra_hosts`, e.g. the old name while moving the server (`extra_hosts = ["old.example.com"]`),
+- `localhost` and loopback addresses, for checks on the machine itself.
+
+`ondura-server init` writes the setting on; in configurations from before it is off until you add it. Mail (SMTP, IMAP, POP3) is not affected. Behind a reverse proxy the proxy has to pass on the `Host` header (nginx: `proxy_set_header Host $host;`).
 
 ## Storage backend
 

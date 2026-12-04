@@ -164,6 +164,17 @@ pub struct Http {
     /// redirects to the app's host.
     #[serde(default)]
     pub apps: std::collections::BTreeMap<String, String>,
+    /// Answer HTTP(S) only under the server's own names: the host name, the
+    /// apps' host names, `autodiscover.<mail domain>`, [`Http::extra_hosts`]
+    /// and, for checks on the machine itself, `localhost` and loopback
+    /// addresses. Any other name (the IP address, a stranger's DNS record
+    /// pointing here) gets `421 Misdirected Request`. Off by default for
+    /// installations from before it existed; `init` writes it on.
+    #[serde(default)]
+    pub only_known_hosts: bool,
+    /// More names the server answers under with `only_known_hosts`.
+    #[serde(default)]
+    pub extra_hosts: Vec<String>,
 }
 
 /// Apps of the web app that can have a host name of their own, with the
@@ -172,7 +183,7 @@ pub const APPS: &[(&str, &str)] = &[("mail", "/mail"), ("files", "/files"), ("si
 
 impl Default for Http {
     fn default() -> Self {
-        Http { https: default_https(), http: vec![], behind_proxy: false, trusted_proxies: vec![], admin_center: true, webmail: true, apps: Default::default() }
+        Http { https: default_https(), http: vec![], behind_proxy: false, trusted_proxies: vec![], admin_center: true, webmail: true, apps: Default::default(), only_known_hosts: false, extra_hosts: vec![] }
     }
 }
 
@@ -312,6 +323,9 @@ impl Config {
         let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
         let mut cfg: Config = toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
         cfg.hostname = cfg.hostname.trim().to_ascii_lowercase();
+        for host in cfg.http.extra_hosts.iter_mut() {
+            *host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        }
         for host in cfg.http.apps.values_mut() {
             *host = host.trim().trim_end_matches('.').to_ascii_lowercase();
         }
@@ -359,6 +373,23 @@ impl Config {
     pub fn is_own_host(&self, host: &str) -> bool {
         let host = strip_port(host);
         host.eq_ignore_ascii_case(&self.hostname) || self.app_of_host(host).is_some()
+    }
+
+    /// Whether HTTP(S) requests for `host` (a `Host` header) are answered:
+    /// always, unless `only_known_hosts` is on (see there). `local_domain`
+    /// tells whether a mail domain is one of the server's.
+    pub fn host_allowed(&self, host: &str, local_domain: impl Fn(&str) -> bool) -> bool {
+        if !self.http.only_known_hosts {
+            return true;
+        }
+        let host = strip_port(host).trim_end_matches('.').to_ascii_lowercase();
+        if host.is_empty() {
+            return false;
+        }
+        if host == "localhost" || host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
+            return true;
+        }
+        self.is_own_host(&host) || self.http.extra_hosts.contains(&host) || host.strip_prefix("autodiscover.").is_some_and(local_domain)
     }
 
     /// Domain of the web app's session cookie when apps have host names of
@@ -418,6 +449,14 @@ behind_proxy = false
 admin_center = true
 # Browser webmail for end users at /mail.
 webmail = true
+# Answer only under the host name (and the names below), not under the IP
+# address or names of others pointing here.
+only_known_hosts = true
+# extra_hosts = ["old-name.example.com"]
+# Apps under host names of their own (optional):
+# [http.apps]
+# mail = "mail.{hostname}"
+# files = "files.{hostname}"
 
 [smtp]
 inbound = ["[::]:25"]

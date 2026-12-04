@@ -64,8 +64,20 @@ pub fn router(app: Shared) -> Router {
         .route("/collab/ws", axum::routing::get(crate::collab::server::ws_route))
         .route("/api/v1/ws", axum::routing::get(crate::api::ws_route))
         .fallback(dispatch)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), known_host))
         .layer(axum::middleware::map_response(stamp_server))
         .with_state(app)
+}
+
+/// `[http] only_known_hosts`: requests for a name that isn't one of the
+/// server's are refused before anything else looks at them.
+async fn known_host(State(app): State<Shared>, req: Request, next: axum::middleware::Next) -> Response {
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).or_else(|| req.uri().authority().map(|a| a.as_str())).unwrap_or("").to_string();
+    if !app.cfg.host_allowed(&host, |d| app.store.is_local_domain(d)) {
+        debug!(%host, "HTTP request for an unknown host name refused");
+        return (StatusCode::MISDIRECTED_REQUEST, "This server does not serve this host name.\n").into_response();
+    }
+    next.run(req).await
 }
 
 /// Add the Ondura identification header to every response.
@@ -74,8 +86,6 @@ async fn stamp_server(mut res: Response) -> Response {
     res
 }
 
-/// Unauthenticated server-identification document, so a client can confirm this
-/// is an Ondura Server and learn its endpoints before signing in.
 /// A challenge file certbot left in `<data_dir>/acme` (see `certificate.rs`).
 fn acme_challenge(app: &Shared, path: &str) -> Response {
     match crate::certificate::challenge_file(&app.cfg.data_dir, path).and_then(|f| std::fs::read(f).ok()) {
@@ -84,6 +94,8 @@ fn acme_challenge(app: &Shared, path: &str) -> Response {
     }
 }
 
+/// Unauthenticated server-identification document, so a client can confirm this
+/// is an Ondura Server and learn its endpoints before signing in.
 fn ondura_identity(app: &Shared) -> Response {
     let host = &app.cfg.hostname;
     // "OnduraClient" is the native API this server offers to the Ondura client;
@@ -394,6 +406,7 @@ pub async fn serve_http(app: Shared, addr: SocketAddr) -> Result<()> {
                 Redirect::permanent(&format!("https://{host}{pq}")).into_response()
             }
         })
+        .layer(axum::middleware::from_fn_with_state(app.clone(), known_host))
     };
     let _ = Arc::strong_count(&app);
     // Behind a reverse proxy every connection shares the proxy's IP, so a
