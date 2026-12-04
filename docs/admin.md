@@ -109,6 +109,8 @@ key = "/etc/ondura-server/tls/privkey.pem"
 [http]
 https = ["[::]:443"]
 http = ["[::]:80"]           # redirects to HTTPS unless behind_proxy = true
+redirect_http = true         # false: the web app only over HTTPS (see below)
+hsts = false                 # true: browsers keep to HTTPS for a year
 behind_proxy = false
 trusted_proxies = []         # proxies whose X-Forwarded-For is trusted
 admin_center = true          # serve the Admin Center at /admin
@@ -187,6 +189,15 @@ With `only_known_hosts = true` under `[http]` the server answers HTTP and HTTPS 
 - `localhost` and loopback addresses, for checks on the machine itself.
 
 `ondura-server init` writes the setting on; in configurations from before it is off until you add it. Mail (SMTP, IMAP, POP3) is not affected. Behind a reverse proxy the proxy has to pass on the `Host` header (nginx: `proxy_set_header Host $host;`).
+
+### Web app only over HTTPS
+
+By default plain HTTP on port 80 redirects every request to HTTPS. With `redirect_http = false` under `[http]` the web app, the Admin Center and the APIs are only reachable over HTTPS; port 80 answers them with `403`. Port 80 keeps doing what clients and certificates need it for:
+
+- `/autodiscover/…` and `/.well-known/…` (Autodiscover, the server's identity for the Ondura apps, CalDAV/CardDAV) still redirect to HTTPS, so mail programs and the Ondura apps find the server through an `autodiscover` name as before;
+- Let's Encrypt's checks are answered, so `ondura-server certificate` and its renewals keep working.
+
+To close port 80 completely, set `http = []` – then certificates need another way to renew (DNS challenge). `hsts = true` also tells browsers to use only HTTPS for the host names for a year (`Strict-Transport-Security`); only turn it on once HTTPS works for every name. Behind a reverse proxy (`behind_proxy = true`) the proxy decides about plain HTTP.
 
 ## Storage backend
 

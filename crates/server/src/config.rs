@@ -175,6 +175,17 @@ pub struct Http {
     /// More names the server answers under with `only_known_hosts`.
     #[serde(default)]
     pub extra_hosts: Vec<String>,
+    /// Plain HTTP redirects to HTTPS (the default). Off: the web app and
+    /// everything else only over HTTPS; on port 80 only what clients look up
+    /// there is still redirected (`/autodiscover/…`, `/.well-known/…`: the
+    /// server's identity, CalDAV/CardDAV) and Let's Encrypt's checks are
+    /// answered, so certificates still renew. Without `behind_proxy`.
+    #[serde(default = "crate::serde_true")]
+    pub redirect_http: bool,
+    /// Send `Strict-Transport-Security` over HTTPS: browsers then use only
+    /// HTTPS for the host names for a year, even when a link says http.
+    #[serde(default)]
+    pub hsts: bool,
 }
 
 /// Apps of the web app that can have a host name of their own, with the
@@ -183,7 +194,7 @@ pub const APPS: &[(&str, &str)] = &[("mail", "/mail"), ("files", "/files"), ("si
 
 impl Default for Http {
     fn default() -> Self {
-        Http { https: default_https(), http: vec![], behind_proxy: false, trusted_proxies: vec![], admin_center: true, webmail: true, apps: Default::default(), only_known_hosts: false, extra_hosts: vec![] }
+        Http { https: default_https(), http: vec![], behind_proxy: false, trusted_proxies: vec![], admin_center: true, webmail: true, apps: Default::default(), only_known_hosts: false, extra_hosts: vec![], redirect_http: true, hsts: false }
     }
 }
 
@@ -453,6 +464,10 @@ webmail = true
 # address or names of others pointing here.
 only_known_hosts = true
 # extra_hosts = ["old-name.example.com"]
+# Web app only over HTTPS: port 80 then only redirects Autodiscover and
+# similar lookups and answers Let's Encrypt; browsers keep to HTTPS.
+# redirect_http = false
+# hsts = true
 # Apps under host names of their own (optional):
 # [http.apps]
 # mail = "mail.{hostname}"
