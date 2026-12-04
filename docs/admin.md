@@ -215,18 +215,22 @@ putting the server into use, or move data over yourself.
 
 On first start, if the configured certificate and key do not exist yet, the server generates a **self-signed certificate** for its host name so it always starts. Clients will warn about it until you install a real one; replace it as below — the new certificate is picked up automatically, no restart needed.
 
-All client protocols need a certificate trusted by clients for the host name. With Let's Encrypt:
+All client protocols need a certificate trusted by clients for the host name. Ondura Server gets one from Let's Encrypt with certbot:
 
 ```sh
 sudo apt install certbot
-sudo systemctl stop ondura-server          # certbot needs port 80 once
-sudo certbot certonly --standalone -d mail.example.com
-sudo ln -s /usr/share/ondura-server/certbot-deploy-hook.sh /etc/letsencrypt/renewal-hooks/deploy/ondura-server
-sudo RENEWED_LINEAGE=/etc/letsencrypt/live/mail.example.com /usr/share/ondura-server/certbot-deploy-hook.sh
-sudo systemctl start ondura-server
+sudo ondura-server certificate --email you@example.com
 ```
 
-The hook copies the certificate to `/etc/ondura-server/tls` (readable by the `ondura` group). Ondura Server checks the files every five minutes and uses renewed certificates without a restart. For renewals while the server runs, use the DNS challenge of your DNS provider's certbot plugin, or let a reverse proxy own port 80.
+The server must be running and reachable on port 80 under its host name (DNS A/AAAA records, firewall). It answers Let's Encrypt's check itself — certbot puts the challenge files into `<data_dir>/acme` and the HTTP listener serves them under `/.well-known/acme-challenge/` — so port 80 stays with the server, now and for every renewal. Before contacting Let's Encrypt the command checks that `http://<hostname>/` reaches this server, so a DNS or firewall problem doesn't use up Let's Encrypt's few allowed failures.
+
+The certificate is copied to the `cert` and `key` paths under `[tls]` (readable by the `ondura` group). certbot's timer renews it and runs `ondura-server certificate install` as its deploy hook, which installs the renewed certificate the same way. Options:
+
+- `--domain autodiscover.example.com` (repeatable): more host names in the same certificate.
+- `--dry-run`: a test run with Let's Encrypt, nothing is saved. `--staging`: an untrusted test certificate.
+- `--skip-check`: skip the reachability check, e.g. when the server can't reach its own public address.
+
+Ondura Server checks the certificate files every five minutes and uses new ones without a restart. A certificate obtained otherwise (DNS challenge, a reverse proxy) works too: put its files where `[tls]` points; `packaging/certbot-deploy-hook.sh` (installed as `/usr/share/ondura-server/certbot-deploy-hook.sh`) is a deploy hook for such a certbot setup.
 
 If you remove the `[tls]` section entirely (no `cert`/`key` configured), TLS is disabled: HTTPS, STARTTLS and port 465 stay off and a warning is logged; only plain SMTP on port 25 works. With `cert`/`key` set but the files missing, a self-signed certificate is generated instead (see above).
 

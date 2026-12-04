@@ -76,6 +76,14 @@ async fn stamp_server(mut res: Response) -> Response {
 
 /// Unauthenticated server-identification document, so a client can confirm this
 /// is an Ondura Server and learn its endpoints before signing in.
+/// A challenge file certbot left in `<data_dir>/acme` (see `certificate.rs`).
+fn acme_challenge(app: &Shared, path: &str) -> Response {
+    match crate::certificate::challenge_file(&app.cfg.data_dir, path).and_then(|f| std::fs::read(f).ok()) {
+        Some(body) => ([(header::CONTENT_TYPE, "text/plain")], body).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 fn ondura_identity(app: &Shared) -> Response {
     let host = &app.cfg.hostname;
     // "OnduraClient" is the native API this server offers to the Ondura client;
@@ -242,6 +250,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         },
         p if p.starts_with("/autodiscover/autodiscover.json") => autodiscover::json(&app, &path, &query),
         "/autodiscover/autodiscover.xml" => autodiscover::xml(&app, &headers, &body, ip).await,
+        p if p.starts_with("/.well-known/acme-challenge/") => acme_challenge(&app, &raw_path),
         "/.well-known/ondura-server" | "/ondura-server" => ondura_identity(&app),
         "/.well-known/caldav" => Redirect::permanent("/caldav/").into_response(),
         "/.well-known/carddav" => Redirect::permanent("/carddav/").into_response(),
@@ -360,11 +369,17 @@ pub async fn serve_http(app: Shared, addr: SocketAddr) -> Result<()> {
         router(app.clone())
     } else {
         let host = app.cfg.hostname.clone();
+        let acme = app.clone();
         Router::new().fallback(move |req: Request| {
             let host = host.clone();
+            let acme = acme.clone();
             async move {
+                // Let's Encrypt's HTTP-01 check (`ondura-server certificate`) is answered here, not redirected.
+                if req.uri().path().starts_with("/.well-known/acme-challenge/") {
+                    return acme_challenge(&acme, req.uri().path());
+                }
                 let pq = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
-                Redirect::permanent(&format!("https://{host}{pq}"))
+                Redirect::permanent(&format!("https://{host}{pq}")).into_response()
             }
         })
     };
