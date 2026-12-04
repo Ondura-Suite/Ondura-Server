@@ -80,6 +80,12 @@ async fn known_host(State(app): State<Shared>, req: Request, next: axum::middlew
     next.run(req).await
 }
 
+/// `[http] hsts`: browsers use only HTTPS for the host name for a year.
+async fn hsts(mut res: Response) -> Response {
+    res.headers_mut().insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
+    res
+}
+
 /// Add the Ondura identification header to every response.
 async fn stamp_server(mut res: Response) -> Response {
     res.headers_mut().insert("X-Ondura-Server", HeaderValue::from_static(SERVER_ID));
@@ -356,7 +362,7 @@ pub async fn serve_https(app: Shared, addr: SocketAddr) -> Result<()> {
     let listener = TcpListener::bind(addr).await.map_err(|e| anyhow::anyhow!("bind HTTPS {addr}: {e}"))?;
     info!(%addr, "HTTPS listening");
     let acceptor = TlsAcceptor::from(tls);
-    let router = router(app);
+    let router = if app.cfg.http.hsts { router(app).layer(axum::middleware::map_response(hsts)) } else { router(app) };
     let limiter = crate::netlimit::ConnLimiter::new(MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP);
     loop {
         let (tcp, peer) = match listener.accept().await {
@@ -401,6 +407,17 @@ pub async fn serve_http(app: Shared, addr: SocketAddr) -> Result<()> {
                 // Let's Encrypt's HTTP-01 check (`ondura-server certificate`) is answered here, not redirected.
                 if req.uri().path().starts_with("/.well-known/acme-challenge/") {
                     return acme_challenge(&acme, req.uri().path());
+                }
+                // [http] redirect_http = false: the web app (and everything
+                // else) not over plain HTTP. What clients look up on port 80
+                // – Autodiscover, the server's identity, CalDAV/CardDAV – is
+                // still sent on to HTTPS.
+                let lookup = {
+                    let p = req.uri().path().to_ascii_lowercase();
+                    p.starts_with("/autodiscover/") || p.starts_with("/.well-known/")
+                };
+                if !acme.cfg.http.redirect_http && !lookup {
+                    return (StatusCode::FORBIDDEN, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], format!("This server only answers over HTTPS: https://{host}/\n")).into_response();
                 }
                 let pq = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
                 Redirect::permanent(&format!("https://{host}{pq}")).into_response()
