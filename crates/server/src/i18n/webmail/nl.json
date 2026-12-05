@@ -2012,5 +2012,15 @@
 "linkInvalid": "Deze link is ongeldig of ingetrokken.",
 "guestBadge": "Gast",
 "remoteBlocked": "Externe inhoud (zoals afbeeldingen) is geblokkeerd om je privacy te beschermen.",
-"loadRemote": "Inhoud laden"
+"loadRemote": "Inhoud laden",
+"le_badCredentials": "Het e-mailadres of wachtwoord is onjuist.",
+"le_locked": "Te veel mislukte aanmeldingen. Probeer het later opnieuw.",
+"le_network": "Dit account kan zich niet aanmelden vanaf dit netwerk.",
+"le_noWebmail": "Dit account kan zich hier niet aanmelden.",
+"le_codeNeeded": "Voer de code uit je authenticator-app in.",
+"le_codeWrong": "De code is onjuist.",
+"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.",
+"le_passkeyFailed": "Aanmelden met de passkey is niet gelukt.",
+"upFiles": "Bestanden",
+"upFolder": "Map"
 }

@@ -2012,5 +2012,15 @@
 "linkInvalid": "Ten link jest nieprawidłowy lub został unieważniony.",
 "guestBadge": "Gość",
 "remoteBlocked": "Zawartość zewnętrzna (np. obrazy) została zablokowana, aby chronić Twoją prywatność.",
-"loadRemote": "Wczytaj zawartość"
+"loadRemote": "Wczytaj zawartość",
+"le_badCredentials": "Adres e-mail lub hasło jest nieprawidłowe.",
+"le_locked": "Zbyt wiele nieudanych logowań. Spróbuj ponownie później.",
+"le_network": "To konto nie może logować się z tej sieci.",
+"le_noWebmail": "To konto nie może się tutaj zalogować.",
+"le_codeNeeded": "Wpisz kod z aplikacji uwierzytelniającej.",
+"le_codeWrong": "Kod jest nieprawidłowy.",
+"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.",
+"le_passkeyFailed": "Logowanie kluczem dostępu nie powiodło się.",
+"upFiles": "Pliki",
+"upFolder": "Folder"
 }

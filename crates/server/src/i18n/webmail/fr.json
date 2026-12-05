@@ -2012,5 +2012,15 @@
 "linkInvalid": "Ce lien n'est pas valide ou a été révoqué.",
 "guestBadge": "Invité",
 "remoteBlocked": "Le contenu externe (comme les images) a été bloqué pour protéger votre vie privée.",
-"loadRemote": "Charger le contenu"
+"loadRemote": "Charger le contenu",
+"le_badCredentials": "L'adresse e-mail ou le mot de passe est incorrect.",
+"le_locked": "Trop d'échecs de connexion. Réessayez plus tard.",
+"le_network": "Ce compte ne peut pas se connecter depuis ce réseau.",
+"le_noWebmail": "Ce compte ne peut pas se connecter ici.",
+"le_codeNeeded": "Saisissez le code de votre application d'authentification.",
+"le_codeWrong": "Le code est incorrect.",
+"le_codeLocked": "Trop de codes erronés. Réessayez plus tard.",
+"le_passkeyFailed": "La connexion avec la clé d'accès n'a pas fonctionné.",
+"upFiles": "Fichiers",
+"upFolder": "Dossier"
 }

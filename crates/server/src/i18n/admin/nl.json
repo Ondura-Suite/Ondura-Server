@@ -613,5 +613,13 @@
 "folderCount": "Mappen",
 "noForward": "Laat leeg om doorsturen te stoppen.",
 "setupTitle": "Clients instellen",
-"setupText": "Ondura Mail, Outlook voor iOS en Android, de e-mailapps van iOS en Android en EWS-clients vinden de server via Autodiscover. Het e-mailadres en wachtwoord zijn genoeg."
+"setupText": "Ondura Mail, Outlook voor iOS en Android, de e-mailapps van iOS en Android en EWS-clients vinden de server via Autodiscover. Het e-mailadres en wachtwoord zijn genoeg.",
+"le_badCredentials": "Het e-mailadres of wachtwoord is onjuist.",
+"le_locked": "Te veel mislukte aanmeldingen. Probeer het later opnieuw.",
+"le_network": "Dit account kan zich niet aanmelden vanaf dit netwerk.",
+"le_noAdmin": "Dit account heeft geen beheerdersrechten.",
+"le_needsTwoStep": "Dit account heeft aanmelden in twee stappen nodig. Stel het eerst in de webapp in.",
+"le_codeNeeded": "Voer de code uit je authenticator-app in.",
+"le_codeWrong": "De code is onjuist.",
+"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw."
 }

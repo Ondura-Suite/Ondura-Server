@@ -613,5 +613,13 @@
 "folderCount": "Klasörler",
 "noForward": "İletmeyi durdurmak için boş bırakın.",
 "setupTitle": "İstemcileri ayarlama",
-"setupText": "Ondura Mail, iOS ve Android için Outlook, iOS ve Android'in posta uygulamaları ve EWS istemcileri sunucuyu Autodiscover ile bulur. E-posta adresi ve parola yeterlidir."
+"setupText": "Ondura Mail, iOS ve Android için Outlook, iOS ve Android'in posta uygulamaları ve EWS istemcileri sunucuyu Autodiscover ile bulur. E-posta adresi ve parola yeterlidir.",
+"le_badCredentials": "E-posta adresi veya parola yanlış.",
+"le_locked": "Çok fazla başarısız oturum açma denemesi. Daha sonra tekrar deneyin.",
+"le_network": "Bu hesap bu ağdan oturum açamaz.",
+"le_noAdmin": "Bu hesabın yönetici yetkisi yok.",
+"le_needsTwoStep": "Bu hesap için iki adımlı oturum açma gerekli. Önce web uygulamasında ayarlayın.",
+"le_codeNeeded": "Kimlik doğrulama uygulamanızdaki kodu girin.",
+"le_codeWrong": "Kod doğru değil.",
+"le_codeLocked": "Çok fazla yanlış kod. Daha sonra tekrar deneyin."
 }

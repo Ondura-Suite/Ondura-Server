@@ -2012,5 +2012,15 @@
 "linkInvalid": "Tento odkaz je neplatný nebo byl zrušen.",
 "guestBadge": "Host",
 "remoteBlocked": "Externí obsah (např. obrázky) byl zablokován kvůli ochraně vašeho soukromí.",
-"loadRemote": "Načíst obsah"
+"loadRemote": "Načíst obsah",
+"le_badCredentials": "E-mailová adresa nebo heslo nejsou správné.",
+"le_locked": "Příliš mnoho neúspěšných přihlášení. Zkuste to později.",
+"le_network": "Tento účet se nemůže přihlásit z této sítě.",
+"le_noWebmail": "Tento účet se zde nemůže přihlásit.",
+"le_codeNeeded": "Zadejte kód z ověřovací aplikace.",
+"le_codeWrong": "Kód není správný.",
+"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.",
+"le_passkeyFailed": "Přihlášení přístupovým klíčem se nezdařilo.",
+"upFiles": "Soubory",
+"upFolder": "Složka"
 }

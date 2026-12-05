@@ -2012,5 +2012,15 @@
 "linkInvalid": "Bu bağlantı geçersiz veya iptal edilmiş.",
 "guestBadge": "Konuk",
 "remoteBlocked": "Gizliliğinizi korumak için dış içerik (resimler gibi) engellendi.",
-"loadRemote": "İçeriği yükle"
+"loadRemote": "İçeriği yükle",
+"le_badCredentials": "E-posta adresi veya parola yanlış.",
+"le_locked": "Çok fazla başarısız oturum açma denemesi. Daha sonra tekrar deneyin.",
+"le_network": "Bu hesap bu ağdan oturum açamaz.",
+"le_noWebmail": "Bu hesap burada oturum açamaz.",
+"le_codeNeeded": "Kimlik doğrulama uygulamanızdaki kodu girin.",
+"le_codeWrong": "Kod doğru değil.",
+"le_codeLocked": "Çok fazla yanlış kod. Daha sonra tekrar deneyin.",
+"le_passkeyFailed": "Geçiş anahtarıyla oturum açma başarısız oldu.",
+"upFiles": "Dosyalar",
+"upFolder": "Klasör"
 }

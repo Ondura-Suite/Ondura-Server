@@ -2012,5 +2012,15 @@
 "linkInvalid": "Este enlace no es válido o se ha revocado.",
 "guestBadge": "Invitado",
 "remoteBlocked": "El contenido externo (como las imágenes) se bloqueó para proteger tu privacidad.",
-"loadRemote": "Cargar contenido"
+"loadRemote": "Cargar contenido",
+"le_badCredentials": "La dirección de correo o la contraseña no son correctas.",
+"le_locked": "Demasiados inicios de sesión fallidos. Inténtalo más tarde.",
+"le_network": "Esta cuenta no puede iniciar sesión desde esta red.",
+"le_noWebmail": "Esta cuenta no puede iniciar sesión aquí.",
+"le_codeNeeded": "Introduce el código de tu aplicación de autenticación.",
+"le_codeWrong": "El código no es correcto.",
+"le_codeLocked": "Demasiados códigos incorrectos. Inténtalo más tarde.",
+"le_passkeyFailed": "El inicio de sesión con la llave de acceso no ha funcionado.",
+"upFiles": "Archivos",
+"upFolder": "Carpeta"
 }

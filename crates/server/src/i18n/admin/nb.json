@@ -613,5 +613,13 @@
 "folderCount": "Mapper",
 "noForward": "La stå tomt for å stoppe videresending.",
 "setupTitle": "Konfigurere klienter",
-"setupText": "Ondura Mail, Outlook for iOS og Android, e-postappene i iOS og Android og EWS-klienter finner serveren via Autodiscover. E-postadressen og passordet er nok."
+"setupText": "Ondura Mail, Outlook for iOS og Android, e-postappene i iOS og Android og EWS-klienter finner serveren via Autodiscover. E-postadressen og passordet er nok.",
+"le_badCredentials": "E-postadressen eller passordet er feil.",
+"le_locked": "For mange mislykkede pålogginger. Prøv igjen senere.",
+"le_network": "Denne kontoen kan ikke logge på fra dette nettverket.",
+"le_noAdmin": "Denne kontoen har ikke administratorrettigheter.",
+"le_needsTwoStep": "Denne kontoen krever totrinnspålogging. Konfigurer det først i nettappen.",
+"le_codeNeeded": "Skriv inn koden fra autentiseringsappen din.",
+"le_codeWrong": "Koden er feil.",
+"le_codeLocked": "For mange feil koder. Prøv igjen senere."
 }

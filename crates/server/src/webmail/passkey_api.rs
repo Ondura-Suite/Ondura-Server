@@ -146,16 +146,16 @@ pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAdd
         Ok(pk) => pk,
         Err(e) => {
             crate::audit::failed_sign_in(app, "(passkey)", "passkey", ip, false);
-            return json_response(Err((StatusCode::UNAUTHORIZED, e.to_string())));
+            return super::sign_in_error(StatusCode::UNAUTHORIZED, "passkeyFailed", &e.to_string());
         }
     };
     let user = match app.store.user(pk.user_id) {
         Ok(Some(u)) if u.kind == "user" && u.enabled => u,
-        _ => return json_response(Err((StatusCode::FORBIDDEN, "This account cannot sign in here.".into()))),
+        _ => return super::sign_in_error(StatusCode::FORBIDDEN, "noWebmail", "This account cannot sign in here."),
     };
     if !crate::signin::allowed_from(&app.store, user.id, Some(ip)) {
         crate::audit::failed_sign_in(app, &user.email, "passkey (network)", ip, false);
-        return json_response(Err((StatusCode::FORBIDDEN, "This account can't sign in from this network.".into())));
+        return super::sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network.");
     }
     let token = match app.store.create_session(user.id, super::SESSION_LIFETIME) {
         Ok(t) => t,

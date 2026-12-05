@@ -613,5 +613,13 @@
 "folderCount": "Pastas",
 "noForward": "Deixe vazio para parar o reencaminhamento.",
 "setupTitle": "Configurar clientes",
-"setupText": "O Ondura Mail, o Outlook para iOS e Android, as aplicações de correio do iOS e do Android e os clientes EWS encontram o servidor através do Autodiscover. Basta o endereço de e-mail e a palavra-passe."
+"setupText": "O Ondura Mail, o Outlook para iOS e Android, as aplicações de correio do iOS e do Android e os clientes EWS encontram o servidor através do Autodiscover. Basta o endereço de e-mail e a palavra-passe.",
+"le_badCredentials": "O endereço de e-mail ou a palavra-passe estão incorretos.",
+"le_locked": "Demasiadas tentativas de início de sessão falhadas. Tente mais tarde.",
+"le_network": "Esta conta não pode iniciar sessão a partir desta rede.",
+"le_noAdmin": "Esta conta não tem direitos de administrador.",
+"le_needsTwoStep": "Esta conta precisa do início de sessão em dois passos. Configure-o primeiro na aplicação web.",
+"le_codeNeeded": "Introduza o código da sua aplicação de autenticação.",
+"le_codeWrong": "O código não está correto.",
+"le_codeLocked": "Demasiados códigos errados. Tente mais tarde."
 }

@@ -2012,5 +2012,15 @@
 "linkInvalid": "Denne lenken er ugyldig eller er trukket tilbake.",
 "guestBadge": "Gjest",
 "remoteBlocked": "Eksternt innhold (som bilder) ble blokkert for å beskytte personvernet ditt.",
-"loadRemote": "Last inn innhold"
+"loadRemote": "Last inn innhold",
+"le_badCredentials": "E-postadressen eller passordet er feil.",
+"le_locked": "For mange mislykkede pålogginger. Prøv igjen senere.",
+"le_network": "Denne kontoen kan ikke logge på fra dette nettverket.",
+"le_noWebmail": "Denne kontoen kan ikke logge på her.",
+"le_codeNeeded": "Skriv inn koden fra autentiseringsappen din.",
+"le_codeWrong": "Koden er feil.",
+"le_codeLocked": "For mange feil koder. Prøv igjen senere.",
+"le_passkeyFailed": "Pålogging med tilgangsnøkkelen mislyktes.",
+"upFiles": "Filer",
+"upFolder": "Mappe"
 }
