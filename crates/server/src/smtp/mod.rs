@@ -92,6 +92,8 @@ struct Session {
     /// What decided a refusal of the current message, in more detail than
     /// the SMTP reply tells the other server (for the mail log).
     refusal: Option<String>,
+    /// SPF result for an envelope sender: (sender, pass).
+    spf: Option<(String, bool)>,
 }
 
 const MAX_RCPTS: usize = 500;
@@ -103,7 +105,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None, refusal: None };
+    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None, refusal: None, spf: None };
     conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.hostname())).await?;
     loop {
         let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
@@ -291,7 +293,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     }
                 }
                 // Greylisting of mail from other servers (see antispam::greylist).
-                if s.mode == Mode::Inbound && user_id.is_some() && s.greylisted(&addr) {
+                if s.mode == Mode::Inbound && user_id.is_some() && s.greylisted(&addr).await {
                     s.refuse(&mut conn, &addr, "451 4.7.1 Greylisted, please try again in a few minutes").await?;
                     continue;
                 }
@@ -369,6 +371,31 @@ impl Session {
         maillog::record(&self.app.store, Event { direction, outcome, sender, recipient: rcpt, subject, reason, peer: &peer });
     }
 
+    /// Whether SPF of the envelope sender's domain authorizes the connecting
+    /// server (once per sender and connection).
+    async fn spf_pass(&mut self) -> bool {
+        let sender = self.mail_from.clone().unwrap_or_default();
+        if sender.is_empty() {
+            return false;
+        }
+        if let Some((s, pass)) = &self.spf
+            && *s == sender
+        {
+            return *pass;
+        }
+        let pass = match &self.app.dns {
+            Some(dns) => {
+                use mail_auth::spf::verify::SpfParameters;
+                let helo = self.helo.clone().unwrap_or_default();
+                let out = dns.verify_spf(SpfParameters::verify_mail_from(self.ip(), &helo, self.app.hostname(), &sender)).await;
+                out.result() == mail_auth::SpfResult::Pass
+            }
+            None => false,
+        };
+        self.spf = Some((sender, pass));
+        pass
+    }
+
     /// Refuse a recipient: log it, then answer with `reply`.
     async fn refuse(&self, conn: &mut Conn, rcpt: &str, reply: &str) -> std::io::Result<()> {
         let outcome = if reply.starts_with('4') { Outcome::Deferred } else { Outcome::Rejected };
@@ -406,7 +433,7 @@ impl Session {
     }
 
     /// Whether this recipient's mail from this server has to wait.
-    fn greylisted(&self, rcpt: &str) -> bool {
+    async fn greylisted(&mut self, rcpt: &str) -> bool {
         use crate::config::Greylisting;
         let spam = &self.app.spam();
         let client = self.client.clone().unwrap_or_default();
@@ -416,6 +443,12 @@ impl Session {
             Greylisting::All => !client.trusted,
         };
         if !applies || spam.rspamd.is_some() || !spam.builtin {
+            return false;
+        }
+        // A server the sender's domain names in its SPF record is a real
+        // mail server of that domain: large providers retry from ever other
+        // networks, so greylisting would only hold their mail up for hours.
+        if self.spf_pass().await {
             return false;
         }
         let sender = self.mail_from.clone().unwrap_or_default();
