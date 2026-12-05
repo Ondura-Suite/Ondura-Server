@@ -816,6 +816,9 @@ rights for single areas without making them organization admins. A role has
   by a role without domains, and only such a role may add or remove domains,
 - **members**: the accounts that hold it.
 
+A new role can start from a **template** – Helpdesk, User management, Mail
+flow, Security & compliance, Domain admin (meant with domains selected) or
+Read only – which fills in name, description and rights; all stay editable.
 Whoever holds several roles gets the rights of all of them. Members sign in at
 `/admin` as usual and see only the pages their roles grant; pages they may
 only read are marked *Read only* and have no buttons that change anything.

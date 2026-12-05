@@ -722,5 +722,19 @@
 "px3Title": "3. DNS doğrulaması",
 "px3Text": "Hiç port 80 olmadan: sertifikayı DNS doğrulamasıyla alın (ör. sağlayıcınızın DNS'i için DNS eklentili certbot) ve 2'deki gibi [tls] yollarına koyun.",
 "pxNames": "Sertifika şu adların tümünü içermelidir:",
-"pxHeaders": "Proxy Host başlığını iletmeli ve X-Forwarded-Proto: https ayarlamalıdır; nginx örneği belgelerde „Behind a reverse proxy“ altındadır."
+"pxHeaders": "Proxy Host başlığını iletmeli ve X-Forwarded-Proto: https ayarlamalıdır; nginx örneği belgelerde „Behind a reverse proxy“ altındadır.",
+"roleTemplate": "Şablon",
+"roleTemplateNone": "Şablonsuz",
+"tplHelpdesk": "Yardım masası",
+"tplHelpdeskDesc": "Kullanıcılara yardım eder: hesapları düzenler (ör. parola sıfırlar), cihazları engeller, karantinadaki postaları serbest bırakır, posta trafiğini görür.",
+"tplUsers": "Kullanıcı yönetimi",
+"tplUsersDesc": "Hesapları, takma adları ve grupları oluşturur ve yönetir, mobil cihazlar dahil.",
+"tplMailflow": "Posta akışı",
+"tplMailflowDesc": "Teslimle ilgilenir: kuyruk, karantina, aktarım kuralları ve spam filtresi; alan adlarını ve trafiği görür.",
+"tplSecurity": "Güvenlik ve uyumluluk",
+"tplSecurityDesc": "Denetim günlüğü, eDiscovery, gizlilik etiketleri ve S/MIME güveni; trafiği ve karantinayı görür.",
+"tplDomain": "Alan adı yöneticisi",
+"tplDomainDesc": "Bir veya birden çok alan adının her şeyini yönetir – alan adlarını aşağıdan seçin.",
+"tplReader": "Salt okunur",
+"tplReaderDesc": "Yönetim Merkezi'ndeki her şeyi görür ama hiçbir şeyi değiştiremez."
 }

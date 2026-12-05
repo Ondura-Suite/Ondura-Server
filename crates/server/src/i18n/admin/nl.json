@@ -722,5 +722,19 @@
 "px3Title": "3. DNS-challenge",
 "px3Text": "Helemaal zonder poort 80: haal het certificaat op met een DNS-challenge (certbot met een DNS-plug-in, bijv. voor de DNS van je hoster) en zet het zoals bij 2 op de [tls]-paden.",
 "pxNames": "Het certificaat moet al deze namen bevatten:",
-"pxHeaders": "De proxy moet de Host-header doorgeven en X-Forwarded-Proto: https instellen; een nginx-voorbeeld staat in de documentatie onder „Behind a reverse proxy”."
+"pxHeaders": "De proxy moet de Host-header doorgeven en X-Forwarded-Proto: https instellen; een nginx-voorbeeld staat in de documentatie onder „Behind a reverse proxy”.",
+"roleTemplate": "Sjabloon",
+"roleTemplateNone": "Geen sjabloon",
+"tplHelpdesk": "Helpdesk",
+"tplHelpdeskDesc": "Helpt gebruikers: bewerkt accounts (bijv. wachtwoord resetten), blokkeert apparaten, geeft mail vrij uit quarantaine, ziet mailverkeer.",
+"tplUsers": "Gebruikersbeheer",
+"tplUsersDesc": "Maakt en beheert accounts, aliassen en groepen, inclusief mobiele apparaten.",
+"tplMailflow": "Mailstroom",
+"tplMailflowDesc": "Zorgt voor de bezorging: wachtrij, quarantaine, transportregels en spamfilter; ziet domeinen en mailverkeer.",
+"tplSecurity": "Beveiliging en compliance",
+"tplSecurityDesc": "Auditlog, eDiscovery, vertrouwelijkheidslabels en S/MIME-vertrouwen; ziet mailverkeer en quarantaine.",
+"tplDomain": "Domeinbeheerder",
+"tplDomainDesc": "Beheert alles van een of meer domeinen – kies hieronder de domeinen.",
+"tplReader": "Alleen lezen",
+"tplReaderDesc": "Ziet alles in het Admin Center maar kan niets wijzigen."
 }

@@ -722,5 +722,19 @@
 "px3Title": "3. DNS-haaste",
 "px3Text": "Kokonaan ilman porttia 80: hae varmenne DNS-haasteella (certbot DNS-laajennuksella, esim. palveluntarjoajasi DNS:lle) ja tallenna se [tls]-polkuihin kuten kohdassa 2.",
 "pxNames": "Varmenteen on sisällettävä kaikki nämä nimet:",
-"pxHeaders": "Välityspalvelimen on välitettävä Host-otsake ja asetettava X-Forwarded-Proto: https; nginx-esimerkki on dokumentaatiossa kohdassa ”Behind a reverse proxy”."
+"pxHeaders": "Välityspalvelimen on välitettävä Host-otsake ja asetettava X-Forwarded-Proto: https; nginx-esimerkki on dokumentaatiossa kohdassa ”Behind a reverse proxy”.",
+"roleTemplate": "Malli",
+"roleTemplateNone": "Ei mallia",
+"tplHelpdesk": "Tukipalvelu",
+"tplHelpdeskDesc": "Auttaa käyttäjiä: muokkaa tilejä (esim. nollaa salasanoja), estää laitteita, vapauttaa postia karanteenista, näkee postiliikenteen.",
+"tplUsers": "Käyttäjähallinta",
+"tplUsersDesc": "Luo ja hallinnoi tilejä, aliaksia ja ryhmiä, myös mobiililaitteita.",
+"tplMailflow": "Postinkulku",
+"tplMailflowDesc": "Huolehtii toimituksesta: jono, karanteeni, siirtosäännöt ja roskapostisuodatin; näkee toimialueet ja liikenteen.",
+"tplSecurity": "Tietoturva ja vaatimustenmukaisuus",
+"tplSecurityDesc": "Valvontaloki, eDiscovery, luottamuksellisuustunnisteet ja S/MIME-luottamus; näkee liikenteen ja karanteenin.",
+"tplDomain": "Toimialueen valvoja",
+"tplDomainDesc": "Hallinnoi kaikkea yhdellä tai useammalla toimialueella – valitse toimialueet alta.",
+"tplReader": "Vain luku",
+"tplReaderDesc": "Näkee kaiken hallintakeskuksessa mutta ei voi muuttaa mitään."
 }
