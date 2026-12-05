@@ -93,7 +93,11 @@ and delete (to Deleted Items, then permanently). The reading pane carries a full
 command bar and every message row has a right-click context menu with the same
 actions. Select several messages at once to categorize, flag, archive, move,
 delete or mark them read/unread in one go, and empty Deleted Items or mark a
-whole folder read. Create, rename and delete your own folders. HTML messages are
+whole folder read. Drag messages onto a folder in the folder list to move them
+there: a message, all selected messages (when the dragged one is selected) or
+a whole conversation (its header row in conversation view); the folder lights
+up while you hover over it, and moving into Junk Email trains the spam filter
+like the Junk button does. Create, rename and delete your own folders. HTML messages are
 shown in a sandboxed frame so message content cannot run scripts; printing
 uses a sandboxed frame too, without remote content. Drafts and templates
 reopen in the composer with script, frames, forms and event handlers removed,
