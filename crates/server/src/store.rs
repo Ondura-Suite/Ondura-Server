@@ -1298,12 +1298,16 @@ pub struct UserSettings {
     pub smime_encrypt: bool,
     /// No weekly site digest by mail (see [`crate::digest`]).
     pub no_site_digest: bool,
-    /// The web app's language (`de`, `en`), for mails the server writes.
+    /// The web app's language (a code of [`crate::i18n::LANGUAGES`]), for
+    /// mails the server writes.
     pub language: Option<String>,
     /// Answering read receipt requests: `""` (ask), `always`, `never`.
     pub read_receipts: String,
     /// Colours of the web app: `""` (as the system), `light`, `dark`.
     pub theme: String,
+    /// Accent colour of the web app: `""` (Ondura blue), `teal`, `violet`,
+    /// `green`, `orange`, `graphite`.
+    pub accent: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

@@ -82,6 +82,7 @@ pub mod certificate;
 pub mod apphosts;
 pub mod antispam;
 pub mod services;
+pub mod i18n;
 pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;
