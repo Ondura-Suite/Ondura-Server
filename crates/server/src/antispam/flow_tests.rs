@@ -80,3 +80,40 @@ async fn scored_listed_and_learned() {
     app.store.move_item(item.id, inbox.id, "rules").unwrap();
     assert_eq!(app.store.bayes_counts().unwrap(), (1, 0));
 }
+
+#[tokio::test]
+async fn mail_log_records_deliveries_and_refusals() {
+    let (app, _) = App::test();
+    let tidy = "From: Shop <news@shop.example>\r\nTo: niklas@example.com\r\nDate: Mon, 7 Dec 2026 10:00:00 +0000\r\nMessage-ID: <log1@shop.example>\r\nSubject: Logged\r\n\r\nHello.";
+    let reply = send(&app, "news@shop.example", tidy).await;
+    assert!(reply.starts_with("250"), "{reply}");
+
+    // An unknown local mailbox is refused at RCPT.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app2 = app.clone();
+    tokio::spawn(async move {
+        let (tcp, peer) = listener.accept().await.unwrap();
+        let _ = crate::smtp::session(app2, tcp, peer, Mode::Inbound).await;
+    });
+    let mut c = TcpStream::connect(addr).await.unwrap();
+    for line in ["EHLO mx.other.example", "MAIL FROM:<news@shop.example>", "RCPT TO:<nobody@example.com>", "QUIT"] {
+        let mut buf = [0u8; 2048];
+        let _ = c.read(&mut buf).await.unwrap();
+        c.write_all(format!("{line}\r\n").as_bytes()).await.unwrap();
+    }
+    let mut buf = [0u8; 2048];
+    let _ = c.read(&mut buf).await;
+
+    let all = app.store.mail_log(&crate::maillog::Query::default()).unwrap();
+    let got = all.iter().find(|e| e.recipient == "niklas@example.com").expect("delivery logged");
+    assert!(got.outcome == "received" || got.outcome == "junk", "{got:?}");
+    assert_eq!(got.subject, "Logged");
+    assert_eq!(got.direction, "in");
+    let refused = all.iter().find(|e| e.recipient == "nobody@example.com").expect("refusal logged");
+    assert_eq!(refused.outcome, "rejected");
+    assert_eq!(refused.sender, "news@shop.example");
+    assert!(refused.reason.contains("Mailbox unavailable"), "{refused:?}");
+    let counts = app.store.mail_counts(0).unwrap();
+    assert_eq!(counts.get("in rejected"), Some(&1));
+}

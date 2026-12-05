@@ -11,6 +11,7 @@ use tokio::net::TcpStream;
 use tracing::{info, warn};
 
 use crate::app::Shared;
+use crate::maillog::{self, Direction, Event, Outcome as LogOutcome};
 use crate::mime::{self, Outgoing};
 use crate::model::Person;
 use crate::store::{QueuedMessage, now};
@@ -59,13 +60,21 @@ async fn attempt(app: &Shared, msg: QueuedMessage) {
     let mut retry = Vec::new();
     let mut failed = Vec::new();
     let mut last_error = String::new();
+    let subject = mime::parse_meta(&msg.mime).subject;
+    let log = |outcome: LogOutcome, rcpt: &str, reason: &str| {
+        maillog::record(&app.store, Event { direction: Direction::Out, outcome, sender: &msg.sender, recipient: rcpt, subject: &subject, reason, peer: "" });
+    };
     for (domain, rcpts) in by_domain {
         let results = deliver_domain(app, &domain, &msg.sender, &rcpts, &msg.mime).await;
         for (rcpt, outcome) in results {
             match outcome {
-                Outcome::Delivered => info!(id = msg.id, %rcpt, "delivered"),
+                Outcome::Delivered => {
+                    info!(id = msg.id, %rcpt, "delivered");
+                    log(LogOutcome::Sent, &rcpt, "");
+                }
                 Outcome::Permanent(e) => {
                     warn!(id = msg.id, %rcpt, "permanent failure: {e}");
+                    log(LogOutcome::Bounced, &rcpt, &e);
                     failed.push((rcpt, e));
                 }
                 Outcome::Temporary(e) => {
@@ -77,7 +86,11 @@ async fn attempt(app: &Shared, msg: QueuedMessage) {
     }
     let expired = now() - msg.created > app.cfg.smtp.queue_lifetime_days * 86_400;
     if expired {
-        failed.extend(retry.drain(..).map(|(r, e)| (r, format!("{e} (gave up after {} days)", app.cfg.smtp.queue_lifetime_days))));
+        failed.extend(retry.drain(..).map(|(r, e)| {
+            let e = format!("{e} (gave up after {} days)", app.cfg.smtp.queue_lifetime_days);
+            log(LogOutcome::Bounced, &r, &e);
+            (r, e)
+        }));
     }
     if !failed.is_empty() {
         bounce(app, &msg.sender, &msg.mime, &failed).await;

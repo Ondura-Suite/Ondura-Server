@@ -863,6 +863,39 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             audit("label.delete", &l.name);
             Ok(json!({}))
         }
+        // ----------------------------------------------------- mail traffic
+        // Totals of today (from `since`, the admin's local midnight) and per
+        // day of the last week (days start at `offset` seconds east of UTC).
+        ("GET", ["mailflow", "stats"]) => {
+            let qp = |k: &str| crate::webmail::mail_api::query_param(query, k).and_then(|v| v.parse::<i64>().ok());
+            let now = crate::store::now();
+            let since = qp("since").filter(|s| (now - 2 * 86_400..=now).contains(s)).unwrap_or(now - now % 86_400);
+            let offset = qp("offset").unwrap_or(0).clamp(-14 * 3600, 14 * 3600);
+            let today = store.mail_counts(since).map_err(internal)?;
+            let mut days: Vec<Value> = Vec::new();
+            for (day, outcome, n) in store.mail_daily(since - 6 * 86_400, offset).map_err(internal)? {
+                if days.last().and_then(|d| d["day"].as_i64()) != Some(day) {
+                    days.push(json!({ "day": day }));
+                }
+                if let Some(d) = days.last_mut() {
+                    d[outcome] = json!(n);
+                }
+            }
+            Ok(json!({ "today": today, "days": days, "keepDays": crate::maillog::KEEP_DAYS }))
+        }
+        ("GET", ["mailflow", "log"]) => {
+            let qp = |k: &str| crate::webmail::mail_api::query_param(query, k).map(urldecode).unwrap_or_default();
+            let pick = |v: String, allowed: &[&str]| if allowed.contains(&v.as_str()) { v } else { String::new() };
+            let outcomes: Vec<&str> = crate::maillog::Outcome::ALL.iter().map(|o| o.as_str()).collect();
+            let q = crate::maillog::Query {
+                direction: pick(qp("direction"), &["in", "out"]),
+                outcome: pick(qp("outcome"), &outcomes),
+                search: qp("q"),
+                before: qp("before").parse().ok(),
+                limit: qp("limit").parse().unwrap_or(100),
+            };
+            Ok(json!({ "items": store.mail_log(&q).map_err(internal)? }))
+        }
         // ----------------------------------------------------- quarantine
         ("GET", ["quarantine"]) => {
             let q = crate::webmail::mail_api::query_param(query, "q").map(urldecode).unwrap_or_default();
