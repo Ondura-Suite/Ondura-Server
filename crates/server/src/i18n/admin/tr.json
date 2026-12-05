@@ -666,5 +666,8 @@
 "ocSent": "Gönderildi",
 "ocRejected": "Reddedildi",
 "ocDeferred": "Ertelendi",
-"ocBounced": "Teslim edilemedi"
+"ocBounced": "Teslim edilemedi",
+"infMailHost": "Posta sunucusu",
+"infMailHostSame": "ana bilgisayar adıyla aynı",
+"hostTextWeb": "{host} (web uygulaması, Exchange, Autodiscover) için de bu sunucuyu gösteren A/AAAA kayıtları gerekir."
 }

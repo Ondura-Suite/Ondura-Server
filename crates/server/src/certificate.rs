@@ -99,9 +99,10 @@ pub fn obtain(config_path: &Path, cfg: &Config, req: Request) -> Result<()> {
     cmd.args(["certonly", "--non-interactive", "--agree-tos", "--expand", "--webroot"]);
     cmd.arg("--webroot-path").arg(webroot(&cfg.data_dir));
     cmd.arg("--cert-name").arg(&cfg.hostname);
-    // The host name, the apps' own host names ([http.apps]) and any more asked for.
+    // The host name, the mail server's, the apps' own host names ([http.apps])
+    // and any more asked for.
     let mut domains = vec![cfg.hostname.clone()];
-    for d in cfg.http.apps.values().chain(&req.domains).map(|d| d.to_ascii_lowercase()) {
+    for d in cfg.mail_hostname.iter().chain(cfg.http.apps.values()).chain(&req.domains).map(|d| d.to_ascii_lowercase()) {
         if !domains.contains(&d) {
             domains.push(d);
         }

@@ -666,5 +666,8 @@
 "ocSent": "Lähetetty",
 "ocRejected": "Hylätty",
 "ocDeferred": "Lykätty",
-"ocBounced": "Toimittamaton"
+"ocBounced": "Toimittamaton",
+"infMailHost": "Sähköpostipalvelin",
+"infMailHostSame": "sama kuin isäntänimi",
+"hostTextWeb": "Myös {host} (verkkosovellus, Exchange, Autodiscover) tarvitsee tähän palvelimeen osoittavat A/AAAA-tietueet."
 }

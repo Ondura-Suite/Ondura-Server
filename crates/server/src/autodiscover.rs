@@ -86,7 +86,7 @@ pub async fn xml(app: &Shared, headers: &HeaderMap, body: &Bytes, ip: IpAddr) ->
 </Protocol>
 <Protocol>
 <Type>SMTP</Type>
-<Server>{host}</Server>
+<Server>{mail_host}</Server>
 <Port>587</Port>
 <SSL>On</SSL>
 <Encryption>TLS</Encryption>
@@ -98,6 +98,7 @@ pub async fn xml(app: &Shared, headers: &HeaderMap, body: &Bytes, ip: IpAddr) ->
 </Response>
 </Autodiscover>"#,
         email = escape(&email),
+        mail_host = escape(app.cfg.mail_host()),
         deployment = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_DNS, app.cfg.hostname.as_bytes()),
     ))
 }

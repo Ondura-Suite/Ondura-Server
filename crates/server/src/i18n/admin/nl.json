@@ -666,5 +666,8 @@
 "ocSent": "Verzonden",
 "ocRejected": "Geweigerd",
 "ocDeferred": "Uitgesteld",
-"ocBounced": "Onbestelbaar"
+"ocBounced": "Onbestelbaar",
+"infMailHost": "Mailserver",
+"infMailHostSame": "gelijk aan hostnaam",
+"hostTextWeb": "Ook {host} (webapp, Exchange, Autodiscover) heeft A/AAAA-records nodig die naar deze server wijzen."
 }

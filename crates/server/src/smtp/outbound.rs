@@ -185,7 +185,7 @@ async fn transmit(app: &Shared, host: &str, port: u16, relay: bool, secure: bool
     if code / 100 != 2 {
         return Ok(rcpts.iter().map(|r| (r.clone(), classify(code, &lines))).collect());
     }
-    c.reply(&format!("EHLO {}", app.hostname())).await?;
+    c.reply(&format!("EHLO {}", app.mail_hostname())).await?;
     let (code, mut ext) = c.read_reply().await?;
     expect(code, &ext, 250)?;
     let has = |ext: &[String], name: &str| ext.iter().any(|l| l.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(name)));
@@ -196,7 +196,7 @@ async fn transmit(app: &Shared, host: &str, port: u16, relay: bool, secure: bool
             // Verify the certificate for a relay or an MTA-STS enforce target;
             // a verification failure returns an error and the message is deferred.
             c.connect_tls(tls::client_config(relay || secure), host).await?;
-            c.reply(&format!("EHLO {}", app.hostname())).await?;
+            c.reply(&format!("EHLO {}", app.mail_hostname())).await?;
             let (code, e) = c.read_reply().await?;
             expect(code, &e, 250)?;
             ext = e;
@@ -283,10 +283,10 @@ pub async fn bounce(app: &Shared, sender: &str, original: &[u8], failures: &[(St
     let text = format!(
         "Your message could not be delivered to one or more recipients.\n\nSubject: {}\n\n{list}\nThis is an automatically generated message from {}.\n",
         meta.subject,
-        app.hostname()
+        app.mail_hostname()
     );
     let out = Outgoing {
-        from: Person::new("Mail Delivery System", format!("mailer-daemon@{}", app.hostname())),
+        from: Person::new("Mail Delivery System", format!("mailer-daemon@{}", app.mail_hostname())),
         to: vec![Person::new("", sender)],
         subject: format!("Undeliverable: {}", meta.subject),
         text,

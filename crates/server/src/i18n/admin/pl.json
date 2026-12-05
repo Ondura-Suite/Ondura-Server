@@ -666,5 +666,8 @@
 "ocSent": "Wysłana",
 "ocRejected": "Odrzucona",
 "ocDeferred": "Odroczona",
-"ocBounced": "Niedoręczalna"
+"ocBounced": "Niedoręczalna",
+"infMailHost": "Serwer poczty",
+"infMailHostSame": "taki sam jak nazwa hosta",
+"hostTextWeb": "{host} (aplikacja webowa, Exchange, Autodiscover) również potrzebuje rekordów A/AAAA wskazujących na ten serwer."
 }

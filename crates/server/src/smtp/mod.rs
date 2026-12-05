@@ -111,7 +111,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
     let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None, refusal: None, spf: None };
-    conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.hostname())).await?;
+    conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.mail_hostname())).await?;
     loop {
         let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
         let (verb, arg) = match line.split_once(' ') {
@@ -127,11 +127,11 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 s.helo = Some(arg.clone());
                 s.reset();
                 if verb == "HELO" {
-                    conn.reply(&format!("250 {}", s.app.hostname())).await?;
+                    conn.reply(&format!("250 {}", s.app.mail_hostname())).await?;
                     continue;
                 }
                 let mut ext = vec![
-                    format!("{} Hello {arg} [{}]", s.app.hostname(), s.peer.ip()),
+                    format!("{} Hello {arg} [{}]", s.app.mail_hostname(), s.peer.ip()),
                     "PIPELINING".into(),
                     format!("SIZE {}", s.app.cfg.smtp.max_message_size),
                     "8BITMIME".into(),
@@ -392,7 +392,7 @@ impl Session {
             Some(dns) => {
                 use mail_auth::spf::verify::SpfParameters;
                 let helo = self.helo.clone().unwrap_or_default();
-                let out = dns.verify_spf(SpfParameters::verify_mail_from(self.ip(), &helo, self.app.hostname(), &sender)).await;
+                let out = dns.verify_spf(SpfParameters::verify_mail_from(self.ip(), &helo, self.app.mail_hostname(), &sender)).await;
                 out.result() == mail_auth::SpfResult::Pass
             }
             None => false,
@@ -532,7 +532,7 @@ impl Session {
                 "from {} ([{}])\r\n\tby {} (Ondura Server) with {with} id {}{for_};\r\n\t{}",
                 self.helo.as_deref().unwrap_or("unknown"),
                 self.ip(),
-                self.app.hostname(),
+                self.app.mail_hostname(),
                 &id[..16],
                 mime::rfc2822_now()
             ),
@@ -587,7 +587,7 @@ impl Session {
         if self.app.cfg.smtp.verify_incoming
             && let Some(dns) = &self.app.dns
         {
-            let verdict = verify_message(dns, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, self.app.hostname()).await;
+            let verdict = verify_message(dns, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, self.app.mail_hostname()).await;
             headers.push(("Authentication-Results".into(), verdict.header));
             if verdict.reject && self.app.cfg.smtp.enforce_dmarc {
                 info!(from = %mail_from, peer = %self.peer, "rejected by DMARC policy");

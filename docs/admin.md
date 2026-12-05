@@ -97,8 +97,13 @@ The default backend is PostgreSQL. Install the `postgresql` package and run `sud
 `/etc/ondura-server/config.toml` (all keys except `hostname` are optional):
 
 ```toml
-# Public name of the server: MX target, Autodiscover host, TLS certificate name.
+# Public name of the server: web app, Exchange, Autodiscover, TLS certificate
+# name, and the mail server unless mail_hostname names another.
 hostname = "mail.example.com"
+# Name of the mail server (MX, SMTP, IMAP) if mail is reached under another
+# name than hostname, e.g. hostname = "ondura.example.com" and
+# mail_hostname = "mx.example.com". See "A host name of its own for mail".
+# mail_hostname = "mx.example.com"
 data_dir = "/var/lib/ondura-server"
 # Default time zone for calendars (IANA name).
 time_zone = "Europe/Berlin"
@@ -165,6 +170,30 @@ modules; set `enabled = false` on either to run without it.
 `[::]` listens on IPv6 and, on Linux, also on IPv4. Restart the service after changes: `systemctl restart ondura-server`.
 
 Logs go to the journal. `ONDURA_LOG=debug` in the service environment (`systemctl edit ondura-server`) shows every request, including decoded ActiveSync traffic.
+
+### A host name of its own for mail
+
+By default `hostname` is both the Ondura server (web app, Exchange ActiveSync,
+EWS, Autodiscover, the Ondura apps) and the mail server. With `mail_hostname`
+the mail server gets a name of its own, for example the web app under
+`ondura.example.com` and mail under `mx.example.com`:
+
+```toml
+hostname = "ondura.example.com"
+mail_hostname = "mx.example.com"
+```
+
+`mail_hostname` is then used for the MX record and the SPF `a:` and
+submission SRV records shown under *Domains*, the SMTP greeting and EHLO
+(also when sending to other servers), the `Received:` headers, bounces
+(`mailer-daemon@…`) and the SMTP server that Autodiscover hands to mail
+programs. Everything over HTTPS stays on `hostname`. Both names need A/AAAA
+records pointing to this server; the reverse DNS (PTR) of its addresses should
+be the mail host name, since other mail servers compare it with the EHLO name.
+SMTP and IMAP use the same certificate as HTTPS, so it must contain both names:
+`ondura-server certificate` adds `mail_hostname` by itself. Changing it needs a
+restart. Without `mail_hostname` (or with the same name as `hostname`)
+nothing changes.
 
 ### Apps under host names of their own
 
@@ -290,7 +319,7 @@ The server must be running and reachable on port 80 under its host name (DNS A/A
 
 The certificate is copied to the `cert` and `key` paths under `[tls]` (readable by the `ondura` group). certbot's timer renews it and runs `ondura-server certificate install` as its deploy hook, which installs the renewed certificate the same way. Options:
 
-- `--domain autodiscover.example.com` (repeatable): more host names in the same certificate.
+- `--domain autodiscover.example.com` (repeatable): more host names in the same certificate. `mail_hostname` and the apps' own host names are always included.
 - `--dry-run`: a test run with Let's Encrypt, nothing is saved. `--staging`: an untrusted test certificate.
 - `--skip-check`: skip the reachability check, e.g. when the server can't reach its own public address.
 

@@ -230,6 +230,12 @@ impl App {
         &self.cfg.hostname
     }
 
+    /// The mail server's host name (MX, SMTP greeting and EHLO, SMTP/IMAP
+    /// for mail programs): `mail_hostname`, else `hostname`.
+    pub fn mail_hostname(&self) -> &str {
+        self.cfg.mail_host()
+    }
+
     fn overrides(&self) -> SettingsOverrides {
         self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -292,6 +298,10 @@ impl App {
         if new.hostname != old.hostname {
             report.needs_restart.push("hostname".into());
             new.hostname = old.hostname.clone();
+        }
+        if new.mail_hostname != old.mail_hostname {
+            report.needs_restart.push("mail_hostname".into());
+            new.mail_hostname = old.mail_hostname.clone();
         }
         if new.time_zone != old.time_zone {
             report.needs_restart.push("time_zone".into());
@@ -488,6 +498,7 @@ impl App {
             },
             "readonly": {
                 "hostname": self.cfg.hostname,
+                "mailHostname": self.cfg.mail_host(),
                 "timeZone": self.cfg.time_zone,
                 "backend": format!("{:?}", self.cfg.database.backend).to_ascii_lowercase(),
                 "webmail": self.cfg.http.webmail,
