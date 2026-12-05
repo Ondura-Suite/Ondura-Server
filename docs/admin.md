@@ -176,7 +176,8 @@ hostname = "ondura.example.com"
 mail = "mail.ondura.example.com"      # Mail, calendar, contacts
 files = "files.ondura.example.com"
 sites = "sites.ondura.example.com"
-# also: tasks, notes, meet (chat and meetings), forms, bookings
+# also: tasks, notes, meet (chat and meetings), forms, bookings,
+# and auth (the sign-in page, see below)
 ```
 
 - Each name needs a DNS record (A/AAAA, or a CNAME to the host name) and must be in the certificate: `ondura-server certificate` adds the configured names by itself; run it again after adding one.
@@ -184,6 +185,19 @@ sites = "sites.ondura.example.com"
 - One sign-in counts for all of them: the session cookie is set for the domain shared by the host name and the app hosts (here `ondura.example.com`). Names below the host name, as above, keep it narrow; with names beside it (`files.example.com` next to `ondura.example.com`) the cookie is sent to every host of `example.com`.
 - Passkeys work on every app host when the app hosts are below the host name; otherwise each host has passkeys of its own.
 - The Admin Center and sign-in with an identity provider (OpenID Connect, SAML) stay on the host name. Mail programs, the Ondura apps, ActiveSync, EWS, CalDAV/CardDAV and Autodiscover keep using the host name; nothing changes for them.
+
+### The sign-in page
+
+Signed out, every page of the web app sends the browser to one sign-in page and passes its own address along (`?return=…`); after signing in – with password, two-step code, passkey or a sign-in provider (OpenID Connect, SAML) – the browser goes back there. Signing out leads to the sign-in page.
+
+The page is `https://<hostname>/auth`, or a host of its own with `auth` under `[http.apps]`:
+
+```toml
+[http.apps]
+auth = "login.ondura.example.com"
+```
+
+Then `<hostname>/auth` redirects there. Like the other app hosts it needs a DNS record and a place in the certificate (`ondura-server certificate` adds it), and the sign-in counts for all hosts below the shared domain. Only addresses of this server are accepted as `return`; anything else leads to the hub. Public pages – meeting links, forms, booking pages, shared files and documents – stay open without signing in. The Admin Center keeps its own sign-in.
 
 ### Only under the server's own names
 

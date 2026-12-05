@@ -1501,7 +1501,7 @@ const BOOT_HASH = location.hash;
 // gives the address shown in that form, and history entries for paths of
 // another host load that host.
 const HOSTS = (() => { try { return JSON.parse((document.querySelector('meta[name="ondura-hosts"]') || {}).content || "null"); } catch (e) { return null; } })();
-const APP_HOME = { mail: "/mail", files: "/files", sites: "/sites", tasks: "/tasks", notes: "/notes", meet: "/meet", forms: "/forms", bookings: "/bookings" };
+const APP_HOME = { auth: "/auth", mail: "/mail", files: "/files", sites: "/sites", tasks: "/tasks", notes: "/notes", meet: "/meet", forms: "/forms", bookings: "/bookings" };
 const HOST_APP = HOSTS ? Object.keys(HOSTS.apps || {}).find((a) => HOSTS.apps[a] === location.hostname) || null : null;
 const HOST_PORT = location.port ? ":" + location.port : "";
 function curPath() {
@@ -1536,6 +1536,21 @@ function ownUrl(u) {
   if (u.startsWith(location.origin + "/")) return true;
   if (!HOSTS) return false;
   return [HOSTS.main, ...Object.values(HOSTS.apps || {})].some((h) => u.startsWith(location.protocol + "//" + h + HOST_PORT + "/"));
+}
+// The sign-in page: /auth on the main host, or a host of its own
+// ([http.apps] auth). Signed out, every page sends the person there with its
+// address in ?return=, and the sign-in page sends them back.
+function authUrl(ret) {
+  const own = HOSTS && HOSTS.apps && HOSTS.apps.auth;
+  const base = own ? location.protocol + "//" + own + HOST_PORT + "/" : (HOSTS ? location.protocol + "//" + HOSTS.main + HOST_PORT : location.origin) + "/auth";
+  return ret ? base + "?return=" + encodeURIComponent(ret) : base;
+}
+function onAuthPage() { const p = curPath(); return p === "/auth" || p.startsWith("/auth/"); }
+// Where to go after signing in: only an address of this server.
+function returnTarget() {
+  const r = new URLSearchParams(location.search).get("return");
+  if (r) { try { const u = new URL(r, location.href); if ((u.protocol === "https:" || u.protocol === "http:") && !u.username && ownUrl(u.href)) return u.href; } catch (e) {} }
+  return siteUrl("/");
 }
 if (HOSTS) {
   for (const m of ["pushState", "replaceState"]) {
@@ -2331,12 +2346,16 @@ function catChips(list, opts) {
 }
 
 function showLogin() {
+  // Not signed in: to the sign-in page, which brings the person back here.
+  if (!onAuthPage()) { location.replace(authUrl(location.href)); return; }
+  document.title = t("signIn") + " – Ondura";
   $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#overlay").innerHTML = ""; $("#le").focus();
   // Passkeys only work where the browser offers them and the address is a name.
   if (pkSupported() && !/^[\d.]+$|^\[/.test(location.hostname)) $("#pkSignIn").classList.remove("hidden");
   // Single sign-on, when the server offers it; a failed attempt says why.
   for (const [api, btn] of [["/mail/api/oidc", "#ssoBtn"], ["/mail/api/saml", "#samlBtn"]]) fetch(api).then((r) => r.json()).then((o) => {
     if (!o.enabled) return;
+    $(btn).href = api + "/start?return=" + encodeURIComponent(returnTarget());
     $(btn).textContent = o.label ? t("ssoWith").replace("{n}", o.label) : t("ssoDefault");
     $(btn).classList.remove("hidden"); $("#ssoWrap").classList.remove("hidden");
   }).catch(() => {});
@@ -2349,7 +2368,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
   const code = $("#lc").value.trim();
   try {
     await api("POST", "/login", { email: $("#le").value, password: $("#lp").value, code: code || undefined });
-    $("#lp").value = ""; $("#lc").value = ""; $("#lcWrap").classList.add("hidden"); start();
+    $("#lp").value = ""; $("#lc").value = ""; $("#lcWrap").classList.add("hidden"); signedIn();
   } catch (err) {
     // Two-step sign-in: the password was right, now the code is needed.
     if (err.data && err.data.mfa) {
@@ -2360,6 +2379,8 @@ $("#loginForm").addEventListener("submit", async (e) => {
     $("#loginError").textContent = err.message;
   }
 });
+// Signed in on the sign-in page: back to where the person was going.
+function signedIn() { if (onAuthPage()) location.replace(returnTarget()); else start(); }
 // Passkeys: WebAuthn needs bytes as ArrayBuffers; the server talks base64url.
 const pkB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const pkBuf = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)).buffer;
@@ -2399,7 +2420,7 @@ async function passkeySignIn() {
     if (!cred) return;
     const res = cred.response;
     await api("POST", "/passkey/finish", { id: pkB64(cred.rawId), clientData: pkB64(res.clientDataJSON), authData: pkB64(res.authenticatorData), signature: pkB64(res.signature), userHandle: res.userHandle ? pkB64(res.userHandle) : undefined });
-    start();
+    signedIn();
   } catch (err) {
     if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
     $("#loginError").textContent = err.message || String(err);
@@ -2451,7 +2472,7 @@ function renderAcct() {
     await fetch("/mail/api/avatar", { method: "DELETE", credentials: "same-origin", headers: { "X-Ondura-Mail": "1" } });
     me.avatar = null; renderAcct(); $("#acctMenu").classList.add("hidden"); toast(t("saved"));
   });
-  $("#amOut").onclick = guard(async () => { await api("POST", "/logout"); showLogin(); });
+  $("#amOut").onclick = guard(async () => { await api("POST", "/logout"); location.replace(authUrl()); });
 }
 $("#acctBtn").addEventListener("click", (e) => { e.stopPropagation(); $("#acctMenu").classList.toggle("hidden"); });
 document.addEventListener("click", (e) => { const m = $("#acctMenu"); if (m && !e.target.closest(".acctwrap")) m.classList.add("hidden"); });
@@ -2621,6 +2642,8 @@ async function start() {
     const res = await fetch("/mail/api/me", { credentials: "same-origin", headers: { "X-Ondura-Mail": "1" } });
     if (res.ok) session = await res.json();
   } catch (e) {}
+  // The sign-in page: signed in already, straight on.
+  if (onAuthPage()) { if (session) location.replace(returnTarget()); else showLogin(); return; }
   const meetTok = (curPath().match(/^\/meet\/join\/([a-f0-9]{32})/) || [])[1];
   if (meetTok) { meetState.reg = (location.search.match(/[?&]r=([a-f0-9]{32})/) || [])[1] || ""; return openMeeting(meetTok, session); }
   const formTok = (curPath().match(/^\/forms\/f\/([a-f0-9]{32})/) || [])[1];

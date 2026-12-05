@@ -244,11 +244,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
                 if let Ok(v) = HeaderValue::from_str(&format!("ondura_oidc={state}; Path=/mail/api/oidc; HttpOnly;{secure} SameSite=Lax; Max-Age=600")) {
                     r.headers_mut().insert(header::SET_COOKIE, v);
                 }
+                set_return_cookie(&app, &mut r, query, "Lax");
                 r
             }
             Err(e) => {
                 tracing::warn!("single sign-on could not start: {e:#}");
-                axum::response::Redirect::to("/mail#sso-error=start").into_response()
+                axum::response::Redirect::to(&auth_page(&app, headers, "#sso-error=start")).into_response()
             }
         };
     }
@@ -273,11 +274,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
                 if let Ok(v) = HeaderValue::from_str(&format!("ondura_saml={state}; Path=/mail/api/saml; HttpOnly; Secure; SameSite=None; Max-Age=600")) {
                     r.headers_mut().insert(header::SET_COOKIE, v);
                 }
+                set_return_cookie(&app, &mut r, query, "None");
                 r
             }
             Err(e) => {
                 tracing::warn!("SAML sign-in could not start: {e:#}");
-                axum::response::Redirect::to("/mail#sso-error=start").into_response()
+                axum::response::Redirect::to(&auth_page(&app, headers, "#sso-error=start")).into_response()
             }
         };
     }
@@ -1071,11 +1073,38 @@ fn image_response(app: &Shared, token: &str) -> Response {
     }
 }
 
+/// The sign-in page of this request's server, with `fragment` (e.g.
+/// `#sso-error=failed`).
+fn auth_page(app: &Shared, headers: &HeaderMap, fragment: &str) -> String {
+    let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let port = &host[crate::config::strip_port(host).len()..];
+    format!("{}{fragment}", crate::apphosts::auth_url(&app.cfg, if plain { "http" } else { "https" }, port))
+}
+
+/// The cookie that keeps where to go after a sign-in with a provider.
+const RETURN_COOKIE: &str = "ondura_return";
+
+fn return_cookie(headers: &HeaderMap) -> Option<String> {
+    headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(&format!("{RETURN_COOKIE}=")).map(mail_api::decode))
+}
+
+/// Remember `?return=` of a provider sign-in's start (SameSite as the
+/// provider's answer needs: Lax for a redirect, None for SAML's form post).
+fn set_return_cookie(app: &Shared, r: &mut Response, query: &str, same_site: &str) {
+    let Some(to) = mail_api::query_param(query, "return").map(mail_api::decode).and_then(|u| crate::apphosts::safe_return(&app.cfg, &u)) else { return };
+    let enc: String = to.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let secure = if same_site == "None" { " Secure;" } else { "" };
+    if let Ok(v) = HeaderValue::from_str(&format!("{RETURN_COOKIE}={enc}; Path=/mail/api; HttpOnly;{secure} SameSite={same_site}; Max-Age=600")) {
+        r.headers_mut().append(header::SET_COOKIE, v);
+    }
+}
+
 /// The provider sent the person back: sign them in when the provider vouches
 /// for the address of an account here.
 async fn oidc_callback(app: &Shared, query: &str, headers: &HeaderMap, ip: IpAddr) -> Response {
     let fail = |why: &str| {
-        let mut r = axum::response::Redirect::to(&format!("/mail#sso-error={why}")).into_response();
+        let mut r = axum::response::Redirect::to(&auth_page(app, headers, &format!("#sso-error={why}"))).into_response();
         r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static("ondura_oidc=; Path=/mail/api/oidc; HttpOnly; SameSite=Lax; Max-Age=0"));
         r
     };
@@ -1099,7 +1128,7 @@ async fn oidc_callback(app: &Shared, query: &str, headers: &HeaderMap, ip: IpAdd
 /// `clear` removes the cookie of the attempt.
 fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear: &'static str) -> Response {
     let fail = |why: &str| {
-        let mut r = axum::response::Redirect::to(&format!("/mail#sso-error={why}")).into_response();
+        let mut r = axum::response::Redirect::to(&auth_page(app, headers, &format!("#sso-error={why}"))).into_response();
         r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(clear));
         r
     };
@@ -1122,10 +1151,14 @@ fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear
     info!(user = %user.email, %ip, "Webmail sign-in (single sign-on)");
     // A page that moves on by itself: a cookie set on a redirect that started
     // at another site would not count as first-party for SameSite=Strict.
-    let mut r = axum::response::Html("<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/mail\"><a href=\"/mail\">Ondura</a>").into_response();
+    // Back where the person was going before the sign-in page (only an address of this server).
+    let to = return_cookie(headers).and_then(|u| crate::apphosts::safe_return(&app.cfg, &u)).unwrap_or_else(|| "/".into());
+    let attr = to.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    let mut r = axum::response::Html(format!("<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url={attr}\"><a href=\"{attr}\">Ondura</a>")).into_response();
     let h = r.headers_mut();
     set_session_cookie(h, app, headers, &token);
     h.append(header::SET_COOKIE, HeaderValue::from_static(clear));
+    h.append(header::SET_COOKIE, HeaderValue::from_static("ondura_return=; Path=/mail/api; HttpOnly; SameSite=Lax; Max-Age=0"));
     security_headers(r)
 }
 
@@ -1137,13 +1170,13 @@ fn saml_acs(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAddr) -> Resp
     let field = |k: &str| form.split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| mail_api::decode(&v.replace('+', " ")));
     let cookie_state = headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix("ondura_saml=").map(str::to_string));
     let (Some(resp), Some(relay)) = (field("SAMLResponse"), field("RelayState")) else {
-        return security_headers(axum::response::Redirect::to("/mail#sso-error=failed").into_response());
+        return security_headers(axum::response::Redirect::to(&auth_page(app, headers, "#sso-error=failed")).into_response());
     };
     match crate::saml::finish(app, &resp, &relay, cookie_state.as_deref()) {
         Ok(email) => sso_sign_in(app, &email, headers, ip, CLEAR),
         Err(e) => {
             tracing::warn!(%ip, "SAML sign-in failed: {e:#}");
-            let mut r = axum::response::Redirect::to("/mail#sso-error=failed").into_response();
+            let mut r = axum::response::Redirect::to(&auth_page(app, headers, "#sso-error=failed")).into_response();
             r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(CLEAR));
             security_headers(r)
         }
