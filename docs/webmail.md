@@ -44,6 +44,31 @@ Mail, Calendar and Contacts app is not shown.
 
 ![Meet](screenshots/meet.png)
 
+## My account
+
+The gear in the top bar, *Edit profile* in the account menu and
+`/#settings` (the Admin Center links there) open **My account**, a page of
+its own with one section per topic, each saved on its own:
+
+| Section | Contents |
+| --- | --- |
+| Profile | Display name, title, department, office, phones (directory); the picture is changed by clicking it |
+| Appearance | Theme, accent colour, language (apply at once) |
+| Mail | Signatures per address, read receipts, undo send, Focused/Other, safe and blocked senders |
+| Out of office | Automatic replies inside and outside the organization |
+| Notifications | Push notifications on this device, the weekly site digest |
+| Security | Change password (own form; optionally signs out everywhere else), two-step sign-in, passkeys |
+| Devices and sign-ins | Browsers signed in to the web app or Admin Center (browser, system, address, last use; sign out one or all others), phones and tablets syncing with ActiveSync (remove), app passwords |
+| Apps and connections | CalDAV/CardDAV addresses, the Nextcloud app, S/MIME |
+| Storage | What mail and files use |
+
+Sessions keep where they were started (`kind`, User-Agent, address) and
+when they were last used (moved on with the session, at most hourly).
+`GET /security/sessions` lists them with the account's devices;
+`POST /security/session/end { id }`, `POST /security/sessions/end-others` and
+`POST /security/device/remove { deviceId }` end or forget them. A session's
+`id` is the start of its token's SHA-256, never the token itself.
+
 ## Signing in
 
 Open `https://<your host name>/mail` and sign in with any enabled Ondura

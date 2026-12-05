@@ -168,7 +168,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created INTEGER NOT NULL,
-    expires INTEGER NOT NULL
+    expires INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '',
+    last_seen INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY,
@@ -3360,11 +3364,54 @@ impl Store {
     // ----------------------------------------------------------- sessions
 
     pub fn create_session(&self, user_id: i64, lifetime: i64) -> Result<String> {
+        self.create_session_from(user_id, lifetime, &SessionOrigin::default())
+    }
+
+    /// A session with where it was started, so the account can see and end
+    /// its sign-ins.
+    pub fn create_session_from(&self, user_id: i64, lifetime: i64, origin: &SessionOrigin) -> Result<String> {
         let mut bytes = [0u8; 32];
         rand::fill(&mut bytes);
         let token = hex::encode(bytes);
-        self.db().execute("INSERT INTO sessions (token, user_id, created, expires) VALUES (?1, ?2, ?3, ?4)", params![&token, user_id, now(), now() + lifetime])?;
+        let agent: String = origin.agent.chars().take(300).collect();
+        self.db().execute(
+            "INSERT INTO sessions (token, user_id, created, expires, kind, agent, ip, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3)",
+            params![&token, user_id, now(), now() + lifetime, origin.kind.clone(), agent, origin.ip.clone()],
+        )?;
         Ok(token)
+    }
+
+    /// The account's sessions that haven't ended, newest use first.
+    pub fn sessions_of(&self, user_id: i64) -> Result<Vec<SessionInfo>> {
+        self.db_read().query_all(
+            "SELECT token, created, expires, kind, agent, ip, last_seen FROM sessions WHERE user_id = ?1 AND expires > ?2 ORDER BY last_seen DESC, created DESC",
+            params![user_id, now()],
+            |r| {
+                Ok(SessionInfo {
+                    id: session_id(&r.get::<_, String>(0)?),
+                    created: r.get(1)?,
+                    expires: r.get(2)?,
+                    kind: r.get(3)?,
+                    agent: r.get(4)?,
+                    ip: r.get(5)?,
+                    last_seen: r.get(6)?,
+                })
+            },
+        )
+    }
+
+    /// End one of the account's sessions by its [`session_id`]; `false` when
+    /// there is none.
+    pub fn end_session(&self, user_id: i64, id: &str) -> Result<bool> {
+        let tokens = self.db_read().query_all("SELECT token FROM sessions WHERE user_id = ?1", params![user_id], |r| r.get::<_, String>(0))?;
+        let Some(token) = tokens.into_iter().find(|t| session_id(t) == id) else { return Ok(false) };
+        self.delete_session(&token)?;
+        Ok(true)
+    }
+
+    /// End all of the account's sessions but `keep`.
+    pub fn end_other_sessions(&self, user_id: i64, keep: &str) -> Result<u64> {
+        self.db().execute("DELETE FROM sessions WHERE user_id = ?1 AND token <> ?2", params![user_id, keep])
     }
 
     pub fn session_user(&self, token: &str) -> Result<Option<User>> {
@@ -3383,7 +3430,7 @@ impl Store {
     /// too.
     pub fn renew_session(&self, token: &str, lifetime: i64) -> Result<bool> {
         let n = self.db().execute(
-            "UPDATE sessions SET expires = ?1 WHERE token = ?2 AND expires > ?3 AND expires < ?4",
+            "UPDATE sessions SET expires = ?1, last_seen = ?3 WHERE token = ?2 AND expires > ?3 AND expires < ?4",
             params![now() + lifetime, token, now(), now() + lifetime - 3600],
         )?;
         Ok(n > 0)
@@ -3393,6 +3440,35 @@ impl Store {
         self.db().execute("DELETE FROM sessions WHERE token = ?1", [token])?;
         Ok(())
     }
+}
+
+/// Where a session was started.
+#[derive(Debug, Clone, Default)]
+pub struct SessionOrigin {
+    /// `web` (the web app) or `admin` (the Admin Center).
+    pub kind: String,
+    /// The browser's User-Agent.
+    pub agent: String,
+    pub ip: String,
+}
+
+/// A session as its account sees it; never the token itself.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    pub id: String,
+    pub created: i64,
+    pub expires: i64,
+    pub kind: String,
+    pub agent: String,
+    pub ip: String,
+    pub last_seen: i64,
+}
+
+/// A session's public id: the start of the token's SHA-256.
+pub fn session_id(token: &str) -> String {
+    use sha2::Digest;
+    hex::encode(&sha2::Sha256::digest(token.as_bytes())[..8])
 }
 
 fn device_from_row(r: &Row) -> Result<Device> {
@@ -3979,4 +4055,25 @@ mod session_tests {
         assert!(!s.renew_session(&t, 3600).unwrap());
         assert!(s.session_user(&t).unwrap().is_none());
     }
+}
+
+#[test]
+fn sessions_are_listed_and_ended_by_their_account() {
+    let (s, u) = test_store();
+    let other = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let origin = SessionOrigin { kind: "web".into(), agent: "Mozilla/5.0 (Windows NT 10.0) Chrome/130".into(), ip: "203.0.113.7".into() };
+    let a = s.create_session_from(u.id, 3600, &origin).unwrap();
+    let b = s.create_session_from(u.id, 3600, &SessionOrigin { kind: "admin".into(), ..origin.clone() }).unwrap();
+    let c = s.create_session(other.id, 3600).unwrap();
+    let list = s.sessions_of(u.id).unwrap();
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|x| x.ip == "203.0.113.7" && x.id.len() == 16 && x.id != a && x.id != b));
+    // Someone else's session can't be ended by its id.
+    assert!(!s.end_session(u.id, &session_id(&c)).unwrap());
+    assert!(s.end_session(u.id, &session_id(&b)).unwrap());
+    assert!(s.session_user(&b).unwrap().is_none());
+    s.create_session(u.id, 3600).unwrap();
+    assert_eq!(s.end_other_sessions(u.id, &a).unwrap(), 1);
+    assert!(s.session_user(&a).unwrap().is_some());
+    assert!(s.session_user(&c).unwrap().is_some());
 }
