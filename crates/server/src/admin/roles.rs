@@ -103,11 +103,7 @@ impl Role {
         }
         self.description = self.description.trim().to_string();
         let limited = !self.domains.is_empty();
-        self.permissions = self
-            .permissions
-            .into_iter()
-            .filter(|(a, l)| AREAS.iter().any(|(x, _)| x == a) && Level::parse(l) != Level::None && !(limited && !scoped_area(a)))
-            .collect();
+        self.permissions.retain(|a, l| AREAS.iter().any(|(x, _)| x == a) && Level::parse(l) != Level::None && !(limited && !scoped_area(a)));
         let known = store.domains()?;
         let mut domains = Vec::new();
         for d in self.domains {
