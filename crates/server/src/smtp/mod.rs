@@ -100,6 +100,11 @@ const MAX_RCPTS: usize = 500;
 
 pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, mode: Mode) -> std::io::Result<()> {
     let _ = tcp.set_nodelay(true);
+    // A dual-stack listener reports IPv4 clients as ::ffff:a.b.c.d. Reverse
+    // DNS, SPF and the blocklists have to see the IPv4 address: as an IPv6
+    // address it has no PTR record and matches no ip4: mechanism, so every
+    // IPv4 server would look unknown.
+    let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
     let mut conn = Conn::new(Stream::Plain(tcp));
     if mode == Mode::Submissions {
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
