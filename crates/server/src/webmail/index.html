@@ -3147,10 +3147,11 @@ function renderRail() {
     if (fs.grant) html += `<div class="navitem active" data-grant="1">${icon("folder")}<span>${esc(fs.grant.driveName)}</span></div>`;
     html += `<div class="railsep"></div><div class="navitem" id="railNewLib" style="color:var(--muted)">${icon("plus")}<span>${esc(t("newLibrary"))}</span></div>`;
   } else if (view === "files") {
-    html += `<div class="navitem ${!fs.recentView && !fs.sharedView && !fs.favView ? "active" : ""}" id="railMyFiles">${icon("cloud")}<span>${esc(t("myFiles"))}</span></div>`;
+    html += `<div class="navitem ${!fs.recentView && !fs.sharedView && !fs.favView && !fs.trashView ? "active" : ""}" id="railMyFiles">${icon("cloud")}<span>${esc(t("myFiles"))}</span></div>`;
     html += `<div class="navitem ${fs.recentView ? "active" : ""}" id="railRecent">${icon("clock")}<span>${esc(t("recent"))}</span></div>`;
     html += `<div class="navitem ${fs.favView ? "active" : ""}" id="railFav">${icon("star")}<span>${esc(t("favorites"))}</span></div>`;
     html += `<div class="navitem ${fs.sharedView ? "active" : ""}" id="railShared">${icon("share")}<span>${esc(t("sharedWithMe"))}</span></div>`;
+    html += `<div class="railsep"></div><div class="navitem ${fs.trashView ? "active" : ""}" id="railTrash">${icon("trash")}<span>${esc(t("recycleBin"))}</span></div>`;
   }
   $("#rail").innerHTML = html;
   $("#rail").querySelectorAll("[data-view]").forEach((e) => e.onclick = () => { if (view !== e.dataset.view) navTo(e.dataset.view); });
@@ -3188,10 +3189,12 @@ function renderRail() {
   $("#rail").querySelectorAll("[data-site]").forEach((e) => e.onclick = () => openSite(+e.dataset.site));
   const rns = $("#railNewSite"); if (rns) rns.onclick = () => editSite(null);
   const rnl = $("#railNewLib"); if (rnl) rnl.onclick = guard(async () => { const name = prompt(t("libraryName")); if (!name) return; const r = await api("POST", "/cloud/library", { name: name.trim() }); fs.drives = []; fs.driveId = r.id; fs.parent = null; renderFiles(); });
-  const rmf = $("#railMyFiles"); if (rmf) rmf.onclick = () => { fs.recentView = false; fs.sharedView = false; fs.favView = false; fs.parent = null; renderFiles(); };
-  const rr = $("#railRecent"); if (rr) rr.onclick = () => { fs.recentView = true; fs.sharedView = false; fs.favView = false; renderFiles(); };
-  const rsh = $("#railShared"); if (rsh) rsh.onclick = () => { fs.sharedView = true; fs.recentView = false; fs.favView = false; renderFiles(); };
-  const rfv = $("#railFav"); if (rfv) rfv.onclick = () => { fs.favView = true; fs.sharedView = false; fs.recentView = false; renderFiles(); };
+  const rmf = $("#railMyFiles"); if (rmf) rmf.onclick = () => { fs.recentView = false; fs.sharedView = false; fs.favView = false; fs.trashView = false; fs.parent = null; renderFiles(); renderRail(); };
+  const rr = $("#railRecent"); if (rr) rr.onclick = () => { fs.recentView = true; fs.sharedView = false; fs.favView = false; fs.trashView = false; renderFiles(); };
+  const rsh = $("#railShared"); if (rsh) rsh.onclick = () => { fs.sharedView = true; fs.recentView = false; fs.favView = false; fs.trashView = false; renderFiles(); };
+  const rfv = $("#railFav"); if (rfv) rfv.onclick = () => { fs.favView = true; fs.sharedView = false; fs.recentView = false; fs.trashView = false; renderFiles(); };
+  // The recycle bin of the personal drive.
+  const rtr = $("#railTrash"); if (rtr) rtr.onclick = () => { fs.trashView = true; fs.recentView = false; fs.sharedView = false; fs.favView = false; fs.search = false; renderFiles(); };
 }
 
 // Top-level apps shown on the home dashboard and in the app launcher. Mail
@@ -8341,7 +8344,10 @@ async function renderFiles() {
   const hist = fromHistory;
   if (!orgLabels) await loadLabels();
   if (!fs.drives.length) { try { const r = await api("GET", "/cloud/drives"); fs.drives = r.drives || []; } catch (e) { fs.drives = []; } }
-  if (fs.trashView) { syncFilesUrl(hist); return renderTrash(); }
+  if (fs.trashView) {
+    if (view === "files") { const personal = fs.drives.find((d) => d.kind === "personal"); fs.driveId = personal ? personal.id : null; }
+    syncFilesUrl(hist); renderRail(); return renderTrash();
+  }
   if (fs.recentView && view === "files") { syncFilesUrl(hist); renderRail(); return renderRecent(); }
   if (fs.favView && view === "files") { syncFilesUrl(hist); renderRail(); return renderFavorites(); }
   if (fs.sharedView && view === "files") { syncFilesUrl(hist); renderRail(); return renderSharedWithMe(); }
@@ -8784,7 +8790,7 @@ async function renderTrash() {
     </div>
     ${binDays ? `<p class="dm" style="margin:10px 16px 0">${esc(t("binKeptDays").replace("{n}", binDays))}</p>` : ""}
     <div style="flex:1;overflow:auto;padding:8px 10px 16px">${rows}</div></div>`;
-  $("#fBackFiles").onclick = () => { fs.trashView = false; renderFiles(); };
+  $("#fBackFiles").onclick = () => { fs.trashView = false; renderFiles(); renderRail(); };
   const eb = $("#fEmptyBin"); if (eb) eb.onclick = guard(async () => { if (!confirm(t("confirmEmptyBin"))) return; await api("POST", "/cloud/trash/empty", { drive: fs.driveId }); renderTrash(); });
   $("#view").querySelectorAll("[data-restore]").forEach((el) => el.onclick = guard(async () => { await api("POST", "/cloud/trash/restore", { item: +el.dataset.restore }); renderTrash(); toast(t("restored")); }));
   $("#view").querySelectorAll("[data-purge]").forEach((el) => el.onclick = guard(async () => { if (!confirm(t("confirmPurge"))) return; await api("POST", "/cloud/trash/delete", { item: +el.dataset.purge }); renderTrash(); }));
