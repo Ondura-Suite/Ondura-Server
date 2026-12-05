@@ -736,5 +736,6 @@
 "tplDomain": "Toimialueen valvoja",
 "tplDomainDesc": "Hallinnoi kaikkea yhdellä tai useammalla toimialueella – valitse toimialueet alta.",
 "tplReader": "Vain luku",
-"tplReaderDesc": "Näkee kaiken hallintakeskuksessa mutta ei voi muuttaa mitään."
+"tplReaderDesc": "Näkee kaiken hallintakeskuksessa mutta ei voi muuttaa mitään.",
+"profileSettings": "Profiili ja asetukset"
 }

@@ -736,5 +736,6 @@
 "tplDomain": "Domeinbeheerder",
 "tplDomainDesc": "Beheert alles van een of meer domeinen – kies hieronder de domeinen.",
 "tplReader": "Alleen lezen",
-"tplReaderDesc": "Ziet alles in het Admin Center maar kan niets wijzigen."
+"tplReaderDesc": "Ziet alles in het Admin Center maar kan niets wijzigen.",
+"profileSettings": "Profiel en instellingen"
 }

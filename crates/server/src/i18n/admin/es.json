@@ -736,5 +736,6 @@
 "tplDomain": "Admin de dominio",
 "tplDomainDesc": "Gestiona todo de uno o varios dominios: elige los dominios abajo.",
 "tplReader": "Solo lectura",
-"tplReaderDesc": "Ve todo en el centro de administración pero no puede cambiar nada."
+"tplReaderDesc": "Ve todo en el centro de administración pero no puede cambiar nada.",
+"profileSettings": "Perfil y configuración"
 }

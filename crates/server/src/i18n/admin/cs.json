@@ -736,5 +736,6 @@
 "tplDomain": "Správce domény",
 "tplDomainDesc": "Spravuje vše v jedné či více doménách – domény vyberte níže.",
 "tplReader": "Jen pro čtení",
-"tplReaderDesc": "Vidí vše v centru pro správu, ale nemůže nic měnit."
+"tplReaderDesc": "Vidí vše v centru pro správu, ale nemůže nic měnit.",
+"profileSettings": "Profil a nastavení"
 }

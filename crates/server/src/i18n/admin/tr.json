@@ -736,5 +736,6 @@
 "tplDomain": "Alan adı yöneticisi",
 "tplDomainDesc": "Bir veya birden çok alan adının her şeyini yönetir – alan adlarını aşağıdan seçin.",
 "tplReader": "Salt okunur",
-"tplReaderDesc": "Yönetim Merkezi'ndeki her şeyi görür ama hiçbir şeyi değiştiremez."
+"tplReaderDesc": "Yönetim Merkezi'ndeki her şeyi görür ama hiçbir şeyi değiştiremez.",
+"profileSettings": "Profil ve ayarlar"
 }

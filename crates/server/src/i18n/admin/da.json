@@ -736,5 +736,6 @@
 "tplDomain": "Domæneadministrator",
 "tplDomainDesc": "Administrerer alt for et eller flere domæner – vælg domænerne nedenfor.",
 "tplReader": "Kun læsning",
-"tplReaderDesc": "Ser alt i Admin Center, men kan ikke ændre noget."
+"tplReaderDesc": "Ser alt i Admin Center, men kan ikke ændre noget.",
+"profileSettings": "Profil og indstillinger"
 }

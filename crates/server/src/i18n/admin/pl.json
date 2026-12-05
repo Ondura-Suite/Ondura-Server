@@ -736,5 +736,6 @@
 "tplDomain": "Administrator domeny",
 "tplDomainDesc": "Zarządza wszystkim w jednej lub kilku domenach – wybierz domeny poniżej.",
 "tplReader": "Tylko odczyt",
-"tplReaderDesc": "Widzi wszystko w centrum administracyjnym, ale nie może niczego zmienić."
+"tplReaderDesc": "Widzi wszystko w centrum administracyjnym, ale nie może niczego zmienić.",
+"profileSettings": "Profil i ustawienia"
 }
