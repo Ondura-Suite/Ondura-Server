@@ -2,7 +2,6 @@
 //! relay), retries with back-off, bounces.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -295,11 +294,6 @@ pub async fn bounce(app: &Shared, sender: &str, original: &[u8], failures: &[(St
     if let Err(e) = result {
         warn!("bounce to {sender} failed: {e:#}");
     }
-}
-
-pub fn spawn(app: Shared) {
-    let _ = Arc::strong_count(&app);
-    tokio::spawn(run(app));
 }
 
 #[cfg(test)]

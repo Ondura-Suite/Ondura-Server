@@ -259,6 +259,12 @@ impl Hub {
     }
 
     /// A guest with a name at a place; returns their id and secret key.
+    /// Ends every call and lobby (when the Meet service is restarted).
+    pub fn reset(&self) {
+        *self.lock() = State::default();
+        self.wake();
+    }
+
     pub fn add_guest(&self, place: i64, name: &str, now: i64) -> Result<(i64, String)> {
         let mut s = self.lock();
         s.prune(now);

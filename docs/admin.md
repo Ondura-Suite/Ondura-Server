@@ -822,6 +822,33 @@ The *Audit log* page records who did what and when:
 
 The page filters by words in the user or details, by action (a group such as `share.*` or one action) and by period, loads older entries page by page, and exports the current filter as CSV. Entries are kept for the number of days set under *Settings → Audit log* (365 by default, `0` keeps them forever); older ones are removed every few minutes. Endpoints: `GET /admin/api/audit?q=&action=&from=&to=&before=&limit=` and `GET /admin/api/audit/export.csv` with the same filter.
 
+## Services
+
+Ondura Server is one program, but its parts run as separate services (`services.rs`). Each listener and background worker has a supervisor of its own: if one fails – a port that can't be bound, a crash – only that service is marked *Failed* and started again after 5 s, then after up to 5 minutes; the others keep running. Mail delivery goes on while IMAP is down, and the web app stays up when port 25 is taken.
+
+| Service | What it covers |
+|---|---|
+| `smtp` | Mail from other servers (`[smtp] inbound`, port 25) |
+| `submission` | Sending from mail apps (`submission`/`submissions`, 587/465) |
+| `delivery` | The queue of outgoing mail |
+| `imap`, `pop3` | Mailbox access for mail apps |
+| `web` | HTTP/HTTPS – web app, Admin Center, Autodiscover |
+| `activesync`, `ews`, `dav` | Exchange ActiveSync, EWS, CalDAV/CardDAV on the web server |
+| `files` | Files: `/files`, its API, WebDAV and the Nextcloud-compatible access |
+| `meet` | Calls and meetings |
+| `jobs` | Search index, directory sync, retention, online archive, calendar subscriptions, clean-ups |
+| `scheduler` | Send later, snoozed mail, Web Push, copies for mail apps |
+| `maintenance` | Database clean-up every 6 hours |
+
+The Admin Center shows them under *Settings → Services* with their state (*Running*, *Stopped*, *Failed* with the error, *Not set up* when the configuration file has no ports for it), the ports, how long they have been running and how often they were restarted. Each can be restarted, stopped and started on its own; the page refreshes every 5 seconds.
+
+- **Restarting a listener** binds its ports again; connections already open (an IMAP session, a running upload) are kept.
+- **The web server** can only be restarted, not stopped – the Admin Center runs on it.
+- **Stopping a web part** (`activesync`, `ews`, `dav`, `files`, `meet`) answers its requests with `503 Service Unavailable`; the rest of the web server keeps working. Restarting Meet ends calls in progress.
+- **Stopped services stay stopped** when the server restarts, until an administrator starts them again (meta key `services_stopped`).
+
+Endpoints: `GET /admin/api/services`, `POST /admin/api/services/<id>/start|stop|restart`. Changes are audited (`service.start`, `service.stop`, `service.restart`).
+
 ## Command line
 
 Run as root (or as `ondura`); files created by root are handed over to the service user automatically.

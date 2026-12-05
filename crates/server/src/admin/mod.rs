@@ -1267,6 +1267,13 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             app.update_settings(&patch).map_err(internal)?;
             Ok(app.settings_json())
         }
+        ("GET", ["services"]) => Ok(crate::services::status_json(app)),
+        ("POST", ["services", id, action]) => {
+            let action = crate::services::Action::parse(action).ok_or_else(not_found)?;
+            crate::services::control(app, id, action).map_err(|e| bad(e.to_string()))?;
+            audit(&format!("service.{}", match action { crate::services::Action::Start => "start", crate::services::Action::Stop => "stop", crate::services::Action::Restart => "restart" }), id);
+            Ok(crate::services::status_json(app))
+        }
         ("POST", ["spam", "reset-learning"]) => {
             store.bayes_reset().map_err(internal)?;
             audit("spam.reset_learning", "");
