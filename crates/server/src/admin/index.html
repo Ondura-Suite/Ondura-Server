@@ -302,17 +302,46 @@ window.addEventListener("contextmenu", (e) => {
 // Light or dark as chosen in the web app's settings (stored per account and
 // here for the first paint), else as the system: the dark rules then apply
 // always, never, or by the system's choice.
+// Look preferences (theme, accent colour, language) are shared by every
+// Ondura host under one domain – mail., admin., the bare name – through a
+// cookie on the widest domain the browser accepts (it refuses public
+// suffixes such as co.uk). localStorage keeps a copy for hosts without such
+// a domain (localhost, an IP address) and for values from older versions.
+function ondCookie(k) {
+  const m = document.cookie.match(new RegExp("(?:^|;\\s*)ondura_" + k + "=([^;]*)"));
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return null; }
+}
+function ondPrefGet(k, ...old) {
+  const c = ondCookie(k);
+  if (c !== null) return c;
+  try { for (const key of ["ondura-" + k, ...old]) { const v = localStorage.getItem(key); if (v) return v; } } catch (e) {}
+  return "";
+}
+function ondPrefSet(k, v) {
+  v = v || "";
+  try { if (v) localStorage.setItem("ondura-" + k, v); else localStorage.removeItem("ondura-" + k); } catch (e) {}
+  const base = "ondura_" + k + "=" + encodeURIComponent(v) + "; path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "") + "; max-age=" + (v ? 31536000 : 0);
+  const host = location.hostname, parts = host.split(".");
+  if (parts.length > 1 && !/^[\d.]+$/.test(host) && !host.includes(":")) {
+    for (let i = parts.length - 2; i >= 0; i--) {
+      document.cookie = base + "; domain=" + parts.slice(i).join(".");
+      if (v && ondCookie(k) === v) return;
+    }
+  }
+  document.cookie = base;
+}
 const ondThemeRules = [];
 for (const sheet of document.styleSheets) {
   try { for (const r of sheet.cssRules) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) ondThemeRules.push([r, r.media.mediaText]); } catch (e) {}
 }
 function ondApplyTheme(v) {
   for (const [r, orig] of ondThemeRules) r.media.mediaText = v === "dark" ? "all" : v === "light" ? "not all" : orig;
-  try { if (v) localStorage.setItem("ondura-theme", v); else localStorage.removeItem("ondura-theme"); } catch (e) {}
+  ondPrefSet("theme", v);
 }
-try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
+ondApplyTheme(ondPrefGet("theme"));
 // The accent colour chosen in the web app on this browser.
-try { const a = localStorage.getItem("ondura-accent"); if (a) document.documentElement.dataset.accent = a; } catch (e) {}
+{ const a = ondPrefGet("accent"); if (a) document.documentElement.dataset.accent = a; }
 </script>
 </head>
 <body>
@@ -714,8 +743,7 @@ const T = {
 // others are fetched when chosen and fall back to English per text.
 const LANGS = [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"], ["nl", "Nederlands"], ["pt", "Português"], ["pl", "Polski"], ["cs", "Čeština"], ["ru", "Русский"], ["uk", "Українська"], ["tr", "Türkçe"], ["sv", "Svenska"], ["da", "Dansk"], ["nb", "Norsk bokmål"], ["fi", "Suomi"]];
 const pickLang = (l) => { l = String(l || "").toLowerCase(); if (l === "no" || l === "nn") l = "nb"; return LANGS.some(([c]) => c === l) ? l : null; };
-let lang;
-try { lang = pickLang(localStorage.getItem("ondura-admin-lang")) || pickLang(localStorage.getItem("ondura-mail-lang")); } catch (e) { /* private mode */ }
+let lang = pickLang(ondPrefGet("lang", "ondura-admin-lang", "ondura-mail-lang"));
 if (!lang) lang = (navigator.languages || [navigator.language || "en"]).map((x) => pickLang(String(x).slice(0, 2))).find(Boolean) || "en";
 async function loadLang(l) {
   if (T[l]) return;
@@ -844,15 +872,15 @@ function markLang() {
   const ls = $("#langSel");
   if (ls) { ls.innerHTML = LANGS.map(([c, n]) => `<option value="${c}"${c === lang ? " selected" : ""}>${esc(n)}</option>`).join(""); }
   let theme = "";
-  try { theme = localStorage.getItem("ondura-theme") || ""; } catch (e) { /* private mode */ }
+  theme = ondPrefGet("theme");
   document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("on", b.dataset.theme === theme));
 }
-// Shared with the web app on this browser (same origin).
+// Shared with the web app and every other Ondura host of the domain.
 document.querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("click", () => { ondApplyTheme(b.dataset.theme); markLang(); }));
 $("#langSel").addEventListener("change", guard(async () => {
   const l = pickLang($("#langSel").value); if (!l) return;
   await loadLang(l); lang = l;
-  try { localStorage.setItem("ondura-admin-lang", lang); } catch (e) { /* private mode */ }
+  ondPrefSet("lang", lang);
   applyTexts(); markLang(); route();
 }));
 window.addEventListener("hashchange", route);

@@ -1505,21 +1505,50 @@ function limitFrameMenu(frame) {
 // Light or dark as chosen in the web app's settings (stored per account and
 // here for the first paint), else as the system: the dark rules then apply
 // always, never, or by the system's choice.
+// Look preferences (theme, accent colour, language) are shared by every
+// Ondura host under one domain – mail., admin., the bare name – through a
+// cookie on the widest domain the browser accepts (it refuses public
+// suffixes such as co.uk). localStorage keeps a copy for hosts without such
+// a domain (localhost, an IP address) and for values from older versions.
+function ondCookie(k) {
+  const m = document.cookie.match(new RegExp("(?:^|;\\s*)ondura_" + k + "=([^;]*)"));
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return null; }
+}
+function ondPrefGet(k, ...old) {
+  const c = ondCookie(k);
+  if (c !== null) return c;
+  try { for (const key of ["ondura-" + k, ...old]) { const v = localStorage.getItem(key); if (v) return v; } } catch (e) {}
+  return "";
+}
+function ondPrefSet(k, v) {
+  v = v || "";
+  try { if (v) localStorage.setItem("ondura-" + k, v); else localStorage.removeItem("ondura-" + k); } catch (e) {}
+  const base = "ondura_" + k + "=" + encodeURIComponent(v) + "; path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "") + "; max-age=" + (v ? 31536000 : 0);
+  const host = location.hostname, parts = host.split(".");
+  if (parts.length > 1 && !/^[\d.]+$/.test(host) && !host.includes(":")) {
+    for (let i = parts.length - 2; i >= 0; i--) {
+      document.cookie = base + "; domain=" + parts.slice(i).join(".");
+      if (v && ondCookie(k) === v) return;
+    }
+  }
+  document.cookie = base;
+}
 const ondThemeRules = [];
 for (const sheet of document.styleSheets) {
   try { for (const r of sheet.cssRules) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) ondThemeRules.push([r, r.media.mediaText]); } catch (e) {}
 }
 function ondApplyTheme(v) {
   for (const [r, orig] of ondThemeRules) r.media.mediaText = v === "dark" ? "all" : v === "light" ? "not all" : orig;
-  try { if (v) localStorage.setItem("ondura-theme", v); else localStorage.removeItem("ondura-theme"); } catch (e) {}
+  ondPrefSet("theme", v);
 }
-try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
+ondApplyTheme(ondPrefGet("theme"));
 // The accent colour, kept the same way.
 function ondApplyAccent(v) {
   if (v) document.documentElement.dataset.accent = v; else delete document.documentElement.dataset.accent;
-  try { if (v) localStorage.setItem("ondura-accent", v); else localStorage.removeItem("ondura-accent"); } catch (e) {}
+  ondPrefSet("accent", v);
 }
-try { ondApplyAccent(localStorage.getItem("ondura-accent") || ""); } catch (e) {}
+ondApplyAccent(ondPrefGet("accent"));
 </script>
 </head>
 <body>
@@ -2255,8 +2284,7 @@ const LANGS = [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es",
 // Accent colours (see the CSS) with the swatch shown in the settings.
 const ACCENTS = [["", "#4a62d2"], ["teal", "#0f766e"], ["violet", "#6d3fd6"], ["green", "#1d7a3e"], ["orange", "#c2410c"], ["graphite", "#3f4754"]];
 const pickLang = (l) => { l = String(l || "").toLowerCase(); if (l === "no" || l === "nn") l = "nb"; return LANGS.some(([c]) => c === l) ? l : null; };
-let lang;
-try { lang = pickLang(localStorage.getItem("ondura-mail-lang")); } catch (e) {}
+let lang = pickLang(ondPrefGet("lang", "ondura-mail-lang", "ondura-admin-lang"));
 if (!lang) lang = (navigator.languages || [navigator.language || "en"]).map((x) => pickLang(String(x).slice(0, 2))).find(Boolean) || "en";
 async function loadLang(l) {
   if (T[l]) return;
@@ -2464,17 +2492,34 @@ async function passkeySignIn() {
   }
 }
 $("#pkSignIn").addEventListener("click", (e) => { e.preventDefault(); passkeySignIn(); });
-// The server writes some mails itself (the site digest) in this language.
-function sendLang() {
+// The account keeps the language too: the server writes some mails itself
+// (the site digest) in it, and every browser and host takes it over after
+// signing in. A language only detected from the browser is sent while the
+// account has none yet, so it never replaces one chosen elsewhere.
+// A choice on the sign-in page outlives the redirect into the app.
+let langChosen = false;
+try { langChosen = sessionStorage.getItem("ondura-lang-chosen") === "1"; } catch (e) {}
+function sendLang(chosen) {
   if (!me || meetGuest) return;
-  try { if (localStorage.getItem("ondura-lang-sent") === lang) return; } catch (e) {}
-  api("POST", "/settings", { language: lang }).then(() => { try { localStorage.setItem("ondura-lang-sent", lang); } catch (e) {} }).catch(() => {});
+  if (!chosen && me.language) return;
+  api("POST", "/settings", { language: lang }).then(() => { if (me) me.language = lang; }).catch(() => {});
+}
+// After signing in: a language picked on this page before wins and goes to
+// the account; otherwise the account's language is shown.
+async function adoptAccountLang() {
+  try { sessionStorage.removeItem("ondura-lang-chosen"); } catch (e) {}
+  if (langChosen) { langChosen = false; return sendLang(true); }
+  const l = pickLang(me.language);
+  if (!l || l === lang) return sendLang();
+  await loadLang(l);
+  lang = l; ondPrefSet("lang", l); applyTexts();
 }
 async function setLang(l) {
   if (!pickLang(l)) return;
   await loadLang(l);
-  lang = l; try { localStorage.setItem("ondura-mail-lang", l); } catch (e) {} applyTexts(); if (!$("#app").classList.contains("hidden")) render();
-  sendLang();
+  lang = l; ondPrefSet("lang", l);
+  if (!me) { langChosen = true; try { sessionStorage.setItem("ondura-lang-chosen", "1"); } catch (e) {} } applyTexts(); if (!$("#app").classList.contains("hidden")) render();
+  sendLang(true);
   // Push messages follow the language too.
   pushSubscription().then((sub) => { if (sub) { const j = sub.toJSON(); api("POST", "/push/subscribe", { endpoint: j.endpoint, keys: j.keys, lang }).catch(() => {}); } }).catch(() => {});
 }
@@ -2712,6 +2757,7 @@ async function start() {
   me = session; mailMe = session; mbox = null;
   if (typeof session.theme === "string") ondApplyTheme(session.theme);
   if (typeof session.accent === "string") ondApplyAccent(session.accent);
+  await adoptAccountLang();
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   renderAcct();
   folders = me.folders.filter((f) => f.role !== "root");
@@ -2728,10 +2774,9 @@ async function start() {
   const openId = (BOOT_HASH.match(/[#&]open=(\d+)/) || [])[1];
   if (openId) {
     history.replaceState({}, "", curPath());
-    try { const it = await api("GET", "/cloud/office/item?item=" + openId); startReminders(); sendLang(); routeAndRender(); setTimeout(() => openItem(it), 400); return; } catch (e) { toast(e.message, true); }
+    try { const it = await api("GET", "/cloud/office/item?item=" + openId); startReminders(); routeAndRender(); setTimeout(() => openItem(it), 400); return; } catch (e) { toast(e.message, true); }
   }
   startReminders();
-  sendLang();
   routeAndRender();
 }
 

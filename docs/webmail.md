@@ -88,7 +88,9 @@ of the page; the other languages are fetched as a language pack
 `crates/server/src/i18n/`), and a text a pack lacks shows in English. Built-in
 templates (e.g. plan and list templates) and texts the server writes itself
 come in English for languages other than English and German. Dates and numbers follow the language's conventions. The choice is
-kept with the account (`language` in `POST /settings`).
+kept with the account (`language` in `POST /settings`) and applies after
+sign-in on every device and host; a language only detected from the browser is
+stored while the account has none, so it never replaces a chosen one.
 
 The web app follows the system's light or dark appearance unless *Settings →
 Appearance* says *Light* or *Dark*, and has an **accent colour**: Blue (the
@@ -98,6 +100,12 @@ account (`theme`: `""`, `light`, `dark`; `accent`: `""`, `teal`, `violet`,
 after sign-in. The Admin Center has the light/dark buttons and the language
 in its account menu and uses the same choices as the web app in the same
 browser.
+
+Language, theme and accent colour are also kept in cookies (`ondura_lang`,
+`ondura_theme`, `ondura_accent`) on the widest domain the browser accepts, so
+every Ondura host under one domain (`mail.`, `admin.`, the bare name, …) opens
+in the same look and language, already on the sign-in page. On `localhost` or an
+IP address they stay with that host.
 
 The icons are one line set (24 px grid, 1.5 px stroke) in
 `webmail/icons.js`, which the server puts into the web app and the Admin
