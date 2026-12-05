@@ -613,5 +613,13 @@
 "folderCount": "Cartelle",
 "noForward": "Lascia vuoto per interrompere l'inoltro.",
 "setupTitle": "Configurare i client",
-"setupText": "Ondura Mail, Outlook per iOS e Android, le app di posta di iOS e Android e i client EWS trovano il server tramite Autodiscover. Bastano indirizzo e-mail e password."
+"setupText": "Ondura Mail, Outlook per iOS e Android, le app di posta di iOS e Android e i client EWS trovano il server tramite Autodiscover. Bastano indirizzo e-mail e password.",
+"le_badCredentials": "L'indirizzo e-mail o la password non sono corretti.",
+"le_locked": "Troppi accessi non riusciti. Riprova più tardi.",
+"le_network": "Questo account non può accedere da questa rete.",
+"le_noAdmin": "Questo account non ha diritti di amministratore.",
+"le_needsTwoStep": "Questo account richiede l'accesso in due passaggi. Configuralo prima nell'app web.",
+"le_codeNeeded": "Inserisci il codice della tua app di autenticazione.",
+"le_codeWrong": "Il codice non è corretto.",
+"le_codeLocked": "Troppi codici errati. Riprova più tardi."
 }

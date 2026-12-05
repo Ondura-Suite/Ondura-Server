@@ -248,22 +248,22 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
         Ok(Ok(u)) => u,
         Ok(Err(LoginError::Network)) => {
             crate::audit::failed_sign_in(app, &email, "admin (network)", ip, false);
-            return json_response(Err((StatusCode::FORBIDDEN, "This account can't sign in from this network.".into())));
+            return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network.");
         }
         Ok(Err(LoginError::Locked)) => {
             crate::audit::failed_sign_in(app, &email, "admin", ip, true);
-            return json_response(Err((StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Try again later.".into())));
+            return crate::webmail::sign_in_error(StatusCode::TOO_MANY_REQUESTS, "locked", "Too many failed sign-ins. Try again later.");
         }
         _ => {
             crate::audit::failed_sign_in(app, &email, "admin", ip, false);
-            return json_response(Err((StatusCode::UNAUTHORIZED, "The e-mail address or password is incorrect.".into())));
+            return crate::webmail::sign_in_error(StatusCode::UNAUTHORIZED, "badCredentials", "The e-mail address or password is incorrect.");
         }
     };
     if !user.is_admin {
-        return json_response(Err((StatusCode::FORBIDDEN, "This account has no administrator rights.".into())));
+        return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "noAdmin", "This account has no administrator rights.");
     }
     if app.store.must_set_up_two_step(user.id) {
-        return json_response(Err((StatusCode::FORBIDDEN, "This account needs two-step sign-in. Set it up in the web app first.".into())));
+        return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "needsTwoStep", "This account needs two-step sign-in. Set it up in the web app first.");
     }
     if let Some(r) = crate::webmail::second_step(app, &user, req.code.as_deref()) {
         return security_headers(r);

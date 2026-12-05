@@ -110,7 +110,8 @@ folders, reading pane, compose with attachments and signature, reply, reply all
 and forward, Bcc, flag, mark read/unread, archive, move between folders, print,
 and delete (to Deleted Items, then permanently). The reading pane carries a full
 command bar and every message row has a right-click context menu with the same
-actions. Select several messages at once to categorize, flag, archive, move,
+actions. Inside a message's text the browser's own menu only opens on links,
+pictures and selected text. Select several messages at once to categorize, flag, archive, move,
 delete or mark them read/unread in one go, and empty Deleted Items or mark a
 whole folder read. Drag messages onto a folder in the folder list to move them
 there: a message, all selected messages (when the dragged one is selected) or

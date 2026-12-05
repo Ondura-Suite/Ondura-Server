@@ -613,5 +613,13 @@
 "folderCount": "Dossiers",
 "noForward": "Laisser vide pour arrêter le transfert.",
 "setupTitle": "Configurer les clients",
-"setupText": "Ondura Mail, Outlook pour iOS et Android, les applications de messagerie d'iOS et d'Android et les clients EWS trouvent le serveur via Autodiscover. L'adresse e-mail et le mot de passe suffisent."
+"setupText": "Ondura Mail, Outlook pour iOS et Android, les applications de messagerie d'iOS et d'Android et les clients EWS trouvent le serveur via Autodiscover. L'adresse e-mail et le mot de passe suffisent.",
+"le_badCredentials": "L'adresse e-mail ou le mot de passe est incorrect.",
+"le_locked": "Trop d'échecs de connexion. Réessayez plus tard.",
+"le_network": "Ce compte ne peut pas se connecter depuis ce réseau.",
+"le_noAdmin": "Ce compte n'a pas de droits d'administrateur.",
+"le_needsTwoStep": "Ce compte nécessite la connexion en deux étapes. Configurez-la d'abord dans l'application web.",
+"le_codeNeeded": "Saisissez le code de votre application d'authentification.",
+"le_codeWrong": "Le code est incorrect.",
+"le_codeLocked": "Trop de codes erronés. Réessayez plus tard."
 }

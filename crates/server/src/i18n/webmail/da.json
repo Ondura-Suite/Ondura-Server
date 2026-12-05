@@ -2012,5 +2012,15 @@
 "linkInvalid": "Dette link er ugyldigt eller er blevet tilbagekaldt.",
 "guestBadge": "Gæst",
 "remoteBlocked": "Eksternt indhold (f.eks. billeder) blev blokeret for at beskytte dit privatliv.",
-"loadRemote": "Indlæs indhold"
+"loadRemote": "Indlæs indhold",
+"le_badCredentials": "E-mailadressen eller adgangskoden er forkert.",
+"le_locked": "For mange mislykkede logins. Prøv igen senere.",
+"le_network": "Denne konto kan ikke logge ind fra dette netværk.",
+"le_noWebmail": "Denne konto kan ikke logge ind her.",
+"le_codeNeeded": "Angiv koden fra din godkendelsesapp.",
+"le_codeWrong": "Koden er forkert.",
+"le_codeLocked": "For mange forkerte koder. Prøv igen senere.",
+"le_passkeyFailed": "Login med adgangsnøglen mislykkedes.",
+"upFiles": "Filer",
+"upFolder": "Mappe"
 }

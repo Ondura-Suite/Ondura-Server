@@ -613,5 +613,13 @@
 "folderCount": "Foldery",
 "noForward": "Zostaw puste, aby zatrzymać przekazywanie.",
 "setupTitle": "Konfiguracja klientów",
-"setupText": "Ondura Mail, Outlook dla iOS i Androida, aplikacje pocztowe iOS i Androida oraz klienci EWS znajdują serwer przez Autodiscover. Wystarczą adres e-mail i hasło."
+"setupText": "Ondura Mail, Outlook dla iOS i Androida, aplikacje pocztowe iOS i Androida oraz klienci EWS znajdują serwer przez Autodiscover. Wystarczą adres e-mail i hasło.",
+"le_badCredentials": "Adres e-mail lub hasło jest nieprawidłowe.",
+"le_locked": "Zbyt wiele nieudanych logowań. Spróbuj ponownie później.",
+"le_network": "To konto nie może logować się z tej sieci.",
+"le_noAdmin": "To konto nie ma uprawnień administratora.",
+"le_needsTwoStep": "To konto wymaga logowania dwuetapowego. Najpierw skonfiguruj je w aplikacji internetowej.",
+"le_codeNeeded": "Wpisz kod z aplikacji uwierzytelniającej.",
+"le_codeWrong": "Kod jest nieprawidłowy.",
+"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później."
 }

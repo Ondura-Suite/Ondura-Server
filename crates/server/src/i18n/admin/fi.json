@@ -613,5 +613,13 @@
 "folderCount": "Kansiot",
 "noForward": "Jätä tyhjäksi lopettaaksesi edelleenlähetyksen.",
 "setupTitle": "Asiakasohjelmien määritys",
-"setupText": "Ondura Mail, Outlook iOS:lle ja Androidille, iOS:n ja Androidin sähköpostisovellukset sekä EWS-asiakasohjelmat löytävät palvelimen Autodiscoverin avulla. Sähköpostiosoite ja salasana riittävät."
+"setupText": "Ondura Mail, Outlook iOS:lle ja Androidille, iOS:n ja Androidin sähköpostisovellukset sekä EWS-asiakasohjelmat löytävät palvelimen Autodiscoverin avulla. Sähköpostiosoite ja salasana riittävät.",
+"le_badCredentials": "Sähköpostiosoite tai salasana on väärin.",
+"le_locked": "Liian monta epäonnistunutta kirjautumista. Yritä myöhemmin uudelleen.",
+"le_network": "Tämä tili ei voi kirjautua tästä verkosta.",
+"le_noAdmin": "Tällä tilillä ei ole järjestelmänvalvojan oikeuksia.",
+"le_needsTwoStep": "Tämä tili vaatii kaksivaiheisen kirjautumisen. Ota se ensin käyttöön verkkosovelluksessa.",
+"le_codeNeeded": "Anna todennussovelluksen koodi.",
+"le_codeWrong": "Koodi on väärin.",
+"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen."
 }

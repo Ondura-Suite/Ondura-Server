@@ -2012,5 +2012,15 @@
 "linkInvalid": "Tämä linkki on virheellinen tai peruttu.",
 "guestBadge": "Vieras",
 "remoteBlocked": "Ulkoinen sisältö (kuten kuvat) estettiin yksityisyytesi suojaamiseksi.",
-"loadRemote": "Lataa sisältö"
+"loadRemote": "Lataa sisältö",
+"le_badCredentials": "Sähköpostiosoite tai salasana on väärin.",
+"le_locked": "Liian monta epäonnistunutta kirjautumista. Yritä myöhemmin uudelleen.",
+"le_network": "Tämä tili ei voi kirjautua tästä verkosta.",
+"le_noWebmail": "Tämä tili ei voi kirjautua tänne.",
+"le_codeNeeded": "Anna todennussovelluksen koodi.",
+"le_codeWrong": "Koodi on väärin.",
+"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.",
+"le_passkeyFailed": "Kirjautuminen pääsyavaimella epäonnistui.",
+"upFiles": "Tiedostot",
+"upFolder": "Kansio"
 }

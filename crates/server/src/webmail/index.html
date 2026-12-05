@@ -1484,6 +1484,23 @@ window.addEventListener("contextmenu", (e) => {
   if (sel && !sel.isCollapsed && String(sel).trim() && [...Array(sel.rangeCount).keys()].some((i) => sel.getRangeAt(i).intersectsNode(el))) return;
   e.preventDefault();
 });
+// The same inside a message's frame (same origin, no script): the browser's
+// menu on links, pictures and selected text, nowhere else.
+function limitFrameMenu(frame) {
+  const hook = () => {
+    const doc = frame.contentDocument; if (!doc || doc.__menuLimited) return;
+    doc.__menuLimited = true;
+    doc.addEventListener("contextmenu", (e) => {
+      const el = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+      if (el && el.closest("a[href], img")) return;
+      const sel = doc.getSelection && doc.getSelection();
+      if (sel && !sel.isCollapsed && String(sel).trim()) return;
+      e.preventDefault();
+    });
+  };
+  frame.addEventListener("load", hook);
+  hook();
+}
 
 // Light or dark as chosen in the web app's settings (stored per account and
 // here for the first paint), else as the system: the dark rules then apply
@@ -1661,7 +1678,7 @@ const T = {
     chatAttach: "Send a file", chatFileTooBig: "Files can be up to 25 MB.",
     chat: "Meet", chatNoName: "Conversation", newChat: "New conversation", chatSearch: "Search conversations", chatPick: "Pick a conversation or start a new one.", noChats: "No conversations yet.", chatEmpty: "No messages yet", chatDeleted: "This message was deleted.", chatEdited: "edited", you: "You", chatPeople: "{n} people", chatAdd: "Add someone", chatOlder: "Older messages", chatStart: "Say hello!", chatWrite: "Write a message — Enter sends, Shift+Enter for a new line", chatAddPrompt: "E-mail address of the person to add", chatRename: "Rename", chatName: "Name of the group", chatNameHint: "optional, for a group", chatMail: "Write an e-mail", chatLeave: "Leave conversation", chatLeaveConfirm: "Leave this conversation? You won't see its messages any more.", chatEdit: "Edit", chatDeleteConfirm: "Delete this message?", newChatHint: "One address starts a conversation for two; several addresses (or a name) make a group.", chatWith: "With", chatStartBtn: "Start",
     davTitle: "Calendars and contacts in other apps", davHint: "Thunderbird, iPhone/iPad (Settings → Calendar/Contacts → Accounts → Other) and Android with DAVx⁵ can show and change your calendars and contacts over CalDAV and CardDAV; the calendars of your sites come along. Many apps find everything with just the server name.", davUser: "User name: {e} · Password: your account password or, better, an app password (above).",
-    orSignInWith: "or", ssoWith: "Sign in with {n}", ssoDefault: "Sign in with single sign-on", ssoError_denied: "The sign-in was cancelled.", ssoError_unknown: "There is no account here for the address your sign-in provider gave.", ssoError_start: "The sign-in provider can't be reached right now.", ssoError_failed: "Single sign-on didn't work. Please try again.",
+    le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noWebmail: "This account can't sign in here.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", le_passkeyFailed: "Sign-in with the passkey didn't work.", upFiles: "Files", upFolder: "Folder", orSignInWith: "or", ssoWith: "Sign in with {n}", ssoDefault: "Sign in with single sign-on", ssoError_denied: "The sign-in was cancelled.", ssoError_unknown: "There is no account here for the address your sign-in provider gave.", ssoError_start: "The sign-in provider can't be reached right now.", ssoError_failed: "Single sign-on didn't work. Please try again.",
     guestEdit: "Edit", guestText: "Plain text",
     caldavTitle: "Edit on the phone (CalDAV)", caldavHint: "To change events from your phone or Thunderbird as well, add a CalDAV account with these details; every site you belong to shows up as its own calendar (viewers can only read).", caldavServer: "Server", caldavUser: "User name", caldavPassword: "Password: your account password, or better an app password from Settings → App passwords.",
     newPageFrom: "New page", ptplBlankHint: "An empty page", ptpl_meeting: "Meeting notes", ptpl_meeting_hint: "Attendees, agenda, decisions, action items", ptpl_meeting_title: "Meeting {date}", ptpl_meeting_body: "## Meeting on {weekday}, {date}\n\n**Attendees:** \n\n## Agenda\n\n1. \n\n## Notes\n\n## Decisions\n\n- \n\n## Action items\n\n- [ ] Who – what – by when\n", ptpl_project: "Project page", ptpl_project_hint: "Goal, scope, milestones, risks", ptpl_project_title: "Project", ptpl_project_body: "## Goal\n\nWhat the project should achieve and by when.\n\n## Scope\n\n- In: \n- Out: \n\n## Milestones\n\n| Milestone | Date | Status |\n| --- | --- | --- |\n|  |  |  |\n\n## Risks\n\n- \n\n## Contacts\n\n- \n", ptpl_todo: "To-do list", ptpl_todo_hint: "Check boxes, by priority", ptpl_todo_title: "To do", ptpl_todo_body: "## Important\n\n- [ ] \n\n## Soon\n\n- [ ] \n\n## Some time\n\n- [ ] \n", ptpl_daily: "Daily log", ptpl_daily_hint: "Today's plan, notes and what's left", ptpl_daily_title: "{date}", ptpl_daily_body: "## {weekday}, {date}\n\n### Plan\n\n- [ ] \n\n### Notes\n\n### For tomorrow\n\n- \n", notebookTemplates: "This notebook's templates", myTemplates: "My templates", pageTemplateHint: "Save any page as a template with ⋯ → Save as template; {date}, {time} and {weekday} are filled in.", ptplDeleteConfirm: "Delete the template \"{n}\"?", ptplSaved: "Template saved", saveAsNotebookTemplate: "Save as template for this notebook", saveAsMyTemplate: "Save as my template",
@@ -1961,7 +1978,7 @@ const T = {
     chatAttach: "Datei senden", chatFileTooBig: "Dateien dürfen höchstens 25 MB groß sein.",
     chat: "Meet", chatNoName: "Unterhaltung", newChat: "Neue Unterhaltung", chatSearch: "Unterhaltungen durchsuchen", chatPick: "Wähle eine Unterhaltung oder beginne eine neue.", noChats: "Noch keine Unterhaltungen.", chatEmpty: "Noch keine Nachrichten", chatDeleted: "Diese Nachricht wurde gelöscht.", chatEdited: "bearbeitet", you: "Du", chatPeople: "{n} Personen", chatAdd: "Jemanden hinzufügen", chatOlder: "Ältere Nachrichten", chatStart: "Sag hallo!", chatWrite: "Nachricht schreiben – Enter sendet, Umschalt+Enter für eine neue Zeile", chatAddPrompt: "E-Mail-Adresse der Person, die dazukommen soll", chatRename: "Umbenennen", chatName: "Name der Gruppe", chatNameHint: "optional, für eine Gruppe", chatMail: "E-Mail schreiben", chatLeave: "Unterhaltung verlassen", chatLeaveConfirm: "Diese Unterhaltung verlassen? Du siehst ihre Nachrichten dann nicht mehr.", chatEdit: "Bearbeiten", chatDeleteConfirm: "Diese Nachricht löschen?", newChatHint: "Eine Adresse startet eine Unterhaltung zu zweit; mehrere Adressen (oder ein Name) ergeben eine Gruppe.", chatWith: "Mit", chatStartBtn: "Starten",
     davTitle: "Kalender und Kontakte in anderen Apps", davHint: "Thunderbird, iPhone/iPad (Einstellungen → Kalender/Kontakte → Accounts → Andere) und Android mit DAVx⁵ zeigen und ändern deine Kalender und Kontakte über CalDAV und CardDAV; die Kalender deiner Websites kommen mit. Viele Apps finden alles schon mit dem Servernamen.", davUser: "Benutzername: {e} · Passwort: dein Kontopasswort oder besser ein App-Passwort (oben).",
-    orSignInWith: "oder", ssoWith: "Mit {n} anmelden", ssoDefault: "Mit Single Sign-on anmelden", ssoError_denied: "Die Anmeldung wurde abgebrochen.", ssoError_unknown: "Für die Adresse, die dein Anmeldedienst meldet, gibt es hier kein Konto.", ssoError_start: "Der Anmeldedienst ist gerade nicht erreichbar.", ssoError_failed: "Single Sign-on hat nicht geklappt. Bitte versuche es noch einmal.",
+    le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noWebmail: "Dieses Konto kann sich hier nicht anmelden.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", le_passkeyFailed: "Die Anmeldung mit dem Passkey hat nicht geklappt.", upFiles: "Dateien", upFolder: "Ordner", orSignInWith: "oder", ssoWith: "Mit {n} anmelden", ssoDefault: "Mit Single Sign-on anmelden", ssoError_denied: "Die Anmeldung wurde abgebrochen.", ssoError_unknown: "Für die Adresse, die dein Anmeldedienst meldet, gibt es hier kein Konto.", ssoError_start: "Der Anmeldedienst ist gerade nicht erreichbar.", ssoError_failed: "Single Sign-on hat nicht geklappt. Bitte versuche es noch einmal.",
     guestEdit: "Bearbeiten", guestText: "Klartext",
     caldavTitle: "Auf dem Handy bearbeiten (CalDAV)", caldavHint: "Um Termine auch vom Handy oder in Thunderbird zu ändern, richte ein CalDAV-Konto mit diesen Daten ein; jede deiner Websites erscheint als eigener Kalender (Leser können nur lesen).", caldavServer: "Server", caldavUser: "Benutzername", caldavPassword: "Passwort: dein Kontopasswort oder besser ein App-Passwort aus Einstellungen → App-Passwörter.",
     newPageFrom: "Neue Seite", ptplBlankHint: "Eine leere Seite", ptpl_meeting: "Besprechungsnotizen", ptpl_meeting_hint: "Teilnehmer, Tagesordnung, Beschlüsse, Aufgaben", ptpl_meeting_title: "Besprechung {date}", ptpl_meeting_body: "## Besprechung am {weekday}, {date}\n\n**Teilnehmer:** \n\n## Tagesordnung\n\n1. \n\n## Notizen\n\n## Beschlüsse\n\n- \n\n## Aufgaben\n\n- [ ] Wer – was – bis wann\n", ptpl_project: "Projektseite", ptpl_project_hint: "Ziel, Umfang, Meilensteine, Risiken", ptpl_project_title: "Projekt", ptpl_project_body: "## Ziel\n\nWas das Projekt erreichen soll und bis wann.\n\n## Umfang\n\n- Dazu gehört: \n- Nicht dazu: \n\n## Meilensteine\n\n| Meilenstein | Datum | Stand |\n| --- | --- | --- |\n|  |  |  |\n\n## Risiken\n\n- \n\n## Ansprechpartner\n\n- \n", ptpl_todo: "To-do-Liste", ptpl_todo_hint: "Zum Abhaken, nach Dringlichkeit", ptpl_todo_title: "Zu erledigen", ptpl_todo_body: "## Wichtig\n\n- [ ] \n\n## Bald\n\n- [ ] \n\n## Irgendwann\n\n- [ ] \n", ptpl_daily: "Tagesnotiz", ptpl_daily_hint: "Plan, Notizen und was offen bleibt", ptpl_daily_title: "{date}", ptpl_daily_body: "## {weekday}, {date}\n\n### Plan\n\n- [ ] \n\n### Notizen\n\n### Für morgen\n\n- \n", notebookTemplates: "Vorlagen dieses Notizbuchs", myTemplates: "Meine Vorlagen", pageTemplateHint: "Jede Seite lässt sich mit ⋯ → Als Vorlage speichern sichern; {date}, {time} und {weekday} werden ausgefüllt.", ptplDeleteConfirm: "Vorlage „{n}“ löschen?", ptplSaved: "Vorlage gespeichert", saveAsNotebookTemplate: "Als Vorlage für dieses Notizbuch speichern", saveAsMyTemplate: "Als eigene Vorlage speichern",
@@ -2394,9 +2411,11 @@ $("#loginForm").addEventListener("submit", async (e) => {
       $("#lcWrap").classList.remove("hidden"); $("#lc").value = ""; $("#lc").focus();
       if (first) return;
     }
-    $("#loginError").textContent = err.message;
+    $("#loginError").textContent = signInError(err);
   }
 });
+// Sign-in errors come with a code; show them in the page's language.
+function signInError(err) { const c = err && err.data && err.data.code; return c && t("le_" + c) !== "le_" + c ? t("le_" + c) : (err && err.message) || String(err); }
 // Signed in on the sign-in page: back to where the person was going.
 function signedIn() { if (onAuthPage()) location.replace(returnTarget()); else start(); }
 // Passkeys: WebAuthn needs bytes as ArrayBuffers; the server talks base64url.
@@ -2441,7 +2460,7 @@ async function passkeySignIn() {
     signedIn();
   } catch (err) {
     if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
-    $("#loginError").textContent = err.message || String(err);
+    $("#loginError").textContent = signInError(err);
   }
 }
 $("#pkSignIn").addEventListener("click", (e) => { e.preventDefault(); passkeySignIn(); });
@@ -3960,6 +3979,7 @@ async function openMessage(id) {
   wireReceiptBar(m, id);
   if (m.html) {
     const f = reader.querySelector("iframe");
+    limitFrameMenu(f);
     // Block remote content (tracking pixels, remote CSS/fonts) via CSP until the
     // reader opts in; inline styles stay allowed so mail still renders.
     const hasRemote = /\b(?:src|background|href)\s*[=:]\s*["'(]?\s*https?:/i.test(m.html) || /url\(\s*["']?\s*https?:/i.test(m.html);
@@ -8250,8 +8270,10 @@ async function renderFiles() {
     <button class="btn" id="fNewSlides">${icon("layout")}<span>${esc(t("psNew"))}</span></button>
     <button class="btn" id="fNewBoard">${icon("whiteboard")}<span>${esc(t("wbNew"))}</span></button>
     <button class="btn" id="fNewPdf">${icon("doc")}<span>${esc(t("pdfNew"))}</span></button></div></details>
-    <button class="btn" id="fUpload">${icon("upload")}<span>${esc(t("upload"))}</span></button>
-    <input type="file" id="fFile" multiple style="display:none">` : "";
+    <details class="tbmenu"><summary class="btn">${icon("upload")}<span>${esc(t("upload"))}</span></summary><div class="tbpop right">
+    <button class="btn" id="fUpload">${icon("doc")}<span>${esc(t("upFiles"))}</span></button>
+    <button class="btn" id="fUploadDir">${icon("folder")}<span>${esc(t("upFolder"))}</span></button></div></details>
+    <input type="file" id="fFile" multiple style="display:none"><input type="file" id="fDir" webkitdirectory multiple style="display:none">` : "";
   const member = fs.isLibrary && !fs.grant;
   const memBtn = member ? `<button class="btn" id="fMembers">${icon("contacts")}<span>${esc(t("members"))}</span></button>` : "";
   const plansBtn = member ? `<button class="btn" id="fPlans">${icon("tasks")}<span>${esc(t("plans"))}</span></button>` : "";
@@ -8336,7 +8358,8 @@ async function renderFiles() {
   const nwb = $("#fNewBoard"); if (nwb) nwb.onclick = guard(async () => { const name = prompt(t("wbNew"), t("wbName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("wbName"), kind: "whiteboard" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openBoard(it); });
   const npp = $("#fNewSlides"); if (npp) npp.onclick = guard(async () => { const name = prompt(t("psNew"), t("psName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("psName"), kind: "slides" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSlides(it); });
   const ns = $("#fNewSheet"); if (ns) ns.onclick = guard(async () => { const name = prompt(t("shNew"), t("shBookName")); if (name === null) return; const r = await api("POST", "/cloud/office/new", { drive: fs.driveId, parent: fs.parent, name: (name || "").trim() || t("shBookName"), sheet: lang === "de" ? "Tabelle1" : "Sheet1" }); const items = (await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : ""))).items || []; const it = items.find((x) => x.id === r.item); if (it) openSheet(it); });
-  const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => fi.click(); fi.onchange = () => uploadFiles(fi.files); }
+  const up = $("#fUpload"); const fi = $("#fFile"); if (up && fi) { up.onclick = () => { up.closest("details").open = false; fi.click(); }; fi.onchange = () => { uploadFiles([...fi.files]); fi.value = ""; }; }
+  const upd = $("#fUploadDir"); const fdi = $("#fDir"); if (upd && fdi) { upd.onclick = () => { upd.closest("details").open = false; fdi.click(); }; fdi.onchange = () => { uploadFiles([...fdi.files].map((f) => ({ file: f, dir: (f.webkitRelativePath || "").split("/").slice(0, -1).join("/") }))); fdi.value = ""; }; }
   const mb = $("#fMembers"); if (mb) mb.onclick = () => openMembers(fs.driveId);
   const pb = $("#fPlans"); if (pb) pb.onclick = () => { taskMode = "plans"; planOpen = null; navTo("tasks"); };
   const lb = $("#fLink"); if (lb) lb.onclick = () => { const url = siteUrl(appPath("sharepoint", { drive: fs.driveId })); if (navigator.clipboard) navigator.clipboard.writeText(url); toast(t("copied")); };
@@ -8486,7 +8509,7 @@ function wireFileDrag(box) {
     el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("fdrop"); };
     el.ondrop = guard(async (e) => {
       e.preventDefault(); e.stopPropagation(); clear();
-      if (isOs(e)) return uploadFiles([...e.dataTransfer.files], id);
+      if (isOs(e)) return uploadDropped(e.dataTransfer, id);
       if (canTake(id)) await moveTo(id, it.name);
     });
   });
@@ -8499,7 +8522,7 @@ function wireFileDrag(box) {
   // Files from the computer anywhere on the list: into the folder shown.
   box.ondragover = (e) => { if (isOs(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!box.querySelector(".fdrop")) box.classList.add("fdropall"); } };
   box.ondragleave = (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("fdropall"); };
-  box.ondrop = (e) => { if (!isOs(e)) return; e.preventDefault(); clear(); uploadFiles([...e.dataTransfer.files]); };
+  box.ondrop = (e) => { if (!isOs(e)) return; e.preventDefault(); clear(); uploadDropped(e.dataTransfer); };
 }
 
 // Open a file found somewhere else (search, favorites, recent) without
@@ -14449,18 +14472,61 @@ function wireDocExtras(id, meta) {
 
 function downloadItem(it) { const a = document.createElement("a"); a.href = "/mail/api/cloud/download/" + it.id; a.download = it.name; document.body.appendChild(a); a.click(); a.remove(); }
 
-async function uploadFiles(files, parent) {
-  if (!files || !files.length) return;
+// Uploads files into the folder shown (or `parent`). An entry is a File, or
+// { file, dir } with the folder path it sits in ("Photos/2024"); missing
+// folders are made, and ones that already exist are used. `dirs` are
+// folders to make even when nothing is in them.
+async function uploadFiles(files, parent, dirs) {
+  if ((!files || !files.length) && !(dirs && dirs.length)) return;
   const into = parent === undefined ? fs.parent : parent;
+  const drive = fs.driveId;
+  const known = new Map(); // "parentId/name" -> folder id
+  const children = async (p) => ((await api("GET", `/cloud/items?drive=${drive}` + (p ? `&parent=${p}` : ""))).items || []).filter((x) => x.kind === "folder");
+  const listed = new Set();
+  const folderFor = async (path) => {
+    let cur = into || null;
+    for (const name of (path || "").split("/").filter(Boolean)) {
+      const key = (cur || "") + "/" + name;
+      if (!known.has(key)) {
+        if (!listed.has(cur || "")) { listed.add(cur || ""); (await children(cur)).forEach((x) => known.set((cur || "") + "/" + x.name, x.id)); }
+        if (!known.has(key)) known.set(key, (await api("POST", "/cloud/folder", { drive, parent: cur, name })).id);
+      }
+      cur = known.get(key);
+    }
+    return cur;
+  };
+  const list = (files || []).map((f) => f instanceof File ? { file: f, dir: "" } : f);
   toast(t("uploading"));
-  for (const f of files) {
+  for (const d of dirs || []) { try { await folderFor(d); } catch (e) { toast(e.message, true); } }
+  for (const { file: f, dir } of list) {
     try {
-      const q = `drive=${fs.driveId}` + (into ? `&parent=${into}` : "") + `&name=${encodeURIComponent(f.name)}`;
+      const target = dir ? await folderFor(dir) : into;
+      const q = `drive=${drive}` + (target ? `&parent=${target}` : "") + `&name=${encodeURIComponent(f.name)}`;
       const res = await fetch("/mail/api/cloud/upload?" + q, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
       if (!res.ok) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || res.statusText); }
     } catch (e) { toast(e.message, true); }
   }
   renderFiles();
+}
+
+// Files dropped from the computer; folders among them are walked so their
+// structure is kept. The entries must be taken while the drop event runs.
+function uploadDropped(dt, parent) {
+  const entries = [...(dt.items || [])].map((i) => i.kind === "file" && i.webkitGetAsEntry ? i.webkitGetAsEntry() : null);
+  if (!entries.some((e) => e && e.isDirectory)) return uploadFiles([...dt.files], parent);
+  const files = [], dirs = [];
+  const readAll = (reader) => new Promise((ok, no) => { const out = []; const next = () => reader.readEntries((batch) => { if (!batch.length) ok(out); else { out.push(...batch); next(); } }, no); next(); });
+  const walk = async (entry, dir) => {
+    if (entry.isFile) { const file = await new Promise((ok, no) => entry.file(ok, no)); files.push({ file, dir }); return; }
+    const path = dir ? dir + "/" + entry.name : entry.name;
+    const kids = await readAll(entry.createReader());
+    if (!kids.length) dirs.push(path);
+    for (const k of kids) await walk(k, path);
+  };
+  return (async () => {
+    try { for (const e of entries) if (e) await walk(e, ""); } catch (err) { toast(err.message || String(err), true); }
+    await uploadFiles(files, parent, dirs);
+  })();
 }
 
 function labelMenu(it) {

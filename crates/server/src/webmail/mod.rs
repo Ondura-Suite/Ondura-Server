@@ -83,6 +83,12 @@ pub(crate) fn json_response(r: ApiResult) -> Response {
     }
 }
 
+/// A sign-in error: the English text plus a stable `code` the pages use to
+/// show it in the person's language (older pages just show the text).
+pub(crate) fn sign_in_error(status: StatusCode, code: &str, msg: &str) -> Response {
+    (status, axum::Json(json!({ "error": msg, "code": code }))).into_response()
+}
+
 /// `security_headers`, keeping the caching header the response brought
 /// (previews and page pictures).
 fn keep_cache(r: Response) -> Response {
@@ -831,16 +837,16 @@ struct LoginBody {
 /// otherwise the response to send: `401` with `"mfa": true` asks the page for
 /// a code (none given, or a wrong one), `429` after too many wrong codes.
 pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>) -> Option<Response> {
-    let ask = |msg: &str| Some((StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": msg, "mfa": true }))).into_response());
+    let ask = |code: &str, msg: &str| Some((StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": msg, "code": code, "mfa": true }))).into_response());
     match app.store.totp_enabled(user.id) {
         Ok(false) => None,
         Err(e) => Some(json_response(Err(internal(e)))),
         Ok(true) => match code.map(str::trim).filter(|c| !c.is_empty()) {
-            None => ask("Enter the code from your authenticator app."),
+            None => ask("codeNeeded", "Enter the code from your authenticator app."),
             Some(c) => match app.store.totp_check(user.id, c) {
                 Ok(crate::totp::CodeCheck::Ok) => None,
-                Ok(crate::totp::CodeCheck::Wrong) => ask("The code is not correct."),
-                Ok(crate::totp::CodeCheck::Locked) => Some(json_response(Err((StatusCode::TOO_MANY_REQUESTS, "Too many wrong codes. Try again later.".into())))),
+                Ok(crate::totp::CodeCheck::Wrong) => ask("codeWrong", "The code is not correct."),
+                Ok(crate::totp::CodeCheck::Locked) => Some(sign_in_error(StatusCode::TOO_MANY_REQUESTS, "codeLocked", "Too many wrong codes. Try again later.")),
                 Err(e) => Some(json_response(Err(internal(e)))),
             },
         },
@@ -856,19 +862,19 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
         Ok(Ok(u)) => u,
         Ok(Err(LoginError::Locked)) => {
             crate::audit::failed_sign_in(app, &email, "webmail", ip, true);
-            return json_response(Err((StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Try again later.".into())));
+            return sign_in_error(StatusCode::TOO_MANY_REQUESTS, "locked", "Too many failed sign-ins. Try again later.");
         }
         Ok(Err(LoginError::Network)) => {
             crate::audit::failed_sign_in(app, &email, "webmail (network)", ip, false);
-            return json_response(Err((StatusCode::FORBIDDEN, "This account can't sign in from this network.".into())));
+            return sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network.");
         }
         _ => {
             crate::audit::failed_sign_in(app, &email, "webmail", ip, false);
-            return json_response(Err((StatusCode::UNAUTHORIZED, "The e-mail address or password is incorrect.".into())));
+            return sign_in_error(StatusCode::UNAUTHORIZED, "badCredentials", "The e-mail address or password is incorrect.");
         }
     };
     if user.kind != "user" || !user.enabled {
-        return json_response(Err((StatusCode::FORBIDDEN, "This mailbox cannot be used for webmail sign-in.".into())));
+        return sign_in_error(StatusCode::FORBIDDEN, "noWebmail", "This mailbox cannot be used for webmail sign-in.");
     }
     if let Some(r) = second_step(app, &user, req.code.as_deref()) {
         return r;

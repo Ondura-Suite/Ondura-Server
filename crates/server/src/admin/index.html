@@ -493,7 +493,7 @@ const T = {
     dns_submission: "Versand für andere Mail-Programme", hostText: "{host} braucht A-/AAAA-Einträge auf diesen Server. Der Reverse-DNS-Eintrag (PTR) dieser Adressen sollte {host} lauten.",
     inTotal: "insgesamt", sharedCount: "freigegebene", roomCount: "Räume", roomCountOne: "Raum",
     adminCenter: "Admin Center", signInLead: "Melde dich mit einem Ondura-Konto mit Administratorrechten an.", email: "E-Mail-Adresse", loginName: "Benutzername", password: "Kennwort",
-    themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
+    themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noAdmin: "Dieses Konto hat keine Administratorrechte.", le_needsTwoStep: "Dieses Konto braucht die Zwei-Faktor-Anmeldung. Richte sie zuerst in der Web-App ein.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
     mailflow: "Nachrichtenfluss", queue: "Warteschlange", domains: "Domänen", devices: "Mobile Geräte", settings: "Einstellungen", audit: "Überwachungsprotokoll",
     settingsPage: "Einstellungen", settingsLead: "Betriebseinstellungen des Servers. Änderungen wirken sofort.", settingsSaved: "Einstellungen gespeichert",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Geräte-Richtlinien (Provisioning)", optProvisioningHint: "Erzwingt Sicherheitsrichtlinien und erlaubt Remote-Wipe auf Mobilgeräten.",
@@ -669,7 +669,7 @@ const T = {
     dns_submission: "Mail submission for other clients", hostText: "{host} needs A/AAAA records pointing to this server, and the reverse DNS (PTR) of these addresses should be {host}.",
     inTotal: "in total", sharedCount: "shared", roomCount: "rooms", roomCountOne: "room",
     adminCenter: "Admin Center", signInLead: "Sign in with an Ondura account that has administrator rights.", email: "E-mail address", loginName: "User name", password: "Password",
-    themeSystem: "System", themeLight: "Light", themeDark: "Dark", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
+    themeSystem: "System", themeLight: "Light", themeDark: "Dark", le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noAdmin: "This account has no administrator rights.", le_needsTwoStep: "This account needs two-step sign-in. Set it up in the web app first.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
     mailflow: "Mail flow", queue: "Queue", domains: "Domains", devices: "Mobile devices", settings: "Settings", audit: "Audit log",
     settingsPage: "Settings", settingsLead: "Operational settings of the server. Changes take effect immediately.", settingsSaved: "Settings saved",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Device policies (provisioning)", optProvisioningHint: "Enforces security policies and enables remote wipe on mobile devices.",
@@ -792,9 +792,11 @@ $("#loginForm").addEventListener("submit", async (e) => {
       $("#lcWrap").classList.remove("hidden"); $("#lc").value = ""; $("#lc").focus();
       if (first) return;
     }
-    $("#loginError").textContent = err.message;
+    $("#loginError").textContent = signInError(err);
   }
 });
+// Sign-in errors come with a code; show them in the page's language.
+function signInError(err) { const c = err && err.data && err.data.code; return c && t("le_" + c) !== "le_" + c ? t("le_" + c) : (err && err.message) || String(err); }
 
 // ------------------------------------------------------------ shell
 const PAGES = [

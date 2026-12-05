@@ -2012,5 +2012,15 @@
 "linkInvalid": "Questo link non è valido o è stato revocato.",
 "guestBadge": "Ospite",
 "remoteBlocked": "I contenuti esterni (come le immagini) sono stati bloccati per proteggere la tua privacy.",
-"loadRemote": "Carica contenuti"
+"loadRemote": "Carica contenuti",
+"le_badCredentials": "L'indirizzo e-mail o la password non sono corretti.",
+"le_locked": "Troppi accessi non riusciti. Riprova più tardi.",
+"le_network": "Questo account non può accedere da questa rete.",
+"le_noWebmail": "Questo account non può accedere qui.",
+"le_codeNeeded": "Inserisci il codice della tua app di autenticazione.",
+"le_codeWrong": "Il codice non è corretto.",
+"le_codeLocked": "Troppi codici errati. Riprova più tardi.",
+"le_passkeyFailed": "L'accesso con la passkey non è riuscito.",
+"upFiles": "File",
+"upFolder": "Cartella"
 }

@@ -613,5 +613,13 @@
 "folderCount": "Složky",
 "noForward": "Ponechte prázdné pro zastavení přeposílání.",
 "setupTitle": "Nastavení klientů",
-"setupText": "Ondura Mail, Outlook pro iOS a Android, poštovní aplikace iOS a Androidu a klienti EWS najdou server přes Autodiscover. Stačí e-mailová adresa a heslo."
+"setupText": "Ondura Mail, Outlook pro iOS a Android, poštovní aplikace iOS a Androidu a klienti EWS najdou server přes Autodiscover. Stačí e-mailová adresa a heslo.",
+"le_badCredentials": "E-mailová adresa nebo heslo nejsou správné.",
+"le_locked": "Příliš mnoho neúspěšných přihlášení. Zkuste to později.",
+"le_network": "Tento účet se nemůže přihlásit z této sítě.",
+"le_noAdmin": "Tento účet nemá práva správce.",
+"le_needsTwoStep": "Tento účet vyžaduje dvoufázové přihlášení. Nejprve ho nastavte ve webové aplikaci.",
+"le_codeNeeded": "Zadejte kód z ověřovací aplikace.",
+"le_codeWrong": "Kód není správný.",
+"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později."
 }

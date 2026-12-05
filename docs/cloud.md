@@ -29,6 +29,10 @@ below then returns `404` and the **Files** area disappears from webmail.
   of the path above it. Files dragged in from the computer are uploaded into
   the folder shown, or into a folder row they are dropped on. This needs write
   access and works in the folder view (not in search results).
+- **Whole folders** can be uploaded too: *Upload → Folder* picks one on the
+  computer, and folders dragged in from the computer keep their structure
+  (empty folders included when dragged in). Folders that already exist under
+  the same name are used, not doubled.
 - A library folder can have **its own permissions**. From then on it and
   everything below it use the folder's access list instead of the library's
   members; the list starts as a copy of the members and can include accounts

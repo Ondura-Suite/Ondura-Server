@@ -2012,5 +2012,15 @@
 "linkInvalid": "Länken är ogiltig eller har återkallats.",
 "guestBadge": "Gäst",
 "remoteBlocked": "Externt innehåll (till exempel bilder) blockerades för att skydda din integritet.",
-"loadRemote": "Läs in innehåll"
+"loadRemote": "Läs in innehåll",
+"le_badCredentials": "E-postadressen eller lösenordet är fel.",
+"le_locked": "För många misslyckade inloggningar. Försök igen senare.",
+"le_network": "Kontot kan inte logga in från det här nätverket.",
+"le_noWebmail": "Kontot kan inte logga in här.",
+"le_codeNeeded": "Ange koden från din autentiseringsapp.",
+"le_codeWrong": "Koden är fel.",
+"le_codeLocked": "För många felaktiga koder. Försök igen senare.",
+"le_passkeyFailed": "Inloggningen med passkey misslyckades.",
+"upFiles": "Filer",
+"upFolder": "Mapp"
 }
