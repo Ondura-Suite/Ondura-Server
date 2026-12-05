@@ -1067,7 +1067,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                     json!({ "name": d, "mailboxes": count, "dkim": store.dkim(&d).ok().flatten(), "records": dns::records(store, &app.cfg.hostname, app.cfg.mail_host(), &d) })
                 })
                 .collect();
-            Ok(json!({ "domains": list, "hostHint": dns::host_hint(&app.cfg.hostname, app.cfg.mail_host()), "hostname": app.cfg.hostname, "mailHostname": app.cfg.mail_host(), "firewall": firewall(app) }))
+            Ok(json!({ "domains": list, "hostHint": dns::host_hint(&app.cfg.hostname, app.cfg.mail_host()), "hostname": app.cfg.hostname, "mailHostname": app.cfg.mail_host(), "firewall": firewall(app), "proxy": proxy_hint(app) }))
         }
         ("POST", ["domains"]) => {
             // Adding and removing domains is for admins of all domains.
@@ -1503,6 +1503,28 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         _ => Err(not_found()),
     }
+}
+
+/// Behind a reverse proxy: what the page needs to say how the certificate
+/// for SMTP and IMAP, which don't go through the proxy, is set up.
+fn proxy_hint(app: &Shared) -> Value {
+    let cfg = &app.cfg;
+    if !cfg.http.behind_proxy {
+        return Value::Null;
+    }
+    let mut names = vec![cfg.hostname.clone()];
+    for n in cfg.mail_hostname.iter().chain(cfg.http.apps.values()) {
+        if !names.contains(n) {
+            names.push(n.clone());
+        }
+    }
+    json!({
+        "httpPort": cfg.http.http.first().map(|a| a.port()),
+        "cert": cfg.tls.cert.as_ref().map(|p| p.display().to_string()),
+        "key": cfg.tls.key.as_ref().map(|p| p.display().to_string()),
+        "names": names,
+        "mailHost": cfg.mail_host(),
+    })
 }
 
 /// The ports the server needs open, from its listeners: incoming (what other

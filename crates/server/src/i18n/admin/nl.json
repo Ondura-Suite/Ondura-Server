@@ -712,5 +712,15 @@
 "fw_out_smtp": "Bezorging bij andere mailservers (veel providers blokkeren uitgaande poort 25)",
 "fw_out_relay": "Bezorging via de relayserver",
 "fw_out_dns": "DNS-query's (MX, SPF, DKIM, DMARC, blocklists)",
-"fw_out_https": "Let's Encrypt en ophalen van externe inhoud"
+"fw_out_https": "Let's Encrypt en ophalen van externe inhoud",
+"pxTitle": "Reverse proxy en certificaat",
+"pxLead": "De proxy verzorgt HTTPS met een eigen certificaat. SMTP en IMAP gaan echter rechtstreeks naar Ondura, dus Ondura heeft zelf een geldig certificaat nodig voor {mail} (paden onder [tls] in config.toml: {cert}). Drie manieren:",
+"px1Title": "1. Let's Encrypt via de proxy (aanbevolen)",
+"px1Text": "De proxy stuurt poort 80 – minstens /.well-known/acme-challenge/ – door naar Ondura (poort {port}). Dan haalt „sudo ondura-server certificate --email jij@example.com” het certificaat voor alle namen op, zet het op de [tls]-paden en vernieuwt certbot het zelf.",
+"px2Title": "2. Certificaat van de proxy overnemen",
+"px2Text": "Beheert de proxy het certificaat (certbot, Caddy, Traefik), kopieer dan na elke vernieuwing fullchain.pem en privkey.pem naar de [tls]-paden (bijv. met een deploy-hook en scp/rsync als de proxy op een andere machine draait). Ondura leest nieuwe bestanden binnen 5 minuten in, zonder herstart. Op dezelfde machine doet /usr/share/ondura-server/certbot-deploy-hook.sh dat als certbot-deploy-hook.",
+"px3Title": "3. DNS-challenge",
+"px3Text": "Helemaal zonder poort 80: haal het certificaat op met een DNS-challenge (certbot met een DNS-plug-in, bijv. voor de DNS van je hoster) en zet het zoals bij 2 op de [tls]-paden.",
+"pxNames": "Het certificaat moet al deze namen bevatten:",
+"pxHeaders": "De proxy moet de Host-header doorgeven en X-Forwarded-Proto: https instellen; een nginx-voorbeeld staat in de documentatie onder „Behind a reverse proxy”."
 }

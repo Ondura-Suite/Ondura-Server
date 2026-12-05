@@ -1130,7 +1130,26 @@ server {
 }
 ```
 
-SMTP is not proxied: keep `[tls]` configured so STARTTLS and port 465 work.
+SMTP and IMAP are not proxied: they reach Ondura directly, so Ondura still
+needs a valid certificate of its own at the `[tls]` paths for STARTTLS, port
+465 and IMAPS, covering `hostname`, `mail_hostname` and the apps' host names.
+*Mail flow → Domains* in the Admin Center shows these steps with the server's
+own names and paths when `behind_proxy` is on. Three ways:
+
+1. **Let's Encrypt through the proxy** (recommended): the proxy passes port 80
+   – at least `/.well-known/acme-challenge/` – on to Ondura's HTTP listener
+   (nginx: `location /.well-known/acme-challenge/ { proxy_pass
+   http://127.0.0.1:8080; proxy_set_header Host $host; }` in the port 80
+   server). Then `sudo ondura-server certificate --email you@example.com`
+   works as without a proxy and certbot renews by itself.
+2. **The proxy's certificate**: if the proxy manages the certificate (certbot,
+   Caddy, Traefik), copy `fullchain.pem` and `privkey.pem` to the `[tls]` paths
+   after every renewal — on the same machine with
+   `/usr/share/ondura-server/certbot-deploy-hook.sh` as certbot deploy hook,
+   from another machine with a deploy hook running `scp`/`rsync`. Ondura picks
+   up new files within five minutes.
+3. **DNS challenge**: without port 80, get the certificate with certbot and a
+   DNS plugin for your DNS provider and put it at the `[tls]` paths as in 2.
 
 ## Backup and restore
 

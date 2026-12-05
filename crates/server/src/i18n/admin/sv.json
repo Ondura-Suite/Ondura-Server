@@ -712,5 +712,15 @@
 "fw_out_smtp": "Leverans till andra e-postservrar (många leverantörer spärrar utgående port 25)",
 "fw_out_relay": "Leverans via reläservern",
 "fw_out_dns": "DNS-uppslag (MX, SPF, DKIM, DMARC, blocklistor)",
-"fw_out_https": "Let's Encrypt och hämtning av externt innehåll"
+"fw_out_https": "Let's Encrypt och hämtning av externt innehåll",
+"pxTitle": "Omvänd proxy och certifikat",
+"pxLead": "Proxyn sköter HTTPS med sitt eget certifikat. SMTP och IMAP går dock direkt till Ondura, så Ondura behöver ett eget giltigt certifikat för {mail} (sökvägar under [tls] i config.toml: {cert}). Tre sätt:",
+"px1Title": "1. Let's Encrypt via proxyn (rekommenderas)",
+"px1Text": "Proxyn skickar port 80 – åtminstone /.well-known/acme-challenge/ – vidare till Ondura (port {port}). Då hämtar ”sudo ondura-server certificate --email du@example.com” certifikatet för alla namn, lägger det på [tls]-sökvägarna och certbot förnyar det själv.",
+"px2Title": "2. Ta över proxyns certifikat",
+"px2Text": "Om proxyn hanterar certifikatet (certbot, Caddy, Traefik), kopiera fullchain.pem och privkey.pem till [tls]-sökvägarna efter varje förnyelse (t.ex. med en deploy-hook och scp/rsync om proxyn körs på en annan dator). Ondura läser in nya filer inom 5 minuter, utan omstart. På samma dator gör /usr/share/ondura-server/certbot-deploy-hook.sh det som certbot-deploy-hook.",
+"px3Title": "3. DNS-utmaning",
+"px3Text": "Helt utan port 80: hämta certifikatet med en DNS-utmaning (certbot med ett DNS-plugin, t.ex. för din leverantörs DNS) och lägg det på [tls]-sökvägarna som i 2.",
+"pxNames": "Certifikatet måste innehålla alla dessa namn:",
+"pxHeaders": "Proxyn måste skicka vidare Host-huvudet och sätta X-Forwarded-Proto: https; ett nginx-exempel finns i dokumentationen under ”Behind a reverse proxy”."
 }
