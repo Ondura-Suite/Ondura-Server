@@ -118,6 +118,23 @@ pub struct Query {
     /// Only lines older than this id (paging).
     pub before: Option<i64>,
     pub limit: i64,
+    /// Only lines whose sender or recipient is in one of these domains
+    /// (an admin limited to domains); `None`: all.
+    pub domains: Option<Vec<String>>,
+}
+
+/// `domains` as the SQL parameter of the domain condition: `,a.org,b.org,`, or
+/// empty for no limit. An empty list matches nothing.
+fn domain_param(domains: Option<&[String]>) -> String {
+    match domains {
+        None => String::new(),
+        Some([]) => ",".into(),
+        Some(list) => format!(",{},", list.iter().map(|d| d.to_ascii_lowercase()).collect::<Vec<_>>().join(",")),
+    }
+}
+
+fn domain_of(address: &str) -> String {
+    address.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).unwrap_or_default()
 }
 
 fn cut(s: &str, max: usize) -> String {
@@ -127,8 +144,19 @@ fn cut(s: &str, max: usize) -> String {
 impl Store {
     pub fn mail_log_add(&self, e: &Event) -> Result<()> {
         self.db().execute(
-            "INSERT INTO mail_log (at, direction, outcome, sender, recipient, subject, reason, peer) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![now(), e.direction.as_str(), e.outcome.as_str(), cut(e.sender, 320), cut(&e.recipient.to_ascii_lowercase(), 320), cut(e.subject, 300), cut(e.reason, 500), cut(e.peer, 100)],
+            "INSERT INTO mail_log (at, direction, outcome, sender, recipient, subject, reason, peer, sender_domain, recipient_domain) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                now(),
+                e.direction.as_str(),
+                e.outcome.as_str(),
+                cut(e.sender, 320),
+                cut(&e.recipient.to_ascii_lowercase(), 320),
+                cut(e.subject, 300),
+                cut(e.reason, 500),
+                cut(e.peer, 100),
+                cut(&domain_of(e.sender), 255),
+                cut(&domain_of(e.recipient), 255)
+            ],
         )?;
         Ok(())
     }
@@ -143,9 +171,10 @@ impl Store {
              WHERE (?1 = '' OR direction = ?1) AND (?2 = '' OR outcome = ?2)
                AND (LOWER(sender) LIKE ?3 OR LOWER(recipient) LIKE ?3 OR LOWER(subject) LIKE ?3 OR LOWER(reason) LIKE ?3 OR peer LIKE ?3)
                AND (?4 = 0 OR id < ?4)
+               AND (?6 = '' OR ?6 LIKE '%,' || sender_domain || ',%' OR ?6 LIKE '%,' || recipient_domain || ',%')
              ORDER BY id DESC LIMIT ?5",
         )?;
-        st.query_map(params![q.direction.clone(), q.outcome.clone(), search, q.before.unwrap_or(0), limit], |r| {
+        st.query_map(params![q.direction.clone(), q.outcome.clone(), search, q.before.unwrap_or(0), limit, domain_param(q.domains.as_deref())], |r| {
             Ok(Entry {
                 id: r.get(0)?,
                 at: r.get(1)?,
@@ -162,10 +191,12 @@ impl Store {
 
     /// How many lines per direction and outcome since `since`
     /// (key `"in received"`, `"out rejected"`, …).
-    pub fn mail_counts(&self, since: i64) -> Result<BTreeMap<String, i64>> {
+    pub fn mail_counts(&self, since: i64, domains: Option<&[String]>) -> Result<BTreeMap<String, i64>> {
         let rows = self.db_read().query_all(
-            "SELECT direction, outcome, COUNT(*) FROM mail_log WHERE at >= ?1 GROUP BY direction, outcome",
-            params![since],
+            "SELECT direction, outcome, COUNT(*) FROM mail_log WHERE at >= ?1
+               AND (?2 = '' OR ?2 LIKE '%,' || sender_domain || ',%' OR ?2 LIKE '%,' || recipient_domain || ',%')
+             GROUP BY direction, outcome",
+            params![since, domain_param(domains)],
             |r| Ok((format!("{} {}", r.get::<_, String>(0)?, r.get::<_, String>(1)?), r.get::<_, i64>(2)?)),
         )?;
         Ok(rows.into_iter().collect())
@@ -174,10 +205,12 @@ impl Store {
     /// Lines per day and outcome since `since`. Days start at midnight of the
     /// time zone `offset` seconds east of UTC; the key is the day's start (UTC
     /// seconds).
-    pub fn mail_daily(&self, since: i64, offset: i64) -> Result<Vec<(i64, String, i64)>> {
+    pub fn mail_daily(&self, since: i64, offset: i64, domains: Option<&[String]>) -> Result<Vec<(i64, String, i64)>> {
         self.db_read().query_all(
-            "SELECT (at + ?2) / 86400 AS day, outcome, COUNT(*) FROM mail_log WHERE at >= ?1 GROUP BY day, outcome ORDER BY day",
-            params![since, offset],
+            "SELECT (at + ?2) / 86400 AS day, outcome, COUNT(*) FROM mail_log WHERE at >= ?1
+               AND (?3 = '' OR ?3 LIKE '%,' || sender_domain || ',%' OR ?3 LIKE '%,' || recipient_domain || ',%')
+             GROUP BY day, outcome ORDER BY day",
+            params![since, offset, domain_param(domains)],
             |r| Ok((r.get::<_, i64>(0)? * 86_400 - offset, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
         )
     }
@@ -209,7 +242,7 @@ mod tests {
         s.mail_log_add(&ev(Direction::In, Outcome::Received, "Anna@Example.com", "")).unwrap();
         s.mail_log_add(&ev(Direction::In, Outcome::Rejected, "max@example.com", "550 5.7.1 Message rejected as spam")).unwrap();
         s.mail_log_add(&ev(Direction::Out, Outcome::Sent, "x@other.org", "")).unwrap();
-        let counts = s.mail_counts(0).unwrap();
+        let counts = s.mail_counts(0, None).unwrap();
         assert_eq!(counts.get("in received"), Some(&1));
         assert_eq!(counts.get("in rejected"), Some(&1));
         assert_eq!(counts.get("out sent"), Some(&1));
@@ -225,7 +258,14 @@ mod tests {
         let all = s.mail_log(&Query::default()).unwrap();
         let older = s.mail_log(&Query { before: Some(all[0].id), ..Default::default() }).unwrap();
         assert_eq!(older.len(), 2);
-        let days = s.mail_daily(0, 3600).unwrap();
+        let days = s.mail_daily(0, 3600, None).unwrap();
+        // Limited to domains: lines with the domain as sender or recipient.
+        let other = vec!["other.org".to_string()];
+        assert_eq!(s.mail_counts(0, Some(&other)).unwrap().values().sum::<i64>(), 3);
+        let mine = vec!["example.com".to_string()];
+        assert_eq!(s.mail_log(&Query { domains: Some(mine.clone()), ..Default::default() }).unwrap().len(), 2);
+        assert!(s.mail_log(&Query { domains: Some(vec![]), ..Default::default() }).unwrap().is_empty());
+        assert_eq!(s.mail_daily(0, 0, Some(&mine)).unwrap().iter().map(|d| d.2).sum::<i64>(), 2);
         assert_eq!(days.iter().map(|d| d.2).sum::<i64>(), 3);
         assert_eq!(s.mail_log_prune(now() + 10).unwrap(), 3);
         assert!(s.mail_log(&Query::default()).unwrap().is_empty());

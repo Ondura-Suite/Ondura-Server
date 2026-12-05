@@ -792,6 +792,38 @@ Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
 
 Admin Center sessions end after eight hours without use; web app sessions after two weeks without use (each use moves the end on, so people who keep working stay signed in). Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
 
+### Admin roles
+
+An account with the *Organization admin* switch (`ondura-server user admin`,
+or the checkbox on the account) may do everything in the Admin Center.
+Under *Settings → Admin roles* organization admins give other accounts
+rights for single areas without making them organization admins. A role has
+
+- a **level per area** – none, read or change – for accounts, aliases,
+  groups, domains, mail traffic, queue, quarantine, mobile devices, transport
+  rules, spam filter, sensitivity labels, S/MIME trust, settings (with
+  services, directory sync and sign-in rules), audit log and eDiscovery,
+- optionally **domains**: then its members see and change only what belongs to
+  these domains — accounts, aliases and groups by their address, devices by
+  their owner, queued mail, quarantined mail and the mail traffic log by
+  sender or recipient. Areas that concern the whole server (rules, spam
+  filter, labels, S/MIME, settings, audit log, eDiscovery) can only be granted
+  by a role without domains, and only such a role may add or remove domains,
+- **members**: the accounts that hold it.
+
+Whoever holds several roles gets the rights of all of them. Members sign in at
+`/admin` as usual and see only the pages their roles grant; pages they may
+only read are marked *Read only* and have no buttons that change anything.
+The server checks every request itself, so the page is no way around a role.
+Only organization admins manage roles and give or take organization admin
+rights, and only they change the accounts of admins (organization admins and
+role members), so a delegated admin can't take over a more powerful account by
+resetting its password. Changes to roles are audited (`admin-role.create`,
+`.update`, `.delete`). Taking a role away ends the member's Admin Center
+session at its next request. API: `GET/POST /admin/api/roles`,
+`PUT/DELETE /admin/api/roles/<id>`; `GET /admin/api/me` returns the signed-in
+admin's `access`.
+
 ### Mail traffic
 
 *Mail flow → Mail traffic* shows what happened to mail today and why. The

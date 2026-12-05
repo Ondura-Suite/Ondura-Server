@@ -18,6 +18,9 @@ use crate::dns;
 use crate::smtp::dkim;
 use crate::store::{User, normalize_domain};
 
+mod roles;
+pub use roles::{Access, Level, Role};
+
 const INDEX: &str = include_str!("index.html");
 pub(crate) const LOGO: &str = include_str!("logo.svg");
 const COOKIE: &str = "ondura_admin";
@@ -75,7 +78,7 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
 
 fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
     let token = session_token(headers)?;
-    app.store.session_user(&token).ok().flatten().filter(|u| u.is_admin && u.enabled)
+    app.store.session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any())
 }
 
 /// An Admin Center session ends after eight hours without use; using it
@@ -129,12 +132,15 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
     let Some(admin) = session_user(&app, headers) else {
         return json_response(Err((StatusCode::UNAUTHORIZED, "Not signed in".into())));
     };
-    let _ = query;
+    let access = Access::of(&app.store, &admin);
+    let need = if method == Method::GET { Level::View } else { Level::Edit };
+    let denied = || json_response(Err(forbidden()));
     // A mailbox avatar: binary download, raw upload or removal.
     if let Some(rest) = api.strip_prefix("/mailboxes/")
         && let Some(id) = rest.strip_suffix("/avatar")
     {
         return match find_user(&app, id) {
+            Ok(u) if !may_mailbox(&app.store, &access, need, &u) => denied(),
             Ok(u) => match method {
                 Method::GET => security_headers(crate::api::serve_avatar(&app, &u.id.to_string())),
                 Method::PUT | Method::POST => security_headers(crate::api::set_avatar(&app, u.id, headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()), &body)),
@@ -148,6 +154,9 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
     if method == Method::GET
         && let Some(file) = api.strip_prefix("/ediscovery/")
     {
+        if !access.global("ediscovery", Level::View) {
+            return denied();
+        }
         return security_headers(ediscovery_download(&app, &admin, file, query));
     }
     // A quarantined message as a file.
@@ -155,6 +164,9 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
         && let Some(id) = api.strip_prefix("/quarantine/").and_then(|f| f.strip_suffix(".eml")).and_then(|i| i.parse::<i64>().ok())
     {
         let Ok(Some((e, raw))) = app.store.quarantine_entry(id) else { return security_headers(StatusCode::NOT_FOUND.into_response()) };
+        if !access.address_ok("quarantine", Level::View, &e.mailbox) {
+            return denied();
+        }
         app.store.audit(&admin.email, "quarantine.open", &format!("{} \"{}\"", e.mailbox, e.subject));
         let mut r = (StatusCode::OK, raw).into_response();
         r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("message/rfc822"));
@@ -166,9 +178,13 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
         && let Some(rest) = api.strip_prefix("/mailboxes/")
         && let Some((id, file)) = rest.split_once("/held/")
     {
+        match find_user(&app, id) {
+            Ok(u) if may_mailbox(&app.store, &access, Level::View, &u) => {}
+            _ => return denied(),
+        }
         return security_headers(held_download(&app, &admin, id, file));
     }
-    let result = route(&app, &admin, &method, api, query, &body, headers).await;
+    let result = route(&app, &admin, &access, &method, api, query, &body, headers).await;
     security_headers(json_response(result))
 }
 
@@ -259,7 +275,7 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
             return crate::webmail::sign_in_error(StatusCode::UNAUTHORIZED, "badCredentials", "The e-mail address or password is incorrect.");
         }
     };
-    if !user.is_admin {
+    if !Access::of(&app.store, &user).any() {
         return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "noAdmin", "This account has no administrator rights.");
     }
     if app.store.must_set_up_two_step(user.id) {
@@ -293,6 +309,30 @@ fn user_json(app: &Shared, u: &User, stats: Option<(i64, i64)>) -> Value {
         "quota": u.quota, "items": items, "used": bytes, "created": u.created,
         "aliases": app.store.aliases_of(u.id).unwrap_or_default(),
     })
+}
+
+fn forbidden() -> (StatusCode, String) {
+    (StatusCode::FORBIDDEN, "Your administrator role doesn't allow this.".into())
+}
+
+/// Whether a mailbox may be seen (`View`) or changed (`Edit`): its domain must
+/// be one of the admin's, and only organization admins change the accounts
+/// of admins (else an admin could take over a more powerful one's account).
+fn may_mailbox(store: &crate::store::Store, access: &Access, need: Level, u: &User) -> bool {
+    access.domain_ok("mailboxes", need, u.domain()) && (access.org || need == Level::View || !is_any_admin(store, u))
+}
+
+fn is_any_admin(store: &crate::store::Store, u: &User) -> bool {
+    u.is_admin || !store.admin_roles_of(u.id).unwrap_or_default().is_empty()
+}
+
+/// Whether `domain` is in `scope` (`None`: everything).
+fn in_scope(scope: &Option<Vec<String>>, domain: &str) -> bool {
+    scope.as_ref().is_none_or(|l| l.iter().any(|d| d.eq_ignore_ascii_case(domain)))
+}
+
+fn domain_of(address: &str) -> &str {
+    address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default()
 }
 
 fn find_user(app: &Shared, id: &str) -> Result<User, (StatusCode, String)> {
@@ -412,12 +452,41 @@ struct DeviceBody {
     device_id: String,
 }
 
-async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &str, body: &Bytes, headers: &HeaderMap) -> ApiResult {
+#[allow(clippy::too_many_arguments)]
+async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api: &str, query: &str, body: &Bytes, headers: &HeaderMap) -> ApiResult {
     let store = &app.store;
     let parts: Vec<&str> = api.trim_matches('/').split('/').filter(|p| !p.is_empty()).collect();
     let audit = |action: &str, detail: &str| store.audit(&admin.email, action, detail);
+    // The admin's role decides: the area at the level asked for (reading for
+    // GET and trying out rules, changing otherwise), and for areas whose
+    // objects belong to a domain, which of them.
+    let first = parts.first().copied().unwrap_or_default();
+    let need = if method == Method::GET || first == "transport-rules-test" { Level::View } else { Level::Edit };
+    match roles::area_of(first) {
+        Some("roles") if !access.org => return Err(forbidden()),
+        Some("roles") | None => {}
+        Some(a) if roles::scoped_area(a) => {
+            if !access.can(a, need) {
+                return Err(forbidden());
+            }
+        }
+        Some(a) => {
+            if !access.global(a, need) {
+                return Err(forbidden());
+            }
+        }
+    }
+    if first == "mailboxes"
+        && let Some(id) = parts.get(1)
+        && !may_mailbox(store, access, need, &find_user(app, id)?)
+    {
+        return Err(forbidden());
+    }
+    // What lists show: everything, or the admin's domains.
+    let scope = |area: &str| access.domains(area, Level::View);
+    let may = |area: &str, address: &str| access.address_ok(area, need, address);
     match (method.as_str(), parts.as_slice()) {
-        ("GET", ["me"]) => Ok(json!({ "email": admin.email, "name": admin.name, "hostname": app.cfg.hostname, "version": env!("CARGO_PKG_VERSION") })),
+        ("GET", ["me"]) => Ok(json!({ "email": admin.email, "name": admin.name, "hostname": app.cfg.hostname, "version": env!("CARGO_PKG_VERSION"), "access": access.to_json() })),
         ("POST", ["logout"]) => {
             if let Some(t) = session_token(headers) {
                 let _ = store.delete_session(&t);
@@ -462,10 +531,12 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             let stats = store.user_stats().map_err(internal)?;
             let drives = store.drive_usage_by_owner().map_err(internal)?;
             let rooms = store.room_infos().map_err(internal)?;
+            let scope = scope("mailboxes");
             let list: Vec<Value> = store
                 .users()
                 .map_err(internal)?
                 .iter()
+                .filter(|u| in_scope(&scope, u.domain()))
                 .map(|u| {
                     let mut v = user_json(app, u, Some(stats.get(&u.id).copied().unwrap_or((0, 0))));
                     v["driveUsed"] = json!(drives.get(&u.id).copied().unwrap_or(0));
@@ -479,6 +550,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
         ("POST", ["mailboxes"]) => {
             let req: NewMailbox = parse(body)?;
+            if !may("mailboxes", &req.email) || (req.is_admin && !access.org) {
+                return Err(forbidden());
+            }
             if !matches!(req.kind.as_str(), "user" | "shared" | "room") {
                 return Err(bad("kind must be user, shared or room"));
             }
@@ -549,6 +623,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         ("PATCH", ["mailboxes", id]) => {
             let u = find_user(app, id)?;
             let req: MailboxUpdate = parse(body)?;
+            if req.is_admin.is_some_and(|a| a != u.is_admin) && !access.org {
+                return Err(forbidden());
+            }
             if u.id == admin.id && (req.is_admin == Some(false) || req.enabled == Some(false)) {
                 return Err(bad("You cannot remove your own administrator rights or disable your own mailbox."));
             }
@@ -761,28 +838,43 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         // ---------------------------------------------- aliases, permissions
         ("POST", ["aliases"]) => {
             let req: AliasBody = parse(body)?;
-            store.user(req.mailbox_id).map_err(internal)?.ok_or_else(not_found)?;
+            let u = store.user(req.mailbox_id).map_err(internal)?.ok_or_else(not_found)?;
+            if !may("aliases", &req.address) || !may_mailbox(store, access, Level::Edit, &u) {
+                return Err(forbidden());
+            }
             store.add_alias(&req.address, req.mailbox_id).map_err(|e| bad(e.to_string()))?;
             audit("alias.add", &req.address);
             Ok(json!({}))
         }
         ("DELETE", ["aliases", address]) => {
             let address = urldecode(address);
+            if !may("aliases", &address) {
+                return Err(forbidden());
+            }
             store.remove_alias(&address).map_err(internal)?;
             audit("alias.remove", &address);
             Ok(json!({}))
         }
         ("POST", ["aliases", "primary"]) => {
             let req: AliasBody = parse(body)?;
-            store.user(req.mailbox_id).map_err(internal)?.ok_or_else(not_found)?;
+            let u = store.user(req.mailbox_id).map_err(internal)?.ok_or_else(not_found)?;
+            if !may("aliases", &req.address) || !may_mailbox(store, access, Level::Edit, &u) {
+                return Err(forbidden());
+            }
             store.set_primary_address(req.mailbox_id, &req.address).map_err(|e| bad(e.to_string()))?;
             audit("alias.primary", &req.address);
             Ok(json!({}))
         }
         // --------------------------------------------------------- groups
-        ("GET", ["groups"]) => Ok(json!(store.groups().map_err(internal)?.iter().map(|g| group_json(app, g)).collect::<Vec<_>>())),
+        ("GET", ["groups"]) => {
+            let scope = scope("groups");
+            Ok(json!(store.groups().map_err(internal)?.iter().filter(|g| in_scope(&scope, domain_of(&g.address))).map(|g| group_json(app, g)).collect::<Vec<_>>()))
+        }
         ("POST", ["groups"]) => {
             let req: GroupBody = parse(body)?;
+            if !may("groups", req.address.trim()) {
+                return Err(forbidden());
+            }
             let g = if req.kind == "team" {
                 // The team's own mailbox and library.
                 let name = if req.name.trim().is_empty() { req.address.trim().to_string() } else { req.name.trim().to_string() };
@@ -807,6 +899,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             let id: i64 = id.parse().map_err(|_| not_found())?;
             let req: GroupBody = parse(body)?;
             let g = store.group(id).map_err(internal)?.ok_or_else(not_found)?;
+            if !may("groups", &g.address) {
+                return Err(forbidden());
+            }
             store.update_group(id, &req.name, &req.who).map_err(|e| bad(e.to_string()))?;
             let (added, removed) = store.set_group_members(id, &req.members).map_err(|e| bad(e.to_string()))?;
             sync_team(app, &g, &added, &removed);
@@ -816,6 +911,9 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         ("DELETE", ["groups", id]) => {
             let id: i64 = id.parse().map_err(|_| not_found())?;
             let g = store.group(id).map_err(internal)?.ok_or_else(not_found)?;
+            if !may("groups", &g.address) {
+                return Err(forbidden());
+            }
             store.delete_group(id).map_err(internal)?;
             audit("group.delete", &g.address);
             Ok(json!({}))
@@ -871,9 +969,10 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             let now = crate::store::now();
             let since = qp("since").filter(|s| (now - 2 * 86_400..=now).contains(s)).unwrap_or(now - now % 86_400);
             let offset = qp("offset").unwrap_or(0).clamp(-14 * 3600, 14 * 3600);
-            let today = store.mail_counts(since).map_err(internal)?;
+            let scope = scope("traffic");
+            let today = store.mail_counts(since, scope.as_deref()).map_err(internal)?;
             let mut days: Vec<Value> = Vec::new();
-            for (day, outcome, n) in store.mail_daily(since - 6 * 86_400, offset).map_err(internal)? {
+            for (day, outcome, n) in store.mail_daily(since - 6 * 86_400, offset, scope.as_deref()).map_err(internal)? {
                 if days.last().and_then(|d| d["day"].as_i64()) != Some(day) {
                     days.push(json!({ "day": day }));
                 }
@@ -893,16 +992,23 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 search: qp("q"),
                 before: qp("before").parse().ok(),
                 limit: qp("limit").parse().unwrap_or(100),
+                domains: scope("traffic"),
             };
             Ok(json!({ "items": store.mail_log(&q).map_err(internal)? }))
         }
         // ----------------------------------------------------- quarantine
         ("GET", ["quarantine"]) => {
             let q = crate::webmail::mail_api::query_param(query, "q").map(urldecode).unwrap_or_default();
-            Ok(json!({ "items": store.quarantine_list(None, &q).map_err(internal)?, "days": app.spam().quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
+            let scope = scope("quarantine");
+            let items: Vec<_> = store.quarantine_list(None, &q).map_err(internal)?.into_iter().filter(|e| in_scope(&scope, domain_of(&e.mailbox))).collect();
+            Ok(json!({ "items": items, "days": app.spam().quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
         }
         ("POST", ["quarantine", id, "release"]) => {
             let id: i64 = id.parse().map_err(|_| not_found())?;
+            let (e, _) = store.quarantine_entry(id).map_err(internal)?.ok_or_else(not_found)?;
+            if !may("quarantine", &e.mailbox) {
+                return Err(forbidden());
+            }
             let e = crate::quarantine::release(app, id).await.map_err(|_| not_found())?;
             audit("quarantine.release", &format!("{} \"{}\" from {}", e.mailbox, e.subject, e.sender));
             Ok(json!({}))
@@ -910,22 +1016,33 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         ("DELETE", ["quarantine", id]) => {
             let id: i64 = id.parse().map_err(|_| not_found())?;
             let (e, _) = store.quarantine_entry(id).map_err(internal)?.ok_or_else(not_found)?;
+            if !may("quarantine", &e.mailbox) {
+                return Err(forbidden());
+            }
             store.quarantine_delete(id).map_err(internal)?;
             audit("quarantine.delete", &format!("{} \"{}\" from {}", e.mailbox, e.subject, e.sender));
             Ok(json!({}))
         }
         ("GET", ["aliases"]) => {
             let users = store.users().map_err(internal)?;
+            let scope = scope("aliases");
             let list: Vec<Value> = store
                 .aliases()
                 .map_err(internal)?
                 .into_iter()
+                .filter(|(a, _)| in_scope(&scope, domain_of(a)))
                 .map(|(a, id)| json!({ "address": a, "mailboxId": id, "mailbox": users.iter().find(|u| u.id == id).map(|u| u.email.clone()).unwrap_or_default() }))
                 .collect();
             Ok(json!(list))
         }
         ("POST", ["permissions"]) => {
             let req: PermissionBody = parse(body)?;
+            for id in [req.owner_id, req.grantee_id] {
+                let u = store.user(id).map_err(internal)?.ok_or_else(not_found)?;
+                if !may_mailbox(store, access, Level::Edit, &u) {
+                    return Err(forbidden());
+                }
+            }
             if req.owner_id == req.grantee_id {
                 return Err(bad("A mailbox cannot be granted rights on itself."));
             }
@@ -938,10 +1055,12 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         // --------------------------------------------------------- domains
         ("GET", ["domains"]) => {
             let users = store.users().map_err(internal)?;
+            let scope = scope("domains");
             let list: Vec<Value> = store
                 .domains()
                 .map_err(internal)?
                 .into_iter()
+                .filter(|d| in_scope(&scope, d))
                 .map(|d| {
                     let count = users.iter().filter(|u| u.domain() == d).count();
                     json!({ "name": d, "mailboxes": count, "dkim": store.dkim(&d).ok().flatten(), "records": dns::records(store, &app.cfg.hostname, app.cfg.mail_host(), &d) })
@@ -950,6 +1069,10 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             Ok(json!({ "domains": list, "hostHint": dns::host_hint(&app.cfg.hostname, app.cfg.mail_host()), "hostname": app.cfg.hostname, "mailHostname": app.cfg.mail_host() }))
         }
         ("POST", ["domains"]) => {
+            // Adding and removing domains is for admins of all domains.
+            if !access.global("domains", Level::Edit) {
+                return Err(forbidden());
+            }
             let req: DomainBody = parse(body)?;
             let name = normalize_domain(&req.name).map_err(|e| bad(e.to_string()))?;
             store.add_domain(&name).map_err(internal)?;
@@ -961,12 +1084,18 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
         ("POST", ["domains", name, "dkim"]) => {
             let name = urldecode(name);
+            if !access.domain_ok("domains", Level::Edit, &name) {
+                return Err(forbidden());
+            }
             dkim::generate(store, &name).map_err(internal)?;
             audit("domain.dkim", &name);
             Ok(json!({}))
         }
         ("DELETE", ["domains", name]) => {
             let name = urldecode(name);
+            if !access.global("domains", Level::Edit) {
+                return Err(forbidden());
+            }
             store.remove_domain(&name).map_err(|e| bad(e.to_string()))?;
             audit("domain.remove", &name);
             Ok(json!({}))
@@ -1091,10 +1220,12 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             Ok(json!({ "matched": o.matched, "reject": o.reject, "recipients": o.recipients, "junk": o.junk, "subject": crate::mime::parse_meta(&o.raw).subject }))
         }
         ("GET", ["queue"]) => {
+            let scope = scope("queue");
             let list: Vec<Value> = store
                 .queue()
                 .map_err(internal)?
                 .into_iter()
+                .filter(|m| queued_in_scope(&scope, m))
                 .map(|m| {
                     let meta = crate::mime::parse_meta(&m.mime);
                     json!({ "id": m.id, "sender": m.sender, "recipients": m.recipients, "subject": meta.subject, "size": m.mime.len(), "attempts": m.attempts, "nextAttempt": m.next_attempt, "created": m.created, "lastError": m.last_error })
@@ -1103,11 +1234,14 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             Ok(json!(list))
         }
         ("POST", ["queue", id, "retry"]) => {
-            store.retry_now(id.parse().map_err(|_| not_found())?).map_err(internal)?;
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            check_queued(store, access, id)?;
+            store.retry_now(id).map_err(internal)?;
             app.queue_wake.notify_one();
             Ok(json!({}))
         }
         ("DELETE", ["queue", id]) => {
+            check_queued(store, access, id.parse().map_err(|_| not_found())?)?;
             store.dequeue(id.parse().map_err(|_| not_found())?).map_err(internal)?;
             audit("queue.delete", id);
             Ok(json!({}))
@@ -1116,10 +1250,12 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         // --------------------------------------------------------- devices
         ("GET", ["devices"]) => {
             let users = store.users().map_err(internal)?;
+            let scope = scope("devices");
             let list: Vec<Value> = store
                 .devices(None)
                 .map_err(internal)?
                 .into_iter()
+                .filter(|d| users.iter().find(|u| u.id == d.user_id).is_some_and(|u| in_scope(&scope, u.domain())))
                 .map(|d| {
                     let mut v = json!(d);
                     v["user"] = json!(users.iter().find(|u| u.id == d.user_id).map(|u| u.email.clone()).unwrap_or_default());
@@ -1130,12 +1266,14 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
         ("POST", ["devices", "wipe"]) => {
             let req: DeviceBody = parse(body)?;
+            check_device_owner(store, access, req.user_id)?;
             store.set_wipe(req.user_id, &req.device_id, 1).map_err(internal)?;
             audit("device.wipe", &req.device_id);
             Ok(json!({}))
         }
         ("POST", ["devices", "block"]) => {
             let req: DeviceBody = parse(body)?;
+            check_device_owner(store, access, req.user_id)?;
             let d = store.device(req.user_id, &req.device_id).map_err(internal)?.ok_or_else(not_found)?;
             store.set_blocked(req.user_id, &req.device_id, !d.blocked).map_err(internal)?;
             audit(if d.blocked { "device.unblock" } else { "device.block" }, &req.device_id);
@@ -1143,6 +1281,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
         ("POST", ["devices", "remove"]) => {
             let req: DeviceBody = parse(body)?;
+            check_device_owner(store, access, req.user_id)?;
             store.remove_device(req.user_id, &req.device_id).map_err(internal)?;
             audit("device.remove", &req.device_id);
             Ok(json!({}))
@@ -1325,6 +1464,30 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             audit("spam.reset_learning", "");
             Ok(app.settings_json())
         }
+        // ------------------------------------------------------ admin roles
+        ("GET", ["roles"]) => Ok(json!({ "roles": store.admin_roles().map_err(internal)?, "areas": roles::AREAS.iter().map(|(a, s)| json!({ "id": a, "domains": s })).collect::<Vec<_>>(), "domains": store.domains().map_err(internal)? })),
+        ("POST", ["roles"]) | ("PUT", ["roles", _]) => {
+            let mut r: Role = parse(body)?;
+            r.id = match parts.get(1) {
+                Some(id) => id.parse().map_err(|_| not_found())?,
+                None => 0,
+            };
+            let created = r.id == 0;
+            let r = store.save_admin_role(r).map_err(|e| bad(e.to_string()))?;
+            let perms: Vec<String> = r.permissions.iter().map(|(a, l)| format!("{a}={l}")).collect();
+            audit(
+                if created { "admin-role.create" } else { "admin-role.update" },
+                &format!("{}: {} · domains: {} · members: {}", r.name, perms.join(","), if r.domains.is_empty() { "all".into() } else { r.domains.join(",") }, r.members.join(",")),
+            );
+            Ok(json!(r))
+        }
+        ("DELETE", ["roles", id]) => {
+            let id: i64 = id.parse().map_err(|_| not_found())?;
+            let r = store.admin_roles().map_err(internal)?.into_iter().find(|r| r.id == id).ok_or_else(not_found)?;
+            store.delete_admin_role(id).map_err(internal)?;
+            audit("admin-role.delete", &r.name);
+            Ok(json!({}))
+        }
         ("GET", ["audit"]) => {
             let f = crate::audit::Filter::from_query(query);
             let list = store.audit_search(&f).map_err(internal)?;
@@ -1339,6 +1502,21 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         }
         _ => Err(not_found()),
     }
+}
+
+/// Whether a queued message's sender or a recipient is in `scope`.
+fn queued_in_scope(scope: &Option<Vec<String>>, m: &crate::store::QueuedMessage) -> bool {
+    in_scope(scope, domain_of(&m.sender)) || m.recipients.iter().any(|r| in_scope(scope, domain_of(r)))
+}
+
+fn check_queued(store: &crate::store::Store, access: &Access, id: i64) -> Result<(), (StatusCode, String)> {
+    let m = store.queue().map_err(internal)?.into_iter().find(|m| m.id == id).ok_or_else(not_found)?;
+    if queued_in_scope(&access.domains("queue", Level::Edit), &m) { Ok(()) } else { Err(forbidden()) }
+}
+
+fn check_device_owner(store: &crate::store::Store, access: &Access, user_id: i64) -> Result<(), (StatusCode, String)> {
+    let u = store.user(user_id).map_err(internal)?.ok_or_else(not_found)?;
+    if access.domain_ok("devices", Level::Edit, u.domain()) && (access.org || !is_any_admin(store, &u)) { Ok(()) } else { Err(forbidden()) }
 }
 
 pub(crate) fn urldecode(s: &str) -> String {
@@ -1434,6 +1612,61 @@ mod tests {
         assert_eq!(app.store.bayes_counts().unwrap(), (1, 0));
         let (s, v, _) = req(&app, "POST", "/admin/api/spam/reset-learning", Some(&c), json!({})).await;
         assert_eq!((s, v["editable"]["spam"]["bayesSpam"].clone()), (StatusCode::OK, json!(0)));
+    }
+
+    #[tokio::test]
+    async fn delegated_admin_roles() {
+        let (app, user) = crate::app::App::test();
+        app.store.update_user(user.id, None, None, Some(true), None).unwrap();
+        let (_, _, cookie) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
+        let org = cookie.unwrap();
+        let org = Some(org.as_str());
+        req(&app, "POST", "/admin/api/domains", org, json!({ "name": "other.org" })).await;
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw-anna", "user").unwrap();
+        app.store.create_user("max@other.org", "Max", "pw", "user").unwrap();
+        // Without a role Anna can't sign in to the Admin Center.
+        let (s, _, _) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "anna@example.com", "password": "pw-anna" })).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, role, _) = req(&app, "POST", "/admin/api/roles", org, json!({ "name": "Other helpdesk", "domains": ["other.org"], "members": ["anna@example.com"], "permissions": { "mailboxes": "edit", "traffic": "view", "spam": "edit" } })).await;
+        assert_eq!(s, StatusCode::OK, "{role}");
+        assert!(role["permissions"].get("spam").is_none());
+
+        let (s, _, cookie) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "anna@example.com", "password": "pw-anna" })).await;
+        assert_eq!(s, StatusCode::OK);
+        let c = cookie.unwrap();
+        let c = Some(c.as_str());
+        let (_, me, _) = req(&app, "GET", "/admin/api/me", c, Value::Null).await;
+        assert_eq!(me["access"]["orgAdmin"], json!(false));
+        assert_eq!(me["access"]["areas"]["traffic"], json!("view"));
+        assert_eq!(me["access"]["domains"], json!(["other.org"]));
+        // Only her domain's mailboxes.
+        let (_, list, _) = req(&app, "GET", "/admin/api/mailboxes", c, Value::Null).await;
+        let emails: Vec<&str> = list.as_array().unwrap().iter().map(|m| m["email"].as_str().unwrap()).collect();
+        assert_eq!(emails, vec!["max@other.org"]);
+        let (s, _, _) = req(&app, "POST", "/admin/api/mailboxes", c, json!({ "email": "eva@other.org", "name": "Eva" })).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = req(&app, "POST", "/admin/api/mailboxes", c, json!({ "email": "eva@example.com", "name": "Eva" })).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "POST", "/admin/api/mailboxes", c, json!({ "email": "boss@other.org", "name": "Boss", "isAdmin": true })).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "GET", &format!("/admin/api/mailboxes/{}", anna.id), c, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        // Read only, other areas, whole-server areas and roles: no.
+        let (s, _, _) = req(&app, "GET", "/admin/api/mailflow/log", c, Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = req(&app, "GET", "/admin/api/groups", c, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "GET", "/admin/api/settings", c, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "GET", "/admin/api/roles", c, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "POST", "/admin/api/domains", c, json!({ "name": "third.org" })).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        // The role taken away: signed out of the Admin Center.
+        let id = role["id"].as_i64().unwrap();
+        req(&app, "DELETE", &format!("/admin/api/roles/{id}"), org, Value::Null).await;
+        let (s, _, _) = req(&app, "GET", "/admin/api/me", c, Value::Null).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

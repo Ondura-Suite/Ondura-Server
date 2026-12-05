@@ -196,6 +196,13 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .tile .label { color: var(--muted); font-size: 12.5px; }
 .tile .value { font-size: 28px; font-weight: 600; margin-top: 4px; }
 .tile .note { color: var(--muted); font-size: 12.5px; }
+body.ro main .btn.primary, body.ro main .btn.danger, body.ro #overlay .foot .btn.primary, body.ro #overlay .btn.danger { display: none; }
+.rolegrid { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; align-items: center; }
+.rolegrid .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.rolegrid .seg label { padding: 4px 10px; cursor: pointer; font-size: 13px; }
+.rolegrid .seg input { display: none; }
+.rolegrid .seg label:has(input:checked) { background: var(--tint); color: #fff; }
+.rolegrid .off { opacity: .45; pointer-events: none; }
 .trtile { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .tile.trtile .spark { margin-top: auto; padding-top: 10px; }
 .trtile.on { outline: 2px solid var(--tint); outline-offset: -2px; }
@@ -546,7 +553,7 @@ const T = {
     search: "Suchen", all: "Alle", typeUser: "Benutzer", typeShared: "Freigegeben", typeRoom: "Raum", name: "Anzeigename", type: "Typ", used: "Belegt", status: "Status",
     enabled: "Aktiv", disabled: "Deaktiviert", admin: "Administrator", none: "Keine Einträge.", general: "Allgemein", passwordTab: "Kennwort", forwarding: "Weiterleitung",
     permissions: "Berechtigungen", folders: "Ordner", save: "Speichern", cancel: "Abbrechen", close: "Schließen", delete: "Löschen", deleteMailbox: "Konto löschen",
-    quotaMb: "Kontingent (MB, 0 = unbegrenzt)", isAdmin: "Darf das Admin Center verwenden", mailboxEnabled: "Konto aktiv (Anmeldung und Empfang)", hasMailbox: "Dieses Konto hat ein Postfach (Mail)", hasMailboxHint: "Aus: ein vollwertiges Konto für Dateien, Sites, Aufgaben und Notizen, aber ohne Mail.", noMailboxBadge: "kein Postfach",
+    quotaMb: "Kontingent (MB, 0 = unbegrenzt)", isAdmin: "Organisationsadministrator (darf alles im Admin Center)", mailboxEnabled: "Konto aktiv (Anmeldung und Empfang)", hasMailbox: "Dieses Konto hat ein Postfach (Mail)", hasMailboxHint: "Aus: ein vollwertiges Konto für Dateien, Sites, Aufgaben und Notizen, aber ohne Mail.", noMailboxBadge: "kein Postfach",
     quarantine: "Quarantäne", quarantineLead: "Eingehende Mail, die der Spamfilter ab dem Quarantäne-Wert bewertet oder die eine Transportregel zurückhält, wird nicht zugestellt, sondern hier aufbewahrt – {n} Tage lang. Empfänger sehen ihre eigenen Nachrichten in der Web-App und können sie selbst freigeben.", quarantineSearch: "Absender, Betreff oder Postfach suchen", quarantineReceived: "Eingegangen", quarantineFrom: "Absender", quarantineReason: "Grund", quarantineRelease: "Freigeben", quarantineReleased: "In den Posteingang zugestellt.", quarantineEmpty: "Keine zurückgehaltene Mail.", actQuarantineLabel: "Eingehend in Quarantäne zurückhalten", actQuarantine: "Quarantäne",
     secScim: "Bereitstellung (SCIM)", scimLead: "Identitätsanbieter wie Microsoft Entra ID, Okta oder authentik legen Konten über SCIM 2.0 an, ändern und deaktivieren sie; Gruppen werden zu Verteilerlisten. Beim Entfernen wird das Konto nur deaktiviert, Postfach und Daten bleiben.", scimOn: "SCIM-Bereitstellung erlauben", scimUrl: "Mandanten-URL", scimToken: "Geheimes Token", scimTokenSet: "gesetzt – wird nur beim Erzeugen angezeigt", scimTokenNone: "noch keins", scimNewToken: "Neues Token erzeugen", scimNewAsk: "Ein neues Token macht das bisherige ungültig. Fortfahren?", scimTokenShown: "Token jetzt beim Identitätsanbieter eintragen – es wird nicht noch einmal angezeigt.",
     secLdap: "Verzeichnis-Abgleich (LDAP / Active Directory)", ldapLead: "Liest regelmäßig die Personen unter einem Basis-DN und hält Konten danach aktuell: Wer eine Adresse auf einer Domain dieses Servers hat, bekommt ein Konto; Name, Profil (Titel, Abteilung, Büro, Telefone, Vorgesetzte), weitere Adressen (proxyAddresses) und der Kontostatus (userAccountControl) folgen dem Verzeichnis. Gruppen des zweiten Filters werden zu Verteilerlisten.", ldapOn: "Verzeichnis-Abgleich einschalten", ldapUrl: "Adresse (ldap:// oder ldaps://)", ldapSkipTls: "Zertifikat des Servers nicht prüfen (nur in vertrauenswürdigen Netzen)", ldapCa: "Zertifikat der eigenen CA (PEM, optional)", ldapBindDn: "Dienstkonto (Bind-DN)", ldapPassword: "Passwort", ldapBase: "Basis-DN", ldapUserFilter: "Filter für Personen", ldapGroupFilter: "Filter für Gruppen (leer: keine)", ldapInterval: "Abgleich alle … Minuten", ldapSignIn: "Passwörter abgeglichener Konten beim Verzeichnis prüfen", ldapMissing: "Konten ausschalten, deren Eintrag fehlt", ldapSyncNow: "Jetzt abgleichen", ldapTestOk: "Verbunden: {u} Personen und {g} Gruppen gefunden.", ldapLast: "Letzter Abgleich {t}: {e} Einträge, {c} angelegt, {u} geändert, {d} ausgeschaltet, {g} Gruppen.", ldapLastFail: "Letzter Abgleich {t} fehlgeschlagen: {e}", ldapLinked: "{n} Konten kommen aus dem Verzeichnis.",
@@ -568,6 +575,7 @@ const T = {
     copy: "Kopieren", mailboxCreated: "Postfach erstellt", refresh: "Aktualisieren", kind: "Art", hostHint: "Hinweis zum Server", outOfOffice: "Abwesenheit",
     oofOn: "Automatische Antworten aktiv", oofOff: "Keine automatischen Antworten", timeZone: "Zeitzone (leer = Server-Standard)", unlimited: "unbegrenzt",
     days: "T", hours: "Std", minutes: "Min", folderCount: "Ordner", noForward: "Leer lassen, um nicht weiterzuleiten.", setupTitle: "Clients einrichten",
+    roles: "Administratorrollen", rolesLead: "Organisationsadministratoren dürfen alles. Mit Rollen bekommen andere Konten Rechte für einzelne Bereiche – nur lesen oder auch ändern, für alle oder nur für bestimmte Domänen. Wer mehrere Rollen hat, bekommt die Rechte aller zusammen.", roleAdd: "Rolle anlegen", roleName: "Name", roleDesc: "Beschreibung", roleMembers: "Mitglieder", roleMembersHint: "E-Mail-Adressen, durch Komma oder Zeile getrennt", roleDomains: "Domänen", roleDomainsHint: "Keine ausgewählt: alle Domänen. Mit Auswahl sehen und ändern die Mitglieder nur Postfächer, Aliase, Gruppen, Geräte und Mails dieser Domänen; Bereiche für den ganzen Server gibt es dann nicht.", roleAllDomains: "Alle Domänen", roleRights: "Rechte", roleEmpty: "Noch keine Rollen.", roleNoMembers: "keine Mitglieder", roleOrgOnly: "nur ohne Domänenauswahl", lvlNone: "Keine", lvlView: "Lesen", lvlEdit: "Ändern", roViewOnly: "Nur Lesen", roOnly: "Nur {d}", roDenied: "Deine Rolle erlaubt hier nur das Lesen.",
     traffic: "Mailverkehr", trafficLead: "Was der Server heute angenommen, verschickt und abgelehnt hat – gezählt je Empfänger, die Linien zeigen die letzten 7 Tage. Das Protokoll darunter nennt für jede Mail Absender, Empfänger und Grund und reicht {n} Tage zurück.", trToday: "Heute", trReceived: "Empfangen", trReceivedNote: "{j} im Junk-Ordner · {q} in Quarantäne", trSent: "Gesendet", trSentNote: "an andere Server und eigene Postfächer", trRejected: "Abgelehnt", trRejectedNote: "{i} eingehend · {o} ausgehend", trDeferred: "Zurückgestellt", trDeferredNote: "z. B. Greylisting – der Absender versucht es erneut", trBounced: "Unzustellbar", trBouncedNote: "vom Zielserver abgewiesen oder aufgegeben", trLog: "Protokoll", trAllOutcomes: "Alle Ergebnisse", trBothDirections: "Beide Richtungen", trIn: "Eingehend", trOut: "Ausgehend", trSearch: "Absender, Empfänger, Betreff oder Grund suchen", trTime: "Zeit", trDirection: "Richtung", trOutcome: "Ergebnis", trFrom: "Absender", trTo: "Empfänger", trReason: "Grund", trPeer: "Gegenstelle", trEmpty: "Keine passenden Einträge.", trMore: "Ältere laden", ocReceived: "Empfangen", ocJunk: "Junk", ocQuarantined: "Quarantäne", ocSent: "Gesendet", ocRejected: "Abgelehnt", ocDeferred: "Zurückgestellt", ocBounced: "Unzustellbar",
     loadTitle: "Auslastung", loadLead: "Was Ondura gerade belegt, mit den letzten 15 Minuten. Netzwerk zählt den ganzen Server.", loadMem: "Arbeitsspeicher (Ondura)", loadMemNote: "{p} von {total} RAM · Server gesamt: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server gesamt: {p} · {n} Kerne", loadNet: "Netzwerk (Server)", loadNetNote: "↓ empfangen · ↑ gesendet", loadNA: "Auslastungswerte gibt es nur unter Linux.", loadWait: "Die ersten Werte werden gesammelt …",
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
@@ -724,7 +732,7 @@ const T = {
     search: "Search", all: "All", typeUser: "User", typeShared: "Shared", typeRoom: "Room", name: "Display name", type: "Type", used: "Used", status: "Status",
     enabled: "Enabled", disabled: "Disabled", admin: "Administrator", none: "Nothing here yet.", general: "General", passwordTab: "Password", forwarding: "Forwarding",
     permissions: "Permissions", folders: "Folders", save: "Save", cancel: "Cancel", close: "Close", delete: "Delete", deleteMailbox: "Delete account",
-    quotaMb: "Quota (MB, 0 = unlimited)", isAdmin: "May use the Admin Center", mailboxEnabled: "Account enabled (sign-in and delivery)", hasMailbox: "This account has a mailbox (mail)", hasMailboxHint: "Off: a full account for Files, Sites, Tasks and Notes, but without mail.", noMailboxBadge: "no mailbox",
+    quotaMb: "Quota (MB, 0 = unlimited)", isAdmin: "Organization admin (may do everything in the Admin Center)", mailboxEnabled: "Account enabled (sign-in and delivery)", hasMailbox: "This account has a mailbox (mail)", hasMailboxHint: "Off: a full account for Files, Sites, Tasks and Notes, but without mail.", noMailboxBadge: "no mailbox",
     quarantine: "Quarantine", quarantineLead: "Incoming mail that the spam filter scores at or above the quarantine score, or that a transport rule holds, isn't delivered but kept here for {n} days. Recipients see their own messages in the web app and can release them themselves.", quarantineSearch: "Search sender, subject or mailbox", quarantineReceived: "Received", quarantineFrom: "Sender", quarantineReason: "Reason", quarantineRelease: "Release", quarantineReleased: "Delivered to the inbox.", quarantineEmpty: "No mail held.", actQuarantineLabel: "Hold incoming mail in the quarantine", actQuarantine: "Quarantine",
     secScim: "Provisioning (SCIM)", scimLead: "Identity providers such as Microsoft Entra ID, Okta or authentik create, change and switch off accounts over SCIM 2.0; groups become distribution lists. Removing someone only switches the account off; mailbox and data stay.", scimOn: "Allow SCIM provisioning", scimUrl: "Tenant URL", scimToken: "Secret token", scimTokenSet: "set – only shown when made", scimTokenNone: "none yet", scimNewToken: "Make a new token", scimNewAsk: "A new token stops the current one from working. Go on?", scimTokenShown: "Enter the token at the identity provider now – it isn't shown again.",
     secLdap: "Directory sync (LDAP / Active Directory)", ldapLead: "Reads the people under a base DN on a schedule and keeps accounts in step: whoever has an address on one of this server's domains gets an account; name, profile (title, department, office, phones, manager), further addresses (proxyAddresses) and the account state (userAccountControl) follow the directory. Groups of the second filter become distribution lists.", ldapOn: "Turn on directory sync", ldapUrl: "Address (ldap:// or ldaps://)", ldapSkipTls: "Don't check the server's certificate (trusted networks only)", ldapCa: "Certificate of your own CA (PEM, optional)", ldapBindDn: "Service account (bind DN)", ldapPassword: "Password", ldapBase: "Base DN", ldapUserFilter: "Filter for people", ldapGroupFilter: "Filter for groups (empty: none)", ldapInterval: "Sync every … minutes", ldapSignIn: "Check passwords of synced accounts with the directory", ldapMissing: "Switch off accounts whose entry is gone", ldapSyncNow: "Sync now", ldapTestOk: "Connected: {u} people and {g} groups found.", ldapLast: "Last sync {t}: {e} entries, {c} created, {u} changed, {d} switched off, {g} groups.", ldapLastFail: "Last sync {t} failed: {e}", ldapLinked: "{n} accounts come from the directory.",
@@ -746,6 +754,7 @@ const T = {
     copy: "Copy", mailboxCreated: "Mailbox created", refresh: "Refresh", kind: "Kind", hostHint: "Server note", outOfOffice: "Automatic replies",
     oofOn: "Automatic replies are on", oofOff: "No automatic replies", timeZone: "Time zone (empty = server default)", unlimited: "unlimited",
     days: "d", hours: "h", minutes: "min", folderCount: "Folders", noForward: "Leave empty to stop forwarding.", setupTitle: "Setting up clients",
+    roles: "Admin roles", rolesLead: "Organization admins may do everything. Roles give other accounts rights for single areas – read only or change, for all domains or only some. Whoever holds several roles gets the rights of all of them.", roleAdd: "Add role", roleName: "Name", roleDesc: "Description", roleMembers: "Members", roleMembersHint: "E-mail addresses, separated by commas or lines", roleDomains: "Domains", roleDomainsHint: "None selected: all domains. With a selection the members see and change only mailboxes, aliases, groups, devices and mail of these domains; areas for the whole server aren't available then.", roleAllDomains: "All domains", roleRights: "Rights", roleEmpty: "No roles yet.", roleNoMembers: "no members", roleOrgOnly: "only without a domain selection", lvlNone: "None", lvlView: "Read", lvlEdit: "Change", roViewOnly: "Read only", roOnly: "Only {d}", roDenied: "Your role only allows reading here.",
     traffic: "Mail traffic", trafficLead: "What the server accepted, sent and refused today, counted per recipient; the lines show the last 7 days. The log below names the sender, recipient and reason for every message and goes back {n} days.", trToday: "Today", trReceived: "Received", trReceivedNote: "{j} in the junk folder · {q} in quarantine", trSent: "Sent", trSentNote: "to other servers and own mailboxes", trRejected: "Rejected", trRejectedNote: "{i} incoming · {o} outgoing", trDeferred: "Deferred", trDeferredNote: "e.g. greylisting – the sender tries again", trBounced: "Undeliverable", trBouncedNote: "refused by the receiving server or given up", trLog: "Log", trAllOutcomes: "All results", trBothDirections: "Both directions", trIn: "Incoming", trOut: "Outgoing", trSearch: "Search sender, recipient, subject or reason", trTime: "Time", trDirection: "Direction", trOutcome: "Result", trFrom: "Sender", trTo: "Recipient", trReason: "Reason", trPeer: "Peer", trEmpty: "No matching entries.", trMore: "Load older", ocReceived: "Received", ocJunk: "Junk", ocQuarantined: "Quarantine", ocSent: "Sent", ocRejected: "Rejected", ocDeferred: "Deferred", ocBounced: "Undeliverable",
     loadTitle: "Load", loadLead: "What Ondura is using right now, with the last 15 minutes. Network counts the whole server.", loadMem: "Memory (Ondura)", loadMemNote: "{p} of {total} RAM · server overall: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server overall: {p} · {n} cores", loadNet: "Network (server)", loadNetNote: "↓ received · ↑ sent", loadNA: "Load figures are only available on Linux.", loadWait: "Collecting the first values …",
     setupText: "Ondura Mail, Outlook for iOS and Android, the mail apps of iOS and Android and EWS clients find the server through Autodiscover. The e-mail address and password are enough.",
@@ -790,6 +799,8 @@ function toast(msg, bad) {
 // must not draw over it, so its reads end there.
 let routeSeq = 0;
 async function api(method, path, body) {
+  // A read-only role: nothing is changed (trying out rules only reads).
+  if (method !== "GET" && path !== "/logout" && path !== "/login" && path !== "/transport-rules-test" && document.body.classList.contains("ro")) throw new Error(t("roDenied"));
   const seq = routeSeq;
   const res = await fetch("/admin/api" + path, {
     method, credentials: "same-origin",
@@ -858,18 +869,31 @@ const PAGES = [
   { id: "smime", icon: "shield", label: "smimeTrust" },
   { id: "labels", icon: "shield", label: "labels" },
   { id: "settings", icon: "gear", label: "settingsPage" },
+  { id: "roles", icon: "users", label: "roles" },
   { id: "audit", icon: "log", label: "audit" },
   { id: "ediscovery", icon: "search", label: "ediscovery" },
 ];
 let me = null;
+// Delegated admins: which area each page belongs to; the role decides
+// whether it is shown, read-only or changeable.
+let ACCESS = null;
+const PAGE_AREA = { mailboxes: "mailboxes", aliases: "aliases", groups: "groups", domains: "domains", traffic: "traffic", rules: "rules", queue: "queue", spam: "spam", quarantine: "quarantine", services: "settings", devices: "devices", smime: "smime", labels: "labels", settings: "settings", audit: "audit", ediscovery: "ediscovery" };
+function pageLevel(p) {
+  if (!ACCESS || ACCESS.orgAdmin) return "edit";
+  if (p === "roles") return "none";
+  return PAGE_AREA[p] ? ACCESS.areas[PAGE_AREA[p]] || "none" : "edit";
+}
 function renderNav() {
   const cur = location.hash.slice(1) || "home";
-  $("#nav").innerHTML = PAGES.map((p) => p.group ? '<div class="group">' + esc(t(p.group)) + "</div>" :
+  // Pages the admin may see; a group heading only when a page follows it.
+  const shown = PAGES.filter((p) => p.group || pageLevel(p.id) !== "none").filter((p, i, a) => !p.group || (a[i + 1] && !a[i + 1].group));
+  $("#nav").innerHTML = shown.map((p) => p.group ? '<div class="group">' + esc(t(p.group)) + "</div>" :
     '<a href="#' + p.id + '" class="' + (p.id === cur.split("/")[0] ? "active" : "") + '">' + icon(p.icon) + "<span>" + esc(t(p.label)) + "</span></a>").join("") +
     '<a href="/docs/admin" target="_blank" rel="noopener">' + icon("log") + "<span>" + esc(t("documentation")) + "</span></a>";
 }
 async function start() {
   try { me = await api("GET", "/me"); } catch (e) { showLogin(); return; }
+  ACCESS = me.access || null;
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
   $("#hostName").textContent = me.hostname;
@@ -902,8 +926,10 @@ function route() {
   routeSeq++;
   renderNav();
   closePanel();
-  const page = (location.hash.slice(1) || "home").split("/")[0];
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, services: pageServices, spam: pageSpam, quarantine: pageQuarantine, traffic: pageTraffic, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
+  let page = (location.hash.slice(1) || "home").split("/")[0];
+  if (pageLevel(page) === "none") page = "home";
+  document.body.classList.toggle("ro", pageLevel(page) === "view");
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, services: pageServices, spam: pageSpam, quarantine: pageQuarantine, traffic: pageTraffic, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery, roles: pageRoles }[page] || pageHome;
   guard(fn)();
 }
 const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
@@ -911,7 +937,7 @@ const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
 // the one open: an action that ends after the admin moved on leaves the new
 // page alone.
 const onlyOn = (name, fn) => (...a) => (currentPage() === name || (name === "home" && !PAGE_NAMES.includes(currentPage())) ? fn(...a) : Promise.resolve());
-const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "traffic", "labels", "domains", "queue", "rules", "services", "devices", "smime", "settings", "audit", "ediscovery"];
+const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "traffic", "labels", "domains", "queue", "rules", "services", "devices", "smime", "settings", "audit", "ediscovery", "roles"];
 pageHome = onlyOn("home", pageHome);
 pageMailboxes = onlyOn("mailboxes", pageMailboxes);
 pageAliases = onlyOn("aliases", pageAliases);
@@ -929,8 +955,10 @@ pageSmime = onlyOn("smime", pageSmime);
 pageSettings = onlyOn("settings", pageSettings);
 pageAudit = onlyOn("audit", pageAudit);
 pageEdiscovery = onlyOn("ediscovery", pageEdiscovery);
+pageRoles = onlyOn("roles", pageRoles);
 const main = () => $("#main");
-const heading = (title, lead) => "<h1>" + esc(title) + '</h1><p class="lead">' + esc(lead) + "</p>";
+const heading = (title, lead) => "<h1>" + esc(title) + (document.body.classList.contains("ro") ? ' <span class="badge warn" style="vertical-align:middle">' + esc(t("roViewOnly")) + "</span>" : "") +
+  (ACCESS && ACCESS.domains ? ' <span class="badge tint" style="vertical-align:middle">' + esc(t("roOnly").replace("{d}", ACCESS.domains.join(", "))) + "</span>" : "") + '</h1><p class="lead">' + esc(lead) + "</p>";
 
 // ------------------------------------------------------------ home
 async function pageHome() {
@@ -1059,7 +1087,7 @@ function openNewMailbox() {
     '<div class="field"><label>' + esc(t("email")) + '</label><input id="nmEmail" type="email" placeholder="name@domain"></div>' +
     '<div class="field" id="nmPwRow"><label>' + esc(t("passwordOptional")) + '</label><input id="nmPw" type="password" autocomplete="new-password"></div>' +
     '<div class="field"><label>' + esc(t("quotaMb")) + '</label><input id="nmQuota" type="number" min="0" value="0"></div>' +
-    '<label class="check" id="nmAdminRow"><input type="checkbox" id="nmAdmin">' + esc(t("isAdmin")) + "</label>" +
+    '<label class="check" id="nmAdminRow"' + (ACCESS && !ACCESS.orgAdmin ? ' style="display:none"' : "") + '><input type="checkbox" id="nmAdmin">' + esc(t("isAdmin")) + "</label>" +
     '<label class="check" id="nmMailboxRow"><input type="checkbox" id="nmMailbox" checked>' + esc(t("hasMailbox")) + "</label>" +
     '<p class="muted" id="nmMailboxHint" style="margin:-4px 0 8px;font-size:12px">' + esc(t("hasMailboxHint")) + "</p><div id=\"nmResult\"></div>";
   $("#nmKind").onchange = () => { const u = $("#nmKind").value === "user"; $("#nmPwRow").classList.toggle("hidden", !u); $("#nmAdminRow").classList.toggle("hidden", !u); $("#nmMailboxRow").classList.toggle("hidden", !u); $("#nmMailboxHint").classList.toggle("hidden", !u); };
@@ -1133,13 +1161,13 @@ function tabGeneral(c, m, foot) {
     '<div class="field"><label>' + esc(t("timeZone")) + '</label><input id="mbTz" placeholder="Europe/Berlin" value="' + esc(m.timeZone || "") + '"></div>' +
     '<label class="check"><input type="checkbox" id="mbEnabled"' + (m.enabled ? " checked" : "") + ">" + esc(t("mailboxEnabled")) + "</label>" +
     (m.kind === "user" ? '<label class="check"><input type="checkbox" id="mbMailbox"' + (m.mailbox ? " checked" : "") + ">" + esc(t("hasMailbox")) + "</label>" : "") +
-    (m.kind === "user" ? '<label class="check"><input type="checkbox" id="mbAdmin"' + (m.isAdmin ? " checked" : "") + ">" + esc(t("isAdmin")) + "</label>" : "") +
+    (m.kind === "user" ? '<label class="check"' + (ACCESS && !ACCESS.orgAdmin ? ' style="display:none"' : "") + '><input type="checkbox" id="mbAdmin"' + (m.isAdmin ? " checked" : "") + ">" + esc(t("isAdmin")) + "</label>" : "") +
     '<div class="section"><h3>' + esc(t("outOfOffice")) + '</h3><div class="muted">' + esc(m.oof && m.oof.state && m.oof.state !== "Disabled" ? t("oofOn") + " (" + m.oof.state + ")" : t("oofOff")) + "</div></div>" +
     '<div class="section"><h3>' + esc(t("used")) + "</h3><div>" + esc(t("mailUsed")) + ": " + esc(fmtBytes(m.used)) + " · " + esc(m.items) + " " + esc(t("items")) + "</div>" +
       (m.storage ? "<div>" + esc(t("filesLabel")) + ": " + esc(fmtBytes(m.storage.files)) + (m.storage.filesTrash ? " (" + esc(t("inRecycleBin").replace("{n}", fmtBytes(m.storage.filesTrash))) + ")" : "") + "</div>" : "") + "</div>";
   foot.innerHTML = '<button class="btn primary" id="saveGen">' + esc(t("save")) + '</button><span style="flex:1"></span><button class="btn danger" id="delMb">' + esc(t("deleteMailbox")) + "</button>";
   $("#saveGen").onclick = guard(async () => {
-    await api("PATCH", "/mailboxes/" + m.id, { name: $("#mbName").value, quota: (+$("#mbQuota").value || 0) * 1048576, enabled: $("#mbEnabled").checked, isAdmin: m.kind === "user" ? $("#mbAdmin").checked : undefined, mailbox: m.kind === "user" ? $("#mbMailbox").checked : undefined, timeZone: $("#mbTz").value.trim() });
+    await api("PATCH", "/mailboxes/" + m.id, { name: $("#mbName").value, quota: (+$("#mbQuota").value || 0) * 1048576, enabled: $("#mbEnabled").checked, isAdmin: m.kind === "user" && ACCESS && ACCESS.orgAdmin ? $("#mbAdmin").checked : undefined, mailbox: m.kind === "user" ? $("#mbMailbox").checked : undefined, timeZone: $("#mbTz").value.trim() });
     toast(t("saved")); pageMailboxes();
   });
   $("#delMb").onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/mailboxes/" + m.id); toast(t("deleted")); closePanel(); pageMailboxes(); });
@@ -1529,6 +1557,53 @@ async function pageSpam() {
     toast(t("settingsSaved")); pageSpam();
   });
   $("#spReset").onclick = guard(async () => { if (!confirm(t("spamBayesResetConfirm"))) return; await api("POST", "/spam/reset-learning", {}); toast(t("saved")); pageSpam(); });
+}
+
+// ------------------------------------------------------------ admin roles
+// Organization admins give other accounts rights for single areas: read
+// only or change, for all domains or only some.
+const AREA_LABEL = { mailboxes: "mailboxes", aliases: "aliases", groups: "groups", domains: "domains", traffic: "traffic", queue: "queue", quarantine: "quarantine", devices: "devices", rules: "rules", spam: "spamPage", labels: "labels", smime: "smimeTrust", settings: "settingsPage", audit: "audit", ediscovery: "ediscovery" };
+async function pageRoles() {
+  const r = await api("GET", "/roles");
+  const lvl = (l) => t(l === "edit" ? "lvlEdit" : "lvlView");
+  main().innerHTML = heading(t("roles"), t("rolesLead")) +
+    '<div class="toolbar"><button class="btn primary" id="roleAdd">' + icon("plus") + esc(t("roleAdd")) + "</button></div>" +
+    (r.roles.length ? r.roles.map((x) => '<div class="card glass"><div class="row"><h2 style="flex:1;margin:0">' + esc(x.name) + "</h2>" +
+      '<span class="badge' + (x.domains.length ? " tint" : "") + '">' + esc(x.domains.length ? x.domains.join(", ") : t("roleAllDomains")) + "</span></div>" +
+      (x.description ? '<p class="muted" style="margin:6px 0 0">' + esc(x.description) + "</p>" : "") +
+      '<p style="margin:10px 0 0">' + (Object.keys(x.permissions).length ? Object.entries(x.permissions).map(([a, l]) => '<span class="badge' + (l === "edit" ? " ok" : "") + '" style="margin:0 6px 6px 0">' + esc(t(AREA_LABEL[a] || a)) + " · " + esc(lvl(l)) + "</span>").join("") : '<span class="muted">–</span>') + "</p>" +
+      '<p class="muted" style="margin:6px 0 0">' + esc(t("roleMembers")) + ": " + esc(x.members.length ? x.members.join(", ") : t("roleNoMembers")) + "</p>" +
+      '<div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-edit="' + x.id + '">' + esc(t("edit")) + '</button><span style="flex:1"></span><button class="btn danger" data-del="' + x.id + '">' + esc(t("remove")) + "</button></div></div>").join("") :
+      '<div class="card glass empty">' + esc(t("roleEmpty")) + "</div>");
+  $("#roleAdd").onclick = () => roleEditor(r, null);
+  document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => roleEditor(r, r.roles.find((x) => x.id === +b.dataset.edit)));
+  document.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/roles/" + b.dataset.del); pageRoles(); }));
+}
+function roleEditor(r, role) {
+  role = role || { id: 0, name: "", description: "", permissions: {}, domains: [], members: [] };
+  const c = openPanel(role.id ? role.name : t("roleAdd"), "", null, '<button class="btn primary" id="roleSave">' + esc(t("save")) + '</button><button class="btn" id="roleCancel">' + esc(t("cancel")) + "</button>");
+  const seg = (a, cur) => '<span class="seg">' + ["none", "view", "edit"].map((l) => '<label><input type="radio" name="ra_' + a + '" value="' + l + '"' + ((cur || "none") === l ? " checked" : "") + ">" + esc(t(l === "none" ? "lvlNone" : l === "view" ? "lvlView" : "lvlEdit")) + "</label>").join("") + "</span>";
+  c.innerHTML =
+    '<div class="field"><label>' + esc(t("roleName")) + '</label><input id="roleName" value="' + esc(role.name) + '"></div>' +
+    '<div class="field"><label>' + esc(t("roleDesc")) + '</label><input id="roleDesc" value="' + esc(role.description) + '"></div>' +
+    '<div class="field"><label>' + esc(t("roleMembers")) + '</label><textarea id="roleMembers" rows="3" placeholder="' + esc(t("roleMembersHint")) + '">' + esc(role.members.join("\n")) + "</textarea></div>" +
+    '<div class="field"><label>' + esc(t("roleDomains")) + "</label>" + r.domains.map((d) => '<label class="check"><input type="checkbox" class="roleDom" value="' + esc(d) + '"' + (role.domains.includes(d) ? " checked" : "") + ">" + esc(d) + "</label>").join("") +
+      '<div class="hint">' + esc(t("roleDomainsHint")) + "</div></div>" +
+    "<h3 style=\"margin:16px 0 8px;font-size:14px\">" + esc(t("roleRights")) + '</h3><div class="rolegrid">' +
+      r.areas.map((a) => '<div data-row="' + a.id + '" data-scoped="' + (a.domains ? 1 : 0) + '">' + esc(t(AREA_LABEL[a.id] || a.id)) + (a.domains ? "" : ' <span class="muted" style="font-size:12px">(' + esc(t("roleOrgOnly")) + ")</span>") + '</div><div data-row="' + a.id + '" data-scoped="' + (a.domains ? 1 : 0) + '">' + seg(a.id, role.permissions[a.id]) + "</div>").join("") + "</div>";
+  // Areas of the whole server can't be granted with a domain limit.
+  const sync = () => { const limited = [...document.querySelectorAll(".roleDom")].some((x) => x.checked); document.querySelectorAll('[data-scoped="0"]').forEach((el) => el.classList.toggle("off", limited)); };
+  document.querySelectorAll(".roleDom").forEach((x) => x.onchange = sync);
+  sync();
+  $("#roleCancel").onclick = closePanel;
+  $("#roleSave").onclick = guard(async () => {
+    const domains = [...document.querySelectorAll(".roleDom")].filter((x) => x.checked).map((x) => x.value);
+    const permissions = {};
+    r.areas.forEach((a) => { const v = (document.querySelector('input[name="ra_' + a.id + '"]:checked') || {}).value; if (v && v !== "none" && (a.domains || !domains.length)) permissions[a.id] = v; });
+    const body = { name: $("#roleName").value, description: $("#roleDesc").value, members: splitList($("#roleMembers").value), domains, permissions };
+    if (role.id) await api("PUT", "/roles/" + role.id, body); else await api("POST", "/roles", body);
+    toast(t("saved")); closePanel(); pageRoles();
+  });
 }
 
 // --------------------------------------------------------- mail traffic
