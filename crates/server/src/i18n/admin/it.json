@@ -666,5 +666,8 @@
 "ocSent": "Inviato",
 "ocRejected": "Rifiutato",
 "ocDeferred": "Rinviato",
-"ocBounced": "Non recapitabile"
+"ocBounced": "Non recapitabile",
+"infMailHost": "Server di posta",
+"infMailHostSame": "uguale al nome host",
+"hostTextWeb": "Anche {host} (app web, Exchange, Autodiscover) ha bisogno di record A/AAAA che puntino a questo server."
 }

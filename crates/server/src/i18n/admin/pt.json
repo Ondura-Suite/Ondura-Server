@@ -666,5 +666,8 @@
 "ocSent": "Enviado",
 "ocRejected": "Recusado",
 "ocDeferred": "Adiado",
-"ocBounced": "Não entregue"
+"ocBounced": "Não entregue",
+"infMailHost": "Servidor de e-mail",
+"infMailHostSame": "igual ao nome do anfitrião",
+"hostTextWeb": "{host} (aplicação web, Exchange, Autodiscover) também precisa de registos A/AAAA que apontem para este servidor."
 }

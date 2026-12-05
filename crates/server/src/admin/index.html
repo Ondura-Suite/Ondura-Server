@@ -527,7 +527,7 @@ const T = {
     twoStepResetHint: "Für dieses Konto ist die Zwei-Faktor-Anmeldung aktiv. Bei verlorenem Handy hier ausschalten; die Person meldet sich dann mit dem Passwort an und richtet sie neu ein.", twoStepResetConfirm: "Zwei-Faktor-Anmeldung für dieses Konto ausschalten?",
     dns_mx: "E-Mail für die Domäne wird an diesen Server zugestellt", dns_spf: "SPF: Dieser Server darf für die Domäne senden", dns_dkim: "DKIM-Signaturschlüssel",
     dns_dmarc: "DMARC-Richtlinie", dns_autodiscover: "Autodiscover für Outlook, Smartphones und Ondura", dns_autodiscoverSrv: "Autodiscover (Alternative zum CNAME)",
-    dns_submission: "Versand für andere Mail-Programme", hostText: "{host} braucht A-/AAAA-Einträge auf diesen Server. Der Reverse-DNS-Eintrag (PTR) dieser Adressen sollte {host} lauten.",
+    dns_submission: "Versand für andere Mail-Programme", hostText: "{host} braucht A-/AAAA-Einträge auf diesen Server. Der Reverse-DNS-Eintrag (PTR) dieser Adressen sollte {host} lauten.", hostTextWeb: "Auch {host} (Web-App, Exchange, Autodiscover) braucht A-/AAAA-Einträge auf diesen Server.",
     inTotal: "insgesamt", sharedCount: "freigegebene", roomCount: "Räume", roomCountOne: "Raum",
     adminCenter: "Admin Center", signInLead: "Melde dich mit einem Ondura-Konto mit Administratorrechten an.", email: "E-Mail-Adresse", loginName: "Benutzername", password: "Kennwort",
     themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noAdmin: "Dieses Konto hat keine Administratorrechte.", le_needsTwoStep: "Dieses Konto braucht die Zwei-Faktor-Anmeldung. Richte sie zuerst in der Web-App ein.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
@@ -537,7 +537,7 @@ const T = {
     optRequirePw: "Gerätekennwort verlangen", optRequirePwHint: "Mobilgeräte müssen ein Entsperrkennwort gesetzt haben.",
     secCollab: "Zusammenarbeit", optCollab: "Echtzeit-Dokumente aktiviert", optCollabHint: "Gemeinsames Bearbeiten von Dokumenten über den Ondura-Client und die Webmail.",
     secInfra: "Infrastruktur", infraHint: "In /etc/ondura-server/config.toml festgelegt. Zum Ändern die Datei bearbeiten und den Dienst neu starten.",
-    infHostname: "Hostname", infBackend: "Datenbank", infTimezone: "Zeitzone", infMaxSize: "Max. Nachrichtengröße", infRelay: "Relay-Server", infSpam: "Spam-Filter", infVerify: "Eingehende Prüfung (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "ja", no: "nein",
+    infHostname: "Hostname", infMailHost: "Mailserver", infMailHostSame: "wie Hostname", infBackend: "Datenbank", infTimezone: "Zeitzone", infMaxSize: "Max. Nachrichtengröße", infRelay: "Relay-Server", infSpam: "Spam-Filter", infVerify: "Eingehende Prüfung (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "ja", no: "nein",
     avatarTab: "Profilbild", avatarHint: "PNG, JPEG, WebP oder GIF, bis 1 MB.", avatarUpload: "Bild hochladen", avatarRemove: "Entfernen",
     overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
     storage: "Belegter Speicher", activeDevices: "Aktive Geräte (7 Tage)", queued: "In der Warteschlange", deferred: "davon verzögert", endpoints: "Verbindungsdaten",
@@ -705,7 +705,7 @@ const T = {
     twoStepResetHint: "This account uses two-step sign-in. If the phone is lost, turn it off here; the person then signs in with the password and sets it up again.", twoStepResetConfirm: "Turn off two-step sign-in for this account?",
     dns_mx: "Mail for the domain is delivered to this server", dns_spf: "SPF: this server may send mail for the domain", dns_dkim: "DKIM signature key",
     dns_dmarc: "DMARC policy", dns_autodiscover: "Autodiscover for Outlook, phones and Ondura", dns_autodiscoverSrv: "Autodiscover (alternative to the CNAME)",
-    dns_submission: "Mail submission for other clients", hostText: "{host} needs A/AAAA records pointing to this server, and the reverse DNS (PTR) of these addresses should be {host}.",
+    dns_submission: "Mail submission for other clients", hostText: "{host} needs A/AAAA records pointing to this server, and the reverse DNS (PTR) of these addresses should be {host}.", hostTextWeb: "{host} (web app, Exchange, Autodiscover) needs A/AAAA records pointing to this server too.",
     inTotal: "in total", sharedCount: "shared", roomCount: "rooms", roomCountOne: "room",
     adminCenter: "Admin Center", signInLead: "Sign in with an Ondura account that has administrator rights.", email: "E-mail address", loginName: "User name", password: "Password",
     themeSystem: "System", themeLight: "Light", themeDark: "Dark", le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noAdmin: "This account has no administrator rights.", le_needsTwoStep: "This account needs two-step sign-in. Set it up in the web app first.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
@@ -715,7 +715,7 @@ const T = {
     optRequirePw: "Require device password", optRequirePwHint: "Mobile devices must have an unlock password set.",
     secCollab: "Collaboration", optCollab: "Real-time documents enabled", optCollabHint: "Shared document editing via the Ondura client and webmail.",
     secInfra: "Infrastructure", infraHint: "Set in /etc/ondura-server/config.toml. To change, edit the file and restart the service.",
-    infHostname: "Hostname", infBackend: "Database", infTimezone: "Time zone", infMaxSize: "Max message size", infRelay: "Relay server", infSpam: "Spam filter", infVerify: "Inbound checks (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "yes", no: "no",
+    infHostname: "Hostname", infMailHost: "Mail server", infMailHostSame: "same as hostname", infBackend: "Database", infTimezone: "Time zone", infMaxSize: "Max message size", infRelay: "Relay server", infSpam: "Spam filter", infVerify: "Inbound checks (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "yes", no: "no",
     avatarTab: "Avatar", avatarHint: "PNG, JPEG, WebP or GIF, up to 1 MB.", avatarUpload: "Upload image", avatarRemove: "Remove",
     overviewLead: "Server health and key figures.", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
     storage: "Storage used", activeDevices: "Active devices (7 days)", queued: "Queued messages", deferred: "deferred", endpoints: "Connection details",
@@ -1619,7 +1619,8 @@ async function pageDomains() {
       d.records.map((x) => "<tr><td>" + copyable(x.name) + "</td><td><b>" + esc(x.kind) + '</b></td><td class="value">' + copyable(x.value) + '</td><td class="hide-sm muted">' + esc(t("dns_" + x.key)) + "</td></tr>").join("") +
       '</tbody></table><div class="row" style="margin-top:12px"><button class="btn" data-dkim="' + esc(d.name) + '">' + esc(t("regenerateDkim")) + '</button><span style="flex:1"></span><button class="btn danger" data-del="' + esc(d.name) + '">' + esc(t("deleteDomain")) + "</button></div></div>").join("") :
       '<div class="card glass empty">' + esc(t("none")) + "</div>") +
-    '<div class="card glass"><h2>' + esc(t("hostHint")) + "</h2><p style=\"margin:0\">" + esc(t("hostText").split("{host}").join(me.hostname)) + "</p></div>";
+    '<div class="card glass"><h2>' + esc(t("hostHint")) + "</h2><p style=\"margin:0\">" + esc(t("hostText").split("{host}").join(r.mailHostname || me.hostname)) +
+      (r.mailHostname && r.mailHostname !== r.hostname ? " " + esc(t("hostTextWeb").split("{host}").join(r.hostname)) : "") + "</p></div>";
   $("#addDomain").onclick = guard(async () => { await api("POST", "/domains", { name: $("#newDomain").value }); toast(t("saved")); pageDomains(); });
   document.querySelectorAll("[data-dkim]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/domains/" + encodeURIComponent(b.dataset.dkim) + "/dkim", {}); toast(t("saved")); pageDomains(); }));
   document.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/domains/" + encodeURIComponent(b.dataset.del)); toast(t("deleted")); pageDomains(); }));
@@ -1881,6 +1882,7 @@ async function pageSettings() {
     '<div class="glass card"><h2>' + esc(t("secInfra")) + '</h2><p class="hint" style="margin-bottom:10px">' + esc(t("infraHint")) + '</p>' +
       '<table class="kv">' +
         kv(t("infHostname"), r.hostname) +
+        kv(t("infMailHost"), r.mailHostname === r.hostname ? t("infMailHostSame") : r.mailHostname) +
         kv(t("infBackend"), r.backend) +
         kv(t("infTimezone"), r.timeZone) +
         kv(t("infMaxSize"), Math.round(r.maxMessageSize / 1048576) + " MB") +

@@ -450,7 +450,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                     "activesync": format!("https://{}/Microsoft-Server-ActiveSync", app.cfg.hostname),
                     "ews": format!("https://{}/EWS/Exchange.asmx", app.cfg.hostname),
                     "autodiscover": format!("https://{}/autodiscover/autodiscover.xml", app.cfg.hostname),
-                    "smtp": format!("{}:587 (STARTTLS), {}:465 (TLS)", app.cfg.hostname, app.cfg.hostname),
+                    "smtp": format!("{}:587 (STARTTLS), {}:465 (TLS)", app.cfg.mail_host(), app.cfg.mail_host()),
                 }
             }))
         }
@@ -944,10 +944,10 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 .into_iter()
                 .map(|d| {
                     let count = users.iter().filter(|u| u.domain() == d).count();
-                    json!({ "name": d, "mailboxes": count, "dkim": store.dkim(&d).ok().flatten(), "records": dns::records(store, &app.cfg.hostname, &d) })
+                    json!({ "name": d, "mailboxes": count, "dkim": store.dkim(&d).ok().flatten(), "records": dns::records(store, &app.cfg.hostname, app.cfg.mail_host(), &d) })
                 })
                 .collect();
-            Ok(json!({ "domains": list, "hostHint": dns::host_hint(&app.cfg.hostname) }))
+            Ok(json!({ "domains": list, "hostHint": dns::host_hint(&app.cfg.hostname, app.cfg.mail_host()), "hostname": app.cfg.hostname, "mailHostname": app.cfg.mail_host() }))
         }
         ("POST", ["domains"]) => {
             let req: DomainBody = parse(body)?;

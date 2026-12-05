@@ -31,11 +31,11 @@ impl ResolvesServerCert for Reloading {
 /// so the server can start even before a real certificate (e.g. from certbot)
 /// is in place. The real certificate, once dropped in, is picked up
 /// automatically by the reloader.
-pub fn ensure_self_signed(cert: &Path, key: &Path, hostname: &str) -> Result<()> {
+pub fn ensure_self_signed(cert: &Path, key: &Path, hostnames: &[&str]) -> Result<()> {
     if cert.exists() && key.exists() {
         return Ok(());
     }
-    let generated = rcgen::generate_simple_self_signed(vec![hostname.to_string()]).context("generate self-signed certificate")?;
+    let generated = rcgen::generate_simple_self_signed(hostnames.iter().map(|h| h.to_string()).collect::<Vec<_>>()).context("generate self-signed certificate")?;
     if let Some(dir) = cert.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     }
@@ -45,7 +45,7 @@ pub fn ensure_self_signed(cert: &Path, key: &Path, hostname: &str) -> Result<()>
     std::fs::write(cert, generated.cert.pem()).with_context(|| format!("write {}", cert.display()))?;
     write_private_key(key, &generated.key_pair.serialize_pem())?;
     warn!(
-        hostname,
+        hostnames = %hostnames.join(", "),
         cert = %cert.display(),
         "no TLS certificate found; generated a self-signed certificate so the server can start — replace it with a real one (e.g. via certbot), it will be picked up automatically"
     );
@@ -200,7 +200,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         // First call generates both files.
-        ensure_self_signed(&cert, &key, "mail.example.com").unwrap();
+        ensure_self_signed(&cert, &key, &["mail.example.com"]).unwrap();
         assert!(cert.exists() && key.exists());
         // The generated material must parse as a usable certificate/key.
         load(&cert, &key).unwrap();
@@ -211,7 +211,7 @@ mod tests {
 
         // Second call is a no-op: it must not overwrite the existing cert.
         let before = std::fs::read(&cert).unwrap();
-        ensure_self_signed(&cert, &key, "mail.example.com").unwrap();
+        ensure_self_signed(&cert, &key, &["mail.example.com"]).unwrap();
         assert_eq!(std::fs::read(&cert).unwrap(), before);
 
         let _ = std::fs::remove_dir_all(&dir);

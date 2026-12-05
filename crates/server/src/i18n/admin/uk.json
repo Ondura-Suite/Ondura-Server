@@ -666,5 +666,8 @@
 "ocSent": "Надіслано",
 "ocRejected": "Відхилено",
 "ocDeferred": "Відкладено",
-"ocBounced": "Не доставлено"
+"ocBounced": "Не доставлено",
+"infMailHost": "Поштовий сервер",
+"infMailHostSame": "як ім'я хоста",
+"hostTextWeb": "{host} (вебзастосунок, Exchange, Autodiscover) також потрібні записи A/AAAA, що вказують на цей сервер."
 }

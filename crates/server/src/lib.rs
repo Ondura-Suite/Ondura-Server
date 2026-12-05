@@ -705,10 +705,10 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
 }
 
 fn print_dns(s: &Store, cfg: &Config, domain: &str) {
-    for r in dns::records(s, &cfg.hostname, domain) {
+    for r in dns::records(s, &cfg.hostname, cfg.mail_host(), domain) {
         println!("{:<45} {:<6} {}\n    ; {}", r.name, r.kind, r.value, r.purpose);
     }
-    println!("\n; {}", dns::host_hint(&cfg.hostname));
+    println!("\n; {}", dns::host_hint(&cfg.hostname, cfg.mail_host()));
 }
 
 async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
@@ -720,7 +720,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
         (Some(cert), Some(key)) => {
             // Generate a self-signed certificate if none exists yet, so the
             // server always starts; a real certificate replaces it later.
-            tls::ensure_self_signed(cert, key, &cfg.hostname).context("ensure a TLS certificate exists")?;
+            tls::ensure_self_signed(cert, key, &[cfg.hostname.as_str(), cfg.mail_host()]).context("ensure a TLS certificate exists")?;
             let (smtp, r1) = tls::server_config(cert, key, &[]).context("load TLS certificate")?;
             let (https, r2) = tls::server_config(cert, key, &[b"h2", b"http/1.1"])?;
             reloaders.push(r1);
@@ -745,7 +745,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
 
     // Every listener and worker runs on its own (see `services`).
     services::start_all(&app);
-    info!(hostname = %cfg.hostname, version = env!("CARGO_PKG_VERSION"), "Ondura Server started");
+    info!(hostname = %cfg.hostname, mail_hostname = %cfg.mail_host(), version = env!("CARGO_PKG_VERSION"), "Ondura Server started");
 
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut hup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;

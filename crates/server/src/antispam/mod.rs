@@ -194,7 +194,7 @@ pub fn score_client(client: &Client, helo: &str, app: &Shared, score: &mut Score
         score.add("HELO_NOT_FQDN", 1.5);
     }
     // Another server introducing itself as this one, or as a domain of it.
-    let ours = helo == app.cfg.hostname || app.store.is_local_domain(&helo);
+    let ours = helo == app.cfg.hostname || helo == app.cfg.mail_host() || app.store.is_local_domain(&helo);
     if ours {
         score.add("HELO_FORGED", 4.0);
     }

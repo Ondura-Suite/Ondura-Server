@@ -9,8 +9,14 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Public host name of the server (MX, EHLO, Autodiscover, TLS certificate).
+    /// Public host name of the server: web app, Exchange, Autodiscover, TLS
+    /// certificate, and the mail server unless `mail_hostname` names another.
     pub hostname: String,
+    /// Host name of the mail server when mail is reached under another name
+    /// than `hostname`: MX target, SMTP greeting and EHLO, SMTP/IMAP for mail
+    /// programs. It must point to this server and be in the TLS certificate.
+    #[serde(default)]
+    pub mail_hostname: Option<String>,
     #[serde(default = "default_data_dir")]
     pub data_dir: PathBuf,
     /// Default time zone (IANA name) for calendar items without one.
@@ -394,6 +400,7 @@ impl Config {
         let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
         let mut cfg: Config = toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
         cfg.hostname = cfg.hostname.trim().to_ascii_lowercase();
+        cfg.mail_hostname = cfg.mail_hostname.take().map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|h| !h.is_empty() && *h != cfg.hostname);
         for host in cfg.http.extra_hosts.iter_mut() {
             *host = host.trim().trim_end_matches('.').to_ascii_lowercase();
         }
@@ -404,9 +411,19 @@ impl Config {
         Ok(cfg)
     }
 
+    /// The mail server's host name: `mail_hostname`, else `hostname`.
+    pub fn mail_host(&self) -> &str {
+        self.mail_hostname.as_deref().unwrap_or(&self.hostname)
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.hostname.trim().is_empty() || !self.hostname.contains('.') {
             bail!("hostname must be the fully qualified name of the server, e.g. mail.example.com");
+        }
+        if let Some(m) = &self.mail_hostname
+            && (!m.contains('.') || m.contains(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-')))
+        {
+            bail!("mail_hostname must be the fully qualified name of the mail server, e.g. mail.example.com");
         }
         if self.time_zone.parse::<chrono_tz::Tz>().is_err() {
             bail!("unknown time_zone {:?} (use an IANA name like Europe/Berlin)", self.time_zone);
@@ -493,6 +510,9 @@ impl Config {
 
 # Public name of the server: MX target, Autodiscover host, TLS certificate name.
 hostname = "{hostname}"
+# Name of the mail server (MX, SMTP, IMAP), if mail is reached under another
+# name than hostname. It must be in the TLS certificate too.
+# mail_hostname = "mail.example.com"
 data_dir = "/var/lib/ondura-server"
 time_zone = "Europe/Berlin"
 
@@ -566,5 +586,36 @@ mod tests {
         cfg.validate().unwrap();
         assert_eq!(cfg.smtp.submission[0].port(), 587);
         assert!(cfg.activesync.provisioning);
+    }
+
+    #[test]
+    fn mail_hostname_is_optional() {
+        let dir = std::env::temp_dir().join(format!("ondura-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "hostname = \"Ondura.Example.com\"\n").unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.mail_host(), "ondura.example.com");
+        std::fs::write(&path, "hostname = \"ondura.example.com\"\nmail_hostname = \" MX.Example.com. \"\n").unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.mail_host(), "mx.example.com");
+        assert_eq!(cfg.hostname, "ondura.example.com");
+        // The same name as hostname, or empty: no separate mail host.
+        std::fs::write(&path, "hostname = \"ondura.example.com\"\nmail_hostname = \"\"\n").unwrap();
+        assert_eq!(Config::load(&path).unwrap().mail_hostname, None);
+        std::fs::write(&path, "hostname = \"ondura.example.com\"\nmail_hostname = \"not a host\"\n").unwrap();
+        assert!(Config::load(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dns_records_use_the_mail_host() {
+        let (store, _) = crate::store::test_store();
+        let recs = crate::dns::records(&store, "ondura.example.com", "mx.example.com", "example.com");
+        let value = |k: &str| recs.iter().find(|r| r.key == k).unwrap().value.clone();
+        assert_eq!(value("mx"), "10 mx.example.com.");
+        assert!(value("spf").contains("a:mx.example.com"));
+        assert_eq!(value("submission"), "0 1 587 mx.example.com.");
+        assert_eq!(value("autodiscover"), "ondura.example.com.");
     }
 }

@@ -666,5 +666,8 @@
 "ocSent": "Sendt",
 "ocRejected": "Avvist",
 "ocDeferred": "Utsatt",
-"ocBounced": "Kan ikke leveres"
+"ocBounced": "Kan ikke leveres",
+"infMailHost": "E-postserver",
+"infMailHostSame": "samme som vertsnavnet",
+"hostTextWeb": "Også {host} (webappen, Exchange, Autodiscover) trenger A/AAAA-poster som peker til denne serveren."
 }

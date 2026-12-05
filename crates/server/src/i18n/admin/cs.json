@@ -666,5 +666,8 @@
 "ocSent": "Odesláno",
 "ocRejected": "Odmítnuto",
 "ocDeferred": "Odloženo",
-"ocBounced": "Nedoručitelné"
+"ocBounced": "Nedoručitelné",
+"infMailHost": "Poštovní server",
+"infMailHostSame": "stejný jako název hostitele",
+"hostTextWeb": "I {host} (webová aplikace, Exchange, Autodiscover) potřebuje záznamy A/AAAA ukazující na tento server."
 }

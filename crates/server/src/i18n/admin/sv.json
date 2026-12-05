@@ -666,5 +666,8 @@
 "ocSent": "Skickat",
 "ocRejected": "Avvisat",
 "ocDeferred": "Uppskjutet",
-"ocBounced": "Ej levererbart"
+"ocBounced": "Ej levererbart",
+"infMailHost": "E-postserver",
+"infMailHostSame": "samma som värdnamnet",
+"hostTextWeb": "Även {host} (webbappen, Exchange, Autodiscover) behöver A/AAAA-poster som pekar på den här servern."
 }
