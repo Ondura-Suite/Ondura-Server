@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.",
 "le_passkeyFailed": "Kirjautuminen pääsyavaimella epäonnistui.",
 "upFiles": "Tiedostot",
-"upFolder": "Kansio"
+"upFolder": "Kansio",
+"hwUnread": "Lukemattomia: {n}",
+"hwNoUnread": "Ei lukemattomia viestejä",
+"hwUpcoming": "Tänään ja huomenna",
+"hwNoEvents": "Ei tapahtumia tänään eikä huomenna",
+"hwTomorrow": "Huomenna",
+"hwNoTasks": "Ei avoimia tehtäviä",
+"hwOverdue": "myöhässä",
+"hwNewMail": "Uusi viesti"
 }

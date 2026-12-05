@@ -2022,5 +2022,13 @@
 "le_codeLocked": "För många felaktiga koder. Försök igen senare.",
 "le_passkeyFailed": "Inloggningen med passkey misslyckades.",
 "upFiles": "Filer",
-"upFolder": "Mapp"
+"upFolder": "Mapp",
+"hwUnread": "{n} olästa",
+"hwNoUnread": "Ingen oläst e-post",
+"hwUpcoming": "I dag och i morgon",
+"hwNoEvents": "Inga händelser i dag eller i morgon",
+"hwTomorrow": "I morgon",
+"hwNoTasks": "Inga öppna uppgifter",
+"hwOverdue": "försenad",
+"hwNewMail": "Nytt e-postmeddelande"
 }

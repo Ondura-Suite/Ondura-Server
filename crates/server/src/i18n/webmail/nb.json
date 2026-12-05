@@ -2022,5 +2022,13 @@
 "le_codeLocked": "For mange feil koder. Prøv igjen senere.",
 "le_passkeyFailed": "Pålogging med tilgangsnøkkelen mislyktes.",
 "upFiles": "Filer",
-"upFolder": "Mappe"
+"upFolder": "Mappe",
+"hwUnread": "{n} uleste",
+"hwNoUnread": "Ingen uleste e-poster",
+"hwUpcoming": "I dag og i morgen",
+"hwNoEvents": "Ingen hendelser i dag eller i morgen",
+"hwTomorrow": "I morgen",
+"hwNoTasks": "Ingen åpne oppgaver",
+"hwOverdue": "forsinket",
+"hwNewMail": "Ny e-post"
 }

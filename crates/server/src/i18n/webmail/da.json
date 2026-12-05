@@ -2022,5 +2022,13 @@
 "le_codeLocked": "For mange forkerte koder. Prøv igen senere.",
 "le_passkeyFailed": "Login med adgangsnøglen mislykkedes.",
 "upFiles": "Filer",
-"upFolder": "Mappe"
+"upFolder": "Mappe",
+"hwUnread": "{n} ulæste",
+"hwNoUnread": "Ingen ulæste mails",
+"hwUpcoming": "I dag og i morgen",
+"hwNoEvents": "Ingen begivenheder i dag eller i morgen",
+"hwTomorrow": "I morgen",
+"hwNoTasks": "Ingen åbne opgaver",
+"hwOverdue": "forsinket",
+"hwNewMail": "Ny mail"
 }

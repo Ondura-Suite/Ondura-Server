@@ -1027,7 +1027,7 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "cloud": app.cfg.cloud.enabled,
         "previews": drive_api::thumb_support(app),
         "mail": user.mailbox,
-        "admin": user.is_admin && app.cfg.http.admin_center,
+        "admin": app.cfg.http.admin_center && crate::admin::Access::of(&app.store, user).any(),
         "avatar": app.store.avatar_updated(user.id).ok().flatten(),
         "id": user.id,
         "folders": list,

@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.",
 "le_passkeyFailed": "Aanmelden met de passkey is niet gelukt.",
 "upFiles": "Bestanden",
-"upFolder": "Map"
+"upFolder": "Map",
+"hwUnread": "{n} ongelezen",
+"hwNoUnread": "Geen ongelezen mail",
+"hwUpcoming": "Vandaag en morgen",
+"hwNoEvents": "Geen afspraken vandaag of morgen",
+"hwTomorrow": "Morgen",
+"hwNoTasks": "Geen open taken",
+"hwOverdue": "te laat",
+"hwNewMail": "Nieuwe e-mail"
 }

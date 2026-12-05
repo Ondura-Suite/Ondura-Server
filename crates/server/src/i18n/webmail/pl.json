@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.",
 "le_passkeyFailed": "Logowanie kluczem dostępu nie powiodło się.",
 "upFiles": "Pliki",
-"upFolder": "Folder"
+"upFolder": "Folder",
+"hwUnread": "Nieprzeczytane: {n}",
+"hwNoUnread": "Brak nieprzeczytanej poczty",
+"hwUpcoming": "Dziś i jutro",
+"hwNoEvents": "Brak wydarzeń dziś i jutro",
+"hwTomorrow": "Jutro",
+"hwNoTasks": "Brak otwartych zadań",
+"hwOverdue": "po terminie",
+"hwNewMail": "Nowa wiadomość"
 }

@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Demasiados códigos incorrectos. Inténtalo más tarde.",
 "le_passkeyFailed": "El inicio de sesión con la llave de acceso no ha funcionado.",
 "upFiles": "Archivos",
-"upFolder": "Carpeta"
+"upFolder": "Carpeta",
+"hwUnread": "{n} sin leer",
+"hwNoUnread": "No hay correo sin leer",
+"hwUpcoming": "Hoy y mañana",
+"hwNoEvents": "No hay eventos hoy ni mañana",
+"hwTomorrow": "Mañana",
+"hwNoTasks": "No hay tareas abiertas",
+"hwOverdue": "atrasada",
+"hwNewMail": "Nuevo correo"
 }

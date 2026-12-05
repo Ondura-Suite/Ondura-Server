@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.",
 "le_passkeyFailed": "Přihlášení přístupovým klíčem se nezdařilo.",
 "upFiles": "Soubory",
-"upFolder": "Složka"
+"upFolder": "Složka",
+"hwUnread": "Nepřečtené: {n}",
+"hwNoUnread": "Žádná nepřečtená pošta",
+"hwUpcoming": "Dnes a zítra",
+"hwNoEvents": "Dnes ani zítra žádné události",
+"hwTomorrow": "Zítra",
+"hwNoTasks": "Žádné otevřené úkoly",
+"hwOverdue": "po termínu",
+"hwNewMail": "Nová zpráva"
 }
