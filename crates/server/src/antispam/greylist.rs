@@ -7,6 +7,8 @@
 //! accepted at once for [`PASS_DAYS`]. With `greylisting = "suspicious"`
 //! (the default) only servers without a confirmed reverse DNS name or on a
 //! blocklist are greylisted, so mail from well-run servers is not delayed.
+//! A server the sender's SPF record authorizes is never greylisted (see
+//! `smtp::Session::greylisted`).
 
 use std::net::IpAddr;
 
