@@ -678,6 +678,9 @@ div.chatfilerow { grid-template-columns: auto 1fr auto; }
 .taskrow:hover .fpick, .ftile:hover .fpick, .picking .fpick, .fsel-on .fpick { opacity: 1; }
 .fsel-on .fpick { background: var(--bubble-mine); border-color: var(--bubble-mine); }
 .fsel-on .fpick::after { content: ""; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: translate(0, -1px) rotate(45deg); }
+.taskrow.fdrop, .ftile.fdrop, #fCrumbs [data-crumb].fdrop { background: var(--tint-soft); box-shadow: inset 0 0 0 2px var(--tint); border-radius: 8px; }
+#fRows.fdropall { box-shadow: inset 0 0 0 2px var(--tint); background: color-mix(in srgb, var(--tint) 5%, transparent); }
+.taskrow.dragging, .ftile.dragging { opacity: .45; }
 .taskrow.fsel-on, .ftile.fsel-on { background: color-mix(in srgb, var(--tint) 12%, transparent); }
 .ftile { position: relative; } .ftile .fpick { position: absolute; top: 8px; left: 8px; z-index: 2; }
 #fSelBar { position: sticky; bottom: 10px; margin: 8px 10px; display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 12px; box-shadow: var(--shadow); z-index: 5; flex-wrap: wrap; }
@@ -1869,7 +1872,7 @@ const T = {
     profile: "Profile", displayName: "Display name", signature: "Signature", changePassword: "Change password", currentPassword: "Current password", newPassword: "New password", outOfOffice: "Out of office", oofOff: "Off", oofOn: "On", internalReply: "Reply to internal senders", externalReply: "Reply to external senders", passwordChanged: "Password changed", pwMismatch: "Passwords do not match",
     history: "History", revisions: "Revisions", preview: "Preview", documents: "Documents", newDocument: "New document", share: "Share", sharedWith: "Shared with", canEdit: "Can edit", readOnly: "Read only", addPerson: "Share with (e-mail)", owner: "Owner", connecting: "Connecting…", online: "online", readOnlyDoc: "You can view this document but not edit it.", newFolder: "New folder", folderName: "Folder name", rename: "Rename", moveTo: "Move to", dragOne: "1 message", dragMany: "{n} messages", movedOne: "Moved to {f}", movedMany: "{n} messages moved to {f}", markAllRead: "Mark all read", selected: "selected", confirmDeleteFolder: "Delete this folder and its messages?", add: "Add", files: "Files", myFiles: "My Files", libraries: "Libraries", newLibrary: "New library", libraryName: "Library name", upload: "Upload", uploading: "Uploading…", download: "Download", members: "Members", addMember: "Add member (e-mail)", roleViewer: "Viewer", roleEditor: "Editor", emptyFolder: "This folder is empty", deleteLibrary: "Delete library", confirmDeleteItem: "Move this item to the recycle bin?", confirmDeleteLibrary: "Delete this library and everything in it?", home: "Home", hub: "Your apps", recentHome: "Recently used", noRecentHome: "The files and documents you work on show up here.", apps: "Apps", sharepoint: "Sites", admin: "Admin Center", mobileApp: "Mobile app (Nextcloud)", ncEnable: "Allow the Nextcloud app to access my files", ncHint: "Off by default. When on, add this server in the Nextcloud app:", gMorning: "Good morning", gAfternoon: "Good afternoon", gEvening: "Good evening", recycleBin: "Recycle bin", restore: "Restore", restored: "Restored", back: "Back", binEmpty: "The recycle bin is empty", emptyBin: "Empty recycle bin", confirmEmptyBin: "Permanently delete everything in the recycle bin?", confirmPurge: "Permanently delete this item? This cannot be undone.", recent: "Recent", noRecent: "Nothing here yet", close: "Close", versionHistory: "Version history", currentVersion: "Current version", noVersions: "No earlier versions", expiryNever: "No expiry", expiry7: "Expires in 7 days", expiry30: "Expires in 30 days", expiry90: "Expires in 90 days", expiresOn: "expires", replaceFile: "Replace file", sharedWithMe: "Shared with me", sharedBy: "Shared by", noShared: "Nothing shared with you yet", searchFiles: "Search files", noResults: "No matches", occurrenceOrSeries: "This is a recurring event. Open only this occurrence or the whole series?", openSeries: "Whole series", openOccurrence: "This occurrence", editOccurrence: "Edit occurrence", editSeries: "Edit series", reminderNone: "No reminder", reminderAtStart: "At start", oneDay: "1 day", accepted: "Accepted", declined: "Declined", noResponse: "No response", repeat: "Repeat", repeatNone: "Does not repeat", repeatDaily: "Every day", repeatWeekdays: "Every weekday (Mon–Fri)", repeatWeekly: "Every week", repeatMonthly: "Every month", repeatYearly: "Every year", repeatCustom: "Custom (unchanged)", until: "Until", seriesResetHint: "Changing the time or the repeat pattern of a series resets occurrences that were changed individually.", showAs: "Show as", busyBusy: "Busy", busyFree: "Free", busyOof: "Away", reminder: "Reminder", private: "Private", attendees: "Attendees", attendeesHint: "E-mail addresses, separated by commas", organizer: "Organizer", responses: "Responses", description: "Description", endBeforeStart: "The end is before the start.", confirmDeleteOccurrence: "Delete this occurrence?", enableReminders: "Turn on reminders", mentionNoAccess: "{who} can't open this document and was not notified. Share it first.", comments: "Comments", addComment: "Comment", commentHint: "Select text, then write a comment. Mention people with @address.", replyHint: "Reply…", resolve: "Resolve", reopen: "Reopen", showResolved: "Show resolved", noComments: "No comments yet", export: "Download", exportWord: "Word document (.docx)", exportMd: "Markdown (.md)", exportHtml: "Web page (.html)", exportTxt: "Plain text (.txt)", emptyDoc: "Nothing to show yet", fmt_bold: "Bold", fmt_italic: "Italic", fmt_code: "Code", fmt_h: "Heading", fmt_ul: "Bulleted list", fmt_ol: "Numbered list", fmt_quote: "Quote", fmt_link: "Link", exportIcs: "Export (.ics)", importIcs: "Import .ics file", imported: "{n} added, {m} updated", calendars: "Calendars", myCalendar: "My calendar", shareCalendar: "Share calendar", shareCalendarHint: "Everyone on this server can see when you are busy. Share your calendar to let people see the details or edit it.", shareFreeBusy: "Can see when I'm busy", shareRead: "Can see all details", shareWrite: "Can edit", notShared: "Not shared with anyone yet", event: "Event", me: "Me", scheduling: "Availability", nextFree: "Next free time", noFreeBusy: "No availability information", noFreeSlot: "No free time found in the next two weeks",
     editAsText: "Edit as text", gsRecent: "Recent searches", gsClearHistory: "Clear search history", pmOverview: "Overview", copyAddress: "Copy e-mail address", pmVideo: "Video call", pmAudio: "Audio call", mtFilterUnread: "Unread", mtFilterChannels: "Channels", mtFilterGroups: "Group chats", mtFavorites: "Favorites", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Files", mtTabPeople: "People", mtNoFiles: "No files shared in this chat yet.", mtFavAdd: "Add to favorites", mtFavRemove: "Remove from favorites", mtTypeMsg: "Type a message", mtYou: "You",
-    fUnsupported: "This file type can't be opened in the browser", fUnsupportedHint: "Download the file to open it with an app on your device.", fSelected: "{n} selected", fDownloadSel: "Download", fClearSel: "Clear selection", fSelect: "Select", txeUnsaved: "You have unsaved changes. Close anyway?", txeSaveFailed: "Could not save the file", txeReadOnly: "You can only read this file.", txeTooLarge: "The file is too large to edit in the browser.", zipTooLarge: "The selection is too large to download at once.",
+    fUnsupported: "This file type can't be opened in the browser", fUnsupportedHint: "Download the file to open it with an app on your device.", fSelected: "{n} selected", fDownloadSel: "Download", fClearSel: "Clear selection", fSelect: "Select", fDragMany: "{n} items", fMovedOne: "Moved to {f}", fMovedMany: "{n} items moved to {f}", txeUnsaved: "You have unsaved changes. Close anyway?", txeSaveFailed: "Could not save the file", txeReadOnly: "You can only read this file.", txeTooLarge: "The file is too large to edit in the browser.", zipTooLarge: "The selection is too large to download at once.",
     shareLink: "Share link", createLink: "Create link", copyLink: "Copy link", copied: "Link copied", linkView: "View only", linkEdit: "Can edit", anyoneCanView: "Anyone with the link can view", anyoneCanEdit: "Anyone with the link can edit", revoke: "Revoke", noLinks: "No links yet", linkInvalid: "This link is invalid or has been revoked.", guestBadge: "Guest",
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
@@ -2168,7 +2171,7 @@ const T = {
     profile: "Profil", displayName: "Anzeigename", signature: "Signatur", changePassword: "Passwort ändern", currentPassword: "Aktuelles Passwort", newPassword: "Neues Passwort", outOfOffice: "Abwesenheitsnotiz", oofOff: "Aus", oofOn: "An", internalReply: "Antwort an interne Absender", externalReply: "Antwort an externe Absender", passwordChanged: "Passwort geändert", pwMismatch: "Passwörter stimmen nicht überein",
     history: "Verlauf", revisions: "Versionen", preview: "Vorschau", documents: "Dokumente", newDocument: "Neues Dokument", share: "Teilen", sharedWith: "Geteilt mit", canEdit: "Darf bearbeiten", readOnly: "Nur lesen", addPerson: "Teilen mit (E-Mail)", owner: "Besitzer", connecting: "Verbinde…", online: "online", readOnlyDoc: "Du kannst dieses Dokument ansehen, aber nicht bearbeiten.", newFolder: "Neuer Ordner", folderName: "Ordnername", rename: "Umbenennen", moveTo: "Verschieben nach", dragOne: "1 Nachricht", dragMany: "{n} Nachrichten", movedOne: "Nach {f} verschoben", movedMany: "{n} Nachrichten nach {f} verschoben", markAllRead: "Alle als gelesen", selected: "ausgewählt", confirmDeleteFolder: "Diesen Ordner samt Nachrichten löschen?", add: "Hinzufügen", files: "Dateien", myFiles: "Meine Dateien", libraries: "Bibliotheken", newLibrary: "Neue Bibliothek", libraryName: "Name der Bibliothek", upload: "Hochladen", uploading: "Lädt hoch…", download: "Herunterladen", members: "Mitglieder", addMember: "Mitglied hinzufügen (E-Mail)", roleViewer: "Leser", roleEditor: "Bearbeiter", emptyFolder: "Dieser Ordner ist leer", deleteLibrary: "Bibliothek löschen", confirmDeleteItem: "Dieses Element in den Papierkorb verschieben?", confirmDeleteLibrary: "Diese Bibliothek samt Inhalt löschen?", home: "Start", hub: "Deine Apps", recentHome: "Zuletzt verwendet", noRecentHome: "Hier erscheinen die Dateien und Dokumente, an denen du arbeitest.", apps: "Apps", sharepoint: "Sites", admin: "Admin Center", mobileApp: "Mobile App (Nextcloud)", ncEnable: "Nextcloud-App Zugriff auf meine Dateien erlauben", ncHint: "Standardmäßig aus. Wenn aktiv, diesen Server in der Nextcloud-App hinzufügen:", gMorning: "Guten Morgen", gAfternoon: "Guten Tag", gEvening: "Guten Abend", recycleBin: "Papierkorb", restore: "Wiederherstellen", restored: "Wiederhergestellt", back: "Zurück", binEmpty: "Der Papierkorb ist leer", emptyBin: "Papierkorb leeren", confirmEmptyBin: "Alles im Papierkorb endgültig löschen?", confirmPurge: "Dieses Element endgültig löschen? Das kann nicht rückgängig gemacht werden.", recent: "Zuletzt", noRecent: "Noch nichts hier", close: "Schließen", versionHistory: "Versionsverlauf", currentVersion: "Aktuelle Version", noVersions: "Keine früheren Versionen", expiryNever: "Kein Ablauf", expiry7: "Läuft in 7 Tagen ab", expiry30: "Läuft in 30 Tagen ab", expiry90: "Läuft in 90 Tagen ab", expiresOn: "läuft ab am", replaceFile: "Datei ersetzen", sharedWithMe: "Für mich freigegeben", sharedBy: "Geteilt von", noShared: "Noch nichts für dich freigegeben", searchFiles: "Dateien suchen", noResults: "Keine Treffer", occurrenceOrSeries: "Das ist ein Serientermin. Nur dieses Vorkommen oder die ganze Serie öffnen?", openSeries: "Ganze Serie", openOccurrence: "Dieses Vorkommen", editOccurrence: "Vorkommen bearbeiten", editSeries: "Serie bearbeiten", reminderNone: "Keine Erinnerung", reminderAtStart: "Zum Beginn", oneDay: "1 Tag", accepted: "Zugesagt", declined: "Abgesagt", noResponse: "Keine Antwort", repeat: "Wiederholen", repeatNone: "Keine Wiederholung", repeatDaily: "Täglich", repeatWeekdays: "An Werktagen (Mo–Fr)", repeatWeekly: "Wöchentlich", repeatMonthly: "Monatlich", repeatYearly: "Jährlich", repeatCustom: "Benutzerdefiniert (unverändert)", until: "Bis", seriesResetHint: "Wenn Uhrzeit oder Muster einer Serie geändert werden, gehen einzeln geänderte Vorkommen verloren.", showAs: "Anzeigen als", busyBusy: "Gebucht", busyFree: "Frei", busyOof: "Abwesend", reminder: "Erinnerung", private: "Privat", attendees: "Teilnehmer", attendeesHint: "E-Mail-Adressen, durch Kommas getrennt", organizer: "Organisator", responses: "Antworten", description: "Beschreibung", endBeforeStart: "Das Ende liegt vor dem Beginn.", confirmDeleteOccurrence: "Dieses Vorkommen löschen?", enableReminders: "Erinnerungen einschalten", mentionNoAccess: "{who} kann dieses Dokument nicht öffnen und wurde nicht benachrichtigt. Teile es zuerst.", comments: "Kommentare", addComment: "Kommentieren", commentHint: "Text markieren, dann kommentieren. Mit @Adresse erwähnst du jemanden.", replyHint: "Antworten…", resolve: "Erledigt", reopen: "Wieder öffnen", showResolved: "Erledigte zeigen", noComments: "Noch keine Kommentare", export: "Herunterladen", exportWord: "Word-Dokument (.docx)", exportMd: "Markdown (.md)", exportHtml: "Webseite (.html)", exportTxt: "Nur Text (.txt)", emptyDoc: "Noch nichts zu zeigen", fmt_bold: "Fett", fmt_italic: "Kursiv", fmt_code: "Code", fmt_h: "Überschrift", fmt_ul: "Aufzählung", fmt_ol: "Nummerierung", fmt_quote: "Zitat", fmt_link: "Link", exportIcs: "Exportieren (.ics)", importIcs: ".ics-Datei importieren", imported: "{n} hinzugefügt, {m} aktualisiert", calendars: "Kalender", myCalendar: "Mein Kalender", shareCalendar: "Kalender freigeben", shareCalendarHint: "Alle auf diesem Server sehen, wann du gebucht bist. Gib deinen Kalender frei, damit andere die Details sehen oder ihn bearbeiten können.", shareFreeBusy: "Sieht, wann ich gebucht bin", shareRead: "Sieht alle Details", shareWrite: "Darf bearbeiten", notShared: "Noch mit niemandem geteilt", event: "Termin", me: "Ich", scheduling: "Verfügbarkeit", nextFree: "Nächste freie Zeit", noFreeBusy: "Keine Verfügbarkeitsinformationen", noFreeSlot: "In den nächsten zwei Wochen keine freie Zeit gefunden",
     editAsText: "Als Text bearbeiten", gsRecent: "Zuletzt gesucht", gsClearHistory: "Suchverlauf löschen", pmOverview: "Übersicht", copyAddress: "E-Mail-Adresse kopieren", pmVideo: "Videoanruf", pmAudio: "Audioanruf", mtFilterUnread: "Ungelesen", mtFilterChannels: "Kanäle", mtFilterGroups: "Gruppenchats", mtFavorites: "Favoriten", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Dateien", mtTabPeople: "Personen", mtNoFiles: "In diesem Chat wurden noch keine Dateien geteilt.", mtFavAdd: "Zu Favoriten hinzufügen", mtFavRemove: "Aus Favoriten entfernen", mtTypeMsg: "Nachricht eingeben", mtYou: "Du",
-    fUnsupported: "Dieser Dateityp wird nicht unterstützt", fUnsupportedHint: "Lade die Datei herunter, um sie mit einer App auf deinem Gerät zu öffnen.", fSelected: "{n} ausgewählt", fDownloadSel: "Herunterladen", fClearSel: "Auswahl aufheben", fSelect: "Auswählen", txeUnsaved: "Es gibt ungespeicherte Änderungen. Trotzdem schließen?", txeSaveFailed: "Die Datei konnte nicht gespeichert werden", txeReadOnly: "Du kannst diese Datei nur lesen.", txeTooLarge: "Die Datei ist zu groß, um sie im Browser zu bearbeiten.", zipTooLarge: "Die Auswahl ist zu groß, um sie auf einmal herunterzuladen.",
+    fUnsupported: "Dieser Dateityp wird nicht unterstützt", fUnsupportedHint: "Lade die Datei herunter, um sie mit einer App auf deinem Gerät zu öffnen.", fSelected: "{n} ausgewählt", fDownloadSel: "Herunterladen", fClearSel: "Auswahl aufheben", fSelect: "Auswählen", fDragMany: "{n} Elemente", fMovedOne: "Nach {f} verschoben", fMovedMany: "{n} Elemente nach {f} verschoben", txeUnsaved: "Es gibt ungespeicherte Änderungen. Trotzdem schließen?", txeSaveFailed: "Die Datei konnte nicht gespeichert werden", txeReadOnly: "Du kannst diese Datei nur lesen.", txeTooLarge: "Die Datei ist zu groß, um sie im Browser zu bearbeiten.", zipTooLarge: "Die Auswahl ist zu groß, um sie auf einmal herunterzuladen.",
     shareLink: "Freigabelink", createLink: "Link erstellen", copyLink: "Link kopieren", copied: "Link kopiert", linkView: "Nur ansehen", linkEdit: "Darf bearbeiten", anyoneCanView: "Jeder mit dem Link kann ansehen", anyoneCanEdit: "Jeder mit dem Link kann bearbeiten", revoke: "Entziehen", noLinks: "Noch keine Links", linkInvalid: "Dieser Link ist ungültig oder wurde entzogen.", guestBadge: "Gast",
     remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden",
   },
@@ -8399,7 +8402,68 @@ function wireFileRows() {
   });
   box.querySelectorAll("[data-pick]").forEach((el) => el.onclick = (ev) => { ev.stopPropagation(); toggleFileSel(+el.dataset.pick); });
   box.querySelectorAll("[data-menu]").forEach((el) => el.onclick = (ev) => { ev.stopPropagation(); itemMenu(ev, fs.items.find((x) => x.id === +el.dataset.menu)); });
+  wireFileDrag(box);
   drawSelBar();
+}
+
+// Drag and drop in Files: items onto a folder (a row or a part of the
+// path above the list) move there; files from the computer dropped on the
+// list are uploaded into the folder shown, dropped on a folder row into
+// that folder.
+let dragItems = null;
+function wireFileDrag(box) {
+  if (!fs.canWrite || fs.search) return;
+  const isOs = (e) => !dragItems && e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  const clear = () => document.querySelectorAll(".fdrop, .fdropall").forEach((x) => x.classList.remove("fdrop", "fdropall"));
+  const moveTo = async (parent, label) => {
+    const ids = dragItems.ids; dragItems = null; clear();
+    const done = [];
+    try {
+      for (const id of ids) { await api("POST", "/cloud/move", { item: id, parent }); done.push(id); }
+    } finally {
+      if (done.length) toast(t(done.length === 1 ? "fMovedOne" : "fMovedMany").replace("{n}", done.length).replace("{f}", label));
+      clearFileSel(); renderFiles();
+    }
+  };
+  // What is being dragged may not be dropped into itself or where it is.
+  const canTake = (folderId) => dragItems && !dragItems.ids.includes(folderId) && folderId !== (fs.parent || null);
+  box.querySelectorAll("[data-open]").forEach((el) => {
+    const id = +el.dataset.open;
+    const it = fs.items.find((x) => x.id === id);
+    if (!it) return;
+    el.draggable = true;
+    el.ondragstart = (e) => {
+      const ids = fs.sel && fs.sel.has(id) ? [...fs.sel] : [id];
+      dragItems = { ids };
+      e.dataTransfer.effectAllowed = "move";
+      const label = ids.length === 1 ? it.name : t("fDragMany").replace("{n}", ids.length);
+      e.dataTransfer.setData("text/plain", label);
+      const tag = document.createElement("div"); tag.className = "dragcount"; tag.textContent = label;
+      document.body.appendChild(tag); e.dataTransfer.setDragImage(tag, 10, 10); setTimeout(() => tag.remove(), 0);
+      ids.forEach((x) => { const r = box.querySelector(`[data-open="${x}"]`); if (r) r.classList.add("dragging"); });
+    };
+    el.ondragend = () => { dragItems = null; clear(); box.querySelectorAll(".dragging").forEach((r) => r.classList.remove("dragging")); };
+    if (it.kind !== "folder") return;
+    el.ondragover = (e) => {
+      if (isOs(e) || canTake(id)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = isOs(e) ? "copy" : "move"; clear(); el.classList.add("fdrop"); }
+    };
+    el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("fdrop"); };
+    el.ondrop = guard(async (e) => {
+      e.preventDefault(); e.stopPropagation(); clear();
+      if (isOs(e)) return uploadFiles([...e.dataTransfer.files], id);
+      if (canTake(id)) await moveTo(id, it.name);
+    });
+  });
+  document.querySelectorAll("#fCrumbs [data-crumb]").forEach((c) => {
+    const target = c.dataset.crumb ? +c.dataset.crumb : null;
+    c.ondragover = (e) => { if (dragItems && target !== (fs.parent || null)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; clear(); c.classList.add("fdrop"); } };
+    c.ondragleave = () => c.classList.remove("fdrop");
+    c.ondrop = guard(async (e) => { e.preventDefault(); if (dragItems && target !== (fs.parent || null)) await moveTo(target, c.textContent); });
+  });
+  // Files from the computer anywhere on the list: into the folder shown.
+  box.ondragover = (e) => { if (isOs(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!box.querySelector(".fdrop")) box.classList.add("fdropall"); } };
+  box.ondragleave = (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("fdropall"); };
+  box.ondrop = (e) => { if (!isOs(e)) return; e.preventDefault(); clear(); uploadFiles([...e.dataTransfer.files]); };
 }
 
 // Open a file found somewhere else (search, favorites, recent) without
@@ -14336,12 +14400,13 @@ function wireDocExtras(id, meta) {
 
 function downloadItem(it) { const a = document.createElement("a"); a.href = "/mail/api/cloud/download/" + it.id; a.download = it.name; document.body.appendChild(a); a.click(); a.remove(); }
 
-async function uploadFiles(files) {
+async function uploadFiles(files, parent) {
   if (!files || !files.length) return;
+  const into = parent === undefined ? fs.parent : parent;
   toast(t("uploading"));
   for (const f of files) {
     try {
-      const q = `drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : "") + `&name=${encodeURIComponent(f.name)}`;
+      const q = `drive=${fs.driveId}` + (into ? `&parent=${into}` : "") + `&name=${encodeURIComponent(f.name)}`;
       const res = await fetch("/mail/api/cloud/upload?" + q, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
       if (!res.ok) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || res.statusText); }
     } catch (e) { toast(e.message, true); }
