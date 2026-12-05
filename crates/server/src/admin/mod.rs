@@ -502,6 +502,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let active_devices = devices.iter().filter(|d| crate::store::now() - d.last_seen < 7 * 86_400).count();
             Ok(json!({
                 "hostname": app.cfg.hostname,
+                "mailHostname": app.cfg.mail_host(),
                 "version": env!("CARGO_PKG_VERSION"),
                 "uptime": started().elapsed().as_secs(),
                 "tls": app.https_tls.is_some() || app.cfg.http.behind_proxy,
@@ -1066,7 +1067,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                     json!({ "name": d, "mailboxes": count, "dkim": store.dkim(&d).ok().flatten(), "records": dns::records(store, &app.cfg.hostname, app.cfg.mail_host(), &d) })
                 })
                 .collect();
-            Ok(json!({ "domains": list, "hostHint": dns::host_hint(&app.cfg.hostname, app.cfg.mail_host()), "hostname": app.cfg.hostname, "mailHostname": app.cfg.mail_host() }))
+            Ok(json!({ "domains": list, "hostHint": dns::host_hint(&app.cfg.hostname, app.cfg.mail_host()), "hostname": app.cfg.hostname, "mailHostname": app.cfg.mail_host(), "firewall": firewall(app) }))
         }
         ("POST", ["domains"]) => {
             // Adding and removing domains is for admins of all domains.
@@ -1502,6 +1503,52 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         _ => Err(not_found()),
     }
+}
+
+/// The ports the server needs open, from its listeners: incoming (what other
+/// servers, mail programs and browsers reach) and outgoing. Listeners on the
+/// loopback address need no rule. `key` names the purpose for the page.
+fn firewall(app: &Shared) -> Vec<Value> {
+    let cfg = &app.cfg;
+    let mut out: Vec<Value> = Vec::new();
+    let mut add = |dir: &str, proto: &str, port: u16, key: &str| {
+        if !out.iter().any(|r| r["dir"] == dir && r["port"] == port && r["proto"] == proto) {
+            out.push(json!({ "dir": dir, "proto": proto, "port": port, "key": key }));
+        }
+    };
+    let public = |a: &std::net::SocketAddr| !a.ip().is_loopback();
+    for (list, key) in [
+        (&cfg.smtp.inbound, "fw_mx"),
+        (&cfg.smtp.submission, "fw_submission"),
+        (&cfg.smtp.submissions, "fw_submissions"),
+        (&cfg.imap.imaps, "fw_imaps"),
+        (&cfg.imap.imap, "fw_imap"),
+        (&cfg.imap.pop3s, "fw_pop3s"),
+        (&cfg.imap.pop3, "fw_pop3"),
+        (&cfg.http.https, "fw_https"),
+    ] {
+        for a in list.iter().filter(|a| public(a)) {
+            add("in", "TCP", a.port(), key);
+        }
+    }
+    if cfg.http.behind_proxy {
+        // The proxy takes HTTPS from the internet and passes it on.
+        add("in", "TCP", 443, "fw_https_proxy");
+        for a in cfg.http.http.iter() {
+            add("proxy", "TCP", a.port(), "fw_http_proxy");
+        }
+    } else {
+        for a in cfg.http.http.iter().filter(|a| public(a)) {
+            add("in", "TCP", a.port(), "fw_http");
+        }
+    }
+    match cfg.smtp.relay.as_deref().and_then(|r| r.rsplit_once(':')).and_then(|(_, p)| p.parse::<u16>().ok()) {
+        Some(port) => add("out", "TCP", port, "fw_out_relay"),
+        None => add("out", "TCP", 25, "fw_out_smtp"),
+    }
+    add("out", "TCP/UDP", 53, "fw_out_dns");
+    add("out", "TCP", 443, "fw_out_https");
+    out
 }
 
 /// Whether a queued message's sender or a recipient is in `scope`.
