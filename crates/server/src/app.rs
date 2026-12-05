@@ -259,7 +259,7 @@ impl App {
 
     /// The mail retention policy (off unless set).
     pub fn retention(&self) -> crate::retention::Retention {
-        self.overrides().retention.unwrap_or_default()
+        self.overrides().retention.unwrap_or_else(crate::retention::Retention::standard)
     }
 
     /// Single sign-on settings (off unless set).
