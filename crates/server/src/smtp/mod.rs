@@ -519,6 +519,7 @@ impl Session {
             }
             antispam::score_auth(auth, &mut score);
             antispam::score_message(&raw, crate::store::now(), &mut score);
+            antispam::score_addressing(&raw, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &mut score);
             antispam::score_bayes(self.app.store.bayes_score(&raw).unwrap_or_else(|e| {
                 warn!("spam filter: {e:#}");
                 None

@@ -8,7 +8,9 @@
 //!   HELO name that is no host name or claims to be this server;
 //! - **the authentication** – SPF, DKIM and DMARC results;
 //! - **the message** – missing Date or Message-ID, a date far off, a display
-//!   name that shows another address than the sender's, a shouting subject;
+//!   name that shows another address than the sender's, a shouting subject,
+//!   a sender domain under a top-level domain mostly used for spam, none of
+//!   the recipients in To or Cc;
 //! - **the Bayesian filter** ([`bayes`]), trained by the users' Junk Email
 //!   folders.
 //!
@@ -251,6 +253,27 @@ pub fn score_message(raw: &[u8], now: i64, score: &mut Score) {
     }
 }
 
+/// Top-level domains mostly seen on spam (cheap, rarely used for real mail).
+const SPAMMY_TLDS: &[&str] = &["auction", "bid", "buzz", "cfd", "click", "country", "cyou", "date", "download", "faith", "gq", "icu", "loan", "men", "monster", "mom", "party", "quest", "racing", "rest", "review", "sbs", "stream", "tk", "top", "trade", "win", "work", "xyz", "zip"];
+
+/// Score how the message is addressed: `rcpts` are the envelope recipients.
+pub fn score_addressing(raw: &[u8], rcpts: &[String], score: &mut Score) {
+    let meta = crate::mime::parse_meta(raw);
+    if let Some(from) = &meta.from {
+        let tld = from.email.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        if SPAMMY_TLDS.contains(&tld.as_str()) {
+            score.add("FROM_SPAMMY_TLD", 1.5);
+        }
+    }
+    // None of the recipients appears in To or Cc, and it is no list mail:
+    // sent blind to many, as spam is.
+    let shown: Vec<String> = meta.to.iter().chain(&meta.cc).map(|p| p.email.to_ascii_lowercase()).collect();
+    let list = crate::mime::has_header(raw, "List-Id");
+    if !list && !rcpts.is_empty() && !rcpts.iter().any(|r| shown.contains(&r.to_ascii_lowercase())) {
+        score.add("RCPT_NOT_IN_HEADERS", 1.5);
+    }
+}
+
 /// Points from the Bayesian filter.
 pub fn score_bayes(probability: Option<f64>, score: &mut Score) {
     match probability {
@@ -305,6 +328,17 @@ mod tests {
         let mut s = Score::default();
         score_message(b"From: Anna <anna@example.com>\r\nDate: Tue, 15 Jan 2027 10:00:00 +0000\r\nMessage-ID: <1@example.com>\r\nSubject: Lunch\r\n\r\nhi", 1_800_000_000, &mut s);
         assert_eq!(s.points, 0.0, "{:?}", s.tests);
+    }
+
+    #[test]
+    fn addressing_points() {
+        let raw = b"From: Gifts <x@deutscherverkauf.auction>\r\nTo: lizenzen-request@mikrolisten.de\r\nSubject: Grill\r\n\r\nhi";
+        let mut s = Score::default();
+        score_addressing(raw, &["niklas.linz@minegaming.de".into()], &mut s);
+        assert_eq!(s.points, 3.0, "{:?}", s.tests);
+        let mut s = Score::default();
+        score_addressing(b"From: Anna <a@example.com>\r\nTo: Niklas <niklas@example.com>\r\n\r\nhi", &["niklas@example.com".into()], &mut s);
+        assert_eq!(s.points, 0.0);
     }
 
     #[test]
