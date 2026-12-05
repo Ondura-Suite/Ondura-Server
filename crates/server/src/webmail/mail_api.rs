@@ -369,7 +369,7 @@ pub async fn recall(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// GET /quarantine — mail held for this mailbox.
 pub fn quarantine(app: &Shared, user: &User) -> ApiResult {
-    Ok(json!({ "items": app.store.quarantine_list(Some(user.id), "").map_err(internal)?, "days": app.cfg.spam.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
+    Ok(json!({ "items": app.store.quarantine_list(Some(user.id), "").map_err(internal)?, "days": app.spam().quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
 }
 
 fn own_held(app: &Shared, user: &User, id: i64) -> Result<(crate::quarantine::Entry, Vec<u8>), (StatusCode, String)> {

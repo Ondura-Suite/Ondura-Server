@@ -106,7 +106,7 @@ pub async fn release(app: &Shared, id: i64) -> Result<Entry> {
 
 /// The daily clean-up.
 pub fn purge(app: &Shared) {
-    let days = app.cfg.spam.quarantine_days.unwrap_or(DEFAULT_DAYS);
+    let days = app.spam().quarantine_days.unwrap_or(DEFAULT_DAYS);
     match app.store.quarantine_purge(days) {
         Ok(n) if n > 0 => tracing::info!(removed = n, "old quarantined messages removed"),
         Ok(_) => {}

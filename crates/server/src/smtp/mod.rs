@@ -213,7 +213,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     }
                 }
                 // Mail from other servers: blocklists and reverse DNS, once per connection.
-                if s.mode == Mode::Inbound && s.app.cfg.spam.rspamd.is_none() {
+                if s.mode == Mode::Inbound && s.app.spam().rspamd.is_none() {
                     if s.client.is_none() {
                         s.client = Some(antispam::check_client(&s.app, s.ip()).await);
                     }
@@ -366,7 +366,7 @@ impl Session {
             Ok(l) => return l,
             Err(e) => warn!("junk senders: {e:#}"),
         }
-        if dmarc_fail || !self.app.cfg.spam.trust_contacts || sender.is_empty() {
+        if dmarc_fail || !self.app.spam().trust_contacts || sender.is_empty() {
             return Listed::No;
         }
         if delivery::is_known_contact(&self.app, user_id, sender) {
@@ -379,7 +379,7 @@ impl Session {
     /// Whether this recipient's mail from this server has to wait.
     fn greylisted(&self, rcpt: &str) -> bool {
         use crate::config::Greylisting;
-        let spam = &self.app.cfg.spam;
+        let spam = &self.app.spam();
         let client = self.client.clone().unwrap_or_default();
         let applies = match spam.greylisting {
             Greylisting::Off => false,
@@ -511,8 +511,8 @@ impl Session {
         }
         // The built-in checks, when no rspamd is configured.
         let mut points = 0.0;
-        if self.app.cfg.spam.rspamd.is_none() && self.app.cfg.spam.builtin {
-            let spam = &self.app.cfg.spam;
+        if self.app.spam().rspamd.is_none() && self.app.spam().builtin {
+            let spam = &self.app.spam();
             let mut score = antispam::Score::default();
             if let Some(client) = &self.client {
                 antispam::score_client(client, self.helo.as_deref().unwrap_or(""), &self.app, &mut score);
@@ -542,8 +542,9 @@ impl Session {
             }
             debug!(from = %mail_from, score = score.points, tests = %score.tests.join(","), "spam score");
         }
-        if let Some(url) = &self.app.cfg.spam.rspamd {
-            match spam::check(url, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &self.app.cfg.spam).await {
+        let spam_cfg = self.app.spam();
+        if let Some(url) = &spam_cfg.rspamd {
+            match spam::check(url, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &spam_cfg).await {
                 Ok(spam::Verdict::Reject) => return "550 5.7.1 Message rejected as spam".into(),
                 Ok(spam::Verdict::Junk(score)) => {
                     junk = true;
@@ -645,7 +646,7 @@ impl Session {
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }
             // Mail from people the recipient knows teaches the filter what wanted mail looks like.
-            if !junk && listed == antispam::senders::Listed::Safe && points < 2.0 && self.app.cfg.spam.builtin && self.app.cfg.spam.rspamd.is_none() {
+            if !junk && listed == antispam::senders::Listed::Safe && points < 2.0 && self.app.spam().builtin && self.app.spam().rspamd.is_none() {
                 let (app, raw) = (self.app.clone(), raw.clone());
                 tokio::task::spawn_blocking(move || {
                     if let Err(e) = app.store.bayes_learn(&raw, antispam::bayes::Kind::Ham) {

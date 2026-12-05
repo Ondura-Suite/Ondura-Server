@@ -92,7 +92,7 @@ pub fn dnsbl_name(ip: IpAddr, list: &str) -> String {
 
 /// Looks up the connecting server: blocklists and reverse DNS.
 pub async fn check_client(app: &Shared, ip: IpAddr) -> Client {
-    let cfg = &app.cfg.spam;
+    let cfg = &app.spam();
     if is_trusted(ip) || !cfg.builtin {
         return Client { trusted: true, ..Default::default() };
     }
