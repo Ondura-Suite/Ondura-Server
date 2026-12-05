@@ -23,6 +23,7 @@ use crate::app::Shared;
 use crate::auth;
 use crate::mime;
 use crate::store::User;
+use crate::maillog::{self, Direction, Event, Outcome};
 use conn::{Conn, DataError, Stream};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +89,9 @@ struct Session {
     /// What the spam checks found out about the connecting server
     /// (inbound, once per connection).
     client: Option<antispam::Client>,
+    /// What decided a refusal of the current message, in more detail than
+    /// the SMTP reply tells the other server (for the mail log).
+    refusal: Option<String>,
 }
 
 const MAX_RCPTS: usize = 500;
@@ -99,7 +103,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None };
+    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None, refusal: None };
     conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.hostname())).await?;
     loop {
         let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
@@ -219,7 +223,9 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     }
                     if let Some(list) = s.client.as_ref().and_then(|c| c.rejected_by()) {
                         info!(peer = %s.peer, %list, "rejected: on a blocklist");
-                        conn.reply(&format!("554 5.7.1 Service unavailable; client host [{}] blocked using {list}", s.ip())).await?;
+                        let reply = format!("554 5.7.1 Service unavailable; client host [{}] blocked using {list}", s.ip());
+                        s.log_as(&addr, Outcome::Rejected, "", &reply, "");
+                        conn.reply(&reply).await?;
                         continue;
                     }
                 }
@@ -251,7 +257,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 if let Some(g) = &list {
                     let sender = s.mail_from.clone().unwrap_or_default();
                     if !s.app.store.may_send_to_group(g, &sender, s.mode != Mode::Inbound).unwrap_or(false) {
-                        conn.reply("550 5.7.1 You may not send to this group").await?;
+                        s.refuse(&mut conn, &addr, "550 5.7.1 You may not send to this group").await?;
                         continue;
                     }
                     s.rcpts.push(Rcpt { address: addr, user_id: None });
@@ -260,11 +266,11 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 }
                 match (s.mode, local, user_id) {
                     (_, true, None) => {
-                        conn.reply("550 5.1.1 Mailbox unavailable").await?;
+                        s.refuse(&mut conn, &addr, "550 5.1.1 Mailbox unavailable").await?;
                         continue;
                     }
                     (Mode::Inbound, false, _) => {
-                        conn.reply("554 5.7.1 Relay access denied").await?;
+                        s.refuse(&mut conn, &addr, "554 5.7.1 Relay access denied").await?;
                         continue;
                     }
                     _ => {}
@@ -272,13 +278,13 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 if let Some(id) = user_id {
                     match s.app.store.user(id).ok().flatten() {
                         Some(u) if !u.enabled => {
-                            conn.reply("550 5.2.1 Mailbox disabled").await?;
+                            s.refuse(&mut conn, &addr, "550 5.2.1 Mailbox disabled").await?;
                             continue;
                         }
                         // The account exists but has no mailbox, so there is
                         // nowhere to deliver.
                         Some(u) if !u.mailbox => {
-                            conn.reply("550 5.1.1 Mailbox unavailable").await?;
+                            s.refuse(&mut conn, &addr, "550 5.1.1 Mailbox unavailable").await?;
                             continue;
                         }
                         _ => {}
@@ -286,7 +292,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 }
                 // Greylisting of mail from other servers (see antispam::greylist).
                 if s.mode == Mode::Inbound && user_id.is_some() && s.greylisted(&addr) {
-                    conn.reply("451 4.7.1 Greylisted, please try again in a few minutes").await?;
+                    s.refuse(&mut conn, &addr, "451 4.7.1 Greylisted, please try again in a few minutes").await?;
                     continue;
                 }
                 s.rcpts.push(Rcpt { address: addr, user_id });
@@ -304,7 +310,12 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                         let reply = s.accept_message(raw, tls).await;
                         conn.reply(&reply).await?;
                     }
-                    Err(DataError::TooLarge) => conn.reply("552 5.3.4 Message too big").await?,
+                    Err(DataError::TooLarge) => {
+                        for r in &s.rcpts {
+                            s.log(Outcome::Rejected, &r.address, "552 5.3.4 Message too big", "");
+                        }
+                        conn.reply("552 5.3.4 Message too big").await?
+                    }
                     Err(DataError::Io(e)) => return Err(e),
                 }
                 s.reset();
@@ -347,6 +358,24 @@ fn parse_path(arg: &str, prefix: &str) -> Option<(String, Vec<String>)> {
 }
 
 impl Session {
+    /// A line for the mail log about `rcpt` (see [`maillog`]).
+    fn log(&self, outcome: Outcome, rcpt: &str, reason: &str, subject: &str) {
+        self.log_as(self.mail_from.as_deref().unwrap_or(""), outcome, rcpt, reason, subject);
+    }
+
+    fn log_as(&self, sender: &str, outcome: Outcome, rcpt: &str, reason: &str, subject: &str) {
+        let direction = if self.mode == Mode::Inbound { Direction::In } else { Direction::Out };
+        let peer = self.ip().to_string();
+        maillog::record(&self.app.store, Event { direction, outcome, sender, recipient: rcpt, subject, reason, peer: &peer });
+    }
+
+    /// Refuse a recipient: log it, then answer with `reply`.
+    async fn refuse(&self, conn: &mut Conn, rcpt: &str, reply: &str) -> std::io::Result<()> {
+        let outcome = if reply.starts_with('4') { Outcome::Deferred } else { Outcome::Rejected };
+        self.log(outcome, rcpt, reply, "");
+        conn.reply(reply).await
+    }
+
     fn reset(&mut self) {
         self.mail_from = None;
         self.rcpts.clear();
@@ -490,6 +519,26 @@ impl Session {
         }
 
         // Inbound from another server.
+        let addresses: Vec<String> = rcpts.iter().map(|r| r.address.clone()).collect();
+        let subject = mime::parse_meta(&raw).subject;
+        self.refusal = None;
+        let reply = self.accept_inbound(raw, tls, rcpts, mail_from, &subject).await;
+        if !reply.starts_with('2') {
+            let outcome = if reply.starts_with('4') { Outcome::Deferred } else { Outcome::Rejected };
+            let reason = match self.refusal.take() {
+                Some(d) => format!("{reply} ({d})"),
+                None => reply.clone(),
+            };
+            for a in &addresses {
+                self.log(outcome, a, &reason, &subject);
+            }
+        }
+        reply
+    }
+
+    /// Mail from another server: checks, transport rules and delivery.
+    /// Successful deliveries are logged here, refusals by the caller.
+    async fn accept_inbound(&mut self, raw: Vec<u8>, tls: bool, rcpts: Vec<Rcpt>, mail_from: String, subject: &str) -> String {
         let single = (rcpts.len() == 1).then(|| rcpts[0].address.as_str());
         let mut headers = vec![self.received_header(tls, single)];
         // `junk`/`held` because of the spam checks: a mailbox's safe senders
@@ -530,6 +579,7 @@ impl Session {
             headers.push(("X-Spam-Status".into(), score.header(junk_at)));
             if spam.reject_score.is_some_and(|r| score.points >= r) {
                 info!(from = %mail_from, peer = %self.peer, score = score.points, tests = %score.tests.join(","), "rejected as spam");
+                self.refusal = Some(format!("spam score {:.1}: {}", score.points, score.tests.join(", ")));
                 return "550 5.7.1 Message rejected as spam".into();
             }
             if spam.quarantine_score.is_some_and(|q| score.points >= q) {
@@ -545,7 +595,10 @@ impl Session {
         let spam_cfg = self.app.spam();
         if let Some(url) = &spam_cfg.rspamd {
             match spam::check(url, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &spam_cfg).await {
-                Ok(spam::Verdict::Reject) => return "550 5.7.1 Message rejected as spam".into(),
+                Ok(spam::Verdict::Reject) => {
+                    self.refusal = Some("rspamd".into());
+                    return "550 5.7.1 Message rejected as spam".into();
+                }
                 Ok(spam::Verdict::Junk(score)) => {
                     junk = true;
                     headers.push(("X-Spam-Score".into(), format!("{score:.1}")));
@@ -581,6 +634,7 @@ impl Session {
         };
         if let Some(reason) = &ruled.reject {
             info!(from = %mail_from, rules = ?ruled.matched, "rejected by a transport rule");
+            self.refusal = Some(format!("transport rule {}", ruled.matched.join(", ")));
             return format!("550 5.7.1 {}", ascii_reply(reason));
         }
         let spam_junk = junk;
@@ -639,12 +693,14 @@ impl Session {
                     warn!(rcpt = %address, "quarantine failed: {e:#}");
                     return "451 4.3.0 Try again later".into();
                 }
+                self.log(Outcome::Quarantined, address, reason, subject);
                 continue;
             }
             if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone() }).await {
                 warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }
+            self.log(if junk { Outcome::Junk } else { Outcome::Received }, address, "", subject);
             // Mail from people the recipient knows teaches the filter what wanted mail looks like.
             if !junk && listed == antispam::senders::Listed::Safe && points < 2.0 && self.app.spam().builtin && self.app.spam().rspamd.is_none() {
                 let (app, raw) = (self.app.clone(), raw.clone());

@@ -763,6 +763,36 @@ Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
 
 Admin Center sessions end after eight hours without use; web app sessions after two weeks without use (each use moves the end on, so people who keep working stay signed in). Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
 
+### Mail traffic
+
+*Mail flow → Mail traffic* shows what happened to mail today and why. The
+tiles count, per recipient and since midnight in the admin's time zone:
+
+| Tile | Counts |
+| --- | --- |
+| Received | mail from other servers delivered to a mailbox (also into Junk Email or the [quarantine](#quarantine)) |
+| Sent | mail from the organization's accounts handed to the receiving server, or delivered to a mailbox of this server |
+| Rejected | refused for good: incoming mail at the SMTP dialogue (unknown or disabled mailbox, relay, blocklist, DMARC, spam score, virus, transport rule, size), sent mail by a policy (send-as, virus, transport rule, sensitivity label, group permission) |
+| Deferred | asked to try again later (greylisting, scanner or database briefly unavailable) |
+| Undeliverable | sent mail the receiving server refused, or that the queue gave up on |
+
+Each tile draws the last seven days and, when clicked, filters the log
+below to its kind. The log lists every message per recipient with time,
+direction, result, envelope sender (`<>` for bounces), recipient, subject,
+reason and the address of the connecting server. The reason is the SMTP reply
+and, where a check decided, the details behind it — for a spam rejection the
+score and the tests that hit (`550 5.7.1 Message rejected as spam (spam score
+16.2: DATE_MISSING, …)`), for a transport rule its name. The log can be
+filtered by result and direction and searched by sender, recipient, subject,
+reason or address; *Load older* pages back. Lines are kept for 30 days; the
+maintenance service removes older ones. The same data comes from
+`GET /admin/api/mailflow/stats?since=<unix time>&offset=<seconds east of UTC>`
+and `GET /admin/api/mailflow/log?outcome=&direction=&q=&before=<id>&limit=`.
+
+A rejected message never reaches the server's storage, so it can't be
+released; the sending server tells its sender. Mail held by the spam filter
+or a rule is in the [quarantine](#quarantine) instead.
+
 ### Transport rules
 
 *Mail flow → Rules* holds rules for the whole organization. They run in order on every message the server accepts: mail coming in from other servers (*incoming*) and mail sent by the organization's accounts — from Outlook, phones, the web app or any SMTP client, also to other mailboxes on the server (*sent*). A rule applies when all of its filled-in conditions match:

@@ -972,6 +972,18 @@ CREATE TABLE IF NOT EXISTS quarantine (
     mime BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quarantine_user ON quarantine (user_id, received);
+CREATE TABLE IF NOT EXISTS mail_log (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    direction TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    peer TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS mail_log_at ON mail_log (at);
 CREATE TABLE IF NOT EXISTS spam_tokens (
     token INTEGER NOT NULL PRIMARY KEY,
     spam INTEGER NOT NULL DEFAULT 0,

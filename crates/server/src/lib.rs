@@ -21,6 +21,7 @@ pub mod scim;
 pub mod labels;
 pub mod ldap;
 pub mod mdn;
+pub mod maillog;
 pub mod meetings;
 pub mod notebook_mirror;
 pub mod plan_mirror;
@@ -899,6 +900,9 @@ pub(crate) async fn maintenance_loop(maintenance: Arc<App>) -> Result<()> {
         }
         if let Err(e) = maintenance.store.greylist_prune(crate::store::now()) {
             warn!("maintenance: greylist: {e:#}");
+        }
+        if let Err(e) = maintenance.store.mail_log_prune(crate::store::now() - crate::maillog::KEEP_DAYS * 86_400) {
+            warn!("maintenance: mail log: {e:#}");
         }
     }
 }

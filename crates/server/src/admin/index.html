@@ -196,6 +196,9 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .tile .label { color: var(--muted); font-size: 12.5px; }
 .tile .value { font-size: 28px; font-weight: 600; margin-top: 4px; }
 .tile .note { color: var(--muted); font-size: 12.5px; }
+.trtile { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.tile.trtile .spark { margin-top: auto; padding-top: 10px; }
+.trtile.on { outline: 2px solid var(--tint); outline-offset: -2px; }
 .tile .spark { display: block; width: 100%; height: 44px; margin-top: 10px; }
 .tile .spark .a { fill: none; stroke: var(--tint); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .tile .spark .fill { fill: var(--tint); opacity: .12; }
@@ -565,6 +568,7 @@ const T = {
     copy: "Kopieren", mailboxCreated: "Postfach erstellt", refresh: "Aktualisieren", kind: "Art", hostHint: "Hinweis zum Server", outOfOffice: "Abwesenheit",
     oofOn: "Automatische Antworten aktiv", oofOff: "Keine automatischen Antworten", timeZone: "Zeitzone (leer = Server-Standard)", unlimited: "unbegrenzt",
     days: "T", hours: "Std", minutes: "Min", folderCount: "Ordner", noForward: "Leer lassen, um nicht weiterzuleiten.", setupTitle: "Clients einrichten",
+    traffic: "Mailverkehr", trafficLead: "Was der Server heute angenommen, verschickt und abgelehnt hat – gezählt je Empfänger, die Linien zeigen die letzten 7 Tage. Das Protokoll darunter nennt für jede Mail Absender, Empfänger und Grund und reicht {n} Tage zurück.", trToday: "Heute", trReceived: "Empfangen", trReceivedNote: "{j} im Junk-Ordner · {q} in Quarantäne", trSent: "Gesendet", trSentNote: "an andere Server und eigene Postfächer", trRejected: "Abgelehnt", trRejectedNote: "{i} eingehend · {o} ausgehend", trDeferred: "Zurückgestellt", trDeferredNote: "z. B. Greylisting – der Absender versucht es erneut", trBounced: "Unzustellbar", trBouncedNote: "vom Zielserver abgewiesen oder aufgegeben", trLog: "Protokoll", trAllOutcomes: "Alle Ergebnisse", trBothDirections: "Beide Richtungen", trIn: "Eingehend", trOut: "Ausgehend", trSearch: "Absender, Empfänger, Betreff oder Grund suchen", trTime: "Zeit", trDirection: "Richtung", trOutcome: "Ergebnis", trFrom: "Absender", trTo: "Empfänger", trReason: "Grund", trPeer: "Gegenstelle", trEmpty: "Keine passenden Einträge.", trMore: "Ältere laden", ocReceived: "Empfangen", ocJunk: "Junk", ocQuarantined: "Quarantäne", ocSent: "Gesendet", ocRejected: "Abgelehnt", ocDeferred: "Zurückgestellt", ocBounced: "Unzustellbar",
     loadTitle: "Auslastung", loadLead: "Was Ondura gerade belegt, mit den letzten 15 Minuten. Netzwerk zählt den ganzen Server.", loadMem: "Arbeitsspeicher (Ondura)", loadMemNote: "{p} von {total} RAM · Server gesamt: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server gesamt: {p} · {n} Kerne", loadNet: "Netzwerk (Server)", loadNetNote: "↓ empfangen · ↑ gesendet", loadNA: "Auslastungswerte gibt es nur unter Linux.", loadWait: "Die ersten Werte werden gesammelt …",
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
@@ -742,6 +746,7 @@ const T = {
     copy: "Copy", mailboxCreated: "Mailbox created", refresh: "Refresh", kind: "Kind", hostHint: "Server note", outOfOffice: "Automatic replies",
     oofOn: "Automatic replies are on", oofOff: "No automatic replies", timeZone: "Time zone (empty = server default)", unlimited: "unlimited",
     days: "d", hours: "h", minutes: "min", folderCount: "Folders", noForward: "Leave empty to stop forwarding.", setupTitle: "Setting up clients",
+    traffic: "Mail traffic", trafficLead: "What the server accepted, sent and refused today, counted per recipient; the lines show the last 7 days. The log below names the sender, recipient and reason for every message and goes back {n} days.", trToday: "Today", trReceived: "Received", trReceivedNote: "{j} in the junk folder · {q} in quarantine", trSent: "Sent", trSentNote: "to other servers and own mailboxes", trRejected: "Rejected", trRejectedNote: "{i} incoming · {o} outgoing", trDeferred: "Deferred", trDeferredNote: "e.g. greylisting – the sender tries again", trBounced: "Undeliverable", trBouncedNote: "refused by the receiving server or given up", trLog: "Log", trAllOutcomes: "All results", trBothDirections: "Both directions", trIn: "Incoming", trOut: "Outgoing", trSearch: "Search sender, recipient, subject or reason", trTime: "Time", trDirection: "Direction", trOutcome: "Result", trFrom: "Sender", trTo: "Recipient", trReason: "Reason", trPeer: "Peer", trEmpty: "No matching entries.", trMore: "Load older", ocReceived: "Received", ocJunk: "Junk", ocQuarantined: "Quarantine", ocSent: "Sent", ocRejected: "Rejected", ocDeferred: "Deferred", ocBounced: "Undeliverable",
     loadTitle: "Load", loadLead: "What Ondura is using right now, with the last 15 minutes. Network counts the whole server.", loadMem: "Memory (Ondura)", loadMemNote: "{p} of {total} RAM · server overall: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server overall: {p} · {n} cores", loadNet: "Network (server)", loadNetNote: "↓ received · ↑ sent", loadNA: "Load figures are only available on Linux.", loadWait: "Collecting the first values …",
     setupText: "Ondura Mail, Outlook for iOS and Android, the mail apps of iOS and Android and EWS clients find the server through Autodiscover. The e-mail address and password are enough.",
   },
@@ -841,6 +846,7 @@ const PAGES = [
   { id: "aliases", icon: "at", label: "aliases" },
   { id: "groups", icon: "mail", label: "groups" },
   { group: "mailflow" },
+  { id: "traffic", icon: "chart", label: "traffic" },
   { id: "domains", icon: "globe", label: "domains" },
   { id: "rules", icon: "rules", label: "rules" },
   { id: "queue", icon: "queue", label: "queue" },
@@ -897,7 +903,7 @@ function route() {
   renderNav();
   closePanel();
   const page = (location.hash.slice(1) || "home").split("/")[0];
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, services: pageServices, spam: pageSpam, quarantine: pageQuarantine, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, services: pageServices, spam: pageSpam, quarantine: pageQuarantine, traffic: pageTraffic, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
   guard(fn)();
 }
 const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
@@ -905,7 +911,7 @@ const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
 // the one open: an action that ends after the admin moved on leaves the new
 // page alone.
 const onlyOn = (name, fn) => (...a) => (currentPage() === name || (name === "home" && !PAGE_NAMES.includes(currentPage())) ? fn(...a) : Promise.resolve());
-const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "labels", "domains", "queue", "rules", "services", "devices", "smime", "settings", "audit", "ediscovery"];
+const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "traffic", "labels", "domains", "queue", "rules", "services", "devices", "smime", "settings", "audit", "ediscovery"];
 pageHome = onlyOn("home", pageHome);
 pageMailboxes = onlyOn("mailboxes", pageMailboxes);
 pageAliases = onlyOn("aliases", pageAliases);
@@ -913,6 +919,7 @@ pageGroups = onlyOn("groups", pageGroups);
 pageSpam = onlyOn("spam", pageSpam);
 pageServices = onlyOn("services", pageServices);
 pageQuarantine = onlyOn("quarantine", pageQuarantine);
+pageTraffic = onlyOn("traffic", pageTraffic);
 pageLabels = onlyOn("labels", pageLabels);
 pageDomains = onlyOn("domains", pageDomains);
 pageQueue = onlyOn("queue", pageQueue);
@@ -1522,6 +1529,68 @@ async function pageSpam() {
     toast(t("settingsSaved")); pageSpam();
   });
   $("#spReset").onclick = guard(async () => { if (!confirm(t("spamBayesResetConfirm"))) return; await api("POST", "/spam/reset-learning", {}); toast(t("saved")); pageSpam(); });
+}
+
+// --------------------------------------------------------- mail traffic
+// Today's totals (from the admin's local midnight) with the last 7 days as
+// lines, and the mail log below; a tile sets the log's filter.
+const OUTCOMES = ["received", "junk", "quarantined", "sent", "rejected", "deferred", "bounced"];
+const ocLabel = (o) => t("oc" + o[0].toUpperCase() + o.slice(1));
+const ocBadge = (o) => '<span class="badge ' + ({ rejected: "bad", bounced: "bad", deferred: "warn", junk: "warn", quarantined: "warn", sent: "ok", received: "ok" }[o] || "") + '">' + esc(ocLabel(o)) + "</span>";
+let trafficFilter = { outcome: "rejected", direction: "", q: "" };
+async function pageTraffic() {
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  const since = Math.floor(midnight.getTime() / 1000), offset = -midnight.getTimezoneOffset() * 60;
+  const st = await api("GET", "/mailflow/stats?since=" + since + "&offset=" + offset);
+  const n = (k) => st.today[k] || 0;
+  // One value per day of the last week, oldest first.
+  const week = (pick) => Array.from({ length: 7 }, (_, i) => {
+    const d = st.days.find((x) => Math.abs(x.day - (since - (6 - i) * 86400)) < 4 * 3600);
+    return d ? pick(d) : 0;
+  });
+  const sum = (d, ks) => ks.reduce((a, k) => a + (d[k] || 0), 0);
+  const tile = (filter, label, value, note, series) => {
+    const v = week((d) => sum(d, series));
+    return '<button class="tile glass trtile' + (trafficFilter.outcome === filter ? " on" : "") + '" data-oc="' + filter + '"><div class="label">' + esc(label) + '</div><div class="value">' + esc(value.toLocaleString(locale())) + '</div><div class="note">' + esc(note) + "</div>" + spark([[v, "a"]], Math.max(...v)) + "</button>";
+  };
+  const recv = n("in received") + n("in junk") + n("in quarantined");
+  const rej = n("in rejected") + n("out rejected");
+  main().innerHTML = heading(t("traffic"), t("trafficLead").replace("{n}", st.keepDays)) +
+    "<h2>" + esc(t("trToday")) + '</h2><div class="tiles">' +
+    tile("received", t("trReceived"), recv, t("trReceivedNote").replace("{j}", n("in junk")).replace("{q}", n("in quarantined")), ["received", "junk", "quarantined"]) +
+    tile("sent", t("trSent"), n("out sent"), t("trSentNote"), ["sent"]) +
+    tile("rejected", t("trRejected"), rej, t("trRejectedNote").replace("{i}", n("in rejected")).replace("{o}", n("out rejected")), ["rejected"]) +
+    tile("deferred", t("trDeferred"), n("in deferred") + n("out deferred"), t("trDeferredNote"), ["deferred"]) +
+    tile("bounced", t("trBounced"), n("out bounced"), t("trBouncedNote"), ["bounced"]) + "</div>" +
+    "<h2>" + esc(t("trLog")) + "</h2>" +
+    '<div class="toolbar"><div class="field" style="margin:0"><select id="trOc"><option value="">' + esc(t("trAllOutcomes")) + "</option>" +
+      OUTCOMES.map((o) => '<option value="' + o + '"' + (o === trafficFilter.outcome ? " selected" : "") + ">" + esc(ocLabel(o)) + "</option>").join("") + "</select></div>" +
+    '<div class="field" style="margin:0"><select id="trDir"><option value="">' + esc(t("trBothDirections")) + "</option>" +
+      [["in", "trIn"], ["out", "trOut"]].map(([v, k]) => '<option value="' + v + '"' + (v === trafficFilter.direction ? " selected" : "") + ">" + esc(t(k)) + "</option>").join("") + "</select></div>" +
+    '<div class="field" style="margin:0;flex:1;max-width:420px"><input id="trQ" value="' + esc(trafficFilter.q) + '" placeholder="' + esc(t("trSearch")) + '"></div>' +
+    '<button class="btn ghost" id="trRefresh">' + icon("refresh") + "<span>" + esc(t("refresh")) + "</span></button></div>" +
+    '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("trTime")) + "</th><th>" + esc(t("trDirection")) + "</th><th>" + esc(t("trOutcome")) + "</th><th>" + esc(t("trFrom")) + "</th><th>" + esc(t("trTo")) + "</th><th>" + esc(t("subject")) + "</th><th>" + esc(t("trReason")) + "</th><th>" + esc(t("trPeer")) + '</th></tr></thead><tbody id="trRows"></tbody></table></div>' +
+    '<div style="text-align:center;margin-top:12px"><button class="btn ghost hidden" id="trMore">' + esc(t("trMore")) + "</button></div>";
+  const reload = () => { trafficFilter = { outcome: $("#trOc").value, direction: $("#trDir").value, q: $("#trQ").value.trim() }; pageTraffic(); };
+  document.querySelectorAll(".trtile").forEach((b) => b.onclick = () => { $("#trOc").value = trafficFilter.outcome === b.dataset.oc ? "" : b.dataset.oc; reload(); });
+  $("#trOc").onchange = reload;
+  $("#trDir").onchange = reload;
+  $("#trQ").onkeydown = (e) => { if (e.key === "Enter") reload(); };
+  $("#trRefresh").onclick = guard(async () => reload());
+  await trafficRows(0);
+}
+async function trafficRows(before) {
+  const f = trafficFilter, limit = 100;
+  const r = await api("GET", "/mailflow/log?outcome=" + encodeURIComponent(f.outcome) + "&direction=" + encodeURIComponent(f.direction) + "&q=" + encodeURIComponent(f.q) + "&limit=" + limit + (before ? "&before=" + before : ""));
+  const body = $("#trRows");
+  if (!body) return;
+  const row = (x) => "<tr><td style=\"white-space:nowrap\">" + esc(fmtTime(x.at)) + "</td><td>" + esc(t(x.direction === "in" ? "trIn" : "trOut")) + "</td><td>" + ocBadge(x.outcome) +
+    "</td><td>" + esc(x.sender || "<>") + "</td><td>" + esc(x.recipient || "–") + "</td><td>" + esc(x.subject || "") + '</td><td class="mono" style="font-size:12px;max-width:360px;overflow-wrap:anywhere">' + esc(x.reason) + '</td><td class="mono" style="font-size:12px">' + esc(x.peer) + "</td></tr>";
+  if (!before) body.innerHTML = r.items.length ? "" : '<tr><td colspan="8" class="empty">' + esc(t("trEmpty")) + "</td></tr>";
+  body.insertAdjacentHTML("beforeend", r.items.map(row).join(""));
+  const more = $("#trMore");
+  more.classList.toggle("hidden", r.items.length < limit);
+  more.onclick = guard(async () => trafficRows(r.items[r.items.length - 1].id));
 }
 
 // --------------------------------------------------------- quarantine

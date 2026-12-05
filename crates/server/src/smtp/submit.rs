@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use tracing::info;
 
 use crate::app::Shared;
+use crate::maillog::{self, Direction, Event, Outcome};
 use crate::mime;
 use crate::model::flags;
 use crate::store::{NewMail, User, now};
@@ -22,8 +23,28 @@ pub struct Options {
 }
 
 /// Send `raw` as `user`. Local recipients get the message immediately,
-/// remote ones through the outbound queue (DKIM-signed).
+/// remote ones through the outbound queue (DKIM-signed). A refused message
+/// is written to the mail log for each recipient.
 pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Result<()> {
+    let subject = mime::parse_meta(&raw).subject;
+    let recipients = opts.recipients.clone().unwrap_or_else(|| mime::recipients(&raw));
+    let sender = opts.envelope_from.clone().unwrap_or_else(|| user.email.clone());
+    let result = send_checked(app, user, raw, opts, &subject).await;
+    if let Err(e) = &result {
+        let reason = e.to_string();
+        let reason = reason.lines().next().unwrap_or_default();
+        for r in &recipients {
+            log(app, &sender, Outcome::Rejected, r, &subject, reason);
+        }
+    }
+    result
+}
+
+fn log(app: &Shared, sender: &str, outcome: Outcome, rcpt: &str, subject: &str, reason: &str) {
+    maillog::record(&app.store, Event { direction: Direction::Out, outcome, sender, recipient: rcpt, subject, reason, peer: "" });
+}
+
+async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, subject: &str) -> Result<()> {
     let mut raw = mime::crlf(&mime::complete_headers(&raw, app.hostname()));
     let meta = mime::parse_meta(&raw);
     let allowed = app.store.send_as_addresses(user.id)?;
@@ -81,6 +102,7 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
             && let Some(g) = app.store.group_by_address(r)?.filter(|g| g.kind == "list")
         {
             if !app.store.may_send_to_group(&g, &from, true)? {
+                log(app, &envelope_from, Outcome::Rejected, r, subject, "550 5.7.1 You may not send to this group");
                 super::outbound::bounce(app, &envelope_from, &transmit, &[(r.clone(), "550 5.7.1 You may not send to this group".into())]).await;
                 continue;
             }
@@ -103,10 +125,12 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
                 Some((uid, _)) => {
                     if local_done.insert(uid) {
                         delivery::deliver(app, uid, &transmit, delivery::Options { junk: false, envelope_from: envelope_from.clone() }).await?;
+                        log(app, &envelope_from, Outcome::Sent, r, subject, "");
                     }
                 }
                 None => {
                     // Unknown local address: bounce right away.
+                    log(app, &envelope_from, Outcome::Rejected, r, subject, "550 5.1.1 Mailbox unavailable");
                     super::outbound::bounce(app, &envelope_from, &transmit, &[(r.clone(), "550 5.1.1 Mailbox unavailable".into())]).await;
                 }
             }
