@@ -2798,6 +2798,8 @@ async function start() {
   }
   startReminders();
   routeAndRender();
+  // A link to the own settings (from the Admin Center's account menu).
+  if (BOOT_HASH === "#settings") { history.replaceState({}, "", curPath()); openSettings(); }
 }
 
 // Each app has its own URL (/mail, /files, /sites[/<id>[/<folder>]] — also

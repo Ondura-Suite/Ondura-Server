@@ -736,5 +736,6 @@
 "tplDomain": "Domänadministratör",
 "tplDomainDesc": "Hanterar allt i en eller flera domäner – välj domänerna nedan.",
 "tplReader": "Endast läsning",
-"tplReaderDesc": "Ser allt i Admin Center men kan inte ändra något."
+"tplReaderDesc": "Ser allt i Admin Center men kan inte ändra något.",
+"profileSettings": "Profil och inställningar"
 }

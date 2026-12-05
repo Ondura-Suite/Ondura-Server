@@ -144,6 +144,10 @@ header.top .host { color: var(--muted); font-size: 12.5px; }
 }
 .menu { position: absolute; right: 12px; top: 46px; width: 240px; padding: 12px; z-index: 50; }
 .menu .who { font-weight: 600; }
+.menuhead { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.menuhead .mail { margin-bottom: 0; }
+.avatar.big { width: 40px; height: 40px; font-size: 14px; flex: none; cursor: default; }
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 .menu .mail { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; word-break: break-all; }
 .lang { display: flex; gap: 4px; margin-bottom: 10px; }
 .lang button { flex: 1; }
@@ -383,8 +387,8 @@ ondApplyTheme(ondPrefGet("theme"));
     <button class="avatar" id="avatar" aria-label="Account"></button>
   </header>
   <div class="menu glass hidden" id="menu">
-    <div class="who" id="menuName"></div>
-    <div class="mail" id="menuMail"></div>
+    <div class="menuhead"><span class="avatar big" id="menuAvatar"></span><div style="min-width:0"><div class="who" id="menuName"></div><div class="mail" id="menuMail"></div></div></div>
+    <a class="btn" style="width:100%;justify-content:center;margin-bottom:10px;text-decoration:none" id="menuProfile" href="/#settings" target="_blank" rel="noopener" data-t="profileSettings"></a>
     <div class="field" style="margin-bottom:10px"><select id="langSel" style="width:100%"></select></div>
     <div class="lang"><button class="btn" data-theme="" data-t="themeSystem"></button><button class="btn" data-theme="light" data-t="themeLight"></button><button class="btn" data-theme="dark" data-t="themeDark"></button></div>
     <button class="btn" style="width:100%;justify-content:center" id="logout" data-t="signOut"></button>
@@ -537,6 +541,7 @@ const T = {
     dns_submission: "Versand für andere Mail-Programme", hostText: "{host} braucht A-/AAAA-Einträge auf diesen Server. Der Reverse-DNS-Eintrag (PTR) dieser Adressen sollte {host} lauten.", hostTextWeb: "Auch {host} (Web-App, Exchange, Autodiscover) braucht A-/AAAA-Einträge auf diesen Server.",
     inTotal: "insgesamt", sharedCount: "freigegebene", roomCount: "Räume", roomCountOne: "Raum",
     adminCenter: "Admin Center", signInLead: "Melde dich mit einem Ondura-Konto mit Administratorrechten an.", email: "E-Mail-Adresse", loginName: "Benutzername", password: "Kennwort",
+    profileSettings: "Profil und Einstellungen",
     themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noAdmin: "Dieses Konto hat keine Administratorrechte.", le_needsTwoStep: "Dieses Konto braucht die Zwei-Faktor-Anmeldung. Richte sie zuerst in der Web-App ein.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
     mailflow: "Nachrichtenfluss", queue: "Warteschlange", domains: "Domänen", devices: "Mobile Geräte", settings: "Einstellungen", audit: "Überwachungsprotokoll",
     settingsPage: "Einstellungen", settingsLead: "Betriebseinstellungen des Servers. Änderungen wirken sofort.", settingsSaved: "Einstellungen gespeichert",
@@ -719,6 +724,7 @@ const T = {
     dns_submission: "Mail submission for other clients", hostText: "{host} needs A/AAAA records pointing to this server, and the reverse DNS (PTR) of these addresses should be {host}.", hostTextWeb: "{host} (web app, Exchange, Autodiscover) needs A/AAAA records pointing to this server too.",
     inTotal: "in total", sharedCount: "shared", roomCount: "rooms", roomCountOne: "room",
     adminCenter: "Admin Center", signInLead: "Sign in with an Ondura account that has administrator rights.", email: "E-mail address", loginName: "User name", password: "Password",
+    profileSettings: "Profile and settings",
     themeSystem: "System", themeLight: "Light", themeDark: "Dark", le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noAdmin: "This account has no administrator rights.", le_needsTwoStep: "This account needs two-step sign-in. Set it up in the web app first.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
     mailflow: "Mail flow", queue: "Queue", domains: "Domains", devices: "Mobile devices", settings: "Settings", audit: "Audit log",
     settingsPage: "Settings", settingsLead: "Operational settings of the server. Changes take effect immediately.", settingsSaved: "Settings saved",
@@ -905,7 +911,17 @@ async function start() {
   $("#hostName").textContent = me.hostname;
   $("#menuName").textContent = me.name || me.email;
   $("#menuMail").textContent = me.email;
-  $("#avatar").textContent = (me.name || me.email).split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  // The account's picture, else its initials.
+  const initials = (me.name || me.email).split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  for (const el of [$("#avatar"), $("#menuAvatar")]) {
+    el.textContent = initials;
+    if (me.avatar) {
+      const img = new Image(); img.alt = "";
+      img.onload = () => { el.textContent = ""; el.appendChild(img); };
+      img.src = "/admin/api/mailboxes/" + me.id + "/avatar?v=" + me.avatar;
+    }
+  }
+  $("#menuProfile").classList.toggle("hidden", me.webmail === false);
   route();
 }
 $("#avatar").addEventListener("click", (e) => { e.stopPropagation(); $("#menu").classList.toggle("hidden"); markLang(); });

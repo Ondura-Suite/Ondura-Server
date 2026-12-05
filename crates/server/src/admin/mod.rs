@@ -140,7 +140,7 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
         && let Some(id) = rest.strip_suffix("/avatar")
     {
         return match find_user(&app, id) {
-            Ok(u) if !may_mailbox(&app.store, &access, need, &u) => denied(),
+            Ok(u) if !(u.id == admin.id && method == Method::GET) && !may_mailbox(&app.store, &access, need, &u) => denied(),
             Ok(u) => match method {
                 Method::GET => security_headers(crate::api::serve_avatar(&app, &u.id.to_string())),
                 Method::PUT | Method::POST => security_headers(crate::api::set_avatar(&app, u.id, headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()), &body)),
@@ -486,7 +486,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
     let scope = |area: &str| access.domains(area, Level::View);
     let may = |area: &str, address: &str| access.address_ok(area, need, address);
     match (method.as_str(), parts.as_slice()) {
-        ("GET", ["me"]) => Ok(json!({ "email": admin.email, "name": admin.name, "hostname": app.cfg.hostname, "version": env!("CARGO_PKG_VERSION"), "access": access.to_json() })),
+        ("GET", ["me"]) => Ok(json!({ "email": admin.email, "name": admin.name, "hostname": app.cfg.hostname, "version": env!("CARGO_PKG_VERSION"), "access": access.to_json(), "id": admin.id, "avatar": store.avatar_updated(admin.id).map_err(internal)?, "webmail": app.cfg.http.webmail })),
         ("POST", ["logout"]) => {
             if let Some(t) = session_token(headers) {
                 let _ = store.delete_session(&t);
