@@ -178,6 +178,17 @@ impl Store {
         Ok((get("bayes_spam")?, get("bayes_ham")?))
     }
 
+    /// Forget everything the Bayesian filter has learned.
+    pub fn bayes_reset(&self) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM spam_tokens", params![])?;
+        tx.execute("DELETE FROM spam_learned", params![])?;
+        tx.execute("DELETE FROM meta WHERE key IN ('bayes_spam', 'bayes_ham')", params![])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Learn a message as spam or as wanted mail. A message learned before
     /// as the other kind is unlearned first; learned as the same kind, it is
     /// left alone.

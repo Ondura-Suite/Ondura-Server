@@ -43,6 +43,117 @@ pub struct SettingsOverrides {
     pub scim: Option<crate::scim::ScimSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ldap: Option<crate::dirsync::LdapSettings>,
+    /// Spam filter settings changed in the Admin Center; they take
+    /// precedence over `[spam]` in the configuration file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spam: Option<SpamOverrides>,
+}
+
+/// The spam filter settings that can be changed at runtime. Each `None`
+/// keeps the value from `[spam]` in the configuration file. The rspamd URL
+/// is infrastructure and stays in the file.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpamOverrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub junk_score: Option<f64>,
+    /// `Some(None)` would be ambiguous in JSON, so `0` turns the quarantine
+    /// and reject thresholds off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine_score: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reject_score: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine_days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dnsbl: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dnsbl_reject: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greylisting: Option<crate::config::Greylisting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greylist_delay: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_contacts: Option<bool>,
+}
+
+impl SpamOverrides {
+    /// `self` with every field that `patch` sets replaced.
+    pub fn merged(&self, patch: &SpamOverrides) -> SpamOverrides {
+        SpamOverrides {
+            builtin: patch.builtin.or(self.builtin),
+            junk_score: patch.junk_score.or(self.junk_score),
+            quarantine_score: patch.quarantine_score.or(self.quarantine_score),
+            reject_score: patch.reject_score.or(self.reject_score),
+            quarantine_days: patch.quarantine_days.or(self.quarantine_days),
+            dnsbl: patch.dnsbl.clone().or_else(|| self.dnsbl.clone()),
+            dnsbl_reject: patch.dnsbl_reject.clone().or_else(|| self.dnsbl_reject.clone()),
+            greylisting: patch.greylisting.or(self.greylisting),
+            greylist_delay: patch.greylist_delay.or(self.greylist_delay),
+            trust_contacts: patch.trust_contacts.or(self.trust_contacts),
+        }
+    }
+
+    /// Cleans the blocklist names and checks the values are sensible.
+    pub fn validate(&mut self) -> anyhow::Result<()> {
+        for list in [&mut self.dnsbl, &mut self.dnsbl_reject].into_iter().flatten() {
+            let clean: Vec<String> = list.iter().map(|z| z.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|z| !z.is_empty()).collect();
+            for z in &clean {
+                let ok = z.contains('.') && z.len() <= 253 && z.split('.').all(|l| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+                if !ok {
+                    anyhow::bail!("\"{z}\" is not a valid blocklist zone.");
+                }
+            }
+            if clean.len() > 20 {
+                anyhow::bail!("Use at most 20 blocklists.");
+            }
+            *list = clean;
+        }
+        let bad = |v: Option<f64>| v.is_some_and(|v| !v.is_finite() || !(0.0..=100.0).contains(&v));
+        if bad(self.junk_score) || bad(self.quarantine_score) || bad(self.reject_score) {
+            anyhow::bail!("Scores must be between 0 and 100.");
+        }
+        if self.junk_score.is_some_and(|v| v < 1.0) {
+            anyhow::bail!("The junk score must be at least 1.");
+        }
+        let junk = self.junk_score.unwrap_or(crate::antispam::DEFAULT_JUNK_SCORE);
+        if self.quarantine_score.is_some_and(|q| q > 0.0 && q <= junk) {
+            anyhow::bail!("The quarantine score must be above the junk score.");
+        }
+        if self.reject_score.is_some_and(|r| r > 0.0 && r <= junk) {
+            anyhow::bail!("The reject score must be above the junk score.");
+        }
+        if let (Some(q), Some(r)) = (self.quarantine_score, self.reject_score)
+            && q > 0.0 && r > 0.0 && r <= q {
+            anyhow::bail!("The reject score must be above the quarantine score.");
+        }
+        if self.quarantine_days.is_some_and(|d| !(1..=365).contains(&d)) {
+            anyhow::bail!("Keep quarantined mail between 1 and 365 days.");
+        }
+        if self.greylist_delay.is_some_and(|d| !(60..=3600).contains(&d)) {
+            anyhow::bail!("The greylisting delay must be between 60 and 3600 seconds.");
+        }
+        Ok(())
+    }
+
+    /// Applies the overrides on top of the file configuration.
+    pub fn apply(&self, base: &crate::config::Spam) -> crate::config::Spam {
+        let off = |v: f64| if v > 0.0 { Some(v) } else { None };
+        let mut s = base.clone();
+        if let Some(v) = self.builtin { s.builtin = v; }
+        if let Some(v) = self.junk_score { s.junk_score = Some(v); }
+        if let Some(v) = self.quarantine_score { s.quarantine_score = off(v); }
+        if let Some(v) = self.reject_score { s.reject_score = off(v); }
+        if let Some(v) = self.quarantine_days { s.quarantine_days = Some(v); }
+        if let Some(v) = &self.dnsbl { s.dnsbl = v.clone(); }
+        if let Some(v) = &self.dnsbl_reject { s.dnsbl_reject = v.clone(); }
+        if let Some(v) = self.greylisting { s.greylisting = v; }
+        if let Some(v) = self.greylist_delay { s.greylist_delay = v; }
+        if let Some(v) = self.trust_contacts { s.trust_contacts = v; }
+        s
+    }
 }
 
 /// Key under which the overrides are stored in `meta`.
@@ -125,6 +236,15 @@ impl App {
         self.overrides().antivirus.unwrap_or_default()
     }
 
+    /// The spam filter settings in effect: `[spam]` from the configuration
+    /// file with the Admin Center's changes applied.
+    pub fn spam(&self) -> crate::config::Spam {
+        match self.overrides().spam {
+            Some(o) => o.apply(&self.cfg.spam),
+            None => self.cfg.spam.clone(),
+        }
+    }
+
     /// Directory sync from LDAP / AD (off unless set).
     pub fn ldap(&self) -> crate::dirsync::LdapSettings {
         self.overrides().ldap.unwrap_or_default()
@@ -182,10 +302,35 @@ impl App {
             if patch.ldap.is_some() {
                 g.ldap = patch.ldap.clone();
             }
+            if patch.spam.is_some() {
+                g.spam = patch.spam.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
         Ok(())
+    }
+
+    /// The spam filter section of the Admin Center settings.
+    fn spam_json(&self) -> Value {
+        let s = self.spam();
+        let (spam, ham) = self.store.bayes_counts().unwrap_or((0, 0));
+        json!({
+            "rspamd": s.rspamd.is_some(),
+            "builtin": s.builtin,
+            "junkScore": crate::antispam::junk_at(&s),
+            "quarantineScore": s.quarantine_score,
+            "rejectScore": s.reject_score,
+            "quarantineDays": s.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS),
+            "dnsbl": s.dnsbl,
+            "dnsblReject": s.dnsbl_reject,
+            "greylisting": s.greylisting,
+            "greylistDelay": s.greylist_delay,
+            "trustContacts": s.trust_contacts,
+            "bayesSpam": spam,
+            "bayesHam": ham,
+            "bayesMinTrained": crate::antispam::bayes::MIN_TRAINED,
+        })
     }
 
     /// Settings for the Admin Center: the editable (live) values, plus the
@@ -229,6 +374,7 @@ impl App {
                     "disableMissing": self.ldap().disable_missing, "intervalMinutes": self.ldap().interval_minutes,
                     "defaultUserFilter": crate::dirsync::DEFAULT_USER_FILTER, "lastRun": crate::dirsync::last_run(&self.store), "linked": self.store.ldap_linked().unwrap_or(0),
                 },
+                "spam": self.spam_json(),
                 "scim": { "enabled": self.scim().enabled, "tokenSet": !self.scim().token_hash.is_empty(), "url": format!("https://{}/scim/v2", self.cfg.hostname) },
             },
             "readonly": {
@@ -239,7 +385,7 @@ impl App {
                 "adminCenter": self.cfg.http.admin_center,
                 "maxMessageSize": self.cfg.smtp.max_message_size,
                 "relay": self.cfg.smtp.relay.is_some(),
-                "spamFilter": self.cfg.spam.rspamd.is_some(),
+                "spamFilter": self.cfg.spam.rspamd.is_some() || self.spam().builtin,
                 "verifyIncoming": self.cfg.smtp.verify_incoming,
             },
         })

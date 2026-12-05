@@ -891,6 +891,8 @@ Devices that sync with ActiveSync appear in the Admin Center under *Mobile devic
 
 Ondura Server checks mail from other servers itself; nothing has to be installed. Each check adds points, and the total decides:
 
+**Admin Center**: *Mail flow → Spam filter* sets everything below except `rspamd` – the detection strength (*Low* = junk from 7 points, *Medium* = 5, *High* = 3.5, or a custom score), the quarantine and reject scores (0 = off), how long quarantined mail is kept, the blocklists, greylisting, trusting contacts and the built-in checks as a whole. It also shows how much the learning filter knows and can reset it. Values saved there take precedence over `[spam]` in the configuration file, take effect at once and are audited (`settings.change`, `spam.reset_learning`). Endpoints: `PATCH /admin/api/settings` with `{ "spam": { "builtin", "junkScore", "quarantineScore", "rejectScore", "quarantineDays", "dnsbl", "dnsblReject", "greylisting", "greylistDelay", "trustContacts" } }` (only the named fields change), `POST /admin/api/spam/reset-learning`.
+
 | Score | What happens |
 |---|---|
 | below `junk_score` (default 5) | inbox |

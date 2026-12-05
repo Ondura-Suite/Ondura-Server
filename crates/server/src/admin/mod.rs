@@ -441,7 +441,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 "activeDevices": active_devices,
                 "queue": queue.len(),
                 "queueDeferred": queue.iter().filter(|q| q.attempts > 0).count(),
-                "spamFilter": app.cfg.spam.rspamd.is_some(),
+                "spamFilter": app.spam().rspamd.is_some(),
                 "endpoints": {
                     "activesync": format!("https://{}/Microsoft-Server-ActiveSync", app.cfg.hostname),
                     "ews": format!("https://{}/EWS/Exchange.asmx", app.cfg.hostname),
@@ -860,7 +860,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
         // ----------------------------------------------------- quarantine
         ("GET", ["quarantine"]) => {
             let q = crate::webmail::mail_api::query_param(query, "q").map(urldecode).unwrap_or_default();
-            Ok(json!({ "items": store.quarantine_list(None, &q).map_err(internal)?, "days": app.cfg.spam.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
+            Ok(json!({ "items": store.quarantine_list(None, &q).map_err(internal)?, "days": app.spam().quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS) }))
         }
         ("POST", ["quarantine", id, "release"]) => {
             let id: i64 = id.parse().map_err(|_| not_found())?;
@@ -1179,8 +1179,19 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 ice: Option<crate::calls::IceSettings>,
                 antivirus: Option<crate::antivirus::AntivirusSettings>,
                 ldap: Option<crate::dirsync::LdapSettings>,
+                spam: Option<crate::app::SpamOverrides>,
             }
             let mut p: Patch = parse(body)?;
+            // Spam settings are a partial patch on top of the stored ones.
+            let spam = match &p.spam {
+                Some(patch) => {
+                    let current = app.settings.read().unwrap_or_else(|e| e.into_inner()).spam.clone().unwrap_or_default();
+                    let mut merged = current.merged(patch);
+                    merged.validate().map_err(|e| bad(e.to_string()))?;
+                    Some(merged)
+                }
+                None => None,
+            };
             if let Some(l) = p.ldap.as_mut() {
                 // An empty password keeps the stored one.
                 if l.bind_password.is_empty() {
@@ -1234,6 +1245,7 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
                 antivirus: p.antivirus,
                 scim: None,
                 ldap: p.ldap,
+                spam,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {
@@ -1253,6 +1265,11 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             };
             audit("settings.change", &logged);
             app.update_settings(&patch).map_err(internal)?;
+            Ok(app.settings_json())
+        }
+        ("POST", ["spam", "reset-learning"]) => {
+            store.bayes_reset().map_err(internal)?;
+            audit("spam.reset_learning", "");
             Ok(app.settings_json())
         }
         ("GET", ["audit"]) => {
@@ -1331,6 +1348,39 @@ mod tests {
         let (s, _, _) = req(&app, "POST", &format!("/admin/api/mailboxes/{}/2fa/reset", anna.id), Some(&c), json!({})).await;
         assert_eq!(s, StatusCode::OK);
         assert!(!app.store.totp_enabled(anna.id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn spam_settings_can_be_changed() {
+        let (app, user) = crate::app::App::test();
+        app.store.update_user(user.id, None, None, Some(true), None).unwrap();
+        let (_, _, cookie) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
+        let c = cookie.unwrap();
+        let (_, v, _) = req(&app, "GET", "/admin/api/settings", Some(&c), json!(null)).await;
+        assert_eq!(v["editable"]["spam"]["junkScore"], 5.0);
+        assert_eq!(v["editable"]["spam"]["greylisting"], "suspicious");
+        // A stronger detection, a quarantine and our own blocklist.
+        let (s, v, _) = req(&app, "PATCH", "/admin/api/settings", Some(&c), json!({ "spam": { "junkScore": 3.5, "quarantineScore": 9, "dnsbl": [" Bl.Example.ORG. ", ""], "greylisting": "off" } })).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["editable"]["spam"]["junkScore"], 3.5);
+        assert_eq!(v["editable"]["spam"]["dnsbl"], json!(["bl.example.org"]));
+        let eff = app.spam();
+        assert_eq!((eff.junk_score, eff.quarantine_score, eff.greylisting), (Some(3.5), Some(9.0), crate::config::Greylisting::Off));
+        // A later patch keeps what it doesn't name; 0 turns the quarantine off.
+        req(&app, "PATCH", "/admin/api/settings", Some(&c), json!({ "spam": { "quarantineScore": 0 } })).await;
+        let eff = app.spam();
+        assert_eq!((eff.junk_score, eff.quarantine_score, eff.dnsbl.len()), (Some(3.5), None, 1));
+        // Nonsense is refused and changes nothing.
+        for bad in [json!({ "junkScore": 0.2 }), json!({ "rejectScore": 2 }), json!({ "dnsbl": ["not a zone"] }), json!({ "greylistDelay": 5 })] {
+            let (s, _, _) = req(&app, "PATCH", "/admin/api/settings", Some(&c), json!({ "spam": bad })).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        assert_eq!(app.spam().junk_score, Some(3.5));
+        // Learned data can be reset.
+        app.store.bayes_learn(b"Subject: cheap pills\r\n\r\nbuy now", crate::antispam::bayes::Kind::Spam).unwrap();
+        assert_eq!(app.store.bayes_counts().unwrap(), (1, 0));
+        let (s, v, _) = req(&app, "POST", "/admin/api/spam/reset-learning", Some(&c), json!({})).await;
+        assert_eq!((s, v["editable"]["spam"]["bayesSpam"].clone()), (StatusCode::OK, json!(0)));
     }
 
     #[tokio::test]
