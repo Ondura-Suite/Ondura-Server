@@ -79,10 +79,13 @@ creation options), `POST …/passkeys/finish` (`{ "name", "clientData",
 
 The interface language is picked with the globe icon (also on the sign-in
 page and under *Settings → Appearance*); it starts in the browser's language
-when there is a translation for it. English and German are part of the page;
-other languages are fetched as a language pack (`/mail/i18n/<code>.json`,
-`/admin/i18n/<code>.json`, see `i18n.rs`), and a text a pack lacks shows in
-English. Dates and numbers follow the language's conventions. The choice is
+when there is a translation for it. Available: English, German, French,
+Spanish, Italian, Dutch and Portuguese (Portugal). English and German are part
+of the page; the other languages are fetched as a language pack
+(`/mail/i18n/<code>.json`, `/admin/i18n/<code>.json`, kept in
+`crates/server/src/i18n/`), and a text a pack lacks shows in English. Built-in
+templates (e.g. plan and list templates) and texts the server writes itself
+come in English for languages other than English and German. Dates and numbers follow the language's conventions. The choice is
 kept with the account (`language` in `POST /settings`).
 
 The web app follows the system's light or dark appearance unless *Settings →

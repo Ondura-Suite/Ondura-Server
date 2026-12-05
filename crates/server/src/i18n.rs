@@ -21,6 +21,11 @@ pub const ACCENTS: &[&str] = &["", "teal", "violet", "green", "orange", "graphit
 pub const LANGUAGES: &[(&str, &str)] = &[
     ("en", "English"),
     ("de", "Deutsch"),
+    ("fr", "Français"),
+    ("es", "Español"),
+    ("it", "Italiano"),
+    ("nl", "Nederlands"),
+    ("pt", "Português"),
 ];
 
 /// Which page a language pack is for.
@@ -33,8 +38,16 @@ pub enum Ui {
 /// The language pack of a page, if there is one (not for English and
 /// German, which the pages carry).
 fn pack(ui: Ui, code: &str) -> Option<&'static str> {
-    let _ = (ui, code);
-    None
+    macro_rules! packs {
+        ($($code:literal),*) => {
+            match (ui, code) {
+                $((Ui::WebApp, $code) => Some(include_str!(concat!("i18n/webmail/", $code, ".json"))),
+                  (Ui::Admin, $code) => Some(include_str!(concat!("i18n/admin/", $code, ".json"))),)*
+                _ => None,
+            }
+        };
+    }
+    packs!("fr", "es", "it", "nl", "pt")
 }
 
 pub fn pack_response(ui: Ui, code: &str) -> Response {
@@ -57,6 +70,31 @@ pub fn with_icons(page: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::{LANGUAGES, Ui, pack};
+    use std::collections::BTreeMap;
+
+    /// Every listed language beyond English and German has a pack for both
+    /// pages, each pack is a flat object of non-empty texts, and all packs of
+    /// a page have the same keys (so none is behind the others).
+    #[test]
+    fn packs_are_complete() {
+        for ui in [Ui::WebApp, Ui::Admin] {
+            let mut keys: Option<Vec<String>> = None;
+            for (code, _) in LANGUAGES.iter().filter(|(c, _)| !matches!(*c, "en" | "de")) {
+                let json = pack(ui, code).unwrap_or_else(|| panic!("no pack for {code}"));
+                let map: BTreeMap<String, String> =
+                    serde_json::from_str(json).unwrap_or_else(|e| panic!("pack {code}: {e}"));
+                assert!(map.values().all(|v| !v.trim().is_empty()), "pack {code} has an empty text");
+                let k: Vec<String> = map.into_keys().collect();
+                match &keys {
+                    None => keys = Some(k),
+                    Some(first) => assert_eq!(first, &k, "pack {code} has other keys"),
+                }
+            }
+        }
+        assert!(pack(Ui::WebApp, "en").is_none() && pack(Ui::Admin, "xx").is_none());
+    }
+
     #[test]
     fn pages_get_the_icons() {
         let page = super::with_icons("<head><!--ondura:icons--></head>");
