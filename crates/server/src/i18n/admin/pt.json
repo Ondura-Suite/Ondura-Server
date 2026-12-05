@@ -722,5 +722,19 @@
 "px3Title": "3. Desafio DNS",
 "px3Text": "Sem porta 80: obtenha o certificado com um desafio DNS (certbot com um plugin DNS, p. ex. para o DNS do seu fornecedor) e coloque-o nos caminhos [tls] como em 2.",
 "pxNames": "O certificado tem de conter todos estes nomes:",
-"pxHeaders": "O proxy tem de passar o cabeçalho Host e definir X-Forwarded-Proto: https; há um exemplo para nginx na documentação em «Behind a reverse proxy»."
+"pxHeaders": "O proxy tem de passar o cabeçalho Host e definir X-Forwarded-Proto: https; há um exemplo para nginx na documentação em «Behind a reverse proxy».",
+"roleTemplate": "Modelo",
+"roleTemplateNone": "Sem modelo",
+"tplHelpdesk": "Suporte",
+"tplHelpdeskDesc": "Ajuda os utilizadores: edita contas (p. ex. repõe palavras-passe), bloqueia dispositivos, liberta e-mail da quarentena, vê o tráfego.",
+"tplUsers": "Gestão de utilizadores",
+"tplUsersDesc": "Cria e gere contas, aliases e grupos, incluindo dispositivos móveis.",
+"tplMailflow": "Fluxo de e-mail",
+"tplMailflowDesc": "Trata da entrega: fila, quarentena, regras de transporte e filtro de spam; vê domínios e tráfego.",
+"tplSecurity": "Segurança e conformidade",
+"tplSecurityDesc": "Registo de auditoria, eDiscovery, etiquetas de confidencialidade e confiança S/MIME; vê tráfego e quarentena.",
+"tplDomain": "Admin de domínio",
+"tplDomainDesc": "Gere tudo de um ou mais domínios – escolha os domínios abaixo.",
+"tplReader": "Só leitura",
+"tplReaderDesc": "Vê tudo no centro de administração mas não pode alterar nada."
 }

@@ -722,5 +722,19 @@
 "px3Title": "3. DNS-utmaning",
 "px3Text": "Helt utan port 80: hämta certifikatet med en DNS-utmaning (certbot med ett DNS-plugin, t.ex. för din leverantörs DNS) och lägg det på [tls]-sökvägarna som i 2.",
 "pxNames": "Certifikatet måste innehålla alla dessa namn:",
-"pxHeaders": "Proxyn måste skicka vidare Host-huvudet och sätta X-Forwarded-Proto: https; ett nginx-exempel finns i dokumentationen under ”Behind a reverse proxy”."
+"pxHeaders": "Proxyn måste skicka vidare Host-huvudet och sätta X-Forwarded-Proto: https; ett nginx-exempel finns i dokumentationen under ”Behind a reverse proxy”.",
+"roleTemplate": "Mall",
+"roleTemplateNone": "Ingen mall",
+"tplHelpdesk": "Helpdesk",
+"tplHelpdeskDesc": "Hjälper användare: redigerar konton (t.ex. återställer lösenord), spärrar enheter, släpper e-post ur karantän, ser e-posttrafik.",
+"tplUsers": "Användarhantering",
+"tplUsersDesc": "Skapar och hanterar konton, alias och grupper, inklusive mobila enheter.",
+"tplMailflow": "E-postflöde",
+"tplMailflowDesc": "Sköter leveransen: kö, karantän, transportregler och spamfilter; ser domäner och trafik.",
+"tplSecurity": "Säkerhet och efterlevnad",
+"tplSecurityDesc": "Granskningslogg, eDiscovery, känslighetsetiketter och S/MIME-förtroende; ser trafik och karantän.",
+"tplDomain": "Domänadministratör",
+"tplDomainDesc": "Hanterar allt i en eller flera domäner – välj domänerna nedan.",
+"tplReader": "Endast läsning",
+"tplReaderDesc": "Ser allt i Admin Center men kan inte ändra något."
 }

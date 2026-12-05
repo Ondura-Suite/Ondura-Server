@@ -722,5 +722,19 @@
 "px3Title": "3. Wyzwanie DNS",
 "px3Text": "Całkiem bez portu 80: uzyskaj certyfikat wyzwaniem DNS (certbot z wtyczką DNS, np. dla DNS Twojego dostawcy) i umieść go w ścieżkach [tls] jak w punkcie 2.",
 "pxNames": "Certyfikat musi zawierać wszystkie te nazwy:",
-"pxHeaders": "Proxy musi przekazywać nagłówek Host i ustawiać X-Forwarded-Proto: https; przykład dla nginx jest w dokumentacji w „Behind a reverse proxy”."
+"pxHeaders": "Proxy musi przekazywać nagłówek Host i ustawiać X-Forwarded-Proto: https; przykład dla nginx jest w dokumentacji w „Behind a reverse proxy”.",
+"roleTemplate": "Szablon",
+"roleTemplateNone": "Bez szablonu",
+"tplHelpdesk": "Helpdesk",
+"tplHelpdeskDesc": "Pomaga użytkownikom: edytuje konta (np. resetuje hasła), blokuje urządzenia, zwalnia pocztę z kwarantanny, widzi ruch poczty.",
+"tplUsers": "Zarządzanie użytkownikami",
+"tplUsersDesc": "Tworzy konta, aliasy i grupy oraz nimi zarządza, łącznie z urządzeniami mobilnymi.",
+"tplMailflow": "Przepływ poczty",
+"tplMailflowDesc": "Dba o doręczanie: kolejka, kwarantanna, reguły transportu i filtr spamu; widzi domeny i ruch poczty.",
+"tplSecurity": "Bezpieczeństwo i zgodność",
+"tplSecurityDesc": "Dziennik audytu, eDiscovery, etykiety poufności i zaufanie S/MIME; widzi ruch poczty i kwarantannę.",
+"tplDomain": "Administrator domeny",
+"tplDomainDesc": "Zarządza wszystkim w jednej lub kilku domenach – wybierz domeny poniżej.",
+"tplReader": "Tylko odczyt",
+"tplReaderDesc": "Widzi wszystko w centrum administracyjnym, ale nie może niczego zmienić."
 }

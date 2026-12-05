@@ -722,5 +722,19 @@
 "px3Title": "3. DNS challenge",
 "px3Text": "Úplně bez portu 80: získejte certifikát přes DNS challenge (certbot s DNS pluginem, např. pro DNS vašeho poskytovatele) a uložte ho na cesty [tls] jako v bodě 2.",
 "pxNames": "Certifikát musí obsahovat všechna tato jména:",
-"pxHeaders": "Proxy musí předávat hlavičku Host a nastavit X-Forwarded-Proto: https; příklad pro nginx je v dokumentaci v části „Behind a reverse proxy“."
+"pxHeaders": "Proxy musí předávat hlavičku Host a nastavit X-Forwarded-Proto: https; příklad pro nginx je v dokumentaci v části „Behind a reverse proxy“.",
+"roleTemplate": "Šablona",
+"roleTemplateNone": "Bez šablony",
+"tplHelpdesk": "Helpdesk",
+"tplHelpdeskDesc": "Pomáhá uživatelům: upravuje účty (např. resetuje hesla), blokuje zařízení, uvolňuje poštu z karantény, vidí poštovní provoz.",
+"tplUsers": "Správa uživatelů",
+"tplUsersDesc": "Vytváří a spravuje účty, aliasy a skupiny včetně mobilních zařízení.",
+"tplMailflow": "Tok pošty",
+"tplMailflowDesc": "Stará se o doručování: fronta, karanténa, transportní pravidla a spamový filtr; vidí domény a provoz.",
+"tplSecurity": "Zabezpečení a dodržování předpisů",
+"tplSecurityDesc": "Protokol auditu, eDiscovery, popisky citlivosti a důvěra S/MIME; vidí provoz a karanténu.",
+"tplDomain": "Správce domény",
+"tplDomainDesc": "Spravuje vše v jedné či více doménách – domény vyberte níže.",
+"tplReader": "Jen pro čtení",
+"tplReaderDesc": "Vidí vše v centru pro správu, ale nemůže nic měnit."
 }

@@ -722,5 +722,19 @@
 "px3Title": "3. DNS-challenge",
 "px3Text": "Helt uden port 80: hent certifikatet med en DNS-challenge (certbot med et DNS-plugin, f.eks. til din udbyders DNS) og læg det på [tls]-stierne som i 2.",
 "pxNames": "Certifikatet skal indeholde alle disse navne:",
-"pxHeaders": "Proxyen skal videregive Host-headeren og sætte X-Forwarded-Proto: https; et nginx-eksempel står i dokumentationen under „Behind a reverse proxy“."
+"pxHeaders": "Proxyen skal videregive Host-headeren og sætte X-Forwarded-Proto: https; et nginx-eksempel står i dokumentationen under „Behind a reverse proxy“.",
+"roleTemplate": "Skabelon",
+"roleTemplateNone": "Ingen skabelon",
+"tplHelpdesk": "Helpdesk",
+"tplHelpdeskDesc": "Hjælper brugere: redigerer konti (f.eks. nulstiller adgangskoder), blokerer enheder, frigiver mail fra karantæne, ser mailtrafik.",
+"tplUsers": "Brugeradministration",
+"tplUsersDesc": "Opretter og administrerer konti, aliasser og grupper, inklusive mobile enheder.",
+"tplMailflow": "Mailflow",
+"tplMailflowDesc": "Tager sig af leveringen: kø, karantæne, transportregler og spamfilter; ser domæner og trafik.",
+"tplSecurity": "Sikkerhed og compliance",
+"tplSecurityDesc": "Overvågningslog, eDiscovery, følsomhedsmærkater og S/MIME-tillid; ser trafik og karantæne.",
+"tplDomain": "Domæneadministrator",
+"tplDomainDesc": "Administrerer alt for et eller flere domæner – vælg domænerne nedenfor.",
+"tplReader": "Kun læsning",
+"tplReaderDesc": "Ser alt i Admin Center, men kan ikke ændre noget."
 }

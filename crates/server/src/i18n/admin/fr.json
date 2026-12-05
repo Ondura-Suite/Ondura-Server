@@ -722,5 +722,19 @@
 "px3Title": "3. Challenge DNS",
 "px3Text": "Sans port 80 : obtenez le certificat par challenge DNS (certbot avec un plugin DNS, p. ex. pour le DNS de votre hébergeur) et placez-le aux chemins [tls] comme au point 2.",
 "pxNames": "Le certificat doit contenir tous ces noms :",
-"pxHeaders": "Le proxy doit transmettre l'en-tête Host et définir X-Forwarded-Proto: https ; un exemple nginx figure dans la documentation sous « Behind a reverse proxy »."
+"pxHeaders": "Le proxy doit transmettre l'en-tête Host et définir X-Forwarded-Proto: https ; un exemple nginx figure dans la documentation sous « Behind a reverse proxy ».",
+"roleTemplate": "Modèle",
+"roleTemplateNone": "Sans modèle",
+"tplHelpdesk": "Support",
+"tplHelpdeskDesc": "Aide les utilisateurs : modifie les comptes (p. ex. réinitialise les mots de passe), bloque les appareils, libère les messages en quarantaine, consulte le trafic mail.",
+"tplUsers": "Gestion des utilisateurs",
+"tplUsersDesc": "Crée et gère les comptes, alias et groupes, y compris les appareils mobiles.",
+"tplMailflow": "Flux de messagerie",
+"tplMailflowDesc": "S'occupe de la distribution : file d'attente, quarantaine, règles de transport et filtre anti-spam ; voit les domaines et le trafic.",
+"tplSecurity": "Sécurité et conformité",
+"tplSecurityDesc": "Journal d'audit, eDiscovery, étiquettes de confidentialité et confiance S/MIME ; voit le trafic et la quarantaine.",
+"tplDomain": "Admin de domaine",
+"tplDomainDesc": "Gère tout d'un ou plusieurs domaines – choisissez les domaines ci-dessous.",
+"tplReader": "Lecture seule",
+"tplReaderDesc": "Voit tout dans le centre d'administration mais ne peut rien modifier."
 }
