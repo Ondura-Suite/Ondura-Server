@@ -712,5 +712,15 @@
 "fw_out_smtp": "Toimitus muille postipalvelimille (monet palveluntarjoajat estävät lähtevän portin 25)",
 "fw_out_relay": "Toimitus välityspalvelimen kautta",
 "fw_out_dns": "DNS-kyselyt (MX, SPF, DKIM, DMARC, estolistat)",
-"fw_out_https": "Let's Encrypt ja ulkoisen sisällön haku"
+"fw_out_https": "Let's Encrypt ja ulkoisen sisällön haku",
+"pxTitle": "Käänteinen välityspalvelin ja varmenne",
+"pxLead": "Välityspalvelin hoitaa HTTPS:n omalla varmenteellaan. SMTP ja IMAP menevät kuitenkin suoraan Onduraan, joten Ondura tarvitsee oman voimassa olevan varmenteen nimelle {mail} (polut config.toml-tiedoston [tls]-osiossa: {cert}). Kolme tapaa:",
+"px1Title": "1. Let's Encrypt välityspalvelimen kautta (suositus)",
+"px1Text": "Välityspalvelin ohjaa portin 80 – vähintään /.well-known/acme-challenge/ – Onduraan (portti {port}). Sitten ”sudo ondura-server certificate --email sinä@example.com” hakee varmenteen kaikille nimille, tallentaa sen [tls]-polkuihin ja certbot uusii sen itse.",
+"px2Title": "2. Välityspalvelimen varmenteen käyttö",
+"px2Text": "Jos varmennetta hallinnoi välityspalvelin (certbot, Caddy, Traefik), kopioi fullchain.pem ja privkey.pem [tls]-polkuihin jokaisen uusimisen jälkeen (esim. deploy-hookilla ja scp/rsyncillä, jos välityspalvelin on toisella koneella). Ondura lukee uudet tiedostot 5 minuutin kuluessa ilman uudelleenkäynnistystä. Samalla koneella tämän hoitaa /usr/share/ondura-server/certbot-deploy-hook.sh certbotin deploy-hookina.",
+"px3Title": "3. DNS-haaste",
+"px3Text": "Kokonaan ilman porttia 80: hae varmenne DNS-haasteella (certbot DNS-laajennuksella, esim. palveluntarjoajasi DNS:lle) ja tallenna se [tls]-polkuihin kuten kohdassa 2.",
+"pxNames": "Varmenteen on sisällettävä kaikki nämä nimet:",
+"pxHeaders": "Välityspalvelimen on välitettävä Host-otsake ja asetettava X-Forwarded-Proto: https; nginx-esimerkki on dokumentaatiossa kohdassa ”Behind a reverse proxy”."
 }

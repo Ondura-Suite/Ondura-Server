@@ -712,5 +712,15 @@
 "fw_out_smtp": "Доставка на інші поштові сервери (багато провайдерів блокують вихідний порт 25)",
 "fw_out_relay": "Доставка через relay-сервер",
 "fw_out_dns": "DNS-запити (MX, SPF, DKIM, DMARC, блок-листи)",
-"fw_out_https": "Let's Encrypt і завантаження зовнішнього вмісту"
+"fw_out_https": "Let's Encrypt і завантаження зовнішнього вмісту",
+"pxTitle": "Зворотний проксі та сертифікат",
+"pxLead": "Проксі обслуговує HTTPS власним сертифікатом. Але SMTP та IMAP ідуть безпосередньо до Ondura, тому Ondura потрібен власний дійсний сертифікат для {mail} (шляхи в [tls] у config.toml: {cert}). Три способи:",
+"px1Title": "1. Let's Encrypt через проксі (рекомендовано)",
+"px1Text": "Проксі передає порт 80 — щонайменше /.well-known/acme-challenge/ — до Ondura (порт {port}). Тоді «sudo ondura-server certificate --email you@example.com» отримує сертифікат для всіх імен, кладе його за шляхами [tls], а certbot сам його поновлює.",
+"px2Title": "2. Узяти сертифікат проксі",
+"px2Text": "Якщо сертифікатом керує проксі (certbot, Caddy, Traefik), після кожного поновлення копіюйте fullchain.pem і privkey.pem за шляхами [tls] (наприклад, deploy-хуком і scp/rsync, якщо проксі на іншій машині). Ondura підхоплює нові файли протягом 5 хвилин без перезапуску. На тій самій машині це робить /usr/share/ondura-server/certbot-deploy-hook.sh як deploy-хук certbot.",
+"px3Title": "3. DNS-перевірка",
+"px3Text": "Зовсім без порту 80: отримайте сертифікат через DNS-перевірку (certbot із DNS-плагіном, наприклад для DNS вашого хостера) і покладіть його за шляхами [tls], як у п. 2.",
+"pxNames": "Сертифікат має містити всі ці імена:",
+"pxHeaders": "Проксі має передавати заголовок Host і встановлювати X-Forwarded-Proto: https; приклад для nginx — у документації в розділі «Behind a reverse proxy»."
 }

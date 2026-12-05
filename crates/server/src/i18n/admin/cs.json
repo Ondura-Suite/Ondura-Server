@@ -712,5 +712,15 @@
 "fw_out_smtp": "Doručování na jiné poštovní servery (mnoho poskytovatelů blokuje odchozí port 25)",
 "fw_out_relay": "Doručování přes relay server",
 "fw_out_dns": "Dotazy DNS (MX, SPF, DKIM, DMARC, blocklisty)",
-"fw_out_https": "Let's Encrypt a načítání externího obsahu"
+"fw_out_https": "Let's Encrypt a načítání externího obsahu",
+"pxTitle": "Reverzní proxy a certifikát",
+"pxLead": "Proxy obsluhuje HTTPS vlastním certifikátem. SMTP a IMAP ale jdou přímo do Ondury, takže Ondura potřebuje vlastní platný certifikát pro {mail} (cesty v [tls] v config.toml: {cert}). Tři způsoby:",
+"px1Title": "1. Let's Encrypt přes proxy (doporučeno)",
+"px1Text": "Proxy předává port 80 – alespoň /.well-known/acme-challenge/ – do Ondury (port {port}). Pak „sudo ondura-server certificate --email ty@example.com“ získá certifikát pro všechna jména, uloží ho na cesty [tls] a certbot ho sám obnovuje.",
+"px2Title": "2. Převzít certifikát proxy",
+"px2Text": "Spravuje-li certifikát proxy (certbot, Caddy, Traefik), po každém obnovení zkopírujte fullchain.pem a privkey.pem na cesty [tls] (např. deploy hookem a scp/rsync, pokud proxy běží na jiném stroji). Ondura načte nové soubory do 5 minut, bez restartu. Na stejném stroji to jako deploy hook certbotu udělá /usr/share/ondura-server/certbot-deploy-hook.sh.",
+"px3Title": "3. DNS challenge",
+"px3Text": "Úplně bez portu 80: získejte certifikát přes DNS challenge (certbot s DNS pluginem, např. pro DNS vašeho poskytovatele) a uložte ho na cesty [tls] jako v bodě 2.",
+"pxNames": "Certifikát musí obsahovat všechna tato jména:",
+"pxHeaders": "Proxy musí předávat hlavičku Host a nastavit X-Forwarded-Proto: https; příklad pro nginx je v dokumentaci v části „Behind a reverse proxy“."
 }

@@ -712,5 +712,15 @@
 "fw_out_smtp": "Recapito ad altri server di posta (molti provider bloccano la porta 25 in uscita)",
 "fw_out_relay": "Recapito tramite il server relay",
 "fw_out_dns": "Interrogazioni DNS (MX, SPF, DKIM, DMARC, blocklist)",
-"fw_out_https": "Let's Encrypt e recupero di contenuti esterni"
+"fw_out_https": "Let's Encrypt e recupero di contenuti esterni",
+"pxTitle": "Reverse proxy e certificato",
+"pxLead": "Il proxy gestisce HTTPS con il proprio certificato. SMTP e IMAP però arrivano direttamente a Ondura, quindi Ondura ha bisogno di un proprio certificato valido per {mail} (percorsi in [tls] nel config.toml: {cert}). Tre modi:",
+"px1Title": "1. Let's Encrypt tramite il proxy (consigliato)",
+"px1Text": "Il proxy inoltra la porta 80 – almeno /.well-known/acme-challenge/ – a Ondura (porta {port}). Poi «sudo ondura-server certificate --email tu@example.com» ottiene il certificato per tutti i nomi, lo mette nei percorsi [tls] e certbot lo rinnova da solo.",
+"px2Title": "2. Usare il certificato del proxy",
+"px2Text": "Se il proxy gestisce il certificato (certbot, Caddy, Traefik), copia fullchain.pem e privkey.pem nei percorsi [tls] dopo ogni rinnovo (ad es. con un deploy hook e scp/rsync se il proxy è su un'altra macchina). Ondura legge i nuovi file entro 5 minuti, senza riavvio. Sulla stessa macchina lo fa /usr/share/ondura-server/certbot-deploy-hook.sh come deploy hook di certbot.",
+"px3Title": "3. Challenge DNS",
+"px3Text": "Senza porta 80: ottieni il certificato con una challenge DNS (certbot con un plugin DNS, ad es. per il DNS del tuo hoster) e mettilo nei percorsi [tls] come al punto 2.",
+"pxNames": "Il certificato deve contenere tutti questi nomi:",
+"pxHeaders": "Il proxy deve inoltrare l'header Host e impostare X-Forwarded-Proto: https; un esempio per nginx è nella documentazione in «Behind a reverse proxy»."
 }

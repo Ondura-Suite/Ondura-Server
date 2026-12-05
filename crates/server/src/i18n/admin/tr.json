@@ -712,5 +712,15 @@
 "fw_out_smtp": "Diğer posta sunucularına teslim (birçok sağlayıcı giden 25 numaralı portu engeller)",
 "fw_out_relay": "Aktarma sunucusu üzerinden teslim",
 "fw_out_dns": "DNS sorguları (MX, SPF, DKIM, DMARC, engel listeleri)",
-"fw_out_https": "Let's Encrypt ve harici içerik alma"
+"fw_out_https": "Let's Encrypt ve harici içerik alma",
+"pxTitle": "Ters proxy ve sertifika",
+"pxLead": "Proxy HTTPS'yi kendi sertifikasıyla yönetir. Ancak SMTP ve IMAP doğrudan Ondura'ya gider; bu yüzden Ondura'nın {mail} için kendi geçerli sertifikası olmalıdır (config.toml'da [tls] altındaki yollar: {cert}). Üç yol:",
+"px1Title": "1. Proxy üzerinden Let's Encrypt (önerilen)",
+"px1Text": "Proxy 80 numaralı portu – en azından /.well-known/acme-challenge/ – Ondura'ya iletir (port {port}). Ardından „sudo ondura-server certificate --email sen@example.com“ tüm adlar için sertifikayı alır, [tls] yollarına koyar ve certbot onu kendisi yeniler.",
+"px2Title": "2. Proxy'nin sertifikasını kullanma",
+"px2Text": "Sertifikayı proxy yönetiyorsa (certbot, Caddy, Traefik), her yenilemeden sonra fullchain.pem ve privkey.pem dosyalarını [tls] yollarına kopyalayın (ör. proxy başka bir makinedeyse bir deploy hook ve scp/rsync ile). Ondura yeni dosyaları 5 dakika içinde yeniden başlatmadan okur. Aynı makinede bunu /usr/share/ondura-server/certbot-deploy-hook.sh certbot deploy hook'u olarak yapar.",
+"px3Title": "3. DNS doğrulaması",
+"px3Text": "Hiç port 80 olmadan: sertifikayı DNS doğrulamasıyla alın (ör. sağlayıcınızın DNS'i için DNS eklentili certbot) ve 2'deki gibi [tls] yollarına koyun.",
+"pxNames": "Sertifika şu adların tümünü içermelidir:",
+"pxHeaders": "Proxy Host başlığını iletmeli ve X-Forwarded-Proto: https ayarlamalıdır; nginx örneği belgelerde „Behind a reverse proxy“ altındadır."
 }
