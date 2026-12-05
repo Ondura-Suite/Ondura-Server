@@ -8442,7 +8442,7 @@ function openMenu(ev, items) {
   closeMenu();
   items = items.filter(Boolean);
   const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass";
-  m.style.cssText = `position:fixed;top:${Math.min(ev.clientY, innerHeight - 40 - items.length * 38)}px;left:${Math.min(ev.clientX, innerWidth - 230)}px;z-index:70;min-width:200px;padding:6px`;
+  m.style.cssText = `position:fixed;top:${Math.min(ev.clientY, innerHeight - 40 - items.length * 38)}px;left:${Math.min(ev.clientX, innerWidth - 230)}px;z-index:120;min-width:200px;padding:6px`;
   m.innerHTML = items.map((x, i) => x.sep ? '<div class="ctxsep"></div>' : `<div class="navitem ${x.danger ? "danger" : ""}" data-i="${i}">${icon(x.ic)}<span>${esc(x.label)}</span></div>`).join("");
   document.body.appendChild(m);
   m.querySelectorAll("[data-i]").forEach((el) => el.onclick = guard(async () => { const fn = items[+el.dataset.i].fn; closeMenu(); await fn(); }));
