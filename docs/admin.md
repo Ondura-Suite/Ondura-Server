@@ -848,6 +848,8 @@ The Admin Center shows them under *Settings → Services* with their state (*Run
 - **Stopping a web part** (`activesync`, `ews`, `dav`, `files`, `meet`) answers its requests with `503 Service Unavailable`; the rest of the web server keeps working. Restarting Meet ends calls in progress.
 - **Stopped services stay stopped** when the server restarts, until an administrator starts them again (meta key `services_stopped`).
 
+**Reading the configuration again**: *Reload configuration* on the same page, `systemctl reload ondura-server` (SIGHUP) or `POST /admin/api/config/reload` reads `config.toml` again without restarting the server. Values read when they are used – app host names, `only_known_hosts`, limits, `[spam]`, `[cloud]`, `[activesync]`, … – apply at once; listeners whose ports (or `behind_proxy`/`hsts`) changed are restarted, unless they were stopped. `hostname`, `time_zone`, `data_dir`, `[database]` and `[tls]` keep their running values until the server is restarted; the result says which. A file with an error changes nothing and the error is shown. Reloads are audited (`config.reload`).
+
 Endpoints: `GET /admin/api/services`, `POST /admin/api/services/<id>/start|stop|restart`. Changes are audited (`service.start`, `service.stop`, `service.restart`).
 
 ## Command line

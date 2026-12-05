@@ -1268,6 +1268,13 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             Ok(app.settings_json())
         }
         ("GET", ["services"]) => Ok(crate::services::status_json(app)),
+        ("POST", ["config", "reload"]) => {
+            let report = app.reload_config().map_err(|e| bad(format!("{e:#}")))?;
+            audit("config.reload", &serde_json::to_string(&report).unwrap_or_default());
+            let mut v = crate::services::status_json(app);
+            v["reload"] = serde_json::to_value(&report).map_err(|e| internal(e.into()))?;
+            Ok(v)
+        }
         ("POST", ["services", id, action]) => {
             let action = crate::services::Action::parse(action).ok_or_else(not_found)?;
             crate::services::control(app, id, action).map_err(|e| bad(e.to_string()))?;
