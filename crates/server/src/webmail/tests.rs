@@ -2100,16 +2100,16 @@ async fn single_sign_on_endpoints_fail_safely() {
     assert!(body(call("/mail/api/oidc", "", None).await).await.contains("\"enabled\":false"));
     // Not set up: back to the sign-in page with a reason.
     let r = call("/mail/api/oidc/start", "", None).await;
-    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=start");
+    assert_eq!(r.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=start");
     app.update_settings(&crate::app::SettingsOverrides { oidc: Some(crate::oidc::OidcSettings { enabled: true, issuer: "https://id.example.invalid".into(), client_id: "ondura".into(), client_secret: "s3cr3t".into(), label: "Keycloak".into() }), ..Default::default() }).unwrap();
     assert!(body(call("/mail/api/oidc", "", None).await).await.contains("\"label\":\"Keycloak\""));
     // An answer without the browser's state cookie, or with another state, is refused.
     let r = call("/mail/api/oidc/callback", "code=abc&state=s1", None).await;
-    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=failed");
+    assert_eq!(r.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=failed");
     let r = call("/mail/api/oidc/callback", "code=abc&state=s1", Some("ondura_oidc=s2")).await;
-    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=failed");
+    assert_eq!(r.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=failed");
     let r = call("/mail/api/oidc/callback", "error=access_denied&state=s1", Some("ondura_oidc=s1")).await;
-    assert_eq!(r.headers()[header::LOCATION], "/mail#sso-error=denied");
+    assert_eq!(r.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=denied");
     // The secret never goes back out.
     assert_eq!(app.settings_json()["editable"]["oidc"]["secretSet"], true);
     assert!(!app.settings_json().to_string().contains("s3cr3t"));
@@ -2136,7 +2136,7 @@ async fn saml_sign_in() {
         }
     };
     // Not set up.
-    assert_eq!(get("/mail/api/saml/start").await.headers()[header::LOCATION], "/mail#sso-error=start");
+    assert_eq!(get("/mail/api/saml/start").await.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=start");
     let pem = crate::smime::cert::to_pem(&crate::smime::testdata::cert_der());
     app.update_settings(&crate::app::SettingsOverrides { saml: Some(crate::saml::SamlSettings { enabled: true, sso_url: "https://idp.example.com/sso".into(), certificate: pem, label: "ADFS".into(), ..Default::default() }), ..Default::default() }).unwrap();
     assert!(get("/mail/api/saml/metadata").await.status().is_success());
@@ -2153,7 +2153,7 @@ async fn saml_sign_in() {
     let resp = crate::saml::tests::signed_response(&crate::saml::entity_id_for(&host), &crate::saml::acs_for(&host), &id, &user.email, crate::store::now());
     let form = |r: &str, st: &str| format!("SAMLResponse={}&RelayState={st}", crate::saml::url_encode(&base64::engine::general_purpose::STANDARD.encode(r)));
     // Without the browser's cookie it is refused.
-    assert_eq!(acs(form(&resp, &state), None).await.headers()[header::LOCATION], "/mail#sso-error=failed");
+    assert_eq!(acs(form(&resp, &state), None).await.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=failed");
     // That spent the attempt; a new one signs in.
     let r = get("/mail/api/saml/start").await;
     let loc = r.headers()[header::LOCATION].to_str().unwrap().to_string();
@@ -2167,7 +2167,7 @@ async fn saml_sign_in() {
     assert!(r.status().is_success(), "{:?}", r.headers());
     assert!(r.headers().get_all(header::SET_COOKIE).iter().any(|c| c.to_str().unwrap().contains("HttpOnly") && !c.to_str().unwrap().starts_with("ondura_saml")));
     // The same answer again is refused.
-    assert_eq!(acs(form(&resp, &state), Some(cookie)).await.headers()[header::LOCATION], "/mail#sso-error=failed");
+    assert_eq!(acs(form(&resp, &state), Some(cookie)).await.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=failed");
 }
 
 #[tokio::test]

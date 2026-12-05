@@ -99,6 +99,29 @@ pub fn meta(cfg: &Config) -> Option<String> {
     Some(format!("<meta name=\"ondura-hosts\" content=\"{attr}\">"))
 }
 
+/// The sign-in page: `/auth` on the host name, or the host of its own
+/// (`[http.apps] auth = "login.example.com"`). `scheme` and `port` (`:8443`
+/// or empty) are those of the request.
+pub fn auth_url(cfg: &Config, scheme: &str, port: &str) -> String {
+    match cfg.http.apps.get("auth") {
+        Some(host) => format!("{scheme}://{host}{port}/"),
+        None => format!("{scheme}://{}{port}/auth", cfg.hostname),
+    }
+}
+
+/// `url` if it is an address of this server (a path, or a URL with one of
+/// its host names): where to go after signing in. Anything else could send
+/// the person to a stranger's page.
+pub fn safe_return(cfg: &Config, url: &str) -> Option<String> {
+    let url = url.trim();
+    if url.starts_with('/') && !url.starts_with("//") && !url.starts_with("/\\") {
+        return Some(url.to_string());
+    }
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    (!host.is_empty() && !host.contains('@') && cfg.is_own_host(host)).then(|| url.to_string())
+}
+
 /// `:port` of a `Host` header, or nothing.
 fn port_of(host: &str) -> &str {
     let bare = crate::config::strip_port(host);
@@ -143,6 +166,23 @@ mod tests {
         // Without app hosts nothing changes.
         let plain: Config = toml::from_str("hostname = \"ondura.example.com\"").unwrap();
         assert_eq!(redirect(&plain, "https", "ondura.example.com", "/files/1", ""), None);
+    }
+
+    #[test]
+    fn sign_in_page_and_return() {
+        let c = cfg();
+        assert_eq!(auth_url(&c, "https", ""), "https://ondura.example.com/auth");
+        let mut own = c.clone();
+        own.http.apps.insert("auth".into(), "login.ondura.example.com".into());
+        assert_eq!(auth_url(&own, "https", ":8443"), "https://login.ondura.example.com:8443/");
+        // The main host's /auth goes to the sign-in host.
+        assert_eq!(redirect(&own, "https", "ondura.example.com", "/auth", "return=x").as_deref(), Some("https://login.ondura.example.com/?return=x"));
+        for ok in ["/mail/calendar", "https://files.ondura.example.com/12", "https://ondura.example.com:8443/tasks?x=1#y"] {
+            assert_eq!(safe_return(&c, ok).as_deref(), Some(ok), "{ok}");
+        }
+        for no in ["//evil.example/x", "https://evil.example/", "https://ondura.example.com@evil.example/", "javascript:alert(1)", "https://ondura.example.com.evil.example/"] {
+            assert_eq!(safe_return(&c, no), None, "{no}");
+        }
     }
 
     #[test]

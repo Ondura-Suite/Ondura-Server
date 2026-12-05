@@ -189,8 +189,8 @@ pub struct Http {
 }
 
 /// Apps of the web app that can have a host name of their own, with the
-/// path they have on the main host.
-pub const APPS: &[(&str, &str)] = &[("mail", "/mail"), ("files", "/files"), ("sites", "/sites"), ("tasks", "/tasks"), ("notes", "/notes"), ("meet", "/meet"), ("forms", "/forms"), ("bookings", "/bookings")];
+/// path they have on the main host. `auth` is the sign-in page.
+pub const APPS: &[(&str, &str)] = &[("auth", "/auth"), ("mail", "/mail"), ("files", "/files"), ("sites", "/sites"), ("tasks", "/tasks"), ("notes", "/notes"), ("meet", "/meet"), ("forms", "/forms"), ("bookings", "/bookings")];
 
 impl Default for Http {
     fn default() -> Self {
