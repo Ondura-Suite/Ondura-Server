@@ -621,5 +621,15 @@
 "le_needsTwoStep": "Questo account richiede l'accesso in due passaggi. Configuralo prima nell'app web.",
 "le_codeNeeded": "Inserisci il codice della tua app di autenticazione.",
 "le_codeWrong": "Il codice non è corretto.",
-"le_codeLocked": "Troppi codici errati. Riprova più tardi."
+"le_codeLocked": "Troppi codici errati. Riprova più tardi.",
+"loadTitle": "Carico",
+"loadLead": "Ciò che Ondura usa in questo momento, con gli ultimi 15 minuti. La rete conta l'intero server.",
+"loadMem": "Memoria (Ondura)",
+"loadMemNote": "{p} di {total} di RAM · server in totale: {used}",
+"loadCpu": "CPU (Ondura)",
+"loadCpuNote": "Server in totale: {p} · {n} core",
+"loadNet": "Rete (server)",
+"loadNetNote": "↓ ricevuti · ↑ inviati",
+"loadNA": "I valori di carico sono disponibili solo su Linux.",
+"loadWait": "Raccolta dei primi valori …"
 }

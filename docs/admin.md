@@ -751,6 +751,12 @@ Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
 `https://mail.example.com/admin` – sign in with a mailbox that has administrator rights (`--admin` when created, or the checkbox in the Admin Center). It has the same functions as the command line plus:
 
 - overview of storage, devices, the queue and the connection details for clients,
+- the **load** of the server on the overview: memory and CPU used by the Ondura
+  process (CPU as a share of the whole machine, beside the machine's own), and
+  the network throughput of the host (all interfaces but loopback; a process
+  can't be measured on its own here). Figures are sampled every 5 seconds from
+  `/proc` and the last 15 minutes are drawn as small charts that update while
+  the overview is open (`GET /admin/api/system`). Only on Linux,
 - mailbox details with folders and sizes, forwarding, automatic replies status and devices,
 - device actions (block, remote wipe),
 - an audit log (see below).

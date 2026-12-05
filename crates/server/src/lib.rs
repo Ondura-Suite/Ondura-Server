@@ -82,6 +82,7 @@ pub mod certificate;
 pub mod apphosts;
 pub mod antispam;
 pub mod services;
+pub mod sysmon;
 pub mod i18n;
 pub mod sheetfile;
 pub mod signatures;
@@ -711,6 +712,7 @@ fn print_dns(s: &Store, cfg: &Config, domain: &str) {
 
 async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
     let _ = admin::started();
+    sysmon::spawn();
     let store = open_store(&cfg)?;
     let mut reloaders = Vec::new();
     let (smtp_tls, https_tls) = match (&cfg.tls.cert, &cfg.tls.key) {

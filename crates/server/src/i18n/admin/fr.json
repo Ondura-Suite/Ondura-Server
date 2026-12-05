@@ -621,5 +621,15 @@
 "le_needsTwoStep": "Ce compte nécessite la connexion en deux étapes. Configurez-la d'abord dans l'application web.",
 "le_codeNeeded": "Saisissez le code de votre application d'authentification.",
 "le_codeWrong": "Le code est incorrect.",
-"le_codeLocked": "Trop de codes erronés. Réessayez plus tard."
+"le_codeLocked": "Trop de codes erronés. Réessayez plus tard.",
+"loadTitle": "Charge",
+"loadLead": "Ce qu'Ondura utilise en ce moment, avec les 15 dernières minutes. Le réseau compte tout le serveur.",
+"loadMem": "Mémoire (Ondura)",
+"loadMemNote": "{p} de {total} de RAM · serveur au total : {used}",
+"loadCpu": "Processeur (Ondura)",
+"loadCpuNote": "Serveur au total : {p} · {n} cœurs",
+"loadNet": "Réseau (serveur)",
+"loadNetNote": "↓ reçu · ↑ envoyé",
+"loadNA": "Les valeurs de charge ne sont disponibles que sous Linux.",
+"loadWait": "Collecte des premières valeurs …"
 }

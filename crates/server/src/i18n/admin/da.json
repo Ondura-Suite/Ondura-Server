@@ -621,5 +621,15 @@
 "le_needsTwoStep": "Denne konto kræver totrinslogin. Konfigurér det først i webappen.",
 "le_codeNeeded": "Angiv koden fra din godkendelsesapp.",
 "le_codeWrong": "Koden er forkert.",
-"le_codeLocked": "For mange forkerte koder. Prøv igen senere."
+"le_codeLocked": "For mange forkerte koder. Prøv igen senere.",
+"loadTitle": "Belastning",
+"loadLead": "Hvad Ondura bruger lige nu, med de seneste 15 minutter. Netværk tæller hele serveren.",
+"loadMem": "Hukommelse (Ondura)",
+"loadMemNote": "{p} af {total} RAM · serveren i alt: {used}",
+"loadCpu": "CPU (Ondura)",
+"loadCpuNote": "Serveren i alt: {p} · {n} kerner",
+"loadNet": "Netværk (server)",
+"loadNetNote": "↓ modtaget · ↑ sendt",
+"loadNA": "Belastningsværdier findes kun under Linux.",
+"loadWait": "De første værdier indsamles …"
 }
