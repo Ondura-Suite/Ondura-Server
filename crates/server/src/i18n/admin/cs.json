@@ -621,5 +621,15 @@
 "le_needsTwoStep": "Tento účet vyžaduje dvoufázové přihlášení. Nejprve ho nastavte ve webové aplikaci.",
 "le_codeNeeded": "Zadejte kód z ověřovací aplikace.",
 "le_codeWrong": "Kód není správný.",
-"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později."
+"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.",
+"loadTitle": "Zatížení",
+"loadLead": "Co Ondura právě používá, s posledními 15 minutami. Síť zahrnuje celý server.",
+"loadMem": "Paměť (Ondura)",
+"loadMemNote": "{p} z {total} RAM · server celkem: {used}",
+"loadCpu": "Procesor (Ondura)",
+"loadCpuNote": "Server celkem: {p} · jádra: {n}",
+"loadNet": "Síť (server)",
+"loadNetNote": "↓ přijato · ↑ odesláno",
+"loadNA": "Hodnoty zatížení jsou k dispozici jen v Linuxu.",
+"loadWait": "Sbírají se první hodnoty …"
 }

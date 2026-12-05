@@ -621,5 +621,15 @@
 "le_needsTwoStep": "Tämä tili vaatii kaksivaiheisen kirjautumisen. Ota se ensin käyttöön verkkosovelluksessa.",
 "le_codeNeeded": "Anna todennussovelluksen koodi.",
 "le_codeWrong": "Koodi on väärin.",
-"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen."
+"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.",
+"loadTitle": "Kuormitus",
+"loadLead": "Mitä Ondura käyttää juuri nyt, viimeiset 15 minuuttia mukaan lukien. Verkko laskee koko palvelimen.",
+"loadMem": "Muisti (Ondura)",
+"loadMemNote": "{p} / {total} RAM · palvelin yhteensä: {used}",
+"loadCpu": "Suoritin (Ondura)",
+"loadCpuNote": "Palvelin yhteensä: {p} · ytimiä: {n}",
+"loadNet": "Verkko (palvelin)",
+"loadNetNote": "↓ vastaanotettu · ↑ lähetetty",
+"loadNA": "Kuormitusarvot ovat käytettävissä vain Linuxissa.",
+"loadWait": "Ensimmäisiä arvoja kerätään …"
 }

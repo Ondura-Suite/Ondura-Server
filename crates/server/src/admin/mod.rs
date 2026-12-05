@@ -455,6 +455,8 @@ async fn route(app: &Shared, admin: &User, method: &Method, api: &str, query: &s
             }))
         }
 
+        ("GET", ["system"]) => Ok(crate::sysmon::snapshot()),
+
         // -------------------------------------------------------- mailboxes
         ("GET", ["mailboxes"]) => {
             let stats = store.user_stats().map_err(internal)?;

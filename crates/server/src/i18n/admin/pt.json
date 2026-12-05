@@ -621,5 +621,15 @@
 "le_needsTwoStep": "Esta conta precisa do início de sessão em dois passos. Configure-o primeiro na aplicação web.",
 "le_codeNeeded": "Introduza o código da sua aplicação de autenticação.",
 "le_codeWrong": "O código não está correto.",
-"le_codeLocked": "Demasiados códigos errados. Tente mais tarde."
+"le_codeLocked": "Demasiados códigos errados. Tente mais tarde.",
+"loadTitle": "Carga",
+"loadLead": "O que o Ondura está a usar neste momento, com os últimos 15 minutos. A rede conta o servidor inteiro.",
+"loadMem": "Memória (Ondura)",
+"loadMemNote": "{p} de {total} de RAM · servidor no total: {used}",
+"loadCpu": "CPU (Ondura)",
+"loadCpuNote": "Servidor no total: {p} · {n} núcleos",
+"loadNet": "Rede (servidor)",
+"loadNetNote": "↓ recebido · ↑ enviado",
+"loadNA": "Os valores de carga só estão disponíveis em Linux.",
+"loadWait": "A recolher os primeiros valores …"
 }

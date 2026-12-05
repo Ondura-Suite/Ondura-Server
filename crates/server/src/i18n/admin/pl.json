@@ -621,5 +621,15 @@
 "le_needsTwoStep": "To konto wymaga logowania dwuetapowego. Najpierw skonfiguruj je w aplikacji internetowej.",
 "le_codeNeeded": "Wpisz kod z aplikacji uwierzytelniającej.",
 "le_codeWrong": "Kod jest nieprawidłowy.",
-"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później."
+"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.",
+"loadTitle": "Obciążenie",
+"loadLead": "Co Ondura używa w tej chwili, z ostatnimi 15 minutami. Sieć obejmuje cały serwer.",
+"loadMem": "Pamięć (Ondura)",
+"loadMemNote": "{p} z {total} RAM · serwer łącznie: {used}",
+"loadCpu": "Procesor (Ondura)",
+"loadCpuNote": "Serwer łącznie: {p} · rdzenie: {n}",
+"loadNet": "Sieć (serwer)",
+"loadNetNote": "↓ odebrane · ↑ wysłane",
+"loadNA": "Wartości obciążenia są dostępne tylko w systemie Linux.",
+"loadWait": "Zbieranie pierwszych wartości …"
 }

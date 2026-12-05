@@ -196,6 +196,11 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .tile .label { color: var(--muted); font-size: 12.5px; }
 .tile .value { font-size: 28px; font-weight: 600; margin-top: 4px; }
 .tile .note { color: var(--muted); font-size: 12.5px; }
+.tile .spark { display: block; width: 100%; height: 44px; margin-top: 10px; }
+.tile .spark .a { fill: none; stroke: var(--tint); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.tile .spark .fill { fill: var(--tint); opacity: .12; }
+.tile .spark .b { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.tile .value small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 6px; }
 .card { padding: 18px 20px; margin-bottom: 16px; }
 .card h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
 .optrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
@@ -560,6 +565,7 @@ const T = {
     copy: "Kopieren", mailboxCreated: "Postfach erstellt", refresh: "Aktualisieren", kind: "Art", hostHint: "Hinweis zum Server", outOfOffice: "Abwesenheit",
     oofOn: "Automatische Antworten aktiv", oofOff: "Keine automatischen Antworten", timeZone: "Zeitzone (leer = Server-Standard)", unlimited: "unbegrenzt",
     days: "T", hours: "Std", minutes: "Min", folderCount: "Ordner", noForward: "Leer lassen, um nicht weiterzuleiten.", setupTitle: "Clients einrichten",
+    loadTitle: "Auslastung", loadLead: "Was Ondura gerade belegt, mit den letzten 15 Minuten. Netzwerk zählt den ganzen Server.", loadMem: "Arbeitsspeicher (Ondura)", loadMemNote: "{p} von {total} RAM · Server gesamt: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server gesamt: {p} · {n} Kerne", loadNet: "Netzwerk (Server)", loadNetNote: "↓ empfangen · ↑ gesendet", loadNA: "Auslastungswerte gibt es nur unter Linux.", loadWait: "Die ersten Werte werden gesammelt …",
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
@@ -736,6 +742,7 @@ const T = {
     copy: "Copy", mailboxCreated: "Mailbox created", refresh: "Refresh", kind: "Kind", hostHint: "Server note", outOfOffice: "Automatic replies",
     oofOn: "Automatic replies are on", oofOff: "No automatic replies", timeZone: "Time zone (empty = server default)", unlimited: "unlimited",
     days: "d", hours: "h", minutes: "min", folderCount: "Folders", noForward: "Leave empty to stop forwarding.", setupTitle: "Setting up clients",
+    loadTitle: "Load", loadLead: "What Ondura is using right now, with the last 15 minutes. Network counts the whole server.", loadMem: "Memory (Ondura)", loadMemNote: "{p} of {total} RAM · server overall: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server overall: {p} · {n} cores", loadNet: "Network (server)", loadNetNote: "↓ received · ↑ sent", loadNA: "Load figures are only available on Linux.", loadWait: "Collecting the first values …",
     setupText: "Ondura Mail, Outlook for iOS and Android, the mail apps of iOS and Android and EWS clients find the server through Autodiscover. The e-mail address and password are enough.",
   },
 };
@@ -926,6 +933,7 @@ async function pageHome() {
     '<div class="tiles">' + tile(t("users"), o.mailboxes, o.shared + " " + t("sharedCount") + " · " + o.rooms + " " + t(o.rooms === 1 ? "roomCountOne" : "roomCount")) +
     tile(t("storage"), fmtBytes(o.storage)) + tile(t("activeDevices"), o.activeDevices, o.devices + " " + t("inTotal")) +
     tile(t("queued"), o.queue, o.queueDeferred + " " + t("deferred")) + tile(t("domains"), o.domains) + "</div>" +
+    '<div class="card glass" id="sysLoad"><h2>' + esc(t("loadTitle")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("loadLead")) + '</p><div class="tiles" id="sysTiles" style="margin-bottom:0"></div></div>' +
     '<div class="card glass"><h2>' + esc(t("server")) + '</h2><div class="kv">' +
     "<div>" + esc(t("server")) + "</div><div>" + copyable(o.hostname) + "</div>" +
     "<div>" + esc(t("version")) + "</div><div>" + esc(o.version) + "</div>" +
@@ -940,6 +948,54 @@ async function pageHome() {
     "<div>SMTP</div><div>" + copyable(o.endpoints.smtp) + "</div>" +
     "</div></div>" +
     '<div class="card glass"><h2>' + esc(t("setupTitle")) + '</h2><p style="margin:0">' + esc(t("setupText")) + "</p></div>";
+  drawLoad();
+}
+
+// The load card: memory and CPU of the Ondura process and the server's
+// network, refreshed while the overview is open.
+let loadTimer = 0;
+function spark(series, max) {
+  // series: [[values, class], …]; the first line also gets a filled area.
+  const n = Math.max(...series.map(([v]) => v.length));
+  if (n < 2) return "";
+  const W = 100, H = 40, top = max > 0 ? max : 1;
+  const pts = (v) => v.map((x, i) => (W * i / (n - 1)).toFixed(2) + "," + (H - 1 - (H - 2) * Math.min(x, top) / top).toFixed(2));
+  let out = "";
+  series.forEach(([v, cls], k) => {
+    const p = pts(v);
+    if (k === 0) out += '<polygon class="fill" points="0,' + H + " " + p.join(" ") + " " + W + "," + H + '"/>';
+    out += '<polyline class="' + cls + '" points="' + p.join(" ") + '"/>';
+  });
+  return '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true">' + out + "</svg>";
+}
+async function drawLoad() {
+  clearTimeout(loadTimer);
+  const box = $("#sysTiles");
+  if (!box) return;
+  let d;
+  try { d = await api("GET", "/system"); } catch (e) { return; }
+  if (!$("#sysTiles")) return;
+  if (!d.available) { box.outerHTML = '<p class="muted" style="margin:0">' + esc(t("loadNA")) + "</p>"; return; }
+  const s = d.samples, last = s[s.length - 1];
+  const pct = (x) => (x / 100).toLocaleString(locale(), { style: "percent", maximumFractionDigits: 1 });
+  const rate = (b) => fmtBytes(Math.round(b)) + "/s";
+  const tile = (label, value, note, chart) => '<div class="tile glass"><div class="label">' + esc(label) + '</div><div class="value">' + value + "</div>" + (note ? '<div class="note">' + esc(note) + "</div>" : "") + chart + "</div>";
+  if (!last) {
+    box.innerHTML = tile(t("loadMem"), esc(fmtBytes(d.rss)), t("loadWait"), "");
+  } else {
+    const rss = s.map((x) => x.rss), cpu = s.map((x) => x.cpu), sys = s.map((x) => x.sysCpu);
+    const rx = s.map((x) => x.rx), tx = s.map((x) => x.tx);
+    box.innerHTML =
+      tile(t("loadMem"), esc(fmtBytes(last.rss)),
+        t("loadMemNote").replace("{p}", pct(d.memTotal ? last.rss / d.memTotal * 100 : 0)).replace("{total}", fmtBytes(d.memTotal)).replace("{used}", fmtBytes(last.memUsed)),
+        spark([[rss, "a"]], Math.max(...rss) * 1.15)) +
+      tile(t("loadCpu"), esc(pct(last.cpu)),
+        t("loadCpuNote").replace("{p}", pct(last.sysCpu)).replace("{n}", d.cores),
+        spark([[cpu, "a"], [sys, "b"]], Math.max(10, ...sys) * 1.1)) +
+      tile(t("loadNet"), "↓ " + esc(rate(last.rx)) + "<small>↑ " + esc(rate(last.tx)) + "</small>", t("loadNetNote"),
+        spark([[rx, "a"], [tx, "b"]], Math.max(1024, ...rx, ...tx) * 1.15));
+  }
+  loadTimer = setTimeout(drawLoad, (d.interval || 5) * 1000);
 }
 
 // ------------------------------------------------------------ mailboxes

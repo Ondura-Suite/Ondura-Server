@@ -621,5 +621,15 @@
 "le_needsTwoStep": "Bu hesap için iki adımlı oturum açma gerekli. Önce web uygulamasında ayarlayın.",
 "le_codeNeeded": "Kimlik doğrulama uygulamanızdaki kodu girin.",
 "le_codeWrong": "Kod doğru değil.",
-"le_codeLocked": "Çok fazla yanlış kod. Daha sonra tekrar deneyin."
+"le_codeLocked": "Çok fazla yanlış kod. Daha sonra tekrar deneyin.",
+"loadTitle": "Yük",
+"loadLead": "Ondura'nın şu anda kullandıkları, son 15 dakikayla birlikte. Ağ tüm sunucuyu sayar.",
+"loadMem": "Bellek (Ondura)",
+"loadMemNote": "{total} RAM'in {p} kadarı · sunucu toplamı: {used}",
+"loadCpu": "CPU (Ondura)",
+"loadCpuNote": "Sunucu toplamı: {p} · çekirdek: {n}",
+"loadNet": "Ağ (sunucu)",
+"loadNetNote": "↓ alınan · ↑ gönderilen",
+"loadNA": "Yük değerleri yalnızca Linux'ta kullanılabilir.",
+"loadWait": "İlk değerler toplanıyor …"
 }
