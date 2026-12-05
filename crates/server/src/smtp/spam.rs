@@ -76,7 +76,7 @@ mod tests {
         assert_eq!(verdict("reject", 20.0, &cfg), Verdict::Reject);
         assert_eq!(verdict("add header", 7.0, &cfg), Verdict::Junk(7.0));
         assert_eq!(verdict("no action", 1.0, &cfg), Verdict::Clean(1.0));
-        let cfg = Spam { rspamd: None, junk_score: Some(5.0), reject_score: Some(15.0), quarantine_score: Some(10.0), quarantine_days: None };
+        let cfg = Spam { rspamd: None, junk_score: Some(5.0), reject_score: Some(15.0), quarantine_score: Some(10.0), quarantine_days: None, ..Spam::default() };
         assert_eq!(verdict("no action", 6.0, &cfg), Verdict::Junk(6.0));
         assert_eq!(verdict("add header", 11.0, &cfg), Verdict::Quarantine(11.0));
         assert_eq!(verdict("reject", 16.0, &cfg), Verdict::Reject);

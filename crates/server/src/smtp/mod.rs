@@ -18,6 +18,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tracing::{debug, info, warn};
 
+use crate::antispam;
 use crate::app::Shared;
 use crate::auth;
 use crate::mime;
@@ -84,6 +85,9 @@ struct Session {
     auth_failures: u32,
     /// The last AUTH was refused because of too many failed ones.
     locked: bool,
+    /// What the spam checks found out about the connecting server
+    /// (inbound, once per connection).
+    client: Option<antispam::Client>,
 }
 
 const MAX_RCPTS: usize = 500;
@@ -95,7 +99,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false };
+    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None };
     conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.hostname())).await?;
     loop {
         let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
@@ -208,6 +212,17 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                         continue;
                     }
                 }
+                // Mail from other servers: blocklists and reverse DNS, once per connection.
+                if s.mode == Mode::Inbound && s.app.cfg.spam.rspamd.is_none() {
+                    if s.client.is_none() {
+                        s.client = Some(antispam::check_client(&s.app, s.ip()).await);
+                    }
+                    if let Some(list) = s.client.as_ref().and_then(|c| c.rejected_by()) {
+                        info!(peer = %s.peer, %list, "rejected: on a blocklist");
+                        conn.reply(&format!("554 5.7.1 Service unavailable; client host [{}] blocked using {list}", s.ip())).await?;
+                        continue;
+                    }
+                }
                 s.mail_from = Some(addr);
                 conn.reply("250 2.1.0 OK").await?;
             }
@@ -268,6 +283,11 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                         }
                         _ => {}
                     }
+                }
+                // Greylisting of mail from other servers (see antispam::greylist).
+                if s.mode == Mode::Inbound && user_id.is_some() && s.greylisted(&addr) {
+                    conn.reply("451 4.7.1 Greylisted, please try again in a few minutes").await?;
+                    continue;
                 }
                 s.rcpts.push(Rcpt { address: addr, user_id });
                 conn.reply("250 2.1.5 OK").await?;
@@ -334,6 +354,54 @@ impl Session {
 
     fn ip(&self) -> IpAddr {
         self.peer.ip()
+    }
+
+    /// What a mailbox's lists say about the sender: its safe and blocked
+    /// senders, then its contacts (not when DMARC fails: the From may be
+    /// forged).
+    fn listed(&self, user_id: i64, sender: &str, dmarc_fail: bool) -> antispam::senders::Listed {
+        use antispam::senders::Listed;
+        match self.app.store.junk_listed(user_id, sender) {
+            Ok(Listed::No) => {}
+            Ok(l) => return l,
+            Err(e) => warn!("junk senders: {e:#}"),
+        }
+        if dmarc_fail || !self.app.cfg.spam.trust_contacts || sender.is_empty() {
+            return Listed::No;
+        }
+        if delivery::is_known_contact(&self.app, user_id, sender) {
+            Listed::Safe
+        } else {
+            Listed::No
+        }
+    }
+
+    /// Whether this recipient's mail from this server has to wait.
+    fn greylisted(&self, rcpt: &str) -> bool {
+        use crate::config::Greylisting;
+        let spam = &self.app.cfg.spam;
+        let client = self.client.clone().unwrap_or_default();
+        let applies = match spam.greylisting {
+            Greylisting::Off => false,
+            Greylisting::Suspicious => client.suspicious(),
+            Greylisting::All => !client.trusted,
+        };
+        if !applies || spam.rspamd.is_some() || !spam.builtin {
+            return false;
+        }
+        let sender = self.mail_from.clone().unwrap_or_default();
+        match self.app.store.greylist_pass(self.ip(), &sender, rcpt, spam.greylist_delay, crate::store::now()) {
+            Ok(pass) => {
+                if !pass {
+                    info!(peer = %self.peer, from = %sender, %rcpt, "greylisted");
+                }
+                !pass
+            }
+            Err(e) => {
+                warn!("greylisting failed: {e:#}");
+                false
+            }
+        }
     }
 
     async fn auth(&mut self, conn: &mut Conn, arg: &str) -> std::io::Result<Option<User>> {
@@ -424,8 +492,11 @@ impl Session {
         // Inbound from another server.
         let single = (rcpts.len() == 1).then(|| rcpts[0].address.as_str());
         let mut headers = vec![self.received_header(tls, single)];
+        // `junk`/`held` because of the spam checks: a mailbox's safe senders
+        // override them, unlike a transport rule's.
         let mut junk = false;
         let mut held: Option<String> = None;
+        let mut auth = antispam::Auth::default();
         if self.app.cfg.smtp.verify_incoming
             && let Some(dns) = &self.app.dns
         {
@@ -436,6 +507,39 @@ impl Session {
                 return "550 5.7.1 Rejected by the DMARC policy of the sender domain".into();
             }
             junk |= verdict.quarantine;
+            auth = verdict.auth;
+        }
+        // The built-in checks, when no rspamd is configured.
+        let mut points = 0.0;
+        if self.app.cfg.spam.rspamd.is_none() && self.app.cfg.spam.builtin {
+            let spam = &self.app.cfg.spam;
+            let mut score = antispam::Score::default();
+            if let Some(client) = &self.client {
+                antispam::score_client(client, self.helo.as_deref().unwrap_or(""), &self.app, &mut score);
+            }
+            antispam::score_auth(auth, &mut score);
+            antispam::score_message(&raw, crate::store::now(), &mut score);
+            antispam::score_bayes(self.app.store.bayes_score(&raw).unwrap_or_else(|e| {
+                warn!("spam filter: {e:#}");
+                None
+            }), &mut score);
+            let junk_at = antispam::junk_at(spam);
+            points = score.points;
+            headers.push(("X-Spam-Score".into(), format!("{:.1}", score.points)));
+            headers.push(("X-Spam-Status".into(), score.header(junk_at)));
+            if spam.reject_score.is_some_and(|r| score.points >= r) {
+                info!(from = %mail_from, peer = %self.peer, score = score.points, tests = %score.tests.join(","), "rejected as spam");
+                return "550 5.7.1 Message rejected as spam".into();
+            }
+            if spam.quarantine_score.is_some_and(|q| score.points >= q) {
+                held = Some(format!("spam {:.1}", score.points));
+            } else if score.points >= junk_at {
+                junk = true;
+            }
+            if score.points >= junk_at {
+                headers.push(("X-Spam-Flag".into(), "YES".into()));
+            }
+            debug!(from = %mail_from, score = score.points, tests = %score.tests.join(","), "spam score");
         }
         if let Some(url) = &self.app.cfg.spam.rspamd {
             match spam::check(url, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &self.app.cfg.spam).await {
@@ -477,7 +581,8 @@ impl Session {
             info!(from = %mail_from, rules = ?ruled.matched, "rejected by a transport rule");
             return format!("550 5.7.1 {}", ascii_reply(reason));
         }
-        let junk = junk || ruled.junk;
+        let spam_junk = junk;
+        let spam_held = held.is_some();
         let held = held.or_else(|| ruled.quarantine.as_ref().map(|n| format!("rule {n}")));
         let raw = ruled.raw;
         // Recipients: the accepted ones, unless a rule redirected or added some.
@@ -522,7 +627,12 @@ impl Session {
             if !delivered.insert(*uid) {
                 continue;
             }
-            if let Some(reason) = &held {
+            // The mailbox's safe and blocked senders (and contacts) decide
+            // before the spam checks, not before a transport rule.
+            let listed = self.listed(*uid, &sender, auth.dmarc_fail);
+            let junk = ruled.junk || listed == antispam::senders::Listed::Blocked || (spam_junk && listed != antispam::senders::Listed::Safe);
+            let held = held.as_ref().filter(|_| !(spam_held && listed == antispam::senders::Listed::Safe) && listed != antispam::senders::Listed::Blocked);
+            if let Some(reason) = held {
                 if let Err(e) = self.app.store.quarantine_add(*uid, &raw, reason) {
                     warn!(rcpt = %address, "quarantine failed: {e:#}");
                     return "451 4.3.0 Try again later".into();
@@ -532,6 +642,15 @@ impl Session {
             if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone() }).await {
                 warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
+            }
+            // Mail from people the recipient knows teaches the filter what wanted mail looks like.
+            if !junk && listed == antispam::senders::Listed::Safe && points < 2.0 && self.app.cfg.spam.builtin && self.app.cfg.spam.rspamd.is_none() {
+                let (app, raw) = (self.app.clone(), raw.clone());
+                tokio::task::spawn_blocking(move || {
+                    if let Err(e) = app.store.bayes_learn(&raw, antispam::bayes::Kind::Ham) {
+                        warn!("spam filter: learning failed: {e:#}");
+                    }
+                });
             }
         }
         // Copies a rule sends to outside addresses go through the queue
@@ -575,6 +694,8 @@ pub struct Verdict {
     pub header: String,
     pub reject: bool,
     pub quarantine: bool,
+    /// The results that count for the spam score.
+    pub auth: antispam::Auth,
 }
 
 /// SPF, DKIM and DMARC checks of an incoming message.
@@ -582,7 +703,7 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, raw: &[u8], i
     use mail_auth::dmarc::Policy;
     use mail_auth::{AuthenticatedMessage, AuthenticationResults, DmarcResult, dmarc::verify::DmarcParameters, spf::verify::SpfParameters};
     let Some(msg) = AuthenticatedMessage::parse(raw) else {
-        return Verdict { header: format!("{hostname}; none"), reject: false, quarantine: false };
+        return Verdict { header: format!("{hostname}; none"), reject: false, quarantine: false, auth: Default::default() };
     };
     let sender = if mail_from.is_empty() { format!("postmaster@{helo}") } else { mail_from.to_string() };
     let spf = dns.verify_spf(SpfParameters::verify_mail_from(ip, helo, hostname, &sender)).await;
@@ -597,7 +718,13 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, raw: &[u8], i
         .to_string();
     let header = header.trim_start_matches("Authentication-Results:").trim().trim_end_matches("\r\n").to_string();
     let failed = matches!(dmarc.result(), DmarcResult::Fail(_));
-    Verdict { header, reject: failed && dmarc.policy() == Policy::Reject, quarantine: failed && dmarc.policy() == Policy::Quarantine }
+    let auth = antispam::Auth {
+        spf_fail: spf.result() == mail_auth::SpfResult::Fail,
+        spf_softfail: spf.result() == mail_auth::SpfResult::SoftFail,
+        dkim_fail: !dkim.is_empty() && dkim.iter().all(|d| matches!(d.result(), mail_auth::DkimResult::Fail(_) | mail_auth::DkimResult::PermError(_))),
+        dmarc_fail: failed,
+    };
+    Verdict { header, reject: failed && dmarc.policy() == Policy::Reject, quarantine: failed && dmarc.policy() == Policy::Quarantine, auth }
 }
 
 #[cfg(test)]

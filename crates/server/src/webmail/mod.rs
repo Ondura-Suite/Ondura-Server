@@ -22,6 +22,7 @@ use crate::store::User;
 
 pub(crate) mod calendar_api;
 mod contacts_api;
+mod junk_api;
 pub mod forms_api;
 mod bookings_api;
 mod passkey_api;
@@ -483,7 +484,7 @@ fn delegable(method: &Method, api: &str) -> bool {
     }
     matches!(
         api,
-        "/draft" | "/send" | "/scheduled/cancel" | "/flag" | "/categorize" | "/move" | "/delete" | "/empty" | "/sweep" | "/bulk" | "/snooze" | "/unsnooze"
+        "/draft" | "/send" | "/scheduled/cancel" | "/flag" | "/categorize" | "/move" | "/junk" | "/delete" | "/empty" | "/sweep" | "/bulk" | "/snooze" | "/unsnooze"
             | "/folder" | "/folder/rename" | "/folder/delete" | "/folder/read"
     )
 }
@@ -698,6 +699,9 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/rule/delete") => mail_api::delete_rule(app, user, body),
         (&Method::POST, "/sweep") => mail_api::sweep(app, user, body),
         (&Method::POST, "/move") => mail_api::move_message(app, user, body),
+        (&Method::POST, "/junk") => junk_api::mark(app, user, body),
+        (&Method::GET, "/junk/senders") => junk_api::senders(app, user),
+        (&Method::POST, "/junk/sender") => junk_api::set_sender(app, user, body),
         (&Method::POST, "/delete") => mail_api::delete(app, user, body),
         (&Method::POST, "/empty") => mail_api::empty(app, user, body),
         (&Method::POST, "/event") => calendar_api::save(app, user, body).await,

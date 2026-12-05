@@ -972,6 +972,27 @@ CREATE TABLE IF NOT EXISTS quarantine (
     mime BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quarantine_user ON quarantine (user_id, received);
+CREATE TABLE IF NOT EXISTS spam_tokens (
+    token INTEGER NOT NULL PRIMARY KEY,
+    spam INTEGER NOT NULL DEFAULT 0,
+    ham INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS spam_learned (
+    hash TEXT PRIMARY KEY,
+    spam INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS junk_senders (
+    user_id INTEGER NOT NULL,
+    entry TEXT NOT NULL,
+    blocked INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (user_id, entry)
+);
+CREATE TABLE IF NOT EXISTS greylist (
+    key TEXT PRIMARY KEY,
+    first_seen INTEGER NOT NULL,
+    passed INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS mdn_answered (
     user_id INTEGER NOT NULL,
     message_id TEXT NOT NULL,
@@ -2910,6 +2931,9 @@ impl Store {
         }
         self.notify(item.user_id, item.folder_id);
         self.notify(item.user_id, target_folder);
+        if item.kind == ItemKind::Mail {
+            self.learn_moved(id, item.folder_id, &target, writer);
+        }
         Ok(())
     }
 
@@ -2918,6 +2942,8 @@ impl Store {
         let item = self.item(id)?.ok_or_else(|| anyhow!("item not found"))?;
         let target = self.folder(target_folder)?.ok_or_else(|| anyhow!("target folder not found"))?;
         if item.kind == ItemKind::Mail {
+            // IMAP programs move by copying and deleting.
+            self.learn_moved(id, item.folder_id, &target, writer);
             let raw = self.mime(id)?.unwrap_or_default();
             self.insert_mail(NewMail { user_id: target.user_id, folder_id: target.id, mime: &raw, flags: item.flags, received: item.received, writer })
         } else {

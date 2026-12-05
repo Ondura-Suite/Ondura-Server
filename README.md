@@ -27,7 +27,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 - Receiving mail for any number of domains, aliases and catch-all addresses, plus addressing (`name+tag@`)
 - Sending with automatic DKIM signatures, a delivery queue with retries and clear non-delivery reports; MTA-STS is honoured for outgoing mail
-- SPF, DKIM and DMARC checks on incoming mail; optional spam filtering with rspamd and a **spam quarantine** that people and admins review and release
+- SPF, DKIM and DMARC checks on incoming mail; **built-in spam filtering** (DNS blocklists, reverse DNS and HELO checks, header heuristics, a Bayesian filter trained by the users' Junk Email folders, safe and blocked senders per mailbox, greylisting) or rspamd, and a **spam quarantine** that people and admins review and release
 - **Distribution lists** (also nested, with outside members and a rule for who may send) and **team groups** with a shared mailbox, calendar and library
 - **Message recall** inside the organisation, and **read receipts** asked for, answered and listed on the sent message
 - Automatic replies (out of office) with separate texts for colleagues and external senders

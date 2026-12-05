@@ -152,6 +152,7 @@ pub async fn handle(app: Shared, user: User, _headers: &HeaderMap, body: Bytes) 
         "DeleteItem" => items::delete_item(&ctx, &op).await,
         "MoveItem" => items::move_or_copy(&ctx, &op, false),
         "CopyItem" => items::move_or_copy(&ctx, &op, true),
+        "MarkAsJunk" => items::mark_as_junk(&ctx, &op),
         "SendItem" => items::send_item(&ctx, &op).await,
         "MarkAllItemsAsRead" => items::mark_all_read(&ctx, &op),
         "GetAttachment" => misc::get_attachment(&ctx, &op),

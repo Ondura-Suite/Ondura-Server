@@ -80,6 +80,7 @@ pub mod saml;
 pub mod setup;
 pub mod certificate;
 pub mod apphosts;
+pub mod antispam;
 pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;
@@ -896,6 +897,9 @@ async fn serve(cfg: Config) -> Result<()> {
             tick.tick().await;
             if let Err(e) = maintenance.store.prune(60) {
                 warn!("maintenance: {e:#}");
+            }
+            if let Err(e) = maintenance.store.greylist_prune(crate::store::now()) {
+                warn!("maintenance: greylist: {e:#}");
             }
         }
     });

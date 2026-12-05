@@ -17,6 +17,7 @@ crates/
       tzinfo.rs     Windows time zone rules from IANA zones (ActiveSync, EWS, VTIMEZONE)
       calendar.rs   meeting requests/replies/cancellations, rooms, free/busy
       smtp/         SMTP server, submission, local delivery, outbound queue, DKIM, rspamd
+      antispam/     built-in spam checks: blocklists, reverse DNS, headers, Bayes, safe/blocked senders, greylisting
       http.rs       HTTPS front end and routing
       eas/          Exchange ActiveSync
       ews/          Exchange Web Services

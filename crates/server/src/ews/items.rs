@@ -916,6 +916,34 @@ pub fn move_or_copy(ctx: &Ctx, op: &Node, copy: bool) -> EwsResult<String> {
     Ok(wrap(name, &out))
 }
 
+/// MarkAsJunk (Outlook: Junk → Block sender / Never block sender): the
+/// sender on the mailbox's blocked or safe list, the message optionally into
+/// Junk Email or back into the inbox (which teaches the spam filter).
+pub fn mark_as_junk(ctx: &Ctx, op: &Node) -> EwsResult<String> {
+    let junk = op.attr("IsJunk").is_some_and(|v| v == "true");
+    let move_item = op.attr("MoveItem").is_some_and(|v| v == "true");
+    let store = &ctx.app.store;
+    let mut out = String::new();
+    for r in item_refs(op.child("ItemIds")) {
+        let res = (|| {
+            let item = load_item(ctx, item_ref(ctx, r)?)?;
+            let raw = store.mime(item.id)?.unwrap_or_default();
+            if let Some(from) = crate::mime::parse_meta(&raw).from.filter(|p| !p.email.is_empty()) {
+                store.junk_sender_set(item.user_id, &from.email, junk)?;
+            }
+            if !move_item {
+                return Ok(String::new());
+            }
+            let to = store.ensure_folder(item.user_id, if junk { "junkemail" } else { "inbox" })?;
+            store.move_item(item.id, to.id, WRITER)?;
+            let fresh = store.item(item.id)?.ok_or_else(EwsError::not_found)?;
+            Ok(format!(r#"<m:MovedItemId Id="I.{}" ChangeKey="C{}"/>"#, fresh.id, fresh.modseq))
+        })();
+        out.push_str(&message("MarkAsJunk", res));
+    }
+    Ok(wrap("MarkAsJunk", &out))
+}
+
 pub async fn send_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let save = op.attr("SaveItemToFolder").is_none_or(|v| v == "true");
     let mut out = String::new();
