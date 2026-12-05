@@ -31,6 +31,10 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("ru", "Русский"),
     ("uk", "Українська"),
     ("tr", "Türkçe"),
+    ("sv", "Svenska"),
+    ("da", "Dansk"),
+    ("nb", "Norsk bokmål"),
+    ("fi", "Suomi"),
 ];
 
 /// Which page a language pack is for.
@@ -52,7 +56,7 @@ fn pack(ui: Ui, code: &str) -> Option<&'static str> {
             }
         };
     }
-    packs!("fr", "es", "it", "nl", "pt", "pl", "cs", "ru", "uk", "tr")
+    packs!("fr", "es", "it", "nl", "pt", "pl", "cs", "ru", "uk", "tr", "sv", "da", "nb", "fi")
 }
 
 pub fn pack_response(ui: Ui, code: &str) -> Response {

@@ -81,7 +81,8 @@ The interface language is picked with the globe icon (also on the sign-in
 page and under *Settings → Appearance*); it starts in the browser's language
 when there is a translation for it. Available: English, German, French,
 Spanish, Italian, Dutch, Portuguese (Portugal), Polish, Czech, Russian,
-Ukrainian and Turkish. English and German are part
+Ukrainian, Turkish, Swedish, Danish, Norwegian (Bokmål) and Finnish. English
+and German are part
 of the page; the other languages are fetched as a language pack
 (`/mail/i18n/<code>.json`, `/admin/i18n/<code>.json`, kept in
 `crates/server/src/i18n/`), and a text a pack lacks shows in English. Built-in

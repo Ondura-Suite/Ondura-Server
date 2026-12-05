@@ -2234,7 +2234,7 @@ const T = {
 // The languages the app can be shown in, with their own names. English and
 // German are part of this page; the others are fetched when chosen (the
 // server's i18n.rs), and a text a language lacks is shown in English.
-const LANGS = [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"], ["nl", "Nederlands"], ["pt", "Português"], ["pl", "Polski"], ["cs", "Čeština"], ["ru", "Русский"], ["uk", "Українська"], ["tr", "Türkçe"]];
+const LANGS = [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"], ["nl", "Nederlands"], ["pt", "Português"], ["pl", "Polski"], ["cs", "Čeština"], ["ru", "Русский"], ["uk", "Українська"], ["tr", "Türkçe"], ["sv", "Svenska"], ["da", "Dansk"], ["nb", "Norsk bokmål"], ["fi", "Suomi"]];
 // Accent colours (see the CSS) with the swatch shown in the settings.
 const ACCENTS = [["", "#4a62d2"], ["teal", "#0f766e"], ["violet", "#6d3fd6"], ["green", "#1d7a3e"], ["orange", "#c2410c"], ["graphite", "#3f4754"]];
 const pickLang = (l) => { l = String(l || "").toLowerCase(); if (l === "no" || l === "nn") l = "nb"; return LANGS.some(([c]) => c === l) ? l : null; };
