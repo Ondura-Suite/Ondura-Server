@@ -1682,6 +1682,8 @@ const T = {
     qs_categorize: "Categorize",
     qs_move: "Move to folder",
     qs_archive: "Archive",
+    junk: "Junk", notJunk: "Not junk", markJunk: "Move to Junk Email", blockSender: "Block sender", safeSender: "Never block sender", movedToJunk: "Moved to Junk Email", movedToInbox: "Moved to the inbox",
+    junkTitle: "Junk Email", junkHint: "Mail from blocked senders goes to Junk Email; mail from safe senders and your contacts never does. Moving messages into or out of Junk Email teaches the spam filter.", safeSenders: "Safe senders and domains", blockedSenders: "Blocked senders and domains", senderEntryPh: "name@example.com or example.com", noneYet: "None",
     qs_delete: "Delete",
     qs_reply: "Reply",
     qs_replyAll: "Reply all",
@@ -1979,6 +1981,8 @@ const T = {
     qs_categorize: "Kategorisieren",
     qs_move: "In Ordner verschieben",
     qs_archive: "Archivieren",
+    junk: "Junk", notJunk: "Kein Junk", markJunk: "In Junk-E-Mail verschieben", blockSender: "Absender blockieren", safeSender: "Absender nie blockieren", movedToJunk: "In Junk-E-Mail verschoben", movedToInbox: "In den Posteingang verschoben",
+    junkTitle: "Junk-E-Mail", junkHint: "Mails von blockierten Absendern landen in Junk-E-Mail, Mails von sicheren Absendern und deinen Kontakten nie. Wenn du Nachrichten in Junk-E-Mail verschiebst oder dort herausholst, lernt der Spamfilter mit.", safeSenders: "Sichere Absender und Domänen", blockedSenders: "Blockierte Absender und Domänen", senderEntryPh: "name@example.com oder example.com", noneYet: "Keine",
     qs_delete: "Löschen",
     qs_reply: "Antworten",
     qs_replyAll: "Allen antworten",
@@ -3277,6 +3281,19 @@ async function actFlag(id, flagged) {
   renderMsgList();
 }
 // Move to the other half of the inbox, once or for every message from the sender.
+// Junk Email: in or out (which teaches the server's spam filter), and
+// optionally the sender on the blocked or safe list.
+function junkMenu(ev, id) {
+  const inJunk = !!(curFolder && curFolder.role === "junkemail");
+  const go = (junk, sender) => guard(async () => {
+    await api("POST", "/junk", { id, junk, sender });
+    afterMsgGone(id);
+    toast(t(junk ? "movedToJunk" : "movedToInbox"));
+  });
+  openMenu(ev, inJunk
+    ? [{ ic: "inbox", label: t("notJunk"), fn: go(false, null) }, { ic: "shield", label: t("safeSender"), fn: go(false, "safe") }]
+    : [{ ic: "junkemail", label: t("markJunk"), fn: go(true, null) }, { ic: "junkemail", label: t("blockSender"), fn: go(true, "block") }]);
+}
 function focusedMenu(ev, ids) {
   const toOther = inboxView === "focused";
   const go = (always) => guard(async () => {
@@ -3477,6 +3494,7 @@ function openMsgContext(ev, id) {
     (it.from && it.from.email) ? { ic: "clock", label: t("sweep"), fn: () => openSweep(it.from.email, it.from.name) } : null,
     (archiveFolder() && !inArchive()) ? { ic: "archive", label: t("archive"), fn: () => actArchive(id) } : null,
     { ic: "folder", label: t("moveTo"), fn: () => openMoveMenu(anchor, async (fid) => { await api("POST", "/move", { id, folder: fid }); afterMsgGone(id); }) },
+    { ic: "junkemail", label: t(curFolder && curFolder.role === "junkemail" ? "notJunk" : "junk"), keepOpen: true, fn: () => junkMenu(ev, id) },
     { ic: "threads", label: t("quickSteps"), fn: () => quickStepMenu({ stopPropagation() {}, clientX: anchor.getBoundingClientRect().left + 40, clientY: anchor.getBoundingClientRect().top + 20, target: anchor }, [id]) },
     { sep: true },
     { ic: "trash", label: t("delete"), danger: true, fn: () => actDelete(id) },
@@ -3809,6 +3827,7 @@ async function openMessage(id) {
       <span class="sep"></span>
       ${archiveFolder() && !inArchive() ? `<button class="btn" data-a="archive">${icon("archive")}<span>${esc(t("archive"))}</span></button>` : ""}
       <button class="btn" data-a="move">${icon("folder")}<span>${esc(t("moveTo"))}</span></button>
+      <button class="btn" data-a="junk">${icon("junkemail")}<span>${esc(t(curFolder && curFolder.role === "junkemail" ? "notJunk" : "junk"))}</span></button>
       <button class="btn" data-a="categorize">${icon("tag")}<span>${esc(t("categorize"))}</span></button>
       <button class="btn" data-a="snooze">${icon("clock")}<span>${esc(t("snooze"))}</span></button>
       <button class="btn danger" data-a="delete">${icon("trash")}<span>${esc(t("delete"))}</span></button>
@@ -3852,6 +3871,7 @@ async function openMessage(id) {
   act("move").onclick = (e) => openMoveMenu(e.target.closest("button"), async (fid) => { await api("POST", "/move", { id, folder: fid }); afterMsgGone(id); toast(t("saved")); });
   act("delete").onclick = guard(() => actDelete(id));
   act("quick").onclick = (e) => quickStepMenu(e, [id]);
+  act("junk").onclick = (e) => { e.stopPropagation(); junkMenu(e, id); };
   if (act("focused")) act("focused").onclick = (e) => { e.stopPropagation(); focusedMenu(e, [id]); };
   act("unread").onclick = guard(() => actRead(id, false));
   act("flag").onclick = guard(() => actFlag(id, !(m.flags && m.flags.flagged)));
@@ -6579,6 +6599,8 @@ async function openSettings() {
      ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">${esc(t("focused"))} / ${esc(t("other"))}</h3>
      <div class="field"><label><input type="checkbox" id="stFocused" ${s.focusedInbox ? "checked" : ""}> ${esc(t("focusedInboxOpt"))}</label></div>
      <div style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px">${esc(t("focusedInboxHint"))}</div><div id="stSenders"></div>` : ""}
+     ${me && me.mail !== false ? `<h3 style="margin:22px 0 10px">${esc(t("junkTitle"))}</h3>
+     <div style="color:var(--muted);font-size:12.5px;margin:-4px 0 8px">${esc(t("junkHint"))}</div><div id="stJunk"></div>` : ""}
      <h3 style="margin:22px 0 10px">${esc(t("outOfOffice"))}</h3>
      <div class="field"><label><input type="checkbox" id="stOof" ${oof.state === "Enabled" ? "checked" : ""}> ${esc(t("oofOn"))}</label></div>
      <div class="field"><label>${esc(t("internalReply"))}</label><textarea id="stOofInt" style="min-height:70px">${esc(oof.internalReply || "")}</textarea></div>
@@ -6643,6 +6665,26 @@ async function openSettings() {
     $("#stSenders").querySelectorAll("[data-srm]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/focused/sender", { sender: b.dataset.srm, focused: null }); drawSenders(); }));
   });
   drawSenders();
+  // Safe and blocked senders: changed at once, not with Save.
+  const drawJunk = guard(async () => {
+    const box = $("#stJunk"); if (!box) return;
+    const list = (await api("GET", "/junk/senders")).senders || [];
+    const part = (blocked) => {
+      const rows = list.filter((x) => x.blocked === blocked);
+      return `<div class="clabel" style="padding:6px 0 2px">${esc(t(blocked ? "blockedSenders" : "safeSenders"))}</div>`
+        + (rows.length ? rows.map((x) => `<div style="display:flex;gap:8px;align-items:center;font-size:13px;padding:2px 0"><span style="flex:1">${esc(x.entry)}</span><button class="iconbtn" data-jrm="${esc(x.entry)}" title="${esc(t("delete"))}">${icon("trash")}</button></div>`).join("") : `<div class="dm" style="font-size:13px">${esc(t("noneYet"))}</div>`)
+        + `<div style="display:flex;gap:6px;margin:4px 0 6px"><input data-jin="${blocked ? 1 : 0}" placeholder="${esc(t("senderEntryPh"))}" style="flex:1"><button class="btn" data-jadd="${blocked ? 1 : 0}">${esc(t("add"))}</button></div>`;
+    };
+    box.innerHTML = part(false) + part(true);
+    box.querySelectorAll("[data-jrm]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/junk/sender", { entry: b.dataset.jrm, remove: true }); drawJunk(); }));
+    box.querySelectorAll("[data-jadd]").forEach((b) => {
+      const input = box.querySelector(`[data-jin="${b.dataset.jadd}"]`);
+      const add = guard(async () => { if (!input.value.trim()) return; await api("POST", "/junk/sender", { entry: input.value.trim(), blocked: b.dataset.jadd === "1" }); drawJunk(); });
+      b.onclick = add;
+      input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+    });
+  });
+  drawJunk();
   $("#stSave").onclick = guard(async () => {
     const pf = {}; pfFields.forEach(([id, k]) => { pf[k] = $("#" + id).value.replace(/,\s*$/, ""); });
     sigs[sigAddr] = ed.innerHTML;

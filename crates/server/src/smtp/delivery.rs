@@ -159,7 +159,7 @@ fn should_auto_reply(raw: &[u8], envelope_from: &str) -> bool {
     true
 }
 
-fn is_known_contact(app: &Shared, user_id: i64, address: &str) -> bool {
+pub(crate) fn is_known_contact(app: &Shared, user_id: i64, address: &str) -> bool {
     let folders: Vec<i64> = app.store.folders(user_id).unwrap_or_default().into_iter().filter(|f| f.class == crate::model::FolderClass::Contacts).map(|f| f.id).collect();
     if folders.is_empty() {
         return false;

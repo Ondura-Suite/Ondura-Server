@@ -248,7 +248,7 @@ impl Default for Smtp {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spam {
     /// rspamd controller/normal worker URL, e.g. `http://127.0.0.1:11333`.
@@ -266,6 +266,66 @@ pub struct Spam {
     /// Days quarantined mail is kept (default 30).
     #[serde(default)]
     pub quarantine_days: Option<u32>,
+    /// The built-in checks (see `antispam`): blocklists, reverse DNS, HELO,
+    /// SPF/DKIM/DMARC, the message headers and the Bayesian filter. Used
+    /// when no `rspamd` is configured.
+    #[serde(default = "crate::serde_true")]
+    pub builtin: bool,
+    /// DNS blocklists that add to the score.
+    #[serde(default = "default_dnsbl")]
+    pub dnsbl: Vec<String>,
+    /// DNS blocklists whose listing rejects the mail at once.
+    #[serde(default = "default_dnsbl_reject")]
+    pub dnsbl_reject: Vec<String>,
+    /// Greylisting: `off`, `suspicious` (servers without a confirmed reverse
+    /// DNS name or on a blocklist; the default) or `all`.
+    #[serde(default)]
+    pub greylisting: Greylisting,
+    /// Seconds a greylisted sender has to wait (default 300).
+    #[serde(default = "default_greylist_delay")]
+    pub greylist_delay: i64,
+    /// Mail from a mailbox's contacts is never junk (unless DMARC fails).
+    #[serde(default = "crate::serde_true")]
+    pub trust_contacts: bool,
+}
+
+impl Default for Spam {
+    fn default() -> Self {
+        Spam {
+            rspamd: None,
+            junk_score: None,
+            reject_score: None,
+            quarantine_score: None,
+            quarantine_days: None,
+            builtin: true,
+            dnsbl: default_dnsbl(),
+            dnsbl_reject: default_dnsbl_reject(),
+            greylisting: Greylisting::default(),
+            greylist_delay: default_greylist_delay(),
+            trust_contacts: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Greylisting {
+    Off,
+    #[default]
+    Suspicious,
+    All,
+}
+
+fn default_dnsbl() -> Vec<String> {
+    vec!["bl.spamcop.net".into(), "psbl.surriel.com".into()]
+}
+
+fn default_dnsbl_reject() -> Vec<String> {
+    vec!["zen.spamhaus.org".into()]
+}
+
+fn default_greylist_delay() -> i64 {
+    300
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -132,11 +132,17 @@ queue_lifetime_days = 5      # then undeliverable mail bounces
 # relay_password = "secret"
 
 [spam]
-# rspamd = "http://127.0.0.1:11333"
-# junk_score = 6.0
+# rspamd = "http://127.0.0.1:11333"   # instead of the built-in checks
+# junk_score = 5.0                    # from this score: Junk Email
 # quarantine_score = 10.0
 # reject_score = 15.0
 # quarantine_days = 30
+# builtin = true                      # the built-in checks (see "Spam filtering")
+# dnsbl = ["bl.spamcop.net", "psbl.surriel.com"]   # add 4 points each
+# dnsbl_reject = ["zen.spamhaus.org"]              # reject at once
+# greylisting = "suspicious"          # off | suspicious | all
+# greylist_delay = 300
+# trust_contacts = true
 
 [activesync]
 provisioning = true          # devices must accept the security policy
@@ -869,18 +875,37 @@ Devices that sync with ActiveSync appear in the Admin Center under *Mobile devic
 
 ## Spam filtering
 
-Ondura Server can ask [rspamd](https://rspamd.com) about every incoming message:
+Ondura Server checks mail from other servers itself; nothing has to be installed. Each check adds points, and the total decides:
+
+| Score | What happens |
+|---|---|
+| below `junk_score` (default 5) | inbox |
+| from `junk_score` | Junk Email |
+| from `quarantine_score` (if set) | held in the quarantine |
+| from `reject_score` (if set) | rejected (`550`) |
+
+The checks (`antispam/`):
+
+- **The connecting server**: DNS blocklists – a listing on one of `dnsbl_reject` (default Spamhaus ZEN) rejects the mail at `MAIL FROM` already, one of `dnsbl` adds 4 points; no reverse DNS name (1.5) or one that doesn't resolve back (1); a HELO that is an IP address (1), no host name (1.5) or this server's own name or domain (4).
+- **Authentication** (with `verify_incoming`): SPF fail (3) or softfail (1), invalid DKIM signatures (1.5), DMARC fail (2.5); `p=reject` still rejects, `p=quarantine` still goes to Junk Email.
+- **The message**: no `Date` (1), a date more than a day ahead (1.5) or a month old (1), no `Message-ID` (1), a display name that shows another address than the sender's (2.5, typical for phishing), no or an empty `From` (2), a subject in capitals (1) or empty (0.5).
+- **The Bayesian filter**, trained by the users: a message moved into Junk Email (web app, Outlook, phones, IMAP programs) is learned as spam, one moved out of it as wanted mail; mail from a recipient's contacts is learned as wanted on delivery. Once 20 messages of each kind are learned it adds up to 5 points (probability ≥ 99 %) or takes up to 3 off (≤ 1 %). Moves by inbox rules, retention and the server itself don't count. The data is in `spam_tokens`/`spam_learned`, shared by all mailboxes.
+
+Each message gets `X-Spam-Score` and `X-Spam-Status: Yes|No, score=… required=… tests=…` (which checks counted, with their points), spam also `X-Spam-Flag: YES`.
+
+**Safe and blocked senders** of each mailbox decide before the score: mail from a blocked sender always goes to Junk Email, mail from a safe sender – and, with `trust_contacts` (default), from a contact – never goes there or to the quarantine (unless DMARC fails, since the sender may be forged). An entry is an address or a domain (with its subdomains). Users keep them in the web app under *Settings → Junk Email*, and with *Junk → Block sender* / *Not junk → Never block sender* on a message; Outlook's *Junk → Block Sender* / *Never Block Sender* use EWS `MarkAsJunk`. Endpoints: `POST /mail/api/junk` (`{ "id", "junk", "sender": "block" | "safe" }`), `GET /mail/api/junk/senders`, `POST /mail/api/junk/sender` (`{ "entry", "blocked" }` or `{ "entry", "remove": true }`). A transport rule still overrides both.
+
+**Greylisting** answers the first attempt of an unknown sender with `451` – real servers try again after a few minutes, most spam software doesn't. With `greylisting = "suspicious"` (default) only servers without a confirmed reverse DNS name or on a blocklist are greylisted, so mail from well-run servers isn't delayed; `all` greylists every new sender, `off` none. A network (/24, IPv6 /64) that came back once is let through for 35 days.
+
+Mail from this machine and from private networks (`10.x`, `192.168.x`, …) skips the blocklist, reverse DNS and greylisting checks – behind a gateway that doesn't pass on the real addresses all mail would look like it came from there.
+
+**Blocklists and DNS**: Spamhaus and others refuse queries that come through big public resolvers (Google, Cloudflare and often the hosting provider's); the server then logs a warning once and ignores the list. A resolver of your own on the server fixes that:
 
 ```sh
-sudo apt install rspamd
+sudo apt install unbound   # then use 127.0.0.1 as resolver (/etc/systemd/resolved.conf: DNS=127.0.0.1)
 ```
 
-```toml
-[spam]
-rspamd = "http://127.0.0.1:11333"
-```
-
-rspamd's action decides by default (*reject* rejects, *add header*/*rewrite subject* go to junk); `junk_score` and `reject_score` set your own thresholds. Spam score and flag are added as `X-Spam-Score`/`X-Spam-Flag` headers.
+**rspamd** can take over instead: with `rspamd = "http://127.0.0.1:11333"` rspamd scores every message and the built-in checks are off (the safe and blocked senders still apply). rspamd's action decides by default (*reject* rejects, *add header*/*rewrite subject* go to junk); `junk_score` and `reject_score` set your own thresholds.
 
 ### Quarantine
 
