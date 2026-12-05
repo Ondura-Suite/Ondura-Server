@@ -24,6 +24,11 @@ below then returns `404` and the **Files** area disappears from webmail.
   create, upload, rename, move and delete, and an `owner` may additionally
   manage members and the library itself. Members of a drive can open the
   documents stored in it with the same read/write level.
+- In the web app, items are **moved by drag and drop**: drag a file or folder
+  (or the selection it belongs to) onto a folder in the list or onto a part
+  of the path above it. Files dragged in from the computer are uploaded into
+  the folder shown, or into a folder row they are dropped on. This needs write
+  access and works in the folder view (not in search results).
 - A library folder can have **its own permissions**. From then on it and
   everything below it use the folder's access list instead of the library's
   members; the list starts as a copy of the members and can include accounts
