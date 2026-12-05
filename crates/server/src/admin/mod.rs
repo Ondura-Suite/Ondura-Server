@@ -963,17 +963,20 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             Ok(json!({}))
         }
         // ----------------------------------------------------- mail traffic
-        // Totals of today (from `since`, the admin's local midnight) and per
-        // day of the last week (days start at `offset` seconds east of UTC).
+        // Totals since `since` (the start of the period the admin picked, in
+        // their time zone; 0 for everything kept) and per day from `from`
+        // (default: the week up to `since`; days start at `offset` seconds
+        // east of UTC).
         ("GET", ["mailflow", "stats"]) => {
             let qp = |k: &str| crate::webmail::mail_api::query_param(query, k).and_then(|v| v.parse::<i64>().ok());
             let now = crate::store::now();
-            let since = qp("since").filter(|s| (now - 2 * 86_400..=now).contains(s)).unwrap_or(now - now % 86_400);
+            let since = qp("since").filter(|s| (0..=now).contains(s)).unwrap_or(now - now % 86_400);
             let offset = qp("offset").unwrap_or(0).clamp(-14 * 3600, 14 * 3600);
+            let from = qp("from").filter(|f| (0..=now).contains(f)).unwrap_or(since - 6 * 86_400);
             let scope = scope("traffic");
-            let today = store.mail_counts(since, scope.as_deref()).map_err(internal)?;
+            let totals = store.mail_counts(since, scope.as_deref()).map_err(internal)?;
             let mut days: Vec<Value> = Vec::new();
-            for (day, outcome, n) in store.mail_daily(since - 6 * 86_400, offset, scope.as_deref()).map_err(internal)? {
+            for (day, outcome, n) in store.mail_daily(from, offset, scope.as_deref()).map_err(internal)? {
                 if days.last().and_then(|d| d["day"].as_i64()) != Some(day) {
                     days.push(json!({ "day": day }));
                 }
@@ -981,7 +984,9 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                     d[outcome] = json!(n);
                 }
             }
-            Ok(json!({ "today": today, "days": days, "keepDays": crate::maillog::KEEP_DAYS }))
+            let oldest = store.mail_log_oldest(scope.as_deref()).map_err(internal)?;
+            // `today` is the old name of `totals`, kept for older consoles.
+            Ok(json!({ "totals": totals, "today": totals, "days": days, "keepDays": app.mail_log_days(), "oldest": oldest }))
         }
         ("GET", ["mailflow", "log"]) => {
             let qp = |k: &str| crate::webmail::mail_api::query_param(query, k).map(urldecode).unwrap_or_default();
@@ -991,6 +996,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 direction: pick(qp("direction"), &["in", "out"]),
                 outcome: pick(qp("outcome"), &outcomes),
                 search: qp("q"),
+                since: qp("since").parse().ok().filter(|s: &i64| *s > 0),
                 before: qp("before").parse().ok(),
                 limit: qp("limit").parse().unwrap_or(100),
                 domains: scope("traffic"),
@@ -1352,6 +1358,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 activesync_require_password: Option<bool>,
                 collab_enabled: Option<bool>,
                 audit_retention_days: Option<u32>,
+                mail_log_days: Option<u32>,
                 retention: Option<crate::retention::Retention>,
                 oidc: Option<crate::oidc::OidcSettings>,
                 saml: Option<crate::saml::SamlSettings>,
@@ -1412,11 +1419,15 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if p.audit_retention_days.is_some_and(|d| d > 3650) {
                 return Err(bad("Keep audit entries for at most 3650 days."));
             }
+            if p.mail_log_days.is_some_and(|d| d > 3650) {
+                return Err(bad("Keep the mail traffic log for at most 3650 days."));
+            }
             let patch = crate::app::SettingsOverrides {
                 activesync_provisioning: p.activesync_provisioning,
                 activesync_require_password: p.activesync_require_password,
                 collab_enabled: p.collab_enabled,
                 audit_retention_days: p.audit_retention_days,
+                mail_log_days: p.mail_log_days,
                 retention: p.retention,
                 oidc: p.oidc,
                 saml: p.saml,

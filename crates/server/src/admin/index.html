@@ -585,7 +585,7 @@ const T = {
     pxTitle: "Reverse-Proxy und Zertifikat", pxLead: "Der Proxy übernimmt HTTPS mit seinem eigenen Zertifikat. SMTP und IMAP gehen aber direkt an Ondura – Ondura braucht deshalb selbst ein gültiges Zertifikat für {mail} (Pfade unter [tls] in der config.toml: {cert}). Drei Wege:", px1Title: "1. Let's Encrypt über den Proxy (empfohlen)", px1Text: "Der Proxy leitet Port 80 – mindestens /.well-known/acme-challenge/ – an Ondura weiter (Port {port}). Dann holt „sudo ondura-server certificate --email du@example.com“ das Zertifikat für alle Namen, legt es an die [tls]-Pfade und certbot erneuert es selbst.", px2Title: "2. Zertifikat des Proxys übernehmen", px2Text: "Verwaltet der Proxy das Zertifikat (certbot, Caddy, Traefik), kopiere nach jeder Erneuerung fullchain.pem und privkey.pem an die [tls]-Pfade (z. B. per Deploy-Hook und scp/rsync, wenn der Proxy auf einem anderen Rechner läuft). Ondura liest neue Dateien innerhalb von 5 Minuten ein, ohne Neustart. Auf demselben Rechner erledigt das /usr/share/ondura-server/certbot-deploy-hook.sh als certbot-Deploy-Hook.", px3Title: "3. DNS-Challenge", px3Text: "Ganz ohne Port 80: Zertifikat per DNS-Challenge beziehen (certbot mit DNS-Plugin, z. B. für den DNS deines Hosters) und wie bei 2. an die [tls]-Pfade legen.", pxNames: "Das Zertifikat muss alle diese Namen enthalten:", pxHeaders: "Der Proxy muss den Host-Header weitergeben und X-Forwarded-Proto: https setzen; Beispiel für nginx in der Dokumentation unter „Behind a reverse proxy“.",
     roleTemplate: "Vorlage", roleTemplateNone: "Ohne Vorlage", tplHelpdesk: "Helpdesk", tplHelpdeskDesc: "Hilft Benutzern: Konten bearbeiten (z. B. Passwort zurücksetzen), Geräte sperren, Mails aus der Quarantäne freigeben, Mailverkehr ansehen.", tplUsers: "Benutzerverwaltung", tplUsersDesc: "Legt Konten, Aliase und Gruppen an und verwaltet sie, inklusive mobiler Geräte.", tplMailflow: "Mailfluss", tplMailflowDesc: "Kümmert sich um die Zustellung: Warteschlange, Quarantäne, Transportregeln und Spamfilter; sieht Domänen und Mailverkehr.", tplSecurity: "Sicherheit & Compliance", tplSecurityDesc: "Audit-Log, eDiscovery, Vertraulichkeitsbezeichnungen und S/MIME-Vertrauen; sieht Mailverkehr und Quarantäne.", tplDomain: "Domänen-Admin", tplDomainDesc: "Verwaltet alles einer oder mehrerer Domänen – wähle unten die Domänen aus.", tplReader: "Nur Lesen", tplReaderDesc: "Sieht alles im Admin Center, kann aber nichts ändern.",
     roles: "Administratorrollen", rolesLead: "Organisationsadministratoren dürfen alles. Mit Rollen bekommen andere Konten Rechte für einzelne Bereiche – nur lesen oder auch ändern, für alle oder nur für bestimmte Domänen. Wer mehrere Rollen hat, bekommt die Rechte aller zusammen.", roleAdd: "Rolle anlegen", roleName: "Name", roleDesc: "Beschreibung", roleMembers: "Mitglieder", roleMembersHint: "E-Mail-Adressen, durch Komma oder Zeile getrennt", roleDomains: "Domänen", roleDomainsHint: "Keine ausgewählt: alle Domänen. Mit Auswahl sehen und ändern die Mitglieder nur Postfächer, Aliase, Gruppen, Geräte und Mails dieser Domänen; Bereiche für den ganzen Server gibt es dann nicht.", roleAllDomains: "Alle Domänen", roleRights: "Rechte", roleEmpty: "Noch keine Rollen.", roleNoMembers: "keine Mitglieder", roleOrgOnly: "nur ohne Domänenauswahl", lvlNone: "Keine", lvlView: "Lesen", lvlEdit: "Ändern", roViewOnly: "Nur Lesen", roOnly: "Nur {d}", roDenied: "Deine Rolle erlaubt hier nur das Lesen.",
-    traffic: "Mailverkehr", trafficLead: "Was der Server heute angenommen, verschickt und abgelehnt hat – gezählt je Empfänger, die Linien zeigen die letzten 7 Tage. Das Protokoll darunter nennt für jede Mail Absender, Empfänger und Grund und reicht {n} Tage zurück.", trToday: "Heute", trReceived: "Empfangen", trReceivedNote: "{j} im Junk-Ordner · {q} in Quarantäne", trSent: "Gesendet", trSentNote: "an andere Server und eigene Postfächer", trRejected: "Abgelehnt", trRejectedNote: "{i} eingehend · {o} ausgehend", trDeferred: "Zurückgestellt", trDeferredNote: "z. B. Greylisting – der Absender versucht es erneut", trBounced: "Unzustellbar", trBouncedNote: "vom Zielserver abgewiesen oder aufgegeben", trLog: "Protokoll", trAllOutcomes: "Alle Ergebnisse", trBothDirections: "Beide Richtungen", trIn: "Eingehend", trOut: "Ausgehend", trSearch: "Absender, Empfänger, Betreff oder Grund suchen", trTime: "Zeit", trDirection: "Richtung", trOutcome: "Ergebnis", trFrom: "Absender", trTo: "Empfänger", trReason: "Grund", trPeer: "Gegenstelle", trEmpty: "Keine passenden Einträge.", trMore: "Ältere laden", ocReceived: "Empfangen", ocJunk: "Junk", ocQuarantined: "Quarantäne", ocSent: "Gesendet", ocRejected: "Abgelehnt", ocDeferred: "Zurückgestellt", ocBounced: "Unzustellbar",
+    traffic: "Mailverkehr", trafficLead: "Was der Server im gewählten Zeitraum angenommen, verschickt und abgelehnt hat – gezählt je Empfänger. Das Protokoll darunter nennt für jede Mail Absender, Empfänger und Grund. Es wird {n} Tage aufbewahrt.", trafficLeadForever: "Was der Server im gewählten Zeitraum angenommen, verschickt und abgelehnt hat – gezählt je Empfänger. Das Protokoll darunter nennt für jede Mail Absender, Empfänger und Grund. Es wird unbegrenzt aufbewahrt.", trToday: "Heute", trWeek: "Diese Woche", trMonth: "Dieser Monat", trYear: "Dieses Jahr", trAll: "Gesamt", trSparkDays: "Linie: Tage", trSparkMonths: "Linie: Monate", trSince: "seit {d}", trKeptFrom: "Das Protokoll reicht bis {d} zurück.", optMailLogDays: "Mailverkehr-Protokoll aufbewahren (Tage)", optMailLogDaysHint: "Ältere Einträge im Protokoll unter Mailverkehr werden automatisch gelöscht. 0 = unbegrenzt aufbewahren. Standard: 365.", trReceived: "Empfangen", trReceivedNote: "{j} im Junk-Ordner · {q} in Quarantäne", trSent: "Gesendet", trSentNote: "an andere Server und eigene Postfächer", trRejected: "Abgelehnt", trRejectedNote: "{i} eingehend · {o} ausgehend", trDeferred: "Zurückgestellt", trDeferredNote: "z. B. Greylisting – der Absender versucht es erneut", trBounced: "Unzustellbar", trBouncedNote: "vom Zielserver abgewiesen oder aufgegeben", trLog: "Protokoll", trAllOutcomes: "Alle Ergebnisse", trBothDirections: "Beide Richtungen", trIn: "Eingehend", trOut: "Ausgehend", trSearch: "Absender, Empfänger, Betreff oder Grund suchen", trTime: "Zeit", trDirection: "Richtung", trOutcome: "Ergebnis", trFrom: "Absender", trTo: "Empfänger", trReason: "Grund", trPeer: "Gegenstelle", trEmpty: "Keine passenden Einträge.", trMore: "Ältere laden", ocReceived: "Empfangen", ocJunk: "Junk", ocQuarantined: "Quarantäne", ocSent: "Gesendet", ocRejected: "Abgelehnt", ocDeferred: "Zurückgestellt", ocBounced: "Unzustellbar",
     loadTitle: "Auslastung", loadLead: "Was Ondura gerade belegt, mit den letzten 15 Minuten. Netzwerk zählt den ganzen Server.", loadMem: "Arbeitsspeicher (Ondura)", loadMemNote: "{p} von {total} RAM · Server gesamt: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server gesamt: {p} · {n} Kerne", loadNet: "Netzwerk (Server)", loadNetNote: "↓ empfangen · ↑ gesendet", loadNA: "Auslastungswerte gibt es nur unter Linux.", loadWait: "Die ersten Werte werden gesammelt …",
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
@@ -768,7 +768,7 @@ const T = {
     pxTitle: "Reverse proxy and certificate", pxLead: "The proxy handles HTTPS with its own certificate. SMTP and IMAP go straight to Ondura, though, so Ondura needs a valid certificate of its own for {mail} (paths under [tls] in config.toml: {cert}). Three ways:", px1Title: "1. Let's Encrypt through the proxy (recommended)", px1Text: "The proxy passes port 80 – at least /.well-known/acme-challenge/ – on to Ondura (port {port}). Then “sudo ondura-server certificate --email you@example.com” gets the certificate for all names, puts it at the [tls] paths, and certbot renews it by itself.", px2Title: "2. Take over the proxy's certificate", px2Text: "If the proxy manages the certificate (certbot, Caddy, Traefik), copy fullchain.pem and privkey.pem to the [tls] paths after every renewal (e.g. with a deploy hook and scp/rsync when the proxy runs on another machine). Ondura picks up new files within 5 minutes, without a restart. On the same machine /usr/share/ondura-server/certbot-deploy-hook.sh does this as a certbot deploy hook.", px3Title: "3. DNS challenge", px3Text: "Without port 80 at all: get the certificate with a DNS challenge (certbot with a DNS plugin, e.g. for your hoster's DNS) and put it at the [tls] paths as in 2.", pxNames: "The certificate must contain all these names:", pxHeaders: "The proxy has to pass on the Host header and set X-Forwarded-Proto: https; an nginx example is in the documentation under “Behind a reverse proxy”.",
     roleTemplate: "Template", roleTemplateNone: "No template", tplHelpdesk: "Helpdesk", tplHelpdeskDesc: "Helps users: edits accounts (e.g. resets passwords), blocks devices, releases mail from quarantine, sees mail traffic.", tplUsers: "User management", tplUsersDesc: "Creates and manages accounts, aliases and groups, including mobile devices.", tplMailflow: "Mail flow", tplMailflowDesc: "Looks after delivery: queue, quarantine, transport rules and spam filter; sees domains and mail traffic.", tplSecurity: "Security & compliance", tplSecurityDesc: "Audit log, eDiscovery, sensitivity labels and S/MIME trust; sees mail traffic and quarantine.", tplDomain: "Domain admin", tplDomainDesc: "Manages everything of one or more domains – pick the domains below.", tplReader: "Read only", tplReaderDesc: "Sees everything in the Admin Center but can't change anything.",
     roles: "Admin roles", rolesLead: "Organization admins may do everything. Roles give other accounts rights for single areas – read only or change, for all domains or only some. Whoever holds several roles gets the rights of all of them.", roleAdd: "Add role", roleName: "Name", roleDesc: "Description", roleMembers: "Members", roleMembersHint: "E-mail addresses, separated by commas or lines", roleDomains: "Domains", roleDomainsHint: "None selected: all domains. With a selection the members see and change only mailboxes, aliases, groups, devices and mail of these domains; areas for the whole server aren't available then.", roleAllDomains: "All domains", roleRights: "Rights", roleEmpty: "No roles yet.", roleNoMembers: "no members", roleOrgOnly: "only without a domain selection", lvlNone: "None", lvlView: "Read", lvlEdit: "Change", roViewOnly: "Read only", roOnly: "Only {d}", roDenied: "Your role only allows reading here.",
-    traffic: "Mail traffic", trafficLead: "What the server accepted, sent and refused today, counted per recipient; the lines show the last 7 days. The log below names the sender, recipient and reason for every message and goes back {n} days.", trToday: "Today", trReceived: "Received", trReceivedNote: "{j} in the junk folder · {q} in quarantine", trSent: "Sent", trSentNote: "to other servers and own mailboxes", trRejected: "Rejected", trRejectedNote: "{i} incoming · {o} outgoing", trDeferred: "Deferred", trDeferredNote: "e.g. greylisting – the sender tries again", trBounced: "Undeliverable", trBouncedNote: "refused by the receiving server or given up", trLog: "Log", trAllOutcomes: "All results", trBothDirections: "Both directions", trIn: "Incoming", trOut: "Outgoing", trSearch: "Search sender, recipient, subject or reason", trTime: "Time", trDirection: "Direction", trOutcome: "Result", trFrom: "Sender", trTo: "Recipient", trReason: "Reason", trPeer: "Peer", trEmpty: "No matching entries.", trMore: "Load older", ocReceived: "Received", ocJunk: "Junk", ocQuarantined: "Quarantine", ocSent: "Sent", ocRejected: "Rejected", ocDeferred: "Deferred", ocBounced: "Undeliverable",
+    traffic: "Mail traffic", trafficLead: "What the server accepted, sent and refused in the chosen period, counted per recipient. The log below names the sender, recipient and reason for every message. It is kept for {n} days.", trafficLeadForever: "What the server accepted, sent and refused in the chosen period, counted per recipient. The log below names the sender, recipient and reason for every message. It is kept forever.", trToday: "Today", trWeek: "This week", trMonth: "This month", trYear: "This year", trAll: "All time", trSparkDays: "Line: days", trSparkMonths: "Line: months", trSince: "since {d}", trKeptFrom: "The log goes back to {d}.", optMailLogDays: "Keep the mail traffic log (days)", optMailLogDaysHint: "Older entries of the log under Mail traffic are deleted automatically. 0 keeps them forever. Default: 365.", trReceived: "Received", trReceivedNote: "{j} in the junk folder · {q} in quarantine", trSent: "Sent", trSentNote: "to other servers and own mailboxes", trRejected: "Rejected", trRejectedNote: "{i} incoming · {o} outgoing", trDeferred: "Deferred", trDeferredNote: "e.g. greylisting – the sender tries again", trBounced: "Undeliverable", trBouncedNote: "refused by the receiving server or given up", trLog: "Log", trAllOutcomes: "All results", trBothDirections: "Both directions", trIn: "Incoming", trOut: "Outgoing", trSearch: "Search sender, recipient, subject or reason", trTime: "Time", trDirection: "Direction", trOutcome: "Result", trFrom: "Sender", trTo: "Recipient", trReason: "Reason", trPeer: "Peer", trEmpty: "No matching entries.", trMore: "Load older", ocReceived: "Received", ocJunk: "Junk", ocQuarantined: "Quarantine", ocSent: "Sent", ocRejected: "Rejected", ocDeferred: "Deferred", ocBounced: "Undeliverable",
     loadTitle: "Load", loadLead: "What Ondura is using right now, with the last 15 minutes. Network counts the whole server.", loadMem: "Memory (Ondura)", loadMemNote: "{p} of {total} RAM · server overall: {used}", loadCpu: "CPU (Ondura)", loadCpuNote: "Server overall: {p} · {n} cores", loadNet: "Network (server)", loadNetNote: "↓ received · ↑ sent", loadNA: "Load figures are only available on Linux.", loadWait: "Collecting the first values …",
     setupText: "Ondura Mail, Outlook for iOS and Android, the mail apps of iOS and Android and EWS clients find the server through Autodiscover. The e-mail address and password are enough.",
   },
@@ -1653,31 +1653,65 @@ function roleEditor(r, role) {
 }
 
 // --------------------------------------------------------- mail traffic
-// Today's totals (from the admin's local midnight) with the last 7 days as
-// lines, and the mail log below; a tile sets the log's filter.
+// Totals of the chosen period (today, this week, month or year from the
+// admin's local midnight, or everything kept) with a line per day or month,
+// and the mail log of that period below; a tile sets the log's filter.
 const OUTCOMES = ["received", "junk", "quarantined", "sent", "rejected", "deferred", "bounced"];
+const PERIODS = [["today", "trToday"], ["week", "trWeek"], ["month", "trMonth"], ["year", "trYear"], ["all", "trAll"]];
 const ocLabel = (o) => t("oc" + o[0].toUpperCase() + o.slice(1));
 const ocBadge = (o) => '<span class="badge ' + ({ rejected: "bad", bounced: "bad", deferred: "warn", junk: "warn", quarantined: "warn", sent: "ok", received: "ok" }[o] || "") + '">' + esc(ocLabel(o)) + "</span>";
-let trafficFilter = { outcome: "rejected", direction: "", q: "" };
+let trafficFilter = { period: "today", outcome: "rejected", direction: "", q: "" };
+// Start of the period as a local date (null: everything kept).
+function periodStart(p) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (p === "week") d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  else if (p === "month") d.setDate(1);
+  else if (p === "year") d.setMonth(0, 1);
+  else if (p === "all") return null;
+  return d;
+}
+const unix = (d) => Math.floor(d.getTime() / 1000);
+const monthKey = (d) => d.getFullYear() * 12 + d.getMonth();
 async function pageTraffic() {
   const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
-  const since = Math.floor(midnight.getTime() / 1000), offset = -midnight.getTimezoneOffset() * 60;
-  const st = await api("GET", "/mailflow/stats?since=" + since + "&offset=" + offset);
-  const n = (k) => st.today[k] || 0;
-  // One value per day of the last week, oldest first.
-  const week = (pick) => Array.from({ length: 7 }, (_, i) => {
-    const d = st.days.find((x) => Math.abs(x.day - (since - (6 - i) * 86400)) < 4 * 3600);
-    return d ? pick(d) : 0;
-  });
+  const today = unix(midnight), offset = -midnight.getTimezoneOffset() * 60;
+  const p = trafficFilter.period, start = periodStart(p), since = start ? unix(start) : 0;
+  // The line: days for today and this week (last 7) and this month (last 30),
+  // months for this year (last 12) and all time (since the oldest entry).
+  const byMonth = p === "year" || p === "all";
+  const first = new Date(midnight);
+  if (byMonth) { first.setDate(1); first.setMonth(first.getMonth() - 11); } else first.setDate(first.getDate() - (p === "month" ? 29 : 6));
+  const st = await api("GET", "/mailflow/stats?since=" + since + "&offset=" + offset + "&from=" + (p === "all" ? 0 : unix(first)));
+  const tot = st.totals || st.today || {};
+  const n = (k) => tot[k] || 0;
+  let buckets;
+  if (byMonth) {
+    // Days are keyed by their start in UTC; noon of that day names the month.
+    const mk = (d) => monthKey(new Date(d.day * 1000 + 12 * 3600 * 1000));
+    const now = monthKey(midnight);
+    let from = monthKey(first);
+    if (p === "all") from = Math.min(now - 1, st.days.length ? mk(st.days[0]) : now - 1);
+    buckets = Array.from({ length: now - from + 1 }, (_, i) => st.days.filter((d) => mk(d) === from + i));
+  } else {
+    const len = p === "month" ? 30 : 7;
+    buckets = Array.from({ length: len }, (_, i) => {
+      const day = today - (len - 1 - i) * 86400;
+      return st.days.filter((x) => Math.abs(x.day - day) < 4 * 3600);
+    });
+  }
   const sum = (d, ks) => ks.reduce((a, k) => a + (d[k] || 0), 0);
   const tile = (filter, label, value, note, series) => {
-    const v = week((d) => sum(d, series));
+    const v = buckets.map((b) => b.reduce((a, d) => a + sum(d, series), 0));
     return '<button class="tile glass trtile' + (trafficFilter.outcome === filter ? " on" : "") + '" data-oc="' + filter + '"><div class="label">' + esc(label) + '</div><div class="value">' + esc(value.toLocaleString(locale())) + '</div><div class="note">' + esc(note) + "</div>" + spark([[v, "a"]], Math.max(...v)) + "</button>";
   };
   const recv = n("in received") + n("in junk") + n("in quarantined");
   const rej = n("in rejected") + n("out rejected");
-  main().innerHTML = heading(t("traffic"), t("trafficLead").replace("{n}", st.keepDays)) +
-    "<h2>" + esc(t("trToday")) + '</h2><div class="tiles">' +
+  const fmtDay = (secs) => new Date(secs * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
+  const periodNote = start && p !== "today" ? t("trSince").replace("{d}", fmtDay(since)) : (p === "all" && st.oldest ? t("trKeptFrom").replace("{d}", fmtDay(st.oldest)) : "");
+  main().innerHTML = heading(t("traffic"), st.keepDays > 0 ? t("trafficLead").replace("{n}", st.keepDays) : t("trafficLeadForever")) +
+    '<div class="toolbar"><div class="pills" id="trPeriod">' + PERIODS.map(([v, k]) => '<button class="pill' + (v === p ? " on" : "") + '" data-p="' + v + '">' + esc(t(k)) + "</button>").join("") + "</div>" +
+    '<span class="muted" style="margin-left:6px">' + esc([periodNote, t(byMonth ? "trSparkMonths" : "trSparkDays")].filter(Boolean).join(" · ")) + "</span></div>" +
+    '<div class="tiles">' +
     tile("received", t("trReceived"), recv, t("trReceivedNote").replace("{j}", n("in junk")).replace("{q}", n("in quarantined")), ["received", "junk", "quarantined"]) +
     tile("sent", t("trSent"), n("out sent"), t("trSentNote"), ["sent"]) +
     tile("rejected", t("trRejected"), rej, t("trRejectedNote").replace("{i}", n("in rejected")).replace("{o}", n("out rejected")), ["rejected"]) +
@@ -1692,17 +1726,18 @@ async function pageTraffic() {
     '<button class="btn ghost" id="trRefresh">' + icon("refresh") + "<span>" + esc(t("refresh")) + "</span></button></div>" +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("trTime")) + "</th><th>" + esc(t("trDirection")) + "</th><th>" + esc(t("trOutcome")) + "</th><th>" + esc(t("trFrom")) + "</th><th>" + esc(t("trTo")) + "</th><th>" + esc(t("subject")) + "</th><th>" + esc(t("trReason")) + "</th><th>" + esc(t("trPeer")) + '</th></tr></thead><tbody id="trRows"></tbody></table></div>' +
     '<div style="text-align:center;margin-top:12px"><button class="btn ghost hidden" id="trMore">' + esc(t("trMore")) + "</button></div>";
-  const reload = () => { trafficFilter = { outcome: $("#trOc").value, direction: $("#trDir").value, q: $("#trQ").value.trim() }; pageTraffic(); };
+  const reload = () => { trafficFilter = { period: trafficFilter.period, outcome: $("#trOc").value, direction: $("#trDir").value, q: $("#trQ").value.trim() }; pageTraffic(); };
+  document.querySelectorAll("#trPeriod .pill").forEach((b) => b.onclick = () => { trafficFilter.period = b.dataset.p; reload(); });
   document.querySelectorAll(".trtile").forEach((b) => b.onclick = () => { $("#trOc").value = trafficFilter.outcome === b.dataset.oc ? "" : b.dataset.oc; reload(); });
   $("#trOc").onchange = reload;
   $("#trDir").onchange = reload;
   $("#trQ").onkeydown = (e) => { if (e.key === "Enter") reload(); };
   $("#trRefresh").onclick = guard(async () => reload());
-  await trafficRows(0);
+  await trafficRows(0, since);
 }
-async function trafficRows(before) {
+async function trafficRows(before, since) {
   const f = trafficFilter, limit = 100;
-  const r = await api("GET", "/mailflow/log?outcome=" + encodeURIComponent(f.outcome) + "&direction=" + encodeURIComponent(f.direction) + "&q=" + encodeURIComponent(f.q) + "&limit=" + limit + (before ? "&before=" + before : ""));
+  const r = await api("GET", "/mailflow/log?outcome=" + encodeURIComponent(f.outcome) + "&direction=" + encodeURIComponent(f.direction) + "&q=" + encodeURIComponent(f.q) + "&limit=" + limit + (since ? "&since=" + since : "") + (before ? "&before=" + before : ""));
   const body = $("#trRows");
   if (!body) return;
   const row = (x) => "<tr><td style=\"white-space:nowrap\">" + esc(fmtTime(x.at)) + "</td><td>" + esc(t(x.direction === "in" ? "trIn" : "trOut")) + "</td><td>" + ocBadge(x.outcome) +
@@ -1711,7 +1746,7 @@ async function trafficRows(before) {
   body.insertAdjacentHTML("beforeend", r.items.map(row).join(""));
   const more = $("#trMore");
   more.classList.toggle("hidden", r.items.length < limit);
-  more.onclick = guard(async () => trafficRows(r.items[r.items.length - 1].id));
+  more.onclick = guard(async () => trafficRows(r.items[r.items.length - 1].id, since));
 }
 
 // --------------------------------------------------------- quarantine
@@ -1935,6 +1970,10 @@ async function pageSettings() {
       '<div class="optrow"><div class="meta"><b>' + esc(t("optRetention")) + '</b><p class="hint">' + esc(t("optRetentionHint")) + '</p></div>' +
       '<div class="field" style="margin:0;width:120px"><input id="setRetention" type="number" min="0" max="3650" value="' + esc(e.auditRetentionDays) + '"></div></div>' +
     '</div>' +
+    '<div class="glass card"><h2>' + esc(t("traffic")) + '</h2>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("optMailLogDays")) + '</b><p class="hint">' + esc(t("optMailLogDaysHint")) + '</p></div>' +
+      '<div class="field" style="margin:0;width:120px"><input id="setMailLogDays" type="number" min="0" max="3650" value="' + esc(e.mailLogDays ?? 365) + '"></div></div>' +
+    '</div>' +
     '<div class="glass card"><h2>' + esc(t("secMailRetention")) + '</h2><p class="hint" style="margin-bottom:10px">' + esc(t("mailRetentionLead")) + '</p>' +
       [["retDeleted", "deletedDays", "optRetDeleted", "optRetDeletedHint"], ["retJunk", "junkDays", "optRetJunk", "optRetJunkHint"], ["retMail", "mailDays", "optRetMail", "optRetMailHint"]].map(([id, k, l, h]) =>
         '<div class="optrow"><div class="meta"><b>' + esc(t(l)) + '</b><p class="hint">' + esc(t(h)) + '</p></div><div class="field" style="margin:0;width:120px"><input id="' + id + '" type="number" min="0" max="36500" value="' + esc((e.retention || {})[k] || 0) + '"></div></div>').join("") +
@@ -2025,6 +2064,7 @@ async function pageSettings() {
   $("#setRequirePw").onchange = guard(async () => save({ activesyncRequirePassword: $("#setRequirePw").checked }));
   $("#setCollab").onchange = guard(async () => save({ collabEnabled: $("#setCollab").checked }));
   $("#setRetention").onchange = guard(async () => save({ auditRetentionDays: Math.max(0, Math.round(+$("#setRetention").value || 0)) }));
+  $("#setMailLogDays").onchange = guard(async () => save({ mailLogDays: Math.min(3650, Math.max(0, Math.round(+$("#setMailLogDays").value || 0))) }));
   const ssoPatch = () => ({ oidc: { enabled: $("#ssoOn").checked, issuer: $("#ssoIssuer").value, clientId: $("#ssoClient").value, clientSecret: $("#ssoSecret").value, label: $("#ssoLabel").value } });
   $("#ssoSave").onclick = guard(async () => { await save(ssoPatch()); $("#ssoSecret").value = ""; pageSettings(); });
   const samlPatch = () => ({ saml: { enabled: $("#samlOn").checked, ssoUrl: $("#samlUrl").value, entityId: $("#samlIdp").value, certificate: $("#samlCert").value, emailAttribute: $("#samlAttr").value, label: $("#samlLabel").value } });
