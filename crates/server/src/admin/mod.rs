@@ -284,7 +284,7 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     if let Some(r) = crate::webmail::second_step(app, &user, req.code.as_deref()) {
         return security_headers(r);
     }
-    let token = match app.store.create_session(user.id, SESSION_LIFETIME) {
+    let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &crate::webmail::session_origin("admin", headers, ip)) {
         Ok(t) => t,
         Err(e) => return json_response(Err(internal(e))),
     };

@@ -157,7 +157,7 @@ pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAdd
         crate::audit::failed_sign_in(app, &user.email, "passkey (network)", ip, false);
         return super::sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network.");
     }
-    let token = match app.store.create_session(user.id, super::SESSION_LIFETIME) {
+    let token = match app.store.create_session_from(user.id, super::SESSION_LIFETIME, &super::session_origin("web", headers, ip)) {
         Ok(t) => t,
         Err(e) => return json_response(Err(internal(e))),
     };

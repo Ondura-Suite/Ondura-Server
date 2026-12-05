@@ -344,6 +344,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if !crate::signin::setup_path(api) && app.store.must_set_up_two_step(user.id) {
         return security_headers((StatusCode::FORBIDDEN, axum::Json(json!({ "error": "Set up two-step sign-in first.", "setup2fa": true }))).into_response());
     }
+    // The account's own sign-ins and devices (need the session cookie).
+    if api.starts_with("/security/session") || api == "/security/device/remove" {
+        return security_headers(json_response(own_sessions(&app, &user, &method, api, headers, &body)));
+    }
     let token = session_tokens(headers).find(|t| app.store.session_user(t).ok().flatten().is_some());
     let renewed = token.as_ref().is_some_and(|t| app.store.renew_session(t, SESSION_LIFETIME).unwrap_or(false));
     let mut r = signed_in(app.clone(), user, &method, api, query, headers, body).await;
@@ -879,7 +883,7 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     if let Some(r) = second_step(app, &user, req.code.as_deref()) {
         return r;
     }
-    let token = match app.store.create_session(user.id, SESSION_LIFETIME) {
+    let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &session_origin("web", headers, ip)) {
         Ok(t) => t,
         Err(e) => return json_response(Err(internal(e))),
     };
@@ -888,6 +892,60 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
     set_session_cookie(r.headers_mut(), app, headers, &token);
     r
+}
+
+/// The account's sign-ins (web app and Admin Center sessions) and its
+/// phones and tablets, which it can sign out or forget:
+/// `GET /security/sessions`, `POST /security/session/end { id }`,
+/// `POST /security/sessions/end-others`, `POST /security/device/remove { deviceId }`.
+fn own_sessions(app: &Shared, user: &User, method: &Method, api: &str, headers: &HeaderMap, body: &Bytes) -> ApiResult {
+    let current: Vec<String> = session_tokens(headers).map(|t| crate::store::session_id(&t)).collect();
+    match (method, api) {
+        (&Method::GET, "/security/sessions") => {
+            let sessions: Vec<Value> = app
+                .store
+                .sessions_of(user.id)
+                .map_err(internal)?
+                .into_iter()
+                .map(|s| {
+                    let mut v = json!(s);
+                    v["current"] = json!(current.contains(&s.id));
+                    v
+                })
+                .collect();
+            Ok(json!({ "sessions": sessions, "devices": app.store.devices(Some(user.id)).map_err(internal)? }))
+        }
+        (&Method::POST, "/security/session/end") => {
+            let b: Value = serde_json::from_slice(body).map_err(|_| bad("invalid request"))?;
+            let id = b["id"].as_str().unwrap_or_default();
+            if !app.store.end_session(user.id, id).map_err(internal)? {
+                return Err(not_found());
+            }
+            app.store.audit(&user.email, "session.end", id);
+            Ok(json!({ "ok": true }))
+        }
+        (&Method::POST, "/security/sessions/end-others") => {
+            let keep = session_tokens(headers).find(|t| app.store.session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
+            let n = app.store.end_other_sessions(user.id, &keep).map_err(internal)?;
+            app.store.audit(&user.email, "session.end_others", &n.to_string());
+            Ok(json!({ "ended": n }))
+        }
+        (&Method::POST, "/security/device/remove") => {
+            let b: Value = serde_json::from_slice(body).map_err(|_| bad("invalid request"))?;
+            let id = b["deviceId"].as_str().unwrap_or_default();
+            app.store.device(user.id, id).map_err(internal)?.ok_or_else(not_found)?;
+            app.store.remove_device(user.id, id).map_err(internal)?;
+            app.store.audit(&user.email, "device.remove", id);
+            Ok(json!({ "ok": true }))
+        }
+        _ => Err(not_found()),
+    }
+}
+
+/// Where a sign-in comes from, kept with its session.
+pub(crate) fn session_origin(kind: &str, headers: &HeaderMap, ip: std::net::IpAddr) -> crate::store::SessionOrigin {
+    let agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    crate::store::SessionOrigin { kind: kind.into(), agent: agent.into(), ip: ip.to_canonical().to_string() }
 }
 
 /// The session cookie. Path=/ so the same session also authorises the
@@ -1157,7 +1215,7 @@ fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear
         crate::audit::failed_sign_in(app, email, "sso (network)", ip, false);
         return fail("network");
     }
-    let token = match app.store.create_session(user.id, SESSION_LIFETIME) {
+    let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &session_origin("web", headers, ip)) {
         Ok(t) => t,
         Err(_) => return fail("failed"),
     };
