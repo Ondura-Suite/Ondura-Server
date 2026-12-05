@@ -141,13 +141,14 @@ header.top .host { color: var(--muted); font-size: 12.5px; }
 .avatar {
   width: 30px; height: 30px; border-radius: 50%; background: var(--brand-gradient); color: #fff;
   display: grid; place-items: center; font-weight: 600; font-size: 12px; cursor: pointer; border: none;
+  padding: 0; overflow: hidden; flex: none;
 }
 .menu { position: absolute; right: 12px; top: 46px; width: 240px; padding: 12px; z-index: 50; }
 .menu .who { font-weight: 600; }
 .menuhead { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
 .menuhead .mail { margin-bottom: 0; }
 .avatar.big { width: 40px; height: 40px; font-size: 14px; flex: none; cursor: default; }
-.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; grid-area: 1 / 1; }
 .menu .mail { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; word-break: break-all; }
 .lang { display: flex; gap: 4px; margin-bottom: 10px; }
 .lang button { flex: 1; }
@@ -917,7 +918,7 @@ async function start() {
     el.textContent = initials;
     if (me.avatar) {
       const img = new Image(); img.alt = "";
-      img.onload = () => { el.textContent = ""; el.appendChild(img); };
+      img.onload = () => { el.textContent = ""; el.style.background = "none"; el.appendChild(img); };
       img.src = "/admin/api/mailboxes/" + me.id + "/avatar?v=" + me.avatar;
     }
   }
