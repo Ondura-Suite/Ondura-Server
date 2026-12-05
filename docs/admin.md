@@ -834,8 +834,11 @@ admin's `access`.
 
 ### Mail traffic
 
-*Mail flow → Mail traffic* shows what happened to mail today and why. The
-tiles count, per recipient and since midnight in the admin's time zone:
+*Mail flow → Mail traffic* shows what happened to mail and why. The buttons
+above the tiles pick the period: *Today*, *This week* (from Monday), *This
+month*, *This year* or *All time* (everything still kept). The tiles count, per
+recipient and from the start of that period at midnight in the admin's time
+zone:
 
 | Tile | Counts |
 | --- | --- |
@@ -845,18 +848,25 @@ tiles count, per recipient and since midnight in the admin's time zone:
 | Deferred | asked to try again later (greylisting, scanner or database briefly unavailable) |
 | Undeliverable | sent mail the receiving server refused, or that the queue gave up on |
 
-Each tile draws the last seven days and, when clicked, filters the log
-below to its kind. The log lists every message per recipient with time,
+Each tile draws a line — per day for the last 7 days (today, this week) or
+30 days (this month), per month for the last 12 months (this year) or since the
+oldest entry (all time) — and, when clicked, filters the log below to its kind.
+The log shows the chosen period only. The log lists every message per recipient with time,
 direction, result, envelope sender (`<>` for bounces), recipient, subject,
 reason and the address of the connecting server. The reason is the SMTP reply
 and, where a check decided, the details behind it — for a spam rejection the
 score and the tests that hit (`550 5.7.1 Message rejected as spam (spam score
 16.2: DATE_MISSING, …)`), for a transport rule its name. The log can be
 filtered by result and direction and searched by sender, recipient, subject,
-reason or address; *Load older* pages back. Lines are kept for 30 days; the
-maintenance service removes older ones. The same data comes from
-`GET /admin/api/mailflow/stats?since=<unix time>&offset=<seconds east of UTC>`
-and `GET /admin/api/mailflow/log?outcome=&direction=&q=&before=<id>&limit=`.
+reason or address; *Load older* pages back. Lines are kept for 365 days by
+default; *Settings → Mail traffic* changes that (0 keeps them forever, at most
+3650), and the maintenance service removes older ones. Servers before this
+setting kept 30 days, so their log starts filling up from the update. The same
+data comes from
+`GET /admin/api/mailflow/stats?since=<unix time>&offset=<seconds east of UTC>&from=<unix time>`
+(totals since `since`, `0` for all; per day from `from`; also `keepDays` and
+`oldest`) and
+`GET /admin/api/mailflow/log?outcome=&direction=&q=&since=<unix time>&before=<id>&limit=`.
 
 A rejected message never reaches the server's storage, so it can't be
 released; the sending server tells its sender. Mail held by the spam filter

@@ -4,8 +4,9 @@
 //! of the day, so an admin can see which mail was rejected, between whom and
 //! why.
 //!
-//! Lines are kept for [`KEEP_DAYS`] days; the maintenance service removes
-//! older ones. Writing a line never fails the mail it describes: errors are
+//! Lines are kept for as many days as the Admin Center setting says
+//! (default [`DEFAULT_KEEP_DAYS`], `0` forever); the maintenance service
+//! removes older ones. Writing a line never fails the mail it describes: errors are
 //! only logged.
 
 use std::collections::BTreeMap;
@@ -17,8 +18,9 @@ use tracing::warn;
 use crate::db::params;
 use crate::store::{Store, now};
 
-/// How long log lines are kept.
-pub const KEEP_DAYS: i64 = 30;
+/// How long log lines are kept unless the Admin Center says otherwise: a
+/// year, so "this year" in the console reaches back far enough.
+pub const DEFAULT_KEEP_DAYS: u32 = 365;
 /// Most lines one request returns.
 pub const MAX_LIST: i64 = 500;
 
@@ -115,6 +117,8 @@ pub struct Query {
     pub outcome: String,
     /// Part of the sender, recipient, subject or reason.
     pub search: String,
+    /// Only lines written at or after this time (unix seconds).
+    pub since: Option<i64>,
     /// Only lines older than this id (paging).
     pub before: Option<i64>,
     pub limit: i64,
@@ -172,9 +176,10 @@ impl Store {
                AND (LOWER(sender) LIKE ?3 OR LOWER(recipient) LIKE ?3 OR LOWER(subject) LIKE ?3 OR LOWER(reason) LIKE ?3 OR peer LIKE ?3)
                AND (?4 = 0 OR id < ?4)
                AND (?6 = '' OR ?6 LIKE '%,' || sender_domain || ',%' OR ?6 LIKE '%,' || recipient_domain || ',%')
+               AND at >= ?7
              ORDER BY id DESC LIMIT ?5",
         )?;
-        st.query_map(params![q.direction.clone(), q.outcome.clone(), search, q.before.unwrap_or(0), limit, domain_param(q.domains.as_deref())], |r| {
+        st.query_map(params![q.direction.clone(), q.outcome.clone(), search, q.before.unwrap_or(0), limit, domain_param(q.domains.as_deref()), q.since.unwrap_or(0)], |r| {
             Ok(Entry {
                 id: r.get(0)?,
                 at: r.get(1)?,
@@ -213,6 +218,16 @@ impl Store {
             params![since, offset, domain_param(domains)],
             |r| Ok((r.get::<_, i64>(0)? * 86_400 - offset, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
         )
+    }
+
+    /// When the oldest line (of `domains`, if limited) was written.
+    pub fn mail_log_oldest(&self, domains: Option<&[String]>) -> Result<Option<i64>> {
+        let rows = self.db_read().query_all(
+            "SELECT MIN(at) FROM mail_log WHERE (?1 = '' OR ?1 LIKE '%,' || sender_domain || ',%' OR ?1 LIKE '%,' || recipient_domain || ',%')",
+            params![domain_param(domains)],
+            |r| r.get::<_, Option<i64>>(0),
+        )?;
+        Ok(rows.into_iter().next().flatten())
     }
 
     /// Remove lines written before `before`.
@@ -267,6 +282,11 @@ mod tests {
         assert!(s.mail_log(&Query { domains: Some(vec![]), ..Default::default() }).unwrap().is_empty());
         assert_eq!(s.mail_daily(0, 0, Some(&mine)).unwrap().iter().map(|d| d.2).sum::<i64>(), 2);
         assert_eq!(days.iter().map(|d| d.2).sum::<i64>(), 3);
+        // A period: only lines written since then.
+        assert_eq!(s.mail_log(&Query { since: Some(now() - 60), ..Default::default() }).unwrap().len(), 3);
+        assert!(s.mail_log(&Query { since: Some(now() + 60), ..Default::default() }).unwrap().is_empty());
+        assert!(s.mail_log_oldest(None).unwrap().is_some_and(|t| t <= now()));
+        assert_eq!(s.mail_log_oldest(Some(&[])).unwrap(), None);
         assert_eq!(s.mail_log_prune(now() + 10).unwrap(), 3);
         assert!(s.mail_log(&Query::default()).unwrap().is_empty());
     }

@@ -901,7 +901,10 @@ pub(crate) async fn maintenance_loop(maintenance: Arc<App>) -> Result<()> {
         if let Err(e) = maintenance.store.greylist_prune(crate::store::now()) {
             warn!("maintenance: greylist: {e:#}");
         }
-        if let Err(e) = maintenance.store.mail_log_prune(crate::store::now() - crate::maillog::KEEP_DAYS * 86_400) {
+        let keep = i64::from(maintenance.mail_log_days());
+        if keep > 0
+            && let Err(e) = maintenance.store.mail_log_prune(crate::store::now() - keep * 86_400)
+        {
             warn!("maintenance: mail log: {e:#}");
         }
     }
