@@ -329,6 +329,8 @@ If you remove the `[tls]` section entirely (no `cert`/`key` configured), TLS is 
 
 ## Domains and DNS
 
+*Mail flow → Domains* lists the DNS records per domain and, below them, the **firewall** ports the server needs: incoming ones from its listeners (SMTP, submission, IMAP/POP3, HTTPS; behind a reverse proxy HTTPS at the proxy and the proxy's port to Ondura), outgoing SMTP (or the relay's port), DNS and HTTPS. Listeners only on `127.0.0.1` need no rule.
+
 Add every domain the server receives mail for:
 
 ```sh
