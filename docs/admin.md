@@ -753,7 +753,10 @@ confirmation. The run happens once a day for every mailbox, removes at most
 notes are never touched. Mail apps see the removals like any other deletion.
 
 **File retention** sets how many days recycle bins and previous versions in
-Files and libraries are kept (0 = until someone deletes them, the default):
+Files and libraries are kept (0 = until someone deletes them). Until a policy
+is saved, recycle bins keep items for 30 days and previous versions forever;
+this is also where files deleted in an Ondura Drive folder on a computer end
+up:
 items in a recycle bin counted from when they were deleted, previous versions
 from when they were replaced; the current file always stays. It runs with
 mail retention once a day, at most 20,000 bin items and versions per run, and

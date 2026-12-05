@@ -30,6 +30,12 @@ pub struct Retention {
 const BATCH: i64 = 20_000;
 
 impl Retention {
+    /// Until an admin sets a policy: items in the recycle bins of Files and
+    /// libraries are kept for 30 days, everything else forever.
+    pub fn standard() -> Retention {
+        Retention { bin_days: 30, ..Default::default() }
+    }
+
     pub fn is_off(&self) -> bool {
         self.deleted_days == 0 && self.junk_days == 0 && self.mail_days == 0 && self.bin_days == 0 && self.version_days == 0
     }

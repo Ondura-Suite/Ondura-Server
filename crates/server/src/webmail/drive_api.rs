@@ -438,7 +438,8 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     ensure_unlocked(app, user, it.id)?;
     // Soft delete: the item (and its subtree) moves to the drive's recycle bin
-    // and keeps counting toward quota until the bin is emptied, matching O365.
+    // and keeps counting toward quota until the bin is emptied or the
+    // retention policy removes it (30 days unless set otherwise).
     app.store.trash_item(b.item, user.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
