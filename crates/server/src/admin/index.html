@@ -712,7 +712,7 @@ const T = {
 };
 // The languages, as in the web app: English and German are here, the
 // others are fetched when chosen and fall back to English per text.
-const LANGS = [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"], ["nl", "Nederlands"], ["pt", "Português"]];
+const LANGS = [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"], ["nl", "Nederlands"], ["pt", "Português"], ["pl", "Polski"], ["cs", "Čeština"], ["ru", "Русский"], ["uk", "Українська"], ["tr", "Türkçe"]];
 const pickLang = (l) => { l = String(l || "").toLowerCase(); if (l === "no" || l === "nn") l = "nb"; return LANGS.some(([c]) => c === l) ? l : null; };
 let lang;
 try { lang = pickLang(localStorage.getItem("ondura-admin-lang")) || pickLang(localStorage.getItem("ondura-mail-lang")); } catch (e) { /* private mode */ }
