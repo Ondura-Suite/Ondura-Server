@@ -77,12 +77,26 @@ creation options), `POST …/passkeys/finish` (`{ "name", "clientData",
 /mail/api/passkey/begin` and `POST /mail/api/passkey/finish` (`{ "id",
 "clientData", "authData", "signature", "userHandle"? }`).
 
-The interface is in German or English (switch with the globe icon). It follows
-the system's light or dark appearance unless *Settings → Appearance* says
-*Light* or *Dark*; that choice is kept with the account (`theme` in `POST
-/settings`, `""`, `light` or `dark`) and applies on every device after
-sign-in. The Admin Center has the same three buttons in its account menu and
-shares the choice with the web app in the same browser.
+The interface language is picked with the globe icon (also on the sign-in
+page and under *Settings → Appearance*); it starts in the browser's language
+when there is a translation for it. English and German are part of the page;
+other languages are fetched as a language pack (`/mail/i18n/<code>.json`,
+`/admin/i18n/<code>.json`, see `i18n.rs`), and a text a pack lacks shows in
+English. Dates and numbers follow the language's conventions. The choice is
+kept with the account (`language` in `POST /settings`).
+
+The web app follows the system's light or dark appearance unless *Settings →
+Appearance* says *Light* or *Dark*, and has an **accent colour**: Blue (the
+default), Teal, Violet, Green, Orange or Graphite. Both are kept with the
+account (`theme`: `""`, `light`, `dark`; `accent`: `""`, `teal`, `violet`,
+`green`, `orange`, `graphite` in `POST /settings`) and apply on every device
+after sign-in. The Admin Center has the light/dark buttons and the language
+in its account menu and uses the same choices as the web app in the same
+browser.
+
+The icons are one line set (24 px grid, 1.5 px stroke) in
+`webmail/icons.js`, which the server puts into the web app and the Admin
+Center.
 
 ## What it does
 

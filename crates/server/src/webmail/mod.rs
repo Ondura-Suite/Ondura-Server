@@ -139,11 +139,14 @@ pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
 /// other per-app paths (`/files`, `/sharepoint`, `/tasks`, `/notes`, `/`); the
 /// SPA reads its path to decide which app to open. The JSON API and assets stay
 /// under `/mail`.
+/// The web app's page with the shared icon set put in.
+static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
+
 pub fn shell(app: &Shared) -> Response {
     let mut r = match crate::apphosts::meta(&app.cfg) {
         // With apps under host names of their own the page learns them.
-        Some(meta) => (StatusCode::OK, INDEX.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
-        None => (StatusCode::OK, INDEX).into_response(),
+        Some(meta) => (StatusCode::OK, PAGE.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
+        None => (StatusCode::OK, PAGE.as_str()).into_response(),
     };
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
     security_headers(r)
@@ -166,6 +169,9 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             let mut r = (StatusCode::OK, LOGO).into_response();
             r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
             return security_headers(r);
+        }
+        if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
+            return security_headers(crate::i18n::pack_response(crate::i18n::Ui::WebApp, code));
         }
         return shell(&app);
     }
@@ -1001,6 +1007,7 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "undoSend": settings.undo_send,
         "signatureNewOnly": settings.signature_new_only,
         "theme": settings.theme,
+        "accent": settings.accent,
         // S/MIME addresses with a usable certificate, and the defaults.
         "smime": {
             "addresses": smime_addresses(app, user),

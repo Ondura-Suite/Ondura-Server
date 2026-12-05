@@ -38,6 +38,7 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "language": s.language,
         "readReceipts": s.read_receipts,
         "theme": s.theme,
+        "accent": s.accent,
         "signatures": app.store.signatures(user.id).map_err(internal)?,
         "cloudEnabled": app.cfg.cloud.enabled,
         "host": app.cfg.hostname,
@@ -90,6 +91,7 @@ struct SettingsBody {
     read_receipts: Option<String>,
     #[serde(default)]
     theme: Option<String>,
+    accent: Option<String>,
 }
 
 /// POST /settings
@@ -129,8 +131,14 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         s.theme = v;
     }
+    if let Some(v) = b.accent {
+        if !crate::i18n::ACCENTS.contains(&v.as_str()) {
+            return Err(bad("unknown accent colour"));
+        }
+        s.accent = v;
+    }
     if let Some(l) = b.language {
-        if !["de", "en"].contains(&l.as_str()) {
+        if !crate::i18n::LANGUAGES.iter().any(|(code, _)| *code == l) {
             return Err(bad("unknown language"));
         }
         s.language = Some(l);

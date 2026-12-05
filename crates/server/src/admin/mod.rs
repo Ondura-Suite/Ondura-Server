@@ -110,7 +110,11 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
             r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
             return r;
         }
-        let mut r = (StatusCode::OK, INDEX).into_response();
+        if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
+            return security_headers(crate::i18n::pack_response(crate::i18n::Ui::Admin, code));
+        }
+        static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
+        let mut r = (StatusCode::OK, PAGE.as_str()).into_response();
         r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
         return security_headers(r);
     }

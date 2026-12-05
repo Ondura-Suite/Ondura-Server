@@ -7,45 +7,71 @@
 <link rel="icon" href="/admin/logo.svg">
 <style>
 :root {
-  /* Ondura palette, taken from the logo: periwinkle to deep indigo. */
-  --brand-1: #5a75e1;
-  --brand-2: #304bb4;
-  --brand-wave: #d4dbf7;
-  --brand-gradient: linear-gradient(180deg, #5a75e1 0%, #3d56c4 100%);
+  /* Neutral greys with one accent colour. The accent is chosen in the
+     settings (data-accent on <html>); the Ondura blue is the default. */
   --tint: #4a62d2;
   --tint-strong: #3449a8;
-  --tint-soft: rgba(90, 117, 225, 0.12);
-  --bg: #f3f4f8;
-  --surface: rgba(255, 255, 255, 0.86);
+  --accent-solid: #4a62d2;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
   --surface-solid: #ffffff;
-  --surface-hover: rgba(48, 75, 180, 0.055);
-  --border: rgba(22, 30, 64, 0.085);
-  --text: #161a2e;
-  --muted: #5e6580;
-  --danger: #c93a54;
-  --ok: #138a4d;
-  --warn: #b7791f;
-  --shadow: 0 1px 2px rgba(22, 30, 64, 0.05), 0 10px 30px -12px rgba(22, 30, 64, 0.14);
-  --radius: 12px;
+  --surface-sunk: #f0f1f4;
+  --surface-hover: rgba(17, 24, 39, 0.045);
+  --border: rgba(17, 24, 39, 0.1);
+  --border-strong: rgba(17, 24, 39, 0.16);
+  --text: #111827;
+  --muted: #5f6673;
+  --danger: #c22f45;
+  --ok: #18794e;
+  --warn: #a8650a;
+  --shadow: 0 1px 2px rgba(17, 24, 39, 0.05), 0 2px 8px -2px rgba(17, 24, 39, 0.08);
+  --shadow-pop: 0 4px 12px -2px rgba(17, 24, 39, 0.12), 0 16px 40px -12px rgba(17, 24, 39, 0.2);
+  --radius: 10px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --tint: #8da1f3;
     --tint-strong: #a9b8f7;
-    --tint-soft: rgba(141, 161, 243, 0.14);
-    --bg: #0c0f19;
-    --surface: rgba(21, 25, 39, 0.82);
-    --surface-solid: #151927;
-    --surface-hover: rgba(141, 161, 243, 0.07);
-    --border: rgba(200, 210, 255, 0.08);
-    --text: #e6e8f2;
-    --muted: #949bb4;
+    --accent-solid: #4c5fc2;
+    --bg: #111318;
+    --surface: #181b21;
+    --surface-solid: #1b1e25;
+    --surface-sunk: #14161b;
+    --surface-hover: rgba(255, 255, 255, 0.055);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --text: #e7e9ee;
+    --muted: #9aa1ad;
     --danger: #f0637b;
     --ok: #3fbf7f;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+    --warn: #e0a440;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+    --shadow-pop: 0 4px 12px -2px rgba(0, 0, 0, 0.45), 0 16px 40px -12px rgba(0, 0, 0, 0.6);
     color-scheme: dark;
   }
+}
+/* Accent colours: text/lines (tint), hover (tint-strong) and filled areas
+   (accent-solid), each for light and dark. */
+:root[data-accent=teal] { --tint: #0f766e; --tint-strong: #115e59; --accent-solid: #0f766e; }
+:root[data-accent=violet] { --tint: #6d3fd6; --tint-strong: #5b2fc0; --accent-solid: #6d3fd6; }
+:root[data-accent=green] { --tint: #1d7a3e; --tint-strong: #166534; --accent-solid: #1d7a3e; }
+:root[data-accent=orange] { --tint: #c2410c; --tint-strong: #9a3412; --accent-solid: #c2410c; }
+:root[data-accent=graphite] { --tint: #3f4754; --tint-strong: #1f2937; --accent-solid: #3f4754; }
+@media (prefers-color-scheme: dark) {
+  :root[data-accent=teal] { --tint: #4fd1c5; --tint-strong: #81e6d9; --accent-solid: #14857a; }
+  :root[data-accent=violet] { --tint: #b197fc; --tint-strong: #d0bfff; --accent-solid: #7048e8; }
+  :root[data-accent=green] { --tint: #5fd38d; --tint-strong: #8ce99a; --accent-solid: #2b8a3e; }
+  :root[data-accent=orange] { --tint: #ffa94d; --tint-strong: #ffc078; --accent-solid: #d9480f; }
+  :root[data-accent=graphite] { --tint: #c1c7d0; --tint-strong: #e5e7eb; --accent-solid: #4b5563; }
+}
+:root {
+  --tint-soft: color-mix(in srgb, var(--tint) 13%, transparent);
+  --bubble-mine: var(--accent-solid);
+  --brand-gradient: var(--accent-solid);
+  --brand-1: var(--accent-solid);
+  --brand-2: var(--tint-strong);
+  --brand-wave: color-mix(in srgb, var(--tint) 22%, transparent);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -54,16 +80,7 @@ body {
   letter-spacing: -0.005em;
   color: var(--text);
   background-color: var(--bg);
-  background-image:
-    radial-gradient(60vw 40vh at 12% -10%, rgba(90, 117, 225, 0.10), transparent 70%),
-    radial-gradient(50vw 40vh at 100% 110%, rgba(212, 219, 247, 0.55), transparent 70%);
-  background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
-}
-@media (prefers-color-scheme: dark) {
-  body { background-image:
-    radial-gradient(60vw 45vh at 10% -10%, rgba(90, 117, 225, 0.16), transparent 70%),
-    radial-gradient(50vw 40vh at 100% 110%, rgba(48, 75, 180, 0.10), transparent 70%); }
 }
 button, input, select { font: inherit; color: inherit; }
 a { color: var(--tint); }
@@ -72,8 +89,6 @@ a { color: var(--tint); }
 /* ---------- glass surfaces ---------- */
 .glass {
   background: var(--surface);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
@@ -97,14 +112,14 @@ a { color: var(--tint); }
 .error { color: var(--danger); min-height: 20px; margin: 2px 0 8px; font-size: 13px; }
 
 .btn {
-  height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border);
+  height: 32px; padding: 0 13px; border-radius: 6px; border: 1px solid var(--border-strong);
   background: var(--surface-solid); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
-.btn:hover { background: color-mix(in srgb, var(--surface-solid) 85%, var(--tint) 15%); }
-.btn.primary { background: var(--brand-gradient); border-color: transparent; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 6px 16px -8px rgba(48, 75, 180, .7); }
-.btn.primary:hover { background: var(--brand-gradient); filter: brightness(1.07); }
-.btn.primary:active { filter: brightness(.96); }
-.btn.primary:disabled { filter: grayscale(.4); opacity: .6; box-shadow: none; }
+.btn:hover { background: var(--surface-hover); }
+.btn.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; box-shadow: 0 1px 2px rgba(17, 24, 39, .12); font-weight: 500; }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent-solid) 88%, #000); }
+.btn.primary:active { background: color-mix(in srgb, var(--accent-solid) 80%, #000); }
+.btn.primary:disabled { opacity: .55; box-shadow: none; }
 .btn.danger { color: var(--danger); }
 .btn.ghost { background: transparent; border-color: transparent; }
 .btn.ghost:hover { background: var(--surface-hover); }
@@ -115,8 +130,7 @@ a { color: var(--tint); }
 #app { display: grid; grid-template-rows: 48px 1fr; height: 100%; }
 header.top {
   display: flex; align-items: center; gap: 12px; padding: 0 16px;
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-  backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 header.top img { width: 26px; height: 26px; }
@@ -269,6 +283,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 </style>
+<!--ondura:icons-->
 <script>
 // The browser's own right-click menu only where it helps: in text fields
 // and editors, on selected text and on links. Elsewhere it is suppressed;
@@ -296,6 +311,8 @@ function ondApplyTheme(v) {
   try { if (v) localStorage.setItem("ondura-theme", v); else localStorage.removeItem("ondura-theme"); } catch (e) {}
 }
 try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
+// The accent colour chosen in the web app on this browser.
+try { const a = localStorage.getItem("ondura-accent"); if (a) document.documentElement.dataset.accent = a; } catch (e) {}
 </script>
 </head>
 <body>
@@ -324,7 +341,7 @@ try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
   <div class="menu glass hidden" id="menu">
     <div class="who" id="menuName"></div>
     <div class="mail" id="menuMail"></div>
-    <div class="lang"><button class="btn" data-lang="de">Deutsch</button><button class="btn" data-lang="en">English</button></div>
+    <div class="field" style="margin-bottom:10px"><select id="langSel" style="width:100%"></select></div>
     <div class="lang"><button class="btn" data-theme="" data-t="themeSystem"></button><button class="btn" data-theme="light" data-t="themeLight"></button><button class="btn" data-theme="dark" data-t="themeDark"></button></div>
     <button class="btn" style="width:100%;justify-content:center" id="logout" data-t="signOut"></button>
   </div>
@@ -693,9 +710,20 @@ const T = {
     setupText: "Ondura Mail, Outlook for iOS and Android, the mail apps of iOS and Android and EWS clients find the server through Autodiscover. The e-mail address and password are enough.",
   },
 };
-let lang = "en";
-try { lang = localStorage.getItem("ondura-admin-lang") || (navigator.language || "en").slice(0, 2); } catch (e) { lang = (navigator.language || "en").slice(0, 2); }
-if (!T[lang]) lang = "en";
+// The languages, as in the web app: English and German are here, the
+// others are fetched when chosen and fall back to English per text.
+const LANGS = [["en", "English"], ["de", "Deutsch"]];
+const pickLang = (l) => { l = String(l || "").toLowerCase(); if (l === "no" || l === "nn") l = "nb"; return LANGS.some(([c]) => c === l) ? l : null; };
+let lang;
+try { lang = pickLang(localStorage.getItem("ondura-admin-lang")) || pickLang(localStorage.getItem("ondura-mail-lang")); } catch (e) { /* private mode */ }
+if (!lang) lang = (navigator.languages || [navigator.language || "en"]).map((x) => pickLang(String(x).slice(0, 2))).find(Boolean) || "en";
+async function loadLang(l) {
+  if (T[l]) return;
+  try { const r = await fetch(`/admin/i18n/${l}.json`, { credentials: "same-origin" }); if (r.ok) T[l] = await r.json(); } catch (e) { /* offline */ }
+  if (!T[l]) T[l] = {};
+}
+const LOCALE_OF = { en: "en-GB", de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT", nl: "nl-NL", pt: "pt-PT", pl: "pl-PL", cs: "cs-CZ", ru: "ru-RU", uk: "uk-UA", tr: "tr-TR", sv: "sv-SE", da: "da-DK", nb: "nb-NO", fi: "fi-FI" };
+const locale = () => LOCALE_OF[lang] || lang;
 const t = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
 function applyTexts(root) {
   (root || document).querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
@@ -706,28 +734,8 @@ function applyTexts(root) {
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtBytes = (b) => { if (!b) return "0 KB"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = Math.floor(Math.log(b) / Math.log(1024)); i = Math.min(i, 4); return (b / Math.pow(1024, i)).toFixed(i ? 1 : 0) + " " + u[i]; };
-const fmtTime = (s) => s ? new Date(s * 1000).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { dateStyle: "medium", timeStyle: "short" }) : "–";
+const fmtTime = (s) => s ? new Date(s * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "–";
 const fmtUptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + " " + t("days") + " " : "") + h + " " + t("hours") + " " + m + " " + t("minutes"); };
-const ICON = {
-  shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m8.8 12 2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
-  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
-  person: '<circle cx="12" cy="8" r="3.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-  mail: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
-  at: '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1" fill="none" stroke="currentColor" stroke-width="1.6"/>',
-  globe: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/>',
-  rules: '<path d="M4 6h10M4 12h16M4 18h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="17" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="14" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/>',
-  queue: '<path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 18.5h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-  log: '<path d="M7 3h8l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 11h6M10 15h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-  search: '<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-  plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-  copy: '<rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" fill="none" stroke="currentColor" stroke-width="1.8"/>',
-  close: '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-  download: '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
-  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
-  gear: '<path d="M18.86 10.61 L21.13 10.90 L21.13 13.10 L18.86 13.39 L17.83 15.87 L19.24 17.68 L17.68 19.24 L15.87 17.83 L13.39 18.86 L13.10 21.13 L10.90 21.13 L10.61 18.86 L8.13 17.83 L6.32 19.24 L4.76 17.68 L6.17 15.87 L5.14 13.39 L2.87 13.10 L2.87 10.90 L5.14 10.61 L6.17 8.13 L4.76 6.32 L6.32 4.76 L8.13 6.17 L10.61 5.14 L10.90 2.87 L13.10 2.87 L13.39 5.14 L15.87 6.17 L17.68 4.76 L19.24 6.32 L17.83 8.13Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/>',
-};
-const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[n] + "</svg>";
 const copyable = (v) => '<span class="copy"><span class="mono">' + esc(v) + '</span><button title="' + esc(t("copy")) + '" data-copy="' + esc(v) + '">' + icon("copy") + "</button></span>";
 
 function toast(msg, bad) {
@@ -803,7 +811,7 @@ const PAGES = [
   { id: "quarantine", icon: "shield", label: "quarantine" },
   { group: "settings" },
   { id: "services", icon: "queue", label: "servicesPage" },
-  { id: "devices", icon: "phone", label: "devices" },
+  { id: "devices", icon: "mobile", label: "devices" },
   { id: "smime", icon: "shield", label: "smimeTrust" },
   { id: "labels", icon: "shield", label: "labels" },
   { id: "settings", icon: "gear", label: "settingsPage" },
@@ -831,15 +839,17 @@ $("#avatar").addEventListener("click", (e) => { e.stopPropagation(); $("#menu").
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) $("#menu").classList.add("hidden"); });
 $("#logout").addEventListener("click", guard(async () => { await api("POST", "/logout", {}); showLogin(); }));
 function markLang() {
-  document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
+  const ls = $("#langSel");
+  if (ls) { ls.innerHTML = LANGS.map(([c, n]) => `<option value="${c}"${c === lang ? " selected" : ""}>${esc(n)}</option>`).join(""); }
   let theme = "";
   try { theme = localStorage.getItem("ondura-theme") || ""; } catch (e) { /* private mode */ }
   document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("on", b.dataset.theme === theme));
 }
 // Shared with the web app on this browser (same origin).
 document.querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("click", () => { ondApplyTheme(b.dataset.theme); markLang(); }));
-document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
-  lang = b.dataset.lang;
+$("#langSel").addEventListener("change", guard(async () => {
+  const l = pickLang($("#langSel").value); if (!l) return;
+  await loadLang(l); lang = l;
   try { localStorage.setItem("ondura-admin-lang", lang); } catch (e) { /* private mode */ }
   applyTexts(); markLang(); route();
 }));
@@ -1864,8 +1874,8 @@ async function pageAudit() {
   });
 }
 
-applyTexts();
-start();
+hydrateIcons();
+loadLang(lang).finally(() => { applyTexts(); start(); });
 </script>
 </body>
 </html>
