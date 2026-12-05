@@ -425,7 +425,7 @@ pub fn run() -> Result<()> {
         // than letting the first write log a cryptic "readonly database".
         fix_ownership(&cfg);
         preflight_storage(&cfg)?;
-        return tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve(cfg));
+        return tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve(cfg, cli.config.clone()));
     }
     // Admin commands run by a person: with a local peer-authenticated
     // PostgreSQL database, connecting only works as the service user, so when
@@ -708,7 +708,7 @@ fn print_dns(s: &Store, cfg: &Config, domain: &str) {
     println!("\n; {}", dns::host_hint(&cfg.hostname));
 }
 
-async fn serve(cfg: Config) -> Result<()> {
+async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
     let _ = admin::started();
     let store = open_store(&cfg)?;
     let mut reloaders = Vec::new();
@@ -733,7 +733,7 @@ async fn serve(cfg: Config) -> Result<()> {
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
-    let app = Arc::new(App { cfg: cfg.clone(), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
+    let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
     app.load_settings();
     if app.store.users()?.is_empty() {
         warn!("no mailboxes yet: run `ondura-server bootstrap` to create your mail domain and an admin mailbox in one step");
@@ -744,10 +744,22 @@ async fn serve(cfg: Config) -> Result<()> {
     info!(hostname = %cfg.hostname, version = env!("CARGO_PKG_VERSION"), "Ondura Server started");
 
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => info!("shutting down"),
-        _ = term.recv() => info!("shutting down"),
+    let mut hup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;
+    loop {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => break,
+            _ = term.recv() => break,
+            // SIGHUP (`systemctl reload ondura-server`): read the configuration again.
+            _ = hup.recv() => match app.reload_config() {
+                Ok(r) => {
+                    info!(changed = ?r.changed, restarted = ?r.restarted, needs_restart = ?r.needs_restart, "configuration reloaded");
+                    app.store.audit("system", "config.reload", &serde_json::to_string(&r).unwrap_or_default());
+                }
+                Err(e) => warn!("configuration not reloaded: {e:#}"),
+            },
+        }
     }
+    info!("shutting down");
     Ok(())
 }
 

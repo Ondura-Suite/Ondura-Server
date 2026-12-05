@@ -401,6 +401,26 @@ pub fn control(app: &Shared, id: &str, action: Action) -> Result<()> {
     Ok(())
 }
 
+/// Restarts a service after a configuration change, unless an administrator
+/// stopped it. Tells whether it was restarted.
+pub fn restart_if_wanted(app: &Shared, id: &str) -> bool {
+    let Some(d) = def(id) else { return false };
+    if app.services.lock().get(d.id).is_some_and(|e| e.state == State::Stopped) {
+        return false;
+    }
+    if d.id == "web" {
+        // The request asking for the reload may run on it: answer first.
+        let app = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            launch(&app, d);
+        });
+    } else {
+        launch(app, d);
+    }
+    true
+}
+
 /// All services with their state, for the Admin Center.
 pub fn status_json(app: &Shared) -> Value {
     let g = app.services.lock();
@@ -486,13 +506,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_configuration_can_be_read_again() {
+        let dir = std::env::temp_dir().join(format!("ondura-test-reload-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let base = format!("hostname = \"mail.example.com\"\ndata_dir = {:?}\n", dir.to_string_lossy());
+        std::fs::write(&path, format!("{base}[smtp]\nmax_message_size = 1000000\n")).unwrap();
+        let (test, _u) = crate::app::App::test();
+        let cfg = crate::config::Config::load(&path).unwrap();
+        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: Some(path.clone()), store: test.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
+        let held: &crate::config::Config = &app.cfg;
+        // A new limit and a new host name: the limit applies, the name waits for a restart.
+        std::fs::write(&path, format!("{}[smtp]\nmax_message_size = 2000000\n", base.replace("mail.example.com", "mx.example.com"))).unwrap();
+        let r = app.reload_config().unwrap();
+        assert_eq!(app.cfg.smtp.max_message_size, 2_000_000);
+        assert_eq!(app.cfg.hostname, "mail.example.com");
+        assert_eq!((r.changed.clone(), r.needs_restart.clone()), (vec!["smtp".to_string()], vec!["hostname".to_string()]));
+        // References taken before stay valid.
+        assert_eq!(held.smtp.max_message_size, 1_000_000);
+        // A broken file changes nothing.
+        std::fs::write(&path, "hostname = ").unwrap();
+        assert!(app.reload_config().is_err());
+        assert_eq!(app.cfg.smtp.max_message_size, 2_000_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn a_failing_listener_is_marked_failed_and_others_keep_running() {
         let (app, _u) = crate::app::App::test();
         // A port that is taken: the service fails on its own.
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut cfg = app.cfg.clone();
         cfg.imap.imap = vec![taken.local_addr().unwrap()];
-        let app = std::sync::Arc::new(crate::app::App { cfg, store: app.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
+        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: None, store: app.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
         launch(&app, def("imap").unwrap());
         launch(&app, def("maintenance").unwrap());
         for _ in 0..50 {

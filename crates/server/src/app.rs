@@ -156,11 +156,49 @@ impl SpamOverrides {
     }
 }
 
+/// The configuration, replaceable while the server runs. Reads hand out
+/// `&Config` as before. A reload puts a new, leaked copy in place; the old
+/// one stays valid for whoever still holds a reference (a few kilobytes per
+/// reload, and reloads are rare).
+pub struct LiveConfig(RwLock<&'static Config>);
+
+impl LiveConfig {
+    pub fn new(cfg: Config) -> Self {
+        LiveConfig(RwLock::new(Box::leak(Box::new(cfg))))
+    }
+
+    fn replace(&self, cfg: Config) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Box::leak(Box::new(cfg));
+    }
+}
+
+impl std::ops::Deref for LiveConfig {
+    type Target = Config;
+    fn deref(&self) -> &Config {
+        *self.0.read().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// What a configuration reload did.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReloadReport {
+    /// Sections whose values changed and now apply.
+    pub changed: Vec<String>,
+    /// Services restarted because their ports or settings changed.
+    pub restarted: Vec<String>,
+    /// Changes that only take effect after restarting the whole server.
+    pub needs_restart: Vec<String>,
+}
+
 /// Key under which the overrides are stored in `meta`.
 pub(crate) const SETTINGS_KEY: &str = "server_settings";
 
 pub struct App {
-    pub cfg: Config,
+    /// The configuration file's values; [`App::reload_config`] swaps them.
+    pub cfg: LiveConfig,
+    /// Where the configuration file is (none in tests).
+    pub config_path: Option<std::path::PathBuf>,
     pub store: Store,
     /// Runtime settings overrides (see [`SettingsOverrides`]).
     pub settings: RwLock<SettingsOverrides>,
@@ -236,6 +274,75 @@ impl App {
     /// Virus scanning settings (off unless set).
     pub fn antivirus(&self) -> crate::antivirus::AntivirusSettings {
         self.overrides().antivirus.unwrap_or_default()
+    }
+
+    /// Reads the configuration file again and applies it. Values read on
+    /// use (host names, apps, limits, spam, cloud, …) apply at once;
+    /// listeners whose ports or settings changed are restarted. The host
+    /// name, time zone, data directory, database and TLS certificate paths
+    /// are only changed by restarting the server – those changes are kept
+    /// out and reported. An invalid file changes nothing.
+    pub fn reload_config(self: &Arc<Self>) -> anyhow::Result<ReloadReport> {
+        let path = self.config_path.clone().ok_or_else(|| anyhow::anyhow!("The server was started without a configuration file."))?;
+        let mut new = Config::load(&path)?;
+        let old: &Config = &self.cfg;
+        let mut report = ReloadReport::default();
+        let differs = |a: &dyn std::fmt::Debug, b: &dyn std::fmt::Debug| format!("{a:?}") != format!("{b:?}");
+        // Fixed for the process: keep the running values.
+        if new.hostname != old.hostname {
+            report.needs_restart.push("hostname".into());
+            new.hostname = old.hostname.clone();
+        }
+        if new.time_zone != old.time_zone {
+            report.needs_restart.push("time_zone".into());
+            new.time_zone = old.time_zone.clone();
+        }
+        if new.data_dir != old.data_dir {
+            report.needs_restart.push("data_dir".into());
+            new.data_dir = old.data_dir.clone();
+        }
+        if differs(&new.database, &old.database) {
+            report.needs_restart.push("database".into());
+            new.database = old.database.clone();
+        }
+        if differs(&new.tls, &old.tls) {
+            report.needs_restart.push("tls".into());
+            new.tls = old.tls.clone();
+        }
+        let sections: [(&str, bool); 7] = [
+            ("http", differs(&new.http, &old.http)),
+            ("smtp", differs(&new.smtp, &old.smtp)),
+            ("imap", differs(&new.imap, &old.imap)),
+            ("spam", differs(&new.spam, &old.spam)),
+            ("activesync", differs(&new.activesync, &old.activesync)),
+            ("collab", differs(&new.collab, &old.collab)),
+            ("cloud", differs(&new.cloud, &old.cloud)),
+        ];
+        report.changed = sections.iter().filter(|(_, c)| *c).map(|(n, _)| n.to_string()).collect();
+        // Listeners take ports and some settings when they start.
+        let mut restart = Vec::new();
+        if format!("{:?}{:?}{}{}", new.http.https, new.http.http, new.http.behind_proxy, new.http.hsts) != format!("{:?}{:?}{}{}", old.http.https, old.http.http, old.http.behind_proxy, old.http.hsts) {
+            restart.push("web");
+        }
+        if new.smtp.inbound != old.smtp.inbound {
+            restart.push("smtp");
+        }
+        if new.smtp.submission != old.smtp.submission || new.smtp.submissions != old.smtp.submissions {
+            restart.push("submission");
+        }
+        if new.imap.imap != old.imap.imap || new.imap.imaps != old.imap.imaps {
+            restart.push("imap");
+        }
+        if new.imap.pop3 != old.imap.pop3 || new.imap.pop3s != old.imap.pop3s {
+            restart.push("pop3");
+        }
+        self.cfg.replace(new);
+        for id in restart {
+            if crate::services::restart_if_wanted(self, id) {
+                report.restarted.push(id.to_string());
+            }
+        }
+        Ok(report)
     }
 
     /// The spam filter settings in effect: `[spam]` from the configuration
@@ -407,7 +514,7 @@ impl App {
     pub fn test_in(data_dir: std::path::PathBuf) -> (Shared, crate::store::User) {
         let (store, user) = crate::store::test_store();
         let cfg: Config = toml::from_str(&format!("hostname = \"mail.example.com\"\ndata_dir = {:?}\n", data_dir.to_string_lossy())).expect("config");
-        (Arc::new(App { cfg, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default() }), user)
+        (Arc::new(App { cfg: LiveConfig::new(cfg), config_path: None, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default() }), user)
     }
 }
 

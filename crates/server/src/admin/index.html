@@ -327,6 +327,9 @@ try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    cfgReload: "Konfiguration neu einlesen", cfgReloadHint: "Liest die Konfigurationsdatei neu, ohne den Server neu zu starten. Geht auch mit systemctl reload ondura-server.",
+    cfgReloaded: "Konfiguration neu eingelesen", cfgChanged: "Übernommen: {s}", cfgUnchanged: "Keine Änderungen in der Datei.", cfgRestarted: "Neu gestartet: {s}",
+    cfgNeedsRestart: "Erst nach einem Neustart des Servers wirksam: {s}",
     servicesPage: "Dienste", servicesLead: "Jeder Dienst läuft für sich: fällt einer aus, laufen die anderen weiter, und er wird automatisch neu gestartet. Server läuft seit {t}.",
     svcState: "Status", svcDetails: "Details", svcSince: "seit {t}", svcRestarts: "{n}× automatisch neu gestartet", svcNotConfiguredHint: "keine Ports in der Konfigurationsdatei",
     svcState_running: "Läuft", svcState_stopped: "Gestoppt", svcState_failed: "Fehler", svcState_notConfigured: "Nicht eingerichtet",
@@ -500,6 +503,9 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    cfgReload: "Reload configuration", cfgReloadHint: "Reads the configuration file again without restarting the server. Also works with systemctl reload ondura-server.",
+    cfgReloaded: "Configuration reloaded", cfgChanged: "Applied: {s}", cfgUnchanged: "No changes in the file.", cfgRestarted: "Restarted: {s}",
+    cfgNeedsRestart: "Takes effect only after restarting the server: {s}",
     servicesPage: "Services", servicesLead: "Each service runs on its own: if one fails, the others keep running and it is started again automatically. Server up for {t}.",
     svcState: "State", svcDetails: "Details", svcSince: "for {t}", svcRestarts: "restarted automatically {n}×", svcNotConfiguredHint: "no ports in the configuration file",
     svcState_running: "Running", svcState_stopped: "Stopped", svcState_failed: "Failed", svcState_notConfigured: "Not set up",
@@ -1305,7 +1311,7 @@ async function pageLabels(edit) {
 }
 
 // --------------------------------------------------------- services
-let svcTimer = null;
+let svcTimer = null, svcReload = null;
 async function pageServices() {
   clearTimeout(svcTimer);
   const r = await api("GET", "/services");
@@ -1329,9 +1335,18 @@ async function pageServices() {
         "</td></tr>";
     }).join("") + "</tbody></table></div>";
   main().innerHTML = heading(t("servicesPage"), t("servicesLead").replace("{t}", fmtUptime(r.uptime))) +
+    '<div class="toolbar"><button class="btn" id="cfgReload">' + esc(t("cfgReload")) + '</button><span class="hint">' + esc(t("cfgReloadHint")) + '</span></div>' +
+    (svcReload ? '<div class="glass card"><h2>' + esc(t("cfgReloaded")) + '</h2><p>' + esc(svcReload.changed.length ? t("cfgChanged").replace("{s}", svcReload.changed.map((x) => "[" + x + "]").join(", ")) : t("cfgUnchanged")) + '</p>' +
+      (svcReload.restarted.length ? '<p>' + esc(t("cfgRestarted").replace("{s}", svcReload.restarted.map((x) => t("svc_" + x)).join(", "))) + '</p>' : '') +
+      (svcReload.needsRestart.length ? '<p style="color:var(--warn)">' + esc(t("cfgNeedsRestart").replace("{s}", svcReload.needsRestart.join(", "))) + '</p>' : '') + '</div>' : '') +
     group(t("svcGroupMail"), ["smtp", "submission", "delivery", "imap", "pop3"]) +
     group(t("svcGroupWeb"), ["web", "activesync", "ews", "dav", "files", "meet"]) +
     group(t("svcGroupJobs"), ["jobs", "scheduler", "maintenance"]);
+  $("#cfgReload").onclick = guard(async () => {
+    $("#cfgReload").disabled = true;
+    try { svcReload = (await api("POST", "/config/reload", {})).reload; toast(t("cfgReloaded")); }
+    finally { setTimeout(() => pageServices(), svcReload && svcReload.restarted.includes("web") ? 1200 : 300); }
+  });
   document.querySelectorAll("[data-svc]").forEach((b) => b.onclick = guard(async () => {
     const id = b.dataset.svc, act = b.dataset.act;
     if (act === "stop" && !confirm(t("svcStopConfirm").replace("{s}", t("svc_" + id)))) return;
