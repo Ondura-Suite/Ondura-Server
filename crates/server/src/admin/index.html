@@ -327,6 +327,27 @@ try { ondApplyTheme(localStorage.getItem("ondura-theme") || ""); } catch (e) {}
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    servicesPage: "Dienste", servicesLead: "Jeder Dienst läuft für sich: fällt einer aus, laufen die anderen weiter, und er wird automatisch neu gestartet. Server läuft seit {t}.",
+    svcState: "Status", svcDetails: "Details", svcSince: "seit {t}", svcRestarts: "{n}× automatisch neu gestartet", svcNotConfiguredHint: "keine Ports in der Konfigurationsdatei",
+    svcState_running: "Läuft", svcState_stopped: "Gestoppt", svcState_failed: "Fehler", svcState_notConfigured: "Nicht eingerichtet",
+    svcRestart: "Neu starten", svcStop: "Stoppen", svcStart: "Starten",
+    svcDone_restart: "{s} neu gestartet", svcDone_stop: "{s} gestoppt", svcDone_start: "{s} gestartet",
+    svcStopConfirm: "{s} stoppen? Der Dienst bleibt auch nach einem Neustart des Servers gestoppt, bis du ihn wieder startest.", svcMeetRestartConfirm: "Meet neu starten? Laufende Anrufe und Besprechungen werden beendet.",
+    svcGroupMail: "Mail", svcGroupWeb: "Web und Apps", svcGroupJobs: "Hintergrunddienste",
+    svc_smtp: "Mail-Empfang (SMTP)", svcHint_smtp: "Mail von anderen Servern",
+    svc_submission: "Mail-Einlieferung", svcHint_submission: "Versand aus Mail-Programmen (Submission)",
+    svc_delivery: "Mailzustellung", svcHint_delivery: "Warteschlange für ausgehende Mail",
+    svc_imap: "IMAP", svcHint_imap: "Postfachzugriff für Mail-Programme",
+    svc_pop3: "POP3", svcHint_pop3: "Abruf für ältere Mail-Programme",
+    svc_web: "Webserver", svcHint_web: "HTTP/HTTPS: Web-App, Admin Center, Autodiscover – kann nur neu gestartet werden",
+    svc_activesync: "Exchange ActiveSync", svcHint_activesync: "Handys und Tablets (Outlook-App, iOS, Android)",
+    svc_ews: "EWS", svcHint_ews: "Outlook und Mail-Programme über Exchange Web Services",
+    svc_dav: "CalDAV / CardDAV", svcHint_dav: "Kalender und Kontakte für Apps",
+    svc_files: "Dateien", svcHint_files: "Ondura Files, Bibliotheken und WebDAV/Nextcloud-Zugang",
+    svc_meet: "Meet", svcHint_meet: "Anrufe und Besprechungen",
+    svc_jobs: "Hintergrundaufgaben", svcHint_jobs: "Suchindex, Verzeichnis-Sync, Aufbewahrung, Kalender-Abos",
+    svc_scheduler: "Zeitplaner", svcHint_scheduler: "Später senden, zurückgestellte Mail, Push-Benachrichtigungen",
+    svc_maintenance: "Wartung", svcHint_maintenance: "Aufräumen der Datenbank",
     spamPage: "Spamfilter", spamLead: "Wie streng eingehende Mail geprüft wird. Die Werte hier haben Vorrang vor [spam] in der Konfigurationsdatei und wirken sofort.",
     spamRspamd: "rspamd ist in der Konfigurationsdatei eingetragen und bewertet die Mail. Die eingebauten Prüfungen, Blocklisten und das Lernen laufen dann nicht; die Schwellen für Junk, Quarantäne und Abweisen gelten weiter.",
     spamDetection: "Erkennung", spamBuiltin: "Eingebaute Prüfungen", spamBuiltinHint: "Blocklisten, Reverse-DNS, HELO, SPF/DKIM/DMARC, Kopfzeilen und der lernende Filter.",
@@ -479,6 +500,27 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    servicesPage: "Services", servicesLead: "Each service runs on its own: if one fails, the others keep running and it is started again automatically. Server up for {t}.",
+    svcState: "State", svcDetails: "Details", svcSince: "for {t}", svcRestarts: "restarted automatically {n}×", svcNotConfiguredHint: "no ports in the configuration file",
+    svcState_running: "Running", svcState_stopped: "Stopped", svcState_failed: "Failed", svcState_notConfigured: "Not set up",
+    svcRestart: "Restart", svcStop: "Stop", svcStart: "Start",
+    svcDone_restart: "{s} restarted", svcDone_stop: "{s} stopped", svcDone_start: "{s} started",
+    svcStopConfirm: "Stop {s}? It stays stopped across server restarts until you start it again.", svcMeetRestartConfirm: "Restart Meet? Calls and meetings in progress end.",
+    svcGroupMail: "Mail", svcGroupWeb: "Web and apps", svcGroupJobs: "Background services",
+    svc_smtp: "Mail receiving (SMTP)", svcHint_smtp: "Mail from other servers",
+    svc_submission: "Mail submission", svcHint_submission: "Sending from mail apps (submission)",
+    svc_delivery: "Mail delivery", svcHint_delivery: "Queue of outgoing mail",
+    svc_imap: "IMAP", svcHint_imap: "Mailbox access for mail apps",
+    svc_pop3: "POP3", svcHint_pop3: "Download for older mail apps",
+    svc_web: "Web server", svcHint_web: "HTTP/HTTPS: web app, Admin Center, Autodiscover – can only be restarted",
+    svc_activesync: "Exchange ActiveSync", svcHint_activesync: "Phones and tablets (Outlook app, iOS, Android)",
+    svc_ews: "EWS", svcHint_ews: "Outlook and mail apps over Exchange Web Services",
+    svc_dav: "CalDAV / CardDAV", svcHint_dav: "Calendars and contacts for apps",
+    svc_files: "Files", svcHint_files: "Ondura Files, libraries and WebDAV/Nextcloud access",
+    svc_meet: "Meet", svcHint_meet: "Calls and meetings",
+    svc_jobs: "Background jobs", svcHint_jobs: "Search index, directory sync, retention, calendar subscriptions",
+    svc_scheduler: "Scheduler", svcHint_scheduler: "Send later, snoozed mail, push notifications",
+    svc_maintenance: "Maintenance", svcHint_maintenance: "Database clean-up",
     spamPage: "Spam filter", spamLead: "How strictly incoming mail is checked. The values here take precedence over [spam] in the configuration file and take effect immediately.",
     spamRspamd: "rspamd is set in the configuration file and scores the mail. The built-in checks, blocklists and learning don't run then; the junk, quarantine and reject thresholds still apply.",
     spamDetection: "Detection", spamBuiltin: "Built-in checks", spamBuiltinHint: "Blocklists, reverse DNS, HELO, SPF/DKIM/DMARC, headers and the learning filter.",
@@ -740,6 +782,7 @@ const PAGES = [
   { id: "spam", icon: "shield", label: "spamPage" },
   { id: "quarantine", icon: "shield", label: "quarantine" },
   { group: "settings" },
+  { id: "services", icon: "queue", label: "servicesPage" },
   { id: "devices", icon: "phone", label: "devices" },
   { id: "smime", icon: "shield", label: "smimeTrust" },
   { id: "labels", icon: "shield", label: "labels" },
@@ -787,7 +830,7 @@ function route() {
   renderNav();
   closePanel();
   const page = (location.hash.slice(1) || "home").split("/")[0];
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, spam: pageSpam, quarantine: pageQuarantine, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, services: pageServices, spam: pageSpam, quarantine: pageQuarantine, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery }[page] || pageHome;
   guard(fn)();
 }
 const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
@@ -795,12 +838,13 @@ const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
 // the one open: an action that ends after the admin moved on leaves the new
 // page alone.
 const onlyOn = (name, fn) => (...a) => (currentPage() === name || (name === "home" && !PAGE_NAMES.includes(currentPage())) ? fn(...a) : Promise.resolve());
-const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "labels", "domains", "queue", "rules", "devices", "smime", "settings", "audit", "ediscovery"];
+const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "labels", "domains", "queue", "rules", "services", "devices", "smime", "settings", "audit", "ediscovery"];
 pageHome = onlyOn("home", pageHome);
 pageMailboxes = onlyOn("mailboxes", pageMailboxes);
 pageAliases = onlyOn("aliases", pageAliases);
 pageGroups = onlyOn("groups", pageGroups);
 pageSpam = onlyOn("spam", pageSpam);
+pageServices = onlyOn("services", pageServices);
 pageQuarantine = onlyOn("quarantine", pageQuarantine);
 pageLabels = onlyOn("labels", pageLabels);
 pageDomains = onlyOn("domains", pageDomains);
@@ -1258,6 +1302,47 @@ async function pageLabels(edit) {
   }
   document.querySelectorAll("[data-ed]").forEach((b) => b.onclick = () => pageLabels(+b.dataset.ed));
   document.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/labels/" + b.dataset.del); pageLabels(); }));
+}
+
+// --------------------------------------------------------- services
+let svcTimer = null;
+async function pageServices() {
+  clearTimeout(svcTimer);
+  const r = await api("GET", "/services");
+  const badge = { running: "ok", stopped: "", failed: "bad", notConfigured: "" };
+  const now = Date.now() / 1000;
+  const group = (title, ids) => '<div class="glass tablecard" style="margin-bottom:16px"><table class="list"><thead><tr><th>' + esc(title) + '</th><th>' + esc(t("svcState")) + '</th><th>' + esc(t("svcDetails")) + '</th><th></th></tr></thead><tbody>' +
+    r.services.filter((x) => ids.includes(x.id)).map((x) => {
+      const on = x.state === "running" || x.state === "failed";
+      const since = x.since ? fmtUptime(Math.max(0, now - x.since)) : "";
+      const det = [];
+      if (x.addresses.length) det.push(x.addresses.join(", "));
+      if (x.state === "running" && since) det.push(t("svcSince").replace("{t}", since));
+      if (x.restarts) det.push(t("svcRestarts").replace("{n}", x.restarts));
+      if (x.state === "notConfigured") det.push(t("svcNotConfiguredHint"));
+      return "<tr><td><b>" + esc(t("svc_" + x.id)) + '</b><div class="sub">' + esc(t("svcHint_" + x.id)) + '</div></td><td><span class="badge ' + badge[x.state] + '">' + esc(t("svcState_" + x.state)) + "</span>" +
+        (x.error ? '<div class="sub" style="color:var(--danger);max-width:320px">' + esc(x.error) + "</div>" : "") + '</td><td class="sub">' + esc(det.join(" · ")) + '</td><td style="text-align:right;white-space:nowrap">' +
+        (x.state === "notConfigured" ? "" :
+          (on ? '<button class="btn ghost" data-svc="' + x.id + '" data-act="restart">' + esc(t("svcRestart")) + "</button>" : "") +
+          (on && x.stoppable ? '<button class="btn ghost danger" data-svc="' + x.id + '" data-act="stop">' + esc(t("svcStop")) + "</button>" : "") +
+          (!on ? '<button class="btn ghost" data-svc="' + x.id + '" data-act="start">' + esc(t("svcStart")) + "</button>" : "")) +
+        "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+  main().innerHTML = heading(t("servicesPage"), t("servicesLead").replace("{t}", fmtUptime(r.uptime))) +
+    group(t("svcGroupMail"), ["smtp", "submission", "delivery", "imap", "pop3"]) +
+    group(t("svcGroupWeb"), ["web", "activesync", "ews", "dav", "files", "meet"]) +
+    group(t("svcGroupJobs"), ["jobs", "scheduler", "maintenance"]);
+  document.querySelectorAll("[data-svc]").forEach((b) => b.onclick = guard(async () => {
+    const id = b.dataset.svc, act = b.dataset.act;
+    if (act === "stop" && !confirm(t("svcStopConfirm").replace("{s}", t("svc_" + id)))) return;
+    if (act === "restart" && id === "meet" && !confirm(t("svcMeetRestartConfirm"))) return;
+    b.disabled = true;
+    await api("POST", "/services/" + id + "/" + act, {});
+    toast(t("svcDone_" + act).replace("{s}", t("svc_" + id)));
+    setTimeout(() => pageServices(), id === "web" ? 1200 : 300);
+  }));
+  // Keep the states current while the page is open.
+  svcTimer = setTimeout(() => { if (currentPage() === "services") pageServices(); }, 5000);
 }
 
 // --------------------------------------------------------- spam filter

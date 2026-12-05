@@ -289,6 +289,13 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         Err(_) => return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response(),
     };
     
+    // Parts of the web server an administrator stopped (see `services`).
+    if let Some(part) = crate::services::web_part(&path)
+        && !app.services.is_on(part)
+    {
+        return crate::services::stopped_response();
+    }
+
     // Apps under host names of their own (`[http.apps]`).
     if !app.cfg.http.apps.is_empty() && (method == axum::http::Method::GET || method == axum::http::Method::HEAD) {
         let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");

@@ -81,6 +81,7 @@ pub mod setup;
 pub mod certificate;
 pub mod apphosts;
 pub mod antispam;
+pub mod services;
 pub mod sheetfile;
 pub mod signatures;
 pub mod page_templates;
@@ -118,7 +119,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use tokio::sync::Notify;
-use tracing::{error, info, warn};
+use tracing::{info, warn};
 
 use app::App;
 use config::Config;
@@ -732,191 +733,159 @@ async fn serve(cfg: Config) -> Result<()> {
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
-    let app = Arc::new(App { cfg: cfg.clone(), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default() });
+    let app = Arc::new(App { cfg: cfg.clone(), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
     app.load_settings();
     if app.store.users()?.is_empty() {
         warn!("no mailboxes yet: run `ondura-server bootstrap` to create your mail domain and an admin mailbox in one step");
     }
 
-    let mut tasks = tokio::task::JoinSet::new();
-    for addr in cfg.http.https.clone() {
-        tasks.spawn(http::serve_https(app.clone(), addr));
-    }
-    for addr in cfg.http.http.clone() {
-        tasks.spawn(http::serve_http(app.clone(), addr));
-    }
-    for (list, mode) in [(&cfg.smtp.inbound, smtp::Mode::Inbound), (&cfg.smtp.submission, smtp::Mode::Submission), (&cfg.smtp.submissions, smtp::Mode::Submissions)] {
-        for addr in list.clone() {
-            if mode == smtp::Mode::Submissions && app.smtp_tls.is_none() {
-                continue;
-            }
-            tasks.spawn(smtp::serve(app.clone(), addr, mode));
-        }
-    }
-    // IMAP (143 STARTTLS, 993 implicit TLS). POP3 listeners are added alongside.
-    for addr in cfg.imap.imap.clone() {
-        tasks.spawn(imap::serve(app.clone(), addr, false));
-    }
-    if app.smtp_tls.is_some() {
-        for addr in cfg.imap.imaps.clone() {
-            tasks.spawn(imap::serve(app.clone(), addr, true));
-        }
-    }
-    for addr in cfg.imap.pop3.clone() {
-        tasks.spawn(imap::pop3::serve(app.clone(), addr, false));
-    }
-    if app.smtp_tls.is_some() {
-        for addr in cfg.imap.pop3s.clone() {
-            tasks.spawn(imap::pop3::serve(app.clone(), addr, true));
-        }
-    }
-    smtp::outbound::spawn(app.clone());
-    let feeds = app.clone();
-    tokio::spawn(async move {
-        // Subscribed calendars due for a refresh (network fetches, so apart
-        // from the jobs above).
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
-        let mut rounds: u64 = 0;
-        loop {
-            tick.tick().await;
-            rounds += 1;
-            // Once a day (and shortly after start): drop pictures no note or
-            // document uses any more, after 30 days.
-            if rounds % 288 == 2 {
-                match feeds.store.purge_unused_images(30 * 86_400) {
-                    Ok(n) if n > 0 => tracing::info!(removed = n, "unused pictures removed"),
-                    Err(e) => tracing::warn!("picture clean-up failed: {e:#}"),
-                    _ => {}
-                }
-            }
-            // Every hour: documents of opened files that were deleted.
-            if rounds % 12 == 4 {
-                match feeds.store.prune_office_sessions() {
-                    Ok(gone) => webmail::office_api::forget_originals(&feeds, &gone),
-                    Err(e) => tracing::warn!("clean-up of opened files failed: {e:#}"),
-                }
-            }
-            // The text of new and changed files, for search.
-            {
-                let app = feeds.clone();
-                let _ = tokio::task::spawn_blocking(move || filetext::index_files(&app, 200)).await;
-            }
-            // Edits in the browser nobody wrote to the file yet.
-            {
-                let app = feeds.clone();
-                let _ = tokio::task::spawn_blocking(move || webmail::office_api::save_idle(&app)).await;
-            }
-            // Monday mornings: the weekly site digest.
-            digest::run(&feeds).await;
-            // Directory sync from LDAP / AD when it is due.
-            {
-                let app = feeds.clone();
-                let _ = tokio::task::spawn_blocking(move || dirsync::run_if_due(&app)).await;
-            }
-            // Once a day: old quarantined mail.
-            if rounds % 288 == 2 {
-                let app = feeds.clone();
-                let _ = tokio::task::spawn_blocking(move || quarantine::purge(&app)).await;
-            }
-            // Once a day: form uploads never sent with an answer.
-            if rounds % 288 == 2 {
-                let app = feeds.clone();
-                let _ = tokio::task::spawn_blocking(move || webmail::forms_api::purge_pending(&app)).await;
-            }
-            // Once a day: old mail into the online archives.
-            if rounds % 288 == 2 {
-                let store = feeds.store.clone();
-                match tokio::task::spawn_blocking(move || store.run_online_archive(None, store::now())).await {
-                    Ok(Ok(n)) if n > 0 => tracing::info!(moved = n, "messages moved into online archives"),
-                    Ok(Err(e)) => tracing::warn!("online archive failed: {e:#}"),
-                    _ => {}
-                }
-            }
-            // Once a day: retention of mail and files.
-            if rounds % 288 == 3 {
-                let policy = feeds.retention();
-                if !policy.is_off() {
-                    let store = feeds.store.clone();
-                    match tokio::task::spawn_blocking(move || store.apply_retention(&policy, store::now())).await {
-                        Ok(Ok(n)) if n > 0 => {
-                            tracing::info!(removed = n, "messages removed by the retention policy");
-                            feeds.store.audit("system", "retention.purge", &n.to_string());
-                        }
-                        Ok(Err(e)) => tracing::warn!("retention failed: {e:#}"),
-                        _ => {}
-                    }
-                    let store = feeds.store.clone();
-                    match tokio::task::spawn_blocking(move || store.apply_file_retention(&policy, store::now())).await {
-                        Ok(Ok(r)) => {
-                            webmail::drive_api::purge_retained(&feeds, &r);
-                            if r.items > 0 || !r.versions.is_empty() {
-                                tracing::info!(items = r.items, versions = r.versions.len(), "files removed by the retention policy");
-                                feeds.store.audit("system", "retention.files", &format!("{} items, {} versions", r.items, r.versions.len()));
-                            }
-                        }
-                        Ok(Err(e)) => tracing::warn!("file retention failed: {e:#}"),
-                        _ => {}
-                    }
-                }
-            }
-            webmail::calendar_api::refresh_subscriptions(&feeds).await;
-            smime::refresh_crls(&feeds.store).await;
-            let _ = feeds.store.purge_audit(feeds.audit_retention_days());
-        }
-    });
-    let later = app.clone();
-    tokio::spawn(async move {
-        // Messages scheduled with "send later", and snoozed messages coming back.
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
-        // Web Push: notices and reminders since the previous run.
-        let mut pushed_until = store::now();
-        loop {
-            tick.tick().await;
-            webmail::mail_api::send_due(&later).await;
-            webmail::mail_api::wake_snoozed(&later);
-            let until = store::now();
-            webpush::run(&later, pushed_until, until).await;
-            pushed_until = until;
-            // Shared notebooks and site calendars in mail apps, for those who use them there.
-            let mut people = later.store.notebook_mirror_users().unwrap_or_default();
-            people.extend(later.store.site_calendar_mirror_users().unwrap_or_default());
-            people.extend(later.store.plan_mirror_users().unwrap_or_default());
-            people.sort_unstable();
-            people.dedup();
-            for u in people {
-                if let Ok(Some(user)) = later.store.user(u) {
-                    calendar_mirror::mirror_now(&later, &user).await;
-                }
-            }
-        }
-    });
-    let maintenance = app.clone();
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(6 * 3600));
-        loop {
-            tick.tick().await;
-            if let Err(e) = maintenance.store.prune(60) {
-                warn!("maintenance: {e:#}");
-            }
-            if let Err(e) = maintenance.store.greylist_prune(crate::store::now()) {
-                warn!("maintenance: greylist: {e:#}");
-            }
-        }
-    });
+    // Every listener and worker runs on its own (see `services`).
+    services::start_all(&app);
     info!(hostname = %cfg.hostname, version = env!("CARGO_PKG_VERSION"), "Ondura Server started");
 
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
-        r = tasks.join_next() => {
-            if let Some(Ok(Err(e))) = r {
-                error!("{e:#}");
-                return Err(e);
-            }
-        }
         _ = tokio::signal::ctrl_c() => info!("shutting down"),
         _ = term.recv() => info!("shutting down"),
     }
     Ok(())
+}
+
+/// The background jobs: clean-ups, search indexing, directory sync,
+/// retention, calendar subscriptions (service `jobs`).
+pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
+    // Subscribed calendars due for a refresh (network fetches, so apart
+    // from the jobs above).
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
+    let mut rounds: u64 = 0;
+    loop {
+        tick.tick().await;
+        rounds += 1;
+        // Once a day (and shortly after start): drop pictures no note or
+        // document uses any more, after 30 days.
+        if rounds % 288 == 2 {
+            match feeds.store.purge_unused_images(30 * 86_400) {
+                Ok(n) if n > 0 => tracing::info!(removed = n, "unused pictures removed"),
+                Err(e) => tracing::warn!("picture clean-up failed: {e:#}"),
+                _ => {}
+            }
+        }
+        // Every hour: documents of opened files that were deleted.
+        if rounds % 12 == 4 {
+            match feeds.store.prune_office_sessions() {
+                Ok(gone) => webmail::office_api::forget_originals(&feeds, &gone),
+                Err(e) => tracing::warn!("clean-up of opened files failed: {e:#}"),
+            }
+        }
+        // The text of new and changed files, for search.
+        {
+            let app = feeds.clone();
+            let _ = tokio::task::spawn_blocking(move || filetext::index_files(&app, 200)).await;
+        }
+        // Edits in the browser nobody wrote to the file yet.
+        {
+            let app = feeds.clone();
+            let _ = tokio::task::spawn_blocking(move || webmail::office_api::save_idle(&app)).await;
+        }
+        // Monday mornings: the weekly site digest.
+        digest::run(&feeds).await;
+        // Directory sync from LDAP / AD when it is due.
+        {
+            let app = feeds.clone();
+            let _ = tokio::task::spawn_blocking(move || dirsync::run_if_due(&app)).await;
+        }
+        // Once a day: old quarantined mail.
+        if rounds % 288 == 2 {
+            let app = feeds.clone();
+            let _ = tokio::task::spawn_blocking(move || quarantine::purge(&app)).await;
+        }
+        // Once a day: form uploads never sent with an answer.
+        if rounds % 288 == 2 {
+            let app = feeds.clone();
+            let _ = tokio::task::spawn_blocking(move || webmail::forms_api::purge_pending(&app)).await;
+        }
+        // Once a day: old mail into the online archives.
+        if rounds % 288 == 2 {
+            let store = feeds.store.clone();
+            match tokio::task::spawn_blocking(move || store.run_online_archive(None, store::now())).await {
+                Ok(Ok(n)) if n > 0 => tracing::info!(moved = n, "messages moved into online archives"),
+                Ok(Err(e)) => tracing::warn!("online archive failed: {e:#}"),
+                _ => {}
+            }
+        }
+        // Once a day: retention of mail and files.
+        if rounds % 288 == 3 {
+            let policy = feeds.retention();
+            if !policy.is_off() {
+                let store = feeds.store.clone();
+                match tokio::task::spawn_blocking(move || store.apply_retention(&policy, store::now())).await {
+                    Ok(Ok(n)) if n > 0 => {
+                        tracing::info!(removed = n, "messages removed by the retention policy");
+                        feeds.store.audit("system", "retention.purge", &n.to_string());
+                    }
+                    Ok(Err(e)) => tracing::warn!("retention failed: {e:#}"),
+                    _ => {}
+                }
+                let store = feeds.store.clone();
+                match tokio::task::spawn_blocking(move || store.apply_file_retention(&policy, store::now())).await {
+                    Ok(Ok(r)) => {
+                        webmail::drive_api::purge_retained(&feeds, &r);
+                        if r.items > 0 || !r.versions.is_empty() {
+                            tracing::info!(items = r.items, versions = r.versions.len(), "files removed by the retention policy");
+                            feeds.store.audit("system", "retention.files", &format!("{} items, {} versions", r.items, r.versions.len()));
+                        }
+                    }
+                    Ok(Err(e)) => tracing::warn!("file retention failed: {e:#}"),
+                    _ => {}
+                }
+            }
+        }
+        webmail::calendar_api::refresh_subscriptions(&feeds).await;
+        smime::refresh_crls(&feeds.store).await;
+        let _ = feeds.store.purge_audit(feeds.audit_retention_days());
+    }
+}
+
+/// Scheduled sending, snoozed mail, Web Push and copies for mail apps
+/// (service `scheduler`).
+pub(crate) async fn scheduler_loop(later: Arc<App>) -> Result<()> {
+    // Messages scheduled with "send later", and snoozed messages coming back.
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+    // Web Push: notices and reminders since the previous run.
+    let mut pushed_until = store::now();
+    loop {
+        tick.tick().await;
+        webmail::mail_api::send_due(&later).await;
+        webmail::mail_api::wake_snoozed(&later);
+        let until = store::now();
+        webpush::run(&later, pushed_until, until).await;
+        pushed_until = until;
+        // Shared notebooks and site calendars in mail apps, for those who use them there.
+        let mut people = later.store.notebook_mirror_users().unwrap_or_default();
+        people.extend(later.store.site_calendar_mirror_users().unwrap_or_default());
+        people.extend(later.store.plan_mirror_users().unwrap_or_default());
+        people.sort_unstable();
+        people.dedup();
+        for u in people {
+            if let Ok(Some(user)) = later.store.user(u) {
+                calendar_mirror::mirror_now(&later, &user).await;
+            }
+        }
+    }
+}
+
+/// Database upkeep (service `maintenance`).
+pub(crate) async fn maintenance_loop(maintenance: Arc<App>) -> Result<()> {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(6 * 3600));
+    loop {
+        tick.tick().await;
+        if let Err(e) = maintenance.store.prune(60) {
+            warn!("maintenance: {e:#}");
+        }
+        if let Err(e) = maintenance.store.greylist_prune(crate::store::now()) {
+            warn!("maintenance: greylist: {e:#}");
+        }
+    }
 }
 
 #[cfg(test)]
