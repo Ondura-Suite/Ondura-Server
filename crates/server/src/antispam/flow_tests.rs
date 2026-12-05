@@ -114,6 +114,6 @@ async fn mail_log_records_deliveries_and_refusals() {
     assert_eq!(refused.outcome, "rejected");
     assert_eq!(refused.sender, "news@shop.example");
     assert!(refused.reason.contains("Mailbox unavailable"), "{refused:?}");
-    let counts = app.store.mail_counts(0).unwrap();
+    let counts = app.store.mail_counts(0, None).unwrap();
     assert_eq!(counts.get("in rejected"), Some(&1));
 }

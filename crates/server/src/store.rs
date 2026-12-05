@@ -981,9 +981,24 @@ CREATE TABLE IF NOT EXISTS mail_log (
     recipient TEXT NOT NULL,
     subject TEXT NOT NULL DEFAULT '',
     reason TEXT NOT NULL DEFAULT '',
-    peer TEXT NOT NULL DEFAULT ''
+    peer TEXT NOT NULL DEFAULT '',
+    sender_domain TEXT NOT NULL DEFAULT '',
+    recipient_domain TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS mail_log_at ON mail_log (at);
+CREATE TABLE IF NOT EXISTS admin_roles (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    permissions TEXT NOT NULL DEFAULT '{}',
+    domains TEXT NOT NULL DEFAULT '[]',
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_role_members (
+    role_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (role_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS spam_tokens (
     token INTEGER NOT NULL PRIMARY KEY,
     spam INTEGER NOT NULL DEFAULT 0,
