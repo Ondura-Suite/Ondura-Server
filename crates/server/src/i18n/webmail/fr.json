@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Trop de codes erronés. Réessayez plus tard.",
 "le_passkeyFailed": "La connexion avec la clé d'accès n'a pas fonctionné.",
 "upFiles": "Fichiers",
-"upFolder": "Dossier"
+"upFolder": "Dossier",
+"hwUnread": "{n} non lus",
+"hwNoUnread": "Aucun message non lu",
+"hwUpcoming": "Aujourd'hui et demain",
+"hwNoEvents": "Aucun événement aujourd'hui ni demain",
+"hwTomorrow": "Demain",
+"hwNoTasks": "Aucune tâche ouverte",
+"hwOverdue": "en retard",
+"hwNewMail": "Nouveau message"
 }

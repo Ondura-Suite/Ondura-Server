@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Çok fazla yanlış kod. Daha sonra tekrar deneyin.",
 "le_passkeyFailed": "Geçiş anahtarıyla oturum açma başarısız oldu.",
 "upFiles": "Dosyalar",
-"upFolder": "Klasör"
+"upFolder": "Klasör",
+"hwUnread": "Okunmamış: {n}",
+"hwNoUnread": "Okunmamış posta yok",
+"hwUpcoming": "Bugün ve yarın",
+"hwNoEvents": "Bugün ve yarın etkinlik yok",
+"hwTomorrow": "Yarın",
+"hwNoTasks": "Açık görev yok",
+"hwOverdue": "gecikmiş",
+"hwNewMail": "Yeni e-posta"
 }

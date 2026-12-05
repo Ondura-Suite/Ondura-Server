@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Troppi codici errati. Riprova più tardi.",
 "le_passkeyFailed": "L'accesso con la passkey non è riuscito.",
 "upFiles": "File",
-"upFolder": "Cartella"
+"upFolder": "Cartella",
+"hwUnread": "{n} non letti",
+"hwNoUnread": "Nessuna e-mail non letta",
+"hwUpcoming": "Oggi e domani",
+"hwNoEvents": "Nessun evento oggi o domani",
+"hwTomorrow": "Domani",
+"hwNoTasks": "Nessuna attività aperta",
+"hwOverdue": "in ritardo",
+"hwNewMail": "Nuova e-mail"
 }

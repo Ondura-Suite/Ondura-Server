@@ -2022,5 +2022,13 @@
 "le_codeLocked": "Demasiados códigos errados. Tente mais tarde.",
 "le_passkeyFailed": "O início de sessão com a chave de acesso não funcionou.",
 "upFiles": "Ficheiros",
-"upFolder": "Pasta"
+"upFolder": "Pasta",
+"hwUnread": "{n} não lidos",
+"hwNoUnread": "Nenhum e-mail por ler",
+"hwUpcoming": "Hoje e amanhã",
+"hwNoEvents": "Sem eventos hoje nem amanhã",
+"hwTomorrow": "Amanhã",
+"hwNoTasks": "Sem tarefas em aberto",
+"hwOverdue": "em atraso",
+"hwNewMail": "Novo e-mail"
 }
