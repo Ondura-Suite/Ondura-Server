@@ -270,6 +270,20 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 </style>
 <script>
+// The browser's own right-click menu only where it helps: in text fields
+// and editors, on selected text and on links. Elsewhere it is suppressed;
+// places with a menu of their own open it in their handlers (which run
+// first and prevent the default), and [data-native-menu] opts an element in.
+window.addEventListener("contextmenu", (e) => {
+  if (e.defaultPrevented) return;
+  const el = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
+  if (!el) return;
+  if (el.closest("input, textarea, select, [contenteditable=''], [contenteditable=true], [contenteditable=plaintext-only], a[href], [data-native-menu]")) return;
+  const sel = window.getSelection && window.getSelection();
+  if (sel && !sel.isCollapsed && String(sel).trim() && [...Array(sel.rangeCount).keys()].some((i) => sel.getRangeAt(i).intersectsNode(el))) return;
+  e.preventDefault();
+});
+
 // Light or dark as chosen in the web app's settings (stored per account and
 // here for the first paint), else as the system: the dark rules then apply
 // always, never, or by the system's choice.
