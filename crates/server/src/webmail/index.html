@@ -1617,8 +1617,8 @@ ondApplyAccent(ondPrefGet("accent"));
 
 <div id="login" class="hidden">
   <form class="card glass" id="loginForm">
-    <img src="/mail/logo.svg" alt="Ondura">
-    <h1>Ondura</h1>
+    <img src="/mail/logo.svg" alt="" data-brand-alt>
+    <h1 data-brand>Ondura</h1>
     <p class="sub" data-t="signInSub">Sign in with your Ondura account</p>
     <div class="field"><label data-t="loginName">User name</label><input id="le" type="email" autocomplete="username" placeholder="name@example.com" required></div>
     <div class="field"><label data-t="password">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
@@ -1636,7 +1636,7 @@ ondApplyAccent(ondPrefGet("accent"));
     <button class="iconbtn" id="mBack" aria-label="Back"><svg data-icon="back"></svg></button>
     <button class="iconbtn" id="mMenu" aria-label="Menu"><svg data-icon="menu"></svg></button>
     <button class="iconbtn" id="appLauncher" title="Apps"><svg data-icon="apps"></svg></button>
-    <div class="brand" id="brandHome" style="cursor:pointer"><img src="/mail/logo.svg" alt=""><span>Ondura</span></div>
+    <div class="brand" id="brandHome" style="cursor:pointer"><img src="/mail/logo.svg" alt=""><span data-brand>Ondura</span></div>
     <div class="search"><svg data-icon="search"></svg><input id="q" placeholder=""></div>
     <div class="sp"></div>
     <button class="btn primary" id="composeBtn"><svg data-icon="edit"></svg><span data-t="compose">Compose</span></button>
@@ -1659,6 +1659,11 @@ ondApplyAccent(ondPrefGet("accent"));
 <div id="overlay"></div>
 
 <script>
+// The organization's name in place of "Ondura" (Admin Center → Settings →
+// Branding); the server puts it into the page.
+const BRAND = (document.querySelector('meta[name="ondura-brand"]') || {}).content || "Ondura";
+document.querySelectorAll("[data-brand]").forEach((e) => { e.textContent = BRAND; });
+document.querySelectorAll("[data-brand-alt]").forEach((e) => { e.alt = BRAND; });
 // The address's fragment as the page was loaded (views may replace it).
 const BOOT_HASH = location.hash;
 // Apps under host names of their own (`[http.apps]` of the server, see
@@ -2353,7 +2358,9 @@ async function loadLang(l) {
   try { const r = await fetch(`/mail/i18n/${l}.json`, { credentials: "same-origin" }); if (r.ok) T[l] = await r.json(); } catch (e) {}
   if (!T[l]) T[l] = {};
 }
-const t = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
+// Texts name the brand instead of Ondura when the organization set one.
+const branded = (v) => (BRAND === "Ondura" || typeof v !== "string" ? v : v.replace(/Ondura/g, BRAND));
+const t = (k) => branded((T[lang] && T[lang][k]) || T.en[k] || k);
 // The locale for dates and numbers.
 const LOCALE_OF = { en: "en-GB", de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT", nl: "nl-NL", pt: "pt-PT", pl: "pl-PL", cs: "cs-CZ", ru: "ru-RU", uk: "uk-UA", tr: "tr-TR", sv: "sv-SE", da: "da-DK", nb: "nb-NO", fi: "fi-FI" };
 const locale = () => LOCALE_OF[lang] || lang;
@@ -2473,7 +2480,7 @@ function catChips(list, opts) {
 function showLogin() {
   // Not signed in: to the sign-in page, which brings the person back here.
   if (!onAuthPage()) { location.replace(authUrl(location.href)); return; }
-  document.title = t("signIn") + " – Ondura";
+  document.title = t("signIn") + " – " + BRAND;
   $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#overlay").innerHTML = ""; $("#le").focus();
   // Passkeys only work where the browser offers them and the address is a name.
   if (pkSupported() && !/^[\d.]+$|^\[/.test(location.hostname)) $("#pkSignIn").classList.remove("hidden");
@@ -2965,7 +2972,7 @@ function guestBack() { if (gs.root && gs.root.kind === "folder") { $("#app").cla
 function guestEditable(it) { return isSheetItem(it) || isTextItem(it) || isSlidesItem(it) || isPdfFile(it) || isBoardItem(it); }
 function openGuestEditor(it) {
   $("#app").classList.add("norail");
-  $("#app").innerHTML = `<div id="top" style="display:flex;gap:10px;align-items:center;padding:0 18px"><img src="/mail/logo.svg" style="height:22px" alt=""><strong style="font-size:15px">Ondura</strong><div class="search hidden"></div><span class="sp" style="flex:1"></span><button id="composeBtn" class="hidden"></button>
+  $("#app").innerHTML = `<div id="top" style="display:flex;gap:10px;align-items:center;padding:0 18px"><img src="/mail/logo.svg" style="height:22px" alt=""><strong style="font-size:15px">${esc(BRAND)}</strong><div class="search hidden"></div><span class="sp" style="flex:1"></span><button id="composeBtn" class="hidden"></button>
     <span class="pill" style="font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:999px;color:var(--muted)">${esc(t("guestBadge"))}</span></div><div id="body"><div id="rail"></div><div id="view"></div></div>`;
   view = "files";
   if (isSheetItem(it)) openSheet(it); else if (isTextItem(it)) openText(it); else if (isSlidesItem(it)) openSlides(it); else if (isBoardItem(it)) openBoard(it); else openPdf(it);
@@ -3006,7 +3013,7 @@ function guestPassword(token) {
 function guestChrome(inner) {
   $("#app").innerHTML = `<div style="display:flex;flex-direction:column;height:100vh">
     <div class="glass" style="display:flex;gap:10px;align-items:center;padding:12px 18px;border-radius:0">
-      <img src="/mail/logo.svg" style="height:22px" alt=""><strong style="font-size:15px">Ondura</strong>
+      <img src="/mail/logo.svg" style="height:22px" alt=""><strong style="font-size:15px">${esc(BRAND)}</strong>
       <span class="pill" style="margin-left:auto;font-size:11px;padding:2px 8px;border:1px solid var(--border);border-radius:999px;color:var(--muted)">${esc(t("guestBadge"))}</span>
     </div>${inner}</div>`;
 }
@@ -3287,7 +3294,7 @@ function appTiles() {
 function greeting() { const h = new Date().getHours(); return h < 11 ? t("gMorning") : h < 18 ? t("gAfternoon") : t("gEvening"); }
 function renderHome() {
   const name = me && me.name ? me.name.split(" ")[0] : "";
-  const hi = name ? `${greeting()}, ${name}` : "Ondura";
+  const hi = name ? `${greeting()}, ${name}` : BRAND;
   $("#view").innerHTML = `<div class="homewrap"><div class="homehd"><h1>${esc(hi)}</h1><p>${esc(new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" }))} · ${esc(t("hub"))}</p></div><div class="appgrid">${appTiles()}</div><div id="homeWidgets" class="homewidgets"></div><h2 class="homerecent">${esc(t("recentHome"))}</h2><div id="homeRecent" class="homelist"></div></div>`;
   $("#view").querySelectorAll("[data-app]").forEach((e) => e.onclick = () => navTo(e.dataset.app));
   renderHomeRecent();
@@ -15061,7 +15068,7 @@ function chatFileHtml(f) {
   return `<a class="chatfile" href="${url}" download="${esc(f.name)}">${icon(itemIcon({ kind: "file", name: f.name }))}<span><b>${esc(f.name)}</b><small>${esc(fmtBytes(f.size))}</small></span></a>`;
 }
 function updateChatBadge() {
-  document.title = chatState.unread ? `(${chatState.unread}) Ondura` : "Ondura";
+  document.title = chatState.unread ? `(${chatState.unread}) ${BRAND}` : BRAND;
   const b = $("#appLauncher"); if (b) b.classList.toggle("hasbadge", chatState.unread > 0);
 }
 async function loadChats() {

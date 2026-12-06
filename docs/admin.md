@@ -923,6 +923,23 @@ opened messages and exports are recorded in the audit log
 /admin/api/ediscovery/export.mbox?q=<query as JSON>`, `GET …/export.csv?q=`
 (`ediscovery.rs`).
 
+### Branding
+
+*Settings → Branding* puts the organization's own name and logo in place of
+"Ondura" and the Ondura logo: in the web app (top bar, start page, window
+title, sign-in page, share-link pages) and in the Admin Center (header,
+window title, sign-in page). Texts of the web app that name Ondura – "Sign in
+with your Ondura account", "Ondura Meet" – then name the brand. The name has
+at most 40 characters; empty means "Ondura". The logo is a PNG, JPEG, WebP,
+GIF or SVG of at most 512 KB, best square; *Use the Ondura logo* goes back.
+The server keeps the name with the other settings and the logo in the `meta`
+table (`branding.logo`), serves the logo at the usual `/mail/logo.svg` and
+`/admin/logo.svg` (with its own content type; an SVG can't run scripts there)
+and puts the name into each page as `<meta name="ondura-brand">`. API: `PATCH
+/admin/api/settings` with `{ "brandName" }`, `PUT` or `DELETE
+/admin/api/branding/logo` with the image as the body (`branding.rs`). The
+desktop and phone apps keep their own name and icon.
+
 ### Audit log
 
 The *Audit log* page records who did what and when:

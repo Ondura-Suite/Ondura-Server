@@ -109,15 +109,13 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
             return security_headers(axum::response::Redirect::temporary("/admin/").into_response());
         }
         if rest == "/logo.svg" {
-            let mut r = (StatusCode::OK, LOGO).into_response();
-            r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
-            return r;
+            return crate::branding::logo_response(&app, LOGO);
         }
         if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::Admin, code));
         }
         static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
-        let mut r = (StatusCode::OK, PAGE.as_str()).into_response();
+        let mut r = (StatusCode::OK, crate::branding::page(&app, &PAGE)).into_response();
         r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
         return security_headers(r);
     }
@@ -149,6 +147,26 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
             },
             Err(e) => json_response(Err(e)),
         };
+    }
+    // The organization's logo: raw upload or removal (Settings → Branding).
+    if api == "/branding/logo" {
+        if !access.global("settings", Level::Edit) {
+            return denied();
+        }
+        return security_headers(json_response(match method {
+            Method::PUT | Method::POST => match crate::branding::set_logo(&app, &body) {
+                Ok(ty) => {
+                    app.store.audit(&admin.email, "branding.logo", ty);
+                    Ok(json!({}))
+                }
+                Err(e) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+            },
+            Method::DELETE => crate::branding::remove_logo(&app).map(|_| {
+                app.store.audit(&admin.email, "branding.logo", "removed");
+                json!({})
+            }).map_err(internal),
+            _ => Err(not_found()),
+        }));
     }
     // eDiscovery downloads: one message, all matches as mbox or as CSV.
     if method == Method::GET
@@ -1361,6 +1379,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 collab_enabled: Option<bool>,
                 audit_retention_days: Option<u32>,
                 mail_log_days: Option<u32>,
+                brand_name: Option<String>,
                 retention: Option<crate::retention::Retention>,
                 oidc: Option<crate::oidc::OidcSettings>,
                 saml: Option<crate::saml::SamlSettings>,
@@ -1421,6 +1440,9 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if p.audit_retention_days.is_some_and(|d| d > 3650) {
                 return Err(bad("Keep audit entries for at most 3650 days."));
             }
+            if let Some(n) = p.brand_name.as_mut() {
+                *n = crate::branding::clean_name(n).map_err(|e| bad(e.to_string()))?;
+            }
             if p.mail_log_days.is_some_and(|d| d > 3650) {
                 return Err(bad("Keep the mail traffic log for at most 3650 days."));
             }
@@ -1430,6 +1452,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 collab_enabled: p.collab_enabled,
                 audit_retention_days: p.audit_retention_days,
                 mail_log_days: p.mail_log_days,
+                brand_name: p.brand_name,
                 retention: p.retention,
                 oidc: p.oidc,
                 saml: p.saml,

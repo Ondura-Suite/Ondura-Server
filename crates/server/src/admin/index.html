@@ -382,7 +382,7 @@ ondApplyTheme(ondPrefGet("theme"));
 <div id="app" class="hidden">
   <header class="top">
     <img src="/admin/logo.svg" alt="">
-    <div class="title">Ondura Server<span data-t="adminCenter"></span></div>
+    <div class="title"><span id="brandTitle">Ondura Server</span><span data-t="adminCenter"></span></div>
     <div class="spacer"></div>
     <div class="host hide-sm" id="hostName"></div>
     <button class="avatar" id="avatar" aria-label="Account"></button>
@@ -404,6 +404,10 @@ ondApplyTheme(ondPrefGet("theme"));
 
 <script>
 "use strict";
+// The organization's name in place of "Ondura" (Settings → Branding); the
+// server puts it into the page.
+const BRAND = (document.querySelector('meta[name="ondura-brand"]') || {}).content || "Ondura";
+if (BRAND !== "Ondura") document.getElementById("brandTitle").textContent = BRAND;
 // ------------------------------------------------------------ texts
 const T = {
   de: {
@@ -522,6 +526,7 @@ const T = {
     allTime: "Gesamter Zeitraum",
     exportCsv: "CSV exportieren",
     loadMore: "Weitere laden",
+    secBranding: "Branding", brandingLead: "Eigener Name und eigenes Logo statt „Ondura“ – in der Web-App, im Admin Center und auf den Anmeldeseiten.", brandName: "Name", brandNameHint: "Leer lassen für „Ondura“.", brandLogo: "Logo", brandLogoHint: "PNG, JPEG, WebP, GIF oder SVG, höchstens 512 KB. Am besten quadratisch.", brandUpload: "Logo hochladen", brandReset: "Ondura-Logo verwenden", brandReload: "Gespeichert. Lade die Seite neu, um das Branding überall zu sehen.",
     optRetention: "Aufbewahrung (Tage)",
     optRetentionHint: "Ältere Einträge werden automatisch gelöscht. 0 = unbegrenzt aufbewahren.",
     filesUsed: "Dateien: {n}",
@@ -706,6 +711,7 @@ const T = {
     allTime: "All time",
     exportCsv: "Export CSV",
     loadMore: "Load more",
+    secBranding: "Branding", brandingLead: "Your own name and logo instead of “Ondura” – in the web app, the Admin Center and on their sign-in pages.", brandName: "Name", brandNameHint: "Leave empty for “Ondura”.", brandLogo: "Logo", brandLogoHint: "PNG, JPEG, WebP, GIF or SVG, at most 512 KB. Square works best.", brandUpload: "Upload logo", brandReset: "Use the Ondura logo", brandReload: "Saved. Reload the page to see the branding everywhere.",
     optRetention: "Retention (days)",
     optRetentionHint: "Older entries are deleted automatically. 0 keeps them forever.",
     filesUsed: "Files: {n}",
@@ -788,7 +794,8 @@ async function loadLang(l) {
 }
 const LOCALE_OF = { en: "en-GB", de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT", nl: "nl-NL", pt: "pt-PT", pl: "pl-PL", cs: "cs-CZ", ru: "ru-RU", uk: "uk-UA", tr: "tr-TR", sv: "sv-SE", da: "da-DK", nb: "nb-NO", fi: "fi-FI" };
 const locale = () => LOCALE_OF[lang] || lang;
-const t = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
+// The sign-in page names the organization's brand.
+const t = (k) => { const v = (T[lang] && T[lang][k]) || T.en[k] || k; return k === "signInLead" && BRAND !== "Ondura" ? v.replace(/Ondura/g, BRAND) : v; };
 function applyTexts(root) {
   (root || document).querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
   document.documentElement.lang = lang;
@@ -1964,6 +1971,15 @@ async function pageSettings() {
   const yn = (b) => b ? t("yes") : t("no");
   const kv = (label, val) => '<tr><th>' + esc(label) + '</th><td>' + esc(val) + '</td></tr>';
   main().innerHTML = heading(t("settingsPage"), t("settingsLead")) +
+    '<div class="glass card"><h2>' + esc(t("secBranding")) + '</h2><p class="hint" style="margin-bottom:10px">' + esc(t("brandingLead")) + '</p>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("brandName")) + '</b><p class="hint">' + esc(t("brandNameHint")) + '</p></div>' +
+      '<div class="field" style="margin:0;width:240px"><input id="brandName" maxlength="40" placeholder="Ondura" value="' + esc(e.brandName || "") + '"></div></div>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("brandLogo")) + '</b><p class="hint">' + esc(t("brandLogoHint")) + '</p></div>' +
+      '<div style="display:flex;align-items:center;gap:10px"><img id="brandPreview" src="/admin/logo.svg?v=' + Date.now() + '" alt="" style="width:40px;height:40px;object-fit:contain;border-radius:8px">' +
+      '<input type="file" id="brandFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" class="hidden">' +
+      '<button class="btn" id="brandUpload">' + esc(t("brandUpload")) + '</button>' +
+      (e.brandLogo ? '<button class="btn ghost" id="brandReset">' + esc(t("brandReset")) + '</button>' : '') + '</div></div>' +
+    '</div>' +
     '<div class="glass card"><h2>' + esc(t("secActivesync")) + '</h2>' +
       opt("setProvisioning", e.activesyncProvisioning, t("optProvisioning"), t("optProvisioningHint")) +
       opt("setRequirePw", e.activesyncRequirePassword, t("optRequirePw"), t("optRequirePwHint")) +
@@ -2065,6 +2081,17 @@ async function pageSettings() {
       '</table>' +
     '</div>';
   const save = async (patch) => { await api("PATCH", "/settings", patch); toast(t("settingsSaved")); };
+  // Branding: the name on change, the logo as the raw file.
+  $("#brandName").onchange = guard(async () => { await api("PATCH", "/settings", { brandName: $("#brandName").value.trim() }); toast(t("brandReload")); });
+  const logoCall = async (method, file) => {
+    if (document.body.classList.contains("ro")) throw new Error(t("roDenied"));
+    const res = await fetch("/admin/api/branding/logo", { method, credentials: "same-origin", headers: { "X-Ondura-Admin": "1", "Content-Type": (file && file.type) || "application/octet-stream" }, body: file });
+    if (!res.ok) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || res.statusText); }
+    toast(t("brandReload")); pageSettings();
+  };
+  $("#brandUpload").onclick = () => $("#brandFile").click();
+  $("#brandFile").onchange = guard(async () => { const f = $("#brandFile").files[0]; if (f) await logoCall("PUT", f); });
+  if ($("#brandReset")) $("#brandReset").onclick = guard(async () => logoCall("DELETE"));
   $("#setProvisioning").onchange = guard(async () => save({ activesyncProvisioning: $("#setProvisioning").checked }));
   $("#setRequirePw").onchange = guard(async () => save({ activesyncRequirePassword: $("#setRequirePw").checked }));
   $("#setCollab").onchange = guard(async () => save({ collabEnabled: $("#setCollab").checked }));
