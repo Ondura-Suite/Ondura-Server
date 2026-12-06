@@ -82,6 +82,7 @@ pub mod setup;
 pub mod certificate;
 pub mod apphosts;
 pub mod antispam;
+pub mod branding;
 pub mod services;
 pub mod sysmon;
 pub mod i18n;

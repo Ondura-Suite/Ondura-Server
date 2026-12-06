@@ -24,6 +24,9 @@ pub struct SettingsOverrides {
     /// How many days audit entries are kept; `0` keeps them forever.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit_retention_days: Option<u32>,
+    /// The name shown in place of "Ondura" (see [`crate::branding`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brand_name: Option<String>,
     /// How many days the mail traffic log is kept; `0` keeps it forever.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mail_log_days: Option<u32>,
@@ -264,6 +267,11 @@ impl App {
         self.overrides().audit_retention_days.unwrap_or(365)
     }
 
+    /// The brand name an admin set, if any.
+    pub fn brand_name(&self) -> Option<String> {
+        self.overrides().brand_name
+    }
+
     /// Days the mail traffic log is kept (default
     /// [`crate::maillog::DEFAULT_KEEP_DAYS`]; `0` = forever).
     pub fn mail_log_days(&self) -> u32 {
@@ -413,6 +421,9 @@ impl App {
             if patch.audit_retention_days.is_some() {
                 g.audit_retention_days = patch.audit_retention_days;
             }
+            if patch.brand_name.is_some() {
+                g.brand_name = patch.brand_name.clone();
+            }
             if patch.mail_log_days.is_some() {
                 g.mail_log_days = patch.mail_log_days;
             }
@@ -481,6 +492,8 @@ impl App {
                 "collabEnabled": self.collab_enabled(),
                 "auditRetentionDays": self.audit_retention_days(),
                 "mailLogDays": self.mail_log_days(),
+                "brandName": self.brand_name().unwrap_or_default(),
+                "brandLogo": crate::branding::logo(self).is_some(),
                 "retention": self.retention(),
                 // The client secret never goes back out.
                 "oidc": {

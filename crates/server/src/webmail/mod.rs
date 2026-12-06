@@ -149,10 +149,11 @@ pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
 static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
 
 pub fn shell(app: &Shared) -> Response {
+    let page = crate::branding::page(app, &PAGE);
     let mut r = match crate::apphosts::meta(&app.cfg) {
         // With apps under host names of their own the page learns them.
-        Some(meta) => (StatusCode::OK, PAGE.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
-        None => (StatusCode::OK, PAGE.as_str()).into_response(),
+        Some(meta) => (StatusCode::OK, page.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
+        None => (StatusCode::OK, page).into_response(),
     };
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
     security_headers(r)
@@ -172,9 +173,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             return security_headers(r);
         }
         if rest == "/logo.svg" {
-            let mut r = (StatusCode::OK, LOGO).into_response();
-            r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
-            return security_headers(r);
+            return crate::branding::logo_response(&app, LOGO);
         }
         if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::WebApp, code));
