@@ -516,6 +516,8 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 "queue": queue.len(),
                 "queueDeferred": queue.iter().filter(|q| q.attempts > 0).count(),
                 "spamFilter": app.spam().rspamd.is_some(),
+                "spamBuiltin": app.spam().rspamd.is_none() && app.spam().builtin,
+                "refusedLists": crate::antispam::refused_lists(),
                 "endpoints": {
                     "activesync": format!("https://{}/Microsoft-Server-ActiveSync", app.cfg.hostname),
                     "ews": format!("https://{}/EWS/Exchange.asmx", app.cfg.hostname),

@@ -63,6 +63,10 @@ async fn scored_listed_and_learned() {
     app.store.junk_sender_set(user.id, "phish.example", false).unwrap();
     send(&app, "alert@phish.example", &SPAMMY.replace("{n}", "2")).await;
     assert_eq!(folder_of(&app, "URGENT ACCOUNT VERIFICATION NEEDED 2"), "inbox");
+    // The mail log says why each one went where it did.
+    let log = app.store.mail_log(&crate::maillog::Query::default()).unwrap();
+    assert!(log[0].outcome == "received" && log[0].reason.contains("spam score") && log[0].reason.contains("safe sender"), "{:?}", log[0]);
+    assert!(log[1].outcome == "junk" && log[1].reason.contains("FROM_NAME_HAS_ADDRESS"), "{:?}", log[1]);
 
     // A tidy message from a blocked sender: Junk Email.
     app.store.junk_sender_set(user.id, "news@shop.example", true).unwrap();

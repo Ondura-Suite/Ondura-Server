@@ -442,7 +442,8 @@ const T = {
     spamQuarDays: "Quarantäne-Aufbewahrung (Tage)", spamQuarDaysHint: "Danach wird zurückgehaltene Mail gelöscht.",
     spamContacts: "Kontakten vertrauen", spamContactsHint: "Mail von Absendern aus den Kontakten des Postfachs ist nie Junk (außer DMARC schlägt fehl).",
     spamLists: "DNS-Blocklisten", spamListsLead: "Eine Zone pro Zeile. Ein Eintrag auf einer Bewertungs-Liste erhöht die Punktzahl, ein Eintrag auf einer Abweisungs-Liste lehnt die Mail sofort ab.",
-    spamDnsbl: "Blocklisten (Punkte)", spamDnsblReject: "Blocklisten (abweisen)",
+    spamDnsbl: "Blocklisten (Punkte)", spamDnsblReject: "Blocklisten (abweisen)", spamDomainBl: "Domain-Blocklisten (Absender und Links)", spamDomainBlHint: "Geprüft werden die Domäne des Absenders und die Domänen aller Links in der Mail. Ein Treffer gibt 5 Punkte.",
+    spamRefused: "Diese Blocklisten lehnen die Anfragen deines Servers ab: {l}. Sie prüfen deshalb gerade nichts.", spamRefusedHow: "Das passiert, wenn der Server einen öffentlichen DNS-Resolver nutzt (z. B. Google, Cloudflare oder den des Hosters). Abhilfe: einen eigenen Resolver installieren – sudo apt install unbound – und in /etc/systemd/resolved.conf DNS=127.0.0.1 eintragen, dann sudo systemctl restart systemd-resolved ondura-server.", spamBuiltinOn: "eingebaut", spamRefusedShort: "Blocklisten blockiert",
     spamGrey: "Greylisting", spamGreyLead: "Unbekannte Server müssen es nach einer Wartezeit erneut versuchen. Echte Mailserver tun das, viele Spam-Versender nicht.",
     spamGreyMode: "Greylisting für", spamGrey_off: "Aus", spamGrey_suspicious: "Verdächtige Server", spamGrey_all: "Alle unbekannten Server",
     spamGreyDelay: "Wartezeit (Sekunden)", spamGreyDelayHint: "60 bis 3600 Sekunden.",
@@ -625,7 +626,8 @@ const T = {
     spamQuarDays: "Quarantine retention (days)", spamQuarDaysHint: "Held mail is deleted after this.",
     spamContacts: "Trust contacts", spamContactsHint: "Mail from senders in the mailbox's contacts is never junk (unless DMARC fails).",
     spamLists: "DNS blocklists", spamListsLead: "One zone per line. A listing on a scoring list adds to the score; a listing on a reject list refuses the mail at once.",
-    spamDnsbl: "Blocklists (score)", spamDnsblReject: "Blocklists (reject)",
+    spamDnsbl: "Blocklists (score)", spamDnsblReject: "Blocklists (reject)", spamDomainBl: "Domain blocklists (sender and links)", spamDomainBlHint: "The sender's domain and the domains of all links in the message are checked. A listing adds 5 points.",
+    spamRefused: "These blocklists refuse your server's queries: {l}. They don't check anything at the moment.", spamRefusedHow: "This happens when the server uses a public DNS resolver (e.g. Google, Cloudflare or the hosting provider's). To fix it, install a resolver of your own – sudo apt install unbound – set DNS=127.0.0.1 in /etc/systemd/resolved.conf, then sudo systemctl restart systemd-resolved ondura-server.", spamBuiltinOn: "built-in", spamRefusedShort: "blocklists blocked",
     spamGrey: "Greylisting", spamGreyLead: "Unknown servers have to try again after a delay. Real mail servers do; many spam senders don't.",
     spamGreyMode: "Greylisting for", spamGrey_off: "Off", spamGrey_suspicious: "Suspicious servers", spamGrey_all: "All unknown servers",
     spamGreyDelay: "Delay (seconds)", spamGreyDelayHint: "60 to 3600 seconds.",
@@ -998,7 +1000,8 @@ async function pageHome() {
     "<div>" + esc(t("version")) + "</div><div>" + esc(o.version) + "</div>" +
     "<div>" + esc(t("uptime")) + "</div><div>" + esc(fmtUptime(o.uptime)) + "</div>" +
     "<div>" + esc(t("tls")) + "</div><div>" + (o.tls ? '<span class="badge ok">' + esc(t("on")) + "</span>" : '<span class="badge bad">' + esc(t("off")) + "</span>") + "</div>" +
-    "<div>" + esc(t("spam")) + "</div><div>" + (o.spamFilter ? '<span class="badge ok">rspamd</span>' : '<span class="badge">' + esc(t("off")) + "</span>") + "</div>" +
+    "<div>" + esc(t("spam")) + "</div><div>" + (o.spamFilter ? '<span class="badge ok">rspamd</span>' : o.spamBuiltin ? '<span class="badge ok">' + esc(t("spamBuiltinOn")) + "</span>" : '<span class="badge">' + esc(t("off")) + "</span>") +
+      ((o.refusedLists || []).length ? ' <a href="#spam" class="badge warn" style="text-decoration:none" title="' + esc(t("spamRefused").replace("{l}", o.refusedLists.join(", "))) + '">' + esc(t("spamRefusedShort")) + "</a>" : "") + "</div>" +
     "</div></div>" +
     '<div class="card glass"><h2>' + esc(t("endpoints")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("endpointsLead")) + '</p><div class="kv">' +
     "<div>Exchange ActiveSync</div><div>" + copyable(o.endpoints.activesync) + "</div>" +
@@ -1543,6 +1546,7 @@ async function pageSpam() {
   const trained = sp.bayesSpam >= sp.bayesMinTrained && sp.bayesHam >= sp.bayesMinTrained;
   main().innerHTML = heading(t("spamPage"), t("spamLead")) +
     (sp.rspamd ? '<div class="glass card"><p class="hint">' + esc(t("spamRspamd")) + '</p></div>' : '') +
+    (sp.refusedLists && sp.refusedLists.length ? '<div class="glass card" style="border-color:var(--warn)"><p style="margin:0 0 6px"><span class="badge warn">' + esc(t("spamRefusedShort")) + '</span> ' + esc(t("spamRefused").replace("{l}", sp.refusedLists.join(", "))) + '</p><p class="hint" style="margin:0">' + esc(t("spamRefusedHow")) + '</p></div>' : '') +
     '<div class="glass card"><h2>' + esc(t("spamDetection")) + '</h2>' +
       opt("spBuiltin", sp.builtin, t("spamBuiltin"), t("spamBuiltinHint")) +
       '<div class="optrow"><div class="meta"><b>' + esc(t("spamLevel")) + '</b><p class="hint">' + esc(t("spamLevelHint")) + '</p></div><div class="field" style="margin:0;width:200px"><select id="spLevel">' +
@@ -1556,6 +1560,7 @@ async function pageSpam() {
     '<div class="glass card"><h2>' + esc(t("spamLists")) + '</h2><p class="hint" style="margin-bottom:10px">' + esc(t("spamListsLead")) + '</p>' +
       '<div class="field"><label>' + esc(t("spamDnsbl")) + '</label><textarea id="spDnsbl" rows="3" style="font-family:monospace;font-size:12.5px">' + esc(sp.dnsbl.join("\n")) + '</textarea></div>' +
       '<div class="field"><label>' + esc(t("spamDnsblReject")) + '</label><textarea id="spDnsblRej" rows="2" style="font-family:monospace;font-size:12.5px">' + esc(sp.dnsblReject.join("\n")) + '</textarea></div>' +
+      '<div class="field"><label>' + esc(t("spamDomainBl")) + '</label><textarea id="spDomainBl" rows="2" style="font-family:monospace;font-size:12.5px">' + esc((sp.domainBl || []).join("\n")) + '</textarea><p class="hint">' + esc(t("spamDomainBlHint")) + '</p></div>' +
     '</div>' +
     '<div class="glass card"><h2>' + esc(t("spamGrey")) + '</h2><p class="hint" style="margin-bottom:10px">' + esc(t("spamGreyLead")) + '</p>' +
       '<div class="optrow"><div class="meta"><b>' + esc(t("spamGreyMode")) + '</b></div><div class="field" style="margin:0;width:200px"><select id="spGrey">' +
@@ -1575,7 +1580,7 @@ async function pageSpam() {
     await api("PATCH", "/settings", { spam: {
       builtin: $("#spBuiltin").checked, junkScore: +$("#spJunk").value, quarantineScore: +$("#spQuar").value || 0, rejectScore: +$("#spReject").value || 0,
       quarantineDays: Math.round(+$("#spQDays").value), trustContacts: $("#spContacts").checked,
-      dnsbl: lines($("#spDnsbl").value), dnsblReject: lines($("#spDnsblRej").value),
+      dnsbl: lines($("#spDnsbl").value), dnsblReject: lines($("#spDnsblRej").value), domainBl: lines($("#spDomainBl").value),
       greylisting: $("#spGrey").value, greylistDelay: Math.round(+$("#spGreyDelay").value),
     } });
     toast(t("settingsSaved")); pageSpam();

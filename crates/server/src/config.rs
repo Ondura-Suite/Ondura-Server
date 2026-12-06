@@ -283,6 +283,10 @@ pub struct Spam {
     /// DNS blocklists whose listing rejects the mail at once.
     #[serde(default = "default_dnsbl_reject")]
     pub dnsbl_reject: Vec<String>,
+    /// Domain blocklists (URIBL) asked about the sender's domain and the
+    /// domains of the links in the message.
+    #[serde(default = "default_domain_bl")]
+    pub domain_bl: Vec<String>,
     /// Greylisting: `off`, `suspicious` (servers without a confirmed reverse
     /// DNS name or on a blocklist; the default) or `all`.
     #[serde(default)]
@@ -306,6 +310,7 @@ impl Default for Spam {
             builtin: true,
             dnsbl: default_dnsbl(),
             dnsbl_reject: default_dnsbl_reject(),
+            domain_bl: default_domain_bl(),
             greylisting: Greylisting::default(),
             greylist_delay: default_greylist_delay(),
             trust_contacts: true,
@@ -328,6 +333,10 @@ fn default_dnsbl() -> Vec<String> {
 
 fn default_dnsbl_reject() -> Vec<String> {
     vec!["zen.spamhaus.org".into()]
+}
+
+fn default_domain_bl() -> Vec<String> {
+    vec!["dbl.spamhaus.org".into(), "multi.surbl.org".into()]
 }
 
 fn default_greylist_delay() -> i64 {

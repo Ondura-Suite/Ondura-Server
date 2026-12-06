@@ -75,6 +75,8 @@ pub struct SpamOverrides {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dnsbl_reject: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_bl: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub greylisting: Option<crate::config::Greylisting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub greylist_delay: Option<i64>,
@@ -93,6 +95,7 @@ impl SpamOverrides {
             quarantine_days: patch.quarantine_days.or(self.quarantine_days),
             dnsbl: patch.dnsbl.clone().or_else(|| self.dnsbl.clone()),
             dnsbl_reject: patch.dnsbl_reject.clone().or_else(|| self.dnsbl_reject.clone()),
+            domain_bl: patch.domain_bl.clone().or_else(|| self.domain_bl.clone()),
             greylisting: patch.greylisting.or(self.greylisting),
             greylist_delay: patch.greylist_delay.or(self.greylist_delay),
             trust_contacts: patch.trust_contacts.or(self.trust_contacts),
@@ -101,7 +104,7 @@ impl SpamOverrides {
 
     /// Cleans the blocklist names and checks the values are sensible.
     pub fn validate(&mut self) -> anyhow::Result<()> {
-        for list in [&mut self.dnsbl, &mut self.dnsbl_reject].into_iter().flatten() {
+        for list in [&mut self.dnsbl, &mut self.dnsbl_reject, &mut self.domain_bl].into_iter().flatten() {
             let clean: Vec<String> = list.iter().map(|z| z.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|z| !z.is_empty()).collect();
             for z in &clean {
                 let ok = z.contains('.') && z.len() <= 253 && z.split('.').all(|l| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
@@ -152,6 +155,7 @@ impl SpamOverrides {
         if let Some(v) = self.quarantine_days { s.quarantine_days = Some(v); }
         if let Some(v) = &self.dnsbl { s.dnsbl = v.clone(); }
         if let Some(v) = &self.dnsbl_reject { s.dnsbl_reject = v.clone(); }
+        if let Some(v) = &self.domain_bl { s.domain_bl = v.clone(); }
         if let Some(v) = self.greylisting { s.greylisting = v; }
         if let Some(v) = self.greylist_delay { s.greylist_delay = v; }
         if let Some(v) = self.trust_contacts { s.trust_contacts = v; }
@@ -455,6 +459,9 @@ impl App {
             "quarantineDays": s.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS),
             "dnsbl": s.dnsbl,
             "dnsblReject": s.dnsbl_reject,
+            "domainBl": s.domain_bl,
+            // Blocklists that lately refused this server's DNS resolver.
+            "refusedLists": crate::antispam::refused_lists(),
             "greylisting": s.greylisting,
             "greylistDelay": s.greylist_delay,
             "trustContacts": s.trust_contacts,
