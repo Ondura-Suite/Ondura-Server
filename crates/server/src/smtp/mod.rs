@@ -596,8 +596,10 @@ impl Session {
             junk |= verdict.quarantine;
             auth = verdict.auth;
         }
-        // The built-in checks, when no rspamd is configured.
+        // The built-in checks, when no rspamd is configured. `note` goes into
+        // the mail log, so an admin sees why a message was let through.
         let mut points = 0.0;
+        let mut note = String::new();
         if self.app.spam().rspamd.is_none() && self.app.spam().builtin {
             let spam = &self.app.spam();
             let mut score = antispam::Score::default();
@@ -606,13 +608,19 @@ impl Session {
             }
             antispam::score_auth(auth, &mut score);
             antispam::score_message(&raw, crate::store::now(), &mut score);
-            antispam::score_addressing(&raw, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &mut score);
+            let app = &self.app;
+            antispam::score_addressing(&raw, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &|d: &str| app.store.is_local_domain(d), &mut score);
+            if !spam.domain_bl.is_empty() {
+                let hits = antispam::check_domains(&self.app, &antispam::message_domains(&raw, &mail_from)).await;
+                antispam::score_domains(&hits, &mut score);
+            }
             antispam::score_bayes(self.app.store.bayes_score(&raw).unwrap_or_else(|e| {
                 warn!("spam filter: {e:#}");
                 None
             }), &mut score);
             let junk_at = antispam::junk_at(spam);
             points = score.points;
+            note = format!("spam score {:.1} of {junk_at:.1}: {}", score.points, if score.tests.is_empty() { "no tests hit".into() } else { score.tests.join(", ") });
             headers.push(("X-Spam-Score".into(), format!("{:.1}", score.points)));
             headers.push(("X-Spam-Status".into(), score.header(junk_at)));
             if spam.reject_score.is_some_and(|r| score.points >= r) {
@@ -639,15 +647,20 @@ impl Session {
                 }
                 Ok(spam::Verdict::Junk(score)) => {
                     junk = true;
+                    note = format!("rspamd score {score:.1}");
                     headers.push(("X-Spam-Score".into(), format!("{score:.1}")));
                     headers.push(("X-Spam-Flag".into(), "YES".into()));
                 }
                 Ok(spam::Verdict::Quarantine(score)) => {
                     held = Some(format!("spam {score:.1}"));
+                    note = format!("rspamd score {score:.1}");
                     headers.push(("X-Spam-Score".into(), format!("{score:.1}")));
                     headers.push(("X-Spam-Flag".into(), "YES".into()));
                 }
-                Ok(spam::Verdict::Clean(score)) => headers.push(("X-Spam-Score".into(), format!("{score:.1}"))),
+                Ok(spam::Verdict::Clean(score)) => {
+                    note = format!("rspamd score {score:.1}");
+                    headers.push(("X-Spam-Score".into(), format!("{score:.1}")));
+                }
                 Err(e) => warn!("rspamd check failed: {e:#}"),
             }
         }
@@ -738,7 +751,19 @@ impl Session {
                 warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }
-            self.log(if junk { Outcome::Junk } else { Outcome::Received }, address, "", subject);
+            let mut why: Vec<String> = Vec::new();
+            if !note.is_empty() {
+                why.push(note.clone());
+            }
+            match listed {
+                antispam::senders::Listed::Safe => why.push("safe sender".into()),
+                antispam::senders::Listed::Blocked => why.push("blocked sender".into()),
+                _ => {}
+            }
+            if ruled.junk {
+                why.push(format!("transport rule {}", ruled.matched.join(", ")));
+            }
+            self.log(if junk { Outcome::Junk } else { Outcome::Received }, address, &why.join("; "), subject);
             // Mail from people the recipient knows teaches the filter what wanted mail looks like.
             if !junk && listed == antispam::senders::Listed::Safe && points < 2.0 && self.app.spam().builtin && self.app.spam().rspamd.is_none() {
                 let (app, raw) = (self.app.clone(), raw.clone());

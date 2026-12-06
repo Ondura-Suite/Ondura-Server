@@ -146,6 +146,7 @@ queue_lifetime_days = 5      # then undeliverable mail bounces
 # builtin = true                      # the built-in checks (see "Spam filtering")
 # dnsbl = ["bl.spamcop.net", "psbl.surriel.com"]   # add 4 points each
 # dnsbl_reject = ["zen.spamhaus.org"]              # reject at once
+# domain_bl = ["dbl.spamhaus.org", "multi.surbl.org"]  # sender and link domains, 5 points each
 # greylisting = "suspicious"          # off | suspicious | all
 # greylist_delay = 300
 # trust_contacts = true
@@ -1048,11 +1049,20 @@ Ondura Server checks mail from other servers itself; nothing has to be installed
 The checks (`antispam/`):
 
 - **The connecting server**: DNS blocklists – a listing on one of `dnsbl_reject` (default Spamhaus ZEN) rejects the mail at `MAIL FROM` already, one of `dnsbl` adds 4 points; no reverse DNS name (1.5) or one that doesn't resolve back (1); a HELO that is an IP address (1), no host name (1.5) or this server's own name or domain (4).
+- **The domains**: the sender's domain (From and envelope) and the domains of all links in the message, each reduced to its registered part, are looked up on the domain blocklists of `domain_bl` (default Spamhaus DBL and SURBL); a listing adds 5 points, once per list. The server's own domains are skipped.
 - **Authentication** (with `verify_incoming`): SPF fail (3) or softfail (1), invalid DKIM signatures (1.5), DMARC fail (2.5); `p=reject` still rejects, `p=quarantine` still goes to Junk Email.
-- **The message**: no `Date` (1), a date more than a day ahead (1.5) or a month old (1), no `Message-ID` (1), a display name that shows another address than the sender's (2.5, typical for phishing), no or an empty `From` (2), a subject in capitals (1) or empty (0.5), a sender under a top-level domain mostly used for spam such as `.auction`, `.top`, `.xyz` (1.5), none of the recipients in To or Cc without being list mail (1.5).
+- **The message**: no `Date` (1), a date more than a day ahead (1.5) or a month old (1), no `Message-ID` (1), a display name that shows another address than the sender's (2.5, typical for phishing), no or an empty `From` (2), a subject in capitals (1) or empty (0.5), a sender under a top-level domain mostly used for spam such as `.auction`, `.autos`, `.shop`, `.top`, `.xyz` (1.5), none of the recipients in To or Cc without being list mail (1.5; 3 when To and Cc only name addresses of other domains, as spam sent in blind copy does).
 - **The Bayesian filter**, trained by the users: a message moved into Junk Email (web app, Outlook, phones, IMAP programs) is learned as spam, one moved out of it as wanted mail; mail from a recipient's contacts is learned as wanted on delivery. Once 20 messages of each kind are learned it adds up to 5 points (probability ≥ 99 %) or takes up to 3 off (≤ 1 %). Moves by inbox rules, retention and the server itself don't count. The data is in `spam_tokens`/`spam_learned`, shared by all mailboxes.
 
-Each message gets `X-Spam-Score` and `X-Spam-Status: Yes|No, score=… required=… tests=…` (which checks counted, with their points), spam also `X-Spam-Flag: YES`.
+Each message gets `X-Spam-Score` and `X-Spam-Status: Yes|No, score=… required=… tests=…` (which checks counted, with their points), spam also `X-Spam-Flag: YES`. The same score and tests are in the *Reason* column of [Mail traffic](#mail-traffic) for delivered mail too, together with a safe or blocked sender or a transport rule that decided, so an admin sees why a message got through.
+
+**Blocklists and the DNS resolver**: Spamhaus, SURBL and other lists don't answer queries that come through public resolvers (Google, Cloudflare, many hosting providers' own); they answer with an error code (`127.255.255.x`, `127.0.1.255`, SURBL `127.0.0.1`), and the list then checks nothing. The server notices this and shows it in the Admin Center (*Spam filter* and the overview) for a day after the last refusal. The fix is a resolver of your own with the server's address and reverse DNS:
+
+```sh
+sudo apt install unbound
+# /etc/systemd/resolved.conf: under [Resolve] set DNS=127.0.0.1
+sudo systemctl restart systemd-resolved ondura-server
+```
 
 **Safe and blocked senders** of each mailbox decide before the score: mail from a blocked sender always goes to Junk Email, mail from a safe sender – and, with `trust_contacts` (default), from a contact – never goes there or to the quarantine (unless DMARC fails, since the sender may be forged). An entry is an address or a domain (with its subdomains). Users keep them in the web app under *Settings → Junk Email*, and with *Junk → Block sender* / *Not junk → Never block sender* on a message; Outlook's *Junk → Block Sender* / *Never Block Sender* use EWS `MarkAsJunk`. Endpoints: `POST /mail/api/junk` (`{ "id", "junk", "sender": "block" | "safe" }`), `GET /mail/api/junk/senders`, `POST /mail/api/junk/sender` (`{ "entry", "blocked" }` or `{ "entry", "remove": true }`). A transport rule still overrides both.
 
