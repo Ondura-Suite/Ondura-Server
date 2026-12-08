@@ -18,6 +18,15 @@
 //! time; each PostgreSQL connection lives on a dedicated worker thread and is
 //! reached over a channel. Statements block the caller just like the
 //! SQLite path does, without ever nesting runtimes.
+//!
+//! ## Lost connections
+//!
+//! A worker connects again on its own when its connection is gone – the
+//! PostgreSQL server was restarted (e.g. by an automatic update), an idle
+//! connection was cut, the socket broke. A statement that failed because of
+//! that is sent once more on the new connection; inside a transaction it
+//! isn't (what ran before is lost): the transaction fails until the caller
+//! ends it, and the next one gets a new connection.
 
 use std::marker::PhantomData;
 use std::path::Path;
@@ -284,15 +293,14 @@ impl Db {
     /// worker thread; `url` is a libpq-style connection string, e.g.
     /// `host=/var/run/postgresql user=ondura dbname=ondura`.
     pub fn connect_postgres(url: &str) -> Result<Db> {
-        Ok(Db::Postgres(pg::spawn(url)?))
+        Ok(Db::Postgres(pg::spawn(url, None)?))
     }
 
     /// A read-only connection to the PostgreSQL server (any write through it
     /// fails), on a worker thread of its own like the main connection.
     pub fn connect_postgres_reader(url: &str) -> Result<Db> {
-        let h = pg::spawn(url)?;
-        h.batch("SET default_transaction_read_only = on")?;
-        Ok(Db::Postgres(h))
+        // Set again on every new connection.
+        Ok(Db::Postgres(pg::spawn(url, Some("SET default_transaction_read_only = on"))?))
     }
 
     pub fn backend(&self) -> Backend {
@@ -515,36 +523,34 @@ mod pg {
     }
 
     /// Start the worker thread and connect. Returns once the connection is
-    /// established (or fails).
-    pub fn spawn(url: &str) -> Result<super::PgHandle> {
+    /// established (or fails). `init` runs on every new connection.
+    pub fn spawn(url: &str, init: Option<&str>) -> Result<super::PgHandle> {
         let (tx, rx) = channel::<Cmd>();
         let (ready_tx, ready_rx) = channel::<Result<()>>();
         let url = url.to_string();
+        let init = init.map(str::to_string);
         std::thread::Builder::new().name("ondura-postgres".into()).spawn(move || {
-            let mut client = match postgres::Client::connect(&url, postgres::NoTls) {
+            let client = match connect(&url, init.as_deref()) {
                 Ok(c) => {
                     let _ = ready_tx.send(Ok(()));
                     c
                 }
                 Err(e) => {
-                    use std::error::Error;
-                    // The useful message (e.g. FATAL: role "ondura" does not
-                    // exist) is in the error's source, not its terse Display.
-                    let detail = e.source().map(|s| s.to_string()).unwrap_or_else(|| e.to_string());
-                    let _ = ready_tx.send(Err(anyhow!("connect PostgreSQL ({url}): {detail}")));
+                    let _ = ready_tx.send(Err(e));
                     return;
                 }
             };
+            let mut w = Worker { url, init, client: Some(client), in_tx: false, tx_lost: false, last_try: None };
             for cmd in rx {
                 match cmd {
                     Cmd::Exec { sql, params, resp } => {
-                        let _ = resp.send(run_exec(&mut client, &sql, &params));
+                        let _ = resp.send(w.run(&sql, |c| run_exec(c, &sql, &params)));
                     }
                     Cmd::Query { sql, params, resp } => {
-                        let _ = resp.send(run_query(&mut client, &sql, &params));
+                        let _ = resp.send(w.run(&sql, |c| run_query(c, &sql, &params)));
                     }
                     Cmd::Batch { sql, resp } => {
-                        let _ = resp.send(client.batch_execute(&sql).map_err(|e| anyhow!("{e}")));
+                        let _ = resp.send(w.batch(&sql));
                     }
                 }
             }
@@ -553,6 +559,139 @@ mod pg {
             Ok(Ok(())) => Ok(super::PgHandle { sender: tx }),
             Ok(Err(e)) => Err(e),
             Err(_) => bail!("PostgreSQL worker did not start"),
+        }
+    }
+
+    fn connect(url: &str, init: Option<&str>) -> Result<postgres::Client> {
+        use std::error::Error;
+        let mut c = postgres::Client::connect(url, postgres::NoTls).map_err(|e| {
+            // The useful message (e.g. FATAL: role "ondura" does not exist)
+            // is in the error's source, not its terse Display.
+            let detail = e.source().map(|s| s.to_string()).unwrap_or_else(|| e.to_string());
+            anyhow!("connect PostgreSQL ({url}): {detail}")
+        })?;
+        if let Some(sql) = init {
+            c.batch_execute(sql).map_err(|e| anyhow!("{e}"))?;
+        }
+        Ok(c)
+    }
+
+    /// Whether an error means the connection is gone (rather than the
+    /// server refusing a statement).
+    fn connection_lost(e: &anyhow::Error) -> bool {
+        e.chain().any(|c| {
+            c.downcast_ref::<postgres::Error>().is_some_and(|p| p.is_closed() || (p.as_db_error().is_none() && p.source_is_io()))
+                || c.downcast_ref::<std::io::Error>().is_some()
+        })
+    }
+
+    trait SourceIsIo {
+        fn source_is_io(&self) -> bool;
+    }
+    impl SourceIsIo for postgres::Error {
+        fn source_is_io(&self) -> bool {
+            use std::error::Error;
+            let mut src = self.source();
+            while let Some(s) = src {
+                if s.is::<std::io::Error>() {
+                    return true;
+                }
+                src = s.source();
+            }
+            false
+        }
+    }
+
+    /// A worker's connection and whether a transaction is open on it.
+    struct Worker {
+        url: String,
+        init: Option<String>,
+        /// `None` while PostgreSQL can't be reached.
+        client: Option<postgres::Client>,
+        in_tx: bool,
+        /// The connection was lost inside the open transaction.
+        tx_lost: bool,
+        /// When connecting last failed: tried again at most once a second.
+        last_try: Option<std::time::Instant>,
+    }
+
+    impl Worker {
+        /// The connection, connecting again if it is gone.
+        fn client(&mut self) -> Result<&mut postgres::Client> {
+            if self.client.as_ref().is_some_and(|c| c.is_closed()) {
+                self.client = None;
+            }
+            if self.client.is_none() {
+                if self.last_try.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(1)) {
+                    bail!("PostgreSQL is not reachable");
+                }
+                match connect(&self.url, self.init.as_deref()) {
+                    Ok(c) => {
+                        tracing::info!("PostgreSQL: connected again");
+                        self.client = Some(c);
+                        self.last_try = None;
+                    }
+                    Err(e) => {
+                        self.last_try = Some(std::time::Instant::now());
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(self.client.as_mut().expect("connected"))
+        }
+
+        /// Run a statement; on a lost connection outside a transaction once
+        /// more on a new one.
+        fn run<T>(&mut self, sql: &str, mut f: impl FnMut(&mut postgres::Client) -> Result<T>) -> Result<T> {
+            if self.tx_lost {
+                bail!("the connection to PostgreSQL was lost during the transaction (while running: {sql})");
+            }
+            if self.in_tx && self.client.as_ref().is_none_or(|c| c.is_closed()) {
+                self.tx_lost = true;
+                self.client = None;
+                bail!("the connection to PostgreSQL was lost during the transaction (while running: {sql})");
+            }
+            let first = f(self.client()?);
+            match first {
+                Err(e) if connection_lost(&e) => {
+                    self.client = None;
+                    if self.in_tx {
+                        self.tx_lost = true;
+                        return Err(e);
+                    }
+                    tracing::warn!("PostgreSQL: connection lost ({e:#}); connecting again");
+                    f(self.client()?)
+                }
+                other => other,
+            }
+        }
+
+        /// `BEGIN`, `COMMIT`, `ROLLBACK` and other batches, keeping track of
+        /// the transaction.
+        fn batch(&mut self, sql: &str) -> Result<()> {
+            let word = sql.trim().to_ascii_uppercase();
+            match word.as_str() {
+                "COMMIT" | "ROLLBACK" if self.tx_lost => {
+                    self.in_tx = false;
+                    self.tx_lost = false;
+                    if word == "COMMIT" {
+                        bail!("the connection to PostgreSQL was lost during the transaction; nothing was saved");
+                    }
+                    Ok(())
+                }
+                "COMMIT" | "ROLLBACK" => {
+                    let r = self.run(sql, |c| c.batch_execute(sql).map_err(|e| anyhow!(e)));
+                    self.in_tx = false;
+                    self.tx_lost = false;
+                    r
+                }
+                "BEGIN" => {
+                    self.run(sql, |c| c.batch_execute(sql).map_err(|e| anyhow!(e)))?;
+                    self.in_tx = true;
+                    Ok(())
+                }
+                _ => self.run(sql, |c| c.batch_execute(sql).map_err(|e| anyhow!(e))),
+            }
         }
     }
 
@@ -570,7 +709,8 @@ mod pg {
                 let _ = writeln!(f, "{detail} || {}", sql.replace('\n', " "));
             }
         }
-        anyhow!("{detail} (while running: {sql})")
+        // The `postgres` error stays in the chain, so a lost connection is recognized.
+        anyhow::Error::new(e).context(format!("{detail} (while running: {sql})"))
     }
 
     fn run_exec(client: &mut postgres::Client, sql: &str, params: &[Val]) -> Result<u64> {
@@ -820,5 +960,52 @@ mod tests {
         assert!(pg.contains("BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"));
         assert!(pg.contains("n BIGINT NOT NULL"));
         assert!(pg.contains("mime BYTEA"));
+    }
+
+    /// A connection that PostgreSQL cut (as on a restart) is made again:
+    /// reads and writes go on, a transaction it broke fails as a whole. Runs
+    /// with `ONDURA_TEST_PG` (a throwaway database).
+    #[test]
+    fn postgres_reconnects() {
+        let Ok(url) = std::env::var("ONDURA_TEST_PG") else {
+            eprintln!("skipping: set ONDURA_TEST_PG to a libpq connection string to run");
+            return;
+        };
+        use super::{Db, Val};
+        let cut = |db: &Db| {
+            let pid: i64 = db.query_one("SELECT pg_backend_pid()::BIGINT", Vec::<Val>::new(), |r| r.get(0)).unwrap();
+            let mut admin = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+            admin.execute("SELECT pg_terminate_backend($1::INT)", &[&(pid as i32)]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        };
+        let mut db = Db::connect_postgres(&url).unwrap();
+        db.execute_batch("DROP TABLE IF EXISTS reconnect_t; CREATE TABLE reconnect_t (n BIGINT)").unwrap();
+        cut(&db);
+        // The next statements work, on a new connection.
+        assert_eq!(db.execute("INSERT INTO reconnect_t (n) VALUES (?1)", vec![Val::Int(1)]).unwrap(), 1);
+        cut(&db);
+        assert_eq!(db.query_one("SELECT COUNT(*) FROM reconnect_t", Vec::<Val>::new(), |r| r.get::<_, i64>(0)).unwrap(), 1);
+        // A transaction cut in the middle: nothing of it is kept, and the next one works.
+        {
+            let tx = db.transaction().unwrap();
+            tx.execute("INSERT INTO reconnect_t (n) VALUES (2)", Vec::<Val>::new()).unwrap();
+            let pid: i64 = tx.query_one("SELECT pg_backend_pid()::BIGINT", Vec::<Val>::new(), |r| r.get(0)).unwrap();
+            let mut admin = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+            admin.execute("SELECT pg_terminate_backend($1::INT)", &[&(pid as i32)]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(tx.execute("INSERT INTO reconnect_t (n) VALUES (3)", Vec::<Val>::new()).is_err());
+            assert!(tx.commit().is_err());
+        }
+        assert_eq!(db.query_one("SELECT COUNT(*) FROM reconnect_t", Vec::<Val>::new(), |r| r.get::<_, i64>(0)).unwrap(), 1);
+        let tx = db.transaction().unwrap();
+        tx.execute("INSERT INTO reconnect_t (n) VALUES (4)", Vec::<Val>::new()).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(db.query_one("SELECT COUNT(*) FROM reconnect_t", Vec::<Val>::new(), |r| r.get::<_, i64>(0)).unwrap(), 2);
+        // A reader stays read-only after connecting again.
+        let reader = Db::connect_postgres_reader(&url).unwrap();
+        cut(&reader);
+        assert_eq!(reader.query_one("SELECT COUNT(*) FROM reconnect_t", Vec::<Val>::new(), |r| r.get::<_, i64>(0)).unwrap(), 2);
+        assert!(reader.execute("INSERT INTO reconnect_t (n) VALUES (5)", Vec::<Val>::new()).is_err());
+        db.execute_batch("DROP TABLE reconnect_t").unwrap();
     }
 }
