@@ -39,8 +39,9 @@ upload reliably.
 
 - `GET /status.php` — server discovery (reports a Nextcloud-compatible version).
 - **Login Flow v2** — `POST /index.php/login/v2`, the browser grant page at
-  `/index.php/login/v2/flow/<token>`, and `POST /index.php/login/v2/poll`. It
-  issues an app password stored per account. The Android app only polls once
+  `/index.php/login/v2/flow/<token>`, and `POST /index.php/login/v2/poll`
+  (the poll token is read from the form body or, as the iOS app sends it, from
+  the query string). It issues an app password stored per account. The Android app only polls once
   it is in front again, so on Android the grant page hands the sign-in back
   through `nc://login/server:…&user:…&password:…` instead, and the poll then
   answers nothing (the app would add the account twice).

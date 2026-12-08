@@ -260,7 +260,7 @@ pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, he
         return status(&app);
     }
     if let Some(rest) = path.strip_prefix("/index.php/login/v2") {
-        return login_flow(&app, &method, rest, headers, &body).await;
+        return login_flow(&app, &method, rest, query, headers, &body).await;
     }
     if path.starts_with("/ocs/") {
         return ocs(&app, path, query, headers);
@@ -330,7 +330,7 @@ fn drive_used(app: &Shared, drive_id: i64) -> Option<i64> {
 
 // ------------------------------------------------------------ login flow
 
-async fn login_flow(app: &Shared, method: &Method, rest: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     // POST /index.php/login/v2  -> start a flow.
     if rest.is_empty() && method == Method::POST {
         let Ok((login, poll)) = app.store.create_login_flow() else {
@@ -343,10 +343,11 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, headers: &HeaderM
         });
         return (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], out.to_string()).into_response();
     }
-    // POST /index.php/login/v2/poll  (form: token=<poll>) -> result once granted.
+    // POST /index.php/login/v2/poll -> result once granted. The token comes
+    // in the form body (desktop, Android) or in the query string (iOS app).
     if rest == "/poll" && method == Method::POST {
         let form = String::from_utf8_lossy(body);
-        let poll = form_value(&form, "token").unwrap_or_default();
+        let poll = form_value(&form, "token").filter(|t| !t.is_empty()).or_else(|| form_value(query, "token")).unwrap_or_default();
         return match app.store.poll_login_flow(&poll) {
             Ok(Some((login_name, app_password))) => {
                 let out = json!({ "server": base_url(app), "loginName": login_name, "appPassword": app_password });
@@ -1254,13 +1255,19 @@ mod tests {
         assert!(r.contains("appPassword"), "{r}");
         // Android: back to the app with the sign-in; polling gets nothing (no second account).
         let (login, poll) = start(app.clone()).await;
-        let page = body_string(handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile"), form).await).await;
+        let page = body_string(handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile"), form.clone()).await).await;
         let link = page.split("href=\"").nth(1).unwrap().split('"').next().unwrap().replace("&amp;", "&");
         assert!(link.starts_with("nc://login/server:https%3A%2F%2F") && link.contains(&format!("&user:{}", user.email.replace('@', "%40"))) && link.contains("&password:"), "{link}");
         let pw = link.rsplit("password:").next().unwrap();
         assert_eq!(app.store.app_password_user(pw).unwrap(), Some(user.id));
         let r = handle(app.clone(), Method::POST, "/index.php/login/v2/poll", "", &HeaderMap::new(), Bytes::from(format!("token={poll}"))).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        // iOS: the app polls with the token in the query string and an empty body.
+        let (login, poll) = start(app.clone()).await;
+        let page = body_string(handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Version/18.1 Mobile/15E148 Safari/604.1"), form.clone()).await).await;
+        assert!(page.contains("Konto verbunden"), "{page}");
+        let r = body_string(handle(app.clone(), Method::POST, "/index.php/login/v2/poll", &format!("token={poll}"), &HeaderMap::new(), Bytes::new()).await).await;
+        assert!(r.contains("appPassword"), "{r}");
     }
 
     #[tokio::test]
