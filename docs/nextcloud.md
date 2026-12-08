@@ -22,7 +22,10 @@ app password. The administrator can also turn the whole module off with
    `https://mail.mirranet.de`. The app detects the server via `/status.php`.
 2. The app opens a browser page (Login Flow v2). Sign in with the account
    e-mail and password and press **Grant access**.
-3. The app receives an **app password** and connects. The home folder is the
+3. The app receives an **app password** and connects. On Android the page
+   then opens the app again by itself (a `nc://login/…` link with the
+   sign-in); the desktop client and the iPhone app pick the account up on
+   their own, the page only says that the window can be closed. The home folder is the
    user's personal drive (**My Files**); the shared libraries appear inside it in
    an **Ondura Sites** folder (called **SharePoint** before 1.0.112; a client
    shows the renamed folder and syncs it again under the new name).
@@ -37,7 +40,10 @@ upload reliably.
 - `GET /status.php` — server discovery (reports a Nextcloud-compatible version).
 - **Login Flow v2** — `POST /index.php/login/v2`, the browser grant page at
   `/index.php/login/v2/flow/<token>`, and `POST /index.php/login/v2/poll`. It
-  issues an app password stored per account.
+  issues an app password stored per account. The Android app only polls once
+  it is in front again, so on Android the grant page hands the sign-in back
+  through `nc://login/server:…&user:…&password:…` instead, and the poll then
+  answers nothing (the app would add the account twice).
 - **OCS API** — `GET /ocs/v{1,2}.php/cloud/capabilities` and `.../cloud/user`
   (JSON), enough for the client to learn chunking support and the user's quota.
 - **WebDAV** at `/remote.php/dav/files/<user>/…` and `/remote.php/webdav/…`:

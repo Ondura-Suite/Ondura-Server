@@ -126,6 +126,12 @@ impl Store {
         Ok(())
     }
 
+    /// Drop a login flow (its sign-in went to the app another way).
+    pub fn delete_login_flow(&self, login_token: &str) -> anyhow::Result<()> {
+        self.db().execute("DELETE FROM login_flows WHERE login_token = ?1", [login_token])?;
+        Ok(())
+    }
+
     /// Poll a login flow: returns `(login_name, app_password)` once granted.
     pub fn poll_login_flow(&self, poll_token: &str) -> anyhow::Result<Option<(String, String)>> {
         let row: Option<(i64, String)> = self
@@ -324,7 +330,7 @@ fn drive_used(app: &Shared, drive_id: i64) -> Option<i64> {
 
 // ------------------------------------------------------------ login flow
 
-async fn login_flow(app: &Shared, method: &Method, rest: &str, _headers: &HeaderMap, body: &Bytes) -> Response {
+async fn login_flow(app: &Shared, method: &Method, rest: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     // POST /index.php/login/v2  -> start a flow.
     if rest.is_empty() && method == Method::POST {
         let Ok((login, poll)) = app.store.create_login_flow() else {
@@ -373,8 +379,15 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, _headers: &Header
                         return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response();
                     }
                     let app_pw = app.store.create_app_password(u.id, "Nextcloud client").unwrap_or_default();
-                    let _ = app.store.complete_login_flow(login_token, u.id, &app_pw);
-                    return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("Account connected. You can return to the app.")).into_response();
+                    // The Android app gets the sign-in through the link back to it
+                    // (see `connected_page`); it would otherwise also fetch it by
+                    // polling and add the account twice.
+                    if is_android(headers) {
+                        let _ = app.store.delete_login_flow(login_token);
+                    } else {
+                        let _ = app.store.complete_login_flow(login_token, u.id, &app_pw);
+                    }
+                    return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], connected_page(app, headers, &u.email, &app_pw)).into_response();
                 }
                 _ => {
                     return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response();
@@ -391,6 +404,37 @@ fn form_value(form: &str, key: &str) -> Option<String> {
 
 fn html_page(msg: &str) -> String {
     format!("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Ondura</title><body style=\"font-family:system-ui;background:#0b0d12;color:#e7e9ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:360px;padding:28px;border:1px solid #232733;border-radius:14px;background:#141824\"><h2 style=\"margin:0 0 8px\">Ondura Cloud</h2><p style=\"color:#9aa3b2\">{}</p></div></body>", xml_escape(msg))
+}
+
+/// Whether the browser runs on Android.
+fn is_android(headers: &HeaderMap) -> bool {
+    headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).is_some_and(|ua| ua.to_ascii_lowercase().contains("android"))
+}
+
+/// The page after access was granted. The desktop client and the iPhone app
+/// pick the account up by themselves (they poll). The Android app only polls
+/// once it is in front again, so on Android the page sends the browser back
+/// to it with the sign-in in a `nc://login/` link, which the app takes
+/// directly.
+fn connected_page(app: &Shared, headers: &HeaderMap, login: &str, app_password: &str) -> String {
+    let phone = is_android(headers);
+    let german = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).is_some_and(|l| l.trim_start().to_ascii_lowercase().starts_with("de"));
+    let (title, desktop, mobile, button) = if german {
+        ("Konto verbunden", "Die App ist jetzt verbunden und macht von selbst weiter. Du kannst dieses Fenster schließen und zur App zurückkehren.", "Die App ist jetzt verbunden. Falls sie sich nicht von selbst öffnet, tippe auf den Knopf.", "Zurück zur App")
+    } else {
+        ("Account connected", "The app is connected now and carries on by itself. You can close this window and go back to the app.", "The app is connected now. If it doesn't open by itself, tap the button.", "Back to the app")
+    };
+    let enc = |v: &str| v.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+    let link = format!("nc://login/server:{}&user:{}&password:{}", enc(&base_url(app)), enc(login), enc(app_password));
+    let body = if phone {
+        format!(
+            "<p style=\"color:#9aa3b2\">{msg}</p><a href=\"{href}\" id=back style=\"display:block;text-align:center;padding:10px;border-radius:8px;background:#4f6ef7;color:#fff;font-weight:600;text-decoration:none\">{btn}</a><script>location.href=document.getElementById('back').href</script>",
+            msg = xml_escape(mobile), btn = xml_escape(button), href = xml_escape(&link)
+        )
+    } else {
+        format!("<p style=\"color:#9aa3b2\">{}</p>", xml_escape(desktop))
+    };
+    format!("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><meta name=referrer content=no-referrer><title>{t}</title><body style=\"font-family:system-ui;background:#0b0d12;color:#e7e9ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:360px;padding:28px;border:1px solid #232733;border-radius:14px;background:#141824\"><h2 style=\"margin:0 0 8px\">{t}</h2>{body}</div></body>", t = xml_escape(title))
 }
 
 fn grant_page(token: &str) -> String {
@@ -1180,6 +1224,43 @@ mod tests {
         assert_eq!(app_pw, pw);
         // The app password authenticates that user.
         assert_eq!(s.app_password_user(&pw).unwrap(), Some(user.id));
+    }
+
+    /// Granting in the browser: the desktop client gets the account by
+    /// polling; on Android the page leads back to the app with it.
+    #[tokio::test]
+    async fn login_flow_grant_in_the_browser() {
+        let (app, user) = App::test();
+        let mut st = app.store.settings(user.id).unwrap();
+        st.nextcloud = true;
+        app.store.set_settings(user.id, &st).unwrap();
+        let start = |app: Shared| async move {
+            let v: serde_json::Value = serde_json::from_str(&body_string(handle(app, Method::POST, "/index.php/login/v2", "", &HeaderMap::new(), Bytes::new()).await).await).unwrap();
+            let login = v["login"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+            (login, v["poll"]["token"].as_str().unwrap().to_string())
+        };
+        let form = Bytes::from(format!("user={}&password=secret&code=", user.email.replace('@', "%40")));
+        let browser = |ua: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(header::USER_AGENT, HeaderValue::from_str(ua).unwrap());
+            h.insert(header::ACCEPT_LANGUAGE, HeaderValue::from_static("de-DE,de;q=0.9"));
+            h
+        };
+        // Desktop: the page says so, the poll brings the account.
+        let (login, poll) = start(app.clone()).await;
+        let page = body_string(handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (Windows NT 10.0) Firefox/133.0"), form.clone()).await).await;
+        assert!(page.contains("Konto verbunden") && !page.contains("nc://"), "{page}");
+        let r = body_string(handle(app.clone(), Method::POST, "/index.php/login/v2/poll", "", &HeaderMap::new(), Bytes::from(format!("token={poll}"))).await).await;
+        assert!(r.contains("appPassword"), "{r}");
+        // Android: back to the app with the sign-in; polling gets nothing (no second account).
+        let (login, poll) = start(app.clone()).await;
+        let page = body_string(handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile"), form).await).await;
+        let link = page.split("href=\"").nth(1).unwrap().split('"').next().unwrap().replace("&amp;", "&");
+        assert!(link.starts_with("nc://login/server:https%3A%2F%2F") && link.contains(&format!("&user:{}", user.email.replace('@', "%40"))) && link.contains("&password:"), "{link}");
+        let pw = link.rsplit("password:").next().unwrap();
+        assert_eq!(app.store.app_password_user(pw).unwrap(), Some(user.id));
+        let r = handle(app.clone(), Method::POST, "/index.php/login/v2/poll", "", &HeaderMap::new(), Bytes::from(format!("token={poll}"))).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
