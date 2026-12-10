@@ -104,6 +104,9 @@ hostname = "mail.example.com"
 # name than hostname, e.g. hostname = "ondura.example.com" and
 # mail_hostname = "mx.example.com". See "A host name of its own for mail".
 # mail_hostname = "mx.example.com"
+# Where the server keeps its files (cloud files, keys, SQLite). Any path
+# outside /usr, /etc, /boot and /home works with the shipped systemd unit;
+# it must belong to the ondura user. See "A data directory elsewhere".
 data_dir = "/var/lib/ondura-server"
 # Default time zone for calendars (IANA name).
 time_zone = "Europe/Berlin"
@@ -249,6 +252,27 @@ By default plain HTTP on port 80 redirects every request to HTTPS. With `redirec
 - Let's Encrypt's checks are answered, so `ondura-server certificate` and its renewals keep working.
 
 To close port 80 completely, set `http = []` – then certificates need another way to renew (DNS challenge). `hsts = true` also tells browsers to use only HTTPS for the host names for a year (`Strict-Transport-Security`); only turn it on once HTTPS works for every name. Behind a reverse proxy (`behind_proxy = true`) the proxy decides about plain HTTP.
+
+### A data directory elsewhere
+
+To keep the data on another disk, e.g. `/mnt/ondura-server`, create the
+directory, give it to the service user and point `data_dir` at it:
+
+```
+sudo mkdir -p /mnt/ondura-server
+sudo chown -R ondura:ondura /mnt/ondura-server
+sudo systemctl restart ondura-server
+```
+
+The shipped unit makes only `/usr`, `/etc` and `/boot` read-only
+(`ProtectSystem=full`) and hides `/home`, so paths under `/var`, `/srv`,
+`/mnt`, `/opt` and so on work as they are. Older units used
+`ProtectSystem=strict`, which allowed writing only to `/var/lib/ondura-server`;
+with such a unit, or a path the unit doesn't allow, the server stops at start
+with "read-only file system" and names the drop-in that allows it
+(`sudo systemctl edit ondura-server`, then `[Service]` and
+`ReadWritePaths=/mnt/ondura-server`). Move existing data with the server
+stopped (`rsync -a /var/lib/ondura-server/ /mnt/ondura-server/`).
 
 ## Storage backend
 

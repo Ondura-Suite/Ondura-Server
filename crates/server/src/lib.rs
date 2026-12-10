@@ -498,6 +498,8 @@ fn mail_domain_from_host(hostname: &str) -> String {
 /// user before serving, turning a later "attempt to write a readonly database"
 /// into an actionable error at startup.
 fn preflight_storage(cfg: &Config) -> Result<()> {
+    // Every backend keeps files in data_dir (cloud files, keys, thumbnails).
+    data_dir_writable(cfg)?;
     if cfg.database.backend == crate::config::DbBackend::Postgres {
         // Serving by hand as root can't peer-authenticate as the service role;
         // the service is meant to run under systemd as that user.
@@ -511,18 +513,6 @@ fn preflight_storage(cfg: &Config) -> Result<()> {
     if cfg.database.backend != crate::config::DbBackend::Sqlite {
         return Ok(());
     }
-    let dir = &cfg.data_dir;
-    // The directory must be writable: SQLite creates -wal/-shm/journal files there.
-    let probe = dir.join(".ondura-write-test");
-    if let Err(e) = std::fs::write(&probe, b"") {
-        bail!(
-            "data directory {} is not writable ({e}).\n  The service runs as the 'ondura' user. Fix ownership with:\n    sudo chown -R ondura:ondura {}",
-            dir.display(),
-            dir.display()
-        );
-    }
-    let _ = std::fs::remove_file(&probe);
-
     let db = cfg.sqlite_path();
     if db.exists() && std::fs::OpenOptions::new().write(true).open(&db).is_err() {
         bail!(
@@ -530,6 +520,35 @@ fn preflight_storage(cfg: &Config) -> Result<()> {
             db.display(),
             cfg.data_dir.display()
         );
+    }
+    Ok(())
+}
+
+/// The data directory (and a separate cloud files directory) must be writable.
+/// A read-only file system usually means the systemd unit's sandbox doesn't
+/// allow the path, so say how to allow it.
+fn data_dir_writable(cfg: &Config) -> Result<()> {
+    let mut dirs = vec![cfg.data_dir.clone()];
+    let files = cfg.cloud.files_dir(&cfg.data_dir);
+    if cfg.cloud.enabled && !files.starts_with(&cfg.data_dir) {
+        dirs.push(files);
+    }
+    for dir in dirs {
+        let _ = std::fs::create_dir_all(&dir);
+        let probe = dir.join(".ondura-write-test");
+        match std::fs::write(&probe, b"") {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&probe);
+            }
+            Err(e) if e.raw_os_error() == Some(30) => bail!(
+                "directory {d} is on a read-only file system for this service ({e}).\n  The systemd unit only allows writing to some paths. Allow this one with:\n    sudo systemctl edit ondura-server\n  and add:\n    [Service]\n    ReadWritePaths={d}\n  then: sudo systemctl restart ondura-server",
+                d = dir.display()
+            ),
+            Err(e) => bail!(
+                "directory {d} is not writable ({e}).\n  The service runs as the 'ondura' user. Fix ownership with:\n    sudo chown -R ondura:ondura {d}",
+                d = dir.display()
+            ),
+        }
     }
     Ok(())
 }
