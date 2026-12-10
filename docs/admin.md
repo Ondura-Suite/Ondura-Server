@@ -1242,7 +1242,7 @@ one virtual host for the server, the apps' host names and `autodiscover`:
     LimitRequestBody  0                  # large uploads (Ondura sets its own limits)
     RequestHeader set X-Forwarded-Proto "https"
     RequestHeader set X-Forwarded-Port  "443"
-    ProxyPass        / http://10.0.0.5:80/ nocanon upgrade=websocket
+    ProxyPass        / http://10.0.0.5:80/ upgrade=websocket nocanon
     ProxyPassReverse / http://10.0.0.5:80/
 </VirtualHost>
 ```
