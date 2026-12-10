@@ -348,7 +348,7 @@ The certificate is copied to the `cert` and `key` paths under `[tls]` (readable 
 - `--dry-run`: a test run with Let's Encrypt, nothing is saved. `--staging`: an untrusted test certificate.
 - `--skip-check`: skip the reachability check, e.g. when the server can't reach its own public address.
 
-Ondura Server checks the certificate files every five minutes and uses new ones without a restart. A certificate obtained otherwise (DNS challenge, a reverse proxy) works too: put its files where `[tls]` points; `packaging/certbot-deploy-hook.sh` (installed as `/usr/share/ondura-server/certbot-deploy-hook.sh`) is a deploy hook for such a certbot setup.
+Ondura Server checks the certificate files every five minutes and uses new ones without a restart; `systemctl reload ondura-server` takes them up at once. A certificate obtained otherwise (DNS challenge, a reverse proxy) works too: put its files where `[tls]` points; `packaging/certbot-deploy-hook.sh` (installed as `/usr/share/ondura-server/certbot-deploy-hook.sh`) is a deploy hook for such a certbot setup.
 
 If you remove the `[tls]` section entirely (no `cert`/`key` configured), TLS is disabled: HTTPS, STARTTLS and port 465 stay off and a warning is logged; only plain SMTP on port 25 works. With `cert`/`key` set but the files missing, a self-signed certificate is generated instead (see above).
 
