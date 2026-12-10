@@ -411,6 +411,21 @@ if (BRAND !== "Ondura") document.getElementById("brandTitle").textContent = BRAN
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    hcTitle: "Systemstatus", hcLead: "Prüft, ob der Server richtig eingerichtet ist: Schreibrechte, Speicherplatz, Datenbank, Zertifikat, Reverse Proxy und Blocklisten.", hcRecheck: "Neu prüfen", hcFix: "Abhilfe:",
+    hc_dataDir: "Datenordner", hc_filesDir: "Ordner für Cloud-Dateien", hc_database: "Datenbank", hc_tls: "TLS-Zertifikat", hc_proxy: "Reverse Proxy", hc_blocklists: "Spam-Blocklisten",
+    hcDirOk: "{path} ist beschreibbar (Dienst läuft als {user}) · {free} frei von {total}", hcDirMissing: "{path} gibt es nicht ({error}).", hcDirMissingFix: "sudo mkdir -p {path} && sudo chown -R ondura:ondura {path}", hcDirNotDir: "{path} ist kein Ordner.",
+    hcDirSandbox: "{path} ist für den Dienst schreibgeschützt: die systemd-Unit erlaubt diesen Pfad nicht.", hcDirSandboxFix: "sudo systemctl edit ondura-server → [Service] ReadWritePaths={path} eintragen, dann sudo systemctl restart ondura-server",
+    hcDirNotWritable: "Der Dienst ({user}) darf in {path} nicht schreiben ({error}).", hcDirOwnerFix: "sudo chown -R {user}:{user} {path}",
+    hcDirOwner: "{path} gehört {owner}, der Server läuft aber als {user}. Schreiben klappt, neue Dateien können aber falsche Rechte bekommen.", hcDirSpace: "Auf {path} ist nur noch {free} frei (von {total}).",
+    hcDbOk: "{backend} verbunden", hcDbSqlite: "SQLite (Notlösung). Für Server ist PostgreSQL vorgesehen.", hcDbSqliteFix: "sudo ondura-server setup-postgres", hcDbDown: "{backend} nicht erreichbar: {error}",
+    hcTlsOk: "Gültig noch {days} Tage · {issuer} · deckt alle Namen des Servers ab", hcTlsNone: "In [tls] ist kein Zertifikat eingetragen: SMTP, IMAP und POP3 laufen ohne Verschlüsselung.", hcTlsUnreadable: "{path} lässt sich nicht lesen ({error}).",
+    hcTlsExpired: "Das Zertifikat {path} ist abgelaufen.", hcTlsNames: "Das Zertifikat deckt diese Namen nicht ab: {missing}. SMTP, IMAP und POP3 nutzen es auch hinter einem Reverse Proxy, Mailprogramme warnen dann.", hcTlsSelf: "Das Zertifikat ist selbst signiert, Mailprogramme und Telefone warnen.", hcTlsExpiring: "Das Zertifikat läuft in {days} Tagen ab.",
+    hcTlsFix: "sudo ondura-server certificate (oder das Zertifikat des Proxys nach {path} kopieren)",
+    hcProxyDirect: "Kein Reverse Proxy: der Server nimmt HTTPS selbst an.", hcProxyOk: "Reverse Proxy wird vertraut ({trusted}).", hcProxyLocal: "lokal",
+    hcProxyUntrusted: "Anfragen kommen über einen Proxy ({untrusted}), dem der Server nicht vertraut. Er sieht dadurch nur die Adresse des Proxys statt die der Besucher (Anmeldesperren, Protokolle).", hcProxyUntrustedFix: "In config.toml unter [http]: trusted_proxies = [\"{untrusted}\"], dann Konfiguration neu laden",
+    hcProxyNotBehind: "Anfragen kommen über einen Proxy ({untrusted}), aber behind_proxy ist aus.", hcProxyNotBehindFix: "In config.toml unter [http]: behind_proxy = true und trusted_proxies = [\"{untrusted}\"]",
+    hcProxyProto: "Der Proxy schickt kein „X-Forwarded-Proto: https“ mit.", hcProxyProtoFix: "Apache: RequestHeader set X-Forwarded-Proto \"https\" · nginx: proxy_set_header X-Forwarded-Proto https;",
+    hcListsOk: "Alle Blocklisten antworten.", hcOk: "OK", hcWarn: "Hinweis", hcError: "Fehler",
     cfgReload: "Konfiguration neu einlesen", cfgReloadHint: "Liest die Konfigurationsdatei neu, ohne den Server neu zu starten. Geht auch mit systemctl reload ondura-server.",
     cfgReloaded: "Konfiguration neu eingelesen", cfgChanged: "Übernommen: {s}", cfgUnchanged: "Keine Änderungen in der Datei.", cfgRestarted: "Neu gestartet: {s}",
     cfgNeedsRestart: "Erst nach einem Neustart des Servers wirksam: {s}",
@@ -447,7 +462,7 @@ const T = {
     spamContacts: "Kontakten vertrauen", spamContactsHint: "Mail von Absendern aus den Kontakten des Postfachs ist nie Junk (außer DMARC schlägt fehl).",
     spamLists: "DNS-Blocklisten", spamListsLead: "Eine Zone pro Zeile. Ein Eintrag auf einer Bewertungs-Liste erhöht die Punktzahl, ein Eintrag auf einer Abweisungs-Liste lehnt die Mail sofort ab.",
     spamDnsbl: "Blocklisten (Punkte)", spamDnsblReject: "Blocklisten (abweisen)", spamDomainBl: "Domain-Blocklisten (Absender und Links)", spamDomainBlHint: "Geprüft werden die Domäne des Absenders und die Domänen aller Links in der Mail. Ein Treffer gibt 5 Punkte.",
-    spamRefused: "Diese Blocklisten lehnen die Anfragen deines Servers ab: {l}. Sie prüfen deshalb gerade nichts.", spamRefusedHow: "Das passiert, wenn der Server einen öffentlichen DNS-Resolver nutzt (z. B. Google, Cloudflare oder den des Hosters). Abhilfe: einen eigenen Resolver installieren – sudo apt install unbound – und in /etc/systemd/resolved.conf DNS=127.0.0.1 eintragen, dann sudo systemctl restart systemd-resolved ondura-server.", spamBuiltinOn: "eingebaut", spamRefusedShort: "Blocklisten blockiert",
+    spamRefused: "Diese Blocklisten lehnen die Anfragen deines Servers ab: {l}. Sie prüfen deshalb gerade nichts.", spamRefusedHow: "Das passiert, wenn der Server einen öffentlichen DNS-Resolver nutzt (z. B. Google, Cloudflare oder den des Hosters). Abhilfe: einen eigenen Resolver installieren – sudo apt install unbound – in /etc/systemd/resolved.conf DNS=127.0.0.1 und Domains=~. eintragen und den DNS des Hosters an der Netzwerkkarte abschalten (Netplan: dhcp4-overrides: use-dns: false), dann sudo systemctl restart systemd-resolved ondura-server.", spamBuiltinOn: "eingebaut", spamRefusedShort: "Blocklisten blockiert",
     spamGrey: "Greylisting", spamGreyLead: "Unbekannte Server müssen es nach einer Wartezeit erneut versuchen. Echte Mailserver tun das, viele Spam-Versender nicht.",
     spamGreyMode: "Greylisting für", spamGrey_off: "Aus", spamGrey_suspicious: "Verdächtige Server", spamGrey_all: "Alle unbekannten Server",
     spamGreyDelay: "Wartezeit (Sekunden)", spamGreyDelayHint: "60 bis 3600 Sekunden.",
@@ -596,6 +611,21 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.",
   },
   en: {
+    hcTitle: "System status", hcLead: "Checks that the server is set up right: write access, disk space, database, certificate, reverse proxy and blocklists.", hcRecheck: "Check again", hcFix: "Fix:",
+    hc_dataDir: "Data directory", hc_filesDir: "Cloud files directory", hc_database: "Database", hc_tls: "TLS certificate", hc_proxy: "Reverse proxy", hc_blocklists: "Spam blocklists",
+    hcDirOk: "{path} is writable (service runs as {user}) · {free} free of {total}", hcDirMissing: "{path} doesn't exist ({error}).", hcDirMissingFix: "sudo mkdir -p {path} && sudo chown -R ondura:ondura {path}", hcDirNotDir: "{path} is not a directory.",
+    hcDirSandbox: "{path} is read-only for the service: the systemd unit doesn't allow this path.", hcDirSandboxFix: "sudo systemctl edit ondura-server → add [Service] ReadWritePaths={path}, then sudo systemctl restart ondura-server",
+    hcDirNotWritable: "The service ({user}) can't write to {path} ({error}).", hcDirOwnerFix: "sudo chown -R {user}:{user} {path}",
+    hcDirOwner: "{path} belongs to {owner}, but the server runs as {user}. Writing works, but new files may get the wrong permissions.", hcDirSpace: "Only {free} left on {path} (of {total}).",
+    hcDbOk: "{backend} connected", hcDbSqlite: "SQLite (fallback). PostgreSQL is the backend meant for servers.", hcDbSqliteFix: "sudo ondura-server setup-postgres", hcDbDown: "{backend} can't be reached: {error}",
+    hcTlsOk: "Valid for {days} more days · {issuer} · covers all of the server's names", hcTlsNone: "No certificate set in [tls]: SMTP, IMAP and POP3 run without encryption.", hcTlsUnreadable: "{path} can't be read ({error}).",
+    hcTlsExpired: "The certificate {path} has expired.", hcTlsNames: "The certificate doesn't cover these names: {missing}. SMTP, IMAP and POP3 use it even behind a reverse proxy, so mail programs warn.", hcTlsSelf: "The certificate is self-signed; mail programs and phones warn.", hcTlsExpiring: "The certificate expires in {days} days.",
+    hcTlsFix: "sudo ondura-server certificate (or copy the proxy's certificate to {path})",
+    hcProxyDirect: "No reverse proxy: the server takes HTTPS itself.", hcProxyOk: "The reverse proxy is trusted ({trusted}).", hcProxyLocal: "local",
+    hcProxyUntrusted: "Requests come through a proxy ({untrusted}) the server doesn't trust, so it only sees the proxy's address instead of the visitors' (sign-in limits, logs).", hcProxyUntrustedFix: "In config.toml under [http]: trusted_proxies = [\"{untrusted}\"], then reload the configuration",
+    hcProxyNotBehind: "Requests come through a proxy ({untrusted}), but behind_proxy is off.", hcProxyNotBehindFix: "In config.toml under [http]: behind_proxy = true and trusted_proxies = [\"{untrusted}\"]",
+    hcProxyProto: "The proxy doesn't send \"X-Forwarded-Proto: https\".", hcProxyProtoFix: "Apache: RequestHeader set X-Forwarded-Proto \"https\" · nginx: proxy_set_header X-Forwarded-Proto https;",
+    hcListsOk: "All blocklists answer.", hcOk: "OK", hcWarn: "Warning", hcError: "Error",
     cfgReload: "Reload configuration", cfgReloadHint: "Reads the configuration file again without restarting the server. Also works with systemctl reload ondura-server.",
     cfgReloaded: "Configuration reloaded", cfgChanged: "Applied: {s}", cfgUnchanged: "No changes in the file.", cfgRestarted: "Restarted: {s}",
     cfgNeedsRestart: "Takes effect only after restarting the server: {s}",
@@ -632,7 +662,7 @@ const T = {
     spamContacts: "Trust contacts", spamContactsHint: "Mail from senders in the mailbox's contacts is never junk (unless DMARC fails).",
     spamLists: "DNS blocklists", spamListsLead: "One zone per line. A listing on a scoring list adds to the score; a listing on a reject list refuses the mail at once.",
     spamDnsbl: "Blocklists (score)", spamDnsblReject: "Blocklists (reject)", spamDomainBl: "Domain blocklists (sender and links)", spamDomainBlHint: "The sender's domain and the domains of all links in the message are checked. A listing adds 5 points.",
-    spamRefused: "These blocklists refuse your server's queries: {l}. They don't check anything at the moment.", spamRefusedHow: "This happens when the server uses a public DNS resolver (e.g. Google, Cloudflare or the hosting provider's). To fix it, install a resolver of your own – sudo apt install unbound – set DNS=127.0.0.1 in /etc/systemd/resolved.conf, then sudo systemctl restart systemd-resolved ondura-server.", spamBuiltinOn: "built-in", spamRefusedShort: "blocklists blocked",
+    spamRefused: "These blocklists refuse your server's queries: {l}. They don't check anything at the moment.", spamRefusedHow: "This happens when the server uses a public DNS resolver (e.g. Google, Cloudflare or the hosting provider's). To fix it, install a resolver of your own – sudo apt install unbound – set DNS=127.0.0.1 and Domains=~. in /etc/systemd/resolved.conf and turn off the hosting provider's DNS on the network interface (netplan: dhcp4-overrides: use-dns: false), then sudo systemctl restart systemd-resolved ondura-server.", spamBuiltinOn: "built-in", spamRefusedShort: "blocklists blocked",
     spamGrey: "Greylisting", spamGreyLead: "Unknown servers have to try again after a delay. Real mail servers do; many spam senders don't.",
     spamGreyMode: "Greylisting for", spamGrey_off: "Off", spamGrey_suspicious: "Suspicious servers", spamGrey_all: "All unknown servers",
     spamGreyDelay: "Delay (seconds)", spamGreyDelayHint: "60 to 3600 seconds.",
@@ -1010,6 +1040,7 @@ async function pageHome() {
     "<div>" + esc(t("spam")) + "</div><div>" + (o.spamFilter ? '<span class="badge ok">rspamd</span>' : o.spamBuiltin ? '<span class="badge ok">' + esc(t("spamBuiltinOn")) + "</span>" : '<span class="badge">' + esc(t("off")) + "</span>") +
       ((o.refusedLists || []).length ? ' <a href="#spam" class="badge warn" style="text-decoration:none" title="' + esc(t("spamRefused").replace("{l}", o.refusedLists.join(", "))) + '">' + esc(t("spamRefusedShort")) + "</a>" : "") + "</div>" +
     "</div></div>" +
+    '<div class="card glass" id="health" hidden><h2>' + esc(t("hcTitle")) + ' <button class="btn" id="hcAgain" style="float:right;font-size:12px">' + esc(t("hcRecheck")) + '</button></h2><p class="muted" style="margin-top:0">' + esc(t("hcLead")) + '</p><div id="hcList"></div></div>' +
     '<div class="card glass"><h2>' + esc(t("endpoints")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("endpointsLead")) + '</p><div class="kv">' +
     "<div>Exchange ActiveSync</div><div>" + copyable(o.endpoints.activesync) + "</div>" +
     "<div>Exchange Web Services</div><div>" + copyable(o.endpoints.ews) + "</div>" +
@@ -1018,6 +1049,52 @@ async function pageHome() {
     "</div></div>" +
     '<div class="card glass"><h2>' + esc(t("setupTitle")) + '</h2><p style="margin:0">' + esc(t("setupText")) + "</p></div>";
   drawLoad();
+  drawHealth();
+  $("#hcAgain").onclick = drawHealth;
+}
+
+// The status card: one line per check from /health, with a fix where one
+// is needed. Hidden for admins without access to the settings.
+function healthText(c) {
+  const v = Object.assign({}, c.values || {});
+  v.free = fmtBytes(v.free); v.total = fmtBytes(v.total);
+  v.missing = (v.missing || []).join(", ");
+  v.untrusted = (v.untrusted || []).join(", ");
+  v.trusted = (v.trusted || []).length ? v.trusted.join(", ") : t("hcProxyLocal");
+  const fill = (k) => k ? t(k).replace(/\{(\w+)\}/g, (m, n) => v[n] !== undefined && v[n] !== null ? String(v[n]) : m) : "";
+  const p = v.problem || "";
+  let text = "", fix = "";
+  if (c.id === "dataDir" || c.id === "filesDir") {
+    ({ "": ["hcDirOk"], missing: ["hcDirMissing", "hcDirMissingFix"], notDir: ["hcDirNotDir"], sandbox: ["hcDirSandbox", "hcDirSandboxFix"], notWritable: ["hcDirNotWritable", "hcDirOwnerFix"], owner: ["hcDirOwner", "hcDirOwnerFix"], space: ["hcDirSpace"] }[p] || []).forEach((k, i) => { if (i) fix = fill(k); else text = fill(k); });
+  } else if (c.id === "database") {
+    text = fill(p === "sqlite" ? "hcDbSqlite" : p ? "hcDbDown" : "hcDbOk"); if (p === "sqlite") fix = fill("hcDbSqliteFix");
+  } else if (c.id === "tls") {
+    text = fill({ "": "hcTlsOk", none: "hcTlsNone", unreadable: "hcTlsUnreadable", expired: "hcTlsExpired", names: "hcTlsNames", selfSigned: "hcTlsSelf", expiring: "hcTlsExpiring" }[p]);
+    if (p && p !== "none" && p !== "unreadable") fix = fill("hcTlsFix");
+  } else if (c.id === "proxy") {
+    if (p === "untrusted") { text = fill("hcProxyUntrusted"); fix = fill("hcProxyUntrustedFix"); }
+    else if (p === "notBehind") { text = fill("hcProxyNotBehind"); fix = fill("hcProxyNotBehindFix"); }
+    else if (p === "proto") { text = fill("hcProxyProto"); fix = fill("hcProxyProtoFix"); }
+    else text = fill(v.mode === "proxy" ? "hcProxyOk" : "hcProxyDirect");
+  } else if (c.id === "blocklists") {
+    if ((c.values.lists || []).length) { text = t("spamRefused").replace("{l}", c.values.lists.join(", ")); fix = t("spamRefusedHow"); }
+    else text = t("hcListsOk");
+  }
+  return { text, fix };
+}
+async function drawHealth() {
+  let r;
+  try { r = await api("GET", "/health"); } catch (e) { return; }
+  const card = $("#health");
+  if (!card) return;
+  card.hidden = false;
+  const badge = { ok: ["ok", "hcOk"], warn: ["warn", "hcWarn"], error: ["bad", "hcError"] };
+  $("#hcList").innerHTML = '<div class="kv">' + r.checks.map((c) => {
+    const h = healthText(c);
+    const [cls, label] = badge[c.state] || badge.warn;
+    return "<div>" + esc(t("hc_" + c.id)) + '</div><div><span class="badge ' + cls + '">' + esc(t(label)) + "</span> " + esc(h.text) +
+      (h.fix ? '<div class="hint" style="margin-top:4px">' + esc(t("hcFix")) + ' <span class="mono">' + esc(h.fix) + "</span></div>" : "") + "</div>";
+  }).join("") + "</div>";
 }
 
 // The load card: memory and CPU of the Ondura process and the server's

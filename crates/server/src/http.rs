@@ -137,7 +137,12 @@ fn ondura_identity(app: &Shared) -> Response {
 }
 
 fn client_ip(app: &Shared, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-    if (app.cfg.http.trusted_proxies.contains(&peer) || (app.cfg.http.behind_proxy && peer.is_loopback()))
+    let trusted = app.cfg.http.trusted_proxies.contains(&peer) || (app.cfg.http.behind_proxy && peer.is_loopback());
+    if headers.contains_key("X-Forwarded-For") {
+        let https = headers.get("X-Forwarded-Proto").and_then(|v| v.to_str().ok()).is_some_and(|v| v.trim().eq_ignore_ascii_case("https"));
+        crate::health::note_forwarded(peer, trusted, https);
+    }
+    if trusted
         && let Some(ip) = headers
             .get("X-Forwarded-For")
             .and_then(|v| v.to_str().ok())

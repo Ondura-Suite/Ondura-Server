@@ -91,6 +91,7 @@ pub mod signatures;
 pub mod page_templates;
 pub mod forms;
 pub mod groups;
+pub mod health;
 pub mod bookings;
 pub mod webauthn;
 pub mod antivirus;

@@ -27,6 +27,8 @@ pub struct Cert {
     pub subject: String,
     pub issuer: String,
     pub emails: Vec<String>,
+    /// DNS names from the subject alternative name (server certificates).
+    pub dns_names: Vec<String>,
     pub not_before: i64,
     pub not_after: i64,
     pub key: Key,
@@ -69,6 +71,7 @@ impl Cert {
             other => Key::Other(other.to_string()),
         };
         let mut emails: Vec<String> = name_values(subject, oids::EMAIL_ADDRESS);
+        let mut dns_names: Vec<String> = Vec::new();
         let mut key_id = None;
         let mut ca = None;
         let mut eku = None;
@@ -84,6 +87,8 @@ impl Cert {
                             for n in &names.children {
                                 if n.context() == Some(1) {
                                     emails.push(String::from_utf8_lossy(n.content).into_owned());
+                                } else if n.context() == Some(2) {
+                                    dns_names.push(String::from_utf8_lossy(n.content).to_ascii_lowercase());
                                 }
                             }
                         }
@@ -148,6 +153,7 @@ impl Cert {
             subject: display_name(subject),
             issuer: display_name(issuer),
             emails,
+            dns_names,
             not_before: validity.child(0)?.time()?,
             not_after: validity.child(1)?.time()?,
             key,
