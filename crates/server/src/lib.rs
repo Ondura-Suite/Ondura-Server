@@ -753,7 +753,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
             (None, None)
         }
     };
-    tls::spawn_reloader(reloaders);
+    tls::spawn_reloader(reloaders.clone());
     let dns = mail_auth::MessageAuthenticator::new_system_conf().or_else(|_| mail_auth::MessageAuthenticator::new_cloudflare()).ok();
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
@@ -774,14 +774,18 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
             _ = term.recv() => break,
-            // SIGHUP (`systemctl reload ondura-server`): read the configuration again.
-            _ = hup.recv() => match app.reload_config() {
-                Ok(r) => {
-                    info!(changed = ?r.changed, restarted = ?r.restarted, needs_restart = ?r.needs_restart, "configuration reloaded");
-                    app.store.audit("system", "config.reload", &serde_json::to_string(&r).unwrap_or_default());
+            // SIGHUP (`systemctl reload ondura-server`): read the configuration
+            // again and take up a renewed certificate at once.
+            _ = hup.recv() => {
+                reloaders.iter().for_each(|r| r());
+                match app.reload_config() {
+                    Ok(r) => {
+                        info!(changed = ?r.changed, restarted = ?r.restarted, needs_restart = ?r.needs_restart, "configuration reloaded");
+                        app.store.audit("system", "config.reload", &serde_json::to_string(&r).unwrap_or_default());
+                    }
+                    Err(e) => warn!("configuration not reloaded: {e:#}"),
                 }
-                Err(e) => warn!("configuration not reloaded: {e:#}"),
-            },
+            }
         }
     }
     info!("shutting down");
