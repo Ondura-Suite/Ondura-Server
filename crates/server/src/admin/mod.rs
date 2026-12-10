@@ -546,6 +546,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
 
         ("GET", ["system"]) => Ok(crate::sysmon::snapshot()),
+        ("GET", ["health"]) => Ok(json!({ "checks": crate::health::checks(app) })),
 
         // -------------------------------------------------------- mailboxes
         ("GET", ["mailboxes"]) => {

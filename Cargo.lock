@@ -1650,6 +1650,7 @@ dependencies = [
  "hickory-resolver",
  "hyper",
  "hyper-util",
+ "libc",
  "mail-auth",
  "mail-parser",
  "ondura-wbxml",

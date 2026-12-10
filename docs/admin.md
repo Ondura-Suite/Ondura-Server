@@ -816,6 +816,18 @@ Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
   can't be measured on its own here). Figures are sampled every 5 seconds from
   `/proc` and the last 15 minutes are drawn as small charts that update while
   the overview is open (`GET /admin/api/system`). Only on Linux,
+- the **system status** on the overview (`GET /admin/api/health`, for admins
+  with access to the settings), one line per check with a fix where one is
+  needed: the data directory (and a separate cloud files directory) is
+  writable, belongs to the user the service runs as and has enough free space
+  (a warning below 2 GB or 5 %; "read-only" points to the systemd unit's
+  `ReadWritePaths`); the database answers (SQLite is flagged as the fallback);
+  the certificate at `[tls] cert` is readable, not expired, not self-signed,
+  valid for at least 14 more days and covers `hostname`, `mail_hostname` and
+  the apps' host names (wildcards count); requests with `X-Forwarded-For` come
+  from a trusted proxy (`behind_proxy`, `trusted_proxies`) that also sends
+  `X-Forwarded-Proto: https`; and no spam blocklist refused the server's DNS
+  resolver in the last day. *Check again* runs the checks once more,
 - mailbox details with folders and sizes, forwarding, automatic replies status and devices,
 - device actions (block, remote wipe),
 - an audit log (see below).
@@ -1101,9 +1113,15 @@ Each message gets `X-Spam-Score` and `X-Spam-Status: Yes|No, score=… required=
 
 ```sh
 sudo apt install unbound
-# /etc/systemd/resolved.conf: under [Resolve] set DNS=127.0.0.1
+# /etc/systemd/resolved.conf: under [Resolve] set DNS=127.0.0.1 and Domains=~.
 sudo systemctl restart systemd-resolved ondura-server
 ```
+
+`DNS=` alone doesn't stop systemd-resolved from also asking the DNS servers the
+network interface got by DHCP (`resolvectl status` lists them under the
+interface), and their answers can still be refused. Turn those off in netplan
+(`dhcp4-overrides: {use-dns: false}` and `dhcp6-overrides: {use-dns: false}`
+under the interface, then `sudo netplan apply`).
 
 **Safe and blocked senders** of each mailbox decide before the score: mail from a blocked sender always goes to Junk Email, mail from a safe sender – and, with `trust_contacts` (default), from a contact – never goes there or to the quarantine (unless DMARC fails, since the sender may be forged). An entry is an address or a domain (with its subdomains). Users keep them in the web app under *Settings → Junk Email*, and with *Junk → Block sender* / *Not junk → Never block sender* on a message; Outlook's *Junk → Block Sender* / *Never Block Sender* use EWS `MarkAsJunk`. Endpoints: `POST /mail/api/junk` (`{ "id", "junk", "sender": "block" | "safe" }`), `GET /mail/api/junk/senders`, `POST /mail/api/junk/sender` (`{ "entry", "blocked" }` or `{ "entry", "remove": true }`). A transport rule still overrides both.
 
@@ -1193,6 +1211,45 @@ server {
     }
 }
 ```
+
+nginx also needs `proxy_set_header Upgrade $http_upgrade;` and
+`proxy_set_header Connection $connection_upgrade;` (with the usual `map`) for
+the WebSockets of the client API, co-editing and Meet.
+
+Apache example (2.4.47 or newer; `a2enmod ssl proxy proxy_http headers rewrite http2`),
+one virtual host for the server, the apps' host names and `autodiscover`:
+
+```apache
+<VirtualHost *:80>
+    ServerName mail.example.com
+    ServerAlias *.example.com
+    RewriteEngine On
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName mail.example.com
+    ServerAlias *.example.com
+    Protocols h2 http/1.1
+    SSLEngine on
+    SSLCertificateFile    /etc/letsencrypt/live/example.com/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/example.com/privkey.pem
+
+    ProxyRequests     Off
+    ProxyPreserveHost On                 # Ondura needs the host name
+    AllowEncodedSlashes NoDecode         # file names with / or % over WebDAV
+    ProxyTimeout      1900               # ActiveSync push and EWS streaming
+    LimitRequestBody  0                  # large uploads (Ondura sets its own limits)
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader set X-Forwarded-Port  "443"
+    ProxyPass        / http://10.0.0.5:80/ nocanon upgrade=websocket
+    ProxyPassReverse / http://10.0.0.5:80/
+</VirtualHost>
+```
+
+`X-Forwarded-For` is set by Apache itself. On Ondura, put the proxy's address
+into `trusted_proxies`; the *System status* card on the Admin Center's
+overview shows the address requests come from if it isn't trusted yet.
 
 SMTP and IMAP are not proxied: they reach Ondura directly, so Ondura still
 needs a valid certificate of its own at the `[tls]` paths for STARTTLS, port
