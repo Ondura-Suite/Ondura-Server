@@ -58,6 +58,10 @@ pub struct GrantedFolder {
 
 pub const COLUMN_KINDS: [&str; 5] = ["text", "number", "date", "choice", "yesno"];
 
+/// A document shared with someone:
+/// `(doc_id, doc name, item id, user id, email, name, can_write)`.
+pub type DocShare = (i64, String, Option<i64>, i64, String, String, bool);
+
 impl Store {
     /// `personal` or `library`, or `None` for an unknown drive.
     pub fn drive_kind(&self, drive_id: i64) -> Result<Option<String>> {
@@ -151,9 +155,8 @@ impl Store {
         st.query_map([drive_id], |r| Ok((r.get(0)?, Member { user_id: r.get(1)?, email: r.get(2)?, name: r.get(3)?, role: r.get(4)? })))
     }
 
-    /// Documents `owner_id` owns that are shared with people:
-    /// `(doc_id, doc name, item id, user id, email, name, can_write)`.
-    pub fn doc_shares_by_owner(&self, owner_id: i64) -> Result<Vec<(i64, String, Option<i64>, i64, String, String, bool)>> {
+    /// Documents `owner_id` owns that are shared with people.
+    pub fn doc_shares_by_owner(&self, owner_id: i64) -> Result<Vec<DocShare>> {
         let db = self.db_read();
         let st = db.prepare(
             "SELECT d.id, d.name, (SELECT i.id FROM drive_items i WHERE i.doc_id = d.id AND i.trashed = 0 LIMIT 1), u.id, u.email, u.name, s.can_write \

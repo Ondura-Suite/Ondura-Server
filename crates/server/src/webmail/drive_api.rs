@@ -940,7 +940,7 @@ pub fn shared_by_me(app: &Shared, user: &User) -> ApiResult {
     let drive_of = |id: i64| drives.iter().find(|d| d.id == id);
     let mut groups: Vec<Value> = Vec::new();
     // One group per shared item, in the order first met.
-    let mut push = |groups: &mut Vec<Value>, key: String, head: Value, share: Value| {
+    let push = |groups: &mut Vec<Value>, key: String, head: Value, share: Value| {
         match groups.iter_mut().find(|g| g["key"] == key) {
             Some(g) => g["shares"].as_array_mut().expect("array").push(share),
             None => {
