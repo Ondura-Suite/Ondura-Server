@@ -856,6 +856,25 @@ div.chatfilerow { grid-template-columns: auto 1fr auto; }
 .txscroll { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 24px 12px 48px; background: color-mix(in srgb, var(--bg) 85%, var(--text)); }
 .txpage { margin: 0 auto; min-height: 1000px; box-sizing: border-box; background: #fff; color: #1b1b1b; box-shadow: 0 1px 4px rgba(0,0,0,.18); outline: none; line-height: 1.35; white-space: pre-wrap; tab-size: 6; overflow-wrap: break-word; }
 .txp { position: relative; min-height: 1.2em; }
+/* Office parity: views, marks and number fields */
+.rbnum { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); height: 26px; }
+.rbnum span { min-width: 64px; }
+.rbnum input { width: 58px; height: 24px; padding: 0 4px; font-size: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.rba11y { margin: 0; padding-left: 18px; line-height: 1.6; }
+.txmarks .txp::after { content: "¶"; color: #8a8f98; font-weight: 400; font-style: normal; text-decoration: none; padding-left: 1px; }
+.txmarks .txpage { --tab-mark: 1; }
+.txgrid .txpage { background-image: linear-gradient(rgba(0,90,200,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(0,90,200,.08) 1px, transparent 1px); background-size: 18px 18px; }
+.txweb .txpage { width: auto !important; max-width: none !important; margin: 0 16px; box-shadow: none; }
+.txread .rbbody, .txread .rbtitle .rbtr > :not(#txCmts), .txread .txcomments { display: none !important; }
+.txread .txpage { pointer-events: auto; caret-color: transparent; }
+.txfocus .rb, .txfocus .rbtitle, .txfocus .rbstatus { display: none !important; }
+.txfocus .txscroll { background: var(--bg); }
+.mk-none [data-rx][title], .mk-none [data-ro] { text-decoration: none !important; color: inherit !important; }
+.mk-none .txp [style*="line-through"][data-rx], .mk-none .txp [style*="line-through"][data-ro] { display: none; }
+.mk-simple [data-rx], .mk-simple [data-ro] { text-decoration: none !important; color: inherit !important; border-left: 2px solid #c62828; }
+.mk-simple .txp [style*="line-through"][data-rx], .mk-simple .txp [style*="line-through"][data-ro] { display: none; }
+.mk-orig [data-rx], .mk-orig [data-ro] { text-decoration: none !important; color: inherit !important; }
+.mk-orig .txp [style*="underline"][data-rx], .mk-orig .txp [style*="underline"][data-ro] { display: none; }
 .txhf, .txtoc, .txfns { column-span: all; }
 .txfns { border-top: 1px solid #c4c8d2; margin-top: 24px; padding-top: 6px; width: 40%; min-width: 220px; font-size: 9pt; color: #444; user-select: none; }
 .txsym { position: fixed; z-index: 50; display: grid; grid-template-columns: repeat(8, 30px); gap: 2px; padding: 6px; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
@@ -1248,6 +1267,9 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .rbgridc span.on { background: color-mix(in srgb, var(--app, var(--tint)) 22%, transparent); border-color: var(--app, var(--tint)); }
 .rbgal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, 30px); gap: 3px; max-width: 520px; overflow: hidden; }
 .rbgal button { width: 98px; height: 30px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-solid); color: var(--text); text-align: left; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; font-size: 12.5px; }
+.rbtight2 .rbgal { max-width: 206px; }
+.rbtight3 .rbbig .rbl { display: none; }
+.rbtight3 .rbbig { min-width: 36px; }
 .rbgal button:hover { border-color: var(--border-strong); background: var(--surface-hover); }
 .rbgal button.on { border-color: var(--app); box-shadow: inset 0 0 0 1px var(--app); }
 .rbstatus { display: flex; align-items: center; gap: 16px; min-height: 26px; padding: 0 12px; font-size: 12px; color: var(--muted); background: var(--bg); border-top: 1px solid var(--border); user-select: none; }
@@ -1933,6 +1955,7 @@ if (HOSTS) {
 }
 const T = {
   en: {
+    rbA11y: "Check accessibility", rbA11yAlt: "{n} picture(s) without alternative text", rbA11yContrast: "{n} place(s) with light text colour", rbA11yEmpty: "{n} empty paragraph(s) used for spacing", rbA11yGrp: "Accessibility", rbA11yHeads: "Headings skip a level ({a} after {b})", rbA11yNoHead: "The document has no headings to find one's way", rbA11yOk: "No problems found.", rbA11yTable: "{n} table(s) without a header row text", rbAfter: "After", rbBdBottom: "Bottom border", rbBdBox: "Outside borders", rbBdNone: "No border", rbBdTop: "Top border", rbBdTopBottom: "Top and bottom border", rbBefore: "Before", rbBlankPage: "Blank page", rbBorders: "Borders", rbCaseLower: "lowercase", rbCaseSentence: "Sentence case.", rbCaseTitle: "Capitalize Each Word", rbCaseToggle: "tOGGLE cASE", rbCaseUpper: "UPPERCASE", rbChangeCase: "Change case", rbClearCells: "Clear cell contents", rbCoverPage: "Cover page", rbCoverSub: "Subtitle", rbCoverTitle: "Document title", rbDateFormats: "Pick a format", rbDateTime: "Date & Time", rbDelComment: "Delete comment", rbDelTable: "Delete table", rbDictate: "Dictate", rbDictateNo: "This browser can't take dictation.", rbFirstLine: "First line", rbFocus: "Focus", rbFocusHint: "Esc leaves", rbIndFirst: "First line (cm, negative: hanging)", rbIndLeft: "Left (cm)", rbIndRight: "Right (cm)", rbIndent: "Indent", rbLeft: "Left", rbMarkup: "Markup display", rbMarkupAll: "All markup", rbMarkupNone: "No markup", rbMarkupOrig: "Original", rbMarkupSimple: "Simple markup", rbNextChange: "Next change", rbNextComment: "Next comment", rbNextFootnote: "Next footnote", rbNoMore: "Nothing more in this direction", rbOnePage: "One page", rbPageNumber: "Page number", rbPrevChange: "Previous change", rbPrevComment: "Previous comment", rbPrintLayout: "Print layout", rbReadAloud: "Read aloud", rbReadMode: "Read mode", rbRight: "Right", rbShowMarks: "Show paragraph marks", rbSort: "Sort", rbSortParasAZ: "Sort paragraphs A to Z", rbSortParasZA: "Sort paragraphs Z to A", rbSpAfter: "After (pt)", rbSpBefore: "Before (pt)", rbSpacing: "Spacing", rbSpeech: "Speech", rbSpelling: "Spelling", rbSpellingHint: "Check spelling as you type", rbTextFromFile: "Text from file", rbUndoGrp: "Undo", rbUpdateToc: "Update table", rbViews: "Views", rbVoice: "Voice", rbWebLayout: "Web layout", // office parity
     rbAccess: "Access", rbAlignBottom: "Bottom align", rbAlignMiddle: "Middle align", rbAlignTop: "Top align", rbAlignment: "Alignment", rbAnimation: "Animation", rbAnimations: "Animations", rbAppSheets: "Sheets", rbAppSlides: "Slides", rbAppText: "Text", rbAppliedAll: "The transition now applies to all slides.", rbApplyAll: "Timing", rbApplyAllBtn: "Apply to all", rbArrange: "Align", rbAutoSum: "AutoSum", rbBack: "Send backward", rbBackground: "Background", rbBreaks: "Breaks", rbCanEdit: "You can edit this file", rbCells: "Cells", rbChanges: "Changes", rbChart: "Chart", rbCharts: "Charts", rbClipKeys: "Your browser doesn't allow this here. Use Ctrl+C, Ctrl+X or Ctrl+V.", rbClipboard: "Clipboard", rbCloseDoc: "Close", rbCollapse: "Collapse the ribbon (Ctrl+F1)", rbColumns: "Columns", rbComment: "Comment", rbComments: "Comments", rbCondFormat: "Conditional formatting", rbCopy: "Copy", rbCustomize: "Customize", rbCut: "Cut", rbData: "Data", rbDataTools: "Data Tools", rbDelCols: "Delete columns", rbDelRows: "Delete rows", rbDelete: "Delete", rbDeleteObj: "Delete object", rbDesign: "Design", rbDlHint: "Save a copy on this device", rbDrawing: "Drawing", rbDuplicate: "Duplicate", rbEditing: "Editing", rbExpand: "Pin the ribbon (Ctrl+F1)", rbFile: "File", rbFilter: "Filter", rbFind: "Find", rbFnDate: "Date & Time", rbFnFinancial: "Financial", rbFnInfo: "Information", rbFnLibrary: "Function Library", rbFnLogical: "Logical", rbFnLookup: "Lookup & Reference", rbFnMath: "Math & Trig", rbFnSearch: "Search for a function", rbFnStats: "Statistical", rbFnText: "Text", rbFn_AVERAGE: "Average", rbFn_COUNT: "Count numbers", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Sum", rbFont: "Font", rbFooter: "Footer", rbFootnote: "Insert footnote", rbFootnotes: "Footnotes", rbFormat: "Format", rbFormulaBar: "Formula bar", rbFormulas: "Formulas", rbFreeze: "Freeze panes", rbFromCurrent: "From current slide", rbFromStart: "From beginning", rbFront: "Bring forward", rbGridlines: "Gridlines", rbGrow: "Increase font size", rbHeader: "Header", rbHeaderFooter: "Header & Footer", rbHideSlide: "Hide slide", rbHistHint: "See and restore earlier versions", rbHome: "Home", rbIllustrations: "Illustrations", rbImages: "Images", rbInfo: "Info", rbInsAbove: "Insert above", rbInsBelow: "Insert below", rbInsLeft: "Insert left", rbInsRight: "Insert right", rbInsSheet: "Insert sheet", rbInsert: "Insert", rbInsertFn: "Insert function", rbKindSheets: "Workbook", rbKindSlides: "Presentation", rbKindText: "Document", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links start with https:// or mailto:", rbLinks: "Links", rbMargins: "Margins", rbMerge: "Merge & center", rbNewComment: "New comment", rbNote: "Note", rbNotes: "Notes", rbNumber: "Number", rbOrientation: "Orientation", rbPageBreak: "Page break", rbPageSetup: "Page Setup", rbPageWidth: "Page width", rbPages: "Pages", rbPainter: "Format painter", rbParagraph: "Paragraph", rbPaste: "Paste", rbPicture: "Pictures", rbPivot: "Summary table", rbPrintHint: "Print or save as PDF", rbProofing: "Proofing", rbReadOnly: "Read only", rbReady: "Ready", rbReferences: "References", rbReplace: "Replace", rbReview: "Review", rbRowsCols: "Rows & Columns", rbSelectAll: "Select all", rbSetUp: "Set Up", rbShading: "Shading", rbShapes: "Shapes", rbSheetsN: "Sheets", rbShow: "Show", rbShowComments: "Show comments", rbShowHint: "Present from the first slide", rbShrink: "Decrease font size", rbSlideOf: "Slide {n} of {m}", rbSlideShow: "Slide Show", rbSlides: "Slides", rbSlidesN: "Slides", rbSortAZ: "Sort A to Z", rbSortFilter: "Sort & Filter", rbSortZA: "Sort Z to A", rbStChars: "Characters (no spaces)", rbStCharsSp: "Characters (with spaces)", rbStParas: "Paragraphs", rbStWords: "Words", rbStartShow: "Start Slide Show", rbStyles: "Styles", rbSymbol: "Symbol", rbSymbols: "Symbols", rbTable: "Table", rbTableIns: "Insert table", rbTableSize: "{c} × {r} table", rbTableTab: "Table", rbTables: "Tables", rbTellMe: "Tell me what you want to do", rbTellNone: "No matching command", rbText: "Text", rbTextBox: "Text box", rbThousands: "Thousands separator", rbThumbs: "Slide list", rbTiming: "Timing", rbToc: "Table of Contents", rbTocBtn: "Table of contents", rbTracking: "Tracking", rbTransTo: "Transition to this slide", rbTransitions: "Transitions", rbView: "View", rbVisibility: "Visibility", rbWindow: "Window", rbWordCount: "Word count", rbWrap: "Wrap text", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Zoom in", zoomOut: "Zoom out", // office ribbon
     accent: "Accent colour", accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite", sharedTag: "shared", chatFile: "File",
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
@@ -2234,6 +2257,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    rbA11y: "Barrierefreiheit überprüfen", rbA11yAlt: "{n} Bild(er) ohne Alternativtext", rbA11yContrast: "{n} Stelle(n) mit heller Schriftfarbe", rbA11yEmpty: "{n} leere Absätze als Abstand", rbA11yGrp: "Barrierefreiheit", rbA11yHeads: "Überschriften überspringen eine Ebene ({a} nach {b})", rbA11yNoHead: "Das Dokument hat keine Überschriften zur Orientierung", rbA11yOk: "Keine Probleme gefunden.", rbA11yTable: "{n} Tabelle(n) ohne Text in der Kopfzeile", rbAfter: "Nach", rbBdBottom: "Rahmenlinie unten", rbBdBox: "Rahmenlinien außen", rbBdNone: "Kein Rahmen", rbBdTop: "Rahmenlinie oben", rbBdTopBottom: "Rahmenlinien oben und unten", rbBefore: "Vor", rbBlankPage: "Leere Seite", rbBorders: "Rahmenlinien", rbCaseLower: "kleinbuchstaben", rbCaseSentence: "Satzanfang groß", rbCaseTitle: "Ersten Buchstaben Groß", rbCaseToggle: "gROSS-/kLEINSCHREIBUNG umkehren", rbCaseUpper: "GROSSBUCHSTABEN", rbChangeCase: "Groß-/Kleinschreibung", rbClearCells: "Inhalt der Zellen löschen", rbCoverPage: "Deckblatt", rbCoverSub: "Untertitel", rbCoverTitle: "Dokumenttitel", rbDateFormats: "Format auswählen", rbDateTime: "Datum und Uhrzeit", rbDelComment: "Kommentar löschen", rbDelTable: "Tabelle löschen", rbDictate: "Diktieren", rbDictateNo: "Dieser Browser kann kein Diktat aufnehmen.", rbFirstLine: "Erste Zeile", rbFocus: "Fokus", rbFocusHint: "Esc beendet", rbIndFirst: "Erste Zeile (cm, negativ: hängend)", rbIndLeft: "Links (cm)", rbIndRight: "Rechts (cm)", rbIndent: "Einzug", rbLeft: "Links", rbMarkup: "Markup-Anzeige", rbMarkupAll: "Alle Markups", rbMarkupNone: "Kein Markup", rbMarkupOrig: "Original", rbMarkupSimple: "Einfaches Markup", rbNextChange: "Nächste Änderung", rbNextComment: "Nächster Kommentar", rbNextFootnote: "Nächste Fußnote", rbNoMore: "Keine weiteren in dieser Richtung", rbOnePage: "Eine Seite", rbPageNumber: "Seitenzahl", rbPrevChange: "Vorherige Änderung", rbPrevComment: "Vorheriger Kommentar", rbPrintLayout: "Drucklayout", rbReadAloud: "Laut vorlesen", rbReadMode: "Lesemodus", rbRight: "Rechts", rbShowMarks: "Alle anzeigen (Absatzmarken)", rbSort: "Sortieren", rbSortParasAZ: "Absätze aufsteigend sortieren (A–Z)", rbSortParasZA: "Absätze absteigend sortieren (Z–A)", rbSpAfter: "Nach (pt)", rbSpBefore: "Vor (pt)", rbSpacing: "Abstand", rbSpeech: "Sprachausgabe", rbSpelling: "Rechtschreibung", rbSpellingHint: "Rechtschreibung während der Eingabe prüfen", rbTextFromFile: "Text aus Datei", rbUndoGrp: "Rückgängig", rbUpdateToc: "Verzeichnis aktualisieren", rbViews: "Ansichten", rbVoice: "Sprache", rbWebLayout: "Weblayout", // office parity
     rbAccess: "Zugriff", rbAlignBottom: "Unten ausrichten", rbAlignMiddle: "Zentriert ausrichten", rbAlignTop: "Oben ausrichten", rbAlignment: "Ausrichtung", rbAnimation: "Animation", rbAnimations: "Animationen", rbAppSheets: "Tabellen", rbAppSlides: "Präsentation", rbAppText: "Text", rbAppliedAll: "Der Übergang gilt jetzt für alle Folien.", rbApplyAll: "Anzeigedauer", rbApplyAllBtn: "Für alle übernehmen", rbArrange: "Ausrichten", rbAutoSum: "AutoSumme", rbBack: "Nach hinten", rbBackground: "Hintergrund", rbBreaks: "Umbrüche", rbCanEdit: "Du kannst diese Datei bearbeiten", rbCells: "Zellen", rbChanges: "Änderungen", rbChart: "Diagramm", rbCharts: "Diagramme", rbClipKeys: "Dein Browser erlaubt das hier nicht. Verwende Strg+C, Strg+X oder Strg+V.", rbClipboard: "Zwischenablage", rbCloseDoc: "Schließen", rbCollapse: "Menüband reduzieren (Strg+F1)", rbColumns: "Spalten", rbComment: "Kommentar", rbComments: "Kommentare", rbCondFormat: "Bedingte Formatierung", rbCopy: "Kopieren", rbCustomize: "Anpassen", rbCut: "Ausschneiden", rbData: "Daten", rbDataTools: "Datentools", rbDelCols: "Spalten löschen", rbDelRows: "Zeilen löschen", rbDelete: "Löschen", rbDeleteObj: "Objekt löschen", rbDesign: "Entwurf", rbDlHint: "Eine Kopie auf diesem Gerät speichern", rbDrawing: "Zeichnen", rbDuplicate: "Duplizieren", rbEditing: "Bearbeiten", rbExpand: "Menüband anheften (Strg+F1)", rbFile: "Datei", rbFilter: "Filtern", rbFind: "Suchen", rbFnDate: "Datum und Uhrzeit", rbFnFinancial: "Finanzmathematik", rbFnInfo: "Information", rbFnLibrary: "Funktionsbibliothek", rbFnLogical: "Logisch", rbFnLookup: "Nachschlagen und Verweisen", rbFnMath: "Mathematik und Trigonometrie", rbFnSearch: "Funktion suchen", rbFnStats: "Statistik", rbFnText: "Text", rbFn_AVERAGE: "Mittelwert", rbFn_COUNT: "Anzahl", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Summe", rbFont: "Schriftart", rbFooter: "Fußzeile", rbFootnote: "Fußnote einfügen", rbFootnotes: "Fußnoten", rbFormat: "Format", rbFormulaBar: "Bearbeitungsleiste", rbFormulas: "Formeln", rbFreeze: "Fenster fixieren", rbFromCurrent: "Ab aktueller Folie", rbFromStart: "Von Beginn an", rbFront: "Nach vorne", rbGridlines: "Gitternetzlinien", rbGrow: "Schriftgrad vergrößern", rbHeader: "Kopfzeile", rbHeaderFooter: "Kopf- und Fußzeile", rbHideSlide: "Folie ausblenden", rbHistHint: "Frühere Versionen ansehen und wiederherstellen", rbHome: "Start", rbIllustrations: "Illustrationen", rbImages: "Bilder", rbInfo: "Informationen", rbInsAbove: "Oberhalb einfügen", rbInsBelow: "Unterhalb einfügen", rbInsLeft: "Links einfügen", rbInsRight: "Rechts einfügen", rbInsSheet: "Blatt einfügen", rbInsert: "Einfügen", rbInsertFn: "Funktion einfügen", rbKindSheets: "Arbeitsmappe", rbKindSlides: "Präsentation", rbKindText: "Dokument", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links beginnen mit https:// oder mailto:", rbLinks: "Links", rbMargins: "Seitenränder", rbMerge: "Verbinden und zentrieren", rbNewComment: "Neuer Kommentar", rbNote: "Notiz", rbNotes: "Notizen", rbNumber: "Zahl", rbOrientation: "Ausrichtung", rbPageBreak: "Seitenumbruch", rbPageSetup: "Seite einrichten", rbPageWidth: "Seitenbreite", rbPages: "Seiten", rbPainter: "Format übertragen", rbParagraph: "Absatz", rbPaste: "Einfügen", rbPicture: "Bilder", rbPivot: "Zusammenfassung", rbPrintHint: "Drucken oder als PDF speichern", rbProofing: "Dokumentprüfung", rbReadOnly: "Nur lesen", rbReady: "Bereit", rbReferences: "Referenzen", rbReplace: "Ersetzen", rbReview: "Überprüfen", rbRowsCols: "Zeilen und Spalten", rbSelectAll: "Alles markieren", rbSetUp: "Einrichten", rbShading: "Schattierung", rbShapes: "Formen", rbSheetsN: "Blätter", rbShow: "Anzeigen", rbShowComments: "Kommentare anzeigen", rbShowHint: "Ab der ersten Folie vorführen", rbShrink: "Schriftgrad verkleinern", rbSlideOf: "Folie {n} von {m}", rbSlideShow: "Bildschirmpräsentation", rbSlides: "Folien", rbSlidesN: "Folien", rbSortAZ: "Von A bis Z sortieren", rbSortFilter: "Sortieren und Filtern", rbSortZA: "Von Z bis A sortieren", rbStChars: "Zeichen (ohne Leerzeichen)", rbStCharsSp: "Zeichen (mit Leerzeichen)", rbStParas: "Absätze", rbStWords: "Wörter", rbStartShow: "Bildschirmpräsentation starten", rbStyles: "Formatvorlagen", rbSymbol: "Symbol", rbSymbols: "Symbole", rbTable: "Tabelle", rbTableIns: "Tabelle einfügen", rbTableSize: "Tabelle {c} × {r}", rbTableTab: "Tabelle", rbTables: "Tabellen", rbTellMe: "Was möchten Sie tun?", rbTellNone: "Kein passender Befehl", rbText: "Text", rbTextBox: "Textfeld", rbThousands: "1.000er-Trennzeichen", rbThumbs: "Folienübersicht", rbTiming: "Anzeigedauer", rbToc: "Inhaltsverzeichnis", rbTocBtn: "Inhaltsverzeichnis", rbTracking: "Nachverfolgung", rbTransTo: "Übergang zu dieser Folie", rbTransitions: "Übergänge", rbView: "Ansicht", rbVisibility: "Sichtbarkeit", rbWindow: "Fenster", rbWordCount: "Wörter zählen", rbWrap: "Textumbruch", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Vergrößern", zoomOut: "Verkleinern", // office ribbon
     accent: "Akzentfarbe", accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit", sharedTag: "geteilt", chatFile: "Datei",
     txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txTrack: "Änderungen nachverfolgen", txTrackOn: "Änderungen werden jetzt nachverfolgt.", txTrackOff: "Änderungen werden nicht mehr nachverfolgt.", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
@@ -9590,8 +9614,10 @@ function rbWire(app, o) {
   const body = rb.querySelector(".rbbody");
   const fit = () => {
     const p = rb.querySelector(`[data-rbpanel="${cur}"]`); if (!p) return;
-    p.classList.remove("rbtight");
-    if (p.scrollWidth > body.clientWidth + 1) p.classList.add("rbtight");
+    // Narrower in steps: labels of small buttons, then galleries, then
+    // the labels of large buttons.
+    p.classList.remove("rbtight", "rbtight2", "rbtight3");
+    for (const c of ["rbtight", "rbtight2", "rbtight3"]) { if (p.scrollWidth <= body.clientWidth + 1) break; p.classList.add(c); }
   };
   const onResize = () => { if (!document.body.contains(rb)) { window.removeEventListener("resize", onResize); return; } fit(); };
   window.addEventListener("resize", onResize);
@@ -12307,41 +12333,49 @@ async function openText(it) {
   const big = (k, ic, label, title) => rbBig(`data-tx="${k}"`, ic, t(label), title ? t(title) : "");
   const txTabs = W ? [
     { id: "home", label: t("rbHome"), html:
-      rbGroup(t("rbClipboard"), big("paste", icon("paste"), "rbPaste") + rbRows(rb("cut", icon("cut"), "rbCut", t("rbCut")), rb("copy", icon("copy"), "rbCopy", t("rbCopy")), rb("paint", icon("painter"), "painter", t("rbPainter"))))
-      + rbGroup(t("rbFont"), rbRows(`<select id="txFont" title="${esc(t("txFont"))}" style="width:132px"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select><select id="txSize" title="${esc(t("txSize"))}" style="width:58px"><option value=""></option>${sizes.map((z) => `<option value="${z * 2}">${String(z).replace(".", decComma() ? "," : ".")}</option>`).join("")}</select>${rb("grow", icon("fontgrow"), "rbGrow")}${rb("shrink", icon("fontshrink"), "rbShrink")}${rb("case", "Aa", "txCase")}${rb("clear", icon("clearformat"), "txClear")}`,
+      rbGroup(t("rbUndoGrp"), rbRows(rb("undo", icon("undo"), "undo"), rb("redo", icon("redo"), "redo")))
+      + rbGroup(t("rbClipboard"), big("paste", icon("paste"), "rbPaste") + rbRows(rb("cut", icon("cut"), "rbCut", t("rbCut")), rb("copy", icon("copy"), "rbCopy", t("rbCopy")), rb("paint", icon("painter"), "painter", t("rbPainter"))))
+      + rbGroup(t("rbFont"), rbRows(`<select id="txFont" title="${esc(t("txFont"))}" style="width:132px"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select><select id="txSize" title="${esc(t("txSize"))}" style="width:58px"><option value=""></option>${sizes.map((z) => `<option value="${z * 2}">${String(z).replace(".", decComma() ? "," : ".")}</option>`).join("")}</select>${rb("grow", icon("fontgrow"), "rbGrow")}${rb("shrink", icon("fontshrink"), "rbShrink")}${rbDrop("txCase", "Aa", t("rbChangeCase"), "icon")}${rb("clear", icon("clearformat"), "txClear")}`,
         `${rb("b", icon("bold"), "fmt_bold")}${rb("i", icon("italic"), "fmt_italic")}${rb("u", icon("underline"), "shUnderline")}${rb("s", icon("strike"), "shStrike")}${rb("sub", "x₂", "txSub")}${rb("sup", "x²", "txSup")}${rbColor("txHl", icon("highlighter"), t("txHighlight"), "#ffff00")}${rbColor("txFg", "A", t("shTextColor"), "#c00000")}`))
       + rbGroup(t("rbParagraph"), rbRows(`${rb("ul", icon("bullets"), "fmt_ul")}${rb("ol", icon("numbers"), "fmt_ol")}${rb("out", icon("outdent"), "txOutdent")}${rb("in", icon("indent"), "txIndent")}${rbDrop("txLs", icon("spacing"), t("txLineSpacing"), "icon")}`,
-        `${rb("al", icon("alignleft"), "shAlignLeft")}${rb("ac", icon("aligncenter"), "shAlignCenter")}${rb("ar", icon("alignright"), "shAlignRight")}${rb("aj", icon("justify"), "txJustify")}${rbDrop("txSp", "¶", t("txParaSpacing"), "icon")}`))
+        `${rb("al", icon("alignleft"), "shAlignLeft")}${rb("ac", icon("aligncenter"), "shAlignCenter")}${rb("ar", icon("alignright"), "shAlignRight")}${rb("aj", icon("justify"), "txJustify")}${rbDrop("txSp", "¶", t("txParaSpacing"), "icon")}${rbDrop("txBd", icon("borders"), t("rbBorders"), "icon")}${rbDrop("txSort", icon("sortasc"), t("rbSort"), "icon")}${rb("marks", "¶", "rbShowMarks")}`))
       + rbGroup(t("rbStyles"), `<div class="rbgal" id="txGal"></div>`)
-      + rbGroup(t("rbEditing"), rbRows(rb("find", icon("search"), "findWhat", t("rbFind")), rb("replace", icon("refresh"), "replaceWith", t("rbReplace")), rb("selall", icon("cursor"), "rbSelectAll", t("rbSelectAll")))) },
+      + rbGroup(t("rbEditing"), rbRows(rb("find", icon("search"), "findWhat", t("rbFind")), rb("replace", icon("refresh"), "replaceWith", t("rbReplace")), rb("selall", icon("cursor"), "rbSelectAll", t("rbSelectAll"))))
+      + rbGroup(t("rbVoice"), big("dictate", icon("mic"), "rbDictate")) },
     { id: "insert", label: t("rbInsert"), html:
-      rbGroup(t("rbPages"), big("pb", icon("pagebreak"), "rbPageBreak", "txInsertPageBreak"))
+      rbGroup(t("rbPages"), big("cover", icon("pageblank"), "rbCoverPage") + big("blank", icon("fileplus"), "rbBlankPage") + big("pb", icon("pagebreak"), "rbPageBreak", "txInsertPageBreak"))
       + rbGroup(t("rbTables"), big("tbl", icon("table"), "rbTable", "txTable"))
       + rbGroup(t("rbIllustrations"), big("pic", icon("image"), "rbPicture", "psPicture"))
       + rbGroup(t("rbLinks"), big("link", icon("link"), "rbLink", "fmt_link"))
       + rbGroup(t("rbComments"), big("cmt", icon("comment"), "rbComment", "txAddComment"))
-      + rbGroup(t("rbHeaderFooter"), big("hdr", icon("header"), "rbHeader", "txHeaderEdit") + big("ftr", icon("footer"), "rbFooter", "txFooterEdit"))
+      + rbGroup(t("rbHeaderFooter"), big("hdr", icon("header"), "rbHeader", "txHeaderEdit") + big("ftr", icon("footer"), "rbFooter", "txFooterEdit") + big("pgnum", icon("pagenum"), "rbPageNumber"))
+      + rbGroup(t("rbText"), rbRows(rb("date", icon("calendar"), "rbDateTime", t("rbDateTime")), rb("txtfile", icon("fileimport"), "rbTextFromFile", t("rbTextFromFile"))))
       + rbGroup(t("rbSymbols"), big("sym", icon("symbol"), "rbSymbol", "txSymbol")) },
     { id: "layout", label: t("rbLayout"), html:
       rbGroup(t("rbPageSetup"), rbDrop("txLayout", icon("margins"), t("rbMargins"), "big", "^(normal|narrow|wide)$") + rbDrop("txLayout", icon("orientation"), t("rbOrientation"), "big", "^(portrait|landscape)$") + rbDrop("txLayout", icon("columns"), t("rbColumns"), "big", "^c\\d$") + big("pb", icon("pagebreak"), "rbBreaks", "txInsertPageBreak"))
-      + rbGroup(t("rbParagraph"), rbRows(rb("out", icon("outdent"), "txOutdent", t("txOutdent")), rb("in", icon("indent"), "txIndent", t("txIndent"))) + rbRows(rbDrop("txLs", icon("spacing"), t("txLineSpacing"), "small"), rbDrop("txSp", "¶", t("txParaSpacing"), "small"))) },
+      + rbGroup(t("rbIndent"), rbRows(`<label class="rbnum" title="${esc(t("rbIndLeft"))}"><span>${esc(t("rbLeft"))}</span><input type="text" inputmode="decimal" id="txIl" data-pp="il"></label>`, `<label class="rbnum" title="${esc(t("rbIndRight"))}"><span>${esc(t("rbRight"))}</span><input type="text" inputmode="decimal" id="txIr" data-pp="ir"></label>`, `<label class="rbnum" title="${esc(t("rbIndFirst"))}"><span>${esc(t("rbFirstLine"))}</span><input type="text" inputmode="decimal" id="txFi" data-pp="fi"></label>`))
+      + rbGroup(t("rbSpacing"), rbRows(`<label class="rbnum" title="${esc(t("rbSpBefore"))}"><span>${esc(t("rbBefore"))}</span><input type="text" inputmode="decimal" id="txSb" data-pp="sb"></label>`, `<label class="rbnum" title="${esc(t("rbSpAfter"))}"><span>${esc(t("rbAfter"))}</span><input type="text" inputmode="decimal" id="txSa" data-pp="sa"></label>`, rbDrop("txLs", icon("spacing"), t("txLineSpacing"), "small"))) },
     { id: "refs", label: t("rbReferences"), html:
-      rbGroup(t("rbToc"), big("toc", icon("toc"), "rbTocBtn", "txInsertToc"))
-      + rbGroup(t("rbFootnotes"), big("fnote", `<b style="font-size:17px">ab¹</b>`, "rbFootnote", "txFootnote")) },
+      rbGroup(t("rbToc"), big("toc", icon("toc"), "rbTocBtn", "txInsertToc") + rbRows(rb("tocup", icon("refresh"), "rbUpdateToc", t("rbUpdateToc"))))
+      + rbGroup(t("rbFootnotes"), big("fnote", `<b style="font-size:17px">ab¹</b>`, "rbFootnote", "txFootnote") + rbRows(rb("fnnext", icon("arrowdown"), "rbNextFootnote", t("rbNextFootnote")))) },
     { id: "review", label: t("rbReview"), html:
-      rbGroup(t("rbProofing"), big("words", icon("wordcount"), "rbWordCount"))
-      + rbGroup(t("rbComments"), big("cmt", icon("comment"), "rbNewComment", "txAddComment") + big("showcmts", icon("chat"), "rbShowComments", "txComments"))
-      + rbGroup(t("rbTracking"), big("track", icon("filediff"), "txTrack"))
-      + (guestOffice() ? "" : rbGroup(t("rbChanges"), big("accall", icon("check"), "txAcceptAll") + big("rejall", icon("close"), "txRejectAll"))) },
+      rbGroup(t("rbProofing"), big("spell", icon("check"), "rbSpelling", "rbSpellingHint") + big("words", icon("wordcount"), "rbWordCount"))
+      + rbGroup(t("rbSpeech"), big("speak", icon("megaphone"), "rbReadAloud"))
+      + rbGroup(t("rbA11yGrp"), big("a11y", icon("person"), "rbA11y"))
+      + rbGroup(t("rbComments"), big("cmt", icon("comment"), "rbNewComment", "txAddComment") + rbRows(rb("cmdel", icon("trash"), "rbDelComment", t("rbDelComment")), rb("cmprev", icon("arrowup"), "rbPrevComment", t("rbPrevComment")), rb("cmnext", icon("arrowdown"), "rbNextComment", t("rbNextComment"))) + big("showcmts", icon("chat"), "rbShowComments", "txComments"))
+      + rbGroup(t("rbTracking"), big("track", icon("filediff"), "txTrack") + rbDrop("txMarkup", icon("eye"), t("rbMarkup"), "small"))
+      + rbGroup(t("rbChanges"), (guestOffice() ? "" : big("accall", icon("check"), "txAcceptAll") + big("rejall", icon("close"), "txRejectAll")) + rbRows(rb("chprev", icon("arrowup"), "rbPrevChange", t("rbPrevChange")), rb("chnext", icon("arrowdown"), "rbNextChange", t("rbNextChange")))) },
     { id: "view", label: t("rbView"), html:
-      rbGroup(t("rbShow"), rbBig('id="txNavBtn"', icon("layout"), t("txNavigation")) + big("showcmts", icon("chat"), "rbShowComments", "txComments"))
-      + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100")) + big("fitw", icon("pagewidth"), "rbPageWidth")) },
+      rbGroup(t("rbViews"), big("vread", icon("doc"), "rbReadMode") + big("vprint", icon("pageblank"), "rbPrintLayout") + big("vweb", icon("globe"), "rbWebLayout"))
+      + rbGroup(t("rbShow"), rbBig('id="txNavBtn"', icon("layout"), t("txNavigation")) + big("showcmts", icon("chat"), "rbShowComments", "txComments") + rbRows(rb("grid", icon("gridlines"), "rbGridlines", t("rbGridlines")), rb("marks", "¶", "rbShowMarks", t("rbShowMarks"))))
+      + rbGroup(t("rbFocus"), big("focus", icon("screen"), "rbFocus", "rbFocusHint"))
+      + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100")) + big("onep", icon("pageblank"), "rbOnePage") + big("fitw", icon("pagewidth"), "rbPageWidth") + rbRows(rb("zin", icon("zoomin"), "zoomIn", t("zoomIn")), rb("zout", icon("zoomout"), "zoomOut", t("zoomOut")))) },
     { id: "table", label: t("rbTableTab"), ctx: true, html:
       rbGroup(t("rbRowsCols"), big("rowa", icon("rowabove"), "rbInsAbove", "txRowAbove") + big("rowb", icon("rowbelow"), "rbInsBelow", "txRowBelow") + big("cola", icon("colleft"), "rbInsLeft", "txColLeft") + big("colb", icon("colright"), "rbInsRight", "txColRight"))
-      + rbGroup(t("rbDelete"), rbRows(rb("rowd", icon("rowdelete"), "txRowDelete", t("rbDelRows")), rb("cold", icon("coldelete"), "txColDelete", t("rbDelCols"))))
+      + rbGroup(t("rbDelete"), rbRows(rb("rowd", icon("rowdelete"), "txRowDelete", t("rbDelRows")), rb("cold", icon("coldelete"), "txColDelete", t("rbDelCols")), rb("tbldel", icon("trash"), "rbDelTable", t("rbDelTable"))) + rbRows(rb("cellclr", icon("eraser"), "rbClearCells", t("rbClearCells"))))
       + rbGroup(t("rbShading"), rbRows(rbColor("txShade", icon("fill"), t("txCellShade"), "#fff2cc"), rb("noshade", icon("nofill"), "txCellNoShade"))) },
   ] : [
-    { id: "view", label: t("rbView"), html: rbGroup(t("rbShow"), rbBig('id="txNavBtn"', icon("layout"), t("txNavigation")) + rbBig('data-tx="showcmts"', icon("chat"), t("rbShowComments"))) + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100"))) },
+    { id: "view", label: t("rbView"), html: rbGroup(t("rbViews"), big("vread", icon("doc"), "rbReadMode") + big("vprint", icon("pageblank"), "rbPrintLayout") + big("vweb", icon("globe"), "rbWebLayout")) + rbGroup(t("rbShow"), rbBig('id="txNavBtn"', icon("layout"), t("txNavigation")) + rbBig('data-tx="showcmts"', icon("chat"), t("rbShowComments"))) + rbGroup(t("rbSpeech"), big("speak", icon("megaphone"), "rbReadAloud")) + rbGroup(t("rbFocus"), big("focus", icon("screen"), "rbFocus", "rbFocusHint")) + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100")) + big("onep", icon("pageblank"), "rbOnePage") + big("fitw", icon("pagewidth"), "rbPageWidth") + rbRows(rb("zin", icon("zoomin"), "zoomIn", t("zoomIn")), rb("zout", icon("zoomout"), "zoomOut", t("zoomOut")))) },
   ];
   $("#view").innerHTML = `<div class="editor txwrap" id="txEditor">
     ${rbTitle("text", "tx", back, info.name, `<button class="iconbtn" id="txCmts" title="${esc(t("txComments"))}">${icon("chat")}</button><span hidden><button id="txPrint"></button><button id="txHist"></button><button id="txDl"></button></span>`)}
@@ -12351,6 +12385,11 @@ async function openText(it) {
       <select id="txLs" title="${esc(t("txLineSpacing"))}">${["1", "1.15", "1.5", "2", "2.5", "3"].map((v) => `<option value="${v}">${v.replace(".", decComma() ? "," : ".")}</option>`).join("")}</select>
       <select id="txSp" title="${esc(t("txParaSpacing"))}">${[["sb", 0], ["sb", 6], ["sb", 12], ["sb", 18], ["sa", 0], ["sa", 6], ["sa", 12], ["sa", 18]].map(([k, v]) => `<option value="${k}:${v}">${esc(t(k === "sb" ? "txSpBefore" : "txSpAfter").replace("{n}", v))}</option>`).join("")}</select>
       <select id="txLayout" title="${esc(t("txPageSetup"))}">${["normal", "narrow", "wide", "portrait", "landscape"].map((v) => `<option value="${v}">${esc(t({ portrait: "txPortrait", landscape: "txLandscape", normal: "txMarNormal", narrow: "txMarNarrow", wide: "txMarWide" }[v]))}</option>`).join("")}${[1, 2, 3].map((n) => `<option value="c${n}">${esc(t("txColumns").replace("{n}", n))}</option>`).join("")}</select>
+      <select id="txCase">${["sentence", "lower", "upper", "title", "toggle"].map((v) => `<option value="${v}">${esc(t({ sentence: "rbCaseSentence", lower: "rbCaseLower", upper: "rbCaseUpper", title: "rbCaseTitle", toggle: "rbCaseToggle" }[v]))}</option>`).join("")}</select>
+      <select id="txBd">${[["b", "rbBdBottom"], ["t", "rbBdTop"], ["tb", "rbBdTopBottom"], ["box", "rbBdBox"], ["none", "rbBdNone"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
+      <select id="txSort"><option value="az">${esc(t("rbSortParasAZ"))}</option><option value="za">${esc(t("rbSortParasZA"))}</option></select>
+      <select id="txMarkup">${[["all", "rbMarkupAll"], ["simple", "rbMarkupSimple"], ["none", "rbMarkupNone"], ["orig", "rbMarkupOrig"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
+      <input type="file" id="txTxt" accept=".txt,.md,.csv,text/plain">
       <input type="file" id="txFile" accept="image/png,image/jpeg,image/gif">
     </div>
     <div class="shconflict hidden" id="txConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="txReload">${esc(t("shReload"))}</button></div>
@@ -12426,7 +12465,10 @@ async function openText(it) {
     const sb = b.props.sb != null ? +b.props.sb : +look.sb || 0, sa = b.props.sa != null ? +b.props.sa : look.sa != null ? +look.sa : 6;
     css.push(`margin:${sb}px 0 ${sa}px`);
     if (+b.props.ls > 0) css.push(`line-height:${Math.round(+b.props.ls * 1.15 * 100) / 100}`);
-    const ind = mk ? mk.ind : (+look.ind || 0); if (ind) css.push(`padding-left:${ind}px`);
+    const ind = (mk ? mk.ind : (+look.ind || 0)) + (+b.props.il || 0); if (ind) css.push(`padding-left:${ind}px`);
+    if (+b.props.ir) css.push(`padding-right:${+b.props.ir}px`);
+    if (+b.props.fi) css.push(`text-indent:${+b.props.fi}px`);
+    if (b.props.bd && b.props.bd !== "none") { const line = "1px solid #444"; if (b.props.bd === "box") css.push(`border:${line};padding-top:2px;padding-bottom:2px`); else { if (b.props.bd.includes("t")) css.push(`border-top:${line}`); if (b.props.bd.includes("b")) css.push(`border-bottom:${line}`); } }
     const runs = b.runs.map((r, i) => {
       if ("o" in r.p) {
         if (r.p.k === "cs" && cmLive(r.p.c)) cmOpen.add(r.p.c); else if (r.p.k === "ce") cmOpen.delete(r.p.c);
@@ -12578,10 +12620,10 @@ async function openText(it) {
   }
   // Upper case, then lower case, then each word capitalized (by what the
   // selection is now).
-  function changeCase() {
+  function changeCase(want) {
     const sel = getSel(); if (!sel || sel.collapsed || tracking()) { if (sel && tracking()) toast(t("txCaseTracked")); return; }
     const text = runsTextIn(sel);
-    const mode = text === text.toUpperCase() && text !== text.toLowerCase() ? "lower" : text === text.toLowerCase() ? "title" : "upper";
+    const mode = want || (text === text.toUpperCase() && text !== text.toLowerCase() ? "lower" : text === text.toLowerCase() ? "title" : "upper");
     change(() => {
       const ia = idx(sel.a.id), ib = idx(sel.b.id);
       for (let i = ia; i <= ib; i++) {
@@ -12589,10 +12631,13 @@ async function openText(it) {
         const from = i === ia ? sel.a.off : 0, to = i === ib ? sel.b.off : txLen(b); if (from >= to) continue;
         const st = txSplitAt(b, from), en = txSplitAt(b, to);
         let prev = from > 0 ? txPlain(b).charAt(from - 1) : " ";
+        T.caseStart = !txPlain(b).slice(0, from).trim() || /[.!?]\s*$/.test(txPlain(b).slice(0, from));
         for (let k = st; k < en; k++) {
           const r = b.runs[k]; if ("o" in r.p) { prev = " "; continue; }
           if (mode === "upper") r.t = r.t.toUpperCase();
           else if (mode === "lower") r.t = r.t.toLowerCase();
+          else if (mode === "toggle") r.t = [...r.t].map((ch) => ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase()).join("");
+          else if (mode === "sentence") r.t = [...r.t].map((ch) => { const out = /[\p{L}]/u.test(ch) && T.caseStart ? ch.toUpperCase() : ch.toLowerCase(); if (/[\p{L}\p{N}]/u.test(ch)) T.caseStart = false; else if (/[.!?]/.test(ch)) T.caseStart = true; return out; }).join("");
           else r.t = [...r.t].map((ch) => { const out = /[\p{L}\p{N}]/u.test(prev) ? ch.toLowerCase() : ch.toUpperCase(); prev = ch; return out; }).join("");
           if (mode !== "title" && r.t) prev = r.t.slice(-1);
         }
@@ -13118,6 +13163,7 @@ async function openText(it) {
     const st = $("#txStyle"); if (st && document.activeElement !== st) { const sd = b.props.s && T.m.styles.get(b.props.s); st.value = !sd || "def" in sd.look ? "" : b.props.s; }
     if (st) document.querySelectorAll("#txGal [data-st]").forEach((g) => g.classList.toggle("on", g.dataset.st === st.value));
     if (T.rb) T.rb.ctx("table", !!b.props.t);
+    showParaNums(b); viewStates();
     const fo = $("#txFont"); if (fo && document.activeElement !== fo) fo.value = look.f || "";
     const sz = $("#txSize"); if (sz && document.activeElement !== sz) sz.value = look.sz || "";
   }
@@ -13327,6 +13373,207 @@ async function openText(it) {
     const opts = [...z.options].map((o) => +o.value).filter((v) => v <= fit);
     z.value = String(opts.length ? opts[opts.length - 1] : z.options[0].value); z.dispatchEvent(new Event("change"));
   }
+  // Paragraph sorting: the selected paragraphs (of one container) by their text.
+  function sortParas(desc) {
+    const sel = getSel(); if (!sel) return;
+    const ps = paras(sel).filter((b) => txContainer(b) === txContainer(ps0()));
+    function ps0() { return block(sel.a.id); }
+    if (ps.length < 2) return;
+    const coll = new Intl.Collator(locale(), { numeric: true, sensitivity: "base" });
+    change(() => {
+      const at = T.m.blocks.indexOf(ps[0]);
+      const sorted = [...ps].sort((a, b) => coll.compare(txPlain(a), txPlain(b)) * (desc ? -1 : 1));
+      T.m.blocks = T.m.blocks.filter((b) => !ps.includes(b));
+      T.m.blocks.splice(at, 0, ...sorted);
+      for (const b of sorted) b.dirty = true;
+      return { id: sorted[0].id, off: 0, b: { id: sorted[sorted.length - 1].id, off: txLen(sorted[sorted.length - 1]) } };
+    });
+  }
+  // A cover page before the first paragraph: title, subtitle, author and
+  // date in the file's styles, then a page break.
+  function coverPage() {
+    const first = T.m.blocks.find((b) => b.kind === "P"); if (!first) return;
+    const sid = (re) => { const st = [...T.m.styles.values()].find((x) => x.kind === "p" && re.test(x.name)); return st ? st.id : null; };
+    change(() => {
+      const mk = (text, s, extra) => { const props = { ...(s ? { s } : {}), ...(extra || {}) }; return { kind: "P", id: txNewId(), props, runs: [{ p: {}, t: text }], dirty: true }; };
+      const title = mk(t("rbCoverTitle"), sid(/^(title|titel)$/i), { a: "c", sb: "160" });
+      const sub = mk(t("rbCoverSub"), sid(/^(subtitle|untertitel)$/i), { a: "c" });
+      const who = mk(cmAuthor(), null, { a: "c", sb: "48" });
+      const when = mk(new Date().toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }), null, { a: "c" });
+      const brk = { kind: "P", id: txNewId(), props: {}, runs: [{ p: { o: "n", k: "page" }, t: TX_OBJ }], dirty: true };
+      T.m.blocks.splice(T.m.blocks.indexOf(first), 0, title, sub, who, when, brk);
+      return { id: title.id, off: 0, b: { id: title.id, off: txLen(title) } };
+    });
+  }
+  // A blank page: two page breaks at the cursor.
+  function blankPage() {
+    const sel = getSel(); if (!sel) return;
+    change(() => {
+      const p = sel.collapsed ? sel.a : deleteRange(sel.a, sel.b), b = block(p.id); if (!b || "lk" in b.props) return false;
+      const i = txSplitAt(b, p.off); b.runs.splice(i, 0, { p: { o: "n", k: "page" }, t: TX_OBJ }, { p: { o: "n", k: "page" }, t: TX_OBJ }); b.dirty = true;
+      return { id: b.id, off: p.off + 2 };
+    });
+  }
+  // Date and time: a list of formats; the chosen one goes in as text.
+  function dateDialog() {
+    const sel = getSel(); if (!sel) return;
+    const d = new Date(), L = locale();
+    const opts = [{ day: "2-digit", month: "2-digit", year: "numeric" }, { day: "numeric", month: "long", year: "numeric" }, { weekday: "long", day: "numeric", month: "long", year: "numeric" }, { month: "long", year: "numeric" }, { hour: "2-digit", minute: "2-digit" }, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }];
+    const list = [...new Set(opts.map((o) => d.toLocaleString(L, o)).concat([d.toISOString().slice(0, 10)]))];
+    const close = rbDialog(t("rbDateTime"), `<p class="muted">${esc(t("rbDateFormats"))}</p><div class="rbfnlist">${list.map((v) => `<button type="button" data-v="${esc(v)}">${esc(v)}</button>`).join("")}</div>`);
+    document.querySelectorAll(".rbdlg [data-v]").forEach((b) => b.onclick = () => { close(); page.focus(); setSel(sel.a, sel.collapsed ? null : sel.b); change(() => insertText(sel.collapsed ? sel.a : deleteRange(sel.a, sel.b), b.dataset.v)); });
+  }
+  // Page numbers: the footer gets {PAGE} (written as a page field).
+  function pageNumber() {
+    const box = page.querySelector('.txhf[data-hf="footer"]'); if (!box) return;
+    box.scrollIntoView({ block: "center" });
+    box.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    const ta = box.querySelector("textarea"); if (!ta) return;
+    if (!/\{PAGE\}/.test(ta.value)) ta.value = (ta.value ? ta.value + "\t" : "") + "{PAGE}";
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+  // Paragraph indents (cm in the ribbon, px in the text form) and spacing
+  // (pt in the ribbon, px in the text form), shown for the paragraph at the cursor.
+  const CM = 96 / 2.54;
+  function showParaNums(b) {
+    const look = b ? styleLook(b) : {};
+    const put = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = v; };
+    const fix = (v) => String(Math.round(v * 10) / 10).replace(".", decComma() ? "," : ".");
+    put("#txIl", b ? fix((+b.props.il || 0) / CM) : ""); put("#txIr", b ? fix((+b.props.ir || 0) / CM) : ""); put("#txFi", b ? fix((+b.props.fi || 0) / CM) : "");
+    put("#txSb", b ? String(Math.round((b.props.sb != null ? +b.props.sb : +look.sb || 0) * 3 / 4)) : ""); put("#txSa", b ? String(Math.round((b.props.sa != null ? +b.props.sa : look.sa != null ? +look.sa : 6) * 3 / 4)) : "");
+  }
+  document.querySelectorAll("[data-pp]").forEach((inp) => {
+    let at = null;
+    inp.onfocus = () => { at = getSel() || at; };
+    inp.onmousedown = () => { at = getSel() || at; };
+    inp.onchange = () => {
+      const k = inp.dataset.pp, v = parseFloat(String(inp.value).replace(",", ".")); if (!at || isNaN(v)) return;
+      setSel(at.a, at.collapsed ? null : at.b);
+      const px = k === "sb" || k === "sa" ? Math.round(Math.max(0, Math.min(300, v)) * 4 / 3) : Math.round(Math.max(k === "fi" ? -20 : 0, Math.min(20, v)) * CM);
+      setPara((b) => { b.props[k] = String(px); });
+    };
+    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); inp.dispatchEvent(new Event("change")); page.focus(); if (at) setSel(at.a, at.collapsed ? null : at.b); } };
+  });
+  // Text from a file: its lines become paragraphs at the cursor.
+  let txtSel = null;
+  const txtIn = $("#txTxt"); if (txtIn) txtIn.onchange = async () => { const f = txtIn.files[0]; txtIn.value = ""; if (!f || !txtSel) return; const text = await f.text(); page.focus(); setSel(txtSel.a, txtSel.collapsed ? null : txtSel.b); change(() => insertParagraphs(txtSel.collapsed ? txtSel.a : deleteRange(txtSel.a, txtSel.b), text.slice(0, 2000000))); };
+  // Next footnote mark after the cursor (from the top after the last).
+  function nextFootnote() {
+    const marks = [...page.querySelectorAll(".txfn")]; if (!marks.length) { toast(t("rbNoMore")); return; }
+    const sel = window.getSelection(); const ref = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    const after = marks.find((m) => ref && ref.comparePoint(m, 0) > 0) || marks[0];
+    after.scrollIntoView({ block: "center", behavior: "smooth" });
+    const p = after.closest(".txp"); if (p) { const b = block(p.dataset.id); if (b) setSel({ id: b.id, off: [...p.querySelectorAll("[data-r],[data-o]")].indexOf(after.closest("[data-o]")) >= 0 ? posOfObj(b, +after.closest("[data-o]").dataset.o) + 1 : 0 }); }
+  }
+  const posOfObj = (b, ri) => { let pos = 0; for (let i = 0; i < ri; i++) pos += "o" in b.runs[i].p ? 1 : b.runs[i].t.length; return pos; };
+  // Comments and changes one after another, in the order of the text.
+  function stepTo(els, dir) {
+    if (!els.length) { toast(t("rbNoMore")); return null; }
+    const sel = window.getSelection(), ref = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    const after = (el) => ref ? ref.comparePoint(el, 0) > 0 || (dir < 0 && false) : true;
+    let el;
+    if (dir > 0) el = els.find((e) => after(e) && !e.contains(ref && ref.startContainer)) || null;
+    else el = [...els].reverse().find((e) => ref && ref.comparePoint(e, 0) < 0 && !e.contains(ref.startContainer)) || null;
+    if (!el) { toast(t("rbNoMore")); return null; }
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    const r = document.createRange(); r.selectNodeContents(el); r.collapse(dir > 0); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    return el;
+  }
+  function stepComment(dir) {
+    const seen = new Set(), els = [...page.querySelectorAll(".txcmt[data-c]")].filter((e) => !seen.has(e.dataset.c) && seen.add(e.dataset.c));
+    const el = stepTo(els, dir); if (el) { if (!T.cmShow) $("#txCmts").click(); focusComment(el.dataset.c, false); }
+  }
+  function stepChange(dir) { stepTo([...page.querySelectorAll("[data-rx],[data-ro]")], dir); }
+  // Read aloud: the selection, or from the cursor's paragraph on.
+  function readAloud() {
+    const ss = window.speechSynthesis; if (!ss) { toast(t("rbDictateNo"), true); return; }
+    if (ss.speaking) { ss.cancel(); document.querySelectorAll('[data-tx="speak"]').forEach((b) => b.classList.remove("on")); return; }
+    const sel = getSel();
+    let text = sel && !sel.collapsed ? runsTextIn(sel) : "";
+    if (!text) { const i = sel ? idx(sel.a.id) : 0; text = T.m.blocks.slice(Math.max(0, i)).filter((b) => b.kind === "P").map(txPlain).join("\n"); }
+    const u = new SpeechSynthesisUtterance(text.replace(/￼/g, " ")); u.lang = locale();
+    document.querySelectorAll('[data-tx="speak"]').forEach((b) => b.classList.add("on"));
+    u.onend = u.onerror = () => document.querySelectorAll('[data-tx="speak"]').forEach((b) => b.classList.remove("on"));
+    ss.speak(u);
+  }
+  // Dictation: what the browser hears goes in at the cursor.
+  let dict = null;
+  function dictate() {
+    const btn = document.querySelector('[data-tx="dictate"]');
+    if (dict) { dict.stop(); dict = null; if (btn) btn.classList.remove("on"); return; }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) { toast(t("rbDictateNo"), true); return; }
+    dict = new SR(); dict.lang = locale(); dict.continuous = true; dict.interimResults = false;
+    dict.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { const sel = getSel(); if (!sel) continue; const words = e.results[i][0].transcript; const pre = sel.a.off > 0 ? " " : ""; change(() => insertText(sel.collapsed ? sel.a : deleteRange(sel.a, sel.b), pre + words.trim())); } };
+    dict.onend = () => { dict = null; if (btn) btn.classList.remove("on"); };
+    try { dict.start(); if (btn) btn.classList.add("on"); } catch (e) { dict = null; toast(t("rbDictateNo"), true); }
+  }
+  // Accessibility check: pictures, heading order, empty paragraphs, tables, light text.
+  function a11yCheck() {
+    const out = [];
+    let pics = 0, empty = 0, light = 0, prevH = 0, skip = null, heads = 0;
+    const tables = new Map();
+    for (const b of T.m.blocks) {
+      if (b.kind !== "P") continue;
+      for (const r of b.runs) { if (r.p.k === "img") pics++; if (r.p.fg && /^[0-9A-F]{6}$/i.test(r.p.fg)) { const n = parseInt(r.p.fg, 16), l = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000; if (l > 200 && r.t.trim()) light++; } }
+      const h = +(styleLook(b).h || 0);
+      if (h) { heads++; if (prevH && h > prevH + 1 && !skip) skip = [h, prevH]; prevH = h; }
+      if (!b.props.t && !b.runs.some((r) => r.t.trim() || "o" in r.p)) empty++;
+      if (b.props.t) { const [tid, r] = b.props.t.split(":"); if (+r === 0) tables.set(tid, (tables.get(tid) || "") + txPlain(b)); else if (!tables.has(tid)) tables.set(tid, ""); }
+    }
+    if (pics) out.push(t("rbA11yAlt").replace("{n}", pics));
+    if (!heads && T.m.blocks.length > 20) out.push(t("rbA11yNoHead"));
+    if (skip) out.push(t("rbA11yHeads").replace("{a}", skip[0]).replace("{b}", skip[1]));
+    if (empty > 3) out.push(t("rbA11yEmpty").replace("{n}", empty));
+    const bare = [...tables.values()].filter((v) => !v.trim()).length; if (bare) out.push(t("rbA11yTable").replace("{n}", bare));
+    if (light) out.push(t("rbA11yContrast").replace("{n}", light));
+    rbDialog(t("rbA11y"), out.length ? `<ul class="rba11y">${out.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p>${esc(t("rbA11yOk"))}</p>`);
+  }
+  // Views: read mode (no editing chrome), web layout (no page edges),
+  // gridlines, paragraph marks, focus (full screen without the ribbon).
+  function setView(k) {
+    const ed = $("#txEditor");
+    if (k === "vread") { ed.classList.toggle("txread"); if (ed.classList.contains("txread")) ed.classList.remove("txweb"); }
+    else if (k === "vweb") { ed.classList.toggle("txweb"); ed.classList.remove("txread"); }
+    else if (k === "vprint") ed.classList.remove("txweb", "txread");
+    else if (k === "grid") ed.classList.toggle("txgrid");
+    else if (k === "marks") ed.classList.toggle("txmarks");
+    else if (k === "focus") { ed.classList.add("txfocus"); if (ed.requestFullscreen) ed.requestFullscreen().catch(() => {}); }
+    viewStates();
+  }
+  function viewStates() {
+    const ed = $("#txEditor"); if (!ed) return;
+    const on = { vread: ed.classList.contains("txread"), vweb: ed.classList.contains("txweb"), vprint: !ed.classList.contains("txread") && !ed.classList.contains("txweb"), grid: ed.classList.contains("txgrid"), marks: ed.classList.contains("txmarks"), spell: page.spellcheck };
+    for (const [k, v] of Object.entries(on)) document.querySelectorAll(`[data-tx="${k}"]`).forEach((b) => b.classList.toggle("on", v));
+  }
+  document.addEventListener("fullscreenchange", () => { const ed = $("#txEditor"); if (ed && !document.fullscreenElement) ed.classList.remove("txfocus"); });
+  addEventListener("keydown", (e) => { const ed = $("#txEditor"); if (e.key === "Escape" && ed && (ed.classList.contains("txfocus") || ed.classList.contains("txread"))) { ed.classList.remove("txfocus", "txread"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); viewStates(); } });
+  // Zoom a step, or so that one page fits the window's height.
+  function zoomStep(d) { const z = $("#txZoom"); if (!z) return; const vals = [...z.options].map((o) => +o.value), cur = +z.value || 100; const next = d > 0 ? vals.find((v) => v > cur) : [...vals].reverse().find((v) => v < cur); if (next) { z.value = String(next); z.dispatchEvent(new Event("change")); } }
+  function onePage() {
+    const z = $("#txZoom"); if (!z) return;
+    const pg = T.m.page, ratio = pg && pg.w ? pg.h / pg.w : 1.414;
+    const w = page.getBoundingClientRect().width / (+page.style.zoom || 1), room = scroll.clientHeight - 40;
+    const fit = w ? room / (w * ratio) * 100 : 100;
+    const opts = [...z.options].map((o) => +o.value).filter((v) => v <= fit);
+    z.value = String(opts.length ? opts[opts.length - 1] : z.options[0].value); z.dispatchEvent(new Event("change"));
+  }
+  // The whole table at the cursor goes; or the text of the selected cells.
+  function deleteTable() {
+    const sel = getSel(); const b0 = sel && block(sel.a.id); if (!b0 || !b0.props.t) { toast(t("txNotInTable"), true); return; }
+    const tid = b0.props.t.split(":")[0];
+    change(() => {
+      const at = T.m.blocks.findIndex((x) => x.props.t && x.props.t.split(":")[0] === tid);
+      T.m.blocks = T.m.blocks.filter((x) => !(x.props.t && x.props.t.split(":")[0] === tid));
+      let nb = T.m.blocks[at]; if (!nb || nb.kind !== "P") { nb = { kind: "P", id: txNewId(), props: {}, runs: [{ p: {}, t: "" }], dirty: true }; T.m.blocks.splice(at, 0, nb); }
+      return { id: nb.id, off: 0 };
+    });
+  }
+  function clearCells() {
+    const sel = getSel(); if (!sel) return;
+    const cells = new Set(paras(sel).filter((b) => b.props.t).map((b) => b.props.t.split(":").slice(0, 3).join(":")));
+    if (!cells.size) { toast(t("txNotInTable"), true); return; }
+    change(() => { for (const b of T.m.blocks) if (b.kind === "P" && b.props.t && cells.has(b.props.t.split(":").slice(0, 3).join(":")) && !("lk" in b.props)) { b.runs = b.runs.filter((r) => "o" in r.p && ["cs", "ce", "cr", "mark"].includes(r.p.k)); if (!b.runs.length) b.runs = [{ p: {}, t: "" }]; b.dirty = true; } }, sel.a);
+  }
   document.querySelectorAll("[data-tx]").forEach((el) => el.onmousedown = (e) => {
     e.preventDefault();
     const k = el.dataset.tx;
@@ -13355,7 +13602,18 @@ async function openText(it) {
     else if (k === "fnote") addFootnote();
     else if (k === "noshade") shadeCells("none");
     else if (k === "sym") symbolMenu(el);
-    else if (k === "case") changeCase();
+    else if (k === "cover") coverPage(); else if (k === "blank") blankPage();
+    else if (k === "date") dateDialog(); else if (k === "txtfile") { txtSel = getSel(); $("#txTxt").click(); }
+    else if (k === "pgnum") pageNumber();
+    else if (k === "fnnext") nextFootnote(); else if (k === "tocup") drawDoc();
+    else if (k === "spell") { page.spellcheck = !page.spellcheck; viewStates(); drawDoc(); }
+    else if (k === "speak") readAloud(); else if (k === "dictate") dictate(); else if (k === "a11y") a11yCheck();
+    else if (k === "cmprev" || k === "cmnext") stepComment(k === "cmnext" ? 1 : -1);
+    else if (k === "cmdel") { const id = T.cmFocus || ((page.querySelector(".txcmt") || {}).dataset || {}).c; if (id && confirm(t("txDeleteComment"))) deleteComment(id); }
+    else if (k === "chprev" || k === "chnext") stepChange(k === "chnext" ? 1 : -1);
+    else if (["vread", "vweb", "vprint", "grid", "marks", "focus"].includes(k)) setView(k);
+    else if (k === "zin" || k === "zout") zoomStep(k === "zin" ? 1 : -1); else if (k === "onep") onePage();
+    else if (k === "tbldel") deleteTable(); else if (k === "cellclr") clearCells();
     else if (k === "paint") { const sel = getSel(); const b = sel && block(sel.a.id); if (!b) return; const look = lookAt(b, sel.collapsed ? sel.a.off : sel.a.off + 1); T.painter = { look: Object.fromEntries(TX_LOOK.filter((x) => x in look).map((x) => [x, look[x]])), s: b.props.s }; page.classList.add("painting"); toast(t("painterHint")); }
     else if (k === "pic") { picSel = getSel(); $("#txFile").click(); }
     else if (k === "tbl") { const at = getSel(); rbGridPicker(el, (r, c) => { if (at) setSel(at.a, at.collapsed ? null : at.b); tableOp("tbl", r, c); }); }
@@ -13400,6 +13658,10 @@ async function openText(it) {
   // Space before or after the paragraphs (pt in the menu, px in the text form).
   const spSel = $("#txSp"); if (spSel) spSel.onchange = () => { const [k, v] = spSel.value.split(":"); spSel.value = ""; restoreSel(); if (k) setPara((b) => { b.props[k] = String(Math.round(+v * 4 / 3)); }); page.focus(); };
   const lsSel = $("#txLs"); if (lsSel) lsSel.onchange = () => { const v = lsSel.value; restoreSel(); if (v) setPara((b) => { b.props.ls = v; }); lsSel.value = ""; page.focus(); };
+  const caseSel = $("#txCase"); if (caseSel) caseSel.onchange = () => { const v = caseSel.value; caseSel.value = ""; if (v) changeCase(v); };
+  const bdSel = $("#txBd"); if (bdSel) bdSel.onchange = () => { const v = bdSel.value; bdSel.value = ""; if (v) setPara((b) => { b.props.bd = v; }); };
+  const sortSel = $("#txSort"); if (sortSel) sortSel.onchange = () => { const v = sortSel.value; sortSel.value = ""; if (v) sortParas(v === "za"); };
+  const mkSel = $("#txMarkup"); if (mkSel) { mkSel.value = "all"; mkSel.onchange = () => { const ed = $("#txEditor"); ed.classList.remove("mk-simple", "mk-none", "mk-orig"); if (mkSel.value !== "all") ed.classList.add("mk-" + mkSel.value); }; }
   const txFile = $("#txFile"); if (txFile) txFile.onchange = () => { insertPicture(txFile.files[0]); txFile.value = ""; };
   const hl = $("#txHl"); if (hl) hl.oninput = () => setLook("hl", hl.value.slice(1).toUpperCase());
   let saved = null;

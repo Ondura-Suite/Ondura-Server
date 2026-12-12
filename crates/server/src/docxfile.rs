@@ -101,7 +101,7 @@ fn props_text(p: &BTreeMap<String, String>, order: &[&str]) -> String {
 }
 
 const RUN_KEYS: [&str; 13] = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
-const PARA_KEYS: [&str; 13] = ["s", "a", "n", "l", "ls", "sb", "sa", "t", "cs", "vm", "sh", "bp", "lk"];
+const PARA_KEYS: [&str; 17] = ["s", "a", "n", "l", "ls", "sb", "sa", "il", "ir", "fi", "bd", "t", "cs", "vm", "sh", "bp", "lk"];
 
 const HIGHLIGHT: [(&str, &str); 16] = [
     ("yellow", "FFFF00"), ("green", "00FF00"), ("cyan", "00FFFF"), ("magenta", "FF00FF"), ("blue", "0000FF"), ("red", "FF0000"), ("darkBlue", "000080"), ("darkCyan", "008080"),
@@ -478,6 +478,40 @@ impl Reader<'_> {
                                     if let Some(v) = get_attr(a, k).and_then(|v| v.parse::<i64>().ok()) {
                                         pp.insert(key.into(), (v.max(0) / 15).to_string());
                                     }
+                                }
+                            }
+                            // Indents (px): left, right and first line (negative: hanging).
+                            "ind" => {
+                                let px = |k: &str| get_attr(a, k).and_then(|v| v.parse::<i64>().ok()).map(|v| v / 15);
+                                if let Some(v) = px("left").or_else(|| px("start")) {
+                                    pp.insert("il".into(), v.to_string());
+                                }
+                                if let Some(v) = px("right").or_else(|| px("end")) {
+                                    pp.insert("ir".into(), v.to_string());
+                                }
+                                if let Some(v) = px("hanging").map(|v| -v).or_else(|| px("firstLine")) {
+                                    pp.insert("fi".into(), v.to_string());
+                                }
+                            }
+                            // Borders: the sides drawn (`box` for all four).
+                            "pBdr" => {
+                                let mut sides = String::new();
+                                for (q, _) in self.children(k) {
+                                    if let Some((_, qa)) = name_of(&self.evs[q])
+                                        && !matches!(get_attr(qa, "val").unwrap_or("nil"), "nil" | "none")
+                                    {
+                                        match self.l(q).as_str() {
+                                            "top" => sides.push('t'),
+                                            "bottom" => sides.push('b'),
+                                            "left" => sides.push('l'),
+                                            "right" => sides.push('r'),
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                if !sides.is_empty() {
+                                    let all = ['t', 'b', 'l', 'r'].iter().all(|c| sides.contains(*c));
+                                    pp.insert("bd".into(), if all { "box".into() } else { sides.chars().filter(|c| matches!(c, 't' | 'b')).collect() });
                                 }
                             }
                             "numPr" => {
@@ -1918,6 +1952,51 @@ impl Writer<'_> {
                 add.push(("spacing".into(), crate::xlsxkeep::tag(&format!("{w}spacing"), &attrs, true)));
             }
         }
+        // Indents: a value the line gives replaces the paragraph's; what it
+        // doesn't give stays (lines of older sessions have none).
+        let inds = ["il", "ir", "fi"];
+        if inds.iter().any(|k| line.props.contains_key(*k) && line.props.get(*k) != had.get(*k)) {
+            let old = base_ppr.as_deref().map(prop_children).map(|(_, k)| k).unwrap_or_default().into_iter().find(|(n, _)| n == "ind").map(|(_, x)| x);
+            let mut attrs: Vec<(String, String)> = old.as_deref().and_then(|o| events(o).ok()).and_then(|e| e.first().and_then(|ev| name_of(ev).map(|(_, a)| a.clone()))).unwrap_or_default();
+            let num = |k: &str| line.props.get(k).and_then(|v| v.parse::<i64>().ok()).map(|v| v.clamp(-2000, 2000));
+            for (key, names, attr) in [("il", ["left", "start"], "left"), ("ir", ["right", "end"], "right")] {
+                if let Some(v) = num(key) {
+                    attrs.retain(|(k, _)| {
+                        let n = local(k.as_bytes());
+                        !names.iter().any(|x| n == *x || n == format!("{x}Chars"))
+                    });
+                    attrs.push((format!("{w}{attr}"), (v * 15).to_string()));
+                }
+            }
+            if let Some(v) = num("fi") {
+                attrs.retain(|(k, _)| !matches!(local(k.as_bytes()).as_str(), "firstLine" | "hanging" | "firstLineChars" | "hangingChars"));
+                if v < 0 {
+                    attrs.push((format!("{w}hanging"), (-v * 15).to_string()));
+                } else if v > 0 {
+                    attrs.push((format!("{w}firstLine"), (v * 15).to_string()));
+                }
+            }
+            drop.push("ind");
+            if !attrs.is_empty() {
+                add.push(("ind".into(), crate::xlsxkeep::tag(&format!("{w}ind"), &attrs, true)));
+            }
+        }
+        // Borders: `t`, `b`, `tb` or `box`; `none` takes them away.
+        let had_bd = had.get("bd").map(String::as_str).unwrap_or("none");
+        if let Some(bd) = line.props.get("bd").filter(|v| v.as_str() != had_bd) {
+            drop.push("pBdr");
+            let side = |n: &str| format!("<{w}{n} {w}val=\"single\" {w}sz=\"6\" {w}space=\"1\" {w}color=\"auto\"/>");
+            let sides: Vec<&str> = match bd.as_str() {
+                "box" => vec!["top", "left", "bottom", "right"],
+                "t" => vec!["top"],
+                "b" => vec!["bottom"],
+                "tb" => vec!["top", "bottom"],
+                _ => vec![],
+            };
+            if !sides.is_empty() {
+                add.push(("pBdr".into(), format!("<{w}pBdr>{}</{w}pBdr>", sides.iter().map(|n| side(n)).collect::<String>())));
+            }
+        }
         let ppr = if drop.is_empty() && add.is_empty() { base_ppr.clone().unwrap_or_default() } else { rebuild(base_ppr.as_deref(), &w, "pPr", &drop, add, &PPR_ORDER) };
         let open = src.map(|s| s.open.clone()).unwrap_or_else(|| format!("<{w}p>"));
         let close = format!("</{}>", open.trim_start_matches('<').split([' ', '>']).next().unwrap_or("w:p"));
@@ -3258,6 +3337,41 @@ mod tests {
         let bp = props(bl.split('\t').nth(2).unwrap());
         assert_eq!((bp.get("sb").map(String::as_str), bp.get("sa").map(String::as_str)), (Some("24"), Some("0")), "{bl}");
         assert!(Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap().contains("w:before=\"360\""));
+    }
+
+    #[test]
+    fn paragraph_indents_and_borders() {
+        let text = read_docx(FILE).unwrap();
+        let line = text.lines().find(|l| l.starts_with("P\t") && l.contains("Zweiter")).unwrap();
+        let (head, rest) = line.split_at(line.find("\t").unwrap() + 1);
+        let mut f: Vec<&str> = rest.splitn(3, '\t').collect();
+        let mut pp = props(f[1]);
+        pp.insert("il".into(), "48".into());
+        pp.insert("fi".into(), "-24".into());
+        pp.insert("bd".into(), "box".into());
+        let np = props_text(&pp, &PARA_KEYS);
+        f[1] = &np;
+        let edited = text.replace(line, &format!("{head}{}", f.join("\t")));
+        let out = write_onto(FILE, &edited).unwrap();
+        let doc = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("w:left=\"720\"") && doc.contains("w:hanging=\"360\"") && doc.contains("<w:pBdr>"), "{doc}");
+        let back = read_docx(&out).unwrap();
+        let bl = back.lines().find(|l| l.starts_with("P\t") && l.contains("Zweiter")).unwrap();
+        let bp = props(bl.split('\t').nth(2).unwrap());
+        assert_eq!((bp.get("il").map(String::as_str), bp.get("fi").map(String::as_str), bp.get("bd").map(String::as_str)), (Some("48"), Some("-24"), Some("box")), "{bl}");
+        // Taking them away again; a line without the keys (an older session) leaves them.
+        let mut pp2 = bp.clone();
+        pp2.insert("bd".into(), "none".into());
+        pp2.insert("il".into(), "0".into());
+        pp2.remove("fi");
+        let line2 = bl.to_string();
+        let (h2, r2) = line2.split_at(line2.find("\t").unwrap() + 1);
+        let mut f2: Vec<&str> = r2.splitn(3, '\t').collect();
+        let np2 = props_text(&pp2, &PARA_KEYS);
+        f2[1] = &np2;
+        let out2 = write_onto(&out, &back.replace(&line2, &format!("{h2}{}", f2.join("\t")))).unwrap();
+        let doc2 = Archive::open(&out2).unwrap().text("word/document.xml").unwrap().unwrap();
+        assert!(!doc2.contains("<w:pBdr>") && doc2.contains("w:left=\"0\"") && doc2.contains("w:hanging=\"360\""), "{doc2}");
     }
 
     #[test]
