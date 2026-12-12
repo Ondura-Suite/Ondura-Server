@@ -140,6 +140,28 @@ impl Store {
         st.query_map([item], |r| Ok(Member { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, role: r.get(3)? }))
     }
 
+    /// Every person on the access list of a folder in `drive_id` (live
+    /// folders only), with the folder's id.
+    pub fn acl_entries_in_drive(&self, drive_id: i64) -> Result<Vec<(i64, Member)>> {
+        let db = self.db_read();
+        let st = db.prepare(
+            "SELECT a.item_id, u.id, u.email, u.name, a.role FROM drive_item_acl a JOIN users u ON u.id = a.user_id \
+             JOIN drive_items i ON i.id = a.item_id WHERE i.drive_id = ?1 AND i.trashed = 0 ORDER BY a.item_id, LOWER(u.email)",
+        )?;
+        st.query_map([drive_id], |r| Ok((r.get(0)?, Member { user_id: r.get(1)?, email: r.get(2)?, name: r.get(3)?, role: r.get(4)? })))
+    }
+
+    /// Documents `owner_id` owns that are shared with people:
+    /// `(doc_id, doc name, item id, user id, email, name, can_write)`.
+    pub fn doc_shares_by_owner(&self, owner_id: i64) -> Result<Vec<(i64, String, Option<i64>, i64, String, String, bool)>> {
+        let db = self.db_read();
+        let st = db.prepare(
+            "SELECT d.id, d.name, (SELECT i.id FROM drive_items i WHERE i.doc_id = d.id AND i.trashed = 0 LIMIT 1), u.id, u.email, u.name, s.can_write \
+             FROM collab_shares s JOIN collab_docs d ON d.id = s.doc_id JOIN users u ON u.id = s.user_id WHERE d.owner_id = ?1 ORDER BY d.updated DESC, LOWER(u.email)",
+        )?;
+        st.query_map([owner_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get::<_, i64>(6)? != 0)))
+    }
+
     pub fn set_item_acl(&self, item: i64, user_id: i64, role: Role) -> Result<()> {
         self.db().execute(
             "INSERT INTO drive_item_acl (item_id, user_id, role) VALUES (?1, ?2, ?3) \

@@ -2083,5 +2083,13 @@
 "guestDropDone": "Завантажено:",
 "guestUntil": "Доступно до {d}",
 "downloadAll": "Завантажити все",
-"sharedByLink": "Надано посиланням"
+"sharedByLink": "Надано посиланням",
+"sharedByMe": "Я поділився",
+"sharesInLibraries": "Доступ у бібліотеках",
+"noSharedByMe": "Тут ви поки нічим не ділитеся.",
+"publicLink": "Публічне посилання",
+"shareRemove": "Закрити доступ",
+"shareRemoveAsk": "Закрити цей доступ? Люди або посилання одразу його втратять.",
+"shareCount": "Доступів: {n}",
+"wholeLibrary": "Уся бібліотека"
 }

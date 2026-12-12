@@ -2083,5 +2083,13 @@
 "guestDropDone": "Lähetetty:",
 "guestUntil": "Saatavilla {d} asti",
 "downloadAll": "Lataa kaikki",
-"sharedByLink": "Jaettu linkillä"
+"sharedByLink": "Jaettu linkillä",
+"sharedByMe": "Jakamani",
+"sharesInLibraries": "Jaot kirjastoissa",
+"noSharedByMe": "Et jaa täällä vielä mitään.",
+"publicLink": "Julkinen linkki",
+"shareRemove": "Poista jako",
+"shareRemoveAsk": "Poistetaanko tämä jako? Henkilöt tai linkki menettävät pääsyn heti.",
+"shareCount": "{n} jakoa",
+"wholeLibrary": "Koko kirjasto"
 }

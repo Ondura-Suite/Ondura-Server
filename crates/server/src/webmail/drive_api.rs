@@ -931,6 +931,63 @@ pub fn shared_with_me(app: &Shared, user: &User) -> ApiResult {
     Ok(json!({ "items": items }))
 }
 
+/// Everything the signed-in user shares, to see and undo it in one place:
+/// the links they made on files and folders, and — in libraries they manage —
+/// the libraries' own links and the people on folder access lists; plus the
+/// documents they own that are shared with people. Grouped by what is shared.
+pub fn shared_by_me(app: &Shared, user: &User) -> ApiResult {
+    let drives = app.store.list_drives(user.id).map_err(internal)?;
+    let drive_of = |id: i64| drives.iter().find(|d| d.id == id);
+    let mut groups: Vec<Value> = Vec::new();
+    // One group per shared item, in the order first met.
+    let mut push = |groups: &mut Vec<Value>, key: String, head: Value, share: Value| {
+        match groups.iter_mut().find(|g| g["key"] == key) {
+            Some(g) => g["shares"].as_array_mut().expect("array").push(share),
+            None => {
+                let mut g = head;
+                g["key"] = json!(key);
+                g["shares"] = json!([share]);
+                groups.push(g);
+            }
+        }
+    };
+    let item_head = |it: &crate::cloud::Item| {
+        let mut v = item_json(it);
+        if let Some(d) = drive_of(it.drive_id) {
+            v["driveKind"] = json!(d.kind);
+            v["driveName"] = json!(d.name);
+        }
+        v
+    };
+    for (item, l) in app.store.item_links_by(user.id).map_err(internal)? {
+        let Some(it) = app.store.drive_item(item).map_err(internal)? else { continue };
+        if app.store.is_trashed(it.id).unwrap_or(true) {
+            continue;
+        }
+        push(&mut groups, format!("i{}", it.id), item_head(&it), json!({ "type": "link", "link": link_json(app, &l) }));
+    }
+    for d in drives.iter().filter(|d| d.kind == "library" && Role::parse(&d.role).can_admin()) {
+        for l in app.store.library_links(d.id).map_err(internal)? {
+            push(&mut groups, format!("d{}", d.id), json!({ "kind": "library", "drive": d.id, "name": d.name, "driveKind": "library", "driveName": d.name }), json!({ "type": "link", "link": link_json(app, &l) }));
+        }
+        for (item, m) in app.store.acl_entries_in_drive(d.id).map_err(internal)? {
+            if m.user_id == user.id {
+                continue;
+            }
+            let Some(it) = app.store.drive_item(item).map_err(internal)? else { continue };
+            push(&mut groups, format!("i{}", it.id), item_head(&it), json!({ "type": "person", "user": m.user_id, "email": m.email, "name": m.name, "role": m.role }));
+        }
+    }
+    for (doc, name, item, uid, email, uname, write) in app.store.doc_shares_by_owner(user.id).map_err(internal)? {
+        let head = match item.and_then(|i| app.store.drive_item(i).ok().flatten()) {
+            Some(it) => item_head(&it),
+            None => json!({ "kind": "doc", "name": name, "doc": doc }),
+        };
+        push(&mut groups, format!("c{doc}"), head, json!({ "type": "docPerson", "doc": doc, "user": uid, "email": email, "name": uname, "role": if write { "editor" } else { "viewer" } }));
+    }
+    Ok(json!({ "items": groups }))
+}
+
 // ------------------------------------------------------------- item share links
 
 /// The settings of a new share link, as the web app and the Nextcloud share

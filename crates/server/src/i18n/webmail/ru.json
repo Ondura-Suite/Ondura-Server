@@ -2083,5 +2083,13 @@
 "guestDropDone": "Загружено:",
 "guestUntil": "Доступно до {d}",
 "downloadAll": "Скачать всё",
-"sharedByLink": "Доступно по ссылке"
+"sharedByLink": "Доступно по ссылке",
+"sharedByMe": "Я поделился",
+"sharesInLibraries": "Доступ в библиотеках",
+"noSharedByMe": "Здесь вы пока ничем не делитесь.",
+"publicLink": "Публичная ссылка",
+"shareRemove": "Закрыть доступ",
+"shareRemoveAsk": "Закрыть этот доступ? Люди или ссылка сразу его потеряют.",
+"shareCount": "Доступов: {n}",
+"wholeLibrary": "Вся библиотека"
 }

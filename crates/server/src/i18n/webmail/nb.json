@@ -2083,5 +2083,13 @@
 "guestDropDone": "Lastet opp:",
 "guestUntil": "Tilgjengelig til {d}",
 "downloadAll": "Last ned alt",
-"sharedByLink": "Delt via lenke"
+"sharedByLink": "Delt via lenke",
+"sharedByMe": "Delt av meg",
+"sharesInLibraries": "Delinger i biblioteker",
+"noSharedByMe": "Du deler ikke noe her ennå.",
+"publicLink": "Offentlig lenke",
+"shareRemove": "Fjern deling",
+"shareRemoveAsk": "Fjerne denne delingen? Personene eller lenken mister tilgangen med en gang.",
+"shareCount": "{n} delinger",
+"wholeLibrary": "Hele biblioteket"
 }

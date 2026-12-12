@@ -2083,5 +2083,13 @@
 "guestDropDone": "Caricati:",
 "guestUntil": "Disponibile fino al {d}",
 "downloadAll": "Scarica tutto",
-"sharedByLink": "Condiviso tramite link"
+"sharedByLink": "Condiviso tramite link",
+"sharedByMe": "Condiviso da me",
+"sharesInLibraries": "Condivisioni nelle raccolte",
+"noSharedByMe": "Qui non condividi ancora nulla.",
+"publicLink": "Link pubblico",
+"shareRemove": "Rimuovi condivisione",
+"shareRemoveAsk": "Rimuovere questa condivisione? Le persone o il link perdono subito l’accesso.",
+"shareCount": "{n} condivisioni",
+"wholeLibrary": "Intera raccolta"
 }

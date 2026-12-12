@@ -2083,5 +2083,13 @@
 "guestDropDone": "Yüklendi:",
 "guestUntil": "{d} tarihine kadar kullanılabilir",
 "downloadAll": "Tümünü indir",
-"sharedByLink": "Bağlantıyla paylaşıldı"
+"sharedByLink": "Bağlantıyla paylaşıldı",
+"sharedByMe": "Benim paylaştıklarım",
+"sharesInLibraries": "Kitaplıklardaki paylaşımlar",
+"noSharedByMe": "Burada henüz bir şey paylaşmıyorsunuz.",
+"publicLink": "Herkese açık bağlantı",
+"shareRemove": "Paylaşımı kaldır",
+"shareRemoveAsk": "Bu paylaşım kaldırılsın mı? Kişiler veya bağlantı erişimi hemen kaybeder.",
+"shareCount": "{n} paylaşım",
+"wholeLibrary": "Tüm kitaplık"
 }
