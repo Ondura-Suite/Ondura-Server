@@ -79,7 +79,7 @@ sudo journalctl -u ondura-server -f
 
 ### Other distributions
 
-Unpack the tarball, copy `ondura-server` to `/usr/local/bin` and install `pdftoppm` (package `poppler-utils` or `poppler`, for PDF previews in Files; the Debian package installs it), then create the user, folders and configuration like the Debian package does:
+Unpack the tarball, copy `ondura-server` to `/usr/local/bin` and install `pdftoppm` (package `poppler-utils` or `poppler`, for PDF previews in Files; the Debian package installs it) and, for previews of videos and iPhone photos in the Nextcloud apps, optionally `ffmpeg` and libheif's `heif-dec` (packages `ffmpeg`, `libheif-examples` and `libheif-plugin-libde265`; the Debian package recommends them), then create the user, folders and configuration like the Debian package does:
 
 ```sh
 sudo useradd --system --home /var/lib/ondura-server ondura

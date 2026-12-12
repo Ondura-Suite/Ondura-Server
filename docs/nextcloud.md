@@ -115,9 +115,14 @@ upload reliably.
   PNG, GIF, WebP, BMP) are scaled down by the server, turned upright by
   their EXIF orientation, in two sizes (256 and 1024 pixels on the longer
   side, the next one up from what is asked) and cached under
-  `<data_dir>/thumbs`; PDF and Office files get the preview the web app
-  shows. Other files (HEIC photos and videos among them) answer `404`, and
-  the apps show an icon.
+  `<data_dir>/thumbs`. HEIC/HEIF photos (as iPhones take them) and AVIF are
+  decoded with libheif's `heif-dec` (or `heif-convert`), and videos show a
+  frame from one second in, taken with `ffmpeg`, turned upright by the
+  video's rotation; both programs are optional (the Debian package
+  recommends `ffmpeg`, `libheif-examples` and `libheif-plugin-libde265`),
+  and without them those files have no preview. PDF and Office files get
+  the preview the web app shows. Other files answer `404`, and the apps
+  show an icon. `nc:has-preview` tells the apps which files have one.
 - **Recycle bin** — `/remote.php/dav/trashbin/<user>/trash` lists what was
   deleted in the personal drive and in the libraries the account may change
   (`nc:trashbin-filename`, `nc:trashbin-original-location`,

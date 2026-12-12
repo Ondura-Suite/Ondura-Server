@@ -1,8 +1,10 @@
 //! Preview pictures (thumbnails) of pictures, PDF and Office files in Files.
 //!
 //! Pictures (JPEG, PNG, GIF, WebP, BMP) are scaled down in the server
-//! itself; they are only used by the Nextcloud preview endpoint so far, the
-//! web app shows pictures directly.
+//! itself; HEIC/HEIF and AVIF photos are decoded with libheif's `heif-dec`
+//! and videos get a frame from `ffmpeg` (both optional). These picture
+//! previews are used by the Nextcloud preview endpoint; the web app shows
+//! pictures directly.
 //!
 //! PDFs are rendered with `pdftoppm` (poppler-utils, optional). Office and
 //! OpenDocument files need nothing outside the server: a drawing of the first
@@ -129,30 +131,80 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
 
 /// Picture types this server can scale down itself (no outside programs).
 const IMAGE_TYPES: &[&str] = &["image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp"];
-/// Largest picture scaled down (bigger ones keep their icon).
+/// HEIF pictures (iPhone photos) and AVIF, decoded with libheif's
+/// `heif-dec` (`heif-convert` before libheif 1.18), optional.
+const HEIF_TYPES: &[&str] = &["image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence", "image/avif"];
+/// Largest picture scaled down (bigger ones keep their icon). Videos have no
+/// limit: only the frame that is shown is read.
 const MAX_IMAGE: u64 = 60 * 1024 * 1024;
-/// The sizes image previews are made in: small for lists and grids, large
+/// The sizes picture previews are made in: small for lists and grids, large
 /// for a picture looked at on its own.
 const IMAGE_SIZES: [u32; 2] = [256, 1024];
 
-/// Whether a file is a picture this server can make previews of.
-pub fn is_image(content_type: &str, name: &str) -> bool {
-    let ct = crate::cloud::effective_type(name, content_type.to_string());
-    IMAGE_TYPES.iter().any(|t| ct.eq_ignore_ascii_case(t))
+/// What a picture preview is made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picture {
+    /// A picture the server decodes itself.
+    Image,
+    /// A HEIF/HEIC or AVIF picture (`heif-dec`).
+    Heif,
+    /// A video: a frame from its first seconds (`ffmpeg`).
+    Video,
 }
 
-/// Whether a file has a preview at all: a picture, or a PDF or Office file
-/// this server can render.
+/// The kind of picture preview a file can have, by its type and name,
+/// whether or not the tool it needs is there.
+pub fn picture_kind(content_type: &str, name: &str) -> Option<Picture> {
+    let ct = crate::cloud::effective_type(name, content_type.to_string()).to_ascii_lowercase();
+    if IMAGE_TYPES.contains(&ct.as_str()) {
+        Some(Picture::Image)
+    } else if HEIF_TYPES.contains(&ct.as_str()) {
+        Some(Picture::Heif)
+    } else if ct.starts_with("video/") {
+        Some(Picture::Video)
+    } else {
+        None
+    }
+}
+
+/// libheif's command-line decoder, if one is installed.
+fn heif_tool() -> Option<&'static str> {
+    static V: OnceLock<Option<&'static str>> = OnceLock::new();
+    *V.get_or_init(|| ["heif-dec", "heif-convert"].into_iter().find(|c| tool_available(c, "--version")))
+}
+
+pub(crate) fn have_ffmpeg() -> bool {
+    static V: OnceLock<bool> = OnceLock::new();
+    *V.get_or_init(|| tool_available("ffmpeg", "-version"))
+}
+
+/// Whether this server can make picture previews of this kind.
+pub fn picture_supported(kind: Picture) -> bool {
+    match kind {
+        Picture::Image => true,
+        Picture::Heif => heif_tool().is_some(),
+        Picture::Video => have_ffmpeg(),
+    }
+}
+
+/// Whether a file is a picture or video this server can make previews of.
+pub fn is_image(content_type: &str, name: &str) -> bool {
+    picture_kind(content_type, name).is_some_and(picture_supported)
+}
+
+/// Whether a file has a preview at all: a picture or video, or a PDF or
+/// Office file this server can render.
 pub fn has_preview(app: &Shared, it: &Item) -> bool {
     it.kind == "file" && (is_image(&it.content_type, &it.name) || source(&it.content_type, &it.name).is_some_and(|s| supported(app, s)))
 }
 
-/// A scaled-down copy of a picture whose longer side is at most `want`
-/// pixels (rounded up to one of the fixed sizes), turned upright by its EXIF
-/// orientation. Cached as `<item>-<updated>-<size>.<jpg|png>` next to the
-/// other previews.
+/// A scaled-down picture of a picture or video whose longer side is at most
+/// `want` pixels (rounded up to one of the fixed sizes), turned upright by
+/// its orientation. Cached as `<item>-<updated>-<size>.<jpg|png>` next to
+/// the other previews.
 pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u32) -> Option<(PathBuf, &'static str)> {
-    if it.kind != "file" || !is_image(&it.content_type, &it.name) {
+    let kind = picture_kind(&it.content_type, &it.name)?;
+    if it.kind != "file" || !picture_supported(kind) {
         return None;
     }
     let size = IMAGE_SIZES.iter().copied().find(|s| *s >= want).unwrap_or(IMAGE_SIZES[IMAGE_SIZES.len() - 1]);
@@ -163,7 +215,8 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
     if let Some(hit) = cached() {
         return Some(hit);
     }
-    if fail.exists() || std::fs::metadata(source_file).map(|m| m.len() > MAX_IMAGE).unwrap_or(true) {
+    let too_big = kind != Picture::Video && std::fs::metadata(source_file).map(|m| m.len() > MAX_IMAGE).unwrap_or(true);
+    if fail.exists() || too_big || !source_file.exists() {
         return None;
     }
     let _permit = limiter().acquire().await.ok()?;
@@ -171,8 +224,19 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
         return Some(hit);
     }
     std::fs::create_dir_all(&dir).ok()?;
-    let src = source_file.to_path_buf();
-    let made = tokio::task::spawn_blocking(move || scale_image(&src, size)).await.ok().flatten();
+    // HEIF and videos are first turned into a full-size picture by the
+    // outside program, in a private temporary directory.
+    let tmp = std::env::temp_dir().join(format!("ondura-thumb-{}-{}", it.id, uuid::Uuid::new_v4().simple()));
+    let decoded = match kind {
+        Picture::Image => Some(source_file.to_path_buf()),
+        Picture::Heif => decode_heif(source_file, &tmp).await,
+        Picture::Video => video_frame(source_file, &tmp).await,
+    };
+    let made = match decoded {
+        Some(src) => tokio::task::spawn_blocking(move || scale_image(&src, size)).await.ok().flatten(),
+        None => None,
+    };
+    let _ = std::fs::remove_dir_all(&tmp);
     let Some((data, alpha)) = made else {
         let _ = std::fs::write(&fail, b"");
         return None;
@@ -180,7 +244,7 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
     let (ext, ct) = if alpha { ("png", "image/png") } else { ("jpg", "image/jpeg") };
     let out = dir.join(format!("{base}.{ext}"));
     std::fs::write(&out, data).ok()?;
-    // Previews of earlier contents of this picture are no longer needed.
+    // Previews of earlier contents of this file are no longer needed.
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let prefix = format!("{}-", it.id);
         let current = format!("{}-{}-", it.id, it.updated);
@@ -192,6 +256,36 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
         }
     }
     Some((out, ct))
+}
+
+/// Decode a HEIF/AVIF picture (its primary image, rotated as stored) to a
+/// PNG in `tmp`.
+async fn decode_heif(src: &Path, tmp: &Path) -> Option<PathBuf> {
+    let tool = heif_tool()?;
+    std::fs::create_dir_all(tmp).ok()?;
+    let out = tmp.join("picture.png");
+    let mut c = Command::new(tool);
+    c.arg(src).arg(&out);
+    (run(&mut c, Duration::from_secs(30)).await && out.exists()).then_some(out)
+}
+
+/// A frame of a video, one second in (the very first frame of a video that
+/// is shorter, or when that fails), as a JPEG in `tmp`. ffmpeg turns it
+/// upright by the video's rotation.
+async fn video_frame(src: &Path, tmp: &Path) -> Option<PathBuf> {
+    std::fs::create_dir_all(tmp).ok()?;
+    let out = tmp.join("frame.jpg");
+    for at in ["1", "0"] {
+        let mut c = Command::new("ffmpeg");
+        c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-ss", at, "-i"])
+            .arg(src)
+            .args(["-frames:v", "1", "-vf", "scale='min(1024,iw)':-2", "-q:v", "3", "-f", "image2"])
+            .arg(&out);
+        if run(&mut c, Duration::from_secs(30)).await && std::fs::metadata(&out).is_ok_and(|m| m.len() > 0) {
+            return Some(out);
+        }
+    }
+    None
 }
 
 /// Decode a picture, turn it upright and scale it to fit `size`. Returns the
@@ -260,6 +354,51 @@ mod tests {
         assert_eq!(source("", "Tabelle.ods"), Some(Source::Office));
         assert_eq!(source("text/plain", "notes.txt"), None);
         assert_eq!(source("image/png", "a.png"), None);
+    }
+
+    #[test]
+    fn picture_kinds() {
+        assert_eq!(picture_kind("application/octet-stream", "IMG_1.JPG"), Some(Picture::Image));
+        assert_eq!(picture_kind("", "IMG_2.HEIC"), Some(Picture::Heif));
+        assert_eq!(picture_kind("image/avif", "a"), Some(Picture::Heif));
+        assert_eq!(picture_kind("application/octet-stream", "clip.MOV"), Some(Picture::Video));
+        assert_eq!(picture_kind("video/mp4", "x"), Some(Picture::Video));
+        assert_eq!(picture_kind("application/pdf", "a.pdf"), None);
+    }
+
+    /// Make a test file with an outside program; `false` when it isn't there.
+    fn make(cmd: &str, args: &[&str]) -> bool {
+        std::process::Command::new(cmd).args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+
+    #[tokio::test]
+    async fn video_and_heic_previews() {
+        let (app, _user) = crate::app::App::test();
+        let dir = app.cfg.data_dir.join("media-src");
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("clip.mp4");
+        if have_ffmpeg() && make("ffmpeg", &["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=2", "-pix_fmt", "yuv420p", video.to_str().unwrap()]) {
+            let it = Item { id: 70, drive_id: 1, parent_id: None, kind: "file".into(), name: "clip.mp4".into(), size: 1, content_type: "video/mp4".into(), doc_id: None, updated: 5 };
+            assert!(has_preview(&app, &it));
+            let (jpg, ct) = image_preview(&app, &it, &video, 200).await.expect("video preview");
+            assert_eq!(ct, "image/jpeg");
+            let pic = image::open(&jpg).unwrap();
+            assert_eq!((pic.width(), pic.height()), (256, 144));
+            // Not a video after all: tried once.
+            std::fs::write(&video, b"nope").unwrap();
+            let broken = Item { updated: 6, ..it };
+            assert!(image_preview(&app, &broken, &video, 200).await.is_none());
+            assert!(app.cfg.data_dir.join("thumbs/70-6-256.fail").exists());
+        }
+        let png = dir.join("p.png");
+        let heic = dir.join("p.heic");
+        image::RgbImage::from_pixel(400, 200, image::Rgb([200, 30, 30])).save(&png).unwrap();
+        if heif_tool().is_some() && make("heif-enc", &["-o", heic.to_str().unwrap(), png.to_str().unwrap()]) {
+            let it = Item { id: 71, drive_id: 1, parent_id: None, kind: "file".into(), name: "p.heic".into(), size: 1, content_type: "application/octet-stream".into(), doc_id: None, updated: 5 };
+            let (jpg, _) = image_preview(&app, &it, &heic, 1000).await.expect("heic preview");
+            let pic = image::open(&jpg).unwrap();
+            assert_eq!((pic.width(), pic.height()), (400, 200));
+        }
     }
 
     #[tokio::test]
