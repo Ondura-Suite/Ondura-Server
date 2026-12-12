@@ -930,6 +930,7 @@ and endpoints; `pptxfile.rs`).
 Clicking a file never downloads it by itself:
 
 - Word, Excel, PowerPoint, OpenDocument, PDF and whiteboard files open in their editors.
+- Files with macros (`.docm`, `.xlsm`, `.pptm`) open in the same editors as `.docx`, `.xlsx` and `.pptx`. A bar under the ribbon says that macros don't run in the browser. Saving patches the opened package, so the macro project (`vbaProject.bin`), its relationship and the macro-enabled content type stay in the file.
 - Plain-text files (text, Markdown, logs, JSON, XML, YAML, configuration and source code, up to 5 MB) open in a text editor. Saving (also Ctrl+S) uploads the new text over the file, so the previous contents stay as a version. Markdown has a preview.
 - Pictures, video and audio open in the viewer.
 - Any other type shows "This file type can't be opened in the browser" with a download button.

@@ -39,11 +39,13 @@ pub fn signature(data: &[u8]) -> String {
 pub fn format_of(name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
     match ext.as_str() {
-        "xlsx" => Some("xlsx"),
-        "docx" => Some("docx"),
+        // Files with macros are edited like the plain kinds; the writers patch
+        // the opened package, so the macro project and its content types stay.
+        "xlsx" | "xlsm" => Some("xlsx"),
+        "docx" | "docm" => Some("docx"),
         "csv" => Some("csv"),
         "pdf" => Some("pdf"),
-        "pptx" => Some("pptx"),
+        "pptx" | "pptm" => Some("pptx"),
         "ods" => Some("ods"),
         "odt" => Some("odt"),
         "odp" => Some("odp"),
@@ -134,6 +136,9 @@ mod tests {
         assert_eq!(format_of("a.odp"), Some("odp"));
         assert_eq!(format_of("a.odg"), None);
         assert_eq!(format_of("Brief.docx"), Some("docx"));
+        assert_eq!(format_of("Makro.docm"), Some("docx"));
+        assert_eq!(format_of("Makro.XLSM"), Some("xlsx"));
+        assert_eq!(format_of("Makro.pptm"), Some("pptx"));
         let doc = s.start_office_session(item, user.id, "Budget.xlsx", "S\t1\tTabelle1\n", "10-0").unwrap();
         assert_eq!(s.office_item_for_doc(doc).unwrap(), Some(item));
         assert_eq!(s.doc(doc).unwrap().unwrap().content, "S\t1\tTabelle1\n");
