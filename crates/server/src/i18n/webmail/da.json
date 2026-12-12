@@ -1860,7 +1860,7 @@
 "sharepoint": "Websteder",
 "admin": "Administrationscenter",
 "mobileApp": "Mobilapp (Nextcloud)",
-"ncEnable": "Giv Nextcloud-appen adgang til mine filer",
+"ncEnable": "Giv Nextcloud-apps adgang til mine filer og noter",
 "ncHint": "Slået fra som standard. Når det er slået til, tilføjer du denne server i Nextcloud-appen:",
 "gMorning": "Godmorgen",
 "gAfternoon": "God eftermiddag",

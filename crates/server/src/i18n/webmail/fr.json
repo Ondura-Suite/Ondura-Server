@@ -1860,7 +1860,7 @@
 "sharepoint": "Sites",
 "admin": "Centre d'administration",
 "mobileApp": "Application mobile (Nextcloud)",
-"ncEnable": "Autoriser l'application Nextcloud à accéder à mes fichiers",
+"ncEnable": "Autoriser les applications Nextcloud à accéder à mes fichiers et à mes notes",
 "ncHint": "Désactivé par défaut. Une fois activé, ajoutez ce serveur dans l'application Nextcloud :",
 "gMorning": "Bonjour",
 "gAfternoon": "Bon après-midi",

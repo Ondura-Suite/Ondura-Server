@@ -1860,7 +1860,7 @@
 "sharepoint": "Sivustot",
 "admin": "Hallintakeskus",
 "mobileApp": "Mobiilisovellus (Nextcloud)",
-"ncEnable": "Salli Nextcloud-sovelluksen käyttää tiedostojani",
+"ncEnable": "Salli Nextcloud-sovellusten käyttää tiedostojani ja muistiinpanojani",
 "ncHint": "Oletuksena pois päältä. Kun se on päällä, lisää tämä palvelin Nextcloud-sovellukseen:",
 "gMorning": "Hyvää huomenta",
 "gAfternoon": "Hyvää iltapäivää",

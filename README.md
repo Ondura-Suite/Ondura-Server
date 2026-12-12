@@ -14,7 +14,7 @@
 - **Outlook for iOS and Android**, the built-in mail, calendar and contacts apps of **iPhone, iPad** and **Android** (Exchange ActiveSync)
 - Desktop clients with **Exchange Web Services** (EWS)
 - **Thunderbird**, Apple Mail and every other mail program via **IMAP**, **POP3** and **SMTP**; calendars and contacts via **CalDAV** and **CardDAV**
-- The **Nextcloud** desktop and mobile apps for files
+- The **Nextcloud** desktop and mobile apps for files, and the **Nextcloud Notes** apps for notes
 - Any **browser**: the Ondura web app at `/mail`
 
 Everything runs as one program with one database: no separate mail transfer agent, no extra calendar, chat or office server, no web server in front.
@@ -61,7 +61,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **Share links** for files and folders (with password and expiry) and **version history** that keeps previous contents of a file
 - **Search** by name and inside the text of Office, OpenDocument and PDF files
 - **Ondura Drive** syncs drives, libraries and shared folders with the computer: the server reports changes to the client as they happen (long poll), so there is no polling — see [Client API](docs/client-api.md)
-- **Nextcloud-compatible** so the official Nextcloud mobile and desktop apps connect to the personal drive and the shared libraries, for automatic photo upload and desktop sync — see [Nextcloud clients](docs/nextcloud.md)
+- **Nextcloud-compatible** so the official Nextcloud mobile and desktop apps connect to the personal drive and the shared libraries, for automatic photo upload and desktop sync, and the Nextcloud Notes apps work with the personal notes — see [Nextcloud clients](docs/nextcloud.md)
 
 **Office in the browser**
 
@@ -187,7 +187,7 @@ Every server also serves this documentation as HTML, for exactly its version, at
 - [Cloud storage](docs/cloud.md) – personal drives, shared libraries, sharing, versions and the Office editors in the browser
 - [IMAP and POP3](docs/imap.md) – ports and protocol support for standard mail clients
 - [Client API](docs/client-api.md) – the API the Ondura apps use: discovery, browser sign-in, file sync and push
-- [Nextcloud clients](docs/nextcloud.md) – connecting the Nextcloud apps for photo auto-upload and sync
+- [Nextcloud clients](docs/nextcloud.md) – connecting the Nextcloud apps for photo auto-upload and sync, and the Nextcloud Notes apps
 - [Collaborative documents](docs/collab.md) – real-time co-editing, sharing, and the client API
 - [Development](docs/development.md) – architecture, protocols, building and testing
 - [Security](SECURITY.md) and [fuzzing](docs/fuzzing.md)

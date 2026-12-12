@@ -5,16 +5,22 @@ the official **Nextcloud mobile and desktop clients** can connect to a user's
 personal drive and the shared libraries they belong to. The main uses are
 **automatic photo upload** from a phone and syncing files with the desktop client.
 
-This surface is part of the cloud module and turns off with it
-(`[cloud] enabled = false`).
+The **Nextcloud Notes** apps (Android, iOS, and desktop programs that speak
+the Notes API, such as QOwnNotes) work with the account's personal notes; see
+*Nextcloud Notes* below.
+
+The file access belongs to the Files app and the Notes API to the Notes app
+(see *Apps* in `admin.md`): each is only there while its app is on.
+Discovery, the login flow and OCS serve both and are there while either is
+on; with both off the whole surface answers `404`.
 
 ## Per-user, off by default
 
 The interface is **disabled per account by default**. A user turns it on under
 **Settings → Mobile app (Nextcloud)** in webmail; until then every WebDAV and
-OCS request for that account is rejected and the login flow refuses to grant an
-app password. The administrator can also turn the whole module off with
-`[cloud] enabled = false`.
+OCS request for that account is rejected (the Notes API included) and the
+login flow refuses to grant an app password. The administrator can also turn
+the apps off for everyone (Files, Notes).
 
 ## Connecting the Nextcloud app
 
@@ -48,7 +54,8 @@ upload reliably.
 - **OCS API** — `GET /ocs/v{1,2}.php/cloud/capabilities` and `.../cloud/user`
   (JSON), enough for the client to learn chunking support, the user's quota
   and what public links may do (`files_sharing`, from the Admin Center's
-  link rules).
+  link rules). The capabilities list `dav`, `files` and `files_sharing`
+  while Files is on, and `notes` (API version 1.3) while Notes is on.
 - **Share API** — `/ocs/v{1,2}.php/apps/files_sharing/api/v1/shares` for
   public links (share type 3), so *Share link* in the apps works: `GET` lists
   the account's links (`?path=` for one item, with `&subfiles=true` for the
@@ -98,6 +105,63 @@ upload reliably.
   desktop client finds changes in subfolders.
 - Personal-drive uploads are checked against the account's quota; libraries are
   not metered.
+
+## Nextcloud Notes
+
+The server answers the **Nextcloud Notes API, version 1.3**, at
+`/index.php/apps/notes/api/v1/`, so the Nextcloud Notes apps read and write
+the account's personal notes, the same ones as in Notes in the web app and in
+mail apps.
+
+**Connecting.** On **Android** the Notes app signs in through the Nextcloud
+Files app: add the server there first (see above), then pick that account in
+the Notes app. The **iOS** app and desktop programs sign in by themselves with
+the server address (login flow or e-mail and app password). The account needs
+*Settings → Mobile app (Nextcloud)* turned on, as for files.
+
+**How notes map.**
+
+| Nextcloud Notes | Ondura |
+|---|---|
+| title | the note's title |
+| content | the note's text (Markdown in both) |
+| category | the notebook; `Notebook/Section` for a note in a section. Deeper sub-categories (`A/B/C`) become the section `B / C` |
+| favorite | pinned |
+| modified | when the note last changed |
+
+- All notes in the account's Notes folders are listed; the copies of shared
+  notebooks that mail apps get stay out, as in the web app. New notes go to
+  the Notes folder.
+- Ondura keeps no change time on notes, which the apps need to sync only
+  what changed. The server remembers, per note, a fingerprint of what it last
+  served (table `nc_notes`); a note changed elsewhere (web app, ActiveSync,
+  EWS) gets the time of the next request as its change time. A new table, so
+  no data migration is needed: existing notes start with their creation time.
+- Attachments of notes and their labels are kept as they are and are not
+  shown to the apps.
+
+**Endpoints.**
+
+- `GET /notes` — all notes. `category` filters (exact match), `exclude`
+  leaves fields out, `pruneBefore` sends notes not changed since then as bare
+  `{"id"}`. The answer carries `ETag` (`If-None-Match` gives `304`) and
+  `Last-Modified`. `chunkSize` is accepted, but everything comes in one
+  answer (no `X-Notes-Chunk-Cursor`).
+- `GET /notes/<id>` — one note, with `ETag` (`If-None-Match` gives `304`).
+- `POST /notes` — create from `title`, `content`, `category`, `favorite`,
+  `modified` (JSON, form or query). Without a title the first line of the
+  text becomes the title.
+- `PUT /notes/<id>` — change some or all of those fields. With `If-Match`
+  and a note changed in the meantime the answer is `412` with the current
+  note. A category sent back unchanged leaves notebook and section as they
+  are.
+- `DELETE /notes/<id>` — delete the note.
+- `GET/PUT /settings` — fixed: `notesPath` `Notes`, `fileSuffix` `.md`,
+  `noteMode` `edit`; changes are ignored.
+
+Every answer has `X-Notes-API-Versions: 1.3`. Notes are never read-only
+(`readonly: false`). The attachment endpoints of API 1.4 and the old API 0.2
+are not offered.
 
 ## Authentication
 

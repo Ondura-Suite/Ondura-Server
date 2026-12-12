@@ -1860,7 +1860,7 @@
 "sharepoint": "Weby",
 "admin": "Centrum správy",
 "mobileApp": "Mobilní aplikace (Nextcloud)",
-"ncEnable": "Povolit aplikaci Nextcloud přístup k mým souborům",
+"ncEnable": "Povolit aplikacím Nextcloud přístup k mým souborům a poznámkám",
 "ncHint": "Ve výchozím stavu vypnuto. Po zapnutí přidejte tento server v aplikaci Nextcloud:",
 "gMorning": "Dobré ráno",
 "gAfternoon": "Dobré odpoledne",

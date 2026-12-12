@@ -1860,7 +1860,7 @@
 "sharepoint": "Siteler",
 "admin": "Yönetim Merkezi",
 "mobileApp": "Mobil uygulama (Nextcloud)",
-"ncEnable": "Nextcloud uygulamasının dosyalarıma erişmesine izin ver",
+"ncEnable": "Nextcloud uygulamalarının dosyalarıma ve notlarıma erişmesine izin ver",
 "ncHint": "Varsayılan olarak kapalı. Açıkken bu sunucuyu Nextcloud uygulamasına ekleyin:",
 "gMorning": "Günaydın",
 "gAfternoon": "İyi günler",

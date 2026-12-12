@@ -163,9 +163,14 @@ fn name(id: &str) -> &'static str {
 /// are not listed: they serve the app, which shows the start page in place
 /// of a feature that is off.
 pub fn feature_of(path: &str) -> Option<&'static str> {
-    // The Nextcloud-compatible file sync.
-    if path == "/status.php" || path.starts_with("/remote.php") || path.starts_with("/ocs/") || path.starts_with("/index.php/login") {
+    // The Nextcloud-compatible file sync and the Nextcloud Notes API.
+    // Discovery, sign-in and OCS serve both and check for themselves (see
+    // `nextcloud::handle`).
+    if path.starts_with("/remote.php") || (path.starts_with("/ocs/") && path.contains("/apps/files_sharing/")) {
         return Some("files");
+    }
+    if path.starts_with("/index.php/apps/notes/") {
+        return Some("notes");
     }
     let (rest, webmail) = match path.strip_prefix("/mail/api") {
         Some(r) => (r, true),
@@ -209,6 +214,10 @@ mod tests {
         assert_eq!(feature_of("/mail/api/cloud/library/rename"), Some("sites"));
         assert_eq!(feature_of("/api/v1/cloud/drives"), Some("files"));
         assert_eq!(feature_of("/remote.php/dav/files/x"), Some("files"));
+        assert_eq!(feature_of("/index.php/apps/notes/api/v1/notes"), Some("notes"));
+        assert_eq!(feature_of("/status.php"), None);
+        assert_eq!(feature_of("/ocs/v2.php/cloud/capabilities"), None);
+        assert_eq!(feature_of("/ocs/v2.php/apps/files_sharing/api/v1/shares"), Some("files"));
         assert_eq!(feature_of("/mail/api/site/page"), Some("sites"));
         assert_eq!(feature_of("/mail/api/sites"), Some("sites"));
         assert_eq!(feature_of("/mail/api/chat/send"), Some("meet"));

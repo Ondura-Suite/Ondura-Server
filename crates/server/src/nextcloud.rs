@@ -5,7 +5,12 @@
 //! ([`crate::cloud`]): `status.php` for discovery, Login Flow v2 to obtain an app
 //! password, a slice of the OCS API (capabilities and user), and a WebDAV
 //! endpoint mapped onto each user's personal drive — including chunked uploads
-//! for large media. The whole surface is gated behind `[cloud] enabled`.
+//! for large media. The file access is gated behind the Files feature.
+//!
+//! The Nextcloud Notes API ([`notes`]) lets the Nextcloud Notes apps work
+//! with the personal notes; it is there while the Notes feature is on.
+//! Discovery, the login flow and OCS serve both and are there while either
+//! feature is on.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -21,11 +26,14 @@ use crate::db::{params, OptionalExtension};
 use crate::store::{now, Store};
 use crate::store::User;
 
+pub mod notes;
 mod shares;
 
 const DAV_FILES: &str = "/remote.php/dav/files/";
 const DAV_UPLOADS: &str = "/remote.php/dav/uploads/";
 const DAV_WEBDAV: &str = "/remote.php/webdav";
+/// Base of the Nextcloud Notes API.
+pub const NOTES_API: &str = "/index.php/apps/notes/api/";
 
 fn token() -> String {
     let mut bytes = [0u8; 32];
@@ -254,7 +262,9 @@ fn item_file(app: &Shared, drive_id: i64, item_id: i64) -> PathBuf {
 // ------------------------------------------------------------- dispatch
 
 pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
-    if !crate::features::on(&app, "files") {
+    let files = crate::features::on(&app, "files");
+    let notes = crate::features::on(&app, "notes");
+    if !files && !notes {
         return StatusCode::NOT_FOUND.into_response();
     }
     let path = raw_path;
@@ -266,6 +276,19 @@ pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, he
     }
     if path.starts_with("/ocs/") {
         return ocs(&app, &method, path, query, headers, &body);
+    }
+    if let Some(rest) = path.strip_prefix(NOTES_API) {
+        if !notes {
+            return crate::features::off_response("notes");
+        }
+        let user = match authenticate(&app, headers) {
+            Ok(u) => u,
+            Err(r) => return *r,
+        };
+        return notes::handle(&app, &user, &method, rest, query, headers, &body);
+    }
+    if !files {
+        return crate::features::off_response("files");
     }
     if path.starts_with("/remote.php/dav") || path.starts_with(DAV_WEBDAV) {
         let user = match authenticate(&app, headers) {
@@ -309,37 +332,45 @@ fn ocs(app: &Shared, method: &Method, path: &str, query: &str, headers: &HeaderM
         Err(r) => return *r,
     };
     if path.contains("/apps/files_sharing/api/v1/shares") {
+        if !crate::features::on(app, "files") {
+            return crate::features::off_response("files");
+        }
         return shares::handle(app, &user, method, path, query, headers, body);
     }
     let meta = json!({ "status": "ok", "statuscode": 200, "message": "OK" });
     let data = if path.contains("/capabilities") {
         let policy = app.link_policy();
+        let mut caps = serde_json::Map::new();
+        caps.insert("core".into(), json!({ "pollinterval": 60, "webdav-root": "remote.php/webdav" }));
+        if crate::features::on(app, "files") {
+            caps.insert("dav".into(), json!({ "chunking": "1.0" }));
+            caps.insert("files".into(), json!({ "bigfilechunking": true, "undelete": false, "versioning": false }));
+            // Public links only: sharing with accounts happens in the web app.
+            caps.insert("files_sharing".into(), json!({
+                "api_enabled": true,
+                "public": {
+                    "enabled": policy.enabled,
+                    "password": { "enforced": policy.require_password, "askForOptionalPassword": false },
+                    "expire_date": { "enabled": policy.max_expiry_days > 0, "days": policy.max_expiry_days, "enforced": policy.max_expiry_days > 0 },
+                    "multiple_links": true,
+                    "send_mail": false,
+                    "upload": policy.allow_upload,
+                    "upload_files_drop": policy.allow_upload,
+                },
+                "resharing": false,
+                "group_sharing": false,
+                "user": { "send_mail": false, "expire_date": { "enabled": false } },
+                "default_permissions": 1,
+                "sharebymail": { "enabled": false },
+                "federation": { "outgoing": false, "incoming": false },
+            }));
+        }
+        if crate::features::on(app, "notes") {
+            caps.insert("notes".into(), notes::capability());
+        }
         json!({
             "version": { "major": 28, "minor": 0, "micro": 0, "string": "28.0.0", "edition": "", "extendedSupport": false },
-            "capabilities": {
-                "core": { "pollinterval": 60, "webdav-root": "remote.php/webdav" },
-                "dav": { "chunking": "1.0" },
-                "files": { "bigfilechunking": true, "undelete": false, "versioning": false },
-                // Public links only: sharing with accounts happens in the web app.
-                "files_sharing": {
-                    "api_enabled": true,
-                    "public": {
-                        "enabled": policy.enabled,
-                        "password": { "enforced": policy.require_password, "askForOptionalPassword": false },
-                        "expire_date": { "enabled": policy.max_expiry_days > 0, "days": policy.max_expiry_days, "enforced": policy.max_expiry_days > 0 },
-                        "multiple_links": true,
-                        "send_mail": false,
-                        "upload": policy.allow_upload,
-                        "upload_files_drop": policy.allow_upload,
-                    },
-                    "resharing": false,
-                    "group_sharing": false,
-                    "user": { "send_mail": false, "expire_date": { "enabled": false } },
-                    "default_permissions": 1,
-                    "sharebymail": { "enabled": false },
-                    "federation": { "outgoing": false, "incoming": false },
-                }
-            }
+            "capabilities": caps
         })
     } else if path.contains("/user") {
         let used = app.store.ensure_personal_drive(user.id).ok().and_then(|d| drive_used(app, d)).unwrap_or(0);
