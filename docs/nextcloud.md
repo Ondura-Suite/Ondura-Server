@@ -55,7 +55,7 @@ upload reliably.
   (JSON), enough for the client to learn chunking support, the user's quota
   and what public links may do (`files_sharing`, from the Admin Center's
   link rules). The capabilities list `dav`, `files` and `files_sharing`
-  while Files is on, and `notes` (API version 1.3) while Notes is on.
+  while Files is on, and `notes` (API versions 1.3 and 1.4; 1.4 only with Files) while Notes is on.
 - **Share API** — `/ocs/v{1,2}.php/apps/files_sharing/api/v1/shares` for
   public links (share type 3), so *Share link* in the apps works: `GET` lists
   the account's links (`?path=` for one item, with `&subfiles=true` for the
@@ -108,8 +108,8 @@ upload reliably.
 
 ## Nextcloud Notes
 
-The server answers the **Nextcloud Notes API, version 1.3**, at
-`/index.php/apps/notes/api/v1/`, so the Nextcloud Notes apps read and write
+The server answers the **Nextcloud Notes API, version 1.4** (1.3 while Files
+is off), at `/index.php/apps/notes/api/v1/` (also `…/v1.4/`), so the Nextcloud Notes apps read and write
 the account's personal notes, the same ones as in Notes in the web app and in
 mail apps.
 
@@ -137,8 +137,8 @@ the server address (login flow or e-mail and app password). The account needs
   served (table `nc_notes`); a note changed elsewhere (web app, ActiveSync,
   EWS) gets the time of the next request as its change time. A new table, so
   no data migration is needed: existing notes start with their creation time.
-- Attachments of notes and their labels are kept as they are and are not
-  shown to the apps.
+- Attachments of a note are its attachments in Ondura (see below); labels
+  are kept as they are and are not shown to the apps.
 
 **Endpoints.**
 
@@ -159,9 +159,29 @@ the server address (login flow or e-mail and app password). The account needs
 - `GET/PUT /settings` — fixed: `notesPath` `Notes`, `fileSuffix` `.md`,
   `noteMode` `edit`; changes are ignored.
 
-Every answer has `X-Notes-API-Versions: 1.3`. Notes are never read-only
-(`readonly: false`). The attachment endpoints of API 1.4 and the old API 0.2
-are not offered.
+**Attachments** (API 1.4, only while Files is on). The apps put pictures and
+files into a note and link them in the text as
+`.attachments.<note id>/<file name>`. In Ondura they are ordinary note
+attachments: files in the *Notes* folder of the personal drive, shown with the
+note in the web app. Only the file name of a path is used to find one.
+
+- `POST /attachment/<id>` — upload (multipart form, field `file`). The file
+  goes into *Notes* in the personal drive, with the usual checks (size,
+  quota, virus scan), and is attached to the note. A name the note already
+  has gets a number (`photo (2).jpg`). The answer is
+  `{"filename": ".attachments.<id>/<name>"}`. The note's ETag and change
+  time stay as they are.
+- `GET /attachment/<id>?path=…` — the file; `404` for any error.
+- `DELETE /attachment/<id>?path=…` — detaches the file and moves it to the
+  recycle bin of the personal drive (a linked file from somewhere else is
+  only detached).
+
+With Files off the capabilities list only API 1.3; uploads answer `405`,
+downloads `404`.
+
+Every answer has `X-Notes-API-Versions` (`1.3, 1.4`, or `1.3` while Files is
+off). Notes are never read-only (`readonly: false`). The old API 0.2 is not
+offered.
 
 ## Authentication
 

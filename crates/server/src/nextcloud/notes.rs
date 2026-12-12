@@ -1,9 +1,10 @@
-//! The Nextcloud Notes API (version 1.3) on top of the personal notes, so the
+//! The Nextcloud Notes API (version 1.4) on top of the personal notes, so the
 //! Nextcloud Notes apps (Android, iOS, desktop clients such as QOwnNotes)
 //! can read and write a person's Ondura notes.
 //!
-//! Served at `/index.php/apps/notes/api/v1/…`: `GET/POST /notes`,
-//! `GET/PUT/DELETE /notes/<id>` and `GET/PUT /settings`. A Nextcloud note
+//! Served at `/index.php/apps/notes/api/v1/…` (also `…/v1.4/…`):
+//! `GET/POST /notes`, `GET/PUT/DELETE /notes/<id>`, `GET/PUT /settings` and,
+//! while Files is on, `GET/POST/DELETE /attachment/<id>` (API 1.4). A Nextcloud note
 //! maps onto an Ondura note like this:
 //!
 //! | Nextcloud  | Ondura                                                  |
@@ -26,6 +27,11 @@
 //! gets a new hash and with it the current time as its change time the next
 //! time an app asks.
 //!
+//! Attachments are the note's attachments in Ondura: files in the personal
+//! drive (folder *Notes*), linked to the note. The apps name them
+//! `.attachments.<note id>/<file name>` and put that path into the text;
+//! only the file name is used to find them.
+//!
 //! The API is only there while the Notes feature is on (see
 //! [`crate::features`]) and, like the rest of the Nextcloud surface, for
 //! accounts that turned the Nextcloud apps on in their settings.
@@ -41,8 +47,10 @@ use crate::model::{FolderClass, ItemKind, Note};
 use crate::store::{now, Item, Store, User};
 
 /// The API versions answered, for the capabilities and the
-/// `X-Notes-API-Versions` header.
-pub const API_VERSIONS: &[&str] = &["1.3"];
+/// `X-Notes-API-Versions` header. 1.4 (attachments) needs the file store.
+pub fn api_versions(app: &Shared) -> &'static [&'static str] {
+    if crate::features::on(app, "files") { &["1.3", "1.4"] } else { &["1.3"] }
+}
 /// The Notes app version reported in the capabilities.
 pub const APP_VERSION: &str = "4.10.0";
 /// The folder the apps are told notes live in (shown in their settings).
@@ -54,8 +62,8 @@ const MAX_TITLE: usize = 200;
 const MAX_CATEGORY: usize = 80;
 
 /// The `notes` entry of the OCS capabilities.
-pub fn capability() -> Value {
-    json!({ "api_version": API_VERSIONS, "version": APP_VERSION, "notes_path": NOTES_PATH })
+pub fn capability(app: &Shared) -> Value {
+    json!({ "api_version": api_versions(app), "version": APP_VERSION, "notes_path": NOTES_PATH })
 }
 
 // --------------------------------------------------------------- storage
@@ -256,7 +264,7 @@ fn own_note(app: &Shared, user: &User, id: i64) -> anyhow::Result<Option<(Item, 
 }
 
 fn versions_header() -> HeaderValue {
-    HeaderValue::from_str(&API_VERSIONS.join(", ")).expect("ascii")
+    HeaderValue::from_static("1.3")
 }
 
 fn respond(status: StatusCode, body: &Value) -> Response {
@@ -346,8 +354,16 @@ fn internal(e: anyhow::Error) -> Response {
 
 /// `rest` is the path below `/index.php/apps/notes/api/`.
 pub fn handle(app: &Shared, user: &User, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+    let mut r = route(app, user, method, rest, query, headers, body);
+    if let Ok(v) = HeaderValue::from_str(&api_versions(app).join(", ")) {
+        r.headers_mut().insert("X-Notes-API-Versions", v);
+    }
+    r
+}
+
+fn route(app: &Shared, user: &User, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     let rest = rest.trim_end_matches('/');
-    let Some(rest) = rest.strip_prefix("v1") else {
+    let Some(rest) = rest.strip_prefix("v1.4").or_else(|| rest.strip_prefix("v1")).filter(|r| r.is_empty() || r.starts_with('/')) else {
         return error(StatusCode::NOT_FOUND, "This API version is not supported.");
     };
     let r = match (method.as_str(), rest) {
@@ -355,6 +371,20 @@ pub fn handle(app: &Shared, user: &User, method: &Method, rest: &str, query: &st
         ("POST", "/notes") => create(app, user, query, headers, body),
         ("GET", "/settings") => Ok(settings()),
         ("PUT", "/settings") => Ok(settings()),
+        (m, p) if p.starts_with("/attachment/") => {
+            let Ok(id) = p["/attachment/".len()..].parse::<i64>() else {
+                return error(StatusCode::BAD_REQUEST, "Invalid note id.");
+            };
+            if !crate::features::on(app, "files") {
+                return error(if m == "GET" { StatusCode::NOT_FOUND } else { StatusCode::METHOD_NOT_ALLOWED }, "Attachments need the Files app.");
+            }
+            match m {
+                "GET" => get_attachment(app, user, id, query),
+                "POST" => put_attachment(app, user, id, headers, body),
+                "DELETE" => delete_attachment(app, user, id, query),
+                _ => Ok(error(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.")),
+            }
+        }
         (m, p) if p.starts_with("/notes/") => {
             let Ok(id) = p["/notes/".len()..].parse::<i64>() else {
                 return error(StatusCode::BAD_REQUEST, "Invalid note id.");
@@ -513,6 +543,171 @@ fn delete(app: &Shared, user: &User, id: i64) -> anyhow::Result<Response> {
     Ok(respond(StatusCode::OK, &json!([])))
 }
 
+// ----------------------------------------------------------- attachments
+
+/// Where the apps find an attachment: `.attachments.<note id>/<name>`.
+fn attachment_path(note_id: i64, name: &str) -> String {
+    format!(".attachments.{note_id}/{name}")
+}
+
+/// The file name in an attachment path: what follows the last slash.
+fn attachment_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or("").trim()
+}
+
+/// A name for a new attachment that no other attachment of the note has:
+/// `photo.jpg`, then `photo (2).jpg`, ….
+fn unique_attachment_name(note: &Note, wanted: &str) -> String {
+    let taken = |n: &str| note.attachments.iter().any(|a| a.name.eq_ignore_ascii_case(n));
+    if !taken(wanted) {
+        return wanted.to_string();
+    }
+    let (stem, ext) = match wanted.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
+        _ => (wanted, String::new()),
+    };
+    (2..).map(|i| format!("{stem} ({i}){ext}")).find(|n| !taken(n)).expect("unbounded")
+}
+
+/// The file sent with `POST /attachment/<id>`: the `file` part of a
+/// multipart form, or else the whole body (name from `?name=` is not
+/// offered by the apps, so it is `attachment`). Returns `(name, type, bytes)`.
+fn uploaded_file(headers: &HeaderMap, body: &Bytes) -> Option<(String, String, Vec<u8>)> {
+    let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !ct.to_ascii_lowercase().starts_with("multipart/form-data") {
+        if body.is_empty() {
+            return None;
+        }
+        let ct = if ct.is_empty() { "application/octet-stream" } else { ct };
+        return Some(("attachment".into(), ct.to_string(), body.to_vec()));
+    }
+    let boundary = ct.split(';').map(str::trim).find_map(|p| p.strip_prefix("boundary=").or_else(|| p.strip_prefix("BOUNDARY=")))?.trim_matches('"');
+    let delim = format!("--{boundary}");
+    let parts = split_bytes(body, delim.as_bytes());
+    let mut fallback = None;
+    for part in parts {
+        let part = part.strip_prefix(b"\r\n").unwrap_or(part);
+        let Some(end) = find(part, b"\r\n\r\n") else { continue };
+        let head = String::from_utf8_lossy(&part[..end]).into_owned();
+        let mut data = &part[end + 4..];
+        data = data.strip_suffix(b"\r\n").unwrap_or(data);
+        let disp = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).unwrap_or("");
+        let field = disp_param(disp, "name");
+        let Some(filename) = disp_param(disp, "filename") else { continue };
+        let ptype = head
+            .lines()
+            .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-type")).map(|(_, v)| v.trim().to_string()))
+            .unwrap_or_else(|| "application/octet-stream".into());
+        let f = (filename, ptype, data.to_vec());
+        if field.as_deref() == Some("file") {
+            return Some(f);
+        }
+        fallback.get_or_insert(f);
+    }
+    fallback
+}
+
+fn disp_param(disp: &str, key: &str) -> Option<String> {
+    disp.split(';').map(str::trim).find_map(|p| {
+        let (k, v) = p.split_once('=')?;
+        (k.trim().eq_ignore_ascii_case(key)).then(|| v.trim().trim_matches('"').to_string())
+    })
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The pieces between the delimiters (preamble and epilogue dropped).
+fn split_bytes<'a>(body: &'a [u8], delim: &[u8]) -> Vec<&'a [u8]> {
+    let mut out = Vec::new();
+    let Some(mut start) = find(body, delim).map(|i| i + delim.len()) else { return out };
+    while let Some(i) = find(&body[start..], delim) {
+        out.push(&body[start..start + i]);
+        start += i + delim.len();
+    }
+    out
+}
+
+/// `GET /attachment/<id>?path=…` — the file. Any error is `404`.
+fn get_attachment(app: &Shared, user: &User, id: i64, query: &str) -> anyhow::Result<Response> {
+    let not_found = || error(StatusCode::NOT_FOUND, "Attachment not found.");
+    let Some((_, note, _)) = own_note(app, user, id)? else { return Ok(not_found()) };
+    let name = query_value(query, "path").unwrap_or_default();
+    let name = attachment_name(&name);
+    let Some(att) = note.attachments.iter().find(|a| a.name == name).or_else(|| note.attachments.iter().find(|a| a.name.eq_ignore_ascii_case(name))) else {
+        return Ok(not_found());
+    };
+    let Some(it) = crate::webmail::drive_api::can_open(app, user, att.item).filter(|it| it.kind == "file") else { return Ok(not_found()) };
+    let Ok(data) = std::fs::read(super::item_file(app, it.drive_id, it.id)) else { return Ok(not_found()) };
+    let ct = if it.content_type.is_empty() { "application/octet-stream".to_string() } else { it.content_type.clone() };
+    let mut r = (StatusCode::OK, data).into_response();
+    if let Ok(v) = HeaderValue::from_str(&ct) {
+        r.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    r.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox; default-src 'none'"));
+    Ok(r)
+}
+
+/// `POST /attachment/<id>` — store the file in the *Notes* folder of the
+/// personal drive and attach it to the note.
+fn put_attachment(app: &Shared, user: &User, id: i64, headers: &HeaderMap, body: &Bytes) -> anyhow::Result<Response> {
+    let Some((item, mut note, _)) = own_note(app, user, id)? else {
+        return Ok(error(StatusCode::NOT_FOUND, "Note not found."));
+    };
+    let Some((name, ct, data)) = uploaded_file(headers, body) else {
+        return Ok(error(StatusCode::BAD_REQUEST, "No file in the request."));
+    };
+    let name: String = attachment_name(&name).chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(200).collect();
+    if name.is_empty() || name == "." || name == ".." {
+        return Ok(error(StatusCode::BAD_REQUEST, "Invalid file name."));
+    }
+    if note.attachments.len() >= crate::webmail::pim_api::MAX_NOTE_ATTACHMENTS {
+        return Ok(error(StatusCode::BAD_REQUEST, "This note has too many attachments."));
+    }
+    let name = unique_attachment_name(&note, &name);
+    let drive = app.store.ensure_personal_drive(user.id)?;
+    let folder = app.store.ensure_folders(drive, "Notes", user.id)?;
+    let file = match crate::webmail::drive_api::store_new_file(app, user, drive, folder, &name, &ct, &data) {
+        Ok(f) => f,
+        Err((status, msg)) => return Ok(error(status, &msg)),
+    };
+    let it = app.store.drive_item(file)?.ok_or_else(|| anyhow::anyhow!("file {file} vanished"))?;
+    note.attachments.push(crate::model::NoteAttachment { item: it.id, name: name.clone(), size: it.size, content_type: it.content_type, kind: it.kind, doc: it.doc_id });
+    app.store.update_pim(item.id, &serde_json::to_string(&note)?, WRITER)?;
+    // The text didn't change: keep the note's change time and tag as the app knows them.
+    Ok(respond(StatusCode::OK, &json!({ "filename": attachment_path(id, &name) })))
+}
+
+/// `DELETE /attachment/<id>?path=…` — detach the file and move it to the
+/// recycle bin of the personal drive.
+fn delete_attachment(app: &Shared, user: &User, id: i64, query: &str) -> anyhow::Result<Response> {
+    let Some((item, mut note, _)) = own_note(app, user, id)? else {
+        return Ok(error(StatusCode::NOT_FOUND, "Note not found."));
+    };
+    let path = query_value(query, "path").unwrap_or_default();
+    let name = attachment_name(&path);
+    if name.is_empty() {
+        return Ok(error(StatusCode::BAD_REQUEST, "Invalid file name."));
+    }
+    let Some(pos) = note.attachments.iter().position(|a| a.name == name) else {
+        return Ok(error(StatusCode::NOT_FOUND, "Attachment not found."));
+    };
+    let att = note.attachments.remove(pos);
+    app.store.update_pim(item.id, &serde_json::to_string(&note)?, WRITER)?;
+    // Only a file of the person's own drive goes to the bin; a linked file
+    // from elsewhere is just detached.
+    let personal = app.store.ensure_personal_drive(user.id)?;
+    if let Some(it) = app.store.drive_item(att.item)?
+        && it.drive_id == personal
+        && it.kind == "file"
+    {
+        app.store.trash_item(it.id, user.id)?;
+    }
+    Ok(respond(StatusCode::OK, &json!([])))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -578,12 +773,12 @@ mod api_tests {
         // The capabilities announce the API.
         let (s, _, caps) = call(&app, "GET", "/ocs/v2.php/cloud/capabilities", "format=json", &h, Value::Null).await;
         assert_eq!(s, StatusCode::OK);
-        assert_eq!(caps["ocs"]["data"]["capabilities"]["notes"]["api_version"][0], "1.3");
+        assert_eq!(caps["ocs"]["data"]["capabilities"]["notes"]["api_version"], json!(["1.3", "1.4"]));
 
         // Create, with a category that maps onto notebook and section.
         let (s, hd, n) = call(&app, "POST", &format!("{BASE}/notes"), "", &h, json!({ "title": "Shopping", "content": "- milk", "category": "Home/Lists", "favorite": true })).await;
         assert_eq!(s, StatusCode::OK);
-        assert_eq!(hd.get("X-Notes-API-Versions").unwrap(), "1.3");
+        assert_eq!(hd.get("X-Notes-API-Versions").unwrap(), "1.3, 1.4");
         let id = n["id"].as_i64().unwrap();
         assert_eq!((n["title"].as_str(), n["category"].as_str(), n["favorite"].as_bool()), (Some("Shopping"), Some("Home/Lists"), Some(true)));
         let item = app.store.item(id).unwrap().unwrap();
@@ -649,6 +844,59 @@ mod api_tests {
         assert_eq!((s, settings["fileSuffix"].as_str()), (StatusCode::OK, Some(".md")));
     }
 
+    async fn raw(app: &Shared, method: Method, path: &str, query: &str, headers: &HeaderMap, body: Vec<u8>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let r = super::super::handle(app.clone(), method, path, query, headers, Bytes::from(body)).await;
+        let (status, h) = (r.status(), r.headers().clone());
+        (status, h, axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap().to_vec())
+    }
+
+    #[tokio::test]
+    async fn attachments_upload_download_and_delete() {
+        let (app, user) = App::test();
+        let h = auth(&app, &user);
+        let (_, _, n) = call(&app, "POST", "/index.php/apps/notes/api/v1.4/notes", "", &h, json!({ "title": "Trip", "content": "photos" })).await;
+        let id = n["id"].as_i64().unwrap();
+        let tag = n["etag"].clone();
+
+        // Upload as the apps do: multipart with a `file` part, twice the same name.
+        let mut mh = h.clone();
+        mh.insert(header::CONTENT_TYPE, HeaderValue::from_static("multipart/form-data; boundary=XyZ"));
+        let form = b"--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"beach.png\"\r\nContent-Type: image/png\r\n\r\n\x89PNG\r\nbytes\r\n--XyZ--\r\n".to_vec();
+        let (s, _, b) = raw(&app, Method::POST, &format!("{BASE}/attachment/{id}"), "", &mh, form.clone()).await;
+        assert_eq!(s, StatusCode::OK);
+        let v: Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(v["filename"], format!(".attachments.{id}/beach.png"));
+        let (_, _, b) = raw(&app, Method::POST, &format!("{BASE}/attachment/{id}"), "", &mh, form).await;
+        let v: Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(v["filename"], format!(".attachments.{id}/beach (2).png"));
+
+        // It is a real attachment of the note, stored in the personal drive.
+        let note = app.store.item(id).unwrap().unwrap().note().unwrap();
+        assert_eq!(note.attachments.len(), 2);
+        assert_eq!(note.attachments[0].content_type, "image/png");
+        // Attaching doesn't change what the app sees of the note.
+        let (_, _, again) = call(&app, "GET", &format!("{BASE}/notes/{id}"), "", &h, Value::Null).await;
+        assert_eq!(again["etag"], tag);
+
+        // Download by path (also by the bare name).
+        let (s, hd, data) = raw(&app, Method::GET, &format!("{BASE}/attachment/{id}"), &format!("path=.attachments.{id}%2Fbeach.png"), &h, vec![]).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(hd.get(header::CONTENT_TYPE).unwrap(), "image/png");
+        assert_eq!(data, b"\x89PNG\r\nbytes");
+        assert_eq!(raw(&app, Method::GET, &format!("{BASE}/attachment/{id}"), "path=beach%20(2).png", &h, vec![]).await.0, StatusCode::OK);
+        assert_eq!(raw(&app, Method::GET, &format!("{BASE}/attachment/{id}"), "path=nope.png", &h, vec![]).await.0, StatusCode::NOT_FOUND);
+
+        // Delete: detached and in the recycle bin.
+        let file = note.attachments[0].item;
+        let (s, _, _) = raw(&app, Method::DELETE, &format!("{BASE}/attachment/{id}"), &format!("path=.attachments.{id}/beach.png"), &h, vec![]).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(app.store.item(id).unwrap().unwrap().note().unwrap().attachments.len(), 1);
+        assert!(app.store.is_trashed(file).unwrap());
+        assert_eq!(raw(&app, Method::DELETE, &format!("{BASE}/attachment/{id}"), "path=beach.png", &h, vec![]).await.0, StatusCode::NOT_FOUND);
+        // Not a multipart form and empty: bad request.
+        assert_eq!(raw(&app, Method::POST, &format!("{BASE}/attachment/{id}"), "", &h, vec![]).await.0, StatusCode::BAD_REQUEST);
+    }
+
     #[tokio::test]
     async fn the_api_follows_the_notes_feature() {
         let (app, user) = App::test();
@@ -666,7 +914,10 @@ mod api_tests {
         assert_eq!(call(&app, "GET", "/status.php", "", &HeaderMap::new(), Value::Null).await.0, StatusCode::OK);
         let (_, _, caps) = call(&app, "GET", "/ocs/v2.php/cloud/capabilities", "", &h, Value::Null).await;
         assert!(caps["ocs"]["data"]["capabilities"].get("files").is_none());
-        assert!(caps["ocs"]["data"]["capabilities"].get("notes").is_some());
+        assert_eq!(caps["ocs"]["data"]["capabilities"]["notes"]["api_version"], json!(["1.3"]));
+        let (_, _, n) = call(&app, "POST", &format!("{BASE}/notes"), "", &h, json!({ "content": "x" })).await;
+        let r = super::super::handle(app.clone(), Method::POST, &format!("{BASE}/attachment/{}", n["id"]), "", &h, Bytes::from_static(b"data")).await;
+        assert_eq!(r.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(call(&app, "PROPFIND", "/remote.php/dav/files/x/", "", &h, Value::Null).await.0, StatusCode::FORBIDDEN);
 
         // Both off: nothing of the Nextcloud surface is there.

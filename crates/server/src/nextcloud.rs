@@ -366,7 +366,7 @@ fn ocs(app: &Shared, method: &Method, path: &str, query: &str, headers: &HeaderM
             }));
         }
         if crate::features::on(app, "notes") {
-            caps.insert("notes".into(), notes::capability());
+            caps.insert("notes".into(), notes::capability(app));
         }
         json!({
             "version": { "major": 28, "minor": 0, "micro": 0, "string": "28.0.0", "edition": "", "extendedSupport": false },
