@@ -737,5 +737,15 @@
 "tplDomainDesc": "Spravuje vše v jedné či více doménách – domény vyberte níže.",
 "tplReader": "Jen pro čtení",
 "tplReaderDesc": "Vidí vše v centru pro správu, ale nemůže nic měnit.",
-"profileSettings": "Profil a nastavení"
+"profileSettings": "Profil a nastavení",
+"secLinks": "Veřejné sdílené odkazy",
+"linksLead": "Co smějí odkazy na soubory, složky a knihovny, které kdokoli otevře bez účtu (ve webové aplikaci a přes aplikace Nextcloud). Pravidla platí pro nové a změněné odkazy; vypnutí odkazů okamžitě zablokuje i všechny stávající.",
+"optLinks": "Povolit veřejné odkazy",
+"optLinksHint": "Vypnuto: odkazy nelze vytvářet a stávající se neotevřou, dokud se znovu nezapne.",
+"optLinksUpload": "Povolit nahrávání a úpravy přes odkazy",
+"optLinksUploadHint": "Vypnuto: odkazy umožní jen prohlížet a stahovat; žádné odkazy pro úpravy ani schránky na soubory.",
+"optLinksPw": "Vyžadovat heslo",
+"optLinksPwHint": "Nové odkazy potřebují heslo a u stávajících ho už nelze odebrat.",
+"optLinksDays": "Vypršet nejpozději po (dnech)",
+"optLinksDaysHint": "Nové odkazy dostanou nejpozději toto datum vypršení, i když žádné nebylo zvoleno (0 = bez omezení)."
 }

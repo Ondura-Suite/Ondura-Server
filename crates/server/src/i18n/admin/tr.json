@@ -737,5 +737,15 @@
 "tplDomainDesc": "Bir veya birden çok alan adının her şeyini yönetir – alan adlarını aşağıdan seçin.",
 "tplReader": "Salt okunur",
 "tplReaderDesc": "Yönetim Merkezi'ndeki her şeyi görür ama hiçbir şeyi değiştiremez.",
-"profileSettings": "Profil ve ayarlar"
+"profileSettings": "Profil ve ayarlar",
+"secLinks": "Herkese açık paylaşım bağlantıları",
+"linksLead": "Hesabı olmayan herkesin açabileceği dosya, klasör ve kitaplık bağlantılarının neler yapabileceği (web uygulamasında ve Nextcloud uygulamaları üzerinden). Kurallar yeni ve değiştirilen bağlantılara uygulanır; bağlantıları kapatmak mevcut tüm bağlantıları da hemen durdurur.",
+"optLinks": "Herkese açık bağlantılara izin ver",
+"optLinksHint": "Kapalı: bağlantı oluşturulamaz ve mevcut bağlantılar yeniden açılana kadar açılmaz.",
+"optLinksUpload": "Bağlantılar üzerinden yükleme ve düzenlemeye izin ver",
+"optLinksUploadHint": "Kapalı: bağlantılar yalnızca görüntüleme ve indirmeye izin verir; düzenleme bağlantısı ve dosya bırakma yok.",
+"optLinksPw": "Parola zorunlu",
+"optLinksPwHint": "Yeni bağlantılar parola gerektirir ve mevcutların parolası artık kaldırılamaz.",
+"optLinksDays": "En geç şu süre sonra sona ersin (gün)",
+"optLinksDaysHint": "Yeni bağlantılar, hiçbiri seçilmese de en geç bu bitiş tarihini alır (0 = sınır yok)."
 }

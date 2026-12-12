@@ -737,5 +737,15 @@
 "tplDomainDesc": "Gestisce tutto di uno o più domini – scegli i domini qui sotto.",
 "tplReader": "Sola lettura",
 "tplReaderDesc": "Vede tutto nel centro di amministrazione ma non può modificare nulla.",
-"profileSettings": "Profilo e impostazioni"
+"profileSettings": "Profilo e impostazioni",
+"secLinks": "Link di condivisione pubblici",
+"linksLead": "Cosa possono fare i link a file, cartelle e raccolte che chiunque può aprire senza account (nell’app web e tramite le app Nextcloud). Le regole valgono per i link nuovi e modificati; disattivare i link blocca subito anche tutti quelli esistenti.",
+"optLinks": "Consenti link pubblici",
+"optLinksHint": "Disattivato: non si possono creare link e quelli esistenti non si aprono finché non viene riattivato.",
+"optLinksUpload": "Consenti caricamento e modifica tramite link",
+"optLinksUploadHint": "Disattivato: i link permettono solo di vedere e scaricare; niente link di modifica né raccolte file.",
+"optLinksPw": "Richiedi una password",
+"optLinksPwHint": "I nuovi link richiedono una password e a quelli esistenti non può più essere tolta.",
+"optLinksDays": "Scadenza al massimo dopo (giorni)",
+"optLinksDaysHint": "I nuovi link ricevono al più tardi questa scadenza, anche se non ne è stata scelta una (0 = nessun limite)."
 }

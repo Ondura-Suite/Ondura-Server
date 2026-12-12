@@ -737,5 +737,15 @@
 "tplDomainDesc": "Hanterar allt i en eller flera domäner – välj domänerna nedan.",
 "tplReader": "Endast läsning",
 "tplReaderDesc": "Ser allt i Admin Center men kan inte ändra något.",
-"profileSettings": "Profil och inställningar"
+"profileSettings": "Profil och inställningar",
+"secLinks": "Offentliga delningslänkar",
+"linksLead": "Vad länkar till filer, mappar och bibliotek som vem som helst kan öppna utan konto får göra (i webbappen och via Nextcloud-apparna). Reglerna gäller nya och ändrade länkar; att stänga av länkar stoppar också alla befintliga direkt.",
+"optLinks": "Tillåt offentliga länkar",
+"optLinksHint": "Av: inga länkar kan skapas och befintliga öppnas inte förrän det slås på igen.",
+"optLinksUpload": "Tillåt uppladdning och redigering via länkar",
+"optLinksUploadHint": "Av: länkar kan bara låta folk visa och ladda ner; inga redigeringslänkar och inga filinlämningar.",
+"optLinksPw": "Kräv lösenord",
+"optLinksPwHint": "Nya länkar behöver ett lösenord och befintliga kan inte få sitt borttaget.",
+"optLinksDays": "Upphör senast efter (dagar)",
+"optLinksDaysHint": "Nya länkar får senast detta slutdatum, även om inget valts (0 = ingen gräns)."
 }

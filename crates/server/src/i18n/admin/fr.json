@@ -737,5 +737,15 @@
 "tplDomainDesc": "Gère tout d'un ou plusieurs domaines – choisissez les domaines ci-dessous.",
 "tplReader": "Lecture seule",
 "tplReaderDesc": "Voit tout dans le centre d'administration mais ne peut rien modifier.",
-"profileSettings": "Profil et paramètres"
+"profileSettings": "Profil et paramètres",
+"secLinks": "Liens de partage publics",
+"linksLead": "Ce que peuvent faire les liens vers des fichiers, dossiers et bibliothèques que tout le monde peut ouvrir sans compte (dans l’application web et via les applications Nextcloud). Les règles s’appliquent aux liens nouveaux et modifiés ; désactiver les liens bloque aussi immédiatement tous les liens existants.",
+"optLinks": "Autoriser les liens publics",
+"optLinksHint": "Désactivé : aucun lien ne peut être créé et les liens existants ne s’ouvrent plus jusqu’à la réactivation.",
+"optLinksUpload": "Autoriser l’envoi et la modification via des liens",
+"optLinksUploadHint": "Désactivé : les liens permettent seulement d’afficher et de télécharger ; pas de liens de modification ni de dépôts de fichiers.",
+"optLinksPw": "Exiger un mot de passe",
+"optLinksPwHint": "Les nouveaux liens ont besoin d’un mot de passe, et celui des liens existants ne peut plus être supprimé.",
+"optLinksDays": "Expiration au plus tard après (jours)",
+"optLinksDaysHint": "Les nouveaux liens reçoivent au plus tard cette date d’expiration, même si aucune n’a été choisie (0 = sans limite)."
 }

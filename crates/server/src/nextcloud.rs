@@ -21,6 +21,8 @@ use crate::db::{params, OptionalExtension};
 use crate::store::{now, Store};
 use crate::store::User;
 
+mod shares;
+
 const DAV_FILES: &str = "/remote.php/dav/files/";
 const DAV_UPLOADS: &str = "/remote.php/dav/uploads/";
 const DAV_WEBDAV: &str = "/remote.php/webdav";
@@ -263,7 +265,7 @@ pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, he
         return login_flow(&app, &method, rest, query, headers, &body).await;
     }
     if path.starts_with("/ocs/") {
-        return ocs(&app, path, query, headers);
+        return ocs(&app, &method, path, query, headers, &body);
     }
     if path.starts_with("/remote.php/dav") || path.starts_with(DAV_WEBDAV) {
         let user = match authenticate(&app, headers) {
@@ -293,19 +295,50 @@ fn status(app: &Shared) -> Response {
 
 // ------------------------------------------------------------------ OCS
 
-fn ocs(app: &Shared, path: &str, _query: &str, headers: &HeaderMap) -> Response {
+/// An OCS JSON envelope.
+fn ocs_body(status: StatusCode, code: i64, message: &str, data: serde_json::Value) -> Response {
+    let ok = (100..300).contains(&code);
+    let meta = json!({ "status": if ok { "ok" } else { "failure" }, "statuscode": code, "message": message });
+    let body = json!({ "ocs": { "meta": meta, "data": data } });
+    (status, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], body.to_string()).into_response()
+}
+
+fn ocs(app: &Shared, method: &Method, path: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     let user = match authenticate(app, headers) {
         Ok(u) => u,
         Err(r) => return *r,
     };
+    if path.contains("/apps/files_sharing/api/v1/shares") {
+        return shares::handle(app, &user, method, path, query, headers, body);
+    }
     let meta = json!({ "status": "ok", "statuscode": 200, "message": "OK" });
     let data = if path.contains("/capabilities") {
+        let policy = app.link_policy();
         json!({
             "version": { "major": 28, "minor": 0, "micro": 0, "string": "28.0.0", "edition": "", "extendedSupport": false },
             "capabilities": {
                 "core": { "pollinterval": 60, "webdav-root": "remote.php/webdav" },
                 "dav": { "chunking": "1.0" },
-                "files": { "bigfilechunking": true, "undelete": false, "versioning": false }
+                "files": { "bigfilechunking": true, "undelete": false, "versioning": false },
+                // Public links only: sharing with accounts happens in the web app.
+                "files_sharing": {
+                    "api_enabled": true,
+                    "public": {
+                        "enabled": policy.enabled,
+                        "password": { "enforced": policy.require_password, "askForOptionalPassword": false },
+                        "expire_date": { "enabled": policy.max_expiry_days > 0, "days": policy.max_expiry_days, "enforced": policy.max_expiry_days > 0 },
+                        "multiple_links": true,
+                        "send_mail": false,
+                        "upload": policy.allow_upload,
+                        "upload_files_drop": policy.allow_upload,
+                    },
+                    "resharing": false,
+                    "group_sharing": false,
+                    "user": { "send_mail": false, "expire_date": { "enabled": false } },
+                    "default_permissions": 1,
+                    "sharebymail": { "enabled": false },
+                    "federation": { "outgoing": false, "incoming": false },
+                }
             }
         })
     } else if path.contains("/user") {
@@ -1315,6 +1348,69 @@ mod tests {
         assert_eq!(r.status(), StatusCode::NO_CONTENT);
         assert!(app.store.resolve_path(drive, "Photos/a.txt").unwrap().is_none());
         assert_eq!(app.store.trashed_items(drive).unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    async fn ocs_json(r: Response) -> serde_json::Value {
+        serde_json::from_str(&body_string(r).await).unwrap()
+    }
+
+    #[tokio::test]
+    async fn share_links_through_the_nextcloud_share_api() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, user) = App::test_in(dir.clone());
+        let auth = nc_auth(&app, &user);
+        let drive = app.store.ensure_personal_drive(user.id).unwrap();
+        let folder = app.store.create_drive_folder(drive, None, "Fotos", user.id).unwrap();
+        let api = "/ocs/v2.php/apps/files_sharing/api/v1/shares";
+
+        // The capabilities announce public links.
+        let caps = ocs_json(handle(app.clone(), Method::GET, "/ocs/v1.php/cloud/capabilities", "format=json", &auth, Bytes::new()).await).await;
+        assert_eq!(caps["ocs"]["data"]["capabilities"]["files_sharing"]["public"]["enabled"], true);
+
+        // A file drop with a password and an expiry date, as the app sends it.
+        let mut form = auth.clone();
+        form.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-www-form-urlencoded"));
+        let r = handle(app.clone(), Method::POST, api, "format=json", &form, Bytes::from_static(b"path=%2FFotos&shareType=3&permissions=4&password=geheim123&expireDate=2099-05-01&label=Upload")).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let v = ocs_json(r).await;
+        let share = &v["ocs"]["data"];
+        assert_eq!(share["permissions"], 4);
+        assert_eq!(share["path"], "/Fotos");
+        assert_eq!(share["label"], "Upload");
+        assert_eq!(share["expiration"], "2099-05-01 00:00:00");
+        assert!(share["share_with"].is_string());
+        let id = share["id"].as_str().unwrap().to_string();
+        let token = share["token"].as_str().unwrap().to_string();
+        assert!(app.store.link_options(&token).unwrap().upload_only);
+        assert!(app.store.link_password_hash(&token).unwrap().is_some());
+
+        // Listed for the folder, and for nothing else.
+        let v = ocs_json(handle(app.clone(), Method::GET, api, "format=json&path=%2FFotos", &auth, Bytes::new()).await).await;
+        assert_eq!(v["ocs"]["data"].as_array().unwrap().len(), 1);
+        let v = ocs_json(handle(app.clone(), Method::GET, api, "format=json&path=%2FFotos&subfiles=true", &auth, Bytes::new()).await).await;
+        assert!(v["ocs"]["data"].as_array().unwrap().is_empty());
+
+        // Made view-only, without a password and an expiry.
+        let one = format!("{api}/{id}");
+        let r = handle(app.clone(), Method::PUT, &one, "format=json", &form, Bytes::from_static(b"permissions=1")).await;
+        assert_eq!(ocs_json(r).await["ocs"]["data"]["permissions"], 1);
+        handle(app.clone(), Method::PUT, &one, "", &form, Bytes::from_static(b"password=")).await;
+        let r = handle(app.clone(), Method::PUT, &one, "", &form, Bytes::from_static(b"expireDate=")).await;
+        let v = ocs_json(r).await;
+        assert!(v["ocs"]["data"]["expiration"].is_null() && v["ocs"]["data"]["share_with"].is_null());
+
+        // Other accounts don't see it; revoking removes it.
+        let other = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+        let r = handle(app.clone(), Method::GET, &one, "", &nc_auth(&app, &other), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = handle(app.clone(), Method::DELETE, &one, "", &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(app.store.item_links(folder).unwrap().is_empty());
+
+        // Sharing with people isn't offered here.
+        let r = handle(app.clone(), Method::POST, api, "", &form, Bytes::from_static(b"path=%2FFotos&shareType=0&shareWith=bob")).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

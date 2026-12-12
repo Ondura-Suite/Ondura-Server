@@ -907,18 +907,56 @@ Sharing and browsing:
 | GET | `/mail/api/cloud/shared-with-me` | Documents shared directly with the user (not ones they own), and library folders the user was added to without being a library member. Each entry has a `kind` (`doc` or `folder`). |
 | GET | `/mail/api/cloud/search?q=` | Search files, folders and documents by name across every drive the user can see. |
 | GET | `/mail/api/cloud/links?item=` | A file or folder's share links. |
-| POST | `/mail/api/cloud/link` | Create a share link (`{ "item", "write", "expires_days" }`; `expires_days` of `0` means no expiry). |
-| POST | `/mail/api/cloud/link/update` | Change a link's access (`{ "token", "write", "expires_days" }`); works for library links too. |
+| POST | `/mail/api/cloud/link` | Create a share link (`{ "item", "write", "upload_only", "expires_days" \| "expires_at", "password", "hide_download", "label", "note" }`; all but `item` optional, no expiry by default). |
+| POST | `/mail/api/cloud/link/update` | Change a link (same fields as creating, plus `token`); fields left out stay as they are. Works for library links too. |
 | POST | `/mail/api/cloud/link/revoke` | Revoke a link (`{ "token" }`); works for library links too. |
 | GET | `/mail/api/cloud/library/links?drive=` | A library's own share links (owners). |
-| POST | `/mail/api/cloud/library/link` | Create a link to a whole library (`{ "drive", "write", "expires_days" }`, owners). |
+| POST | `/mail/api/cloud/library/link` | Create a link to a whole library (`{ "drive", … }` with the same fields as a file or folder link, owners). |
 | GET | `/mail/api/cloud/shared/{token}` | Public: a share link's target (file, folder or library — `library: true`), no account required. |
 | GET | `/mail/api/cloud/shared/{token}/items?parent=` | Public: browse a shared folder's subtree. |
-| GET | `/mail/api/cloud/shared/{token}/download?item=` | Public: download a shared file (`item` names a file inside a shared folder). |
-| POST | `/mail/api/cloud/shared/{token}/upload?parent=&name=` | Public, edit links only: upload into a shared folder, or replace a shared file. |
+| GET | `/mail/api/cloud/shared/{token}/download?item=` | Public: download a shared file (`item` names a file inside a shared folder); `inline=1` shows it in the browser. |
+| GET | `/mail/api/cloud/shared/{token}/zip?parent=` | Public: a shared folder (or one below it) with everything in it as one zip archive. |
+| POST | `/mail/api/cloud/shared/{token}/upload?parent=&name=` | Public, edit links and file drops only: upload into a shared folder, or replace a shared file. |
 | POST/GET | `/mail/api/cloud/shared/{token}/office/{open,save,upload,media,sheetextras,chart,pdfpage,pdfwords}` | Public: the browser editors' calls for a file the link reaches (same bodies and queries as `/cloud/office/…`). |
 
-A share link is view or edit and may carry an expiry and a password. A guest
+### Share links
+
+Files, folders and whole libraries can be shared with people outside the
+organisation through a link that needs no account. In the web app this is
+*Share* on a file or folder (*Share library* for a library); the Nextcloud
+apps' *Share link* makes the same links (see [Nextcloud](nextcloud.md)). A
+link is one of three kinds:
+
+- **View only** — guests open, preview and download; a folder link lists the
+  folder and the folders below it and offers *Download all* as a zip.
+- **Can edit** — guests also upload into the folder, replace files (the old
+  contents stay as a version) and edit Office files in the browser editors.
+- **File drop** (folders and libraries only) — guests can only upload. They
+  don't see what is in the folder, can't upload into folders below it, and a
+  name that is taken gets a number (`Bewerbung (2).pdf`), so nothing that
+  someone else dropped is overwritten.
+
+Each link may also have an expiry date, a password, **hidden download**
+(files can be viewed on the link's page but not downloaded, a deterrent rather
+than protection: whatever a browser shows can be saved), a **label** that only
+the people managing the link see, and a **note** shown to guests. Link lists
+report `uploadOnly`, `hideDownload`, `label`, `note`, `downloads` (downloads
+and zips through the link) and `hasPassword`, and give the organisation's
+`policy`. Revoking a link removes it with its password and options; trashing
+the item stops its links until it is restored. Every link may be copied, sent
+by mail (a new message with the link, its expiry and a hint that the password
+comes separately) or changed later.
+
+Administrators set what links may do in the Admin Center under *Settings →
+Public share links* (stored with the other settings, `shareLinks` in
+`GET/PATCH /admin/api/settings`): turn public links off altogether (existing
+links stop opening until they are allowed again), allow only view links (no
+edit links or file drops), require a password, and set a longest expiry in
+days — new links then expire after that at the latest, also when none was
+chosen. The rules apply to new and changed links; a link made before a
+password became required keeps working, but its password can't be removed.
+
+A share link may carry an expiry and a password. A guest
 opening a password-protected link enters the password first (ten wrong tries
 lock the link for 15 minutes); the browser then keeps it unlocked for a day,
 until the password is changed. Passwords are stored as hashes and set with

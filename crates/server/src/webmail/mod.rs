@@ -235,6 +235,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
                 "" => security_headers(json_response(drive_api::shared_meta(&app, token))),
                 "items" => security_headers(json_response(drive_api::shared_items(&app, token, query))),
                 "download" => security_headers(drive_api::shared_download(&app, token, query)),
+                "zip" => security_headers(crate::blocking(|| drive_api::shared_zip(&app, token, query))),
                 _ => json_response(Err((StatusCode::NOT_FOUND, "Not found".into()))),
             };
         }

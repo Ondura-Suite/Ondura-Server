@@ -737,5 +737,15 @@
 "tplDomainDesc": "Gere tudo de um ou mais domínios – escolha os domínios abaixo.",
 "tplReader": "Só leitura",
 "tplReaderDesc": "Vê tudo no centro de administração mas não pode alterar nada.",
-"profileSettings": "Perfil e definições"
+"profileSettings": "Perfil e definições",
+"secLinks": "Ligações de partilha públicas",
+"linksLead": "O que podem fazer as ligações para ficheiros, pastas e bibliotecas que qualquer pessoa pode abrir sem conta (na aplicação web e através das apps Nextcloud). As regras aplicam-se a ligações novas e alteradas; desativar as ligações também bloqueia de imediato todas as existentes.",
+"optLinks": "Permitir ligações públicas",
+"optLinksHint": "Desativado: não é possível criar ligações e as existentes deixam de abrir até ser novamente ativado.",
+"optLinksUpload": "Permitir enviar e editar através de ligações",
+"optLinksUploadHint": "Desativado: as ligações só permitem ver e transferir; sem ligações de edição nem recolhas de ficheiros.",
+"optLinksPw": "Exigir palavra-passe",
+"optLinksPwHint": "As novas ligações precisam de palavra-passe e às existentes já não pode ser removida.",
+"optLinksDays": "Expirar no máximo após (dias)",
+"optLinksDaysHint": "As novas ligações recebem no máximo esta data de expiração, mesmo que nenhuma tenha sido escolhida (0 = sem limite)."
 }

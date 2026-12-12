@@ -100,6 +100,52 @@ pub struct ItemLink {
     pub expires: Option<i64>,
 }
 
+/// What the organisation allows for public share links (Admin Center →
+/// Settings). Applies to links on files, folders and libraries.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LinkPolicy {
+    /// Public links can be made and opened at all. Off: existing links stop
+    /// working until it is turned on again.
+    pub enabled: bool,
+    /// Links may let guests change or upload files (edit links, file drops).
+    pub allow_upload: bool,
+    /// New links need a password.
+    pub require_password: bool,
+    /// New links expire after at most this many days; `0` for no limit.
+    pub max_expiry_days: u32,
+}
+
+impl Default for LinkPolicy {
+    fn default() -> Self {
+        LinkPolicy { enabled: true, allow_upload: true, require_password: false, max_expiry_days: 0 }
+    }
+}
+
+impl LinkPolicy {
+    pub fn validate(&self) -> Result<()> {
+        if self.max_expiry_days > 3650 {
+            bail!("Links can expire after at most 3650 days.");
+        }
+        Ok(())
+    }
+
+    /// The expiry a new or changed link gets for the one asked for (`None`:
+    /// never): a time in the past is refused, and with a maximum set the
+    /// expiry is that at the latest.
+    pub fn expiry(&self, wanted: Option<i64>) -> Result<Option<i64>> {
+        let now = now();
+        if wanted.is_some_and(|t| t <= now) {
+            bail!("The expiry date has to be in the future.");
+        }
+        if self.max_expiry_days == 0 {
+            return Ok(wanted);
+        }
+        let latest = now + self.max_expiry_days as i64 * 86_400;
+        Ok(Some(wanted.map_or(latest, |t| t.min(latest))))
+    }
+}
+
 /// A stored previous version of a file's contents.
 #[derive(Debug, Clone, Serialize)]
 pub struct FileVersion {
@@ -925,6 +971,14 @@ impl Store {
         let db = self.db_read();
         let stmt = db.prepare("SELECT token, can_write, created, expires FROM drive_links WHERE item_id = ?1 ORDER BY created")?;
         stmt.query_map([item_id], |r| Ok(ItemLink { token: r.get(0)?, can_write: r.get::<_, i64>(1)? != 0, created: r.get(2)?, expires: r.get(3)? }))
+    }
+
+    /// The share links an account made, with the item each is on (newest
+    /// last).
+    pub fn item_links_by(&self, user_id: i64) -> Result<Vec<(i64, ItemLink)>> {
+        let db = self.db_read();
+        let stmt = db.prepare("SELECT item_id, token, can_write, created, expires FROM drive_links WHERE created_by = ?1 ORDER BY created")?;
+        stmt.query_map([user_id], |r| Ok((r.get(0)?, ItemLink { token: r.get(1)?, can_write: r.get::<_, i64>(2)? != 0, created: r.get(3)?, expires: r.get(4)? })))
     }
 
     pub fn set_item_link(&self, token: &str, can_write: bool, expires: Option<i64>) -> Result<()> {

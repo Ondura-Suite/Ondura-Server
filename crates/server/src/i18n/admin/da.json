@@ -737,5 +737,15 @@
 "tplDomainDesc": "Administrerer alt for et eller flere domæner – vælg domænerne nedenfor.",
 "tplReader": "Kun læsning",
 "tplReaderDesc": "Ser alt i Admin Center, men kan ikke ændre noget.",
-"profileSettings": "Profil og indstillinger"
+"profileSettings": "Profil og indstillinger",
+"secLinks": "Offentlige delingslinks",
+"linksLead": "Hvad links til filer, mapper og biblioteker, som alle kan åbne uden konto, må (i webappen og via Nextcloud-apps). Reglerne gælder nye og ændrede links; slås links fra, stoppes også alle eksisterende med det samme.",
+"optLinks": "Tillad offentlige links",
+"optLinksHint": "Fra: der kan ikke oprettes links, og eksisterende åbner ikke, før det slås til igen.",
+"optLinksUpload": "Tillad upload og redigering via links",
+"optLinksUploadHint": "Fra: links kan kun give adgang til at se og downloade; ingen redigeringslinks og ingen filafleveringer.",
+"optLinksPw": "Kræv adgangskode",
+"optLinksPwHint": "Nye links skal have en adgangskode, og eksisterende kan ikke få deres fjernet.",
+"optLinksDays": "Udløb senest efter (dage)",
+"optLinksDaysHint": "Nye links får senest denne udløbsdato, også hvis ingen er valgt (0 = ingen grænse)."
 }

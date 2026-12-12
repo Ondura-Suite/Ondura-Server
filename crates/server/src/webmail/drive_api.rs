@@ -929,34 +929,120 @@ pub fn shared_with_me(app: &Shared, user: &User) -> ApiResult {
 
 // ------------------------------------------------------------- item share links
 
+/// The settings of a new share link, as the web app and the Nextcloud share
+/// API ask for them.
+#[derive(Deserialize, Default)]
+pub(crate) struct LinkSettings {
+    #[serde(default)]
+    pub write: bool,
+    /// A file drop on a folder: guests may only upload.
+    #[serde(default)]
+    pub upload_only: bool,
+    /// Days from now until the link expires; `0`/absent means it never expires.
+    #[serde(default)]
+    pub expires_days: i64,
+    /// An exact expiry (Unix time); wins over `expires_days`.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// Guests must enter this password to open the link.
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub hide_download: bool,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+impl LinkSettings {
+    fn wanted_expiry(&self) -> Option<i64> {
+        self.expires_at.filter(|t| *t > 0).or_else(|| expiry_from_days(self.expires_days))
+    }
+}
+
 #[derive(Deserialize)]
 struct LinkCreate {
     item: i64,
-    #[serde(default)]
-    write: bool,
-    /// Days from now until the link expires; `0`/absent means it never expires.
-    #[serde(default)]
-    expires_days: i64,
-    /// Guests must enter this password to open the link.
-    #[serde(default)]
-    password: Option<String>,
+    #[serde(flatten)]
+    link: LinkSettings,
 }
 
+/// A change to a link: every field left out stays as it is.
 #[derive(Deserialize)]
 struct LinkRef {
     token: String,
     #[serde(default)]
-    write: bool,
+    write: Option<bool>,
     #[serde(default)]
-    expires_days: i64,
+    upload_only: Option<bool>,
+    #[serde(default)]
+    expires_days: Option<i64>,
+    #[serde(default)]
+    expires_at: Option<i64>,
     /// Absent: unchanged; empty: no password; otherwise the new password.
     #[serde(default)]
     password: Option<String>,
+    #[serde(default)]
+    hide_download: Option<bool>,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
 }
 
 /// A number of days (from now) turned into an absolute expiry time, or `None`.
 fn expiry_from_days(days: i64) -> Option<i64> {
     (days > 0).then(|| crate::store::now() + days * 86_400)
+}
+
+/// A link's label or note, trimmed and kept to a sensible length.
+fn clean_text(s: &str, max: usize) -> String {
+    s.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect()
+}
+
+/// Check a link's settings against the organisation's policy. Returns the
+/// expiry the link gets. `folder`: the link opens a folder (or library).
+pub(crate) fn check_link(app: &Shared, folder: bool, write: bool, upload_only: bool, expires: Option<i64>, password: Option<&str>) -> Result<Option<i64>, (StatusCode, String)> {
+    let policy = app.link_policy();
+    if !policy.enabled {
+        return Err((StatusCode::FORBIDDEN, "Public links are turned off on this server.".into()));
+    }
+    if (write || upload_only) && !policy.allow_upload {
+        return Err((StatusCode::FORBIDDEN, "Links on this server can only let people view.".into()));
+    }
+    if upload_only && !folder {
+        return Err(bad("Only a folder can be a file drop."));
+    }
+    if policy.require_password && password.is_none_or(|p| p.is_empty()) {
+        return Err(bad("Links on this server need a password."));
+    }
+    if password.is_some_and(|p| !p.is_empty() && p.chars().count() < 4) {
+        return Err(bad("Use a password of at least 4 characters."));
+    }
+    policy.expiry(expires).map_err(|e| bad(e.to_string()))
+}
+
+/// A link as the web app shows it to the people managing it.
+fn link_json(app: &Shared, l: &crate::cloud::ItemLink) -> Value {
+    let o = app.store.link_options(&l.token).unwrap_or_default();
+    json!({
+        "token": l.token,
+        "canWrite": l.can_write && !o.upload_only,
+        "uploadOnly": o.upload_only,
+        "hideDownload": o.hide_download,
+        "label": o.label,
+        "note": o.note,
+        "downloads": o.downloads,
+        "created": l.created,
+        "expires": l.expires,
+        "hasPassword": app.store.link_password_hash(&l.token).ok().flatten().is_some(),
+    })
+}
+
+/// The policy, for the web app to offer only what is allowed.
+fn policy_json(app: &Shared) -> Value {
+    serde_json::to_value(app.link_policy()).unwrap_or(Value::Null)
 }
 
 /// List an item's share links (anyone with write access to the drive).
@@ -968,19 +1054,21 @@ pub fn item_links(app: &Shared, user: &User, query: &str) -> ApiResult {
     }
     let links = app.store.item_links(item_id).map_err(internal)?;
     Ok(json!({
-        "links": links.iter().map(|l| json!({ "token": l.token, "canWrite": l.can_write, "created": l.created, "expires": l.expires, "hasPassword": app.store.link_password_hash(&l.token).ok().flatten().is_some() })).collect::<Vec<_>>(),
+        "links": links.iter().map(|l| link_json(app, l)).collect::<Vec<_>>(),
+        "policy": policy_json(app),
     }))
 }
 
 /// What the audit log says about a new link.
-fn link_detail(name: &str, id: i64, write: bool, password: Option<&str>) -> String {
+fn link_detail(name: &str, id: i64, write: bool, upload_only: bool, password: Option<&str>) -> String {
     let pw = if password.is_some_and(|p| !p.is_empty()) { ", password" } else { "" };
-    format!("{name} (#{id}) {}{pw}", if write { "edit" } else { "view" })
+    let kind = if upload_only { "file drop" } else if write { "edit" } else { "view" };
+    format!("{name} (#{id}) {kind}{pw}")
 }
 
-pub fn create_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
-    let b: LinkCreate = parse(body)?;
-    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+/// Make a share link on a file or folder for `user`; returns its token.
+pub(crate) fn make_item_link(app: &Shared, user: &User, item: i64, b: &LinkSettings) -> Result<String, (StatusCode, String)> {
+    let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
     if it.kind == "doc" {
         // Documents are shared through their own collaborative-link mechanism.
         return Err(bad("documents use document share links"));
@@ -991,10 +1079,76 @@ pub fn create_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if let Some(l) = app.store.kept_inside(it.id).map_err(internal)? {
         return Err(bad(format!("This is labelled \u{201c}{}\u{201d} and stays inside the organisation; it can't get a share link.", l.name)));
     }
-    let token = app.store.create_item_link(b.item, b.write, expiry_from_days(b.expires_days), user.id).map_err(internal)?;
+    let expires = check_link(app, it.kind == "folder", b.write, b.upload_only, b.wanted_expiry(), b.password.as_deref())?;
+    // A file drop takes uploads, so it is stored as a link that may write.
+    let token = app.store.create_item_link(item, b.write || b.upload_only, expires, user.id).map_err(internal)?;
     app.store.set_link_password(&token, b.password.as_deref()).map_err(internal)?;
-    app.store.audit(&user.email, "share.link.create", &link_detail(&it.name, it.id, b.write, b.password.as_deref()));
-    Ok(json!({ "token": token, "canWrite": b.write }))
+    let o = crate::library::LinkOptions { upload_only: b.upload_only, hide_download: b.hide_download && !b.upload_only, label: clean_text(&b.label, 80), note: clean_text(&b.note, 2000), downloads: 0 };
+    app.store.set_link_options(&token, &o).map_err(internal)?;
+    app.store.audit(&user.email, "share.link.create", &link_detail(&it.name, it.id, b.write, b.upload_only, b.password.as_deref()));
+    Ok(token)
+}
+
+pub fn create_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: LinkCreate = parse(body)?;
+    let token = make_item_link(app, user, b.item, &b.link)?;
+    Ok(json!({ "token": token, "canWrite": b.link.write && !b.link.upload_only, "uploadOnly": b.link.upload_only }))
+}
+
+/// Apply a change to a link the user may manage. `folder`: whether the link
+/// opens a folder or library; `current`: the link as it is.
+fn change_link(app: &Shared, b: &LinkRef, folder: bool, current: &crate::cloud::ItemLink) -> Result<(), (StatusCode, String)> {
+    let mut o = app.store.link_options(&b.token).map_err(internal)?;
+    let upload_only = b.upload_only.unwrap_or(o.upload_only);
+    let write = b.write.unwrap_or(current.can_write && !o.upload_only) && !upload_only;
+    let expires = match (b.expires_at, b.expires_days) {
+        (Some(t), _) => (t > 0).then_some(t),
+        (None, Some(d)) => expiry_from_days(d),
+        (None, None) => current.expires,
+    };
+    // Only what changes has to meet the policy: an old link without a
+    // password keeps working when passwords become required, and so on.
+    let policy = app.link_policy();
+    if !policy.enabled {
+        return Err((StatusCode::FORBIDDEN, "Public links are turned off on this server.".into()));
+    }
+    let was_writing = current.can_write;
+    if (write || upload_only) && !was_writing && !policy.allow_upload {
+        return Err((StatusCode::FORBIDDEN, "Links on this server can only let people view.".into()));
+    }
+    if upload_only && !folder {
+        return Err(bad("Only a folder can be a file drop."));
+    }
+    if let Some(p) = &b.password {
+        if p.is_empty() && policy.require_password {
+            return Err(bad("Links on this server need a password."));
+        }
+        if !p.is_empty() && p.chars().count() < 4 {
+            return Err(bad("Use a password of at least 4 characters."));
+        }
+    }
+    let expires = if b.expires_at.is_some() || b.expires_days.is_some() { policy.expiry(expires).map_err(|e| bad(e.to_string()))? } else { expires };
+    o.upload_only = upload_only;
+    if let Some(h) = b.hide_download {
+        o.hide_download = h;
+    }
+    o.hide_download &= !upload_only;
+    if let Some(l) = &b.label {
+        o.label = clean_text(l, 80);
+    }
+    if let Some(n) = &b.note {
+        o.note = clean_text(n, 2000);
+    }
+    app.store.set_link_options(&b.token, &o).map_err(internal)?;
+    if b.password.is_some() {
+        app.store.set_link_password(&b.token, b.password.as_deref()).map_err(internal)?;
+    }
+    if app.store.library_link_drive(&b.token).map_err(internal)?.is_some() {
+        app.store.set_library_link(&b.token, write || upload_only, expires).map_err(internal)?;
+    } else {
+        app.store.set_item_link(&b.token, write || upload_only, expires).map_err(internal)?;
+    }
+    Ok(())
 }
 
 pub fn update_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -1003,10 +1157,8 @@ pub fn update_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         if !role(app, user, drive)?.can_admin() {
             return Err(forbidden());
         }
-        app.store.set_library_link(&b.token, b.write, expiry_from_days(b.expires_days)).map_err(internal)?;
-        if b.password.is_some() {
-            app.store.set_link_password(&b.token, b.password.as_deref()).map_err(internal)?;
-        }
+        let current = app.store.library_links(drive).map_err(internal)?.into_iter().find(|l| l.token == b.token).ok_or_else(not_found)?;
+        change_link(app, &b, true, &current)?;
         return Ok(json!({ "ok": true }));
     }
     let item_id = app.store.item_link_item(&b.token).map_err(internal)?.ok_or_else(not_found)?;
@@ -1014,20 +1166,24 @@ pub fn update_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
-    app.store.set_item_link(&b.token, b.write, expiry_from_days(b.expires_days)).map_err(internal)?;
-    if b.password.is_some() {
-        app.store.set_link_password(&b.token, b.password.as_deref()).map_err(internal)?;
-    }
+    let current = app.store.item_links(item_id).map_err(internal)?.into_iter().find(|l| l.token == b.token).ok_or_else(not_found)?;
+    change_link(app, &b, it.kind == "folder", &current)?;
+    app.store.audit(&user.email, "share.link.change", &format!("{} (#{})", it.name, it.id));
     Ok(json!({ "ok": true }))
 }
 
 pub fn revoke_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
-    let b: LinkRef = parse(body)?;
+    #[derive(Deserialize)]
+    struct B {
+        token: String,
+    }
+    let b: B = parse(body)?;
     if let Some(drive) = app.store.library_link_drive(&b.token).map_err(internal)? {
         if !role(app, user, drive)?.can_admin() {
             return Err(forbidden());
         }
         app.store.revoke_library_link(&b.token).map_err(internal)?;
+        app.store.forget_link(&b.token).map_err(internal)?;
         app.store.audit(&user.email, "share.link.revoke", &format!("library #{drive}"));
         return Ok(json!({ "ok": true }));
     }
@@ -1037,6 +1193,7 @@ pub fn revoke_item_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(forbidden());
     }
     app.store.revoke_item_link(&b.token).map_err(internal)?;
+    app.store.forget_link(&b.token).map_err(internal)?;
     app.store.audit(&user.email, "share.link.revoke", &format!("{} (#{})", it.name, it.id));
     Ok(json!({ "ok": true }))
 }
@@ -1053,19 +1210,25 @@ struct LinkScope {
     can_write: bool,
     /// The account that created the link; a guest's changes are attributed to it.
     by: i64,
+    opts: crate::library::LinkOptions,
 }
 
 fn link_scope(app: &Shared, token: &str) -> Option<LinkScope> {
+    // Public links turned off for the organisation: none of them opens.
+    if !app.link_policy().enabled {
+        return None;
+    }
+    let opts = app.store.link_options(token).ok().unwrap_or_default();
     if let Some((it, can_write)) = app.store.item_by_link(token).ok().flatten() {
         // Labelled to stay inside: links stop working.
         if app.store.kept_inside(it.id).ok().flatten().is_some() {
             return None;
         }
         let by = app.store.item_link_creator(token).ok().flatten().unwrap_or(0);
-        return Some(LinkScope { drive: it.drive_id, name: it.name.clone(), root: Some(it), can_write, by });
+        return Some(LinkScope { drive: it.drive_id, name: it.name.clone(), root: Some(it), can_write, by, opts });
     }
     let (drive, name, can_write, by) = app.store.library_by_link(token).ok().flatten()?;
-    Some(LinkScope { drive, root: None, name, can_write, by })
+    Some(LinkScope { drive, root: None, name, can_write, by, opts })
 }
 
 impl LinkScope {
@@ -1079,6 +1242,10 @@ impl LinkScope {
     /// (or library), live, and not below a restricted folder under the link's
     /// root — restricted folders keep their own audience even from links.
     fn reaches(&self, app: &Shared, item: i64) -> bool {
+        // A file drop shows nothing that is in it.
+        if self.opts.upload_only {
+            return false;
+        }
         let Ok(Some(it)) = app.store.drive_item(item) else { return false };
         if it.drive_id != self.drive {
             return false;
@@ -1107,6 +1274,9 @@ impl LinkScope {
     }
     /// A folder (or the root, for `None`) the guest may list or upload into.
     fn folder_ok(&self, app: &Shared, folder: Option<i64>) -> bool {
+        if self.opts.upload_only {
+            return folder == self.root_id();
+        }
         match folder {
             None => self.root.is_none(),
             Some(f) if Some(f) == self.root_id() => true,
@@ -1142,7 +1312,11 @@ pub fn shared_meta(app: &Shared, token: &str) -> ApiResult {
         "name": sc.name,
         "size": size,
         "contentType": ct,
-        "canWrite": sc.can_write,
+        "canWrite": sc.can_write && !sc.opts.upload_only,
+        "uploadOnly": sc.opts.upload_only,
+        "hideDownload": sc.opts.hide_download,
+        "note": sc.opts.note,
+        "expires": link_expiry(app, token),
         "root": sc.root_id(),
         "library": sc.root.is_none(),
     }))
@@ -1152,7 +1326,7 @@ pub fn shared_meta(app: &Shared, token: &str) -> ApiResult {
 /// a folder below it, so a link can't reach the rest of the drive.
 pub fn shared_items(app: &Shared, token: &str, query: &str) -> ApiResult {
     let sc = link_scope(app, token).ok_or_else(not_found)?;
-    if !sc.is_folder() {
+    if !sc.is_folder() || sc.opts.upload_only {
         return Err(not_found());
     }
     let parent: Option<i64> = query_param(query, "parent").and_then(|v| v.parse().ok()).or(sc.root_id());
@@ -1182,6 +1356,7 @@ pub fn shared_items(app: &Shared, token: &str, query: &str) -> ApiResult {
         "items": items.iter().map(item_json).collect::<Vec<_>>(),
         "path": path.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
         "canWrite": sc.can_write,
+        "hideDownload": sc.opts.hide_download,
         "parent": parent,
     }))
 }
@@ -1216,7 +1391,12 @@ pub fn shared_upload(app: &Shared, token: &str, query: &str, headers: &HeaderMap
         if !sc.folder_ok(app, parent) {
             return json_err(StatusCode::NOT_FOUND, "not found");
         }
-        let name = query_param(query, "name").map(decode).unwrap_or_default();
+        let mut name = query_param(query, "name").map(decode).unwrap_or_default();
+        if sc.opts.upload_only {
+            // A file drop never replaces what someone else dropped: a name
+            // that is taken gets a number.
+            name = free_name(app, sc.drive, parent, &name);
+        }
         let existing = app.store.child_by_name(sc.drive, parent, &name).ok().flatten().filter(|e| e.kind == "file");
         (parent, name, existing)
     } else {
@@ -1285,7 +1465,103 @@ pub fn shared_download(app: &Shared, token: &str, query: &str) -> Response {
         return nf();
     }
     let inline = query_param(query, "inline").is_some();
+    if !inline {
+        // Hidden downloads: the file can be viewed on the page only.
+        if sc.opts.hide_download {
+            return (StatusCode::FORBIDDEN, "Downloading is turned off for this link.").into_response();
+        }
+        let _ = app.store.count_link_download(token);
+    }
     serve_file(app, &target, inline && inline_wanted(&target))
+}
+
+/// A link's expiry, for the guest page to say how long it stays open.
+fn link_expiry(app: &Shared, token: &str) -> Option<i64> {
+    if let Some(item) = app.store.item_link_item(token).ok().flatten() {
+        return app.store.item_links(item).ok()?.into_iter().find(|l| l.token == token)?.expires;
+    }
+    let drive = app.store.library_link_drive(token).ok().flatten()?;
+    app.store.library_links(drive).ok()?.into_iter().find(|l| l.token == token)?.expires
+}
+
+/// `name`, or `name (2).ext` and so on when the folder already has it.
+fn free_name(app: &Shared, drive: i64, parent: Option<i64>, name: &str) -> String {
+    let taken = |n: &str| app.store.child_by_name(drive, parent, n).ok().flatten().is_some();
+    if !taken(name) {
+        return name.to_string();
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    (2..1000).map(|n| format!("{stem} ({n}){ext}")).find(|n| !taken(n)).unwrap_or_else(|| format!("{stem} ({}){ext}", crate::store::now()))
+}
+
+/// `GET /cloud/shared/{token}/zip?parent=` — a folder reached through a
+/// share link, with everything in it the link reaches, as one zip archive.
+pub fn shared_zip(app: &Shared, token: &str, query: &str) -> Response {
+    const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
+    let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
+    let Some(sc) = link_scope(app, token) else { return nf() };
+    if !sc.is_folder() || sc.opts.upload_only {
+        return nf();
+    }
+    if sc.opts.hide_download {
+        return (StatusCode::FORBIDDEN, "Downloading is turned off for this link.").into_response();
+    }
+    let parent: Option<i64> = query_param(query, "parent").and_then(|v| v.parse().ok()).or(sc.root_id());
+    if !sc.folder_ok(app, parent) {
+        return nf();
+    }
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total: u64 = 0;
+    let mut stack: Vec<(Option<i64>, String)> = vec![(parent, String::new())];
+    let mut seen = std::collections::HashSet::new();
+    while let Some((folder, prefix)) = stack.pop() {
+        if !seen.insert(folder) || files.len() >= 5000 {
+            continue;
+        }
+        for child in app.store.drive_items(sc.drive, folder).unwrap_or_default() {
+            if !sc.reaches(app, child.id) {
+                continue;
+            }
+            let path = if prefix.is_empty() { child.name.clone() } else { format!("{prefix}/{}", child.name) };
+            match child.kind.as_str() {
+                "folder" => stack.push((Some(child.id), path)),
+                "file" => {
+                    let Ok(data) = std::fs::read(file_path(app, child.drive_id, child.id)) else { continue };
+                    total += data.len() as u64;
+                    if total > MAX_TOTAL {
+                        return (StatusCode::PAYLOAD_TOO_LARGE, "The folder is too large to download at once.").into_response();
+                    }
+                    files.push((unique_name(&files, &path), data));
+                }
+                _ => {}
+            }
+        }
+    }
+    if files.is_empty() {
+        return nf();
+    }
+    let _ = app.store.count_link_download(token);
+    let name = match parent {
+        Some(p) if Some(p) != sc.root_id() => app.store.drive_item(p).ok().flatten().map(|it| it.name).unwrap_or_else(|| sc.name.clone()),
+        _ => sc.name.clone(),
+    };
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let mut r = crate::collab::markdown::zip_stored(&refs).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    let ascii: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || " -_.()".contains(c) { c } else { '_' }).collect();
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{ascii}.zip\"; filename*=UTF-8''{}.zip", urlencode(&name))) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    r
+}
+
+/// Percent-encode a file name for `filename*`.
+fn urlencode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 // ------------------------------------------------------------- library extras
@@ -1298,19 +1574,16 @@ pub fn library_links(app: &Shared, user: &User, query: &str) -> ApiResult {
     }
     let links = app.store.library_links(drive).map_err(internal)?;
     Ok(json!({
-        "links": links.iter().map(|l| json!({ "token": l.token, "canWrite": l.can_write, "created": l.created, "expires": l.expires, "hasPassword": app.store.link_password_hash(&l.token).ok().flatten().is_some() })).collect::<Vec<_>>(),
+        "links": links.iter().map(|l| link_json(app, l)).collect::<Vec<_>>(),
+        "policy": policy_json(app),
     }))
 }
 
 #[derive(Deserialize)]
 struct LibraryLinkCreate {
     drive: i64,
-    #[serde(default)]
-    write: bool,
-    #[serde(default)]
-    expires_days: i64,
-    #[serde(default)]
-    password: Option<String>,
+    #[serde(flatten)]
+    link: LinkSettings,
 }
 
 pub fn create_library_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -1321,10 +1594,14 @@ pub fn create_library_link(app: &Shared, user: &User, body: &Bytes) -> ApiResult
     if !role(app, user, b.drive)?.can_admin() {
         return Err(forbidden());
     }
-    let token = app.store.create_library_link(b.drive, b.write, expiry_from_days(b.expires_days), user.id).map_err(internal)?;
-    app.store.set_link_password(&token, b.password.as_deref()).map_err(internal)?;
-    app.store.audit(&user.email, "share.link.create", &link_detail("library", b.drive, b.write, b.password.as_deref()));
-    Ok(json!({ "token": token, "canWrite": b.write }))
+    let l = &b.link;
+    let expires = check_link(app, true, l.write, l.upload_only, l.wanted_expiry(), l.password.as_deref())?;
+    let token = app.store.create_library_link(b.drive, l.write || l.upload_only, expires, user.id).map_err(internal)?;
+    app.store.set_link_password(&token, l.password.as_deref()).map_err(internal)?;
+    let o = crate::library::LinkOptions { upload_only: l.upload_only, hide_download: l.hide_download && !l.upload_only, label: clean_text(&l.label, 80), note: clean_text(&l.note, 2000), downloads: 0 };
+    app.store.set_link_options(&token, &o).map_err(internal)?;
+    app.store.audit(&user.email, "share.link.create", &link_detail("library", b.drive, l.write, l.upload_only, l.password.as_deref()));
+    Ok(json!({ "token": token, "canWrite": l.write && !l.upload_only, "uploadOnly": l.upload_only }))
 }
 
 /// A folder's permissions: whether it has its own, and its access list.
