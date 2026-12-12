@@ -118,6 +118,10 @@ relearning:
 - **Collapsing:** double-click a tab, press Ctrl+F1 or use the arrow at the
   ribbon's right end. A collapsed ribbon opens over the page when a tab is
   clicked. The choice is kept per app in the browser (`ondura.rb.<app>`).
+- **Draw** tab in all three editors: *New drawing* opens the freehand pad
+  (pens, highlighter, eraser, undo). The result is inserted as a PNG with a
+  transparent background at the cursor, the selected cell or on the current
+  slide. The strokes are also stored in the PNG (`ondura-ink` text chunk).
 - **Tell me** (Alt+Q) searches every command of the ribbon by name and runs
   the chosen one.
 - **File** opens a full-page view with Info (name, kind, location, size,
