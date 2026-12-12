@@ -422,6 +422,48 @@ impl Store {
         self.db_read().query_row("SELECT hash FROM link_passwords WHERE token = ?1", [token], |r| r.get(0)).optional()
     }
 
+    // --------------------------------------------------------- link options
+
+    /// Store a share link's options (item or library link). The download
+    /// count is kept.
+    pub fn set_link_options(&self, token: &str, o: &LinkOptions) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO link_options (token, upload_only, hide_download, label, note) VALUES (?1, ?2, ?3, ?4, ?5) \
+             ON CONFLICT (token) DO UPDATE SET upload_only = excluded.upload_only, hide_download = excluded.hide_download, label = excluded.label, note = excluded.note",
+            params![token, o.upload_only as i64, o.hide_download as i64, o.label.as_str(), o.note.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// A share link's options; links made before options existed have the
+    /// defaults.
+    pub fn link_options(&self, token: &str) -> Result<LinkOptions> {
+        Ok(self
+            .db_read()
+            .query_row("SELECT upload_only, hide_download, label, note, downloads FROM link_options WHERE token = ?1", [token], |r| {
+                Ok(LinkOptions { upload_only: r.get::<_, i64>(0)? != 0, hide_download: r.get::<_, i64>(1)? != 0, label: r.get(2)?, note: r.get(3)?, downloads: r.get(4)? })
+            })
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// Count one download through a share link.
+    pub fn count_link_download(&self, token: &str) -> Result<()> {
+        self.db().execute(
+            "INSERT INTO link_options (token, downloads) VALUES (?1, 1) ON CONFLICT (token) DO UPDATE SET downloads = link_options.downloads + 1",
+            [token],
+        )?;
+        Ok(())
+    }
+
+    /// Drop what is kept beside a revoked link: its password and options.
+    pub fn forget_link(&self, token: &str) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM link_passwords WHERE token = ?1", [token])?;
+        db.execute("DELETE FROM link_options WHERE token = ?1", [token])?;
+        Ok(())
+    }
+
     // ------------------------------------------------------------ favorites
 
     pub fn set_favorite(&self, user_id: i64, item: i64, on: bool) -> Result<()> {
@@ -501,6 +543,22 @@ impl Store {
         self.db().execute("DELETE FROM library_links WHERE token = ?1", [token])?;
         Ok(())
     }
+}
+
+/// The options of a share link beyond its permission and expiry.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LinkOptions {
+    /// A file drop: guests can only upload into the folder and see nothing
+    /// in it.
+    pub upload_only: bool,
+    /// Guests can view files in the browser but get no download button.
+    pub hide_download: bool,
+    /// A name for the link, shown to the people managing it.
+    pub label: String,
+    /// A note shown to guests on the link's page.
+    pub note: String,
+    /// How often a file was downloaded through the link.
+    pub downloads: i64,
 }
 
 /// `YYYY-MM-DD` with a plausible month and day.

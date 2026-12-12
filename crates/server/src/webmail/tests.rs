@@ -2,6 +2,7 @@
 //! in-memory store (no network, no SMTP submission).
 
 use axum::body::Bytes;
+use axum::http::StatusCode;
 
 use super::{calendar_api, contacts_api, drive_api, mail_api, me, office_api, pim_api, plan_api, settings_api};
 use crate::app::App;
@@ -2751,4 +2752,92 @@ fn presentations_open_and_save_in_place() {
     assert!(text.contains("\"k\":\"pic\""));
     let zip = crate::zipread::Archive::open(&written).unwrap();
     assert!(zip.names().any(|n| n.starts_with("ppt/media/u")), "the picture is in the file");
+}
+
+#[test]
+fn file_drops_hidden_downloads_and_link_options() {
+    let dir = std::env::temp_dir().join(format!("ondura-drop-{}", std::process::id()));
+    let (app, user) = App::test_in(dir.clone());
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let folder = app.store.create_drive_folder(drive, None, "Eingang", user.id).unwrap();
+    let file = app.store.create_drive_file(drive, Some(folder), "liste.txt", 3, "text/plain", user.id).unwrap();
+    std::fs::create_dir_all(dir.join("cloud").join(drive.to_string())).unwrap();
+    std::fs::write(dir.join("cloud").join(drive.to_string()).join(file.to_string()), b"abc").unwrap();
+
+    // A file drop: guests upload, see nothing, and never overwrite.
+    let r = drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder, "upload_only": true, "label": "Bewerbungen", "note": "Bitte als PDF" }))).unwrap();
+    let drop = r["token"].as_str().unwrap().to_string();
+    let meta = drive_api::shared_meta(&app, &drop).unwrap();
+    assert_eq!((meta["uploadOnly"].clone(), meta["canWrite"].clone(), meta["note"].clone()), (serde_json::json!(true), serde_json::json!(false), serde_json::json!("Bitte als PDF")));
+    assert!(drive_api::shared_items(&app, &drop, "").is_err());
+    assert_eq!(drive_api::shared_download(&app, &drop, &format!("item={file}")).status(), StatusCode::NOT_FOUND);
+    let h = axum::http::HeaderMap::new();
+    assert_eq!(drive_api::shared_upload(&app, &drop, "name=liste.txt", &h, &Bytes::from_static(b"neu")).status(), StatusCode::OK);
+    let names: Vec<String> = app.store.drive_items(drive, Some(folder)).unwrap().into_iter().map(|i| i.name).collect();
+    assert!(names.contains(&"liste.txt".to_string()) && names.contains(&"liste (2).txt".to_string()));
+    assert_eq!(std::fs::read(dir.join("cloud").join(drive.to_string()).join(file.to_string())).unwrap(), b"abc");
+    // Not into a folder below either.
+    let sub = app.store.create_drive_folder(drive, Some(folder), "Intern", user.id).unwrap();
+    assert_eq!(drive_api::shared_upload(&app, &drop, &format!("parent={sub}&name=x.txt"), &h, &Bytes::from_static(b"x")).status(), StatusCode::NOT_FOUND);
+    // A file can't be a file drop.
+    assert!(drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": file, "upload_only": true }))).is_err());
+
+    // Hidden download: viewing works, downloading doesn't; downloads are counted.
+    let view = drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder, "hide_download": true }))).unwrap()["token"].as_str().unwrap().to_string();
+    assert_eq!(drive_api::shared_download(&app, &view, &format!("item={file}&inline=1")).status(), StatusCode::OK);
+    assert_eq!(drive_api::shared_download(&app, &view, &format!("item={file}")).status(), StatusCode::FORBIDDEN);
+    assert_eq!(drive_api::shared_zip(&app, &view, "").status(), StatusCode::FORBIDDEN);
+    let open = drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder }))).unwrap()["token"].as_str().unwrap().to_string();
+    assert_eq!(drive_api::shared_download(&app, &open, &format!("item={file}")).status(), StatusCode::OK);
+    let zip = drive_api::shared_zip(&app, &open, "");
+    assert_eq!(zip.status(), StatusCode::OK);
+    assert!(zip.headers()["content-disposition"].to_str().unwrap().contains("Eingang.zip"));
+    let links = drive_api::item_links(&app, &user, &format!("item={folder}")).unwrap();
+    let l = links["links"].as_array().unwrap().iter().find(|l| l["token"] == open).unwrap();
+    assert_eq!(l["downloads"], 2);
+    let d = links["links"].as_array().unwrap().iter().find(|l| l["token"] == drop).unwrap();
+    assert_eq!((d["label"].clone(), d["uploadOnly"].clone()), (serde_json::json!("Bewerbungen"), serde_json::json!(true)));
+
+    // A change leaves what it doesn't name alone; an exact expiry date works.
+    let at = crate::store::now() + 5 * 86_400;
+    drive_api::update_item_link(&app, &user, &body(serde_json::json!({ "token": open, "expires_at": at, "label": "Kunde" }))).unwrap();
+    let links = drive_api::item_links(&app, &user, &format!("item={folder}")).unwrap();
+    let l = links["links"].as_array().unwrap().iter().find(|l| l["token"] == open).unwrap();
+    assert_eq!((l["expires"].clone(), l["label"].clone(), l["canWrite"].clone()), (serde_json::json!(at), serde_json::json!("Kunde"), serde_json::json!(false)));
+    assert!(drive_api::update_item_link(&app, &user, &body(serde_json::json!({ "token": open, "expires_at": 1000 }))).is_err());
+
+    // Revoking forgets the link's options too.
+    drive_api::revoke_item_link(&app, &user, &body(serde_json::json!({ "token": drop }))).unwrap();
+    assert_eq!(app.store.link_options(&drop).unwrap(), Default::default());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_link_policy_limits_new_links() {
+    use crate::cloud::LinkPolicy;
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let folder = app.store.create_drive_folder(drive, None, "Projekt", user.id).unwrap();
+    let old = drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder, "write": true }))).unwrap()["token"].as_str().unwrap().to_string();
+    let set = |p: LinkPolicy| app.update_settings(&crate::app::SettingsOverrides { share_links: Some(p), ..Default::default() }).unwrap();
+
+    // Passwords required, at most 7 days, view only.
+    set(LinkPolicy { require_password: true, max_expiry_days: 7, allow_upload: false, ..Default::default() });
+    assert!(drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder }))).is_err());
+    assert!(drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder, "password": "geheim123", "write": true }))).is_err());
+    let t = drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder, "password": "geheim123", "expires_days": 30 }))).unwrap()["token"].as_str().unwrap().to_string();
+    let links = drive_api::item_links(&app, &user, &format!("item={folder}")).unwrap();
+    let l = links["links"].as_array().unwrap().iter().find(|l| l["token"] == t).unwrap();
+    assert!(l["expires"].as_i64().unwrap() <= crate::store::now() + 7 * 86_400);
+    assert_eq!(links["policy"]["requirePassword"], true);
+    // The password of a link can't be taken away now; older links keep working.
+    assert!(drive_api::update_item_link(&app, &user, &body(serde_json::json!({ "token": t, "password": "" }))).is_err());
+    assert!(drive_api::shared_meta(&app, &old).is_ok());
+
+    // Links turned off: none opens, none can be made.
+    set(LinkPolicy { enabled: false, ..Default::default() });
+    assert!(drive_api::shared_meta(&app, &old).is_err());
+    assert!(drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder, "password": "geheim123" }))).is_err());
+    set(LinkPolicy::default());
+    assert!(drive_api::shared_meta(&app, &old).is_ok());
 }

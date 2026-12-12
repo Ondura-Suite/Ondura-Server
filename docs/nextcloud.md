@@ -46,7 +46,18 @@ upload reliably.
   through `nc://login/server:…&user:…&password:…` instead, and the poll then
   answers nothing (the app would add the account twice).
 - **OCS API** — `GET /ocs/v{1,2}.php/cloud/capabilities` and `.../cloud/user`
-  (JSON), enough for the client to learn chunking support and the user's quota.
+  (JSON), enough for the client to learn chunking support, the user's quota
+  and what public links may do (`files_sharing`, from the Admin Center's
+  link rules).
+- **Share API** — `/ocs/v{1,2}.php/apps/files_sharing/api/v1/shares` for
+  public links (share type 3), so *Share link* in the apps works: `GET` lists
+  the account's links (`?path=` for one item, with `&subfiles=true` for the
+  items in a folder), `POST` makes one (`path`, `shareType=3`, `permissions`
+  1 = view, 15 = edit a folder, 3 = edit a file, 4 = file drop, or
+  `publicUpload`; `password`, `expireDate` as `YYYY-MM-DD`, `label`, `note`,
+  `hideDownload`), `GET`/`PUT`/`DELETE .../shares/<id>` reads, changes or
+  revokes one. These are the same links as in the web app, with the same
+  rules; sharing with other accounts is done in the web app.
 - **WebDAV** at `/remote.php/dav/files/<user>/…` and `/remote.php/webdav/…`:
   `OPTIONS`, `PROPFIND` (Depth 0/1), `GET`, `HEAD`, `PUT`, `MKCOL`, `DELETE`,
   `MOVE`, `PROPPATCH`. `X-OC-Mtime` is honoured so an uploaded photo keeps its
@@ -96,8 +107,9 @@ are long-lived tokens; each is stored and can be used until removed.
 
 ## Notes and limits
 
-- Versions, the recycle bin and share links are managed in webmail; the OCS
-  capabilities report them as unsupported, so the client does not offer them.
+- Versions and the recycle bin are managed in webmail; the OCS capabilities
+  report them as unsupported, so the client does not offer them. Of sharing,
+  only public links are offered.
 - `COPY` is not implemented and answers `501 Not Implemented`.
 - The server identifies itself with a recent Nextcloud version string so that
   the client enables modern login and chunking; it is a compatibility shim, not

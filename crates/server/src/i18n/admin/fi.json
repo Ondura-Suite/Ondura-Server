@@ -737,5 +737,15 @@
 "tplDomainDesc": "Hallinnoi kaikkea yhdellä tai useammalla toimialueella – valitse toimialueet alta.",
 "tplReader": "Vain luku",
 "tplReaderDesc": "Näkee kaiken hallintakeskuksessa mutta ei voi muuttaa mitään.",
-"profileSettings": "Profiili ja asetukset"
+"profileSettings": "Profiili ja asetukset",
+"secLinks": "Julkiset jakolinkit",
+"linksLead": "Mitä tiedostojen, kansioiden ja kirjastojen linkit, jotka kuka tahansa voi avata ilman tiliä, saavat tehdä (verkkosovelluksessa ja Nextcloud-sovellusten kautta). Säännöt koskevat uusia ja muutettuja linkkejä; linkkien poistaminen käytöstä pysäyttää myös kaikki nykyiset heti.",
+"optLinks": "Salli julkiset linkit",
+"optLinksHint": "Pois: linkkejä ei voi luoda, eivätkä nykyiset avaudu ennen kuin asetus otetaan taas käyttöön.",
+"optLinksUpload": "Salli lähettäminen ja muokkaus linkkien kautta",
+"optLinksUploadHint": "Pois: linkeillä voi vain katsella ja ladata; ei muokkauslinkkejä eikä tiedostojen palautuksia.",
+"optLinksPw": "Vaadi salasana",
+"optLinksPwHint": "Uudet linkit tarvitsevat salasanan, eikä nykyisistä voi enää poistaa sitä.",
+"optLinksDays": "Vanhenee viimeistään (päivää)",
+"optLinksDaysHint": "Uudet linkit saavat viimeistään tämän vanhenemispäivän, vaikkei sitä valittu (0 = ei rajaa)."
 }

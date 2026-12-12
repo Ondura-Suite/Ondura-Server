@@ -737,5 +737,15 @@
 "tplDomainDesc": "Beheert alles van een of meer domeinen – kies hieronder de domeinen.",
 "tplReader": "Alleen lezen",
 "tplReaderDesc": "Ziet alles in het Admin Center maar kan niets wijzigen.",
-"profileSettings": "Profiel en instellingen"
+"profileSettings": "Profiel en instellingen",
+"secLinks": "Openbare deellinks",
+"linksLead": "Wat links naar bestanden, mappen en bibliotheken die iedereen zonder account kan openen mogen (in de web-app en via de Nextcloud-apps). De regels gelden voor nieuwe en gewijzigde links; links uitschakelen blokkeert ook direct alle bestaande.",
+"optLinks": "Openbare links toestaan",
+"optLinksHint": "Uit: er kunnen geen links worden gemaakt en bestaande openen niet meer tot het weer aan staat.",
+"optLinksUpload": "Uploaden en bewerken via links toestaan",
+"optLinksUploadHint": "Uit: links kunnen alleen nog bekijken en downloaden; geen bewerklinks en geen bestandsdrops.",
+"optLinksPw": "Wachtwoord verplicht",
+"optLinksPwHint": "Nieuwe links hebben een wachtwoord nodig en bij bestaande kan het niet meer worden verwijderd.",
+"optLinksDays": "Uiterlijk verlopen na (dagen)",
+"optLinksDaysHint": "Nieuwe links krijgen uiterlijk deze vervaldatum, ook als er geen is gekozen (0 = geen grens)."
 }

@@ -737,5 +737,15 @@
 "tplDomainDesc": "Zarządza wszystkim w jednej lub kilku domenach – wybierz domeny poniżej.",
 "tplReader": "Tylko odczyt",
 "tplReaderDesc": "Widzi wszystko w centrum administracyjnym, ale nie może niczego zmienić.",
-"profileSettings": "Profil i ustawienia"
+"profileSettings": "Profil i ustawienia",
+"secLinks": "Publiczne linki udostępniania",
+"linksLead": "Na co pozwalają linki do plików, folderów i bibliotek, które każdy może otworzyć bez konta (w aplikacji webowej i przez aplikacje Nextcloud). Reguły dotyczą nowych i zmienianych linków; wyłączenie linków od razu blokuje też wszystkie istniejące.",
+"optLinks": "Zezwalaj na publiczne linki",
+"optLinksHint": "Wyłączone: nie można tworzyć linków, a istniejące nie otwierają się, dopóki nie zostanie to znowu włączone.",
+"optLinksUpload": "Zezwalaj na przesyłanie i edycję przez linki",
+"optLinksUploadHint": "Wyłączone: linki pozwalają tylko oglądać i pobierać; bez linków do edycji i skrzynek na pliki.",
+"optLinksPw": "Wymagaj hasła",
+"optLinksPwHint": "Nowe linki potrzebują hasła, a z istniejących nie można go już usunąć.",
+"optLinksDays": "Wygasanie najpóźniej po (dniach)",
+"optLinksDaysHint": "Nowe linki dostają najpóźniej tę datę wygaśnięcia, także gdy żadnej nie wybrano (0 = bez limitu)."
 }

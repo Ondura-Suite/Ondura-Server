@@ -1388,6 +1388,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 antivirus: Option<crate::antivirus::AntivirusSettings>,
                 ldap: Option<crate::dirsync::LdapSettings>,
                 spam: Option<crate::app::SpamOverrides>,
+                share_links: Option<crate::cloud::LinkPolicy>,
             }
             let mut p: Patch = parse(body)?;
             // Spam settings are a partial patch on top of the stored ones.
@@ -1426,6 +1427,9 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 }
                 o.validate().map_err(|e| bad(e.to_string()))?;
             }
+            if let Some(l) = &p.share_links {
+                l.validate().map_err(|e| bad(e.to_string()))?;
+            }
             if let Some(sm) = p.saml.as_mut() {
                 sm.validate().map_err(|e| bad(e.to_string()))?;
             }
@@ -1463,6 +1467,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 ldap: p.ldap,
                 spam,
                 features: Default::default(),
+                share_links: p.share_links,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {

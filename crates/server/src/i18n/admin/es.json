@@ -737,5 +737,15 @@
 "tplDomainDesc": "Gestiona todo de uno o varios dominios: elige los dominios abajo.",
 "tplReader": "Solo lectura",
 "tplReaderDesc": "Ve todo en el centro de administración pero no puede cambiar nada.",
-"profileSettings": "Perfil y configuración"
+"profileSettings": "Perfil y configuración",
+"secLinks": "Enlaces públicos para compartir",
+"linksLead": "Lo que pueden hacer los enlaces a archivos, carpetas y bibliotecas que cualquiera puede abrir sin cuenta (en la aplicación web y mediante las apps de Nextcloud). Las reglas se aplican a enlaces nuevos y modificados; desactivar los enlaces detiene también al instante todos los existentes.",
+"optLinks": "Permitir enlaces públicos",
+"optLinksHint": "Desactivado: no se pueden crear enlaces y los existentes no se abren hasta que se vuelva a activar.",
+"optLinksUpload": "Permitir subir y editar mediante enlaces",
+"optLinksUploadHint": "Desactivado: los enlaces solo permiten ver y descargar; sin enlaces de edición ni buzones de archivos.",
+"optLinksPw": "Exigir contraseña",
+"optLinksPwHint": "Los enlaces nuevos necesitan contraseña y la de los existentes ya no se puede quitar.",
+"optLinksDays": "Caducar como máximo tras (días)",
+"optLinksDaysHint": "Los enlaces nuevos reciben como muy tarde esta fecha de caducidad, también si no se eligió ninguna (0 = sin límite)."
 }

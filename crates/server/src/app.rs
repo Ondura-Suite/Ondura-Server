@@ -57,6 +57,9 @@ pub struct SettingsOverrides {
     /// [`crate::features`]); features not listed follow the configuration file.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub features: std::collections::BTreeMap<String, bool>,
+    /// What public share links may do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_links: Option<crate::cloud::LinkPolicy>,
 }
 
 /// The spam filter settings that can be changed at runtime. Each `None`
@@ -307,6 +310,11 @@ impl App {
         self.overrides().antivirus.unwrap_or_default()
     }
 
+    /// What public share links may do (everything unless restricted).
+    pub fn link_policy(&self) -> crate::cloud::LinkPolicy {
+        self.overrides().share_links.unwrap_or_default()
+    }
+
     /// Reads the configuration file again and applies it. Values read on
     /// use (host names, apps, limits, spam, cloud, …) apply at once;
     /// listeners whose ports or settings changed are restarted. The host
@@ -471,6 +479,9 @@ impl App {
             if patch.spam.is_some() {
                 g.spam = patch.spam.clone();
             }
+            if patch.share_links.is_some() {
+                g.share_links = patch.share_links.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -537,6 +548,7 @@ impl App {
                 // The TURN password never goes back out.
                 "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
                 "antivirus": self.antivirus(),
+                "shareLinks": self.link_policy(),
                 // Only whether a token exists goes out.
                 // The bind password never goes back out.
                 "ldap": {

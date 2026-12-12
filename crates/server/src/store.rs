@@ -1208,6 +1208,15 @@ CREATE TABLE IF NOT EXISTS link_passwords (
     hash TEXT NOT NULL,
     PRIMARY KEY (token)
 );
+CREATE TABLE IF NOT EXISTS link_options (
+    token TEXT NOT NULL,
+    upload_only INTEGER NOT NULL DEFAULT 0,
+    hide_download INTEGER NOT NULL DEFAULT 0,
+    label TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    downloads INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (token)
+);
 CREATE TABLE IF NOT EXISTS drive_favorites (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     item_id INTEGER NOT NULL REFERENCES drive_items(id) ON DELETE CASCADE,
