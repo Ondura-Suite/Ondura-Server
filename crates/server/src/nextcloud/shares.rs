@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Value};
 
-use super::{base_url, form_value, locate, Loc, LIBRARIES_DIR};
+use super::{base_url, form_value, locate, Loc};
 use crate::app::Shared;
 use crate::cloud::{Item, ItemLink};
 use crate::store::User;
@@ -103,7 +103,7 @@ fn find(app: &Shared, user: &User, id: &str) -> Option<(Item, ItemLink)> {
 }
 
 /// The item at a Nextcloud path (as the app shows it: `/Photos/a.jpg`).
-fn item_at(app: &Shared, user: &User, path: &str) -> Option<Item> {
+pub(super) fn item_at(app: &Shared, user: &User, path: &str) -> Option<Item> {
     let personal = app.store.ensure_personal_drive(user.id).ok()?;
     let rel = path.trim_matches('/');
     match locate(app, user, personal, rel)? {
@@ -115,14 +115,10 @@ fn item_at(app: &Shared, user: &User, path: &str) -> Option<Item> {
 /// The Nextcloud path of an item: in the personal drive from the root, in a
 /// library under the virtual libraries folder.
 fn path_of(app: &Shared, user: &User, it: &Item) -> String {
-    let names: Vec<String> = app.store.drive_item_path(it.id).unwrap_or_default().into_iter().map(|(_, n)| n).collect();
-    let inner = names.join("/");
-    if app.store.drive_kind(it.drive_id).ok().flatten().as_deref() == Some("library")
-        && let Some((name, _, _)) = super::library_dirs(app, user).into_iter().find(|(_, d, _)| *d == it.drive_id)
-    {
-        return format!("/{LIBRARIES_DIR}/{name}/{inner}");
-    }
-    format!("/{inner}")
+    super::dav_path_of(app, user, it).map(|p| format!("/{p}")).unwrap_or_else(|| {
+        let names: Vec<String> = app.store.drive_item_path(it.id).unwrap_or_default().into_iter().map(|(_, n)| n).collect();
+        format!("/{}", names.join("/"))
+    })
 }
 
 /// A Nextcloud date (`YYYY-MM-DD`, or with a time) as the end of that day,
