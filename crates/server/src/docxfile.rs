@@ -19,6 +19,7 @@
 //! ```
 //!
 //! The `G` line's tenth field is `1` when lines are numbered (`w:lnNumType`).
+//! A `Z <tab> on` line hyphenates words automatically (`w:autoHyphenation`).
 //!
 //! Runs are separated by U+001E; a run is its properties, U+001F, and its
 //! text (`\t`, `\n`, `\\` escaped). Properties are `;`-separated: `b`, `i`,
@@ -27,9 +28,12 @@
 //! formatting it keeps), `h=k<n>` (inside the file's n-th link) or
 //! `h=u:<address>` (a new link), and for things the editor shows but doesn't
 //! edit (pictures, fields, bookmarks, breaks) `o=<n>` with the text U+FFFC.
+//! Equations are objects `k=eq;m=<linear form>` (see `mathlin`); one with
+//! `o=n` is new or changed and is written from its linear form.
 //! Paragraph properties: `s=<style id>`, `a=l|c|r|j`, `n=<list id>:<level>`
 //! (a list of the file), `l=b|n:<level>` (a bulleted or numbered list made
-//! in the editor), `t=<table>:<row>:<cell>` with `cs` (columns spanned) and
+//! in the editor), `dc=d<lines>|m<lines>` (a drop cap: the paragraph is the
+//! frame holding the large letter, in the text or in the margin), `t=<table>:<row>:<cell>` with `cs` (columns spanned) and
 //! `vm=r|c` (rows merged: start, continued), `bp=<id>` (a new paragraph made
 //! from that one, whose settings it takes), `lk=1` (tracked changes and the
 //! like: shown, not edited).
@@ -105,7 +109,7 @@ fn props_text(p: &BTreeMap<String, String>, order: &[&str]) -> String {
 }
 
 const RUN_KEYS: [&str; 13] = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
-const PARA_KEYS: [&str; 18] = ["s", "a", "n", "l", "ls", "sb", "sa", "il", "ir", "fi", "bd", "t", "cs", "vm", "sh", "bp", "lk", "sx"];
+const PARA_KEYS: [&str; 19] = ["s", "a", "n", "l", "ls", "sb", "sa", "il", "ir", "fi", "bd", "dc", "t", "cs", "vm", "sh", "bp", "lk", "sx"];
 
 const HIGHLIGHT: [(&str, &str); 16] = [
     ("yellow", "FFFF00"), ("green", "00FF00"), ("cyan", "00FFFF"), ("magenta", "FF00FF"), ("blue", "0000FF"), ("red", "FF0000"), ("darkBlue", "000080"), ("darkCyan", "008080"),
@@ -500,6 +504,17 @@ impl Reader<'_> {
                                     pp.insert("fi".into(), v.to_string());
                                 }
                             }
+                            // A drop cap: `d<lines>` in the text, `m<lines>` in the margin.
+                            "framePr" => {
+                                if let Some(kind) = get_attr(a, "dropCap").and_then(|v| match v {
+                                    "drop" => Some('d'),
+                                    "margin" => Some('m'),
+                                    _ => None,
+                                }) {
+                                    let lines = get_attr(a, "lines").and_then(|v| v.parse::<u32>().ok()).unwrap_or(3).clamp(1, 10);
+                                    pp.insert("dc".into(), format!("{kind}{lines}"));
+                                }
+                            }
                             // Borders: the sides drawn (`box` for all four).
                             "pBdr" => {
                                 let mut sides = String::new();
@@ -569,7 +584,8 @@ impl Reader<'_> {
                 }
                 "oMath" | "oMathPara" => {
                     let xml = self.span(c, e).to_string();
-                    let enc = self.obj(xml, "k=eq");
+                    let m = crate::mathlin::enc(&crate::mathlin::linear(&xml));
+                    let enc = self.obj(xml, &format!("k=eq;m={m}"));
                     runs.push(enc);
                 }
                 l @ ("commentRangeStart" | "commentRangeEnd") => {
@@ -1046,6 +1062,10 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
         if tracks(&xml) {
             head.push("T\ton".into());
         }
+        // `Z on`: words are hyphenated automatically.
+        if setting_on(&xml, "autoHyphenation") {
+            head.push("Z\ton".into());
+        }
         out.settings = Some((path, xml));
     }
     // Footnotes: `F <tab> id <tab> text` (those of the file are read only).
@@ -1337,22 +1357,34 @@ fn insert_in_sect(sect: &str, after: &[&str], add: &str) -> String {
 
 /// Whether the settings ask for changes to be tracked.
 fn tracks(settings: &str) -> bool {
-    events(settings).is_ok_and(|evs| evs.iter().filter_map(name_of).any(|(n, a)| local(n.as_bytes()) == "trackRevisions" && !matches!(get_attr(a, "val"), Some("false" | "0" | "off"))))
+    setting_on(settings, "trackRevisions")
+}
+
+/// Whether an on/off element of the settings is there and on.
+fn setting_on(settings: &str, name: &str) -> bool {
+    events(settings).is_ok_and(|evs| evs.iter().filter_map(name_of).any(|(n, a)| local(n.as_bytes()) == name && !matches!(get_attr(a, "val"), Some("false" | "0" | "off"))))
 }
 
 /// Settings elements that come after `trackRevisions` (schema order).
-const AFTER_TRACK: [&str; 16] = ["doNotTrackMoves", "doNotTrackFormatting", "documentProtection", "autoFormatOverride", "styleLockTheme", "styleLockQFSet", "defaultTabStop", "autoHyphenation", "consecutiveHyphenLimit", "hyphenationZone", "doNotHyphenateCaps", "characterSpacingControl", "compat", "rsids", "themeFontLang", "clrSchemeMapping"];
+/// (`autoHyphenation` goes in the same list, after the ones before it.)
+const AFTER_TRACK: [&str; 24] = ["doNotTrackMoves", "doNotTrackFormatting", "documentProtection", "autoFormatOverride", "styleLockTheme", "styleLockQFSet", "defaultTabStop", "autoHyphenation", "consecutiveHyphenLimit", "hyphenationZone", "doNotHyphenateCaps", "showEnvelope", "summaryLength", "clickAndTypeStyle", "defaultTableStyle", "evenAndOddHeaders", "characterSpacingControl", "hdrShapeDefaults", "footnotePr", "endnotePr", "compat", "rsids", "themeFontLang", "clrSchemeMapping"];
 
 /// The settings with tracking turned on or off.
 fn set_tracking(xml: &str, on: bool) -> String {
+    set_setting(xml, "trackRevisions", on)
+}
+
+/// The settings with an on/off element added or taken away, in schema order.
+fn set_setting(xml: &str, name: &str, on: bool) -> String {
     let w = events(xml).ok().and_then(|evs| evs.iter().filter_map(name_of).find(|(n, _)| local(n.as_bytes()) == "settings").map(|(n, _)| n.split_once(':').map(|(p, _)| format!("{p}:")).unwrap_or_default())).unwrap_or_else(|| "w:".into());
-    let without = strip_tag(xml, "trackRevisions");
+    let without = strip_tag(xml, name);
     if !on {
         return without;
     }
-    let el = format!("<{w}trackRevisions/>");
+    let el = format!("<{w}{name}/>");
     let Some(open_end) = without.find(&format!("<{w}settings")).and_then(|i| without[i..].find('>').map(|j| i + j + 1)) else { return without };
-    let at = AFTER_TRACK.iter().filter_map(|n| without[open_end..].find(&format!("<{w}{n}")).map(|i| open_end + i)).min().or_else(|| without.rfind(&format!("</{w}settings>"))).unwrap_or(open_end);
+    let after = AFTER_TRACK.iter().skip_while(|n| name != "trackRevisions" && **n != name).skip(usize::from(name != "trackRevisions"));
+    let at = after.filter_map(|n| without[open_end..].find(&format!("<{w}{n}")).map(|i| open_end + i)).min().or_else(|| without.rfind(&format!("</{w}settings>"))).unwrap_or(open_end);
     format!("{}{el}{}", &without[..at], &without[at..])
 }
 
@@ -2157,6 +2189,24 @@ impl Writer<'_> {
                 add.push(("pBdr".into(), format!("<{w}pBdr>{}</{w}pBdr>", sides.iter().map(|n| side(n)).collect::<String>())));
             }
         }
+        // A drop cap: the paragraph is a frame with the first letter(s),
+        // as tall as the lines it drops by.
+        let had_dc = had.get("dc").map(String::as_str).unwrap_or("");
+        if let Some(dc) = line.props.get("dc").filter(|v| v.as_str() != had_dc) {
+            drop.push("framePr");
+            let lines = dc.get(1..).and_then(|v| v.parse::<u32>().ok()).unwrap_or(3).clamp(1, 10);
+            if let Some(kind) = match dc.chars().next() {
+                Some('d') => Some("drop"),
+                Some('m') => Some("margin"),
+                _ => None,
+            } {
+                add.push(("framePr".into(), format!("<{w}framePr {w}dropCap=\"{kind}\" {w}lines=\"{lines}\" {w}wrap=\"around\" {w}vAnchor=\"text\" {w}hAnchor=\"{}\"/>", if kind == "margin" { "page" } else { "text" })));
+                if !add.iter().any(|(n, _)| n == "spacing") {
+                    drop.push("spacing");
+                    add.push(("spacing".into(), format!("<{w}spacing {w}before=\"0\" {w}after=\"0\" {w}line=\"{}\" {w}lineRule=\"exact\"/>", lines * 276)));
+                }
+            }
+        }
         // A section break made in the editor ends its section here: the
         // section takes the document's page settings, from the next page
         // (`sx=n`) or on the same one (`sx=c`).
@@ -2253,6 +2303,13 @@ impl Writer<'_> {
                     self.used_ens.insert(n, eid.clone());
                 }
                 out.push_str(&format!("<{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}endnoteReference {w}id=\"{eid}\"/></{w}r>"));
+                continue;
+            }
+            // An equation written or changed in the editor (`m`: its linear form).
+            if look.get("k").map(String::as_str) == Some("eq") {
+                if let Some(m) = look.get("m").map(|m| crate::mathlin::dec(m)).filter(|m| !m.trim().is_empty()) {
+                    out.push_str(&crate::mathlin::omml(&m));
+                }
                 continue;
             }
             // A page or column break put in.
@@ -2710,20 +2767,24 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         }
     }
     let want_track = text.lines().any(|l| l == "T\ton");
+    let want_hy = text.lines().any(|l| l == "Z\ton");
     let mut new_settings = false;
     // A page colour needs the settings to show it.
     let want_bg = !colour_now.is_empty() && colour_now != colour_was;
     match &src.settings {
-        Some((path, xml)) if tracks(xml) != want_track || want_bg => {
+        Some((path, xml)) if tracks(xml) != want_track || setting_on(xml, "autoHyphenation") != want_hy || want_bg => {
             let mut xml = if tracks(xml) != want_track { set_tracking(xml, want_track) } else { xml.clone() };
+            if setting_on(&xml, "autoHyphenation") != want_hy {
+                xml = set_setting(&xml, "autoHyphenation", want_hy);
+            }
             if want_bg {
                 xml = with_display_background(&xml);
             }
             changed.insert(path.clone(), xml);
         }
-        None if want_track || want_bg => {
+        None if want_track || want_hy || want_bg => {
             new_settings = true;
-            changed.insert(format!("{dir}settings.xml"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{}{}</w:settings>", if want_bg { "<w:displayBackgroundShape/>" } else { "" }, if want_track { "<w:trackRevisions/>" } else { "" }));
+            changed.insert(format!("{dir}settings.xml"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{}{}{}</w:settings>", if want_bg { "<w:displayBackgroundShape/>" } else { "" }, if want_track { "<w:trackRevisions/>" } else { "" }, if want_hy { "<w:autoHyphenation/>" } else { "" }));
         }
         _ => {}
     }
@@ -3540,6 +3601,43 @@ mod tests {
             let b2 = read_docx(&out2).unwrap();
             assert!(!b2.contains("\nV\t") && b2.contains("R\th\tKopf\te"), "{b2}");
         }
+    }
+
+    #[test]
+    fn drop_caps_and_hyphenation() {
+        for d in [empty_docx(), FILE.to_vec()] {
+            let t = read_docx(&d).unwrap();
+            let p = t.lines().find(|l| l.starts_with("P\t")).unwrap();
+            let e = t.replace(p, &format!("P\tndc\tdc=d3\tsz=66{US}D\n{p}")) + "Z\ton\n";
+            let out = write_onto(&d, &e).unwrap();
+            let zip = Archive::open(&out).unwrap();
+            let doc = zip.text("word/document.xml").unwrap().unwrap();
+            assert!(doc.contains("w:dropCap=\"drop\" w:lines=\"3\"") && doc.contains("w:lineRule=\"exact\""), "{doc}");
+            let st = zip.text("word/settings.xml").unwrap().unwrap_or_default();
+            assert!(setting_on(&st, "autoHyphenation"), "{st}");
+            let back = read_docx(&out).unwrap();
+            assert!(back.lines().any(|l| l.starts_with("P\t") && l.contains("dc=d3")), "{back}");
+            assert!(back.lines().any(|l| l == "Z\ton"), "{back}");
+            // Both go again.
+            let dl = back.lines().find(|l| l.contains("dc=d3")).unwrap();
+            let off = back.replace(dl, &dl.replace("dc=d3", "dc=")).replace("Z\ton\n", "");
+            let out2 = write_onto(&out, &off).unwrap();
+            let zip2 = Archive::open(&out2).unwrap();
+            assert!(!zip2.text("word/document.xml").unwrap().unwrap().contains("dropCap"));
+            assert!(!zip2.text("word/settings.xml").unwrap().unwrap().contains("autoHyphenation"));
+        }
+    }
+
+    #[test]
+    fn equations() {
+        let t = read_docx(FILE).unwrap();
+        let p = t.lines().find(|l| l.starts_with("P\t")).unwrap();
+        let e = t.replace(p, &format!("{p}{RS}o=n;k=eq;m={}{US}\u{fffc}", crate::mathlin::enc("x=(a+b)/2")));
+        let out = write_onto(FILE, &e).unwrap();
+        let doc = Archive::open(&out).unwrap().text("word/document.xml").unwrap().unwrap();
+        assert!(doc.contains("<m:oMath xmlns:m=") && doc.contains("<m:f>"), "{doc}");
+        let back = read_docx(&out).unwrap();
+        assert!(back.contains("k=eq;m=x%3D(a+b)/2;o=") || back.contains(&format!("k=eq;m={}", crate::mathlin::enc("x=(a+b)/2"))), "{back}");
     }
 
     #[test]

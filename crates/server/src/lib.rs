@@ -38,6 +38,7 @@ pub mod dlp;
 pub mod drive_changes;
 pub mod dns;
 pub mod docxfile;
+pub mod mathlin;
 pub mod pdfedit;
 pub mod pptxfile;
 pub mod sheetchart;

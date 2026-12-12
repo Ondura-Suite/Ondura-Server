@@ -198,6 +198,8 @@ const ICON = {
   pagewidth: '<rect x="3.75" y="4.25" width="16.5" height="15.5" rx="2"/><path d="M7 12h10M9 9.75 6.75 12 9 14.25M15 9.75 17.25 12 15 14.25"/>',
   collapse: '<path d="m6 14.5 6-6 6 6"/>',
   watermark: '<rect x="4.75" y="3.25" width="14.5" height="17.5" rx="1.75"/><path d="M8 16 16 8" stroke-dasharray="2 1.75"/>',
+  dropcap: '<rect x="4" y="5" width="7" height="8" rx="1"/><path d="M14 6h6M14 10h6M14 14h6M4 18h16"/>',
+  hyphen: '<path d="M4 8h6M4 16h6M10 12h4M14 8h6M14 16h6"/>',
   pagecolor: '<rect x="4.75" y="3.25" width="14.5" height="17.5" rx="1.75"/><path d="M8.5 13.5l3.5-6 3.5 6a3.5 3.5 0 1 1-7 0z"/>',
 };
 const icon = (n, cls) => '<svg viewBox="0 0 24 24" class="ico' + (cls ? " " + cls : "") + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON[n] || ICON.folder) + "</svg>";

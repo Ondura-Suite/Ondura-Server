@@ -583,6 +583,21 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   found by `PowerPlusWaterMark` or a `v:textpath`), made with a header when
   the document has none. The header's own text stays editable; the
   watermark run is left out of it.
+- **Drop cap** (Insert → Text): the first letter of the paragraph moves into
+  a paragraph of its own before it, key `dc=d3` (in the text) or `dc=m3` (in
+  the margin), written as `w:framePr w:dropCap="drop|margin" w:lines="3"`
+  with exact line spacing, as other apps keep drop caps. The editor floats
+  that paragraph beside the next lines. *None* moves the letter back.
+- **Hyphenation** (Layout): the line `Z\ton` is `w:autoHyphenation` in the
+  settings; the editor hyphenates with the browser (`hyphens: auto`).
+- **Equations** (Insert → Equation): typed in a linear form (`(a+b)/2`,
+  `x^2`, `x_i`, `\sqrt(x)`, `\sum_(i=1)^n i`, `\alpha`, …) with buttons for
+  structures and symbols and a live preview; shown as MathML. They are
+  objects `k=eq;m=<linear form>` (`;`, `=` and `%` percent-encoded). The
+  file's Office Math (`m:oMath`) is read into its linear form for showing
+  and kept as it is; a new or changed one (`o=n`, double-click to change)
+  is written as `m:oMath` from the linear form (fractions, scripts, roots,
+  brackets, n-ary operators). The conversions live in `mathlin.rs`.
 - **Mail merge** (Mailings tab): recipients come from the address book, a
   CSV file or a list typed in (semicolon separated, first line the field
   names). Merge fields are plain text `«Field»` in the document, so the file
