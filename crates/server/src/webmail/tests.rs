@@ -2858,3 +2858,25 @@ fn listings_mark_items_shared_by_link() {
     drive_api::revoke_item_link(&app, &user, &body(serde_json::json!({ "token": t }))).unwrap();
     assert!(shared(&app).is_empty());
 }
+
+#[test]
+fn everything_shared_in_one_list() {
+    let (app, user) = App::test();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let folder = app.store.create_drive_folder(drive, None, "Angebote", user.id).unwrap();
+    drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder }))).unwrap();
+    drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder, "write": true }))).unwrap();
+    let lib = app.store.create_library(user.id, "Team").unwrap();
+    let sub = app.store.create_drive_folder(lib, None, "Intern", user.id).unwrap();
+    app.store.set_restricted(sub, true).unwrap();
+    app.store.set_item_acl(sub, bob.id, crate::cloud::Role::Viewer).unwrap();
+    let r = drive_api::shared_by_me(&app, &user).unwrap();
+    let items = r["items"].as_array().unwrap();
+    let f = items.iter().find(|g| g["name"] == "Angebote").unwrap();
+    assert_eq!(f["shares"].as_array().unwrap().len(), 2);
+    let i = items.iter().find(|g| g["name"] == "Intern").unwrap();
+    assert_eq!((i["driveKind"].clone(), i["shares"][0]["email"].clone()), (serde_json::json!("library"), serde_json::json!("bob@example.com")));
+    // Bob shares nothing.
+    assert!(drive_api::shared_by_me(&app, &bob).unwrap()["items"].as_array().unwrap().is_empty());
+}

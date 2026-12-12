@@ -2083,5 +2083,13 @@
 "guestDropDone": "Geüpload:",
 "guestUntil": "Beschikbaar tot {d}",
 "downloadAll": "Alles downloaden",
-"sharedByLink": "Gedeeld via link"
+"sharedByLink": "Gedeeld via link",
+"sharedByMe": "Door mij gedeeld",
+"sharesInLibraries": "Delingen in bibliotheken",
+"noSharedByMe": "Je deelt hier nog niets.",
+"publicLink": "Openbare link",
+"shareRemove": "Deling verwijderen",
+"shareRemoveAsk": "Deze deling verwijderen? De personen of de link verliezen meteen de toegang.",
+"shareCount": "{n}× gedeeld",
+"wholeLibrary": "Hele bibliotheek"
 }

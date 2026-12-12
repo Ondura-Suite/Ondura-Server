@@ -2083,5 +2083,13 @@
 "guestDropDone": "Subidos:",
 "guestUntil": "Disponible hasta el {d}",
 "downloadAll": "Descargar todo",
-"sharedByLink": "Compartido por enlace"
+"sharedByLink": "Compartido por enlace",
+"sharedByMe": "Compartido por mí",
+"sharesInLibraries": "Compartidos en bibliotecas",
+"noSharedByMe": "Aquí aún no compartes nada.",
+"publicLink": "Enlace público",
+"shareRemove": "Quitar uso compartido",
+"shareRemoveAsk": "¿Quitar este uso compartido? Las personas o el enlace pierden el acceso al instante.",
+"shareCount": "{n} compartidos",
+"wholeLibrary": "Toda la biblioteca"
 }

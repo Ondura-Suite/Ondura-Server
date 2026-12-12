@@ -947,6 +947,15 @@ the item stops its links until it is restored. Every link may be copied, sent
 by mail (a new message with the link, its expiry and a hint that the password
 comes separately) or changed later.
 
+Items with a working link carry a link icon in the file list (and share type
+3 in WebDAV, so the Nextcloud apps show them as shared). **Shared by me** in
+Files lists everything the person shares, grouped by item: their links, and
+the documents they own that are shared with people; **Shares in libraries**
+in Sites does the same for the libraries they manage (library links, links on
+items, people on folder access lists). Each share can be copied, changed or
+removed there (`GET /mail/api/cloud/shared-by-me`). Links open on the Files
+app's address — its own host name when `[http.apps] files` is set.
+
 Administrators set what links may do in the Admin Center under *Settings →
 Public share links* (stored with the other settings, `shareLinks` in
 `GET/PATCH /admin/api/settings`): turn public links off altogether (existing

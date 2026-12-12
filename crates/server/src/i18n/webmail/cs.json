@@ -2083,5 +2083,13 @@
 "guestDropDone": "Nahráno:",
 "guestUntil": "K dispozici do {d}",
 "downloadAll": "Stáhnout vše",
-"sharedByLink": "Sdíleno odkazem"
+"sharedByLink": "Sdíleno odkazem",
+"sharedByMe": "Sdíleno mnou",
+"sharesInLibraries": "Sdílení v knihovnách",
+"noSharedByMe": "Zatím zde nic nesdílíte.",
+"publicLink": "Veřejný odkaz",
+"shareRemove": "Odebrat sdílení",
+"shareRemoveAsk": "Odebrat toto sdílení? Lidé nebo odkaz okamžitě ztratí přístup.",
+"shareCount": "Sdílení: {n}",
+"wholeLibrary": "Celá knihovna"
 }

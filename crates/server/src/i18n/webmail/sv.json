@@ -2083,5 +2083,13 @@
 "guestDropDone": "Uppladdat:",
 "guestUntil": "Tillgänglig till {d}",
 "downloadAll": "Ladda ner allt",
-"sharedByLink": "Delad via länk"
+"sharedByLink": "Delad via länk",
+"sharedByMe": "Delat av mig",
+"sharesInLibraries": "Delningar i bibliotek",
+"noSharedByMe": "Du delar inget här ännu.",
+"publicLink": "Offentlig länk",
+"shareRemove": "Ta bort delning",
+"shareRemoveAsk": "Ta bort delningen? Personerna eller länken förlorar åtkomsten direkt.",
+"shareCount": "{n} delningar",
+"wholeLibrary": "Hela biblioteket"
 }
