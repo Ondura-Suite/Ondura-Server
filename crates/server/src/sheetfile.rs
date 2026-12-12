@@ -8,8 +8,12 @@
 //! ```text
 //! S <tab> sheet id <tab> name [<tab> frozen rows [<tab> frozen columns]]
 //! C <tab> sheet id <tab> A1 <tab> input <tab> style
-//! W <tab> sheet id <tab> column letters <tab> width in px [<tab> h]
-//! H <tab> sheet id <tab> row number <tab> height in px [<tab> h]
+//! W <tab> sheet id <tab> column letters <tab> width in px [<tab> h] [<tab> outline level]
+//! H <tab> sheet id <tab> row number <tab> height in px [<tab> h] [<tab> outline level]
+//! Q <tab> sheet id <tab> orientation <tab> margins <tab> fit <tab> print area   (page setup)
+//! D <tab> name <tab> reference                       (a defined name of the workbook)
+//! O <tab> outline                                    (outline levels are part of W/H lines)
+//! O <tab> names                                      (the file's names are D lines)
 //! M <tab> sheet id <tab> A1:B2                       (merged cells)
 //! X <tab> sheet id <tab> row|col <tab> at <tab> count <tab> tag
 //! A <tab> sheet id <tab> A1:D9 <tab> shown values <tab> hidden rows   (filter)
@@ -28,7 +32,16 @@
 //! what the editor doesn't show (fonts, sizes, theme colours, …).
 //!
 //! A width or height may be empty (the default); `h` marks a hidden column
-//! or row, which keeps its size for when it is shown again.
+//! or row, which keeps its size for when it is shown again. The outline
+//! level (1–7) groups rows or columns; without `O outline` (a session from
+//! before) the file's levels are left alone.
+//!
+//! A `Q` line is a sheet's page setup: orientation `p` or `l`, margins
+//! `normal`, `narrow`, `wide` or empty (the file's own), fit `page`,
+//! `width` or empty (actual size) and the print area (`A1:F20` or empty).
+//! A sheet without a `Q` line keeps the file's settings. `D` lines are the
+//! workbook's own names (not those of one sheet, nor built-in ones such as
+//! print areas); with `O names` they replace the file's.
 //!
 //! `X` lines record rows and columns inserted (count > 0) or deleted
 //! (count < 0) at a zero-based index, in order. Cells, widths and merges are
@@ -78,6 +91,68 @@ pub struct Book {
     /// The file's pivot tables are `P` lines of the document (`O <tab>
     /// pivots`); without it they're left alone (see `sheetpivot`).
     pub own_pivots: bool,
+    /// Outline levels are carried by `W`/`H` lines (`O <tab> outline`).
+    pub own_outline: bool,
+    /// The workbook's names are `D` lines (`O <tab> names`).
+    pub own_names: bool,
+    /// Workbook names: name and reference (`Sheet1!$A$1:$B$4`).
+    pub names: Vec<(String, String)>,
+}
+
+/// A sheet's page setup (see the `Q` line).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct PageSetup {
+    pub landscape: bool,
+    /// `normal`, `narrow`, `wide` or empty (the file's own).
+    pub margins: String,
+    /// `page`, `width` or empty.
+    pub fit: String,
+    /// The print area, `A1:F20`, or empty.
+    pub area: String,
+}
+
+impl PageSetup {
+    /// Left/right and top/bottom margins in inches of a preset.
+    fn margin_inches(&self) -> Option<(f64, f64)> {
+        match self.margins.as_str() {
+            "normal" => Some((0.7, 0.75)),
+            "narrow" => Some((0.25, 0.75)),
+            "wide" => Some((1.0, 1.0)),
+            _ => None,
+        }
+    }
+
+    /// The `pageMargins` element (prefix `p`), or `None` for the file's own.
+    pub(crate) fn margins_xml(&self, p: &str) -> Option<String> {
+        let (lr, tb) = self.margin_inches()?;
+        Some(format!("<{p}pageMargins left=\"{lr}\" right=\"{lr}\" top=\"{tb}\" bottom=\"{tb}\" header=\"0.3\" footer=\"0.3\"/>"))
+    }
+
+    /// `pageSetup` attributes this owns: orientation and fitting.
+    pub(crate) fn setup_attrs(&self) -> Vec<(String, String)> {
+        let mut a = vec![("orientation".to_string(), if self.landscape { "landscape" } else { "portrait" }.to_string())];
+        match self.fit.as_str() {
+            "page" => a.extend([("fitToWidth".to_string(), "1".to_string()), ("fitToHeight".to_string(), "1".to_string())]),
+            "width" => a.extend([("fitToWidth".to_string(), "1".to_string()), ("fitToHeight".to_string(), "0".to_string())]),
+            _ => {}
+        }
+        a
+    }
+
+    /// Margins as the presets name them (empty when none fits).
+    fn preset_of(lr: f64, tb: f64) -> String {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+        for (n, l, t) in [("normal", 0.7, 0.75), ("narrow", 0.25, 0.75), ("wide", 1.0, 1.0)] {
+            if near(lr, l) && near(tb, t) {
+                return n.to_string();
+            }
+        }
+        String::new()
+    }
+
+    fn line(&self, sheet: &str) -> String {
+        format!("Q\t{sheet}\t{}\t{}\t{}\t{}", if self.landscape { "l" } else { "p" }, self.margins, self.fit, self.area)
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -111,6 +186,11 @@ pub struct Sheet {
     pub formats: Vec<NewChart>,
     /// Pivot tables standing on the sheet (see `sheetpivot`).
     pub pivots: Vec<NewChart>,
+    /// Outline levels (1–7) of grouped rows and columns.
+    pub row_levels: BTreeMap<u32, u8>,
+    pub col_levels: BTreeMap<u32, u8>,
+    /// Page setup; `None` keeps the file's.
+    pub page: Option<PageSetup>,
 }
 
 /// A chart made in the editor (see `sheetchart`).
@@ -363,6 +443,24 @@ fn unesc(s: &str) -> String {
     out
 }
 
+/// An outline level field: 1–7, or none.
+fn level_of(v: Option<&&str>) -> Option<u8> {
+    v.and_then(|v| v.parse::<u8>().ok()).filter(|l| (1..=7).contains(l))
+}
+
+/// A name the workbook can hold: a letter, `_` or `\\` first, then letters,
+/// digits, `_` and `.`, not a cell reference and not a built-in name.
+pub(crate) fn valid_name(n: &str) -> bool {
+    let mut ch = n.chars();
+    let Some(first) = ch.next() else { return false };
+    (first.is_alphabetic() || first == '_' || first == '\\')
+        && n.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '\\')
+        && n.chars().count() <= 255
+        && parse_ref(n).is_none()
+        && !n.to_ascii_lowercase().starts_with("_xlnm.")
+        && !matches!(n.to_ascii_uppercase().as_str(), "R" | "C" | "TRUE" | "FALSE")
+}
+
 fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\t', "\\t").replace('\r', "").replace('\n', "\\n")
 }
@@ -417,6 +515,10 @@ impl Book {
                     } else {
                         sh.hidden_cols.remove(&c);
                     }
+                    match level_of(rest.get(1)) {
+                        Some(l) => sh.col_levels.insert(c, l),
+                        None => sh.col_levels.remove(&c),
+                    };
                 }
                 ["H", id, row, px, rest @ ..] => {
                     let Some(r) = row.parse::<u32>().ok().and_then(|r| r.checked_sub(1)) else { continue };
@@ -435,6 +537,10 @@ impl Book {
                     } else {
                         sh.hidden_rows.remove(&r);
                     }
+                    match level_of(rest.get(1)) {
+                        Some(l) => sh.row_levels.insert(r, l),
+                        None => sh.row_levels.remove(&r),
+                    };
                 }
                 ["M", id, area, ..] => {
                     let Some((a, b)) = area.split_once(':') else { continue };
@@ -455,6 +561,25 @@ impl Book {
                 ["O", "borders", ..] => book.own_borders = true,
                 ["O", "valign", ..] => book.own_valign = true,
                 ["O", "pivots", ..] => book.own_pivots = true,
+                ["O", "outline", ..] => book.own_outline = true,
+                ["O", "names", ..] => book.own_names = true,
+                ["Q", id, o, rest @ ..] => {
+                    let i = sheet(&mut book, id);
+                    let pick = |v: Option<&&str>, ok: &[&str]| v.filter(|v| ok.contains(v)).map(|v| v.to_string()).unwrap_or_default();
+                    let area = rest.get(2).map(|a| a.trim().to_ascii_uppercase()).filter(|a| {
+                        let (x, y) = a.split_once(':').unwrap_or((a, a));
+                        parse_ref(x).is_some() && parse_ref(y).is_some()
+                    });
+                    book.sheets[i].page = Some(PageSetup { landscape: *o == "l", margins: pick(rest.first(), &["normal", "narrow", "wide"]), fit: pick(rest.get(1), &["page", "width"]), area: area.unwrap_or_default() });
+                }
+                ["D", name, reference, ..] => {
+                    let name = unesc(name);
+                    let reference = unesc(reference);
+                    book.names.retain(|(n, _)| !n.eq_ignore_ascii_case(&name));
+                    if valid_name(&name) && !reference.trim().is_empty() && book.names.len() < 1000 {
+                        book.names.push((name, reference.trim().trim_start_matches('=').to_string()));
+                    }
+                }
                 ["P", id, pid, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
                     let i = sheet(&mut book, id);
@@ -546,6 +671,15 @@ impl Book {
         if self.own_pivots {
             out.push_str("O\tpivots\n");
         }
+        if self.own_outline {
+            out.push_str("O\toutline\n");
+        }
+        if self.own_names {
+            out.push_str("O\tnames\n");
+        }
+        for (n, r) in &self.names {
+            out.push_str(&format!("D\t{}\t{}\n", esc(n), esc(r)));
+        }
         for s in &self.sheets {
             out.push_str(&format!("S\t{}\t{}", s.id, esc(&s.name)));
             if s.frozen > 0 || s.frozen_cols > 0 {
@@ -555,15 +689,24 @@ impl Book {
                 out.push_str(&format!("\t{}", s.frozen_cols));
             }
             out.push('\n');
-            let cols: BTreeSet<u32> = s.widths.keys().chain(s.hidden_cols.iter()).copied().collect();
+            if let Some(pg) = &s.page {
+                out.push_str(&pg.line(&s.id));
+                out.push('\n');
+            }
+            let flags = |hidden: bool, level: Option<&u8>| match level {
+                Some(l) => format!("\t{}\t{l}", if hidden { "h" } else { "" }),
+                None if hidden => "\th".to_string(),
+                None => String::new(),
+            };
+            let cols: BTreeSet<u32> = s.widths.keys().chain(s.hidden_cols.iter()).chain(s.col_levels.keys()).copied().collect();
             for c in cols {
                 let w = s.widths.get(&c).map(|w| w.to_string()).unwrap_or_default();
-                out.push_str(&format!("W\t{}\t{}\t{w}{}\n", s.id, col_name(c), if s.hidden_cols.contains(&c) { "\th" } else { "" }));
+                out.push_str(&format!("W\t{}\t{}\t{w}{}\n", s.id, col_name(c), flags(s.hidden_cols.contains(&c), s.col_levels.get(&c))));
             }
-            let rows: BTreeSet<u32> = s.heights.keys().chain(s.hidden_rows.iter()).copied().collect();
+            let rows: BTreeSet<u32> = s.heights.keys().chain(s.hidden_rows.iter()).chain(s.row_levels.keys()).copied().collect();
             for r in rows {
                 let h = s.heights.get(&r).map(|h| h.to_string()).unwrap_or_default();
-                out.push_str(&format!("H\t{}\t{}\t{h}{}\n", s.id, r + 1, if s.hidden_rows.contains(&r) { "\th" } else { "" }));
+                out.push_str(&format!("H\t{}\t{}\t{h}{}\n", s.id, r + 1, flags(s.hidden_rows.contains(&r), s.row_levels.get(&r))));
             }
             for (r1, c1, r2, c2) in &s.merges {
                 out.push_str(&format!("M\t{}\t{}:{}\n", s.id, cell_name(*r1, *c1), cell_name(*r2, *c2)));
@@ -908,12 +1051,32 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
     let mut book = Book::default();
     let mut count = 0usize;
     let sheets: Vec<&Node> = wb.find("sheets").map(|s| s.children_named("sheet").collect()).unwrap_or_default();
+    // Names: the workbook's own, and the sheets' print areas.
+    let mut print_areas: HashMap<usize, String> = HashMap::new();
+    for d in wb.find("definedNames").map(|d| d.children_named("definedName").collect::<Vec<_>>()).unwrap_or_default() {
+        let (Some(name), text) = (attr(d, "name"), d.text.trim()) else { continue };
+        match attr(d, "localSheetId").and_then(|v| v.parse::<usize>().ok()) {
+            Some(k) if name.eq_ignore_ascii_case("_xlnm.Print_Area") => {
+                // One plain area (Sheet!$A$1:$F$20); several areas stay the file's.
+                let area = text.rsplit_once('!').map(|(_, a)| a).unwrap_or(text).replace('$', "");
+                let (a, b) = area.split_once(':').unwrap_or((&area, &area));
+                if !text.contains(',') && parse_ref(a).is_some() && parse_ref(b).is_some() {
+                    print_areas.insert(k, area.to_ascii_uppercase());
+                }
+            }
+            None if valid_name(name) && !attr(d, "hidden").is_some_and(truthy) && book.names.len() < 1000 => book.names.push((name.to_string(), text.to_string())),
+            _ => {}
+        }
+    }
+    book.own_names = true;
+    book.own_outline = true;
     for (n, sh) in sheets.iter().enumerate() {
         let name = attr(sh, "name").unwrap_or("Sheet").to_string();
         let Some(path) = attr(sh, "id").and_then(|id| targets.get(id)) else { continue };
         let Some(doc) = parse_xml(&zip, path)? else { continue };
         let Some(ws) = doc.child("worksheet") else { continue };
         let mut sheet = Sheet { id: (n + 1).to_string(), name, ..Default::default() };
+        sheet.page = Some(read_page(ws, print_areas.get(&n).map(String::as_str)));
         if let Some(pane) = ws.child("sheetViews").and_then(|v| v.child("sheetView")).and_then(|v| v.child("pane"))
             && attr(pane, "state").is_some_and(|s| s.starts_with("frozen"))
         {
@@ -926,7 +1089,8 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                 let w = attr(c, "width").and_then(|v| v.parse::<f64>().ok());
                 let hidden = attr(c, "hidden").is_some_and(truthy);
                 let custom = w.filter(|w| attr(c, "customWidth").is_some_and(truthy) || (w - 8.43).abs() >= 0.5);
-                if custom.is_none() && !hidden {
+                let level = level_of(attr(c, "outlineLevel").as_ref());
+                if custom.is_none() && !hidden && level.is_none() {
                     continue;
                 }
                 for col in min.max(1)..=max.min(min.max(1) + 200) {
@@ -935,6 +1099,9 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                     }
                     if hidden {
                         sheet.hidden_cols.insert(col - 1);
+                    }
+                    if let Some(l) = level {
+                        sheet.col_levels.insert(col - 1, l);
                     }
                 }
             }
@@ -963,6 +1130,9 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
                 }
                 if attr(row, "hidden").is_some_and(truthy) {
                     sheet.hidden_rows.insert(r);
+                }
+                if let Some(l) = level_of(attr(row, "outlineLevel").as_ref()) {
+                    sheet.row_levels.insert(r, l);
                 }
             }
             for c in row.children_named("c") {
@@ -1027,6 +1197,34 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
     book.own_borders = true;
     book.own_valign = true;
     Ok(book)
+}
+
+/// A worksheet's page setup as the `Q` line holds it.
+fn read_page(ws: &Node, area: Option<&str>) -> PageSetup {
+    let ps = ws.child("pageSetup");
+    let fit_on = ws.child("sheetPr").and_then(|p| p.child("pageSetUpPr")).and_then(|p| attr(p, "fitToPage")).is_some_and(truthy);
+    let fit = match ps {
+        Some(p) if fit_on => {
+            let h = attr(p, "fitToHeight").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+            let w = attr(p, "fitToWidth").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
+            match (w, h) {
+                (1, 1) => "page",
+                (1, 0) => "width",
+                _ => "",
+            }
+        }
+        _ => "",
+    };
+    let margins = ws.child("pageMargins").map(|m| {
+        let f = |k: &str| attr(m, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(-1.0);
+        if (f("left") - f("right")).abs() < 0.01 && (f("top") - f("bottom")).abs() < 0.01 { PageSetup::preset_of(f("left"), f("top")) } else { String::new() }
+    });
+    PageSetup {
+        landscape: ps.and_then(|p| attr(p, "orientation")) == Some("landscape"),
+        margins: margins.unwrap_or_else(|| "normal".into()),
+        fit: fit.to_string(),
+        area: area.unwrap_or("").to_string(),
+    }
 }
 
 /// An XML truth value.
@@ -1180,21 +1378,25 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
     for sh in &book.sheets {
         let vals = values.get(&sh.id);
         let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">");
+        if sh.page.as_ref().is_some_and(|p| !p.fit.is_empty()) {
+            s.push_str("<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>");
+        }
         if sh.frozen > 0 || sh.frozen_cols > 0 {
             s.push_str(&format!("<sheetViews><sheetView workbookViewId=\"0\">{}</sheetView></sheetViews>", pane_xml("", sh.frozen, sh.frozen_cols)));
         }
-        s.push_str("<sheetFormatPr defaultRowHeight=\"15\"/>");
-        let cols: BTreeSet<u32> = sh.widths.keys().chain(sh.hidden_cols.iter()).copied().collect();
+        s.push_str(&format!("<sheetFormatPr defaultRowHeight=\"15\"{}/>", outline_attrs(sh)));
+        let cols: BTreeSet<u32> = sh.widths.keys().chain(sh.hidden_cols.iter()).chain(sh.col_levels.keys()).copied().collect();
         if !cols.is_empty() {
             s.push_str("<cols>");
             for c in cols {
                 let w = sh.widths.get(&c).copied().unwrap_or(64);
                 s.push_str(&format!(
-                    "<col min=\"{0}\" max=\"{0}\" width=\"{1:.2}\"{2}{3}/>",
+                    "<col min=\"{0}\" max=\"{0}\" width=\"{1:.2}\"{2}{3}{4}/>",
                     c + 1,
                     (w as f64 - 5.0).max(1.0) / 7.0,
                     if sh.widths.contains_key(&c) { " customWidth=\"1\"" } else { "" },
-                    if sh.hidden_cols.contains(&c) { " hidden=\"1\"" } else { "" }
+                    if sh.hidden_cols.contains(&c) { " hidden=\"1\"" } else { "" },
+                    sh.col_levels.get(&c).map(|l| format!(" outlineLevel=\"{l}\"")).unwrap_or_default()
                 ));
             }
             s.push_str("</cols>");
@@ -1205,9 +1407,9 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
             let st = idx_of(&cell.style);
             by_row.entry(*r).or_default().push_str(&cell_xml(*r, *c, cell, st, vals));
         }
-        let rows: BTreeSet<u32> = by_row.keys().chain(sh.heights.keys()).copied().chain(sh.all_hidden_rows()).collect();
+        let rows: BTreeSet<u32> = by_row.keys().chain(sh.heights.keys()).chain(sh.row_levels.keys()).copied().chain(sh.all_hidden_rows()).collect();
         for r in rows {
-            s.push_str(&format!("<row r=\"{}\"{}", r + 1, row_size_attrs(sh, r)));
+            s.push_str(&format!("<row r=\"{}\"{}{}", r + 1, row_size_attrs(sh, r), sh.row_levels.get(&r).map(|l| format!(" outlineLevel=\"{l}\"")).unwrap_or_default()));
             match by_row.get(&r) {
                 Some(cells) => s.push_str(&format!(">{cells}</row>")),
                 None => s.push_str("/>"),
@@ -1224,7 +1426,12 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
             }
             s.push_str("</mergeCells>");
         }
-        s.push_str("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>");
+        let page = sh.page.clone().unwrap_or_default();
+        s.push_str(&page.margins_xml("").unwrap_or_else(|| "<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>".into()));
+        if sh.page.is_some() {
+            s.push_str(&format!("<pageSetup{}/>", page.setup_attrs().iter().map(|(k, v)| format!(" {k}=\"{v}\"")).collect::<String>()));
+        }
+        s.push_str("</worksheet>");
         sheet_xml.push(s);
     }
     // Styles part.
@@ -1311,8 +1518,12 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
     );
     let n = book.sheets.len();
     let workbook = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><bookViews><workbookView/></bookViews><sheets>{}</sheets><calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
-        book.sheets.iter().enumerate().map(|(i, s)| format!("<sheet name=\"{}\" sheetId=\"{}\" r:id=\"rId{}\"/>", x(&sheet_title(&s.name, i)), i + 1, i + 1)).collect::<String>()
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><bookViews><workbookView/></bookViews><sheets>{}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        book.sheets.iter().enumerate().map(|(i, s)| format!("<sheet name=\"{}\" sheetId=\"{}\" r:id=\"rId{}\"/>", x(&sheet_title(&s.name, i)), i + 1, i + 1)).collect::<String>(),
+        {
+            let defs: String = defined_names_xml("", book, Some);
+            if defs.is_empty() { defs } else { format!("<definedNames>{defs}</definedNames>") }
+        }
     );
     let wb_rels = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}<Relationship Id=\"rId{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>",
@@ -1355,6 +1566,43 @@ pub(crate) fn cells_with_array_fill(sh: &Sheet) -> BTreeMap<(u32, u32), Cell> {
                 out.entry((r, c)).or_insert_with(|| Cell { raw: String::new(), style: style.clone() });
             }
         }
+    }
+    out
+}
+
+/// `outlineLevelRow`/`outlineLevelCol` of `sheetFormatPr` for a sheet's groups.
+pub(crate) fn outline_attrs(sh: &Sheet) -> String {
+    let mut a = String::new();
+    if let Some(l) = sh.row_levels.values().max() {
+        a.push_str(&format!(" outlineLevelRow=\"{l}\""));
+    }
+    if let Some(l) = sh.col_levels.values().max() {
+        a.push_str(&format!(" outlineLevelCol=\"{l}\""));
+    }
+    a
+}
+
+/// A print area or range as a workbook name holds it: `'My sheet'!$A$1:$F$20`.
+pub(crate) fn sheet_area_ref(sheet: &str, area: &str) -> String {
+    let quoted = if sheet.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.') && !sheet.chars().next().is_some_and(|c| c.is_ascii_digit()) { sheet.to_string() } else { format!("'{}'", sheet.replace('\'', "''")) };
+    let abs = |r: &str| parse_ref(r).map(|(row, col)| format!("${}${}", col_name(col), row + 1)).unwrap_or_default();
+    let (a, b) = area.split_once(':').unwrap_or((area, area));
+    format!("{quoted}!{}:{}", abs(a), abs(b))
+}
+
+/// The editor's `definedName` elements (prefix `p`): the workbook's names
+/// and the print areas of the sheets; `pos` maps a sheet's index in the
+/// book to its position in the file (`None`: leave its print area out).
+pub(crate) fn defined_names_xml(p: &str, book: &Book, pos: impl Fn(usize) -> Option<usize>) -> String {
+    let mut out = String::new();
+    for (i, s) in book.sheets.iter().enumerate() {
+        let (Some(pg), Some(k)) = (&s.page, pos(i)) else { continue };
+        if !pg.area.is_empty() {
+            out.push_str(&format!("<{p}definedName name=\"_xlnm.Print_Area\" localSheetId=\"{k}\">{}</{p}definedName>", x(&sheet_area_ref(&sheet_title(&s.name, i), &pg.area))));
+        }
+    }
+    for (n, r) in &book.names {
+        out.push_str(&format!("<{p}definedName name=\"{}\">{}</{p}definedName>", x(n), x(r)));
     }
     out
 }

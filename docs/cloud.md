@@ -418,6 +418,30 @@ everything out from the cells it holds, so they follow every edit:
   Excel and LibreOffice open the file filtered. Readers' filters stay in
   their own window.
 
+#### Page setup, outline and names
+
+- **Page Layout** tab (xlsx): margins (normal, narrow, wide), orientation,
+  print area (the selection, or cleared) and scaling (none, the sheet on one
+  page, all columns on one page). A sheet's setup is the line
+  `Q\tsheet\torientation\tmargins\tfit\tprint area` (`p`/`l`; margins
+  empty when the file has its own that match no preset). Saving writes
+  `pageMargins`, the `pageSetup` attributes `orientation`, `fitToWidth`
+  and `fitToHeight` (paper size and the rest kept), `sheetPr/pageSetUpPr
+  fitToPage` and the `_xlnm.Print_Area` name — only for sheets whose setup
+  changed, so a file's settings stay untouched otherwise. Printing uses the
+  print area, orientation, margins and scale.
+- **Outline** (Data tab): group and ungroup rows or columns (levels 1–7),
+  hide and show the detail of the group at the selection, clear the
+  outline. The level is the sixth field of `W`/`H` lines
+  (`H\tsheet\trow\theight\th\tlevel`), written as `outlineLevel` on rows
+  and columns plus `outlineLevelRow`/`outlineLevelCol` in `sheetFormatPr`.
+  Sessions without `O\toutline` (from before) leave the file's levels alone.
+- **Names** (Formulas → Name Manager, Define name): the workbook's names
+  are `D\tname\treference` lines (`O\tnames` marks them as complete). They
+  work in formulas, in the name box and follow inserted or deleted rows and
+  columns and renamed sheets. Names a sheet owns and built-in names stay as
+  the file has them; a name still as it was read keeps the file's element.
+
 ### Word documents in the browser
 
 ![Word](screenshots/word.png)

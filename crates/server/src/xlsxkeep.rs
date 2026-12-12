@@ -987,7 +987,10 @@ fn move_point(mut r: u32, mut c: u32, shifts: &[&Shift]) -> Option<(u32, u32)> {
 }
 
 /// A row's attributes with the editor's height and hidden state.
-fn apply_row_size(attrs: &mut Attrs, sheet: &crate::sheetfile::Sheet, r: u32) {
+fn apply_row_size(attrs: &mut Attrs, sheet: &crate::sheetfile::Sheet, r: u32, own_outline: bool) {
+    if own_outline {
+        set_level(attrs, sheet.row_levels.get(&r));
+    }
     let custom = get_attr(attrs, "customHeight").is_some_and(crate::sheetfile::truthy);
     match sheet.heights.get(&r) {
         Some(px) => {
@@ -1010,6 +1013,14 @@ fn apply_row_size(attrs: &mut Attrs, sheet: &crate::sheetfile::Sheet, r: u32) {
     }
 }
 
+/// The `outlineLevel` attribute as the editor has it.
+fn set_level(attrs: &mut Attrs, level: Option<&u8>) {
+    match level {
+        Some(l) => set_attr(attrs, "outlineLevel", &l.to_string()),
+        None => attrs.retain(|(k, _)| k != "outlineLevel"),
+    }
+}
+
 /// A cell's XML with another position.
 fn with_ref(xml: &str, r: u32, c: u32) -> String {
     let head_end = xml.find('>').unwrap_or(xml.len());
@@ -1028,7 +1039,7 @@ fn width_px(attrs: &[(String, String)]) -> Option<u32> {
 
 /// The `cols` element: the file's columns (moved along with inserted or
 /// deleted columns) with the editor's widths.
-fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, hidden: &std::collections::BTreeSet<u32>, shifts: &[&Shift]) -> String {
+fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, hidden: &std::collections::BTreeSet<u32>, levels: Option<&BTreeMap<u32, u8>>, shifts: &[&Shift]) -> String {
     const SPLIT: u32 = 1024;
     let col_shifts: Vec<&Shift> = shifts.iter().copied().filter(|s| !s.rows).collect();
     let mut per: BTreeMap<u32, Vec<(String, String)>> = BTreeMap::new();
@@ -1064,6 +1075,19 @@ fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, hidden: &st
         let entry = per.entry(*c).or_insert(base);
         if get_attr(entry, "width").is_none() {
             set_attr(entry, "width", "8.43");
+        }
+    }
+    // Outline levels as the editor has them.
+    if let Some(levels) = levels {
+        for c in levels.keys() {
+            let base = tail.iter().find(|(a, b, _)| a <= c && c <= b).map(|(_, _, at)| at.clone()).unwrap_or_default();
+            let entry = per.entry(*c).or_insert(base);
+            if get_attr(entry, "width").is_none() {
+                set_attr(entry, "width", "8.43");
+            }
+        }
+        for (c, attrs) in per.iter_mut() {
+            set_level(attrs, levels.get(c));
         }
     }
     // Hidden as the editor has it.
@@ -1110,6 +1134,12 @@ fn cols_xml(p: &str, orig: &[ColRange], widths: &BTreeMap<u32, u32>, hidden: &st
 const AFTER_FILTER: [&str; 28] = [
     "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
     "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
+    "webPublishItems", "tableParts", "extLst",
+];
+
+/// Elements of a worksheet that come after `pageMargins` (`pageSetup` first).
+const AFTER_PM: [&str; 18] = [
+    "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
     "webPublishItems", "tableParts", "extLst",
 ];
 
@@ -1196,7 +1226,7 @@ const AFTER_MERGES: [&str; 24] = [
 
 /// A sheet of the original file with the editor's content.
 #[allow(clippy::too_many_arguments)]
-fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, read: Option<&crate::sheetfile::Sheet>, styles: &mut Styles, vals: Option<&HashMap<String, Value>>, own: &str, names: &Names, shifts: &[&Shift]) -> Result<String> {
+fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, read: Option<&crate::sheetfile::Sheet>, styles: &mut Styles, vals: Option<&HashMap<String, Value>>, own: &str, names: &Names, shifts: &[&Shift], own_outline: bool) -> Result<String> {
     let evs = events(xml)?;
     let p = evs.iter().find_map(|e| match &e.kind {
         EvKind::Open { name, .. } if local(name.as_bytes()) == "worksheet" => Some(prefix_of(name.as_bytes())),
@@ -1237,11 +1267,11 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         by_row.entry(*r).or_default().push(out);
     }
     let mut data = format!("<{p}sheetData>");
-    let all: std::collections::BTreeSet<u32> = rows.keys().chain(by_row.keys()).chain(sheet.heights.keys()).copied().chain(sheet.all_hidden_rows()).collect();
+    let all: std::collections::BTreeSet<u32> = rows.keys().chain(by_row.keys()).chain(sheet.heights.keys()).chain(sheet.row_levels.keys()).copied().chain(sheet.all_hidden_rows()).collect();
     for r in all {
         let mut a = vec![("r".to_string(), (r + 1).to_string())];
         let mut extra = rows.get(&r).cloned().unwrap_or_default();
-        apply_row_size(&mut extra, sheet, r);
+        apply_row_size(&mut extra, sheet, r, own_outline);
         a.extend(extra);
         match by_row.get(&r) {
             Some(cells) => {
@@ -1255,7 +1285,13 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         }
     }
     data.push_str(&format!("</{p}sheetData>"));
-    let cols = cols_xml(&p, &parts.cols, &sheet.widths, &sheet.hidden_cols, shifts);
+    let cols = cols_xml(&p, &parts.cols, &sheet.widths, &sheet.hidden_cols, own_outline.then_some(&sheet.col_levels), shifts);
+    // Page setup: written only where the editor changed it.
+    let page = sheet.page.as_ref().filter(|pg| read.and_then(|r| r.page.as_ref()) != Some(*pg));
+    let margins = page.and_then(|pg| pg.margins_xml(&p)).unwrap_or_default();
+    let setup = page.map(|pg| tag(&format!("{p}pageSetup"), &pg.setup_attrs(), true)).unwrap_or_default();
+    let fit_pr = page.map(|pg| if pg.fit.is_empty() { "0" } else { "1" });
+    let (mut margins_done, mut setup_done, mut sheetpr_done) = (margins.is_empty(), setup.is_empty(), fit_pr.is_none());
     let merges = if sheet.merges.is_empty() {
         String::new()
     } else {
@@ -1311,6 +1347,14 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
                     out.push_str(&format!("<{p}dataValidations>{lists}</{p}dataValidations>"));
                     lists_done = true;
                 }
+                if l == "worksheet" && !margins_done {
+                    out.push_str(&margins);
+                    margins_done = true;
+                }
+                if l == "worksheet" && !setup_done {
+                    out.push_str(&setup);
+                    setup_done = true;
+                }
                 depth = depth.saturating_sub(1);
                 out.push_str(&xml[e.start..e.end]);
                 i += 1;
@@ -1324,6 +1368,89 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         };
         let end = if open { close_of(&evs, i) } else { i };
         let top = depth == 1;
+        // Fit to page lives in sheetPr, the first element of the sheet.
+        if top && !sheetpr_done {
+            let fit = fit_pr.unwrap_or("0");
+            let mut pr_attrs = vec![("fitToPage".to_string(), fit.to_string())];
+            if l == "sheetPr" {
+                let (EvKind::Open { name, attrs } | EvKind::Empty { name, attrs }) = &e.kind else { unreachable!() };
+                out.push_str(&tag(name, attrs, false));
+                let mut k = i + 1;
+                while k < end {
+                    let (cl, ce) = match &evs[k].kind {
+                        EvKind::Open { name, .. } => (local(name.as_bytes()), close_of(&evs, k)),
+                        EvKind::Empty { name, .. } => (local(name.as_bytes()), k),
+                        _ => (String::new(), k),
+                    };
+                    if cl == "pageSetUpPr" {
+                        if let EvKind::Open { attrs, .. } | EvKind::Empty { attrs, .. } = &evs[k].kind {
+                            pr_attrs = attrs.clone();
+                            set_attr(&mut pr_attrs, "fitToPage", fit);
+                        }
+                    } else {
+                        out.push_str(&xml[evs[k].start..evs[ce].end]);
+                    }
+                    k = ce + 1;
+                }
+                out.push_str(&tag(&format!("{p}pageSetUpPr"), &pr_attrs, true));
+                out.push_str(&format!("</{name}>"));
+                sheetpr_done = true;
+                i = end + 1;
+                continue;
+            }
+            if fit == "1" {
+                out.push_str(&format!("<{p}sheetPr>{}</{p}sheetPr>", tag(&format!("{p}pageSetUpPr"), &pr_attrs, true)));
+            }
+            sheetpr_done = true;
+        }
+        if top && own_outline && l == "sheetFormatPr" {
+            let (EvKind::Open { name, attrs } | EvKind::Empty { name, attrs }) = &e.kind else { unreachable!() };
+            let mut attrs = attrs.clone();
+            attrs.retain(|(k, _)| k != "outlineLevelRow" && k != "outlineLevelCol");
+            if let Some(l) = sheet.row_levels.values().max() {
+                set_attr(&mut attrs, "outlineLevelRow", &l.to_string());
+            }
+            if let Some(l) = sheet.col_levels.values().max() {
+                set_attr(&mut attrs, "outlineLevelCol", &l.to_string());
+            }
+            out.push_str(&tag(name, &attrs, !open));
+            i += 1;
+            if open {
+                depth += 1;
+            }
+            continue;
+        }
+        if top && !margins_done && l == "pageMargins" {
+            out.push_str(&margins);
+            margins_done = true;
+            i = end + 1;
+            continue;
+        }
+        if top && !margins_done && AFTER_PM.contains(&l.as_str()) {
+            out.push_str(&margins);
+            margins_done = true;
+        }
+        if top && !setup_done && l == "pageSetup" {
+            // The file's own settings (paper size, …) with the editor's.
+            let (EvKind::Open { name, attrs } | EvKind::Empty { name, attrs }) = &e.kind else { unreachable!() };
+            let mut attrs = attrs.clone();
+            attrs.retain(|(k, _)| !matches!(k.as_str(), "orientation" | "fitToWidth" | "fitToHeight"));
+            for (k, v) in page.map(|pg| pg.setup_attrs()).unwrap_or_default() {
+                set_attr(&mut attrs, &k, &v);
+            }
+            out.push_str(&tag(name, &attrs, true));
+            setup_done = true;
+            i = end + 1;
+            continue;
+        }
+        if top && !setup_done && AFTER_PM[1..].contains(&l.as_str()) {
+            if !margins_done {
+                out.push_str(&margins);
+                margins_done = true;
+            }
+            out.push_str(&setup);
+            setup_done = true;
+        }
         if top && l == "cols" {
             out.push_str(&cols);
             cols_done = true;
@@ -1426,6 +1553,14 @@ fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, r
         i += 1;
     }
     Ok(out)
+}
+
+/// The namespace prefix (with colon) of a document's root element.
+fn root_prefix_of(evs: &[Ev]) -> String {
+    evs.iter().find_map(|e| match &e.kind {
+        EvKind::Open { name, .. } => Some(prefix_of(name.as_bytes())),
+        _ => None,
+    }).unwrap_or_default()
 }
 
 /// A table part with its column names taken from the header cells.
@@ -1562,7 +1697,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
                 let parts = sheet_parts(&xml)?;
                 let own = orig_sheets[k].0.clone();
                 let read_sheet = read.as_ref().and_then(|b| b.sheets.iter().find(|s| s.id == sh.id));
-                changed.insert(part.clone(), patch_sheet(&xml, sh, &parts, read_sheet, &mut styles, vals, &own, &names, &shifts)?);
+                changed.insert(part.clone(), patch_sheet(&xml, sh, &parts, read_sheet, &mut styles, vals, &own, &names, &shifts, book.own_outline)?);
                 // Parts belonging to the sheet follow moved rows and columns;
                 // tables keep their column names equal to their header cells
                 // (Excel repairs the file otherwise).
@@ -1597,7 +1732,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
                 sheet_parts_out.push((sh.id.clone(), part.clone()));
                 let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, frozen_cols: 0, cells: HashMap::new() };
                 let skeleton: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/><sheetData/><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>";
-                changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, None, &mut styles, vals, &sh.name, &names, &[])?);
+                changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, None, &mut styles, vals, &sh.name, &names, &[], book.own_outline)?);
                 while used_ids.contains(&format!("rIdK{next_rid}")) {
                     next_rid += 1;
                 }
@@ -1633,6 +1768,26 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
     // Old sheet position → new position (for sheet-local names).
     let new_pos: HashMap<usize, usize> = book.sheets.iter().enumerate().filter_map(|(i, s)| orig_index(&s.id).map(|k| (k, i))).collect();
 
+    // Names the editor writes: the workbook's own (with `O names`) and the
+    // print areas of sheets whose page setup changed.
+    let page_changed = |i: usize| {
+        let sh = &book.sheets[i];
+        sh.page.is_some() && read.as_ref().and_then(|b| b.sheets.iter().find(|s| s.id == sh.id)).and_then(|s| s.page.as_ref()) != sh.page.as_ref()
+    };
+    // A name the editor holds as it was read stays the file's element (which
+    // follows renamed sheets and moved rows below); others are written new.
+    let read_names: HashSet<(String, String)> = read.as_ref().map(|b| b.names.iter().cloned().collect()).unwrap_or_default();
+    let kept_names: HashSet<String> = book.names.iter().filter(|n| read_names.contains(*n)).map(|(n, _)| n.to_ascii_lowercase()).collect();
+    let editor_names = {
+        let mut b = book.clone();
+        if book.own_names {
+            b.names.retain(|(n, _)| !kept_names.contains(&n.to_ascii_lowercase()));
+        } else {
+            b.names.clear();
+        }
+        crate::sheetfile::defined_names_xml(&root_prefix_of(&wb_evs), &b, |i| page_changed(i).then_some(i))
+    };
+    let has_names = wb_evs.iter().any(|e| matches!(&e.kind, EvKind::Open { name, .. } | EvKind::Empty { name, .. } if local(name.as_bytes()) == "definedNames"));
     // Workbook: sheets, names, views, calculation.
     let mut out = String::with_capacity(wb_xml.len() + 512);
     let mut i = 0;
@@ -1649,6 +1804,9 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
             EvKind::Empty { name, attrs } => (name.clone(), attrs.clone(), false),
             EvKind::Close { name } => {
                 let l = local(name.as_bytes());
+                if l == "definedNames" {
+                    out.push_str(&editor_names);
+                }
                 if matches!(l.as_str(), "sheets" | "definedNames" | "externalReferences") {
                     insert_calc_after = Some(out.len() + (e.end - e.start));
                 }
@@ -1674,12 +1832,37 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
                 out.push_str(&tag(&name, &attrs, false));
                 out.push_str(&sheet_tags.concat());
                 out.push_str(&format!("</{name}>"));
+                if !has_names && !editor_names.is_empty() {
+                    out.push_str(&format!("<{root_prefix}definedNames>{editor_names}</{root_prefix}definedNames>"));
+                }
                 insert_calc_after = Some(out.len());
                 i = end + 1;
                 continue;
             }
+            "definedNames" if !open => {
+                // An empty list: the editor's names, if any.
+                if editor_names.is_empty() {
+                    out.push_str(&wb_xml[e.start..e.end]);
+                } else {
+                    out.push_str(&format!("<{name}>{editor_names}</{name}>"));
+                }
+                insert_calc_after = Some(out.len());
+                i += 1;
+                continue;
+            }
             "definedName" if open => {
                 let mut attrs = attrs;
+                let dn = unescape(get_attr(&attrs, "name").unwrap_or(""));
+                let local_id = get_attr(&attrs, "localSheetId").and_then(|v| v.parse::<usize>().ok());
+                // Replaced by the editor's: the workbook's own names, and print areas set anew.
+                let replaced = match local_id {
+                    None => book.own_names && !dn.to_ascii_lowercase().starts_with("_xlnm.") && !kept_names.contains(&dn.to_ascii_lowercase()),
+                    Some(k) => dn.eq_ignore_ascii_case("_xlnm.Print_Area") && new_pos.get(&k).is_some_and(|n| page_changed(*n)),
+                };
+                if replaced {
+                    i = end + 1;
+                    continue;
+                }
                 if let Some(k) = get_attr(&attrs, "localSheetId").and_then(|v| v.parse::<usize>().ok()) {
                     match new_pos.get(&k) {
                         Some(n) => set_attr(&mut attrs, "localSheetId", &n.to_string()),
@@ -2012,5 +2195,51 @@ mod file_tests {
         let b3 = read_xlsx(&out2).unwrap();
         assert!(b3.sheets[0].hidden_cols.contains(&1) && b3.sheets[0].hidden_rows.is_empty());
         assert_eq!(b3.sheets[0].heights.get(&5), Some(&40));
+    }
+
+    #[test]
+    fn page_setup_outline_and_names() {
+        use crate::sheetfile::{write_xlsx, Book, PageSetup};
+        let unzip = |d: &[u8], n: &str| crate::zipread::Archive::open(d).unwrap().text(n).unwrap().unwrap();
+        for orig in [FILE.to_vec(), write_xlsx(&Book::empty("Sheet1"), &HashMap::new())] {
+            let mut book = read_xlsx(&orig).unwrap();
+            assert!(book.own_outline && book.own_names);
+            // Unchanged: the file's page settings stay as they are.
+            let same = write_onto(&orig, &book, &HashMap::new()).unwrap();
+            assert_eq!(read_xlsx(&same).unwrap().sheets[0].page, book.sheets[0].page);
+            let sh = &mut book.sheets[0];
+            sh.page = Some(PageSetup { landscape: true, margins: "narrow".into(), fit: "width".into(), area: "A1:C9".into() });
+            sh.row_levels.extend([(2, 1), (3, 2)]);
+            sh.hidden_rows.insert(3);
+            sh.col_levels.insert(1, 1);
+            book.names.push(("Summe".into(), format!("{}!$B$2:$B$6", crate::sheetfile::sheet_area_ref(&book.sheets[0].name, "A1").split('!').next().unwrap())));
+            let text = book.to_text();
+            assert!(text.contains("Q\t1\tl\tnarrow\twidth\tA1:C9") && text.contains("D\tSumme\t") && text.contains("O\toutline") && text.contains("\th\t2\n"));
+            assert_eq!(Book::parse(&text), book);
+            let out = write_onto(&orig, &book, &HashMap::new()).unwrap();
+            let ws = unzip(&out, "xl/worksheets/sheet1.xml");
+            assert!(ws.contains("orientation=\"landscape\"") && ws.contains("fitToHeight=\"0\"") && ws.contains("fitToPage=\"1\"") && ws.contains("left=\"0.25\""), "{ws}");
+            assert!(ws.contains("outlineLevelRow=\"2\"") && ws.contains("outlineLevel=\"2\"") && ws.contains("outlineLevelCol=\"1\""), "{ws}");
+            let wb = unzip(&out, "xl/workbook.xml");
+            assert!(wb.contains("_xlnm.Print_Area") && wb.contains("$A$1:$C$9") && wb.contains("name=\"Summe\""), "{wb}");
+            assert_eq!(wb.matches("_xlnm.Print_Area\" localSheetId=\"0\"").count(), 1);
+            let back = read_xlsx(&out).unwrap();
+            assert_eq!(back.sheets[0].page, book.sheets[0].page);
+            assert_eq!(back.sheets[0].row_levels, book.sheets[0].row_levels);
+            assert_eq!(back.sheets[0].col_levels, book.sheets[0].col_levels);
+            assert_eq!(back.names, book.names);
+            // A fresh file says the same.
+            let fresh = read_xlsx(&write_xlsx(&book, &HashMap::new())).unwrap();
+            assert_eq!((fresh.sheets[0].page.clone(), fresh.names.clone(), fresh.sheets[0].row_levels.clone()), (book.sheets[0].page.clone(), book.names.clone(), book.sheets[0].row_levels.clone()));
+            // Taken away again.
+            let mut less = back.clone();
+            less.names.clear();
+            less.sheets[0].row_levels.clear();
+            less.sheets[0].col_levels.clear();
+            less.sheets[0].page.as_mut().unwrap().area.clear();
+            let out2 = write_onto(&out, &less, &HashMap::new()).unwrap();
+            let (ws2, wb2) = (unzip(&out2, "xl/worksheets/sheet1.xml"), unzip(&out2, "xl/workbook.xml"));
+            assert!(!ws2.contains("outlineLevel") && !wb2.contains("Summe") && !wb2.contains("Print_Area"), "{ws2}\n{wb2}");
+        }
     }
 }
