@@ -7,6 +7,10 @@
 //! - `L {"id","name","bg","items","ph"}` — a slide layout (read only): its
 //!   background, what it and its master draw on every slide (`items`), and
 //!   its placeholders (`ph`, for new slides).
+//! - `M {"id","bg","fh","fb"}` — a slide master: its background colour
+//!   and its theme's heading (`fh`) and body (`fb`) fonts. Changed values
+//!   are written into the master and its theme. Layouts that draw the
+//!   master's background say so with `"mbg": true`.
 //! - `S {"id","o","from","l","bg","hide","nm","notes","nz","tr","adv"}` — a slide,
 //!   in the order shown: `o` its part in the file (none for new slides),
 //!   `from` the slide a new one was copied from, `l` its layout, `hide`
@@ -365,6 +369,9 @@ struct Layout {
     name: String,
     #[serde(default)]
     bg: Bg,
+    /// The background is the master's (the layout has none of its own).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mbg: bool,
     #[serde(default)]
     items: Vec<Elem>,
     #[serde(default)]
@@ -461,9 +468,22 @@ fn kind_of(class: &str, preset: &str) -> Option<String> {
     })
 }
 
+/// A slide master's settings the editor can change (see the `M` line).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+struct MasterLine {
+    id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bg: Option<String>,
+    #[serde(default)]
+    fh: String,
+    #[serde(default)]
+    fb: String,
+}
+
 #[derive(Debug, Default)]
 struct State {
     size: Size,
+    masters: Vec<MasterLine>,
     layouts: Vec<Layout>,
     slides: Vec<Slide>,
     elems: Vec<Elem>,
@@ -477,6 +497,7 @@ impl State {
             match tag {
                 "F" => s.size = serde_json::from_str(rest).unwrap_or_default(),
                 "L" => s.layouts.extend(serde_json::from_str::<Layout>(rest).ok()),
+                "M" => s.masters.extend(serde_json::from_str::<MasterLine>(rest).ok()),
                 "S" => s.slides.extend(serde_json::from_str::<Slide>(rest).ok()),
                 "E" => s.elems.extend(serde_json::from_str::<Elem>(rest).ok()),
                 _ => {}
@@ -486,6 +507,9 @@ impl State {
     }
     fn text(&self) -> String {
         let mut out = format!("F {}\n", j(&self.size));
+        for m in &self.masters {
+            out.push_str(&format!("M {}\n", j(m)));
+        }
         for l in &self.layouts {
             out.push_str(&format!("L {}\n", j(l)));
         }
@@ -1221,6 +1245,19 @@ impl<'a> Package<'a> {
         Ok(())
     }
 
+    /// The `M` lines: masters in the order of their layouts.
+    fn master_lines(&self) -> Vec<MasterLine> {
+        let mut out: Vec<MasterLine> = Vec::new();
+        for l in &self.layouts {
+            if out.iter().any(|m| m.id == l.master) {
+                continue;
+            }
+            let Some(m) = self.masters.get(&l.master) else { continue };
+            out.push(MasterLine { id: l.master.clone(), bg: m.bg.c.clone().filter(|_| m.bg.img.is_none()), fh: m.colors.theme.major.clone(), fb: m.colors.theme.minor.clone() });
+        }
+        out
+    }
+
     fn layout(&self, part: &str) -> Option<&LayoutInfo> {
         self.layouts.iter().find(|l| l.part == part)
     }
@@ -1241,6 +1278,7 @@ impl<'a> Package<'a> {
             id: l.part.clone(),
             name: l.name.clone(),
             bg: l.bg.clone().or_else(|| m.map(|m| m.bg.clone())).unwrap_or_default(),
+            mbg: l.bg.is_none(),
             items: l.items.clone(),
             master: if l.show_master { m.map(|m| m.items.clone()).unwrap_or_default() } else { vec![] },
             ph,
@@ -1601,6 +1639,57 @@ fn with_transition(xml: &str, tr: &str, adv: Option<f64>) -> String {
     out
 }
 
+/// `#rrggbb` → `RRGGBB`.
+fn hex_color(c: &str) -> Option<String> {
+    let h = c.strip_prefix('#')?;
+    (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| h.to_ascii_uppercase())
+}
+
+/// A slide master with a plain background colour.
+fn with_master_bg(xml: &str, rgb: &str) -> Result<String> {
+    let root = tree(xml)?;
+    let m = root.child("sldMaster").ok_or_else(|| anyhow!("bad slide master"))?;
+    let csld = m.child("cSld").ok_or_else(|| anyhow!("bad slide master"))?;
+    let p = csld.name.strip_suffix("cSld").unwrap_or("p:").to_string();
+    let a = m.attrs.iter().find(|(_, v)| v == "http://schemas.openxmlformats.org/drawingml/2006/main").and_then(|(k, _)| k.strip_prefix("xmlns:")).map(|k| format!("{k}:")).unwrap_or_else(|| "a:".into());
+    let bg = format!("<{p}bg><{p}bgPr><{a}solidFill><{a}srgbClr val=\"{rgb}\"/></{a}solidFill><{a}effectLst/></{p}bgPr></{p}bg>");
+    let mut out = xml.to_string();
+    match csld.child("bg") {
+        Some(b) => out.replace_range(b.start..b.end, &bg),
+        None => {
+            let at = csld.start + xml[csld.start..].find('>').ok_or_else(|| anyhow!("bad slide master"))? + 1;
+            out.insert_str(at, &bg);
+        }
+    }
+    Ok(out)
+}
+
+/// A theme with other heading and body fonts (their latin typeface).
+fn with_theme_fonts(xml: &str, major: &str, minor: &str) -> Result<String> {
+    let root = tree(xml)?;
+    let fs = root.child("theme").and_then(|t| t.path(&["themeElements", "fontScheme"])).ok_or_else(|| anyhow!("theme without fonts"))?;
+    let mut spots: Vec<(usize, usize, &str)> = Vec::new();
+    for (k, f) in [("majorFont", major), ("minorFont", minor)] {
+        if let Some(l) = fs.path(&[k, "latin"]) {
+            spots.push((l.start, l.end, f));
+        }
+    }
+    spots.sort_by_key(|s| std::cmp::Reverse(s.0));
+    let mut out = xml.to_string();
+    for (a, b, f) in spots {
+        let el = &xml[a..b];
+        let new = match el.find("typeface=\"") {
+            Some(i) => {
+                let j = el[i + 10..].find('"').map(|j| i + 10 + j).unwrap_or(el.len());
+                format!("{}{}{}", &el[..i + 10], crate::xml::escape(f), &el[j..])
+            }
+            None => el.replacen("latin", &format!("latin typeface=\"{}\"", crate::xml::escape(f)), 1),
+        };
+        out.replace_range(a..b, &new);
+    }
+    Ok(out)
+}
+
 /// The text of a notes page's body placeholder.
 fn notes_text(xml: &str) -> String {
     let Ok(root) = tree(xml) else { return String::new() };
@@ -1620,6 +1709,7 @@ pub fn read_pptx(data: &[u8]) -> Result<String> {
     let zip = Archive::open(data)?;
     let pk = Package::read(&zip)?;
     let mut st = State { size: pk.size.clone(), ..Default::default() };
+    st.masters = pk.master_lines();
     for l in &pk.layouts {
         st.layouts.push(pk.layout_line(l));
     }
@@ -2695,6 +2785,24 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     if zip.text(&rels_path(&pk.pres))?.as_deref() != Some(pres_rels.as_str()) {
         out.changed.insert(rels_path(&pk.pres), pres_rels.into_bytes());
     }
+    // Masters: background and theme fonts the editor changed.
+    let read_masters = pk.master_lines();
+    for m in &st.masters {
+        let Some(was) = read_masters.iter().find(|r| r.id == m.id) else { continue };
+        if m.bg != was.bg
+            && let Some(c) = m.bg.as_deref().and_then(hex_color)
+            && let Some(xml) = zip.text(&m.id)?
+        {
+            out.changed.insert(m.id.clone(), with_master_bg(&xml, &c)?.into_bytes());
+        }
+        let fonts = |s: &str| !s.trim().is_empty() && s.len() <= 100;
+        if (m.fh != was.fh || m.fb != was.fb) && fonts(&m.fh) && fonts(&m.fb)
+            && let Some(theme) = rel_of_type(&zip, &m.id, "/theme")
+            && let Some(xml) = zip.text(&theme)?
+        {
+            out.changed.insert(theme, with_theme_fonts(&xml, &m.fh, &m.fb)?.into_bytes());
+        }
+    }
     // Content types.
     let mut ct = zip.text("[Content_Types].xml")?.unwrap_or_default();
     let before = ct.clone();
@@ -3315,5 +3423,31 @@ mod tests {
         assert_eq!(relative("ppt/slides/slide1.xml", "ppt/media/a.png"), "../media/a.png");
         assert_eq!(relative("ppt/presentation.xml", "ppt/slides/slide9.xml"), "slides/slide9.xml");
         assert!(write_onto(DECK, "F {\"w\":1,\"h\":1}\n", &no_uploads).is_err(), "a presentation keeps a slide");
+    }
+
+    #[test]
+    fn slide_master_and_layout_change() {
+        for data in [empty_pptx(), DECK.to_vec()] {
+            let mut st = State::parse(&read_pptx(&data).unwrap());
+            assert!(!st.masters.is_empty() && !st.masters[0].fh.is_empty(), "{:?}", st.masters);
+            assert!(st.layouts.iter().any(|l| l.mbg));
+            // Nothing changed: master and theme stay as they are.
+            let same = write_onto(&data, &st.text(), &|_: &str| None).unwrap();
+            let mid = st.masters[0].id.clone();
+            assert_eq!(Archive::open(&same).unwrap().text(&mid).unwrap(), Archive::open(&data).unwrap().text(&mid).unwrap());
+            st.masters[0].bg = Some("#102030".into());
+            st.masters[0].fh = "Georgia".into();
+            st.masters[0].fb = "Verdana".into();
+            // The first slide gets the last layout.
+            let last = st.layouts.last().unwrap().id.clone();
+            st.slides[0].l = last.clone();
+            let out = write_onto(&data, &st.text(), &|_: &str| None).unwrap();
+            let back = State::parse(&read_pptx(&out).unwrap());
+            assert_eq!(back.masters[0].bg.as_deref(), Some("#102030"));
+            assert_eq!((back.masters[0].fh.as_str(), back.masters[0].fb.as_str()), ("Georgia", "Verdana"));
+            assert_eq!(back.slides[0].l, last);
+            let z = Archive::open(&out).unwrap();
+            assert!(z.text(&mid).unwrap().unwrap().contains("val=\"102030\""));
+        }
     }
 }

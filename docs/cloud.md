@@ -830,11 +830,25 @@ and endpoints; `pptxfile.rs`).
   and the writer rebuilds the table from the file's own rows, cells and
   grid columns. Tables with merged cells (`fixed`) keep their rows and
   columns.
-- **Kept, not edited:** groups, charts, SmartArt and other objects are
+- **Kept, not edited:** groups, charts, diagram graphics and other objects are
   shown (groups drawn; charts drawn from the values their chart part keeps
   — `chart` with kind, title, categories and series, see
   `sheetlook::chart_cached` — the rest as a box) and can be moved, resized or
   deleted; their content stays.
+- **Layout of a slide** (Home → Layout, Reset): the slide's `l` changes
+  and its placeholders move to the new layout's places (matched by kind and
+  index; a subtitle and body text stand in for each other), empty ones the
+  layout has no place for go and the layout's other placeholders are added.
+  The writer points the slide's layout relationship at the new layout.
+- **Slide master** (View → Slide Master): shows the master's layouts and
+  changes the master's background colour and its theme's heading and body
+  fonts, the `M` line. Changed values are written into the master
+  (`p:bg` with a solid fill) and the theme (`a:majorFont`/`a:minorFont`
+  latin typeface); layouts with their own background keep it. Text that
+  inherits the theme fonts shows the new ones right away.
+- **Diagram graphics** (Insert): a list, process, cycle, hierarchy (levels
+  by indenting the lines) or pyramid built from ordinary shapes and
+  connector lines, so every program shows and edits them.
 - **Speaker notes** are written into the slide's notes page (its body
   placeholder, not the slide picture). A slide without one gets a notes
   page when notes are typed (`ppt/notesSlides/notesSlideO<n>.xml`); a file
