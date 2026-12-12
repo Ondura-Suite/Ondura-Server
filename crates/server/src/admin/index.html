@@ -302,9 +302,43 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
   .grid2 { grid-template-columns: 1fr !important; }
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+/* Search fields are type=search (password managers skip them); keep the app's own look. */
+input[type=search] { -webkit-appearance: none; appearance: none; }
 </style>
 <!--ondura:icons-->
 <script>
+// Password managers (Bitwarden, 1Password, LastPass, Dashlane) belong on
+// the sign-in fields only. Every other text field (search bars, names,
+// recipients, settings) is marked so they leave it alone: this page keeps
+// its sign-in form in the DOM, which makes them take any text field for a
+// user name. A field counts as a sign-in field when its autocomplete says
+// so, or when it is a password field that does not opt out with "off";
+// fields with another autocomplete token (name, email on guest forms) keep
+// the browser's own autofill. The observer runs from the head, so it sees
+// each field as it is parsed or rendered, before an extension looks at it.
+(() => {
+  const SKIP = /^(checkbox|radio|file|hidden|submit|button|reset|image|range|color)$/;
+  const mark = (el) => {
+    if (el.hasAttribute("data-bwignore")) return;
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    if (el.tagName === "INPUT" && SKIP.test(type)) return;
+    const ac = (el.getAttribute("autocomplete") || "").trim().toLowerCase();
+    if (ac && ac !== "off") return;
+    if (type === "password" && !ac) return;
+    if (!ac) el.setAttribute("autocomplete", "off");
+    el.setAttribute("data-bwignore", "true");
+    el.setAttribute("data-1p-ignore", "true");
+    el.setAttribute("data-lpignore", "true");
+    el.setAttribute("data-form-type", "other");
+  };
+  const scan = (n) => {
+    if (n.nodeType !== 1) return;
+    if (n.tagName === "INPUT" || n.tagName === "TEXTAREA") mark(n);
+    else if (n.firstElementChild) n.querySelectorAll("input, textarea").forEach(mark);
+  };
+  new MutationObserver((recs) => { for (const r of recs) r.addedNodes.forEach(scan); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+})();
 // The browser's own right-click menu only where it helps: in text fields
 // and editors, on selected text and on links. Elsewhere it is suppressed;
 // places with a menu of their own open it in their handlers (which run
@@ -1155,7 +1189,7 @@ async function pageMailboxes() {
     '<button class="btn ghost" id="refreshMb">' + icon("refresh") + esc(t("refresh")) + "</button>" +
     '<div class="pills">' + ["all", "user", "shared", "room"].map((f) => '<button class="pill' + (f === mailboxFilter ? " on" : "") + '" data-f="' + f + '">' +
       esc(t(f === "all" ? "all" : f === "user" ? "typeUser" : f === "shared" ? "typeShared" : "typeRoom")) + "</button>").join("") + "</div>" +
-    '<div class="search">' + icon("search") + '<input id="mbSearch" placeholder="' + esc(t("search")) + '" value="' + esc(mailboxSearch) + '"></div></div>' +
+    '<div class="search">' + icon("search") + '<input id="mbSearch" type="search" placeholder="' + esc(t("search")) + '" value="' + esc(mailboxSearch) + '"></div></div>' +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("name")) + '</th><th class="hide-sm">' + esc(t("type")) + "</th><th>" + esc(t("used")) + "</th><th>" + esc(t("status")) + '</th></tr></thead><tbody id="mbRows"></tbody></table></div>';
   renderMailboxRows();
   $("#addMb").onclick = openNewMailbox;
@@ -1314,7 +1348,7 @@ function tabProfile(c, m, foot) {
       $("#pfMgrX").onclick = () => { mgr = null; draw(); $("#pfMgrQ").focus(); };
       return;
     }
-    box.innerHTML = '<input id="pfMgrQ" autocomplete="off" placeholder="' + esc(t("mgrSearch")) + '"><div class="mgrlist hidden" id="pfMgrL"></div>';
+    box.innerHTML = '<input id="pfMgrQ" type="search" autocomplete="off" placeholder="' + esc(t("mgrSearch")) + '"><div class="mgrlist hidden" id="pfMgrL"></div>';
     const q = $("#pfMgrQ"), list = $("#pfMgrL");
     let sel = 0, hits = [];
     const show = () => {
@@ -1364,7 +1398,7 @@ function tabSignature(c, m, foot) {
   const draw = () => {
     box.innerHTML = '<h3>S/MIME</h3><p class="muted">' + esc(t("sharedSmimeLead")) + "</p>" +
       ((m.smime || []).length ? (m.smime || []).map((x) => '<div class="row" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--border)"><div style="flex:1;min-width:0"><div class="name">' + esc(x.subject) + '</div><div class="sub">' + esc(x.email) + " · " + esc(t("smimeRootValid")) + " " + esc(fmtTime(x.notAfter).split(",")[0]) + (x.notAfter < now ? ' <span class="badge bad">' + esc(t("expired")) + "</span>" : "") + '</div></div><button class="btn ghost danger" data-smdel="' + x.id + '">' + esc(t("remove")) + "</button></div>").join("") : '<div class="muted">' + esc(t("sharedSmimeNone")) + "</div>") +
-      '<div class="row" style="gap:8px;margin-top:10px"><div class="field" style="flex:1;margin:0"><input id="smPw" type="password" placeholder="' + esc(t("sharedSmimePw")) + '"></div><button class="btn" id="smAdd">' + icon("plus") + esc(t("sharedSmimeAdd")) + '</button><input type="file" id="smFile" accept=".p12,.pfx,.pem" hidden></div>';
+      '<div class="row" style="gap:8px;margin-top:10px"><div class="field" style="flex:1;margin:0"><input id="smPw" type="password" autocomplete="off" placeholder="' + esc(t("sharedSmimePw")) + '"></div><button class="btn" id="smAdd">' + icon("plus") + esc(t("sharedSmimeAdd")) + '</button><input type="file" id="smFile" accept=".p12,.pfx,.pem" hidden></div>';
     $("#smAdd").onclick = () => $("#smFile").click();
     $("#smFile").onchange = guard(async () => {
       const f = $("#smFile").files[0]; if (!f) return;
@@ -1458,7 +1492,7 @@ async function tabCompliance(c, m) {
       (h ? '<p class="muted">' + esc(t("holdSince").replace("{d}", fmtTime(h.since)).replace("{n}", h.by)) + '</p>' : "") +
       '<button class="btn primary" id="hoSave">' + esc(t("save")) + '</button></div>' +
     '<div class="section" style="margin-top:18px"><h3>' + esc(t("heldTitle")) + '</h3><p class="muted">' + esc(t("heldLead").replace("{n}", st.held)) + '</p>' +
-      '<div class="row" style="gap:8px;margin-bottom:8px"><input id="heQ" placeholder="' + esc(t("heldSearch")) + '" style="flex:1"><a class="btn" style="text-decoration:none" href="/admin/api/mailboxes/' + m.id + '/held/export.mbox">' + esc(t("heldExport")) + '</a>' + (!h && st.held ? '<button class="btn danger" id="heDel">' + esc(t("heldDelete")) + '</button>' : "") + '</div>' +
+      '<div class="row" style="gap:8px;margin-bottom:8px"><input id="heQ" type="search" placeholder="' + esc(t("heldSearch")) + '" style="flex:1"><a class="btn" style="text-decoration:none" href="/admin/api/mailboxes/' + m.id + '/held/export.mbox">' + esc(t("heldExport")) + '</a>' + (!h && st.held ? '<button class="btn danger" id="heDel">' + esc(t("heldDelete")) + '</button>' : "") + '</div>' +
       '<div id="heList"></div></div>';
   const reload = () => tabCompliance(c, m);
   $("#arSave").onclick = guard(async () => { await api("PATCH", "/mailboxes/" + m.id + "/compliance", { archive: { on: $("#arOn").checked, afterDays: Math.round(+$("#arDays").value || 365), quotaMb: Math.round(+$("#arQuota").value || 0) } }); toast(t("saved")); reload(); });
@@ -1811,7 +1845,7 @@ async function pageTraffic() {
       OUTCOMES.map((o) => '<option value="' + o + '"' + (o === trafficFilter.outcome ? " selected" : "") + ">" + esc(ocLabel(o)) + "</option>").join("") + "</select></div>" +
     '<div class="field" style="margin:0"><select id="trDir"><option value="">' + esc(t("trBothDirections")) + "</option>" +
       [["in", "trIn"], ["out", "trOut"]].map(([v, k]) => '<option value="' + v + '"' + (v === trafficFilter.direction ? " selected" : "") + ">" + esc(t(k)) + "</option>").join("") + "</select></div>" +
-    '<div class="field" style="margin:0;flex:1;max-width:420px"><input id="trQ" value="' + esc(trafficFilter.q) + '" placeholder="' + esc(t("trSearch")) + '"></div>' +
+    '<div class="field" style="margin:0;flex:1;max-width:420px"><input id="trQ" type="search" value="' + esc(trafficFilter.q) + '" placeholder="' + esc(t("trSearch")) + '"></div>' +
     '<button class="btn ghost" id="trRefresh">' + icon("refresh") + "<span>" + esc(t("refresh")) + "</span></button></div>" +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("trTime")) + "</th><th>" + esc(t("trDirection")) + "</th><th>" + esc(t("trOutcome")) + "</th><th>" + esc(t("trFrom")) + "</th><th>" + esc(t("trTo")) + "</th><th>" + esc(t("subject")) + "</th><th>" + esc(t("trReason")) + "</th><th>" + esc(t("trPeer")) + '</th></tr></thead><tbody id="trRows"></tbody></table></div>' +
     '<div style="text-align:center;margin-top:12px"><button class="btn ghost hidden" id="trMore">' + esc(t("trMore")) + "</button></div>";
@@ -1843,7 +1877,7 @@ async function pageQuarantine(q) {
   q = q || "";
   const r = await api("GET", "/quarantine?q=" + encodeURIComponent(q));
   main().innerHTML = heading(t("quarantine"), t("quarantineLead").replace("{n}", r.days)) +
-    '<div class="toolbar"><div class="field" style="margin:0;flex:1;max-width:420px"><input id="quQ" value="' + esc(q) + '" placeholder="' + esc(t("quarantineSearch")) + '"></div></div>' +
+    '<div class="toolbar"><div class="field" style="margin:0;flex:1;max-width:420px"><input id="quQ" type="search" value="' + esc(q) + '" placeholder="' + esc(t("quarantineSearch")) + '"></div></div>' +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("quarantineReceived")) + "</th><th>" + esc(t("edMailbox")) + "</th><th>" + esc(t("quarantineFrom")) + "</th><th>" + esc(t("subject")) + "</th><th>" + esc(t("quarantineReason")) + "</th><th></th></tr></thead><tbody>" +
     (r.items.length ? r.items.map((x) => "<tr><td>" + esc(fmtTime(x.received)) + "</td><td>" + esc(x.mailbox) + "</td><td>" + esc(x.sender) + "</td><td><b>" + esc(x.subject || "–") + '</b><div class="sub">' + esc(fmtBytes(x.size)) + "</div></td><td>" + esc(x.reason) +
       '</td><td style="text-align:right;white-space:nowrap"><a class="btn ghost" style="text-decoration:none" href="/admin/api/quarantine/' + x.id + '.eml">' + esc(t("heldOpen")) + '</a><button class="btn ghost" data-rel="' + x.id + '">' + esc(t("quarantineRelease")) + '</button><button class="btn ghost danger" data-del="' + x.id + '">' + esc(t("remove")) + "</button></td></tr>").join("") :

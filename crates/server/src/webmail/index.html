@@ -1530,9 +1530,43 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
   h1, h2 { overflow-wrap: anywhere; }
   .toast { left: 10px; right: 10px; bottom: 12px; }
 }
+/* Search fields are type=search (password managers skip them); keep the app's own look. */
+input[type=search] { -webkit-appearance: none; appearance: none; }
 </style>
 <!--ondura:icons-->
 <script>
+// Password managers (Bitwarden, 1Password, LastPass, Dashlane) belong on
+// the sign-in fields only. Every other text field (search bars, names,
+// recipients, settings) is marked so they leave it alone: this page keeps
+// its sign-in form in the DOM, which makes them take any text field for a
+// user name. A field counts as a sign-in field when its autocomplete says
+// so, or when it is a password field that does not opt out with "off";
+// fields with another autocomplete token (name, email on guest forms) keep
+// the browser's own autofill. The observer runs from the head, so it sees
+// each field as it is parsed or rendered, before an extension looks at it.
+(() => {
+  const SKIP = /^(checkbox|radio|file|hidden|submit|button|reset|image|range|color)$/;
+  const mark = (el) => {
+    if (el.hasAttribute("data-bwignore")) return;
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    if (el.tagName === "INPUT" && SKIP.test(type)) return;
+    const ac = (el.getAttribute("autocomplete") || "").trim().toLowerCase();
+    if (ac && ac !== "off") return;
+    if (type === "password" && !ac) return;
+    if (!ac) el.setAttribute("autocomplete", "off");
+    el.setAttribute("data-bwignore", "true");
+    el.setAttribute("data-1p-ignore", "true");
+    el.setAttribute("data-lpignore", "true");
+    el.setAttribute("data-form-type", "other");
+  };
+  const scan = (n) => {
+    if (n.nodeType !== 1) return;
+    if (n.tagName === "INPUT" || n.tagName === "TEXTAREA") mark(n);
+    else if (n.firstElementChild) n.querySelectorAll("input, textarea").forEach(mark);
+  };
+  new MutationObserver((recs) => { for (const r of recs) r.addedNodes.forEach(scan); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+})();
 // The browser's own right-click menu only where it helps: in text fields
 // and editors, on selected text and on links. Elsewhere it is suppressed;
 // places with a menu of their own open it in their handlers (which run
@@ -1637,7 +1671,7 @@ ondApplyAccent(ondPrefGet("accent"));
     <button class="iconbtn" id="mMenu" aria-label="Menu"><svg data-icon="menu"></svg></button>
     <button class="iconbtn" id="appLauncher" title="Apps"><svg data-icon="apps"></svg></button>
     <div class="brand" id="brandHome" style="cursor:pointer"><img src="/mail/logo.svg" alt=""><span data-brand>Ondura</span></div>
-    <div class="search"><svg data-icon="search"></svg><input id="q" placeholder=""></div>
+    <div class="search"><svg data-icon="search"></svg><input id="q" type="search" placeholder=""></div>
     <div class="sp"></div>
     <button class="btn primary" id="composeBtn"><svg data-icon="edit"></svg><span data-t="compose">Compose</span></button>
     <button class="iconbtn" id="bellBtn" data-tt="notifications" title="Notifications" style="position:relative"><svg data-icon="bell"></svg><span id="bellCount" class="bellcount hidden"></span></button>
@@ -5700,7 +5734,7 @@ function openGroup(g) {
     `<div class="field"><label>${esc(t("groupName"))}</label><input id="grName" value="${esc(g ? g.name : "")}"></div>
      <div class="field"><label>${esc(t("groupMembersLabel"))}</label><textarea id="grMembers" style="min-height:180px" placeholder="Anna Becker <anna@example.com>">${esc(lines)}</textarea>
      <div style="font-size:12px;color:var(--muted);margin-top:4px">${esc(t("groupMembersHint"))}</div></div>
-     <div class="field" style="position:relative"><label>${esc(t("addFromContacts"))}</label><input id="grAdd" placeholder="${esc(t("search"))}"></div>`,
+     <div class="field" style="position:relative"><label>${esc(t("addFromContacts"))}</label><input id="grAdd" type="search" placeholder="${esc(t("search"))}"></div>`,
     `${g ? `<button class="btn danger" id="grDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="grSave">${esc(t("save"))}</button>`);
   // Picking a contact appends it as a line.
   const add = $("#grAdd");
@@ -6384,7 +6418,7 @@ const notesState = { notebook: "", section: "", q: "", current: null, notes: [],
 async function renderNotes() {
   $("#view").innerHTML = `<div class="cgrid notesgrid"><div class="clist">
       <div class="hd glass" style="box-shadow:none;border:0;border-radius:0;padding:12px 14px;display:flex;gap:8px;position:sticky;top:0;background:var(--bg);align-items:center;z-index:2">
-        <input id="nQ" placeholder="${esc(t("searchNotes"))}" value="${esc(notesState.q)}" style="flex:1;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
+        <input id="nQ" type="search" placeholder="${esc(t("searchNotes"))}" value="${esc(notesState.q)}" style="flex:1;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
         <button class="btn primary" id="newNote" title="${esc(t("newNote"))}">${icon("plus")}</button></div>
       <div id="nBooks" class="nbooks"></div><div id="nSections" class="nbooks nsections"></div><div id="noteList"></div></div>
     <div class="cdetail" id="noteDetail" style="padding:0;display:flex;flex-direction:column"><div class="empty">${esc(t("selectNote"))}</div></div></div>`;
@@ -7131,12 +7165,12 @@ async function draw2fa() {
   try { st = await api("GET", "/security/2fa"); } catch (e) {}
   if (st.enabled) {
     box.innerHTML = `<p style="margin:0 0 8px">${esc(t("twoStepOn"))} ${esc(t("recoveryLeft").replace("{n}", st.recoveryLeft))}</p>
-      <div style="display:flex;gap:8px"><input id="st2Pw" type="password" placeholder="${esc(t("password"))}" style="flex:1"><button class="btn" id="st2Off">${esc(t("twoStepOff"))}</button></div>`;
+      <div style="display:flex;gap:8px"><input id="st2Pw" type="password" autocomplete="current-password" placeholder="${esc(t("password"))}" style="flex:1"><button class="btn" id="st2Off">${esc(t("twoStepOff"))}</button></div>`;
     $("#st2Off").onclick = guard(async () => { await api("POST", "/security/2fa/disable", { password: $("#st2Pw").value }); toast(t("saved")); draw2fa(); });
     return;
   }
   box.innerHTML = `<p style="margin:0 0 8px;color:var(--muted);font-size:12.5px">${esc(t("twoStepHint"))}</p>
-    <div style="display:flex;gap:8px"><input id="st2Pw" type="password" placeholder="${esc(t("password"))}" style="flex:1"><button class="btn" id="st2Begin">${esc(t("twoStepSetup"))}</button></div>`;
+    <div style="display:flex;gap:8px"><input id="st2Pw" type="password" autocomplete="current-password" placeholder="${esc(t("password"))}" style="flex:1"><button class="btn" id="st2Begin">${esc(t("twoStepSetup"))}</button></div>`;
   $("#st2Begin").onclick = guard(async () => {
     const r = await api("POST", "/security/2fa/begin", { password: $("#st2Pw").value });
     const secret = r.secret.replace(/(.{4})/g, "$1 ").trim();
@@ -8557,7 +8591,7 @@ async function renderFiles() {
     <div class="glass" style="display:flex;gap:8px;align-items:center;padding:10px 16px;flex-wrap:wrap;border-radius:0">
       ${view === "sharepoint" && fs.isLibrary && siteOfDrive(fs.driveId) ? `<button class="btn" id="fSiteBack">← ${esc(siteOfDrive(fs.driveId).name)}</button>` : ""}
       <h2 style="font-size:16px;margin:0">${esc(rootName)}</h2>
-      <input id="fSearch" placeholder="${esc(t("searchFiles"))}" style="flex:1;min-width:120px;max-width:420px;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
+      <input id="fSearch" type="search" placeholder="${esc(t("searchFiles"))}" style="flex:1;min-width:120px;max-width:420px;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:0 10px">
       <span style="flex:1"></span>
       <div class="tbrow">${tools}${libShareBtn}${accessBtn}${plansBtn || linkBtn || colBtn || memBtn || trashBtn || delLibBtn ? `<details class="tbmenu"><summary class="btn" title="${esc(t("tbMore"))}">⋯</summary><div class="tbpop right">${memBtn}${plansBtn}${linkBtn}${colBtn}${trashBtn}${delLibBtn}</div></details>` : ""}</div>
     </div>
@@ -15099,7 +15133,7 @@ async function startChatWatch() {
 async function renderChat() {
   $("#view").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>Chat</h2>
       <button class="iconbtn" id="meetNow" title="${esc(t("meetNow"))}">${icon("video")}</button><button class="iconbtn" id="meetWebinar" title="${esc(t("wbnWebinar"))}">${icon("calendar")}</button><button class="iconbtn" id="chatNew" title="${esc(t("newChat"))}">${icon("note")}</button></div>
-      <div class="chatfindbox">${icon("search")}<input id="chatFind" placeholder="${esc(t("chatSearch"))}"></div>
+      <div class="chatfindbox">${icon("search")}<input id="chatFind" type="search" placeholder="${esc(t("chatSearch"))}"></div>
       <div class="chatchips">${[["unread", t("mtFilterUnread")], ["channel", t("mtFilterChannels")], ["group", t("mtFilterGroups")]].map(([k, l]) => `<button data-cf="${k}" class="${chatState.filter === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
       <div id="meetToday"></div><div id="chatList"></div></aside><section class="chatmain" id="chatMain"><div class="empty">${esc(t("chatPick"))}</div></section></div>`;
   $("#view").querySelectorAll("[data-cf]").forEach((b) => b.onclick = () => {
