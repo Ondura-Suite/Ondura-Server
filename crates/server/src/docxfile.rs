@@ -161,6 +161,8 @@ pub(crate) struct Parsed {
     footnotes: Option<(String, String)>,
     /// The endnotes part: path and XML.
     endnotes: Option<(String, String)>,
+    /// The custom XML part with the bibliography's sources, and them.
+    bib: Option<(String, Vec<crate::docxbib::Source>)>,
 }
 
 /// A comment as it is in the file.
@@ -390,7 +392,16 @@ impl Reader<'_> {
                         "footnoteReference" => format!("k=fn;fn={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
                         "endnoteReference" => format!("k=en;en={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
                         "commentReference" => format!("k=cr;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
-                        "fldChar" | "instrText" | "annotationRef" | "footnoteRef" | "endnoteRef" | "separator" | "continuationSeparator" => "k=mark".to_string(),
+                        // Index entries and citations: their field code.
+                        "instrText" => {
+                            let code = self.text_of(c, e);
+                            let code = code.trim();
+                            match field_arg(code, "XE").or_else(|| field_arg(code, "CITATION")) {
+                                Some(arg) => format!("k={};c={}", if code.starts_with("XE") { "xe" } else { "cit" }, crate::mathlin::enc(&arg)),
+                                None => "k=mark".to_string(),
+                            }
+                        }
+                        "fldChar" | "annotationRef" | "footnoteRef" | "endnoteRef" | "separator" | "continuationSeparator" => "k=mark".to_string(),
                         _ => "k=obj".to_string(),
                     };
                     let mut look_o: BTreeMap<String, String> = props(&kind);
@@ -939,7 +950,7 @@ fn numbering_lines(xml: Option<&str>) -> Vec<String> {
 }
 
 fn empty_parsed() -> Parsed {
-    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None, hf: Vec::new(), footnotes: None, endnotes: None }
+    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None, hf: Vec::new(), footnotes: None, endnotes: None, bib: None }
 }
 
 /// Read a docx file into its parts and the text form.
@@ -965,8 +976,18 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
             "tbl" => blocks.push(r.table(i, e)),
             "sectPr" => r.out.sect = r.span(i, e).to_string(),
             "sdt" | "altChunk" | "customXml" => {
-                let toc = r.span(i, e).contains("\"Table of Contents\"");
-                let look = if toc { "k=toc" } else if r.all_text(i, e).is_empty() { "k=obj" } else { "k=block" };
+                let span = r.span(i, e);
+                let look = if span.contains("\"Table of Contents\"") {
+                    "k=toc"
+                } else if span.contains("\"Bibliographies\"") {
+                    "k=bib"
+                } else if span.contains("<w:tag w:val=\"Index\"/>") {
+                    "k=idx"
+                } else if r.all_text(i, e).is_empty() {
+                    "k=obj"
+                } else {
+                    "k=block"
+                };
                 blocks.push(Body::Opaque(r.opaque(i, e, look)));
             }
             _ => blocks.push(Body::Other(r.span(i, e).to_string())),
@@ -1042,6 +1063,17 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
         head.push(format!("V\t{page_colour}\t{}", esc(&watermark)));
     }
     let part_of = |kind: &str| doc_rels.iter().find(|(_, ty, _)| ty.ends_with(kind)).map(|(_, _, t)| crate::sheetfile::part_path(&main, t));
+    // Sources of the bibliography: `C` lines (see `docxbib`).
+    for (_, _, t) in doc_rels.iter().filter(|(_, ty, _)| ty.ends_with("/customXml")) {
+        let path = crate::sheetfile::part_path(&main, t);
+        if out.bib.is_none()
+            && let Some(xml) = zip.text(&path)?
+            && let Some(sources) = crate::docxbib::read(&xml)
+        {
+            head.extend(sources.iter().map(|s| s.line()));
+            out.bib = Some((path, sources));
+        }
+    }
     if let Some(path) = part_of("/comments")
         && let Some(xml) = zip.text(&path)?
     {
@@ -1840,6 +1872,10 @@ fn rebuild(xml: Option<&str>, w: &str, el: &str, drop: &[&str], add: Vec<(String
 struct Writer<'a> {
     src: &'a Parsed,
     w: String,
+    /// Terms marked for the index.
+    index: Vec<String>,
+    /// The sources of the text form (for citations and the bibliography).
+    sources: Vec<crate::docxbib::Source>,
     /// New links: address → relationship id.
     new_links: Vec<(String, String)>,
     used_rids: HashSet<String>,
@@ -2305,6 +2341,19 @@ impl Writer<'_> {
                 out.push_str(&format!("<{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}endnoteReference {w}id=\"{eid}\"/></{w}r>"));
                 continue;
             }
+            // An index entry or a citation put in.
+            if let Some(k @ ("xe" | "cit")) = look.get("k").map(String::as_str)
+                && let Some(c) = look.get("c").map(|c| crate::mathlin::dec(c)).filter(|c| !c.trim().is_empty())
+            {
+                let w = self.w.clone();
+                if k == "xe" {
+                    out.push_str(&field_runs(&w, &format!("XE \"{}\"", c.replace('"', "")), None, false));
+                } else {
+                    let label = self.sources.iter().find(|s| s.tag() == c).map(|s| s.citation()).unwrap_or_else(|| format!("({c})"));
+                    out.push_str(&field_runs(&w, &format!("CITATION {} ", c.replace(['"', ' '], "")), Some(&label), false));
+                }
+                continue;
+            }
             // An equation written or changed in the editor (`m`: its linear form).
             if look.get("k").map(String::as_str) == Some("eq") {
                 if let Some(m) = look.get("m").map(|m| crate::mathlin::dec(m)).filter(|m| !m.trim().is_empty()) {
@@ -2669,6 +2718,65 @@ fn toc_xml(w: &str, text: &str) -> String {
     format!("<{w}sdt><{w}sdtPr><{w}docPartObj><{w}docPartGallery {w}val=\"Table of Contents\"/><{w}docPartUnique/></{w}docPartObj></{w}sdtPr><{w}sdtContent>{body}</{w}sdtContent></{w}sdt>")
 }
 
+/// The first argument of a field code like `XE "term"` or `CITATION tag \\l 1031`.
+fn field_arg(code: &str, name: &str) -> Option<String> {
+    let rest = code.strip_prefix(name)?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let arg = match rest.strip_prefix('"') {
+        Some(q) => q.split('"').next().unwrap_or(""),
+        None => rest.split_whitespace().next().unwrap_or(""),
+    };
+    (!arg.is_empty()).then(|| arg.to_string())
+}
+
+/// The runs of a complex field: its code, and the result text when it has one.
+fn field_runs(w: &str, code: &str, result: Option<&str>, dirty: bool) -> String {
+    let x = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let mut out = format!("<{w}r><{w}fldChar {w}fldCharType=\"begin\"{}/></{w}r><{w}r><{w}instrText xml:space=\"preserve\"> {} </{w}instrText></{w}r>", if dirty { format!(" {w}dirty=\"true\"") } else { String::new() }, x(code));
+    if let Some(r) = result {
+        out.push_str(&format!("<{w}r><{w}fldChar {w}fldCharType=\"separate\"/></{w}r><{w}r><{w}t xml:space=\"preserve\">{}</{w}t></{w}r>", x(r)));
+    }
+    out.push_str(&format!("<{w}r><{w}fldChar {w}fldCharType=\"end\"/></{w}r>"));
+    out
+}
+
+/// A field over whole paragraphs inside a content control: the field begins
+/// in the first paragraph and ends after the last.
+fn block_field(w: &str, sdt_pr: &str, code: &str, heading: Option<&str>, lines: &[String], empty: &str) -> String {
+    let x = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let begin = format!("<{w}r><{w}fldChar {w}fldCharType=\"begin\" {w}dirty=\"true\"/></{w}r><{w}r><{w}instrText xml:space=\"preserve\"> {} </{w}instrText></{w}r><{w}r><{w}fldChar {w}fldCharType=\"separate\"/></{w}r>", x(code));
+    let mut body = String::new();
+    if let Some(h) = heading.filter(|h| !h.is_empty()) {
+        body.push_str(&format!("<{w}p><{w}pPr><{w}pStyle {w}val=\"Heading1\"/></{w}pPr><{w}r><{w}t xml:space=\"preserve\">{}</{w}t></{w}r></{w}p>", x(h)));
+    }
+    let lines: Vec<String> = if lines.is_empty() { vec![empty.to_string()] } else { lines.to_vec() };
+    for (i, l) in lines.iter().enumerate() {
+        body.push_str(&format!("<{w}p>{}<{w}r><{w}t xml:space=\"preserve\">{}</{w}t></{w}r></{w}p>", if i == 0 { begin.as_str() } else { "" }, x(l)));
+    }
+    body.push_str(&format!("<{w}p><{w}r><{w}fldChar {w}fldCharType=\"end\"/></{w}r></{w}p>"));
+    format!("<{w}sdt><{w}sdtPr>{sdt_pr}</{w}sdtPr><{w}sdtContent>{body}</{w}sdtContent></{w}sdt>")
+}
+
+/// The terms marked for the index (`k=xe` objects), sorted.
+fn index_terms(text: &str) -> Vec<String> {
+    let mut terms: Vec<String> = lines_of(text)
+        .iter()
+        .filter(|l| l.kind == 'P')
+        .flat_map(|l| l.content.split(RS).map(str::to_string).collect::<Vec<_>>())
+        .filter_map(|r| {
+            let p = props(r.split_once(US).map(|(p, _)| p).unwrap_or(""));
+            (p.get("k").map(String::as_str) == Some("xe")).then(|| p.get("c").map(|c| crate::mathlin::dec(c)).unwrap_or_default())
+        })
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    terms.sort_by_key(|t| t.to_lowercase());
+    terms.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+    terms
+}
+
 /// `write_onto`, with pictures the editor added.
 pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> {
     let zip = Archive::open(orig)?;
@@ -2680,7 +2788,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     let lines = lines_of(text);
     let klines = comment_lines(text);
     let (comment_ids, replies) = comment_plan(&src, &klines, &lines);
-    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0, toc: toc_xml(&src.w, text), new_fns: new_notes(src.footnotes.as_ref(), "footnote", text), used_fns: BTreeMap::new(), new_ens: new_notes(src.endnotes.as_ref(), "endnote", text), used_ens: BTreeMap::new() };
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0, toc: toc_xml(&src.w, text), new_fns: new_notes(src.footnotes.as_ref(), "footnote", text), used_fns: BTreeMap::new(), new_ens: new_notes(src.endnotes.as_ref(), "endnote", text), used_ens: BTreeMap::new(), index: index_terms(text), sources: crate::docxbib::of_text(text) };
     // Two passes when new lists need ids: the first finds out.
     let mut body = build_body(&mut wr, &lines);
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
@@ -2788,6 +2896,31 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         }
         _ => {}
     }
+    // The bibliography's sources: their part, made when the file has none.
+    let mut extra_types: Vec<(String, &str)> = Vec::new();
+    let sources_now = crate::docxbib::of_text(text);
+    let sources_was: &[crate::docxbib::Source] = src.bib.as_ref().map(|(_, s)| s.as_slice()).unwrap_or(&[]);
+    if sources_now.iter().map(|s| &s.f).ne(sources_was.iter().map(|s| &s.f)) {
+        let xml = crate::docxbib::part(&sources_now, sources_was);
+        match &src.bib {
+            Some((path, _)) => {
+                changed.insert(path.clone(), xml);
+            }
+            None if !sources_now.is_empty() => {
+                let mut n = 1;
+                while zip.names().any(|p| p == format!("customXml/item{n}.xml") || p == format!("customXml/itemProps{n}.xml")) {
+                    n += 1;
+                }
+                let path = format!("customXml/item{n}.xml");
+                changed.insert(path.clone(), xml);
+                changed.insert(format!("customXml/itemProps{n}.xml"), crate::docxbib::item_props());
+                changed.insert(format!("customXml/_rels/item{n}.xml.rels"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps\" Target=\"itemProps{n}.xml\"/></Relationships>"));
+                extra_types.push((format!("customXml/itemProps{n}.xml"), "application/vnd.openxmlformats-officedocument.customXmlProperties+xml"));
+                new_comment_parts.push(("customXml", path, "application/xml"));
+            }
+            _ => {}
+        }
+    }
     // Comments that changed: their parts, made when the file had none.
     if let Some((cx, ex)) = comment_parts(&src, &klines, &wr.comment_ids) {
         let (cpath, epath) = match &src.comments_part {
@@ -2846,9 +2979,12 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
                 "comments" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments",
                 "footnotes" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes",
                 "endnotes" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes",
+                "customXml" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml",
                 _ => "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
             };
-            let target = path.strip_prefix(&dir).unwrap_or(path);
+            // Parts outside the document's folder (custom XML) are one up.
+            let up = format!("../{path}");
+            let target = path.strip_prefix(&dir).or_else(|| (!dir.is_empty()).then_some(up.as_str())).unwrap_or(path);
             add.push_str(&format!("<Relationship Id=\"rIdO{kind}\" Type=\"{ty}\" Target=\"{}\"/>", x(target)));
         }
         rx.insert_str(at, &add);
@@ -2869,6 +3005,9 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             add.push_str(&format!("<Override PartName=\"/{dir}settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>"));
         }
         for (_, path, ctype) in &new_comment_parts {
+            add.push_str(&format!("<Override PartName=\"/{}\" ContentType=\"{ctype}\"/>", x(path)));
+        }
+        for (path, ctype) in &extra_types {
             add.push_str(&format!("<Override PartName=\"/{}\" ContentType=\"{ctype}\"/>", x(path)));
         }
         let lower = ct.to_ascii_lowercase();
@@ -3034,6 +3173,13 @@ fn build_body(wr: &mut Writer, lines: &[Line]) -> String {
                     out.push_str(x);
                 } else if l.props.get("k").is_some_and(|k| k == "toc") {
                     out.push_str(&wr.toc);
+                } else if l.props.get("k").is_some_and(|k| k == "idx") {
+                    let w = &wr.w;
+                    out.push_str(&block_field(w, &format!("<{w}tag {w}val=\"Index\"/>"), "INDEX \\c \"2\"", l.props.get("h").map(|h| crate::mathlin::dec(h)).as_deref(), &wr.index, "No index entries found."));
+                } else if l.props.get("k").is_some_and(|k| k == "bib") {
+                    let w = &wr.w;
+                    let entries: Vec<String> = { let mut s = wr.sources.clone(); s.sort_by_key(|s| s.entry().to_lowercase()); s.iter().map(|s| s.entry()).collect() };
+                    out.push_str(&block_field(w, &format!("<{w}docPartObj><{w}docPartGallery {w}val=\"Bibliographies\"/><{w}docPartUnique/></{w}docPartObj>"), "BIBLIOGRAPHY", l.props.get("h").map(|h| crate::mathlin::dec(h)).as_deref(), &entries, "There are no sources in the current document."));
                 }
             }
             None => {
@@ -3638,6 +3784,33 @@ mod tests {
         assert!(doc.contains("<m:oMath xmlns:m=") && doc.contains("<m:f>"), "{doc}");
         let back = read_docx(&out).unwrap();
         assert!(back.contains("k=eq;m=x%3D(a+b)/2;o=") || back.contains(&format!("k=eq;m={}", crate::mathlin::enc("x=(a+b)/2"))), "{back}");
+    }
+
+    #[test]
+    fn citations_bibliography_and_index() {
+        for d in [empty_docx(), FILE.to_vec()] {
+            let t = read_docx(&d).unwrap();
+            let p = t.lines().find(|l| l.starts_with("P\t")).unwrap();
+            let src = "C\tMül20\tBook\tMüller, Anna\tMessebau heute\t2020\tVerlag X\tBerlin\t\t\n";
+            let e = t.replace(p, &format!("{p}{RS}o=n;k=cit;c=Mül20{US}\u{fffc}{RS}o=n;k=xe;c=Messe{US}\u{fffc}\nB\tnb1\tk=bib;h=Literatur\t\nB\tni1\tk=idx\t")) + src;
+            let out = write_onto(&d, &e).unwrap();
+            let zip = Archive::open(&out).unwrap();
+            let doc = zip.text("word/document.xml").unwrap().unwrap();
+            assert!(doc.contains("CITATION Mül20") && doc.contains("(Müller, 2020)") && doc.contains("XE &quot;Messe&quot;") || doc.contains("XE \"Messe\""), "{doc}");
+            assert!(doc.contains("BIBLIOGRAPHY") && doc.contains("Müller, A. (2020). Messebau heute. Berlin: Verlag X.") && doc.contains("INDEX") && doc.contains(">Messe<"), "{doc}");
+            assert!(zip.text("customXml/item1.xml").unwrap().unwrap().contains("<b:Tag>Mül20</b:Tag>"));
+            assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("Target=\"../customXml/item1.xml\""));
+            assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("customXmlProperties"));
+            let back = read_docx(&out).unwrap();
+            assert!(back.contains(src.trim_end()), "{back}");
+            assert!(back.contains("c=Mül20;k=cit") && back.contains("c=Messe;k=xe") && back.contains("k=bib") && back.contains("k=idx"), "{back}");
+            // Another source later goes into the same part.
+            let more = format!("{back}C\tWeb1\tInternetSite\tOndura\tHilfe\t\t\t\thttps://example.org\t\n");
+            let out2 = write_onto(&out, &more).unwrap();
+            let z2 = Archive::open(&out2).unwrap();
+            assert!(z2.text("customXml/item1.xml").unwrap().unwrap().contains("Web1") && z2.text("customXml/item2.xml").unwrap().is_none());
+            assert_eq!(read_docx(&out2).unwrap().lines().filter(|l| l.starts_with("C\t")).count(), 2);
+        }
     }
 
     #[test]

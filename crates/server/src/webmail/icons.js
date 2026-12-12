@@ -200,6 +200,9 @@ const ICON = {
   watermark: '<rect x="4.75" y="3.25" width="14.5" height="17.5" rx="1.75"/><path d="M8 16 16 8" stroke-dasharray="2 1.75"/>',
   dropcap: '<rect x="4" y="5" width="7" height="8" rx="1"/><path d="M14 6h6M14 10h6M14 14h6M4 18h16"/>',
   hyphen: '<path d="M4 8h6M4 16h6M10 12h4M14 8h6M14 16h6"/>',
+  cite: '<path d="M5 17c2.5-1 3.5-3 3.5-6V7H5v4h3.5M14 17c2.5-1 3.5-3 3.5-6V7H14v4h3.5"/>',
+  book: '<path d="M5 4.75h11.5a1.75 1.75 0 0 1 1.75 1.75v13.75H6.75A1.75 1.75 0 0 1 5 18.5z"/><path d="M5 18.5a1.75 1.75 0 0 1 1.75-1.75h11.5M9 8.5h6"/>',
+  index: '<path d="M5 5h9M5 9.5h6M5 14h9M5 18.5h6M18 5v14"/>',
   pagecolor: '<rect x="4.75" y="3.25" width="14.5" height="17.5" rx="1.75"/><path d="M8.5 13.5l3.5-6 3.5 6a3.5 3.5 0 1 1-7 0z"/>',
 };
 const icon = (n, cls) => '<svg viewBox="0 0 24 24" class="ico' + (cls ? " " + cls : "") + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON[n] || ICON.folder) + "</svg>";

@@ -37,6 +37,7 @@ pub mod dirsync;
 pub mod dlp;
 pub mod drive_changes;
 pub mod dns;
+pub mod docxbib;
 pub mod docxfile;
 pub mod mathlin;
 pub mod pdfedit;

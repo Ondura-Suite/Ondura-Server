@@ -598,6 +598,22 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   and kept as it is; a new or changed one (`o=n`, double-click to change)
   is written as `m:oMath` from the linear form (fractions, scripts, roots,
   brackets, n-ary operators). The conversions live in `mathlin.rs`.
+- **Citations and bibliography** (References): sources are `C` lines
+  (`C\ttag\ttype\tauthors\ttitle\tyear\tpublisher\tcity\turl\tjournal`), kept
+  in the document's custom XML part with the bibliography namespace
+  (`b:Sources`, the source manager other apps use; made with its item
+  properties when the file has none). Sources that didn't change keep their
+  element as in the file. *Insert Citation* puts in `k=cit;c=<tag>`, written
+  as a `CITATION tag` field showing "(Author, Year)"; *Bibliography* is a
+  `B` line `k=bib;h=<heading>`, written as a content control
+  (`docPartGallery` "Bibliographies") with a `BIBLIOGRAPHY` field marked
+  dirty and the entries in an author–year style. Code in `docxbib.rs`.
+- **Index**: *Mark Entry* puts in `k=xe;c=<term>` (an `XE "term"` field,
+  shown with the paragraph marks); *Insert Index* is a `B` line `k=idx`,
+  written as a content control tagged `Index` with an `INDEX` field marked
+  dirty and the marked terms in order (page numbers come when another app
+  updates the field). *Update* writes a bibliography or index of the file
+  again from the document as it is now.
 - **Mail merge** (Mailings tab): recipients come from the address book, a
   CSV file or a list typed in (semicolon separated, first line the field
   names). Merge fields are plain text `«Field»` in the document, so the file
