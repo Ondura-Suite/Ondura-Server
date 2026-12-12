@@ -1177,7 +1177,9 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .rbtitle .rbtc h2 { flex: 0 1 auto; font-size: 13.5px; font-weight: 600; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbtitle .rbapp { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .rbmark { width: 22px; height: 22px; border-radius: 5px; background: var(--app-solid); color: #fff; font-weight: 700; font-size: 12px; display: inline-grid; place-items: center; flex-shrink: 0; }
+.rbmark svg { width: 15px; height: 15px; }
 .rbmark.big { width: 44px; height: 44px; border-radius: 10px; font-size: 20px; }
+.rbmark.big svg { width: 26px; height: 26px; }
 .rbtitle .iconbtn { width: 32px; height: 32px; }
 .rbtitle .btn { height: 30px; }
 .shtools.rb { display: block; flex-wrap: nowrap; padding: 0; margin: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); box-shadow: var(--shadow); position: relative; z-index: 6; }
@@ -9549,9 +9551,11 @@ function rbRibbon(app, tabs) {
 }
 // The title bar above the ribbon: back to the files, the app, the name with
 // the save state in the middle and the editor's own buttons on the right.
+// The app mark in the title bar and on the File page: the app's own icon.
+const RB_MARK = { text: "doc", sheets: "sheet", slides: "slides" };
 function rbTitle(app, pre, back, name, right) {
   const names = { text: "rbAppText", sheets: "rbAppSheets", slides: "rbAppSlides" };
-  const mark = { text: "W", sheets: "X", slides: "P" }[app];
+  const mark = icon(RB_MARK[app]);
   return `<div class="eh rbtitle" data-app="${app}"><div class="rbtl"><button class="iconbtn" id="${pre}Back" title="${esc(t(back))}">${icon("back")}</button><span class="rbmark">${mark}</span><span class="rbapp">${esc(t(names[app]))}</span></div>
     <div class="rbtc"><h2 title="${esc(name)}">${esc(name)}</h2><span class="status" id="${pre}Status"><span class="dot-off"></span>${esc(t("connecting"))}</span></div>
     <div class="rbtr"><div class="pres" id="docPres"></div>${right}</div></div>`;
@@ -9768,7 +9772,7 @@ function rbBackstage(app, o) {
 function rbInfoPage(app, info, extra) {
   const kind = { text: "rbKindText", sheets: "rbKindSheets", slides: "rbKindSlides" }[app];
   const ext = (String(info.name).match(/\.([a-z0-9]+)$/i) || [])[1] || "";
-  return `<div class="rbinfo"><div class="rbinfohead"><span class="rbmark big" style="background:${RB_COLOR[app]}">${{ text: "W", sheets: "X", slides: "P" }[app]}</span><div><b>${esc(info.name)}</b><div class="muted">${esc(t(kind))}${ext ? ` · .${esc(ext.toLowerCase())}` : ""}</div></div></div>
+  return `<div class="rbinfo"><div class="rbinfohead"><span class="rbmark big" style="background:${RB_COLOR[app]}">${icon(RB_MARK[app])}</span><div><b>${esc(info.name)}</b><div class="muted">${esc(t(kind))}${ext ? ` · .${esc(ext.toLowerCase())}` : ""}</div></div></div>
     <dl>${(extra || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}<dt>${esc(t("rbAccess"))}</dt><dd>${esc(t(info.canWrite ? "rbCanEdit" : "rbReadOnly"))}</dd></dl></div>`;
 }
 // The table size picker of Insert > Table: a grid of cells to pick rows
