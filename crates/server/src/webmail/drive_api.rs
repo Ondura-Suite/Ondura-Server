@@ -322,6 +322,7 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
     let favs = app.store.favorite_ids(user.id).map_err(internal)?;
     let require_approval = app.store.requires_approval(drive_id).map_err(internal)?;
     let labels = app.store.item_labels(&items.iter().map(|it| it.id).collect::<Vec<_>>()).map_err(internal)?;
+    let linked = app.store.linked_items(drive_id).map_err(internal)?;
     Ok(json!({
         "requireApproval": require_approval,
         "drive": drive_id,
@@ -343,6 +344,9 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
             }
             if favs.contains(&it.id) {
                 v["favorite"] = json!(true);
+            }
+            if linked.contains(&it.id) {
+                v["shared"] = json!(true);
             }
             if let Some(l) = labels.get(&it.id) {
                 v["label"] = json!(l);

@@ -2082,5 +2082,6 @@
 "guestDropPick": "Scegli file",
 "guestDropDone": "Caricati:",
 "guestUntil": "Disponibile fino al {d}",
-"downloadAll": "Scarica tutto"
+"downloadAll": "Scarica tutto",
+"sharedByLink": "Condiviso tramite link"
 }

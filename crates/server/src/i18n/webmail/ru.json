@@ -2082,5 +2082,6 @@
 "guestDropPick": "Выбрать файлы",
 "guestDropDone": "Загружено:",
 "guestUntil": "Доступно до {d}",
-"downloadAll": "Скачать всё"
+"downloadAll": "Скачать всё",
+"sharedByLink": "Доступно по ссылке"
 }

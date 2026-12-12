@@ -184,7 +184,7 @@ impl LiveConfig {
         LiveConfig(RwLock::new(Box::leak(Box::new(cfg))))
     }
 
-    fn replace(&self, cfg: Config) {
+    pub(crate) fn replace(&self, cfg: Config) {
         *self.0.write().unwrap_or_else(|e| e.into_inner()) = Box::leak(Box::new(cfg));
     }
 }

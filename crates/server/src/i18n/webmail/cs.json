@@ -2082,5 +2082,6 @@
 "guestDropPick": "Vybrat soubory",
 "guestDropDone": "Nahráno:",
 "guestUntil": "K dispozici do {d}",
-"downloadAll": "Stáhnout vše"
+"downloadAll": "Stáhnout vše",
+"sharedByLink": "Sdíleno odkazem"
 }

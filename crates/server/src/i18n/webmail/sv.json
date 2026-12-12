@@ -2082,5 +2082,6 @@
 "guestDropPick": "Välj filer",
 "guestDropDone": "Uppladdat:",
 "guestUntil": "Tillgänglig till {d}",
-"downloadAll": "Ladda ner allt"
+"downloadAll": "Ladda ner allt",
+"sharedByLink": "Delad via länk"
 }

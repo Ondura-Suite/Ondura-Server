@@ -2841,3 +2841,20 @@ fn the_link_policy_limits_new_links() {
     set(LinkPolicy::default());
     assert!(drive_api::shared_meta(&app, &old).is_ok());
 }
+
+#[test]
+fn listings_mark_items_shared_by_link() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let folder = app.store.create_drive_folder(drive, None, "Geteilt", user.id).unwrap();
+    app.store.create_drive_folder(drive, None, "Privat", user.id).unwrap();
+    let shared = |app: &crate::app::Shared| -> Vec<String> {
+        let r = drive_api::items(app, &user, &format!("drive={drive}")).unwrap();
+        r["items"].as_array().unwrap().iter().filter(|i| i["shared"] == true).map(|i| i["name"].as_str().unwrap().to_string()).collect()
+    };
+    assert!(shared(&app).is_empty());
+    let t = drive_api::create_item_link(&app, &user, &body(serde_json::json!({ "item": folder }))).unwrap()["token"].as_str().unwrap().to_string();
+    assert_eq!(shared(&app), ["Geteilt"]);
+    drive_api::revoke_item_link(&app, &user, &body(serde_json::json!({ "token": t }))).unwrap();
+    assert!(shared(&app).is_empty());
+}

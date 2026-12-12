@@ -991,6 +991,8 @@ struct Props<'a> {
     prefix: &'static str,
     personal: i64,
     favorites: std::collections::HashSet<i64>,
+    /// Items with a working share link, per drive (filled as drives are listed).
+    linked: std::cell::RefCell<std::collections::HashMap<i64, std::collections::HashSet<i64>>>,
     /// Bytes left in the personal drive, `-3` for no quota (as Nextcloud).
     free: i64,
 }
@@ -999,7 +1001,7 @@ impl<'a> Props<'a> {
     fn new(app: &'a Shared, user: &'a User, personal: i64, prefix: &'static str) -> Self {
         let favorites = app.store.favorite_ids(user.id).unwrap_or_default().into_iter().collect();
         let free = if user.quota > 0 { (user.quota - app.store.drive_total_size(personal).unwrap_or(0)).max(0) } else { -3 };
-        Props { app, user, prefix, personal, favorites, free }
+        Props { app, user, prefix, personal, favorites, linked: Default::default(), free }
     }
 
     /// The full href of a DAV-relative path.
@@ -1064,6 +1066,13 @@ fn response_xml(p: &Props, rel: &str, it: Option<&Item>, drive: Option<i64>, tag
         xml_escape(&p.user.email),
         xml_escape(&p.user.name)
     ));
+    // Shared by a public link (Nextcloud's share type 3): the apps show the share icon.
+    if let Some(i) = it {
+        let shared = p.linked.borrow_mut().entry(i.drive_id).or_insert_with(|| p.app.store.linked_items(i.drive_id).unwrap_or_default()).contains(&i.id);
+        if shared {
+            props = props.replacen("<oc:share-types/>", "<oc:share-types><oc:share-type>3</oc:share-type></oc:share-types>", 1);
+        }
+    }
     format!(
         "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:getlastmodified>{}</d:getlastmodified><d:getetag>{}</d:getetag>{}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
         xml_escape(&href), modified, xml_escape(tag), props
@@ -1821,6 +1830,10 @@ mod tests {
         let token = share["token"].as_str().unwrap().to_string();
         assert!(app.store.link_options(&token).unwrap().upload_only);
         assert!(app.store.link_password_hash(&token).unwrap().is_some());
+
+        // The folder shows as shared by link in the apps.
+        let r = handle(app.clone(), m("PROPFIND"), &format!("/remote.php/dav/files/{}/", user.email), "", &with_depth(&auth, "1"), Bytes::new()).await;
+        assert!(body_string(r).await.contains("<oc:share-type>3</oc:share-type>"));
 
         // Listed for the folder, and for nothing else.
         let v = ocs_json(handle(app.clone(), Method::GET, api, "format=json&path=%2FFotos", &auth, Bytes::new()).await).await;

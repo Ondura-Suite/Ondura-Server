@@ -2082,5 +2082,6 @@
 "guestDropPick": "Valitse tiedostot",
 "guestDropDone": "Lähetetty:",
 "guestUntil": "Saatavilla {d} asti",
-"downloadAll": "Lataa kaikki"
+"downloadAll": "Lataa kaikki",
+"sharedByLink": "Jaettu linkillä"
 }

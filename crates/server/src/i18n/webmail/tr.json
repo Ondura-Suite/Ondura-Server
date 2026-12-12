@@ -2082,5 +2082,6 @@
 "guestDropPick": "Dosya seç",
 "guestDropDone": "Yüklendi:",
 "guestUntil": "{d} tarihine kadar kullanılabilir",
-"downloadAll": "Tümünü indir"
+"downloadAll": "Tümünü indir",
+"sharedByLink": "Bağlantıyla paylaşıldı"
 }
