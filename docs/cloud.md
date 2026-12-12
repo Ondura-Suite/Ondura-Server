@@ -614,6 +614,11 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   dirty and the marked terms in order (page numbers come when another app
   updates the field). *Update* writes a bibliography or index of the file
   again from the document as it is now.
+- **Envelopes and labels** (Mailings → Create): print an envelope (DL, C5,
+  C6, C4 or No. 10; delivery address from the selection, return address the
+  user's name) or a sheet of labels (common A4 layouts) through the print
+  view. With a recipient list loaded, «Fields» are filled in and there is
+  one envelope or label per recipient. Nothing is added to the document.
 - **Mail merge** (Mailings tab): recipients come from the address book, a
   CSV file or a list typed in (semicolon separated, first line the field
   names). Merge fields are plain text `«Field»` in the document, so the file
