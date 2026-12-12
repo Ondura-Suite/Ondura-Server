@@ -1159,20 +1159,30 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .editor .pres .av { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; border: 2px solid var(--surface-solid); margin-left: -6px; }
 .docbody { flex: 1; min-height: 0; display: flex; }
 /* ---- office ribbon (Text, Tabellen, Präsentation; see rbRibbon) */
-.editor { --app: var(--tint); position: relative; }
+.editor { --app: var(--tint); --app-solid: var(--accent-solid); position: relative; }
+/* The apps' colours as in the desktop suite: solid for filled areas, a
+   lighter tone for icons and text on dark surfaces. */
+.editor[data-rbapp=text] { --app: #2b579a; --app-solid: #2b579a; }
+.editor[data-rbapp=sheets] { --app: #1e7b45; --app-solid: #1e7b45; }
+.editor[data-rbapp=slides] { --app: #c4501c; --app-solid: #c4501c; }
+@media (prefers-color-scheme: dark) {
+  .editor[data-rbapp=text] { --app: #8fb4f0; --app-solid: #2f5ea8; }
+  .editor[data-rbapp=sheets] { --app: #5fcf8f; --app-solid: #1f7f47; }
+  .editor[data-rbapp=slides] { --app: #f39a6e; --app-solid: #c4501c; }
+}
 .editor .eh.rbtitle { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); gap: 12px; padding: 6px 12px; border-bottom: 0; background: var(--bg); }
 .rbtitle .rbtl, .rbtitle .rbtr { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rbtitle .rbtr { justify-content: flex-end; }
 .rbtitle .rbtc { display: flex; align-items: baseline; gap: 10px; min-width: 0; justify-content: center; }
 .rbtitle .rbtc h2 { flex: 0 1 auto; font-size: 13.5px; font-weight: 600; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbtitle .rbapp { font-size: 15px; font-weight: 600; white-space: nowrap; }
-.rbmark { width: 22px; height: 22px; border-radius: 5px; background: var(--app); color: #fff; font-weight: 700; font-size: 12px; display: inline-grid; place-items: center; flex-shrink: 0; }
+.rbmark { width: 22px; height: 22px; border-radius: 5px; background: var(--app-solid); color: #fff; font-weight: 700; font-size: 12px; display: inline-grid; place-items: center; flex-shrink: 0; }
 .rbmark.big { width: 44px; height: 44px; border-radius: 10px; font-size: 20px; }
 .rbtitle .iconbtn { width: 32px; height: 32px; }
 .rbtitle .btn { height: 30px; }
 .shtools.rb { display: block; flex-wrap: nowrap; padding: 0; margin: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); box-shadow: var(--shadow); position: relative; z-index: 6; }
 .rbtabs { display: flex; align-items: stretch; gap: 2px; padding: 4px 6px 0; height: 34px; }
-.rbfile { border: 0; border-radius: 7px; padding: 0 14px; margin-bottom: 3px; background: var(--app); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rbfile { border: 0; border-radius: 7px; padding: 0 14px; margin-bottom: 3px; background: var(--app-solid); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .rbfile:hover { filter: brightness(1.1); }
 .rbtab { border: 0; background: none; padding: 0 11px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; position: relative; border-radius: 7px 7px 0 0; white-space: nowrap; }
 .rbtab:hover { color: var(--text); background: var(--surface-hover); }
@@ -1229,6 +1239,11 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .rbmenu button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
 .rbmenu button:hover, .rbmenu button.on { background: var(--tint-soft); }
 .rbmh { padding: 8px 12px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.rbgrid { padding: 8px 10px 10px; }
+.rbgridl { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.rbgridc { display: grid; grid-template-columns: repeat(10, 17px); gap: 3px; }
+.rbgridc span { width: 17px; height: 17px; border: 1px solid var(--border-strong); border-radius: 2px; background: var(--surface-solid); cursor: pointer; }
+.rbgridc span.on { background: color-mix(in srgb, var(--app, var(--tint)) 22%, transparent); border-color: var(--app, var(--tint)); }
 .rbgal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, 30px); gap: 3px; max-width: 520px; overflow: hidden; }
 .rbgal button { width: 98px; height: 30px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-solid); color: var(--text); text-align: left; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; font-size: 12.5px; }
 .rbgal button:hover { border-color: var(--border-strong); background: var(--surface-hover); }
@@ -1245,7 +1260,7 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .rbzb .ico { width: 13px; height: 13px; }
 .rbzsel { height: 22px !important; border: 0 !important; background: none !important; box-shadow: none !important; font-size: 12px !important; color: inherit; padding: 0 2px !important; width: auto; }
 .rbstage { position: absolute; inset: 0; z-index: 60; display: flex; background: var(--bg); }
-.rbsnav { width: 210px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--app); color: #fff; }
+.rbsnav { width: 210px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--app-solid); color: #fff; }
 .rbsnav button { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .rbsnav button:hover { background: rgba(255,255,255,.14); }
 .rbsnav button.on { background: rgba(255,255,255,.24); }
@@ -1277,7 +1292,7 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .shtools.rb .rbch:disabled { opacity: .4; cursor: default; background: none; }
 .rbtitle .btn .ico { width: 16px; height: 16px; }
 .rbtitle .btn { display: inline-flex; align-items: center; gap: 6px; }
-.rbtitle .btn.rbplay { background: var(--app); border-color: var(--app); color: #fff; }
+.rbtitle .btn.rbplay { background: var(--app-solid); border-color: var(--app-solid); color: #fff; }
 .rbsl .rbslb { display: inline-flex; align-items: center; gap: 4px; }
 .rbsl .rbslb .ico { width: 14px; height: 14px; }
 .rbsl .rbslb.on { color: var(--text); }
@@ -1916,7 +1931,7 @@ if (HOSTS) {
 }
 const T = {
   en: {
-    rbAccess: "Access", rbAlignBottom: "Bottom align", rbAlignMiddle: "Middle align", rbAlignTop: "Top align", rbAlignment: "Alignment", rbAnimation: "Animation", rbAnimations: "Animations", rbAppSheets: "Sheets", rbAppSlides: "Slides", rbAppText: "Text", rbAppliedAll: "The transition now applies to all slides.", rbApplyAll: "Timing", rbApplyAllBtn: "Apply to all", rbArrange: "Align", rbAutoSum: "AutoSum", rbBack: "Send backward", rbBackground: "Background", rbBreaks: "Breaks", rbCanEdit: "You can edit this file", rbCells: "Cells", rbChanges: "Changes", rbChart: "Chart", rbCharts: "Charts", rbClipKeys: "Your browser doesn't allow this here. Use Ctrl+C, Ctrl+X or Ctrl+V.", rbClipboard: "Clipboard", rbCloseDoc: "Close", rbCollapse: "Collapse the ribbon (Ctrl+F1)", rbColumns: "Columns", rbComment: "Comment", rbComments: "Comments", rbCondFormat: "Conditional formatting", rbCopy: "Copy", rbCustomize: "Customize", rbCut: "Cut", rbData: "Data", rbDataTools: "Data Tools", rbDelCols: "Delete columns", rbDelRows: "Delete rows", rbDelete: "Delete", rbDeleteObj: "Delete object", rbDesign: "Design", rbDlHint: "Save a copy on this device", rbDrawing: "Drawing", rbDuplicate: "Duplicate", rbEditing: "Editing", rbExpand: "Pin the ribbon (Ctrl+F1)", rbFile: "File", rbFilter: "Filter", rbFind: "Find", rbFnDate: "Date & Time", rbFnFinancial: "Financial", rbFnInfo: "Information", rbFnLibrary: "Function Library", rbFnLogical: "Logical", rbFnLookup: "Lookup & Reference", rbFnMath: "Math & Trig", rbFnSearch: "Search for a function", rbFnStats: "Statistical", rbFnText: "Text", rbFn_AVERAGE: "Average", rbFn_COUNT: "Count numbers", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Sum", rbFont: "Font", rbFooter: "Footer", rbFootnote: "Insert footnote", rbFootnotes: "Footnotes", rbFormat: "Format", rbFormulaBar: "Formula bar", rbFormulas: "Formulas", rbFreeze: "Freeze panes", rbFromCurrent: "From current slide", rbFromStart: "From beginning", rbFront: "Bring forward", rbGridlines: "Gridlines", rbGrow: "Increase font size", rbHeader: "Header", rbHeaderFooter: "Header & Footer", rbHideSlide: "Hide slide", rbHistHint: "See and restore earlier versions", rbHome: "Home", rbIllustrations: "Illustrations", rbImages: "Images", rbInfo: "Info", rbInsAbove: "Insert above", rbInsBelow: "Insert below", rbInsLeft: "Insert left", rbInsRight: "Insert right", rbInsSheet: "Insert sheet", rbInsert: "Insert", rbInsertFn: "Insert function", rbKindSheets: "Workbook", rbKindSlides: "Presentation", rbKindText: "Document", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links start with https:// or mailto:", rbLinks: "Links", rbMargins: "Margins", rbMerge: "Merge & center", rbNewComment: "New comment", rbNote: "Note", rbNotes: "Notes", rbNumber: "Number", rbOrientation: "Orientation", rbPageBreak: "Page break", rbPageSetup: "Page Setup", rbPageWidth: "Page width", rbPages: "Pages", rbPainter: "Format painter", rbParagraph: "Paragraph", rbPaste: "Paste", rbPicture: "Pictures", rbPivot: "Summary table", rbPrintHint: "Print or save as PDF", rbProofing: "Proofing", rbReadOnly: "Read only", rbReady: "Ready", rbReferences: "References", rbReplace: "Replace", rbReview: "Review", rbRowsCols: "Rows & Columns", rbSelectAll: "Select all", rbSetUp: "Set Up", rbShading: "Shading", rbShapes: "Shapes", rbSheetsN: "Sheets", rbShow: "Show", rbShowComments: "Show comments", rbShowHint: "Present from the first slide", rbShrink: "Decrease font size", rbSlideOf: "Slide {n} of {m}", rbSlideShow: "Slide Show", rbSlides: "Slides", rbSlidesN: "Slides", rbSortAZ: "Sort A to Z", rbSortFilter: "Sort & Filter", rbSortZA: "Sort Z to A", rbStChars: "Characters (no spaces)", rbStCharsSp: "Characters (with spaces)", rbStParas: "Paragraphs", rbStWords: "Words", rbStartShow: "Start Slide Show", rbStyles: "Styles", rbSymbol: "Symbol", rbSymbols: "Symbols", rbTable: "Table", rbTableTab: "Table", rbTables: "Tables", rbTellMe: "Tell me what you want to do", rbTellNone: "No matching command", rbText: "Text", rbTextBox: "Text box", rbThousands: "Thousands separator", rbThumbs: "Slide list", rbTiming: "Timing", rbToc: "Table of Contents", rbTocBtn: "Table of contents", rbTracking: "Tracking", rbTransTo: "Transition to this slide", rbTransitions: "Transitions", rbView: "View", rbVisibility: "Visibility", rbWindow: "Window", rbWordCount: "Word count", rbWrap: "Wrap text", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Zoom in", zoomOut: "Zoom out", // office ribbon
+    rbAccess: "Access", rbAlignBottom: "Bottom align", rbAlignMiddle: "Middle align", rbAlignTop: "Top align", rbAlignment: "Alignment", rbAnimation: "Animation", rbAnimations: "Animations", rbAppSheets: "Sheets", rbAppSlides: "Slides", rbAppText: "Text", rbAppliedAll: "The transition now applies to all slides.", rbApplyAll: "Timing", rbApplyAllBtn: "Apply to all", rbArrange: "Align", rbAutoSum: "AutoSum", rbBack: "Send backward", rbBackground: "Background", rbBreaks: "Breaks", rbCanEdit: "You can edit this file", rbCells: "Cells", rbChanges: "Changes", rbChart: "Chart", rbCharts: "Charts", rbClipKeys: "Your browser doesn't allow this here. Use Ctrl+C, Ctrl+X or Ctrl+V.", rbClipboard: "Clipboard", rbCloseDoc: "Close", rbCollapse: "Collapse the ribbon (Ctrl+F1)", rbColumns: "Columns", rbComment: "Comment", rbComments: "Comments", rbCondFormat: "Conditional formatting", rbCopy: "Copy", rbCustomize: "Customize", rbCut: "Cut", rbData: "Data", rbDataTools: "Data Tools", rbDelCols: "Delete columns", rbDelRows: "Delete rows", rbDelete: "Delete", rbDeleteObj: "Delete object", rbDesign: "Design", rbDlHint: "Save a copy on this device", rbDrawing: "Drawing", rbDuplicate: "Duplicate", rbEditing: "Editing", rbExpand: "Pin the ribbon (Ctrl+F1)", rbFile: "File", rbFilter: "Filter", rbFind: "Find", rbFnDate: "Date & Time", rbFnFinancial: "Financial", rbFnInfo: "Information", rbFnLibrary: "Function Library", rbFnLogical: "Logical", rbFnLookup: "Lookup & Reference", rbFnMath: "Math & Trig", rbFnSearch: "Search for a function", rbFnStats: "Statistical", rbFnText: "Text", rbFn_AVERAGE: "Average", rbFn_COUNT: "Count numbers", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Sum", rbFont: "Font", rbFooter: "Footer", rbFootnote: "Insert footnote", rbFootnotes: "Footnotes", rbFormat: "Format", rbFormulaBar: "Formula bar", rbFormulas: "Formulas", rbFreeze: "Freeze panes", rbFromCurrent: "From current slide", rbFromStart: "From beginning", rbFront: "Bring forward", rbGridlines: "Gridlines", rbGrow: "Increase font size", rbHeader: "Header", rbHeaderFooter: "Header & Footer", rbHideSlide: "Hide slide", rbHistHint: "See and restore earlier versions", rbHome: "Home", rbIllustrations: "Illustrations", rbImages: "Images", rbInfo: "Info", rbInsAbove: "Insert above", rbInsBelow: "Insert below", rbInsLeft: "Insert left", rbInsRight: "Insert right", rbInsSheet: "Insert sheet", rbInsert: "Insert", rbInsertFn: "Insert function", rbKindSheets: "Workbook", rbKindSlides: "Presentation", rbKindText: "Document", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links start with https:// or mailto:", rbLinks: "Links", rbMargins: "Margins", rbMerge: "Merge & center", rbNewComment: "New comment", rbNote: "Note", rbNotes: "Notes", rbNumber: "Number", rbOrientation: "Orientation", rbPageBreak: "Page break", rbPageSetup: "Page Setup", rbPageWidth: "Page width", rbPages: "Pages", rbPainter: "Format painter", rbParagraph: "Paragraph", rbPaste: "Paste", rbPicture: "Pictures", rbPivot: "Summary table", rbPrintHint: "Print or save as PDF", rbProofing: "Proofing", rbReadOnly: "Read only", rbReady: "Ready", rbReferences: "References", rbReplace: "Replace", rbReview: "Review", rbRowsCols: "Rows & Columns", rbSelectAll: "Select all", rbSetUp: "Set Up", rbShading: "Shading", rbShapes: "Shapes", rbSheetsN: "Sheets", rbShow: "Show", rbShowComments: "Show comments", rbShowHint: "Present from the first slide", rbShrink: "Decrease font size", rbSlideOf: "Slide {n} of {m}", rbSlideShow: "Slide Show", rbSlides: "Slides", rbSlidesN: "Slides", rbSortAZ: "Sort A to Z", rbSortFilter: "Sort & Filter", rbSortZA: "Sort Z to A", rbStChars: "Characters (no spaces)", rbStCharsSp: "Characters (with spaces)", rbStParas: "Paragraphs", rbStWords: "Words", rbStartShow: "Start Slide Show", rbStyles: "Styles", rbSymbol: "Symbol", rbSymbols: "Symbols", rbTable: "Table", rbTableIns: "Insert table", rbTableSize: "{c} × {r} table", rbTableTab: "Table", rbTables: "Tables", rbTellMe: "Tell me what you want to do", rbTellNone: "No matching command", rbText: "Text", rbTextBox: "Text box", rbThousands: "Thousands separator", rbThumbs: "Slide list", rbTiming: "Timing", rbToc: "Table of Contents", rbTocBtn: "Table of contents", rbTracking: "Tracking", rbTransTo: "Transition to this slide", rbTransitions: "Transitions", rbView: "View", rbVisibility: "Visibility", rbWindow: "Window", rbWordCount: "Word count", rbWrap: "Wrap text", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Zoom in", zoomOut: "Zoom out", // office ribbon
     accent: "Accent colour", accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite", sharedTag: "shared", chatFile: "File",
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
     txHeader: "Header (from the file, not edited here)", txHeaderEdit: "Header — double-click to change; {PAGE} is the page number, {NUMPAGES} the page count", txFooterEdit: "Footer — double-click to change; {PAGE} is the page number, {NUMPAGES} the page count", txAddHeader: "Double-click to add a header", txAddFooter: "Double-click to add a footer", txFooter: "Footer (from the file, not edited here)",
@@ -2217,7 +2232,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
-    rbAccess: "Zugriff", rbAlignBottom: "Unten ausrichten", rbAlignMiddle: "Zentriert ausrichten", rbAlignTop: "Oben ausrichten", rbAlignment: "Ausrichtung", rbAnimation: "Animation", rbAnimations: "Animationen", rbAppSheets: "Tabellen", rbAppSlides: "Präsentation", rbAppText: "Text", rbAppliedAll: "Der Übergang gilt jetzt für alle Folien.", rbApplyAll: "Anzeigedauer", rbApplyAllBtn: "Für alle übernehmen", rbArrange: "Ausrichten", rbAutoSum: "AutoSumme", rbBack: "Nach hinten", rbBackground: "Hintergrund", rbBreaks: "Umbrüche", rbCanEdit: "Du kannst diese Datei bearbeiten", rbCells: "Zellen", rbChanges: "Änderungen", rbChart: "Diagramm", rbCharts: "Diagramme", rbClipKeys: "Dein Browser erlaubt das hier nicht. Verwende Strg+C, Strg+X oder Strg+V.", rbClipboard: "Zwischenablage", rbCloseDoc: "Schließen", rbCollapse: "Menüband reduzieren (Strg+F1)", rbColumns: "Spalten", rbComment: "Kommentar", rbComments: "Kommentare", rbCondFormat: "Bedingte Formatierung", rbCopy: "Kopieren", rbCustomize: "Anpassen", rbCut: "Ausschneiden", rbData: "Daten", rbDataTools: "Datentools", rbDelCols: "Spalten löschen", rbDelRows: "Zeilen löschen", rbDelete: "Löschen", rbDeleteObj: "Objekt löschen", rbDesign: "Entwurf", rbDlHint: "Eine Kopie auf diesem Gerät speichern", rbDrawing: "Zeichnen", rbDuplicate: "Duplizieren", rbEditing: "Bearbeiten", rbExpand: "Menüband anheften (Strg+F1)", rbFile: "Datei", rbFilter: "Filtern", rbFind: "Suchen", rbFnDate: "Datum und Uhrzeit", rbFnFinancial: "Finanzmathematik", rbFnInfo: "Information", rbFnLibrary: "Funktionsbibliothek", rbFnLogical: "Logisch", rbFnLookup: "Nachschlagen und Verweisen", rbFnMath: "Mathematik und Trigonometrie", rbFnSearch: "Funktion suchen", rbFnStats: "Statistik", rbFnText: "Text", rbFn_AVERAGE: "Mittelwert", rbFn_COUNT: "Anzahl", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Summe", rbFont: "Schriftart", rbFooter: "Fußzeile", rbFootnote: "Fußnote einfügen", rbFootnotes: "Fußnoten", rbFormat: "Format", rbFormulaBar: "Bearbeitungsleiste", rbFormulas: "Formeln", rbFreeze: "Fenster fixieren", rbFromCurrent: "Ab aktueller Folie", rbFromStart: "Von Beginn an", rbFront: "Nach vorne", rbGridlines: "Gitternetzlinien", rbGrow: "Schriftgrad vergrößern", rbHeader: "Kopfzeile", rbHeaderFooter: "Kopf- und Fußzeile", rbHideSlide: "Folie ausblenden", rbHistHint: "Frühere Versionen ansehen und wiederherstellen", rbHome: "Start", rbIllustrations: "Illustrationen", rbImages: "Bilder", rbInfo: "Informationen", rbInsAbove: "Oberhalb einfügen", rbInsBelow: "Unterhalb einfügen", rbInsLeft: "Links einfügen", rbInsRight: "Rechts einfügen", rbInsSheet: "Blatt einfügen", rbInsert: "Einfügen", rbInsertFn: "Funktion einfügen", rbKindSheets: "Arbeitsmappe", rbKindSlides: "Präsentation", rbKindText: "Dokument", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links beginnen mit https:// oder mailto:", rbLinks: "Links", rbMargins: "Seitenränder", rbMerge: "Verbinden und zentrieren", rbNewComment: "Neuer Kommentar", rbNote: "Notiz", rbNotes: "Notizen", rbNumber: "Zahl", rbOrientation: "Ausrichtung", rbPageBreak: "Seitenumbruch", rbPageSetup: "Seite einrichten", rbPageWidth: "Seitenbreite", rbPages: "Seiten", rbPainter: "Format übertragen", rbParagraph: "Absatz", rbPaste: "Einfügen", rbPicture: "Bilder", rbPivot: "Zusammenfassung", rbPrintHint: "Drucken oder als PDF speichern", rbProofing: "Dokumentprüfung", rbReadOnly: "Nur lesen", rbReady: "Bereit", rbReferences: "Referenzen", rbReplace: "Ersetzen", rbReview: "Überprüfen", rbRowsCols: "Zeilen und Spalten", rbSelectAll: "Alles markieren", rbSetUp: "Einrichten", rbShading: "Schattierung", rbShapes: "Formen", rbSheetsN: "Blätter", rbShow: "Anzeigen", rbShowComments: "Kommentare anzeigen", rbShowHint: "Ab der ersten Folie vorführen", rbShrink: "Schriftgrad verkleinern", rbSlideOf: "Folie {n} von {m}", rbSlideShow: "Bildschirmpräsentation", rbSlides: "Folien", rbSlidesN: "Folien", rbSortAZ: "Von A bis Z sortieren", rbSortFilter: "Sortieren und Filtern", rbSortZA: "Von Z bis A sortieren", rbStChars: "Zeichen (ohne Leerzeichen)", rbStCharsSp: "Zeichen (mit Leerzeichen)", rbStParas: "Absätze", rbStWords: "Wörter", rbStartShow: "Bildschirmpräsentation starten", rbStyles: "Formatvorlagen", rbSymbol: "Symbol", rbSymbols: "Symbole", rbTable: "Tabelle", rbTableTab: "Tabelle", rbTables: "Tabellen", rbTellMe: "Was möchten Sie tun?", rbTellNone: "Kein passender Befehl", rbText: "Text", rbTextBox: "Textfeld", rbThousands: "1.000er-Trennzeichen", rbThumbs: "Folienübersicht", rbTiming: "Anzeigedauer", rbToc: "Inhaltsverzeichnis", rbTocBtn: "Inhaltsverzeichnis", rbTracking: "Nachverfolgung", rbTransTo: "Übergang zu dieser Folie", rbTransitions: "Übergänge", rbView: "Ansicht", rbVisibility: "Sichtbarkeit", rbWindow: "Fenster", rbWordCount: "Wörter zählen", rbWrap: "Textumbruch", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Vergrößern", zoomOut: "Verkleinern", // office ribbon
+    rbAccess: "Zugriff", rbAlignBottom: "Unten ausrichten", rbAlignMiddle: "Zentriert ausrichten", rbAlignTop: "Oben ausrichten", rbAlignment: "Ausrichtung", rbAnimation: "Animation", rbAnimations: "Animationen", rbAppSheets: "Tabellen", rbAppSlides: "Präsentation", rbAppText: "Text", rbAppliedAll: "Der Übergang gilt jetzt für alle Folien.", rbApplyAll: "Anzeigedauer", rbApplyAllBtn: "Für alle übernehmen", rbArrange: "Ausrichten", rbAutoSum: "AutoSumme", rbBack: "Nach hinten", rbBackground: "Hintergrund", rbBreaks: "Umbrüche", rbCanEdit: "Du kannst diese Datei bearbeiten", rbCells: "Zellen", rbChanges: "Änderungen", rbChart: "Diagramm", rbCharts: "Diagramme", rbClipKeys: "Dein Browser erlaubt das hier nicht. Verwende Strg+C, Strg+X oder Strg+V.", rbClipboard: "Zwischenablage", rbCloseDoc: "Schließen", rbCollapse: "Menüband reduzieren (Strg+F1)", rbColumns: "Spalten", rbComment: "Kommentar", rbComments: "Kommentare", rbCondFormat: "Bedingte Formatierung", rbCopy: "Kopieren", rbCustomize: "Anpassen", rbCut: "Ausschneiden", rbData: "Daten", rbDataTools: "Datentools", rbDelCols: "Spalten löschen", rbDelRows: "Zeilen löschen", rbDelete: "Löschen", rbDeleteObj: "Objekt löschen", rbDesign: "Entwurf", rbDlHint: "Eine Kopie auf diesem Gerät speichern", rbDrawing: "Zeichnen", rbDuplicate: "Duplizieren", rbEditing: "Bearbeiten", rbExpand: "Menüband anheften (Strg+F1)", rbFile: "Datei", rbFilter: "Filtern", rbFind: "Suchen", rbFnDate: "Datum und Uhrzeit", rbFnFinancial: "Finanzmathematik", rbFnInfo: "Information", rbFnLibrary: "Funktionsbibliothek", rbFnLogical: "Logisch", rbFnLookup: "Nachschlagen und Verweisen", rbFnMath: "Mathematik und Trigonometrie", rbFnSearch: "Funktion suchen", rbFnStats: "Statistik", rbFnText: "Text", rbFn_AVERAGE: "Mittelwert", rbFn_COUNT: "Anzahl", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Summe", rbFont: "Schriftart", rbFooter: "Fußzeile", rbFootnote: "Fußnote einfügen", rbFootnotes: "Fußnoten", rbFormat: "Format", rbFormulaBar: "Bearbeitungsleiste", rbFormulas: "Formeln", rbFreeze: "Fenster fixieren", rbFromCurrent: "Ab aktueller Folie", rbFromStart: "Von Beginn an", rbFront: "Nach vorne", rbGridlines: "Gitternetzlinien", rbGrow: "Schriftgrad vergrößern", rbHeader: "Kopfzeile", rbHeaderFooter: "Kopf- und Fußzeile", rbHideSlide: "Folie ausblenden", rbHistHint: "Frühere Versionen ansehen und wiederherstellen", rbHome: "Start", rbIllustrations: "Illustrationen", rbImages: "Bilder", rbInfo: "Informationen", rbInsAbove: "Oberhalb einfügen", rbInsBelow: "Unterhalb einfügen", rbInsLeft: "Links einfügen", rbInsRight: "Rechts einfügen", rbInsSheet: "Blatt einfügen", rbInsert: "Einfügen", rbInsertFn: "Funktion einfügen", rbKindSheets: "Arbeitsmappe", rbKindSlides: "Präsentation", rbKindText: "Dokument", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links beginnen mit https:// oder mailto:", rbLinks: "Links", rbMargins: "Seitenränder", rbMerge: "Verbinden und zentrieren", rbNewComment: "Neuer Kommentar", rbNote: "Notiz", rbNotes: "Notizen", rbNumber: "Zahl", rbOrientation: "Ausrichtung", rbPageBreak: "Seitenumbruch", rbPageSetup: "Seite einrichten", rbPageWidth: "Seitenbreite", rbPages: "Seiten", rbPainter: "Format übertragen", rbParagraph: "Absatz", rbPaste: "Einfügen", rbPicture: "Bilder", rbPivot: "Zusammenfassung", rbPrintHint: "Drucken oder als PDF speichern", rbProofing: "Dokumentprüfung", rbReadOnly: "Nur lesen", rbReady: "Bereit", rbReferences: "Referenzen", rbReplace: "Ersetzen", rbReview: "Überprüfen", rbRowsCols: "Zeilen und Spalten", rbSelectAll: "Alles markieren", rbSetUp: "Einrichten", rbShading: "Schattierung", rbShapes: "Formen", rbSheetsN: "Blätter", rbShow: "Anzeigen", rbShowComments: "Kommentare anzeigen", rbShowHint: "Ab der ersten Folie vorführen", rbShrink: "Schriftgrad verkleinern", rbSlideOf: "Folie {n} von {m}", rbSlideShow: "Bildschirmpräsentation", rbSlides: "Folien", rbSlidesN: "Folien", rbSortAZ: "Von A bis Z sortieren", rbSortFilter: "Sortieren und Filtern", rbSortZA: "Von Z bis A sortieren", rbStChars: "Zeichen (ohne Leerzeichen)", rbStCharsSp: "Zeichen (mit Leerzeichen)", rbStParas: "Absätze", rbStWords: "Wörter", rbStartShow: "Bildschirmpräsentation starten", rbStyles: "Formatvorlagen", rbSymbol: "Symbol", rbSymbols: "Symbole", rbTable: "Tabelle", rbTableIns: "Tabelle einfügen", rbTableSize: "Tabelle {c} × {r}", rbTableTab: "Tabelle", rbTables: "Tabellen", rbTellMe: "Was möchten Sie tun?", rbTellNone: "Kein passender Befehl", rbText: "Text", rbTextBox: "Textfeld", rbThousands: "1.000er-Trennzeichen", rbThumbs: "Folienübersicht", rbTiming: "Anzeigedauer", rbToc: "Inhaltsverzeichnis", rbTocBtn: "Inhaltsverzeichnis", rbTracking: "Nachverfolgung", rbTransTo: "Übergang zu dieser Folie", rbTransitions: "Übergänge", rbView: "Ansicht", rbVisibility: "Sichtbarkeit", rbWindow: "Fenster", rbWordCount: "Wörter zählen", rbWrap: "Textumbruch", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Vergrößern", zoomOut: "Verkleinern", // office ribbon
     accent: "Akzentfarbe", accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit", sharedTag: "geteilt", chatFile: "Datei",
     txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txTrack: "Änderungen nachverfolgen", txTrackOn: "Änderungen werden jetzt nachverfolgt.", txTrackOff: "Änderungen werden nicht mehr nachverfolgt.", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
     txHeader: "Kopfzeile (aus der Datei, wird hier nicht bearbeitet)", txHeaderEdit: "Kopfzeile – Doppelklick zum Ändern; {PAGE} ist die Seitenzahl, {NUMPAGES} die Seitenanzahl", txFooterEdit: "Fußzeile – Doppelklick zum Ändern; {PAGE} ist die Seitenzahl, {NUMPAGES} die Seitenanzahl", txAddHeader: "Doppelklick, um eine Kopfzeile hinzuzufügen", txAddFooter: "Doppelklick, um eine Fußzeile hinzuzufügen", txFooter: "Fußzeile (aus der Datei, wird hier nicht bearbeitet)",
@@ -9554,8 +9569,7 @@ function rbStatus(left, zoomSel, zooms) {
 function rbWire(app, o) {
   const rb = $("#rb"); if (!rb) return null;
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
-  rb.style.setProperty("--app", RB_COLOR[app]);
-  rb.closest(".editor").style.setProperty("--app", RB_COLOR[app]);
+  rb.closest(".editor").dataset.rbapp = app;
   const tabs = [...rb.querySelectorAll("[data-rbtab]")];
   let cur = null, peek = false;
   const collapsed = () => rb.classList.contains("rbmin");
@@ -9577,6 +9591,8 @@ function rbWire(app, o) {
   };
   const onResize = () => { if (!document.body.contains(rb)) { window.removeEventListener("resize", onResize); return; } fit(); };
   window.addEventListener("resize", onResize);
+  // Content that arrives later (the style gallery) is measured again.
+  if (typeof ResizeObserver !== "undefined") { const ro = new ResizeObserver(() => fit()); rb.querySelectorAll("[data-rbpanel]").forEach((p) => ro.observe(p)); }
   tabs.forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => { if (collapsed()) { peek = !(peek && cur === b.dataset.rbtab); rb.classList.toggle("rbpeek", peek); } select(b.dataset.rbtab); };
@@ -9702,6 +9718,7 @@ function rbSelectMenu(btn, o) {
   }
   const m = document.createElement("div");
   m.className = "rbmenu"; m.innerHTML = html.join("");
+  m.style.setProperty("--app", getComputedStyle(btn).getPropertyValue("--app"));
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + "px";
@@ -9753,6 +9770,26 @@ function rbInfoPage(app, info, extra) {
   const ext = (String(info.name).match(/\.([a-z0-9]+)$/i) || [])[1] || "";
   return `<div class="rbinfo"><div class="rbinfohead"><span class="rbmark big" style="background:${RB_COLOR[app]}">${{ text: "W", sheets: "X", slides: "P" }[app]}</span><div><b>${esc(info.name)}</b><div class="muted">${esc(t(kind))}${ext ? ` · .${esc(ext.toLowerCase())}` : ""}</div></div></div>
     <dl>${(extra || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}<dt>${esc(t("rbAccess"))}</dt><dd>${esc(t(info.canWrite ? "rbCanEdit" : "rbReadOnly"))}</dd></dl></div>`;
+}
+// The table size picker of Insert > Table: a grid of cells to pick rows
+// and columns from (as in Office); `cb(rows, cols)`.
+function rbGridPicker(btn, cb) {
+  document.querySelectorAll(".rbmenu").forEach((m) => m.remove());
+  const R = 8, C = 10, m = document.createElement("div");
+  m.className = "rbmenu rbgrid";
+  m.style.setProperty("--app", getComputedStyle(btn).getPropertyValue("--app"));
+  m.innerHTML = `<div class="rbgridl">${esc(t("rbTableIns"))}</div><div class="rbgridc">${Array.from({ length: R * C }, (_, i) => `<span data-r="${Math.floor(i / C) + 1}" data-c="${i % C + 1}"></span>`).join("")}</div>`;
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect();
+  m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + "px"; m.style.top = (r.bottom + 2) + "px";
+  const lab = m.querySelector(".rbgridl");
+  const mark = (rr, cc) => { m.querySelectorAll("[data-r]").forEach((x) => x.classList.toggle("on", +x.dataset.r <= rr && +x.dataset.c <= cc)); lab.textContent = rr ? t("rbTableSize").replace("{c}", cc).replace("{r}", rr) : t("rbTableIns"); };
+  const close = () => { m.remove(); document.removeEventListener("mousedown", away, true); };
+  const away = (e) => { if (!m.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("mousedown", away, true), 0);
+  m.onmousedown = (e) => e.preventDefault();
+  m.onmouseover = (e) => { const x = e.target.closest("[data-r]"); if (x) mark(+x.dataset.r, +x.dataset.c); };
+  m.onclick = (e) => { const x = e.target.closest("[data-r]"); if (!x) return; close(); cb(+x.dataset.r, +x.dataset.c); };
 }
 // A small dialog in the overlay: a title, the body and a close button.
 function rbDialog(title, body) {
@@ -13095,14 +13132,14 @@ async function openText(it) {
     gal.querySelectorAll("[data-st]").forEach((g) => { g.onmousedown = (e) => { e.preventDefault(); st.dispatchEvent(new MouseEvent("mousedown")); st.value = g.dataset.st; st.dispatchEvent(new Event("change")); }; });
   }
   // ---- tables
-  function tableOp(kind) {
+  function tableOp(kind, rows = 3, cols = 3) {
     const sel = getSel(); if (!sel) return;
     const b0 = block(sel.a.id); if (!b0) return;
     const blank = (props) => ({ kind: "P", id: txNewId(), props, runs: [{ p: {}, t: "" }], dirty: true });
     if (kind === "tbl") {
       change(() => {
         const i = idx(b0.id), tid = "n" + txNewId(), nb = [];
-        for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) nb.push(blank({ t: `${tid}:${r}:${c}` }));
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) nb.push(blank({ t: `${tid}:${r}:${c}` }));
         nb.push(blank({}));
         T.m.blocks.splice(i + 1, 0, ...nb);
         return { id: nb[0].id, off: 0 };
@@ -13317,7 +13354,8 @@ async function openText(it) {
     else if (k === "case") changeCase();
     else if (k === "paint") { const sel = getSel(); const b = sel && block(sel.a.id); if (!b) return; const look = lookAt(b, sel.collapsed ? sel.a.off : sel.a.off + 1); T.painter = { look: Object.fromEntries(TX_LOOK.filter((x) => x in look).map((x) => [x, look[x]])), s: b.props.s }; page.classList.add("painting"); toast(t("painterHint")); }
     else if (k === "pic") { picSel = getSel(); $("#txFile").click(); }
-    else if (["tbl", "rowa", "rowb", "cola", "colb", "rowd", "cold"].includes(k)) tableOp(k);
+    else if (k === "tbl") { const at = getSel(); rbGridPicker(el, (r, c) => { if (at) setSel(at.a, at.collapsed ? null : at.b); tableOp("tbl", r, c); }); }
+    else if (["rowa", "rowb", "cola", "colb", "rowd", "cold"].includes(k)) tableOp(k);
   });
   T.rb = rbWire("text", {
     keep: () => { const s = getSel(); return s ? () => { page.focus(); setSel(s.a, s.collapsed ? null : s.b); } : null; },
@@ -13943,9 +13981,9 @@ async function openSlides(it) {
     const e = addElem({ k: "obj", what: "chart", ...centerBox(480, 300), chart: { kind: "col", stacked: false, title: "", cats: [cat(1), cat(2), cat(3)], series: [{ name: sr(1), vals: [4.3, 2.5, 3.5] }, { name: sr(2), vals: [2.4, 4.4, 1.8] }] } });
     if (e) chartData(e.id);
   }
-  function addTable() {
-    const n = 3, w = 480, rh = 32, cell = () => ({ paras: [] });
-    addElem({ k: "obj", what: "table", ...centerBox(w, rh * n), tbl: { cols: Array(n).fill(w / n), rows: Array(n).fill(rh), cells: Array.from({ length: n }, () => Array.from({ length: n }, cell)) }, def: { sz: [18, 18, 18, 18, 18], a: ["l", "l", "l", "l", "l"], bu: ["", "", "", "", ""], c: "#000000", f: "Calibri", anchor: "t", ins: [7.2, 3.6, 7.2, 3.6] } });
+  function addTable(n = 3, m = 3) {
+    const w = Math.min(640, 160 * m), rh = 32, cell = () => ({ paras: [] });
+    addElem({ k: "obj", what: "table", ...centerBox(w, rh * n), tbl: { cols: Array(m).fill(w / m), rows: Array(n).fill(rh), cells: Array.from({ length: n }, () => Array.from({ length: m }, cell)) }, def: { sz: [18, 18, 18, 18, 18], a: ["l", "l", "l", "l", "l"], bu: ["", "", "", "", ""], c: "#000000", f: "Calibri", anchor: "t", ins: [7.2, 3.6, 7.2, 3.6] } });
   }
   async function addPicture(file) {
     if (!file) return;
@@ -14199,7 +14237,7 @@ async function openSlides(it) {
       if (k === "undo") { if (P.editing) endEdit(); undo(false); }
       else if (k === "redo") { if (P.editing) endEdit(); undo(true); }
       else if (k === "dup") duplicate(); else if (k === "delslide") deleteSlide();
-      else if (k === "text") addText(); else if (k === "tbl") addTable(); else if (k === "chart") addChart(); else if (k === "find") find.open(false); else if (k === "pic") $("#psFile").click();
+      else if (k === "text") addText(); else if (k === "tbl") rbGridPicker(b, (r, c) => addTable(r, c)); else if (k === "chart") addChart(); else if (k === "find") find.open(false); else if (k === "pic") $("#psFile").click();
       else if (k === "b" || k === "i" || k === "u" || k === "s") toggle(k);
       else if (k === "al" || k === "ac" || k === "ar") format(null, (p) => { p.a = k[1] === "l" ? "l" : k[1] === "c" ? "c" : "r"; });
       else if (k === "bul" || k === "num") { const want = k === "bul" ? "•" : "1."; const e = elem(P.editing || P.sel); const cur = e && e.paras && e.paras[0] ? (e.paras[0].bu ?? lvlOf(e, e.paras[0], "bu", "")) : ""; format(null, (p) => { p.bu = cur === want ? "" : want; }); }
