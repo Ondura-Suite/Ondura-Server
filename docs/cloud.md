@@ -109,10 +109,12 @@ relearning:
 - **Ribbon** with the same tabs as the desktop app. Text: Home, Insert,
   Layout, References, Review, View, and *Table* while the cursor is in a
   table. Sheets: Home, Insert, Formulas, Data, Review, View. Presentation:
-  Home, Insert, Design, Transitions, Animations, Slide Show, View. Commands
+  Home, Insert, Design, Transitions, Animations, Slide Show, Review, View,
+  Shape Format. Commands
   are grouped (Clipboard, Font, Paragraph, Styles, …) with large and small
   buttons; colour buttons remember the last colour. On narrow windows the
-  labels of small buttons are hidden first.
+  labels of small buttons are hidden first, then galleries get narrower,
+  then the labels of large buttons go.
 - **Collapsing:** double-click a tab, press Ctrl+F1 or use the arrow at the
   ribbon's right end. A collapsed ribbon opens over the page when a tab is
   clicked. The choice is kept per app in the browser (`ondura.rb.<app>`).
@@ -141,6 +143,61 @@ New commands that came with the ribbon:
 - Presentation: hide slide, apply a transition to all slides, start from the
   beginning or the current slide, presenter view, replace, grow and shrink
   font, and table size picker.
+
+The rest of the desktop apps' commands followed:
+
+- Text: an Undo group; change case (sentence, lower, upper, capitalize each
+  word, toggle); paragraph borders (bottom, top, top and bottom, box, none)
+  and sorting paragraphs A–Z/Z–A; show paragraph marks; dictation (where the
+  browser offers speech recognition) and read aloud; cover page, blank page,
+  page number (a `{PAGE}` field in the footer), date and time in a chosen
+  format, text from a file; left, right and first-line indents and space
+  before/after as number boxes on the Layout tab (cm and pt); next footnote
+  and update table of contents; spelling on/off, accessibility check
+  (pictures, heading order, empty paragraphs, tables without a header,
+  light text), comment and change navigation, delete comment, markup display
+  (all, simple, none, original); read mode, print and web layout, gridlines,
+  focus (full screen), one page, zoom in/out; delete table and clear cells.
+  Indents and borders are paragraph keys of the text form: `il`, `ir`, `fi`
+  (px; a negative `fi` is a hanging indent), read from and written as
+  `w:ind` (left/start, right/end, firstLine/hanging, other attributes kept),
+  and `bd` (`b`, `t`, `tb`, `box` or `none`), written as single lines in
+  `w:pBdr`.
+- Sheets: an Undo group; paste options (values, formulas, formatting, no
+  borders, transpose, column widths); cell styles (Good, Bad, Neutral,
+  Calculation, Input, Output, Warning, Total, Title, Heading 1/2, Notes,
+  Normal) and format as table (banded rows in four colours, with a filter);
+  row height, column width, AutoFit, default width, rename/insert/delete
+  sheet on *Format*; fill down/right/up/left and series; clear all, formats,
+  contents, notes or hyperlinks; sort A–Z/Z–A, custom sort (two keys,
+  headers) and filter; find, replace, go to and select notes, constants,
+  formulas or blanks; insert symbol; Today/Now; trace precedents and
+  dependents (boxes on the grid), remove arrows, show formulas, error
+  checking, evaluate formula, calculate now; goal seek (changes one cell
+  until a formula cell reaches a value); workbook statistics, accessibility
+  check, note navigation and show all notes; freeze panes, top row or first
+  column, zoom to selection, zoom in/out.
+- Presentation: an Undo group; cut, copy and paste of elements and the
+  format painter; change case, clear formatting, subscript and superscript,
+  character spacing (very tight … very loose), highlight; justify, line
+  spacing and space before/after, vertical text alignment (top, middle,
+  bottom); outline weight, rotate 90° left/right, flip horizontal/vertical,
+  bring forward/send backward one step; dictation. Insert: header and footer
+  (date — automatic or fixed —, slide number and footer text in the layout's
+  places, on one or all slides, optionally not on title slides), date and
+  slide number as fields, styled text, symbols. Design: apply the background
+  to all slides, hide background graphics. Transitions and Animations:
+  preview on the stage, *After* seconds for moving on by itself, move an
+  effect earlier or later. Slide Show: rehearse timings (a clock in the
+  corner; at the end the times can be kept as each slide's *After*), use
+  timings on/off, loop until Esc. Review: spelling on/off, word count (also
+  hidden slides and words in the notes), accessibility check (slides without
+  a title, pictures, empty placeholders, crowded slides), read aloud. View:
+  normal, outline view (titles and text of every slide), slide sorter
+  (tiles; click to pick, double-click to open, drag to reorder), reading
+  view (the show in the window), gridlines, fit to window and zoom.
+  *Shape Format* has the shape styles, arrange and alignment commands and the
+  size and rotation of the selected element as number boxes (cm, degrees).
 
 ### Spreadsheets in the browser
 
@@ -687,8 +744,12 @@ and endpoints; `pptxfile.rs`).
   with their looks), `S` slides in order (part in the file, copied-from,
   layout, hidden, speaker notes) and `E` elements per slide in drawing order
   (shapes and text boxes, pictures, lines, kept objects). Text keeps only
-  what the file states per run (`b`, `i`, `u`, `s`, size, colour, font) and
-  paragraph (alignment, level, bullet), with `x` pointing at the file's run
+  what the file states per run (`b`, `i`, `u`, `s`, size, colour, font,
+  `hl` highlight, `bl` baseline shift in percent for super/subscript, `sp`
+  character spacing in pt, `cap` all/small capitals; fields `fld` with
+  `ft` their kind, e.g. `slidenum`) and paragraph (alignment, level, bullet,
+  `ls` line spacing as a multiple, `sb`/`sa` space before/after in pt), with
+  `x` pointing at the file's run
   or paragraph whose other settings stay; `def` carries the inherited look
   (placeholder → layout → master → theme) for showing.
 - **Writing back:** unchanged elements keep their XML byte for byte; moved,
@@ -778,6 +839,12 @@ and endpoints; `pptxfile.rs`).
   or none; a changed one is written as `p:transition` (medium speed) after
   `p:clrMapOvr`, replacing the old one. Presenting plays it (as a CSS
   animation, not with reduced motion) when moving forward.
+- **Moving on by itself:** `adv` on the `S` line is the seconds after which
+  the show goes to the next slide (`advTm` of `p:transition`, in ms; set on
+  every transition of the slide, or a transition holding only it is added).
+  The show honours it unless *Use timings* is off.
+- **Vertical text anchor:** `va` on an `E` line (`t`, `ctr`, `b`) is the
+  element's own `anchor` on `a:bodyPr`; elements without it inherit theirs.
 - **Slide background** (▨): a colour of its own (`bg.c` on the `S` line,
   written as `p:bg/p:bgPr` with a solid fill at the start of `p:cSld`) or
   back to the layout's (the slide's `p:bg` removed). Picture backgrounds
