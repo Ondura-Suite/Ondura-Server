@@ -135,7 +135,7 @@ pub(crate) fn role_at(app: &Shared, user: &User, drive_id: i64, item: Option<i64
 
 /// Whether the caller can see an item at all: they have access, and it isn't
 /// a file waiting for approval that their read-only access doesn't show.
-pub(super) fn visible(app: &Shared, user: &User, it: &crate::cloud::Item) -> bool {
+pub(crate) fn visible(app: &Shared, user: &User, it: &crate::cloud::Item) -> bool {
     match app.store.item_role(user.id, it.drive_id, Some(it.id)).ok().flatten() {
         Some(r) => !app.store.hidden_until_approved(it, r).unwrap_or(true),
         None => false,

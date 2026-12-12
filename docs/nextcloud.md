@@ -5,12 +5,17 @@ the official **Nextcloud mobile and desktop clients** can connect to a user's
 personal drive and the shared libraries they belong to. The main uses are
 **automatic photo upload** from a phone and syncing files with the desktop client.
 
+Besides syncing, the apps' other file views work too: thumbnails and the
+photo grid, *Favorites*, search and the media view, *Deleted files* and
+*Versions* (see *What is implemented*).
+
 The **Nextcloud Notes** apps (Android, iOS, and desktop programs that speak
 the Notes API, such as QOwnNotes) work with the account's personal notes; see
 *Nextcloud Notes* below.
 
-The file access belongs to the Files app and the Notes API to the Notes app
-(see *Apps* in `admin.md`): each is only there while its app is on.
+The file access (WebDAV, previews, sharing) belongs to the Files app and the
+Notes API to the Notes app (see *Apps* in `admin.md`): each is only there
+while its app is on.
 Discovery, the login flow and OCS serve both and are there while either is
 on; with both off the whole surface answers `404`.
 
@@ -54,8 +59,10 @@ upload reliably.
 - **OCS API** — `GET /ocs/v{1,2}.php/cloud/capabilities` and `.../cloud/user`
   (JSON), enough for the client to learn chunking support, the user's quota
   and what public links may do (`files_sharing`, from the Admin Center's
-  link rules). The capabilities list `dav`, `files` and `files_sharing`
-  while Files is on, and `notes` (API versions 1.3 and 1.4; 1.4 only with Files) while Notes is on.
+  link rules). The capabilities list `dav`, `files` (with `undelete` and
+  `versioning`, so the apps offer *Deleted files* and *Versions*) and
+  `files_sharing` while Files is on, and `notes` (API versions 1.3 and 1.4;
+  1.4 only with Files) while Notes is on.
 - **Share API** — `/ocs/v{1,2}.php/apps/files_sharing/api/v1/shares` for
   public links (share type 3), so *Share link* in the apps works: `GET` lists
   the account's links (`?path=` for one item, with `&subfiles=true` for the
@@ -67,11 +74,72 @@ upload reliably.
   rules; sharing with other accounts is done in the web app.
 - **WebDAV** at `/remote.php/dav/files/<user>/…` and `/remote.php/webdav/…`:
   `OPTIONS`, `PROPFIND` (Depth 0/1), `GET`, `HEAD`, `PUT`, `MKCOL`, `DELETE`,
-  `MOVE`, `PROPPATCH`. `X-OC-Mtime` is honoured so an uploaded photo keeps its
-  original timestamp.
+  `MOVE`, `COPY`, `PROPPATCH`, `LOCK`/`UNLOCK`, `REPORT` and `SEARCH`.
+  `X-OC-Mtime` is honoured so an uploaded photo keeps its original timestamp;
+  uploads answer with `ETag`, `OC-ETag` and `OC-FileId`.
+  - `PROPFIND` answers carry, besides the WebDAV properties, the Nextcloud
+    ones the apps read: `oc:id` and `oc:fileid`, `oc:permissions`, `oc:size`
+    (for folders the size of everything in them), `oc:favorite`,
+    `nc:has-preview`, `oc:owner-id`, `oc:owner-display-name`,
+    `oc:share-types`, `d:displayname`, and `d:quota-used-bytes` /
+    `d:quota-available-bytes` on folders (the free space of the personal
+    drive, `-3` for no limit). Files a client stored without a type are
+    reported with the type their name gives, so the apps know a photo is a
+    photo.
+  - `PROPPATCH` keeps `oc:favorite` (the star in the apps, the same
+    favorites as in the web app) and `d:lastmodified`; other properties are
+    accepted and not kept.
+  - `GET` takes a `Range` header (one range), so videos play and seek in the
+    apps and interrupted downloads resume.
+  - `COPY` copies a file, or a folder with everything in it, within a drive
+    or to another one (`Overwrite: F` is respected; a replaced item goes to
+    the recycle bin). Online documents aren't copied.
+  - `LOCK` is pretended, as Nextcloud does: the answer has a lock token, but
+    nothing is held. It is there for clients that only write with a lock,
+    such as Finder. Ondura's own lock is the check-out in the web app.
+  - `REPORT` with `oc:filter-files` and the `oc:favorite` rule lists the
+    favorites below a folder (the apps' *Favorites* view). Tag rules find
+    nothing.
+- **Search** — `SEARCH /remote.php/dav/` with a `d:basicsearch` body, as the
+  apps send it for search, the media/photo view and recent files. The scope
+  is a folder under `/files/<user>/` (with `infinity` depth everything below
+  it, from the home also the libraries); conditions are `and`, `or`, `not`,
+  `eq`, `lt`, `lte`, `gt`, `gte`, `like` and `is-collection` over the name
+  (`d:displayname`), type (`d:getcontenttype`), size, modification time
+  (`d:getlastmodified`), `oc:favorite` and `oc:fileid`; `orderby` and
+  `limit` (`nresults`, `firstresult`) are honoured. Conditions on other
+  properties don't narrow the result.
+- **Previews** — `GET /index.php/core/preview?fileId=<id>&x=<w>&y=<h>`,
+  `/index.php/core/preview.png?file=<path>&x=…&y=…` and the older
+  `/index.php/apps/files/api/v1/thumbnail/<w>/<h>/<path>`. Pictures (JPEG,
+  PNG, GIF, WebP, BMP) are scaled down by the server, turned upright by
+  their EXIF orientation, in two sizes (256 and 1024 pixels on the longer
+  side, the next one up from what is asked) and cached under
+  `<data_dir>/thumbs`; PDF and Office files get the preview the web app
+  shows. Other files (HEIC photos and videos among them) answer `404`, and
+  the apps show an icon.
+- **Recycle bin** — `/remote.php/dav/trashbin/<user>/trash` lists what was
+  deleted in the personal drive and in the libraries the account may change
+  (`nc:trashbin-filename`, `nc:trashbin-original-location`,
+  `nc:trashbin-deletion-time`); entries are named `<name>.d<id>`. `MOVE` of
+  an entry to `/remote.php/dav/trashbin/<user>/restore/<name>` restores it,
+  `DELETE` of an entry deletes it for good, `DELETE` of `trash` empties
+  everything listed. The contents of a deleted folder aren't listed. It is
+  the same recycle bin as in the web app (see `cloud.md`), with the same
+  retention.
+- **Versions** — `/remote.php/dav/versions/<user>/versions/<fileid>` lists a
+  file's earlier versions (newest first, with `nc:version-author`), `GET` of
+  one downloads it, and `MOVE` of one to
+  `/remote.php/dav/versions/<user>/restore/target` makes it the current
+  contents (the replaced contents become a version, so a restore can be
+  undone). Versions can't be deleted or named over WebDAV.
+- **Avatars** — `GET /index.php/avatar/<account>/<size>` answers the
+  account's picture from the web app (`404` when there is none; the apps
+  then draw initials).
 - **Chunked uploads (v2)** at `/remote.php/dav/uploads/<user>/<transfer>/…`:
   `MKCOL` opens a transfer, `PUT` stores numbered chunks, and `MOVE …/.file`
-  to a destination assembles them into the final file.
+  to a destination assembles them into the final file (its type taken from
+  the name).
 
 ## Folder layout
 
@@ -191,10 +259,14 @@ are long-lived tokens; each is stored and can be used until removed.
 
 ## Notes and limits
 
-- Versions and the recycle bin are managed in webmail; the OCS capabilities
-  report them as unsupported, so the client does not offer them. Of sharing,
-  only public links are offered.
-- `COPY` is not implemented and answers `501 Not Implemented`.
+- Of sharing, only public links are offered; sharing with other accounts
+  (and the apps' list of people to share with) isn't there.
+- Not offered: tags, comments, activity, notifications, the user status,
+  direct download links (`/ocs/…/apps/dav/api/v1/direct`), bulk upload,
+  end-to-end encryption and file checksums (`OC-Checksum` is accepted but
+  not kept). The apps leave out what the capabilities don't list.
+- The WebDAV recycle bin, versions, favorites and search need no database
+  changes: they use what the web app already stores.
 - The server identifies itself with a recent Nextcloud version string so that
   the client enables modern login and chunking; it is a compatibility shim, not
   a full Nextcloud server.

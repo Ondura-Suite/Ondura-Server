@@ -1320,4 +1320,5 @@ shared or bookmarked.
 Each user's personal drive, and the libraries they belong to (in an `Ondura Sites`
 folder), are reachable by the official Nextcloud mobile and desktop clients
 (WebDAV, Login Flow, chunked uploads) — that is how photo auto-upload and desktop
-sync work. See `nextcloud.md`.
+sync work. The apps also show previews, favorites, the recycle bin and earlier
+versions from here, and search. See `nextcloud.md`.

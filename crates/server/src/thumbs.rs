@@ -1,4 +1,8 @@
-//! Preview pictures (thumbnails) of PDF and Office files in Files.
+//! Preview pictures (thumbnails) of pictures, PDF and Office files in Files.
+//!
+//! Pictures (JPEG, PNG, GIF, WebP, BMP) are scaled down in the server
+//! itself; they are only used by the Nextcloud preview endpoint so far, the
+//! web app shows pictures directly.
 //!
 //! PDFs are rendered with `pdftoppm` (poppler-utils, optional). Office and
 //! OpenDocument files need nothing outside the server: a drawing of the first
@@ -120,6 +124,93 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
     } else {
         let _ = std::fs::write(&fail, b"");
         None
+    }
+}
+
+/// Picture types this server can scale down itself (no outside programs).
+const IMAGE_TYPES: &[&str] = &["image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp"];
+/// Largest picture scaled down (bigger ones keep their icon).
+const MAX_IMAGE: u64 = 60 * 1024 * 1024;
+/// The sizes image previews are made in: small for lists and grids, large
+/// for a picture looked at on its own.
+const IMAGE_SIZES: [u32; 2] = [256, 1024];
+
+/// Whether a file is a picture this server can make previews of.
+pub fn is_image(content_type: &str, name: &str) -> bool {
+    let ct = crate::cloud::effective_type(name, content_type.to_string());
+    IMAGE_TYPES.iter().any(|t| ct.eq_ignore_ascii_case(t))
+}
+
+/// Whether a file has a preview at all: a picture, or a PDF or Office file
+/// this server can render.
+pub fn has_preview(app: &Shared, it: &Item) -> bool {
+    it.kind == "file" && (is_image(&it.content_type, &it.name) || source(&it.content_type, &it.name).is_some_and(|s| supported(app, s)))
+}
+
+/// A scaled-down copy of a picture whose longer side is at most `want`
+/// pixels (rounded up to one of the fixed sizes), turned upright by its EXIF
+/// orientation. Cached as `<item>-<updated>-<size>.<jpg|png>` next to the
+/// other previews.
+pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u32) -> Option<(PathBuf, &'static str)> {
+    if it.kind != "file" || !is_image(&it.content_type, &it.name) {
+        return None;
+    }
+    let size = IMAGE_SIZES.iter().copied().find(|s| *s >= want).unwrap_or(IMAGE_SIZES[IMAGE_SIZES.len() - 1]);
+    let dir = cache_dir(app);
+    let base = format!("{}-{}-{size}", it.id, it.updated);
+    let cached = || [("jpg", "image/jpeg"), ("png", "image/png")].into_iter().map(|(ext, ct)| (dir.join(format!("{base}.{ext}")), ct)).find(|(p, _)| p.exists());
+    let fail = dir.join(format!("{base}.fail"));
+    if let Some(hit) = cached() {
+        return Some(hit);
+    }
+    if fail.exists() || std::fs::metadata(source_file).map(|m| m.len() > MAX_IMAGE).unwrap_or(true) {
+        return None;
+    }
+    let _permit = limiter().acquire().await.ok()?;
+    if let Some(hit) = cached() {
+        return Some(hit);
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    let src = source_file.to_path_buf();
+    let made = tokio::task::spawn_blocking(move || scale_image(&src, size)).await.ok().flatten();
+    let Some((data, alpha)) = made else {
+        let _ = std::fs::write(&fail, b"");
+        return None;
+    };
+    let (ext, ct) = if alpha { ("png", "image/png") } else { ("jpg", "image/jpeg") };
+    let out = dir.join(format!("{base}.{ext}"));
+    std::fs::write(&out, data).ok()?;
+    // Previews of earlier contents of this picture are no longer needed.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let prefix = format!("{}-", it.id);
+        let current = format!("{}-{}-", it.id, it.updated);
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with(&prefix) && !name.starts_with(&current) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    Some((out, ct))
+}
+
+/// Decode a picture, turn it upright and scale it to fit `size`. Returns the
+/// encoded preview (PNG when the picture has transparency, JPEG otherwise).
+fn scale_image(src: &Path, size: u32) -> Option<(Vec<u8>, bool)> {
+    use image::ImageDecoder as _;
+    let mut decoder = image::ImageReader::open(src).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder).ok()?;
+    img.apply_orientation(orientation);
+    let small = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    if small.color().has_alpha() {
+        small.write_to(&mut out, image::ImageFormat::Png).ok()?;
+        Some((out.into_inner(), true))
+    } else {
+        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82);
+        small.to_rgb8().write_with_encoder(enc).ok()?;
+        Some((out.into_inner(), false))
     }
 }
 

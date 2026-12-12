@@ -27,13 +27,31 @@ use crate::store::{now, Store};
 use crate::store::User;
 
 pub mod notes;
+mod preview;
+mod search;
 mod shares;
+mod trashbin;
+mod versions;
 
 const DAV_FILES: &str = "/remote.php/dav/files/";
 const DAV_UPLOADS: &str = "/remote.php/dav/uploads/";
 const DAV_WEBDAV: &str = "/remote.php/webdav";
+const DAV_TRASHBIN: &str = "/remote.php/dav/trashbin/";
+const DAV_VERSIONS: &str = "/remote.php/dav/versions/";
 /// Base of the Nextcloud Notes API.
 pub const NOTES_API: &str = "/index.php/apps/notes/api/";
+const AVATAR: &str = "/index.php/avatar/";
+
+/// Whether a request path belongs to the Nextcloud-compatible surface.
+pub fn claims(p: &str) -> bool {
+    p == "/status.php"
+        || p.starts_with("/remote.php")
+        || p.starts_with("/ocs/")
+        || p.starts_with("/index.php/login")
+        || p.starts_with(NOTES_API)
+        || p.starts_with(AVATAR)
+        || preview::is_preview_path(p)
+}
 
 fn token() -> String {
     let mut bytes = [0u8; 32];
@@ -287,8 +305,23 @@ pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, he
         };
         return notes::handle(&app, &user, &method, rest, query, headers, &body);
     }
+    if let Some(rest) = path.strip_prefix(AVATAR) {
+        if let Err(r) = authenticate(&app, headers) {
+            return *r;
+        }
+        // `<account>/<size>[/dark]`: the size is left to the client.
+        let account = pct_decode(rest.split('/').next().unwrap_or(""));
+        return crate::api::serve_avatar(&app, &account);
+    }
     if !files {
         return crate::features::off_response("files");
+    }
+    if preview::is_preview_path(path) {
+        let user = match authenticate(&app, headers) {
+            Ok(u) => u,
+            Err(r) => return *r,
+        };
+        return preview::handle(&app, &user, path, query).await;
     }
     if path.starts_with("/remote.php/dav") || path.starts_with(DAV_WEBDAV) {
         let user = match authenticate(&app, headers) {
@@ -344,7 +377,15 @@ fn ocs(app: &Shared, method: &Method, path: &str, query: &str, headers: &HeaderM
         caps.insert("core".into(), json!({ "pollinterval": 60, "webdav-root": "remote.php/webdav" }));
         if crate::features::on(app, "files") {
             caps.insert("dav".into(), json!({ "chunking": "1.0" }));
-            caps.insert("files".into(), json!({ "bigfilechunking": true, "undelete": false, "versioning": false }));
+            caps.insert("files".into(), json!({
+                "bigfilechunking": true,
+                "undelete": true,
+                "versioning": true,
+                "version_labeling": false,
+                "version_deletion": false,
+                "blacklisted_files": [".htaccess"],
+                "forbidden_filename_characters": ["/", "\\"],
+            }));
             // Public links only: sharing with accounts happens in the web app.
             caps.insert("files_sharing".into(), json!({
                 "api_enabled": true,
@@ -372,7 +413,7 @@ fn ocs(app: &Shared, method: &Method, path: &str, query: &str, headers: &HeaderM
             "version": { "major": 28, "minor": 0, "micro": 0, "string": "28.0.0", "edition": "", "extendedSupport": false },
             "capabilities": caps
         })
-    } else if path.contains("/user") {
+    } else if path.ends_with("/cloud/user") || path.contains("/cloud/users/") {
         let used = app.store.ensure_personal_drive(user.id).ok().and_then(|d| drive_used(app, d)).unwrap_or(0);
         let total = if user.quota > 0 { user.quota } else { -3 };
         json!({
@@ -647,6 +688,29 @@ fn locate(app: &Shared, user: &User, personal: i64, rel: &str) -> Option<Loc> {
     Some(Loc::Drive(Target { drive: dir.drive, rel, writable: role.can_write(), base: format!("{LIBRARIES_DIR}/{}", dir.name), root: dir.root }))
 }
 
+/// The DAV-relative path of an item as the account reaches it: from the
+/// home in the personal drive, under the virtual libraries folder in a
+/// library (or in a folder shared on its own). `None` when it can't be
+/// reached over WebDAV.
+fn dav_path_of(app: &Shared, user: &User, it: &Item) -> Option<String> {
+    let names: Vec<String> = app.store.drive_item_path(it.id).ok()?.into_iter().map(|(_, n)| n).collect();
+    let inner = names.join("/");
+    let personal = app.store.ensure_personal_drive(user.id).ok()?;
+    if it.drive_id == personal {
+        return Some(inner);
+    }
+    for d in dav_dirs(app, user).into_iter().filter(|d| d.drive == it.drive_id) {
+        if d.root.is_empty() {
+            return Some(join(&format!("{LIBRARIES_DIR}/{}", d.name), &inner));
+        }
+        if inner == d.root || inner.starts_with(&format!("{}/", d.root)) {
+            let below = inner[d.root.len()..].trim_start_matches('/');
+            return Some(join(&format!("{LIBRARIES_DIR}/{}", d.name), below));
+        }
+    }
+    None
+}
+
 /// The deepest existing item on a drive-relative path: the item itself, or the
 /// nearest folder above a path that doesn't exist yet (`None`: the drive root).
 fn deepest_item(app: &Shared, drive: i64, rel: &str) -> Option<i64> {
@@ -665,31 +729,60 @@ async fn webdav(app: &Shared, user: &User, method: &Method, path: &str, headers:
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    // Chunked uploads live under their own path space.
+    // Chunked uploads, the recycle bin and file versions live under their
+    // own path spaces.
     if let Some(rest) = path.strip_prefix(DAV_UPLOADS) {
         return uploads(app, user, personal, method, rest, headers, body).await;
     }
+    if let Some(rest) = path.strip_prefix(DAV_TRASHBIN) {
+        return trashbin::handle(app, user, personal, method, rest, headers);
+    }
+    if let Some(rest) = path.strip_prefix(DAV_VERSIONS) {
+        return versions::handle(app, user, method, rest, headers);
+    }
+    let m = method.as_str();
+    // SEARCH goes to the DAV root and names its scope in the body.
+    if m == "SEARCH" {
+        return search::search(app, user, personal, &body);
+    }
+    if !path.starts_with(DAV_FILES) && !path.starts_with(DAV_WEBDAV) {
+        return match m {
+            "OPTIONS" => dav_options(),
+            "PROPFIND" if path.trim_end_matches('/') == "/remote.php/dav" => dav_root(user),
+            _ => (StatusCode::NOT_FOUND, "").into_response(),
+        };
+    }
 
     let rel = dav_rel(path);
-    let m = method.as_str();
     if m == "OPTIONS" {
         return dav_options();
+    }
+    let prefix = if path.starts_with(DAV_WEBDAV) { DAV_WEBDAV } else { DAV_FILES };
+    let props = Props::new(app, user, personal, prefix);
+    // Locks are only pretended, as in Nextcloud, for clients (Finder,
+    // Office over a mounted drive) that won't write without taking one.
+    match m {
+        "LOCK" => return dav_lock(&props, &rel, headers),
+        "UNLOCK" => return (StatusCode::NO_CONTENT, "").into_response(),
+        "REPORT" => return search::report(&props, &rel, &body),
+        _ => {}
     }
     let Some(loc) = locate(app, user, personal, &rel) else {
         // Not one of the account's libraries: nothing to read, and nothing may be
         // created in the virtual folder.
         return match m {
-            "PUT" | "MKCOL" | "DELETE" | "MOVE" => (StatusCode::FORBIDDEN, "").into_response(),
+            "PUT" | "MKCOL" | "DELETE" | "MOVE" | "COPY" => (StatusCode::FORBIDDEN, "").into_response(),
             _ => (StatusCode::NOT_FOUND, "").into_response(),
         };
     };
     match (m, loc) {
-        ("PROPFIND", Loc::Libraries) => propfind_libraries(app, user, headers),
-        ("PROPFIND", Loc::Drive(t)) => propfind(app, user, &t, headers, DAV_FILES),
-        ("PROPPATCH", _) => multistatus_ok(&rel, DAV_FILES),
-        ("COPY", _) => (StatusCode::NOT_IMPLEMENTED, "").into_response(),
-        ("GET" | "HEAD", Loc::Drive(t)) => dav_get(app, &t, m == "HEAD"),
+        ("PROPFIND", Loc::Libraries) => propfind_libraries(&props, headers),
+        ("PROPFIND", Loc::Drive(t)) => propfind(&props, &t, headers),
+        ("PROPPATCH", Loc::Drive(t)) => proppatch(&props, &rel, &t, &body),
+        ("PROPPATCH", Loc::Libraries) => proppatch_none(&props, &rel, &body),
+        ("GET" | "HEAD", Loc::Drive(t)) => dav_get(app, &t, headers, m == "HEAD"),
         ("GET" | "HEAD", Loc::Libraries) => (StatusCode::NOT_FOUND, "").into_response(),
+        ("COPY", Loc::Drive(t)) => dav_copy(app, user, personal, &t, headers),
         // Nothing can be created in, or removed from, the virtual libraries folder.
         (_, Loc::Libraries) => (StatusCode::FORBIDDEN, "").into_response(),
         (_, Loc::Drive(t)) if !t.writable => (StatusCode::FORBIDDEN, "").into_response(),
@@ -699,6 +792,40 @@ async fn webdav(app: &Shared, user: &User, method: &Method, path: &str, headers:
         ("MOVE", Loc::Drive(t)) => dav_move(app, user, personal, &t, headers),
         _ => (StatusCode::METHOD_NOT_ALLOWED, "").into_response(),
     }
+}
+
+/// PROPFIND of `/remote.php/dav/` itself: the collections a client can go on to.
+fn dav_root(user: &User) -> Response {
+    let acct = pct_encode_path(&user.email);
+    let mut body = String::from(MULTISTATUS_OPEN);
+    for href in ["/remote.php/dav/".to_string(), format!("{DAV_FILES}{acct}/"), format!("{DAV_TRASHBIN}{acct}/"), format!("{DAV_VERSIONS}{acct}/")] {
+        body.push_str(&format!(
+            "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
+            xml_escape(&href)
+        ));
+    }
+    body.push_str("</d:multistatus>");
+    multistatus(body)
+}
+
+/// A pretended LOCK: the answer a WebDAV client expects, with a fresh token,
+/// but nothing is held (Ondura's check-out in the web app is the real lock).
+fn dav_lock(p: &Props, rel: &str, headers: &HeaderMap) -> Response {
+    let token = format!("opaquelocktoken:{}", uuid::Uuid::new_v4());
+    let depth = headers.get("Depth").and_then(|v| v.to_str().ok()).unwrap_or("infinity");
+    let timeout = headers.get("Timeout").and_then(|v| v.to_str().ok()).unwrap_or("Second-3600");
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:prop xmlns:d=\"DAV:\"><d:lockdiscovery><d:activelock><d:lockscope><d:exclusive/></d:lockscope><d:locktype><d:write/></d:locktype><d:depth>{}</d:depth><d:owner>{}</d:owner><d:timeout>{}</d:timeout><d:locktoken><d:href>{token}</d:href></d:locktoken><d:lockroot><d:href>{}</d:href></d:lockroot></d:activelock></d:lockdiscovery></d:prop>",
+        xml_escape(depth),
+        xml_escape(&p.user.email),
+        xml_escape(timeout),
+        xml_escape(&p.href(rel, false)),
+    );
+    let mut r = (StatusCode::OK, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response();
+    if let Ok(v) = HeaderValue::from_str(&format!("<{token}>")) {
+        r.headers_mut().insert("Lock-Token", v);
+    }
+    r
 }
 
 /// Strip the WebDAV prefix and the user segment, returning the DAV-relative
@@ -726,7 +853,7 @@ fn dav_options() -> Response {
     let mut r = (StatusCode::OK, "").into_response();
     let h = r.headers_mut();
     h.insert("DAV", HeaderValue::from_static("1, 2, 3"));
-    h.insert(header::ALLOW, HeaderValue::from_static("OPTIONS, GET, HEAD, POST, PUT, DELETE, PROPFIND, PROPPATCH, MKCOL, MOVE, COPY"));
+    h.insert(header::ALLOW, HeaderValue::from_static("OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, MKCOL, MOVE, COPY, LOCK, UNLOCK, REPORT, SEARCH"));
     h.insert("MS-Author-Via", HeaderValue::from_static("DAV"));
     r
 }
@@ -757,9 +884,35 @@ fn drives_tag(app: &Shared, label: &str, drives: &[i64]) -> String {
     format!("\"{label}-{newest}-{count}-{}\"", drives.len())
 }
 
-fn propfind(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, prefix: &str) -> Response {
+const MULTISTATUS_OPEN: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.org/ns\">";
+
+fn multistatus(body: String) -> Response {
+    (StatusCode::MULTI_STATUS, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response()
+}
+
+/// The ETag and permissions of a listed item, or `None` when the account
+/// can't see it (a restricted folder it isn't on, a file waiting for
+/// approval in a read-only place).
+fn entry_state(app: &Shared, user: &User, t: &Target, it: &Item) -> Option<(String, &'static str)> {
+    if it.kind == "folder" {
+        // A restricted subfolder has its own audience and access.
+        let writable = if app.store.is_restricted(it.id).unwrap_or(false) {
+            app.store.item_role(user.id, t.drive, Some(it.id)).ok().flatten()?.can_write()
+        } else {
+            t.writable
+        };
+        Some((collection_tag(app, t.drive, Some(it)), folder_perms(writable)))
+    } else {
+        if !t.writable && app.store.hidden_until_approved(it, crate::cloud::Role::Viewer).unwrap_or(true) {
+            return None;
+        }
+        Some((etag(it), file_perms(t.writable)))
+    }
+}
+
+fn propfind(p: &Props, t: &Target, headers: &HeaderMap) -> Response {
+    let (app, user) = (p.app, p.user);
     let depth = headers.get("Depth").and_then(|v| v.to_str().ok()).unwrap_or("1");
-    let acct = user.email.clone();
     let target = if t.rel.is_empty() {
         None // the drive root
     } else {
@@ -771,72 +924,54 @@ fn propfind(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, prefix: 
     };
     let libs = if t.is_home() { library_dirs(app, user) } else { Vec::new() };
     let is_collection = target.as_ref().map(|it| it.kind == "folder").unwrap_or(true);
-    let mut body = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.org/ns\">");
+    let mut body = String::from(MULTISTATUS_OPEN);
     // The target itself.
-    let (tag, perms, quota) = match &target {
-        Some(it) if it.kind == "folder" => (collection_tag(app, t.drive, Some(it)), folder_perms(t.writable), None),
-        Some(it) => (etag(it), file_perms(t.writable), None),
+    let (tag, perms) = match &target {
+        Some(it) if it.kind == "folder" => (collection_tag(app, t.drive, Some(it)), folder_perms(t.writable)),
+        Some(it) => (etag(it), file_perms(t.writable)),
         None if t.is_home() => {
             let mut drives = vec![t.drive];
             drives.extend(libs.iter().map(|(_, d, _)| *d));
-            (drives_tag(app, "home", &drives), "RGDNVCK", Some(app.store.drive_total_size(t.drive).unwrap_or(0)))
+            (drives_tag(app, "home", &drives), "RGDNVCK")
         }
-        None => (collection_tag(app, t.drive, None), if t.writable { "GCKM" } else { "GM" }, None),
+        None => (collection_tag(app, t.drive, None), if t.writable { "GCKM" } else { "GM" }),
     };
-    body.push_str(&response_xml(&acct, prefix, &t.href(&t.rel), target.as_ref(), &tag, perms, quota));
+    body.push_str(&response_xml(p, &t.href(&t.rel), target.as_ref(), Some(t.drive), &tag, perms));
     // Its children, when it is a collection and Depth: 1.
     if is_collection && depth != "0" {
         let parent_id = target.as_ref().map(|it| it.id);
         if let Ok(items) = app.store.drive_items(t.drive, parent_id) {
             for it in items.iter().filter(|it| !(t.is_home() && (it.name == LIBRARIES_DIR || it.name == OLD_LIBRARIES_DIR))) {
-                let href = t.href(&join(&t.rel, &it.name));
-                let (tag, perms) = if it.kind == "folder" {
-                    // A restricted subfolder has its own audience and access.
-                    let writable = if app.store.is_restricted(it.id).unwrap_or(false) {
-                        match app.store.item_role(user.id, t.drive, Some(it.id)).ok().flatten() {
-                            Some(r) => r.can_write(),
-                            None => continue,
-                        }
-                    } else {
-                        t.writable
-                    };
-                    (collection_tag(app, t.drive, Some(it)), folder_perms(writable))
-                } else {
-                    // Files waiting for approval stay out of read-only listings.
-                    if !t.writable && app.store.hidden_until_approved(it, crate::cloud::Role::Viewer).unwrap_or(true) {
-                        continue;
-                    }
-                    (etag(it), file_perms(t.writable))
-                };
-                body.push_str(&response_xml(&acct, prefix, &href, Some(it), &tag, perms, None));
+                let Some((tag, perms)) = entry_state(app, user, t, it) else { continue };
+                body.push_str(&response_xml(p, &t.href(&join(&t.rel, &it.name)), Some(it), Some(t.drive), &tag, perms));
             }
         }
         if !libs.is_empty() {
             let drives: Vec<i64> = libs.iter().map(|(_, d, _)| *d).collect();
-            body.push_str(&response_xml(&acct, prefix, LIBRARIES_DIR, None, &drives_tag(app, "libs", &drives), "GM", None));
+            body.push_str(&response_xml(p, LIBRARIES_DIR, None, None, &drives_tag(app, "libs", &drives), "GM"));
         }
     }
     body.push_str("</d:multistatus>");
-    (StatusCode::MULTI_STATUS, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response()
+    multistatus(body)
 }
 
 /// PROPFIND of the virtual `Ondura Sites` folder: one entry per library.
-fn propfind_libraries(app: &Shared, user: &User, headers: &HeaderMap) -> Response {
+fn propfind_libraries(p: &Props, headers: &HeaderMap) -> Response {
+    let (app, user) = (p.app, p.user);
     let depth = headers.get("Depth").and_then(|v| v.to_str().ok()).unwrap_or("1");
-    let acct = user.email.clone();
     let libs = dav_dirs(app, user);
     let drives: Vec<i64> = libs.iter().map(|d| d.drive).collect();
-    let mut body = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.org/ns\">");
-    body.push_str(&response_xml(&acct, DAV_FILES, LIBRARIES_DIR, None, &drives_tag(app, "libs", &drives), "GM", None));
+    let mut body = String::from(MULTISTATUS_OPEN);
+    body.push_str(&response_xml(p, LIBRARIES_DIR, None, None, &drives_tag(app, "libs", &drives), "GM"));
     if depth != "0" {
         for d in &libs {
             let href = format!("{LIBRARIES_DIR}/{}", d.name);
             let folder = d.item.and_then(|i| app.store.drive_item(i).ok().flatten());
-            body.push_str(&response_xml(&acct, DAV_FILES, &href, None, &collection_tag(app, d.drive, folder.as_ref()), if d.writable { "GCKM" } else { "GM" }, None));
+            body.push_str(&response_xml(p, &href, None, Some(d.drive), &collection_tag(app, d.drive, folder.as_ref()), if d.writable { "GCKM" } else { "GM" }));
         }
     }
     body.push_str("</d:multistatus>");
-    (StatusCode::MULTI_STATUS, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response()
+    multistatus(body)
 }
 
 fn folder_perms(writable: bool) -> &'static str {
@@ -847,79 +982,264 @@ fn file_perms(writable: bool) -> &'static str {
     if writable { "RGDNVW" } else { "G" }
 }
 
+/// What every `<d:response>` of one answer needs besides the item: where the
+/// hrefs start, the account (owner and favorites), and the personal drive's
+/// free space.
+struct Props<'a> {
+    app: &'a Shared,
+    user: &'a User,
+    prefix: &'static str,
+    personal: i64,
+    favorites: std::collections::HashSet<i64>,
+    /// Bytes left in the personal drive, `-3` for no quota (as Nextcloud).
+    free: i64,
+}
+
+impl<'a> Props<'a> {
+    fn new(app: &'a Shared, user: &'a User, personal: i64, prefix: &'static str) -> Self {
+        let favorites = app.store.favorite_ids(user.id).unwrap_or_default().into_iter().collect();
+        let free = if user.quota > 0 { (user.quota - app.store.drive_total_size(personal).unwrap_or(0)).max(0) } else { -3 };
+        Props { app, user, prefix, personal, favorites, free }
+    }
+
+    /// The full href of a DAV-relative path.
+    fn href(&self, rel: &str, collection: bool) -> String {
+        let mut href = if self.prefix == DAV_WEBDAV { DAV_WEBDAV.to_string() } else { format!("{}{}", self.prefix, pct_encode_path(&self.user.email)) };
+        if !rel.is_empty() {
+            href.push('/');
+            href.push_str(&pct_encode_path(rel));
+        }
+        if collection && !href.ends_with('/') {
+            href.push('/');
+        }
+        href
+    }
+}
+
+/// The type a file is reported with: what it was stored with, or by its name
+/// when a client stored it without one.
+fn item_type(it: &Item) -> String {
+    crate::cloud::effective_type(&it.name, it.content_type.clone())
+}
+
 /// One `<d:response>`. `it` is `None` for a drive root or a virtual folder;
-/// `quota` (bytes used) is reported on the home only.
-fn response_xml(acct: &str, prefix: &str, rel: &str, it: Option<&Item>, tag: &str, perms: &str, quota: Option<i64>) -> String {
+/// `drive` is the drive the entry is in (`None` for the virtual folder).
+/// Besides what WebDAV defines it carries the Nextcloud properties the
+/// clients look at: ids, permissions, size, favorite, preview, owner.
+fn response_xml(p: &Props, rel: &str, it: Option<&Item>, drive: Option<i64>, tag: &str, perms: &str) -> String {
     let collection = it.map(|i| i.kind == "folder").unwrap_or(true);
-    let mut href = format!("{prefix}{}", pct_encode_path(acct));
-    if prefix == DAV_WEBDAV {
-        href = DAV_WEBDAV.to_string();
-    }
-    if !rel.is_empty() {
-        href.push('/');
-        href.push_str(&pct_encode_path(rel));
-    }
-    if collection && !href.ends_with('/') {
-        href.push('/');
-    }
+    let href = p.href(rel, collection);
     let modified = http_date(it.map(|i| i.updated).unwrap_or_else(now));
     let mut props = String::new();
     if collection {
         props.push_str("<d:resourcetype><d:collection/></d:resourcetype>");
-        if let Some(used) = quota {
-            props.push_str(&format!("<d:quota-used-bytes>{used}</d:quota-used-bytes><d:quota-available-bytes>-3</d:quota-available-bytes>"));
+        let size = match (it, drive) {
+            (Some(i), _) => p.app.store.subtree_file_size(i.id).ok(),
+            (None, Some(d)) => p.app.store.drive_total_size(d).ok(),
+            (None, None) => None,
+        };
+        if let Some(size) = size {
+            props.push_str(&format!("<oc:size>{size}</oc:size>"));
+            let free = if drive == Some(p.personal) { p.free } else { -3 };
+            props.push_str(&format!("<d:quota-used-bytes>{size}</d:quota-used-bytes><d:quota-available-bytes>{free}</d:quota-available-bytes>"));
         }
     } else {
         let i = it.unwrap();
         props.push_str("<d:resourcetype/>");
         props.push_str(&format!("<d:getcontentlength>{}</d:getcontentlength>", i.size));
-        props.push_str(&format!("<d:getcontenttype>{}</d:getcontenttype>", xml_escape(&i.content_type)));
+        props.push_str(&format!("<d:getcontenttype>{}</d:getcontenttype>", xml_escape(&item_type(i))));
         props.push_str(&format!("<oc:size>{}</oc:size>", i.size));
     }
     props.push_str(&format!("<oc:permissions>{perms}</oc:permissions>"));
     if let Some(i) = it {
-        props.push_str(&format!("<oc:id>{}</oc:id>", i.id));
+        props.push_str(&format!("<oc:id>{}</oc:id><oc:fileid>{}</oc:fileid>", i.id, i.id));
+        props.push_str(&format!("<d:displayname>{}</d:displayname>", xml_escape(&i.name)));
+        props.push_str(&format!("<oc:favorite>{}</oc:favorite>", u8::from(p.favorites.contains(&i.id))));
+        props.push_str(&format!("<nc:has-preview>{}</nc:has-preview>", crate::thumbs::has_preview(p.app, i)));
+    } else {
+        props.push_str("<oc:favorite>0</oc:favorite><nc:has-preview>false</nc:has-preview>");
     }
+    props.push_str(&format!(
+        "<oc:owner-id>{}</oc:owner-id><oc:owner-display-name>{}</oc:owner-display-name><oc:share-types/>",
+        xml_escape(&p.user.email),
+        xml_escape(&p.user.name)
+    ));
     format!(
         "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:getlastmodified>{}</d:getlastmodified><d:getetag>{}</d:getetag>{}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
         xml_escape(&href), modified, xml_escape(tag), props
     )
 }
 
-fn multistatus_ok(rel: &str, prefix: &str) -> Response {
-    let href = format!("{prefix}{}", pct_encode_path(rel));
-    let body = format!(
-        "<?xml version=\"1.0\"?>\n<d:multistatus xmlns:d=\"DAV:\"><d:response><d:href>{}</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>",
-        xml_escape(&href)
-    );
-    (StatusCode::MULTI_STATUS, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")], body).into_response()
+/// The properties a PROPPATCH sets (`true`) or removes (`false`), with the
+/// value sent.
+fn patched_props(body: &[u8]) -> Vec<(String, String, bool)> {
+    let Ok(doc) = crate::xml::Node::parse(&String::from_utf8_lossy(body)) else { return Vec::new() };
+    let Some(update) = doc.find("propertyupdate") else { return Vec::new() };
+    let mut out = Vec::new();
+    for op in &update.children {
+        let set = match op.name.as_str() {
+            "set" => true,
+            "remove" => false,
+            _ => continue,
+        };
+        for prop in op.children_named("prop") {
+            for c in &prop.children {
+                out.push((c.name.clone(), c.text.trim().to_string(), set));
+            }
+        }
+    }
+    out
 }
 
-fn dav_get(app: &Shared, t: &Target, head_only: bool) -> Response {
+fn prop_tag(name: &str) -> String {
+    let ns = match name {
+        "favorite" | "tags" => "oc",
+        "creation_time" | "upload_time" | "hidden" => "nc",
+        _ => "d",
+    };
+    format!("<{ns}:{name}/>")
+}
+
+/// The multistatus answer of a PROPPATCH: each property with its status.
+fn proppatch_answer(p: &Props, rel: &str, results: &[(String, u16)]) -> Response {
+    let mut body = String::from(MULTISTATUS_OPEN);
+    body.push_str(&format!("<d:response><d:href>{}</d:href>", xml_escape(&p.href(rel, false))));
+    for code in [200u16, 403] {
+        let props: String = results.iter().filter(|(_, c)| *c == code).map(|(n, _)| prop_tag(n)).collect();
+        if !props.is_empty() {
+            let text = if code == 200 { "200 OK" } else { "403 Forbidden" };
+            body.push_str(&format!("<d:propstat><d:prop>{props}</d:prop><d:status>HTTP/1.1 {text}</d:status></d:propstat>"));
+        }
+    }
+    body.push_str("</d:response></d:multistatus>");
+    multistatus(body)
+}
+
+/// A time a client sends for `lastmodified`: Unix seconds or an HTTP date.
+fn parse_time(v: &str) -> Option<i64> {
+    v.parse()
+        .ok()
+        .or_else(|| chrono::DateTime::parse_from_rfc2822(v).ok().map(|d| d.timestamp()))
+        .or_else(|| chrono::DateTime::parse_from_rfc3339(v).ok().map(|d| d.timestamp()))
+}
+
+/// PROPPATCH: marking an item as a favorite (as the apps' star does) and
+/// setting its modification time are kept; other properties are accepted
+/// and ignored.
+fn proppatch(p: &Props, rel: &str, t: &Target, body: &[u8]) -> Response {
+    let item = if t.rel.is_empty() { None } else { p.app.store.resolve_path(t.drive, &t.rel).ok().flatten() };
+    if item.is_none() && !t.rel.is_empty() {
+        return (StatusCode::NOT_FOUND, "").into_response();
+    }
+    let mut results = Vec::new();
+    for (name, value, set) in patched_props(body) {
+        let code = match (name.as_str(), &item) {
+            ("favorite", Some(it)) => {
+                let on = set && value != "0" && !value.is_empty();
+                if p.app.store.set_favorite(p.user.id, it.id, on).is_ok() { 200 } else { 403 }
+            }
+            ("lastmodified" | "getlastmodified", Some(it)) if set => match parse_time(&value) {
+                Some(ts) if t.writable && p.app.store.set_item_mtime(it.id, ts).is_ok() => 200,
+                _ => 403,
+            },
+            _ => 200,
+        };
+        results.push((name, code));
+    }
+    proppatch_answer(p, rel, &results)
+}
+
+/// PROPPATCH where nothing can be kept (the virtual libraries folder).
+fn proppatch_none(p: &Props, rel: &str, body: &[u8]) -> Response {
+    let results: Vec<(String, u16)> = patched_props(body).into_iter().map(|(n, _, _)| (n, 200)).collect();
+    proppatch_answer(p, rel, &results)
+}
+
+/// The byte range a `Range` header asks for, as `(start, end)` inclusive,
+/// within a file of `len` bytes: `None` for no (usable) range header, an
+/// error for a range outside the file. One range only, as clients send it.
+fn byte_range(headers: &HeaderMap, len: u64) -> Option<Result<(u64, u64), ()>> {
+    let v = headers.get(header::RANGE)?.to_str().ok()?.trim();
+    let spec = v.strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    let range = if a.is_empty() {
+        let n: u64 = b.parse().ok()?;
+        if n == 0 || len == 0 {
+            return Some(Err(()));
+        }
+        (len.saturating_sub(n), len - 1)
+    } else {
+        let start: u64 = a.parse().ok()?;
+        let end = if b.is_empty() { len.saturating_sub(1) } else { b.parse::<u64>().ok()?.min(len.saturating_sub(1)) };
+        if start >= len || end < start {
+            return Some(Err(()));
+        }
+        (start, end)
+    };
+    Some(Ok(range))
+}
+
+fn dav_get(app: &Shared, t: &Target, headers: &HeaderMap, head_only: bool) -> Response {
     let drive = t.drive;
     let it = match app.store.resolve_path(drive, &t.rel) {
         Ok(Some(it)) if it.kind == "file" && (t.writable || !app.store.hidden_until_approved(&it, crate::cloud::Role::Viewer).unwrap_or(true)) => it,
         Ok(_) => return (StatusCode::NOT_FOUND, "").into_response(),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    let data = std::fs::read(item_file(app, drive, it.id)).unwrap_or_default();
-    let ct = HeaderValue::from_str(&it.content_type).unwrap_or(HeaderValue::from_static("application/octet-stream"));
+    let path = item_file(app, drive, it.id);
+    let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let ct = HeaderValue::from_str(&item_type(&it)).unwrap_or(HeaderValue::from_static("application/octet-stream"));
+    let tag = HeaderValue::from_str(&etag(&it)).unwrap();
+    let common = |r: &mut Response| {
+        let h = r.headers_mut();
+        h.insert(header::CONTENT_TYPE, ct.clone());
+        h.insert(header::ETAG, tag.clone());
+        h.insert("OC-ETag", tag.clone());
+        h.insert("OC-FileId", HeaderValue::from(it.id as u64));
+        h.insert(header::LAST_MODIFIED, HeaderValue::from_str(&http_date(it.updated)).unwrap());
+        h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        // A file opened in a browser never runs script in this origin.
+        h.insert("Content-Security-Policy", HeaderValue::from_static("sandbox; default-src 'none'"));
+        h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+    };
     if head_only {
         let mut r = StatusCode::OK.into_response();
-        let h = r.headers_mut();
-        h.insert(header::CONTENT_TYPE, ct);
-        h.insert(header::CONTENT_LENGTH, HeaderValue::from(it.size as u64));
-        h.insert(header::ETAG, HeaderValue::from_str(&etag(&it)).unwrap());
+        common(&mut r);
+        r.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(len));
         return r;
     }
+    // A part of the file: media players seek this way, and interrupted
+    // downloads resume.
+    match byte_range(headers, len) {
+        Some(Ok((start, end))) => {
+            use std::io::{Read as _, Seek as _};
+            let mut data = vec![0u8; (end - start + 1) as usize];
+            let read = std::fs::File::open(&path).and_then(|mut f| {
+                f.seek(std::io::SeekFrom::Start(start))?;
+                f.read_exact(&mut data)
+            });
+            if read.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+            let mut r = (StatusCode::PARTIAL_CONTENT, data).into_response();
+            common(&mut r);
+            r.headers_mut().insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes {start}-{end}/{len}")).unwrap());
+            return r;
+        }
+        Some(Err(())) => {
+            let mut r = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            r.headers_mut().insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes */{len}")).unwrap());
+            return r;
+        }
+        None => {}
+    }
+    let data = std::fs::read(&path).unwrap_or_default();
     let mut r = data.into_response();
-    let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, ct);
-    h.insert(header::ETAG, HeaderValue::from_str(&etag(&it)).unwrap());
-    h.insert(header::LAST_MODIFIED, HeaderValue::from_str(&http_date(it.updated)).unwrap());
-    // A file opened in a browser never runs script in this origin.
-    h.insert("Content-Security-Policy", HeaderValue::from_static("sandbox; default-src 'none'"));
-    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+    common(&mut r);
     r
 }
 
@@ -977,6 +1297,7 @@ fn dav_put(app: &Shared, user: &User, t: &Target, headers: &HeaderMap, body: &By
     let h = r.headers_mut();
     if let Some(it) = &it {
         h.insert(header::ETAG, HeaderValue::from_str(&etag(it)).unwrap());
+        h.insert("OC-ETag", HeaderValue::from_str(&etag(it)).unwrap());
         h.insert("OC-FileId", HeaderValue::from(it.id as u64));
     }
     if oc_mtime(headers).is_some() {
@@ -1093,6 +1414,85 @@ fn dav_move(app: &Shared, user: &User, personal: i64, src: &Target, headers: &He
     }
 }
 
+/// COPY a file, or a folder with everything in it, within a drive or to
+/// another one. A replaced destination goes to its drive's recycle bin, as
+/// with MOVE. Online documents and what the account can't see are left out.
+fn dav_copy(app: &Shared, user: &User, personal: i64, src: &Target, headers: &HeaderMap) -> Response {
+    if src.rel.is_empty() {
+        return (StatusCode::FORBIDDEN, "").into_response();
+    }
+    let item = match app.store.resolve_path(src.drive, &src.rel) {
+        Ok(Some(it)) => it,
+        Ok(None) => return (StatusCode::NOT_FOUND, "").into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    if item.kind == "doc" {
+        return (StatusCode::FORBIDDEN, "").into_response();
+    }
+    let Some(dest) = dest_rel(headers) else { return (StatusCode::BAD_REQUEST, "").into_response() };
+    let dst = match locate(app, user, personal, &dest) {
+        Some(Loc::Drive(t)) if t.writable && !t.at_root() => t,
+        Some(_) => return (StatusCode::FORBIDDEN, "").into_response(),
+        None => return (StatusCode::CONFLICT, "").into_response(),
+    };
+    let (dir, name) = split_parent(&dst.rel);
+    let parent = match app.store.ensure_folders(dst.drive, dir, user.id) {
+        Ok(p) => p,
+        Err(_) => return (StatusCode::CONFLICT, "").into_response(),
+    };
+    // A folder can't be copied into itself.
+    if dst.drive == src.drive && item.kind == "folder" && app.store.is_within(item.id, parent).unwrap_or(true) {
+        return (StatusCode::FORBIDDEN, "").into_response();
+    }
+    let overwrite = headers.get("Overwrite").and_then(|v| v.to_str().ok()) != Some("F");
+    let existing = app.store.child_by_name(dst.drive, parent, name).ok().flatten();
+    if existing.as_ref().is_some_and(|e| e.id == item.id) {
+        return (StatusCode::FORBIDDEN, "").into_response();
+    }
+    let size = app.store.subtree_file_size(item.id).unwrap_or(0);
+    if over_quota(app, dst.drive, 0, size) {
+        return (StatusCode::INSUFFICIENT_STORAGE, "").into_response();
+    }
+    let replaced = existing.is_some();
+    if let Some(e) = existing {
+        if !overwrite {
+            return (StatusCode::PRECONDITION_FAILED, "").into_response();
+        }
+        if locked(app, user, e.id) {
+            return (StatusCode::LOCKED, "").into_response();
+        }
+        if app.store.trash_item(e.id, user.id).is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    }
+    match copy_tree(app, user, src, &item, dst.drive, parent, name) {
+        Ok(_) => (if replaced { StatusCode::NO_CONTENT } else { StatusCode::CREATED }, "").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+/// Copy `it` (from the drive `src` is in) as `name` under `parent` of
+/// `drive`, folders with their contents. Returns the new item's id.
+fn copy_tree(app: &Shared, user: &User, src: &Target, it: &Item, drive: i64, parent: Option<i64>, name: &str) -> anyhow::Result<i64> {
+    if it.kind == "folder" {
+        let id = app.store.create_drive_folder(drive, parent, name, user.id)?;
+        for child in app.store.drive_items(src.drive, Some(it.id))? {
+            if child.kind == "doc" || entry_state(app, user, src, &child).is_none() {
+                continue;
+            }
+            copy_tree(app, user, src, &child, drive, Some(id), &child.name)?;
+        }
+        return Ok(id);
+    }
+    let id = app.store.create_drive_file(drive, parent, name, it.size, &it.content_type, user.id)?;
+    let to = item_file(app, drive, id);
+    std::fs::create_dir_all(to.parent().unwrap())?;
+    std::fs::copy(item_file(app, src.drive, it.id), &to)?;
+    let _ = app.store.set_item_mtime(id, it.updated);
+    crate::webmail::drive_api::file_changed(app, id, Some(user));
+    Ok(id)
+}
+
 // ------------------------------------------------------- chunked uploads
 
 fn chunk_dir(app: &Shared, user_id: i64, transfer: &str) -> PathBuf {
@@ -1202,7 +1602,8 @@ fn assemble_upload(app: &Shared, user: &User, t: &Target, dir: &std::path::Path,
             return (StatusCode::FORBIDDEN, msg).into_response();
         }
     }
-    let ct = "application/octet-stream";
+    // Chunks come without a type: the name decides, as in Nextcloud.
+    let ct = crate::cloud::type_for_name(fname).unwrap_or("application/octet-stream");
     let id = match &existing {
         Some(e) if e.kind == "file" => {
             // Keep the previous contents as a version before overwriting.
@@ -1235,9 +1636,14 @@ fn assemble_upload(app: &Shared, user: &User, t: &Target, dir: &std::path::Path,
     crate::webmail::drive_api::file_changed(app, id, Some(user));
     let it = app.store.drive_item(id).ok().flatten();
     let mut r = (if created { StatusCode::CREATED } else { StatusCode::NO_CONTENT }, "").into_response();
+    let h = r.headers_mut();
     if let Some(it) = &it {
-        r.headers_mut().insert(header::ETAG, HeaderValue::from_str(&etag(it)).unwrap());
-        r.headers_mut().insert("OC-FileId", HeaderValue::from(it.id as u64));
+        h.insert(header::ETAG, HeaderValue::from_str(&etag(it)).unwrap());
+        h.insert("OC-ETag", HeaderValue::from_str(&etag(it)).unwrap());
+        h.insert("OC-FileId", HeaderValue::from(it.id as u64));
+    }
+    if oc_mtime(headers).is_some() {
+        h.insert("X-OC-MTime", HeaderValue::from_static("accepted"));
     }
     r
 }
@@ -1692,6 +2098,208 @@ mod tests {
         assert_eq!(r.status(), StatusCode::CREATED);
         let it = app.store.resolve_path(lib, "big.bin").unwrap().unwrap();
         assert_eq!(it.size, 11);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn with_dest(h: &HeaderMap, dest: &str) -> HeaderMap {
+        let mut h = h.clone();
+        h.insert("Destination", HeaderValue::from_str(dest).unwrap());
+        h
+    }
+
+    #[tokio::test]
+    async fn favorites_properties_and_filter_report() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, user) = App::test_in(dir.clone());
+        let auth = nc_auth(&app, &user);
+        let home = format!("/remote.php/dav/files/{}/", user.email);
+        handle(app.clone(), m("MKCOL"), &format!("{home}Docs"), "", &auth, Bytes::new()).await;
+        handle(app.clone(), m("PUT"), &format!("{home}Docs/a.txt"), "", &auth, Bytes::from_static(b"a")).await;
+        let patch = r#"<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:set><d:prop><oc:favorite>1</oc:favorite></d:prop></d:set></d:propertyupdate>"#;
+        let r = handle(app.clone(), m("PROPPATCH"), &format!("{home}Docs/a.txt"), "", &auth, Bytes::from_static(patch.as_bytes())).await;
+        assert_eq!(r.status(), StatusCode::MULTI_STATUS);
+        assert!(body_string(r).await.contains("<oc:favorite/>"));
+
+        let body = body_string(handle(app.clone(), m("PROPFIND"), &format!("{home}Docs/"), "", &with_depth(&auth, "1"), Bytes::new()).await).await;
+        assert!(body.contains("<oc:favorite>1</oc:favorite>"));
+        assert!(body.contains("<oc:fileid>"));
+        assert!(body.contains("<d:getcontenttype>text/plain</d:getcontenttype>"));
+        assert!(body.contains("<oc:size>1</oc:size>"));
+
+        let report = r#"<?xml version="1.0"?><oc:filter-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:getetag/></d:prop><oc:filter-rules><oc:favorite>1</oc:favorite></oc:filter-rules></oc:filter-files>"#;
+        let body = body_string(handle(app.clone(), m("REPORT"), &home, "", &auth, Bytes::from_static(report.as_bytes())).await).await;
+        assert!(body.contains("/Docs/a.txt</d:href>"));
+        // Below another folder it isn't found.
+        let body = body_string(handle(app.clone(), m("REPORT"), &format!("{home}Other/"), "", &auth, Bytes::from_static(report.as_bytes())).await).await;
+        assert!(!body.contains("a.txt"));
+
+        // Taking the star off.
+        let unpatch = patch.replace("<d:set>", "<d:remove>").replace("</d:set>", "</d:remove>");
+        handle(app.clone(), m("PROPPATCH"), &format!("{home}Docs/a.txt"), "", &auth, Bytes::from(unpatch)).await;
+        assert!(app.store.favorite_ids(user.id).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn search_for_media_and_names() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, user) = App::test_in(dir.clone());
+        let auth = nc_auth(&app, &user);
+        let home = format!("/remote.php/dav/files/{}/", user.email);
+        handle(app.clone(), m("MKCOL"), &format!("{home}Camera"), "", &auth, Bytes::new()).await;
+        handle(app.clone(), m("PUT"), &format!("{home}Camera/IMG_1.jpg"), "", &auth, Bytes::from_static(b"jpg")).await;
+        handle(app.clone(), m("PUT"), &format!("{home}Camera/notes.txt"), "", &auth, Bytes::from_static(b"txt")).await;
+        let lib = app.store.create_library(user.id, "Team").unwrap();
+        let f = app.store.create_drive_file(lib, None, "team.png", 3, "image/png", user.id).unwrap();
+        let _ = f;
+        let q = |cond: &str| {
+            format!(
+                r#"<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:basicsearch><d:select><d:prop><d:getetag/></d:prop></d:select><d:from><d:scope><d:href>/files/{}</d:href><d:depth>infinity</d:depth></d:scope></d:from><d:where>{cond}</d:where><d:orderby><d:order><d:prop><d:displayname/></d:prop><d:ascending/></d:order></d:orderby><d:limit><d:nresults>10</d:nresults></d:limit></d:basicsearch></d:searchrequest>"#,
+                user.email
+            )
+        };
+        let media = q("<d:or><d:like><d:prop><d:getcontenttype/></d:prop><d:literal>image/%</d:literal></d:like><d:like><d:prop><d:getcontenttype/></d:prop><d:literal>video/%</d:literal></d:like></d:or>");
+        let r = handle(app.clone(), m("SEARCH"), "/remote.php/dav/", "", &auth, Bytes::from(media)).await;
+        assert_eq!(r.status(), StatusCode::MULTI_STATUS);
+        let body = body_string(r).await;
+        assert!(body.contains("Camera/IMG_1.jpg"));
+        assert!(body.contains("Ondura%20Sites/Team/team.png"));
+        assert!(!body.contains("notes.txt"));
+        assert!(body.find("IMG_1.jpg").unwrap() < body.find("team.png").unwrap());
+
+        let named = q("<d:like><d:prop><d:displayname/></d:prop><d:literal>%NOTE%</d:literal></d:like>");
+        let body = body_string(handle(app.clone(), m("SEARCH"), "/remote.php/dav/", "", &auth, Bytes::from(named)).await).await;
+        assert!(body.contains("notes.txt") && !body.contains("IMG_1"));
+        let folders = q("<d:is-collection/>");
+        let body = body_string(handle(app.clone(), m("SEARCH"), "/remote.php/dav/", "", &auth, Bytes::from(folders)).await).await;
+        assert!(body.contains("/Camera/</d:href>") && !body.contains("notes.txt"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn trashbin_lists_restores_and_deletes() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, user) = App::test_in(dir.clone());
+        let auth = nc_auth(&app, &user);
+        let home = format!("/remote.php/dav/files/{}/", user.email);
+        let trash = format!("/remote.php/dav/trashbin/{}/trash", user.email);
+        handle(app.clone(), m("MKCOL"), &format!("{home}Docs"), "", &auth, Bytes::new()).await;
+        handle(app.clone(), m("PUT"), &format!("{home}Docs/a.txt"), "", &auth, Bytes::from_static(b"a")).await;
+        handle(app.clone(), m("DELETE"), &format!("{home}Docs/a.txt"), "", &auth, Bytes::new()).await;
+
+        let body = body_string(handle(app.clone(), m("PROPFIND"), &trash, "", &with_depth(&auth, "1"), Bytes::new()).await).await;
+        assert!(body.contains("<nc:trashbin-filename>a.txt</nc:trashbin-filename>"));
+        assert!(body.contains("<nc:trashbin-original-location>Docs/a.txt</nc:trashbin-original-location>"));
+        let entry = body.split("<d:href>").filter_map(|s| s.split_once("</d:href>")).map(|(h, _)| h.to_string()).find(|h| h.contains("a.txt.d")).unwrap();
+
+        let r = handle(app.clone(), m("MOVE"), &entry, "", &with_dest(&auth, &format!("/remote.php/dav/trashbin/{}/restore/a.txt", user.email)), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let drive = app.store.ensure_personal_drive(user.id).unwrap();
+        assert!(app.store.resolve_path(drive, "Docs/a.txt").unwrap().is_some());
+
+        handle(app.clone(), m("DELETE"), &format!("{home}Docs/a.txt"), "", &auth, Bytes::new()).await;
+        let r = handle(app.clone(), m("DELETE"), &entry, "", &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        assert!(app.store.trashed_items(drive).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn versions_list_download_and_restore() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, user) = App::test_in(dir.clone());
+        let auth = nc_auth(&app, &user);
+        let file = format!("/remote.php/dav/files/{}/a.txt", user.email);
+        handle(app.clone(), m("PUT"), &file, "", &auth, Bytes::from_static(b"one")).await;
+        handle(app.clone(), m("PUT"), &file, "", &auth, Bytes::from_static(b"two")).await;
+        let drive = app.store.ensure_personal_drive(user.id).unwrap();
+        let id = app.store.resolve_path(drive, "a.txt").unwrap().unwrap().id;
+
+        let base = format!("/remote.php/dav/versions/{}/versions/{id}", user.email);
+        let body = body_string(handle(app.clone(), m("PROPFIND"), &base, "", &with_depth(&auth, "1"), Bytes::new()).await).await;
+        let vid = app.store.item_versions(id).unwrap()[0].id;
+        assert!(body.contains(&format!("/versions/{id}/{vid}</d:href>")));
+        let r = handle(app.clone(), Method::GET, &format!("{base}/{vid}"), "", &auth, Bytes::new()).await;
+        assert_eq!(body_string(r).await, "one");
+
+        let r = handle(app.clone(), m("MOVE"), &format!("{base}/{vid}"), "", &with_dest(&auth, &format!("/remote.php/dav/versions/{}/restore/target", user.email)), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        assert_eq!(body_string(handle(app.clone(), Method::GET, &file, "", &auth, Bytes::new()).await).await, "one");
+        // Someone else's file id finds nothing.
+        let r = handle(app.clone(), m("PROPFIND"), &format!("/remote.php/dav/versions/{}/versions/999999", user.email), "", &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn copy_ranges_and_locks() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, user) = App::test_in(dir.clone());
+        let auth = nc_auth(&app, &user);
+        let home = format!("/remote.php/dav/files/{}/", user.email);
+        handle(app.clone(), m("MKCOL"), &format!("{home}A"), "", &auth, Bytes::new()).await;
+        handle(app.clone(), m("PUT"), &format!("{home}A/x.txt"), "", &auth, Bytes::from_static(b"0123456789")).await;
+
+        let r = handle(app.clone(), m("COPY"), &format!("{home}A"), "", &with_dest(&auth, &format!("{home}B")), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let r = handle(app.clone(), Method::GET, &format!("{home}B/x.txt"), "", &auth, Bytes::new()).await;
+        assert_eq!(body_string(r).await, "0123456789");
+        // Into itself: refused.
+        let r = handle(app.clone(), m("COPY"), &format!("{home}A"), "", &with_dest(&auth, &format!("{home}A/inner")), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // No overwrite asked for.
+        let mut h = with_dest(&auth, &format!("{home}B/x.txt"));
+        h.insert("Overwrite", HeaderValue::from_static("F"));
+        let r = handle(app.clone(), m("COPY"), &format!("{home}A/x.txt"), "", &h, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::PRECONDITION_FAILED);
+
+        let mut h = auth.clone();
+        h.insert(header::RANGE, HeaderValue::from_static("bytes=2-4"));
+        let r = handle(app.clone(), Method::GET, &format!("{home}A/x.txt"), "", &h, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(r.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
+        assert_eq!(body_string(r).await, "234");
+        h.insert(header::RANGE, HeaderValue::from_static("bytes=-3"));
+        assert_eq!(body_string(handle(app.clone(), Method::GET, &format!("{home}A/x.txt"), "", &h, Bytes::new()).await).await, "789");
+        h.insert(header::RANGE, HeaderValue::from_static("bytes=20-"));
+        assert_eq!(handle(app.clone(), Method::GET, &format!("{home}A/x.txt"), "", &h, Bytes::new()).await.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+        let r = handle(app.clone(), m("LOCK"), &format!("{home}A/x.txt"), "", &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(r.headers().get("Lock-Token").is_some());
+        assert_eq!(handle(app.clone(), m("UNLOCK"), &format!("{home}A/x.txt"), "", &auth, Bytes::new()).await.status(), StatusCode::NO_CONTENT);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn previews_of_pictures() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, user) = App::test_in(dir.clone());
+        let auth = nc_auth(&app, &user);
+        let home = format!("/remote.php/dav/files/{}/", user.email);
+        let img = image::RgbImage::from_fn(600, 300, |x, _| image::Rgb([(x % 256) as u8, 80, 160]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(img).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        handle(app.clone(), m("PUT"), &format!("{home}pic.png"), "", &auth, Bytes::from(png.into_inner())).await;
+        handle(app.clone(), m("PUT"), &format!("{home}t.txt"), "", &auth, Bytes::from_static(b"x")).await;
+        let drive = app.store.ensure_personal_drive(user.id).unwrap();
+        let id = app.store.resolve_path(drive, "pic.png").unwrap().unwrap().id;
+
+        let body = body_string(handle(app.clone(), m("PROPFIND"), &home, "", &with_depth(&auth, "1"), Bytes::new()).await).await;
+        assert!(body.contains("<nc:has-preview>true</nc:has-preview>"));
+        let r = handle(app.clone(), Method::GET, "/index.php/core/preview", &format!("fileId={id}&x=64&y=64&a=1"), &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "image/jpeg");
+        let pic = image::load_from_memory(&axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!((pic.width(), pic.height()), (256, 128));
+        let r = handle(app.clone(), Method::GET, "/index.php/core/preview.png", "file=%2Fpic.png&x=1200&y=1200", &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let r = handle(app.clone(), Method::GET, "/index.php/apps/files/api/v1/thumbnail/64/64/pic.png", "", &auth, Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        // No preview of a text file, and none without signing in.
+        let tid = app.store.resolve_path(drive, "t.txt").unwrap().unwrap().id;
+        assert_eq!(handle(app.clone(), Method::GET, "/index.php/core/preview", &format!("fileId={tid}"), &auth, Bytes::new()).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(handle(app.clone(), Method::GET, "/index.php/core/preview", &format!("fileId={id}"), &HeaderMap::new(), Bytes::new()).await.status(), StatusCode::UNAUTHORIZED);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

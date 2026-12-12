@@ -383,8 +383,8 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
             webmail::handle(app.clone(), method, &path, &query, &headers, body, ip).await
         }
         p if p.starts_with("/collab/api") => crate::collab::server::handle(app.clone(), method, &path, &query, &headers, body).await,
-        // Nextcloud-compatible surface (status.php, OCS, Login Flow v2, WebDAV, Notes API).
-        p if p == "/status.php" || p.starts_with("/remote.php") || p.starts_with("/ocs/") || p.starts_with("/index.php/login") || p.starts_with(crate::nextcloud::NOTES_API) => {
+        // Nextcloud-compatible surface (status.php, OCS, Login Flow v2, WebDAV, previews, avatars, Notes API).
+        p if crate::nextcloud::claims(p) => {
             crate::nextcloud::handle(app.clone(), method, &raw_path, &query, &headers, body).await
         }
         p if p == "/api" || p.starts_with("/api/") => crate::api::handle(app.clone(), method, &path, &query, &headers, body, ip).await,

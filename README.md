@@ -61,7 +61,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **Share links** for files and folders (with password and expiry) and **version history** that keeps previous contents of a file
 - **Search** by name and inside the text of Office, OpenDocument and PDF files
 - **Ondura Drive** syncs drives, libraries and shared folders with the computer: the server reports changes to the client as they happen (long poll), so there is no polling — see [Client API](docs/client-api.md)
-- **Nextcloud-compatible** so the official Nextcloud mobile and desktop apps connect to the personal drive and the shared libraries, for automatic photo upload and desktop sync, and the Nextcloud Notes apps work with the personal notes — see [Nextcloud clients](docs/nextcloud.md)
+- **Nextcloud-compatible** so the official Nextcloud mobile and desktop apps connect to the personal drive and the shared libraries, for automatic photo upload and desktop sync, with previews, favorites, search, the recycle bin and versions in the apps, and the Nextcloud Notes apps work with the personal notes — see [Nextcloud clients](docs/nextcloud.md)
 
 **Office in the browser**
 

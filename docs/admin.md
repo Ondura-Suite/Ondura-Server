@@ -1037,7 +1037,7 @@ Administrators decide which apps the organization has (`features.rs`): **Files**
 
 | App | Needs | What goes off with it |
 |---|---|---|
-| `files` | – | Files in the web app, `/mail/api/cloud/…`, `/api/v1/cloud/…`, share links, the Nextcloud-compatible sync (`/remote.php`), attaching files from Files. Discovery, sign-in and OCS of the Nextcloud apps (`/status.php`, `/index.php/login`, `/ocs`) stay while Notes is on |
+| `files` | – | Files in the web app, `/mail/api/cloud/…`, `/api/v1/cloud/…`, share links, the Nextcloud-compatible sync (`/remote.php`) and its previews (`/index.php/core/preview`, `/index.php/apps/files/api/v1/thumbnail`), attaching files from Files. Discovery, sign-in and OCS of the Nextcloud apps (`/status.php`, `/index.php/login`, `/ocs`) stay while Notes is on |
 | `sites` | `files` | Sites, their pages, lists, news and channels' site links, new document libraries (`/mail/api/site…`, `/mail/api/cloud/library…`), the weekly site digest, site calendars in mail apps |
 | `meet` | – | Meet in the web app (chat, channels, calls, meetings, webinars), `/mail/api/chat…`, `/mail/api/call…`, `/mail/api/meet…`, `/api/v1/meet…`, `/api/v1/chats`, the *Online meeting* switch for events and the call buttons on people |
 | `tasks` | – | Tasks in the web app (`/mail/api/task…`, `/mail/api/plan…`); tasks in mail apps over ActiveSync, EWS and CalDAV stay |
