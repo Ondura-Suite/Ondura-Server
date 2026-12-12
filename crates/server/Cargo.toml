@@ -63,7 +63,7 @@ Autodiscover, a web app and a web-based Admin Center."""
 section = "mail"
 priority = "optional"
 depends = "$auto, adduser, postgresql, poppler-utils"
-recommends = "certbot"
+recommends = "certbot, ffmpeg, libheif-examples, libheif-plugin-libde265"
 suggests = "clamav-daemon, rspamd"
 assets = [
     ["target/release/ondura-server", "usr/bin/", "755"],
