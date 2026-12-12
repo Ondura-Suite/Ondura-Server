@@ -1239,6 +1239,13 @@ CREATE TABLE IF NOT EXISTS login_flows (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS login_flows_poll ON login_flows(poll_token);
+CREATE TABLE IF NOT EXISTS nc_notes (
+    item_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    modified INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS nc_notes_user ON nc_notes(user_id);
 CREATE TABLE IF NOT EXISTS mail_categories (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

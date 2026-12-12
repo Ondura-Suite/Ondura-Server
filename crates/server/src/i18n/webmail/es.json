@@ -1860,7 +1860,7 @@
 "sharepoint": "Sitios",
 "admin": "Centro de administración",
 "mobileApp": "Aplicación móvil (Nextcloud)",
-"ncEnable": "Permitir que la aplicación Nextcloud acceda a mis archivos",
+"ncEnable": "Permitir que las aplicaciones Nextcloud accedan a mis archivos y notas",
 "ncHint": "Desactivado de forma predeterminada. Cuando esté activado, añade este servidor en la aplicación Nextcloud:",
 "gMorning": "Buenos días",
 "gAfternoon": "Buenas tardes",

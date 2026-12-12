@@ -1860,7 +1860,7 @@
 "sharepoint": "Sites",
 "admin": "Beheercentrum",
 "mobileApp": "Mobiele app (Nextcloud)",
-"ncEnable": "De Nextcloud-app toegang geven tot mijn bestanden",
+"ncEnable": "De Nextcloud-apps toegang geven tot mijn bestanden en notities",
 "ncHint": "Standaard uit. Als dit aan staat, voeg je deze server toe in de Nextcloud-app:",
 "gMorning": "Goedemorgen",
 "gAfternoon": "Goedemiddag",
