@@ -278,17 +278,21 @@ pub async fn mirror_soon(app: &Shared, user: &User) {
 /// Run all kinds of copies for someone now.
 pub async fn mirror_now(app: &Shared, user: &User) {
     if app.collab_enabled()
+        && crate::features::on(app, "notes")
         && let Err(e) = app.store.mirror_notebooks(user.id)
     {
         tracing::debug!("notebook copies for {}: {e:#}", user.email);
     }
-    if app.cfg.cloud.enabled {
-        if let Err(e) = mirror_site_calendars(app, user).await {
-            tracing::debug!("site calendar copies for {}: {e:#}", user.email);
-        }
-        if let Err(e) = crate::plan_mirror::mirror_plan_tasks(app, user).await {
-            tracing::debug!("plan task copies for {}: {e:#}", user.email);
-        }
+    // Copies of a feature that is off are left as they are until it is on again.
+    if crate::features::on(app, "sites")
+        && let Err(e) = mirror_site_calendars(app, user).await
+    {
+        tracing::debug!("site calendar copies for {}: {e:#}", user.email);
+    }
+    if crate::features::plans_on(app)
+        && let Err(e) = crate::plan_mirror::mirror_plan_tasks(app, user).await
+    {
+        tracing::debug!("plan task copies for {}: {e:#}", user.email);
     }
 }
 

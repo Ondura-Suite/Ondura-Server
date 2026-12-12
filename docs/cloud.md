@@ -11,6 +11,8 @@ in a drive next to ordinary files.
 This is an optional module. Set `enabled = false` under `[cloud]` to turn it off
 entirely, independently of mail and of the `[collab]` module; every endpoint
 below then returns `404` and the **Files** area disappears from webmail.
+Administrators can also switch Files and Sites on and off in the Admin Center
+(*Settings → Apps*, see the admin guide); Sites needs Files.
 
 ## Model
 

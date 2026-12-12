@@ -252,7 +252,7 @@ fn item_file(app: &Shared, drive_id: i64, item_id: i64) -> PathBuf {
 // ------------------------------------------------------------- dispatch
 
 pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
-    if !app.cfg.cloud.enabled {
+    if !crate::features::on(&app, "files") {
         return StatusCode::NOT_FOUND.into_response();
     }
     let path = raw_path;

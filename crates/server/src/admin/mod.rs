@@ -1462,6 +1462,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 scim: None,
                 ldap: p.ldap,
                 spam,
+                features: Default::default(),
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {
@@ -1484,6 +1485,20 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             Ok(app.settings_json())
         }
         ("GET", ["services"]) => Ok(crate::services::status_json(app)),
+        ("GET", ["features"]) => Ok(crate::features::status_json(app)),
+        // Switch features: `{"files": false, …}`; ids left out keep their state.
+        ("PATCH", ["features"]) => {
+            let changes: std::collections::BTreeMap<String, bool> = parse(body)?;
+            crate::features::set(app, &changes).map_err(|e| bad(e.to_string()))?;
+            audit("features.change", &serde_json::to_string(&changes).unwrap_or_default());
+            Ok(crate::features::status_json(app))
+        }
+        // Back to the configuration file's values.
+        ("POST", ["features", "reset"]) => {
+            crate::features::reset(app).map_err(internal)?;
+            audit("features.reset", "");
+            Ok(crate::features::status_json(app))
+        }
         ("POST", ["config", "reload"]) => {
             let report = app.reload_config().map_err(|e| bad(format!("{e:#}")))?;
             audit("config.reload", &serde_json::to_string(&report).unwrap_or_default());

@@ -39,6 +39,8 @@ pub struct Config {
     #[serde(default)]
     pub cloud: Cloud,
     #[serde(default)]
+    pub features: Features,
+    #[serde(default)]
     pub database: Database,
 }
 
@@ -122,6 +124,29 @@ pub struct Cloud {
 impl Default for Cloud {
     fn default() -> Self {
         Cloud { enabled: true, files_dir: None }
+    }
+}
+
+/// Which features (apps) are on by default (see [`crate::features`]); the
+/// Admin Center can switch each of them. Mail is always on.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Features {
+    /// Files; when not set, `[cloud] enabled`.
+    pub files: Option<bool>,
+    /// Sites (needs Files).
+    pub sites: bool,
+    /// Meet: chat, calls and meetings.
+    pub meet: bool,
+    pub tasks: bool,
+    pub notes: bool,
+    pub forms: bool,
+    pub bookings: bool,
+}
+
+impl Default for Features {
+    fn default() -> Self {
+        Features { files: None, sites: true, meet: true, tasks: true, notes: true, forms: true, bookings: true }
     }
 }
 

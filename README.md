@@ -139,7 +139,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **Directory sync** from LDAP / Active Directory and **SCIM provisioning** (Entra ID, Okta, authentik)
 - **Online archive**, **litigation hold** and **eDiscovery** search across mailboxes
 - **Retention** for mail and files, and a searchable **audit log** (sign-ins and failed sign-ins, admin changes, sharing, work in other mailboxes; CSV export)
-- **Modular**: webmail, the Admin Center, cloud storage (`[cloud]`) and collaboration (`[collab]`) can each be turned off – turn them all off and Ondura runs as a pure mail server
+- **Modular**: webmail, the Admin Center, cloud storage (`[cloud]`) and collaboration (`[collab]`) can each be turned off – turn them all off and Ondura runs as a pure mail server; administrators switch apps such as Files, Sites, Meet, Tasks, Notes, Forms and Bookings on and off in the Admin Center (Sites needs Files)
 - Command line for scripts and quick changes; TLS certificates (e.g. Let's Encrypt) are picked up automatically after renewal; PostgreSQL or SQLite
 
 ![Admin Center](docs/screenshots/admin-center.png)
