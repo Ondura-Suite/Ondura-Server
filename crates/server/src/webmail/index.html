@@ -1040,6 +1040,18 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .pshd[data-h="nw"], .pshd[data-h="se"] { cursor: nwse-resize; } .pshd[data-h="ne"], .pshd[data-h="sw"] { cursor: nesw-resize; }
 #psEditor .psmain .psnotes { height: 90px; min-height: 40px; max-height: 40%; flex: 0 0 auto; width: 100%; box-sizing: border-box; resize: vertical; border: 0; border-top: 1px solid var(--border); padding: 8px 12px; font: inherit; font-size: 13px; background: var(--bg); color: var(--text); border-radius: 0; }
 .psshow { position: fixed; inset: 0; z-index: 1000; background: #000; display: grid; place-items: center; cursor: none; }
+.psshow.pswin { cursor: default; }
+.psrehearse { position: fixed; z-index: 1001; left: 16px; top: 16px; padding: 6px 12px; border-radius: 8px; background: rgba(0,0,0,.65); color: #fff; font: 600 15px/1 var(--font, system-ui); font-variant-numeric: tabular-nums; }
+.pssorter { display: flex; flex-wrap: wrap; gap: 18px; align-content: flex-start; align-self: start; justify-self: stretch; padding: 8px; }
+.pssorter .pssort { flex-direction: column; }
+.pssorter .pssort .psslide { box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.psoutline { align-self: start; justify-self: stretch; max-width: 860px; width: 100%; margin: 0 auto; background: var(--bg); border-radius: 8px; padding: 14px 18px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.psol { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.psol.cur { background: color-mix(in srgb, var(--tint) 12%, transparent); }
+.psolt { font-weight: 600; font-size: 15px; display: flex; gap: 8px; }
+.psolt span { color: var(--muted); min-width: 14px; font-weight: 400; }
+.psolp { font-size: 13.5px; color: var(--text); padding: 1px 0; }
+.psgrid .psframe .psslide { background-image: linear-gradient(rgba(80,90,120,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(80,90,120,.18) 1px, transparent 1px) !important; background-size: 24px 24px !important; }
 .psshow .psslide { box-shadow: none; }
 .pstr { overflow: hidden; }
 .psshow [data-ae="in"]:not(.on), .ppcur [data-ae="in"]:not(.on), .psshow [data-ae].off, .ppcur [data-ae].off { visibility: hidden; }
@@ -1963,7 +1975,7 @@ if (HOSTS) {
 }
 const T = {
   en: {
-    rbA11y: "Check accessibility", rbA11yAlt: "{n} picture(s) without alternative text", rbA11yContrast: "{n} place(s) with light text colour", rbA11yEmpty: "{n} empty paragraph(s) used for spacing", rbA11yGrp: "Accessibility", rbA11yHeads: "Headings skip a level ({a} after {b})", rbA11yMerged: "{n} merged area(s)", rbA11yNoHead: "The document has no headings to find one's way", rbA11yOk: "No problems found.", rbA11yRed: "{n} cell(s) where colour alone carries meaning (red text)", rbA11ySheetNames: "{n} sheet(s) with a default name", rbA11yTable: "{n} table(s) without a header row text", rbAfter: "After", rbAsc: "A to Z", rbAuditing: "Formula Auditing", rbAutoCol: "AutoFit column width", rbAutoRow: "AutoFit row height", rbBdBottom: "Bottom border", rbBdBox: "Outside borders", rbBdNone: "No border", rbBdTop: "Top border", rbBdTopBottom: "Top and bottom border", rbBefore: "Before", rbBlankPage: "Blank page", rbBorders: "Borders", rbCalcNow: "Calculate now", rbCalculation: "Calculation", rbCaseLower: "lowercase", rbCaseSentence: "Sentence case.", rbCaseTitle: "Capitalize Each Word", rbCaseToggle: "tOGGLE cASE", rbCaseUpper: "UPPERCASE", rbCellSize: "Cell size", rbCellStyles: "Cell styles", rbChangeCase: "Change case", rbClearAll: "Clear all", rbClearCells: "Clear cell contents", rbClearContents: "Clear contents", rbClearFormats: "Clear formats", rbClearLinks: "Clear hyperlinks", rbClearNotes: "Clear notes", rbColWidth: "Column width…", rbColumnN: "Column {c}", rbCoverPage: "Cover page", rbCoverSub: "Subtitle", rbCoverTitle: "Document title", rbCustomSort: "Custom sort…", rbDateFormats: "Pick a format", rbDateTime: "Date & Time", rbDateTimeFns: "Date & Time", rbDefWidth: "Default width", rbDelComment: "Delete comment", rbDelNote: "Delete note", rbDelSheet: "Delete sheet", rbDelTable: "Delete table", rbDesc: "Z to A", rbDictate: "Dictate", rbDictateNo: "This browser can't take dictation.", rbErrCheck: "Error checking", rbErrorsN: "Cells with errors", rbEvalFormula: "Evaluate formula", rbEvalNone: "The cell holds no formula.", rbEvalParts: "Parts", rbEvalResult: "Result", rbFill: "Fill", rbFillDown: "Down", rbFillLeft: "Left", rbFillRight: "Right", rbFillSeries: "Series", rbFillUp: "Up", rbFindSelect: "Find & Select", rbFirstLine: "First line", rbFmtTable: "Format as table", rbFocus: "Focus", rbFocusHint: "Esc leaves", rbForecast: "Forecast", rbFoundN: "{n} cells", rbFreezeFirst: "Freeze first column", rbFreezePanes: "Freeze panes", rbFreezeTop: "Freeze top row", rbGoTo: "Go to…", rbGoalSeek: "Goal seek…", rbGsBad: "Check the cells: the set cell needs a formula, the changing cell a number.", rbGsBy: "By changing cell", rbGsDone: "Found: {v}", rbGsFail: "No solution found.", rbGsSet: "Set cell", rbGsTo: "To value", rbHasHeader: "My data has headers", rbIndFirst: "First line (cm, negative: hanging)", rbIndLeft: "Left (cm)", rbIndRight: "Right (cm)", rbIndent: "Indent", rbLeft: "Left", rbMarkup: "Markup display", rbMarkupAll: "All markup", rbMarkupNone: "No markup", rbMarkupOrig: "Original", rbMarkupSimple: "Simple markup", rbNextChange: "Next change", rbNextComment: "Next comment", rbNextFootnote: "Next footnote", rbNextNote: "Next note", rbNoErrors: "No errors in this sheet.", rbNoMore: "Nothing more in this direction", rbNoneFound: "No cells found.", rbNow: "Now", rbOk: "OK", rbOnePage: "One page", rbOrganize: "Organize sheets", rbPageNumber: "Page number", rbPasteFormats: "Formatting", rbPasteFormulas: "Formulas", rbPasteNoBorders: "No borders", rbPasteNoClip: "Copy cells in this workbook first.", rbPasteSpecial: "Paste options", rbPasteTranspose: "Transpose", rbPasteValues: "Values", rbPasteWidths: "Column widths", rbPrevChange: "Previous change", rbPrevComment: "Previous comment", rbPrevNote: "Previous note", rbPrintLayout: "Print layout", rbReadAloud: "Read aloud", rbReadMode: "Read mode", rbReapply: "Reapply", rbRemoveArrows: "Remove arrows", rbRenameSheet: "Rename sheet", rbRight: "Right", rbRowHeight: "Row height…", rbSelBlanks: "Blanks", rbSelConst: "Constants", rbSelFormulas: "Formulas", rbSelNotes: "Notes", rbShowFormulas: "Show formulas", rbShowMarks: "Show paragraph marks", rbShowNotes: "Show all notes", rbSizePx: "Size in pixels", rbSort: "Sort", rbSortBy: "Sort by", rbSortParasAZ: "Sort paragraphs A to Z", rbSortParasZA: "Sort paragraphs Z to A", rbSpAfter: "After (pt)", rbSpBefore: "Before (pt)", rbSpacing: "Spacing", rbSpeech: "Speech", rbSpelling: "Spelling", rbSpellingHint: "Check spelling as you type", rbStBad: "Bad", rbStCalc: "Calculation", rbStCells: "Cells with data", rbStCharts: "Charts", rbStFormulas: "Formulas", rbStGood: "Good", rbStH1: "Heading 1", rbStH2: "Heading 2", rbStInput: "Input", rbStMerged: "Merged cells", rbStNeutral: "Neutral", rbStNormal: "Normal", rbStNotes: "Notes", rbStOutput: "Output", rbStSheets: "Sheets", rbStTitle: "Title", rbStTotal: "Total", rbStWarn: "Warning text", rbStats: "Workbook statistics", rbSymbolIns: "Symbol", rbTblBlue: "Blue", rbTblGray: "Gray", rbTblGreen: "Green", rbTblOrange: "Orange", rbTextFromFile: "Text from file", rbThenBy: "Then by", rbToday: "Today", rbTraceDep: "Trace dependents", rbTracePrec: "Trace precedents", rbUndoGrp: "Undo", rbUnfreeze: "Unfreeze panes", rbUpdateToc: "Update table", rbViews: "Views", rbVoice: "Voice", rbWebLayout: "Web layout", rbWhatIf: "What-if analysis", rbZoomSel: "Zoom to selection", // office parity
+    rbA11y: "Check accessibility", rbA11yAlt: "{n} picture(s) without alternative text", rbA11yContrast: "{n} place(s) with light text colour", rbA11yCrowded: "Slides with a lot of text: {n}", rbA11yEmpty: "{n} empty paragraph(s) used for spacing", rbA11yEmptyPh: "Slides with empty placeholders: {n}", rbA11yGrp: "Accessibility", rbA11yHeads: "Headings skip a level ({a} after {b})", rbA11yMerged: "{n} merged area(s)", rbA11yNoHead: "The document has no headings to find one's way", rbA11yNoTitle: "Slides without a title: {n}", rbA11yOk: "No problems found.", rbA11yRed: "{n} cell(s) where colour alone carries meaning (red text)", rbA11ySheetNames: "{n} sheet(s) with a default name", rbA11yTable: "{n} table(s) without a header row text", rbAdvAfter: "After (s)", rbAdvHint: "Move to the next slide by itself after this many seconds", rbAfter: "After", rbAlign: "Align", rbAlignText: "Align text", rbApply: "Apply", rbAsc: "A to Z", rbAuditing: "Formula Auditing", rbAutoCol: "AutoFit column width", rbAutoRow: "AutoFit row height", rbBackward: "Send backward", rbBdBottom: "Bottom border", rbBdBox: "Outside borders", rbBdNone: "No border", rbBdTop: "Top border", rbBdTopBottom: "Top and bottom border", rbBefore: "Before", rbBgAll: "Apply to all", rbBlankPage: "Blank page", rbBorders: "Borders", rbCalcNow: "Calculate now", rbCalculation: "Calculation", rbCaseLower: "lowercase", rbCaseSentence: "Sentence case.", rbCaseTitle: "Capitalize Each Word", rbCaseToggle: "tOGGLE cASE", rbCaseUpper: "UPPERCASE", rbCellSize: "Cell size", rbCellStyles: "Cell styles", rbChangeCase: "Change case", rbCharSpacing: "Character spacing", rbClearAll: "Clear all", rbClearCells: "Clear cell contents", rbClearContents: "Clear contents", rbClearFormats: "Clear formats", rbClearLinks: "Clear hyperlinks", rbClearNotes: "Clear notes", rbColWidth: "Column width…", rbColumnN: "Column {c}", rbCoverPage: "Cover page", rbCoverSub: "Subtitle", rbCoverTitle: "Document title", rbCustomSort: "Custom sort…", rbDateFormats: "Pick a format", rbDateTime: "Date & Time", rbDateTimeFns: "Date & Time", rbDefWidth: "Default width", rbDelComment: "Delete comment", rbDelNote: "Delete note", rbDelSheet: "Delete sheet", rbDelTable: "Delete table", rbDesc: "Z to A", rbDictate: "Dictate", rbDictateNo: "This browser can't take dictation.", rbDtAuto: "Update automatically", rbDtFixed: "Fixed", rbErrCheck: "Error checking", rbErrorsN: "Cells with errors", rbEvalFormula: "Evaluate formula", rbEvalNone: "The cell holds no formula.", rbEvalParts: "Parts", rbEvalResult: "Result", rbFill: "Fill", rbFillDown: "Down", rbFillLeft: "Left", rbFillRight: "Right", rbFillSeries: "Series", rbFillUp: "Up", rbFindSelect: "Find & Select", rbFirstLine: "First line", rbFitWindow: "Fit to window", rbFlipH: "Flip horizontal", rbFlipV: "Flip vertical", rbFmtTable: "Format as table", rbFocus: "Focus", rbFocusHint: "Esc leaves", rbForecast: "Forecast", rbForward: "Bring forward", rbFoundN: "{n} cells", rbFreezeFirst: "Freeze first column", rbFreezePanes: "Freeze panes", rbFreezeTop: "Freeze top row", rbGoTo: "Go to…", rbGoalSeek: "Goal seek…", rbGsBad: "Check the cells: the set cell needs a formula, the changing cell a number.", rbGsBy: "By changing cell", rbGsDone: "Found: {v}", rbGsFail: "No solution found.", rbGsSet: "Set cell", rbGsTo: "To value", rbHasHeader: "My data has headers", rbHeight: "Height", rbHfNoTitle: "Don't show on title slide", rbHiddenN: "Hidden slides", rbHideBgGfx: "Hide background graphics", rbIndFirst: "First line (cm, negative: hanging)", rbIndLeft: "Left (cm)", rbIndRight: "Right (cm)", rbIndent: "Indent", rbInsertShapes: "Insert shapes", rbKeepTimings: "The show took {t}. Keep the new slide timings?", rbLeft: "Left", rbLoop: "Loop", rbLoopHint: "Start again after the last slide until Esc", rbMarkup: "Markup display", rbMarkupAll: "All markup", rbMarkupNone: "No markup", rbMarkupOrig: "Original", rbMarkupSimple: "Simple markup", rbMoveEarlier: "Move earlier", rbMoveLater: "Move later", rbNextChange: "Next change", rbNextComment: "Next comment", rbNextFootnote: "Next footnote", rbNextNote: "Next note", rbNoErrors: "No errors in this sheet.", rbNoMore: "Nothing more in this direction", rbNoneFound: "No cells found.", rbNormal: "Normal", rbNotesWords: "Words in the notes", rbNow: "Now", rbOk: "OK", rbOnePage: "One page", rbOrganize: "Organize sheets", rbOutlineView: "Outline view", rbPageNumber: "Page number", rbPasteFormats: "Formatting", rbPasteFormulas: "Formulas", rbPasteNoBorders: "No borders", rbPasteNoClip: "Copy cells in this workbook first.", rbPasteSpecial: "Paste options", rbPasteTranspose: "Transpose", rbPasteValues: "Values", rbPasteWidths: "Column widths", rbPrevChange: "Previous change", rbPrevComment: "Previous comment", rbPrevNote: "Previous note", rbPreview: "Preview", rbPrintLayout: "Print layout", rbReadAloud: "Read aloud", rbReadMode: "Read mode", rbReapply: "Reapply", rbRehearse: "Rehearse timings", rbRehearseHint: "Run the show and record how long each slide stays", rbRemoveArrows: "Remove arrows", rbRenameSheet: "Rename sheet", rbRight: "Right", rbRotL: "Rotate left 90°", rbRotR: "Rotate right 90°", rbRotate: "Rotate", rbRotation: "Rotation", rbRowHeight: "Row height…", rbSelBlanks: "Blanks", rbSelConst: "Constants", rbSelFormulas: "Formulas", rbSelNotes: "Notes", rbShapeFormat: "Shape Format", rbShapeStyles: "Shape styles", rbShowFormulas: "Show formulas", rbShowMarks: "Show paragraph marks", rbShowNotes: "Show all notes", rbSize: "Size", rbSizePx: "Size in pixels", rbSlideNumber: "Slide number", rbSort: "Sort", rbSortBy: "Sort by", rbSortParasAZ: "Sort paragraphs A to Z", rbSortParasZA: "Sort paragraphs Z to A", rbSorter: "Slide sorter", rbSpAfter: "After (pt)", rbSpBefore: "Before (pt)", rbSpacing: "Spacing", rbSpcLoose: "Loose", rbSpcLoose2: "Very loose", rbSpcNormal: "Normal", rbSpcTight: "Tight", rbSpcTight2: "Very tight", rbSpeech: "Speech", rbSpelling: "Spelling", rbSpellingHint: "Check spelling as you type", rbStBad: "Bad", rbStCalc: "Calculation", rbStCells: "Cells with data", rbStCharts: "Charts", rbStFormulas: "Formulas", rbStGood: "Good", rbStH1: "Heading 1", rbStH2: "Heading 2", rbStInput: "Input", rbStMerged: "Merged cells", rbStNeutral: "Neutral", rbStNormal: "Normal", rbStNotes: "Notes", rbStOutput: "Output", rbStSheets: "Sheets", rbStTitle: "Title", rbStTotal: "Total", rbStWarn: "Warning text", rbStats: "Workbook statistics", rbStyledText: "Styled text", rbStyledTextHere: "Your text here", rbSymbolIns: "Symbol", rbTblBlue: "Blue", rbTblGray: "Gray", rbTblGreen: "Green", rbTblOrange: "Orange", rbTextFromFile: "Text from file", rbThenBy: "Then by", rbToday: "Today", rbTraceDep: "Trace dependents", rbTracePrec: "Trace precedents", rbUndoGrp: "Undo", rbUnfreeze: "Unfreeze panes", rbUpdateToc: "Update table", rbUseTimings: "Use timings", rbViews: "Views", rbVoice: "Voice", rbWebLayout: "Web layout", rbWeight: "Weight", rbWhatIf: "What-if analysis", rbWidth: "Width", rbZoomSel: "Zoom to selection", // office parity
     rbAccess: "Access", rbAlignBottom: "Bottom align", rbAlignMiddle: "Middle align", rbAlignTop: "Top align", rbAlignment: "Alignment", rbAnimation: "Animation", rbAnimations: "Animations", rbAppSheets: "Sheets", rbAppSlides: "Slides", rbAppText: "Text", rbAppliedAll: "The transition now applies to all slides.", rbApplyAll: "Timing", rbApplyAllBtn: "Apply to all", rbArrange: "Align", rbAutoSum: "AutoSum", rbBack: "Send backward", rbBackground: "Background", rbBreaks: "Breaks", rbCanEdit: "You can edit this file", rbCells: "Cells", rbChanges: "Changes", rbChart: "Chart", rbCharts: "Charts", rbClipKeys: "Your browser doesn't allow this here. Use Ctrl+C, Ctrl+X or Ctrl+V.", rbClipboard: "Clipboard", rbCloseDoc: "Close", rbCollapse: "Collapse the ribbon (Ctrl+F1)", rbColumns: "Columns", rbComment: "Comment", rbComments: "Comments", rbCondFormat: "Conditional formatting", rbCopy: "Copy", rbCustomize: "Customize", rbCut: "Cut", rbData: "Data", rbDataTools: "Data Tools", rbDelCols: "Delete columns", rbDelRows: "Delete rows", rbDelete: "Delete", rbDeleteObj: "Delete object", rbDesign: "Design", rbDlHint: "Save a copy on this device", rbDrawing: "Drawing", rbDuplicate: "Duplicate", rbEditing: "Editing", rbExpand: "Pin the ribbon (Ctrl+F1)", rbFile: "File", rbFilter: "Filter", rbFind: "Find", rbFnDate: "Date & Time", rbFnFinancial: "Financial", rbFnInfo: "Information", rbFnLibrary: "Function Library", rbFnLogical: "Logical", rbFnLookup: "Lookup & Reference", rbFnMath: "Math & Trig", rbFnSearch: "Search for a function", rbFnStats: "Statistical", rbFnText: "Text", rbFn_AVERAGE: "Average", rbFn_COUNT: "Count numbers", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Sum", rbFont: "Font", rbFooter: "Footer", rbFootnote: "Insert footnote", rbFootnotes: "Footnotes", rbFormat: "Format", rbFormulaBar: "Formula bar", rbFormulas: "Formulas", rbFreeze: "Freeze panes", rbFromCurrent: "From current slide", rbFromStart: "From beginning", rbFront: "Bring forward", rbGridlines: "Gridlines", rbGrow: "Increase font size", rbHeader: "Header", rbHeaderFooter: "Header & Footer", rbHideSlide: "Hide slide", rbHistHint: "See and restore earlier versions", rbHome: "Home", rbIllustrations: "Illustrations", rbImages: "Images", rbInfo: "Info", rbInsAbove: "Insert above", rbInsBelow: "Insert below", rbInsLeft: "Insert left", rbInsRight: "Insert right", rbInsSheet: "Insert sheet", rbInsert: "Insert", rbInsertFn: "Insert function", rbKindSheets: "Workbook", rbKindSlides: "Presentation", rbKindText: "Document", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links start with https:// or mailto:", rbLinks: "Links", rbMargins: "Margins", rbMerge: "Merge & center", rbNewComment: "New comment", rbNote: "Note", rbNotes: "Notes", rbNumber: "Number", rbOrientation: "Orientation", rbPageBreak: "Page break", rbPageSetup: "Page Setup", rbPageWidth: "Page width", rbPages: "Pages", rbPainter: "Format painter", rbParagraph: "Paragraph", rbPaste: "Paste", rbPicture: "Pictures", rbPivot: "Summary table", rbPrintHint: "Print or save as PDF", rbProofing: "Proofing", rbReadOnly: "Read only", rbReady: "Ready", rbReferences: "References", rbReplace: "Replace", rbReview: "Review", rbRowsCols: "Rows & Columns", rbSelectAll: "Select all", rbSetUp: "Set Up", rbShading: "Shading", rbShapes: "Shapes", rbSheetsN: "Sheets", rbShow: "Show", rbShowComments: "Show comments", rbShowHint: "Present from the first slide", rbShrink: "Decrease font size", rbSlideOf: "Slide {n} of {m}", rbSlideShow: "Slide Show", rbSlides: "Slides", rbSlidesN: "Slides", rbSortAZ: "Sort A to Z", rbSortFilter: "Sort & Filter", rbSortZA: "Sort Z to A", rbStChars: "Characters (no spaces)", rbStCharsSp: "Characters (with spaces)", rbStParas: "Paragraphs", rbStWords: "Words", rbStartShow: "Start Slide Show", rbStyles: "Styles", rbSymbol: "Symbol", rbSymbols: "Symbols", rbTable: "Table", rbTableIns: "Insert table", rbTableSize: "{c} × {r} table", rbTableTab: "Table", rbTables: "Tables", rbTellMe: "Tell me what you want to do", rbTellNone: "No matching command", rbText: "Text", rbTextBox: "Text box", rbThousands: "Thousands separator", rbThumbs: "Slide list", rbTiming: "Timing", rbToc: "Table of Contents", rbTocBtn: "Table of contents", rbTracking: "Tracking", rbTransTo: "Transition to this slide", rbTransitions: "Transitions", rbView: "View", rbVisibility: "Visibility", rbWindow: "Window", rbWordCount: "Word count", rbWrap: "Wrap text", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Zoom in", zoomOut: "Zoom out", // office ribbon
     accent: "Accent colour", accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite", sharedTag: "shared", chatFile: "File",
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
@@ -2265,7 +2277,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
-    rbA11y: "Barrierefreiheit überprüfen", rbA11yAlt: "{n} Bild(er) ohne Alternativtext", rbA11yContrast: "{n} Stelle(n) mit heller Schriftfarbe", rbA11yEmpty: "{n} leere Absätze als Abstand", rbA11yGrp: "Barrierefreiheit", rbA11yHeads: "Überschriften überspringen eine Ebene ({a} nach {b})", rbA11yMerged: "{n} verbundene Bereiche", rbA11yNoHead: "Das Dokument hat keine Überschriften zur Orientierung", rbA11yOk: "Keine Probleme gefunden.", rbA11yRed: "{n} Zelle(n), bei denen nur die Farbe etwas aussagt (rote Schrift)", rbA11ySheetNames: "{n} Blatt/Blätter mit Standardnamen", rbA11yTable: "{n} Tabelle(n) ohne Text in der Kopfzeile", rbAfter: "Nach", rbAsc: "A bis Z", rbAuditing: "Formelüberwachung", rbAutoCol: "Spaltenbreite automatisch anpassen", rbAutoRow: "Zeilenhöhe automatisch anpassen", rbBdBottom: "Rahmenlinie unten", rbBdBox: "Rahmenlinien außen", rbBdNone: "Kein Rahmen", rbBdTop: "Rahmenlinie oben", rbBdTopBottom: "Rahmenlinien oben und unten", rbBefore: "Vor", rbBlankPage: "Leere Seite", rbBorders: "Rahmenlinien", rbCalcNow: "Neu berechnen", rbCalculation: "Berechnung", rbCaseLower: "kleinbuchstaben", rbCaseSentence: "Satzanfang groß", rbCaseTitle: "Ersten Buchstaben Groß", rbCaseToggle: "gROSS-/kLEINSCHREIBUNG umkehren", rbCaseUpper: "GROSSBUCHSTABEN", rbCellSize: "Zellengröße", rbCellStyles: "Zellenformatvorlagen", rbChangeCase: "Groß-/Kleinschreibung", rbClearAll: "Alle löschen", rbClearCells: "Inhalt der Zellen löschen", rbClearContents: "Inhalte löschen", rbClearFormats: "Formate löschen", rbClearLinks: "Links löschen", rbClearNotes: "Notizen löschen", rbColWidth: "Spaltenbreite…", rbColumnN: "Spalte {c}", rbCoverPage: "Deckblatt", rbCoverSub: "Untertitel", rbCoverTitle: "Dokumenttitel", rbCustomSort: "Benutzerdefiniertes Sortieren…", rbDateFormats: "Format auswählen", rbDateTime: "Datum und Uhrzeit", rbDateTimeFns: "Datum und Uhrzeit", rbDefWidth: "Standardbreite", rbDelComment: "Kommentar löschen", rbDelNote: "Notiz löschen", rbDelSheet: "Blatt löschen", rbDelTable: "Tabelle löschen", rbDesc: "Z bis A", rbDictate: "Diktieren", rbDictateNo: "Dieser Browser kann kein Diktat aufnehmen.", rbErrCheck: "Fehlerüberprüfung", rbErrorsN: "Zellen mit Fehlern", rbEvalFormula: "Formel auswerten", rbEvalNone: "Die Zelle enthält keine Formel.", rbEvalParts: "Bestandteile", rbEvalResult: "Ergebnis", rbFill: "Ausfüllen", rbFillDown: "Unten", rbFillLeft: "Links", rbFillRight: "Rechts", rbFillSeries: "Reihe", rbFillUp: "Oben", rbFindSelect: "Suchen und Auswählen", rbFirstLine: "Erste Zeile", rbFmtTable: "Als Tabelle formatieren", rbFocus: "Fokus", rbFocusHint: "Esc beendet", rbForecast: "Prognose", rbFoundN: "{n} Zellen", rbFreezeFirst: "Erste Spalte fixieren", rbFreezePanes: "Fenster fixieren", rbFreezeTop: "Oberste Zeile fixieren", rbGoTo: "Gehe zu…", rbGoalSeek: "Zielwertsuche…", rbGsBad: "Zellen prüfen: Die Zielzelle braucht eine Formel, die veränderbare Zelle eine Zahl.", rbGsBy: "Veränderbare Zelle", rbGsDone: "Gefunden: {v}", rbGsFail: "Keine Lösung gefunden.", rbGsSet: "Zielzelle", rbGsTo: "Zielwert", rbHasHeader: "Daten haben Überschriften", rbIndFirst: "Erste Zeile (cm, negativ: hängend)", rbIndLeft: "Links (cm)", rbIndRight: "Rechts (cm)", rbIndent: "Einzug", rbLeft: "Links", rbMarkup: "Markup-Anzeige", rbMarkupAll: "Alle Markups", rbMarkupNone: "Kein Markup", rbMarkupOrig: "Original", rbMarkupSimple: "Einfaches Markup", rbNextChange: "Nächste Änderung", rbNextComment: "Nächster Kommentar", rbNextFootnote: "Nächste Fußnote", rbNextNote: "Nächste Notiz", rbNoErrors: "Keine Fehler in diesem Blatt.", rbNoMore: "Keine weiteren in dieser Richtung", rbNoneFound: "Keine Zellen gefunden.", rbNow: "Jetzt", rbOk: "OK", rbOnePage: "Eine Seite", rbOrganize: "Blätter organisieren", rbPageNumber: "Seitenzahl", rbPasteFormats: "Formatierung", rbPasteFormulas: "Formeln", rbPasteNoBorders: "Ohne Rahmen", rbPasteNoClip: "Zuerst Zellen in dieser Arbeitsmappe kopieren.", rbPasteSpecial: "Einfügeoptionen", rbPasteTranspose: "Transponieren", rbPasteValues: "Werte", rbPasteWidths: "Spaltenbreiten der Quelle", rbPrevChange: "Vorherige Änderung", rbPrevComment: "Vorheriger Kommentar", rbPrevNote: "Vorherige Notiz", rbPrintLayout: "Drucklayout", rbReadAloud: "Laut vorlesen", rbReadMode: "Lesemodus", rbReapply: "Erneut anwenden", rbRemoveArrows: "Pfeile entfernen", rbRenameSheet: "Blatt umbenennen", rbRight: "Rechts", rbRowHeight: "Zeilenhöhe…", rbSelBlanks: "Leerzellen", rbSelConst: "Konstanten", rbSelFormulas: "Formeln", rbSelNotes: "Notizen", rbShowFormulas: "Formeln anzeigen", rbShowMarks: "Alle anzeigen (Absatzmarken)", rbShowNotes: "Alle Notizen anzeigen", rbSizePx: "Größe in Pixel", rbSort: "Sortieren", rbSortBy: "Sortieren nach", rbSortParasAZ: "Absätze aufsteigend sortieren (A–Z)", rbSortParasZA: "Absätze absteigend sortieren (Z–A)", rbSpAfter: "Nach (pt)", rbSpBefore: "Vor (pt)", rbSpacing: "Abstand", rbSpeech: "Sprachausgabe", rbSpelling: "Rechtschreibung", rbSpellingHint: "Rechtschreibung während der Eingabe prüfen", rbStBad: "Schlecht", rbStCalc: "Berechnung", rbStCells: "Zellen mit Daten", rbStCharts: "Diagramme", rbStFormulas: "Formeln", rbStGood: "Gut", rbStH1: "Überschrift 1", rbStH2: "Überschrift 2", rbStInput: "Eingabe", rbStMerged: "Verbundene Zellen", rbStNeutral: "Neutral", rbStNormal: "Standard", rbStNotes: "Notizen", rbStOutput: "Ausgabe", rbStSheets: "Blätter", rbStTitle: "Titel", rbStTotal: "Ergebnis", rbStWarn: "Warnender Text", rbStats: "Arbeitsmappenstatistik", rbSymbolIns: "Symbol", rbTblBlue: "Blau", rbTblGray: "Grau", rbTblGreen: "Grün", rbTblOrange: "Orange", rbTextFromFile: "Text aus Datei", rbThenBy: "Dann nach", rbToday: "Heute", rbTraceDep: "Spur zum Nachfolger", rbTracePrec: "Spur zum Vorgänger", rbUndoGrp: "Rückgängig", rbUnfreeze: "Fixierung aufheben", rbUpdateToc: "Verzeichnis aktualisieren", rbViews: "Ansichten", rbVoice: "Sprache", rbWebLayout: "Weblayout", rbWhatIf: "Was-wäre-wenn-Analyse", rbZoomSel: "Auswahl vergrößern", // office parity
+    rbA11y: "Barrierefreiheit überprüfen", rbA11yAlt: "{n} Bild(er) ohne Alternativtext", rbA11yContrast: "{n} Stelle(n) mit heller Schriftfarbe", rbA11yCrowded: "Folien mit sehr viel Text: {n}", rbA11yEmpty: "{n} leere Absätze als Abstand", rbA11yEmptyPh: "Folien mit leeren Platzhaltern: {n}", rbA11yGrp: "Barrierefreiheit", rbA11yHeads: "Überschriften überspringen eine Ebene ({a} nach {b})", rbA11yMerged: "{n} verbundene Bereiche", rbA11yNoHead: "Das Dokument hat keine Überschriften zur Orientierung", rbA11yNoTitle: "Folien ohne Titel: {n}", rbA11yOk: "Keine Probleme gefunden.", rbA11yRed: "{n} Zelle(n), bei denen nur die Farbe etwas aussagt (rote Schrift)", rbA11ySheetNames: "{n} Blatt/Blätter mit Standardnamen", rbA11yTable: "{n} Tabelle(n) ohne Text in der Kopfzeile", rbAdvAfter: "Nach (s)", rbAdvHint: "Nach so vielen Sekunden von selbst zur nächsten Folie wechseln", rbAfter: "Nach", rbAlign: "Ausrichten", rbAlignText: "Text ausrichten", rbApply: "Übernehmen", rbAsc: "A bis Z", rbAuditing: "Formelüberwachung", rbAutoCol: "Spaltenbreite automatisch anpassen", rbAutoRow: "Zeilenhöhe automatisch anpassen", rbBackward: "Ebene nach hinten", rbBdBottom: "Rahmenlinie unten", rbBdBox: "Rahmenlinien außen", rbBdNone: "Kein Rahmen", rbBdTop: "Rahmenlinie oben", rbBdTopBottom: "Rahmenlinien oben und unten", rbBefore: "Vor", rbBgAll: "Für alle übernehmen", rbBlankPage: "Leere Seite", rbBorders: "Rahmenlinien", rbCalcNow: "Neu berechnen", rbCalculation: "Berechnung", rbCaseLower: "kleinbuchstaben", rbCaseSentence: "Satzanfang groß", rbCaseTitle: "Ersten Buchstaben Groß", rbCaseToggle: "gROSS-/kLEINSCHREIBUNG umkehren", rbCaseUpper: "GROSSBUCHSTABEN", rbCellSize: "Zellengröße", rbCellStyles: "Zellenformatvorlagen", rbChangeCase: "Groß-/Kleinschreibung", rbCharSpacing: "Zeichenabstand", rbClearAll: "Alle löschen", rbClearCells: "Inhalt der Zellen löschen", rbClearContents: "Inhalte löschen", rbClearFormats: "Formate löschen", rbClearLinks: "Links löschen", rbClearNotes: "Notizen löschen", rbColWidth: "Spaltenbreite…", rbColumnN: "Spalte {c}", rbCoverPage: "Deckblatt", rbCoverSub: "Untertitel", rbCoverTitle: "Dokumenttitel", rbCustomSort: "Benutzerdefiniertes Sortieren…", rbDateFormats: "Format auswählen", rbDateTime: "Datum und Uhrzeit", rbDateTimeFns: "Datum und Uhrzeit", rbDefWidth: "Standardbreite", rbDelComment: "Kommentar löschen", rbDelNote: "Notiz löschen", rbDelSheet: "Blatt löschen", rbDelTable: "Tabelle löschen", rbDesc: "Z bis A", rbDictate: "Diktieren", rbDictateNo: "Dieser Browser kann kein Diktat aufnehmen.", rbDtAuto: "Automatisch aktualisieren", rbDtFixed: "Fest", rbErrCheck: "Fehlerüberprüfung", rbErrorsN: "Zellen mit Fehlern", rbEvalFormula: "Formel auswerten", rbEvalNone: "Die Zelle enthält keine Formel.", rbEvalParts: "Bestandteile", rbEvalResult: "Ergebnis", rbFill: "Ausfüllen", rbFillDown: "Unten", rbFillLeft: "Links", rbFillRight: "Rechts", rbFillSeries: "Reihe", rbFillUp: "Oben", rbFindSelect: "Suchen und Auswählen", rbFirstLine: "Erste Zeile", rbFitWindow: "An Fenster anpassen", rbFlipH: "Horizontal kippen", rbFlipV: "Vertikal kippen", rbFmtTable: "Als Tabelle formatieren", rbFocus: "Fokus", rbFocusHint: "Esc beendet", rbForecast: "Prognose", rbForward: "Ebene nach vorne", rbFoundN: "{n} Zellen", rbFreezeFirst: "Erste Spalte fixieren", rbFreezePanes: "Fenster fixieren", rbFreezeTop: "Oberste Zeile fixieren", rbGoTo: "Gehe zu…", rbGoalSeek: "Zielwertsuche…", rbGsBad: "Zellen prüfen: Die Zielzelle braucht eine Formel, die veränderbare Zelle eine Zahl.", rbGsBy: "Veränderbare Zelle", rbGsDone: "Gefunden: {v}", rbGsFail: "Keine Lösung gefunden.", rbGsSet: "Zielzelle", rbGsTo: "Zielwert", rbHasHeader: "Daten haben Überschriften", rbHeight: "Höhe", rbHfNoTitle: "Auf Titelfolie nicht anzeigen", rbHiddenN: "Ausgeblendete Folien", rbHideBgGfx: "Hintergrundgrafiken ausblenden", rbIndFirst: "Erste Zeile (cm, negativ: hängend)", rbIndLeft: "Links (cm)", rbIndRight: "Rechts (cm)", rbIndent: "Einzug", rbInsertShapes: "Formen einfügen", rbKeepTimings: "Die Präsentation dauerte {t}. Neue Folienzeiten übernehmen?", rbLeft: "Links", rbLoop: "Endlos wiederholen", rbLoopHint: "Nach der letzten Folie wieder beginnen, bis Esc gedrückt wird", rbMarkup: "Markup-Anzeige", rbMarkupAll: "Alle Markups", rbMarkupNone: "Kein Markup", rbMarkupOrig: "Original", rbMarkupSimple: "Einfaches Markup", rbMoveEarlier: "Früher", rbMoveLater: "Später", rbNextChange: "Nächste Änderung", rbNextComment: "Nächster Kommentar", rbNextFootnote: "Nächste Fußnote", rbNextNote: "Nächste Notiz", rbNoErrors: "Keine Fehler in diesem Blatt.", rbNoMore: "Keine weiteren in dieser Richtung", rbNoneFound: "Keine Zellen gefunden.", rbNormal: "Normal", rbNotesWords: "Wörter in den Notizen", rbNow: "Jetzt", rbOk: "OK", rbOnePage: "Eine Seite", rbOrganize: "Blätter organisieren", rbOutlineView: "Gliederungsansicht", rbPageNumber: "Seitenzahl", rbPasteFormats: "Formatierung", rbPasteFormulas: "Formeln", rbPasteNoBorders: "Ohne Rahmen", rbPasteNoClip: "Zuerst Zellen in dieser Arbeitsmappe kopieren.", rbPasteSpecial: "Einfügeoptionen", rbPasteTranspose: "Transponieren", rbPasteValues: "Werte", rbPasteWidths: "Spaltenbreiten der Quelle", rbPrevChange: "Vorherige Änderung", rbPrevComment: "Vorheriger Kommentar", rbPrevNote: "Vorherige Notiz", rbPreview: "Vorschau", rbPrintLayout: "Drucklayout", rbReadAloud: "Laut vorlesen", rbReadMode: "Lesemodus", rbReapply: "Erneut anwenden", rbRehearse: "Neue Einblendezeiten testen", rbRehearseHint: "Bildschirmpräsentation vorführen und die Zeit je Folie aufzeichnen", rbRemoveArrows: "Pfeile entfernen", rbRenameSheet: "Blatt umbenennen", rbRight: "Rechts", rbRotL: "90° nach links drehen", rbRotR: "90° nach rechts drehen", rbRotate: "Drehen", rbRotation: "Drehung", rbRowHeight: "Zeilenhöhe…", rbSelBlanks: "Leerzellen", rbSelConst: "Konstanten", rbSelFormulas: "Formeln", rbSelNotes: "Notizen", rbShapeFormat: "Formformat", rbShapeStyles: "Formenarten", rbShowFormulas: "Formeln anzeigen", rbShowMarks: "Alle anzeigen (Absatzmarken)", rbShowNotes: "Alle Notizen anzeigen", rbSize: "Größe", rbSizePx: "Größe in Pixel", rbSlideNumber: "Foliennummer", rbSort: "Sortieren", rbSortBy: "Sortieren nach", rbSortParasAZ: "Absätze aufsteigend sortieren (A–Z)", rbSortParasZA: "Absätze absteigend sortieren (Z–A)", rbSorter: "Foliensortierung", rbSpAfter: "Nach (pt)", rbSpBefore: "Vor (pt)", rbSpacing: "Abstand", rbSpcLoose: "Weit", rbSpcLoose2: "Sehr weit", rbSpcNormal: "Normal", rbSpcTight: "Eng", rbSpcTight2: "Sehr eng", rbSpeech: "Sprachausgabe", rbSpelling: "Rechtschreibung", rbSpellingHint: "Rechtschreibung während der Eingabe prüfen", rbStBad: "Schlecht", rbStCalc: "Berechnung", rbStCells: "Zellen mit Daten", rbStCharts: "Diagramme", rbStFormulas: "Formeln", rbStGood: "Gut", rbStH1: "Überschrift 1", rbStH2: "Überschrift 2", rbStInput: "Eingabe", rbStMerged: "Verbundene Zellen", rbStNeutral: "Neutral", rbStNormal: "Standard", rbStNotes: "Notizen", rbStOutput: "Ausgabe", rbStSheets: "Blätter", rbStTitle: "Titel", rbStTotal: "Ergebnis", rbStWarn: "Warnender Text", rbStats: "Arbeitsmappenstatistik", rbStyledText: "Effekttext", rbStyledTextHere: "Hier steht Ihr Text", rbSymbolIns: "Symbol", rbTblBlue: "Blau", rbTblGray: "Grau", rbTblGreen: "Grün", rbTblOrange: "Orange", rbTextFromFile: "Text aus Datei", rbThenBy: "Dann nach", rbToday: "Heute", rbTraceDep: "Spur zum Nachfolger", rbTracePrec: "Spur zum Vorgänger", rbUndoGrp: "Rückgängig", rbUnfreeze: "Fixierung aufheben", rbUpdateToc: "Verzeichnis aktualisieren", rbUseTimings: "Neue Einblendezeiten verwenden", rbViews: "Ansichten", rbVoice: "Sprache", rbWebLayout: "Weblayout", rbWeight: "Stärke", rbWhatIf: "Was-wäre-wenn-Analyse", rbWidth: "Breite", rbZoomSel: "Auswahl vergrößern", // office parity
     rbAccess: "Zugriff", rbAlignBottom: "Unten ausrichten", rbAlignMiddle: "Zentriert ausrichten", rbAlignTop: "Oben ausrichten", rbAlignment: "Ausrichtung", rbAnimation: "Animation", rbAnimations: "Animationen", rbAppSheets: "Tabellen", rbAppSlides: "Präsentation", rbAppText: "Text", rbAppliedAll: "Der Übergang gilt jetzt für alle Folien.", rbApplyAll: "Anzeigedauer", rbApplyAllBtn: "Für alle übernehmen", rbArrange: "Ausrichten", rbAutoSum: "AutoSumme", rbBack: "Nach hinten", rbBackground: "Hintergrund", rbBreaks: "Umbrüche", rbCanEdit: "Du kannst diese Datei bearbeiten", rbCells: "Zellen", rbChanges: "Änderungen", rbChart: "Diagramm", rbCharts: "Diagramme", rbClipKeys: "Dein Browser erlaubt das hier nicht. Verwende Strg+C, Strg+X oder Strg+V.", rbClipboard: "Zwischenablage", rbCloseDoc: "Schließen", rbCollapse: "Menüband reduzieren (Strg+F1)", rbColumns: "Spalten", rbComment: "Kommentar", rbComments: "Kommentare", rbCondFormat: "Bedingte Formatierung", rbCopy: "Kopieren", rbCustomize: "Anpassen", rbCut: "Ausschneiden", rbData: "Daten", rbDataTools: "Datentools", rbDelCols: "Spalten löschen", rbDelRows: "Zeilen löschen", rbDelete: "Löschen", rbDeleteObj: "Objekt löschen", rbDesign: "Entwurf", rbDlHint: "Eine Kopie auf diesem Gerät speichern", rbDrawing: "Zeichnen", rbDuplicate: "Duplizieren", rbEditing: "Bearbeiten", rbExpand: "Menüband anheften (Strg+F1)", rbFile: "Datei", rbFilter: "Filtern", rbFind: "Suchen", rbFnDate: "Datum und Uhrzeit", rbFnFinancial: "Finanzmathematik", rbFnInfo: "Information", rbFnLibrary: "Funktionsbibliothek", rbFnLogical: "Logisch", rbFnLookup: "Nachschlagen und Verweisen", rbFnMath: "Mathematik und Trigonometrie", rbFnSearch: "Funktion suchen", rbFnStats: "Statistik", rbFnText: "Text", rbFn_AVERAGE: "Mittelwert", rbFn_COUNT: "Anzahl", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Summe", rbFont: "Schriftart", rbFooter: "Fußzeile", rbFootnote: "Fußnote einfügen", rbFootnotes: "Fußnoten", rbFormat: "Format", rbFormulaBar: "Bearbeitungsleiste", rbFormulas: "Formeln", rbFreeze: "Fenster fixieren", rbFromCurrent: "Ab aktueller Folie", rbFromStart: "Von Beginn an", rbFront: "Nach vorne", rbGridlines: "Gitternetzlinien", rbGrow: "Schriftgrad vergrößern", rbHeader: "Kopfzeile", rbHeaderFooter: "Kopf- und Fußzeile", rbHideSlide: "Folie ausblenden", rbHistHint: "Frühere Versionen ansehen und wiederherstellen", rbHome: "Start", rbIllustrations: "Illustrationen", rbImages: "Bilder", rbInfo: "Informationen", rbInsAbove: "Oberhalb einfügen", rbInsBelow: "Unterhalb einfügen", rbInsLeft: "Links einfügen", rbInsRight: "Rechts einfügen", rbInsSheet: "Blatt einfügen", rbInsert: "Einfügen", rbInsertFn: "Funktion einfügen", rbKindSheets: "Arbeitsmappe", rbKindSlides: "Präsentation", rbKindText: "Dokument", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links beginnen mit https:// oder mailto:", rbLinks: "Links", rbMargins: "Seitenränder", rbMerge: "Verbinden und zentrieren", rbNewComment: "Neuer Kommentar", rbNote: "Notiz", rbNotes: "Notizen", rbNumber: "Zahl", rbOrientation: "Ausrichtung", rbPageBreak: "Seitenumbruch", rbPageSetup: "Seite einrichten", rbPageWidth: "Seitenbreite", rbPages: "Seiten", rbPainter: "Format übertragen", rbParagraph: "Absatz", rbPaste: "Einfügen", rbPicture: "Bilder", rbPivot: "Zusammenfassung", rbPrintHint: "Drucken oder als PDF speichern", rbProofing: "Dokumentprüfung", rbReadOnly: "Nur lesen", rbReady: "Bereit", rbReferences: "Referenzen", rbReplace: "Ersetzen", rbReview: "Überprüfen", rbRowsCols: "Zeilen und Spalten", rbSelectAll: "Alles markieren", rbSetUp: "Einrichten", rbShading: "Schattierung", rbShapes: "Formen", rbSheetsN: "Blätter", rbShow: "Anzeigen", rbShowComments: "Kommentare anzeigen", rbShowHint: "Ab der ersten Folie vorführen", rbShrink: "Schriftgrad verkleinern", rbSlideOf: "Folie {n} von {m}", rbSlideShow: "Bildschirmpräsentation", rbSlides: "Folien", rbSlidesN: "Folien", rbSortAZ: "Von A bis Z sortieren", rbSortFilter: "Sortieren und Filtern", rbSortZA: "Von Z bis A sortieren", rbStChars: "Zeichen (ohne Leerzeichen)", rbStCharsSp: "Zeichen (mit Leerzeichen)", rbStParas: "Absätze", rbStWords: "Wörter", rbStartShow: "Bildschirmpräsentation starten", rbStyles: "Formatvorlagen", rbSymbol: "Symbol", rbSymbols: "Symbole", rbTable: "Tabelle", rbTableIns: "Tabelle einfügen", rbTableSize: "Tabelle {c} × {r}", rbTableTab: "Tabelle", rbTables: "Tabellen", rbTellMe: "Was möchten Sie tun?", rbTellNone: "Kein passender Befehl", rbText: "Text", rbTextBox: "Textfeld", rbThousands: "1.000er-Trennzeichen", rbThumbs: "Folienübersicht", rbTiming: "Anzeigedauer", rbToc: "Inhaltsverzeichnis", rbTocBtn: "Inhaltsverzeichnis", rbTracking: "Nachverfolgung", rbTransTo: "Übergang zu dieser Folie", rbTransitions: "Übergänge", rbView: "Ansicht", rbVisibility: "Sichtbarkeit", rbWindow: "Fenster", rbWordCount: "Wörter zählen", rbWrap: "Textumbruch", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Vergrößern", zoomOut: "Verkleinern", // office ribbon
     accent: "Akzentfarbe", accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit", sharedTag: "geteilt", chatFile: "Datei",
     txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txTrack: "Änderungen nachverfolgen", txTrackOn: "Änderungen werden jetzt nachverfolgt.", txTrackOff: "Änderungen werden nicht mehr nachverfolgt.", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
@@ -12426,7 +12438,7 @@ async function openSheet(it) {
     if (v === "\u0001custom") {
       // A format code of one's own (one section; `;` separates style parts).
       const cur = shStyle((cell(S.sel.r, S.sel.c) || {}).style).nf || "#,##0.00";
-      const code = prompt(t("shNfAsk"), cur); updateTools();
+      const code = prompt(t("shNfAsk"), cur); drawSel();
       if (code === null) { grid.focus(); return; }
       v = code.split(";")[0].trim();
     }
@@ -14222,33 +14234,50 @@ async function openSlides(it) {
   const anIcon = { appear: "star", fade: "sun", fly: "arrowup", wipe: "arrowright", zoom: "zoomin", float: "arrowup", pulse: "refresh", spin: "refresh", out: "arrowdown", vanish: "eye" };
   const psTabs = W ? [
     { id: "home", label: t("rbHome"), html:
-      rbGroup(t("rbSlides"), rbDrop("psNew", icon("slideadd"), t("psNewSlide"), "big") + rbRows(rp("dup", icon("duplicate"), "psDuplicate", t("rbDuplicate")), rp("delslide", icon("trash"), "psDeleteSlide", t("rbDelete")), rp("hide", icon("eye"), "psHideSlide", t("rbHideSlide"))))
-      + rbGroup(t("rbFont"), rbRows(`${fontSel}${rp("grow", icon("fontgrow"), "rbGrow")}${rp("shrink", icon("fontshrink"), "rbShrink")}`, `${rp("b", icon("bold"), "fmt_bold")}${rp("i", icon("italic"), "fmt_italic")}${rp("u", icon("underline"), "shUnderline")}${rp("s", icon("strike"), "shStrike")}${rbColor("psFg", "A", t("shTextColor"), "#c00000")}`))
-      + rbGroup(t("rbParagraph"), rbRows(`${rp("bul", icon("bullets"), "fmt_ul")}${rp("num", icon("numbers"), "fmt_ol")}${rp("out", icon("outdent"), "txOutdent")}${rp("in", icon("indent"), "txIndent")}`, `${rp("al", icon("alignleft"), "shAlignLeft")}${rp("ac", icon("aligncenter"), "shAlignCenter")}${rp("ar", icon("alignright"), "shAlignRight")}`))
-      + rbGroup(t("rbDrawing"), rbDrop("psShape", icon("shapes"), t("rbShapes"), "big") + rbRows(rbColor("psFill", icon("fill"), t("shFill"), "#4a62d2"), rbColor("psLine", icon("rect"), t("psLineColor"), "#1f2a44"), rp("nofill", icon("nofill"), "psNoFill")) + rbRows(rp("front", icon("front"), "psFront", t("rbFront")), rp("backz", icon("backward"), "psBackz", t("rbBack")), rbDrop("psAlign", icon("layout"), t("rbArrange"), "small")))
-      + rbGroup(t("rbEditing"), rbRows(rp("find", icon("search"), "findWhat", t("rbFind")), rp("replace", icon("refresh"), "replaceWith", t("rbReplace")), rp("del", icon("trash"), "psDelete", t("rbDeleteObj")))) },
+      rbGroup(t("rbUndoGrp"), rbRows(rp("undo", icon("undo"), "undo"), rp("redo", icon("redo"), "redo")))
+      + rbGroup(t("rbClipboard"), bp("paste", icon("paste"), "rbPaste") + rbRows(rp("cut", icon("cut"), "rbCut", t("rbCut")), rp("copy", icon("copy"), "rbCopy", t("rbCopy")), rp("paint", icon("painter"), "painter", t("rbPainter"))))
+      + rbGroup(t("rbSlides"), rbDrop("psNew", icon("slideadd"), t("psNewSlide"), "big") + rbRows(rp("dup", icon("duplicate"), "psDuplicate", t("rbDuplicate")), rp("delslide", icon("trash"), "psDeleteSlide", t("rbDelete")), rp("hide", icon("eye"), "psHideSlide", t("rbHideSlide"))))
+      + rbGroup(t("rbFont"), rbRows(`${fontSel}${rp("grow", icon("fontgrow"), "rbGrow")}${rp("shrink", icon("fontshrink"), "rbShrink")}${rbDrop("psCase", "Aa", t("rbChangeCase"), "icon")}${rp("clear", icon("clearformat"), "txClear")}`, `${rp("b", icon("bold"), "fmt_bold")}${rp("i", icon("italic"), "fmt_italic")}${rp("u", icon("underline"), "shUnderline")}${rp("s", icon("strike"), "shStrike")}${rp("sub", "x₂", "txSub")}${rp("sup", "x²", "txSup")}${rbDrop("psSpc", "↔", t("rbCharSpacing"), "icon")}${rbColor("psHl", icon("highlighter"), t("txHighlight"), "#ffff00")}${rbColor("psFg", "A", t("shTextColor"), "#c00000")}`))
+      + rbGroup(t("rbParagraph"), rbRows(`${rp("bul", icon("bullets"), "fmt_ul")}${rp("num", icon("numbers"), "fmt_ol")}${rp("out", icon("outdent"), "txOutdent")}${rp("in", icon("indent"), "txIndent")}${rbDrop("psLs", icon("spacing"), t("txLineSpacing"), "icon")}`, `${rp("al", icon("alignleft"), "shAlignLeft")}${rp("ac", icon("aligncenter"), "shAlignCenter")}${rp("ar", icon("alignright"), "shAlignRight")}${rp("aj", icon("justify"), "txJustify")}${rbDrop("psVa", icon("valignmid"), t("rbAlignText"), "icon")}`))
+      + rbGroup(t("rbDrawing"), rbDrop("psShape", icon("shapes"), t("rbShapes"), "big") + rbRows(rbColor("psFill", icon("fill"), t("shFill"), "#4a62d2"), rbColor("psLine", icon("rect"), t("psLineColor"), "#1f2a44"), rp("nofill", icon("nofill"), "psNoFill") + rbDrop("psLw", icon("borders"), t("rbWeight"), "icon")) + rbRows(rp("front", icon("front"), "psFront", t("rbFront")), rp("backz", icon("backward"), "psBackz", t("rbBack")), rbDrop("psAlign", icon("layout"), t("rbArrange"), "icon") + rbDrop("psRot", icon("rotr"), t("rbRotate"), "icon")))
+      + rbGroup(t("rbEditing"), rbRows(rp("find", icon("search"), "findWhat", t("rbFind")), rp("replace", icon("refresh"), "replaceWith", t("rbReplace")), rp("del", icon("trash"), "psDelete", t("rbDeleteObj"))))
+      + rbGroup(t("rbVoice"), bp("dictate", icon("mic"), "rbDictate")) },
     { id: "insert", label: t("rbInsert"), html:
       rbGroup(t("rbSlides"), rbDrop("psNew", icon("slideadd"), t("psNewSlide"), "big"))
       + rbGroup(t("rbTables"), bp("tbl", icon("table"), "rbTable", "psTable"))
       + rbGroup(t("rbImages"), bp("pic", icon("image"), "rbPicture", "psPicture"))
       + rbGroup(t("rbIllustrations"), rbDrop("psShape", icon("shapes"), t("rbShapes"), "big") + bp("chart", icon("chart"), "rbChart", "psChart"))
-      + rbGroup(t("rbText"), bp("text", icon("textbox"), "rbTextBox", "psTextBox")) },
+      + rbGroup(t("rbText"), bp("text", icon("textbox"), "rbTextBox", "psTextBox") + bp("hf", icon("footer"), "rbHeaderFooter") + bp("styled", icon("text"), "rbStyledText") + rbRows(rp("dt", icon("calendar"), "rbDateTime", t("rbDateTime")), rp("snum", icon("pagenum"), "rbSlideNumber", t("rbSlideNumber"))))
+      + rbGroup(t("rbSymbols"), bp("sym", icon("symbol"), "rbSymbol", "rbSymbolIns")) },
     { id: "design", label: t("rbDesign"), html:
-      rbGroup(t("rbCustomize"), rbDrop("psBg", icon("pagecolor"), t("rbBackground"), "big")) },
+      rbGroup(t("rbCustomize"), rbDrop("psBg", icon("pagecolor"), t("rbBackground"), "big") + bp("bgall", icon("check"), "rbBgAll") + bp("nm", icon("eye"), "rbHideBgGfx")) },
     { id: "trans", label: t("rbTransitions"), html:
-      rbGroup(t("rbTransTo"), `<div class="rbchs">${PS_TRANSITIONS.map((k) => choice("psTrans", k, t("psTr_" + (k || "none")), icon(trIcon[k] || "slides"))).join("")}</div>`)
-      + rbGroup(t("rbApplyAll"), bp("trall", icon("check"), "rbApplyAllBtn")) },
+      rbGroup(t("rbPreview"), bp("trprev", icon("play"), "rbPreview"))
+      + rbGroup(t("rbTransTo"), `<div class="rbchs">${PS_TRANSITIONS.map((k) => choice("psTrans", k, t("psTr_" + (k || "none")), icon(trIcon[k] || "slides"))).join("")}</div>`)
+      + rbGroup(t("rbTiming"), rbRows(`<label class="rbnum" title="${esc(t("rbAdvHint"))}"><span>${esc(t("rbAdvAfter"))}</span><input type="text" inputmode="decimal" id="psAdv" placeholder="—"></label>`, rp("trall", icon("check"), "rbApplyAllBtn", t("rbApplyAllBtn")))) },
     { id: "anim", label: t("rbAnimations"), html:
-      rbGroup(t("rbAnimation"), `<div class="rbchs">${choice("psAnim", "", t("psAn_none"), icon("ban"))}${[...PS_AN.in, ...PS_AN.em, ...PS_AN.out].map((k) => choice("psAnim", k, t("psAn_" + k), icon(anIcon[k] || "star"))).join("")}</div>`)
-      + rbGroup(t("rbTiming"), rbDrop("psAnimW", icon("clock"), t("psAnW"), "big")) },
+      rbGroup(t("rbPreview"), bp("anprev", icon("play"), "rbPreview"))
+      + rbGroup(t("rbAnimation"), `<div class="rbchs">${choice("psAnim", "", t("psAn_none"), icon("ban"))}${[...PS_AN.in, ...PS_AN.em, ...PS_AN.out].map((k) => choice("psAnim", k, t("psAn_" + k), icon(anIcon[k] || "star"))).join("")}</div>`)
+      + rbGroup(t("rbTiming"), rbDrop("psAnimW", icon("clock"), t("psAnW"), "big") + rbRows(rp("anup", icon("arrowup"), "rbMoveEarlier", t("rbMoveEarlier")), rp("andown", icon("arrowdown"), "rbMoveLater", t("rbMoveLater")))) },
     { id: "show", label: t("rbSlideShow"), html:
       rbGroup(t("rbStartShow"), bp("fromstart", icon("play"), "rbFromStart") + bp("fromcur", icon("slides"), "rbFromCurrent") + rbBig('data-ps="presenter"', icon("presenter"), t("psPresenter"), t("psPresenterHint")))
-      + rbGroup(t("rbSetUp"), bp("hide", icon("eye"), "rbHideSlide", "psHideSlide")) },
+      + rbGroup(t("rbSetUp"), bp("hide", icon("eye"), "rbHideSlide", "psHideSlide") + bp("rehearse", icon("clock"), "rbRehearse", "rbRehearseHint") + bp("timings", icon("check"), "rbUseTimings") + bp("loop", icon("refresh"), "rbLoop", "rbLoopHint")) },
+    { id: "review", label: t("rbReview"), html:
+      rbGroup(t("rbProofing"), bp("spell", icon("textedit"), "rbSpelling", "rbSpellingHint") + bp("wc", icon("wordcount"), "rbWordCount"))
+      + rbGroup(t("rbA11yGrp"), bp("a11y", icon("person"), "rbA11y"))
+      + rbGroup(t("rbSpeech"), bp("speak", icon("megaphone"), "rbReadAloud")) },
     { id: "view", label: t("rbView"), html:
-      rbGroup(t("rbShow"), bp("notes", icon("note"), "rbNotes") + bp("thumbs", icon("layout"), "rbThumbs")) },
+      rbGroup(t("rbViews"), bp("vnormal", icon("slides"), "rbNormal") + bp("voutline", icon("list"), "rbOutlineView") + bp("vsorter", icon("grid"), "rbSorter") + bp("vread", icon("doc"), "rbReadMode"))
+      + rbGroup(t("rbShow"), bp("notes", icon("note"), "rbNotes") + bp("thumbs", icon("layout"), "rbThumbs") + bp("grid", icon("gridlines"), "rbGridlines"))
+      + rbGroup(t("rbZoom"), bp("zfit", icon("pagewidth"), "rbFitWindow") + rbRows(rp("zin", icon("zoomin"), "zoomIn", t("zoomIn")), rp("zout", icon("zoomout"), "zoomOut", t("zoomOut")))) },
+    { id: "shfmt", label: t("rbShapeFormat"), html:
+      rbGroup(t("rbInsertShapes"), rbDrop("psShape", icon("shapes"), t("rbShapes"), "big") + bp("text", icon("textbox"), "rbTextBox", "psTextBox"))
+      + rbGroup(t("rbShapeStyles"), rbRows(rbColor("psFill2", icon("fill"), t("shFill"), "#4a62d2"), rbColor("psLine2", icon("rect"), t("psLineColor"), "#1f2a44"), rbDrop("psLw", icon("borders"), t("rbWeight"), "small")))
+      + rbGroup(t("rbArrange"), rbRows(rp("front", icon("front"), "psFront", t("rbFront")), rp("backz", icon("backward"), "psBackz", t("rbBack"))) + rbRows(rp("fwd", icon("forward"), "rbForward", t("rbForward")), rp("bwd", icon("back"), "rbBackward", t("rbBackward"))) + rbRows(rbDrop("psAlign", icon("layout"), t("rbAlign"), "small"), rbDrop("psRot", icon("rotr"), t("rbRotate"), "small")))
+      + rbGroup(t("rbSize"), rbRows(`<label class="rbnum"><span>${esc(t("rbHeight"))}</span><input type="text" inputmode="decimal" data-pz="h"></label>`, `<label class="rbnum"><span>${esc(t("rbWidth"))}</span><input type="text" inputmode="decimal" data-pz="w"></label>`, `<label class="rbnum"><span>${esc(t("rbRotation"))}</span><input type="text" inputmode="decimal" data-pz="rot"></label>`)) },
   ] : [
     { id: "show", label: t("rbSlideShow"), html: rbGroup(t("rbStartShow"), rbBig('data-ps="fromstart"', icon("play"), t("rbFromStart")) + rbBig('data-ps="fromcur"', icon("slides"), t("rbFromCurrent"))) },
-    { id: "view", label: t("rbView"), html: rbGroup(t("rbShow"), rbBig('data-ps="notes"', icon("note"), t("rbNotes")) + rbBig('data-ps="thumbs"', icon("layout"), t("rbThumbs"))) },
+    { id: "view", label: t("rbView"), html: rbGroup(t("rbViews"), rbBig('data-ps="vnormal"', icon("slides"), t("rbNormal")) + rbBig('data-ps="voutline"', icon("list"), t("rbOutlineView")) + rbBig('data-ps="vsorter"', icon("grid"), t("rbSorter"))) + rbGroup(t("rbShow"), rbBig('data-ps="notes"', icon("note"), t("rbNotes")) + rbBig('data-ps="thumbs"', icon("layout"), t("rbThumbs"))) + rbGroup(t("rbZoom"), rbBig('data-ps="zfit"', icon("pagewidth"), t("rbFitWindow")) + rbRows(rbBtn('data-ps="zin"', icon("zoomin"), t("zoomIn"), t("zoomIn")), rbBtn('data-ps="zout"', icon("zoomout"), t("zoomOut"), t("zoomOut")))) },
   ];
   $("#view").innerHTML = `<div class="editor pswrap" id="psEditor">
     ${rbTitle("slides", "ps", back, info.name, `<button class="btn" id="psPresenter" title="${esc(t("psPresenterHint"))}">${icon("presenter")}<span>${esc(t("psPresenter"))}</span></button><button class="btn primary rbplay" id="psShow">${icon("play")}<span>${esc(t("psPresent"))}</span></button><span hidden><button id="psPrint"></button><button id="psHist"></button><button id="psDl"></button></span>`)}
@@ -14261,6 +14290,12 @@ async function openSlides(it) {
       <select id="psBg" title="${esc(t("psBackground"))}"><option value="layout">${esc(t("psBgLayout"))}</option>${Object.entries(PS_BGS).map(([k, c]) => `<option value="${c}">${esc(t("psBg_" + k))}</option>`).join("")}<option value="custom">${esc(t("psBgCustom"))}</option></select><input type="color" id="psBgC">
       <select id="psShape" title="${esc(t("psShape"))}">${psGeoms.map((g) => `<option value="${g}">${esc(t("psG_" + g))}</option>`).join("")}<option value="line">${esc(t("psG_line"))}</option></select>
       <select id="psAlign" title="${esc(t("psAlignSlide"))}">${["l", "c", "r", "t", "m", "b"].map((k) => `<option value="${k}">${esc(t("psAl_" + k))}</option>`).join("")}</select>
+      <select id="psCase">${["sentence", "lower", "upper", "title", "toggle"].map((v) => `<option value="${v}">${esc(t({ sentence: "rbCaseSentence", lower: "rbCaseLower", upper: "rbCaseUpper", title: "rbCaseTitle", toggle: "rbCaseToggle" }[v]))}</option>`).join("")}</select>
+      <select id="psSpc">${[["-3", "rbSpcTight2"], ["-1.5", "rbSpcTight"], ["", "rbSpcNormal"], ["3", "rbSpcLoose"], ["6", "rbSpcLoose2"]].map(([v, l]) => `<option value="${v || "0"}">${esc(t(l))}</option>`).join("")}</select>
+      <select id="psLs">${["1", "1.15", "1.5", "2", "2.5", "3"].map((v) => `<option value="${v}">${v.replace(".", decComma() ? "," : ".")}</option>`).join("")}<option value="sb">${esc(t("rbSpBefore"))}…</option><option value="sa">${esc(t("rbSpAfter"))}…</option></select>
+      <select id="psVa">${[["t", "rbAlignTop"], ["ctr", "rbAlignMiddle"], ["b", "rbAlignBottom"]].map(([v, l]) => `<option value="${v}">${esc(t(l))}</option>`).join("")}</select>
+      <select id="psLw">${[0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6].map((v) => `<option value="${v}">${String(v).replace(".", decComma() ? "," : ".")} pt</option>`).join("")}</select>
+      <select id="psRot">${[["r90", "rbRotR"], ["l90", "rbRotL"], ["fv", "rbFlipV"], ["fh", "rbFlipH"]].map(([v, l]) => `<option value="${v}">${esc(t(l))}</option>`).join("")}</select>
       <input type="file" id="psFile" accept="image/png,image/jpeg,image/gif">
     </div>
     <div class="shconflict hidden" id="psConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="psReload">${esc(t("shReload"))}</button></div>
@@ -14318,6 +14353,10 @@ async function openSlides(it) {
     const css = [`font-size:${(r.sz || lvlOf(e, p, "sz", 18)) * s}px`, `font-family:'${String(r.f || d.f || "Calibri").replace(/'/g, "")}',Calibri,Arial,sans-serif`, `color:${r.c || d.c || "#000"}`];
     if (r.b ?? d.b) css.push("font-weight:700"); if (r.i) css.push("font-style:italic");
     const deco = [r.u ? "underline" : "", r.s ? "line-through" : ""].filter(Boolean).join(" "); if (deco) css.push(`text-decoration:${deco}`);
+    if (r.hl) css.push(`background:${r.hl}`);
+    if (r.bl) css.push(`vertical-align:${r.bl > 0 ? "super" : "sub"};font-size:${(r.sz || lvlOf(e, p, "sz", 18)) * s * (Math.abs(r.bl) >= 20 ? 0.66 : 1)}px`);
+    if (r.sp) css.push(`letter-spacing:${r.sp * s}px`);
+    if (r.cap === "all") css.push("text-transform:uppercase"); else if (r.cap === "small") css.push("font-variant:small-caps");
     return css.join(";");
   }
   function parasHtml(e, s, edit) {
@@ -14335,7 +14374,7 @@ async function openSlides(it) {
       }).join("");
       const pp = { ...p }; delete pp.runs;
       const empty = !p.runs.some((r) => r.t);
-      return `<div class="pspara" data-pp='${esc(JSON.stringify(pp))}' style="text-align:${{ c: "center", r: "right", j: "justify" }[a] || "left"};padding-left:${(bu ? 18 : 0) * s * 1.33 + lv * 28 * s}px;font-size:${(first.sz || lvlOf(e, p, "sz", 18)) * s}px">${mark}${runs}${empty ? (edit ? "<br>" : "&#8203;") : ""}</div>`;
+      return `<div class="pspara" data-pp='${esc(JSON.stringify(pp))}' style="text-align:${{ c: "center", r: "right", j: "justify" }[a] || "left"};padding-left:${(bu ? 18 : 0) * s * 1.33 + lv * 28 * s}px;font-size:${(first.sz || lvlOf(e, p, "sz", 18)) * s}px${p.ls ? `;line-height:${p.ls * 1.2}` : ""}${p.sb ? `;margin-top:${p.sb * s}px` : ""}${p.sa ? `;margin-bottom:${p.sa * s}px` : ""}">${mark}${runs}${empty ? (edit ? "<br>" : "&#8203;") : ""}</div>`;
     }).join("");
   }
   const phPrompt = (e) => t(/title|ctrTitle/i.test(e.ph || "") ? "psAddTitle" : "psAddText");
@@ -14379,7 +14418,7 @@ async function openSlides(it) {
     const d = e.def || {}, ins = d.ins || [7.2, 3.6, 7.2, 3.6];
     const has = (e.paras || []).some((p) => p.runs.some((r) => r.t));
     const prompt = !has && e.ph && opts.prompts && P.editing !== e.id ? `<div class="psprompt" style="font-size:${lvlOf(e, { lvl: 0 }, "sz", 18) * s}px">${esc(phPrompt(e))}</div>` : "";
-    const just = { t: "flex-start", ctr: "center", b: "flex-end" }[d.anchor || "t"] || "flex-start";
+    const just = { t: "flex-start", ctr: "center", b: "flex-end" }[e.va || d.anchor || "t"] || "flex-start";
     const text = e.paras ? `<div class="pstext" style="padding:${ins[1] * s}px ${ins[2] * s}px ${ins[3] * s}px ${ins[0] * s}px;justify-content:${just}"><div class="psflow"${P.editing === e.id ? ' contenteditable="true" spellcheck="true"' : ""}>${parasHtml(e, s, P.editing === e.id)}</div>${prompt}</div>` : "";
     return `<div class="psel${ro}${e.ph && !has && opts.prompts ? " psempty" : ""}"${id} style="${st}${box}">${shape}${text}</div>`;
   }
@@ -14395,7 +14434,7 @@ async function openSlides(it) {
       ...els.flatMap((e) => [elemHtml(e, s, opts), ...(e.kids || []).map((k) => elemHtml(k, s, { ro: true }))])].join("");
     return `<div class="psslide" style="width:${sz.w * s}px;height:${sz.h * s}px;${bgCss}">${html}</div>`;
   }
-  function fit() { const sz = size(); const w = Math.max(200, stage.clientWidth - 48), h = Math.max(150, stage.clientHeight - 32); return Math.min(w / sz.w, h / sz.h); }
+  function fit() { const sz = size(); const w = Math.max(200, stage.clientWidth - 48), h = Math.max(150, stage.clientHeight - 32); return Math.min(w / sz.w, h / sz.h) * (P.zoom || 1); }
   function draw() {
     const ss = slides();
     P.cur = Math.max(0, Math.min(P.cur, ss.length - 1));
@@ -14408,11 +14447,14 @@ async function openSlides(it) {
     document.querySelectorAll('#psEditor [data-ps="hide"]').forEach((b) => b.classList.toggle("on", !!(ss[P.cur] && ss[P.cur].hide)));
     document.querySelectorAll('#psEditor [data-ps="notes"]').forEach((b) => b.classList.toggle("on", !$("#psNotes").classList.contains("hidden")));
     document.querySelectorAll('#psEditor [data-ps="thumbs"]').forEach((b) => b.classList.toggle("on", !thumbs.classList.contains("hidden")));
+    toolStates();
     if (P.rb) P.rb.sync();
   }
   function drawStage() {
     if (P.editing) return;
     const sl = curSlide(); if (!sl) { stage.innerHTML = ""; return; }
+    if (P.view === "sorter") { drawSorter(); return; }
+    if (P.view === "outline") { drawOutline(); return; }
     P.scale = fit();
     stage.innerHTML = `<div class="psframe">${slideHtml(sl, P.scale, { prompts: true })}<div class="pshandles" id="psHandles"></div></div>`;
     drawHandles();
@@ -14510,7 +14552,7 @@ async function openSlides(it) {
   // ---- elements
   function addElem(e) { const sl = curSlide(); if (!sl) return; e.id = newId("e"); e.s = sl.id; setElem(e); P.sel = e.id; draw(); return e; }
   function centerBox(w, h) { const sz = size(); return { x: Math.round((sz.w - w) / 2), y: Math.round((sz.h - h) / 2), w, h }; }
-  function addText() { const e = addElem({ k: "sp", geom: "rect", fill: "none", ...centerBox(320, 50), paras: [{ runs: [] }], def: { sz: [18, 18, 18, 18, 18], a: ["l", "l", "l", "l", "l"], bu: ["", "", "", "", ""], c: "#000000", f: "Calibri", anchor: "t", ins: [7.2, 3.6, 7.2, 3.6] } }); if (e) startEdit(e.id); }
+  function addText(paras) { const e = addElem({ k: "sp", geom: "rect", fill: "none", ...centerBox(320, 50), paras: paras || [{ runs: [] }], def: { sz: [18, 18, 18, 18, 18], a: ["l", "l", "l", "l", "l"], bu: ["", "", "", "", ""], c: "#000000", f: "Calibri", anchor: "t", ins: [7.2, 3.6, 7.2, 3.6] } }); if (e && !paras) startEdit(e.id); return e; }
   function addShape(g) {
     if (g === "line") { addElem({ k: "line", ...centerBox(200, 0), line: "#1f2a44", lw: 2 }); return; }
     addElem({ k: "sp", geom: g, fill: "#4a62d2", line: "none", ...centerBox(180, 120), paras: [{ runs: [] }], def: { sz: [18, 18, 18, 18, 18], a: ["c", "c", "c", "c", "c"], bu: ["", "", "", "", ""], c: "#ffffff", f: "Calibri", anchor: "ctr", ins: [7.2, 3.6, 7.2, 3.6] } });
@@ -14745,6 +14787,7 @@ async function openSlides(it) {
       P.act = { kind: "resize", h: hd.dataset.h, from: at(ev), e, at }; return;
     }
     P.sel = el ? el.dataset.id : null;
+    if (P.painter) { if (P.sel) paintOnto(P.sel); else { P.painter = null; stage.classList.remove("painting"); } }
     drawHandles();
     const del = document.querySelector('#psEditor [data-ps="del"]'); if (del) del.disabled = !P.sel;
     if (el && W) { ev.preventDefault(); P.act = { kind: "move", from: at(ev), e: elem(P.sel), at, moved: false, pid: ev.pointerId }; }
@@ -14833,12 +14876,39 @@ async function openSlides(it) {
       else if (k === "replace") find.open(true);
       else if (k === "grow" || k === "shrink") format((r) => { const cur = +r.sz || 18; r.sz = k === "grow" ? sizes.find((z) => z > cur) || sizes[sizes.length - 1] : [...sizes].reverse().find((z) => z < cur) || sizes[0]; });
       else if (k === "hide") { const ss = slides(), sl = ss[P.cur]; if (!sl) return; ss[P.cur] = { ...sl, hide: !sl.hide }; if (!ss[P.cur].hide) delete ss[P.cur].hide; setSlides(ss); }
-      else if (k === "trall") { const ss = slides(), tr = (ss[P.cur] || {}).tr; setSlides(ss.map((x) => { const y = { ...x }; if (tr) y.tr = tr; else delete y.tr; return y; })); toast(t("rbAppliedAll")); }
+      else if (k === "trall") { const ss = slides(), tr = (ss[P.cur] || {}).tr, adv = (ss[P.cur] || {}).adv; setSlides(ss.map((x) => { const y = { ...x }; if (tr) y.tr = tr; else delete y.tr; if (adv != null) y.adv = adv; else delete y.adv; return y; })); toast(t("rbAppliedAll")); }
       else if (k === "fromstart") { if (P.editing) endEdit(); P.cur = Math.max(0, slides().findIndex((x) => !x.hide)); present(); }
       else if (k === "fromcur") present();
       else if (k === "presenter") presenter();
       else if (k === "notes") { $("#psNotes").classList.toggle("hidden"); draw(); }
       else if (k === "thumbs") { thumbs.classList.toggle("hidden"); draw(); }
+      else if (k === "cut" || k === "copy" || k === "paste") clipboard(k);
+      else if (k === "paint") { const e = P.sel && elem(P.sel), r = e && (e.paras || []).flatMap((p) => p.runs).find((x) => x.t && x.t !== "\n"); if (!r) return; P.painter = Object.fromEntries(PS_LOOK.filter((x) => x in r).map((x) => [x, r[x]])); stage.classList.add("painting"); toast(t("painterHint")); }
+      else if (k === "sub" || k === "sup") { const e = elem(P.editing || P.sel); const first = e && (e.paras || []).flatMap((p) => p.runs)[0] || {}; const want = k === "sup" ? 30 : -25; const on = Math.sign(first.bl || 0) !== Math.sign(want); format((r) => { if (on) r.bl = want; else delete r.bl; }); }
+      else if (k === "clear") format((r) => { for (const x of PS_LOOK) delete r[x]; });
+      else if (k === "aj") format(null, (p) => { p.a = "j"; });
+      else if (k === "dictate") dictate(b);
+      else if (k === "fwd" || k === "bwd") zstep(k === "fwd");
+      else if (k === "hf") headerFooter();
+      else if (k === "styled") addStyledText();
+      else if (k === "dt" || k === "snum") insertField(k);
+      else if (k === "sym") symbolMenu(b);
+      else if (k === "bgall") { const sl = curSlide(); if (!sl) return; setSlides(slides().map((x) => { const y = { ...x }; if (sl.bg) y.bg = sl.bg; else delete y.bg; return y; })); toast(t("rbAppliedAll")); }
+      else if (k === "nm") { const ss = slides(), sl = ss[P.cur]; if (!sl) return; ss[P.cur] = { ...sl, nm: !sl.nm }; if (!ss[P.cur].nm) delete ss[P.cur].nm; setSlides(ss); }
+      else if (k === "trprev") previewSlide(true);
+      else if (k === "anprev") previewSlide(false);
+      else if (k === "anup" || k === "andown") moveAnim(k === "anup" ? -1 : 1);
+      else if (k === "rehearse") present({ rehearse: true });
+      else if (k === "timings") { P.noTimings = !P.noTimings; draw(); }
+      else if (k === "loop") { P.loop = !P.loop; draw(); }
+      else if (k === "spell") { P.noSpell = !P.noSpell; stage.querySelectorAll(".psflow").forEach((f) => f.spellcheck = !P.noSpell); draw(); }
+      else if (k === "wc") deckStats();
+      else if (k === "a11y") deckA11y();
+      else if (k === "speak") readAloud(b);
+      else if (k === "vnormal" || k === "voutline" || k === "vsorter") { if (P.editing) endEdit(); P.view = k === "vnormal" ? "" : k.slice(1); P.sel = null; draw(); }
+      else if (k === "vread") present({ window: true });
+      else if (k === "grid") { stage.classList.toggle("psgrid"); draw(); }
+      else if (k === "zin" || k === "zout" || k === "zfit") { P.zoom = k === "zfit" ? 1 : Math.max(0.25, Math.min(4, (P.zoom || 1) * (k === "zin" ? 1.25 : 0.8))); drawStage(); }
     };
   });
   P.rb = rbWire("slides", {
@@ -14853,6 +14923,232 @@ async function openSlides(it) {
       "-",
       { id: "close", icon: "folder", label: t("rbCloseDoc"), run: () => $("#psBack").click() },
     ],
+  });
+  // ---- more of the ribbon
+  // Which buttons are on, and the size boxes of the selected element.
+  function toolStates() {
+    const sl = curSlide() || {}, e = P.sel && elem(P.sel);
+    const first = e && (e.paras || []).flatMap((p) => p.runs).find((r) => r.t && r.t !== "\n");
+    const on = (k, v) => document.querySelectorAll(`#psEditor [data-ps="${k}"]`).forEach((b) => b.classList.toggle("on", !!v));
+    on("sup", first && first.bl > 0); on("sub", first && first.bl < 0);
+    on("b", first && (first.b ?? (e.def || {}).b)); on("i", first && first.i); on("u", first && first.u); on("s", first && first.s);
+    const pa = e && e.paras && e.paras[0], al = pa && (pa.a || lvlOf(e, pa, "a", "l"));
+    on("al", al === "l"); on("ac", al === "c"); on("ar", al === "r"); on("aj", al === "j");
+    on("nm", sl.nm); on("timings", !P.noTimings); on("loop", P.loop); on("spell", !P.noSpell);
+    on("vnormal", !P.view); on("voutline", P.view === "outline"); on("vsorter", P.view === "sorter"); on("grid", stage.classList.contains("psgrid"));
+    const cm = (v) => (Math.round(v / 72 * 2.54 * 100) / 100).toLocaleString(locale());
+    document.querySelectorAll("#psEditor [data-pz]").forEach((inp) => {
+      if (document.activeElement === inp) return;
+      inp.disabled = !e; inp.value = !e ? "" : inp.dataset.pz === "rot" ? String(e.rot || 0) + "°" : cm(e[inp.dataset.pz]) + " cm";
+    });
+    const adv = $("#psAdv"); if (adv && document.activeElement !== adv) adv.value = sl.adv ? String(sl.adv).replace(".", decComma() ? "," : ".") + " s" : "";
+  }
+  const PS_LOOK = ["b", "i", "u", "s", "sz", "c", "f", "hl", "bl", "sp", "cap"];
+  // Cut, copy and paste of whole elements; text being edited uses the browser's.
+  function clipboard(k) {
+    if (P.editing) { try { document.execCommand(k); } catch (e) {} if (k === "paste") toast(t("rbClipKeys")); return; }
+    const cur = P.sel && elem(P.sel);
+    if (k !== "paste") { if (!cur) return; P.clip = JSON.parse(JSON.stringify(cur)); if (k === "cut") deleteSel(); return; }
+    if (!P.clip || !curSlide()) { toast(t("rbPasteNoClip")); return; }
+    const n = JSON.parse(JSON.stringify(P.clip));
+    delete n.ref; delete n.ph; delete n.phi; delete n.kids;
+    if (n.paras) n.paras = n.paras.map((pa) => { const q = { ...pa, runs: (pa.runs || []).map((r) => { const y = { ...r }; delete y.x; return y; }) }; delete q.x; return q; });
+    if (n.tbl) { delete n.tbl.ro; delete n.tbl.co; delete n.tbl.fixed; }
+    if (n.chart && n.chart.ref) delete n.chart.ref;
+    const same = n.s === curSlide().id;
+    n.x = (n.x || 0) + (same ? 12 : 0); n.y = (n.y || 0) + (same ? 12 : 0);
+    addElem(n);
+  }
+  // Format painter: the next element clicked gets the copied text look.
+  function paintOnto(id) {
+    const look = P.painter; P.painter = null; stage.classList.remove("painting");
+    const e = elem(id); if (!e || !e.paras) return;
+    const paras = JSON.parse(JSON.stringify(e.paras));
+    paras.forEach((p) => p.runs.forEach((r) => { for (const x of PS_LOOK) delete r[x]; Object.assign(r, look); }));
+    setElem({ ...e, paras });
+  }
+  // One step forward or backward in the drawing order.
+  function zstep(fwd) {
+    const e = P.sel && elem(P.sel); if (!e) return;
+    const list = elemsOf(e.s), i = list.findIndex((x) => x.id === e.id), j = i + (fwd ? 1 : -1);
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    commit([{ key: "E@" + e.s, raw: list.map((x) => raw("E", x)) }]);
+  }
+  function changeCase(mode) {
+    let prev = " ", start = true;
+    format((r) => {
+      if (r.fld || r.t === "\n") return;
+      if (mode === "upper") r.t = r.t.toUpperCase();
+      else if (mode === "lower") r.t = r.t.toLowerCase();
+      else if (mode === "toggle") r.t = [...r.t].map((ch) => ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase()).join("");
+      else if (mode === "sentence") r.t = [...r.t].map((ch) => { const out = /\p{L}/u.test(ch) && start ? ch.toUpperCase() : ch.toLowerCase(); if (/[\p{L}\p{N}]/u.test(ch)) start = false; else if (/[.!?]/.test(ch)) start = true; return out; }).join("");
+      else r.t = [...r.t].map((ch) => { const out = /[\p{L}\p{N}]/u.test(prev) ? ch.toLowerCase() : ch.toUpperCase(); prev = ch; return out; }).join("");
+    });
+  }
+  // Text typed in where the cursor is (or as a new text box).
+  function typeIn(text) {
+    if (P.editing) { const f = flowOf(P.editing); if (f) { f.focus(); document.execCommand("insertText", false, text); } return; }
+    const e = P.sel && elem(P.sel);
+    if (e && e.paras) { const paras = JSON.parse(JSON.stringify(e.paras)); const last = paras[paras.length - 1] || { runs: [] }; if (!paras.length) paras.push(last); const r = last.runs.filter((x) => x.t !== "\n").pop(); last.runs.push({ ...(r ? Object.fromEntries(PS_LOOK.filter((x) => x in r).map((x) => [x, r[x]])) : {}), t: text }); setElem({ ...e, paras }); return; }
+    addText([{ runs: [{ t: text }] }]);
+  }
+  function symbolMenu(btn) {
+    document.querySelectorAll(".txsym").forEach((x) => x.remove());
+    const m = document.createElement("div"); m.className = "txsym";
+    m.innerHTML = TX_SYMBOLS.map((c) => `<button type="button" data-c="${esc(c)}">${esc(c)}</button>`).join("");
+    document.body.appendChild(m);
+    const r = btn.getBoundingClientRect(); m.style.left = Math.min(r.left, innerWidth - 270) + "px"; m.style.top = r.bottom + 4 + "px";
+    const close = () => { m.remove(); document.removeEventListener("mousedown", out, true); };
+    const out = (ev) => { if (!m.contains(ev.target)) close(); };
+    setTimeout(() => document.addEventListener("mousedown", out, true));
+    m.onmousedown = (ev) => ev.preventDefault();
+    m.onclick = (ev) => { const b2 = ev.target.closest("[data-c]"); if (!b2) return; close(); typeIn(b2.dataset.c); };
+  }
+  const today = () => new Date().toLocaleDateString(locale());
+  // Date or slide number: a field where text is being edited, else a text box.
+  function insertField(k) {
+    const run = k === "snum" ? { t: String(P.cur + 1), fld: true, ft: "slidenum" } : { t: today(), fld: true, ft: "datetime1" };
+    if (P.editing) { typeIn(run.t); return; }
+    const e = P.sel && elem(P.sel);
+    if (e && e.paras) { const paras = JSON.parse(JSON.stringify(e.paras)); if (!paras.length) paras.push({ runs: [] }); paras[paras.length - 1].runs.push(run); setElem({ ...e, paras }); return; }
+    addText([{ runs: [run] }]);
+  }
+  function addStyledText() {
+    const sz = size();
+    addElem({ k: "sp", geom: "rect", fill: "none", ...centerBox(Math.min(600, sz.w * 0.7), 90), paras: [{ a: "c", runs: [{ t: t("rbStyledTextHere"), sz: 54, b: true, c: "#4a62d2", f: "Calibri" }] }], def: { sz: [54, 54, 54, 54, 54], a: ["c", "c", "c", "c", "c"], bu: ["", "", "", "", ""], c: "#000000", f: "Calibri", anchor: "ctr", ins: [7.2, 3.6, 7.2, 3.6] } });
+  }
+  // Header and footer: date, slide number and footer text in the layout's
+  // places, on this slide or all of them (the title slide left out if wanted).
+  function headerFooter() {
+    const sl = curSlide(); if (!sl) return;
+    const has = (s, k) => elemsOf(s.id).find((e) => e.ph === k);
+    const ftr = has(sl, "ftr"), txtOf = (e) => (e && e.paras || []).flatMap((p) => p.runs).map((r) => r.t).join("");
+    const close = rbDialog(t("rbHeaderFooter"), `<div class="rbform">
+      <label class="rbck"><input type="checkbox" id="hfDt" ${has(sl, "dt") ? "checked" : ""}> ${esc(t("rbDateTime"))}</label>
+      <label class="rbck" style="margin-left:22px"><input type="radio" name="hfDk" id="hfAuto" checked> ${esc(t("rbDtAuto"))}</label>
+      <label class="rbck" style="margin-left:22px"><input type="radio" name="hfDk" id="hfFixed"> ${esc(t("rbDtFixed"))} <input type="text" id="hfDtText" value="${esc(today())}" style="width:120px"></label>
+      <label class="rbck"><input type="checkbox" id="hfNum" ${has(sl, "sldNum") ? "checked" : ""}> ${esc(t("rbSlideNumber"))}</label>
+      <label class="rbck"><input type="checkbox" id="hfFtr" ${ftr ? "checked" : ""}> ${esc(t("rbFooter"))}</label>
+      <input type="text" id="hfFtrText" value="${esc(txtOf(ftr))}" style="margin-left:22px">
+      <label class="rbck"><input type="checkbox" id="hfNoTitle"> ${esc(t("rbHfNoTitle"))}</label>
+      <div class="rbdlgacts"><button class="btn" id="hfOne">${esc(t("rbApply"))}</button><button class="btn primary" id="hfAll">${esc(t("rbApplyAllBtn"))}</button></div></div>`);
+    const run = (s, k) => {
+      if (k === "sldNum") return { t: String(slides().findIndex((x) => x.id === s.id) + 1), fld: true, ft: "slidenum" };
+      if (k === "dt") return $("#hfAuto").checked ? { t: today(), fld: true, ft: "datetime1" } : { t: $("#hfDtText").value };
+      return { t: $("#hfFtrText").value };
+    };
+    const go = (all) => {
+      const want = { dt: $("#hfDt").checked, sldNum: $("#hfNum").checked, ftr: $("#hfFtr").checked }, noTitle = $("#hfNoTitle").checked;
+      const ops = [];
+      for (const s of all ? slides() : [sl]) {
+        const lay = layoutOf(s), title = (lay.ph || []).some((p) => p.type === "ctrTitle");
+        for (const k of ["dt", "sldNum", "ftr"]) {
+          const cur = has(s, k), on = want[k] && !(noTitle && title);
+          if (!on) { if (cur) ops.push({ key: "E:" + cur.id, raw: null }); continue; }
+          const ph = (lay.ph || []).find((p) => p.type === k);
+          const sz = size(), box = ph ? { x: ph.x, y: ph.y, w: ph.w, h: ph.h } : { x: k === "dt" ? 36 : k === "ftr" ? sz.w / 3 : sz.w * 2 / 3 - 36, y: sz.h - 40, w: sz.w / 3, h: 28 };
+          const e = cur ? { ...cur } : { id: newId("e"), s: s.id, k: "sp", ...box, ph: k, ...(ph && ph.idx ? { phi: ph.idx } : {}), def: { sz: [12, 12, 12, 12, 12], a: [k === "dt" ? "l" : k === "ftr" ? "c" : "r", "l", "l", "l", "l"], bu: ["", "", "", "", ""], c: "#7f7f7f", f: "Calibri", anchor: "ctr", ins: [7.2, 3.6, 7.2, 3.6] } };
+          e.paras = [{ runs: [run(s, k)] }];
+          ops.push({ key: "E:" + e.id, raw: raw("E", e) });
+        }
+      }
+      close(); commit(ops); draw();
+    };
+    $("#hfOne").onclick = () => go(false); $("#hfAll").onclick = () => go(true);
+  }
+  // The current slide shown with its transition and effects, on the stage.
+  function previewSlide(withTr) {
+    if (P.editing) endEdit();
+    const sl = curSlide(); if (!sl) return;
+    const frame = stage.querySelector(".psframe"); if (!frame) return;
+    const anims = new Map((sl.an || []).map((a, i) => [a.e, { i, k: a.k }]));
+    frame.innerHTML = `<div class="${withTr && sl.tr && sl.tr !== "cut" ? "pstr pstr-" + esc(sl.tr) : "pstr"}">${slideHtml(sl, P.scale, { ro: true, anims })}</div>`;
+    const max = anMax(sl);
+    let step = 0; anApply(frame, sl, 0, 0);
+    const tick = () => { if (!frame.isConnected || step >= max) { setTimeout(() => { if (frame.isConnected) drawStage(); }, 1200); return; } step++; anApply(frame, sl, step, step); setTimeout(tick, 900); };
+    setTimeout(tick, withTr ? 900 : 500);
+  }
+  function moveAnim(d) {
+    const ss = slides(), sl = ss[P.cur]; if (!sl || !P.sel || sl.ae === false) return;
+    const an = (sl.an || []).slice(), i = an.findIndex((a) => a.e === P.sel), j = i + d;
+    if (i < 0 || j < 0 || j >= an.length) return;
+    [an[i], an[j]] = [an[j], an[i]];
+    ss[P.cur] = { ...sl, an }; setSlides(ss);
+  }
+  const textOf = (e) => [...(e.paras || []), ...(e.tbl ? e.tbl.cells.flat().flatMap((c) => c.paras || []) : [])].map((p) => p.runs.map((r) => r.t).join("")).join("\n");
+  function deckStats() {
+    const ss = slides(), all = ss.map((s) => elemsOf(s.id).map(textOf).join("\n")).join("\n"), notes = ss.map((s) => s.notes || "").join("\n");
+    const words = (x) => (x.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+    rbDialog(t("rbWordCount"), `<table class="rbstats"><tr><td>${esc(t("rbSlidesN"))}</td><td>${ss.length}</td></tr><tr><td>${esc(t("rbHiddenN"))}</td><td>${ss.filter((s) => s.hide).length}</td></tr><tr><td>${esc(t("rbStWords"))}</td><td>${words(all)}</td></tr><tr><td>${esc(t("rbStChars"))}</td><td>${all.replace(/\s/g, "").length}</td></tr><tr><td>${esc(t("rbStParas"))}</td><td>${all.split("\n").filter((x) => x.trim()).length}</td></tr><tr><td>${esc(t("rbNotesWords"))}</td><td>${words(notes)}</td></tr></table>`);
+  }
+  // Accessibility: slides without a title, pictures without a description,
+  // empty placeholders, light text on light slides, many words on a slide.
+  function deckA11y() {
+    const out = [], noTitle = [], empty = [], crowded = [];
+    let pics = 0;
+    slides().forEach((s, i) => {
+      const els = elemsOf(s.id);
+      const title = els.find((e) => /title|ctrTitle/i.test(e.ph || ""));
+      if (!title || !textOf(title).trim()) noTitle.push(i + 1);
+      pics += els.filter((e) => e.k === "pic").length;
+      if (els.some((e) => e.ph && e.paras && !textOf(e).trim() && !/dt|ftr|sldNum/.test(e.ph))) empty.push(i + 1);
+      if (els.map(textOf).join(" ").split(/\s+/).filter(Boolean).length > 120) crowded.push(i + 1);
+    });
+    if (noTitle.length) out.push(t("rbA11yNoTitle").replace("{n}", noTitle.join(", ")));
+    if (pics) out.push(t("rbA11yAlt").replace("{n}", pics));
+    if (empty.length) out.push(t("rbA11yEmptyPh").replace("{n}", empty.join(", ")));
+    if (crowded.length) out.push(t("rbA11yCrowded").replace("{n}", crowded.join(", ")));
+    rbDialog(t("rbA11y"), out.length ? `<ul class="rba11y">${out.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p>${esc(t("rbA11yOk"))}</p>`);
+  }
+  // Read aloud: the selected element, or the whole slide.
+  function readAloud(btn) {
+    const sp = window.speechSynthesis; if (!sp) { toast(t("rbDictateNo"), true); return; }
+    if (sp.speaking) { sp.cancel(); btn.classList.remove("on"); return; }
+    const e = P.sel && elem(P.sel), sl = curSlide();
+    const text = e ? textOf(e) : sl ? elemsOf(sl.id).map(textOf).join("\n") : "";
+    if (!text.trim()) return;
+    const u = new SpeechSynthesisUtterance(text); u.lang = locale();
+    btn.classList.add("on"); u.onend = u.onerror = () => btn.classList.remove("on");
+    sp.speak(u);
+  }
+  // Dictation into the text being edited.
+  let dict = null;
+  function dictate(btn) {
+    if (dict) { dict.stop(); dict = null; btn.classList.remove("on"); return; }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) { toast(t("rbDictateNo"), true); return; }
+    if (!P.editing) { const e = P.sel && elem(P.sel); if (e && e.k === "sp") startEdit(e.id); else addText(); }
+    dict = new SR(); dict.lang = locale(); dict.continuous = true; dict.interimResults = false;
+    dict.onresult = (ev) => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) typeIn((P.editing ? " " : "") + ev.results[i][0].transcript.trim()); };
+    dict.onend = () => { dict = null; btn.classList.remove("on"); };
+    try { dict.start(); btn.classList.add("on"); } catch (e) { dict = null; toast(t("rbDictateNo"), true); }
+  }
+  // Slide sorter: all slides as tiles; click opens one, drag moves it.
+  function drawSorter() {
+    const ss = slides(), sz = size(), s = 220 / sz.w;
+    stage.innerHTML = `<div class="pssorter">${ss.map((sl, i) => `<div class="psthumb pssort${i === P.cur ? " cur" : ""}${sl.hide ? " hid" : ""}" data-i="${i}" ${W ? 'draggable="true"' : ""}><span>${i + 1}${sl.tr ? " ★" : ""}</span>${slideHtml(sl, s, { ro: true })}</div>`).join("")}</div>`;
+  }
+  // Outline: the slides' titles and text, one block each.
+  function drawOutline() {
+    const ss = slides();
+    stage.innerHTML = `<div class="psoutline">${ss.map((sl, i) => {
+      const els = elemsOf(sl.id), title = els.find((e) => /title|ctrTitle/i.test(e.ph || ""));
+      const body = els.filter((e) => e !== title && e.paras).flatMap((e) => e.paras).filter((p) => p.runs.some((r) => r.t && r.t.trim()));
+      return `<div class="psol${i === P.cur ? " cur" : ""}" data-i="${i}"><div class="psolt"><span>${i + 1}</span>${esc(title ? textOf(title) : "") || "&nbsp;"}</div>${body.map((p) => `<div class="psolp" style="margin-left:${(p.lvl || 0) * 20 + 22}px">${esc(p.runs.map((r) => r.t).join(""))}</div>`).join("")}</div>`;
+    }).join("")}</div>`;
+  }
+  stage.addEventListener("click", (ev) => {
+    const tile = ev.target.closest(".pssort, .psol"); if (!tile) return;
+    P.cur = +tile.dataset.i; if (P.view === "sorter" && ev.detail > 1) P.view = ""; draw();
+  });
+  stage.addEventListener("dblclick", (ev) => { const tile = ev.target.closest(".pssort, .psol"); if (!tile) return; P.cur = +tile.dataset.i; P.view = ""; draw(); });
+  let sortFrom = null;
+  stage.addEventListener("dragstart", (ev) => { const el = ev.target.closest(".pssort"); if (!el) return; sortFrom = +el.dataset.i; ev.dataTransfer.effectAllowed = "move"; });
+  stage.addEventListener("dragover", (ev) => { if (sortFrom == null) return; ev.preventDefault(); const el = ev.target.closest(".pssort"); stage.querySelectorAll(".pssort").forEach((x) => x.classList.toggle("drop", x === el)); });
+  stage.addEventListener("drop", (ev) => {
+    if (sortFrom == null) return; ev.preventDefault(); const el = ev.target.closest(".pssort");
+    if (el) { const to = +el.dataset.i, ss = slides(); if (to !== sortFrom) { const [m] = ss.splice(sortFrom, 1); ss.splice(to, 0, m); P.cur = to; setSlides(ss); } }
+    sortFrom = null;
   });
   function deleteSel() {
     const e = P.sel && elem(P.sel); if (!e || !W) return; P.sel = null;
@@ -14871,6 +15167,46 @@ async function openSlides(it) {
     n.x = Math.round(n.x * 10) / 10; n.y = Math.round(n.y * 10) / 10; setElem(n);
   };
   const fontEl = $("#psFont"); if (fontEl) fontEl.onchange = () => { const v = fontEl.value; if (v) format((r) => { r.f = v; }); fontEl.value = ""; };
+  const onSel = (id, fn) => { const el = $(id); if (el) el.onchange = () => { const v = el.value; el.value = ""; if (v !== "") fn(v); }; };
+  onSel("#psCase", (v) => changeCase(v));
+  onSel("#psSpc", (v) => format((r) => { if (+v) r.sp = +v; else delete r.sp; }));
+  onSel("#psLs", (v) => {
+    if (v === "sb" || v === "sa") {
+      const e = elem(P.editing || P.sel), p0 = e && e.paras && e.paras[0];
+      const got = prompt(t(v === "sb" ? "rbSpBefore" : "rbSpAfter") + " (pt)", p0 && p0[v] ? String(p0[v]) : "0"); if (got == null) return;
+      const n = parseFloat(got.replace(",", ".")); if (!Number.isFinite(n) || n < 0) return;
+      format(null, (p) => { if (n) p[v] = n; else delete p[v]; }); return;
+    }
+    format(null, (p) => { if (+v === 1) delete p.ls; else p.ls = +v; });
+  });
+  onSel("#psVa", (v) => { const e = P.sel && elem(P.sel); if (e && e.k === "sp") setElem({ ...e, va: v }); });
+  onSel("#psLw", (v) => { const e = P.sel && elem(P.sel); if (!e || (e.k !== "sp" && e.k !== "line")) return; const n = { ...e, lw: +v }; if (!n.line || n.line === "none") n.line = e.sl || "#1f2a44"; setElem(n); });
+  onSel("#psRot", (v) => {
+    const e = P.sel && elem(P.sel); if (!e || e.k === "obj") return; const n = { ...e };
+    if (v === "r90" || v === "l90") { n.rot = ((((e.rot || 0) + (v === "r90" ? 90 : -90)) % 360) + 360) % 360; if (!n.rot) delete n.rot; }
+    else if (v === "fh") n.fh = !e.fh; else n.fv = !e.fv;
+    if (!n.fh) delete n.fh; if (!n.fv) delete n.fv; setElem(n);
+  });
+  const hlEl = $("#psHl"); if (hlEl) hlEl.oninput = () => format((r) => { r.hl = hlEl.value; });
+  for (const [id, key] of [["#psFill2", "fill"], ["#psLine2", "line"]]) { const el = $(id); if (el) el.onchange = () => { const e = P.sel && elem(P.sel); if (!e || !(e.k === "sp" || (key === "line" && e.k === "line"))) return; setElem({ ...e, [key]: el.value, ...(key === "line" ? { lw: e.lw || 1.5 } : {}) }); }; }
+  // Size and rotation of the selected element (centimetres, degrees).
+  document.querySelectorAll("#psEditor [data-pz]").forEach((inp) => {
+    inp.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); inp.blur(); } ev.stopPropagation(); };
+    inp.onchange = () => {
+      const e = P.sel && elem(P.sel); if (!e) return;
+      const v = parseFloat(inp.value.replace(",", ".")); if (!Number.isFinite(v)) { draw(); return; }
+      const k = inp.dataset.pz, n = { ...e };
+      if (k === "rot") { n.rot = ((v % 360) + 360) % 360; if (!n.rot) delete n.rot; }
+      else { const pt = Math.max(1, Math.round(v / 2.54 * 72 * 4) / 4); if (k === "w") n.x = e.x + (e.w - pt) / 2; else n.y = e.y + (e.h - pt) / 2; n[k] = pt; }
+      setElem(n);
+    };
+  });
+  // Auto-advance after the given seconds; empty for "on click" only.
+  const advEl = $("#psAdv");
+  if (advEl) {
+    advEl.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); advEl.blur(); } ev.stopPropagation(); };
+    advEl.onchange = () => { const ss = slides(), sl = ss[P.cur]; if (!sl) return; const v = parseFloat(advEl.value.replace(",", ".")); ss[P.cur] = { ...sl }; if (Number.isFinite(v) && v >= 0) ss[P.cur].adv = Math.round(v * 100) / 100; else delete ss[P.cur].adv; setSlides(ss); };
+  }
   const fgEl = $("#psFg"); if (fgEl) fgEl.oninput = () => format((r) => { r.c = fgEl.value; });
   const fillEl = $("#psFill"); if (fillEl) fillEl.onchange = () => { const e = P.sel && elem(P.sel); if (e && e.k === "sp") setElem({ ...e, fill: fillEl.value }); };
   const lineEl = $("#psLine"); if (lineEl) lineEl.onchange = () => { const e = P.sel && elem(P.sel); if (e && (e.k === "sp" || e.k === "line")) setElem({ ...e, line: lineEl.value, lw: e.lw || 1.5 }); };
@@ -14905,29 +15241,45 @@ async function openSlides(it) {
     P.notesTimer = setTimeout(() => { const ss = slides(), sl = ss[P.cur]; if (!sl || (sl.notes || "") === notes.value) return; ss[P.cur] = { ...sl, notes: notes.value }; setSlides(ss); }, 600);
   });
   // ---- presenting
-  function present() {
+  function present(opt) {
+    opt = opt && opt.type ? {} : opt || {};
     if (P.editing) endEdit();
     const order = slides().map((s, i) => i).filter((i) => !slides()[i].hide);
     if (!order.length) return;
     let at = Math.max(0, order.indexOf(P.cur));
-    const ov = document.createElement("div"); ov.className = "psshow"; document.body.appendChild(ov);
+    const ov = document.createElement("div"); ov.className = "psshow" + (opt.window ? " pswin" : ""); document.body.appendChild(ov);
     // Moving forward plays the next slide's transition; its entrance effects
-    // come one click each (all shown when coming back).
-    let step = 0;
+    // come one click each (all shown when coming back). Slides with a time
+    // move on by themselves; rehearsing records how long each one stays.
+    let step = 0, timer = null, shownAt = Date.now();
+    const spent = new Map();
+    const arm = () => { clearTimeout(timer); const sl = slides()[order[at]]; if (opt.rehearse || P.noTimings || !sl || sl.adv == null) return; timer = setTimeout(() => go(1), Math.max(0.3, sl.adv) * 1000); };
+    const clock = opt.rehearse ? document.createElement("div") : null;
+    if (clock) { clock.className = "psrehearse"; ov.after(clock); }
+    const clockTick = clock ? setInterval(() => { const s2 = Math.floor((Date.now() - shownAt) / 1000); clock.textContent = `${Math.floor(s2 / 60)}:${String(s2 % 60).padStart(2, "0")}`; }, 250) : null;
     const anims = (sl) => new Map((sl.an || []).map((a, i) => [a.e, { i, k: a.k }]));
-    const show = (fwd) => { const sz = size(), s = Math.min(innerWidth / sz.w, innerHeight / sz.h), sl = slides()[order[at]]; step = fwd === false ? anMax(sl) : fwd === null ? step : 0; ov.innerHTML = `<div class="pstr${fwd && sl.tr && sl.tr !== "cut" ? " pstr-" + esc(sl.tr) : ""}">${slideHtml(sl, s, { ro: true, anims: anims(sl) })}</div><span class="psshownum">${at + 1} / ${order.length}</span>`; anApply(ov, sl, step, fwd === false || fwd === null ? -1 : 0); };
-    const close = () => { document.removeEventListener("keydown", key, true); window.removeEventListener("resize", resize); ov.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); P.cur = order[at]; draw(); };
+    const show = (fwd) => { const sz = size(), s = Math.min(innerWidth / sz.w, innerHeight / sz.h), sl = slides()[order[at]]; step = fwd === false ? anMax(sl) : fwd === null ? step : 0; ov.innerHTML = `<div class="pstr${fwd && sl.tr && sl.tr !== "cut" ? " pstr-" + esc(sl.tr) : ""}">${slideHtml(sl, s, { ro: true, anims: anims(sl) })}</div><span class="psshownum">${at + 1} / ${order.length}</span>`; anApply(ov, sl, step, fwd === false || fwd === null ? -1 : 0); arm(); };
+    const leaveSlide = () => { const id = slides()[order[at]] && slides()[order[at]].id; if (id) spent.set(id, (spent.get(id) || 0) + (Date.now() - shownAt) / 1000); shownAt = Date.now(); };
+    const close = () => {
+      clearTimeout(timer); if (clockTick) clearInterval(clockTick); if (clock) clock.remove();
+      document.removeEventListener("keydown", key, true); window.removeEventListener("resize", resize); ov.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); P.cur = order[at];
+      if (opt.rehearse) { leaveSlide(); const total = [...spent.values()].reduce((a, x) => a + x, 0); if (spent.size && confirm(t("rbKeepTimings").replace("{t}", `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`))) setSlides(slides().map((x) => spent.has(x.id) ? { ...x, adv: Math.round(spent.get(x.id)) } : x)); }
+      draw();
+    };
     const go = (d) => {
       const sl = slides()[order[at]];
-      if (d > 0 && step < anMax(sl)) { step++; anApply(ov, sl, step, step); return; }
-      const n = at + d; if (n < 0) return; if (n >= order.length) { close(); return; } at = n; show(d > 0);
+      if (d > 0 && step < anMax(sl)) { step++; anApply(ov, sl, step, step); arm(); return; }
+      let n = at + d; if (n < 0) return; if (n >= order.length) { if (P.loop && !opt.rehearse) n = 0; else { close(); return; } }
+      leaveSlide(); at = n; show(d > 0);
     };
     const key = (e) => { e.stopPropagation(); if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n"].includes(e.key)) { e.preventDefault(); go(1); } else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"].includes(e.key)) { e.preventDefault(); go(-1); } else if (e.key === "Escape") close(); else if (e.key === "Home") { at = 0; show(); } else if (e.key === "End") { at = order.length - 1; show(); } };
     ov.onclick = (e) => go(e.clientX < innerWidth / 4 ? -1 : 1);
     const resize = () => show(null);
     document.addEventListener("keydown", key, true); window.addEventListener("resize", resize);
-    ov.requestFullscreen && ov.requestFullscreen().catch(() => {});
-    document.addEventListener("fullscreenchange", function fc() { if (!document.fullscreenElement && ov.isConnected) { document.removeEventListener("fullscreenchange", fc); close(); } });
+    if (!opt.window) {
+      ov.requestFullscreen && ov.requestFullscreen().catch(() => {});
+      document.addEventListener("fullscreenchange", function fc() { if (!document.fullscreenElement && ov.isConnected) { document.removeEventListener("fullscreenchange", fc); close(); } });
+    }
     show();
   }
   $("#psShow").onclick = present;

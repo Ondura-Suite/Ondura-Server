@@ -7,22 +7,27 @@
 //! - `L {"id","name","bg","items","ph"}` — a slide layout (read only): its
 //!   background, what it and its master draw on every slide (`items`), and
 //!   its placeholders (`ph`, for new slides).
-//! - `S {"id","o","from","l","bg","hide","nm","notes","nz","tr"}` — a slide,
+//! - `S {"id","o","from","l","bg","hide","nm","notes","nz","tr","adv"}` — a slide,
 //!   in the order shown: `o` its part in the file (none for new slides),
 //!   `from` the slide a new one was copied from, `l` its layout, `hide`
 //!   hidden in the show, `nm` without the master's drawings, `notes` the
 //!   speaker notes (`nz`: the file has a notes page for it; one is made
-//!   when notes are written), `tr` its transition.
+//!   when notes are written), `tr` its transition, `adv` seconds after
+//!   which it moves on by itself.
 //! - `E {"id","s","k",...}` — an element of slide `s`, in drawing order: `k`
 //!   is `sp` (shape or text box), `pic`, `line` or `obj` (groups, tables,
 //!   charts and other things kept as they are); position and size `x`, `y`,
 //!   `w`, `h` in points, `rot` degrees, `fh`/`fv` flips; for shapes `geom`,
 //!   `fill`, `line`, `lw`, text `paras` with runs; `src` of a picture; `ref`
 //!   the element's id on the slide it came from; `ph`/`phi` placeholder type
-//!   and index; `def` the text look it inherits (read only, for showing).
+//!   and index; `va` the text's own vertical anchor (`t`, `ctr`, `b`);
+//!   `def` the text look it inherits (read only, for showing).
 //!
 //! Text keeps only what the file states: a run's `b`, `i`, `u`, `s`, `sz`
-//! (points), `c` (colour) and `f` (font) are set when the file sets them;
+//! (points), `c` (colour), `f` (font), `hl` (highlight), `bl` (baseline
+//! shift in percent), `sp` (character spacing, points) and `cap` (`all`,
+//! `small`) are set when the file sets them, as are a paragraph's `ls`
+//! (line spacing, multiple), `sb`/`sa` (space before/after, points);
 //! `x` is the run (or paragraph) of the file it came from, whose other
 //! settings are kept when writing back.
 //!
@@ -181,9 +186,24 @@ struct Run {
     c: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     f: Option<String>,
+    /// Highlight colour behind the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hl: Option<String>,
+    /// Baseline shift in percent: positive raises (superscript), negative lowers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bl: Option<f64>,
+    /// Extra space between characters, in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sp: Option<f64>,
+    /// Capitals: `all` or `small`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cap: Option<String>,
     /// A field (slide number, date): its text is filled in by the viewer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     fld: bool,
+    /// The field's kind (`slidenum`, `datetime1`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ft: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -198,6 +218,14 @@ struct Para {
     /// Bullet when the paragraph sets one: "" none, a character, or "1." numbered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bu: Option<String>,
+    /// Line spacing as a multiple of single lines, when the paragraph sets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ls: Option<f64>,
+    /// Space before and after the paragraph, in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sb: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sa: Option<f64>,
     #[serde(default)]
     runs: Vec<Run>,
 }
@@ -290,6 +318,9 @@ struct Elem {
     paras: Option<Vec<Para>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     def: Option<Def>,
+    /// The element's own vertical text anchor (`t`, `ctr`, `b`), when it sets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    va: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     src: Option<String>,
     /// What a kept object is (group, table, chart, …), for showing.
@@ -365,6 +396,9 @@ struct Slide {
     /// `zoom`, `dissolve`, `cut` or another kind the file names.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     tr: String,
+    /// Moves on by itself after this many seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    adv: Option<f64>,
     /// Effects in order: entrance (`appear`, `fade`, `fly`, `wipe`, `zoom`,
     /// `float`; others the file names `e<preset>`), emphasis (`pulse`,
     /// `spin`; others `m<preset>`), exit (`out`: fade out, `vanish`; others
@@ -847,7 +881,17 @@ fn read_paras(tx: &Node, cx: &Colors) -> Vec<Para> {
     let mut run_no = 0usize;
     for (pi, p) in tx.children("p").enumerate() {
         let ppr = p.child("pPr");
-        let mut para = Para { x: Some(pi), a: ppr.and_then(algn_of), lvl: ppr.and_then(|q| q.num("lvl")).unwrap_or(0.0) as u8, bu: ppr.and_then(bullet_of), runs: vec![] };
+        let spc = |k: &str| ppr.and_then(|q| q.child(k)).and_then(|c| c.child("spcPts")).and_then(|v| v.num("val")).map(|v| v / 100.0);
+        let mut para = Para {
+            x: Some(pi),
+            a: ppr.and_then(algn_of),
+            lvl: ppr.and_then(|q| q.num("lvl")).unwrap_or(0.0) as u8,
+            bu: ppr.and_then(bullet_of),
+            ls: ppr.and_then(|q| q.child("lnSpc")).and_then(|c| c.child("spcPct")).and_then(|v| v.num("val")).map(|v| r2(v / 100000.0)),
+            sb: spc("spcBef"),
+            sa: spc("spcAft"),
+            runs: vec![],
+        };
         for r in &p.kids {
             let (t, fld) = match r.local() {
                 "r" => (r.child("t").map(|t| t.text.clone()).unwrap_or_default(), false),
@@ -868,7 +912,12 @@ fn read_paras(tx: &Node, cx: &Colors) -> Vec<Para> {
                 sz: rp.and_then(|q| q.num("sz")).map(|v| v / 100.0),
                 c: rp.and_then(|q| fill_of(q, cx)).filter(|c| c != "none"),
                 f: rp.and_then(|q| q.child("latin")).and_then(|l| l.attr("typeface")).map(|f| cx.font(&f)),
+                hl: rp.and_then(|q| q.child("highlight")).and_then(|h| h.kids.first()).and_then(|c| base_color(c, cx)),
+                bl: rp.and_then(|q| q.num("baseline")).filter(|v| *v != 0.0).map(|v| v / 1000.0),
+                sp: rp.and_then(|q| q.num("spc")).filter(|v| *v != 0.0).map(|v| v / 100.0),
+                cap: rp.and_then(|q| q.attr("cap")).filter(|c| c == "all" || c == "small"),
                 fld,
+                ft: if fld { r.attr("type") } else { None },
             });
             run_no += 1;
         }
@@ -940,6 +989,7 @@ fn read_elem(n: &Node, cx: &Ctx, slide: &str) -> Option<Elem> {
                 let lv = overlay(&lvls, &own);
                 let body = body_over(&inh_body, &body_look(tx.child("bodyPr")));
                 e.def = Some(def_of(&lv, &body, cx.colors, font_c));
+                e.va = tx.child("bodyPr").and_then(|b| b.attr("anchor"));
                 e.paras = Some(read_paras(tx, cx.colors));
             }
             // Fill and outline from the shape's style, for showing.
@@ -1230,6 +1280,7 @@ impl<'a> Package<'a> {
             notes,
             nz,
             tr: transition_of(s),
+            adv: advance_of(s),
             an: Vec::new(),
             ae: true,
         };
@@ -1479,11 +1530,51 @@ fn transition_of(sld: &Node) -> String {
     tr.and_then(|t| t.kids.iter().find(|k| !matches!(k.local(), "sndAc" | "extLst")).map(|k| k.local().to_string())).unwrap_or_default()
 }
 
+/// Seconds after which a slide moves on by itself (`advTm`, in ms).
+fn advance_of(sld: &Node) -> Option<f64> {
+    let tr = sld.child("transition").or_else(|| sld.children("AlternateContent").find_map(|a| a.child("Fallback").and_then(|f| f.child("transition"))));
+    tr.and_then(|t| t.num("advTm")).map(|ms| r2(ms / 1000.0))
+}
+
+/// The `advTm` attribute set (or removed) on every transition of a slide,
+/// or a transition holding only it when the slide has none.
+fn with_advance(xml: &str, adv: Option<f64>) -> String {
+    let Ok(t) = tree(xml) else { return xml.to_string() };
+    let Some(sld) = t.kids.first() else { return xml.to_string() };
+    let ms = adv.map(|a| ((a * 1000.0).round() as i64).to_string());
+    let mut tags: Vec<(usize, usize)> = Vec::new();
+    fn walk(n: &Node, out: &mut Vec<(usize, usize)>) {
+        for k in &n.kids {
+            if k.local() == "transition" {
+                out.push((k.start, k.end));
+            } else if matches!(k.local(), "AlternateContent" | "Choice" | "Fallback") {
+                walk(k, out);
+            }
+        }
+    }
+    walk(sld, &mut tags);
+    let mut out = xml.to_string();
+    if tags.is_empty() {
+        let Some(ms) = ms else { return out };
+        let at = sld.child("clrMapOvr").or_else(|| sld.child("cSld")).map(|k| k.end).unwrap_or(out.len());
+        out.insert_str(at, &format!("<p:transition spd=\"med\" advTm=\"{ms}\"/>"));
+        return out;
+    }
+    tags.sort_by_key(|g| std::cmp::Reverse(g.0));
+    for (a, b) in tags {
+        if let Some(mut e) = Elt::parse(&out[a..b]) {
+            e.set("advTm", ms.clone());
+            out.replace_range(a..b, &e.write());
+        }
+    }
+    out
+}
+
 /// Transitions the editor sets.
 const TRANSITIONS: [&str; 8] = ["fade", "push", "wipe", "cover", "split", "zoom", "dissolve", "cut"];
 
 /// A slide's XML with its transition replaced (or removed when empty).
-fn with_transition(xml: &str, tr: &str) -> String {
+fn with_transition(xml: &str, tr: &str, adv: Option<f64>) -> String {
     let Ok(t) = tree(xml) else { return xml.to_string() };
     let Some(sld) = t.kids.first() else { return xml.to_string() };
     let mut out = xml.to_string();
@@ -1494,7 +1585,7 @@ fn with_transition(xml: &str, tr: &str) -> String {
         out.replace_range(*a..*b, "");
     }
     if tr.is_empty() || !TRANSITIONS.contains(&tr) {
-        return out;
+        return if adv.is_some() { with_advance(&out, adv) } else { out };
     }
     let Ok(t) = tree(&out) else { return out };
     let Some(sld) = t.kids.first() else { return out };
@@ -1505,7 +1596,8 @@ fn with_transition(xml: &str, tr: &str) -> String {
         "zoom" => "<p:zoom/>".to_string(),
         k => format!("<p:{k}/>"),
     };
-    out.insert_str(at, &format!("<p:transition spd=\"med\">{el}</p:transition>"));
+    let adv = adv.map(|a| format!(" advTm=\"{}\"", (a * 1000.0).round() as i64)).unwrap_or_default();
+    out.insert_str(at, &format!("<p:transition spd=\"med\"{adv}>{el}</p:transition>"));
     out
 }
 
@@ -1644,6 +1736,21 @@ fn rpr_xml(orig: Option<&str>, was: &Run, now: &Run, tag: &str) -> String {
             e.insert("latin", format!("<a:latin typeface=\"{}\"/>", x(f)), RPR_ORDER);
         }
     }
+    if now.hl != was.hl {
+        e.remove_kids(&["highlight"]);
+        if let Some(c) = &now.hl {
+            e.insert("highlight", format!("<a:highlight><a:srgbClr val=\"{}\"/></a:highlight>", x(c.trim_start_matches('#'))), RPR_ORDER);
+        }
+    }
+    if now.bl != was.bl {
+        e.set("baseline", now.bl.map(|v| ((v * 1000.0).round() as i64).to_string()));
+    }
+    if now.sp != was.sp {
+        e.set("spc", now.sp.map(|v| ((v * 100.0).round() as i64).to_string()));
+    }
+    if now.cap != was.cap {
+        e.set("cap", now.cap.clone());
+    }
     // Attributes before children is what the schema wants; order of attributes is free.
     e.write()
 }
@@ -1686,7 +1793,7 @@ fn paras_xml(paras: &[Para], orig: &OrigText, was: &[Para]) -> String {
         out.push_str("<a:p>");
         let wp = p.x.and_then(|i| was_paras.get(&i)).copied();
         let base = p.x.and_then(|i| orig.ppr.get(i).cloned().flatten());
-        let changed = wp.is_none_or(|w| w.a != p.a || w.lvl != p.lvl || w.bu != p.bu);
+        let changed = wp.is_none_or(|w| w.a != p.a || w.lvl != p.lvl || w.bu != p.bu || w.ls != p.ls || w.sb != p.sb || w.sa != p.sa);
         if changed || base.is_some() {
             let mut e = base.as_deref().and_then(Elt::parse).unwrap_or_else(|| Elt::new("a:pPr"));
             if changed {
@@ -1695,6 +1802,20 @@ fn paras_xml(paras: &[Para], orig: &OrigText, was: &[Para]) -> String {
                 }
                 if wp.is_none_or(|w| w.lvl != p.lvl) {
                     e.set("lvl", (p.lvl > 0).then(|| p.lvl.to_string()));
+                }
+                if wp.is_none_or(|w| w.ls != p.ls) {
+                    e.remove_kids(&["lnSpc"]);
+                    if let Some(v) = p.ls {
+                        e.insert("lnSpc", format!("<a:lnSpc><a:spcPct val=\"{}\"/></a:lnSpc>", (v * 100000.0).round() as i64), PPR_ORDER);
+                    }
+                }
+                for (k, was_v, now_v) in [("spcBef", wp.and_then(|w| w.sb), p.sb), ("spcAft", wp.and_then(|w| w.sa), p.sa)] {
+                    if wp.is_none() || was_v != now_v {
+                        e.remove_kids(&[k]);
+                        if let Some(v) = now_v {
+                            e.insert(k, format!("<a:{k}><a:spcPts val=\"{}\"/></a:{k}>", (v * 100.0).round() as i64), PPR_ORDER);
+                        }
+                    }
                 }
                 if wp.is_none_or(|w| w.bu != p.bu) {
                     e.remove_kids(&["buNone", "buAutoNum", "buChar", "buBlip"]);
@@ -1736,6 +1857,11 @@ fn paras_xml(paras: &[Para], orig: &OrigText, was: &[Para]) -> String {
                     let e = Elt::parse(raw);
                     let attrs: String = e.map(|e| e.attrs.iter().map(|(k, v)| format!(" {k}=\"{v}\"")).collect()).unwrap_or_default();
                     out.push_str(&format!("<a:fld{attrs}>{}<a:t>{}</a:t></a:fld>", rpr(), x(&r.t)));
+                }
+                // A new field: slide number or date, filled in by the viewer.
+                _ if r.fld && r.ft.as_deref().is_some_and(|f| f == "slidenum" || f.starts_with("datetime")) => {
+                    let n = out.len() as u64 * 2654435761 % 0xFFFF_FFFF;
+                    out.push_str(&format!("<a:fld id=\"{{{n:08X}-1D2C-4C6B-9F2E-{:012X}}}\" type=\"{}\">{}<a:t>{}</a:t></a:fld>", r.t.len() as u64 + n, x(r.ft.as_deref().unwrap_or("slidenum")), rpr(), x(&r.t)));
                 }
                 _ => out.push_str(&format!("<a:r>{}<a:t>{}</a:t></a:r>", rpr(), x(&r.t))),
             }
@@ -1908,6 +2034,16 @@ fn patch_shape(raw: &str, was: &Elem, now: &Elem) -> String {
             None => {}
         }
     }
+    // The vertical anchor of the element's text.
+    if was.va != now.va
+        && let Ok(t) = tree(&raw)
+        && let Some(root) = t.kids.first()
+        && let Some(bp) = root.child("txBody").and_then(|tx| tx.child("bodyPr"))
+        && let Some(mut e) = Elt::parse(&raw[bp.start..bp.end])
+    {
+        e.set("anchor", now.va.clone().filter(|v| matches!(v.as_str(), "t" | "ctr" | "b")));
+        raw.replace_range(bp.start..bp.end, &e.write());
+    }
     raw
 }
 
@@ -2046,7 +2182,7 @@ fn new_shape(e: &Elem, id: u32, rid: Option<&str>, layout_xf: Option<[f64; 4]>) 
                 let kind = if ph == "obj" { String::new() } else { format!(" type=\"{}\"", x(ph)) };
                 let same = layout_xf.is_some_and(|l| (l[0] - e.x).abs() < 0.5 && (l[1] - e.y).abs() < 0.5 && (l[2] - e.w).abs() < 0.5 && (l[3] - e.h).abs() < 0.5);
                 let sppr = if same { "<p:spPr/>".to_string() } else { format!("<p:spPr>{xf}</p:spPr>") };
-                return format!("<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"Placeholder {id}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph{kind}{idx}/></p:nvPr></p:nvSpPr>{sppr}<p:txBody><a:bodyPr/><a:lstStyle/>{body}</p:txBody></p:sp>");
+                return format!("<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"Placeholder {id}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph{kind}{idx}/></p:nvPr></p:nvSpPr>{sppr}<p:txBody>{}<a:lstStyle/>{body}</p:txBody></p:sp>", e.va.as_deref().filter(|v| matches!(*v, "t" | "ctr" | "b")).map(|v| format!("<a:bodyPr anchor=\"{v}\"/>")).unwrap_or_else(|| "<a:bodyPr/>".into()));
             }
             let text_box = e.fill.as_deref().is_none_or(|f| f == "none") && e.geom.as_deref().is_none_or(|g| g == "rect") && e.line.as_deref().is_none_or(|l| l == "none");
             let fill = fill_xml(e.fill.as_deref().unwrap_or("none"));
@@ -2054,7 +2190,7 @@ fn new_shape(e: &Elem, id: u32, rid: Option<&str>, layout_xf: Option<[f64; 4]>) 
                 Some(l) if l != "none" => format!("<a:ln w=\"{}\">{}</a:ln>", emu(e.lw.unwrap_or(1.0)), solid(l)),
                 _ => "<a:ln><a:noFill/></a:ln>".into(),
             };
-            let anchor = if text_box { "t" } else { "ctr" };
+            let anchor = e.va.as_deref().filter(|v| matches!(*v, "t" | "ctr" | "b")).unwrap_or(if text_box { "t" } else { "ctr" });
             format!(
                 "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{} {id}\"/><p:cNvSpPr{}/><p:nvPr/></p:nvSpPr><p:spPr>{xf}<a:prstGeom prst=\"{}\"><a:avLst/></a:prstGeom>{fill}{ln}</p:spPr><p:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\" anchor=\"{anchor}\"/><a:lstStyle/>{body}</p:txBody></p:sp>",
                 if text_box { "TextBox" } else { "Shape" },
@@ -2275,9 +2411,9 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
     }
     if let Ok(t) = tree(&base_xml)
         && let Some(root) = t.kids.first()
-        && transition_of(root) != slide.tr
+        && (transition_of(root) != slide.tr || advance_of(root) != slide.adv)
     {
-        xml = with_transition(&xml, &slide.tr);
+        xml = if transition_of(root) != slide.tr { with_transition(&xml, &slide.tr, slide.adv) } else { with_advance(&xml, slide.adv) };
     }
     // Animations: rewritten when they changed and the file's were simple.
     if let Ok(t) = tree(&base_xml)
@@ -2909,6 +3045,57 @@ mod tests {
         none.tr = String::new();
         let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&none).unwrap())), &no_uploads).unwrap();
         assert!(!crate::zipread::Archive::open(&out2).unwrap().text(&part).unwrap().unwrap().contains("transition"));
+    }
+
+    #[test]
+    fn auto_advance_and_text_settings_are_written_and_read() {
+        let text = read_pptx(DECK).unwrap();
+        let line = text.lines().find(|l| l.starts_with("S ")).unwrap();
+        let mut sl: Slide = serde_json::from_str(&line[2..]).unwrap();
+        sl.adv = Some(4.5);
+        let mut changed = text.replace(line, &format!("S {}", serde_json::to_string(&sl).unwrap()));
+        // The first element with text: highlight, raised, spaced, capitals;
+        // its paragraph gets line spacing and space after; anchored at the bottom.
+        let el = changed.lines().find(|l| l.starts_with("E ") && l.contains("\"paras\"") && l.contains("\"t\":\"")).unwrap().to_string();
+        let mut e: Elem = serde_json::from_str(&el[2..]).unwrap();
+        let p = &mut e.paras.as_mut().unwrap()[0];
+        p.ls = Some(1.5);
+        p.sa = Some(6.0);
+        let r = p.runs.iter_mut().find(|r| !r.t.is_empty()).unwrap();
+        r.hl = Some("#ffff00".into());
+        r.bl = Some(30.0);
+        r.sp = Some(1.5);
+        r.cap = Some("small".into());
+        e.va = Some("b".into());
+        e.paras.as_mut().unwrap().push(Para { runs: vec![Run { t: "2".into(), fld: true, ft: Some("slidenum".into()), ..Default::default() }], ..Default::default() });
+        changed = changed.replace(&el, &format!("E {}", serde_json::to_string(&e).unwrap()));
+        let out = write_onto(DECK, &changed, &no_uploads).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let bs: Slide = serde_json::from_str(&back.lines().find(|l| l.starts_with("S ")).unwrap()[2..]).unwrap();
+        assert_eq!(bs.adv, Some(4.5));
+        assert_eq!(bs.tr, "");
+        let be: Elem = serde_json::from_str(&back.lines().find(|l| l.starts_with(&format!("E {{\"id\":\"{}\"", e.id))).unwrap()[2..]).unwrap();
+        assert_eq!(be.va.as_deref(), Some("b"));
+        let bp = &be.paras.as_ref().unwrap()[0];
+        assert_eq!((bp.ls, bp.sa), (Some(1.5), Some(6.0)));
+        let br = bp.runs.iter().find(|r| !r.t.is_empty()).unwrap();
+        assert_eq!((br.hl.as_deref(), br.bl, br.sp, br.cap.as_deref()), (Some("#ffff00"), Some(30.0), Some(1.5), Some("small")));
+        let field = &be.paras.as_ref().unwrap().last().unwrap().runs[0];
+        assert!(field.fld && field.ft.as_deref() == Some("slidenum") && field.t == "2");
+        // Auto-advance kept when a transition is set, and dropped again.
+        let mut tr = bs.clone();
+        tr.tr = "fade".into();
+        let bl = back.lines().find(|l| l.starts_with("S ")).unwrap();
+        let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&tr).unwrap())), &no_uploads).unwrap();
+        let b2 = read_pptx(&out2).unwrap();
+        let s2: Slide = serde_json::from_str(&b2.lines().find(|l| l.starts_with("S ")).unwrap()[2..]).unwrap();
+        assert_eq!((s2.tr.as_str(), s2.adv), ("fade", Some(4.5)));
+        let mut off = s2.clone();
+        off.adv = None;
+        let l2 = b2.lines().find(|l| l.starts_with("S ")).unwrap();
+        let out3 = write_onto(&out2, &b2.replace(l2, &format!("S {}", serde_json::to_string(&off).unwrap())), &no_uploads).unwrap();
+        let s3: Slide = serde_json::from_str(&read_pptx(&out3).unwrap().lines().find(|l| l.starts_with("S ")).unwrap()[2..]).unwrap();
+        assert_eq!((s3.tr.as_str(), s3.adv), ("fade", None));
     }
 
     #[test]
