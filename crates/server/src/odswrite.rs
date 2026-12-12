@@ -325,6 +325,9 @@ impl CellStyles {
             if st.wrap {
                 cell.push_str(" fo:wrap-option=\"wrap\"");
             }
+            if let Some(v) = st.valign {
+                cell.push_str(&format!(" style:vertical-align=\"{}\"", match v { 't' => "top", 'm' => "middle", _ => "bottom" }));
+            }
             if let Some(bg) = &st.bg {
                 cell.push_str(&format!(" fo:background-color=\"#{bg}\""));
             }
@@ -649,7 +652,7 @@ mod tests {
 
     #[test]
     fn written_and_read_back() {
-        let text = "S\t1\tDaten\t1\nC\t1\tA1\tName\tb;bg=FFFF00\nC\t1\tB1\t'0042\t\nC\t1\tA2\t3\tnf=0.00\nC\t1\tA3\t=A2*2\ta=c\nC\t1\tA4\t0,25\tnf=0%\nC\t1\tC1\tZwei\\nZeilen\tw\nM\t1\tD1:E2\nW\t1\tA\t140\nH\t1\t3\t40\nN\t1\tA1\tAnna\tWichtig\nS\t2\tLeer\n";
+        let text = "S\t1\tDaten\t1\nC\t1\tA1\tName\tb;bg=FFFF00\nC\t1\tB1\t'0042\t\nC\t1\tA2\t3\tnf=0.00\nC\t1\tA3\t=A2*2\ta=c;v=m\nC\t1\tA4\t0,25\tnf=0%\nC\t1\tC1\tZwei\\nZeilen\tw\nM\t1\tD1:E2\nW\t1\tA\t140\nH\t1\t3\t40\nN\t1\tA1\tAnna\tWichtig\nS\t2\tLeer\n";
         let book = Book::parse(text);
         let mut values = HashMap::new();
         values.insert("1".to_string(), HashMap::from([("A3".to_string(), Value::from(6.0))]));
@@ -662,6 +665,7 @@ mod tests {
         assert_eq!(s.cells[&(0, 0)].raw, "Name");
         assert!(s.cells[&(0, 0)].style.contains('b') && s.cells[&(0, 0)].style.contains("bg=FFFF00"));
         assert_eq!(s.cells[&(0, 1)].raw, "'0042");
+        assert!(s.cells[&(2, 0)].style.contains("v=m"), "{}", s.cells[&(2, 0)].style);
         assert_eq!(s.cells[&(1, 0)].raw, "3");
         assert_eq!(s.cells[&(2, 0)].raw, "=A2*2");
         assert_eq!(vals["1"]["A3"], Value::from(6.0));
