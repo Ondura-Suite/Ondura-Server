@@ -97,6 +97,51 @@ Drawn previews are SVG pictures with all text escaped and are served with a
 sandboxing policy. Endpoint: `GET /mail/api/cloud/thumb/<item>` (`404` when
 there is none); `GET /mail/api/me` returns `previews: { pdf, office }`.
 
+### The ribbon
+
+The text, spreadsheet and presentation editors share the layout of the
+Ondura desktop apps, so moving between the browser and the desktop needs no
+relearning:
+
+- **Title bar** with the app's colour (blue for Text, green for Sheets,
+  orange for Presentation), the file name, the people editing it, comments,
+  and for presentations *Presenter view* and *Present*.
+- **Ribbon** with the same tabs as the desktop app. Text: Home, Insert,
+  Layout, References, Review, View, and *Table* while the cursor is in a
+  table. Sheets: Home, Insert, Formulas, Data, Review, View. Presentation:
+  Home, Insert, Design, Transitions, Animations, Slide Show, View. Commands
+  are grouped (Clipboard, Font, Paragraph, Styles, …) with large and small
+  buttons; colour buttons remember the last colour. On narrow windows the
+  labels of small buttons are hidden first.
+- **Collapsing:** double-click a tab, press Ctrl+F1 or use the arrow at the
+  ribbon's right end. A collapsed ribbon opens over the page when a tab is
+  clicked. The choice is kept per app in the browser (`ondura.rb.<app>`).
+- **Tell me** (Alt+Q) searches every command of the ribbon by name and runs
+  the chosen one.
+- **File** opens a full-page view with Info (name, kind, location, size,
+  whether it can be edited), Download, Print and Version history.
+- **Status bar** at the bottom: words (click for the word count with
+  characters and paragraphs) and language in Text, the sheet state and
+  sum/average/count of the selection in Sheets, *Slide n of m*, notes and
+  slide list in Presentation, and the zoom slider (Text and Sheets).
+- **Insert table** shows a grid to pick the size with the mouse, as on the
+  desktop.
+
+New commands that came with the ribbon:
+
+- Text: cut, copy and paste buttons (paste needs the browser's clipboard
+  permission; otherwise Ctrl+V), grow and shrink font, select all, header
+  and footer, word count, accept or reject all changes, page width zoom, and
+  a style gallery built from the document's own styles.
+- Sheets: the function library on the Formulas tab (AutoSum with Sum,
+  Average, Count, Max and Min, and *Insert function* with categories and
+  search), currency, percent and thousands formats, clear, hyperlink, note,
+  grow and shrink font, gridlines and formula bar on or off, and vertical
+  alignment (top, middle, bottom).
+- Presentation: hide slide, apply a transition to all slides, start from the
+  beginning or the current slide, presenter view, replace, grow and shrink
+  font, and table size picker.
+
 ### Spreadsheets in the browser
 
 ![Excel](screenshots/excel.png)
@@ -201,6 +246,10 @@ content.
   bordered sides (`t`, `b`, `l`, `r`; upper case medium), read from and
   written as the cell format's border. Documents with `O\tborders` carry
   them; older ones keep the file's sides unless the box is switched on or off.
+- **Vertical alignment** (top, middle, bottom on the Home tab): `v=t`,
+  `v=m` or `v=b` in the style, read from and written as the cell format's
+  vertical alignment (also in ods). Documents with `O\tvalign` carry it;
+  older ones keep the file's alignment.
 - **Font and size** of cells: `sz` (points) and `fn` (name) in the style,
   given where they differ from the workbook's default font. Documents that
   carry them have an `O\tfonts` line; without it (sessions from before)
