@@ -859,6 +859,14 @@ div.chatfilerow { grid-template-columns: auto 1fr auto; }
 /* Office parity: views, marks and number fields */
 .rbnum { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); height: 26px; }
 .rbnum span { min-width: 64px; }
+.shmark { position: absolute; pointer-events: none; box-sizing: border-box; border: 2px solid #2f6fdb; background: rgba(47,111,219,.08); z-index: 2; }
+.shmark.dep { border-color: #c2410c; background: rgba(194,65,12,.08); }
+.shmark.mark { border: 2px dashed #1d7a3e; background: rgba(29,122,62,.08); }
+.rbform { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 10px; align-items: center; margin: 10px 0; }
+.rbform label { font-size: 13px; color: var(--muted); }
+.rbform input { grid-column: span 2; }
+.rbdlgacts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.rbck { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .rbnum input { width: 58px; height: 24px; padding: 0 4px; font-size: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
 .rba11y { margin: 0; padding-left: 18px; line-height: 1.6; }
 .txmarks .txp::after { content: "¶"; color: #8a8f98; font-weight: 400; font-style: normal; text-decoration: none; padding-left: 1px; }
@@ -1955,7 +1963,7 @@ if (HOSTS) {
 }
 const T = {
   en: {
-    rbA11y: "Check accessibility", rbA11yAlt: "{n} picture(s) without alternative text", rbA11yContrast: "{n} place(s) with light text colour", rbA11yEmpty: "{n} empty paragraph(s) used for spacing", rbA11yGrp: "Accessibility", rbA11yHeads: "Headings skip a level ({a} after {b})", rbA11yNoHead: "The document has no headings to find one's way", rbA11yOk: "No problems found.", rbA11yTable: "{n} table(s) without a header row text", rbAfter: "After", rbBdBottom: "Bottom border", rbBdBox: "Outside borders", rbBdNone: "No border", rbBdTop: "Top border", rbBdTopBottom: "Top and bottom border", rbBefore: "Before", rbBlankPage: "Blank page", rbBorders: "Borders", rbCaseLower: "lowercase", rbCaseSentence: "Sentence case.", rbCaseTitle: "Capitalize Each Word", rbCaseToggle: "tOGGLE cASE", rbCaseUpper: "UPPERCASE", rbChangeCase: "Change case", rbClearCells: "Clear cell contents", rbCoverPage: "Cover page", rbCoverSub: "Subtitle", rbCoverTitle: "Document title", rbDateFormats: "Pick a format", rbDateTime: "Date & Time", rbDelComment: "Delete comment", rbDelTable: "Delete table", rbDictate: "Dictate", rbDictateNo: "This browser can't take dictation.", rbFirstLine: "First line", rbFocus: "Focus", rbFocusHint: "Esc leaves", rbIndFirst: "First line (cm, negative: hanging)", rbIndLeft: "Left (cm)", rbIndRight: "Right (cm)", rbIndent: "Indent", rbLeft: "Left", rbMarkup: "Markup display", rbMarkupAll: "All markup", rbMarkupNone: "No markup", rbMarkupOrig: "Original", rbMarkupSimple: "Simple markup", rbNextChange: "Next change", rbNextComment: "Next comment", rbNextFootnote: "Next footnote", rbNoMore: "Nothing more in this direction", rbOnePage: "One page", rbPageNumber: "Page number", rbPrevChange: "Previous change", rbPrevComment: "Previous comment", rbPrintLayout: "Print layout", rbReadAloud: "Read aloud", rbReadMode: "Read mode", rbRight: "Right", rbShowMarks: "Show paragraph marks", rbSort: "Sort", rbSortParasAZ: "Sort paragraphs A to Z", rbSortParasZA: "Sort paragraphs Z to A", rbSpAfter: "After (pt)", rbSpBefore: "Before (pt)", rbSpacing: "Spacing", rbSpeech: "Speech", rbSpelling: "Spelling", rbSpellingHint: "Check spelling as you type", rbTextFromFile: "Text from file", rbUndoGrp: "Undo", rbUpdateToc: "Update table", rbViews: "Views", rbVoice: "Voice", rbWebLayout: "Web layout", // office parity
+    rbA11y: "Check accessibility", rbA11yAlt: "{n} picture(s) without alternative text", rbA11yContrast: "{n} place(s) with light text colour", rbA11yEmpty: "{n} empty paragraph(s) used for spacing", rbA11yGrp: "Accessibility", rbA11yHeads: "Headings skip a level ({a} after {b})", rbA11yMerged: "{n} merged area(s)", rbA11yNoHead: "The document has no headings to find one's way", rbA11yOk: "No problems found.", rbA11yRed: "{n} cell(s) where colour alone carries meaning (red text)", rbA11ySheetNames: "{n} sheet(s) with a default name", rbA11yTable: "{n} table(s) without a header row text", rbAfter: "After", rbAsc: "A to Z", rbAuditing: "Formula Auditing", rbAutoCol: "AutoFit column width", rbAutoRow: "AutoFit row height", rbBdBottom: "Bottom border", rbBdBox: "Outside borders", rbBdNone: "No border", rbBdTop: "Top border", rbBdTopBottom: "Top and bottom border", rbBefore: "Before", rbBlankPage: "Blank page", rbBorders: "Borders", rbCalcNow: "Calculate now", rbCalculation: "Calculation", rbCaseLower: "lowercase", rbCaseSentence: "Sentence case.", rbCaseTitle: "Capitalize Each Word", rbCaseToggle: "tOGGLE cASE", rbCaseUpper: "UPPERCASE", rbCellSize: "Cell size", rbCellStyles: "Cell styles", rbChangeCase: "Change case", rbClearAll: "Clear all", rbClearCells: "Clear cell contents", rbClearContents: "Clear contents", rbClearFormats: "Clear formats", rbClearLinks: "Clear hyperlinks", rbClearNotes: "Clear notes", rbColWidth: "Column width…", rbColumnN: "Column {c}", rbCoverPage: "Cover page", rbCoverSub: "Subtitle", rbCoverTitle: "Document title", rbCustomSort: "Custom sort…", rbDateFormats: "Pick a format", rbDateTime: "Date & Time", rbDateTimeFns: "Date & Time", rbDefWidth: "Default width", rbDelComment: "Delete comment", rbDelNote: "Delete note", rbDelSheet: "Delete sheet", rbDelTable: "Delete table", rbDesc: "Z to A", rbDictate: "Dictate", rbDictateNo: "This browser can't take dictation.", rbErrCheck: "Error checking", rbErrorsN: "Cells with errors", rbEvalFormula: "Evaluate formula", rbEvalNone: "The cell holds no formula.", rbEvalParts: "Parts", rbEvalResult: "Result", rbFill: "Fill", rbFillDown: "Down", rbFillLeft: "Left", rbFillRight: "Right", rbFillSeries: "Series", rbFillUp: "Up", rbFindSelect: "Find & Select", rbFirstLine: "First line", rbFmtTable: "Format as table", rbFocus: "Focus", rbFocusHint: "Esc leaves", rbForecast: "Forecast", rbFoundN: "{n} cells", rbFreezeFirst: "Freeze first column", rbFreezePanes: "Freeze panes", rbFreezeTop: "Freeze top row", rbGoTo: "Go to…", rbGoalSeek: "Goal seek…", rbGsBad: "Check the cells: the set cell needs a formula, the changing cell a number.", rbGsBy: "By changing cell", rbGsDone: "Found: {v}", rbGsFail: "No solution found.", rbGsSet: "Set cell", rbGsTo: "To value", rbHasHeader: "My data has headers", rbIndFirst: "First line (cm, negative: hanging)", rbIndLeft: "Left (cm)", rbIndRight: "Right (cm)", rbIndent: "Indent", rbLeft: "Left", rbMarkup: "Markup display", rbMarkupAll: "All markup", rbMarkupNone: "No markup", rbMarkupOrig: "Original", rbMarkupSimple: "Simple markup", rbNextChange: "Next change", rbNextComment: "Next comment", rbNextFootnote: "Next footnote", rbNextNote: "Next note", rbNoErrors: "No errors in this sheet.", rbNoMore: "Nothing more in this direction", rbNoneFound: "No cells found.", rbNow: "Now", rbOk: "OK", rbOnePage: "One page", rbOrganize: "Organize sheets", rbPageNumber: "Page number", rbPasteFormats: "Formatting", rbPasteFormulas: "Formulas", rbPasteNoBorders: "No borders", rbPasteNoClip: "Copy cells in this workbook first.", rbPasteSpecial: "Paste options", rbPasteTranspose: "Transpose", rbPasteValues: "Values", rbPasteWidths: "Column widths", rbPrevChange: "Previous change", rbPrevComment: "Previous comment", rbPrevNote: "Previous note", rbPrintLayout: "Print layout", rbReadAloud: "Read aloud", rbReadMode: "Read mode", rbReapply: "Reapply", rbRemoveArrows: "Remove arrows", rbRenameSheet: "Rename sheet", rbRight: "Right", rbRowHeight: "Row height…", rbSelBlanks: "Blanks", rbSelConst: "Constants", rbSelFormulas: "Formulas", rbSelNotes: "Notes", rbShowFormulas: "Show formulas", rbShowMarks: "Show paragraph marks", rbShowNotes: "Show all notes", rbSizePx: "Size in pixels", rbSort: "Sort", rbSortBy: "Sort by", rbSortParasAZ: "Sort paragraphs A to Z", rbSortParasZA: "Sort paragraphs Z to A", rbSpAfter: "After (pt)", rbSpBefore: "Before (pt)", rbSpacing: "Spacing", rbSpeech: "Speech", rbSpelling: "Spelling", rbSpellingHint: "Check spelling as you type", rbStBad: "Bad", rbStCalc: "Calculation", rbStCells: "Cells with data", rbStCharts: "Charts", rbStFormulas: "Formulas", rbStGood: "Good", rbStH1: "Heading 1", rbStH2: "Heading 2", rbStInput: "Input", rbStMerged: "Merged cells", rbStNeutral: "Neutral", rbStNormal: "Normal", rbStNotes: "Notes", rbStOutput: "Output", rbStSheets: "Sheets", rbStTitle: "Title", rbStTotal: "Total", rbStWarn: "Warning text", rbStats: "Workbook statistics", rbSymbolIns: "Symbol", rbTblBlue: "Blue", rbTblGray: "Gray", rbTblGreen: "Green", rbTblOrange: "Orange", rbTextFromFile: "Text from file", rbThenBy: "Then by", rbToday: "Today", rbTraceDep: "Trace dependents", rbTracePrec: "Trace precedents", rbUndoGrp: "Undo", rbUnfreeze: "Unfreeze panes", rbUpdateToc: "Update table", rbViews: "Views", rbVoice: "Voice", rbWebLayout: "Web layout", rbWhatIf: "What-if analysis", rbZoomSel: "Zoom to selection", // office parity
     rbAccess: "Access", rbAlignBottom: "Bottom align", rbAlignMiddle: "Middle align", rbAlignTop: "Top align", rbAlignment: "Alignment", rbAnimation: "Animation", rbAnimations: "Animations", rbAppSheets: "Sheets", rbAppSlides: "Slides", rbAppText: "Text", rbAppliedAll: "The transition now applies to all slides.", rbApplyAll: "Timing", rbApplyAllBtn: "Apply to all", rbArrange: "Align", rbAutoSum: "AutoSum", rbBack: "Send backward", rbBackground: "Background", rbBreaks: "Breaks", rbCanEdit: "You can edit this file", rbCells: "Cells", rbChanges: "Changes", rbChart: "Chart", rbCharts: "Charts", rbClipKeys: "Your browser doesn't allow this here. Use Ctrl+C, Ctrl+X or Ctrl+V.", rbClipboard: "Clipboard", rbCloseDoc: "Close", rbCollapse: "Collapse the ribbon (Ctrl+F1)", rbColumns: "Columns", rbComment: "Comment", rbComments: "Comments", rbCondFormat: "Conditional formatting", rbCopy: "Copy", rbCustomize: "Customize", rbCut: "Cut", rbData: "Data", rbDataTools: "Data Tools", rbDelCols: "Delete columns", rbDelRows: "Delete rows", rbDelete: "Delete", rbDeleteObj: "Delete object", rbDesign: "Design", rbDlHint: "Save a copy on this device", rbDrawing: "Drawing", rbDuplicate: "Duplicate", rbEditing: "Editing", rbExpand: "Pin the ribbon (Ctrl+F1)", rbFile: "File", rbFilter: "Filter", rbFind: "Find", rbFnDate: "Date & Time", rbFnFinancial: "Financial", rbFnInfo: "Information", rbFnLibrary: "Function Library", rbFnLogical: "Logical", rbFnLookup: "Lookup & Reference", rbFnMath: "Math & Trig", rbFnSearch: "Search for a function", rbFnStats: "Statistical", rbFnText: "Text", rbFn_AVERAGE: "Average", rbFn_COUNT: "Count numbers", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Sum", rbFont: "Font", rbFooter: "Footer", rbFootnote: "Insert footnote", rbFootnotes: "Footnotes", rbFormat: "Format", rbFormulaBar: "Formula bar", rbFormulas: "Formulas", rbFreeze: "Freeze panes", rbFromCurrent: "From current slide", rbFromStart: "From beginning", rbFront: "Bring forward", rbGridlines: "Gridlines", rbGrow: "Increase font size", rbHeader: "Header", rbHeaderFooter: "Header & Footer", rbHideSlide: "Hide slide", rbHistHint: "See and restore earlier versions", rbHome: "Home", rbIllustrations: "Illustrations", rbImages: "Images", rbInfo: "Info", rbInsAbove: "Insert above", rbInsBelow: "Insert below", rbInsLeft: "Insert left", rbInsRight: "Insert right", rbInsSheet: "Insert sheet", rbInsert: "Insert", rbInsertFn: "Insert function", rbKindSheets: "Workbook", rbKindSlides: "Presentation", rbKindText: "Document", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links start with https:// or mailto:", rbLinks: "Links", rbMargins: "Margins", rbMerge: "Merge & center", rbNewComment: "New comment", rbNote: "Note", rbNotes: "Notes", rbNumber: "Number", rbOrientation: "Orientation", rbPageBreak: "Page break", rbPageSetup: "Page Setup", rbPageWidth: "Page width", rbPages: "Pages", rbPainter: "Format painter", rbParagraph: "Paragraph", rbPaste: "Paste", rbPicture: "Pictures", rbPivot: "Summary table", rbPrintHint: "Print or save as PDF", rbProofing: "Proofing", rbReadOnly: "Read only", rbReady: "Ready", rbReferences: "References", rbReplace: "Replace", rbReview: "Review", rbRowsCols: "Rows & Columns", rbSelectAll: "Select all", rbSetUp: "Set Up", rbShading: "Shading", rbShapes: "Shapes", rbSheetsN: "Sheets", rbShow: "Show", rbShowComments: "Show comments", rbShowHint: "Present from the first slide", rbShrink: "Decrease font size", rbSlideOf: "Slide {n} of {m}", rbSlideShow: "Slide Show", rbSlides: "Slides", rbSlidesN: "Slides", rbSortAZ: "Sort A to Z", rbSortFilter: "Sort & Filter", rbSortZA: "Sort Z to A", rbStChars: "Characters (no spaces)", rbStCharsSp: "Characters (with spaces)", rbStParas: "Paragraphs", rbStWords: "Words", rbStartShow: "Start Slide Show", rbStyles: "Styles", rbSymbol: "Symbol", rbSymbols: "Symbols", rbTable: "Table", rbTableIns: "Insert table", rbTableSize: "{c} × {r} table", rbTableTab: "Table", rbTables: "Tables", rbTellMe: "Tell me what you want to do", rbTellNone: "No matching command", rbText: "Text", rbTextBox: "Text box", rbThousands: "Thousands separator", rbThumbs: "Slide list", rbTiming: "Timing", rbToc: "Table of Contents", rbTocBtn: "Table of contents", rbTracking: "Tracking", rbTransTo: "Transition to this slide", rbTransitions: "Transitions", rbView: "View", rbVisibility: "Visibility", rbWindow: "Window", rbWordCount: "Word count", rbWrap: "Wrap text", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Zoom in", zoomOut: "Zoom out", // office ribbon
     accent: "Accent colour", accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite", sharedTag: "shared", chatFile: "File",
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
@@ -2257,7 +2265,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
-    rbA11y: "Barrierefreiheit überprüfen", rbA11yAlt: "{n} Bild(er) ohne Alternativtext", rbA11yContrast: "{n} Stelle(n) mit heller Schriftfarbe", rbA11yEmpty: "{n} leere Absätze als Abstand", rbA11yGrp: "Barrierefreiheit", rbA11yHeads: "Überschriften überspringen eine Ebene ({a} nach {b})", rbA11yNoHead: "Das Dokument hat keine Überschriften zur Orientierung", rbA11yOk: "Keine Probleme gefunden.", rbA11yTable: "{n} Tabelle(n) ohne Text in der Kopfzeile", rbAfter: "Nach", rbBdBottom: "Rahmenlinie unten", rbBdBox: "Rahmenlinien außen", rbBdNone: "Kein Rahmen", rbBdTop: "Rahmenlinie oben", rbBdTopBottom: "Rahmenlinien oben und unten", rbBefore: "Vor", rbBlankPage: "Leere Seite", rbBorders: "Rahmenlinien", rbCaseLower: "kleinbuchstaben", rbCaseSentence: "Satzanfang groß", rbCaseTitle: "Ersten Buchstaben Groß", rbCaseToggle: "gROSS-/kLEINSCHREIBUNG umkehren", rbCaseUpper: "GROSSBUCHSTABEN", rbChangeCase: "Groß-/Kleinschreibung", rbClearCells: "Inhalt der Zellen löschen", rbCoverPage: "Deckblatt", rbCoverSub: "Untertitel", rbCoverTitle: "Dokumenttitel", rbDateFormats: "Format auswählen", rbDateTime: "Datum und Uhrzeit", rbDelComment: "Kommentar löschen", rbDelTable: "Tabelle löschen", rbDictate: "Diktieren", rbDictateNo: "Dieser Browser kann kein Diktat aufnehmen.", rbFirstLine: "Erste Zeile", rbFocus: "Fokus", rbFocusHint: "Esc beendet", rbIndFirst: "Erste Zeile (cm, negativ: hängend)", rbIndLeft: "Links (cm)", rbIndRight: "Rechts (cm)", rbIndent: "Einzug", rbLeft: "Links", rbMarkup: "Markup-Anzeige", rbMarkupAll: "Alle Markups", rbMarkupNone: "Kein Markup", rbMarkupOrig: "Original", rbMarkupSimple: "Einfaches Markup", rbNextChange: "Nächste Änderung", rbNextComment: "Nächster Kommentar", rbNextFootnote: "Nächste Fußnote", rbNoMore: "Keine weiteren in dieser Richtung", rbOnePage: "Eine Seite", rbPageNumber: "Seitenzahl", rbPrevChange: "Vorherige Änderung", rbPrevComment: "Vorheriger Kommentar", rbPrintLayout: "Drucklayout", rbReadAloud: "Laut vorlesen", rbReadMode: "Lesemodus", rbRight: "Rechts", rbShowMarks: "Alle anzeigen (Absatzmarken)", rbSort: "Sortieren", rbSortParasAZ: "Absätze aufsteigend sortieren (A–Z)", rbSortParasZA: "Absätze absteigend sortieren (Z–A)", rbSpAfter: "Nach (pt)", rbSpBefore: "Vor (pt)", rbSpacing: "Abstand", rbSpeech: "Sprachausgabe", rbSpelling: "Rechtschreibung", rbSpellingHint: "Rechtschreibung während der Eingabe prüfen", rbTextFromFile: "Text aus Datei", rbUndoGrp: "Rückgängig", rbUpdateToc: "Verzeichnis aktualisieren", rbViews: "Ansichten", rbVoice: "Sprache", rbWebLayout: "Weblayout", // office parity
+    rbA11y: "Barrierefreiheit überprüfen", rbA11yAlt: "{n} Bild(er) ohne Alternativtext", rbA11yContrast: "{n} Stelle(n) mit heller Schriftfarbe", rbA11yEmpty: "{n} leere Absätze als Abstand", rbA11yGrp: "Barrierefreiheit", rbA11yHeads: "Überschriften überspringen eine Ebene ({a} nach {b})", rbA11yMerged: "{n} verbundene Bereiche", rbA11yNoHead: "Das Dokument hat keine Überschriften zur Orientierung", rbA11yOk: "Keine Probleme gefunden.", rbA11yRed: "{n} Zelle(n), bei denen nur die Farbe etwas aussagt (rote Schrift)", rbA11ySheetNames: "{n} Blatt/Blätter mit Standardnamen", rbA11yTable: "{n} Tabelle(n) ohne Text in der Kopfzeile", rbAfter: "Nach", rbAsc: "A bis Z", rbAuditing: "Formelüberwachung", rbAutoCol: "Spaltenbreite automatisch anpassen", rbAutoRow: "Zeilenhöhe automatisch anpassen", rbBdBottom: "Rahmenlinie unten", rbBdBox: "Rahmenlinien außen", rbBdNone: "Kein Rahmen", rbBdTop: "Rahmenlinie oben", rbBdTopBottom: "Rahmenlinien oben und unten", rbBefore: "Vor", rbBlankPage: "Leere Seite", rbBorders: "Rahmenlinien", rbCalcNow: "Neu berechnen", rbCalculation: "Berechnung", rbCaseLower: "kleinbuchstaben", rbCaseSentence: "Satzanfang groß", rbCaseTitle: "Ersten Buchstaben Groß", rbCaseToggle: "gROSS-/kLEINSCHREIBUNG umkehren", rbCaseUpper: "GROSSBUCHSTABEN", rbCellSize: "Zellengröße", rbCellStyles: "Zellenformatvorlagen", rbChangeCase: "Groß-/Kleinschreibung", rbClearAll: "Alle löschen", rbClearCells: "Inhalt der Zellen löschen", rbClearContents: "Inhalte löschen", rbClearFormats: "Formate löschen", rbClearLinks: "Links löschen", rbClearNotes: "Notizen löschen", rbColWidth: "Spaltenbreite…", rbColumnN: "Spalte {c}", rbCoverPage: "Deckblatt", rbCoverSub: "Untertitel", rbCoverTitle: "Dokumenttitel", rbCustomSort: "Benutzerdefiniertes Sortieren…", rbDateFormats: "Format auswählen", rbDateTime: "Datum und Uhrzeit", rbDateTimeFns: "Datum und Uhrzeit", rbDefWidth: "Standardbreite", rbDelComment: "Kommentar löschen", rbDelNote: "Notiz löschen", rbDelSheet: "Blatt löschen", rbDelTable: "Tabelle löschen", rbDesc: "Z bis A", rbDictate: "Diktieren", rbDictateNo: "Dieser Browser kann kein Diktat aufnehmen.", rbErrCheck: "Fehlerüberprüfung", rbErrorsN: "Zellen mit Fehlern", rbEvalFormula: "Formel auswerten", rbEvalNone: "Die Zelle enthält keine Formel.", rbEvalParts: "Bestandteile", rbEvalResult: "Ergebnis", rbFill: "Ausfüllen", rbFillDown: "Unten", rbFillLeft: "Links", rbFillRight: "Rechts", rbFillSeries: "Reihe", rbFillUp: "Oben", rbFindSelect: "Suchen und Auswählen", rbFirstLine: "Erste Zeile", rbFmtTable: "Als Tabelle formatieren", rbFocus: "Fokus", rbFocusHint: "Esc beendet", rbForecast: "Prognose", rbFoundN: "{n} Zellen", rbFreezeFirst: "Erste Spalte fixieren", rbFreezePanes: "Fenster fixieren", rbFreezeTop: "Oberste Zeile fixieren", rbGoTo: "Gehe zu…", rbGoalSeek: "Zielwertsuche…", rbGsBad: "Zellen prüfen: Die Zielzelle braucht eine Formel, die veränderbare Zelle eine Zahl.", rbGsBy: "Veränderbare Zelle", rbGsDone: "Gefunden: {v}", rbGsFail: "Keine Lösung gefunden.", rbGsSet: "Zielzelle", rbGsTo: "Zielwert", rbHasHeader: "Daten haben Überschriften", rbIndFirst: "Erste Zeile (cm, negativ: hängend)", rbIndLeft: "Links (cm)", rbIndRight: "Rechts (cm)", rbIndent: "Einzug", rbLeft: "Links", rbMarkup: "Markup-Anzeige", rbMarkupAll: "Alle Markups", rbMarkupNone: "Kein Markup", rbMarkupOrig: "Original", rbMarkupSimple: "Einfaches Markup", rbNextChange: "Nächste Änderung", rbNextComment: "Nächster Kommentar", rbNextFootnote: "Nächste Fußnote", rbNextNote: "Nächste Notiz", rbNoErrors: "Keine Fehler in diesem Blatt.", rbNoMore: "Keine weiteren in dieser Richtung", rbNoneFound: "Keine Zellen gefunden.", rbNow: "Jetzt", rbOk: "OK", rbOnePage: "Eine Seite", rbOrganize: "Blätter organisieren", rbPageNumber: "Seitenzahl", rbPasteFormats: "Formatierung", rbPasteFormulas: "Formeln", rbPasteNoBorders: "Ohne Rahmen", rbPasteNoClip: "Zuerst Zellen in dieser Arbeitsmappe kopieren.", rbPasteSpecial: "Einfügeoptionen", rbPasteTranspose: "Transponieren", rbPasteValues: "Werte", rbPasteWidths: "Spaltenbreiten der Quelle", rbPrevChange: "Vorherige Änderung", rbPrevComment: "Vorheriger Kommentar", rbPrevNote: "Vorherige Notiz", rbPrintLayout: "Drucklayout", rbReadAloud: "Laut vorlesen", rbReadMode: "Lesemodus", rbReapply: "Erneut anwenden", rbRemoveArrows: "Pfeile entfernen", rbRenameSheet: "Blatt umbenennen", rbRight: "Rechts", rbRowHeight: "Zeilenhöhe…", rbSelBlanks: "Leerzellen", rbSelConst: "Konstanten", rbSelFormulas: "Formeln", rbSelNotes: "Notizen", rbShowFormulas: "Formeln anzeigen", rbShowMarks: "Alle anzeigen (Absatzmarken)", rbShowNotes: "Alle Notizen anzeigen", rbSizePx: "Größe in Pixel", rbSort: "Sortieren", rbSortBy: "Sortieren nach", rbSortParasAZ: "Absätze aufsteigend sortieren (A–Z)", rbSortParasZA: "Absätze absteigend sortieren (Z–A)", rbSpAfter: "Nach (pt)", rbSpBefore: "Vor (pt)", rbSpacing: "Abstand", rbSpeech: "Sprachausgabe", rbSpelling: "Rechtschreibung", rbSpellingHint: "Rechtschreibung während der Eingabe prüfen", rbStBad: "Schlecht", rbStCalc: "Berechnung", rbStCells: "Zellen mit Daten", rbStCharts: "Diagramme", rbStFormulas: "Formeln", rbStGood: "Gut", rbStH1: "Überschrift 1", rbStH2: "Überschrift 2", rbStInput: "Eingabe", rbStMerged: "Verbundene Zellen", rbStNeutral: "Neutral", rbStNormal: "Standard", rbStNotes: "Notizen", rbStOutput: "Ausgabe", rbStSheets: "Blätter", rbStTitle: "Titel", rbStTotal: "Ergebnis", rbStWarn: "Warnender Text", rbStats: "Arbeitsmappenstatistik", rbSymbolIns: "Symbol", rbTblBlue: "Blau", rbTblGray: "Grau", rbTblGreen: "Grün", rbTblOrange: "Orange", rbTextFromFile: "Text aus Datei", rbThenBy: "Dann nach", rbToday: "Heute", rbTraceDep: "Spur zum Nachfolger", rbTracePrec: "Spur zum Vorgänger", rbUndoGrp: "Rückgängig", rbUnfreeze: "Fixierung aufheben", rbUpdateToc: "Verzeichnis aktualisieren", rbViews: "Ansichten", rbVoice: "Sprache", rbWebLayout: "Weblayout", rbWhatIf: "Was-wäre-wenn-Analyse", rbZoomSel: "Auswahl vergrößern", // office parity
     rbAccess: "Zugriff", rbAlignBottom: "Unten ausrichten", rbAlignMiddle: "Zentriert ausrichten", rbAlignTop: "Oben ausrichten", rbAlignment: "Ausrichtung", rbAnimation: "Animation", rbAnimations: "Animationen", rbAppSheets: "Tabellen", rbAppSlides: "Präsentation", rbAppText: "Text", rbAppliedAll: "Der Übergang gilt jetzt für alle Folien.", rbApplyAll: "Anzeigedauer", rbApplyAllBtn: "Für alle übernehmen", rbArrange: "Ausrichten", rbAutoSum: "AutoSumme", rbBack: "Nach hinten", rbBackground: "Hintergrund", rbBreaks: "Umbrüche", rbCanEdit: "Du kannst diese Datei bearbeiten", rbCells: "Zellen", rbChanges: "Änderungen", rbChart: "Diagramm", rbCharts: "Diagramme", rbClipKeys: "Dein Browser erlaubt das hier nicht. Verwende Strg+C, Strg+X oder Strg+V.", rbClipboard: "Zwischenablage", rbCloseDoc: "Schließen", rbCollapse: "Menüband reduzieren (Strg+F1)", rbColumns: "Spalten", rbComment: "Kommentar", rbComments: "Kommentare", rbCondFormat: "Bedingte Formatierung", rbCopy: "Kopieren", rbCustomize: "Anpassen", rbCut: "Ausschneiden", rbData: "Daten", rbDataTools: "Datentools", rbDelCols: "Spalten löschen", rbDelRows: "Zeilen löschen", rbDelete: "Löschen", rbDeleteObj: "Objekt löschen", rbDesign: "Entwurf", rbDlHint: "Eine Kopie auf diesem Gerät speichern", rbDrawing: "Zeichnen", rbDuplicate: "Duplizieren", rbEditing: "Bearbeiten", rbExpand: "Menüband anheften (Strg+F1)", rbFile: "Datei", rbFilter: "Filtern", rbFind: "Suchen", rbFnDate: "Datum und Uhrzeit", rbFnFinancial: "Finanzmathematik", rbFnInfo: "Information", rbFnLibrary: "Funktionsbibliothek", rbFnLogical: "Logisch", rbFnLookup: "Nachschlagen und Verweisen", rbFnMath: "Mathematik und Trigonometrie", rbFnSearch: "Funktion suchen", rbFnStats: "Statistik", rbFnText: "Text", rbFn_AVERAGE: "Mittelwert", rbFn_COUNT: "Anzahl", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Summe", rbFont: "Schriftart", rbFooter: "Fußzeile", rbFootnote: "Fußnote einfügen", rbFootnotes: "Fußnoten", rbFormat: "Format", rbFormulaBar: "Bearbeitungsleiste", rbFormulas: "Formeln", rbFreeze: "Fenster fixieren", rbFromCurrent: "Ab aktueller Folie", rbFromStart: "Von Beginn an", rbFront: "Nach vorne", rbGridlines: "Gitternetzlinien", rbGrow: "Schriftgrad vergrößern", rbHeader: "Kopfzeile", rbHeaderFooter: "Kopf- und Fußzeile", rbHideSlide: "Folie ausblenden", rbHistHint: "Frühere Versionen ansehen und wiederherstellen", rbHome: "Start", rbIllustrations: "Illustrationen", rbImages: "Bilder", rbInfo: "Informationen", rbInsAbove: "Oberhalb einfügen", rbInsBelow: "Unterhalb einfügen", rbInsLeft: "Links einfügen", rbInsRight: "Rechts einfügen", rbInsSheet: "Blatt einfügen", rbInsert: "Einfügen", rbInsertFn: "Funktion einfügen", rbKindSheets: "Arbeitsmappe", rbKindSlides: "Präsentation", rbKindText: "Dokument", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links beginnen mit https:// oder mailto:", rbLinks: "Links", rbMargins: "Seitenränder", rbMerge: "Verbinden und zentrieren", rbNewComment: "Neuer Kommentar", rbNote: "Notiz", rbNotes: "Notizen", rbNumber: "Zahl", rbOrientation: "Ausrichtung", rbPageBreak: "Seitenumbruch", rbPageSetup: "Seite einrichten", rbPageWidth: "Seitenbreite", rbPages: "Seiten", rbPainter: "Format übertragen", rbParagraph: "Absatz", rbPaste: "Einfügen", rbPicture: "Bilder", rbPivot: "Zusammenfassung", rbPrintHint: "Drucken oder als PDF speichern", rbProofing: "Dokumentprüfung", rbReadOnly: "Nur lesen", rbReady: "Bereit", rbReferences: "Referenzen", rbReplace: "Ersetzen", rbReview: "Überprüfen", rbRowsCols: "Zeilen und Spalten", rbSelectAll: "Alles markieren", rbSetUp: "Einrichten", rbShading: "Schattierung", rbShapes: "Formen", rbSheetsN: "Blätter", rbShow: "Anzeigen", rbShowComments: "Kommentare anzeigen", rbShowHint: "Ab der ersten Folie vorführen", rbShrink: "Schriftgrad verkleinern", rbSlideOf: "Folie {n} von {m}", rbSlideShow: "Bildschirmpräsentation", rbSlides: "Folien", rbSlidesN: "Folien", rbSortAZ: "Von A bis Z sortieren", rbSortFilter: "Sortieren und Filtern", rbSortZA: "Von Z bis A sortieren", rbStChars: "Zeichen (ohne Leerzeichen)", rbStCharsSp: "Zeichen (mit Leerzeichen)", rbStParas: "Absätze", rbStWords: "Wörter", rbStartShow: "Bildschirmpräsentation starten", rbStyles: "Formatvorlagen", rbSymbol: "Symbol", rbSymbols: "Symbole", rbTable: "Tabelle", rbTableIns: "Tabelle einfügen", rbTableSize: "Tabelle {c} × {r}", rbTableTab: "Tabelle", rbTables: "Tabellen", rbTellMe: "Was möchten Sie tun?", rbTellNone: "Kein passender Befehl", rbText: "Text", rbTextBox: "Textfeld", rbThousands: "1.000er-Trennzeichen", rbThumbs: "Folienübersicht", rbTiming: "Anzeigedauer", rbToc: "Inhaltsverzeichnis", rbTocBtn: "Inhaltsverzeichnis", rbTracking: "Nachverfolgung", rbTransTo: "Übergang zu dieser Folie", rbTransitions: "Übergänge", rbView: "Ansicht", rbVisibility: "Sichtbarkeit", rbWindow: "Fenster", rbWordCount: "Wörter zählen", rbWrap: "Textumbruch", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Vergrößern", zoomOut: "Verkleinern", // office ribbon
     accent: "Akzentfarbe", accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit", sharedTag: "geteilt", chatFile: "Datei",
     txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txTrack: "Änderungen nachverfolgen", txTrackOn: "Änderungen werden jetzt nachverfolgt.", txTrackOff: "Änderungen werden nicht mehr nachverfolgt.", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
@@ -10485,6 +10493,18 @@ const SH_ROW_H = 24, SH_HEAD_W = 46, SH_COL_W = 100;
 const SH_CHART_KINDS = [["col", "shChartCol"], ["bar", "shChartBar"], ["line", "shChartLine"], ["area", "shChartArea"], ["pie", "shChartPie"], ["doughnut", "shChartDoughnut"], ["scatter", "shChartScatter"]];
 const SH_FORMATS = [["", "shGeneral"], ["0", "shNumber0"], ["#,##0.00", "shNumber"], ["#,##0.00 €", "shCurrency"], ["0%", "shPercent"], ["0.00%", "shPercent2"], ["dd.mm.yyyy", "shDate"], ["hh:mm", "shTime"], ["dd.mm.yyyy hh:mm", "shDateTime"], ["@", "shText"]];
 
+// Cell styles as the desktop app offers them: name, then style flags.
+const SH_CELL_STYLES = [
+  ["rbStNormal", {}], ["rbStGood", { bg: "C6EFCE", fg: "006100" }], ["rbStBad", { bg: "FFC7CE", fg: "9C0006" }], ["rbStNeutral", { bg: "FFEB9C", fg: "9C5700" }],
+  ["rbStTitle", { b: "", sz: "18", fg: "44546A" }], ["rbStH1", { b: "", sz: "15", fg: "44546A", bd: "B" }], ["rbStH2", { b: "", sz: "13", fg: "44546A", bd: "b" }],
+  ["rbStTotal", { b: "", bd: "tb" }], ["rbStInput", { bg: "FFCC99", fg: "3F3F76", bd: "tblr" }], ["rbStOutput", { b: "", bg: "F2F2F2", fg: "3F3F3F", bd: "tblr" }],
+  ["rbStCalc", { b: "", bg: "F2F2F2", fg: "FA7D00", bd: "tblr" }], ["rbStWarn", { fg: "FF0000" }],
+];
+function shCellStyleCss(k) {
+  const st = (SH_CELL_STYLES.find((x) => x[0] === k) || [0, {}])[1], css = [];
+  if (st.bg) css.push(`background:#${st.bg}`); if (st.fg) css.push(`color:#${st.fg}`); if ("b" in st) css.push("font-weight:700"); if (st.bd) css.push("border-bottom:1px solid currentColor");
+  return css.join(";");
+}
 async function openSheet(it) {
   let info;
   try { info = await api("POST", offPath("/open"), { item: it.id }); } catch (e) { toast(e.message, true); return; }
@@ -10501,33 +10521,41 @@ async function openSheet(it) {
   const shFnCats = [["rbFnFinancial", "PMT FV PV NPV"], ["rbFnLogical", "IF IFS IFERROR IFNA AND OR NOT XOR SWITCH"], ["rbFnText", "CONCAT TEXTJOIN LEN LEFT RIGHT MID FIND SEARCH SUBSTITUTE REPT TRIM UPPER LOWER PROPER TEXT VALUE EXACT CHAR CODE"], ["rbFnDate", "TODAY NOW DATE TIME YEAR MONTH DAY HOUR MINUTE SECOND WEEKDAY WEEKNUM ISOWEEKNUM EOMONTH EDATE DAYS DATEDIF NETWORKDAYS WORKDAY"], ["rbFnLookup", "XLOOKUP VLOOKUP HLOOKUP MATCH INDEX CHOOSE ROWS COLUMNS HYPERLINK"], ["rbFnMath", "SUM SUMIF SUMIFS SUMPRODUCT PRODUCT ROUND ROUNDUP ROUNDDOWN MROUND INT TRUNC ABS SIGN SQRT POWER MOD CEILING FLOOR EVEN ODD EXP LN LOG LOG10 PI RAND"], ["rbFnStats", "AVERAGE AVERAGEIF AVERAGEIFS COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS MAX MAXIFS MIN MINIFS MEDIAN LARGE SMALL RANK STDEV STDEVP VAR VARP"], ["rbFnInfo", "ISBLANK ISNUMBER ISTEXT ISERROR NA"]];
   const shTabs = W ? [
     { id: "home", label: t("rbHome"), html:
-      rbGroup(t("rbClipboard"), bs("paste", icon("paste"), "rbPaste") + rbRows(rs("cut", icon("cut"), "rbCut", t("rbCut")), rs("copy", icon("copy"), "rbCopy", t("rbCopy")), rs("paint", icon("painter"), "painter", t("rbPainter"))))
+      rbGroup(t("rbUndoGrp"), rbRows(rs("undo", icon("undo"), "undo"), rs("redo", icon("redo"), "redo")))
+      + rbGroup(t("rbClipboard"), bs("paste", icon("paste"), "rbPaste") + rbDrop("shPaste", "", t("rbPasteSpecial"), "icon") + rbRows(rs("cut", icon("cut"), "rbCut", t("rbCut")), rs("copy", icon("copy"), "rbCopy", t("rbCopy")), rs("paint", icon("painter"), "painter", t("rbPainter"))))
       + rbGroup(t("rbFont"), rbRows(`<select id="shFont" title="${esc(t("txFont"))}" style="width:124px"><option value="">${esc(t("txFont"))}</option>${SH_FONTS.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select><select id="shSize" title="${esc(t("txSize"))}" style="width:56px"><option value=""></option>${[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36].map((z) => `<option value="${z}">${z}</option>`).join("")}</select>${rs("grow", icon("fontgrow"), "rbGrow")}${rs("shrink", icon("fontshrink"), "rbShrink")}`,
         `${rs("b", icon("bold"), "fmt_bold")}${rs("i", icon("italic"), "fmt_italic")}${rs("u", icon("underline"), "shUnderline")}${rs("s", icon("strike"), "shStrike")}${rs("bd", icon("borders"), "shBorders")}${rbColor("shBg", icon("fill"), t("shFill"), "#fff2a8")}${rbColor("shFg", "A", t("shTextColor"), "#c00000")}${rs("nofill", icon("nofill"), "shNoColor")}`))
       + rbGroup(t("rbAlignment"), rbRows(`${rs("vt", icon("valigntop"), "rbAlignTop")}${rs("vm", icon("valignmid"), "rbAlignMiddle")}${rs("vb", icon("valignbot"), "rbAlignBottom")}${rs("w", icon("wrap"), "shWrap", t("rbWrap"))}`,
         `${rs("al", icon("alignleft"), "shAlignLeft")}${rs("ac", icon("aligncenter"), "shAlignCenter")}${rs("ar", icon("alignright"), "shAlignRight")}${rs("merge", icon("merge"), "shMerge", t("rbMerge"))}`))
       + rbGroup(t("rbNumber"), rbRows(`<select id="shNf" title="${esc(t("shNumberFormat"))}" style="width:150px">${SH_FORMATS.map(([f, k]) => `<option value="${esc(f)}">${esc(t(k))}</option>`).join("")}<option value="\u0001custom">${esc(t("shNfCustom"))}</option></select>`,
         `${rs("cur", icon("currency"), "shCurrency")}${rs("pct", icon("percent"), "shPercent")}${rs("thou", icon("thousands"), "rbThousands")}${rs("dec+", ".00→", "shMoreDecimals")}${rs("dec-", ".0←", "shLessDecimals")}`))
-      + rbGroup(t("rbStyles"), bs("cf", icon("condformat"), "rbCondFormat", "shCf"))
-      + rbGroup(t("rbCells"), rbDrop("shIns", icon("insert"), t("rbInsert"), "big") + rbDrop("shDel", icon("rowdelete"), t("rbDelete"), "big") + rbDrop("shFmt", icon("columns"), t("rbFormat"), "big"))
-      + rbGroup(t("rbEditing"), rbRows(rbDrop("shSum", icon("sum"), t("rbAutoSum"), "small"), `${rs("sortA", icon("sortasc"), "shSortAsc")}${rs("sortZ", icon("sortdesc"), "shSortDesc")}${rs("filter", icon("filter"), "shFilter")}`, `${rs("find", icon("search"), "findWhat", t("rbFind"))}${rs("clear", icon("clearformat"), "shClear")}`)) },
+      + rbGroup(t("rbStyles"), rbRows(rs("cf", icon("condformat"), "shCf", t("rbCondFormat")), rbDrop("shTblFmt", icon("table"), t("rbFmtTable"), "small"), rbDrop("shCellSt", icon("palette"), t("rbCellStyles"), "small")))
+      + rbGroup(t("rbCells"), rbRows(rbDrop("shIns", icon("insert"), t("rbInsert"), "small"), rbDrop("shDel", icon("rowdelete"), t("rbDelete"), "small"), rbDrop("shFmt", icon("columns"), t("rbFormat"), "small")))
+      + rbGroup(t("rbEditing"), rbRows(rbDrop("shSum", icon("sum"), t("rbAutoSum"), "small"), rbDrop("shFill", icon("arrowdown"), t("rbFill"), "small"), rbDrop("shClr", icon("eraser"), t("rbDelete"), "small")) + rbRows(rbDrop("shSort", icon("sortasc"), t("rbSortFilter"), "small"), rbDrop("shFindSel", icon("search"), t("rbFindSelect"), "small"))) },
     { id: "insert", label: t("rbInsert"), html:
       rbGroup(t("rbTables"), bs("summary", icon("pivot"), "rbPivot", "shSummary"))
       + rbGroup(t("rbIllustrations"), bs("pic", icon("image"), "rbPicture", "psPicture"))
       + rbGroup(t("rbCharts"), bs("chart", icon("chart"), "rbChart", "shChart"))
       + rbGroup(t("rbLinks"), bs("link", icon("link"), "rbLink", "fmt_link"))
-      + rbGroup(t("rbComments"), bs("note", icon("note"), "rbNote", "shAddNote")) },
+      + rbGroup(t("rbComments"), bs("note", icon("note"), "rbNote", "shAddNote"))
+      + rbGroup(t("rbSymbols"), bs("sym", icon("symbol"), "rbSymbolIns", "txSymbol")) },
     { id: "formulas", label: t("rbFormulas"), html:
-      rbGroup(t("rbFnLibrary"), bs("fx", icon("fx"), "rbInsertFn") + rbDrop("shSum", icon("sum"), t("rbAutoSum"), "big") + shFnCats.map(([k], i) => rbDrop("shFnLib", icon(["currency", "check", "textedit", "calendar", "search", "sum", "chart", "info"][i]), t(k), "big", `^${k}:`)).join("")) },
+      rbGroup(t("rbFnLibrary"), bs("fx", icon("fx"), "rbInsertFn") + rbDrop("shSum", icon("sum"), t("rbAutoSum"), "big") + shFnCats.map(([k], i) => rbDrop("shFnLib", icon(["currency", "check", "textedit", "calendar", "search", "sum", "chart", "info"][i]), t(k), "big", `^${k}:`)).join(""))
+      + rbGroup(t("rbDateTimeFns"), rbRows(rs("today", icon("calendar"), "rbToday", t("rbToday")), rs("now", icon("clock"), "rbNow", t("rbNow"))))
+      + rbGroup(t("rbAuditing"), rbRows(rs("tprec", icon("arrowright"), "rbTracePrec", t("rbTracePrec")), rs("tdep", icon("arrowright"), "rbTraceDep", t("rbTraceDep")), rs("tclear", icon("close"), "rbRemoveArrows", t("rbRemoveArrows"))) + rbRows(rs("showf", icon("fx"), "rbShowFormulas", t("rbShowFormulas")), rs("errs", icon("warning"), "rbErrCheck", t("rbErrCheck")), rs("evalf", icon("search"), "rbEvalFormula", t("rbEvalFormula"))))
+      + rbGroup(t("rbCalculation"), bs("calc", icon("refresh"), "rbCalcNow")) },
     { id: "data", label: t("rbData"), html:
-      rbGroup(t("rbSortFilter"), bs("sortA", icon("sortasc"), "rbSortAZ", "shSortAsc") + bs("sortZ", icon("sortdesc"), "rbSortZA", "shSortDesc") + bs("filter", icon("filter"), "rbFilter", "shFilter"))
-      + rbGroup(t("rbDataTools"), bs("t2c", icon("columns"), "shTextToColumns") + bs("dupes", icon("trash"), "shRemoveDuplicates") + (info.format !== "ods" ? bs("valid", icon("list"), "shDropdown") : "")) },
+      rbGroup(t("rbSortFilter"), bs("sortA", icon("sortasc"), "rbSortAZ", "shSortAsc") + bs("sortZ", icon("sortdesc"), "rbSortZA", "shSortDesc") + bs("csort", icon("sliders"), "rbSort", "rbCustomSort") + bs("filter", icon("filter"), "rbFilter", "shFilter"))
+      + rbGroup(t("rbDataTools"), bs("t2c", icon("columns"), "shTextToColumns") + bs("dupes", icon("trash"), "shRemoveDuplicates") + (info.format !== "ods" ? bs("valid", icon("list"), "shDropdown") : ""))
+      + rbGroup(t("rbForecast"), bs("goal", icon("flag"), "rbGoalSeek", "rbWhatIf")) },
     { id: "review", label: t("rbReview"), html:
-      rbGroup(t("rbComments"), bs("note", icon("note"), "rbNote", "shAddNote")) },
+      rbGroup(t("rbProofing"), bs("stats", icon("wordcount"), "rbStats"))
+      + rbGroup(t("rbA11yGrp"), bs("a11y", icon("person"), "rbA11y"))
+      + rbGroup(t("rbNotes"), bs("note", icon("note"), "rbNote", "shAddNote") + rbRows(rs("nprev", icon("arrowup"), "rbPrevNote", t("rbPrevNote")), rs("nnext", icon("arrowdown"), "rbNextNote", t("rbNextNote")), rs("ndel", icon("trash"), "rbDelNote", t("rbDelNote"))) + bs("nall", icon("sticky"), "rbShowNotes")) },
     { id: "view", label: t("rbView"), html:
-      rbGroup(t("rbWindow"), bs("freeze", icon("freeze"), "rbFreeze", "shFreeze"))
-      + rbGroup(t("rbShow"), bs("grid", icon("gridlines"), "rbGridlines") + bs("fbar", icon("fx"), "rbFormulaBar"))
-      + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100"))) },
+      rbGroup(t("rbWindow"), rbDrop("shFreeze", icon("freeze"), t("rbFreeze"), "big"))
+      + rbGroup(t("rbShow"), bs("grid", icon("gridlines"), "rbGridlines") + bs("fbar", icon("fx"), "rbFormulaBar") + bs("showf", icon("fx"), "rbShowFormulas"))
+      + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100")) + bs("zsel", icon("zoomin"), "rbZoomSel") + rbRows(rs("zin", icon("zoomin"), "zoomIn", t("zoomIn")), rs("zout", icon("zoomout"), "zoomOut", t("zoomOut")))) },
   ] : [
     { id: "view", label: t("rbView"), html: rbGroup(t("rbShow"), rbBig('data-sh="grid"', icon("gridlines"), t("rbGridlines"))) + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100"))) },
   ];
@@ -10537,7 +10565,15 @@ async function openSheet(it) {
     <div hidden><input type="file" id="shFile" accept="image/png,image/jpeg,image/gif">
       <select id="shIns"><option value="ra">${esc(t("shInsertRowAbove"))}</option><option value="rb">${esc(t("shInsertRowBelow"))}</option><option value="cl">${esc(t("shInsertColLeft"))}</option><option value="cr">${esc(t("shInsertColRight"))}</option><option value="sheet">${esc(t("rbInsSheet"))}</option></select>
       <select id="shDel"><option value="r">${esc(t("shDeleteRows"))}</option><option value="c">${esc(t("shDeleteCols"))}</option></select>
-      <select id="shFmt"><optgroup label="${esc(t("rbVisibility"))}"><option value="hr">${esc(t("shHideRows"))}</option><option value="sr">${esc(t("shShowRows"))}</option><option value="hc">${esc(t("shHideCols"))}</option><option value="sc">${esc(t("shShowCols"))}</option></optgroup></select>
+      <select id="shFmt"><optgroup label="${esc(t("rbCellSize"))}"><option value="rh">${esc(t("rbRowHeight"))}</option><option value="ar">${esc(t("rbAutoRow"))}</option><option value="cw">${esc(t("rbColWidth"))}</option><option value="ac">${esc(t("rbAutoCol"))}</option><option value="dw">${esc(t("rbDefWidth"))}</option></optgroup><optgroup label="${esc(t("rbOrganize"))}"><option value="ren">${esc(t("rbRenameSheet"))}</option><option value="ins">${esc(t("rbInsSheet"))}</option><option value="dels">${esc(t("rbDelSheet"))}</option></optgroup><optgroup label="${esc(t("rbVisibility"))}"><option value="hr">${esc(t("shHideRows"))}</option><option value="sr">${esc(t("shShowRows"))}</option><option value="hc">${esc(t("shHideCols"))}</option><option value="sc">${esc(t("shShowCols"))}</option></optgroup></select>
+      <select id="shPaste">${[["all", "rbPaste"], ["values", "rbPasteValues"], ["formulas", "rbPasteFormulas"], ["formats", "rbPasteFormats"], ["nobd", "rbPasteNoBorders"], ["transpose", "rbPasteTranspose"], ["widths", "rbPasteWidths"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
+      <select id="shCellSt">${SH_CELL_STYLES.map(([k]) => `<option value="${k}" style="${esc(shCellStyleCss(k))}">${esc(t(k))}</option>`).join("")}</select>
+      <select id="shTblFmt">${[["217346", "rbTblGreen"], ["2F5597", "rbTblBlue"], ["C55A11", "rbTblOrange"], ["595959", "rbTblGray"]].map(([v, k]) => `<option value="${v}" style="border-left:14px solid #${v};padding-left:6px">${esc(t(k))}</option>`).join("")}</select>
+      <select id="shFill">${[["d", "rbFillDown"], ["r", "rbFillRight"], ["u", "rbFillUp"], ["l", "rbFillLeft"], ["s", "rbFillSeries"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
+      <select id="shClr">${[["all", "rbClearAll"], ["fmt", "rbClearFormats"], ["val", "rbClearContents"], ["notes", "rbClearNotes"], ["links", "rbClearLinks"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
+      <select id="shSort">${[["a", "rbSortAZ"], ["z", "rbSortZA"], ["c", "rbCustomSort"], ["f", "rbFilter"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
+      <select id="shFindSel">${[["find", "rbFind"], ["replace", "rbReplace"], ["goto", "rbGoTo"], ["notes", "rbSelNotes"], ["const", "rbSelConst"], ["formulas", "rbSelFormulas"], ["blanks", "rbSelBlanks"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
+      <select id="shFreeze">${[["panes", "rbFreezePanes"], ["top", "rbFreezeTop"], ["first", "rbFreezeFirst"], ["off", "rbUnfreeze"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("")}</select>
       <select id="shSum">${["SUM", "AVERAGE", "COUNT", "MAX", "MIN"].map((f) => `<option value="${f}">${esc(t("rbFn_" + f))}</option>`).join("")}</select>
       <select id="shFnLib">${shFnCats.map(([k, list]) => `<optgroup label="${esc(t(k))}">${list.split(" ").map((f) => `<option value="${k}:${f}">${f}</option>`).join("")}</optgroup>`).join("")}</select>
     </div>
@@ -11068,7 +11104,7 @@ async function openSheet(it) {
       const cl = s.cells.get(r + "," + c) || (part ? { raw: "", style: s.cells.get(part.r + "," + part.c).style } : null), fzc = (r < fz ? " fz" : "") + (c < fc ? " fzc" : "");
       if (!cl) { const fa = filterArea(), fb = fa && r === fa[0] && c >= fa[1] && c <= fa[3]; return extra || fzc || fb ? `<div class="shc${fzc}${extra}" style="left:${xOf(c)}px;top:${yOf(r)}px;width:${w}px;height:${h}px">${fb ? `<span class="shfbtn" data-fcol="${c}">▾</span>` : ""}</div>` : ""; }
       const st = shStyle(cl.style), v = valueAt(s, r, c);
-      const txt = shFormat(v, st.nf || shTypedFormat(cl.raw));
+      const txt = S.showF && cl.raw[0] === "=" ? cl.raw : shFormat(v, st.nf || shTypedFormat(cl.raw));
       const al = st.a || (typeof v === "number" ? "r" : typeof v === "boolean" || shIsErr(v) ? "c" : "l");
       const css = [`left:${xOf(c)}px`, `top:${yOf(r)}px`, `width:${w}px`, `height:${h}px`, `text-align:${al === "r" ? "right" : al === "c" ? "center" : "left"}`];
       if (st.v) css.push(`display:flex;flex-direction:column;justify-content:${st.v === "t" ? "flex-start" : st.v === "m" ? "center" : "flex-end"};line-height:1.3;padding-top:1px;padding-bottom:2px`);
@@ -11109,8 +11145,10 @@ async function openSheet(it) {
       if ((c < c0 && c >= fc) || c > c1 || !width(c) || !rowH(r) || (r < r0 && r >= fz) || r > r1) continue;
       const tip = (nt.author ? nt.author + ":\n" : "") + nt.text;
       html.push(`<div class="shnote" title="${esc(tip)}" style="left:${xOf(c) + width(c) - 8}px;top:${yOf(r)}px"></div>`);
-      if (S.sel.r === r && S.sel.c === c && !S.editing) html.push(`<div class="shnotebox" style="left:${xOf(c) + width(c) + 6}px;top:${yOf(r)}px">${nt.author ? `<b>${esc(nt.author)}</b>` : ""}${esc(nt.text).replace(/\n/g, "<br>")}</div>`);
+      if (((S.sel.r === r && S.sel.c === c) || S.allNotes) && !S.editing) html.push(`<div class="shnotebox" style="left:${xOf(c) + width(c) + 6}px;top:${yOf(r)}px">${nt.author ? `<b>${esc(nt.author)}</b>` : ""}${esc(nt.text).replace(/\n/g, "<br>")}</div>`);
     }
+    // Marked cells: trace arrows' areas and Find & Select hits.
+    for (const m of S.marks || []) { if (m.r1 > r1 || m.c1 > c1) continue; html.push(`<div class="shmark ${m.kind}" style="left:${xOf(m.c1)}px;top:${yOf(m.r1)}px;width:${colX(m.c2 + 1) - colX(m.c1)}px;height:${rowTop(m.r2 + 1) - rowTop(m.r1)}px"></div>`); }
     cellsEl.innerHTML = html.join("");
     drawCharts();
     drawSel(); drawRemote();
@@ -11155,7 +11193,7 @@ async function openSheet(it) {
       if (document.activeElement !== sz) { if (st.sz && ![...sz.options].some((o) => o.value === st.sz)) sz.insertAdjacentHTML("beforeend", `<option value="${esc(st.sz)}">${esc(st.sz)}</option>`); sz.value = st.sz || ""; }
     }
     const nf = $("#shNf"); if (nf) { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); nf.value = SH_FORMATS.some(([f]) => f === (st.nf || "")) ? (st.nf || "") : st.nf ? "\u0001custom" : ""; }
-    document.querySelectorAll("[data-sh]").forEach((b) => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), k = b.dataset.sh; b.classList.toggle("on", ["b", "i", "u", "s", "w", "bd"].includes(k) ? !!st[k] : k === "al" ? st.a === "l" : k === "ac" ? st.a === "c" : k === "ar" ? st.a === "r" : k === "freeze" ? sheet().frozen > 0 || sheet().frozenCols > 0 : k === "merge" ? !!mergeAt(S.sel.r, S.sel.c) : k[0] === "v" && k.length === 2 ? st.v === k[1] : k === "grid" ? !grid.classList.contains("nogrid") : k === "fbar" ? !$("#shEditor").classList.contains("nofbar") : false); });
+    document.querySelectorAll("[data-sh]").forEach((b) => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style), k = b.dataset.sh; b.classList.toggle("on", ["b", "i", "u", "s", "w", "bd"].includes(k) ? !!st[k] : k === "al" ? st.a === "l" : k === "ac" ? st.a === "c" : k === "ar" ? st.a === "r" : k === "freeze" ? sheet().frozen > 0 || sheet().frozenCols > 0 : k === "merge" ? !!mergeAt(S.sel.r, S.sel.c) : k[0] === "v" && k.length === 2 ? st.v === k[1] : k === "grid" ? !grid.classList.contains("nogrid") : k === "fbar" ? !$("#shEditor").classList.contains("nofbar") : k === "showf" ? !!S.showF : k === "nall" ? !!S.allNotes : false); });
     document.querySelectorAll('[data-sh="note"]').forEach((b) => b.classList.toggle("hidden", !S.book.ownNotes));
     document.querySelectorAll('[data-sh="grow"], [data-sh="shrink"]').forEach((b) => { b.disabled = !(S.book && S.book.ownFonts); });
     // Vertical alignment where the session carries it (xlsx and ods; not a session from before).
@@ -12005,6 +12043,260 @@ async function openSheet(it) {
     const [a, b] = nameBox.value.trim().split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || "");
     if (p && q) { S.sel = { r: p.r, c: p.c, r2: q.r, c2: q.c }; scrollInto(p.r, p.c); draw(); grid.focus(); }
   });
+  // ---- more of the desktop ribbon
+  const goCell = (r, c, r2, c2) => { S.sel = { r, c, r2: r2 == null ? r : r2, c2: c2 == null ? c : c2 }; scrollInto(r, c); draw(); grid.focus(); };
+  // Paste options from this workbook's clipboard: values, formulas,
+  // formats, without borders, transposed, or the column widths.
+  function pasteSpecial(mode) {
+    if (mode === "all") { const b = document.querySelector('[data-sh="paste"]'); if (b) b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); return; }
+    const cp = S.clip; if (!cp) { toast(t("rbPasteNoClip")); return; }
+    const n = norm(S.sel), src = sheet(), h = cp.cells.length, w = cp.cells[0].length, list = [];
+    if (mode === "widths") { const keyed = new Map(); for (let j = 0; j < w; j++) keyed.set(`W\t${S.sid}\t${shColName(n.c1 + j)}`, sizeLine("W", n.c1 + j, src.widths.get(cp.c + j) || 0, false)); submit(shEditText(S.text, keyed)); return; }
+    for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) {
+      const cl = cp.cells[i][j], r = n.r1 + (mode === "transpose" ? j : i), c = n.c1 + (mode === "transpose" ? i : j);
+      const shifted = shShift(cl.raw, r - (cp.r + i), c - (cp.c + j));
+      if (mode === "values") { const v = valueAt(src, cp.r + i, cp.c + j); list.push({ r, c, raw: v == null || shIsErr(v) ? (cl.raw[0] === "=" ? "" : cl.raw) : typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : String(v) }); }
+      else if (mode === "formulas") list.push({ r, c, raw: shifted });
+      else if (mode === "formats") list.push({ r, c, style: cl.style });
+      else if (mode === "nobd") { const st = shStyle(cl.style); delete st.bd; list.push({ r, c, raw: shifted, style: shStyleStr(st) }); }
+      else list.push({ r, c, raw: cl.raw[0] === "=" ? cl.raw : cl.raw, style: cl.style });
+    }
+    setCells(list);
+    const last = list[list.length - 1]; if (last) goCell(n.r1, n.c1, last.r, last.c);
+  }
+  // The block of filled cells around the active cell (as Ctrl+A in the desktop app).
+  function region() {
+    const s = sheet(), n = norm(S.sel); if (n.r1 !== n.r2 || n.c1 !== n.c2) return n;
+    const has = (r, c) => r >= 0 && c >= 0 && s.cells.has(r + "," + c) && s.cells.get(r + "," + c).raw !== "";
+    let { r1, r2, c1, c2 } = n, grow = true;
+    while (grow) {
+      grow = false;
+      for (let c = c1 - 1; c <= c2 + 1; c++) { if (has(r1 - 1, c)) { r1--; grow = true; break; } }
+      for (let c = c1 - 1; c <= c2 + 1; c++) { if (has(r2 + 1, c)) { r2++; grow = true; break; } }
+      for (let r = r1 - 1; r <= r2 + 1; r++) { if (has(r, c1 - 1)) { c1--; grow = true; break; } }
+      for (let r = r1 - 1; r <= r2 + 1; r++) { if (has(r, c2 + 1)) { c2++; grow = true; break; } }
+      if (r2 - r1 > 5000 || c2 - c1 > 300) break;
+    }
+    return { r1, r2, c1, c2 };
+  }
+  // Cell styles and tables: plain style flags, so every format keeps them.
+  function cellStyle(k) {
+    const want = (SH_CELL_STYLES.find((x) => x[0] === k) || [0, {}])[1];
+    styleSel((st) => { for (const x of ["bg", "fg", "b", "sz", "bd"]) delete st[x]; Object.assign(st, want); if (!S.book.ownFonts) delete st.sz; });
+  }
+  function formatTable(hex) {
+    const n = region(); if (n.r2 <= n.r1) { toast(t("shSelectMore") || t("rbNoneFound")); }
+    const mix = (h, a) => { const v = parseInt(h, 16); return [16, 8, 0].map((sh) => Math.round(((v >> sh) & 255) * a + 255 * (1 - a)).toString(16).padStart(2, "0")).join("").toUpperCase(); };
+    const band = mix(hex, 0.18), list = [];
+    for (let r = n.r1; r <= n.r2; r++) for (let c = n.c1; c <= n.c2; c++) {
+      const st = shStyle((cell(r, c) || {}).style);
+      if (r === n.r1) { st.bg = hex; st.fg = "FFFFFF"; st.b = ""; } else { if ((r - n.r1) % 2 === 0) st.bg = band; else delete st.bg; delete st.fg; }
+      st.bd = r === n.r1 ? "b" : r === n.r2 ? "b" : ""; if (!st.bd) delete st.bd;
+      list.push({ r, c, style: shStyleStr(st) });
+    }
+    setCells(list);
+    S.sel = { r: n.r1, c: n.c1, r2: n.r2, c2: n.c2 };
+    if (!S.filters[S.sid]) toggleFilter();
+    draw();
+  }
+  // Fill the selection from its first row or column (or its last, for up and left); a series continues numbers, dates and names.
+  function fill(dir) {
+    const n = norm(S.sel), list = [];
+    if (dir === "d" || dir === "u") {
+      const from = dir === "d" ? n.r1 : n.r2;
+      for (let c = n.c1; c <= n.c2; c++) { const cl = cell(from, c) || { raw: "", style: "" }; for (let r = n.r1; r <= n.r2; r++) if (r !== from) list.push({ r, c, raw: shShift(cl.raw, r - from, 0), style: cl.style }); }
+    } else if (dir === "r" || dir === "l") {
+      const from = dir === "r" ? n.c1 : n.c2;
+      for (let r = n.r1; r <= n.r2; r++) { const cl = cell(r, from) || { raw: "", style: "" }; for (let c = n.c1; c <= n.c2; c++) if (c !== from) list.push({ r, c, raw: shShift(cl.raw, 0, c - from), style: cl.style }); }
+    } else {
+      const down = n.r2 - n.r1 >= n.c2 - n.c1;
+      const lines = down ? n.c2 - n.c1 + 1 : n.r2 - n.r1 + 1, len = down ? n.r2 - n.r1 + 1 : n.c2 - n.c1 + 1;
+      for (let k = 0; k < lines; k++) {
+        const at = (i) => down ? [n.r1 + i, n.c1 + k] : [n.r1 + k, n.c1 + i];
+        const src = []; for (let i = 0; i < len; i++) { const [r, c] = at(i); const cl = cell(r, c); if (!cl || cl.raw === "") break; src.push(cl); }
+        if (!src.length || src.length >= len) continue;
+        seriesAfter(src, len - src.length).forEach((x, i) => { const [r, c] = at(src.length + i); list.push({ r, c, raw: x.raw, style: x.style }); });
+      }
+    }
+    setCells(list);
+  }
+  function clearSel(mode) {
+    const s = sheet();
+    if (mode === "notes") { for (const [r, c] of eachSel((r, c) => s.notes.has(r + "," + c) && [r, c])) setNote(r, c, ""); return; }
+    setCells(eachSel((r, c) => {
+      const cl = cell(r, c); if (!cl) return null;
+      if (mode === "all") return { r, c, raw: "", style: "" };
+      if (mode === "fmt") return { r, c, style: "" };
+      if (mode === "val") return { r, c, raw: "" };
+      const m = /^=HYPERLINK\("([^"]*)"(?:\s*,\s*"([^"]*)")?\)$/i.exec(cl.raw);
+      return m ? { r, c, raw: (m[2] || m[1]).replace(/""/g, '"') } : null;
+    }));
+  }
+  // Find & Select: cells of a kind in the selection (or the sheet), marked and the first selected.
+  function selectKind(kind) {
+    const s = sheet(), n = norm(S.sel), all = n.r1 === n.r2 && n.c1 === n.c2;
+    const hits = [];
+    if (kind === "blanks") { const a = all ? region() : n; for (let r = a.r1; r <= a.r2; r++) for (let c = a.c1; c <= a.c2; c++) { const cl = s.cells.get(r + "," + c); if (!cl || cl.raw === "") hits.push([r, c]); } }
+    else if (kind === "notes") { for (const k of s.notes.keys()) { const [r, c] = k.split(",").map(Number); if (all || (r >= n.r1 && r <= n.r2 && c >= n.c1 && c <= n.c2)) hits.push([r, c]); } }
+    else for (const [k, cl] of s.cells) { const [r, c] = k.split(",").map(Number); if (!all && !(r >= n.r1 && r <= n.r2 && c >= n.c1 && c <= n.c2)) continue; if (!cl.raw) continue; if ((cl.raw[0] === "=") === (kind === "formulas")) hits.push([r, c]); }
+    hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    S.marks = hits.slice(0, 2000).map(([r, c]) => ({ r1: r, c1: c, r2: r, c2: c, kind: "mark" }));
+    if (!hits.length) { toast(t("rbNoneFound")); draw(); return; }
+    toast(t("rbFoundN").replace("{n}", hits.length));
+    goCell(hits[0][0], hits[0][1]);
+  }
+  // Custom sort: up to two keys, with or without a header row.
+  function customSort() {
+    const n = region(), s = sheet();
+    const colOpts = (sel) => { const out = []; for (let c = n.c1; c <= n.c2; c++) { const h = display(s, n.r1, c); out.push(`<option value="${c}"${c === sel ? " selected" : ""}>${esc(t("rbColumnN").replace("{c}", shColName(c)))}${h ? " – " + esc(h.slice(0, 30)) : ""}</option>`); } return out.join(""); };
+    const close = rbDialog(t("rbCustomSort"), `<label class="rbck"><input type="checkbox" id="rbSoH" checked> ${esc(t("rbHasHeader"))}</label>
+      <div class="rbform"><label>${esc(t("rbSortBy"))}</label><select id="rbSo1">${colOpts(S.sel.c)}</select><select id="rbSo1d"><option value="">${esc(t("rbAsc"))}</option><option value="1">${esc(t("rbDesc"))}</option></select>
+      <label>${esc(t("rbThenBy"))}</label><select id="rbSo2"><option value="">–</option>${colOpts(-1)}</select><select id="rbSo2d"><option value="">${esc(t("rbAsc"))}</option><option value="1">${esc(t("rbDesc"))}</option></select></div>
+      <div class="rbdlgacts"><button class="btn primary" id="rbSoGo">${esc(t("rbOk"))}</button></div>`);
+    $("#rbSoGo").onclick = () => {
+      const head = $("#rbSoH").checked, keys = [[+$("#rbSo1").value, !!$("#rbSo1d").value]];
+      if ($("#rbSo2").value !== "") keys.push([+$("#rbSo2").value, !!$("#rbSo2d").value]);
+      close();
+      const r0 = head ? n.r1 + 1 : n.r1, rows = [];
+      for (let r = r0; r <= n.r2; r++) rows.push({ r, cells: Array.from({ length: n.c2 - n.c1 + 1 }, (_, i) => s.cells.get(r + "," + (n.c1 + i)) || { raw: "", style: "" }) });
+      const rank = (v) => v == null || v === "" ? 3 : typeof v === "number" ? 0 : typeof v === "string" ? 1 : 2;
+      rows.sort((a, b) => { for (const [c, desc] of keys) { const va = valueAt(s, a.r, c), vb = valueAt(s, b.r, c), ra = rank(va), rb = rank(vb); if (ra !== rb) return ra - rb; if (ra === 3) continue; const d = typeof va === "string" ? va.localeCompare(vb, lang, { numeric: true, sensitivity: "base" }) : va - vb; if (d) return desc ? -d : d; } return 0; });
+      const list = []; rows.forEach((x, i) => x.cells.forEach((cl, j) => list.push({ r: r0 + i, c: n.c1 + j, raw: shShift(cl.raw, r0 + i - x.r, 0), style: cl.style })));
+      setCells(list);
+    };
+  }
+  // References a formula makes on this sheet, as areas.
+  function refsOf(raw) {
+    const out = []; if (!raw || raw[0] !== "=") return out;
+    const src = raw.replace(/"(?:[^"]|"")*"/g, '""');
+    const re = /((?:'[^']+'|[A-Za-z0-9_.ÄÖÜäöüß]+)!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?(?![\w(])/g;
+    let m; while ((m = re.exec(src))) {
+      if (m[1]) { const nm = m[1].slice(0, -1).replace(/^'|'$/g, ""); if (nm !== sheet().name) continue; }
+      const a = { r: +m[3] - 1, c: shColIndex(m[2]) }, b = m[4] ? { r: +m[5] - 1, c: shColIndex(m[4]) } : a;
+      out.push({ r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) });
+    }
+    return out;
+  }
+  function trace(kind) {
+    const s = sheet(), r = S.sel.r, c = S.sel.c;
+    if (kind === "prec") { const cl = cell(r, c); S.marks = refsOf(cl && cl.raw).map((a) => ({ ...a, kind: "prec" })); }
+    else { S.marks = []; for (const [k, cl] of s.cells) { if (!cl.raw || cl.raw[0] !== "=") continue; if (refsOf(cl.raw).some((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2)) { const [rr, cc] = k.split(",").map(Number); S.marks.push({ r1: rr, c1: cc, r2: rr, c2: cc, kind: "dep" }); } } }
+    if (!S.marks.length) toast(t("rbNoneFound"));
+    draw();
+  }
+  function errorCheck() {
+    const s = sheet(), hits = [];
+    for (const k of s.cells.keys()) { const [r, c] = k.split(",").map(Number); const v = valueAt(s, r, c); if (shIsErr(v)) hits.push([r, c, v.e]); }
+    hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (!hits.length) { rbDialog(t("rbErrCheck"), `<p>${esc(t("rbNoErrors"))}</p>`); return; }
+    const close = rbDialog(t("rbErrCheck"), `<p class="muted">${esc(t("rbErrorsN"))}</p><div class="rbfnlist">${hits.slice(0, 300).map(([r, c, e]) => `<button type="button" data-rc="${r},${c}">${shColName(c)}${r + 1} · ${esc(String(e))} · <code>${esc((cell(r, c) || {}).raw || "")}</code></button>`).join("")}</div>`);
+    document.querySelectorAll(".rbdlg [data-rc]").forEach((b) => b.onclick = () => { close(); const [r, c] = b.dataset.rc.split(",").map(Number); goCell(r, c); });
+  }
+  function evalFormula() {
+    const s = sheet(), cl = cell(S.sel.r, S.sel.c);
+    if (!cl || cl.raw[0] !== "=") { rbDialog(t("rbEvalFormula"), `<p>${esc(t("rbEvalNone"))}</p>`); return; }
+    const parts = refsOf(cl.raw).map((a) => { const ref = shColName(a.c1) + (a.r1 + 1) + (a.r2 !== a.r1 || a.c2 !== a.c1 ? ":" + shColName(a.c2) + (a.r2 + 1) : ""); const v = a.r1 === a.r2 && a.c1 === a.c2 ? display(s, a.r1, a.c1) : "…"; return `<tr><td><code>${esc(ref)}</code></td><td>${esc(v)}</td></tr>`; }).join("");
+    rbDialog(t("rbEvalFormula"), `<p><code>${esc(cl.raw)}</code></p>${parts ? `<p class="muted">${esc(t("rbEvalParts"))}</p><table class="rbstats">${parts}</table>` : ""}<p><b>${esc(t("rbEvalResult"))}:</b> ${esc(display(s, S.sel.r, S.sel.c))}</p>`);
+  }
+  // Goal seek: change one number until a formula gives the wanted value (secant steps, then halving).
+  function goalSeek() {
+    const close = rbDialog(t("rbGoalSeek"), `<div class="rbform"><label>${esc(t("rbGsSet"))}</label><input id="rbGsSet" value="${shColName(S.sel.c)}${S.sel.r + 1}"><label>${esc(t("rbGsTo"))}</label><input id="rbGsTo" inputmode="decimal"><label>${esc(t("rbGsBy"))}</label><input id="rbGsBy"></div><div class="rbdlgacts"><button class="btn primary" id="rbGsGo">${esc(t("rbOk"))}</button></div>`);
+    $("#rbGsTo").focus();
+    $("#rbGsGo").onclick = () => {
+      const a = shParseRef($("#rbGsSet").value.trim()), b = shParseRef($("#rbGsBy").value.trim()), goal = parseFloat($("#rbGsTo").value.replace(",", "."));
+      const s = sheet(), fc = a && cell(a.r, a.c), vc = b && cell(b.r, b.c);
+      if (!a || !b || isNaN(goal) || !fc || fc.raw[0] !== "=" || (vc && vc.raw[0] === "=")) { toast(t("rbGsBad"), true); return; }
+      const key = b.r + "," + b.c, orig = s.cells.get(key);
+      const f = (x) => { s.cells.set(key, { raw: String(x), style: orig ? orig.style : "" }); const v = shCalc(S.book).value(s, a.r, a.c); return typeof v === "number" ? v - goal : NaN; };
+      let x0 = orig && !isNaN(+orig.raw) && orig.raw !== "" ? +orig.raw : 0, x1 = x0 ? x0 * 1.1 : 1, y0 = f(x0), y1 = f(x1), found = null;
+      for (let i = 0; i < 100 && !isNaN(y0) && !isNaN(y1); i++) {
+        if (Math.abs(y1) < 1e-9 * Math.max(1, Math.abs(goal))) { found = x1; break; }
+        if (y1 === y0) { x1 += 1; y1 = f(x1); continue; }
+        const x2 = x1 - y1 * (x1 - x0) / (y1 - y0); x0 = x1; y0 = y1; x1 = x2; y1 = f(x1);
+      }
+      if (orig) s.cells.set(key, orig); else s.cells.delete(key);
+      S.calc = shCalc(S.book);
+      if (found == null || !isFinite(found)) { toast(t("rbGsFail"), true); return; }
+      close();
+      const val = +found.toPrecision(12);
+      setCells([{ r: b.r, c: b.c, raw: String(val) }]);
+      toast(t("rbGsDone").replace("{v}", String(val).replace(".", decComma() ? "," : ".")));
+    };
+  }
+  function bookStats() {
+    let cells = 0, formulas = 0, notes = 0, merged = 0;
+    for (const sh of S.book.sheets) { for (const cl of sh.cells.values()) { if (cl.raw !== "") cells++; if (cl.raw[0] === "=") formulas++; } notes += sh.notes.size; merged += (sh.merges || []).length; }
+    const charts = S.extras && S.extras.charts ? S.extras.charts.length : 0, n = (v) => v.toLocaleString(locale());
+    rbDialog(t("rbStats"), `<table class="rbstats">${[["rbStSheets", S.book.sheets.length], ["rbStCells", cells], ["rbStFormulas", formulas], ["rbStNotes", notes], ["rbStMerged", merged], ["rbStCharts", charts]].map(([k, v]) => `<tr><td>${esc(t(k))}</td><td>${n(v)}</td></tr>`).join("")}</table>`);
+  }
+  function sheetA11y() {
+    const out = [];
+    const def = S.book.sheets.filter((x) => /^(sheet|tabelle|blatt|feuil|hoja|foglio|blad|arkusz|list)\s?\d+$/i.test(x.name)).length; if (def) out.push(t("rbA11ySheetNames").replace("{n}", def));
+    const merged = S.book.sheets.reduce((a, x) => a + (x.merges || []).length, 0); if (merged) out.push(t("rbA11yMerged").replace("{n}", merged));
+    let red = 0; for (const sh of S.book.sheets) for (const cl of sh.cells.values()) { const fg = shStyle(cl.style).fg; if (fg && /^(FF0000|C00000|E00000|9C0006)$/i.test(fg)) red++; } if (red) out.push(t("rbA11yRed").replace("{n}", red));
+    rbDialog(t("rbA11y"), out.length ? `<ul class="rba11y">${out.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p>${esc(t("rbA11yOk"))}</p>`);
+  }
+  function stepNote(dir) {
+    const keys = [...sheet().notes.keys()].map((k) => k.split(",").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (!keys.length) { toast(t("rbNoMore")); return; }
+    const cur = S.sel.r * 1e5 + S.sel.c, at = (k) => k[0] * 1e5 + k[1];
+    const k = dir > 0 ? keys.find((x) => at(x) > cur) || keys[0] : [...keys].reverse().find((x) => at(x) < cur) || keys[keys.length - 1];
+    goCell(k[0], k[1]);
+  }
+  function freezeAs(v) {
+    const s = sheet(); let rows = 0, cols = 0;
+    if (v === "panes") { rows = Math.min(S.sel.r, 50); cols = Math.min(S.sel.c, 20); if (!rows && !cols) rows = 1; }
+    else if (v === "top") rows = 1; else if (v === "first") cols = 1;
+    submit(shEditText(S.text, new Map([["S\t" + s.id, sLine(s, s.name, rows, cols)]])));
+  }
+  function zoomBy(d) { const z = $("#shZoom"); if (!z) return; const vals = [...z.options].map((o) => +o.value), cur = +z.value || 100; const next = d > 0 ? vals.find((v) => v > cur) : [...vals].reverse().find((v) => v < cur); if (next) { z.value = String(next); z.dispatchEvent(new Event("change")); } }
+  function zoomToSel() {
+    const z = $("#shZoom"); if (!z) return; const n = norm(S.sel);
+    const w = colX(n.c2 + 1) - colX(n.c1) + 20, h = rowTop(n.r2 + 1) - rowTop(n.r1) + 20;
+    const fit = Math.min((grid.clientWidth * (S.zoom || 1) - SH_HEAD_W) / w, (grid.clientHeight * (S.zoom || 1) - SH_ROW_H) / h) * 100;
+    const vals = [...z.options].map((o) => +o.value).filter((v) => v <= fit); z.value = String(vals.length ? vals[vals.length - 1] : z.options[0].value); z.dispatchEvent(new Event("change"));
+    scrollInto(n.r1, n.c1);
+  }
+  // Row heights and column widths: asked for, fitted to their content, or back to the default.
+  function fitRows() {
+    const s = sheet(), n = norm(S.sel), keyed = new Map();
+    for (let r = n.r1; r <= n.r2; r++) {
+      let h = 0;
+      for (const [k, cl] of s.cells) { const [rr, c] = k.split(",").map(Number); if (rr !== r || !cl) continue; const st = shStyle(cl.style), px = +st.sz > 0 ? +st.sz * 4 / 3 : 13; const lines = st.w ? Math.max(1, Math.ceil((display(s, r, c).length * px * 0.55) / Math.max(20, width(c) - 8))) : 1; h = Math.max(h, Math.ceil(lines * px * 1.35 + 6)); }
+      const nh = Math.max(SH_ROW_H, Math.min(400, h || SH_ROW_H));
+      keyed.set(`H\t${S.sid}\t${r + 1}`, sizeLine("H", r, nh === SH_ROW_H ? 0 : nh, s.hiddenRows.has(r)));
+    }
+    submit(shEditText(S.text, keyed));
+  }
+  function fitCols() {
+    const s = sheet(), n = norm(S.sel), keyed = new Map(), probe = cellsEl.querySelector(".shc") || cellsEl, cs = getComputedStyle(probe), ctx = document.createElement("canvas").getContext("2d");
+    for (let c = n.c1; c <= n.c2; c++) {
+      let w = 0;
+      for (const [k, cl] of s.cells) { const [r, cc] = k.split(",").map(Number); if (cc !== c || !cl) continue; const st = shStyle(cl.style), px = +st.sz > 0 ? Math.round(+st.sz * 4 / 3) + "px" : cs.fontSize; ctx.font = `${st.b ? "600 " : ""}${st.i ? "italic " : ""}${px} ${st.fn ? `'${st.fn.replace(/['"]/g, "")}', ` : ""}${cs.fontFamily}`; w = Math.max(w, ctx.measureText(display(s, r, c)).width); }
+      keyed.set(`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, w ? Math.max(24, Math.min(800, Math.ceil(w + 14))) : 0, s.hiddenCols.has(c)));
+    }
+    submit(shEditText(S.text, keyed));
+  }
+  function askSize(kind) {
+    const s = sheet(), n = norm(S.sel), cur = kind === "H" ? rowH(n.r1) : width(n.c1);
+    const v = prompt(t(kind === "H" ? "rbRowHeight" : "rbColWidth") + " (" + t("rbSizePx") + ")", String(Math.round(cur))); if (v == null) return;
+    const px = Math.round(+String(v).replace(",", ".")); if (!(px > 0)) return;
+    const keyed = new Map();
+    if (kind === "H") for (let r = n.r1; r <= n.r2; r++) keyed.set(`H\t${S.sid}\t${r + 1}`, sizeLine("H", r, Math.min(800, px), s.hiddenRows.has(r)));
+    else for (let c = n.c1; c <= n.c2; c++) keyed.set(`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, Math.min(2000, px), s.hiddenCols.has(c)));
+    submit(shEditText(S.text, keyed));
+  }
+  function symbolInto(btn) {
+    document.querySelectorAll(".txsym").forEach((m) => m.remove());
+    const m = document.createElement("div"); m.className = "txsym";
+    m.innerHTML = TX_SYMBOLS.map((c) => `<button type="button" data-c="${esc(c)}">${esc(c)}</button>`).join("");
+    const r = btn.getBoundingClientRect(); Object.assign(m.style, { left: Math.min(r.left, innerWidth - 270) + "px", top: r.bottom + 4 + "px" });
+    document.body.appendChild(m);
+    const close = () => { m.remove(); removeEventListener("mousedown", away, true); };
+    const away = (e) => { if (!m.contains(e.target)) close(); };
+    setTimeout(() => addEventListener("mousedown", away, true));
+    m.addEventListener("mousedown", (e) => { e.preventDefault(); const b = e.target.closest("button"); if (!b) return; close(); const cl = cell(S.sel.r, S.sel.c); startEdit(((cl && cl.raw[0] !== "=" ? cl.raw : "") || "") + b.dataset.c); });
+  }
   document.querySelectorAll("[data-sh]").forEach((b) => b.onmousedown = (ev) => {
     ev.preventDefault(); if (S.editing) commit();
     const k = b.dataset.sh;
@@ -12042,8 +12334,21 @@ async function openSheet(it) {
     else if (k === "t2c") textToColumns();
     else if (k === "dupes") removeDuplicates();
     else if (k === "valid") dropdownFor(norm(S.sel));
-    else if (k === "grid") { grid.classList.toggle("nogrid"); updateTools(); }
-    else if (k === "fbar") { $("#shEditor").classList.toggle("nofbar"); updateTools(); }
+    else if (k === "grid") { grid.classList.toggle("nogrid"); drawSel(); }
+    else if (k === "fbar") { $("#shEditor").classList.toggle("nofbar"); drawSel(); }
+    else if (k === "sym") { setTimeout(() => symbolInto(b), 250); return; }
+    else if (k === "today" || k === "now") setCells([{ r: S.sel.r, c: S.sel.c, raw: k === "today" ? "=TODAY()" : "=NOW()", style: (() => { const st = shStyle((cell(S.sel.r, S.sel.c) || {}).style); if (!st.nf) st.nf = k === "today" ? "dd.mm.yyyy" : "dd.mm.yyyy hh:mm"; return shStyleStr(st); })() }]);
+    else if (k === "tprec" || k === "tdep") trace(k === "tprec" ? "prec" : "dep");
+    else if (k === "tclear") { S.marks = []; draw(); }
+    else if (k === "showf") { S.showF = !S.showF; draw(); drawSel(); }
+    else if (k === "errs") errorCheck(); else if (k === "evalf") evalFormula();
+    else if (k === "calc") { recalc(); draw(); }
+    else if (k === "csort") customSort(); else if (k === "goal") goalSeek();
+    else if (k === "stats") bookStats(); else if (k === "a11y") sheetA11y();
+    else if (k === "nprev" || k === "nnext") stepNote(k === "nnext" ? 1 : -1);
+    else if (k === "ndel") { if (sheet().notes.has(S.sel.r + "," + S.sel.c)) setNote(S.sel.r, S.sel.c, ""); }
+    else if (k === "nall") { S.allNotes = !S.allNotes; draw(); drawSel(); }
+    else if (k === "zin" || k === "zout") zoomBy(k === "zin" ? 1 : -1); else if (k === "zsel") zoomToSel();
     else if (k === "freeze") {
       // Rows above and columns left of the selection (the top row when the
       // selection is at A1); again to unfreeze.
@@ -12081,7 +12386,21 @@ async function openSheet(it) {
   const selAct = (id, fn) => { const el = $(id); if (el) el.onchange = () => { const v = el.value; el.selectedIndex = -1; if (S.editing) commit(); fn(v); grid.focus(); }; };
   selAct("#shIns", (v) => { const n = norm(S.sel); if (v === "sheet") { const add = document.querySelector("#shTabs .shtab.add"); if (add) add.click(); return; } if (v[0] === "r") shiftLines("row", v === "ra" ? n.r1 : n.r2 + 1, n.r2 - n.r1 + 1); else shiftLines("col", v === "cl" ? n.c1 : n.c2 + 1, n.c2 - n.c1 + 1); });
   selAct("#shDel", (v) => { const n = norm(S.sel); if (v === "r") shiftLines("row", n.r1, -(n.r2 - n.r1 + 1)); else shiftLines("col", n.c1, -(n.c2 - n.c1 + 1)); });
-  selAct("#shFmt", (v) => hideShow(v[1] === "r" ? "H" : "W", v[0] === "h"));
+  selAct("#shFmt", (v) => {
+    if (v === "rh" || v === "cw") askSize(v === "rh" ? "H" : "W");
+    else if (v === "ar") fitRows(); else if (v === "ac") fitCols();
+    else if (v === "dw") { const n = norm(S.sel), keyed = new Map(); for (let c = n.c1; c <= n.c2; c++) keyed.set(`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, 0, sheet().hiddenCols.has(c))); submit(shEditText(S.text, keyed)); }
+    else if (v === "ren") renameSheet(S.sid); else if (v === "ins") addSheet(); else if (v === "dels") deleteSheet(S.sid);
+    else hideShow(v[1] === "r" ? "H" : "W", v[0] === "h");
+  });
+  selAct("#shPaste", (v) => pasteSpecial(v));
+  selAct("#shCellSt", (v) => cellStyle(v));
+  selAct("#shTblFmt", (v) => formatTable(v));
+  selAct("#shFill", (v) => fill(v));
+  selAct("#shClr", (v) => clearSel(v));
+  selAct("#shSort", (v) => { if (v === "a" || v === "z") sortSel(v === "z"); else if (v === "c") customSort(); else toggleFilter(); });
+  selAct("#shFindSel", (v) => { if (v === "find" || v === "replace") find.open(v === "replace"); else if (v === "goto") setTimeout(() => { nameBox.focus(); nameBox.select(); }, 0); else selectKind(v); });
+  selAct("#shFreeze", (v) => freezeAs(v));
   selAct("#shSum", (v) => autoSum(v));
   selAct("#shFnLib", (v) => startEdit(`=${v.split(":")[1]}(`));
   S.rb = rbWire("sheets", {
