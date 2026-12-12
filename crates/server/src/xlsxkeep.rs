@@ -516,6 +516,7 @@ struct Styles {
     /// and the default font's.
     own_fonts: bool,
     own_borders: bool,
+    own_valign: bool,
     default_font: (String, String),
     xfs: Vec<String>,
     fonts: Vec<String>,
@@ -560,7 +561,7 @@ fn children(xml: &str, evs: &[Ev], parent: &str, child: &str) -> Vec<String> {
 }
 
 impl Styles {
-    fn new(xml: Option<String>, decoded: Vec<String>, own_fonts: bool, own_borders: bool) -> Result<Styles> {
+    fn new(xml: Option<String>, decoded: Vec<String>, own_fonts: bool, own_borders: bool, own_valign: bool) -> Result<Styles> {
         let xml = xml.unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs></styleSheet>".to_string());
         let evs = events(&xml)?;
         let prefix = evs.iter().find_map(|e| match &e.kind {
@@ -594,6 +595,7 @@ impl Styles {
             decoded,
             own_fonts,
             own_borders,
+            own_valign,
             default_font,
             prefix,
             xml,
@@ -623,6 +625,9 @@ impl Styles {
         if !self.own_fonts {
             want.size = have.size.clone();
             want.font = have.font.clone();
+        }
+        if !self.own_valign {
+            want.valign = have.valign;
         }
         // Older documents knew only "bd" (any border): what the file has stays
         // unless the box was switched on or off.
@@ -725,10 +730,14 @@ impl Styles {
                 i = end + 1;
             }
         }
-        if want.align != have.align || want.wrap != have.wrap {
+        if want.align != have.align || want.valign != have.valign || want.wrap != have.wrap {
             match want.align {
                 Some(a) => set_attr(&mut align_attrs, "horizontal", match a { 'c' => "center", 'r' => "right", _ => "left" }),
                 None => align_attrs.retain(|(k, _)| k != "horizontal"),
+            }
+            match want.valign {
+                Some(v) => set_attr(&mut align_attrs, "vertical", crate::sheetfile::valign_xml(v)),
+                None => align_attrs.retain(|(k, _)| k != "vertical"),
             }
             if want.wrap {
                 set_attr(&mut align_attrs, "wrapText", "1");
@@ -1529,7 +1538,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
     let decoded = crate::sheetfile::xlsx_styles(&zip).unwrap_or_default();
     // The file as the editor read it, to know which cells are unchanged.
     let read = crate::sheetfile::read_xlsx(orig).ok();
-    let mut styles = Styles::new(text("xl/styles.xml")?, decoded, book.own_fonts, book.own_borders)?;
+    let mut styles = Styles::new(text("xl/styles.xml")?, decoded, book.own_fonts, book.own_borders, book.own_valign)?;
 
     let mut changed: BTreeMap<String, String> = BTreeMap::new();
     let mut dropped: HashSet<String> = HashSet::new();

@@ -22,7 +22,7 @@
 //!
 //! Inputs are what was typed (`=SUM(A1:A3)` for a formula). Styles are
 //! `;`-separated flags: `b`, `i`, `u`, `s` (strike), `w` (wrap), `bd`
-//! (thin borders), `a=l|c|r`, `fg=RRGGBB`, `bg=RRGGBB`, `nf=<number format>`,
+//! (thin borders), `a=l|c|r`, `v=t|m|b` (vertical alignment), `fg=RRGGBB`, `bg=RRGGBB`, `nf=<number format>`,
 //! `sz=<points>` and `fn=<font>` (where not the default font; with `O fonts`),
 //! and `x=<n>`: the cell format of the file the cell came with, which keeps
 //! what the editor doesn't show (fonts, sizes, theme colours, …).
@@ -72,6 +72,9 @@ pub struct Book {
     /// Cell styles carry bordered sides (`bd=…`; `O <tab> borders`); without
     /// it a cell's borders stay as the file has them.
     pub own_borders: bool,
+    /// Cell styles carry the vertical alignment (`v=…`; `O <tab> valign`);
+    /// without it (a session from before) the file's stays.
+    pub own_valign: bool,
     /// The file's pivot tables are `P` lines of the document (`O <tab>
     /// pivots`); without it they're left alone (see `sheetpivot`).
     pub own_pivots: bool,
@@ -450,6 +453,7 @@ impl Book {
                 ["O", "notes", ..] => book.own_notes = true,
                 ["O", "fonts", ..] => book.own_fonts = true,
                 ["O", "borders", ..] => book.own_borders = true,
+                ["O", "valign", ..] => book.own_valign = true,
                 ["O", "pivots", ..] => book.own_pivots = true,
                 ["P", id, pid, json, ..] => {
                     let Ok(spec) = serde_json::from_str::<Value>(&unesc(json)) else { continue };
@@ -536,6 +540,9 @@ impl Book {
         if self.own_borders {
             out.push_str("O\tborders\n");
         }
+        if self.own_valign {
+            out.push_str("O\tvalign\n");
+        }
         if self.own_pivots {
             out.push_str("O\tpivots\n");
         }
@@ -616,6 +623,8 @@ pub(crate) struct Style {
     /// medium (`tblr` is a thin box).
     pub(crate) border: String,
     pub(crate) align: Option<char>,
+    /// Vertical alignment: `t`, `m` or `b` (none: the file's default, bottom).
+    pub(crate) valign: Option<char>,
     pub(crate) fg: Option<String>,
     pub(crate) bg: Option<String>,
     pub(crate) numfmt: Option<String>,
@@ -630,6 +639,7 @@ impl Style {
         for part in s.split(';').filter(|p| !p.is_empty()) {
             match part.split_once('=') {
                 Some(("a", v)) => st.align = v.chars().next().filter(|c| "lcr".contains(*c)),
+                Some(("v", v)) => st.valign = v.chars().next().filter(|c| "tmb".contains(*c)),
                 Some(("fg", v)) => st.fg = hex6(v),
                 Some(("bg", v)) => st.bg = hex6(v),
                 Some(("nf", v)) if !v.is_empty() => st.numfmt = Some(v.to_string()),
@@ -664,6 +674,9 @@ impl Style {
         if let Some(a) = self.align {
             p.push(format!("a={a}"));
         }
+        if let Some(v) = self.valign {
+            p.push(format!("v={v}"));
+        }
         if let Some(c) = &self.fg {
             p.push(format!("fg={c}"));
         }
@@ -681,6 +694,15 @@ impl Style {
             p.push(format!("fn={f}"));
         }
         p.join(";")
+    }
+}
+
+/// The xlsx name of a vertical alignment (`t`, `m`, `b`).
+pub(crate) fn valign_xml(v: char) -> &'static str {
+    match v {
+        't' => "top",
+        'm' => "center",
+        _ => "bottom",
     }
 }
 
@@ -855,6 +877,12 @@ pub(crate) fn xlsx_styles(zip: &Archive) -> Result<Vec<String>> {
                     _ => None,
                 };
                 st.wrap = attr(al, "wrapText").is_some_and(|v| v == "1" || v == "true");
+                st.valign = match attr(al, "vertical") {
+                    Some("top") => Some('t'),
+                    Some("center") => Some('m'),
+                    Some("bottom") => Some('b'),
+                    _ => None,
+                };
             }
             out.push(st.text());
         }
@@ -997,6 +1025,7 @@ pub fn read_xlsx(data: &[u8]) -> Result<Book> {
     }
     book.own_fonts = true;
     book.own_borders = true;
+    book.own_valign = true;
     Ok(book)
 }
 
@@ -1241,11 +1270,12 @@ pub fn write_xlsx(book: &Book, values: &HashMap<String, HashMap<String, Value>>)
             }
             None => 0,
         };
-        let align = match (st.align, st.wrap) {
-            (None, false) => String::new(),
-            (a, w) => format!(
-                "<alignment{}{}/>",
+        let align = match (st.align, st.valign, st.wrap) {
+            (None, None, false) => String::new(),
+            (a, v, w) => format!(
+                "<alignment{}{}{}/>",
                 a.map(|a| format!(" horizontal=\"{}\"", match a { 'c' => "center", 'r' => "right", _ => "left" })).unwrap_or_default(),
+                v.map(|v| format!(" vertical=\"{}\"", valign_xml(v))).unwrap_or_default(),
                 if w { " wrapText=\"1\"" } else { "" }
             ),
         };
@@ -1655,6 +1685,36 @@ mod tests {
         c.style = c.style.split(';').filter(|p| !p.starts_with("sz=") && !p.starts_with("fn=")).chain(["i"]).collect::<Vec<_>>().join(";");
         let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &old, &Default::default()).unwrap()).unwrap();
         assert_eq!((st(&kept, 0).size.as_deref(), st(&kept, 0).italic), (Some("16"), true));
+    }
+
+    #[test]
+    fn vertical_alignment() {
+        assert_eq!(Style::parse("a=c;v=m").text(), "a=c;v=m");
+        assert_eq!(Style::parse("v=x").valign, None);
+        let mut book = Book::empty("Lage");
+        book.sheets[0].cells.insert((0, 0), Cell { raw: "Oben".into(), style: "v=t".into() });
+        book.sheets[0].cells.insert((1, 0), Cell { raw: "Mitte".into(), style: "a=c;v=m;w".into() });
+        let bytes = write_xlsx(&book, &HashMap::new());
+        let back = read_xlsx(&bytes).unwrap();
+        let st = |b: &Book, r: u32| Style::parse(&b.sheets[0].cells[&(r, 0)].style);
+        assert_eq!((st(&back, 0).valign, st(&back, 1).valign, st(&back, 1).align, st(&back, 1).wrap), (Some('t'), Some('m'), Some('c'), true));
+        // Kept file: top becomes bottom, the middle cell loses its vertical alignment.
+        let mut edited = back.clone();
+        let c = edited.sheets[0].cells.get_mut(&(0, 0)).unwrap();
+        c.style = c.style.replace("v=t", "v=b");
+        let c = edited.sheets[0].cells.get_mut(&(1, 0)).unwrap();
+        c.style = c.style.replace(";v=m", "");
+        let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &edited, &Default::default()).unwrap()).unwrap();
+        assert_eq!((st(&kept, 0).valign, st(&kept, 1).valign, st(&kept, 1).align), (Some('b'), None, Some('c')));
+        // A session from before (no marker, no "v"): the file's alignment stays.
+        let mut old = back.clone();
+        old.own_valign = false;
+        for c in old.sheets[0].cells.values_mut() {
+            c.style = c.style.split(';').filter(|p| !p.starts_with("v=")).chain(["b"]).collect::<Vec<_>>().join(";");
+        }
+        assert!(!old.to_text().contains("O\tvalign"));
+        let kept = read_xlsx(&crate::xlsxkeep::write_onto(&bytes, &old, &Default::default()).unwrap()).unwrap();
+        assert_eq!((st(&kept, 0).valign, st(&kept, 1).valign, st(&kept, 0).bold), (Some('t'), Some('m'), true));
     }
 
     #[test]

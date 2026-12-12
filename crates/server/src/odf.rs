@@ -287,6 +287,13 @@ fn read_style(st: &El) -> Style {
                 if let Some(v) = p.attr("wrap-option") {
                     s.wrap = Some(v == "wrap");
                 }
+                // A cell's vertical alignment (kept where drawings keep their anchoring).
+                match p.attr("vertical-align") {
+                    Some("top") => s.anchor = Some("t"),
+                    Some("middle") => s.anchor = Some("ctr"),
+                    Some("bottom") => s.anchor = Some("b"),
+                    _ => {}
+                }
                 let sides = ["border", "border-top", "border-bottom", "border-left", "border-right"];
                 if sides.iter().any(|k| p.attr(k).is_some()) {
                     s.border = Some(sides.iter().any(|k| p.attr(k).is_some_and(|v| v != "none" && !v.starts_with("0pt") && !v.starts_with("0in"))));
@@ -835,6 +842,9 @@ fn cell_style(styles: &Styles, name: &str) -> String {
     }
     if let Some(a) = st.align.filter(|a| *a != "j" && *a != "l") {
         p.push(format!("a={a}"));
+    }
+    if let Some(v) = st.anchor {
+        p.push(format!("v={}", if v == "ctr" { "m" } else { v }));
     }
     if let Some(fg) = st.fg.filter(|c| !c.is_empty() && c != "000000") {
         p.push(format!("fg={fg}"));
