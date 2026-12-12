@@ -2082,5 +2082,6 @@
 "guestDropPick": "Bestanden kiezen",
 "guestDropDone": "Geüpload:",
 "guestUntil": "Beschikbaar tot {d}",
-"downloadAll": "Alles downloaden"
+"downloadAll": "Alles downloaden",
+"sharedByLink": "Gedeeld via link"
 }

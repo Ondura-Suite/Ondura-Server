@@ -2082,5 +2082,6 @@
 "guestDropPick": "Velg filer",
 "guestDropDone": "Lastet opp:",
 "guestUntil": "Tilgjengelig til {d}",
-"downloadAll": "Last ned alt"
+"downloadAll": "Last ned alt",
+"sharedByLink": "Delt via lenke"
 }

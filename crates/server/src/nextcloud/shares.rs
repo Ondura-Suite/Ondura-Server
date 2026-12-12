@@ -132,6 +132,15 @@ fn parse_date(s: &str) -> Result<Option<i64>, ()> {
     Ok(day.and_hms_opt(23, 59, 59).map(|t| t.and_utc().timestamp()))
 }
 
+/// The address guests open a link at: the Files app's own host name where it
+/// has one, else `/files` on the main host (as the web app makes them).
+pub(crate) fn share_url(app: &Shared, token: &str) -> String {
+    match app.cfg.http.apps.get("files") {
+        Some(host) => format!("https://{host}/#s={token}"),
+        None => format!("{}/files#s={token}", base_url(app)),
+    }
+}
+
 fn share_json(app: &Shared, user: &User, it: &Item, l: &ItemLink) -> Value {
     let o = app.store.link_options(&l.token).unwrap_or_default();
     let folder = it.kind == "folder";
@@ -175,7 +184,7 @@ fn share_json(app: &Shared, user: &User, it: &Item, l: &ItemLink) -> Value {
         "share_with": if has_password { Value::from("***") } else { Value::Null },
         "share_with_displayname": if has_password { Value::from("***") } else { Value::Null },
         "password": if has_password { Value::from("***") } else { Value::Null },
-        "url": format!("{}/mail#s={}", base_url(app), l.token),
+        "url": share_url(app, &l.token),
         "label": o.label,
         "note": o.note,
         "hide_download": o.hide_download as i64,
@@ -325,5 +334,16 @@ mod tests {
         assert_eq!(chrono::DateTime::from_timestamp(t, 0).unwrap().format("%Y-%m-%d %H:%M").to_string(), "2030-01-02 23:59");
         assert_eq!(parse_date("2030-01-02 00:00:00").unwrap(), Some(t));
         assert!(parse_date("morgen").is_err());
+    }
+
+    #[test]
+    fn links_open_on_the_files_host() {
+        let (app, _) = crate::app::App::test();
+        assert!(share_url(&app, "ab").ends_with("/files#s=ab"));
+        let mut cfg = (*app.cfg).clone();
+        cfg.http.apps.insert("files".into(), "drive.example.com".into());
+        cfg.http.apps.insert("mail".into(), "mail.example.com".into());
+        app.cfg.replace(cfg);
+        assert_eq!(share_url(&app, "ab"), "https://drive.example.com/#s=ab");
     }
 }

@@ -978,6 +978,14 @@ impl Store {
         stmt.query_map([item_id], |r| Ok(ItemLink { token: r.get(0)?, can_write: r.get::<_, i64>(1)? != 0, created: r.get(2)?, expires: r.get(3)? }))
     }
 
+    /// The items of a drive that have a share link that still works, to mark
+    /// them as shared in listings.
+    pub fn linked_items(&self, drive_id: i64) -> Result<std::collections::HashSet<i64>> {
+        let db = self.db_read();
+        let stmt = db.prepare("SELECT DISTINCT l.item_id FROM drive_links l JOIN drive_items i ON i.id = l.item_id WHERE i.drive_id = ?1 AND (l.expires IS NULL OR l.expires > ?2)")?;
+        Ok(stmt.query_map(params![drive_id, now()], |r| r.get::<_, i64>(0))?.into_iter().collect())
+    }
+
     /// The share links an account made, with the item each is on (newest
     /// last).
     pub fn item_links_by(&self, user_id: i64) -> Result<Vec<(i64, ItemLink)>> {
