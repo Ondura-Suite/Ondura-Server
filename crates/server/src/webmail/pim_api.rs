@@ -286,7 +286,7 @@ pub fn save_note(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 }
 
 /// Most files one note links to.
-const MAX_NOTE_ATTACHMENTS: usize = 50;
+pub(crate) const MAX_NOTE_ATTACHMENTS: usize = 50;
 
 /// POST /note/upload?id=<note>&name=<file name> — store the request body as a
 /// file in the "Notes" folder of the personal drive and attach it to the
