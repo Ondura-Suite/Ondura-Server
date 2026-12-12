@@ -2915,6 +2915,8 @@ function routeAndRender() {
   const r = routeFromPath();
   let v = r.view;
   if ((v === "files" || v === "sharepoint") && !(me && me.cloud)) v = "home";
+  // Apps switched off by the administrator.
+  if (VIEW_FEATURE[v] && !feat(VIEW_FEATURE[v])) v = "home";
   // Mail, calendar and contacts need a mailbox.
   if ((v === "mail" || v === "calendar" || v === "contacts" || v === "bookings") && me && me.mail === false) v = "home";
   view = v;
@@ -3283,6 +3285,11 @@ function renderRail() {
   const rtr = $("#railTrash"); if (rtr) rtr.onclick = () => { fs.trashView = true; fs.recentView = false; fs.sharedView = false; fs.favView = false; fs.search = false; renderFiles(); };
 }
 
+// Whether an app is switched on in the Admin Center (see `features.rs`);
+// everything counts as on until the account is loaded.
+function feat(k) { return !me || !me.features || me.features[k] !== false; }
+// The app a view belongs to.
+const VIEW_FEATURE = { files: "files", sharepoint: "sites", tasks: "tasks", notes: "notes", chat: "meet", forms: "forms", bookings: "bookings" };
 // Top-level apps shown on the home dashboard and in the app launcher. Mail
 // bundles mail, calendar and contacts; Files (personal), Sites (shared libraries; view key "sharepoint"), Tasks and Notes are their own apps.
 // Admins also get a link to the Admin Center.
@@ -3290,12 +3297,13 @@ function appList() {
   const a = [];
   // Mail (with its calendar and contacts) only exists when the account has a mailbox.
   if (!me || me.mail !== false) a.push({ k: "mail", ic: "mail", c: "#4a62d2" });
-  if (me && me.cloud) { a.push({ k: "files", ic: "cloud", c: "#16a34a" }); a.push({ k: "sharepoint", ic: "share", c: "#0d9488" }); }
-  a.push({ k: "tasks", ic: "tasks", c: "#0ea5e9" });
-  a.push({ k: "notes", ic: "note", c: "#8b5cf6" });
-  a.push({ k: "chat", ic: "chat", c: "#f59e0b" });
-  a.push({ k: "forms", ic: "form", c: "#db2777" });
-  if (!me || me.mail !== false) a.push({ k: "bookings", ic: "calendar", c: "#7c3aed" });
+  if (me && me.cloud) a.push({ k: "files", ic: "cloud", c: "#16a34a" });
+  if (me && me.cloud && feat("sites")) a.push({ k: "sharepoint", ic: "share", c: "#0d9488" });
+  if (feat("tasks")) a.push({ k: "tasks", ic: "tasks", c: "#0ea5e9" });
+  if (feat("notes")) a.push({ k: "notes", ic: "note", c: "#8b5cf6" });
+  if (feat("meet")) a.push({ k: "chat", ic: "chat", c: "#f59e0b" });
+  if (feat("forms")) a.push({ k: "forms", ic: "form", c: "#db2777" });
+  if ((!me || me.mail !== false) && feat("bookings")) a.push({ k: "bookings", ic: "calendar", c: "#7c3aed" });
   if (me && me.admin) a.push({ k: "admin", ic: "shield", c: "#e11d48", ext: "/admin/" });
   return a;
 }
@@ -5096,7 +5104,7 @@ function eventEditor(ev, full, mode, dayTs, atTs) {
   panel(title,
     `${!ev && writable.length ? `<div class="field"><label>${esc(t("calendar"))}</label><select id="evCal"><option value="">${esc(t("myCalendar"))}</option>${writable.map((c) => `<option value="${c.id}">${esc(c.name || c.email)}</option>`).join("")}</select></div>` : ""}
      <div class="field"><label>${esc(t("title"))}</label><input id="evTitle" ${dis} value="${esc(subject)}"></div>
-     <div class="meetrow" id="evMeet">${dis || occ ? "" : `<label><input type="checkbox" id="evMeetOn" ${MEET_RE.test(descr) ? "checked" : ""}> ${icon("video")} ${esc(t("meetAdd"))}</label>`}<button class="btn primary${MEET_RE.test(descr) ? "" : " hidden"}" id="evMeetJoin">${icon("video")}<span>${esc(t("meetJoinBtn"))}</span></button></div>
+     <div class="meetrow" id="evMeet">${dis || occ || !feat("meet") ? "" : `<label><input type="checkbox" id="evMeetOn" ${MEET_RE.test(descr) ? "checked" : ""}> ${icon("video")} ${esc(t("meetAdd"))}</label>`}<button class="btn primary${MEET_RE.test(descr) ? "" : " hidden"}" id="evMeetJoin">${icon("video")}<span>${esc(t("meetJoinBtn"))}</span></button></div>
      <div class="row2"><div class="field"><label>${esc(t("location"))}</label><input id="evLoc" ${dis} value="${esc(location)}"></div>
      <div class="field" id="evRoomF" style="display:none"><label>${esc(t("room"))}</label><select id="evRoom"></select></div></div>
      <div id="evRoomFilt" class="roomfilt" style="display:none"></div>
@@ -5520,7 +5528,7 @@ function openProfileModal(people, id, tab) {
     <div class="pmhead">${dirAvatar(p, 96)}<div style="min-width:0">
       <h2>${esc(p.name || p.email)}</h2>
       <div class="dm">${esc([p.title, p.department].filter(Boolean).join(" · ") || (room ? t("room") : p.email))}</div>
-      <div class="pmacts">${person ? act("chat", "chat", t("pcChat")) : ""}${person && window.RTCPeerConnection ? act("video", "video", t("pmVideo")) + act("call", "phone", t("pmAudio")) : ""}${act("mail", "mail", t("sendEmail"))}${act("more", "dots", t("more"))}</div>
+      <div class="pmacts">${person && feat("meet") ? act("chat", "chat", t("pcChat")) : ""}${person && feat("meet") && window.RTCPeerConnection ? act("video", "video", t("pmVideo")) + act("call", "phone", t("pmAudio")) : ""}${act("mail", "mail", t("sendEmail"))}${act("more", "dots", t("more"))}</div>
     </div></div>
     <div class="pmtabs">${[["overview", t("pmOverview")], ["contact", t("pcContact")], ["org", t("pcOrg")]].map(([k, l]) => `<button data-pmtab="${k}" class="${k === tab ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
     <div class="pmbody">${body}</div></div>`;
@@ -5696,8 +5704,8 @@ function showPerson(people, id, host) {
   host.innerHTML = `<div class="phero">${dirAvatar(p, 88)}<div style="min-width:0;flex:1"><h1>${esc(p.name || p.email)}</h1>
       <div class="sub">${esc([p.title, p.department].filter(Boolean).join(" · ") || (room ? t("room") : ""))}</div>${p.office ? `<div class="dm">${icon("pin")}<span>${esc(p.office)}</span></div>` : ""}
       <div class="pcacts" style="margin-top:12px"><button class="btn primary" id="dpMail">${icon("mail")}<span>${esc(t("sendEmail"))}</span></button>
-        ${!self && !room && !shared ? `<button class="btn" id="dpChat">${icon("chat")}<span>${esc(t("pcChat"))}</span></button>` : ""}
-        ${!self && !room && !shared && window.RTCPeerConnection ? `<button class="btn" id="dpCall">${icon("phone")}<span>${esc(t("pcCall"))}</span></button>` : ""}
+        ${!self && !room && !shared && feat("meet") ? `<button class="btn" id="dpChat">${icon("chat")}<span>${esc(t("pcChat"))}</span></button>` : ""}
+        ${!self && !room && !shared && feat("meet") && window.RTCPeerConnection ? `<button class="btn" id="dpCall">${icon("phone")}<span>${esc(t("pcCall"))}</span></button>` : ""}
         ${!self && me && me.mail !== false ? `<button class="btn" id="dpMeet">${icon("calendar")}<span>${esc(t("pcMeeting"))}</span></button>` : ""}
         ${self ? `<button class="btn" id="dpEdit">${esc(t("pcEditProfile"))}</button>` : `<button class="btn" id="dpAdd">${icon("contacts")}<span>${esc(t("addToContacts"))}</span></button>`}</div></div></div>
     <div class="prgrid">
@@ -5803,8 +5811,8 @@ function taskStage(tk) { return tk.complete ? "done" : (tk.percentComplete || 0)
 async function renderTasks() {
   const hp = (location.hash.match(/^#plan=(\d+)/) || [])[1];
   if (hp) { taskMode = "plans"; planOpen = +hp; }
-  if (taskMode === "plans" && !(me && me.cloud)) taskMode = "all";
-  const modes = [["myday", t("myDay")], ["all", t("allTasks")], ["board", t("board")]].concat(me && me.cloud ? [["plans", t("plans")]] : []);
+  if (taskMode === "plans" && !(me && me.plans)) taskMode = "all";
+  const modes = [["myday", t("myDay")], ["all", t("allTasks")], ["board", t("board")]].concat(me && me.plans ? [["plans", t("plans")]] : []);
   $("#view").innerHTML = `<div class="listpane"><div class="list" style="border:0"><div class="hd glass" style="box-shadow:none;border:0;border-radius:0;padding:12px 16px;display:flex;gap:8px;position:sticky;top:0;background:var(--bg);align-items:center;flex-wrap:wrap"><h2 style="flex:1;font-size:16px;margin:0">${esc(t("tasks"))}</h2>
     <div class="segs" id="tkModes">${modes.map(([k, l]) => `<button class="${taskMode === k ? "on" : ""}" data-tm="${k}">${esc(l)}</button>`).join("")}</div>
     <button class="btn primary" id="newTask">${icon("plus")}<span>${esc(t("newTask"))}</span></button></div><div id="taskList"></div></div></div>`;
@@ -5846,7 +5854,7 @@ async function renderTasks() {
       (suggest.length ? `<div class="clabel" style="padding:14px 16px 4px">${esc(t("myDaySuggestions"))}</div>` + suggest.map(row).join("") : "") +
       `<div id="mdPlans"></div>`;
     // Plan tasks assigned to me that are due today or overdue.
-    if (me && me.cloud) guard(async () => {
+    if (me && me.plans) guard(async () => {
       const r = await api("GET", "/plans");
       const due = r.assigned.filter((a) => a.card.due && a.card.due < dayEnd);
       if (!due.length || !$("#mdPlans")) return;
@@ -7483,7 +7491,7 @@ async function renderSite() {
   let channels = [];
   try { channels = (await api("GET", "/site/channels?site=" + sp.siteId)).channels || []; } catch (e) {}
   let books = [];
-  if (me && me.collab !== false) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === d.site.id); } catch (e) {} }
+  if (me && me.collab !== false && feat("notes")) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === d.site.id); } catch (e) {} }
   if (!fs.drives || !fs.drives.length) { try { fs.drives = (await api("GET", "/cloud/drives")).drives || []; } catch (e) {} }
   const own = d.role === "owner";
   const card = (ic, title, sub, attr) => `<div class="sitecard" ${attr}><span class="sci">${icon(ic)}</span><div><div class="sct">${esc(title)}</div><div class="scs">${esc(sub)}</div></div></div>`;
@@ -7805,7 +7813,7 @@ function pageTemplates(d, books) {
 async function newSitePage(P) {
   let d; try { d = await api("GET", "/site?id=" + P.siteId); } catch (e) { editPage(P); return; }
   let books = [];
-  if (me && me.collab !== false) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === P.siteId); } catch (e) {} }
+  if (me && me.collab !== false && feat("notes")) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === P.siteId); } catch (e) {} }
   const tpls = pageTemplates(d, books);
   panel(t(P.news ? "newNews" : "newPage"), `<p style="margin-top:0">${esc(t("pickTemplate"))}</p><div class="tplgrid">
       <button class="tplcard" data-tpl="">${icon("doc")}<b>${esc(t("tplBlank"))}</b><span>${esc(t("tplBlankHint"))}</span></button>
@@ -7821,7 +7829,7 @@ async function editPageLayout(P, layout) {
   let d;
   try { d = await api("GET", "/site?id=" + P.siteId); } catch (e) { toast(e.message, true); return; }
   let books = [];
-  if (me && me.collab !== false) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === P.siteId); } catch (e) {} }
+  if (me && me.collab !== false && feat("notes")) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === P.siteId); } catch (e) {} }
   const L = JSON.parse(JSON.stringify(layout));
   let previewing = false;
   const views = {}, folders = {};
@@ -8553,7 +8561,7 @@ async function renderFiles() {
     <input type="file" id="fFile" multiple style="display:none"><input type="file" id="fDir" webkitdirectory multiple style="display:none">` : "";
   const member = fs.isLibrary && !fs.grant;
   const memBtn = member ? `<button class="btn" id="fMembers">${icon("contacts")}<span>${esc(t("members"))}</span></button>` : "";
-  const plansBtn = member ? `<button class="btn" id="fPlans">${icon("tasks")}<span>${esc(t("plans"))}</span></button>` : "";
+  const plansBtn = member && me && me.plans ? `<button class="btn" id="fPlans">${icon("tasks")}<span>${esc(t("plans"))}</span></button>` : "";
   const linkBtn = member ? `<button class="btn" id="fLink">${icon("link")}<span>${esc(t("copyLink"))}</span></button>` : "";
   const libShareBtn = member && fs.libOwner ? `<button class="btn" id="fShareLib">${icon("share")}<span>${esc(t("shareLibrary"))}</span></button>` : "";
   const colBtn = member && fs.libOwner ? `<button class="btn" id="fColumns">${icon("settings")}<span>${esc(t("librarySettings"))}</span></button>` : "";
@@ -15113,7 +15121,7 @@ async function loadChats() {
   updateChatBadge();
 }
 async function startChatWatch() {
-  if (chatState.watching) return;
+  if (chatState.watching || !feat("meet")) return;
   chatState.watching = true;
   await loadChats();
   for (;;) {
@@ -15153,7 +15161,7 @@ async function renderChat() {
 }
 // Meetings with an Ondura Meet link from now to the end of today.
 async function drawMeetToday() {
-  if (!me || me.mail === false) return;
+  if (!me || me.mail === false || !feat("meet")) return;
   const now = Math.floor(Date.now() / 1000), end = new Date(); end.setHours(23, 59, 59, 0);
   let list = [];
   try { list = ((await api("GET", `/calendar?from=${now - 3600}&to=${Math.floor(end / 1000)}`)).events || []).filter((e) => e.meetUrl && e.end > now && !e.cancelled).sort((a, b) => a.start - b.start).slice(0, 5); } catch (e) { return; }
@@ -15350,7 +15358,7 @@ async function openChat(id, quiet) {
     openMenu(ev, [
       c.kind !== "direct" ? { ic: "note", label: t("chatRename"), fn: guard(async () => { const name = prompt(t("chatName"), c.name); if (name === null) return; await api("POST", "/chat/rename", { chat: id, name }); }) } : null,
       c.kind === "direct" && others[0] ? { ic: "mail", label: t("chatMail"), fn: () => composeTo(others[0].email) } : null,
-      site ? { ic: "share", label: t("channelOpenSite"), fn: () => { navTo("sharepoint"); openSite(site.id); } } : null,
+      site && feat("sites") ? { ic: "share", label: t("channelOpenSite"), fn: () => { navTo("sharepoint"); openSite(site.id); } } : null,
       c.kind === "channel"
         ? { ic: "trash", label: t("channelDelete"), danger: true, fn: guard(async () => { if (!confirm(t("channelDeleteConfirm").replace("{n}", c.name))) return; await api("POST", "/site/channel/delete", { chat: id }); chatState.current = null; history.pushState({}, "", "/meet"); renderChat(); }) }
         : { ic: "close", label: t("chatLeave"), danger: true, fn: guard(async () => { if (!confirm(t("chatLeaveConfirm"))) return; await api("POST", "/chat/leave", { chat: id }); chatState.current = null; history.pushState({}, "", "/meet"); renderChat(); }) },
@@ -15416,7 +15424,7 @@ const callState = { seq: null, watching: false, cur: null, ring: null, ice: null
 // Guests in a meeting room use the room's own addresses.
 const callPath = (op) => meetGuest ? `/meet/${meetGuest.token}/${op}` : `/call/${op}`;
 async function startCallWatch() {
-  if (callState.watching || !window.RTCPeerConnection) return;
+  if (callState.watching || !window.RTCPeerConnection || !feat("meet")) return;
   callState.watching = true;
   try {
     const r = await api("GET", callPath("wait?after=-1"));

@@ -53,6 +53,10 @@ pub struct SettingsOverrides {
     /// precedence over `[spam]` in the configuration file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spam: Option<SpamOverrides>,
+    /// Features switched on or off in the Admin Center (see
+    /// [`crate::features`]); features not listed follow the configuration file.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub features: std::collections::BTreeMap<String, bool>,
 }
 
 /// The spam filter settings that can be changed at runtime. Each `None`
@@ -340,7 +344,7 @@ impl App {
             report.needs_restart.push("tls".into());
             new.tls = old.tls.clone();
         }
-        let sections: [(&str, bool); 7] = [
+        let sections: [(&str, bool); 8] = [
             ("http", differs(&new.http, &old.http)),
             ("smtp", differs(&new.smtp, &old.smtp)),
             ("imap", differs(&new.imap, &old.imap)),
@@ -348,6 +352,7 @@ impl App {
             ("activesync", differs(&new.activesync, &old.activesync)),
             ("collab", differs(&new.collab, &old.collab)),
             ("cloud", differs(&new.cloud, &old.cloud)),
+            ("features", differs(&new.features, &old.features)),
         ];
         report.changed = sections.iter().filter(|(_, c)| *c).map(|(n, _)| n.to_string()).collect();
         // Listeners take ports and some settings when they start.
@@ -393,6 +398,21 @@ impl App {
     /// SCIM provisioning (off unless set).
     pub fn scim(&self) -> crate::scim::ScimSettings {
         self.overrides().scim.unwrap_or_default()
+    }
+
+    /// The features switched in the Admin Center (see [`crate::features`]).
+    pub fn feature_overrides(&self) -> std::collections::BTreeMap<String, bool> {
+        self.settings.read().unwrap_or_else(|e| e.into_inner()).features.clone()
+    }
+
+    /// Replaces the features switched in the Admin Center and persists them.
+    pub fn set_feature_overrides(&self, features: std::collections::BTreeMap<String, bool>) -> anyhow::Result<()> {
+        let raw = {
+            let mut g = self.settings.write().unwrap_or_else(|e| e.into_inner());
+            g.features = features;
+            serde_json::to_string(&*g)?
+        };
+        self.store.set_meta(SETTINGS_KEY, &raw)
     }
 
     /// Load persisted overrides from the store into memory (called at startup).

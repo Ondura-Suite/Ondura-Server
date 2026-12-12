@@ -40,7 +40,7 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "theme": s.theme,
         "accent": s.accent,
         "signatures": app.store.signatures(user.id).map_err(internal)?,
-        "cloudEnabled": app.cfg.cloud.enabled,
+        "cloudEnabled": crate::features::on(app, "files"),
         "host": app.cfg.hostname,
     }))
 }

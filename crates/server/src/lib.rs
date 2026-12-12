@@ -84,6 +84,7 @@ pub mod apphosts;
 pub mod antispam;
 pub mod branding;
 pub mod services;
+pub mod features;
 pub mod sysmon;
 pub mod i18n;
 pub mod sheetfile;

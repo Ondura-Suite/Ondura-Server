@@ -201,7 +201,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     // Public cloud share links need no account: resolve, browse, download and —
     // for an edit link — upload.
-    if app.cfg.cloud.enabled && let Some(rest) = api.strip_prefix("/cloud/shared/") {
+    if crate::features::on(&app, "files") && let Some(rest) = api.strip_prefix("/cloud/shared/") {
         let (token, sub) = rest.split_once('/').unwrap_or((rest, ""));
         if method == Method::POST && sub == "unlock" {
             let plain = headers.get("X-Forwarded-Proto").is_some_and(|v| v.as_bytes() == b"http") || (!app.cfg.http.behind_proxy && app.https_tls.is_none());
@@ -439,7 +439,7 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         return security_headers(chat_api::download(&app, &user, id));
     }
     // Cloud file upload / download (binary), when the module is enabled.
-    if app.cfg.cloud.enabled {
+    if crate::features::on(&app, "files") {
         if method == Method::POST && api == "/site/list/file" {
             return security_headers(json_response(site_api::upload_file(&app, &user, query, headers, &body)));
         }
@@ -538,8 +538,9 @@ fn delegated_mailbox(app: &Shared, user: &User, headers: &HeaderMap, query: &str
 }
 
 async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &str, body: &Bytes) -> ApiResult {
-    // The cloud module can be turned off independently of mail and collab.
-    if (api.starts_with("/cloud") || api.starts_with("/plan") || api.starts_with("/site")) && !app.cfg.cloud.enabled {
+    // Shared plans and sites keep their data in the file store (the rest of
+    // each feature is checked before, see `features`).
+    if (api.starts_with("/cloud") || api.starts_with("/plan") || api.starts_with("/site")) && !crate::features::on(app, "files") {
         return Err(not_found());
     }
     match (method, api) {
@@ -1081,7 +1082,10 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "signatures": app.store.signatures(user.id).unwrap_or_default(),
         "addresses": addresses,
         "collab": app.collab_enabled(),
-        "cloud": app.cfg.cloud.enabled,
+        "cloud": crate::features::on(app, "files"),
+        // The apps switched on in the Admin Center (see `features`).
+        "features": crate::features::active_json(app),
+        "plans": crate::features::plans_on(app),
         "previews": drive_api::thumb_support(app),
         "mail": user.mailbox,
         "admin": app.cfg.http.admin_center && crate::admin::Access::of(&app.store, user).any(),

@@ -169,7 +169,7 @@ pub fn due(store: &Store, user: &User, tz: chrono_tz::Tz, at: i64) -> Result<boo
 
 /// Send the digests that are due (run every few minutes).
 pub async fn run(app: &Shared) {
-    if !app.cfg.cloud.enabled {
+    if !crate::features::on(app, "sites") {
         return;
     }
     let at = now();

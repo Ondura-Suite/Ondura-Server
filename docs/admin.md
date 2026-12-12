@@ -166,10 +166,20 @@ enabled = true               # real-time collaborative documents (see docs/colla
 [cloud]
 enabled = true               # personal drives + shared libraries (see docs/cloud.md)
 # files_dir = "/var/lib/ondura/cloud"   # defaults to <data_dir>/cloud
+
+[features]                   # apps on by default; the Admin Center can switch each (see "Apps")
+# files = true               # defaults to [cloud] enabled
+# sites = true               # needs files
+# meet = true
+# tasks = true
+# notes = true
+# forms = true
+# bookings = true
 ```
 
 Mail, collaboration (`[collab]`) and cloud storage (`[cloud]`) are independent
-modules; set `enabled = false` on either to run without it.
+modules; set `enabled = false` on either to run without it. The apps of the
+web app can be switched one by one, see [Apps](#apps).
 
 `[::]` listens on IPv6 and, on Linux, also on IPv4. Restart the service after changes: `systemctl restart ondura-server`.
 
@@ -1017,9 +1027,35 @@ The Admin Center shows them under *Settings → Services* with their state (*Run
 - **Stopping a web part** (`activesync`, `ews`, `dav`, `files`, `meet`) answers its requests with `503 Service Unavailable`; the rest of the web server keeps working. Restarting Meet ends calls in progress.
 - **Stopped services stay stopped** when the server restarts, until an administrator starts them again (meta key `services_stopped`).
 
-**Reading the configuration again**: *Reload configuration* on the same page, `systemctl reload ondura-server` (SIGHUP) or `POST /admin/api/config/reload` reads `config.toml` again without restarting the server. Values read when they are used – app host names, `only_known_hosts`, limits, `[spam]`, `[cloud]`, `[activesync]`, … – apply at once; listeners whose ports (or `behind_proxy`/`hsts`) changed are restarted, unless they were stopped. `hostname`, `time_zone`, `data_dir`, `[database]` and `[tls]` keep their running values until the server is restarted; the result says which. A file with an error changes nothing and the error is shown. Reloads are audited (`config.reload`).
+**Reading the configuration again**: *Reload configuration* on the same page, `systemctl reload ondura-server` (SIGHUP) or `POST /admin/api/config/reload` reads `config.toml` again without restarting the server. Values read when they are used – app host names, `only_known_hosts`, limits, `[spam]`, `[cloud]`, `[features]`, `[activesync]`, … – apply at once; listeners whose ports (or `behind_proxy`/`hsts`) changed are restarted, unless they were stopped. `hostname`, `time_zone`, `data_dir`, `[database]` and `[tls]` keep their running values until the server is restarted; the result says which. A file with an error changes nothing and the error is shown. Reloads are audited (`config.reload`).
 
 Endpoints: `GET /admin/api/services`, `POST /admin/api/services/<id>/start|stop|restart`. Changes are audited (`service.start`, `service.stop`, `service.restart`).
+
+## Apps
+
+Administrators decide which apps the organization has (`features.rs`): **Files**, **Sites**, **Meet** (chat, channels, calls, meetings, webinars), **Tasks**, **Notes**, **Forms** and **Bookings**. Mail with its calendar and contacts is the core of the server and always on. The Admin Center has them under *Settings → Apps*, each with a switch.
+
+| App | Needs | What goes off with it |
+|---|---|---|
+| `files` | – | Files in the web app, `/mail/api/cloud/…`, `/api/v1/cloud/…`, share links, the Nextcloud-compatible sync (`/remote.php`, `/ocs`, `/status.php`), attaching files from Files |
+| `sites` | `files` | Sites, their pages, lists, news and channels' site links, new document libraries (`/mail/api/site…`, `/mail/api/cloud/library…`), the weekly site digest, site calendars in mail apps |
+| `meet` | – | Meet in the web app (chat, channels, calls, meetings, webinars), `/mail/api/chat…`, `/mail/api/call…`, `/mail/api/meet…`, `/api/v1/meet…`, `/api/v1/chats`, the *Online meeting* switch for events and the call buttons on people |
+| `tasks` | – | Tasks in the web app (`/mail/api/task…`, `/mail/api/plan…`); tasks in mail apps over ActiveSync, EWS and CalDAV stay |
+| `notes` | – | Notes in the web app and shared notebooks (`/mail/api/note…`, `/mail/api/notebook…`) |
+| `forms` | – | Forms and their public pages (`/mail/api/forms…`, `/mail/api/form/…`) |
+| `bookings` | – | Booking pages and their public pages (`/mail/api/bookings…`, `/mail/api/book/…`) |
+
+Team plans in Tasks are kept in the file store: they are only there while both Tasks and Files are on.
+
+- **Off means off for everyone**: the app disappears from the web app's app launcher and start page, an address of it opens the start page, and every interface of it answers `403` with `{"error": "…", "feature": "<id>"}`. Its background work (digests, copies for mail apps) pauses.
+- **Nothing is deleted.** Switch the app on again and its data is back as it was.
+- **Dependencies**: an app is only active when everything it needs is active. Switching Files off also takes Sites off the air – Sites keeps its switch and is back as soon as Files is on again; the Admin Center says so before Files goes off. An app can't be switched on while something it needs is off (*"Sites needs Files: switch Files on first."*).
+- **Defaults** come from `[features]` in the configuration file (`files` from `[cloud] enabled` when not set); the Admin Center's switches take precedence and are kept in the runtime settings (meta key `server_settings`, field `features`). *As in the configuration file* undoes them. Existing installations need no migration: without changes everything stays on.
+- **Ondura apps and other clients** learn which apps are on from `features.apps` in `/.well-known/ondura-server` and from `features` in `GET /api/v1/me` and `GET /mail/api/me`.
+
+This is different from stopping the `files` or `meet` *service* (see [Services](#services)): a stopped service is an operational pause that answers `503` and leaves the app in place; an app switched off here is gone from the product until it is switched on again.
+
+Endpoints: `GET /admin/api/features`, `PATCH /admin/api/features` with `{"<id>": true|false, …}` (ids left out keep their state; several at once, e.g. Files and Sites together), `POST /admin/api/features/reset`. They belong to the *Settings* area of admin roles. Changes are audited (`features.change`, `features.reset`).
 
 ## Command line
 

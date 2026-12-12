@@ -121,6 +121,8 @@ fn ondura_identity(app: &Shared) -> Response {
             "webmail": app.cfg.http.webmail,
             "adminCenter": app.cfg.http.admin_center,
             "collab": app.collab_enabled(),
+            // The apps switched on (see `features`).
+            "apps": crate::features::active_json(app),
         },
         "endpoints": {
             "clientApi": format!("https://{host}/api/{}", crate::api::API_VERSION),
@@ -299,6 +301,12 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         && !app.services.is_on(part)
     {
         return crate::services::stopped_response();
+    }
+    // Features an administrator switched off (see `features`).
+    if let Some(feature) = crate::features::feature_of(&path)
+        && !crate::features::on(&app, feature)
+    {
+        return crate::features::off_response(feature);
     }
 
     // Apps under host names of their own (`[http.apps]`).
@@ -566,5 +574,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.headers().get("X-Ondura-Server").unwrap(), SERVER_ID);
+    }
+
+    #[tokio::test]
+    async fn switched_off_features_answer_403() {
+        let (app, _u) = crate::app::App::test();
+        crate::features::set(&app, &std::collections::BTreeMap::from([("files".to_string(), false), ("meet".to_string(), false)])).unwrap();
+        for uri in ["/mail/api/cloud/drives", "/mail/api/site/page", "/mail/api/chats", "/api/v1/meet/webinars", "/remote.php/dav/files/x"] {
+            let res = router(app.clone()).oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
+        // Sites is still switched on but waits for Files.
+        let bytes = axum::body::to_bytes(router(app.clone()).oneshot(Request::builder().uri("/mail/api/sites").body(Body::empty()).unwrap()).await.unwrap().into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["feature"], "sites");
+        // The Ondura apps learn which apps are on.
+        let res = router(app.clone()).oneshot(Request::builder().uri("/.well-known/ondura-server").body(Body::empty()).unwrap()).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap()).unwrap();
+        assert_eq!(v["features"]["apps"]["files"], false);
+        assert_eq!(v["features"]["apps"]["sites"], false);
+        assert_eq!(v["features"]["apps"]["forms"], true);
+        // Mail is untouched (401: not signed in, not 403).
+        let res = router(app).oneshot(Request::builder().uri("/mail/api/messages").body(Body::empty()).unwrap()).await.unwrap();
+        assert_ne!(res.status(), StatusCode::FORBIDDEN);
     }
 }

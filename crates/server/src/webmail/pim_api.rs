@@ -292,7 +292,7 @@ const MAX_NOTE_ATTACHMENTS: usize = 50;
 /// file in the "Notes" folder of the personal drive and attach it to the
 /// note. Returns the attachment.
 pub fn upload_note_file(app: &Shared, user: &User, query: &str, headers: &axum::http::HeaderMap, body: &Bytes) -> ApiResult {
-    if !app.cfg.cloud.enabled {
+    if !crate::features::on(app, "files") {
         return Err(not_found());
     }
     let id: i64 = super::mail_api::query_param(query, "id").and_then(|v| v.parse().ok()).ok_or_else(|| bad("id required"))?;
@@ -326,7 +326,7 @@ pub fn note_to_document(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     struct B {
         id: i64,
     }
-    if !app.cfg.cloud.enabled || !app.collab_enabled() {
+    if !crate::features::on(app, "files") || !app.collab_enabled() {
         return Err(not_found());
     }
     let b: B = parse(body)?;

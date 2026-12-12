@@ -24,6 +24,12 @@ returns the same information scoped to the API, plus `features`: additions to v1
 client checks for before relying on them (`"sendAt"`: `/submit` takes
 `sendAt`, see below).
 
+Which apps the administrator switched on is in `features.apps` of
+`/.well-known/ondura-server` and in `features` of `GET /api/v1/me`, e.g.
+`{"files": true, "sites": true, "meet": false, …}`. A request to an app that is
+off answers `403` with `{"error": "…", "feature": "meet"}`; hide the app rather
+than show the error.
+
 ## Authentication
 
 HTTP Basic (email address and password) on every request, like EWS/ActiveSync —

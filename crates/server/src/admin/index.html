@@ -603,6 +603,18 @@ const T = {
     settingsPage: "Einstellungen", settingsLead: "Betriebseinstellungen des Servers. Änderungen wirken sofort.", settingsSaved: "Einstellungen gespeichert",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Geräte-Richtlinien (Provisioning)", optProvisioningHint: "Erzwingt Sicherheitsrichtlinien und erlaubt Remote-Wipe auf Mobilgeräten.",
     optRequirePw: "Gerätekennwort verlangen", optRequirePwHint: "Mobilgeräte müssen ein Entsperrkennwort gesetzt haben.",
+    featuresPage: "Apps", featuresLead: "Welche Apps es in deiner Organisation gibt. Eine ausgeschaltete App verschwindet aus der Web-App und den Ondura-Apps, ihre Schnittstellen antworten nicht mehr. Daten werden nicht gelöscht: schaltest du sie wieder ein, ist alles wieder da. Mail mit Kalender und Kontakten ist immer an.",
+    feat_files: "Dateien", featHint_files: "Persönlicher Speicher, Office-Dokumente, Freigabelinks und Datei-Sync",
+    feat_sites: "Sites", featHint_sites: "Team-Websites mit Dokumentbibliotheken, Listen, Seiten und Neuigkeiten",
+    feat_meet: "Meet", featHint_meet: "Chat, Kanäle, Anrufe, Besprechungen und Webinare",
+    feat_tasks: "Aufgaben", featHint_tasks: "Aufgaben in der Web-App und Pläne von Teams",
+    feat_notes: "Notizen", featHint_notes: "Notizen und gemeinsame Notizbücher",
+    feat_forms: "Formulare", featHint_forms: "Umfragen und Formulare mit Antworten",
+    feat_bookings: "Buchungen", featHint_bookings: "Buchungsseiten, auf denen andere Termine buchen",
+    featNeeds: "Braucht {s}", featWaiting: "Nicht verfügbar, solange {s} aus ist", featNeededBy: "{s} braucht diese App",
+    featFromConfig: "Wie in der Konfigurationsdatei", featChanged: "Im Admin Center geändert",
+    featOffConfirm: "{s} ausschalten? Die App verschwindet für alle Benutzer.", featOffConfirmDeps: "{s} ausschalten? Auch {d} ist dann nicht mehr verfügbar.",
+    featReset: "Wie in der Konfigurationsdatei", featResetHint: "Nimmt alle Änderungen hier zurück; dann gilt [features] aus der Konfigurationsdatei.", featSaved: "{s}: {v}", featOn: "an", featOff: "aus",
     secCollab: "Zusammenarbeit", optCollab: "Echtzeit-Dokumente aktiviert", optCollabHint: "Gemeinsames Bearbeiten von Dokumenten über den Ondura-Client und die Webmail.",
     secInfra: "Infrastruktur", infraHint: "In /etc/ondura-server/config.toml festgelegt. Zum Ändern die Datei bearbeiten und den Dienst neu starten.",
     infHostname: "Hostname", infMailHost: "Mailserver", infMailHostSame: "wie Hostname", infBackend: "Datenbank", infTimezone: "Zeitzone", infMaxSize: "Max. Nachrichtengröße", infRelay: "Relay-Server", infSpam: "Spam-Filter", infVerify: "Eingehende Prüfung (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "ja", no: "nein",
@@ -803,6 +815,18 @@ const T = {
     settingsPage: "Settings", settingsLead: "Operational settings of the server. Changes take effect immediately.", settingsSaved: "Settings saved",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Device policies (provisioning)", optProvisioningHint: "Enforces security policies and enables remote wipe on mobile devices.",
     optRequirePw: "Require device password", optRequirePwHint: "Mobile devices must have an unlock password set.",
+    featuresPage: "Apps", featuresLead: "Which apps your organization has. An app that is off disappears from the web app and the Ondura apps, and its interfaces stop answering. No data is deleted: switch it on again and everything is back. Mail with calendar and contacts is always on.",
+    feat_files: "Files", featHint_files: "Personal storage, Office documents, share links and file sync",
+    feat_sites: "Sites", featHint_sites: "Team sites with document libraries, lists, pages and news",
+    feat_meet: "Meet", featHint_meet: "Chat, channels, calls, meetings and webinars",
+    feat_tasks: "Tasks", featHint_tasks: "Tasks in the web app and team plans",
+    feat_notes: "Notes", featHint_notes: "Notes and shared notebooks",
+    feat_forms: "Forms", featHint_forms: "Surveys and forms with their responses",
+    feat_bookings: "Bookings", featHint_bookings: "Booking pages where others book appointments",
+    featNeeds: "Needs {s}", featWaiting: "Unavailable while {s} is off", featNeededBy: "{s} needs this app",
+    featFromConfig: "As in the configuration file", featChanged: "Changed in the Admin Center",
+    featOffConfirm: "Switch {s} off? The app disappears for all users.", featOffConfirmDeps: "Switch {s} off? {d} will then be unavailable too.",
+    featReset: "As in the configuration file", featResetHint: "Undoes all changes made here; [features] in the configuration file applies again.", featSaved: "{s}: {v}", featOn: "on", featOff: "off",
     secCollab: "Collaboration", optCollab: "Real-time documents enabled", optCollabHint: "Shared document editing via the Ondura client and webmail.",
     secInfra: "Infrastructure", infraHint: "Set in /etc/ondura-server/config.toml. To change, edit the file and restart the service.",
     infHostname: "Hostname", infMailHost: "Mail server", infMailHostSame: "same as hostname", infBackend: "Database", infTimezone: "Time zone", infMaxSize: "Max message size", infRelay: "Relay server", infSpam: "Spam filter", infVerify: "Inbound checks (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "yes", no: "no",
@@ -951,6 +975,7 @@ const PAGES = [
   { id: "quarantine", icon: "shield", label: "quarantine" },
   { group: "settings" },
   { id: "services", icon: "queue", label: "servicesPage" },
+  { id: "features", icon: "gear", label: "featuresPage" },
   { id: "devices", icon: "mobile", label: "devices" },
   { id: "smime", icon: "shield", label: "smimeTrust" },
   { id: "labels", icon: "shield", label: "labels" },
@@ -963,7 +988,7 @@ let me = null;
 // Delegated admins: which area each page belongs to; the role decides
 // whether it is shown, read-only or changeable.
 let ACCESS = null;
-const PAGE_AREA = { mailboxes: "mailboxes", aliases: "aliases", groups: "groups", domains: "domains", traffic: "traffic", rules: "rules", queue: "queue", spam: "spam", quarantine: "quarantine", services: "settings", devices: "devices", smime: "smime", labels: "labels", settings: "settings", audit: "audit", ediscovery: "ediscovery" };
+const PAGE_AREA = { mailboxes: "mailboxes", aliases: "aliases", groups: "groups", domains: "domains", traffic: "traffic", rules: "rules", queue: "queue", spam: "spam", quarantine: "quarantine", services: "settings", features: "settings", devices: "devices", smime: "smime", labels: "labels", settings: "settings", audit: "audit", ediscovery: "ediscovery" };
 function pageLevel(p) {
   if (!ACCESS || ACCESS.orgAdmin) return "edit";
   if (p === "roles") return "none";
@@ -1025,7 +1050,7 @@ function route() {
   let page = (location.hash.slice(1) || "home").split("/")[0];
   if (pageLevel(page) === "none") page = "home";
   document.body.classList.toggle("ro", pageLevel(page) === "view");
-  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, services: pageServices, spam: pageSpam, quarantine: pageQuarantine, traffic: pageTraffic, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery, roles: pageRoles }[page] || pageHome;
+  const fn = { home: pageHome, mailboxes: pageMailboxes, aliases: pageAliases, groups: pageGroups, services: pageServices, features: pageFeatures, spam: pageSpam, quarantine: pageQuarantine, traffic: pageTraffic, labels: pageLabels, domains: pageDomains, queue: pageQueue, rules: pageRules, devices: pageDevices, smime: pageSmime, settings: pageSettings, audit: pageAudit, ediscovery: pageEdiscovery, roles: pageRoles }[page] || pageHome;
   guard(fn)();
 }
 const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
@@ -1033,13 +1058,14 @@ const currentPage = () => (location.hash.slice(1) || "home").split("/")[0];
 // the one open: an action that ends after the admin moved on leaves the new
 // page alone.
 const onlyOn = (name, fn) => (...a) => (currentPage() === name || (name === "home" && !PAGE_NAMES.includes(currentPage())) ? fn(...a) : Promise.resolve());
-const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "traffic", "labels", "domains", "queue", "rules", "services", "devices", "smime", "settings", "audit", "ediscovery", "roles"];
+const PAGE_NAMES = ["home", "mailboxes", "aliases", "groups", "spam", "quarantine", "traffic", "labels", "domains", "queue", "rules", "services", "features", "devices", "smime", "settings", "audit", "ediscovery", "roles"];
 pageHome = onlyOn("home", pageHome);
 pageMailboxes = onlyOn("mailboxes", pageMailboxes);
 pageAliases = onlyOn("aliases", pageAliases);
 pageGroups = onlyOn("groups", pageGroups);
 pageSpam = onlyOn("spam", pageSpam);
 pageServices = onlyOn("services", pageServices);
+pageFeatures = onlyOn("features", pageFeatures);
 pageQuarantine = onlyOn("quarantine", pageQuarantine);
 pageTraffic = onlyOn("traffic", pageTraffic);
 pageLabels = onlyOn("labels", pageLabels);
@@ -1648,6 +1674,36 @@ async function pageServices() {
   }));
   // Keep the states current while the page is open.
   svcTimer = setTimeout(() => { if (currentPage() === "services") pageServices(); }, 5000);
+}
+
+// --------------------------------------------------------- apps (features)
+// Switch the organization's apps on and off; Sites needs Files.
+async function pageFeatures() {
+  const r = await api("GET", "/features");
+  const names = (ids) => ids.map((x) => t("feat_" + x)).join(", ");
+  main().innerHTML = heading(t("featuresPage"), t("featuresLead")) +
+    '<div class="glass card">' + r.features.map((f) => {
+      const notes = [];
+      if (f.waitingFor.length && f.enabled) notes.push('<span style="color:var(--warn)">' + esc(t("featWaiting").replace("{s}", names(f.waitingFor))) + "</span>");
+      else if (f.requires.length) notes.push(esc(t("featNeeds").replace("{s}", names(f.requires))));
+      if (f.neededBy.length) notes.push(esc(t("featNeededBy").replace("{s}", names(f.neededBy))));
+      notes.push(esc(f.fromConfig ? t("featFromConfig") : t("featChanged")));
+      // A feature can't be switched on while one it needs is off.
+      const blocked = !f.enabled && f.waitingFor.length > 0;
+      return '<div class="optrow"><div class="meta"><b>' + esc(t("feat_" + f.id)) + ' <span class="badge ' + (f.active ? "ok" : "") + '">' + esc(f.active ? t("featOn") : t("featOff")) + '</span></b>' +
+        '<p class="hint">' + esc(t("featHint_" + f.id)) + '</p><p class="hint">' + notes.join(" · ") + '</p></div>' +
+        '<label class="switch"><input type="checkbox" data-feat="' + f.id + '"' + (f.enabled ? " checked" : "") + (blocked ? " disabled" : "") + '><span></span></label></div>';
+    }).join("") + '</div>' +
+    '<div class="toolbar"><button class="btn ghost" id="featReset">' + esc(t("featReset")) + '</button><span class="hint">' + esc(t("featResetHint")) + '</span></div>';
+  document.querySelectorAll("[data-feat]").forEach((b) => b.onchange = guard(async () => {
+    const id = b.dataset.feat, on = b.checked;
+    const f = r.features.find((x) => x.id === id);
+    const deps = f.neededBy.filter((x) => (r.features.find((y) => y.id === x) || {}).active);
+    if (!on && !confirm(deps.length ? t("featOffConfirmDeps").replace("{s}", t("feat_" + id)).replace("{d}", names(deps)) : t("featOffConfirm").replace("{s}", t("feat_" + id)))) { b.checked = true; return; }
+    try { await api("PATCH", "/features", { [id]: on }); toast(t("featSaved").replace("{s}", t("feat_" + id)).replace("{v}", on ? t("featOn") : t("featOff"))); }
+    finally { pageFeatures(); }
+  }));
+  $("#featReset").onclick = guard(async () => { await api("POST", "/features/reset", {}); pageFeatures(); });
 }
 
 // --------------------------------------------------------- spam filter
