@@ -1158,6 +1158,115 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .editor .pres { display: flex; gap: -6px; align-items: center; }
 .editor .pres .av { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; border: 2px solid var(--surface-solid); margin-left: -6px; }
 .docbody { flex: 1; min-height: 0; display: flex; }
+/* ---- office ribbon (Text, Tabellen, Präsentation; see rbRibbon) */
+.editor { --app: var(--tint); position: relative; }
+.editor .eh.rbtitle { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); gap: 12px; padding: 6px 12px; border-bottom: 0; background: var(--bg); }
+.rbtitle .rbtl, .rbtitle .rbtr { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rbtitle .rbtr { justify-content: flex-end; }
+.rbtitle .rbtc { display: flex; align-items: baseline; gap: 10px; min-width: 0; justify-content: center; }
+.rbtitle .rbtc h2 { flex: 0 1 auto; font-size: 13.5px; font-weight: 600; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rbtitle .rbapp { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.rbmark { width: 22px; height: 22px; border-radius: 5px; background: var(--app); color: #fff; font-weight: 700; font-size: 12px; display: inline-grid; place-items: center; flex-shrink: 0; }
+.rbmark.big { width: 44px; height: 44px; border-radius: 10px; font-size: 20px; }
+.rbtitle .iconbtn { width: 32px; height: 32px; }
+.rbtitle .btn { height: 30px; }
+.shtools.rb { display: block; flex-wrap: nowrap; padding: 0; margin: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); box-shadow: var(--shadow); position: relative; z-index: 6; }
+.rbtabs { display: flex; align-items: stretch; gap: 2px; padding: 4px 6px 0; height: 34px; }
+.rbfile { border: 0; border-radius: 7px; padding: 0 14px; margin-bottom: 3px; background: var(--app); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rbfile:hover { filter: brightness(1.1); }
+.rbtab { border: 0; background: none; padding: 0 11px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; position: relative; border-radius: 7px 7px 0 0; white-space: nowrap; }
+.rbtab:hover { color: var(--text); background: var(--surface-hover); }
+.rbtab.on { color: var(--app); font-weight: 600; }
+.rbtab.on::after { content: ""; position: absolute; left: 11px; right: 11px; bottom: 0; height: 3px; border-radius: 2px; background: var(--app); }
+.rbtab.rbctx { color: #b4236c; }
+.rbtab.rbctx::before { content: ""; position: absolute; left: 4px; right: 4px; top: 0; height: 3px; border-radius: 0 0 2px 2px; background: #b4236c; opacity: .55; }
+.rbtab.rbctx.on::after { background: #b4236c; }
+.rbfill { flex: 1; }
+.rbtell { position: relative; display: flex; align-items: center; gap: 6px; margin: 1px 0 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-sunk); color: var(--muted); width: 230px; }
+.rbtell:focus-within { border-color: var(--app); background: var(--surface-solid); }
+.rbtell .ico { width: 15px; height: 15px; flex-shrink: 0; }
+.rbtell input { border: 0; background: none; height: 26px; padding: 0; font-size: 12.5px; flex: 1; min-width: 0; box-shadow: none; outline: none; }
+.rbtellres { position: absolute; right: -1px; top: calc(100% + 4px); width: 300px; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 4px; z-index: 40; }
+.rbtelli { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 7px; cursor: pointer; font-size: 13px; color: var(--text); }
+.rbtelli small { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.rbtelli.on, .rbtelli:hover { background: var(--tint-soft); }
+.rbtellnone { padding: 8px 10px; color: var(--muted); font-size: 12.5px; }
+.rbcol { border: 0; background: none; color: var(--muted); width: 28px; margin: 0 0 4px 2px; border-radius: 7px; cursor: pointer; display: grid; place-items: center; }
+.rbcol:hover { background: var(--surface-hover); color: var(--text); }
+.rbcol .ico { width: 16px; height: 16px; transition: transform .15s; }
+.rb.rbmin .rbcol .ico { transform: rotate(180deg); }
+.rbbody { border-top: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.rb.rbmin .rbbody { display: none; }
+.rb.rbmin.rbpeek .rbbody { display: block; position: absolute; left: -1px; right: -1px; top: 34px; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 0 0 12px 12px; box-shadow: var(--shadow-pop); }
+.rb.rbmin .rbtab.on::after { display: none; }
+.rb.rbmin.rbpeek .rbtab.on::after { display: block; }
+.rbpanel { display: flex; align-items: stretch; padding: 6px 6px 3px; min-height: 92px; width: max-content; min-width: 100%; }
+.rbpanel.hidden { display: none; }
+.rbg { display: flex; flex-direction: column; padding: 0 7px; border-right: 1px solid var(--border); flex-shrink: 0; }
+.rbg:last-child { border-right: 0; }
+.rbgb { flex: 1; display: flex; align-items: flex-start; gap: 2px; }
+.rbgl { text-align: center; font-size: 11px; color: var(--muted); padding-top: 3px; white-space: nowrap; }
+.rbrows { display: flex; flex-direction: column; gap: 2px; justify-content: flex-start; }
+.rbrows.rb3 { gap: 0; }
+.rbrows.rb3 .shb { height: 22px; }
+.rbrow { display: flex; align-items: center; gap: 2px; }
+.shtools.rb .shb { color: var(--text); }
+.shtools.rb .shb .ico { width: 18px; height: 18px; }
+.shtools.rb .rbbig { flex-direction: column; justify-content: flex-start; gap: 3px; min-width: 52px; max-width: 96px; height: 68px; padding: 5px 6px 2px; font-size: 12px; line-height: 14px; text-align: center; white-space: normal; hyphens: auto; overflow-wrap: anywhere; }
+.shtools.rb .rbbig .rbi { height: 28px; display: flex; align-items: center; color: var(--app); }
+.shtools.rb .rbbig .rbi .ico { width: 26px; height: 26px; }
+.shtools.rb .rbsm { min-width: 28px; height: 28px; padding: 0 5px; gap: 5px; font-size: 12.5px; }
+.shtools.rb .rbsm.rbwl { padding: 0 7px 0 5px; }
+.rbcar { display: inline-flex; }
+.rbcar .ico { width: 11px !important; height: 11px !important; }
+.rbbig .rbcar { vertical-align: middle; }
+.rbclr { flex-direction: column; gap: 0 !important; }
+.rbclr .rbglyph { font-weight: 600; line-height: 1; font-size: 14px; display: flex; }
+.rbclr .rbglyph .ico { width: 16px !important; height: 16px !important; }
+.rbclr .rbbar { width: 16px; height: 4px; border-radius: 1px; margin-top: 2px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.shtools.rb select { height: 26px; font-size: 12.5px; padding: 0 6px; border-radius: 6px; }
+.rbmenu { position: fixed; z-index: 1200; min-width: 180px; max-height: 70vh; overflow: auto; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 4px; }
+.rbmenu button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.rbmenu button:hover, .rbmenu button.on { background: var(--tint-soft); }
+.rbmh { padding: 8px 12px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.rbgal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, 30px); gap: 3px; max-width: 520px; overflow: hidden; }
+.rbgal button { width: 98px; height: 30px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-solid); color: var(--text); text-align: left; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; font-size: 12.5px; }
+.rbgal button:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.rbgal button.on { border-color: var(--app); box-shadow: inset 0 0 0 1px var(--app); }
+.rbstatus { display: flex; align-items: center; gap: 16px; min-height: 26px; padding: 0 12px; font-size: 12px; color: var(--muted); background: var(--bg); border-top: 1px solid var(--border); user-select: none; }
+.rbsl { flex: 1; display: flex; align-items: center; gap: 18px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.rbsl > * { white-space: nowrap; }
+.rbsl .rbslb { border: 0; background: none; color: inherit; font: inherit; padding: 2px 6px; border-radius: 5px; cursor: pointer; }
+.rbsl .rbslb:hover { background: var(--surface-hover); color: var(--text); }
+.rbzoom { display: flex; align-items: center; gap: 4px; }
+.rbzoom input[type=range] { width: 110px; accent-color: var(--app); height: 16px; padding: 0; border: 0; background: none; box-shadow: none; }
+.rbzb { border: 0; background: none; color: inherit; width: 22px; height: 22px; border-radius: 5px; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.rbzb:hover { background: var(--surface-hover); color: var(--text); }
+.rbzb .ico { width: 13px; height: 13px; }
+.rbzsel { height: 22px !important; border: 0 !important; background: none !important; box-shadow: none !important; font-size: 12px !important; color: inherit; padding: 0 2px !important; width: auto; }
+.rbstage { position: absolute; inset: 0; z-index: 60; display: flex; background: var(--bg); }
+.rbsnav { width: 210px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--app); color: #fff; }
+.rbsnav button { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.rbsnav button:hover { background: rgba(255,255,255,.14); }
+.rbsnav button.on { background: rgba(255,255,255,.24); }
+.rbsnav .ico { width: 20px; height: 20px; }
+.rbsnav .rbsback { margin-bottom: 8px; }
+.rbssep { height: 1px; background: rgba(255,255,255,.25); margin: 8px 10px; }
+.rbsmain { flex: 1; overflow: auto; padding: 32px 48px; }
+.rbsmain h1 { font-size: 28px; font-weight: 600; margin: 0 0 22px; letter-spacing: -0.01em; }
+.rbinfo { max-width: 640px; }
+.rbinfohead { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+.rbinfohead b { font-size: 16px; }
+.rbinfo dl { display: grid; grid-template-columns: 170px 1fr; gap: 10px 16px; margin: 0; font-size: 13.5px; }
+.rbinfo dt { color: var(--muted); }
+.rbinfo dd { margin: 0; }
+.rbtiles { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.rbtiles button { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 190px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-solid); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.rbtiles button:hover { border-color: var(--app); box-shadow: var(--shadow); }
+.rbtiles button .ico { width: 24px; height: 24px; color: var(--app); }
+.rbtiles button small { color: var(--muted); font-size: 12px; }
+@media (max-width: 720px) { .rbtell { width: 140px; } .rbtitle .rbapp { display: none; } .editor .eh.rbtitle { grid-template-columns: auto minmax(0, 1fr) auto; } }
+@media print { .rb, .rbstatus, .rbtitle { display: none !important; } }
 .docbody .editorwrap { flex: 1; }
 .doctb { padding: 4px 12px 6px; margin: 0; }
 .docprev { flex: 1; overflow-y: auto; padding: 22px 26px; border-left: 1px solid var(--border); background: var(--surface-solid); }
@@ -1778,6 +1887,7 @@ if (HOSTS) {
 }
 const T = {
   en: {
+    rbAccess: "Access", rbAppSheets: "Sheets", rbAppSlides: "Slides", rbAppText: "Text", rbBreaks: "Breaks", rbCanEdit: "You can edit this file", rbChanges: "Changes", rbClipKeys: "Your browser doesn't allow this here. Use Ctrl+C, Ctrl+X or Ctrl+V.", rbClipboard: "Clipboard", rbCloseDoc: "Close", rbCollapse: "Collapse the ribbon (Ctrl+F1)", rbColumns: "Columns", rbComment: "Comment", rbComments: "Comments", rbCopy: "Copy", rbCut: "Cut", rbDelCols: "Delete columns", rbDelRows: "Delete rows", rbDelete: "Delete", rbDlHint: "Save a copy on this device", rbEditing: "Editing", rbExpand: "Pin the ribbon (Ctrl+F1)", rbFile: "File", rbFind: "Find", rbFont: "Font", rbFooter: "Footer", rbFootnote: "Insert footnote", rbFootnotes: "Footnotes", rbGrow: "Increase font size", rbHeader: "Header", rbHeaderFooter: "Header & Footer", rbHistHint: "See and restore earlier versions", rbHome: "Home", rbIllustrations: "Illustrations", rbInfo: "Info", rbInsAbove: "Insert above", rbInsBelow: "Insert below", rbInsLeft: "Insert left", rbInsRight: "Insert right", rbInsert: "Insert", rbKindSheets: "Workbook", rbKindSlides: "Presentation", rbKindText: "Document", rbLayout: "Layout", rbLink: "Link", rbLinks: "Links", rbMargins: "Margins", rbNewComment: "New comment", rbOrientation: "Orientation", rbPageBreak: "Page break", rbPageSetup: "Page Setup", rbPageWidth: "Page width", rbPages: "Pages", rbPainter: "Format painter", rbParagraph: "Paragraph", rbPaste: "Paste", rbPicture: "Pictures", rbPrintHint: "Print or save as PDF", rbProofing: "Proofing", rbReadOnly: "Read only", rbReferences: "References", rbReplace: "Replace", rbReview: "Review", rbRowsCols: "Rows & Columns", rbSelectAll: "Select all", rbShading: "Shading", rbShow: "Show", rbShowComments: "Show comments", rbShrink: "Decrease font size", rbStChars: "Characters (no spaces)", rbStCharsSp: "Characters (with spaces)", rbStParas: "Paragraphs", rbStWords: "Words", rbStyles: "Styles", rbSymbol: "Symbol", rbSymbols: "Symbols", rbTable: "Table", rbTableTab: "Table", rbTables: "Tables", rbTellMe: "Tell me what you want to do", rbTellNone: "No matching command", rbToc: "Table of Contents", rbTocBtn: "Table of contents", rbTracking: "Tracking", rbView: "View", rbWordCount: "Word count", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Zoom in", zoomOut: "Zoom out", // office ribbon
     accent: "Accent colour", accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite", sharedTag: "shared", chatFile: "File",
     txInserted: "Inserted (click to accept or reject)", txDeleted: "Deleted (click to accept or reject)", txAcceptOne: "Accept", txTrack: "Track changes", txTrackOn: "Changes are now tracked.", txTrackOff: "Changes are no longer tracked.", txRejectOne: "Reject", txAcceptedOne: "Change accepted.", txRejectedOne: "Change rejected.",
     txHeader: "Header (from the file, not edited here)", txHeaderEdit: "Header — double-click to change; {PAGE} is the page number, {NUMPAGES} the page count", txFooterEdit: "Footer — double-click to change; {PAGE} is the page number, {NUMPAGES} the page count", txAddHeader: "Double-click to add a header", txAddFooter: "Double-click to add a footer", txFooter: "Footer (from the file, not edited here)",
@@ -2078,6 +2188,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    rbAccess: "Zugriff", rbAppSheets: "Tabellen", rbAppSlides: "Präsentation", rbAppText: "Text", rbBreaks: "Umbrüche", rbCanEdit: "Du kannst diese Datei bearbeiten", rbChanges: "Änderungen", rbClipKeys: "Dein Browser erlaubt das hier nicht. Verwende Strg+C, Strg+X oder Strg+V.", rbClipboard: "Zwischenablage", rbCloseDoc: "Schließen", rbCollapse: "Menüband reduzieren (Strg+F1)", rbColumns: "Spalten", rbComment: "Kommentar", rbComments: "Kommentare", rbCopy: "Kopieren", rbCut: "Ausschneiden", rbDelCols: "Spalten löschen", rbDelRows: "Zeilen löschen", rbDelete: "Löschen", rbDlHint: "Eine Kopie auf diesem Gerät speichern", rbEditing: "Bearbeiten", rbExpand: "Menüband anheften (Strg+F1)", rbFile: "Datei", rbFind: "Suchen", rbFont: "Schriftart", rbFooter: "Fußzeile", rbFootnote: "Fußnote einfügen", rbFootnotes: "Fußnoten", rbGrow: "Schriftgrad vergrößern", rbHeader: "Kopfzeile", rbHeaderFooter: "Kopf- und Fußzeile", rbHistHint: "Frühere Versionen ansehen und wiederherstellen", rbHome: "Start", rbIllustrations: "Illustrationen", rbInfo: "Informationen", rbInsAbove: "Oberhalb einfügen", rbInsBelow: "Unterhalb einfügen", rbInsLeft: "Links einfügen", rbInsRight: "Rechts einfügen", rbInsert: "Einfügen", rbKindSheets: "Arbeitsmappe", rbKindSlides: "Präsentation", rbKindText: "Dokument", rbLayout: "Layout", rbLink: "Link", rbLinks: "Links", rbMargins: "Seitenränder", rbNewComment: "Neuer Kommentar", rbOrientation: "Ausrichtung", rbPageBreak: "Seitenumbruch", rbPageSetup: "Seite einrichten", rbPageWidth: "Seitenbreite", rbPages: "Seiten", rbPainter: "Format übertragen", rbParagraph: "Absatz", rbPaste: "Einfügen", rbPicture: "Bilder", rbPrintHint: "Drucken oder als PDF speichern", rbProofing: "Dokumentprüfung", rbReadOnly: "Nur lesen", rbReferences: "Referenzen", rbReplace: "Ersetzen", rbReview: "Überprüfen", rbRowsCols: "Zeilen und Spalten", rbSelectAll: "Alles markieren", rbShading: "Schattierung", rbShow: "Anzeigen", rbShowComments: "Kommentare anzeigen", rbShrink: "Schriftgrad verkleinern", rbStChars: "Zeichen (ohne Leerzeichen)", rbStCharsSp: "Zeichen (mit Leerzeichen)", rbStParas: "Absätze", rbStWords: "Wörter", rbStyles: "Formatvorlagen", rbSymbol: "Symbol", rbSymbols: "Symbole", rbTable: "Tabelle", rbTableTab: "Tabelle", rbTables: "Tabellen", rbTellMe: "Was möchten Sie tun?", rbTellNone: "Kein passender Befehl", rbToc: "Inhaltsverzeichnis", rbTocBtn: "Inhaltsverzeichnis", rbTracking: "Nachverfolgung", rbView: "Ansicht", rbWordCount: "Wörter zählen", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Vergrößern", zoomOut: "Verkleinern", // office ribbon
     accent: "Akzentfarbe", accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit", sharedTag: "geteilt", chatFile: "Datei",
     txInserted: "Eingefügt (klicken zum Annehmen oder Ablehnen)", txDeleted: "Gelöscht (klicken zum Annehmen oder Ablehnen)", txAcceptOne: "Annehmen", txTrack: "Änderungen nachverfolgen", txTrackOn: "Änderungen werden jetzt nachverfolgt.", txTrackOff: "Änderungen werden nicht mehr nachverfolgt.", txRejectOne: "Ablehnen", txAcceptedOne: "Änderung angenommen.", txRejectedOne: "Änderung abgelehnt.",
     txHeader: "Kopfzeile (aus der Datei, wird hier nicht bearbeitet)", txHeaderEdit: "Kopfzeile – Doppelklick zum Ändern; {PAGE} ist die Seitenzahl, {NUMPAGES} die Seitenanzahl", txFooterEdit: "Fußzeile – Doppelklick zum Ändern; {PAGE} ist die Seitenzahl, {NUMPAGES} die Seitenanzahl", txAddHeader: "Doppelklick, um eine Kopfzeile hinzuzufügen", txAddFooter: "Doppelklick, um eine Fußzeile hinzuzufügen", txFooter: "Fußzeile (aus der Datei, wird hier nicht bearbeitet)",
@@ -9356,6 +9467,247 @@ function previewItem(it, items) {
   show();
 }
 
+// ------------------------------------------------------------ OFFICE RIBBON
+// Text, Tabellen and Präsentation in the browser look and work like the
+// desktop apps: a title bar with the document's name, a ribbon of tabs with
+// labelled groups, the "File" backstage, a "Tell me" box that finds any
+// command and a status bar with the zoom slider. The commands stay the
+// editors' own controls (data-tx / data-sh / data-ps buttons, selects and
+// colour inputs, wired by each editor); the ribbon only lays them out.
+// A select can also be shown as a ribbon menu button (rbDrop): the menu
+// lists the select's options and choosing one fires the select's change.
+const RB_COLOR = { text: "#2b579a", sheets: "#1e7b45", slides: "#c4501c" };
+const rbAttr = (a) => a ? " " + a : "";
+// A large button: icon over a label (one or two lines).
+const rbBig = (attrs, ic, label, title) => `<button type="button" class="shb rbbig"${rbAttr(attrs)} title="${esc(title || label)}"><span class="rbi">${ic}</span><span class="rbl">${esc(label)}</span></button>`;
+// A small button: an icon, optionally with its label beside it.
+const rbBtn = (attrs, ic, title, label) => `<button type="button" class="shb rbsm${label ? " rbwl" : ""}"${rbAttr(attrs)} title="${esc(title)}">${ic}${label ? `<span>${esc(label)}</span>` : ""}</button>`;
+// A colour input shown as a glyph with the current colour as a bar below.
+const rbColor = (id, glyph, title, value) => `<label class="shb shcolor rbsm rbclr" title="${esc(title)}"><span class="rbglyph">${glyph}</span><span class="rbbar" style="background:${value}"></span><input type="color" id="${id}" value="${value}"></label>`;
+// A select shown as a ribbon menu button; `mode` is "big", "small" (icon
+// and label) or "icon"; `only` (a RegExp source) picks options.
+const rbDrop = (sel, ic, label, mode, only) => {
+  const a = `data-rbsel="${sel}"${only ? ` data-rbonly="${esc(only)}"` : ""} title="${esc(label)}"`, car = `<span class="rbcar">${icon("chevdown")}</span>`;
+  if (mode === "big") return `<button type="button" class="shb rbbig rbdrop" ${a}><span class="rbi">${ic}</span><span class="rbl">${esc(label)} ${car}</span></button>`;
+  return `<button type="button" class="shb rbsm rbwl rbdrop" ${a}>${ic}${mode === "icon" ? "" : `<span>${esc(label)}</span>`}${car}</button>`;
+};
+const rbGroup = (label, body) => `<div class="rbg" role="group" aria-label="${esc(label)}"><div class="rbgb">${body}</div><div class="rbgl">${esc(label)}</div></div>`;
+const rbRows = (...rows) => `<div class="rbrows${rows.length > 2 ? " rb3" : ""}">${rows.map((r) => `<div class="rbrow">${r}</div>`).join("")}</div>`;
+// The ribbon: `tabs` is a list of { id, label, html, ctx } (ctx: a
+// contextual tab, shown only while the selection asks for it).
+function rbRibbon(app, tabs) {
+  return `<div class="shtools rb" id="rb" data-app="${app}">
+    <div class="rbtabs" role="tablist"><button type="button" class="rbfile" id="rbFile">${esc(t("rbFile"))}</button>${tabs.map((x) => `<button type="button" class="rbtab${x.ctx ? " rbctx hidden" : ""}" role="tab" data-rbtab="${x.id}">${esc(x.label)}</button>`).join("")}<span class="rbfill"></span>
+      <div class="rbtell">${icon("search")}<input id="rbTell" placeholder="${esc(t("rbTellMe"))}" autocomplete="off" spellcheck="false"><div class="rbtellres hidden" id="rbTellRes" role="listbox"></div></div>
+      <button type="button" class="rbcol" id="rbCollapse" title="${esc(t("rbCollapse"))}">${icon("collapse")}</button></div>
+    <div class="rbbody">${tabs.map((x) => `<div class="rbpanel hidden" data-rbpanel="${x.id}" role="tabpanel">${x.html}</div>`).join("")}</div>
+    <div class="rbhide" hidden></div></div>`;
+}
+// The title bar above the ribbon: back to the files, the app, the name with
+// the save state in the middle and the editor's own buttons on the right.
+function rbTitle(app, pre, back, name, right) {
+  const names = { text: "rbAppText", sheets: "rbAppSheets", slides: "rbAppSlides" };
+  const mark = { text: "W", sheets: "X", slides: "P" }[app];
+  return `<div class="eh rbtitle" data-app="${app}"><div class="rbtl"><button class="iconbtn" id="${pre}Back" title="${esc(t(back))}">${icon("back")}</button><span class="rbmark">${mark}</span><span class="rbapp">${esc(t(names[app]))}</span></div>
+    <div class="rbtc"><h2 title="${esc(name)}">${esc(name)}</h2><span class="status" id="${pre}Status"><span class="dot-off"></span>${esc(t("connecting"))}</span></div>
+    <div class="rbtr"><div class="pres" id="docPres"></div>${right}</div></div>`;
+}
+// The status bar: the editor's own items on the left, the zoom slider on
+// the right (moving through the options of the editor's zoom select).
+function rbStatus(left, zoomSel, zooms) {
+  return `<div class="rbstatus"><div class="rbsl">${left}</div><div class="rbzoom"><button type="button" class="rbzb" data-rbz="-1" title="${esc(t("zoomOut"))}">${icon("minus")}</button><input type="range" id="rbZoomR" min="0" max="${zooms.length - 1}" step="1" aria-label="${esc(t("txZoom"))}"><button type="button" class="rbzb" data-rbz="1" title="${esc(t("zoomIn"))}">${icon("plus")}</button>
+    <select id="${zoomSel}" class="rbzsel" title="${esc(t("txZoom"))}">${zooms.map((z) => `<option value="${z}"${z === 100 ? " selected" : ""}>${z} %</option>`).join("")}</select></div></div>`;
+}
+// Behaviour. `o.keep()` is called before the ribbon takes the focus (the Tell
+// me box, a menu) and answers a function that puts the editor's selection
+// back; `o.file` lists the backstage entries.
+function rbWire(app, o) {
+  const rb = $("#rb"); if (!rb) return null;
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+  rb.style.setProperty("--app", RB_COLOR[app]);
+  rb.closest(".editor").style.setProperty("--app", RB_COLOR[app]);
+  const tabs = [...rb.querySelectorAll("[data-rbtab]")];
+  let cur = null, peek = false;
+  const collapsed = () => rb.classList.contains("rbmin");
+  const select = (id) => {
+    const tab = tabs.find((b) => b.dataset.rbtab === id && !b.classList.contains("hidden")) || tabs[0];
+    cur = tab.dataset.rbtab;
+    tabs.forEach((b) => { b.classList.toggle("on", b === tab); b.setAttribute("aria-selected", b === tab ? "true" : "false"); });
+    rb.querySelectorAll("[data-rbpanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.rbpanel !== cur));
+    if (!tab.classList.contains("rbctx")) store("ondura.rb." + app, cur);
+  };
+  tabs.forEach((b) => {
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => { if (collapsed()) { peek = !(peek && cur === b.dataset.rbtab); rb.classList.toggle("rbpeek", peek); } select(b.dataset.rbtab); };
+    b.ondblclick = () => toggleMin();
+  });
+  const toggleMin = () => { const m = !collapsed(); rb.classList.toggle("rbmin", m); rb.classList.remove("rbpeek"); peek = false; store("ondura.rb.min", m ? "1" : "0"); $("#rbCollapse").title = t(m ? "rbExpand" : "rbCollapse"); };
+  $("#rbCollapse").onmousedown = (e) => e.preventDefault();
+  $("#rbCollapse").onclick = toggleMin;
+  if (store("ondura.rb.min") === "1") toggleMin();
+  // A peeking ribbon closes after a command or a click elsewhere.
+  document.addEventListener("mousedown", (e) => { if (peek && !e.target.closest("#rb") && !e.target.closest(".rbmenu")) { peek = false; rb.classList.remove("rbpeek"); } }, true);
+  rb.querySelector(".rbbody").addEventListener("click", (e) => { if (peek && e.target.closest(".shb:not(.rbdrop)")) setTimeout(() => { peek = false; rb.classList.remove("rbpeek"); }, 0); });
+  select(store("ondura.rb." + app) || tabs[0].dataset.rbtab);
+  rb.addEventListener("keydown", (e) => { if (e.key === "Escape" && peek) { peek = false; rb.classList.remove("rbpeek"); } });
+  // Colour inputs show their colour in the bar under the glyph.
+  rb.querySelectorAll(".rbclr input").forEach((inp) => inp.addEventListener("input", () => { const bar = inp.parentElement.querySelector(".rbbar"); if (bar) bar.style.background = inp.value; }));
+  // Selects as menus.
+  rb.querySelectorAll("[data-rbsel]").forEach((btn) => {
+    btn.onmousedown = (e) => e.preventDefault();
+    btn.onclick = () => rbSelectMenu(btn, o);
+  });
+  // Tell me: every command of the ribbon by its title, also on other tabs.
+  const tell = $("#rbTell"), res = $("#rbTellRes");
+  let found = [], at = 0, back = null;
+  const commands = () => {
+    const out = [], seen = new Set();
+    rb.querySelectorAll("[data-rbpanel]").forEach((p) => {
+      const tab = tabs.find((b) => b.dataset.rbtab === p.dataset.rbpanel);
+      if (!tab || tab.classList.contains("hidden")) return;
+      p.querySelectorAll(".shb[title], select[title], .rbgal [title]").forEach((el) => {
+        const label = el.title; if (!label || el.closest(".hidden")) return;
+        const key = tab.dataset.rbtab + "\u0000" + label; if (seen.has(key)) return; seen.add(key);
+        out.push({ el, label, tab: tab.textContent, id: tab.dataset.rbtab });
+      });
+    });
+    return out;
+  };
+  const show = () => {
+    const q = tell.value.trim().toLocaleLowerCase(lang);
+    if (!q) { res.classList.add("hidden"); found = []; return; }
+    const all = commands();
+    found = all.filter((c) => c.label.toLocaleLowerCase(lang).startsWith(q)).concat(all.filter((c) => !c.label.toLocaleLowerCase(lang).startsWith(q) && c.label.toLocaleLowerCase(lang).includes(q))).slice(0, 9);
+    at = 0;
+    res.innerHTML = found.length ? found.map((c, i) => `<div class="rbtelli${i === at ? " on" : ""}" data-i="${i}" role="option"><span>${esc(c.label)}</span><small>${esc(c.tab)}</small></div>`).join("") : `<div class="rbtellnone">${esc(t("rbTellNone"))}</div>`;
+    res.classList.remove("hidden");
+  };
+  const run = (c) => {
+    tell.value = ""; res.classList.add("hidden"); tell.blur();
+    if (back) { back(); back = null; }
+    select(c.id);
+    const el = c.el;
+    if (el.tagName === "SELECT") { el.focus(); if (el.showPicker) try { el.showPicker(); } catch (e) {} return; }
+    const inp = el.querySelector && el.querySelector("input[type=color]");
+    if (inp) { inp.click(); return; }
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    if (!el.onmousedown || el.dataset.rbsel) el.click();
+  };
+  tell.onfocus = () => { back = o.keep ? o.keep() : null; };
+  tell.oninput = show;
+  tell.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!found.length) return; at = (at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length; res.querySelectorAll(".rbtelli").forEach((x, i) => x.classList.toggle("on", i === at)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (found[at]) run(found[at]); }
+    else if (e.key === "Escape") { tell.value = ""; res.classList.add("hidden"); tell.blur(); if (back) { back(); back = null; } }
+  };
+  tell.onblur = () => setTimeout(() => res.classList.add("hidden"), 150);
+  res.onmousedown = (e) => { e.preventDefault(); const it = e.target.closest(".rbtelli"); if (it) run(found[+it.dataset.i]); };
+  // Ctrl+F1 folds the ribbon, Alt+Q goes to Tell me (as in Office).
+  const onKey = (e) => {
+    if (!document.body.contains(rb)) { document.removeEventListener("keydown", onKey, true); return; }
+    if (e.key === "F1" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); toggleMin(); }
+    else if (e.altKey && !e.ctrlKey && (e.key === "q" || e.key === "Q")) { e.preventDefault(); tell.focus(); }
+  };
+  document.addEventListener("keydown", onKey, true);
+  // The File button opens the backstage.
+  $("#rbFile").onmousedown = (e) => e.preventDefault();
+  $("#rbFile").onclick = () => rbBackstage(app, o);
+  // The zoom slider walks the zoom select's options.
+  const zsel = rb.closest(".editor").querySelector(".rbzsel"), zr = $("#rbZoomR");
+  if (zsel && zr) {
+    const sync = () => { zr.value = String(Math.max(0, zsel.selectedIndex)); };
+    const set = (i) => { i = Math.max(0, Math.min(zsel.options.length - 1, i)); if (i === zsel.selectedIndex) return; zsel.selectedIndex = i; zsel.dispatchEvent(new Event("change")); sync(); };
+    zr.oninput = () => set(+zr.value);
+    zsel.addEventListener("change", sync);
+    rb.closest(".editor").querySelectorAll("[data-rbz]").forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => set(zsel.selectedIndex + +b.dataset.rbz); });
+    setTimeout(sync, 0);
+    rb.querySelectorAll("[data-rbzoom]").forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => { zsel.value = b.dataset.rbzoom; zsel.dispatchEvent(new Event("change")); }; });
+  }
+  return {
+    select,
+    // Shows or hides a contextual tab; showing it does not switch to it.
+    ctx(id, on) {
+      const b = tabs.find((x) => x.dataset.rbtab === id); if (!b || b.classList.contains("hidden") === !on) return;
+      b.classList.toggle("hidden", !on);
+      if (!on && cur === id) select(store("ondura.rb." + app) || tabs[0].dataset.rbtab);
+    },
+  };
+}
+// The menu of a select shown as a ribbon button.
+function rbSelectMenu(btn, o) {
+  const sel = document.getElementById(btn.dataset.rbsel); if (!sel) return;
+  const only = btn.dataset.rbonly ? new RegExp(btn.dataset.rbonly) : null;
+  document.querySelectorAll(".rbmenu").forEach((m) => m.remove());
+  const items = [];
+  const add = (op) => { if (!op.value || (only && !only.test(op.value)) || op.disabled) return; items.push(op); };
+  const html = [];
+  for (const node of sel.children) {
+    if (node.tagName === "OPTGROUP") {
+      const start = items.length; [...node.children].forEach(add);
+      if (items.length > start) html.push(`<div class="rbmh">${esc(node.label)}</div>` + items.slice(start).map((op) => `<button type="button" data-v="${esc(op.value)}"${op.getAttribute("style") ? ` style="${esc(op.getAttribute("style"))}"` : ""}>${esc(op.textContent)}</button>`).join(""));
+    } else { const start = items.length; add(node); if (items.length > start) html.push(`<button type="button" class="${sel.value === node.value ? "on" : ""}" data-v="${esc(node.value)}"${node.getAttribute("style") ? ` style="${esc(node.getAttribute("style"))}"` : ""}>${esc(node.textContent)}</button>`); }
+  }
+  const m = document.createElement("div");
+  m.className = "rbmenu"; m.innerHTML = html.join("");
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect();
+  m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + "px";
+  m.style.top = Math.min(r.bottom + 2, innerHeight - m.offsetHeight - 8) + "px";
+  const close = () => { m.remove(); document.removeEventListener("mousedown", away, true); };
+  const away = (e) => { if (!m.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("mousedown", away, true), 0);
+  m.onmousedown = (e) => e.preventDefault();
+  m.onclick = (e) => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    close();
+    // The editors note their selection when one of their selects is
+    // pressed; a press from here does the same before the change.
+    sel.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    sel.value = b.dataset.v; sel.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  void o;
+}
+// The File backstage: a coloured list of entries on the left and, for
+// "Info", the document's details. Entries: { id, icon, label, run, page }.
+function rbBackstage(app, o) {
+  const ed = $("#rb").closest(".editor");
+  if (ed.querySelector(".rbstage")) return;
+  const back = o.keep ? o.keep() : null;
+  const st = document.createElement("div");
+  st.className = "rbstage";
+  const entries = (o.file || []).filter(Boolean);
+  st.innerHTML = `<nav class="rbsnav"><button type="button" class="rbsback" data-bs="close">${icon("back")}<span>${esc(t("back"))}</span></button>${entries.map((x) => x === "-" ? `<span class="rbssep"></span>` : `<button type="button" data-bs="${x.id}">${icon(x.icon)}<span>${esc(x.label)}</span></button>`).join("")}</nav><main class="rbsmain"></main>`;
+  ed.appendChild(st);
+  const close = () => { st.remove(); document.removeEventListener("keydown", esc_, true); if (back) back(); };
+  const esc_ = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", esc_, true);
+  const page = (x) => {
+    st.querySelectorAll("[data-bs]").forEach((b) => b.classList.toggle("on", b.dataset.bs === x.id));
+    st.querySelector(".rbsmain").innerHTML = `<h1>${esc(x.label)}</h1>${x.page()}`;
+    if (x.wire) x.wire(st.querySelector(".rbsmain"), close);
+  };
+  st.onclick = (e) => {
+    const b = e.target.closest("[data-bs]"); if (!b) return;
+    if (b.dataset.bs === "close") { close(); return; }
+    const x = entries.find((y) => y.id === b.dataset.bs); if (!x) return;
+    if (x.page) page(x); else { close(); x.run(); }
+  };
+  const first = entries.find((x) => x && x.page); if (first) page(first);
+}
+// The backstage's "Info" page shared by the editors.
+function rbInfoPage(app, info, extra) {
+  const kind = { text: "rbKindText", sheets: "rbKindSheets", slides: "rbKindSlides" }[app];
+  const ext = (String(info.name).match(/\.([a-z0-9]+)$/i) || [])[1] || "";
+  return `<div class="rbinfo"><div class="rbinfohead"><span class="rbmark big" style="background:${RB_COLOR[app]}">${{ text: "W", sheets: "X", slides: "P" }[app]}</span><div><b>${esc(info.name)}</b><div class="muted">${esc(t(kind))}${ext ? ` · .${esc(ext.toLowerCase())}` : ""}</div></div></div>
+    <dl>${(extra || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}<dt>${esc(t("rbAccess"))}</dt><dd>${esc(t(info.canWrite ? "rbCanEdit" : "rbReadOnly"))}</dd></dl></div>`;
+}
+// A small dialog in the overlay: a title, the body and a close button.
+function rbDialog(title, body) {
+  const close = () => { $("#overlay").innerHTML = ""; };
+  $("#overlay").innerHTML = `<div class="scrim"></div><div class="dialog rbdlg"><div class="head"><h2>${esc(title)}</h2><button class="iconbtn" id="rbDlgClose">${icon("close")}</button></div><div class="rbdlgb">${body}</div></div>`;
+  $("#overlay .scrim").onclick = close; $("#rbDlgClose").onclick = close;
+  return close;
+}
 // ------------------------------------------------------------ SPREADSHEETS
 // Workbooks (xlsx, csv) are edited in the browser through a collaborative
 // document holding one line per sheet, column width and cell (see the
@@ -11758,23 +12110,61 @@ async function openText(it) {
   const tb = (k, label, title) => `<button type="button" class="shb" data-tx="${k}" title="${esc(t(title))}">${label}</button>`;
   const fonts = ["Calibri", "Arial", "Times New Roman", "Cambria", "Georgia", "Verdana", "Courier New", "Liberation Serif", "Liberation Sans"];
   const sizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
+  const rb = (k, ic, title, label) => rbBtn(`data-tx="${k}"`, ic, t(title), label);
+  const big = (k, ic, label, title) => rbBig(`data-tx="${k}"`, ic, t(label), title ? t(title) : "");
+  const txTabs = W ? [
+    { id: "home", label: t("rbHome"), html:
+      rbGroup(t("rbClipboard"), big("paste", icon("paste"), "rbPaste") + rbRows(rb("cut", icon("cut"), "rbCut", t("rbCut")), rb("copy", icon("copy"), "rbCopy", t("rbCopy")), rb("paint", icon("painter"), "painter", t("rbPainter"))))
+      + rbGroup(t("rbFont"), rbRows(`<select id="txFont" title="${esc(t("txFont"))}" style="width:132px"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select><select id="txSize" title="${esc(t("txSize"))}" style="width:58px"><option value=""></option>${sizes.map((z) => `<option value="${z * 2}">${String(z).replace(".", decComma() ? "," : ".")}</option>`).join("")}</select>${rb("grow", icon("fontgrow"), "rbGrow")}${rb("shrink", icon("fontshrink"), "rbShrink")}${rb("case", "Aa", "txCase")}${rb("clear", icon("clearformat"), "txClear")}`,
+        `${rb("b", icon("bold"), "fmt_bold")}${rb("i", icon("italic"), "fmt_italic")}${rb("u", icon("underline"), "shUnderline")}${rb("s", icon("strike"), "shStrike")}${rb("sub", "x₂", "txSub")}${rb("sup", "x²", "txSup")}${rbColor("txHl", icon("highlighter"), t("txHighlight"), "#ffff00")}${rbColor("txFg", "A", t("shTextColor"), "#c00000")}`))
+      + rbGroup(t("rbParagraph"), rbRows(`${rb("ul", icon("bullets"), "fmt_ul")}${rb("ol", icon("numbers"), "fmt_ol")}${rb("out", icon("outdent"), "txOutdent")}${rb("in", icon("indent"), "txIndent")}${rbDrop("txLs", icon("spacing"), t("txLineSpacing"), "icon")}`,
+        `${rb("al", icon("alignleft"), "shAlignLeft")}${rb("ac", icon("aligncenter"), "shAlignCenter")}${rb("ar", icon("alignright"), "shAlignRight")}${rb("aj", icon("justify"), "txJustify")}${rbDrop("txSp", "¶", t("txParaSpacing"), "icon")}`))
+      + rbGroup(t("rbStyles"), `<div class="rbgal" id="txGal"></div>`)
+      + rbGroup(t("rbEditing"), rbRows(rb("find", icon("search"), "findWhat", t("rbFind")), rb("replace", icon("refresh"), "replaceWith", t("rbReplace")), rb("selall", icon("cursor"), "rbSelectAll", t("rbSelectAll")))) },
+    { id: "insert", label: t("rbInsert"), html:
+      rbGroup(t("rbPages"), big("pb", icon("pagebreak"), "rbPageBreak", "txInsertPageBreak"))
+      + rbGroup(t("rbTables"), big("tbl", icon("table"), "rbTable", "txTable"))
+      + rbGroup(t("rbIllustrations"), big("pic", icon("image"), "rbPicture", "psPicture"))
+      + rbGroup(t("rbLinks"), big("link", icon("link"), "rbLink", "fmt_link"))
+      + rbGroup(t("rbComments"), big("cmt", icon("comment"), "rbComment", "txAddComment"))
+      + rbGroup(t("rbHeaderFooter"), big("hdr", icon("header"), "rbHeader", "txHeaderEdit") + big("ftr", icon("footer"), "rbFooter", "txFooterEdit"))
+      + rbGroup(t("rbSymbols"), big("sym", icon("symbol"), "rbSymbol", "txSymbol")) },
+    { id: "layout", label: t("rbLayout"), html:
+      rbGroup(t("rbPageSetup"), rbDrop("txLayout", icon("margins"), t("rbMargins"), "big", "^(normal|narrow|wide)$") + rbDrop("txLayout", icon("orientation"), t("rbOrientation"), "big", "^(portrait|landscape)$") + rbDrop("txLayout", icon("columns"), t("rbColumns"), "big", "^c\\d$") + big("pb", icon("pagebreak"), "rbBreaks", "txInsertPageBreak"))
+      + rbGroup(t("rbParagraph"), rbRows(rb("out", icon("outdent"), "txOutdent", t("txOutdent")), rb("in", icon("indent"), "txIndent", t("txIndent"))) + rbRows(rbDrop("txLs", icon("spacing"), t("txLineSpacing"), "small"), rbDrop("txSp", "¶", t("txParaSpacing"), "small"))) },
+    { id: "refs", label: t("rbReferences"), html:
+      rbGroup(t("rbToc"), big("toc", icon("toc"), "rbTocBtn", "txInsertToc"))
+      + rbGroup(t("rbFootnotes"), big("fnote", `<b style="font-size:17px">ab¹</b>`, "rbFootnote", "txFootnote")) },
+    { id: "review", label: t("rbReview"), html:
+      rbGroup(t("rbProofing"), big("words", icon("wordcount"), "rbWordCount"))
+      + rbGroup(t("rbComments"), big("cmt", icon("comment"), "rbNewComment", "txAddComment") + big("showcmts", icon("chat"), "rbShowComments", "txComments"))
+      + rbGroup(t("rbTracking"), big("track", icon("filediff"), "txTrack"))
+      + (guestOffice() ? "" : rbGroup(t("rbChanges"), big("accall", icon("check"), "txAcceptAll") + big("rejall", icon("close"), "txRejectAll"))) },
+    { id: "view", label: t("rbView"), html:
+      rbGroup(t("rbShow"), rbBig('id="txNavBtn"', icon("layout"), t("txNavigation")) + big("showcmts", icon("chat"), "rbShowComments", "txComments"))
+      + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100")) + big("fitw", icon("pagewidth"), "rbPageWidth")) },
+    { id: "table", label: t("rbTableTab"), ctx: true, html:
+      rbGroup(t("rbRowsCols"), big("rowa", icon("rowabove"), "rbInsAbove", "txRowAbove") + big("rowb", icon("rowbelow"), "rbInsBelow", "txRowBelow") + big("cola", icon("colleft"), "rbInsLeft", "txColLeft") + big("colb", icon("colright"), "rbInsRight", "txColRight"))
+      + rbGroup(t("rbDelete"), rbRows(rb("rowd", icon("rowdelete"), "txRowDelete", t("rbDelRows")), rb("cold", icon("coldelete"), "txColDelete", t("rbDelCols"))))
+      + rbGroup(t("rbShading"), rbRows(rbColor("txShade", icon("fill"), t("txCellShade"), "#fff2cc"), rb("noshade", icon("nofill"), "txCellNoShade"))) },
+  ] : [
+    { id: "view", label: t("rbView"), html: rbGroup(t("rbShow"), rbBig('id="txNavBtn"', icon("layout"), t("txNavigation")) + rbBig('data-tx="showcmts"', icon("chat"), t("rbShowComments"))) + rbGroup(t("rbZoom"), rbBig('data-rbzoom="100"', icon("search"), t("rbZoom100"))) },
+  ];
   $("#view").innerHTML = `<div class="editor txwrap" id="txEditor">
-    <div class="eh"><button class="iconbtn" id="txBack" title="${esc(t(back))}">${icon("folder")}</button><span class="txicon">W</span><h2 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(info.name)}</h2><div class="pres" id="docPres"></div>
-      <span class="txwords" id="txWords"></span><span class="status" id="txStatus"><span class="dot-off"></span>${esc(t("connecting"))}</span>
-      <select id="txZoom" class="txzoom" title="${esc(t("txZoom"))}">${[50, 75, 90, 100, 125, 150, 200].map((z) => `<option value="${z}"${z === 100 ? " selected" : ""}>${z} %</option>`).join("")}</select><button class="iconbtn" id="txNavBtn" title="${esc(t("txNavigation"))}">${icon("layout")}</button><button class="iconbtn" id="txCmts" title="${esc(t("txComments"))}">${icon("chat")}</button><button class="iconbtn" id="txPrint" title="${esc(t("print"))}">${icon("print")}</button><button class="iconbtn${guestOffice() ? " hidden" : ""}" id="txHist" title="${esc(t("versionHistory"))}">${icon("clock")}</button><button class="iconbtn" id="txDl" title="${esc(t("download"))}">${icon("download")}</button></div>
-    ${W ? `<div class="shtools">${tb("undo", icon("undo"), "shUndo")}${tb("redo", icon("redo"), "shRedo")}<span class="shsep"></span>
+    ${rbTitle("text", "tx", back, info.name, `<button class="iconbtn" id="txCmts" title="${esc(t("txComments"))}">${icon("chat")}</button><span hidden><button id="txPrint"></button><button id="txHist"></button><button id="txDl"></button></span>`)}
+    ${rbRibbon("text", txTabs)}
+    <div hidden>
       <select id="txStyle" title="${esc(t("txStyle"))}"></select>
-      <select id="txFont" title="${esc(t("txFont"))}"><option value="">${esc(t("txFont"))}</option>${fonts.map((f) => `<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join("")}</select>
-      <select id="txSize" title="${esc(t("txSize"))}" style="width:64px"><option value=""></option>${sizes.map((z) => `<option value="${z * 2}">${String(z).replace(".", decComma() ? "," : ".")}</option>`).join("")}</select><span class="shsep"></span>
-      ${tb("b", icon("bold"), "fmt_bold")}${tb("i", icon("italic"), "fmt_italic")}${tb("u", icon("underline"), "shUnderline")}${tb("s", icon("strike"), "shStrike")}${tb("sup", "x²", "txSup")}${tb("sub", "x₂", "txSub")}
-      <label class="shb shcolor" title="${esc(t("shTextColor"))}">A<input type="color" id="txFg" value="#c00000"></label><label class="shb shcolor" title="${esc(t("txHighlight"))}">✎<input type="color" id="txHl" value="#ffff00"></label>${tb("clear", icon("clearformat"), "txClear")}<span class="shsep"></span>
-      ${tb("al", icon("alignleft"), "shAlignLeft")}${tb("ac", icon("aligncenter"), "shAlignCenter")}${tb("ar", icon("alignright"), "shAlignRight")}${tb("aj", icon("justify"), "txJustify")}<select id="txLs" title="${esc(t("txLineSpacing"))}" style="width:58px"><option value="">↕</option>${["1", "1.15", "1.5", "2", "2.5", "3"].map((v) => `<option value="${v}">${v.replace(".", lang === "de" ? "," : ".")}</option>`).join("")}</select><select id="txSp" title="${esc(t("txParaSpacing"))}" style="width:40px"><option value="">¶</option>${[["sb", 0], ["sb", 6], ["sb", 12], ["sb", 18], ["sa", 0], ["sa", 6], ["sa", 12], ["sa", 18]].map(([k, v]) => `<option value="${k}:${v}">${esc(t(k === "sb" ? "txSpBefore" : "txSpAfter").replace("{n}", v))}</option>`).join("")}</select><select id="txLayout" title="${esc(t("txPageSetup"))}" style="width:40px"><option value="">▭</option>${["portrait", "landscape", "normal", "narrow", "wide"].map((v) => `<option value="${v}">${esc(t({ portrait: "txPortrait", landscape: "txLandscape", normal: "txMarNormal", narrow: "txMarNarrow", wide: "txMarWide" }[v]))}</option>`).join("")}${[1, 2, 3].map((n) => `<option value="c${n}">${esc(t("txColumns").replace("{n}", n))}</option>`).join("")}</select><span class="shsep"></span>
-      ${tb("ul", icon("bullets"), "fmt_ul")}${tb("ol", icon("numbers"), "fmt_ol")}${tb("out", icon("outdent"), "txOutdent")}${tb("in", icon("indent"), "txIndent")}<span class="shsep"></span>${tb("link", icon("link"), "fmt_link")}${tb("cmt", icon("comment"), "txAddComment")}${tb("paint", icon("painter"), "painter")}${tb("track", icon("filediff"), "txTrack")}${tb("pb", icon("pagebreak"), "txInsertPageBreak")}${tb("toc", icon("toc"), "txInsertToc")}${tb("fnote", "¹", "txFootnote")}${tb("sym", icon("symbol"), "txSymbol")}${tb("case", "Aa", "txCase")}${tb("find", icon("search"), "findWhat")}${tb("pic", icon("image"), "psPicture")}<input type="file" id="txFile" accept="image/png,image/jpeg,image/gif" hidden><span class="shsep"></span>${tb("tbl", icon("table"), "txTable")}${tb("rowa", icon("rowabove"), "txRowAbove")}${tb("rowb", icon("rowbelow"), "txRowBelow")}${tb("cola", icon("colleft"), "txColLeft")}${tb("colb", icon("colright"), "txColRight")}${tb("rowd", icon("rowdelete"), "txRowDelete")}${tb("cold", icon("coldelete"), "txColDelete")}<label class="shb shcolor" title="${esc(t("txCellShade"))}">▦<input type="color" id="txShade" value="#fff2cc"></label>${tb("noshade", icon("nofill"), "txCellNoShade")}</div>` : ""}
+      <select id="txLs" title="${esc(t("txLineSpacing"))}">${["1", "1.15", "1.5", "2", "2.5", "3"].map((v) => `<option value="${v}">${v.replace(".", decComma() ? "," : ".")}</option>`).join("")}</select>
+      <select id="txSp" title="${esc(t("txParaSpacing"))}">${[["sb", 0], ["sb", 6], ["sb", 12], ["sb", 18], ["sa", 0], ["sa", 6], ["sa", 12], ["sa", 18]].map(([k, v]) => `<option value="${k}:${v}">${esc(t(k === "sb" ? "txSpBefore" : "txSpAfter").replace("{n}", v))}</option>`).join("")}</select>
+      <select id="txLayout" title="${esc(t("txPageSetup"))}">${["normal", "narrow", "wide", "portrait", "landscape"].map((v) => `<option value="${v}">${esc(t({ portrait: "txPortrait", landscape: "txLandscape", normal: "txMarNormal", narrow: "txMarNarrow", wide: "txMarWide" }[v]))}</option>`).join("")}${[1, 2, 3].map((n) => `<option value="c${n}">${esc(t("txColumns").replace("{n}", n))}</option>`).join("")}</select>
+      <input type="file" id="txFile" accept="image/png,image/jpeg,image/gif">
+    </div>
     <div class="shconflict hidden" id="txConflict"><span>${esc(t("shConflict"))}</span><button class="btn" id="txReload">${esc(t("shReload"))}</button></div>
     ${findBar("tx", W)}
     <div class="txrevbar hidden" id="txRev"><span>${esc(t("txRevisions"))}</span>${W && !guestOffice() ? `<button class="btn" data-rev="1">${esc(t("txAcceptAll"))}</button><button class="btn" data-rev="0">${esc(t("txRejectAll"))}</button>` : ""}</div>
     <div class="txbody"><aside class="txnav hidden" id="txNav"></aside><div class="txscroll" id="txScroll"><div class="txpage" id="txPage" spellcheck="true" ${W ? 'contenteditable="true"' : ""}></div><div id="txCarets"></div></div><aside class="txcomments hidden" id="txComments"></aside></div>
-    ${W ? "" : `<div style="padding:6px 16px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--border)">${esc(t("shReadOnly"))}</div>`}</div>`;
+    ${rbStatus(`<button type="button" class="rbslb" id="txWords"></button><span>${esc((LANGS.find(([c]) => c === lang) || ["", ""])[1])}</span>${W ? "" : `<span>${esc(t("shReadOnly"))}</span>`}`, "txZoom", [50, 75, 90, 100, 110, 125, 150, 175, 200])}</div>`;
   const page = $("#txPage"), scroll = $("#txScroll");
   const setStatus = (k) => { const el = $("#txStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (T.dirty || T.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
   const block = (id) => T.m.blocks.find((b) => b.id === id);
@@ -12056,7 +12446,7 @@ async function openText(it) {
   const setZoom = (z) => { page.style.zoom = z === 100 ? "" : String(z / 100); try { localStorage.setItem("ondura.txzoom", String(z)); } catch (e) {} };
   if (zoomEl) {
     let z = 100; try { z = +localStorage.getItem("ondura.txzoom") || 100; } catch (e) {}
-    if (![50, 75, 90, 100, 125, 150, 200].includes(z)) z = 100;
+    if (![...zoomEl.options].some((o) => +o.value === z)) z = 100;
     zoomEl.value = String(z); page.style.zoom = z === 100 ? "" : String(z / 100);
     zoomEl.onchange = () => { setZoom(+zoomEl.value); page.focus(); };
   }
@@ -12533,6 +12923,8 @@ async function openText(it) {
       el.classList.toggle("on", on);
     });
     const st = $("#txStyle"); if (st && document.activeElement !== st) { const sd = b.props.s && T.m.styles.get(b.props.s); st.value = !sd || "def" in sd.look ? "" : b.props.s; }
+    if (st) document.querySelectorAll("#txGal [data-st]").forEach((g) => g.classList.toggle("on", g.dataset.st === st.value));
+    if (T.rb) T.rb.ctx("table", !!b.props.t);
     const fo = $("#txFont"); if (fo && document.activeElement !== fo) fo.value = look.f || "";
     const sz = $("#txSize"); if (sz && document.activeElement !== sz) sz.value = look.sz || "";
   }
@@ -12543,6 +12935,12 @@ async function openText(it) {
     const list = [...T.m.styles.values()].filter((s) => s.kind === "p" && s.id && ("def" in s.look || used.has(s.id) || /^(heading|überschrift) [1-6]$|^(title|titel|subtitle|untertitel|quote|zitat|list paragraph)$/i.test(s.name)));
     list.sort((a, b) => ("def" in b.look) - ("def" in a.look) || (+(a.look.h || 99) - +(b.look.h || 99)) || a.name.localeCompare(b.name));
     st.innerHTML = `<option value="">${esc(t("txNormal"))}</option>` + list.filter((s) => !("def" in s.look)).map((s) => `<option value="${esc(s.id)}">${esc(nice(s))}</option>`).join("");
+    // The ribbon's gallery shows each style in its own look.
+    const gal = $("#txGal"); if (!gal) return;
+    const css = (s) => { const l = (s && s.look) || {}; const out = []; if ("b" in l) out.push("font-weight:700"); if ("i" in l) out.push("font-style:italic"); if (l.fg) out.push(`color:#${l.fg}`); if (l.f) out.push(`font-family:'${l.f.replace(/'/g, "")}'`); if (l.sz) out.push(`font-size:${Math.max(11, Math.min(14, +l.sz / 2))}px`); return out.join(";"); };
+    const seen = new Set();
+    gal.innerHTML = [...st.options].filter((o) => !seen.has(o.textContent) && seen.add(o.textContent)).map((o) => `<button type="button" data-st="${esc(o.value)}" title="${esc(o.textContent)}" style="${esc(css(T.m.styles.get(o.value)))}">${esc(o.textContent)}</button>`).join("");
+    gal.querySelectorAll("[data-st]").forEach((g) => { g.onmousedown = (e) => { e.preventDefault(); st.dispatchEvent(new MouseEvent("mousedown")); st.value = g.dataset.st; st.dispatchEvent(new Event("change")); }; });
   }
   // ---- tables
   function tableOp(kind) {
@@ -12688,6 +13086,54 @@ async function openText(it) {
     });
     return p;
   }
+  // ---- ribbon commands beyond the toolbar's
+  // Font size one step up or down the size list (as Ctrl+] / Ctrl+[).
+  function growFont(d) {
+    const sel = getSel(); if (!sel) return;
+    const b = block(sel.a.id); if (!b || b.kind !== "P") return;
+    const look = lookAt(b, sel.collapsed ? sel.a.off : sel.a.off + 1);
+    const cur = +(look.sz || styleLook(b).sz || 22) / 2;
+    const next = d > 0 ? sizes.find((z) => z > cur) || sizes[sizes.length - 1] : [...sizes].reverse().find((z) => z < cur) || sizes[0];
+    setLook("sz", String(next * 2));
+  }
+  // Paste from the ribbon: the browser asks once for the clipboard; rich
+  // text keeps its look as with Ctrl+V.
+  async function pasteClip() {
+    const sel = getSel(); if (!sel) return;
+    let html = "", text = "";
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        for (const item of await navigator.clipboard.read()) {
+          if (item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
+          if (item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
+        }
+      } else text = await navigator.clipboard.readText();
+    } catch (e) { toast(t("rbClipKeys"), true); return; }
+    setSel(sel.a, sel.collapsed ? null : sel.b);
+    const rich = html ? htmlParas(html) : [];
+    if (rich.length) change(() => insertRich(sel.collapsed ? sel.a : deleteRange(sel.a, sel.b), rich));
+    else if (text) change(() => insertParagraphs(sel.collapsed ? sel.a : deleteRange(sel.a, sel.b), text));
+  }
+  // Word count as in the desktop app's dialog.
+  function wordStats() {
+    let words = 0, chars = 0, spaces = 0, paras = 0;
+    for (const b of T.m.blocks) {
+      if (b.kind !== "P") continue;
+      let any = false;
+      for (const r of b.runs) { if ("o" in r.p || r.p.rv === "d") continue; const x = r.t; chars += x.replace(/\s/g, "").length; spaces += x.length; words += (x.match(/[^\s\u2013\u2014]+/g) || []).length; if (x.trim()) any = true; }
+      if (any) paras++;
+    }
+    const n = (v) => v.toLocaleString(locale());
+    rbDialog(t("rbWordCount"), `<table class="rbstats">${[["rbStWords", words], ["rbStChars", chars], ["rbStCharsSp", spaces], ["rbStParas", paras]].map(([k, v]) => `<tr><td>${esc(t(k))}</td><td>${n(v)}</td></tr>`).join("")}</table>`);
+  }
+  // Zoom so that the page fills the width of the window.
+  function fitWidth() {
+    const z = $("#txZoom"); if (!z) return;
+    const w = page.getBoundingClientRect().width / (+page.style.zoom || 1), room = scroll.clientWidth - 40;
+    const fit = w ? room / w * 100 : 100;
+    const opts = [...z.options].map((o) => +o.value).filter((v) => v <= fit);
+    z.value = String(opts.length ? opts[opts.length - 1] : z.options[0].value); z.dispatchEvent(new Event("change"));
+  }
   document.querySelectorAll("[data-tx]").forEach((el) => el.onmousedown = (e) => {
     e.preventDefault();
     const k = el.dataset.tx;
@@ -12700,7 +13146,17 @@ async function openText(it) {
     else if (k === "link") addLink();
     else if (k === "cmt") addComment();
     else if (k === "track") setTracking(!tracking());
-    else if (k === "find") find.open(true);
+    else if (k === "find") find.open(false);
+    else if (k === "replace") find.open(true);
+    else if (k === "grow" || k === "shrink") growFont(k === "grow" ? 1 : -1);
+    else if (k === "cut" || k === "copy") { if (!document.execCommand(k)) toast(t("rbClipKeys"), true); }
+    else if (k === "paste") pasteClip();
+    else if (k === "selall") { const first = T.m.blocks.find((x) => x.kind === "P"), last = [...T.m.blocks].reverse().find((x) => x.kind === "P"); if (first && last) { page.focus(); setSel({ id: first.id, off: 0 }, { id: last.id, off: txLen(last) }); } }
+    else if (k === "hdr" || k === "ftr") { const box = page.querySelector(`.txhf[data-hf="${k === "hdr" ? "header" : "footer"}"]`); if (box) { box.scrollIntoView({ block: "center" }); box.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })); } }
+    else if (k === "words") wordStats();
+    else if (k === "showcmts") $("#txCmts").click();
+    else if (k === "accall" || k === "rejall") { const b = document.querySelector(`#txRev [data-rev="${k === "accall" ? 1 : 0}"]`); if (b) b.click(); }
+    else if (k === "fitw") fitWidth();
     else if (k === "pb") pageBreak();
     else if (k === "toc") insertToc();
     else if (k === "fnote") addFootnote();
@@ -12711,6 +13167,20 @@ async function openText(it) {
     else if (k === "pic") { picSel = getSel(); $("#txFile").click(); }
     else if (["tbl", "rowa", "rowb", "cola", "colb", "rowd", "cold"].includes(k)) tableOp(k);
   });
+  T.rb = rbWire("text", {
+    keep: () => { const s = getSel(); return s ? () => { page.focus(); setSel(s.a, s.collapsed ? null : s.b); } : null; },
+    file: [
+      { id: "info", icon: "info", label: t("rbInfo"), page: () => rbInfoPage("text", info, [[t("rbStWords"), esc(($("#txWords") || {}).textContent || "")]]) + `<div class="rbtiles"><button type="button" data-go="dl">${icon("download")}<b>${esc(t("download"))}</b><small>${esc(t("rbDlHint"))}</small></button><button type="button" data-go="print">${icon("print")}<b>${esc(t("print"))}</b><small>${esc(t("rbPrintHint"))}</small></button>${guestOffice() ? "" : `<button type="button" data-go="hist">${icon("clock")}<b>${esc(t("versionHistory"))}</b><small>${esc(t("rbHistHint"))}</small></button>`}</div>`,
+        wire: (el, close) => el.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { close(); $({ dl: "#txDl", print: "#txPrint", hist: "#txHist" }[b.dataset.go]).click(); }) },
+      "-",
+      { id: "dl", icon: "download", label: t("download"), run: () => $("#txDl").click() },
+      { id: "print", icon: "print", label: t("print"), run: () => $("#txPrint").click() },
+      guestOffice() ? null : { id: "hist", icon: "clock", label: t("versionHistory"), run: () => $("#txHist").click() },
+      "-",
+      { id: "close", icon: "folder", label: t("rbCloseDoc"), run: () => $("#txBack").click() },
+    ],
+  });
+  const wordsBtn = $("#txWords"); if (wordsBtn) wordsBtn.onclick = () => wordStats();
   const fg = $("#txFg"); if (fg) fg.oninput = () => setLook("fg", fg.value.slice(1).toUpperCase());
   // Page orientation and margins: the G line holds width, left, right,
   // height, top, bottom (twips) and orientation.
