@@ -534,6 +534,36 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   the next free id — the part, its relationship and content type are made
   when the file has none — and its mark as a superscript
   `w:footnoteReference`. Footnotes whose mark was deleted are not written.
+- **Endnotes** (ⁱ, References tab): the same as footnotes with `E\tid\ttext`
+  lines and runs `k=en;en=<id>`, shown with lower-case Roman numerals after
+  the footnotes at the end of the document and written into the endnotes
+  part as `w:endnoteReference` (the part is made when the file has none).
+- **Breaks** (Layout → Breaks): a page break, a column break (run `k=colbr`,
+  written `w:br w:type="column"`) and section breaks. A section break is
+  the paragraph key `sx=n` (next page) or `sx=c` (continuous): the paragraph
+  gets a `w:sectPr` copied from the document's last section with that
+  `w:type`. Section breaks of the file are kept in the paragraph's own
+  properties.
+- **Line numbers** (Layout): the tenth field of the `G` line is `1` when the
+  last section has `w:lnNumType` (written with `countBy="1"`, restarting
+  continuously; removed when the field is empty).
+- **Design tab**: page colour and watermark are the line
+  `V\tcolour\twatermark` (written only when one of them is set). The colour
+  is the document's `w:background` (with `w:displayBackgroundShape` in the
+  settings so other apps show it); the watermark is the text of a VML
+  text-path shape in the default header (the same shape other apps write,
+  found by `PowerPlusWaterMark` or a `v:textpath`), made with a header when
+  the document has none. The header's own text stays editable; the
+  watermark run is left out of it.
+- **Mail merge** (Mailings tab): recipients come from the address book, a
+  CSV file or a list typed in (semicolon separated, first line the field
+  names). Merge fields are plain text `«Field»` in the document, so the file
+  stays an ordinary document; a greeting line puts in "Dear «Name»,".
+  Preview shows the document with the fields of one recipient filled in
+  (read only while on), moving through the records. Finish prints all
+  letters through the print view (one after the other, each on new pages)
+  or sends each recipient an email with the merged text (`POST
+  /mail/api/send`, recipient address from a chosen field).
 - **Table of contents** (≣): put in before the current paragraph as a `B`
   line `k=toc` (shown with the headings as they are now). Written as a
   content control (`docPartGallery` "Table of Contents") holding a `TOC \o
@@ -543,7 +573,7 @@ handling, unsaved-edit writes and endpoints; `docxfile.rs`).
   read as `k=toc` blocks and kept.
 - **Page layout** (▭): portrait or landscape, normal, narrow or wide
   margins, one to three columns. The page is the `G` line:
-  `G\twidth\tleft\tright\theight\ttop\tbottom\torientation\tcolumns`
+  `G\twidth\tleft\tright\theight\ttop\tbottom\torientation\tcolumns\tlinenumbers`
   (twips, orientation `landscape` or empty), from the last section's
   `w:pgSz` / `w:pgMar` / `w:cols`. A changed line rewrites those elements
   (other attributes such as header and gutter kept; changed columns become

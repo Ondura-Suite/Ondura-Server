@@ -14,7 +14,11 @@
 //! K <tab> id <tab> author <tab> date <tab> answers <tab> done <tab> text   (comments)
 //! R <tab> h|f <tab> text [<tab> e]              (header and footer text; `e`: editable)
 //! F <tab> id <tab> text                          (footnotes; new ones have ids that aren't numbers)
+//! E <tab> id <tab> text                          (endnotes, the same way)
+//! V <tab> page colour <tab> watermark text       (only when either is set)
 //! ```
+//!
+//! The `G` line's tenth field is `1` when lines are numbered (`w:lnNumType`).
 //!
 //! Runs are separated by U+001E; a run is its properties, U+001F, and its
 //! text (`\t`, `\n`, `\\` escaped). Properties are `;`-separated: `b`, `i`,
@@ -101,7 +105,7 @@ fn props_text(p: &BTreeMap<String, String>, order: &[&str]) -> String {
 }
 
 const RUN_KEYS: [&str; 13] = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f", "x", "h", "o"];
-const PARA_KEYS: [&str; 17] = ["s", "a", "n", "l", "ls", "sb", "sa", "il", "ir", "fi", "bd", "t", "cs", "vm", "sh", "bp", "lk"];
+const PARA_KEYS: [&str; 18] = ["s", "a", "n", "l", "ls", "sb", "sa", "il", "ir", "fi", "bd", "t", "cs", "vm", "sh", "bp", "lk", "sx"];
 
 const HIGHLIGHT: [(&str, &str); 16] = [
     ("yellow", "FFFF00"), ("green", "00FF00"), ("cyan", "00FFFF"), ("magenta", "FF00FF"), ("blue", "0000FF"), ("red", "FF0000"), ("darkBlue", "000080"), ("darkCyan", "008080"),
@@ -151,6 +155,8 @@ pub(crate) struct Parsed {
     hf: Vec<HfSrc>,
     /// The footnotes part: path and XML.
     footnotes: Option<(String, String)>,
+    /// The endnotes part: path and XML.
+    endnotes: Option<(String, String)>,
 }
 
 /// A comment as it is in the file.
@@ -374,10 +380,11 @@ impl Reader<'_> {
                     let inner = self.span(c, e).to_string();
                     let kind = match l.as_str() {
                         "drawing" | "pict" | "object" => self.picture(c, e),
+                        "br" if name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "type")) == Some("column") => "k=colbr".to_string(),
                         "br" => "k=page".to_string(),
                         "sym" => format!("k=sym;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "char")).unwrap_or("")),
                         "footnoteReference" => format!("k=fn;fn={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
-                        "endnoteReference" => "k=fn".to_string(),
+                        "endnoteReference" => format!("k=en;en={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
                         "commentReference" => format!("k=cr;c={}", name_of(&self.evs[c]).and_then(|(_, a)| get_attr(a, "id")).unwrap_or("").replace([';', '='], "")),
                         "fldChar" | "instrText" | "annotationRef" | "footnoteRef" | "endnoteRef" | "separator" | "continuationSeparator" => "k=mark".to_string(),
                         _ => "k=obj".to_string(),
@@ -916,7 +923,7 @@ fn numbering_lines(xml: Option<&str>) -> Vec<String> {
 }
 
 fn empty_parsed() -> Parsed {
-    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None, hf: Vec::new(), footnotes: None }
+    Parsed { lines: Vec::new(), body: Vec::new(), paras: HashMap::new(), runs: Vec::new(), objs: Vec::new(), links: Vec::new(), opaque: HashMap::new(), tables: HashMap::new(), head: String::new(), tail: String::new(), w: "w:".into(), sect: String::new(), comments: Vec::new(), comments_part: None, settings: None, hf: Vec::new(), footnotes: None, endnotes: None }
 }
 
 /// Read a docx file into its parts and the text form.
@@ -957,6 +964,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
         // Page: width, left and right margin, height, top and bottom margin,
         // orientation (twips), columns.
         let (mut w, mut l, mut rt, mut h, mut tp, mut bt, mut orient, mut cols) = (11906u32, 1417u32, 1417u32, 16838u32, 1417u32, 1134u32, String::new(), 1u32);
+        let mut ln = false;
         for e in &se {
             if let Some((n, a)) = name_of(e) {
                 match local(n.as_bytes()).as_str() {
@@ -966,6 +974,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
                         orient = get_attr(a, "orient").filter(|o| *o == "landscape").unwrap_or("").to_string();
                     }
                     "cols" => cols = get_attr(a, "num").and_then(|v| v.parse().ok()).unwrap_or(1),
+                    "lnNumType" => ln = get_attr(a, "countBy").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1) > 0,
                     "pgMar" => {
                         l = get_attr(a, "left").and_then(|v| v.parse().ok()).unwrap_or(l);
                         rt = get_attr(a, "right").and_then(|v| v.parse().ok()).unwrap_or(rt);
@@ -976,12 +985,13 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
                 }
             }
         }
-        head.push(format!("G\t{w}\t{l}\t{rt}\t{h}\t{tp}\t{bt}\t{orient}\t{cols}"));
+        head.push(format!("G\t{w}\t{l}\t{rt}\t{h}\t{tp}\t{bt}\t{orient}\t{cols}{}", if ln { "\t1" } else { "" }));
     }
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
     head.extend(styles_lines(zip.text(&format!("{dir}styles.xml"))?.as_deref()));
     head.extend(numbering_lines(zip.text(&format!("{dir}numbering.xml"))?.as_deref()));
     let doc_rels = zip.text(&crate::xlsxkeep::rels_path(&main))?.map(|r| rels_of(&r)).unwrap_or_default();
+    let mut watermark = String::new();
     // The header and footer of the last section (the default ones): `R`
     // lines with their text and `e` when they can be edited here (only text,
     // tabs and page fields; none yet counts too).
@@ -992,8 +1002,12 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
             let line = match &found {
                 Some(target) => {
                     let Some(hx) = zip.text(target)? else { continue };
-                    let simple = simple_part(&hx);
-                    let text = if simple { part_text_fields(&hx) } else { part_text(&hx) };
+                    if kind == "h" {
+                        watermark = watermark_of(&hx);
+                    }
+                    let bare = without_watermark(&hx);
+                    let simple = simple_part(&bare);
+                    let text = if simple { part_text_fields(&bare) } else { part_text(&bare) };
                     let text = text.trim_end().to_string();
                     out.hf.push(HfSrc { kind: kind.into(), path: Some(target.clone()), text: text.clone(), xml: hx, editable: simple });
                     format!("R\t{kind}\t{}{}", esc(&text), if simple { "\te" } else { "" })
@@ -1005,6 +1019,11 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
             };
             head.push(line);
         }
+    }
+    // Page colour and watermark.
+    let page_colour = background_of(&out.head);
+    if !page_colour.is_empty() || !watermark.is_empty() {
+        head.push(format!("V\t{page_colour}\t{}", esc(&watermark)));
     }
     let part_of = |kind: &str| doc_rels.iter().find(|(_, ty, _)| ty.ends_with(kind)).map(|(_, _, t)| crate::sheetfile::part_path(&main, t));
     if let Some(path) = part_of("/comments")
@@ -1033,21 +1052,28 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
     if let Some(path) = part_of("/footnotes")
         && let Some(xml) = zip.text(&path)?
     {
-        head.extend(read_footnotes(&xml).into_iter().map(|(id, t)| format!("F\t{id}\t{}", esc(&t))));
+        head.extend(read_notes(&xml, "footnote").into_iter().map(|(id, t)| format!("F\t{id}\t{}", esc(&t))));
         out.footnotes = Some((path, xml));
+    }
+    // Endnotes: `E <tab> id <tab> text`, the same way.
+    if let Some(path) = part_of("/endnotes")
+        && let Some(xml) = zip.text(&path)?
+    {
+        head.extend(read_notes(&xml, "endnote").into_iter().map(|(id, t)| format!("E\t{id}\t{}", esc(&t))));
+        out.endnotes = Some((path, xml));
     }
     head.append(&mut out.lines);
     out.lines = head;
     Ok(out)
 }
 
-/// The footnotes of a footnotes part (not the separators): id and text.
-fn read_footnotes(xml: &str) -> Vec<(String, String)> {
+/// The notes of a footnotes or endnotes part (not the separators): id and text.
+fn read_notes(xml: &str, kind: &str) -> Vec<(String, String)> {
     let Ok(evs) = events(xml) else { return Vec::new() };
     let mut out = Vec::new();
     for (k, e) in evs.iter().enumerate() {
         let Some((n, a)) = name_of(e) else { continue };
-        if local(n.as_bytes()) != "footnote" || !matches!(e.kind, EvKind::Open { .. }) || get_attr(a, "type").is_some_and(|t| t != "normal") {
+        if local(n.as_bytes()) != kind || !matches!(e.kind, EvKind::Open { .. }) || get_attr(a, "type").is_some_and(|t| t != "normal") {
             continue;
         }
         let Some(id) = get_attr(a, "id") else { continue };
@@ -1057,11 +1083,11 @@ fn read_footnotes(xml: &str) -> Vec<(String, String)> {
     out
 }
 
-/// A footnotes part with new footnotes (made when the file has none).
-fn with_footnotes(xml: Option<&str>, notes: &[(String, String)]) -> Option<String> {
+/// A footnotes (or endnotes) part with new notes (made when the file has none).
+fn with_notes(xml: Option<&str>, notes: &[(String, String)], kind: &str) -> Option<String> {
     let note = |w: &str, id: &str, t: &str| {
         let x = t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        format!("<{w}footnote {w}id=\"{id}\"><{w}p><{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}footnoteRef/></{w}r><{w}r><{w}t xml:space=\"preserve\"> {x}</{w}t></{w}r></{w}p></{w}footnote>")
+        format!("<{w}{kind} {w}id=\"{id}\"><{w}p><{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}{kind}Ref/></{w}r><{w}r><{w}t xml:space=\"preserve\"> {x}</{w}t></{w}r></{w}p></{w}{kind}>")
     };
     match xml {
         Some(xml) => {
@@ -1072,7 +1098,7 @@ fn with_footnotes(xml: Option<&str>, notes: &[(String, String)]) -> Option<Strin
             Some(out)
         }
         None => Some(format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>{}</w:footnotes>",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{kind}s xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:{kind} w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:{kind}><w:{kind} w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:{kind}>{}</w:{kind}s>",
             notes.iter().map(|(id, t)| note("w:", id, t)).collect::<String>()
         )),
     }
@@ -1157,6 +1183,137 @@ fn with_page(sect: &str, w: &str, g: &str) -> String {
     }
     if !seen.2 && let Some(c) = cols.filter(|c| *c > 1) {
         out = insert_in_sect(&out, &AFTER_COLS, &format!("<{w}cols {w}space=\"708\" {w}num=\"{c}\"/>"));
+    }
+    // Line numbers: on (every line, counting through the document) or off.
+    let ln_was = events(&out).is_ok_and(|evs| evs.iter().filter_map(name_of).any(|(n, _)| local(n.as_bytes()) == "lnNumType"));
+    let ln_now = f.get(9) == Some(&"1");
+    if ln_was != ln_now {
+        out = strip_tag(&out, "lnNumType");
+        if ln_now {
+            let after: Vec<&str> = ["pgNumType", "cols"].into_iter().chain(AFTER_COLS).collect();
+            out = insert_in_sect(&out, &after, &format!("<{w}lnNumType {w}countBy=\"1\" {w}restart=\"continuous\"/>"));
+        }
+    }
+    out
+}
+
+/// The page colour the document part sets (`w:background`), as RRGGBB.
+fn background_of(head: &str) -> String {
+    let Ok(evs) = events(head) else { return String::new() };
+    evs.iter().filter_map(name_of).find(|(n, _)| local(n.as_bytes()) == "background").and_then(|(_, a)| get_attr(a, "color")).filter(|c| c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit())).map(|c| c.to_ascii_uppercase()).unwrap_or_default()
+}
+
+/// The document part's start with the page colour set (or removed).
+fn with_background(head: &str, w: &str, colour: &str) -> String {
+    let mut out = strip_tag(head, "background");
+    if colour.len() == 6 && colour.chars().all(|c| c.is_ascii_hexdigit())
+        && let Ok(evs) = events(&out)
+        && let Some(root) = evs.iter().find(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "document"))
+    {
+        let at = root.end;
+        out.insert_str(at, &format!("<{w}background {w}color=\"{}\"/>", colour.to_ascii_uppercase()));
+    }
+    out
+}
+
+/// Settings that show the page colour (Word hides it without this).
+fn with_display_background(xml: &str) -> String {
+    if xml.contains("displayBackgroundShape") {
+        return xml.to_string();
+    }
+    let Ok(evs) = events(xml) else { return xml.to_string() };
+    let w = evs.iter().filter_map(name_of).find(|(n, _)| local(n.as_bytes()) == "settings").map(|(n, _)| n.split_once(':').map(|(p, _)| format!("{p}:")).unwrap_or_default()).unwrap_or_else(|| "w:".into());
+    // After the elements the schema puts first; else right after the start tag.
+    let first = ["writeProtection", "view", "zoom", "removePersonalInformation", "removeDateAndTime", "doNotDisplayPageBoundaries"];
+    let mut at = evs.iter().find(|e| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "settings")).map(|e| e.end);
+    for (k, e) in evs.iter().enumerate() {
+        if let Some((n, _)) = name_of(e)
+            && first.contains(&local(n.as_bytes()).as_str())
+            && matches!(e.kind, EvKind::Open { .. } | EvKind::Empty { .. })
+        {
+            let c = if matches!(e.kind, EvKind::Open { .. }) { close_of(&evs, k) } else { k };
+            at = Some(evs[c].end);
+        }
+    }
+    let mut out = xml.to_string();
+    if let Some(at) = at {
+        out.insert_str(at, &format!("<{w}displayBackgroundShape/>"));
+    }
+    out
+}
+
+/// The text of a header's watermark (a text shape behind the page).
+fn watermark_of(xml: &str) -> String {
+    let Ok(evs) = events(xml) else { return String::new() };
+    evs.iter().filter_map(name_of).find(|(n, a)| local(n.as_bytes()) == "textpath" && get_attr(a, "string").is_some()).and_then(|(_, a)| get_attr(a, "string")).map(unescape).unwrap_or_default()
+}
+
+/// A header without its watermark runs.
+fn without_watermark(xml: &str) -> String {
+    let Ok(evs) = events(xml) else { return xml.to_string() };
+    let mut gone: Vec<(usize, usize)> = Vec::new();
+    let mut k = 0;
+    while k < evs.len() {
+        if let EvKind::Open { name, .. } = &evs[k].kind
+            && local(name.as_bytes()) == "r"
+        {
+            let c = close_of(&evs, k);
+            let span = &xml[evs[k].start..evs[c].end];
+            if span.contains("textpath") || span.contains("PowerPlusWaterMark") {
+                gone.push((evs[k].start, evs[c].end));
+            }
+            k = c + 1;
+            continue;
+        }
+        k += 1;
+    }
+    let mut out = xml.to_string();
+    for (a, b) in gone.into_iter().rev() {
+        out.replace_range(a..b, "");
+    }
+    out
+}
+
+/// A header with `text` as its watermark (diagonal, light grey, behind the
+/// text), replacing any it had; none when `text` is empty.
+fn with_watermark(xml: &str, text: &str) -> String {
+    let mut out = without_watermark(xml);
+    if text.trim().is_empty() {
+        return out;
+    }
+    let Ok(evs) = events(&out) else { return out };
+    let Some(root) = evs.iter().find(|e| matches!(&e.kind, EvKind::Open { name, .. } if matches!(local(name.as_bytes()).as_str(), "hdr" | "ftr"))) else { return out };
+    let EvKind::Open { name, .. } = &root.kind else { return out };
+    let w = name.split_once(':').map(|(p, _)| format!("{p}:")).unwrap_or_default();
+    let root_tag = out[root.start..root.end].to_string();
+    let first_p = evs.iter().enumerate().find(|(_, e)| matches!(&e.kind, EvKind::Open { name, .. } if local(name.as_bytes()) == "p"));
+    let at = match first_p {
+        Some((k, e)) => {
+            // After the paragraph's settings, if it has any.
+            let ppr = evs.get(k + 1).filter(|n| name_of(n).is_some_and(|(n, _)| local(n.as_bytes()) == "pPr"));
+            match ppr {
+                Some(pe) if matches!(pe.kind, EvKind::Open { .. }) => evs[close_of(&evs, k + 1)].end,
+                Some(pe) => pe.end,
+                None => e.end,
+            }
+        }
+        None => out.rfind("</").unwrap_or(out.len()),
+    };
+    let t = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let shape = format!(
+        "<{w}r><{w}rPr><{w}noProof/></{w}rPr><{w}pict><v:shapetype id=\"_x0000_t136\" coordsize=\"21600,21600\" o:spt=\"136\" adj=\"10800\" path=\"m@7,l@8,m@5,21600l@6,21600e\"><v:formulas><v:f eqn=\"sum #0 0 10800\"/><v:f eqn=\"prod #0 2 1\"/><v:f eqn=\"sum 21600 0 @1\"/><v:f eqn=\"sum 0 0 @2\"/><v:f eqn=\"sum 21600 0 @3\"/><v:f eqn=\"if @0 @3 0\"/><v:f eqn=\"if @0 21600 @1\"/><v:f eqn=\"if @0 0 @2\"/><v:f eqn=\"if @0 @4 21600\"/><v:f eqn=\"mid @5 @6\"/><v:f eqn=\"mid @8 @5\"/><v:f eqn=\"mid @7 @8\"/><v:f eqn=\"mid @6 @7\"/><v:f eqn=\"sum @6 0 @5\"/></v:formulas><v:path textpathok=\"t\" o:connecttype=\"custom\" o:connectlocs=\"@9,0;@10,10800;@11,21600;@12,10800\" o:connectangles=\"270,180,90,0\"/><v:textpath on=\"t\" fitshape=\"t\"/><v:handles><v:h position=\"#0,bottomRight\" xrange=\"6629,14971\"/></v:handles><o:lock v:ext=\"edit\" text=\"t\" shapetype=\"t\"/></v:shapetype><v:shape id=\"PowerPlusWaterMarkObject1\" o:spid=\"_x0000_s2049\" type=\"#_x0000_t136\" style=\"position:absolute;margin-left:0;margin-top:0;width:440pt;height:110pt;rotation:315;z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin\" o:allowincell=\"f\" fillcolor=\"silver\" stroked=\"f\"><v:fill opacity=\".5\"/><v:textpath style=\"font-family:&quot;Calibri&quot;;font-size:1pt\" string=\"{t}\"/></v:shape></{w}pict></{w}r>"
+    );
+    out.insert_str(at, &if first_p.is_some() { shape } else { format!("<{w}p>{shape}</{w}p>") });
+    // The VML namespaces on the root, when it lacks them.
+    let mut tag2 = root_tag.clone();
+    for (p, ns) in [("v", "urn:schemas-microsoft-com:vml"), ("o", "urn:schemas-microsoft-com:office:office")] {
+        if !tag2.contains(&format!("xmlns:{p}=")) {
+            let close = tag2.rfind('>').unwrap_or(tag2.len());
+            tag2.insert_str(close, &format!(" xmlns:{p}=\"{ns}\""));
+        }
+    }
+    if tag2 != root_tag {
+        out.replace_range(root.start..root.end, &tag2);
     }
     out
 }
@@ -1672,6 +1829,9 @@ struct Writer<'a> {
     /// those whose mark is in the text.
     new_fns: HashMap<String, (String, String)>,
     used_fns: BTreeMap<u32, String>,
+    /// The same for endnotes.
+    new_ens: HashMap<String, (String, String)>,
+    used_ens: BTreeMap<u32, String>,
 }
 
 /// A `K` line of the text form.
@@ -1997,6 +2157,18 @@ impl Writer<'_> {
                 add.push(("pBdr".into(), format!("<{w}pBdr>{}</{w}pBdr>", sides.iter().map(|n| side(n)).collect::<String>())));
             }
         }
+        // A section break made in the editor ends its section here: the
+        // section takes the document's page settings, from the next page
+        // (`sx=n`) or on the same one (`sx=c`).
+        if let Some(sx) = line.props.get("sx").filter(|v| matches!(v.as_str(), "n" | "c"))
+            && !base_ppr.as_deref().is_some_and(|p| p.contains("sectPr"))
+            && !self.src.sect.is_empty()
+        {
+            let sect = strip_tag(&self.src.sect, "type");
+            let after: Vec<&str> = ["pgSz", "pgMar", "paperSrc", "pgBorders", "lnNumType", "pgNumType", "cols", "formProt", "vAlign", "noEndnote", "titlePg", "textDirection", "bidi", "rtlGutter", "docGrid", "printerSettings", "sectPrChange"].to_vec();
+            let kind = if sx == "n" { "nextPage" } else { "continuous" };
+            add.push(("sectPr".into(), insert_in_sect(&sect, &after, &format!("<{w}type {w}val=\"{kind}\"/>"))));
+        }
         let ppr = if drop.is_empty() && add.is_empty() { base_ppr.clone().unwrap_or_default() } else { rebuild(base_ppr.as_deref(), &w, "pPr", &drop, add, &PPR_ORDER) };
         let open = src.map(|s| s.open.clone()).unwrap_or_else(|| format!("<{w}p>"));
         let close = format!("</{}>", open.trim_start_matches('<').split([' ', '>']).next().unwrap_or("w:p"));
@@ -2072,9 +2244,24 @@ impl Writer<'_> {
                 out.push_str(&format!("<{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}footnoteReference {w}id=\"{fid}\"/></{w}r>"));
                 continue;
             }
-            // A page break put in.
+            // An endnote put in.
+            if look.get("k").map(String::as_str) == Some("en")
+                && let Some((eid, _)) = look.get("en").and_then(|f| self.new_ens.get(f))
+            {
+                let eid = eid.clone();
+                if let Ok(n) = eid.parse::<u32>() {
+                    self.used_ens.insert(n, eid.clone());
+                }
+                out.push_str(&format!("<{w}r><{w}rPr><{w}vertAlign {w}val=\"superscript\"/></{w}rPr><{w}endnoteReference {w}id=\"{eid}\"/></{w}r>"));
+                continue;
+            }
+            // A page or column break put in.
             if look.get("k").map(String::as_str) == Some("page") {
                 out.push_str(&format!("<{w}r><{w}br {w}type=\"page\"/></{w}r>"));
+                continue;
+            }
+            if look.get("k").map(String::as_str) == Some("colbr") {
+                out.push_str(&format!("<{w}r><{w}br {w}type=\"column\"/></{w}r>"));
                 continue;
             }
             if look.get("k").map(String::as_str) == Some("img")
@@ -2366,11 +2553,12 @@ fn resized(obj: &str, w: u64, h: u64) -> Option<String> {
 
 /// Footnotes of the text form that the file doesn't have, with the ids
 /// they get in the file.
-fn new_footnotes(src: &Parsed, text: &str) -> HashMap<String, (String, String)> {
-    let have: Vec<(String, String)> = src.footnotes.as_ref().map(|(_, x)| read_footnotes(x)).unwrap_or_default();
+fn new_notes(part: Option<&(String, String)>, kind: &str, text: &str) -> HashMap<String, (String, String)> {
+    let have: Vec<(String, String)> = part.map(|(_, x)| read_notes(x, kind)).unwrap_or_default();
+    let prefix = if kind == "endnote" { "E\t" } else { "F\t" };
     let mut next = have.iter().filter_map(|(id, _)| id.parse::<u32>().ok()).max().unwrap_or(0) + 1;
     let mut out = HashMap::new();
-    for l in text.lines().filter_map(|l| l.strip_prefix("F\t")) {
+    for l in text.lines().filter_map(|l| l.strip_prefix(prefix)) {
         let (id, t) = l.split_once('\t').unwrap_or((l, ""));
         if id.is_empty() || have.iter().any(|(h, _)| h == id) {
             continue;
@@ -2435,7 +2623,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     let lines = lines_of(text);
     let klines = comment_lines(text);
     let (comment_ids, replies) = comment_plan(&src, &klines, &lines);
-    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0, toc: toc_xml(&src.w, text), new_fns: new_footnotes(&src, text), used_fns: BTreeMap::new() };
+    let mut wr = Writer { w: src.w.clone(), src: &src, new_links: Vec::new(), used_rids: used.clone(), bullet_num: None, number_num: None, want_lists: (false, false), new_images: Vec::new(), comment_ids, replies, next_rev: 0, toc: toc_xml(&src.w, text), new_fns: new_notes(src.footnotes.as_ref(), "footnote", text), used_fns: BTreeMap::new(), new_ens: new_notes(src.endnotes.as_ref(), "endnote", text), used_ens: BTreeMap::new() };
     // Two passes when new lists need ids: the first finds out.
     let mut body = build_body(&mut wr, &lines);
     let dir = main.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
@@ -2464,22 +2652,33 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         sect = with_page(&sect, &src.w, g);
     }
     let mut new_hf: Vec<(String, String, String)> = Vec::new();
+    // Page colour and watermark (`V` line).
+    let v_of = |l: Option<&str>| {
+        let f: Vec<String> = l.unwrap_or("V\t\t").split('\t').skip(1).map(unesc).collect();
+        (f.first().cloned().unwrap_or_default(), f.get(1).cloned().unwrap_or_default())
+    };
+    let (colour_now, wm_now) = v_of(text.lines().find(|l| l.starts_with("V\t")));
+    let (colour_was, wm_was) = v_of(src.lines.iter().find(|l| l.starts_with("V\t")).map(String::as_str));
     for l in text.lines().filter_map(|l| l.strip_prefix("R\t")) {
         let mut f = l.splitn(3, '\t');
         let (Some(kind), Some(t)) = (f.next(), f.next()) else { continue };
         let t = unesc(t);
         let Some(h) = src.hf.iter().find(|h| h.kind == kind) else { continue };
-        if !h.editable || h.text == t.trim_end() {
+        let text_changed = h.editable && h.text != t.trim_end();
+        let wm = kind == "h" && wm_now.trim() != wm_was.trim();
+        if !text_changed && !wm {
             continue;
         }
+        let finish = |xml: String| if kind == "h" { with_watermark(&xml, &wm_now) } else { xml };
         match &h.path {
             Some(p) => {
-                changed.insert(p.clone(), hf_xml(kind, &h.xml, &t));
+                let base = if text_changed { hf_xml(kind, &without_watermark(&h.xml), &t) } else { h.xml.clone() };
+                changed.insert(p.clone(), finish(base));
             }
-            None if !t.trim().is_empty() => {
+            None if !t.trim().is_empty() || (kind == "h" && !wm_now.trim().is_empty()) => {
                 let name = if kind == "h" { "header" } else { "footer" };
                 let path = format!("{dir}{name}O1.xml");
-                changed.insert(path.clone(), hf_xml(kind, "", &t));
+                changed.insert(path.clone(), finish(hf_xml(kind, "", &t)));
                 let rid = format!("rIdO{name}");
                 let w = &src.w;
                 let reference = format!("<{w}{name}Reference {w}type=\"default\" r:id=\"{rid}\"/>");
@@ -2492,28 +2691,39 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             None => {}
         }
     }
-    changed.insert(main.clone(), format!("{}{body}{}{}", src.head, sect, src.tail));
+    let head = if colour_now != colour_was { with_background(&src.head, &src.w, &colour_now) } else { src.head.clone() };
+    changed.insert(main.clone(), format!("{head}{body}{}{}", sect, src.tail));
     // Footnotes made in the editor whose marks are in the text.
     let mut new_comment_parts: Vec<(&str, String, &str)> = Vec::new();
-    if !wr.used_fns.is_empty() {
-        let notes: Vec<(String, String)> = wr.used_fns.values().filter_map(|fid| wr.new_fns.values().find(|(f, _)| f == fid).cloned()).collect();
-        let path = src.footnotes.as_ref().map(|(p, _)| p.clone()).unwrap_or_else(|| format!("{dir}footnotes.xml"));
-        if let Some(xml) = with_footnotes(src.footnotes.as_ref().map(|(_, x)| x.as_str()), &notes) {
-            if src.footnotes.is_none() {
-                new_comment_parts.push(("footnotes", path.clone(), "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"));
+    for (kind, used, new, part) in [("footnote", &wr.used_fns, &wr.new_fns, &src.footnotes), ("endnote", &wr.used_ens, &wr.new_ens, &src.endnotes)] {
+        if used.is_empty() {
+            continue;
+        }
+        let notes: Vec<(String, String)> = used.values().filter_map(|fid| new.values().find(|(f, _)| f == fid).cloned()).collect();
+        let path = part.as_ref().map(|(p, _)| p.clone()).unwrap_or_else(|| format!("{dir}{kind}s.xml"));
+        if let Some(xml) = with_notes(part.as_ref().map(|(_, x)| x.as_str()), &notes, kind) {
+            if part.is_none() {
+                let (name, ctype) = if kind == "endnote" { ("endnotes", "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml") } else { ("footnotes", "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml") };
+                new_comment_parts.push((name, path.clone(), ctype));
             }
             changed.insert(path, xml);
         }
     }
     let want_track = text.lines().any(|l| l == "T\ton");
     let mut new_settings = false;
+    // A page colour needs the settings to show it.
+    let want_bg = !colour_now.is_empty() && colour_now != colour_was;
     match &src.settings {
-        Some((path, xml)) if tracks(xml) != want_track => {
-            changed.insert(path.clone(), set_tracking(xml, want_track));
+        Some((path, xml)) if tracks(xml) != want_track || want_bg => {
+            let mut xml = if tracks(xml) != want_track { set_tracking(xml, want_track) } else { xml.clone() };
+            if want_bg {
+                xml = with_display_background(&xml);
+            }
+            changed.insert(path.clone(), xml);
         }
-        None if want_track => {
+        None if want_track || want_bg => {
             new_settings = true;
-            changed.insert(format!("{dir}settings.xml"), "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:trackRevisions/></w:settings>".into());
+            changed.insert(format!("{dir}settings.xml"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{}{}</w:settings>", if want_bg { "<w:displayBackgroundShape/>" } else { "" }, if want_track { "<w:trackRevisions/>" } else { "" }));
         }
         _ => {}
     }
@@ -2574,6 +2784,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             let ty = match *kind {
                 "comments" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments",
                 "footnotes" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes",
+                "endnotes" => "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes",
                 _ => "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
             };
             let target = path.strip_prefix(&dir).unwrap_or(path);
@@ -3300,6 +3511,35 @@ mod tests {
         assert!(zip.text("word/_rels/document.xml.rels").unwrap().unwrap().contains("footnotes.xml"));
         assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("footnotes+xml"));
         assert!(read_docx(&out).unwrap().contains("F\t1\tErste"));
+    }
+
+    #[test]
+    fn endnotes_line_numbers_page_colour_and_watermark() {
+        for d in [empty_docx(), FILE.to_vec()] {
+            let t = read_docx(&d).unwrap();
+            assert!(!t.contains("\nV\t"));
+            let g = t.lines().find(|l| l.starts_with("G\t")).unwrap();
+            let p = t.lines().find(|l| l.starts_with("P\t")).unwrap();
+            let e = t.replace(g, &format!("{g}\t1")).replace(p, &format!("{p}{RS}o=n;k=en;en=ne1{US}\u{fffc}{RS}o=n;k=colbr{US}\u{fffc}\nP\tnsx\tsx=n\t{US}Neu")) + "E\tne1\tAm Ende\nV\tFFF2CC\tENTWURF\n";
+            let out = write_onto(&d, &e).unwrap();
+            let zip = Archive::open(&out).unwrap();
+            let doc = zip.text("word/document.xml").unwrap().unwrap();
+            assert!(doc.contains("<w:background w:color=\"FFF2CC\"/>") && doc.contains("w:lnNumType") && doc.contains("w:endnoteReference"), "{doc}");
+            assert!(zip.text("word/endnotes.xml").unwrap().unwrap().contains("Am Ende"));
+            assert!(zip.text("word/settings.xml").unwrap().unwrap().contains("displayBackgroundShape"));
+            let back = read_docx(&out).unwrap();
+            assert!(back.contains("k=colbr"), "{back}");
+            assert!(doc.contains("<w:type w:val=\"nextPage\"/>") && doc.contains("<w:br w:type=\"column\"/>"), "{doc}");
+            assert!(back.contains("V\tFFF2CC\tENTWURF") && back.contains("E\t1\tAm Ende"), "{back}");
+            assert!(back.lines().find(|l| l.starts_with("G\t")).unwrap().ends_with("\t1"));
+            // The header stays editable with a watermark; both go again.
+            let r = back.lines().find(|l| l.starts_with("R\th\t")).unwrap();
+            assert!(r.ends_with("\te"), "{r}");
+            let off = back.replace("V\tFFF2CC\tENTWURF\n", "").replace(r, "R\th\tKopf\te");
+            let out2 = write_onto(&out, &off).unwrap();
+            let b2 = read_docx(&out2).unwrap();
+            assert!(!b2.contains("\nV\t") && b2.contains("R\th\tKopf\te"), "{b2}");
+        }
     }
 
     #[test]
