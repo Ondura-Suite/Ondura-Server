@@ -2560,12 +2560,12 @@ fn spreadsheets_open_and_save_in_place() {
     let doc = o["doc"].as_i64().unwrap();
     assert_eq!(o["format"], "xlsx");
     assert_eq!(o["canWrite"], true);
-    assert_eq!(app.store.doc(doc).unwrap().unwrap().content, "O\tcharts\nO\tnotes\nO\tfonts\nO\tborders\nO\tpivots\nS\t1\tTabelle1\n");
+    assert_eq!(app.store.doc(doc).unwrap().unwrap().content, "O\tcharts\nO\tnotes\nO\tfonts\nO\tborders\nO\tvalign\nO\tpivots\nS\t1\tTabelle1\n");
     // Opening again joins the same document; others without access can't.
     assert_eq!(office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap()["doc"], doc);
     assert!(office_api::open(&app, &office_api::Who::User(&anna), &body(serde_json::json!({ "item": item }))).is_err());
     // An edit, then saving it writes the file.
-    let op = serde_json::json!([57, "C\t1\tA1\t5\t\nC\t1\tA2\t=A1*2\tb\n"]);
+    let op = serde_json::json!([66, "C\t1\tA1\t5\t\nC\t1\tA2\t=A1*2\tb\n"]);
     let (rev, _) = app.store.apply_op(doc, user.id, 0, &op).unwrap();
     let saved = office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev, "values": { "1": { "A2": 10 } } }))).unwrap();
     assert_eq!(saved["saved"], true);
@@ -2582,7 +2582,7 @@ fn spreadsheets_open_and_save_in_place() {
     assert_eq!(office_api::save(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item, "doc": doc, "rev": rev2 }))).unwrap()["conflict"], true);
     let o2 = office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap();
     assert_ne!(o2["doc"], doc);
-    assert_eq!(app.store.doc(o2["doc"].as_i64().unwrap()).unwrap().unwrap().content, "O\tcharts\nO\tnotes\nO\tfonts\nO\tborders\nO\tpivots\nS\t1\tNeu\n");
+    assert_eq!(app.store.doc(o2["doc"].as_i64().unwrap()).unwrap().unwrap().content, "O\tcharts\nO\tnotes\nO\tfonts\nO\tborders\nO\tvalign\nO\tpivots\nS\t1\tNeu\n");
     assert!(app.store.doc(doc).unwrap().is_none());
     // CSV files are written as the browser sends them.
     let csv = drive_api::store_new_file(&app, &user, drive, None, "Liste.csv", "text/csv", b"Name;Wert\nA;1,5\n").unwrap();
