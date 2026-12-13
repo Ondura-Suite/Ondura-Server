@@ -7041,13 +7041,33 @@ function drawingPad(url, opts) {
         for (const s of S.strokes) { ox.save(); ox.strokeStyle = s.c; ox.lineWidth = s.w; ox.lineCap = ox.lineJoin = "round"; if (s.m) { ox.globalAlpha = 0.4; ox.lineWidth = s.w * 4; } ox.beginPath(); const p = s.p; ox.moveTo(p[0], p[1]); for (let i = 2; i + 1 < p.length; i += 2) ox.lineTo(p[i], p[i + 1]); if (p.length === 2) ox.lineTo(p[0] + 0.1, p[1]); ox.stroke(); ox.restore(); }
       } else ox.drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
       out.toBlob(async (blob) => {
-        const png = pngWithText(await blob.arrayBuffer(), "ondura-ink", JSON.stringify({ v: 1, strokes: S.strokes }));
-        finish(new File([png], "drawing.png", { type: "image/png" }));
+        const box = [x0, y0, out.width, out.height];
+        const png = pngWithText(await blob.arrayBuffer(), "ondura-ink", JSON.stringify({ v: 1, strokes: S.strokes, box }));
+        const f = new File([png], "drawing.png", { type: "image/png" }); f.inkBox = box;
+        finish(f);
       }, "image/png");
     };
     paint();
     if (url) fetch(url, { credentials: "same-origin" }).then((r) => r.arrayBuffer()).then((b) => { const tx = pngText(b, "ondura-ink"); if (tx) { try { S.strokes = JSON.parse(tx).strokes || []; paint(); } catch (e) {} } }).catch(() => {});
   });
+}
+// The drawing kept in a picture (its strokes and crop box), or null.
+async function inkOf(url) {
+  try { const tx = pngText(await (await fetch(url, { credentials: "same-origin" })).arrayBuffer(), "ondura-ink"); return tx ? JSON.parse(tx) : null; } catch (e) { return null; }
+}
+// Where a changed drawing goes: the same scale as before, moved by as much
+// as its crop box moved ({ x, y, w, h } in the picture's own units).
+function inkPlace(r, ink, nb) {
+  const ob = ink && ink.box;
+  if (!ob || !nb || !ob[2]) return { x: r.x, y: r.y, w: r.w, h: nb ? Math.round(r.w * nb[3] / nb[2]) : r.h };
+  const k = r.w / ob[2];
+  return { x: Math.round(r.x + (nb[0] - ob[0]) * k), y: Math.round(r.y + (nb[1] - ob[1]) * k), w: Math.round(nb[2] * k), h: Math.round(nb[3] * k) };
+}
+// Double-clicking a drawing opens it again: resolves to the new file, or null.
+async function inkReopen(url) {
+  const ink = await inkOf(url); if (!ink) return null;
+  const f = await drawingPad(url, { transparent: true });
+  return f ? { file: f, ink } : null;
 }
 // The drawing at the cursor of a Markdown textarea: { url, from, to } of its image link.
 function inkAtCursor(ta) {
@@ -11297,7 +11317,21 @@ async function openSheet(it) {
   });
   $("#shCharts").addEventListener("mousedown", (e) => { if (e.target.closest(".shchartbox.own")) e.stopPropagation(); });
   const shFile = $("#shFile"); if (shFile) shFile.onchange = () => { insertSheetPicture(shFile.files[0]); shFile.value = ""; };
-  $("#shCharts").addEventListener("dblclick", (e) => e.stopPropagation());
+  $("#shCharts").addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    const box = e.target.closest(".shchartbox.shpic.own"), img = box && box.querySelector("img"), pc = box && (sheet().pictures || []).find((x) => x.id === box.dataset.chart);
+    if (!W || !pc || !img) return;
+    inkReopen(img.src).then(async (got) => {
+      if (!got) return;
+      try {
+        const res = await fetch(`/mail/api${offPath("/upload")}?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: got.file });
+        const r = await res.json().catch(() => ({})); if (!res.ok) throw new Error(r.error || res.statusText);
+        const sp = pc.spec, f = sp.from || [0, 0, 0, 0], p = inkPlace({ x: f[3] || 0, y: f[2] || 0, w: sp.w || 200, h: sp.h || 150 }, got.ink, got.file.inkBox), sid = sheet().id;
+        const spec = { ...sp, src: r.src, from: [f[0], f[1], Math.max(0, p.y), Math.max(0, p.x)], w: p.w, h: p.h };
+        submit(shEditText(S.text, new Map([[`I\t${sid}\t${pc.id}`, `I\t${sid}\t${pc.id}\t${shEsc(JSON.stringify(spec))}`]])));
+      } catch (err) { toast(err.message, true); }
+    });
+  });
   // Dragging a chart moves it; its corner resizes it.
   $("#shCharts").addEventListener("pointerdown", (e) => {
     const boxEl = e.target.closest(".shchartbox.own"); if (!boxEl || e.target.closest("select,button")) return;
@@ -14276,6 +14310,24 @@ async function openText(it) {
   }
   // ---- header and footer
   page.addEventListener("dblclick", (e) => {
+    // A drawing made here: back into the drawing pad.
+    const pic = e.target.closest && e.target.closest(".txo"), pp = pic && pic.closest(".txp[data-id]"), pimg = pic && pic.querySelector("img");
+    if (pic && pp && pimg && W) {
+      const b = block(pp.dataset.id), r = b && b.runs[+pic.dataset.o];
+      if (r && r.p && r.p.k === "img" && !("lk" in b.props)) {
+        e.preventDefault();
+        inkReopen(pimg.src).then(async (got) => {
+          if (!got) return;
+          try {
+            const res = await fetch(`/mail/api${offPath("/upload")}?item=${info.item}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-Ondura-Mail": "1" }, body: got.file });
+            const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error || res.statusText);
+            const p = inkPlace({ x: 0, y: 0, w: +r.p.w || 300, h: +r.p.hh || 200 }, got.ink, got.file.inkBox);
+            change(() => { r.p = { ...r.p, o: "n", src: j.src, w: String(p.w), hh: String(p.h) }; b.dirty = true; }, { id: b.id, off: 0 });
+          } catch (err) { toast(err.message, true); }
+        });
+        return;
+      }
+    }
     // An equation: change it in the equation dialog.
     const eq = e.target.closest && e.target.closest(".txo"), pe = eq && eq.closest(".txp[data-id]");
     if (eq && pe && W && eq.querySelector(".txeq")) {
@@ -15949,7 +16001,19 @@ async function openSlides(it) {
     };
   }
   stage.addEventListener("dblclick", (ev) => { const at0 = document.elementFromPoint(ev.clientX, ev.clientY), ce = at0 && at0.closest(".psel.pschart[data-id]"); if (ce) { chartData(ce.dataset.id); return; } });
-  stage.addEventListener("dblclick", (ev) => { const at = document.elementFromPoint(ev.clientX, ev.clientY); if (at && at.closest(".psel.pschart")) return; const el = at && at.closest(".psel[data-id]"); const td = at && at.closest("td[data-c]"); if (el) startEdit(el.dataset.id, td ? td.dataset.c : null); });
+  stage.addEventListener("dblclick", (ev) => {
+    const at = document.elementFromPoint(ev.clientX, ev.clientY); if (at && at.closest(".psel.pschart")) return; const el = at && at.closest(".psel[data-id]"); const td = at && at.closest("td[data-c]");
+    // A drawing made here: back into the drawing pad.
+    const pe = el && elem(el.dataset.id), img = el && el.querySelector("img");
+    if (W && pe && pe.k === "pic" && img) {
+      inkReopen(img.src).then(async (got) => {
+        if (!got) return;
+        try { const src = await uploadMedia(got.file); const cur = elem(pe.id); if (cur) { setElem({ ...cur, src, ...inkPlace(cur, got.ink, got.file.inkBox) }); draw(); } } catch (e) { toast(e.message, true); }
+      });
+      return;
+    }
+    if (el) startEdit(el.dataset.id, td ? td.dataset.c : null);
+  });
   // ---- toolbar
   document.querySelectorAll("#psEditor [data-ps]").forEach((b) => {
     b.onmousedown = (ev) => ev.preventDefault();

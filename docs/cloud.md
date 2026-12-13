@@ -121,7 +121,12 @@ relearning:
 - **Draw** tab in all three editors: *New drawing* opens the freehand pad
   (pens, highlighter, eraser, undo). The result is inserted as a PNG with a
   transparent background at the cursor, the selected cell or on the current
-  slide. The strokes are also stored in the PNG (`ondura-ink` text chunk).
+  slide. The strokes are also stored in the PNG (`ondura-ink` text chunk,
+  with the part of the pad that was cut out). Double-clicking such a picture
+  opens it in the pad again; the changed drawing replaces it at the same
+  scale, moved by as much as its cut-out moved. In Text and Presentation
+  this also works after the file was saved and opened again (the PNG is
+  kept as it is); in Sheets for drawings added in the editor (`I` lines).
 - **Tell me** (Alt+Q) searches every command of the ribbon by name and runs
   the chosen one.
 - **File** opens a full-page view with Info (name, kind, location, size,
