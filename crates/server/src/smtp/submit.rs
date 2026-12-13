@@ -53,7 +53,7 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     raw = mime::remove_header(&raw, "Sender");
     let from = match &meta.from {
         Some(f) => {
-            if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&f.email)) {
+            if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&f.email)) && !app.store.delivers_to(user.id, &f.email)? {
                 if !app.store.on_behalf_addresses(user.id)?.iter().any(|a| a.eq_ignore_ascii_case(&f.email)) {
                     bail!("You are not allowed to send as {}", f.email);
                 }

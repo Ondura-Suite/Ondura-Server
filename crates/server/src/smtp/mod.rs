@@ -218,7 +218,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 if let Some(u) = &s.user {
                     let mut allowed = s.app.store.send_as_addresses(u.id).unwrap_or_default();
                     allowed.extend(s.app.store.on_behalf_addresses(u.id).unwrap_or_default());
-                    if !addr.is_empty() && !allowed.iter().any(|a| a.eq_ignore_ascii_case(&addr)) {
+                    if !addr.is_empty() && !allowed.iter().any(|a| a.eq_ignore_ascii_case(&addr)) && !s.app.store.delivers_to(u.id, &addr).unwrap_or(false) {
                         conn.reply("553 5.7.1 Sender address not owned by user").await?;
                         continue;
                     }

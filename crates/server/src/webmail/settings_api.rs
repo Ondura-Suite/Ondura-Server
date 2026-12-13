@@ -404,7 +404,7 @@ pub fn save_signature(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !address.is_empty() {
         let mut allowed = app.store.send_as_addresses(user.id).map_err(internal)?;
         allowed.extend(app.store.on_behalf_addresses(user.id).map_err(internal)?);
-        if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&address)) {
+        if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&address)) && !app.store.delivers_to(user.id, &address).map_err(internal)? {
             return Err(bad("You don't send from that address."));
         }
     }

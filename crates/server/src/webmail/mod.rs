@@ -1083,6 +1083,9 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         },
         "signatures": app.store.signatures(user.id).unwrap_or_default(),
         "addresses": addresses,
+        // Domains with a catch-all alias: any free address there can be
+        // typed as the sender.
+        "catchAll": app.store.catch_all_domains(user.id).unwrap_or_default(),
         "collab": app.collab_enabled(),
         "cloud": crate::features::on(app, "files"),
         // The apps switched on in the Admin Center (see `features`).

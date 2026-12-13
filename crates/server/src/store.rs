@@ -2470,6 +2470,19 @@ impl Store {
         Ok(lookup(&format!("@{domain}"))?.map(|id| (id, false)))
     }
 
+    /// Whether mail to `address` lands in the user's own mailbox through a
+    /// catch-all alias (`@domain`) or plus-addressing: the user may send from
+    /// such an address too, without adding it as an alias first. An address
+    /// that belongs to someone else never qualifies.
+    pub fn delivers_to(&self, user_id: i64, address: &str) -> Result<bool> {
+        Ok(matches!(self.resolve_address(address)?, Some((id, _)) if id == user_id))
+    }
+
+    /// Domains the user has a catch-all alias (`@domain`) for.
+    pub fn catch_all_domains(&self, user_id: i64) -> Result<Vec<String>> {
+        Ok(self.aliases_of(user_id)?.into_iter().filter_map(|a| a.strip_prefix('@').map(str::to_string)).collect())
+    }
+
     /// All addresses the user may send from (own, aliases, send-as grants).
     pub fn send_as_addresses(&self, user_id: i64) -> Result<Vec<String>> {
         let mut out = Vec::new();
@@ -4003,6 +4016,23 @@ mod tests {
         assert!(s.create_user("x@other.org", "", "pw", "user").is_err());
         assert_eq!(s.user_for_login("niklas").unwrap().unwrap().id, u.id);
         assert_eq!(s.user_for_login("CORP\\niklas@example.com").unwrap().unwrap().id, u.id);
+    }
+
+    #[test]
+    fn catch_all_lets_the_owner_send_from_any_free_address() {
+        let (s, u) = test_store();
+        s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        assert!(!s.delivers_to(u.id, "shop@example.com").unwrap());
+        assert!(s.delivers_to(u.id, "niklas+news@example.com").unwrap());
+        s.add_alias("@example.com", u.id).unwrap();
+        assert_eq!(s.catch_all_domains(u.id).unwrap(), vec!["example.com".to_string()]);
+        assert!(s.delivers_to(u.id, "Shop@Example.com").unwrap());
+        // Someone else's address stays theirs.
+        assert!(!s.delivers_to(u.id, "anna@example.com").unwrap());
+        assert!(!s.delivers_to(u.id, "anna+x@example.com").unwrap());
+        assert!(!s.delivers_to(u.id, "x@foreign.org").unwrap());
+        // The catch-all is not listed as a send-as address itself.
+        assert!(!s.send_as_addresses(u.id).unwrap().iter().any(|a| a.starts_with('@')));
     }
 
     #[test]

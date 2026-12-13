@@ -1062,7 +1062,12 @@ password. The storage overview is `GET /mail/api/storage`.
 (aliases); mail to any of them arrives in the one inbox. An administrator
 assigns aliases in the Admin Center or with `ondura-server alias add`. When a
 mailbox has more than one address, the composer shows a **From** picker so you
-can choose which address a message is sent from.
+can choose which address a message is sent from. Any address that arrives in
+your own inbox may be the sender as well, without adding it as an alias:
+plus addresses (`name+news@example.com`) and, with a catch-all alias
+(`@example.com`), every address of that domain that belongs to nobody else.
+This holds for the web app, the client API (`/submit`) and SMTP submission;
+`GET /api/v1/me` lists the domains under `catchAll`.
 
 ## Forms and surveys
 

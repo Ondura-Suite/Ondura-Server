@@ -526,7 +526,7 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
             let f = f.trim().to_ascii_lowercase();
             let mut allowed = app.store.send_as_addresses(user.id).map_err(internal)?;
             allowed.extend(app.store.on_behalf_addresses(user.id).map_err(internal)?);
-            if !allowed.iter().any(|a| a.to_ascii_lowercase() == f) {
+            if !allowed.iter().any(|a| a.to_ascii_lowercase() == f) && !app.store.delivers_to(user.id, &f).map_err(internal)? {
                 return Err((StatusCode::FORBIDDEN, "You are not allowed to send from that address.".into()));
             }
             f
