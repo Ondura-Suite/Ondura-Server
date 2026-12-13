@@ -965,18 +965,35 @@ and endpoints; `pptxfile.rs`).
   or none; a changed one is written as `p:transition` (medium speed) after
   `p:clrMapOvr`, replacing the old one. Presenting plays it (as a CSS
   animation, not with reduced motion) when moving forward.
+- **Morph** (`tr` `morph`): written as `mc:AlternateContent` whose choice is
+  `p159:morph` (by object) and whose fallback is a fade, so apps without
+  morph fade. In the show, elements found on both slides (same source
+  shape, placeholder, text, picture or plain shape) glide from their old
+  place, size and rotation to the new one; the rest fades in or out.
 - **Moving on by itself:** `adv` on the `S` line is the seconds after which
   the show goes to the next slide (`advTm` of `p:transition`, in ms; set on
   every transition of the slide, or a transition holding only it is added).
   The show honours it unless *Use timings* is off.
+- **Sounds** (Insert → Audio; `k` `audio` on an `E` line, `src` the media
+  part or `upload:<name>`): WAV, MP3 or M4A, shown as a speaker. Written as
+  a `p:pic` with `a:audioFile` (linked) and `p14:media` (embedded) pointing
+  at `ppt/media/<name>` and a speaker picture; sounds of the file are read
+  the same way. A `play` effect (preset class `mediacall`, a `playFrom(0.0)`
+  command with the sound's `p:audio` media node in the timing) starts it.
+- **Record** (Slide Show → Record): a rehearsal with the microphone on.
+  What is said while a slide is up is mixed down to a mono 22 kHz WAV,
+  uploaded and put on the slide as a sound in the bottom right corner with
+  a `play` effect at the start (replacing the slide's earlier narration),
+  and the time spent on each slide becomes its `adv`.
 - **Vertical text anchor:** `va` on an `E` line (`t`, `ctr`, `b`) is the
   element's own `anchor` on `a:bodyPr`; elements without it inherit theirs.
 - **Slide background** (▨): a colour of its own (`bg.c` on the `S` line,
   written as `p:bg/p:bgPr` with a solid fill at the start of `p:cSld`) or
   back to the layout's (the slide's `p:bg` removed). Picture backgrounds
   are shown and kept as they are.
-- `POST /mail/api/cloud/office/upload?item=` (picture bytes, 15 MB) →
-  `{ src: "upload:<name>" }`: a picture kept beside the session until the
+- `POST /mail/api/cloud/office/upload?item=` (picture bytes, 15 MB, or a
+  WAV, MP3 or M4A sound, 60 MB) →
+  `{ src: "upload:<name>" }`: a picture or sound kept beside the session until the
   file is written; `GET …/office/media?item=&path=upload:<name>` shows it.
 
 ### Opening files in the web app

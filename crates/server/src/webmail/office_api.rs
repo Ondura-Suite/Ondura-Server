@@ -817,7 +817,7 @@ pub fn media(app: &Shared, who: &Who, query: &str) -> axum::response::Response {
         return nf();
     }
     let found = match path.strip_prefix("upload:") {
-        Some(name) if !name.contains(['/', '\\']) && !name.starts_with('.') => std::fs::read(app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id))).ok().and_then(|b| image_type(&b).map(|ct| (b, ct))),
+        Some(name) if !name.contains(['/', '\\']) && !name.starts_with('.') => std::fs::read(app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id))).ok().and_then(|b| image_type(&b).or_else(|| audio_type(&b)).map(|ct| (b, ct))),
         Some(_) => None,
         None => std::fs::read(original_path(app, sess.doc_id)).ok().and_then(|orig| crate::docxfile::media(&orig, &path)),
     };
@@ -961,6 +961,19 @@ fn words_of(html: &str) -> Value {
     json!({ "w": size.0, "h": size.1, "words": words })
 }
 
+/// The kind of sound by its first bytes (WAV, MP3, MPEG-4 audio).
+fn audio_type(b: &[u8]) -> Option<&'static str> {
+    if b.len() > 12 && b.starts_with(b"RIFF") && &b[8..12] == b"WAVE" {
+        Some("audio/wav")
+    } else if b.starts_with(b"ID3") || (b.len() > 2 && b[0] == 0xff && b[1] & 0xe0 == 0xe0) {
+        Some("audio/mpeg")
+    } else if b.len() > 12 && &b[4..8] == b"ftyp" && matches!(&b[8..11], b"M4A" | b"mp4" | b"iso") {
+        Some("audio/mp4")
+    } else {
+        None
+    }
+}
+
 /// The kind of picture by its first bytes (only kinds browsers and Office show).
 fn image_type(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -1008,14 +1021,19 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
         std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, body)).map_err(|e| internal(e.into()))?;
         return Ok(json!({ "src": name, "pages": pages.iter().map(|(b, r)| json!({ "b": b, "r": r })).collect::<Vec<_>>() }));
     }
-    if body.len() > 15 * 1024 * 1024 {
-        return Err((StatusCode::PAYLOAD_TOO_LARGE, "The picture is too large (15 MB at most).".into()));
+    // Sounds (narration recorded for slides) may be larger.
+    let sound = !into_pdf && audio_type(body).is_some();
+    if body.len() > if sound { 60 } else { 15 } * 1024 * 1024 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, if sound { "The sound is too large (60 MB at most)." } else { "The picture is too large (15 MB at most)." }.into()));
     }
-    let ext = match image_type(body) {
+    let ext = match image_type(body).or_else(|| if sound { audio_type(body) } else { None }) {
         Some("image/png") => "png",
         Some("image/jpeg") => "jpeg",
         Some("image/gif") => "gif",
-        _ => return Err(bad("Only PNG, JPEG and GIF pictures can be added.")),
+        Some("audio/wav") => "wav",
+        Some("audio/mpeg") => "mp3",
+        Some("audio/mp4") => "m4a",
+        _ => return Err(bad("Only PNG, JPEG and GIF pictures (or WAV, MP3 and M4A sounds) can be added.")),
     };
     let name = format!("u{}.{ext}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
     let path = app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id));

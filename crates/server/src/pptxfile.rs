@@ -409,7 +409,7 @@ struct Slide {
     /// Effects in order: entrance (`appear`, `fade`, `fly`, `wipe`, `zoom`,
     /// `float`; others the file names `e<preset>`), emphasis (`pulse`,
     /// `spin`; others `m<preset>`), exit (`out`: fade out, `vanish`; others
-    /// `x<preset>`) and motion paths (`path:<ms>:<path>`, the path in
+    /// `x<preset>`), `play` (a sound starts) and motion paths (`path:<ms>:<path>`, the path in
     /// fractions of the slide as PowerPoint writes it). Effects of the file
     /// this editor doesn't write (`ae` false) are shown and played only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -448,6 +448,7 @@ fn preset_of(kind: &str) -> (&'static str, u32, u32) {
         "spin" => ("emph", 8, 0),
         "out" => ("exit", 10, 0),
         "vanish" => ("exit", 1, 0),
+        "play" => ("mediacall", 1, 0),
         _ => ("entr", 10, 0),
     }
 }
@@ -464,6 +465,7 @@ fn kind_of(class: &str, preset: &str) -> Option<String> {
         ("emph", "8") => "spin".into(),
         ("exit", "10") => "out".into(),
         ("exit", "1") => "vanish".into(),
+        ("mediacall", "1") => "play".into(),
         _ => return None,
     })
 }
@@ -1024,6 +1026,19 @@ fn read_elem(n: &Node, cx: &Ctx, slide: &str) -> Option<Elem> {
             e.k = "pic".into();
             let rid = n.path(&["blipFill", "blip"]).and_then(|b| b.attr("embed"));
             e.src = rid.and_then(|r| cx.rels.get(&r)).map(|t| part_path(&cx.part, t));
+            // A sound: the media part (the embedded one, else the linked one).
+            let nvpr = nv.child("nvPr");
+            if let Some(af) = nvpr.and_then(|p| p.child("audioFile")) {
+                let mut embeds = Vec::new();
+                if let Some(p) = nvpr {
+                    collect_local(p, "media", &mut embeds);
+                }
+                let rid = embeds.first().and_then(|m| m.attr("embed")).or_else(|| af.attr("link"));
+                if let Some(t) = rid.and_then(|r| cx.rels.get(&r)).filter(|t| !t.contains("://")) {
+                    e.k = "audio".into();
+                    e.src = Some(part_path(&cx.part, t));
+                }
+            }
         }
         "cxnSp" => {
             e.k = "line".into();
@@ -1471,6 +1486,10 @@ fn anims_of(sld: &Node) -> (Vec<Effect>, bool) {
             }
             return;
         }
+        // A sound's media node goes with its play effect.
+        if n.local() == "audio" && n.find_local("spTgt") {
+            return;
+        }
         if matches!(n.local(), "iterate" | "audio" | "video" | "cmd") {
             *simple = false;
         }
@@ -1498,6 +1517,7 @@ fn effect_xml(kind: &str, spid: u32, next: &mut impl FnMut() -> u32) -> String {
         "spin" => format!("<p:animRot by=\"21600000\"><p:cBhvr><p:cTn id=\"{}\" dur=\"500\" fill=\"hold\"/>{tgt}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>", next()),
         "out" => filter(next(), "out", "fade") + &vis(next(), 499, "hidden"),
         "vanish" => vis(next(), 0, "hidden"),
+        "play" => format!("<p:cmd type=\"call\" cmd=\"playFrom(0.0)\"><p:cBhvr><p:cTn id=\"{}\" dur=\"1\" fill=\"hold\"/>{tgt}</p:cBhvr></p:cmd>", next()),
         _ => vis(next(), 0, "visible") + &filter(next(), "in", "fade"),
     }
 }
@@ -1539,7 +1559,16 @@ fn timing_xml(anims: &[Effect]) -> String {
         }
         clicks.push_str(&format!("<p:par><p:cTn id=\"{outer}\" fill=\"hold\"><p:stCondLst>{cond}</p:stCondLst><p:childTnLst>{inner}</p:childTnLst></p:cTn></p:par>"));
     }
-    format!("<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst><p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst>{clicks}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt=\"onPrev\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt=\"onNext\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>")
+    // Each sound that is played has its media node beside the sequence.
+    let mut media = String::new();
+    let mut played: Vec<u32> = Vec::new();
+    for (spid, k, _) in anims {
+        if k == "play" && !played.contains(spid) {
+            played.push(*spid);
+            media.push_str(&format!("<p:audio><p:cMediaNode vol=\"80000\"><p:cTn id=\"{}\" fill=\"hold\" display=\"0\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst><p:endCondLst><p:cond evt=\"onStopAudio\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"{spid}\"/></p:tgtEl></p:cMediaNode></p:audio>", next()));
+        }
+    }
+    format!("<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst><p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst>{clicks}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt=\"onPrev\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt=\"onNext\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>{media}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>")
 }
 
 /// A slide's XML with its timing replaced (or removed when there are no effects).
@@ -1564,6 +1593,11 @@ fn with_timing(xml: &str, anims: &[Effect]) -> String {
 
 /// The kind of a slide's transition (also inside `mc:AlternateContent`).
 fn transition_of(sld: &Node) -> String {
+    // Morph only lives in the `Choice` branch; its fallback is a fade.
+    let morph = sld.children("AlternateContent").any(|a| a.child("Choice").and_then(|c| c.child("transition")).is_some_and(|t| t.kids.iter().any(|k| k.local() == "morph")));
+    if morph {
+        return "morph".into();
+    }
     let tr = sld.child("transition").or_else(|| sld.children("AlternateContent").find_map(|a| a.child("Fallback").and_then(|f| f.child("transition")).or_else(|| a.child("Choice").and_then(|c| c.child("transition")))));
     tr.and_then(|t| t.kids.iter().find(|k| !matches!(k.local(), "sndAc" | "extLst")).map(|k| k.local().to_string())).unwrap_or_default()
 }
@@ -1609,7 +1643,7 @@ fn with_advance(xml: &str, adv: Option<f64>) -> String {
 }
 
 /// Transitions the editor sets.
-const TRANSITIONS: [&str; 8] = ["fade", "push", "wipe", "cover", "split", "zoom", "dissolve", "cut"];
+const TRANSITIONS: [&str; 9] = ["fade", "push", "wipe", "cover", "split", "zoom", "dissolve", "cut", "morph"];
 
 /// A slide's XML with its transition replaced (or removed when empty).
 fn with_transition(xml: &str, tr: &str, adv: Option<f64>) -> String {
@@ -1635,6 +1669,11 @@ fn with_transition(xml: &str, tr: &str, adv: Option<f64>) -> String {
         k => format!("<p:{k}/>"),
     };
     let adv = adv.map(|a| format!(" advTm=\"{}\"", (a * 1000.0).round() as i64)).unwrap_or_default();
+    if tr == "morph" {
+        // Apps without morph fall back to a fade.
+        out.insert_str(at, &format!("<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\" Requires=\"p159\"><p:transition spd=\"slow\"{adv}><p159:morph option=\"byObject\"/></p:transition></mc:Choice><mc:Fallback><p:transition spd=\"slow\"{adv}><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>"));
+        return out;
+    }
     out.insert_str(at, &format!("<p:transition spd=\"med\"{adv}>{el}</p:transition>"));
     out
 }
@@ -2225,6 +2264,14 @@ fn rebuild_table(raw: &str, tbl: &Node, wt: &Table, nt: &Table) -> Option<String
 fn new_shape(e: &Elem, id: u32, rid: Option<&str>, layout_xf: Option<[f64; 4]>) -> String {
     let xf = xfrm_xml("a:xfrm", e, None);
     match e.k.as_str() {
+        // `rid` holds the icon's, the sound's link and its embedding ids.
+        "audio" => {
+            let mut ids = rid.unwrap_or("").split(' ');
+            let (icon, link, embed) = (ids.next().unwrap_or(""), ids.next().unwrap_or(""), ids.next().unwrap_or(""));
+            format!(
+                "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Audio {id}\"><a:hlinkClick r:id=\"\" action=\"ppaction://media\"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr><a:audioFile r:link=\"{link}\"/><p:extLst><p:ext uri=\"{{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}}\"><p14:media xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" r:embed=\"{embed}\"/></p:ext></p:extLst></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed=\"{icon}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{xf}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
+            )
+        }
         "pic" => format!(
             "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture {id}\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"{}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{xf}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
             rid.unwrap_or("")
@@ -2299,6 +2346,10 @@ const SLIDE_TYPE: &str = "application/vnd.openxmlformats-officedocument.presenta
 const REL_SLIDE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
 const REL_LAYOUT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const REL_AUDIO: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio";
+const REL_MEDIA: &str = "http://schemas.microsoft.com/office/2007/relationships/media";
+/// The speaker shown for sounds added in the editor.
+const AUDIO_ICON: &[u8] = include_bytes!("pptx_audio.png");
 const EMPTY_RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>";
 const BLANK_SLIDE: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<p:sld xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>";
 
@@ -2451,6 +2502,28 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
                     let r = free_rid(&mut used, "rIdOI");
                     add_rel(&mut rels, &r, REL_IMAGE, &rel_target(&target));
                     rid = Some(r);
+                }
+                // A sound: its media part, linked and embedded, and the speaker icon.
+                if e.k == "audio" {
+                    let Some(src) = &e.src else { continue };
+                    let target = if let Some(name) = src.strip_prefix("upload:") {
+                        let Some(bytes) = uploads(name) else { continue };
+                        let ext = name.rsplit('.').next().unwrap_or("wav").to_ascii_lowercase();
+                        let media = format!("ppt/media/{}", name.replace(['/', '\\'], ""));
+                        out.exts.insert(ext);
+                        out.changed.insert(media.clone(), bytes);
+                        media
+                    } else {
+                        src.clone()
+                    };
+                    let icon = "ppt/media/ondura-audio.png".to_string();
+                    out.changed.entry(icon.clone()).or_insert_with(|| AUDIO_ICON.to_vec());
+                    out.exts.insert("png".into());
+                    let (ri, ra, rm) = (free_rid(&mut used, "rIdOI"), free_rid(&mut used, "rIdOA"), free_rid(&mut used, "rIdOM"));
+                    add_rel(&mut rels, &ri, REL_IMAGE, &rel_target(&icon));
+                    add_rel(&mut rels, &ra, REL_AUDIO, &rel_target(&target));
+                    add_rel(&mut rels, &rm, REL_MEDIA, &rel_target(&target));
+                    rid = Some(format!("{ri} {ra} {rm}"));
                 }
                 // A new chart: its own chart part with the data in it.
                 if e.k == "obj" && e.tbl.is_none() && let Some(c) = &e.chart {
@@ -2823,7 +2896,7 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
         }
         for e in &out.exts {
             if !ct.to_ascii_lowercase().contains(&format!("extension=\"{e}\"")) {
-                let mime = match e.as_str() { "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => "image/png" };
+                let mime = match e.as_str() { "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "wav" => "audio/wav", "mp3" => "audio/mpeg", "m4a" => "audio/mp4", _ => "image/png" };
                 add.push_str(&format!("<Default Extension=\"{e}\" ContentType=\"{mime}\"/>"));
             }
         }
@@ -3153,6 +3226,54 @@ mod tests {
         none.tr = String::new();
         let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&none).unwrap())), &no_uploads).unwrap();
         assert!(!crate::zipread::Archive::open(&out2).unwrap().text(&part).unwrap().unwrap().contains("transition"));
+    }
+
+    #[test]
+    fn sounds_are_added_and_played() {
+        let mut st = State::parse(&read_pptx(DECK).unwrap());
+        let sid = st.slides[0].id.clone();
+        st.elems.push(Elem { id: "rec1".into(), s: sid.clone(), k: "audio".into(), x: 700.0, y: 500.0, w: 24.0, h: 24.0, src: Some("upload:u1.wav".into()), ..Default::default() });
+        st.slides[0].an.insert(0, Anim { e: "rec1".into(), k: "play".into(), w: "with".into() });
+        st.slides[0].adv = Some(4.0);
+        let mut wav = b"RIFF\x24\0\0\0WAVEfmt ".to_vec();
+        wav.extend_from_slice(&[0; 32]);
+        let bytes = wav.clone();
+        let up = move |n: &str| (n == "u1.wav").then(|| bytes.clone());
+        let out = write_onto(DECK, &st.text(), &up).unwrap();
+        let back = State::parse(&read_pptx(&out).unwrap());
+        let snd = back.elems.iter().find(|e| e.s == sid && e.k == "audio").expect("sound read back");
+        assert_eq!(snd.src.as_deref(), Some("ppt/media/u1.wav"));
+        let sl = back.slides.iter().find(|s| s.id == sid).unwrap();
+        assert_eq!(sl.an.first().map(|a| (a.e.as_str(), a.k.as_str(), a.w.as_str())), Some((snd.id.as_str(), "play", "with")));
+        assert!(sl.ae, "the timing stays editable");
+        let zip = Archive::open(&out).unwrap();
+        assert_eq!(zip.read("ppt/media/u1.wav").unwrap().unwrap(), wav);
+        assert!(zip.read("ppt/media/ondura-audio.png").unwrap().is_some());
+        let xml = zip.text(sl.o.as_deref().unwrap()).unwrap().unwrap();
+        assert!(xml.contains("<a:audioFile r:link=") && xml.contains("cmd=\"playFrom(0.0)\"") && xml.contains("<p:cMediaNode"), "{xml}");
+        assert!(zip.text("[Content_Types].xml").unwrap().unwrap().contains("Extension=\"wav\" ContentType=\"audio/wav\""));
+    }
+
+    #[test]
+    fn morph_is_written_with_a_fade_fallback() {
+        let text = read_pptx(DECK).unwrap();
+        let line = text.lines().find(|l| l.starts_with("S ")).unwrap();
+        let mut sl: Slide = serde_json::from_str(&line[2..]).unwrap();
+        sl.tr = "morph".into();
+        sl.adv = Some(3.0);
+        let out = write_onto(DECK, &text.replace(line, &format!("S {}", serde_json::to_string(&sl).unwrap())), &no_uploads).unwrap();
+        let back = read_pptx(&out).unwrap();
+        let bl = back.lines().find(|l| l.starts_with("S ")).unwrap();
+        let bs: Slide = serde_json::from_str(&bl[2..]).unwrap();
+        assert_eq!((bs.tr.as_str(), bs.adv), ("morph", Some(3.0)));
+        let xml = crate::zipread::Archive::open(&out).unwrap().text(&bs.o.clone().unwrap()).unwrap().unwrap();
+        assert!(xml.contains("<p159:morph option=\"byObject\"/>") && xml.contains("<mc:Fallback><p:transition spd=\"slow\" advTm=\"3000\"><p:fade/>"), "{xml}");
+        // Another transition replaces both branches.
+        let mut push = bs.clone();
+        push.tr = "push".into();
+        let out2 = write_onto(&out, &back.replace(bl, &format!("S {}", serde_json::to_string(&push).unwrap())), &no_uploads).unwrap();
+        let xml2 = crate::zipread::Archive::open(&out2).unwrap().text(&bs.o.unwrap()).unwrap().unwrap();
+        assert!(!xml2.contains("morph") && xml2.matches("<p:transition").count() == 1, "{xml2}");
     }
 
     #[test]

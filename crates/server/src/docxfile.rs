@@ -3319,6 +3319,9 @@ pub fn media(data: &[u8], path: &str) -> Option<(Vec<u8>, &'static str)> {
         Some("gif") => "image/gif",
         Some("bmp") => "image/bmp",
         Some("webp") => "image/webp",
+        Some("wav") => "audio/wav",
+        Some("mp3") => "audio/mpeg",
+        Some("m4a") => "audio/mp4",
         _ => return None,
     };
     Some((bytes, ct))
