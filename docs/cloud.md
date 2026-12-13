@@ -456,6 +456,13 @@ everything out from the cells it holds, so they follow every edit:
   written as an `x14:sparklineGroup` in the sheet's extension list (added
   to the file's own sparkline groups). *Clear* takes the selected cells out
   of the groups made here. Sparklines of the file are shown and kept as they are.
+- **Slicers** (Insert → Filters): a pane at the right with one box of
+  value buttons per chosen column of the sheet's filter (a filter is set up
+  first if there is none). A click shows only that value, Ctrl+click adds or
+  takes away one; values the other columns' filters leave out are dimmed.
+  The slicers only drive the filter: the filter is saved in the file (the
+  `A` line), while which slicers are open is kept per file in the browser.
+  They are not written as slicer objects.
 
 ### Word documents in the browser
 

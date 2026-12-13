@@ -206,6 +206,8 @@ const ICON = {
   spkline: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M6 15l3-4 3 2 3-5 3 3"/>',
   spkcol: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M7 16v-3M10 16v-6M13 16v-4M16 16v-7"/>',
   spkwin: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 12h18M7 9v3M10 12v3M13 8v4M16 12v3"/>',
+  slicer: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16"/><rect x="7" y="11" width="10" height="3" rx="1"/><rect x="7" y="16" width="10" height="2.5" rx="1"/>',
+  filterx: '<path d="M4 5h13l-5 6.5V18l-3 1.5v-8z"/><path d="M16 14l5 5M21 14l-5 5"/>',
   solver: '<path d="M4 19.5h16M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.75"/>',
   pagecolor: '<rect x="4.75" y="3.25" width="14.5" height="17.5" rx="1.75"/><path d="M8.5 13.5l3.5-6 3.5 6a3.5 3.5 0 1 1-7 0z"/>',
 };
