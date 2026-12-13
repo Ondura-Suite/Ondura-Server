@@ -1224,6 +1224,87 @@ const AFTER_MERGES: [&str; 24] = [
     "webPublishItems", "tableParts", "extLst",
 ];
 
+const SPARK_EXT: &str = "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}";
+const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const XM: &str = "http://schemas.microsoft.com/office/excel/2006/main";
+
+/// The sparkline groups made in the editor (`sheetfile::Sheet::sparks`).
+fn spark_groups(sheet: &crate::sheetfile::Sheet) -> String {
+    use serde_json::Value as V;
+    let quoted = if sheet.name.chars().all(|c| c.is_alphanumeric() || c == '_') { sheet.name.clone() } else { format!("'{}'", sheet.name.replace('\'', "''")) };
+    let mut out = String::new();
+    for g in &sheet.sparks {
+        let s = &g.spec;
+        let kind = match s.get("type").and_then(V::as_str) {
+            Some("column") => " type=\"column\"",
+            Some("stacked") => " type=\"stacked\"",
+            _ => "",
+        };
+        let color = s.get("color").and_then(V::as_str).map(|c| c.trim_start_matches('#')).filter(|c| c.len() == 6 && c.chars().all(|h| h.is_ascii_hexdigit())).unwrap_or("376092").to_ascii_uppercase();
+        let markers = if s.get("markers").and_then(V::as_bool).unwrap_or(false) { " markers=\"1\"" } else { "" };
+        let items: String = s.get("items").and_then(V::as_array).into_iter().flatten().filter_map(|it| {
+            let a = it.as_array()?;
+            let data = a.first()?.as_str()?.trim().replace('$', "").to_ascii_uppercase();
+            let at = a.get(1)?.as_str()?.trim().replace('$', "").to_ascii_uppercase();
+            let ok = |r: &str| r.split(':').all(|c| crate::sheetfile::parse_ref(c).is_some());
+            if !ok(&data) || crate::sheetfile::parse_ref(&at).is_none() {
+                return None;
+            }
+            Some(format!("<x14:sparkline><xm:f>{}!{}</xm:f><xm:sqref>{}</xm:sqref></x14:sparkline>", x(&quoted), x(&data), x(&at)))
+        }).collect();
+        if items.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("<x14:sparklineGroup xmlns:x14=\"{X14}\" xmlns:xm=\"{XM}\"{kind} displayEmptyCellsAs=\"gap\"{markers} negative=\"1\"><x14:colorSeries rgb=\"FF{color}\"/><x14:colorNegative rgb=\"FFC00000\"/><x14:colorAxis rgb=\"FF000000\"/><x14:colorMarkers rgb=\"FF{color}\"/><x14:colorFirst rgb=\"FF{color}\"/><x14:colorLast rgb=\"FF{color}\"/><x14:colorHigh rgb=\"FF{color}\"/><x14:colorLow rgb=\"FF{color}\"/><x14:sparklines>{items}</x14:sparklines></x14:sparklineGroup>"));
+    }
+    out
+}
+
+/// A sheet with the editor's sparklines added to the file's: into its
+/// sparkline extension, a new extension, or a new extension list.
+fn with_sparklines(xml: &str, sheet: &crate::sheetfile::Sheet) -> String {
+    let groups = spark_groups(sheet);
+    if groups.is_empty() {
+        return xml.to_string();
+    }
+    let Ok(evs) = events(xml) else { return xml.to_string() };
+    let p = evs.iter().find_map(|e| match &e.kind {
+        EvKind::Open { name, .. } if local(name.as_bytes()) == "worksheet" => Some(prefix_of(name.as_bytes())),
+        _ => None,
+    }).unwrap_or_default();
+    // Where the worksheet's own child (or the sparkline groups) closes: an
+    // extension list can also sit deeper, in conditional formats.
+    let close_of_local = |l: &str| {
+        let mut depth = 0usize;
+        for e in &evs {
+            match &e.kind {
+                EvKind::Open { .. } => depth += 1,
+                EvKind::Close { name } => {
+                    if local(name.as_bytes()) == l && (l == "sparklineGroups" || depth == if l == "worksheet" { 1 } else { 2 }) {
+                        return Some(e.start);
+                    }
+                    depth = depth.saturating_sub(1);
+                }
+                _ => {}
+            }
+        }
+        None
+    };
+    if xml.contains(SPARK_EXT)
+        && let Some(at) = close_of_local("sparklineGroups")
+    {
+        return format!("{}{groups}{}", &xml[..at], &xml[at..]);
+    }
+    let ext = format!("<{p}ext uri=\"{SPARK_EXT}\" xmlns:x14=\"{X14}\"><x14:sparklineGroups xmlns:xm=\"{XM}\">{groups}</x14:sparklineGroups></{p}ext>");
+    if let Some(at) = close_of_local("extLst") {
+        return format!("{}{ext}{}", &xml[..at], &xml[at..]);
+    }
+    match close_of_local("worksheet") {
+        Some(at) => format!("{}<{p}extLst>{ext}</{p}extLst>{}", &xml[..at], &xml[at..]),
+        None => xml.to_string(),
+    }
+}
+
 /// A sheet of the original file with the editor's content.
 #[allow(clippy::too_many_arguments)]
 fn patch_sheet(xml: &str, sheet: &crate::sheetfile::Sheet, parts: &SheetParts, read: Option<&crate::sheetfile::Sheet>, styles: &mut Styles, vals: Option<&HashMap<String, Value>>, own: &str, names: &Names, shifts: &[&Shift], own_outline: bool) -> Result<String> {
@@ -1697,7 +1778,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
                 let parts = sheet_parts(&xml)?;
                 let own = orig_sheets[k].0.clone();
                 let read_sheet = read.as_ref().and_then(|b| b.sheets.iter().find(|s| s.id == sh.id));
-                changed.insert(part.clone(), patch_sheet(&xml, sh, &parts, read_sheet, &mut styles, vals, &own, &names, &shifts, book.own_outline)?);
+                changed.insert(part.clone(), with_sparklines(&patch_sheet(&xml, sh, &parts, read_sheet, &mut styles, vals, &own, &names, &shifts, book.own_outline)?, sh));
                 // Parts belonging to the sheet follow moved rows and columns;
                 // tables keep their column names equal to their header cells
                 // (Excel repairs the file otherwise).
@@ -1732,7 +1813,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
                 sheet_parts_out.push((sh.id.clone(), part.clone()));
                 let parts = SheetParts { rows: BTreeMap::new(), cols: Vec::new(), frozen: 0, frozen_cols: 0, cells: HashMap::new() };
                 let skeleton: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews><sheetFormatPr defaultRowHeight=\"15\"/><sheetData/><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>";
-                changed.insert(part.clone(), patch_sheet(skeleton, sh, &parts, None, &mut styles, vals, &sh.name, &names, &[], book.own_outline)?);
+                changed.insert(part.clone(), with_sparklines(&patch_sheet(skeleton, sh, &parts, None, &mut styles, vals, &sh.name, &names, &[], book.own_outline)?, sh));
                 while used_ids.contains(&format!("rIdK{next_rid}")) {
                     next_rid += 1;
                 }
@@ -2195,6 +2276,26 @@ mod file_tests {
         let b3 = read_xlsx(&out2).unwrap();
         assert!(b3.sheets[0].hidden_cols.contains(&1) && b3.sheets[0].hidden_rows.is_empty());
         assert_eq!(b3.sheets[0].heights.get(&5), Some(&40));
+    }
+
+    #[test]
+    fn sparklines_are_added() {
+        let mut book = crate::sheetfile::Book::empty("Plan");
+        book.sheets[0].cells.insert((0, 0), crate::sheetfile::Cell { raw: "1".into(), style: String::new() });
+        let base = crate::sheetfile::write_xlsx(&book, &Default::default());
+        let text = format!("{}K\t1\tk1\t{}\n", read_xlsx(&base).unwrap().to_text(), serde_json::json!({ "type": "column", "color": "#C00000", "items": [["A1:E1", "F1"]] }));
+        let b = crate::sheetfile::Book::parse(&text);
+        assert_eq!(b.sheets[0].sparks.len(), 1);
+        let out = write_onto(&base, &b, &Default::default()).unwrap();
+        let ws = Archive::open(&out).unwrap().text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert!(ws.contains("<x14:sparklineGroup ") && ws.contains("type=\"column\"") && ws.contains("<xm:f>Plan!A1:E1</xm:f><xm:sqref>F1</xm:sqref>") && ws.contains("FFC00000"), "{ws}");
+        assert!(events(&ws).is_ok());
+        let ex = crate::sheetlook::extras(&out).unwrap();
+        assert_eq!(ex["sheets"]["1"]["sparks"][0]["items"][0][1], "F1", "{ex}");
+        // Writing again adds the group to the same extension.
+        let again = write_onto(&out, &b, &Default::default()).unwrap();
+        let ws2 = Archive::open(&again).unwrap().text("xl/worksheets/sheet1.xml").unwrap().unwrap();
+        assert_eq!(ws2.matches(SPARK_EXT).count(), 1, "{ws2}");
     }
 
     #[test]

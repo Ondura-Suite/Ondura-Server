@@ -314,8 +314,20 @@ pub fn extras(data: &[u8]) -> Result<Value> {
             }
         }
         let filter = ws.child("autoFilter").and_then(|a| a.attr("ref")).and_then(area);
-        if !charts.is_empty() || !cf.is_empty() || filter.is_some() || !dv.is_empty() || !notes.is_empty() || !pics.is_empty() {
-            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter, "dv": dv, "notes": notes, "pics": pics }));
+        // Sparklines: kind, colour and each one's data and cell.
+        let mut sparks = Vec::new();
+        for ext in ws.child("extLst").map(|e| e.children_named("ext").collect::<Vec<_>>()).unwrap_or_default() {
+            let Some(groups) = ext.child("sparklineGroups") else { continue };
+            for g in groups.children_named("sparklineGroup") {
+                let color = g.child("colorSeries").and_then(|c| c.attr("rgb")).map(|c| c.chars().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<String>()).unwrap_or_else(|| "376092".into());
+                let items: Vec<[String; 2]> = g.child("sparklines").map(|l| l.children_named("sparkline").filter_map(|sp| Some([sp.child("f")?.text.trim().to_string(), sp.child("sqref")?.text.trim().to_string()])).collect()).unwrap_or_default();
+                if !items.is_empty() {
+                    sparks.push(json!({ "type": g.attr("type").unwrap_or("line"), "color": color, "markers": g.attr("markers").is_some_and(|m| m == "1" || m == "true"), "items": items }));
+                }
+            }
+        }
+        if !charts.is_empty() || !cf.is_empty() || filter.is_some() || !dv.is_empty() || !notes.is_empty() || !pics.is_empty() || !sparks.is_empty() {
+            out.insert(id, json!({ "charts": charts, "cf": cf, "filter": filter, "dv": dv, "notes": notes, "pics": pics, "sparks": sparks }));
         }
     }
     Ok(json!({ "sheets": out }))

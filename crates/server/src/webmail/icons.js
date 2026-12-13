@@ -203,6 +203,10 @@ const ICON = {
   cite: '<path d="M5 17c2.5-1 3.5-3 3.5-6V7H5v4h3.5M14 17c2.5-1 3.5-3 3.5-6V7H14v4h3.5"/>',
   book: '<path d="M5 4.75h11.5a1.75 1.75 0 0 1 1.75 1.75v13.75H6.75A1.75 1.75 0 0 1 5 18.5z"/><path d="M5 18.5a1.75 1.75 0 0 1 1.75-1.75h11.5M9 8.5h6"/>',
   index: '<path d="M5 5h9M5 9.5h6M5 14h9M5 18.5h6M18 5v14"/>',
+  spkline: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M6 15l3-4 3 2 3-5 3 3"/>',
+  spkcol: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M7 16v-3M10 16v-6M13 16v-4M16 16v-7"/>',
+  spkwin: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 12h18M7 9v3M10 12v3M13 8v4M16 12v3"/>',
+  solver: '<path d="M4 19.5h16M6 16l4-5 3 3 5-7"/><circle cx="18" cy="7" r="1.75"/>',
   pagecolor: '<rect x="4.75" y="3.25" width="14.5" height="17.5" rx="1.75"/><path d="M8.5 13.5l3.5-6 3.5 6a3.5 3.5 0 1 1-7 0z"/>',
 };
 const icon = (n, cls) => '<svg viewBox="0 0 24 24" class="ico' + (cls ? " " + cls : "") + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON[n] || ICON.folder) + "</svg>";

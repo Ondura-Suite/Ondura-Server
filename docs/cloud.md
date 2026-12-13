@@ -178,7 +178,11 @@ The rest of the desktop apps' commands followed:
   formulas or blanks; insert symbol; Today/Now; trace precedents and
   dependents (boxes on the grid), remove arrows, show formulas, error
   checking, evaluate formula, calculate now; goal seek (changes one cell
-  until a formula cell reaches a value); workbook statistics, accessibility
+  until a formula cell reaches a value) and Solver (Data → Analyze: maximise,
+  minimise or reach a value of a formula cell by changing up to 50 cells,
+  with ≤, ≥, = and integer constraints and the option to keep variables
+  non-negative; it searches in the browser with a penalty method and writes
+  the result as one edit, so Undo brings the old values back); workbook statistics, accessibility
   check, note navigation and show all notes; freeze panes, top row or first
   column, zoom to selection, zoom in/out.
 - Presentation: an Undo group; cut, copy and paste of elements and the
@@ -445,6 +449,13 @@ everything out from the cells it holds, so they follow every edit:
   work in formulas, in the name box and follow inserted or deleted rows and
   columns and renamed sheets. Names a sheet owns and built-in names stay as
   the file has them; a name still as it was read keeps the file's element.
+- **Sparklines** (Insert → Sparklines): line (with markers if wanted),
+  column and win/loss sparklines drawn in their cells, for a data range and
+  one location cell, or one per row or column of the data. A group is a
+  `K\tsheet\tid\t{"type","color","markers","items":[[data,at],…]}` line,
+  written as an `x14:sparklineGroup` in the sheet's extension list (added
+  to the file's own sparkline groups). *Clear* takes the selected cells out
+  of the groups made here. Sparklines of the file are shown and kept as they are.
 
 ### Word documents in the browser
 
