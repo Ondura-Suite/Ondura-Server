@@ -69,6 +69,32 @@ when they were last used (moved on with the session, at most hourly).
 `POST /security/device/remove { deviceId }` end or forget them. A session's
 `id` is the start of its token's SHA-256, never the token itself.
 
+## Installing the apps
+
+Every app – Mail (with calendar and contacts), Files, Sites, Tasks, Notes,
+Meet, Forms, Bookings, the hub with all of them and the Admin Center – can be
+installed as an app of its own (a progressive web app), with its own icon
+and window and without the browser's address bar:
+
+- **iPhone and iPad (Safari):** open the app, tap *Share* and then *Add to
+  Home Screen*. Notifications work in the installed app (iOS 16.4 or later;
+  turn them on in the settings there).
+- **Android (Chrome, Edge, Samsung Internet):** menu → *Install app* (or *Add
+  to Home screen*). A long press on the hub's icon offers the other apps.
+- **Windows, macOS, Linux (Chrome, Edge):** the install icon in the address
+  bar, or menu → *Install*.
+
+The page links the manifest of the app it shows
+(`/mail/pwa/<app>.webmanifest`, the Admin Center's at
+`/admin/pwa/admin.webmanifest`; `?l=` the language of the names), with the
+home screen icons beside it (rendered from the app logos by
+`scripts/pwa-icons.js`). On an app's own host name the manifest's start is
+`/` there. The installed app shows the whole site, so signing in and the links
+between apps stay in its window. Installed apps on iPhone and iPad keep their
+own sign-in, apart from Safari's. The service worker (`/mail/sw.js`, scope
+`/`) caches nothing; without a connection it shows a page that loads the app
+again once the connection is back.
+
 ## Signing in
 
 Open `https://<your host name>/mail` and sign in with any enabled Ondura

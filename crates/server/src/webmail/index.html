@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ondura</title>
 <link rel="icon" href="/mail/logo.svg">
+<!-- Installable app (PWA): manifest and home screen icon of the app shown, set by pwaLinks(); the rest for Safari on iPhone/iPad ("Add to Home Screen"). -->
+<link rel="manifest" id="pwaManifest" href="/mail/pwa/hub.webmanifest">
+<link rel="apple-touch-icon" id="pwaIcon" href="/mail/pwa/hub-180.png">
+<meta name="apple-mobile-web-app-title" id="pwaTitle" content="Ondura">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" id="pwaTheme" content="#ffffff">
 <style>
 :root {
   /* Neutral greys with one accent colour. The accent is chosen in the
@@ -1915,7 +1923,14 @@ function ondApplyTheme(v) {
   const e = v || ondLook.theme;
   for (const [r, orig] of ondThemeRules) r.media.mediaText = e === "dark" ? "all" : e === "light" ? "not all" : orig;
   ondPrefSet("theme", v);
+  ondThemeColor();
 }
+// The browser's and the installed app's title bar in the colour of the top bar.
+function ondThemeColor() {
+  const m = document.getElementById("pwaTheme"), c = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+  if (m && c) m.content = c;
+}
+if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ondThemeColor);
 ondApplyTheme(ondPrefGet("theme"));
 // The accent colour, kept the same way.
 function ondApplyAccent(v) {
@@ -2670,6 +2685,17 @@ const ACCENTS = [["", "#4a62d2"], ["teal", "#0f766e"], ["violet", "#6d3fd6"], ["
 const pickLang = (l) => { l = String(l || "").toLowerCase(); if (l === "no" || l === "nn") l = "nb"; return LANGS.some(([c]) => c === l) ? l : null; };
 let lang = pickLang(ondPrefGet("lang", "ondura-mail-lang", "ondura-admin-lang"));
 if (!lang) lang = (navigator.languages || [navigator.language || "en"]).map((x) => pickLang(String(x).slice(0, 2))).find(Boolean) || "en";
+// Installable apps (PWA, see the server's pwa/mod.rs): the page links the
+// manifest and home screen icon of the app it shows, so "Install app" or
+// "Add to Home Screen" puts that app on the device (the hub otherwise).
+function pwaLinks() {
+  const app = appOfPath(curPath());
+  const k = app && app !== "auth" ? app : "hub";
+  const set = (id, attr, v) => { const e = document.getElementById(id); if (e && e.getAttribute(attr) !== v) e.setAttribute(attr, v); };
+  set("pwaManifest", "href", `/mail/pwa/${k}.webmanifest?l=${encodeURIComponent(lang)}`);
+  set("pwaIcon", "href", `/mail/pwa/${k}-180.png`);
+  set("pwaTitle", "content", k === "hub" ? BRAND : t({ sites: "sharepoint", meet: "chat" }[k] || k));
+}
 async function loadLang(l) {
   if (T[l]) return;
   try { const r = await fetch(`/mail/i18n/${l}.json`, { credentials: "same-origin" }); if (r.ok) T[l] = await r.json(); } catch (e) {}
@@ -2678,6 +2704,7 @@ async function loadLang(l) {
 // Texts name the brand instead of Ondura when the organization set one.
 const branded = (v) => (BRAND === "Ondura" || typeof v !== "string" ? v : v.replace(/Ondura/g, BRAND));
 const t = (k) => branded((T[lang] && T[lang][k]) || T.en[k] || k);
+pwaLinks();
 // The locale for dates and numbers.
 const LOCALE_OF = { en: "en-GB", de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT", nl: "nl-NL", pt: "pt-PT", pl: "pl-PL", cs: "cs-CZ", ru: "ru-RU", uk: "uk-UA", tr: "tr-TR", sv: "sv-SE", da: "da-DK", nb: "nb-NO", fi: "fi-FI" };
 const locale = () => LOCALE_OF[lang] || lang;
@@ -3795,6 +3822,7 @@ function openApps(ev) {
 }
 function render() {
   applyTexts();
+  pwaLinks();
   const mailApp = inMailApp(view);
   const hasRail = mailApp || view === "sharepoint" || view === "files";
   document.getElementById("app").classList.toggle("norail", !hasRail);
@@ -4952,6 +4980,9 @@ async function drawPushSetting() {
   el.innerHTML = `<button type="button" class="btn ${on ? "" : "primary"}" id="stPushBtn">${esc(on ? t("pushOff") : t("pushOn"))}</button><span style="color:var(--muted);font-size:12.5px">${esc(on ? t("pushIsOn") : t("pushHint"))}</span>`;
   $("#stPushBtn").onclick = guard(async () => { if (on) await disablePush(); else await enablePush(); toast(on ? t("pushDisabled") : t("pushEnabled")); drawPushSetting(); });
 }
+// The service worker from the start: it makes the apps installable and shows
+// a page of its own without a connection (push notifications use it too).
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/mail/sw.js", { scope: "/" }).catch(() => {});
 // A clicked notification asks an open tab to show its page.
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
   const d = e.data || {};

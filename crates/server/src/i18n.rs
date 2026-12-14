@@ -72,6 +72,12 @@ pub fn pack_response(ui: Ui, code: &str) -> Response {
     }
 }
 
+/// One text of a language pack (not for English and German).
+pub fn text(ui: Ui, code: &str, key: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(pack(ui, code)?).ok()?;
+    v.get(key)?.as_str().map(str::to_string)
+}
+
 /// A page with the icon set put in where it says `<!--ondura:icons-->`.
 pub fn with_icons(page: &str) -> String {
     page.replacen("<!--ondura:icons-->", &format!("<script>\n{ICONS}</script>"), 1)

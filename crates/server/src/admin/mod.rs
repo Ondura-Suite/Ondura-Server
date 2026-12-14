@@ -110,6 +110,23 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
         if rest.is_empty() {
             return security_headers(axum::response::Redirect::temporary("/admin/").into_response());
         }
+        // The Admin Center as an installable app: manifest, icons and the
+        // service worker (of the web app, here for /admin/ only).
+        if let Some(file) = rest.strip_prefix("/pwa/")
+            && let Some(r) = crate::pwa::response(&app, file, query, headers, Some("admin"))
+        {
+            let cache = r.headers().get(header::CACHE_CONTROL).cloned();
+            let mut r = security_headers(r);
+            if let Some(c) = cache {
+                r.headers_mut().insert(header::CACHE_CONTROL, c);
+            }
+            return r;
+        }
+        if rest == "/sw.js" {
+            let mut r = (StatusCode::OK, crate::webmail::SERVICE_WORKER).into_response();
+            r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/javascript; charset=utf-8"));
+            return security_headers(r);
+        }
         if rest == "/logo.svg" {
             return crate::branding::logo_response(&app, LOGO);
         }

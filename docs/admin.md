@@ -830,7 +830,12 @@ Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
 
 ## Admin Center
 
-`https://mail.example.com/admin` – sign in with a mailbox that has administrator rights (`--admin` when created, or the checkbox in the Admin Center). It has the same functions as the command line plus:
+`https://mail.example.com/admin` – sign in with a mailbox that has administrator rights (`--admin` when created, or the checkbox in the Admin Center). It has the same functions as the command line
+On a phone or a narrow window the navigation sits behind the menu button
+at the top left, and lists too wide for the screen show each entry as a card.
+The Admin Center can be installed as an app of its own like the web app's
+apps (see *Installing the apps* in the web app guide). Beyond the command
+line it offers:
 
 - overview of storage, devices, the queue and the connection details for clients,
 - the **load** of the server on the overview: memory and CPU used by the Ondura

@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ondura Server – Admin Center</title>
 <link rel="icon" href="/admin/logo.svg">
+<!-- Installable app (PWA, see pwa/mod.rs), also for Safari on iPhone/iPad ("Add to Home Screen"). -->
+<link rel="manifest" id="pwaManifest" href="/admin/pwa/admin.webmanifest">
+<link rel="apple-touch-icon" href="/admin/pwa/admin-180.png">
+<meta name="apple-mobile-web-app-title" content="Admin Center">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" id="pwaTheme" content="#ffffff">
 <style>
 :root {
   /* Neutral greys with one accent colour. The accent is chosen in the
@@ -292,20 +300,83 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 18px; z-index: 200; background: #1b1f27; color: #fff; border-radius: 8px; box-shadow: var(--shadow); }
 .toast.bad { background: var(--danger); }
 
+.navbtn, .navscrim { display: none; }
+/* ---------- phones and narrow windows ---------- */
 @media (max-width: 860px) {
   .body { grid-template-columns: 1fr; }
-  nav.side { display: flex; overflow-x: auto; padding: 6px; border-bottom: 1px solid var(--border); }
-  nav.side .group { display: none; }
-  nav.side a { white-space: nowrap; }
-  main { padding: 16px; }
+  header.top { gap: 8px; padding: 0 10px 0 4px; }
+  header.top .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .navbtn { display: inline-flex; width: 40px; height: 40px; padding: 0; justify-content: center; flex: none; }
+  .navbtn svg { width: 20px; height: 20px; }
+  /* The navigation slides in from the left. */
+  nav.side {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 95; width: min(300px, 86vw);
+    padding: calc(12px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    background: var(--surface-solid); box-shadow: 8px 0 32px rgba(0,0,0,.18);
+    transform: translateX(-105%); transition: transform .2s ease-out; visibility: hidden;
+  }
+  body.navopen nav.side { transform: none; visibility: visible; }
+  body.navopen .navscrim { display: block; position: fixed; inset: 0; z-index: 94; background: rgba(0,0,0,.25); }
+  nav.side a { padding: 11px 12px; }
+  main { padding: 16px 14px calc(32px + env(safe-area-inset-bottom)); }
+  main h1 { font-size: 21px; }
   .hide-sm { display: none; }
   .kv { grid-template-columns: 1fr; }
+  .kv > div { min-width: 0; overflow-wrap: anywhere; }
+  .kv div:nth-child(odd) { margin-top: 6px; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .tile { padding: 14px; }
+  .tile .value { font-size: 24px; }
+  .card { padding: 16px 14px; }
+  .toolbar .search { margin-left: 0; flex: 1 1 100%; }
+  .toolbar .search input { width: 100%; }
+  .pills { flex-wrap: wrap; }
+  .optrow { flex-wrap: wrap; gap: 10px 16px; }
+  .optrow .meta { flex: 1 1 220px; }
+  .row { flex-wrap: wrap; }
+  .row > * { min-width: 0; }
+  .row:has(> .field + .field) > .field { flex: 1 1 100% !important; }
+  .field input, .field select, .field textarea { min-width: 0; max-width: 100%; }
+  .rolegrid { grid-template-columns: 1fr; }
+  .rolegrid .seg { justify-self: start; margin-bottom: 8px; }
+  #login { padding: 16px; }
+  #login .card { padding: 28px 22px 22px; }
   /* DNS records: one record per block, value wrapping, instead of a table too wide for a phone. */
   table.dns thead { display: none; }
   table.dns, table.dns tbody, table.dns tr, table.dns td { display: block; width: auto; }
   table.dns tr { padding: 10px 0; border-bottom: 1px solid var(--border); }
   table.dns td { border: 0; padding: 2px 0; overflow-wrap: anywhere; white-space: normal; }
+  table.dns td.value { max-width: none; }
+  /* A list too wide for the screen: each row a card, each value with the
+     name of its column (fitTables()). */
+  table.list.cards thead { display: none; }
+  table.list.cards, table.list.cards tbody, table.list.cards tr { display: block; width: auto; }
+  table.list.cards tr { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  table.list.cards tr:last-child { border-bottom: 0; }
+  table.list.cards td { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 2px 0; border: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; white-space: normal !important; max-width: none !important; width: auto !important; }
+  table.list.cards td::before { content: attr(data-l); flex: none; max-width: 45%; color: var(--muted); font-size: 12.5px; text-align: left; }
+  table.list.cards td:first-child { display: block; text-align: left; padding-bottom: 4px; }
+  table.list.cards td:first-child::before, table.list.cards td[data-l=""]::before { display: none; }
+  table.list.cards td[data-l=""] { justify-content: flex-end; }
+  table.list.cards td:empty, table.list.cards td.hide-sm { display: none; }
   .grid2 { grid-template-columns: 1fr !important; }
+  /* The flyout takes the whole screen. */
+  .panel { width: 100vw; }
+  .panel .head { padding: calc(14px + env(safe-area-inset-top)) 16px 6px; }
+  .panel .head h2 { font-size: 18px; }
+  .panel .tabs { padding: 0 8px; }
+  .panel .content { padding: 14px 16px; }
+  .panel .foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  .toast { bottom: calc(16px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); }
+  .menu { right: 8px; max-width: calc(100vw - 16px); }
+}
+/* Touch screens: larger targets, and 16 px text in fields so iOS doesn't zoom in. */
+@media (max-width: 860px) and (pointer: coarse) {
+  input, select, textarea, .field input, .field select, .field textarea, .toolbar .search input { font-size: 16px; }
+  .field input, .field select { height: 40px; }
+  .toolbar .search input { height: 38px; }
+  .btn { min-height: 36px; }
+  .pill { height: 32px; }
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 /* Search fields are type=search (password managers skip them); keep the app's own look. */
@@ -402,7 +473,14 @@ function ondApplyTheme(v) {
   const e = v || ondLook.theme;
   for (const [r, orig] of ondThemeRules) r.media.mediaText = e === "dark" ? "all" : e === "light" ? "not all" : orig;
   ondPrefSet("theme", v);
+  ondThemeColor();
 }
+// The browser's and the installed app's title bar in the colour of the top bar.
+function ondThemeColor() {
+  const m = document.getElementById("pwaTheme"), c = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+  if (m && c) m.content = c;
+}
+if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ondThemeColor);
 ondApplyTheme(ondPrefGet("theme"));
 // The accent colour chosen in the web app on this browser, else the default.
 function ondApplyAccent() {
@@ -429,6 +507,7 @@ ondApplyAccent();
 
 <div id="app" class="hidden">
   <header class="top">
+    <button class="btn ghost navbtn" id="navBtn" aria-label="Menu" aria-expanded="false"></button>
     <img src="/admin/logo.svg" alt="">
     <div class="title"><span id="brandTitle">Ondura Server</span><span data-t="adminCenter"></span></div>
     <div class="spacer"></div>
@@ -444,6 +523,7 @@ ondApplyAccent();
   </div>
   <div class="body">
     <nav class="side" id="nav"></nav>
+    <div class="navscrim" id="navScrim"></div>
     <main id="main"></main>
   </div>
 </div>
@@ -893,6 +973,8 @@ const LANGS = [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es",
 const pickLang = (l) => { l = String(l || "").toLowerCase(); if (l === "no" || l === "nn") l = "nb"; return LANGS.some(([c]) => c === l) ? l : null; };
 let lang = pickLang(ondPrefGet("lang", "ondura-admin-lang", "ondura-mail-lang"));
 if (!lang) lang = (navigator.languages || [navigator.language || "en"]).map((x) => pickLang(String(x).slice(0, 2))).find(Boolean) || "en";
+// The installed app's name in this language.
+document.getElementById("pwaManifest").href = "/admin/pwa/admin.webmanifest?l=" + encodeURIComponent(lang);
 async function loadLang(l) {
   if (T[l]) return;
   try { const r = await fetch(`/admin/i18n/${l}.json`, { credentials: "same-origin" }); if (r.ok) T[l] = await r.json(); } catch (e) { /* offline */ }
@@ -1063,6 +1145,30 @@ $("#langSel").addEventListener("change", guard(async () => {
   applyTexts(); markLang(); route();
 }));
 window.addEventListener("hashchange", route);
+// Phones: the navigation as a drawer behind the menu button.
+$("#navBtn").innerHTML = icon("menu");
+function setNav(open) { document.body.classList.toggle("navopen", open); $("#navBtn").setAttribute("aria-expanded", open ? "true" : "false"); }
+$("#navBtn").addEventListener("click", (e) => { e.stopPropagation(); setNav(!document.body.classList.contains("navopen")); });
+$("#navScrim").addEventListener("click", () => setNav(false));
+$("#nav").addEventListener("click", (e) => { if (e.target.closest("a")) setNav(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setNav(false); });
+// Phones: a list too wide for the screen shows each row as a card, each
+// value with the name of its column (the CSS for table.list.cards).
+const NARROW = matchMedia("(max-width: 860px)");
+function fitTables() {
+  document.querySelectorAll("table.list").forEach((tb) => {
+    tb.classList.remove("cards");
+    if (!NARROW.matches) return;
+    const heads = [...tb.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    tb.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => { if (td.dataset.l === undefined) td.dataset.l = td.colSpan > 1 ? "" : heads[i] || ""; }));
+    if (tb.scrollWidth > tb.parentElement.clientWidth + 1) tb.classList.add("cards");
+  });
+}
+let fitQueued = false;
+new MutationObserver(() => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitTables(); }); } }).observe(document.body, { childList: true, subtree: true });
+window.addEventListener("resize", () => requestAnimationFrame(fitTables));
+// Installable as an app of its own (see the manifest link in the head).
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" }).catch(() => {});
 
 function route() {
   routeSeq++;

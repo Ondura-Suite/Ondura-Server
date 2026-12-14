@@ -44,7 +44,7 @@ mod tests;
 const INDEX: &str = include_str!("index.html");
 const LOGO: &str = include_str!("../admin/logo.svg");
 const LOGO_DARK: &str = include_str!("../admin/logo-dark.svg");
-const SERVICE_WORKER: &str = include_str!("sw.js");
+pub(crate) const SERVICE_WORKER: &str = include_str!("sw.js");
 const COOKIE: &str = "ondura_webmail";
 /// A web app session ends after two weeks without use; every use (at most
 /// once an hour) moves the end on, so people who keep working stay signed in.
@@ -172,6 +172,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             // Notifications open any page of the app, so the worker covers the whole site.
             r.headers_mut().insert("Service-Worker-Allowed", HeaderValue::from_static("/"));
             return security_headers(r);
+        }
+        // Installable apps: manifests and home screen icons.
+        if let Some(file) = rest.strip_prefix("/pwa/")
+            && let Some(r) = crate::pwa::response(&app, file, query, headers, None)
+        {
+            return keep_cache(r);
         }
         if rest == "/logo.svg" {
             return crate::branding::logo_response(&app, LOGO);
