@@ -323,6 +323,7 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
     let require_approval = app.store.requires_approval(drive_id).map_err(internal)?;
     let labels = app.store.item_labels(&items.iter().map(|it| it.id).collect::<Vec<_>>()).map_err(internal)?;
     let linked = app.store.linked_items(drive_id).map_err(internal)?;
+    let profile = if parent.is_none() { app.store.profile_folders(drive_id).map_err(internal)? } else { Default::default() };
     Ok(json!({
         "requireApproval": require_approval,
         "drive": drive_id,
@@ -347,6 +348,9 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
             }
             if linked.contains(&it.id) {
                 v["shared"] = json!(true);
+            }
+            if let Some((kind, devices)) = profile.get(&it.id) {
+                v["profile"] = json!({ "kind": kind, "devices": devices.iter().map(|(d, at)| json!({ "name": d, "at": at })).collect::<Vec<_>>() });
             }
             if let Some(l) = labels.get(&it.id) {
                 v["label"] = json!(l);
@@ -392,6 +396,22 @@ pub fn create_doc(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 struct ItemRename {
     item: i64,
     name: String,
+    #[serde(default)]
+    force: bool,
+}
+
+/// A folder a computer backs up a profile folder into (Desktop, Documents …)
+/// is deleted, renamed or moved only when the caller confirmed it (`force`):
+/// the change reaches that computer. Confirmed, the folder is no longer
+/// taken for the backup (the computer starts a new folder of that name).
+fn guard_profile(app: &Shared, it: &crate::cloud::Item, force: bool) -> Result<(), (StatusCode, String)> {
+    if it.kind != "folder" || !app.store.is_profile_folder(it.id).map_err(internal)? {
+        return Ok(());
+    }
+    if !force {
+        return Err((StatusCode::CONFLICT, "This folder is the backup of a profile folder (Desktop, Documents …) of a computer with Ondura Drive. Changing it here changes it on that computer too: stop the backup there first.".into()));
+    }
+    app.store.clear_profile_folder(it.id).map_err(internal)
 }
 
 pub fn rename_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -401,6 +421,7 @@ pub fn rename_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(forbidden());
     }
     ensure_unlocked(app, user, it.id)?;
+    guard_profile(app, &it, b.force)?;
     app.store.rename_drive_item(b.item, &b.name, user.id).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "ok": true }))
 }
@@ -409,6 +430,8 @@ pub fn rename_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 struct ItemMove {
     item: i64,
     parent: Option<i64>,
+    #[serde(default)]
+    force: bool,
 }
 
 pub fn move_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -425,6 +448,7 @@ pub fn move_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             return Err(bad("invalid destination"));
         }
     }
+    guard_profile(app, &it, b.force)?;
     app.store.move_drive_item(b.item, b.parent, user.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
@@ -434,13 +458,21 @@ struct ItemRef {
     item: i64,
 }
 
+#[derive(Deserialize)]
+struct ItemDelete {
+    item: i64,
+    #[serde(default)]
+    force: bool,
+}
+
 pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
-    let b: ItemRef = parse(body)?;
+    let b: ItemDelete = parse(body)?;
     let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
     ensure_unlocked(app, user, it.id)?;
+    guard_profile(app, &it, b.force)?;
     // Soft delete: the item (and its subtree) moves to the drive's recycle bin
     // and keeps counting toward quota until the bin is emptied or the
     // retention policy removes it (30 days unless set otherwise).
@@ -1950,6 +1982,43 @@ pub fn unlock_link(app: &Shared, token: &str, body: &Bytes, secure: bool) -> Res
 struct FavBody {
     item: i64,
     on: bool,
+}
+
+#[derive(Deserialize)]
+struct ProfileBody {
+    item: i64,
+    /// `desktop`, `documents`, `pictures`, `music` or `videos`.
+    #[serde(default)]
+    kind: String,
+    /// The computer's name.
+    device: String,
+    on: bool,
+}
+
+/// POST /cloud/profile-folder { item, kind, device, on } — Ondura Drive
+/// reports the folder at the top of the personal drive that it backs up a
+/// profile folder of this computer into (and when the backup ends).
+pub fn set_profile_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: ProfileBody = parse(body)?;
+    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    if app.store.role_in_drive(user.id, it.drive_id).map_err(internal)?.is_none_or(|r| !r.can_write()) {
+        return Err(forbidden());
+    }
+    let device = clean_text(&b.device, 100);
+    if device.is_empty() {
+        return Err(bad("device required"));
+    }
+    if b.on {
+        if it.kind != "folder" || it.parent_id.is_some() || !matches!(b.kind.as_str(), "desktop" | "documents" | "pictures" | "music" | "videos") {
+            return Err(bad("not a profile folder"));
+        }
+        let personal = app.store.list_drives(user.id).map_err(internal)?.iter().any(|d| d.id == it.drive_id && d.kind == "personal");
+        if !personal {
+            return Err(bad("not a profile folder"));
+        }
+    }
+    app.store.set_profile_folder(it.id, &device, &b.kind, b.on).map_err(internal)?;
+    Ok(json!({ "ok": true }))
 }
 
 /// POST /cloud/favorite { item, on }

@@ -1251,6 +1251,20 @@ them under **Favorites** (`POST /mail/api/cloud/favorite` with
 `{ "item", "on" }`, `GET /mail/api/cloud/favorites`; listings mark them with
 `favorite`).
 
+**Profile folders**: the Ondura Drive desktop app backs up Desktop, Documents,
+Pictures, Music and Videos of a computer into folders of the same name at the
+top of the personal drive, and reports each of them
+(`POST /mail/api/cloud/profile-folder` with `{ "item", "kind", "device", "on" }`,
+`kind` one of `desktop`, `documents`, `pictures`, `music`, `videos`; `on: false`
+when the backup ends; table `drive_profile_folders`, one row per computer).
+Listings of the top of the drive mark them with `profile: { kind, devices:
+[{ name, at }] }`; Files shows them with the icon of their kind and a "Profile
+folder" badge. Deleting, renaming or moving such a folder would reach the
+computers that back it up, so the server answers `409` unless the request says
+`force: true`; the web app asks first and then sends it, and the folder stops
+being taken for the backup (the app starts a new folder of that name and
+uploads the files again instead of deleting them on the computer).
+
 A link opens a guest view with no
 account: a single file shows an inline preview (images, PDFs, text) with a
 download button, and a folder can be browsed within its own subtree. An edit link

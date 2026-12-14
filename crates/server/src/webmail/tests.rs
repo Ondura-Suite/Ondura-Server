@@ -2889,3 +2889,36 @@ fn everything_shared_in_one_list() {
     // Bob shares nothing.
     assert!(drive_api::shared_by_me(&app, &bob).unwrap()["items"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn profile_folders_are_marked_and_guarded() {
+    let (app, owner) = App::test();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let drive = app.store.ensure_personal_drive(owner.id).unwrap();
+    let desk = app.store.create_drive_folder(drive, None, "Desktop", owner.id).unwrap();
+    let sub = app.store.create_drive_folder(drive, Some(desk), "Inner", owner.id).unwrap();
+    let mark = |item: i64, kind: &str, on: bool| drive_api::set_profile_folder(&app, &owner, &body(serde_json::json!({ "item": item, "kind": kind, "device": "PC-1", "on": on })));
+    // Only folders at the top of one's own personal drive, of a known kind.
+    assert!(mark(sub, "desktop", true).is_err());
+    assert!(mark(desk, "secrets", true).is_err());
+    assert!(drive_api::set_profile_folder(&app, &bob, &body(serde_json::json!({ "item": desk, "kind": "desktop", "device": "X", "on": true }))).is_err());
+    mark(desk, "desktop", true).unwrap();
+    let list = drive_api::items(&app, &owner, &format!("drive={drive}")).unwrap();
+    let it = list["items"].as_array().unwrap().iter().find(|i| i["id"] == desk).unwrap();
+    assert_eq!(it["profile"]["kind"], "desktop");
+    assert_eq!(it["profile"]["devices"][0]["name"], "PC-1");
+
+    // Changes need a confirmation; what is inside is not guarded.
+    let e = drive_api::delete_item(&app, &owner, &body(serde_json::json!({ "item": desk }))).unwrap_err();
+    assert_eq!(e.0, StatusCode::CONFLICT);
+    assert!(drive_api::rename_item(&app, &owner, &body(serde_json::json!({ "item": desk, "name": "X" }))).is_err());
+    assert!(drive_api::move_item(&app, &owner, &body(serde_json::json!({ "item": desk, "parent": null }))).is_err());
+    drive_api::rename_item(&app, &owner, &body(serde_json::json!({ "item": sub, "name": "Inner 2" }))).unwrap();
+    drive_api::rename_item(&app, &owner, &body(serde_json::json!({ "item": desk, "name": "Old desktop", "force": true }))).unwrap();
+    assert!(!app.store.is_profile_folder(desk).unwrap());
+
+    // The backup ending takes the mark away.
+    mark(desk, "desktop", true).unwrap();
+    mark(desk, "", false).unwrap();
+    drive_api::delete_item(&app, &owner, &body(serde_json::json!({ "item": desk }))).unwrap();
+}

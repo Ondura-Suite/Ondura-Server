@@ -519,6 +519,51 @@ impl Store {
         st.query_map([user_id], |r| r.get(0))
     }
 
+    // ------------------------------------------------------ profile folders
+
+    /// Marks (or unmarks) a folder as the backup of a profile folder of a
+    /// computer ("Back up important folders" of Ondura Drive).
+    pub fn set_profile_folder(&self, item: i64, device: &str, kind: &str, on: bool) -> Result<()> {
+        if on {
+            self.db().execute(
+                "INSERT INTO drive_profile_folders (item_id, device, kind, updated) VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (item_id, device) DO UPDATE SET kind = excluded.kind, updated = excluded.updated",
+                params![item, device, kind, now()],
+            )?;
+        } else {
+            self.db().execute("DELETE FROM drive_profile_folders WHERE item_id = ?1 AND device = ?2", params![item, device])?;
+        }
+        Ok(())
+    }
+
+    /// Forgets every computer backing up into a folder (it was deleted,
+    /// renamed or moved on purpose).
+    pub fn clear_profile_folder(&self, item: i64) -> Result<()> {
+        self.db().execute("DELETE FROM drive_profile_folders WHERE item_id = ?1", [item])?;
+        Ok(())
+    }
+
+    /// The profile folders of a drive: item → (kind, computers with the time
+    /// each last reported it).
+    pub fn profile_folders(&self, drive_id: i64) -> Result<std::collections::HashMap<i64, (String, Vec<(String, i64)>)>> {
+        let db = self.db_read();
+        let st = db.prepare(
+            "SELECT p.item_id, p.kind, p.device, p.updated FROM drive_profile_folders p JOIN drive_items i ON i.id = p.item_id \
+             WHERE i.drive_id = ?1 AND i.trashed = 0 ORDER BY p.updated DESC",
+        )?;
+        let rows: Vec<(i64, String, String, i64)> = st.query_map([drive_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let mut out: std::collections::HashMap<i64, (String, Vec<(String, i64)>)> = std::collections::HashMap::new();
+        for (item, kind, device, updated) in rows {
+            out.entry(item).or_insert_with(|| (kind, Vec::new())).1.push((device, updated));
+        }
+        Ok(out)
+    }
+
+    /// Whether a computer backs up a profile folder into this folder.
+    pub fn is_profile_folder(&self, item: i64) -> Result<bool> {
+        Ok(self.db_read().query_row("SELECT 1 FROM drive_profile_folders WHERE item_id = ?1 LIMIT 1", [item], |r| r.get::<_, i64>(0)).optional()?.is_some())
+    }
+
     // -------------------------------------------------------- library links
 
     /// A share link for a whole library: anyone with it can browse (and, for

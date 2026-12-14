@@ -1223,6 +1223,16 @@ CREATE TABLE IF NOT EXISTS drive_favorites (
     created INTEGER NOT NULL,
     PRIMARY KEY (user_id, item_id)
 );
+-- Folders at the top of a personal drive that the Ondura Drive desktop app
+-- backs up a profile folder into (Desktop, Documents …), one row per
+-- computer. The web app marks them and asks before they are changed.
+CREATE TABLE IF NOT EXISTS drive_profile_folders (
+    item_id INTEGER NOT NULL REFERENCES drive_items(id) ON DELETE CASCADE,
+    device TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    PRIMARY KEY (item_id, device)
+);
 CREATE TABLE IF NOT EXISTS app_passwords (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -601,6 +601,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/column/delete") => drive_api::delete_column(app, user, body),
         (&Method::POST, "/cloud/field") => drive_api::set_field(app, user, body),
         (&Method::POST, "/cloud/favorite") => drive_api::set_favorite(app, user, body),
+        (&Method::POST, "/cloud/profile-folder") => drive_api::set_profile_folder(app, user, body),
         (&Method::GET, "/cloud/favorites") => drive_api::favorites(app, user),
         (&Method::POST, "/cloud/library/settings") => drive_api::library_settings(app, user, body),
         (&Method::POST, "/cloud/review") => drive_api::review(app, user, body),
