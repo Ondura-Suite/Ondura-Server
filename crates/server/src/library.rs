@@ -64,6 +64,10 @@ pub type DocShare = (i64, String, Option<i64>, i64, String, String, bool);
 
 /// Profile folders of a drive: item → (kind, computers with the time each
 /// last reported it).
+/// A computer that hasn't reported a profile folder for this long (the app
+/// reports twice a day while it runs) no longer locks it.
+pub const PROFILE_STALE: i64 = 30 * 86_400;
+
 pub type ProfileFolders = std::collections::HashMap<i64, (String, Vec<(String, i64)>)>;
 
 impl Store {
@@ -540,22 +544,15 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets every computer backing up into a folder (it was deleted,
-    /// renamed or moved on purpose).
-    pub fn clear_profile_folder(&self, item: i64) -> Result<()> {
-        self.db().execute("DELETE FROM drive_profile_folders WHERE item_id = ?1", [item])?;
-        Ok(())
-    }
-
     /// The profile folders of a drive: item → (kind, computers with the time
     /// each last reported it).
     pub fn profile_folders(&self, drive_id: i64) -> Result<ProfileFolders> {
         let db = self.db_read();
         let st = db.prepare(
             "SELECT p.item_id, p.kind, p.device, p.updated FROM drive_profile_folders p JOIN drive_items i ON i.id = p.item_id \
-             WHERE i.drive_id = ?1 AND i.trashed = 0 ORDER BY p.updated DESC",
+             WHERE i.drive_id = ?1 AND i.trashed = 0 AND p.updated > ?2 ORDER BY p.updated DESC",
         )?;
-        let rows: Vec<(i64, String, String, i64)> = st.query_map([drive_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let rows: Vec<(i64, String, String, i64)> = st.query_map(params![drive_id, now() - PROFILE_STALE], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
         let mut out = ProfileFolders::new();
         for (item, kind, device, updated) in rows {
             out.entry(item).or_insert_with(|| (kind, Vec::new())).1.push((device, updated));
@@ -565,7 +562,7 @@ impl Store {
 
     /// Whether a computer backs up a profile folder into this folder.
     pub fn is_profile_folder(&self, item: i64) -> Result<bool> {
-        Ok(self.db_read().query_row("SELECT 1 FROM drive_profile_folders WHERE item_id = ?1 LIMIT 1", [item], |r| r.get::<_, i64>(0)).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT 1 FROM drive_profile_folders WHERE item_id = ?1 AND updated > ?2 LIMIT 1", params![item, now() - PROFILE_STALE], |r| r.get::<_, i64>(0)).optional()?.is_some())
     }
 
     // -------------------------------------------------------- library links

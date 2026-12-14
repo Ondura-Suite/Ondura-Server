@@ -1225,7 +1225,7 @@ CREATE TABLE IF NOT EXISTS drive_favorites (
 );
 -- Folders at the top of a personal drive that the Ondura Drive desktop app
 -- backs up a profile folder into (Desktop, Documents …), one row per
--- computer. The web app marks them and asks before they are changed.
+-- computer. The web app marks them and keeps them from being deleted.
 CREATE TABLE IF NOT EXISTS drive_profile_folders (
     item_id INTEGER NOT NULL REFERENCES drive_items(id) ON DELETE CASCADE,
     device TEXT NOT NULL,

@@ -401,17 +401,15 @@ struct ItemRename {
 }
 
 /// A folder a computer backs up a profile folder into (Desktop, Documents …)
-/// is deleted, renamed or moved only when the caller confirmed it (`force`):
-/// the change reaches that computer. Confirmed, the folder is no longer
-/// taken for the backup (the computer starts a new folder of that name).
-fn guard_profile(app: &Shared, it: &crate::cloud::Item, force: bool) -> Result<(), (StatusCode, String)> {
-    if it.kind != "folder" || !app.store.is_profile_folder(it.id).map_err(internal)? {
-        return Ok(());
+/// is not deleted, renamed or moved: the change would reach that computer.
+/// What is inside it is changed as usual. The lock ends when the backup
+/// ends (the app reports it), when the computer is released in the web app,
+/// or when it hasn't reported for [`crate::library::PROFILE_STALE`] seconds.
+fn guard_profile(app: &Shared, it: &crate::cloud::Item, _force: bool) -> Result<(), (StatusCode, String)> {
+    if it.kind == "folder" && app.store.is_profile_folder(it.id).map_err(internal)? {
+        return Err((StatusCode::CONFLICT, "This folder is the backup of a profile folder (Desktop, Documents …) of a computer with Ondura Drive and can't be deleted, renamed or moved here. Turn off its backup in Ondura Drive on that computer first.".into()));
     }
-    if !force {
-        return Err((StatusCode::CONFLICT, "This folder is the backup of a profile folder (Desktop, Documents …) of a computer with Ondura Drive. Changing it here changes it on that computer too: stop the backup there first.".into()));
-    }
-    app.store.clear_profile_folder(it.id).map_err(internal)
+    Ok(())
 }
 
 pub fn rename_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {

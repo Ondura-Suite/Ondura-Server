@@ -1259,11 +1259,14 @@ top of the personal drive, and reports each of them
 when the backup ends; table `drive_profile_folders`, one row per computer).
 Listings of the top of the drive mark them with `profile: { kind, devices:
 [{ name, at }] }`; Files shows them with the icon of their kind and a "Profile
-folder" badge. Deleting, renaming or moving such a folder would reach the
-computers that back it up, so the server answers `409` unless the request says
-`force: true`; the web app asks first and then sends it, and the folder stops
-being taken for the backup (the app starts a new folder of that name and
-uploads the files again instead of deleting them on the computer).
+folder" badge, always first in the list. The folder itself can't be deleted,
+renamed or moved (`409`, also through the API); what is inside it is changed
+as usual. The lock ends when the backup ends, when a computer that hasn't
+reported for a week is released in the web app (the folder's menu, "Profile
+folder"), or by itself after 30 days without a report (the app reports every
+12 hours while it runs). Should the folder disappear from the drive anyway,
+the app makes it again and uploads the files instead of deleting them on the
+computer.
 
 A link opens a guest view with no
 account: a single file shows an inline preview (images, PDFs, text) with a

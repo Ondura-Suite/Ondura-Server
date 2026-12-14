@@ -2908,17 +2908,21 @@ fn profile_folders_are_marked_and_guarded() {
     assert_eq!(it["profile"]["kind"], "desktop");
     assert_eq!(it["profile"]["devices"][0]["name"], "PC-1");
 
-    // Changes need a confirmation; what is inside is not guarded.
+    // The folder itself is locked; what is inside is not.
     let e = drive_api::delete_item(&app, &owner, &body(serde_json::json!({ "item": desk }))).unwrap_err();
     assert_eq!(e.0, StatusCode::CONFLICT);
     assert!(drive_api::rename_item(&app, &owner, &body(serde_json::json!({ "item": desk, "name": "X" }))).is_err());
     assert!(drive_api::move_item(&app, &owner, &body(serde_json::json!({ "item": desk, "parent": null }))).is_err());
     drive_api::rename_item(&app, &owner, &body(serde_json::json!({ "item": sub, "name": "Inner 2" }))).unwrap();
-    drive_api::rename_item(&app, &owner, &body(serde_json::json!({ "item": desk, "name": "Old desktop", "force": true }))).unwrap();
-    assert!(!app.store.is_profile_folder(desk).unwrap());
+    assert!(drive_api::delete_item(&app, &owner, &body(serde_json::json!({ "item": desk, "force": true }))).is_err());
+    assert!(drive_api::rename_item(&app, &owner, &body(serde_json::json!({ "item": desk, "name": "X", "force": true }))).is_err());
 
-    // The backup ending takes the mark away.
+    // A computer that stopped reporting long ago no longer locks it.
+    app.store.db().execute("UPDATE drive_profile_folders SET updated = ?1", [crate::store::now() - crate::library::PROFILE_STALE - 1]).unwrap();
+    assert!(!app.store.is_profile_folder(desk).unwrap());
     mark(desk, "desktop", true).unwrap();
+
+    // The backup ending (or the computer released) takes the mark away.
     mark(desk, "", false).unwrap();
     drive_api::delete_item(&app, &owner, &body(serde_json::json!({ "item": desk }))).unwrap();
 }
