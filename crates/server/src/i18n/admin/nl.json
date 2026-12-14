@@ -544,6 +544,7 @@
 "addAlias": "Adres toevoegen",
 "makePrimary": "Primair maken",
 "aliasHint": "Een ander adres, bijv. info@example.com, of @example.com om alle overige adressen op te vangen.",
+"aliasPickTarget": "Kies het account waar het adres naartoe moet.",
 "newPassword": "Nieuw wachtwoord",
 "setPassword": "Wachtwoord instellen",
 "generatePassword": "Wachtwoord genereren",

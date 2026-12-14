@@ -544,6 +544,7 @@
 "addAlias": "Adicionar endereço",
 "makePrimary": "Tornar principal",
 "aliasHint": "Outro endereço, p. ex. info@example.com, ou @example.com para receber todos os outros endereços.",
+"aliasPickTarget": "Escolhe a conta para a qual o endereço deve ir.",
 "newPassword": "Nova palavra-passe",
 "setPassword": "Definir palavra-passe",
 "generatePassword": "Gerar palavra-passe",

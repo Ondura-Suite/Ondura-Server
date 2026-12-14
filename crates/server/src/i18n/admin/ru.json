@@ -544,6 +544,7 @@
 "addAlias": "Добавить адрес",
 "makePrimary": "Сделать основным",
 "aliasHint": "Другой адрес, например info@example.com, или @example.com, чтобы принимать все прочие адреса.",
+"aliasPickTarget": "Выбери аккаунт, на который должен приходить адрес.",
 "newPassword": "Новый пароль",
 "setPassword": "Задать пароль",
 "generatePassword": "Сгенерировать пароль",

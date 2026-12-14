@@ -544,6 +544,7 @@
 "addAlias": "Adres ekle",
 "makePrimary": "Birincil yap",
 "aliasHint": "Başka bir adres, örn. info@example.com veya diğer tüm adresleri yakalamak için @example.com.",
+"aliasPickTarget": "Adresin gideceği hesabı seç.",
 "newPassword": "Yeni parola",
 "setPassword": "Parolayı ayarla",
 "generatePassword": "Parola oluştur",

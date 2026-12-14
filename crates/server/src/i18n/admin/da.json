@@ -544,6 +544,7 @@
 "addAlias": "Tilføj adresse",
 "makePrimary": "Gør til primær",
 "aliasHint": "En anden adresse, f.eks. info@example.com, eller @example.com for at fange alle andre adresser.",
+"aliasPickTarget": "Vælg den konto, adressen skal gå til.",
 "newPassword": "Ny adgangskode",
 "setPassword": "Angiv adgangskode",
 "generatePassword": "Generér adgangskode",

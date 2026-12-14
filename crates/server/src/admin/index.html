@@ -649,7 +649,7 @@ const T = {
     labels: "Vertraulichkeit", lblLead: "Bezeichnungen, die Leute an Mails (im Verfassen-Fenster) und an Dateien und Ordner (Rechtsklick) hängen. Eine Bezeichnung kann Mail und Dateien in der Organisation halten – keine Mail nach außen, auch nicht über Verteilerlisten, und keine Freigabelinks (auch für alles in einem so bezeichneten Ordner) – und verschlüsselte Mail (S/MIME) verlangen. Das gilt für jedes Mailprogramm, das die Kopfzeile X-Ondura-Label setzt.", lblNew: "Neue Bezeichnung", lblColor: "Farbe", lblDesc: "Beschreibung (für alle sichtbar)", lblInside: "In der Organisation halten (keine Mail nach außen, keine Freigabelinks)", lblEncrypt: "Mail nur verschlüsselt (S/MIME) senden", lblRules: "Regeln", lblInsideShort: "nur intern", lblEncryptShort: "verschlüsselt",
     signinTab: "Anmeldung", signinLead: "Von wo sich das Konto anmelden darf und ob es die zweistufige Anmeldung braucht. Gilt für Web-App, Passkeys, Single Sign-on, Mail-Apps und App-Passwörter.", signinAsAll: "Wie für alle Konten", signinOwn: "Eigene Regel für dieses Konto", signinNetworks: "Erlaubte Netze (Adressen oder Bereiche wie 10.0.0.0/8, eins pro Zeile; leer = überall)", signinTwoStep: "Zweistufige Anmeldung verlangen (Authenticator-App oder Passkey; Mail-Apps dann nur mit App-Passwort)", signinNets: "nur aus {n}", signinAnyNet: "von überall", signinTwoStepYes: "zweistufig verlangt", signinTwoStepNo: "zweistufig freiwillig", signinHas2fa: "Das Konto hat eine zweistufige Anmeldung eingerichtet.", signinNo2fa: "Das Konto hat noch keine zweistufige Anmeldung; mit der Regel muss es sie bei der nächsten Anmeldung einrichten.", signinNoUser: "Geteilte Postfächer und Räume melden sich nicht selbst an.", secSignin: "Anmelderegeln für alle Konten", signinAllLead: "Gilt für jedes Konto ohne eigene Regel (im Konto unter „Anmeldung“). Achtung: Mit falschen Netzen sperrst du dich selbst aus.", signinAllAsk: "Diese Regel gilt sofort für alle Konten ohne eigene Regel – auch für dich. Speichern?",
     groups: "Gruppen", edit: "Bearbeiten", groupHint: "Verteilerlisten leiten E-Mails an ihre Mitglieder weiter (Konten, andere Listen, externe Adressen). Teamgruppen haben ein eigenes Postfach mit Kalender und eine Bibliothek; ihre Mitglieder bekommen Vollzugriff und „Senden als“ und bearbeiten die Bibliothek.", groupList: "Verteilerliste", groupTeam: "Teamgruppe", groupNew: "Neue Gruppe", groupKind: "Art", groupWho: "Wer darf senden", whoAnyone: "Alle, auch von außen", whoOrg: "Personen der Organisation", whoMembers: "Nur Mitglieder", groupMembers: "Mitglieder (Adressen, eine pro Zeile)", groupDeleteAsk: "Die Gruppe {n} löschen? Bei einer Teamgruppe bleiben Postfach und Bibliothek erhalten.", groupMembersN: "{n} Mitglieder",
-    emailAddresses: "E-Mail-Adressen", primary: "primär", addAlias: "Adresse hinzufügen", makePrimary: "Als primär festlegen", aliasHint: "Weitere Adresse, z. B. info@domain.de oder @domain.de für alle übrigen Adressen.",
+    emailAddresses: "E-Mail-Adressen", primary: "primär", addAlias: "Adresse hinzufügen", makePrimary: "Als primär festlegen", aliasHint: "Weitere Adresse, z. B. info@domain.de oder @domain.de für alle übrigen Adressen.", aliasPickTarget: "Wähle das Konto, an das die Adresse gehen soll.",
     newPassword: "Neues Kennwort", setPassword: "Kennwort festlegen", generatePassword: "Kennwort erzeugen", passwordShown: "Das Kennwort wird nur jetzt angezeigt:",
     forwardTo: "Weiterleiten an", keepCopy: "Kopie im Postfach behalten", fullAccess: "Vollzugriff", sendAs: "Senden als", grant: "Berechtigung erteilen",
     grantee: "Benutzer", permsLead: "Wer darf dieses Postfach öffnen oder in seinem Namen senden?", items: "Elemente", unread: "Ungelesen", size: "Größe",
@@ -863,7 +863,7 @@ const T = {
     labels: "Sensitivity labels", lblLead: "Labels people put on mail (in the composer) and on files and folders (right-click). A label can keep mail and files inside the organisation – no mail to outside addresses, also not through distribution lists, and no share links (also for everything in a folder so labelled) – and require encrypted mail (S/MIME). This holds for every mail program that sets the header X-Ondura-Label.", lblNew: "New label", lblColor: "Colour", lblDesc: "Description (everyone sees it)", lblInside: "Keep inside the organisation (no mail to outside, no share links)", lblEncrypt: "Only send mail encrypted (S/MIME)", lblRules: "Rules", lblInsideShort: "inside only", lblEncryptShort: "encrypted",
     signinTab: "Sign-in", signinLead: "Where the account may sign in from, and whether it needs two-step sign-in. Applies to the web app, passkeys, single sign-on, mail apps and app passwords.", signinAsAll: "As for all accounts", signinOwn: "A rule of its own for this account", signinNetworks: "Allowed networks (addresses or ranges like 10.0.0.0/8, one per line; empty = anywhere)", signinTwoStep: "Require two-step sign-in (authenticator app or passkey; mail apps then only with app passwords)", signinNets: "only from {n}", signinAnyNet: "from anywhere", signinTwoStepYes: "two-step required", signinTwoStepNo: "two-step optional", signinHas2fa: "The account has two-step sign-in set up.", signinNo2fa: "The account has no two-step sign-in yet; with the rule it must set one up at its next sign-in.", signinNoUser: "Shared mailboxes and rooms don't sign in themselves.", secSignin: "Sign-in rules for all accounts", signinAllLead: "Applies to every account without a rule of its own (in the account under “Sign-in”). Careful: wrong networks lock you out too.", signinAllAsk: "This rule applies at once to all accounts without a rule of their own – you included. Save?",
     groups: "Groups", edit: "Edit", groupHint: "Distribution lists pass mail on to their members (accounts, other lists, outside addresses). Team groups have a mailbox of their own with a calendar, and a library; their members get full access and send-as and edit the library.", groupList: "Distribution list", groupTeam: "Team group", groupNew: "New group", groupKind: "Kind", groupWho: "Who may send", whoAnyone: "Anyone, also from outside", whoOrg: "People of the organisation", whoMembers: "Members only", groupMembers: "Members (addresses, one per line)", groupDeleteAsk: "Delete the group {n}? A team group's mailbox and library stay.", groupMembersN: "{n} members",
-    emailAddresses: "E-mail addresses", primary: "primary", addAlias: "Add address", makePrimary: "Make primary", aliasHint: "Another address, e.g. info@example.com, or @example.com to catch all other addresses.",
+    emailAddresses: "E-mail addresses", primary: "primary", addAlias: "Add address", makePrimary: "Make primary", aliasHint: "Another address, e.g. info@example.com, or @example.com to catch all other addresses.", aliasPickTarget: "Pick the account the address should go to.",
     newPassword: "New password", setPassword: "Set password", generatePassword: "Generate password", passwordShown: "The password is only shown now:",
     forwardTo: "Forward to", keepCopy: "Keep a copy in the mailbox", fullAccess: "Full access", sendAs: "Send as", grant: "Grant permission",
     grantee: "User", permsLead: "Who may open this mailbox or send on its behalf?", items: "Items", unread: "Unread", size: "Size",
@@ -1376,6 +1376,52 @@ function tabGeneral(c, m, foot) {
   });
   if ($("#avRm")) $("#avRm").onclick = guard(async () => { await api("DELETE", "/mailboxes/" + m.id + "/avatar"); m.avatar = null; toast(t("deleted")); openMailbox(m.id); });
 }
+// Search field that picks one account (name, address or alias), with the
+// chosen one shown as a chip. Lists every account it is given, those hidden
+// from people search too: the Admin Center must reach them.
+function accountPicker(box, { value = null, exclude = () => false, onChange = () => {}, people = [] } = {}) {
+  let cur = value;
+  const av = (x) => x.avatar ? '<img src="/admin/api/mailboxes/' + x.id + '/avatar?v=' + x.avatar + '" alt="">' : '<span>' + esc(initialsOf(x.name || x.email)) + "</span>";
+  const sub = (x) => esc(x.email || "") + (x.hidden ? ' · ' + esc(t("hiddenBadge")) : "");
+  const draw = (focus) => {
+    if (cur) {
+      const full = people.find((x) => x.id === cur.id) || cur;
+      box.innerHTML = '<div class="mgrchip"><span class="mgrav">' + av(full) + '</span><div style="min-width:0;flex:1"><div class="name">' + esc(full.name || full.email) + '</div><div class="sub">' + sub(full) + '</div></div>' +
+        '<button class="btn ghost" type="button" title="' + esc(t("mgrRemove")) + '" aria-label="' + esc(t("mgrRemove")) + '">' + icon("close") + "</button></div>";
+      box.querySelector("button").onclick = () => { cur = null; onChange(null); draw(true); };
+      return;
+    }
+    box.innerHTML = '<input type="search" autocomplete="off" placeholder="' + esc(t("mgrSearch")) + '"><div class="mgrlist hidden"></div>';
+    const q = box.querySelector("input"), list = box.querySelector(".mgrlist");
+    let sel = 0, hits = [];
+    const mark = () => list.querySelectorAll("[data-i]").forEach((o, i) => o.classList.toggle("on", i === sel));
+    const show = () => {
+      const v = q.value.trim().toLowerCase();
+      hits = !v ? [] : people.filter((x) => !exclude(x) && ((x.name || "").toLowerCase().includes(v) || x.email.includes(v) || (x.aliases || []).some((a) => a.includes(v)))).slice(0, 8);
+      sel = 0;
+      list.classList.toggle("hidden", !v);
+      list.innerHTML = hits.length ? hits.map((x, i) => '<div class="mgropt' + (i === sel ? " on" : "") + '" data-i="' + i + '"><span class="mgrav">' + av(x) + '</span><div style="min-width:0"><div class="name">' + esc(x.name || x.email) + '</div><div class="sub">' + sub(x) + "</div></div></div>").join("")
+        : '<div class="mgropt muted">' + esc(t("mgrNoMatch")) + "</div>";
+      list.querySelectorAll("[data-i]").forEach((o) => o.onmousedown = (e) => { e.preventDefault(); pick(hits[+o.dataset.i]); });
+    };
+    const pick = (x) => { if (!x) return; cur = x; onChange(x); draw(); };
+    q.oninput = show;
+    q.onkeydown = (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!hits.length) return; sel = (sel + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; mark(); }
+      else if (e.key === "Enter") { e.preventDefault(); pick(hits[sel]); }
+      else if (e.key === "Escape") list.classList.add("hidden");
+    };
+    q.onblur = () => setTimeout(() => list.classList.add("hidden"), 150);
+    if (focus) q.focus();
+  };
+  draw();
+  return {
+    setPeople(l) { people = l; draw(); },
+    clear() { cur = null; draw(); },
+    get value() { return cur; },
+  };
+}
+
 // Directory details shown to everyone in the organization directory. The
 // manager is picked from the accounts and saved by account id, so it stays
 // right when their primary address changes.
@@ -1388,40 +1434,12 @@ function tabProfile(c, m, foot) {
     '<p class="muted">' + esc(t("profileLead")) + "</p>";
   // { id, name, email } of the chosen manager; id 0 for an address of no account.
   let mgr = p.managerId ? { id: p.managerId, email: p.manager } : (p.manager ? { id: 0, email: p.manager } : null);
-  let people = [];
-  const av = (x) => x.avatar ? '<img src="/admin/api/mailboxes/' + x.id + '/avatar?v=' + x.avatar + '" alt="">' : '<span>' + esc(initialsOf(x.name || x.email)) + "</span>";
-  const draw = () => {
-    const box = $("#pfMgr");
-    if (mgr) {
-      const full = people.find((x) => x.id === mgr.id) || mgr;
-      box.innerHTML = '<div class="mgrchip"><span class="mgrav">' + av(full) + '</span><div style="min-width:0;flex:1"><div class="name">' + esc(full.name || full.email) + '</div><div class="sub">' + esc(full.email || "") + '</div></div>' +
-        '<button class="btn ghost" id="pfMgrX" title="' + esc(t("mgrRemove")) + '">' + icon("close") + "</button></div>";
-      $("#pfMgrX").onclick = () => { mgr = null; draw(); $("#pfMgrQ").focus(); };
-      return;
-    }
-    box.innerHTML = '<input id="pfMgrQ" type="search" autocomplete="off" placeholder="' + esc(t("mgrSearch")) + '"><div class="mgrlist hidden" id="pfMgrL"></div>';
-    const q = $("#pfMgrQ"), list = $("#pfMgrL");
-    let sel = 0, hits = [];
-    const show = () => {
-      const v = q.value.trim().toLowerCase();
-      hits = !v ? [] : people.filter((x) => x.id !== m.id && ((x.name || "").toLowerCase().includes(v) || x.email.includes(v) || (x.aliases || []).some((a) => a.includes(v)))).slice(0, 8);
-      sel = 0;
-      list.classList.toggle("hidden", !v);
-      list.innerHTML = hits.length ? hits.map((x, i) => '<div class="mgropt' + (i === sel ? " on" : "") + '" data-i="' + i + '"><span class="mgrav">' + av(x) + '</span><div style="min-width:0"><div class="name">' + esc(x.name || x.email) + '</div><div class="sub">' + esc(x.email) + "</div></div></div>").join("")
-        : '<div class="mgropt muted">' + esc(t("mgrNoMatch")) + "</div>";
-      list.querySelectorAll("[data-i]").forEach((o) => o.onmousedown = (e) => { e.preventDefault(); pick(hits[+o.dataset.i]); });
-    };
-    const pick = (x) => { if (!x) return; mgr = { id: x.id, name: x.name, email: x.email }; draw(); };
-    q.oninput = show;
-    q.onkeydown = (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!hits.length) return; sel = (sel + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; list.querySelectorAll("[data-i]").forEach((o, i) => o.classList.toggle("on", i === sel)); }
-      else if (e.key === "Enter") { e.preventDefault(); pick(hits[sel]); }
-      else if (e.key === "Escape") list.classList.add("hidden");
-    };
-    q.onblur = () => setTimeout(() => list.classList.add("hidden"), 150);
-  };
-  draw();
-  api("GET", "/mailboxes").then((l) => { people = (l.mailboxes || l).filter((x) => x.kind === "user" && x.enabled !== false); draw(); }).catch(() => {});
+  const pickMgr = accountPicker($("#pfMgr"), {
+    value: mgr,
+    exclude: (x) => x.id === m.id,
+    onChange: (x) => { mgr = x ? { id: x.id, name: x.name, email: x.email } : null; },
+  });
+  api("GET", "/mailboxes").then((l) => pickMgr.setPeople((l.mailboxes || l).filter((x) => x.kind === "user" && x.enabled !== false))).catch(() => {});
   foot.innerHTML = '<button class="btn primary" id="savePf">' + esc(t("save")) + "</button>";
   $("#savePf").onclick = guard(async () => {
     m.profile = await api("POST", "/mailboxes/" + m.id + "/profile", { title: $("#pfTitle").value, department: $("#pfDept").value, office: $("#pfOffice").value, phone: $("#pfPhone").value, mobile: $("#pfMobile").value, managerId: mgr ? mgr.id : 0, manager: mgr && !mgr.id ? mgr.email : "" });
@@ -1590,12 +1608,16 @@ async function pageAliases() {
   const [list, boxes] = await Promise.all([api("GET", "/aliases"), api("GET", "/mailboxes")]);
   mailboxCache = boxes;
   main().innerHTML = heading(t("aliases"), t("aliasHint")) +
-    '<div class="toolbar"><div class="field" style="margin:0;min-width:240px"><input id="alAddr" placeholder="info@domain"></div><div class="field" style="margin:0;min-width:240px"><select id="alBox">' +
-    boxes.map((b) => '<option value="' + b.id + '">' + esc(b.email) + "</option>").join("") + '</select></div><button class="btn primary" id="alAdd">' + icon("plus") + esc(t("add")) + "</button></div>" +
+    '<div class="toolbar"><div class="field" style="margin:0;min-width:240px"><input id="alAddr" placeholder="info@domain"></div><div class="field mgrpick" style="margin:0;min-width:300px" id="alBox"></div><button class="btn primary" id="alAdd">' + icon("plus") + esc(t("add")) + "</button></div>" +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("email")) + "</th><th>" + esc(t("mailboxes")) + "</th><th></th></tr></thead><tbody>" +
     (list.length ? list.map((a) => "<tr><td><b>" + esc(a.address) + "</b></td><td>" + esc(a.mailbox) + '</td><td style="text-align:right"><button class="btn ghost danger" data-rm="' + esc(a.address) + '">' + esc(t("remove")) + "</button></td></tr>").join("") :
       '<tr><td colspan="3" class="empty">' + esc(t("none")) + "</td></tr>") + "</tbody></table></div>";
-  $("#alAdd").onclick = guard(async () => { await api("POST", "/aliases", { address: $("#alAddr").value.trim(), mailboxId: +$("#alBox").value }); toast(t("saved")); pageAliases(); });
+  // Many accounts make a plain drop-down unusable: pick the target by search.
+  const target = accountPicker($("#alBox"), { people: boxes.mailboxes || boxes });
+  $("#alAdd").onclick = guard(async () => {
+    if (!target.value) throw new Error(t("aliasPickTarget"));
+    await api("POST", "/aliases", { address: $("#alAddr").value.trim(), mailboxId: target.value.id }); toast(t("saved")); pageAliases();
+  });
   document.querySelectorAll("[data-rm]").forEach((b) => b.onclick = guard(async () => { await api("DELETE", "/aliases/" + encodeURIComponent(b.dataset.rm)); pageAliases(); }));
 }
 

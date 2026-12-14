@@ -544,6 +544,7 @@
 "addAlias": "Přidat adresu",
 "makePrimary": "Nastavit jako primární",
 "aliasHint": "Další adresa, např. info@example.com, nebo @example.com pro zachycení všech ostatních adres.",
+"aliasPickTarget": "Vyber účet, na který má adresa chodit.",
 "newPassword": "Nové heslo",
 "setPassword": "Nastavit heslo",
 "generatePassword": "Vygenerovat heslo",

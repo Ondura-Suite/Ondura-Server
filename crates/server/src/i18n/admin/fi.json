@@ -544,6 +544,7 @@
 "addAlias": "Lisää osoite",
 "makePrimary": "Tee ensisijaiseksi",
 "aliasHint": "Toinen osoite, esim. info@example.com, tai @example.com kaikkien muiden osoitteiden keräämiseksi.",
+"aliasPickTarget": "Valitse tili, jolle osoite ohjataan.",
 "newPassword": "Uusi salasana",
 "setPassword": "Aseta salasana",
 "generatePassword": "Luo salasana",

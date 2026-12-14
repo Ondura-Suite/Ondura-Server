@@ -544,6 +544,7 @@
 "addAlias": "Додати адресу",
 "makePrimary": "Зробити основною",
 "aliasHint": "Інша адреса, наприклад info@example.com, або @example.com, щоб приймати всі інші адреси.",
+"aliasPickTarget": "Вибери обліковий запис, на який має надходити адреса.",
 "newPassword": "Новий пароль",
 "setPassword": "Задати пароль",
 "generatePassword": "Згенерувати пароль",
