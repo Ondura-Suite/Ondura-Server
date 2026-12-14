@@ -578,6 +578,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 @media (prefers-color-scheme: dark) {
   .lg-l { display: none !important; }
   .lg-d { display: block !important; }
+  /* The Ondura logo (header, sign-in, public pages): its dark variant. An own
+     brand logo is served for both. */
+  img[src="/mail/logo.svg"] { content: url("/mail/logo-dark.svg"); }
 }
 #appLauncher svg { width: 20px; height: 20px; }
 .taskrow[data-open] { transition: background .1s ease; }
@@ -2695,7 +2698,9 @@ const fmtDate = (s) => s ? new Date(s * 1000).toLocaleString(locale(), { dateSty
 // Due dates are days: the time only when one was set (not midnight).
 const fmtDueDay = (s) => { if (!s) return ""; const d = new Date(s * 1000); return d.getHours() || d.getMinutes() ? fmtDate(s) : d.toLocaleDateString(locale(), { dateStyle: "medium" }); };
 const fmtShort = (s) => { if (!s) return ""; const d = new Date(s * 1000); const now = new Date(); const o = d.toDateString() === now.toDateString() ? { timeStyle: "short" } : { day: "2-digit", month: "short" }; return d.toLocaleString(locale(), o); };
-const fmtBytes = (b) => { if (!b) return "0 KB"; const u = ["B", "KB", "MB", "GB"]; let i = Math.floor(Math.log(b) / Math.log(1024)); i = Math.min(i, 3); return (b / Math.pow(1024, i)).toFixed(i ? 1 : 0) + " " + u[i]; };
+// File sizes, with the decimal mark of the UI language (one formatter for all views).
+function fmtSize(n) { n = n || 0; if (n < 1024) return n + " B"; const [v, u] = n < 1048576 ? [n / 1024, "KB"] : n < 1073741824 ? [n / 1048576, "MB"] : [n / 1073741824, "GB"]; return v.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " " + u; }
+const fmtBytes = fmtSize;
 const personStr = (p) => p ? (p.name || p.email) : "";
 // A name that opens the person's card (escaped).
 const personLink = (p) => p && p.email ? `<a href="#" class="plink" data-person="${esc(p.email)}" data-pname="${esc(p.name || "")}">${esc(p.name || p.email)}</a>` : esc(personStr(p));
@@ -2837,7 +2842,7 @@ async function drawPasskeys() {
   const box = $("#stPasskeys"); if (!box) return;
   let r = { passkeys: [] };
   try { r = await api("GET", "/passkeys"); } catch (e) {}
-  const fmt = (s) => s ? new Date(s * 1000).toLocaleDateString(lang) : t("pkNever");
+  const fmt = (s) => s ? new Date(s * 1000).toLocaleDateString(locale()) : t("pkNever");
   box.innerHTML = `<p style="margin:0 0 8px;color:var(--muted);font-size:12.5px">${esc(t("pkHint"))}</p>
     ${r.passkeys.length ? `<div class="pklist">${r.passkeys.map((p) => `<div class="pkrow" data-pk="${p.id}"><span class="pkname">${icon("key")}<b>${esc(p.name)}</b></span><span class="dm">${esc(t("pkAdded").replace("{d}", fmt(p.created)))} · ${esc(t("pkUsed").replace("{d}", fmt(p.lastUsed)))}${r.rpId && p.rpId !== r.rpId ? " · " + esc(p.rpId) : ""}</span><button class="iconbtn" data-a="ren" title="${esc(t("rename"))}">✎</button><button class="iconbtn" data-a="del" title="${esc(t("delete"))}">${icon("trash")}</button></div>`).join("")}</div>` : ""}
     ${!pkSupported() ? `<p class="dm">${esc(t("pkNoBrowser"))}</p>` : !r.rpId ? `<p class="dm">${esc(t("pkNoHost"))}</p>` : `<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="pkName" placeholder="${esc(t("pkNamePh"))}" maxlength="100" style="flex:1;min-width:140px"><input id="pkPw" type="password" placeholder="${esc(t("password"))}" autocomplete="current-password" style="flex:1;min-width:140px"><button class="btn" id="pkAdd">${esc(t("pkAdd"))}</button></div>`}`;
@@ -2927,7 +2932,9 @@ $("#brandHome").addEventListener("click", () => navTo("home"));
 
 // ---- account menu + avatar ----
 function avatarUrl() { return me && me.avatar ? `/mail/api/avatar/${me.id}?v=${me.avatar}` : null; }
-function acctInitials() { return ((me && (me.name || me.email)) || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase(); }
+// Initials of a name (or address) for avatars without a picture; used everywhere.
+function initials(n) { return (n || "?").split(/[\s@.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join("").toUpperCase() || "?"; }
+function acctInitials() { return initials(me && (me.name || me.email)); }
 function renderAcct() {
   if (!me) return;
   const url = avatarUrl();
@@ -3026,7 +3033,7 @@ async function drawGlobalSearch(v) {
   let d = $("#gsDrop");
   if (!d) { d = document.createElement("div"); d.id = "gsDrop"; document.querySelector("#top .search").appendChild(d); }
   const appLine = view === "mail" ? t("gsInMail") : view === "files" || view === "sharepoint" ? t("gsInFiles") : view === "chat" ? t("gsInChat") : "";
-  d.innerHTML = (people.length ? `<div class="gshd">${esc(t("gsPeopleHd"))}</div>` + people.map((p, i) => `<div class="gsrow ${i === gsSel ? "sel" : ""}" data-i="${i}">${p.dir ? dirAvatar(p, 32) : `<div class="avatar" style="width:32px;height:32px;font-size:12px;flex:none">${esc(initials(p.name || p.email))}</div>`}<div class="tx"><span>${esc(p.name || p.email)}</span><span class="em">${esc([p.title, p.department].filter(Boolean).join(" · ") || p.email)}</span></div></div>`).join("") : `<div class="gshd">${esc(t("gsNoPeople"))}</div>`)
+  d.innerHTML = (people.length ? `<div class="gshd">${esc(t("gsPeopleHd"))}</div>` + people.map((p, i) => `<div class="gsrow ${i === gsSel ? "sel" : ""}" data-i="${i}">${dirAvatar(p, 32)}<div class="tx"><span>${esc(p.name || p.email)}</span><span class="em">${esc([p.title, p.department].filter(Boolean).join(" · ") || p.email)}</span></div></div>`).join("") : `<div class="gshd">${esc(t("gsNoPeople"))}</div>`)
     + (appLine ? `<div class="gsrow" data-app="1">${icon("search")}<div class="tx"><span>${esc(appLine.replace("{q}", v))}</span></div></div>` : "");
   d.querySelectorAll("[data-i]").forEach((r) => r.onmousedown = (e) => { e.preventDefault(); openSearchPerson(gsMatches[+r.dataset.i]); });
   const ap = d.querySelector("[data-app]"); if (ap) ap.onmousedown = (e) => { e.preventDefault(); closeGlobalSearch(); };
@@ -5055,7 +5062,7 @@ function attachAutocomplete(input) {
     if (!matches.length) { close(); return; }
     if (sel >= matches.length) sel = matches.length - 1;
     if (!drop) { drop = document.createElement("div"); drop.className = "acdrop"; document.body.appendChild(drop); }
-    drop.innerHTML = matches.map((m, i) => `<div class="acitem ${i === sel ? "sel" : ""}" data-i="${i}">${m.id ? dirAvatar(m, 28) : `<div class="avatar" style="width:28px;height:28px;font-size:11px;flex:none">${esc(initials(m.name || m.email))}</div>`}<span class="actext"><span class="nm">${esc(m.name || m.email)}</span><span class="em">${esc(m.group ? t("groupMembers").replace("{n}", m.group.length) : m.email)}</span></span></div>`).join("");
+    drop.innerHTML = matches.map((m, i) => `<div class="acitem ${i === sel ? "sel" : ""}" data-i="${i}">${dirAvatar(m, 28)}<span class="actext"><span class="nm">${esc(m.name || m.email)}</span><span class="em">${esc(m.group ? t("groupMembers").replace("{n}", m.group.length) : m.email)}</span></span></div>`).join("");
     drop.querySelectorAll(".acitem").forEach((el) => el.onmousedown = (e) => { e.preventDefault(); apply(matches[+el.dataset.i]); });
     place();
   };
@@ -5100,7 +5107,7 @@ function pickDriveFiles(onDone, only) {
     $("#pdPath").querySelectorAll("[data-pp]").forEach((a) => a.onclick = (e) => { e.preventDefault(); st.parent = a.dataset.pp ? +a.dataset.pp : null; load(); });
     const rows = st.items.map((it) => it.kind === "folder"
       ? `<div class="taskrow click" data-open="${it.id}">${icon("folder")}<div class="tt" style="flex:1">${esc(it.name)}</div></div>`
-      : `<label class="taskrow click"><input type="checkbox" data-pick="${it.id}" ${st.sel.has(it.id) ? "checked" : ""}>${icon("doc")}<div class="tt" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</div><span class="dm" style="font-size:12px">${it.kind === "file" ? esc(fmtSize(it.size || 0)) : esc(t("document"))}</span></label>`);
+      : `<label class="taskrow click"><input type="checkbox" data-pick="${it.id}" ${st.sel.has(it.id) ? "checked" : ""}>${icon(itemIcon(it))}<div class="tt" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</div><span class="dm" style="font-size:12px">${it.kind === "file" ? esc(fmtSize(it.size || 0)) : esc(t("document"))}</span></label>`);
     $("#pdList").innerHTML = rows.join("") || `<div class="empty">${esc(t("emptyFolder"))}</div>`;
     $("#pdList").querySelectorAll("[data-open]").forEach((r) => r.onclick = () => { st.parent = +r.dataset.open; load(); });
     $("#pdList").querySelectorAll("[data-pick]").forEach((c) => c.onchange = () => {
@@ -5590,7 +5597,7 @@ function openRoomRequests() {
     const list = cal.roomReq || [];
     c.innerHTML = `<div class="dm" style="color:var(--muted);margin-bottom:6px">${esc(t("roomRequestsLead"))}</div>` + (list.length ? list.map((r) => `<div class="rreq" data-item="${r.item}">
         <div><b>${esc(r.subject || t("noSubject"))}</b>${r.recurring ? " ↻" : ""}</div>
-        <div class="dm">${esc(r.room)} · ${esc(r.allDay ? new Date(r.start * 1000).toLocaleDateString() : fmtDate(r.start) + " – " + new Date(r.end * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</div>
+        <div class="dm">${esc(r.room)} · ${esc(r.allDay ? new Date(r.start * 1000).toLocaleDateString(locale()) : fmtDate(r.start) + " – " + new Date(r.end * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }))}</div>
         <div class="dm">${esc(t("requestedBy").replace("{n}", r.organizer))}</div>
         <div class="row" style="gap:8px;margin-top:8px"><input data-c placeholder="${esc(t("commentOptional"))}" style="flex:1"><button class="btn primary" data-ok>${esc(t("roomApprove"))}</button><button class="btn" data-no>${esc(t("decline"))}</button></div>
       </div>`).join("") : `<div class="empty">${esc(t("noRoomRequests"))}</div>`);
@@ -6038,9 +6045,8 @@ function photoB64(file, px) {
   });
 }
 function dirAvatar(p, size) {
-  const initials = (p.name || p.email || "?").split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase();
   const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;flex:none`;
-  return p.avatar ? `<img class="avatar" style="${st};object-fit:cover" src="/mail/api/avatar/${p.id}?v=${p.avatar}" alt="">` : `<div class="avatar" style="${st}">${esc(initials)}</div>`;
+  return p.avatar ? `<img class="avatar" style="${st};object-fit:cover" src="/mail/api/avatar/${p.id}?v=${p.avatar}" alt="">` : `<div class="avatar" style="${st}">${esc(initials(p.name || p.email))}</div>`;
 }
 // The chain of managers above a person, the person, and their direct reports.
 function orgChart(people, p) {
@@ -6130,9 +6136,9 @@ function openGroup(g) {
 }
 function showContact(id) {
   const c = contacts.find((x) => x.id === id); if (!c) return;
-  const ct = c.contact; const initials = (c.displayName || "?").split(/\s+/).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
+  const ct = c.contact;
   const row = (k, v) => v ? `<div class="k">${esc(k)}</div><div>${esc(v)}</div>` : "";
-  $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center">${c.contact && c.contact.picture || c.dir ? contactAvatar(c, 64) : `<div class="avatar">${esc(initials)}</div>`}<div><h1 style="margin:0;font-size:22px">${esc(c.displayName)}</h1><div style="color:var(--muted)">${esc([ct.job_title, ct.company].filter(Boolean).join(" · "))}</div></div><div style="flex:1"></div><button class="btn" id="ctEdit">${esc(t("editContact"))}</button></div>
+  $("#cdetail").innerHTML = `<div style="display:flex;gap:16px;align-items:center">${contactAvatar(c, 64)}<div><h1 style="margin:0;font-size:22px">${esc(c.displayName)}</h1><div style="color:var(--muted)">${esc([ct.job_title, ct.company].filter(Boolean).join(" · "))}</div></div><div style="flex:1"></div><button class="btn" id="ctEdit">${esc(t("editContact"))}</button></div>
     <div class="kv">${row(t("email"), (c.emails || []).join(", "))}${row(t("phone"), ct.mobile_phone)}${row(t("phone") + " 2", ct.business_phone)}${row(t("company"), ct.company)}${row(t("jobTitle"), ct.job_title)}${row(t("notes"), ct.notes)}</div>`;
   $("#ctEdit").onclick = () => openContact(c);
 }
@@ -6211,7 +6217,7 @@ async function renderTasks() {
   if (taskMode === "myday") {
     const mine = tasks.filter((tk) => (tk.task || {}).my_day === today);
     const suggest = tasks.filter((tk) => !tk.complete && (tk.task || {}).my_day !== today && tk.due && tk.due < dayEnd);
-    box.innerHTML = `<div class="myday-head"><div style="font-size:20px;font-weight:600">${esc(t("myDay"))}</div><div class="dm">${esc(dayStart.toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" }))}</div></div>` +
+    box.innerHTML = `<div class="myday-head"><div style="font-size:20px;font-weight:600">${esc(t("myDay"))}</div><div class="dm">${esc(dayStart.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" }))}</div></div>` +
       (mine.length ? mine.map(row).join("") : empty("myDayEmpty")) +
       (suggest.length ? `<div class="clabel" style="padding:14px 16px 4px">${esc(t("myDaySuggestions"))}</div>` + suggest.map(row).join("") : "") +
       `<div id="mdPlans"></div>`;
@@ -6268,7 +6274,6 @@ async function renderTasks() {
 let planOpen = null;
 const PLAN_COLORS = ["#e11d48", "#f59e0b", "#16a34a", "#0ea5e9", "#8b5cf6", "#ec4899"];
 const PRIO = ["prioUrgent", "prioImportant", "prioMedium", "prioLow"];
-function initials(n) { return (n || "?").split(/[\s@.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join("").toUpperCase(); }
 async function renderPlans() {
   history.replaceState({}, "", "/tasks");
   const box = $("#taskList");
@@ -6372,7 +6377,7 @@ async function renderPlan(id) {
       ${c.labels.length ? `<div class="plabels">${c.labels.map((l) => `<span style="background:${PLAN_COLORS[l]}" title="${esc(b.plan.labels[l] || "")}">${esc(b.plan.labels[l] || "")}</span>`).join("")}</div>` : ""}
       <div style="display:flex;gap:8px;align-items:flex-start"><button class="pstate" data-done="${c.id}" title="${esc(t(c.progress === 100 ? "completed" : "markComplete"))}">${state}</button><div class="pt">${c.priority < 2 ? `<b style="color:${c.priority ? "#f59e0b" : "var(--danger)"}">!</b> ` : ""}${esc(c.title)}</div></div>
       <div class="pmeta">${c.due || c.start ? `<span style="${late ? "color:var(--danger)" : ""}">${icon("calendar")}${esc(c.start && c.due && localDay(new Date(c.start * 1000)) !== localDay(new Date(c.due * 1000)) ? fmtShortDate(c.start) + " – " + fmtShortDate(c.due) : c.due ? fmtShortDate(c.due) : t("startsOn").replace("{d}", fmtShortDate(c.start)))}</span>` : ""}${c.checklist.length ? `<span>${icon("check")}${done}/${c.checklist.length}</span>` : ""}${blockedBy(c).length && c.progress < 100 ? `<span class="pblocked" title="${esc(t("waitsFor") + ": " + blockedBy(c).map((x) => x.title).join(", "))}">⛓ ${blockedBy(c).length}</span>` : ""}${c.notes ? `<span>${icon("note")}</span>` : ""}${(b.counts[c.id] || {}).attachments ? `<span>${icon("paperclip")}${b.counts[c.id].attachments}</span>` : ""}${(b.counts[c.id] || {}).comments ? `<span>${icon("threads")}${b.counts[c.id].comments}</span>` : ""}
-        <span style="flex:1"></span>${c.assignees.map((a) => { const m = member(a); return `<span class="pav" title="${esc(m ? m.name || m.email : "")}">${esc(initials(m ? m.name || m.email : ""))}</span>`; }).join("")}</div></div>`;
+        <span style="flex:1"></span>${c.assignees.map((a) => { const m = member(a) || { name: "" }; return `<span class="pav" title="${esc(m.name || m.email || "")}">${dirAvatar(m, 22)}</span>`; }).join("")}</div></div>`;
   };
   const cards = b.cards.filter((c) => !planState.mine || c.assignees.includes(me.id));
   box.innerHTML = `<div class="planhead"><button class="iconbtn" id="plBack" title="${esc(t("plans"))}">${icon("back")}</button>
@@ -6482,9 +6487,9 @@ function planSchedule(b, cards, reload) {
     return `<div class="schip ${c.progress === 100 ? "done" : c.due && c.due < now ? "late" : ""} ${span ? "span" + (pos.first ? " sfirst" : "") + (pos.last ? " slast" : "") + (named ? " named" : "") : ""}" data-card="${c.id}" draggable="${b.canWrite}" title="${esc(c.title)}">${named && c.labels.length ? `<span class="sdot" style="background:${PLAN_COLORS[c.labels[0]]}"></span>` : ""}${named ? esc(c.title) : "&nbsp;"}</div>`;
   };
   const unscheduled = cards.filter((c) => !c.due && !c.start && c.progress < 100);
-  const wdNames = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(lang, { weekday: "short" }));
+  const wdNames = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" }));
   box.innerHTML = `<div class="schedwrap"><div class="schedmain">
-      <div class="schedhead"><button class="iconbtn" id="smPrev">‹</button><b style="min-width:160px;text-align:center">${esc(ref.toLocaleDateString(lang, { month: "long", year: "numeric" }))}</b><button class="iconbtn" id="smNext">›</button><button class="btn" id="smToday">${esc(t("today"))}</button></div>
+      <div class="schedhead"><button class="iconbtn" id="smPrev">‹</button><b style="min-width:160px;text-align:center">${esc(ref.toLocaleDateString(locale(), { month: "long", year: "numeric" }))}</b><button class="iconbtn" id="smNext">›</button><button class="btn" id="smToday">${esc(t("today"))}</button></div>
       <div class="schedgrid">${wdNames.map((n) => `<div class="sdh">${esc(n)}</div>`).join("")}${days.map((d) => `<div class="sday ${d.getMonth() !== ref.getMonth() ? "out" : ""} ${key(d) === today ? "today" : ""}" data-day="${key(d)}"><div class="sn">${d.getDate()}</div>${Array.from(byDay[key(d)] || [], (x) => x ? chip(x.c, x) : `<div class="sgap"></div>`).join("")}</div>`).join("")}</div></div>
     <div class="schedside"><div class="clabel" style="padding:4px 0 8px">${esc(t("unscheduled"))} <span class="dm">${unscheduled.length}</span></div>${unscheduled.map(chip).join("") || `<div class="dm" style="font-size:12.5px">${esc(t("allScheduled"))}</div>`}</div></div>`;
   const shift = (n) => { const d = new Date(ref); d.setMonth(d.getMonth() + n); planState.month = d.getTime(); reload(); };
@@ -6640,7 +6645,7 @@ function planCharts(b, cards) {
     <div class="pchart"><h4>${esc(t("members"))}</h4>${people.length ? rows(people) : `<div class="dm">${esc(t("nothingAssigned"))}</div>`}</div>
     <div class="pchart"><h4>${esc(t("priority"))}</h4>${rows(prio)}</div></div>`;
 }
-function fmtShortDate(ts) { return new Date(ts * 1000).toLocaleDateString(lang, { day: "numeric", month: "short" }); }
+function fmtShortDate(ts) { return new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" }); }
 function editPlanLabels(b, after) {
   panel(t("planLabels"), PLAN_COLORS.map((c, i) => `<div class="field" style="display:flex;gap:10px;align-items:center"><span style="width:18px;height:18px;border-radius:5px;background:${c};flex:none"></span><input data-lbl="${i}" value="${esc(b.plan.labels[i] || "")}" placeholder="${esc(t("labelN").replace("{n}", i + 1))}"></div>`).join(""),
     `<div style="flex:1"></div><button class="btn primary" id="lblSave">${esc(t("save"))}</button>`);
@@ -6659,7 +6664,7 @@ function openCard(b, c, after) {
      <div class="field"><label>${esc(t("priority"))}</label><select id="pcPrio" ${ro}>${PRIO.map((k, i) => `<option value="${i}" ${c.priority === i ? "selected" : ""}>${esc(t(k))}</option>`).join("")}</select></div>
      <div class="row2"><div class="field"><label>${esc(t("startDate"))}</label><input type="date" id="pcStart" value="${dateVal(c.start)}" ${ro}></div>
      <div class="field"><label>${esc(t("dueDate"))}</label><input type="date" id="pcDue" value="${dateVal(c.due)}" ${ro}></div></div>
-     <div class="field"><label>${esc(t("assignedTo"))}</label><div class="pmembers">${b.members.map((m) => `<label><input type="checkbox" data-as="${m.id}" ${c.assignees.includes(m.id) ? "checked" : ""} ${ro}><span class="pav">${esc(initials(m.name || m.email))}</span>${esc(m.name || m.email)}</label>`).join("")}</div></div>
+     <div class="field"><label>${esc(t("assignedTo"))}</label><div class="pmembers">${b.members.map((m) => `<label><input type="checkbox" data-as="${m.id}" ${c.assignees.includes(m.id) ? "checked" : ""} ${ro}><span class="pav">${dirAvatar(m, 22)}</span>${esc(m.name || m.email)}</label>`).join("")}</div></div>
      <div class="field"><label>${esc(t("waitsFor"))}</label><div id="pcDeps"></div></div>
      <div class="field"><label>${esc(t("checklist"))}</label><div id="pcSteps"></div>${b.canWrite ? `<input id="pcStepAdd" placeholder="+ ${esc(t("addItem"))}">` : ""}</div>
      <div class="field"><label>${esc(t("notes"))}</label><textarea id="pcNotes" style="min-height:110px" ${ro}>${esc(c.notes)}</textarea></div>
@@ -6698,7 +6703,7 @@ function openCard(b, c, after) {
       else downloadItem({ id: a.itemId, name: a.name });
     });
     $("#pcAtt").querySelectorAll("[data-detach]").forEach((x) => x.onclick = guard(async () => { await api("POST", "/plan/card/attach/delete", { id: +x.dataset.detach }); changed = true; loadDetail(); }));
-    $("#pcComments").innerHTML = d.comments.length ? d.comments.map((m) => `<div class="pcomment"><div style="display:flex;gap:8px;align-items:center"><span class="pav">${esc(initials(m.author))}</span><b style="flex:1;font-size:13px;color:var(--text)">${esc(m.author)}</b><span style="font-size:11.5px">${esc(fmtDate(m.created))}</span>${m.userId === me.id || b.canManage ? `<button class="iconbtn" data-cdel="${m.id}" title="${esc(t("delete"))}">${icon("close")}</button>` : ""}</div><div class="pcbody">${esc(m.body)}</div></div>`).join("") : esc(t("noComments"));
+    $("#pcComments").innerHTML = d.comments.length ? d.comments.map((m) => `<div class="pcomment"><div style="display:flex;gap:8px;align-items:center"><span class="pav">${dirAvatar(b.members.find((x) => x.id === m.userId) || { name: m.author }, 22)}</span><b style="flex:1;font-size:13px;color:var(--text)">${esc(m.author)}</b><span style="font-size:11.5px">${esc(fmtDate(m.created))}</span>${m.userId === me.id || b.canManage ? `<button class="iconbtn" data-cdel="${m.id}" title="${esc(t("delete"))}">${icon("close")}</button>` : ""}</div><div class="pcbody">${esc(m.body)}</div></div>`).join("") : esc(t("noComments"));
     $("#pcComments").querySelectorAll("[data-cdel]").forEach((x) => x.onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("POST", "/plan/card/comment/delete", { id: +x.dataset.cdel }); changed = true; loadDetail(); }));
   });
   loadDetail();
@@ -8175,7 +8180,7 @@ async function fillLayout(root, siteId, layout) {
           const r = await api("GET", `/cloud/items?drive=${p.drive}` + (p.folder ? `&parent=${p.folder}` : ""));
           const items = (r.items || []).slice().sort((a, b) => (b.kind === "folder") - (a.kind === "folder") || b.updated - a.updated).slice(0, p.limit || 8);
           const where = (r.path || []).map((x) => x.name).join(" / ");
-          el.innerHTML = head(p, where || (lib ? lib.name : t("libraries"))) + (items.length ? `<div class="wpfiles">${items.map((it, i) => `<div class="wpfile" data-fi="${i}">${icon(it.kind === "folder" ? "folder" : it.kind === "doc" ? "doc" : "paperclip")}<span class="wpfn">${esc(it.name)}</span><span class="dm">${esc(fmtShort(it.updated))}</span></div>`).join("")}</div>` : `<div class="empty" style="padding:8px 0">${esc(t("emptyFolder"))}</div>`)
+          el.innerHTML = head(p, where || (lib ? lib.name : t("libraries"))) + (items.length ? `<div class="wpfiles">${items.map((it, i) => `<div class="wpfile" data-fi="${i}">${icon(itemIcon(it))}<span class="wpfn">${esc(it.name)}</span><span class="dm">${esc(fmtShort(it.updated))}</span></div>`).join("")}</div>` : `<div class="empty" style="padding:8px 0">${esc(t("emptyFolder"))}</div>`)
             + `<button class="btn wpmore" data-open>${esc(t("openLibrary"))}</button>`;
           const go = (parent) => { sp.siteId = null; sp.pageId = null; fs.driveId = p.drive; fs.parent = parent || null; fs.fromSite = siteId; history.pushState({}, "", appPath("sharepoint", { drive: p.drive, parent: fs.parent })); renderFiles(); };
           el.querySelector("[data-open]").onclick = () => go(p.folder);
@@ -8946,7 +8951,6 @@ function openMenu(ev, items) {
   armMenuClose();
 }
 
-function fmtSize(n) { if (n < 1024) return n + " B"; if (n < 1048576) return (n / 1024).toFixed(1) + " KB"; if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB"; return (n / 1073741824).toFixed(1) + " GB"; }
 
 // Serves both the Files app (personal drive) and the Sites
 // app (shared libraries), depending on `view`.
@@ -9553,7 +9557,7 @@ async function renderSharedWithMe() {
   const rows = items.length
     ? items.map((it, i) => it.kind === "folder"
       ? `<div class="taskrow" data-sfolder="${i}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon("folder")}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div><div style="font-size:11px;color:var(--muted)">${esc(it.owner)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(fmtShort(it.updated))}</div></div>`
-      : `<div class="taskrow" data-sopen="${it.doc}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon("doc")}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div><div style="font-size:11px;color:var(--muted)">${esc(t("sharedBy"))} ${esc(it.owner)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(fmtShort(it.updated))}</div></div>`).join("")
+      : `<div class="taskrow" data-sopen="${it.doc}" style="cursor:pointer"><div style="color:var(--muted);display:flex">${icon(itemIcon(it))}</div><div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div><div style="font-size:11px;color:var(--muted)">${esc(t("sharedBy"))} ${esc(it.owner)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(fmtShort(it.updated))}</div></div>`).join("")
     : `<div class="empty">${esc(t("noShared"))}</div>`;
   $("#view").innerHTML = `<div style="display:flex;flex-direction:column;height:100%">
     <div class="glass" style="display:flex;gap:8px;align-items:center;padding:10px 16px;border-radius:0">
@@ -10781,7 +10785,7 @@ function shFormat(v, nf) {
       switch (lt) {
         case "yyyy": out += String(d.y); break; case "yy": out += pad(d.y % 100); break;
         case "mmmm": case "mmm": out += (SH_MONTHS[lang] || SH_MONTHS.en)[d.m - 1]; break; case "mm": out += pad(d.m); break; case "m": out += String(d.m); break;
-        case "dddd": case "ddd": out += new Date(Date.UTC(d.y, d.m - 1, d.d)).toLocaleDateString(lang, { weekday: lt === "dddd" ? "long" : "short", timeZone: "UTC" }); break;
+        case "dddd": case "ddd": out += new Date(Date.UTC(d.y, d.m - 1, d.d)).toLocaleDateString(locale(), { weekday: lt === "dddd" ? "long" : "short", timeZone: "UTC" }); break;
         case "dd": out += pad(d.d); break; case "d": out += String(d.d); break;
         case "hh": out += pad(ampm ? (hh % 12 || 12) : hh); break; case "h": out += String(ampm ? (hh % 12 || 12) : hh); break;
         case "ss": out += pad(ss); break; case "s": out += String(ss); break;
@@ -13964,8 +13968,8 @@ async function openText(it) {
     const el = $("#txWords"); if (!el) return;
     let words = 0, chars = 0;
     for (const b of T.m.blocks) if (b.kind === "P") for (const r of b.runs) { if ("o" in r.p || r.p.rv === "d") continue; chars += r.t.replace(/\s/g, "").length; words += (r.t.match(/[^\s\u2013\u2014]+/g) || []).length; }
-    el.textContent = t("txWordCount").replace("{n}", words.toLocaleString(lang));
-    el.title = t("txCharCount").replace("{n}", chars.toLocaleString(lang));
+    el.textContent = t("txWordCount").replace("{n}", words.toLocaleString(locale()));
+    el.title = t("txCharCount").replace("{n}", chars.toLocaleString(locale()));
   }
   function drawDoc() {
     clearTimeout(T.countTimer); T.countTimer = setTimeout(() => { countWords(); drawNav(); }, 300);
@@ -17237,7 +17241,7 @@ async function openPdf(it) {
       api("GET", `/cloud/office/signatures?item=${info.item}`).then((r) => {
         const list = r.signatures || [];
         panel(t("pdSigs"), list.length ? list.map((x) => `<div class="pdsigrow"><b>${icon(x.valid ? "check" : "close", "ico-i " + (x.valid ? "ico-ok" : "ico-bad"))}${esc(x.signer || x.name || x.field)}</b>
-          <div class="dm">${x.email ? esc(x.email) + " · " : ""}${x.time ? esc(new Date(x.time * 1000).toLocaleString(lang)) : ""}${x.reason ? " · " + esc(x.reason) : ""}</div>
+          <div class="dm">${x.email ? esc(x.email) + " · " : ""}${x.time ? esc(new Date(x.time * 1000).toLocaleString(locale())) : ""}${x.reason ? " · " + esc(x.reason) : ""}</div>
           <div class="dm">${esc(t(x.valid ? (x.whole ? "pdSigOk" : "pdSigChanged") : "pdSigBad"))}${x.issuer ? " · " + esc(t("pdSigIssuer").replace("{n}", x.issuer)) : ""}${x.problem ? " · " + esc(x.problem) : ""}</div></div>`).join("") : `<p class="dm">${esc(t("pdSigNone"))}</p>`,
           `<div style="flex:1"></div><button class="btn" id="pdSigClose">${esc(t("close"))}</button>`);
         $("#pdSigClose").onclick = closePanel;
@@ -19554,7 +19558,7 @@ async function drawRooms() {
   } else {
     const where = cur.id;
     const mainRow = `<div class="brroom${where === r.main ? " here" : ""}"><div><b>${esc(t("brMain"))}</b>${r.mainMembers ? `<span class="dm">${esc(r.mainMembers.map((p) => p.name).join(", "))}</span>` : ""}</div>${where === r.main ? "" : `<button class="btn" data-to="${r.main}">${esc(t("brGo"))}</button>`}</div>`;
-    box.innerHTML = head + (r.until ? `<p class="dm">${esc(t("brUntil").replace("{n}", new Date(r.until * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })))}</p>` : "")
+    box.innerHTML = head + (r.until ? `<p class="dm">${esc(t("brUntil").replace("{n}", new Date(r.until * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })))}</p>` : "")
       + mainRow + r.rooms.map((x) => `<div class="brroom${where === x.id ? " here" : ""}"><div><b>${esc(x.name)}</b><span class="dm">${x.members ? esc(x.members.map((p) => p.name).join(", ") || t("brEmpty")) : esc(t("brPeople").replace("{n}", x.people))}</span></div>${where === x.id ? "" : `<button class="btn" data-to="${x.id}">${esc(t("brGo"))}</button>`}</div>`).join("")
       + (r.host ? `<form class="brannounce"><input id="brText" maxlength="500" placeholder="${esc(t("brAnnounce"))}"><button class="btn">${esc(t("send"))}</button></form><button class="btn primary" id="brEnd" style="width:100%;justify-content:center">${esc(t("brCloseAll"))}</button>` : "");
     box.querySelectorAll("[data-to]").forEach((b) => b.onclick = guard(() => moveToRoom(+b.dataset.to)));
@@ -19760,27 +19764,27 @@ async function openFormResponses(id) {
     if (q.k === "scale") {
       const nums = vals.map(Number).filter((n) => !isNaN(n)), avg = nums.reduce((a, b) => a + b, 0) / nums.length, hi = q.max || 10;
       const nps = hi === 10 ? Math.round((nums.filter((n) => n >= 9).length - nums.filter((n) => n <= 6).length) / nums.length * 100) : null;
-      return `<p class="fmavg">${esc(t("fmAverage"))}: <b>${avg.toLocaleString(lang, { maximumFractionDigits: 2 })}</b> / ${hi}${nps != null ? ` · ${esc(t("fmNps"))}: <b>${nps}</b>` : ""}</p>${bars(Array.from({ length: hi + 1 }, (_, i) => [String(i), nums.filter((n) => n === i).length]))}`;
+      return `<p class="fmavg">${esc(t("fmAverage"))}: <b>${avg.toLocaleString(locale(), { maximumFractionDigits: 2 })}</b> / ${hi}${nps != null ? ` · ${esc(t("fmNps"))}: <b>${nps}</b>` : ""}</p>${bars(Array.from({ length: hi + 1 }, (_, i) => [String(i), nums.filter((n) => n === i).length]))}`;
     }
     if (q.k === "likert") return (q.rows || []).map((row) => `<div class="fmlikert"><div class="fmlikerth">${esc(row)}</div>${bars((q.opts || []).map((o) => [o, vals.filter((v) => v[row] === o).length]))}</div>`).join("");
     if (q.k === "ranking") {
       const avg = (q.opts || []).map((o) => { const places = vals.map((v) => v.indexOf(o) + 1).filter((n) => n > 0); return [o, places.reduce((a, b) => a + b, 0) / Math.max(1, places.length)]; }).sort((a, b) => a[1] - b[1]);
-      return `<p class="dm">${esc(t("fmAvgRank"))}</p><ol class="fmrank">${avg.map(([o, n], i) => `<li><span>${i + 1}. ${esc(o)}</span><b>${n.toLocaleString(lang, { maximumFractionDigits: 1 })}</b></li>`).join("")}</ol>`;
+      return `<p class="dm">${esc(t("fmAvgRank"))}</p><ol class="fmrank">${avg.map(([o, n], i) => `<li><span>${i + 1}. ${esc(o)}</span><b>${n.toLocaleString(locale(), { maximumFractionDigits: 1 })}</b></li>`).join("")}</ol>`;
     }
     if (q.k === "file") return `<ul class="fmtexts">${vals.slice(-50).reverse().map((v) => `<li>${fileLink(v)}</li>`).join("")}</ul>`;
     if (q.k === "rating" || q.k === "number") {
       const nums = vals.map(Number).filter((n) => !isNaN(n)), avg = nums.reduce((a, b) => a + b, 0) / nums.length;
-      return `<p class="fmavg">${esc(t("fmAverage"))}: <b>${avg.toLocaleString(lang, { maximumFractionDigits: 2 })}</b>${q.k === "rating" ? " / " + (q.max || 5) : ""} · ${esc(t("fmAnswers").replace("{n}", nums.length))}</p>`;
+      return `<p class="fmavg">${esc(t("fmAverage"))}: <b>${avg.toLocaleString(locale(), { maximumFractionDigits: 2 })}</b>${q.k === "rating" ? " / " + (q.max || 5) : ""} · ${esc(t("fmAnswers").replace("{n}", nums.length))}</p>`;
     }
     return `<ul class="fmtexts">${vals.slice(-20).reverse().map((v) => `<li>${esc(fmValue(q, v))}</li>`).join("")}</ul>${vals.length > 20 ? `<p class="dm">${esc(t("fmMore").replace("{n}", vals.length - 20))}</p>` : ""}`;
   };
   let num = 0;
   $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><button class="iconbtn" id="fmBack" title="${esc(t("back"))}">${icon("back")}</button><h1>${esc(f.title)}</h1>
       <a class="btn" href="/mail/api/forms/${f.id}/csv?lang=${lang}" download>${esc(t("fmCsv"))}</a><button class="btn" id="fmLink">${esc(t("fmCopyLink"))}</button>${rs.length ? `<button class="btn" id="fmClear">${esc(t("fmClear"))}</button>` : ""}</div>
-    <p class="dm">${esc(t("fmAnswers").replace("{n}", rs.length))}${f.spec.quiz && rs.length ? ` · ${esc(t("fmAvgScore"))}: <b>${esc(t("fmScore").replace("{a}", (rs.reduce((a, x) => a + (x.quiz ? x.quiz.score : 0), 0) / rs.length).toLocaleString(lang, { maximumFractionDigits: 1 })).replace("{b}", rs[0].quiz ? rs[0].quiz.max : 0))}</b>` : ""}</p>
+    <p class="dm">${esc(t("fmAnswers").replace("{n}", rs.length))}${f.spec.quiz && rs.length ? ` · ${esc(t("fmAvgScore"))}: <b>${esc(t("fmScore").replace("{a}", (rs.reduce((a, x) => a + (x.quiz ? x.quiz.score : 0), 0) / rs.length).toLocaleString(locale(), { maximumFractionDigits: 1 })).replace("{b}", rs[0].quiz ? rs[0].quiz.max : 0))}</b>` : ""}</p>
     ${qs.map((q) => q.k === "section" ? `<h2 class="fmsech">${esc(q.q || t("fmK_section"))}</h2>` : `<div class="fmcard"><h3>${++num}. ${esc(q.q || "")}</h3>${pct(q)}${summary(q)}</div>`).join("")}
     ${rs.length ? `<div class="fmcard" style="overflow:auto"><h3>${esc(t("fmEach"))}</h3><table class="fmtable"><thead><tr><th>${esc(t("fmWhen"))}</th><th>${esc(t("fmPerson"))}</th>${asked.map((q) => `<th>${esc(q.q || "")}</th>`).join("")}${f.spec.quiz ? `<th>${esc(t("fmPoints"))}</th>` : ""}<th></th></tr></thead>
-      <tbody>${rs.map((x) => `<tr data-r="${x.id}"><td>${esc(new Date(x.created * 1000).toLocaleString(lang))}</td><td>${esc(x.who || "—")}</td>${asked.map((q) => `<td>${q.k === "file" && x.answers[q.id] ? fileLink(x.answers[q.id]) : esc(fmValue(q, x.answers[q.id]))}${x.quiz && q.id in x.quiz.each ? (x.quiz.each[q.id] ? ' <span class="fmok">✓</span>' : ' <span class="fmno">✗</span>') : ""}</td>`).join("")}${f.spec.quiz ? `<td>${x.quiz ? esc(x.quiz.score + "/" + x.quiz.max) : ""}</td>` : ""}<td><button class="iconbtn" data-del title="${esc(t("delete"))}">${icon("trash")}</button></td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
+      <tbody>${rs.map((x) => `<tr data-r="${x.id}"><td>${esc(new Date(x.created * 1000).toLocaleString(locale()))}</td><td>${esc(x.who || "—")}</td>${asked.map((q) => `<td>${q.k === "file" && x.answers[q.id] ? fileLink(x.answers[q.id]) : esc(fmValue(q, x.answers[q.id]))}${x.quiz && q.id in x.quiz.each ? (x.quiz.each[q.id] ? ' <span class="fmok">✓</span>' : ' <span class="fmno">✗</span>') : ""}</td>`).join("")}${f.spec.quiz ? `<td>${x.quiz ? esc(x.quiz.score + "/" + x.quiz.max) : ""}</td>` : ""}<td><button class="iconbtn" data-del title="${esc(t("delete"))}">${icon("trash")}</button></td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
   $("#fmBack").onclick = () => { history.pushState({}, "", "/forms"); renderForms(); };
   $("#fmLink").onclick = () => navigator.clipboard.writeText(f.url).then(() => toast(t("copied"))).catch(() => prompt(t("fmCopyLink"), f.url));
   const cl = $("#fmClear"); if (cl) cl.onclick = guard(async () => { if (!confirm(t("fmClearAsk"))) return; await api("POST", "/forms/responses/delete", { form: f.id }); openFormResponses(id); });
@@ -19895,7 +19899,7 @@ async function openFormAnswer(token, session) {
       const r = await api("POST", `/form/${token}`, { answers, name: $("#fmName") ? $("#fmName").value : "" });
       let result = "";
       if (r.quiz) {
-        const fmt = (n) => Number(n).toLocaleString(lang, { maximumFractionDigits: 1 });
+        const fmt = (n) => Number(n).toLocaleString(locale(), { maximumFractionDigits: 1 });
         result = `<p class="fmscore">${esc(t("fmYourScore").replace("{a}", fmt(r.quiz.score)).replace("{b}", fmt(r.quiz.max)))}</p>`;
         if (r.quiz.each) result += `<div class="fmreview">${qs.filter((q) => r.quiz.each[q.id]).map((q) => { const e = r.quiz.each[q.id]; return `<div class="fmrev ${e.right ? "ok" : "no"}"><div><b>${e.right ? "✓ " + esc(t("fmCorrect")) : "✗ " + esc(t("fmWrong"))}</b> · ${esc(q.q || "")}</div>${e.right ? "" : `<div>${esc(t("fmCorrectIs").replace("{n}", fmValue(q, e.ans)))}</div>`}${e.why ? `<div class="dm">${esc(e.why)}</div>` : ""}</div>`; }).join("")}</div>`;
       }
@@ -19904,9 +19908,9 @@ async function openFormAnswer(token, session) {
   };
 }
 // Booking pages: the owner's list, the editor and the public pages.
-const bkWeekday = (i) => new Date(2024, 0, 1 + i).toLocaleDateString(lang, { weekday: "long" });
-const bkTime = (s) => new Date(s * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
-const bkDate = (s) => new Date(s * 1000).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const bkWeekday = (i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "long" });
+const bkTime = (s) => new Date(s * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+const bkDate = (s) => new Date(s * 1000).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 async function renderBookings() {
   let r = { pages: [] };
   try { r = await api("GET", "/bookings"); } catch (e) { toast(e.message, true); }
@@ -20037,7 +20041,7 @@ async function openBookingPage(token, session) {
       };
       return;
     }
-    page.innerHTML = shell(head + choosers() + (days.length ? `<div class="bkdays">${days.map((d) => `<button class="bkdaybtn${d.k === day ? " on" : ""}" data-k="${d.k}"><span>${esc(new Date(d.s * 1000).toLocaleDateString(lang, { weekday: "short" }))}</span><b>${new Date(d.s * 1000).getDate()}</b><span>${esc(new Date(d.s * 1000).toLocaleDateString(lang, { month: "short" }))}</span></button>`).join("")}${more ? `<button class="bkdaybtn bkmore" id="bkMore">${esc(t("bkLater"))}</button>` : ""}</div>
+    page.innerHTML = shell(head + choosers() + (days.length ? `<div class="bkdays">${days.map((d) => `<button class="bkdaybtn${d.k === day ? " on" : ""}" data-k="${d.k}"><span>${esc(new Date(d.s * 1000).toLocaleDateString(locale(), { weekday: "short" }))}</span><b>${new Date(d.s * 1000).getDate()}</b><span>${esc(new Date(d.s * 1000).toLocaleDateString(locale(), { month: "short" }))}</span></button>`).join("")}${more ? `<button class="bkdaybtn bkmore" id="bkMore">${esc(t("bkLater"))}</button>` : ""}</div>
       <h3 class="bkdayhd">${esc(bkDate(cur.s))}</h3><div class="bkslots">${cur.list.map((s) => `<button class="btn bkslot" data-s="${s}">${esc(bkTime(s))}</button>`).join("")}</div>`
       : `<p class="meetnote">${esc(t("bkNoTimes"))}</p>${more ? `<button class="btn" id="bkMore">${esc(t("bkLater"))}</button>` : ""}`)
       + `<p class="dm bktz">${esc(t("bkYourTz").replace("{n}", myTz))}</p>`);

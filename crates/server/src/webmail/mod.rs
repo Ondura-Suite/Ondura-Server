@@ -43,6 +43,7 @@ mod tests;
 
 const INDEX: &str = include_str!("index.html");
 const LOGO: &str = include_str!("../admin/logo.svg");
+const LOGO_DARK: &str = include_str!("../admin/logo-dark.svg");
 const SERVICE_WORKER: &str = include_str!("sw.js");
 const COOKIE: &str = "ondura_webmail";
 /// A web app session ends after two weeks without use; every use (at most
@@ -174,6 +175,9 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         }
         if rest == "/logo.svg" {
             return crate::branding::logo_response(&app, LOGO);
+        }
+        if rest == "/logo-dark.svg" {
+            return crate::branding::logo_response(&app, LOGO_DARK);
         }
         if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::WebApp, code));

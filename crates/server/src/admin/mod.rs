@@ -23,6 +23,8 @@ pub use roles::{Access, Level, Role};
 
 const INDEX: &str = include_str!("index.html");
 pub(crate) const LOGO: &str = include_str!("logo.svg");
+/// The Ondura logo for the dark theme (same set as the desktop client).
+pub(crate) const LOGO_DARK: &str = include_str!("logo-dark.svg");
 const COOKIE: &str = "ondura_admin";
 const SESSION_LIFETIME: i64 = 8 * 3600;
 
@@ -110,6 +112,9 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
         }
         if rest == "/logo.svg" {
             return crate::branding::logo_response(&app, LOGO);
+        }
+        if rest == "/logo-dark.svg" {
+            return crate::branding::logo_response(&app, LOGO_DARK);
         }
         if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::Admin, code));
