@@ -1717,7 +1717,12 @@ impl Drop for Readers {
 fn schema_tables(schema: &str) -> Vec<(&str, Vec<&str>)> {
     let mut tables = Vec::new();
     for stmt in schema.split(';') {
-        let Some(rest) = stmt.trim().strip_prefix("CREATE TABLE IF NOT EXISTS ") else { continue };
+        // Skip `--` comment lines in front of the statement.
+        let mut stmt = stmt.trim();
+        while stmt.starts_with("--") {
+            stmt = stmt.split_once('\n').map_or("", |(_, r)| r).trim();
+        }
+        let Some(rest) = stmt.strip_prefix("CREATE TABLE IF NOT EXISTS ") else { continue };
         let (Some(open), Some(close)) = (rest.find('('), rest.rfind(')')) else { continue };
         let name = rest[..open].trim();
         let body = &rest[open + 1..close];
