@@ -567,6 +567,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .apptile:hover .appicon { background: var(--c); color: #fff; }
 .appicon svg { width: 26px; height: 26px; }
 .appgrid.mini .appicon { width: 44px; height: 44px; }
+.appicon.logo, .apptile:hover .appicon.logo { width: 60px; height: 60px; background: none; border: 0; }
+.appgrid.mini .appicon.logo { width: 50px; height: 50px; }
+.appicon.logo img { width: 100%; height: 100%; display: block; }
 #appLauncher svg { width: 20px; height: 20px; }
 .taskrow[data-open] { transition: background .1s ease; }
 .taskrow[data-open]:hover { background: var(--surface-hover); }
@@ -1275,6 +1278,9 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 .rbmark svg { width: 15px; height: 15px; }
 .rbmark.big { width: 44px; height: 44px; border-radius: 10px; font-size: 20px; }
 .rbmark.big svg { width: 26px; height: 26px; }
+.rbmark.logo { background: none; width: 28px; height: 28px; }
+.rbmark.big.logo { width: 52px; height: 52px; }
+.rbmark.logo img { width: 100%; height: 100%; display: block; }
 .rbtitle .iconbtn { width: 32px; height: 32px; }
 .rbtitle .btn { height: 30px; }
 .shtools.rb { display: block; flex-wrap: nowrap; padding: 0; margin: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-solid); box-shadow: var(--shadow); position: relative; z-index: 6; }
@@ -3598,6 +3604,23 @@ const VIEW_FEATURE = { files: "files", sharepoint: "sites", tasks: "tasks", note
 // Top-level apps shown on the home dashboard and in the app launcher. Mail
 // bundles mail, calendar and contacts; Files (personal), Sites (shared libraries; view key "sharepoint"), Tasks and Notes are their own apps.
 // Admins also get a link to the Admin Center.
+// App logos (64 px SVG as data: URLs): the app's symbol with a soft colour
+// gradient on a pale tile in the app's colour. Same set as the desktop client.
+const APP_LOGO = {
+  mail: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23667fe3'/%3E%3Cstop offset='1' stop-color='%232647cd'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23ebeffb'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='12' y='18' width='40' height='28' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 21l18 13 18-13'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  files: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%231387ec'/%3E%3Cstop offset='1' stop-color='%230c599c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23e7f0f8'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M20 46a9 9 0 0 1-1.5-17.9A13 13 0 0 1 43.6 25.4 10.3 10.3 0 0 1 44.5 46z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M32 41V30M26.5 35l5.5-5.5 5.5 5.5'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  sharepoint: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%2304b3b9'/%3E%3Cstop offset='1' stop-color='%23026164'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23e6f3f3'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='11' y='14' width='42' height='36' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 23h42M18 31h13M18 37h13M18 43h8'/%3E%3Crect x='36' y='31' width='10' height='12' rx='2'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.74' stroke-linecap='round'%3E%3Cpath d='M17 18.5h0M22 18.5h0'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  tasks: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%2313a3b8'/%3E%3Cstop offset='1' stop-color='%230b5d6a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23e7f2f3'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Ccircle cx='32' cy='32' r='20'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22.5 32.5l6.5 6.5 12.5-13'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  notes: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%239620d6'/%3E%3Cstop offset='1' stop-color='%2361148b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23f1e8f6'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='19' y='12' width='29' height='40' rx='4'/%3E%3C/g%3E%3Cg fill='none' stroke='%237719aa' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 20h7M14.5 28h7M14.5 36h7M14.5 44h7'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M28 23h12M28 30h12M28 37h8'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  chat: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%238184d4'/%3E%3Cstop offset='1' stop-color='%234145be'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23efeff9'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M19 13h26a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H31l-9 8v-8h-3a6 6 0 0 1-6-6V19a6 6 0 0 1 6-6z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='22' y='22' width='13' height='10' rx='2.5'/%3E%3Cpath d='M35 27l6-4v8z'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  forms: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ee9a15'/%3E%3Cstop offset='1' stop-color='%23a1670c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23f9f2e7'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='16' y='15' width='32' height='37' rx='5'/%3E%3C/g%3E%3Cg fill='%23e0be86' stroke='%23fff' stroke-width='2.5'%3E%3Crect x='25' y='11' width='14' height='8' rx='3'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22.5 30l3 3 5-5.5M22.5 41.5l3 3 5-5.5M35 30.5h7M35 42h7'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  bookings: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%237275c2'/%3E%3Cstop offset='1' stop-color='%2343469a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23edeef7'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='12' y='16' width='40' height='35' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%234f52b2' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12v7M42 12v7'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 26h40'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.74' stroke-linecap='round'%3E%3Cpath d='M22 34h0M32 34h0M42 34h0M22 42.5h0M32 42.5h0'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  admin: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%236c7d96'/%3E%3Cstop offset='1' stop-color='%23475364'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23eef0f2'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M32 11l18 6.5V30c0 11.5-7.5 19.5-18 23.5C21.5 49.5 14 41.5 14 30V17.5z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 32l5.5 5.5L40.5 26'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  text: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23567cdf'/%3E%3Cstop offset='1' stop-color='%23234ebb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23eaeffb'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M21 12h15l10 10v27a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3z'/%3E%3C/g%3E%3Cg fill='%2395adeb'%3E%3Cpath d='M36 12v7a3 3 0 0 0 3 3h7z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 30h16M24 36h16M24 42h10'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  sheets: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%2316a959'/%3E%3Cstop offset='1' stop-color='%230c5c30'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23e7f2ec'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='13' y='15' width='38' height='34' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 26h38M13 37.5h38M26 26v23M38.5 26v23'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+  slides: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23e25531'/%3E%3Cstop offset='1' stop-color='%23a53418'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23f9ece8'/%3E%3Cg transform='translate(32 32) scale(0.78) translate(-32 -32)'%3E%3Cg transform='translate(32 32) scale(1.12) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='11' y='14' width='42' height='28' rx='4'/%3E%3C/g%3E%3Cg fill='none' stroke='%23c43e1c' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M32 43v6M25 50h14'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.8899999999999997' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M23 35v-5M32 35v-12M41 35v-8'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E",
+};
+function appLogo(k, cls) { return APP_LOGO[k] ? `<img class="${cls || ""}" src="${APP_LOGO[k]}" alt="">` : ""; }
 function appList() {
   const a = [];
   // Mail (with its calendar and contacts) only exists when the account has a mailbox.
@@ -3636,7 +3659,7 @@ function navTo(k) {
   render();
 }
 function appTiles() {
-  return appList().map((a) => `<button class="apptile" data-app="${a.k}"><span class="appicon" style="--c:${a.c}">${icon(a.ic)}${a.k === "chat" && chatState.unread ? `<b class="appbadge">${chatState.unread > 99 ? "99+" : chatState.unread}</b>` : ""}</span><span>${esc(t(a.k))}</span></button>`).join("");
+  return appList().map((a) => `<button class="apptile" data-app="${a.k}"><span class="appicon${APP_LOGO[a.k] ? " logo" : ""}" style="--c:${a.c}">${APP_LOGO[a.k] ? appLogo(a.k) : icon(a.ic)}${a.k === "chat" && chatState.unread ? `<b class="appbadge">${chatState.unread > 99 ? "99+" : chatState.unread}</b>` : ""}</span><span>${esc(t(a.k))}</span></button>`).join("");
 }
 function greeting() { const h = new Date().getHours(); return h < 11 ? t("gMorning") : h < 18 ? t("gAfternoon") : t("gEvening"); }
 function renderHome() {
@@ -9647,7 +9670,6 @@ function previewItem(it, items) {
 // colour inputs, wired by each editor); the ribbon only lays them out.
 // A select can also be shown as a ribbon menu button (rbDrop): the menu
 // lists the select's options and choosing one fires the select's change.
-const RB_COLOR = { text: "#2b579a", sheets: "#1e7b45", slides: "#c4501c" };
 const rbAttr = (a) => a ? " " + a : "";
 // A large button: icon over a label (one or two lines).
 const rbBig = (attrs, ic, label, title) => `<button type="button" class="shb rbbig"${rbAttr(attrs)} title="${esc(title || label)}"><span class="rbi">${ic}</span><span class="rbl">${esc(label)}</span></button>`;
@@ -9677,11 +9699,9 @@ function rbRibbon(app, tabs) {
 // The title bar above the ribbon: back to the files, the app, the name with
 // the save state in the middle and the editor's own buttons on the right.
 // The app mark in the title bar and on the File page: the app's own icon.
-const RB_MARK = { text: "doc", sheets: "sheet", slides: "slides" };
 function rbTitle(app, pre, back, name, right) {
   const names = { text: "rbAppText", sheets: "rbAppSheets", slides: "rbAppSlides" };
-  const mark = icon(RB_MARK[app]);
-  return `<div class="eh rbtitle" data-app="${app}"><div class="rbtl"><button class="iconbtn" id="${pre}Back" title="${esc(t(back))}">${icon("back")}</button><span class="rbmark">${mark}</span><span class="rbapp">${esc(t(names[app]))}</span></div>
+  return `<div class="eh rbtitle" data-app="${app}"><div class="rbtl"><button class="iconbtn" id="${pre}Back" title="${esc(t(back))}">${icon("back")}</button><span class="rbmark logo">${appLogo(app)}</span><span class="rbapp">${esc(t(names[app]))}</span></div>
     <div class="rbtc"><h2 title="${esc(name)}">${esc(name)}</h2><span class="status" id="${pre}Status"><span class="dot-off"></span>${esc(t("connecting"))}</span></div>
     <div class="rbtr"><div class="pres" id="docPres"></div>${right}</div></div>`;
 }
@@ -9904,7 +9924,7 @@ function rbBackstage(app, o) {
 function rbInfoPage(app, info, extra) {
   const kind = { text: "rbKindText", sheets: "rbKindSheets", slides: "rbKindSlides" }[app];
   const ext = (String(info.name).match(/\.([a-z0-9]+)$/i) || [])[1] || "";
-  return `<div class="rbinfo"><div class="rbinfohead"><span class="rbmark big" style="background:${RB_COLOR[app]}">${icon(RB_MARK[app])}</span><div><b>${esc(info.name)}</b><div class="muted">${esc(t(kind))}${ext ? ` · .${esc(ext.toLowerCase())}` : ""}</div></div></div>
+  return `<div class="rbinfo"><div class="rbinfohead"><span class="rbmark big logo">${appLogo(app)}</span><div><b>${esc(info.name)}</b><div class="muted">${esc(t(kind))}${ext ? ` · .${esc(ext.toLowerCase())}` : ""}</div></div></div>
     <dl>${(extra || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}<dt>${esc(t("rbAccess"))}</dt><dd>${esc(t(info.canWrite ? "rbCanEdit" : "rbReadOnly"))}</dd></dl></div>`;
 }
 // The table size picker of Insert > Table: a grid of cells to pick rows
