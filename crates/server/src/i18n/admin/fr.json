@@ -756,5 +756,9 @@
 "accent_violet": "Violet",
 "accent_green": "Vert",
 "accent_orange": "Orange",
-"accent_graphite": "Graphite"
+"accent_graphite": "Graphite",
+"hiddenInSearch": "Masquer dans la recherche de personnes",
+"hiddenInSearchHint": "Pour les comptes système : n’apparaît pas dans la recherche de personnes, le carnet d’adresses, les suggestions de destinataires ni les dialogues de partage. Le courrier à l’adresse arrive toujours.",
+"hiddenBadge": "masqué",
+"hiddenFilter": "Masqués"
 }

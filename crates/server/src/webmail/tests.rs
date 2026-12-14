@@ -1091,7 +1091,7 @@ fn directory_profile_and_storage() {
     assert_eq!((p["manager"].as_str(), p["managerId"].as_i64()), (Some("boss@example.com"), Some(boss.id)));
     let p = settings_api::save_profile(&app, &user, &body(serde_json::json!({ "title": "CTO", "manager": user.email }))).unwrap();
     assert_eq!(p["managerId"], boss.id);
-    let list = crate::directory::listing(&app);
+    let list = crate::directory::listing(&app, user.id);
     assert_eq!(list.iter().find(|v| v["id"] == user.id).unwrap()["title"], "CTO");
     let usage = app.store.storage_usage(user.id, user.quota).unwrap();
     assert_eq!(usage.files, 0);

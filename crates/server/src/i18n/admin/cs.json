@@ -756,5 +756,9 @@
 "accent_violet": "Fialová",
 "accent_green": "Zelená",
 "accent_orange": "Oranžová",
-"accent_graphite": "Grafitová"
+"accent_graphite": "Grafitová",
+"hiddenInSearch": "Skrýt ve vyhledávání osob",
+"hiddenInSearchHint": "Pro systémové účty: nezobrazuje se ve vyhledávání osob, adresáři, návrzích příjemců ani v dialozích sdílení. Pošta na adresu dál přichází.",
+"hiddenBadge": "skrytý",
+"hiddenFilter": "Skryté"
 }

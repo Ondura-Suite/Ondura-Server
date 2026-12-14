@@ -756,5 +756,9 @@
 "accent_violet": "Violeta",
 "accent_green": "Verde",
 "accent_orange": "Naranja",
-"accent_graphite": "Grafito"
+"accent_graphite": "Grafito",
+"hiddenInSearch": "Ocultar en la búsqueda de personas",
+"hiddenInSearchHint": "Para cuentas del sistema: no aparece en la búsqueda de personas, la libreta de direcciones, las sugerencias de destinatarios ni los diálogos de compartir. El correo a la dirección sigue llegando.",
+"hiddenBadge": "oculta",
+"hiddenFilter": "Ocultas"
 }

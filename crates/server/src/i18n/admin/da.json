@@ -756,5 +756,9 @@
 "accent_violet": "Violet",
 "accent_green": "Grøn",
 "accent_orange": "Orange",
-"accent_graphite": "Grafit"
+"accent_graphite": "Grafit",
+"hiddenInSearch": "Skjul i personsøgning",
+"hiddenInSearchHint": "Til systemkonti: vises ikke i personsøgning, adressebog, modtagerforslag eller delingsdialoger. Mail til adressen modtages stadig.",
+"hiddenBadge": "skjult",
+"hiddenFilter": "Skjulte"
 }

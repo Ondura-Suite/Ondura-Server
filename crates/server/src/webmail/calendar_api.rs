@@ -585,7 +585,7 @@ pub fn rooms(app: &Shared, user: &User, query: &str) -> ApiResult {
     let seats: u32 = param("seats").and_then(|v| v.parse().ok()).unwrap_or(0);
     let needs: Vec<String> = param("needs").unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     let infos = app.store.room_infos().map_err(internal)?;
-    let mut rooms: Vec<_> = app.store.users().map_err(internal)?.into_iter().filter(|u| u.kind == "room" && u.enabled).collect();
+    let mut rooms: Vec<_> = app.store.users().map_err(internal)?.into_iter().filter(|u| u.kind == "room" && u.enabled && !u.hidden).collect();
     rooms.sort_by_key(|u| u.name.to_lowercase());
     let mut buildings = std::collections::BTreeSet::new();
     let mut equipment = std::collections::BTreeSet::new();

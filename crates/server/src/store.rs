@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS users (
     modseq INTEGER NOT NULL DEFAULT 0,
     settings TEXT NOT NULL DEFAULT '{}',
     created INTEGER NOT NULL,
-    mailbox INTEGER NOT NULL DEFAULT 1
+    mailbox INTEGER NOT NULL DEFAULT 1,
+    hidden INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS aliases (
     address TEXT PRIMARY KEY,
@@ -1306,6 +1307,11 @@ pub struct User {
     /// without a mailbox is still a full account for Files, Sites, Tasks
     /// and Notes.
     pub mailbox: bool,
+    /// Left out of the address list: people search, pickers, recipient
+    /// suggestions and directory searches of mail apps (like Exchange's
+    /// "hide from address lists"). Mail to it is delivered as usual and its
+    /// exact address still resolves.
+    pub hidden: bool,
 }
 
 impl User {
@@ -1597,10 +1603,11 @@ fn user_from_row(r: &Row) -> Result<User> {
         kind: r.get(7)?,
         created: r.get(8)?,
         mailbox: r.get::<_, i64>(9)? != 0,
+        hidden: r.get::<_, i64>(10)? != 0,
     })
 }
 
-const USER_COLUMNS: &str = "id, email, name, password, is_admin, enabled, quota, kind, created, mailbox";
+const USER_COLUMNS: &str = "id, email, name, password, is_admin, enabled, quota, kind, created, mailbox, hidden";
 
 /// A change in a folder since some modseq.
 #[derive(Debug, Clone)]
@@ -2048,6 +2055,12 @@ impl Store {
     pub fn set_mailbox(&self, id: i64, on: bool) -> Result<()> {
         self.db().execute("UPDATE users SET mailbox = ?1 WHERE id = ?2", params![on as i64, id])?;
         crate::auth::forget(id);
+        Ok(())
+    }
+
+    /// Hide an account from the address list, or show it again.
+    pub fn set_hidden(&self, id: i64, hidden: bool) -> Result<()> {
+        self.db().execute("UPDATE users SET hidden = ?1 WHERE id = ?2", params![hidden as i64, id])?;
         Ok(())
     }
 

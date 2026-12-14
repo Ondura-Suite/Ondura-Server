@@ -4,6 +4,7 @@ use crate::app::Shared;
 use crate::store::User;
 
 /// Mailboxes whose name or address contains every word of `query`.
+/// Accounts hidden from the address list are left out.
 pub fn search(app: &Shared, query: &str, limit: usize) -> Vec<User> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
     let mut out: Vec<User> = app
@@ -11,7 +12,7 @@ pub fn search(app: &Shared, query: &str, limit: usize) -> Vec<User> {
         .users()
         .unwrap_or_default()
         .into_iter()
-        .filter(|u| u.enabled)
+        .filter(|u| u.enabled && !u.hidden)
         .filter(|u| {
             let hay = format!("{} {}", u.name.to_lowercase(), u.email);
             !words.is_empty() && words.iter().all(|w| hay.contains(w.as_str()))
@@ -152,9 +153,11 @@ impl crate::store::Store {
 
 /// The organization directory: every enabled account with its profile, sorted
 /// by name. Rooms and shared mailboxes are included and marked by `kind`.
-pub fn listing(app: &Shared) -> Vec<serde_json::Value> {
+/// Accounts hidden from the address list are left out, except the viewer's
+/// own (the web app looks up its own profile there).
+pub fn listing(app: &Shared, viewer: i64) -> Vec<serde_json::Value> {
     let profiles = app.store.profiles().unwrap_or_default();
-    let mut users: Vec<User> = app.store.users().unwrap_or_default().into_iter().filter(|u| u.enabled).collect();
+    let mut users: Vec<User> = app.store.users().unwrap_or_default().into_iter().filter(|u| u.enabled && (!u.hidden || u.id == viewer)).collect();
     users.sort_by_key(|u| (u.name.to_lowercase(), u.email.clone()));
     users
         .iter()
@@ -189,11 +192,27 @@ mod tests {
 
         let off = app.store.create_user("off@example.com", "Off", "pw", "user").unwrap();
         app.store.update_user(off.id, None, None, None, Some(false)).unwrap();
-        let list = listing(&app);
+        let list = listing(&app, user.id);
         assert!(list.iter().all(|v| v["email"] != "off@example.com"));
         let me = list.iter().find(|v| v["id"] == user.id).unwrap();
         assert_eq!(me["department"], "IT");
         assert_eq!(me["phone"], "+49 1");
+    }
+
+    #[test]
+    fn hidden_accounts_stay_out_of_search_and_listing() {
+        let (app, user) = App::test();
+        let bot = app.store.create_user("archive@example.com", "Archive", "pw", "user").unwrap();
+        assert!(search(&app, "archive", 10).iter().any(|u| u.id == bot.id));
+        app.store.set_hidden(bot.id, true).unwrap();
+        assert!(app.store.user(bot.id).unwrap().unwrap().hidden);
+        assert!(search(&app, "archive", 10).is_empty());
+        assert!(listing(&app, user.id).iter().all(|v| v["id"] != bot.id));
+        // The account itself still sees its own entry; its address still resolves.
+        assert!(listing(&app, bot.id).iter().any(|v| v["id"] == bot.id));
+        assert_eq!(resolve(&app, "archive@example.com").map(|u| u.id), Some(bot.id));
+        app.store.set_hidden(bot.id, false).unwrap();
+        assert!(listing(&app, user.id).iter().any(|v| v["id"] == bot.id));
     }
 
     #[test]
@@ -207,7 +226,7 @@ mod tests {
         assert_eq!((p.manager.as_str(), p.manager_id), ("boss@example.com", boss.id));
         app.store.set_primary_address(boss.id, "chef@example.com").unwrap();
         assert_eq!(app.store.profile(user.id).unwrap().manager, "chef@example.com");
-        assert_eq!(listing(&app).iter().find(|v| v["id"] == user.id).unwrap()["managerId"], boss.id);
+        assert_eq!(listing(&app, user.id).iter().find(|v| v["id"] == user.id).unwrap()["managerId"], boss.id);
         // By id; and an address of no account stays text.
         app.store.set_profile(user.id, &Profile { manager_id: boss.id, ..Default::default() }).unwrap();
         assert_eq!(app.store.profile(user.id).unwrap().manager, "chef@example.com");

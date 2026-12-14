@@ -756,5 +756,9 @@
 "accent_violet": "Violetti",
 "accent_green": "Vihreä",
 "accent_orange": "Oranssi",
-"accent_graphite": "Grafiitti"
+"accent_graphite": "Grafiitti",
+"hiddenInSearch": "Piilota henkilöhausta",
+"hiddenInSearchHint": "Järjestelmätileille: ei näy henkilöhaussa, osoitekirjassa, vastaanottajaehdotuksissa eikä jakodialogeissa. Osoitteeseen lähetetty posti saapuu edelleen.",
+"hiddenBadge": "piilotettu",
+"hiddenFilter": "Piilotetut"
 }

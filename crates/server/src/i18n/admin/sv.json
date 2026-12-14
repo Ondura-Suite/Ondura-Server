@@ -756,5 +756,9 @@
 "accent_violet": "Violett",
 "accent_green": "Grön",
 "accent_orange": "Orange",
-"accent_graphite": "Grafit"
+"accent_graphite": "Grafit",
+"hiddenInSearch": "Dölj i personsökning",
+"hiddenInSearchHint": "För systemkonton: visas inte i personsökning, adressbok, mottagarförslag eller delningsdialoger. E-post till adressen kommer fortfarande fram.",
+"hiddenBadge": "dold",
+"hiddenFilter": "Dolda"
 }

@@ -756,5 +756,9 @@
 "accent_violet": "Fioletowy",
 "accent_green": "Zielony",
 "accent_orange": "Pomarańczowy",
-"accent_graphite": "Grafitowy"
+"accent_graphite": "Grafitowy",
+"hiddenInSearch": "Ukryj w wyszukiwaniu osób",
+"hiddenInSearchHint": "Dla kont systemowych: nie pojawia się w wyszukiwaniu osób, książce adresowej, podpowiedziach odbiorców ani oknach udostępniania. Poczta na ten adres nadal dociera.",
+"hiddenBadge": "ukryte",
+"hiddenFilter": "Ukryte"
 }

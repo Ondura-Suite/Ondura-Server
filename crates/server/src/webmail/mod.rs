@@ -683,7 +683,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/security/2fa/enable") => settings_api::two_step_enable(app, user, body),
         (&Method::POST, "/security/2fa/disable") => settings_api::two_step_disable(app, user, body),
         (&Method::GET, "/me") => me(app, user),
-        (&Method::GET, "/directory") => Ok(json!(crate::directory::listing(app))),
+        (&Method::GET, "/directory") => Ok(json!(crate::directory::listing(app, user.id))),
         (&Method::GET, "/directory/groups") => Ok(json!(app.store.groups().map_err(internal)?.iter().filter(|g| g.kind == "list").map(|g| json!({ "name": g.name, "email": g.address })).collect::<Vec<_>>())),
         (&Method::GET, "/profile") => Ok(json!(app.store.profile(user.id).map_err(internal)?)),
         (&Method::POST, "/profile") => settings_api::save_profile(app, user, body),

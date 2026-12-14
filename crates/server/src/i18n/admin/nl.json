@@ -756,5 +756,9 @@
 "accent_violet": "Violet",
 "accent_green": "Groen",
 "accent_orange": "Oranje",
-"accent_graphite": "Grafiet"
+"accent_graphite": "Grafiet",
+"hiddenInSearch": "Verbergen bij zoeken naar personen",
+"hiddenInSearchHint": "Voor systeemaccounts: verschijnt niet bij zoeken naar personen, in het adresboek, in ontvangersuggesties of in deeldialogen. Mail naar het adres komt nog steeds aan.",
+"hiddenBadge": "verborgen",
+"hiddenFilter": "Verborgen"
 }

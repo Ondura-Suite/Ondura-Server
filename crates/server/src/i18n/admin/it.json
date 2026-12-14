@@ -756,5 +756,9 @@
 "accent_violet": "Viola",
 "accent_green": "Verde",
 "accent_orange": "Arancione",
-"accent_graphite": "Grafite"
+"accent_graphite": "Grafite",
+"hiddenInSearch": "Nascondi dalla ricerca persone",
+"hiddenInSearchHint": "Per gli account di sistema: non compare nella ricerca persone, nella rubrica, nei suggerimenti dei destinatari né nelle finestre di condivisione. La posta all’indirizzo continua ad arrivare.",
+"hiddenBadge": "nascosto",
+"hiddenFilter": "Nascosti"
 }

@@ -475,6 +475,19 @@ time with `user mailbox you@example.com on|off`; in the Admin Center the mailbox
 is a checkbox on the account's *General* tab and on the create dialog. `shared`
 and `room` accounts are always mailboxes.
 
+### Hiding accounts from people search
+
+System accounts (an archive, a notification sender, a bot) can be hidden from
+the address list, like Exchange's *hide from address lists*: they no longer
+show up in the web app's people search, the directory in Contacts, recipient
+suggestions, share and people pickers, chat, the desktop app, room lists, or
+the directory search of Outlook (EWS) and phones (ActiveSync). Mail to the
+address is still delivered, the account still signs in, and someone who types
+the full address still reaches it. Tick *Hide from people search* on the
+account's *General* tab or the create dialog (the list marks such accounts
+*hidden* and has a *Hidden* filter), or run
+`user hidden archive@example.com on|off`.
+
 ### Two-step sign-in
 
 Each person can turn on two-step sign-in in the web app's settings: an
@@ -1074,6 +1087,7 @@ ondura-server user add you@example.com --name "Your Name" [--password …] [--ad
 ondura-server user passwd you@example.com [--password …]     # without --password: random, printed
 ondura-server user admin you@example.com on|off
 ondura-server user mailbox you@example.com on|off            # give or remove the mailbox
+ondura-server user hidden you@example.com on|off             # hide from or show in people search
 ondura-server user two-step-reset you@example.com            # turn off two-step sign-in, remove passkeys (lost phone)
 ondura-server user delete you@example.com
 ondura-server user list

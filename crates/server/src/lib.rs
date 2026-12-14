@@ -298,6 +298,13 @@ enum UserCmd {
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
+    /// Hide an account from the address list (people search, pickers,
+    /// recipient suggestions), or show it again. Mail still arrives.
+    Hidden {
+        email: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
     /// Turn off two-step sign-in for an account (lost phone); the person can
     /// then sign in with the password and set it up again.
     TwoStepReset { email: String },
@@ -617,6 +624,11 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
                     let u = find(&email)?;
                     s.set_mailbox(u.id, state == "on")?;
                     println!("Mailbox for {} turned {}.", u.email, state);
+                }
+                UserCmd::Hidden { email, state } => {
+                    let u = find(&email)?;
+                    s.set_hidden(u.id, state == "on")?;
+                    println!("{} is {} the address list.", u.email, if state == "on" { "hidden from" } else { "shown in" });
                 }
                 UserCmd::TwoStepReset { email } => {
                     let u = find(&email)?;

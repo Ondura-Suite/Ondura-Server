@@ -756,5 +756,9 @@
 "accent_violet": "Mor",
 "accent_green": "Yeşil",
 "accent_orange": "Turuncu",
-"accent_graphite": "Grafit"
+"accent_graphite": "Grafit",
+"hiddenInSearch": "Kişi aramasında gizle",
+"hiddenInSearchHint": "Sistem hesapları için: kişi aramasında, adres defterinde, alıcı önerilerinde ve paylaşım iletişim kutularında görünmez. Adrese gelen e-postalar yine ulaşır.",
+"hiddenBadge": "gizli",
+"hiddenFilter": "Gizli"
 }

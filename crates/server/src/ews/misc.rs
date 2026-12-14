@@ -408,7 +408,7 @@ pub fn rooms(ctx: &Ctx, op: &Node) -> EwsResult<String> {
         .store
         .users()?
         .into_iter()
-        .filter(|u| known && u.kind == "room" && u.enabled && u.domain() == domain)
+        .filter(|u| known && u.kind == "room" && u.enabled && !u.hidden && u.domain() == domain)
         .filter(|u| building.as_ref().is_none_or(|b| infos.get(&u.id).is_some_and(|i| building_slug(&i.building) == *b)))
         .map(|u| format!("<t:Room><t:Id>{}</t:Id></t:Room>", address_xml(if u.name.is_empty() { &u.email } else { &u.name }, &u.email, "Mailbox")))
         .collect();
