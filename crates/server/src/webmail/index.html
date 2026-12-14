@@ -548,12 +548,13 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .hwrow.now .hwside { color: var(--tint); font-weight: 600; }
 .hwempty { color: var(--muted); font-size: 13px; padding: 10px 6px 14px; flex: 1; }
 .homelist { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
-.homerow { display: grid; grid-template-columns: 22px minmax(0, 2fr) minmax(0, 1.4fr) auto; gap: 12px; align-items: center; padding: 10px 16px; cursor: pointer; border-top: 1px solid var(--border); }
+.homerow { display: grid; grid-template-columns: 22px minmax(0, 2fr) minmax(0, 1.4fr) 84px; gap: 12px; align-items: center; padding: 10px 16px; cursor: pointer; border-top: 1px solid var(--border); }
 .homerow:first-child { border-top: 0; }
 .homerow:hover { background: var(--surface-solid); }
 .hric { color: var(--muted); display: flex; }
 .hrname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrloc, .hrwhen { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrwhen { text-align: right; font-variant-numeric: tabular-nums; }
 .homeempty { color: var(--muted); font-size: 13px; padding: 14px 16px; }
 .appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
 .appgrid.mini { grid-template-columns: repeat(3, 1fr); gap: 6px; }
