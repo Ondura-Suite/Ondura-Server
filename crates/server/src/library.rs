@@ -62,6 +62,10 @@ pub const COLUMN_KINDS: [&str; 5] = ["text", "number", "date", "choice", "yesno"
 /// `(doc_id, doc name, item id, user id, email, name, can_write)`.
 pub type DocShare = (i64, String, Option<i64>, i64, String, String, bool);
 
+/// Profile folders of a drive: item → (kind, computers with the time each
+/// last reported it).
+pub type ProfileFolders = std::collections::HashMap<i64, (String, Vec<(String, i64)>)>;
+
 impl Store {
     /// `personal` or `library`, or `None` for an unknown drive.
     pub fn drive_kind(&self, drive_id: i64) -> Result<Option<String>> {
@@ -545,14 +549,14 @@ impl Store {
 
     /// The profile folders of a drive: item → (kind, computers with the time
     /// each last reported it).
-    pub fn profile_folders(&self, drive_id: i64) -> Result<std::collections::HashMap<i64, (String, Vec<(String, i64)>)>> {
+    pub fn profile_folders(&self, drive_id: i64) -> Result<ProfileFolders> {
         let db = self.db_read();
         let st = db.prepare(
             "SELECT p.item_id, p.kind, p.device, p.updated FROM drive_profile_folders p JOIN drive_items i ON i.id = p.item_id \
              WHERE i.drive_id = ?1 AND i.trashed = 0 ORDER BY p.updated DESC",
         )?;
         let rows: Vec<(i64, String, String, i64)> = st.query_map([drive_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
-        let mut out: std::collections::HashMap<i64, (String, Vec<(String, i64)>)> = std::collections::HashMap::new();
+        let mut out = ProfileFolders::new();
         for (item, kind, device, updated) in rows {
             out.entry(item).or_insert_with(|| (kind, Vec::new())).1.push((device, updated));
         }
