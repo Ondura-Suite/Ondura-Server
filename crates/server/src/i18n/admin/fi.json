@@ -747,5 +747,14 @@
 "optLinksPw": "Vaadi salasana",
 "optLinksPwHint": "Uudet linkit tarvitsevat salasanan, eikä nykyisistä voi enää poistaa sitä.",
 "optLinksDays": "Vanhenee viimeistään (päivää)",
-"optLinksDaysHint": "Uudet linkit saavat viimeistään tämän vanhenemispäivän, vaikkei sitä valittu (0 = ei rajaa)."
+"optLinksDaysHint": "Uudet linkit saavat viimeistään tämän vanhenemispäivän, vaikkei sitä valittu (0 = ei rajaa).",
+"lookTheme": "Oletusulkoasu",
+"lookAccent": "Oletuskorostusväri",
+"lookHint": "Koskee verkkosovelluksessa kaikkia, jotka eivät ole valinneet muuta omissa asetuksissaan.",
+"accent_blue": "Sininen",
+"accent_teal": "Petrooli",
+"accent_violet": "Violetti",
+"accent_green": "Vihreä",
+"accent_orange": "Oranssi",
+"accent_graphite": "Grafiitti"
 }

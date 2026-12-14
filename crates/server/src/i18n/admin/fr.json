@@ -747,5 +747,14 @@
 "optLinksPw": "Exiger un mot de passe",
 "optLinksPwHint": "Les nouveaux liens ont besoin d’un mot de passe, et celui des liens existants ne peut plus être supprimé.",
 "optLinksDays": "Expiration au plus tard après (jours)",
-"optLinksDaysHint": "Les nouveaux liens reçoivent au plus tard cette date d’expiration, même si aucune n’a été choisie (0 = sans limite)."
+"optLinksDaysHint": "Les nouveaux liens reçoivent au plus tard cette date d’expiration, même si aucune n’a été choisie (0 = sans limite).",
+"lookTheme": "Apparence par défaut",
+"lookAccent": "Couleur d'accentuation par défaut",
+"lookHint": "S'applique dans l'application web à toutes les personnes qui n'ont pas fait leur propre choix dans leurs paramètres.",
+"accent_blue": "Bleu",
+"accent_teal": "Pétrole",
+"accent_violet": "Violet",
+"accent_green": "Vert",
+"accent_orange": "Orange",
+"accent_graphite": "Graphite"
 }

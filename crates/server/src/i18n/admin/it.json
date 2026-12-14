@@ -747,5 +747,14 @@
 "optLinksPw": "Richiedi una password",
 "optLinksPwHint": "I nuovi link richiedono una password e a quelli esistenti non può più essere tolta.",
 "optLinksDays": "Scadenza al massimo dopo (giorni)",
-"optLinksDaysHint": "I nuovi link ricevono al più tardi questa scadenza, anche se non ne è stata scelta una (0 = nessun limite)."
+"optLinksDaysHint": "I nuovi link ricevono al più tardi questa scadenza, anche se non ne è stata scelta una (0 = nessun limite).",
+"lookTheme": "Aspetto predefinito",
+"lookAccent": "Colore di risalto predefinito",
+"lookHint": "Vale nell'app web per chi non ha scelto altro nelle proprie impostazioni.",
+"accent_blue": "Blu",
+"accent_teal": "Petrolio",
+"accent_violet": "Viola",
+"accent_green": "Verde",
+"accent_orange": "Arancione",
+"accent_graphite": "Grafite"
 }

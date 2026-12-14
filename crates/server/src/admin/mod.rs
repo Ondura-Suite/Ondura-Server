@@ -1381,6 +1381,8 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 audit_retention_days: Option<u32>,
                 mail_log_days: Option<u32>,
                 brand_name: Option<String>,
+                default_theme: Option<String>,
+                default_accent: Option<String>,
                 retention: Option<crate::retention::Retention>,
                 oidc: Option<crate::oidc::OidcSettings>,
                 saml: Option<crate::saml::SamlSettings>,
@@ -1448,6 +1450,12 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if let Some(n) = p.brand_name.as_mut() {
                 *n = crate::branding::clean_name(n).map_err(|e| bad(e.to_string()))?;
             }
+            if p.default_theme.as_deref().is_some_and(|v| !crate::branding::THEMES.contains(&v)) {
+                return Err(bad("unknown theme"));
+            }
+            if p.default_accent.as_deref().is_some_and(|v| !crate::i18n::ACCENTS.contains(&v)) {
+                return Err(bad("unknown accent colour"));
+            }
             if p.mail_log_days.is_some_and(|d| d > 3650) {
                 return Err(bad("Keep the mail traffic log for at most 3650 days."));
             }
@@ -1458,6 +1466,8 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 audit_retention_days: p.audit_retention_days,
                 mail_log_days: p.mail_log_days,
                 brand_name: p.brand_name,
+                default_theme: p.default_theme,
+                default_accent: p.default_accent,
                 retention: p.retention,
                 oidc: p.oidc,
                 saml: p.saml,

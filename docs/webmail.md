@@ -117,12 +117,15 @@ kept with the account (`language` in `POST /settings`) and applies after
 sign-in on every device and host; a language only detected from the browser is
 stored while the account has none, so it never replaces a chosen one.
 
-The web app follows the system's light or dark appearance unless *Settings →
-Appearance* says *Light* or *Dark*, and has an **accent colour**: Blue (the
-default), Teal, Violet, Green, Orange or Graphite. Both are kept with the
-account (`theme`: `""`, `light`, `dark`; `accent`: `""`, `teal`, `violet`,
-`green`, `orange`, `graphite` in `POST /settings`) and apply on every device
-after sign-in. The Admin Center has the light/dark buttons and the language
+The web app shows the organization's default look (set in the Admin Center
+under *Settings → Branding*; without one: as the system, Blue) until *Settings
+→ Appearance* says otherwise: *As the system*, *Light* or *Dark*, and an
+**accent colour**: Blue, Teal, Violet, Green, Orange or Graphite. *Organization
+default* goes back to following the default. Both are kept with the account
+(`theme`: `""` = the default, `system`, `light`, `dark`; `accent`: `""` = the
+default, `blue`, `teal`, `violet`, `green`, `orange`, `graphite` in `POST
+/settings`; `look` in `/settings` and the session says what the default is)
+and apply on every device after sign-in. The Admin Center has the light/dark buttons and the language
 in its account menu and uses the same choices as the web app in the same
 browser.
 

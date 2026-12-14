@@ -747,5 +747,14 @@
 "optLinksPw": "Wachtwoord verplicht",
 "optLinksPwHint": "Nieuwe links hebben een wachtwoord nodig en bij bestaande kan het niet meer worden verwijderd.",
 "optLinksDays": "Uiterlijk verlopen na (dagen)",
-"optLinksDaysHint": "Nieuwe links krijgen uiterlijk deze vervaldatum, ook als er geen is gekozen (0 = geen grens)."
+"optLinksDaysHint": "Nieuwe links krijgen uiterlijk deze vervaldatum, ook als er geen is gekozen (0 = geen grens).",
+"lookTheme": "Standaardweergave",
+"lookAccent": "Standaard accentkleur",
+"lookHint": "Geldt in de web-app voor iedereen die in de eigen instellingen niets anders heeft gekozen.",
+"accent_blue": "Blauw",
+"accent_teal": "Petrol",
+"accent_violet": "Violet",
+"accent_green": "Groen",
+"accent_orange": "Oranje",
+"accent_graphite": "Grafiet"
 }

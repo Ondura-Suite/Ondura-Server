@@ -2713,5 +2713,6 @@
 "rbSrc_Misc": "Overig",
 "rbSrc_Report": "Rapport",
 "rbUpdateBib": "Bibliografie bijwerken",
-"rbUpdateIndex": "Index bijwerken"
+"rbUpdateIndex": "Index bijwerken",
+"orgDefault": "Standaard van de organisatie"
 }

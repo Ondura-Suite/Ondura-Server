@@ -2713,5 +2713,6 @@
 "rbSrc_Misc": "Diverse",
 "rbSrc_Report": "Rapport",
 "rbUpdateBib": "Opdater litteraturliste",
-"rbUpdateIndex": "Opdater indeks"
+"rbUpdateIndex": "Opdater indeks",
+"orgDefault": "Organisationens standard"
 }

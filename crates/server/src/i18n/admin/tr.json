@@ -747,5 +747,14 @@
 "optLinksPw": "Parola zorunlu",
 "optLinksPwHint": "Yeni bağlantılar parola gerektirir ve mevcutların parolası artık kaldırılamaz.",
 "optLinksDays": "En geç şu süre sonra sona ersin (gün)",
-"optLinksDaysHint": "Yeni bağlantılar, hiçbiri seçilmese de en geç bu bitiş tarihini alır (0 = sınır yok)."
+"optLinksDaysHint": "Yeni bağlantılar, hiçbiri seçilmese de en geç bu bitiş tarihini alır (0 = sınır yok).",
+"lookTheme": "Varsayılan görünüm",
+"lookAccent": "Varsayılan vurgu rengi",
+"lookHint": "Web uygulamasında, ayarlarında başka bir seçim yapmamış herkes için geçerlidir.",
+"accent_blue": "Mavi",
+"accent_teal": "Petrol",
+"accent_violet": "Mor",
+"accent_green": "Yeşil",
+"accent_orange": "Turuncu",
+"accent_graphite": "Grafit"
 }

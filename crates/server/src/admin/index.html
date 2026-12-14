@@ -220,6 +220,10 @@ body.ro main .btn.primary, body.ro main .btn.danger, body.ro #overlay .foot .btn
 .card h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
 .optrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
 .optrow .meta { min-width: 0; }
+.accents { display: flex; gap: 10px; flex-wrap: wrap; flex: none; }
+.accent { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--surface-solid, #fff); background: var(--c); box-shadow: 0 0 0 1px var(--border); cursor: pointer; display: grid; place-items: center; color: #fff; padding: 0; }
+.accent svg { width: 16px; height: 16px; opacity: 0; }
+.accent.on { box-shadow: 0 0 0 2px var(--c); } .accent.on svg { opacity: 1; }
 .optrow .meta b { font-weight: 600; }
 .hint { color: var(--muted); font-size: 13px; margin: 3px 0 0; }
 .switch { position: relative; width: 42px; height: 24px; flex: none; }
@@ -389,13 +393,21 @@ const ondThemeRules = [];
 for (const sheet of document.styleSheets) {
   try { for (const r of sheet.cssRules) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) ondThemeRules.push([r, r.media.mediaText]); } catch (e) {}
 }
+// The organization's default look (Settings → Branding) for everyone who
+// hasn't chosen their own; "system" and "blue" are explicit choices.
+const ondLook = (() => { const m = document.querySelector('meta[name="ondura-look"]'); const [theme, accent] = ((m && m.content) || ";").split(";"); return { theme: theme || "", accent: accent || "" }; })();
 function ondApplyTheme(v) {
-  for (const [r, orig] of ondThemeRules) r.media.mediaText = v === "dark" ? "all" : v === "light" ? "not all" : orig;
+  const e = v || ondLook.theme;
+  for (const [r, orig] of ondThemeRules) r.media.mediaText = e === "dark" ? "all" : e === "light" ? "not all" : orig;
   ondPrefSet("theme", v);
 }
 ondApplyTheme(ondPrefGet("theme"));
-// The accent colour chosen in the web app on this browser.
-{ const a = ondPrefGet("accent"); if (a) document.documentElement.dataset.accent = a; }
+// The accent colour chosen in the web app on this browser, else the default.
+function ondApplyAccent() {
+  const a = ondPrefGet("accent") || ondLook.accent;
+  if (a && a !== "blue") document.documentElement.dataset.accent = a; else delete document.documentElement.dataset.accent;
+}
+ondApplyAccent();
 </script>
 </head>
 <body>
@@ -425,7 +437,7 @@ ondApplyTheme(ondPrefGet("theme"));
     <div class="menuhead"><span class="avatar big" id="menuAvatar"></span><div style="min-width:0"><div class="who" id="menuName"></div><div class="mail" id="menuMail"></div></div></div>
     <a class="btn" style="width:100%;justify-content:center;margin-bottom:10px;text-decoration:none" id="menuProfile" href="/#settings" target="_blank" rel="noopener" data-t="profileSettings"></a>
     <div class="field" style="margin-bottom:10px"><select id="langSel" style="width:100%"></select></div>
-    <div class="lang"><button class="btn" data-theme="" data-t="themeSystem"></button><button class="btn" data-theme="light" data-t="themeLight"></button><button class="btn" data-theme="dark" data-t="themeDark"></button></div>
+    <div class="lang"><button class="btn" data-theme="system" data-t="themeSystem"></button><button class="btn" data-theme="light" data-t="themeLight"></button><button class="btn" data-theme="dark" data-t="themeDark"></button></div>
     <button class="btn" style="width:100%;justify-content:center" id="logout" data-t="signOut"></button>
   </div>
   <div class="body">
@@ -576,6 +588,8 @@ const T = {
     exportCsv: "CSV exportieren",
     loadMore: "Weitere laden",
     secBranding: "Branding", brandingLead: "Eigener Name und eigenes Logo statt „Ondura“ – in der Web-App, im Admin Center und auf den Anmeldeseiten.", brandName: "Name", brandNameHint: "Leer lassen für „Ondura“.", brandLogo: "Logo", brandLogoHint: "PNG, JPEG, WebP, GIF oder SVG, höchstens 512 KB. Am besten quadratisch.", brandUpload: "Logo hochladen", brandReset: "Ondura-Logo verwenden", brandReload: "Gespeichert. Lade die Seite neu, um das Branding überall zu sehen.",
+    lookTheme: "Standard-Darstellung", lookAccent: "Standard-Akzentfarbe", lookHint: "Gilt in der Web-App für alle, die in ihren Einstellungen nichts anderes gewählt haben.",
+    accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit",
     optRetention: "Aufbewahrung (Tage)",
     optRetentionHint: "Ältere Einträge werden automatisch gelöscht. 0 = unbegrenzt aufbewahren.",
     filesUsed: "Dateien: {n}",
@@ -788,6 +802,8 @@ const T = {
     exportCsv: "Export CSV",
     loadMore: "Load more",
     secBranding: "Branding", brandingLead: "Your own name and logo instead of “Ondura” – in the web app, the Admin Center and on their sign-in pages.", brandName: "Name", brandNameHint: "Leave empty for “Ondura”.", brandLogo: "Logo", brandLogoHint: "PNG, JPEG, WebP, GIF or SVG, at most 512 KB. Square works best.", brandUpload: "Upload logo", brandReset: "Use the Ondura logo", brandReload: "Saved. Reload the page to see the branding everywhere.",
+    lookTheme: "Default appearance", lookAccent: "Default accent colour", lookHint: "Applies in the web app to everyone who hasn't chosen their own in their settings.",
+    accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite",
     optRetention: "Retention (days)",
     optRetentionHint: "Older entries are deleted automatically. 0 keeps them forever.",
     filesUsed: "Files: {n}",
@@ -895,6 +911,8 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":
 const fmtBytes = (b) => { if (!b) return "0 KB"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = Math.floor(Math.log(b) / Math.log(1024)); i = Math.min(i, 4); return (b / Math.pow(1024, i)).toFixed(i ? 1 : 0) + " " + u[i]; };
 const fmtTime = (s) => s ? new Date(s * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "–";
 const fmtUptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + " " + t("days") + " " : "") + h + " " + t("hours") + " " + m + " " + t("minutes"); };
+// The web app's accent colours with their swatches (as in its settings).
+const LOOK_ACCENTS = [["", "#4a62d2"], ["teal", "#0f766e"], ["violet", "#6d3fd6"], ["green", "#1d7a3e"], ["orange", "#c2410c"], ["graphite", "#3f4754"]];
 const copyable = (v) => '<span class="copy"><span class="mono">' + esc(v) + '</span><button title="' + esc(t("copy")) + '" data-copy="' + esc(v) + '">' + icon("copy") + "</button></span>";
 
 function toast(msg, bad) {
@@ -1029,8 +1047,7 @@ $("#logout").addEventListener("click", guard(async () => { await api("POST", "/l
 function markLang() {
   const ls = $("#langSel");
   if (ls) { ls.innerHTML = LANGS.map(([c, n]) => `<option value="${c}"${c === lang ? " selected" : ""}>${esc(n)}</option>`).join(""); }
-  let theme = "";
-  theme = ondPrefGet("theme");
+  const theme = ondPrefGet("theme") || ondLook.theme || "system";
   document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("on", b.dataset.theme === theme));
 }
 // Shared with the web app and every other Ondura host of the domain.
@@ -2146,6 +2163,10 @@ async function pageSettings() {
       '<input type="file" id="brandFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" class="hidden">' +
       '<button class="btn" id="brandUpload">' + esc(t("brandUpload")) + '</button>' +
       (e.brandLogo ? '<button class="btn ghost" id="brandReset">' + esc(t("brandReset")) + '</button>' : '') + '</div></div>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("lookTheme")) + '</b><p class="hint">' + esc(t("lookHint")) + '</p></div>' +
+      '<div class="field" style="margin:0;width:240px"><select id="lookTheme">' + [["", "themeSystem"], ["light", "themeLight"], ["dark", "themeDark"]].map(([v, k]) => '<option value="' + v + '"' + ((e.defaultTheme || "") === v ? " selected" : "") + '>' + esc(t(k)) + '</option>').join("") + '</select></div></div>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("lookAccent")) + '</b><p class="hint">' + esc(t("lookHint")) + '</p></div>' +
+      '<div class="accents" id="lookAccent">' + LOOK_ACCENTS.map(([v, c]) => '<button type="button" class="accent' + ((e.defaultAccent || "") === v ? " on" : "") + '" data-accent="' + v + '" style="--c:' + c + '" title="' + esc(t("accent_" + (v || "blue"))) + '" aria-label="' + esc(t("accent_" + (v || "blue"))) + '">' + icon("check") + '</button>').join("") + '</div></div>' +
     '</div>' +
     '<div class="glass card"><h2>' + esc(t("secActivesync")) + '</h2>' +
       opt("setProvisioning", e.activesyncProvisioning, t("optProvisioning"), t("optProvisioningHint")) +
@@ -2263,6 +2284,12 @@ async function pageSettings() {
     if (!res.ok) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || res.statusText); }
     toast(t("brandReload")); pageSettings();
   };
+  // The default look: kept at once, seen by the web app on its next load.
+  $("#lookTheme").onchange = guard(async () => save({ defaultTheme: $("#lookTheme").value }));
+  document.querySelectorAll("#lookAccent [data-accent]").forEach((b) => b.onclick = guard(async () => {
+    await save({ defaultAccent: b.dataset.accent });
+    document.querySelectorAll("#lookAccent .accent").forEach((x) => x.classList.toggle("on", x === b));
+  }));
   $("#brandUpload").onclick = () => $("#brandFile").click();
   $("#brandFile").onchange = guard(async () => { const f = $("#brandFile").files[0]; if (f) await logoCall("PUT", f); });
   if ($("#brandReset")) $("#brandReset").onclick = guard(async () => logoCall("DELETE"));

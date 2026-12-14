@@ -103,6 +103,9 @@ svg.ico-s { display: inline-block; width: 15px; height: 15px; vertical-align: -3
 .accent { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--surface-solid); background: var(--c); box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; display: grid; place-items: center; color: #fff; padding: 0; }
 .accent svg { width: 16px; height: 16px; opacity: 0; }
 .accent.on { box-shadow: 0 0 0 2px var(--c); } .accent.on svg { opacity: 1; }
+.accentorg { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; height: 30px; padding: 0 12px; }
+.accentorg.on { border-color: var(--tint); box-shadow: 0 0 0 1px var(--tint); }
+.accentdot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
 .langmenu { position: fixed; z-index: 200; background: var(--surface-solid); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 6px; min-width: 200px; max-height: min(70vh, 520px); overflow: auto; }
 .langmenu button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; color: var(--text); text-align: left; }
 .langmenu button:hover { background: var(--surface-hover); }
@@ -1894,14 +1897,20 @@ const ondThemeRules = [];
 for (const sheet of document.styleSheets) {
   try { for (const r of sheet.cssRules) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) ondThemeRules.push([r, r.media.mediaText]); } catch (e) {}
 }
+// The organization's default look (Admin Center → Settings → Branding) for
+// everyone who hasn't chosen their own: "" stands for it in the choices,
+// "system" and "blue" are the explicit "as the system" and Ondura blue.
+const ondLook = (() => { const m = document.querySelector('meta[name="ondura-look"]'); const [theme, accent] = ((m && m.content) || ";").split(";"); return { theme: theme || "", accent: accent || "" }; })();
 function ondApplyTheme(v) {
-  for (const [r, orig] of ondThemeRules) r.media.mediaText = v === "dark" ? "all" : v === "light" ? "not all" : orig;
+  const e = v || ondLook.theme;
+  for (const [r, orig] of ondThemeRules) r.media.mediaText = e === "dark" ? "all" : e === "light" ? "not all" : orig;
   ondPrefSet("theme", v);
 }
 ondApplyTheme(ondPrefGet("theme"));
 // The accent colour, kept the same way.
 function ondApplyAccent(v) {
-  if (v) document.documentElement.dataset.accent = v; else delete document.documentElement.dataset.accent;
+  const e = v || ondLook.accent;
+  if (e && e !== "blue") document.documentElement.dataset.accent = e; else delete document.documentElement.dataset.accent;
   ondPrefSet("accent", v);
 }
 ondApplyAccent(ondPrefGet("accent"));
@@ -2305,7 +2314,7 @@ const T = {
     libColumns: "Columns", addColumn: "Add column", columnName: "Column name", columnType: "Type", colText: "Text", colNumber: "Number", colDate: "Date", colChoice: "Choice", colYesno: "Yes/No",
     choicesHint: "Choices, one per line", noColumns: "This library has no columns yet.", properties: "Properties", yes: "Yes", no: "No", confirmDeleteColumn: "Delete this column and its values?",
     shareLibrary: "Share library", libraryLinkHint: "Anyone with the link can open the whole library, except folders with their own permissions.",
-    signInSub: "Sign in with your Ondura account", loginName: "User name", theme: "Appearance", theme_: "Same as the system", theme_light: "Light", theme_dark: "Dark", email: "E-mail", password: "Password", signIn: "Sign in",
+    signInSub: "Sign in with your Ondura account", loginName: "User name", theme: "Appearance", theme_: "Same as the system", theme_light: "Light", theme_dark: "Dark", orgDefault: "Organization default", email: "E-mail", password: "Password", signIn: "Sign in",
     compose: "Compose", mail: "Mail", calendar: "Calendar", contacts: "Contacts", search: "Search mail", tbNew: "New", tbMore: "More", gsMail: "Search mail and people", gsFiles: "Search files and people", gsChat: "Search conversations and people", gsPeople: "Search people", gsPeopleHd: "People", gsNoPeople: "No people found", gsInMail: "Mail with “{q}” is listed below", gsInFiles: "Files with “{q}” are listed below", gsInChat: "Conversations with “{q}” are listed on the left",
     recall: "Recall", recallAsk: "Take this message back from everyone here who hasn't read it yet? Mail that went to other servers can't be recalled.", recallDone: "Result of the recall:", recallNone: "No recipients on this server.", recallHint: "A report is also in your inbox.", recallResend: "Edit and send again", recall_removed: "removed (unread)", recall_read: "already read — not removed", recall_outside: "other mail server — not removed",
     askReceipt: "Read receipt", askReceiptTitle: "Ask for a read receipt", receiptsGot: "Read receipts", receiptDeleted: "deleted unread", receiptAsked: "The sender asked for a read receipt (to {a}).", receiptSend: "Send receipt", receiptNo: "Don't send", receiptSent: "Read receipt sent.", readReceipts: "Read receipt requests", readReceipts_ask: "Ask each time", readReceipts_always: "Always send (to the sender)", readReceipts_never: "Never send",
@@ -2607,7 +2616,7 @@ const T = {
     libColumns: "Spalten", addColumn: "Spalte hinzufügen", columnName: "Spaltenname", columnType: "Typ", colText: "Text", colNumber: "Zahl", colDate: "Datum", colChoice: "Auswahl", colYesno: "Ja/Nein",
     choicesHint: "Auswahlwerte, einer pro Zeile", noColumns: "Diese Bibliothek hat noch keine Spalten.", properties: "Eigenschaften", yes: "Ja", no: "Nein", confirmDeleteColumn: "Diese Spalte samt Werten löschen?",
     shareLibrary: "Bibliothek teilen", libraryLinkHint: "Jeder mit dem Link kann die ganze Bibliothek öffnen, außer Ordnern mit eigenen Berechtigungen.",
-    signInSub: "Mit deinem Ondura-Konto anmelden", loginName: "Benutzername", theme: "Darstellung", theme_: "Wie das System", theme_light: "Hell", theme_dark: "Dunkel", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
+    signInSub: "Mit deinem Ondura-Konto anmelden", loginName: "Benutzername", theme: "Darstellung", theme_: "Wie das System", theme_light: "Hell", theme_dark: "Dunkel", orgDefault: "Standard der Organisation", email: "E-Mail", password: "Passwort", signIn: "Anmelden",
     compose: "Verfassen", mail: "E-Mail", calendar: "Kalender", contacts: "Kontakte", search: "E-Mail durchsuchen", tbNew: "Neu", tbMore: "Weitere", gsMail: "E-Mails und Personen suchen", gsFiles: "Dateien und Personen suchen", gsChat: "Unterhaltungen und Personen suchen", gsPeople: "Personen suchen", gsPeopleHd: "Personen", gsNoPeople: "Keine Personen gefunden", gsInMail: "E-Mails mit „{q}“ stehen in der Liste", gsInFiles: "Dateien mit „{q}“ stehen in der Liste", gsInChat: "Unterhaltungen mit „{q}“ stehen links",
     recall: "Zurückrufen", recallAsk: "Diese Nachricht bei allen hier zurückholen, die sie noch nicht gelesen haben? Nachrichten an andere Server lassen sich nicht zurückrufen.", recallDone: "Ergebnis des Rückrufs:", recallNone: "Keine Empfänger auf diesem Server.", recallHint: "Ein Bericht liegt außerdem in deinem Posteingang.", recallResend: "Bearbeiten und erneut senden", recall_removed: "entfernt (ungelesen)", recall_read: "schon gelesen – nicht entfernt", recall_outside: "anderer Mailserver – nicht entfernt",
     askReceipt: "Lesebestätigung", askReceiptTitle: "Lesebestätigung anfordern", receiptsGot: "Lesebestätigungen", receiptDeleted: "ungelesen gelöscht", receiptAsked: "Der Absender bittet um eine Lesebestätigung (an {a}).", receiptSend: "Bestätigung senden", receiptNo: "Nicht senden", receiptSent: "Lesebestätigung gesendet.", readReceipts: "Anfragen nach Lesebestätigungen", readReceipts_ask: "Jedes Mal fragen", readReceipts_always: "Immer senden (an den Absender)", readReceipts_never: "Nie senden",
@@ -3123,6 +3132,7 @@ async function start() {
     return;
   }
   me = session; mailMe = session; mbox = null;
+  if (session.look) Object.assign(ondLook, session.look);
   if (typeof session.theme === "string") ondApplyTheme(session.theme);
   if (typeof session.accent === "string") ondApplyAccent(session.accent);
   await adoptAccountLang();
@@ -7336,14 +7346,18 @@ function showAcctSection(k) {
       const nm = $("#acctPage .ap-nm"); if (nm) nm.textContent = me.name || me.email;
     });
   } else if (k === "look") {
-    body.innerHTML = apCard("", apField(t("theme"), `<select id="stTheme">${["", "light", "dark"].map((v) => `<option value="${v}" ${(s.theme || "") === v ? "selected" : ""}>${esc(t("theme_" + v))}</option>`).join("")}</select>`) +
-      apField(t("accent"), `<div class="accents" id="stAccent">${ACCENTS.map(([v, c]) => `<button type="button" class="accent${(s.accent || "") === v ? " on" : ""}" data-accent="${v}" style="--c:${c}" title="${esc(t("accent_" + (v || "blue")))}" aria-label="${esc(t("accent_" + (v || "blue")))}">${icon("check")}</button>`).join("")}</div>`) +
+    // "" follows the organization's default (named in brackets); the others
+    // are one's own choice, kept even when the default changes.
+    const themeOpts = [["", `${t("orgDefault")} (${t("theme_" + ondLook.theme)})`], ["system", t("theme_")], ["light", t("theme_light")], ["dark", t("theme_dark")]];
+    const orgAccent = ACCENTS.find(([v]) => v === ondLook.accent) || ACCENTS[0];
+    body.innerHTML = apCard("", apField(t("theme"), `<select id="stTheme">${themeOpts.map(([v, l]) => `<option value="${v}" ${(s.theme || "") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`) +
+      apField(t("accent"), `<div class="accents" id="stAccent"><button type="button" class="btn accentorg${s.accent ? "" : " on"}" data-accent=""><span class="accentdot" style="--c:${orgAccent[1]}"></span>${esc(t("orgDefault"))}</button>${ACCENTS.map(([v, c]) => `<button type="button" class="accent${s.accent === (v || "blue") ? " on" : ""}" data-accent="${v || "blue"}" style="--c:${c}" title="${esc(t("accent_" + (v || "blue")))}" aria-label="${esc(t("accent_" + (v || "blue")))}">${icon("check")}</button>`).join("")}</div>`) +
       apField(t("language"), `<select id="stLang">${LANGS.map(([c, n]) => `<option value="${c}"${c === lang ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`), t("acInstant"));
     // Takes effect and is kept at once.
     $("#stTheme").onchange = guard(async () => { const v = $("#stTheme").value; ondApplyTheme(v); s.theme = v; await api("POST", "/settings", { theme: v }); });
     document.querySelectorAll("#stAccent [data-accent]").forEach((b) => b.onclick = guard(async () => {
       const v = b.dataset.accent; ondApplyAccent(v); s.accent = v;
-      document.querySelectorAll("#stAccent .accent").forEach((x) => x.classList.toggle("on", x === b));
+      document.querySelectorAll("#stAccent [data-accent]").forEach((x) => x.classList.toggle("on", x === b));
       await api("POST", "/settings", { accent: v });
     }));
     $("#stLang").onchange = guard(async () => { await setLang($("#stLang").value); openSettings("look"); });

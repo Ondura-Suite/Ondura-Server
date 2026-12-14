@@ -747,5 +747,14 @@
 "optLinksPw": "Exigir palavra-passe",
 "optLinksPwHint": "As novas ligações precisam de palavra-passe e às existentes já não pode ser removida.",
 "optLinksDays": "Expirar no máximo após (dias)",
-"optLinksDaysHint": "As novas ligações recebem no máximo esta data de expiração, mesmo que nenhuma tenha sido escolhida (0 = sem limite)."
+"optLinksDaysHint": "As novas ligações recebem no máximo esta data de expiração, mesmo que nenhuma tenha sido escolhida (0 = sem limite).",
+"lookTheme": "Aparência padrão",
+"lookAccent": "Cor de destaque padrão",
+"lookHint": "Aplica-se na aplicação web a quem não escolheu outra opção nas suas definições.",
+"accent_blue": "Azul",
+"accent_teal": "Petróleo",
+"accent_violet": "Violeta",
+"accent_green": "Verde",
+"accent_orange": "Laranja",
+"accent_graphite": "Grafite"
 }

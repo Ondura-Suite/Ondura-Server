@@ -39,6 +39,8 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "readReceipts": s.read_receipts,
         "theme": s.theme,
         "accent": s.accent,
+        // What "" (not chosen) stands for: the organization's default.
+        "look": look_json(app),
         "signatures": app.store.signatures(user.id).map_err(internal)?,
         "cloudEnabled": crate::features::on(app, "files"),
         "host": app.cfg.hostname,
@@ -126,13 +128,13 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         s.read_receipts = r;
     }
     if let Some(v) = b.theme {
-        if !["", "light", "dark"].contains(&v.as_str()) {
+        if !["", "system", "light", "dark"].contains(&v.as_str()) {
             return Err(bad("unknown theme"));
         }
         s.theme = v;
     }
     if let Some(v) = b.accent {
-        if !crate::i18n::ACCENTS.contains(&v.as_str()) {
+        if v != "blue" && !crate::i18n::ACCENTS.contains(&v.as_str()) {
             return Err(bad("unknown accent colour"));
         }
         s.accent = v;
@@ -492,4 +494,10 @@ pub fn push_unsubscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     app.store.remove_push_subscription(user.id, &b.endpoint).map_err(internal)?;
     Ok(json!({ "ok": true }))
+}
+
+/// The organization's default look (see [`crate::branding::look`]).
+pub fn look_json(app: &crate::app::App) -> serde_json::Value {
+    let (theme, accent) = crate::branding::look(app);
+    serde_json::json!({ "theme": theme, "accent": accent })
 }

@@ -2713,5 +2713,6 @@
 "rbSrc_Misc": "Varios",
 "rbSrc_Report": "Informe",
 "rbUpdateBib": "Actualizar bibliografía",
-"rbUpdateIndex": "Actualizar índice"
+"rbUpdateIndex": "Actualizar índice",
+"orgDefault": "Predeterminado de la organización"
 }

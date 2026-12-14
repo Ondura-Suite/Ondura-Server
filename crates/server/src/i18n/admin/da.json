@@ -747,5 +747,14 @@
 "optLinksPw": "Kræv adgangskode",
 "optLinksPwHint": "Nye links skal have en adgangskode, og eksisterende kan ikke få deres fjernet.",
 "optLinksDays": "Udløb senest efter (dage)",
-"optLinksDaysHint": "Nye links får senest denne udløbsdato, også hvis ingen er valgt (0 = ingen grænse)."
+"optLinksDaysHint": "Nye links får senest denne udløbsdato, også hvis ingen er valgt (0 = ingen grænse).",
+"lookTheme": "Standardudseende",
+"lookAccent": "Standardaccentfarve",
+"lookHint": "Gælder i webappen for alle, der ikke selv har valgt andet i deres indstillinger.",
+"accent_blue": "Blå",
+"accent_teal": "Petrol",
+"accent_violet": "Violet",
+"accent_green": "Grøn",
+"accent_orange": "Orange",
+"accent_graphite": "Grafit"
 }

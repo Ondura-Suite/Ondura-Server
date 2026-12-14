@@ -1074,6 +1074,7 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "signatureNewOnly": settings.signature_new_only,
         "theme": settings.theme,
         "accent": settings.accent,
+        "look": settings_api::look_json(app),
         "language": settings.language,
         // S/MIME addresses with a usable certificate, and the defaults.
         "smime": {

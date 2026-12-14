@@ -747,5 +747,14 @@
 "optLinksPw": "Vyžadovat heslo",
 "optLinksPwHint": "Nové odkazy potřebují heslo a u stávajících ho už nelze odebrat.",
 "optLinksDays": "Vypršet nejpozději po (dnech)",
-"optLinksDaysHint": "Nové odkazy dostanou nejpozději toto datum vypršení, i když žádné nebylo zvoleno (0 = bez omezení)."
+"optLinksDaysHint": "Nové odkazy dostanou nejpozději toto datum vypršení, i když žádné nebylo zvoleno (0 = bez omezení).",
+"lookTheme": "Výchozí vzhled",
+"lookAccent": "Výchozí barva zvýraznění",
+"lookHint": "Platí ve webové aplikaci pro všechny, kdo si ve svém nastavení nevybrali nic jiného.",
+"accent_blue": "Modrá",
+"accent_teal": "Petrolejová",
+"accent_violet": "Fialová",
+"accent_green": "Zelená",
+"accent_orange": "Oranžová",
+"accent_graphite": "Grafitová"
 }

@@ -747,5 +747,14 @@
 "optLinksPw": "Kräv lösenord",
 "optLinksPwHint": "Nya länkar behöver ett lösenord och befintliga kan inte få sitt borttaget.",
 "optLinksDays": "Upphör senast efter (dagar)",
-"optLinksDaysHint": "Nya länkar får senast detta slutdatum, även om inget valts (0 = ingen gräns)."
+"optLinksDaysHint": "Nya länkar får senast detta slutdatum, även om inget valts (0 = ingen gräns).",
+"lookTheme": "Standardutseende",
+"lookAccent": "Standardaccentfärg",
+"lookHint": "Gäller i webbappen för alla som inte har valt något annat i sina inställningar.",
+"accent_blue": "Blå",
+"accent_teal": "Petrol",
+"accent_violet": "Violett",
+"accent_green": "Grön",
+"accent_orange": "Orange",
+"accent_graphite": "Grafit"
 }

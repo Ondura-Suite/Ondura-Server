@@ -2713,5 +2713,6 @@
 "rbSrc_Misc": "Muut",
 "rbSrc_Report": "Raportti",
 "rbUpdateBib": "Päivitä lähdeluettelo",
-"rbUpdateIndex": "Päivitä hakemisto"
+"rbUpdateIndex": "Päivitä hakemisto",
+"orgDefault": "Organisaation oletus"
 }

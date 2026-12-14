@@ -747,5 +747,14 @@
 "optLinksPw": "Exigir contraseña",
 "optLinksPwHint": "Los enlaces nuevos necesitan contraseña y la de los existentes ya no se puede quitar.",
 "optLinksDays": "Caducar como máximo tras (días)",
-"optLinksDaysHint": "Los enlaces nuevos reciben como muy tarde esta fecha de caducidad, también si no se eligió ninguna (0 = sin límite)."
+"optLinksDaysHint": "Los enlaces nuevos reciben como muy tarde esta fecha de caducidad, también si no se eligió ninguna (0 = sin límite).",
+"lookTheme": "Apariencia predeterminada",
+"lookAccent": "Color de énfasis predeterminado",
+"lookHint": "Se aplica en la aplicación web a quienes no hayan elegido otra opción en su configuración.",
+"accent_blue": "Azul",
+"accent_teal": "Petróleo",
+"accent_violet": "Violeta",
+"accent_green": "Verde",
+"accent_orange": "Naranja",
+"accent_graphite": "Grafito"
 }

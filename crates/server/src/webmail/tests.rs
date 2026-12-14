@@ -205,8 +205,17 @@ fn settings_and_signature() {
     assert_eq!(s["oof"]["state"], "Enabled");
     // Signature surfaces in /me.
     assert_eq!(me(&app, &user).unwrap()["signature"], "Regards");
-    // The theme: as the system until chosen, then light or dark everywhere.
+    // The theme: the organization's default until chosen (as the system
+    // unless an admin set one), then light or dark everywhere.
     assert_eq!(me(&app, &user).unwrap()["theme"], "");
+    assert_eq!(me(&app, &user).unwrap()["look"], serde_json::json!({ "theme": "", "accent": "" }));
+    app.update_settings(&crate::app::SettingsOverrides { default_theme: Some("light".into()), default_accent: Some("green".into()), ..Default::default() }).unwrap();
+    assert_eq!(me(&app, &user).unwrap()["look"], serde_json::json!({ "theme": "light", "accent": "green" }));
+    assert_eq!(settings_api::get(&app, &user).unwrap()["look"]["accent"], "green");
+    // "system" and "blue" are one's own choice, not the default.
+    settings_api::save(&app, &user, &body(serde_json::json!({ "theme": "system", "accent": "blue" }))).unwrap();
+    assert_eq!(me(&app, &user).unwrap()["theme"], "system");
+    assert_eq!(me(&app, &user).unwrap()["accent"], "blue");
     settings_api::save(&app, &user, &body(serde_json::json!({ "theme": "dark" }))).unwrap();
     assert_eq!(settings_api::get(&app, &user).unwrap()["theme"], "dark");
     assert_eq!(me(&app, &user).unwrap()["theme"], "dark");

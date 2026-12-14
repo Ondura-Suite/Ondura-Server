@@ -747,5 +747,14 @@
 "optLinksPw": "Krev passord",
 "optLinksPwHint": "Nye lenker trenger passord, og eksisterende kan ikke få sitt fjernet.",
 "optLinksDays": "Utløp senest etter (dager)",
-"optLinksDaysHint": "Nye lenker får senest denne utløpsdatoen, også når ingen er valgt (0 = ingen grense)."
+"optLinksDaysHint": "Nye lenker får senest denne utløpsdatoen, også når ingen er valgt (0 = ingen grense).",
+"lookTheme": "Standard utseende",
+"lookAccent": "Standard aksentfarge",
+"lookHint": "Gjelder i nettappen for alle som ikke har valgt noe annet i innstillingene sine.",
+"accent_blue": "Blå",
+"accent_teal": "Petrol",
+"accent_violet": "Fiolett",
+"accent_green": "Grønn",
+"accent_orange": "Oransje",
+"accent_graphite": "Grafitt"
 }

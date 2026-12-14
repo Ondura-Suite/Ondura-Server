@@ -747,5 +747,14 @@
 "optLinksPw": "Wymagaj hasła",
 "optLinksPwHint": "Nowe linki potrzebują hasła, a z istniejących nie można go już usunąć.",
 "optLinksDays": "Wygasanie najpóźniej po (dniach)",
-"optLinksDaysHint": "Nowe linki dostają najpóźniej tę datę wygaśnięcia, także gdy żadnej nie wybrano (0 = bez limitu)."
+"optLinksDaysHint": "Nowe linki dostają najpóźniej tę datę wygaśnięcia, także gdy żadnej nie wybrano (0 = bez limitu).",
+"lookTheme": "Domyślny wygląd",
+"lookAccent": "Domyślny kolor akcentu",
+"lookHint": "Obowiązuje w aplikacji webowej dla wszystkich, którzy nie wybrali niczego innego w swoich ustawieniach.",
+"accent_blue": "Niebieski",
+"accent_teal": "Morski",
+"accent_violet": "Fioletowy",
+"accent_green": "Zielony",
+"accent_orange": "Pomarańczowy",
+"accent_graphite": "Grafitowy"
 }

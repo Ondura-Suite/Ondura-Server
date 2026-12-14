@@ -1350,10 +1350,11 @@ pub struct UserSettings {
     pub language: Option<String>,
     /// Answering read receipt requests: `""` (ask), `always`, `never`.
     pub read_receipts: String,
-    /// Colours of the web app: `""` (as the system), `light`, `dark`.
+    /// Colours of the web app: `""` (the organization's default, see
+    /// [`crate::branding::look`]), `system`, `light`, `dark`.
     pub theme: String,
-    /// Accent colour of the web app: `""` (Ondura blue), `teal`, `violet`,
-    /// `green`, `orange`, `graphite`.
+    /// Accent colour of the web app: `""` (the organization's default),
+    /// `blue`, `teal`, `violet`, `green`, `orange`, `graphite`.
     pub accent: String,
 }
 

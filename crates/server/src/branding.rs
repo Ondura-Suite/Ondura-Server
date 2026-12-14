@@ -20,6 +20,18 @@ pub const MAX_LOGO: usize = 512 * 1024;
 /// The name shown when none is set.
 pub const DEFAULT_NAME: &str = "Ondura";
 
+/// Colours an admin can make the default: as the system, light, dark.
+pub const THEMES: &[&str] = &["", "light", "dark"];
+
+/// The organization's default look for people who haven't chosen their own:
+/// colours (`""`, `light`, `dark`) and accent colour (`""` = Ondura blue).
+/// A person's own choice in the web app's settings wins; there `""` means
+/// "the default", `system` and `blue` the explicit choices.
+pub fn look(app: &crate::app::App) -> (String, String) {
+    let s = app.settings.read().unwrap_or_else(|e| e.into_inner());
+    (s.default_theme.clone().unwrap_or_default(), s.default_accent.clone().unwrap_or_default())
+}
+
 /// The name shown in place of "Ondura".
 pub fn name(app: &crate::app::App) -> String {
     app.brand_name().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| DEFAULT_NAME.to_string())
@@ -87,11 +99,18 @@ pub fn logo_response(app: &crate::app::App, default: &'static str) -> Response {
 }
 
 /// `page` with the brand name put in: the `<meta name="ondura-brand">` tag
-/// the scripts read, and the title.
+/// the scripts read, and the title; plus the default look as
+/// `<meta name="ondura-look" content="theme;accent">` for the first paint.
 pub fn page(app: &crate::app::App, page: &str) -> String {
     let name = name(app);
     let esc = name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let mut out = page.replacen("<head>\n", &format!("<head>\n<meta name=\"ondura-brand\" content=\"{esc}\">\n"), 1);
+    // Both come from fixed lists, so they need no escaping.
+    let (theme, accent) = look(app);
+    let mut out = page.replacen(
+        "<head>\n",
+        &format!("<head>\n<meta name=\"ondura-brand\" content=\"{esc}\">\n<meta name=\"ondura-look\" content=\"{theme};{accent}\">\n"),
+        1,
+    );
     if name != DEFAULT_NAME {
         out = out.replacen("<title>Ondura Server – Admin Center</title>", &format!("<title>{esc} – Admin Center</title>"), 1).replacen("<title>Ondura</title>", &format!("<title>{esc}</title>"), 1);
     }
@@ -125,5 +144,9 @@ mod tests {
         app.update_settings(&crate::app::SettingsOverrides { brand_name: Some("Contoso <IT>".into()), ..Default::default() }).unwrap();
         let p = page(&app, html);
         assert!(p.contains("content=\"Contoso &lt;IT&gt;\"") && p.contains("<title>Contoso &lt;IT&gt;</title>"), "{p}");
+        assert!(p.contains("<meta name=\"ondura-look\" content=\";\">"), "{p}");
+        app.update_settings(&crate::app::SettingsOverrides { default_theme: Some("dark".into()), default_accent: Some("teal".into()), ..Default::default() }).unwrap();
+        assert_eq!(look(&app), ("dark".to_string(), "teal".to_string()));
+        assert!(page(&app, html).contains("<meta name=\"ondura-look\" content=\"dark;teal\">"));
     }
 }

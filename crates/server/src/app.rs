@@ -27,6 +27,14 @@ pub struct SettingsOverrides {
     /// The name shown in place of "Ondura" (see [`crate::branding`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brand_name: Option<String>,
+    /// The web app's colours for everyone who hasn't chosen their own:
+    /// `""` (as the system), `light`, `dark` (see [`crate::branding::look`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_theme: Option<String>,
+    /// The web app's accent colour for everyone who hasn't chosen their own
+    /// (one of [`crate::i18n::ACCENTS`]; `""` is the Ondura blue).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_accent: Option<String>,
     /// How many days the mail traffic log is kept; `0` keeps it forever.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mail_log_days: Option<u32>,
@@ -452,6 +460,12 @@ impl App {
             if patch.brand_name.is_some() {
                 g.brand_name = patch.brand_name.clone();
             }
+            if patch.default_theme.is_some() {
+                g.default_theme = patch.default_theme.clone();
+            }
+            if patch.default_accent.is_some() {
+                g.default_accent = patch.default_accent.clone();
+            }
             if patch.mail_log_days.is_some() {
                 g.mail_log_days = patch.mail_log_days;
             }
@@ -525,6 +539,8 @@ impl App {
                 "mailLogDays": self.mail_log_days(),
                 "brandName": self.brand_name().unwrap_or_default(),
                 "brandLogo": crate::branding::logo(self).is_some(),
+                "defaultTheme": self.overrides().default_theme.unwrap_or_default(),
+                "defaultAccent": self.overrides().default_accent.unwrap_or_default(),
                 "retention": self.retention(),
                 // The client secret never goes back out.
                 "oidc": {

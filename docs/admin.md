@@ -986,6 +986,13 @@ and puts the name into each page as `<meta name="ondura-brand">`. API: `PATCH
 /admin/api/branding/logo` with the image as the body (`branding.rs`). The
 desktop and phone apps keep their own name and icon.
 
+*Default appearance* (as the system, light, dark) and *Default accent colour*
+set the web app's look for everyone who hasn't chosen their own under
+*Settings → Appearance*; a person's own choice always wins. They are kept with
+the other settings (`PATCH /admin/api/settings` with `{ "defaultTheme",
+"defaultAccent" }`) and put into the pages as `<meta name="ondura-look">` for
+the first paint.
+
 ### Audit log
 
 The *Audit log* page records who did what and when:

@@ -2713,5 +2713,6 @@
 "rbSrc_Misc": "Övrigt",
 "rbSrc_Report": "Rapport",
 "rbUpdateBib": "Uppdatera litteraturförteckning",
-"rbUpdateIndex": "Uppdatera register"
+"rbUpdateIndex": "Uppdatera register",
+"orgDefault": "Organisationens standard"
 }
