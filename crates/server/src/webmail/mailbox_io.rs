@@ -470,9 +470,28 @@ pub(crate) struct ImportBatch {
     messages: Vec<ImportMessage>,
 }
 
-/// Message-IDs in a folder, for skipping what is there already.
+fn id_key(id: &str) -> String {
+    format!("id:{}", id.trim().trim_matches(['<', '>']).to_lowercase())
+}
+
+/// What identifies a message without Message-ID (cron mail, some
+/// notifications and drafts): subject, sender and arrival time.
+fn fingerprint(subject: &str, from: Option<&str>, at: i64) -> String {
+    let subject = subject.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    format!("fp:{subject}\u{1}{}\u{1}{at}", from.unwrap_or_default().to_lowercase())
+}
+
+/// The keys of the mail in a folder, for skipping what is there already.
 fn known_ids(store: &Store, folder: i64) -> anyhow::Result<HashSet<String>> {
-    Ok(store.folder_message_ids(folder)?.into_iter().collect())
+    let mut out = HashSet::new();
+    for (mid, subject, sender, received) in store.folder_mail_keys(folder)? {
+        let from = sender.and_then(|s| serde_json::from_str::<crate::model::Person>(&s).ok()).map(|p| p.email);
+        out.insert(fingerprint(&subject, from.as_deref(), received));
+        if let Some(mid) = mid {
+            out.insert(id_key(&mid));
+        }
+    }
+    Ok(out)
 }
 
 /// Stores one batch; returns `(imported, skipped, rejected, folder id)`.
@@ -511,10 +530,13 @@ pub(crate) fn import_batch(app: &Shared, user: &User, b: ImportBatch) -> Result<
         if raw.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let mid = crate::mime::parse_meta(&raw).message_id;
-        if let Some(id) = &mid
-            && !seen.insert(id.clone())
-        {
+        // Known by Message-ID, or without one by subject, sender and time.
+        let meta = crate::mime::parse_meta(&raw);
+        let key = match &meta.message_id {
+            Some(id) => id_key(id),
+            None => fingerprint(&meta.subject, meta.from.as_ref().map(|p| p.email.as_str()), received),
+        };
+        if !seen.insert(key) {
             skipped += 1;
             continue;
         }
@@ -664,6 +686,16 @@ mod tests {
         assert_eq!((got[0].received, got[0].flags), (old + 60, flags::ANSWERED));
         // A second run adds nothing.
         assert_eq!(import_all(), (0, 2));
+    }
+
+    #[test]
+    fn mail_without_message_id_is_not_imported_twice() {
+        let (app, user) = crate::app::App::test();
+        let raw = b"From: cron@example.com\r\nSubject: Backup ok\r\nDate: Tue, 3 Mar 2020 10:00:00 +0100\r\n\r\nok\r\n";
+        let batch = || ImportBatch { folder: vec!["Inbox".into()], roles: vec![], folder_id: None, messages: vec![ImportMessage { mime: B64.encode(raw), received: None, flags: None, categories: vec![] }] };
+        assert_eq!(import_batch(&app, &user, batch()).unwrap().0, 1);
+        let (n, skipped, _, _) = import_batch(&app, &user, batch()).unwrap();
+        assert_eq!((n, skipped), (0, 1));
     }
 
     #[test]

@@ -3087,11 +3087,12 @@ impl Store {
         st.query_map([folder_id], item_from_row)
     }
 
-    /// Message-IDs of the mail in a folder.
-    pub fn folder_message_ids(&self, folder_id: i64) -> Result<Vec<String>> {
+    /// Message-ID, subject, sender (JSON) and arrival time of the mail in a
+    /// folder (what a mailbox import compares against).
+    pub fn folder_mail_keys(&self, folder_id: i64) -> Result<Vec<MailKeyRow>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT message_id FROM items WHERE folder_id = ?1 AND kind = 'mail' AND message_id IS NOT NULL")?;
-        st.query_map([folder_id], |r| r.get(0))
+        let st = db.prepare("SELECT message_id, subject, sender, received FROM items WHERE folder_id = ?1 AND kind = 'mail'")?;
+        st.query_map([folder_id], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get(2)?, r.get(3)?)))
     }
 
     /// The next IMAP UID a folder would assign (max UID in the mailbox + 1).
@@ -4159,3 +4160,6 @@ fn sessions_are_listed_and_ended_by_their_account() {
     assert!(s.session_user(&a).unwrap().is_some());
     assert!(s.session_user(&c).unwrap().is_some());
 }
+
+/// Message-ID, subject, sender (JSON) and received time of one mail.
+pub type MailKeyRow = (Option<String>, String, Option<String>, i64);
