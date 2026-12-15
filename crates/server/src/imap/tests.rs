@@ -123,6 +123,16 @@ async fn append_and_expunge() {
     assert_eq!(items.last().unwrap().received, 1_583_226_000);
     app.store.delete_item(items.last().unwrap().id, "t").unwrap();
 
+    // Folders: no mailbox root in LIST, CREATE keeps the hierarchy.
+    let r = cmd(&mut c, "b3c CREATE INBOX/Projekte/2020").await;
+    assert!(r.contains("b3c OK"), "{r}");
+    let r = cmd(&mut c, "b3d LIST \"\" \"*\"").await;
+    assert!(r.contains("\"INBOX/Projekte/2020\"") || r.contains("INBOX/Projekte/2020"), "{r}");
+    assert!(!r.contains("Root") && !r.contains("Calendar"), "{r}");
+    let sub = app.store.folders(user.id).unwrap().into_iter().find(|f| f.name == "2020").unwrap();
+    let mid = app.store.folder(sub.parent_id.unwrap()).unwrap().unwrap();
+    assert_eq!((mid.name.as_str(), mid.parent_id), ("Projekte", Some(inbox.id)));
+
     // Mark the first message deleted and expunge it (moves to Trash).
     cmd(&mut c, "b4 STORE 1 +FLAGS (\\Deleted)").await;
     let r = cmd(&mut c, "b5 EXPUNGE").await;

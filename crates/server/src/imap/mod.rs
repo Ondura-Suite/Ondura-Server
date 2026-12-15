@@ -151,6 +151,10 @@ impl Conn {
 
 // ---------------------------------------------------------------- tokenizer
 
+fn is_root(f: &Folder) -> bool {
+    matches!(f.role.as_deref(), Some("root" | "msgfolderroot"))
+}
+
 /// An IMAP date-time (`"15-Dec-2026 17:16:33 +0100"`, day possibly
 /// space-padded) as Unix seconds.
 fn append_date(s: &str) -> Option<i64> {
@@ -471,7 +475,9 @@ impl Session {
     // --------------------------------------------------------- folder mapping
 
     fn folders(&self) -> Vec<Folder> {
-        self.app.store.folders(self.uid()).unwrap_or_default().into_iter().filter(|f| f.role.as_deref() != Some("root") && !f.deleted).collect()
+        // Mail folders only, without the mailbox root (stored as
+        // "msgfolderroot"), whose children are the top-level mailboxes.
+        self.app.store.folders(self.uid()).unwrap_or_default().into_iter().filter(|f| !is_root(f) && f.class == crate::model::FolderClass::Mail && !f.deleted).collect()
     }
 
     fn mailbox_name(&self, folders: &[Folder], f: &Folder) -> String {
@@ -482,7 +488,11 @@ impl Session {
         let mut cur = f.parent_id;
         while let Some(pid) = cur {
             match folders.iter().find(|x| x.id == pid) {
-                Some(p) if p.role.as_deref() != Some("root") => {
+                Some(p) if p.role.as_deref() == Some("inbox") => {
+                    parts.push("INBOX".to_string());
+                    break;
+                }
+                Some(p) if !is_root(p) => {
                     parts.push(p.name.clone());
                     cur = p.parent_id;
                 }
@@ -517,7 +527,8 @@ impl Session {
         for f in &folders {
             let name = self.mailbox_name(&folders, f);
             if list_match(&pattern, &name) {
-                conn.write(format!("* {cmd} (\\HasNoChildren{}) \"/\" \"{}\"\r\n", Self::special_use(f), name).as_bytes()).await?;
+                let kids = if folders.iter().any(|c| c.parent_id == Some(f.id)) { "\\HasChildren" } else { "\\HasNoChildren" };
+                conn.write(format!("* {cmd} ({kids}{}) \"/\" \"{}\"\r\n", Self::special_use(f), name).as_bytes()).await?;
             }
         }
         conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
@@ -598,8 +609,33 @@ impl Session {
             conn.write(format!("{tag} BAD CREATE needs a name\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let leaf = name.trim_end_matches('/').rsplit('/').next().unwrap_or(&name).to_string();
-        match self.app.store.create_folder(self.uid(), None, &leaf, FolderClass::Mail, "imap") {
+        // "A/B/C" creates C below A/B, and A and B first where missing.
+        let parts: Vec<&str> = name.trim_matches('/').split('/').filter(|p| !p.is_empty()).collect();
+        let Some((leaf, parents)) = parts.split_last() else {
+            conn.write(format!("{tag} BAD CREATE needs a name\r\n").as_bytes()).await?;
+            return Ok(());
+        };
+        let mut parent: Option<i64> = None;
+        for (i, _) in parents.iter().enumerate() {
+            let path = parts[..=i].join("/");
+            let folders = self.folders();
+            parent = match self.resolve(&folders, &path) {
+                Some(f) => Some(f.id),
+                None => match self.app.store.create_folder(self.uid(), parent, parts[i], FolderClass::Mail, "imap") {
+                    Ok(f) => Some(f.id),
+                    Err(_) => {
+                        conn.write(format!("{tag} NO CREATE failed\r\n").as_bytes()).await?;
+                        return Ok(());
+                    }
+                },
+            };
+        }
+        let exists = self.resolve(&self.folders(), &parts.join("/")).is_some();
+        if exists {
+            conn.write(format!("{tag} NO [ALREADYEXISTS] Mailbox already exists\r\n").as_bytes()).await?;
+            return Ok(());
+        }
+        match self.app.store.create_folder(self.uid(), parent, leaf, FolderClass::Mail, "imap") {
             Ok(_) => conn.write(format!("{tag} OK CREATE completed\r\n").as_bytes()).await?,
             Err(_) => conn.write(format!("{tag} NO CREATE failed\r\n").as_bytes()).await?,
         }
