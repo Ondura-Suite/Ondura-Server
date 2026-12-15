@@ -317,7 +317,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
             return Redirect::temporary(&to).into_response();
         }
         if app.cfg.http.webmail && crate::apphosts::serves_app(&app.cfg, host, &path) {
-            return webmail::shell(&app);
+            return webmail::shell(&app, &path, &headers);
         }
     }
     match path.trim_end_matches('/') {
@@ -350,7 +350,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         },
         "" => {
             if app.cfg.http.webmail {
-                webmail::shell(&app)
+                webmail::shell(&app, &path, &headers)
             } else {
                 Redirect::temporary("/admin/").into_response()
             }
@@ -359,7 +359,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         // path to decide which app to open. The API and assets stay under /mail.
         p if p == "/files" || p.starts_with("/files/") || p == "/sites" || p.starts_with("/sites/") || p == "/sharepoint" || p.starts_with("/sharepoint/") || p == "/tasks" || p.starts_with("/tasks/") || p == "/notes" || p.starts_with("/notes/") || p == "/chat" || p.starts_with("/chat/") || p == "/meet" || p.starts_with("/meet/") || p == "/forms" || p.starts_with("/forms/") || p.starts_with("/book/") || p == "/bookings" || p == "/auth" || p.starts_with("/auth/") => {
             if app.cfg.http.webmail && method == axum::http::Method::GET {
-                webmail::shell(&app)
+                webmail::shell(&app, &path, &headers)
             } else {
                 StatusCode::NOT_FOUND.into_response()
             }

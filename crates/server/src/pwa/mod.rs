@@ -77,9 +77,58 @@ fn base(app: &App, a: &PwaApp, host: &str) -> String {
     if app.cfg.app_of_host(host) == Some(a.key) { "/".to_string() } else { a.path.to_string() }
 }
 
-fn manifest(app: &App, a: &PwaApp, host: &str, lang: &str) -> serde_json::Value {
+/// The installed app's name: "<brand> <app>" ("Ondura Mail"), the brand alone for the hub.
+fn full_name(app: &App, a: &PwaApp, lang: &str) -> String {
     let brand = crate::branding::name(app);
-    let (name, short) = if a.key == "hub" { (brand.clone(), brand.clone()) } else { (format!("{brand} {}", label(a, lang)), label(a, lang)) };
+    if a.key == "hub" { brand } else { format!("{brand} {}", label(a, lang)) }
+}
+
+/// The app a page of the web app shows: by its own host name, else by the path.
+fn app_of_page(app: &App, path: &str, host: &str) -> &'static PwaApp {
+    let key = app.cfg.app_of_host(host).or_else(|| crate::apphosts::app_of_path(path).and_then(|(a, _)| a)).unwrap_or("hub");
+    APPS.iter().find(|a| a.key == key).unwrap_or(&APPS[0])
+}
+
+/// The language for the names: the one chosen in the apps (the shared
+/// `ondura_lang` cookie), else the browser's.
+fn page_lang(headers: &HeaderMap) -> String {
+    let known = |l: &str| {
+        let l = l.trim().to_ascii_lowercase();
+        let l = if l == "no" || l == "nn" { "nb".to_string() } else { l };
+        crate::i18n::LANGUAGES.iter().find(|(c, _)| *c == l).map(|(c, _)| c.to_string())
+    };
+    let cookie = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|c| c.trim().strip_prefix("ondura_lang="))
+        .find_map(known);
+    cookie
+        .or_else(|| {
+            let al = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok())?;
+            al.split(',').find_map(|p| known(p.split([';', '-', '_']).next().unwrap_or("")))
+        })
+        .unwrap_or_else(|| "en".into())
+}
+
+/// The web app's page with the manifest, icon and name of the app it shows
+/// put in: Safari on iPhone and iPad reads them when the page loads, not
+/// after the page changed them.
+pub fn page_for(app: &App, page: &str, path: &str, headers: &HeaderMap) -> String {
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let a = app_of_page(app, path, host);
+    let lang = page_lang(headers);
+    let name = full_name(app, a, &lang).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    page.replacen("/mail/pwa/hub.webmanifest\"", &format!("/mail/pwa/{}.webmanifest?l={lang}\"", a.key), 1)
+        .replacen("/mail/pwa/hub-180.png\"", &format!("/mail/pwa/{}-180.png\"", a.key), 1)
+        .replacen("id=\"pwaTitle\" content=\"Ondura\"", &format!("id=\"pwaTitle\" content=\"{name}\""), 1)
+}
+
+fn manifest(app: &App, a: &PwaApp, host: &str, lang: &str) -> serde_json::Value {
+    // The home screen shows the full name too ("Ondura Mail", not "Mail").
+    let name = full_name(app, a, lang);
+    let short = name.clone();
     let start = base(app, a, host);
     let icons = |k: &str| {
         json!([
@@ -174,7 +223,20 @@ mod tests {
             serde_json::from_slice(&b).unwrap()
         };
         let m = json(get("tasks.webmanifest", "mail.example.com"));
-        assert_eq!((m["start_url"].as_str(), m["scope"].as_str(), m["short_name"].as_str(), m["name"].as_str()), (Some("/tasks"), Some("/"), Some("Aufgaben"), Some("Ondura Aufgaben")));
+        assert_eq!((m["start_url"].as_str(), m["scope"].as_str(), m["short_name"].as_str(), m["name"].as_str()), (Some("/tasks"), Some("/"), Some("Ondura Aufgaben"), Some("Ondura Aufgaben")));
+        // The page carries the app's tags from the start (Safari reads no later change).
+        let page = "<link rel=\"manifest\" id=\"pwaManifest\" href=\"/mail/pwa/hub.webmanifest\">\n<link rel=\"apple-touch-icon\" id=\"pwaIcon\" href=\"/mail/pwa/hub-180.png\">\n<meta name=\"apple-mobile-web-app-title\" id=\"pwaTitle\" content=\"Ondura\">";
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, HeaderValue::from_static("mail.example.com"));
+        h.insert(header::ACCEPT_LANGUAGE, HeaderValue::from_static("de-DE,de;q=0.9,en;q=0.8"));
+        let out = page_for(&app, page, "/mail/calendar", &h);
+        assert!(out.contains("/mail/pwa/mail.webmanifest?l=de\"") && out.contains("mail-180.png") && out.contains("content=\"Ondura E-Mail\""), "{out}");
+        h.insert(header::COOKIE, HeaderValue::from_static("x=1; ondura_lang=fr"));
+        assert!(page_for(&app, page, "/chat", &h).contains("content=\"Ondura Meet\""));
+        h.insert(header::HOST, HeaderValue::from_static("files.example.com"));
+        assert!(page_for(&app, page, "/12", &h).contains("content=\"Ondura Fichiers\""));
+        h.insert(header::HOST, HeaderValue::from_static("mail.example.com"));
+        assert!(page_for(&app, page, "/", &h).contains("content=\"Ondura\""));
         assert_eq!(json(get("files.webmanifest", "files.example.com"))["start_url"], "/");
         assert_eq!(json(get("files.webmanifest", "mail.example.com"))["start_url"], "/files");
         assert!(json(get("hub.webmanifest", "mail.example.com"))["shortcuts"].as_array().is_some_and(|s| s.len() > 3));

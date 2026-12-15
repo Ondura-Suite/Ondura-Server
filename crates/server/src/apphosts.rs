@@ -42,7 +42,7 @@ const MAIN_ONLY: &[&str] = &["/admin", "/mail/api/oidc/start", "/mail/api/saml/s
 /// The app a page path on the main host belongs to and the length of its
 /// prefix: `Some((None, _))` for pages that stay on the main host (booking
 /// pages), `None` for paths that are not pages of an app.
-fn app_of_path(path: &str) -> Option<(Option<&'static str>, usize)> {
+pub(crate) fn app_of_path(path: &str) -> Option<(Option<&'static str>, usize)> {
     let lower = path.to_ascii_lowercase();
     if matches!(lower.trim_end_matches('/'), "/mail" | "/mail/calendar" | "/mail/contacts") {
         return Some((Some("mail"), "/mail".len()));

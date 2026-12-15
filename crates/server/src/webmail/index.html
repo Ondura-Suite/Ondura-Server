@@ -2694,7 +2694,7 @@ function pwaLinks() {
   const set = (id, attr, v) => { const e = document.getElementById(id); if (e && e.getAttribute(attr) !== v) e.setAttribute(attr, v); };
   set("pwaManifest", "href", `/mail/pwa/${k}.webmanifest?l=${encodeURIComponent(lang)}`);
   set("pwaIcon", "href", `/mail/pwa/${k}-180.png`);
-  set("pwaTitle", "content", k === "hub" ? BRAND : t({ sites: "sharepoint", meet: "chat" }[k] || k));
+  set("pwaTitle", "content", k === "hub" ? BRAND : BRAND + " " + t({ sites: "sharepoint", meet: "chat" }[k] || k));
 }
 async function loadLang(l) {
   if (T[l]) return;

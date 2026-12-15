@@ -84,10 +84,12 @@ and window and without the browser's address bar:
 - **Windows, macOS, Linux (Chrome, Edge):** the install icon in the address
   bar, or menu → *Install*.
 
-The page links the manifest of the app it shows
+The page links the manifest of the app it shows – already as served, since
+Safari takes the name and icon from the page as it loaded –
 (`/mail/pwa/<app>.webmanifest`, the Admin Center's at
 `/admin/pwa/admin.webmanifest`; `?l=` the language of the names), with the
-home screen icons beside it (rendered from the app logos by
+home screen icons beside it; the name is "<brand> <app>" ("Ondura Mail") in
+the language chosen in the apps, else the browser's (icons rendered from the app logos by
 `scripts/pwa-icons.js`). On an app's own host name the manifest's start is
 `/` there. The installed app shows the whole site, so signing in and the links
 between apps stay in its window. Installed apps on iPhone and iPad keep their

@@ -149,8 +149,8 @@ pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
 /// The web app's page with the shared icon set put in.
 static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
 
-pub fn shell(app: &Shared) -> Response {
-    let page = crate::branding::page(app, &PAGE);
+pub fn shell(app: &Shared, path: &str, headers: &HeaderMap) -> Response {
+    let page = crate::pwa::page_for(app, &crate::branding::page(app, &PAGE), path, headers);
     let mut r = match crate::apphosts::meta(&app.cfg) {
         // With apps under host names of their own the page learns them.
         Some(meta) => (StatusCode::OK, page.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
@@ -188,7 +188,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::WebApp, code));
         }
-        return shell(&app);
+        return shell(&app, path, headers);
     }
     let api = rest.trim_start_matches("/api");
     // The SAML provider posts its answer from its own site, as a plain form.
