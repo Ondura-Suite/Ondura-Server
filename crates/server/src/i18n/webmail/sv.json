@@ -2745,5 +2745,7 @@
 "mbStopped": "Importen avbröts.",
 "mbDone": "Importen är klar.",
 "mbNothing": "Inga meddelanden hittades i filerna.",
-"mbRejected": "{n} sparades inte (virus hittat)"
+"mbRejected": "{n} sparades inte (virus hittat)",
+"mbCard": "Exportera och importera postlåda",
+"mbCardHint": "Sparar alla mappar och meddelanden som ett ZIP-arkiv, eller importerar ett sådant arkiv, .mbox- eller .eml-filer. Datum och läst- och flaggstatus behålls."
 }

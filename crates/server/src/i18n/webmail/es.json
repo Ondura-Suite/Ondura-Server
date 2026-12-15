@@ -2745,5 +2745,7 @@
 "mbStopped": "Importación detenida.",
 "mbDone": "Importación terminada.",
 "mbNothing": "No se encontraron mensajes en estos archivos.",
-"mbRejected": "{n} no guardados (virus encontrado)"
+"mbRejected": "{n} no guardados (virus encontrado)",
+"mbCard": "Exportar e importar buzón",
+"mbCardHint": "Guarda todas las carpetas y mensajes en un archivo ZIP, o importa un archivo así, archivos .mbox o .eml. Se conservan las fechas y el estado de leído y marcado."
 }

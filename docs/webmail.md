@@ -214,8 +214,9 @@ carry `X-Ondura-Mailbox: <account id>` (attachment links `?mailbox=<id>`);
 `GET /mail/api/me` lists the mailboxes under `mailboxes` (with `sendAs` and
 the inbox's unread count).
 
-**Export and import a mailbox** — *Export mailbox* at the bottom of the
-folder list downloads the open mailbox (your own, or a shared one) as a ZIP
+**Export and import a mailbox** — under *Settings → Mail → Export and import
+mailbox* (kept out of the folder list on purpose), *Export mailbox* downloads
+your mailbox or, picked there, a shared one you have full access to as a ZIP
 archive: one folder per mail folder, sub-folders nested, every message as its
 original `.eml` file dated with its arrival time, and `ondura-mailbox.json`
 with the arrival times, flags (read, flagged, answered, forwarded, draft,
@@ -225,8 +226,8 @@ mailboxes need no memory or temporary space on the server (ZIP64 past 4 GB or
 folder tree (Thunderbird with ImportExportTools NG, Apple Mail, Outlook by
 drag and drop).
 
-*Import into mailbox* takes such an archive into the open mailbox, which may
-be another account or a shared one: folders are created where missing,
+*Import into mailbox* takes such an archive into the mailbox picked there
+(sign in as another account to import into that one): folders are created where missing,
 Inbox/Sent Items/… go to the mailbox's own system folders by their role, and
 dates, flags and categories come back as they were. It also takes `.mbox`
 files (Thunderbird, Apple Mail, Google Takeout and others; folder named after

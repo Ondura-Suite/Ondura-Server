@@ -2745,5 +2745,7 @@
 "mbStopped": "Import przerwany.",
 "mbDone": "Import zakończony.",
 "mbNothing": "Nie znaleziono wiadomości w tych plikach.",
-"mbRejected": "Nie zapisano: {n} (wykryto wirusa)"
+"mbRejected": "Nie zapisano: {n} (wykryto wirusa)",
+"mbCard": "Eksport i import skrzynki",
+"mbCardHint": "Zapisuje wszystkie foldery i wiadomości jako archiwum ZIP lub importuje takie archiwum, pliki .mbox albo .eml. Daty oraz stan przeczytania i oflagowania zostają zachowane."
 }

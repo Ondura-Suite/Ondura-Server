@@ -2745,5 +2745,7 @@
 "mbStopped": "Importen ble stoppet.",
 "mbDone": "Importen er fullført.",
 "mbNothing": "Fant ingen meldinger i disse filene.",
-"mbRejected": "{n} ikke lagret (virus funnet)"
+"mbRejected": "{n} ikke lagret (virus funnet)",
+"mbCard": "Eksporter og importer postkasse",
+"mbCardHint": "Lagrer alle mapper og meldinger som et ZIP-arkiv, eller importerer et slikt arkiv, .mbox- eller .eml-filer. Datoer og lest- og flaggstatus beholdes."
 }

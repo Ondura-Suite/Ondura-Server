@@ -2745,5 +2745,7 @@
 "mbStopped": "İçe aktarma durduruldu.",
 "mbDone": "İçe aktarma tamamlandı.",
 "mbNothing": "Bu dosyalarda ileti bulunamadı.",
-"mbRejected": "{n} kaydedilmedi (virüs bulundu)"
+"mbRejected": "{n} kaydedilmedi (virüs bulundu)",
+"mbCard": "Posta kutusunu dışa ve içe aktar",
+"mbCardHint": "Tüm klasörleri ve iletileri bir ZIP arşivi olarak kaydeder ya da böyle bir arşivi, .mbox veya .eml dosyalarını içe aktarır. Tarihler ile okundu ve bayrak durumu korunur."
 }

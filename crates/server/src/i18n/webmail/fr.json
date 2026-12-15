@@ -2745,5 +2745,7 @@
 "mbStopped": "Importation arrêtée.",
 "mbDone": "Importation terminée.",
 "mbNothing": "Aucun message trouvé dans ces fichiers.",
-"mbRejected": "{n} non enregistrés (virus détecté)"
+"mbRejected": "{n} non enregistrés (virus détecté)",
+"mbCard": "Exporter et importer la boîte aux lettres",
+"mbCardHint": "Enregistre tous les dossiers et messages dans une archive ZIP, ou importe une telle archive, des fichiers .mbox ou .eml. Les dates et l'état lu et indicateur sont conservés."
 }

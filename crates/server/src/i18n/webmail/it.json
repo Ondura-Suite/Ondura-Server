@@ -2745,5 +2745,7 @@
 "mbStopped": "Importazione interrotta.",
 "mbDone": "Importazione completata.",
 "mbNothing": "Nessun messaggio trovato in questi file.",
-"mbRejected": "{n} non salvati (virus trovato)"
+"mbRejected": "{n} non salvati (virus trovato)",
+"mbCard": "Esporta e importa casella di posta",
+"mbCardHint": "Salva tutte le cartelle e i messaggi in un archivio ZIP, oppure importa un archivio simile, file .mbox o .eml. Date e stato letto e contrassegnato vengono mantenuti."
 }

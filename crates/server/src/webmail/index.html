@@ -2262,6 +2262,7 @@ const T = {
     completedOn: "completed {d}",
     act_plan_assigned: "{a} assigned you “{s}” in a plan",
     myMailbox: "My mailbox",
+    mbCard: "Export and import mailbox", mbCardHint: "Saves all folders and messages as a ZIP archive, or imports such an archive, .mbox or .eml files. Dates, read and flag status are kept.",
     mbExport: "Export mailbox", mbImport: "Import into mailbox", mbExporting: "The mailbox is being packed and downloaded.", mbBadZip: "This ZIP file can't be read.", mbImportTitle: "Import mail", mbImportHint: "Choose a ZIP archive from “Export mailbox”, .mbox files (Thunderbird, Apple Mail and others) or .eml files. Folders, read and flag status and the original dates are kept. Messages already in a folder are skipped.", mbTarget: "Into", mbPick: "Choose files", mbStopQ: "The import is still running. Stop it?", mbProgress: "{n} imported, {s} already there", mbReading: "Reading {f}…", mbStopped: "Import stopped.", mbDone: "Import finished.", mbNothing: "No messages found in these files.", mbRejected: "{n} not stored (virus found)",
     mailboxes: "Mailboxes",
     noSendAs: "You can read and organise {m}, but not send from it. Ask an administrator for send-as or send-on-behalf permission.",
@@ -2565,6 +2566,7 @@ const T = {
     completedOn: "erledigt {d}",
     act_plan_assigned: "{a} hat dir „{s}“ in einem Plan zugewiesen",
     myMailbox: "Mein Postfach",
+    mbCard: "Postfach exportieren und importieren", mbCardHint: "Speichert alle Ordner und Nachrichten als ZIP-Archiv oder importiert ein solches Archiv, .mbox- oder .eml-Dateien. Datum, Gelesen- und Markiert-Status bleiben erhalten.",
     mbExport: "Postfach exportieren", mbImport: "In Postfach importieren", mbExporting: "Das Postfach wird gepackt und heruntergeladen.", mbBadZip: "Diese ZIP-Datei kann nicht gelesen werden.", mbImportTitle: "E-Mails importieren", mbImportHint: "Wähle ein ZIP-Archiv aus „Postfach exportieren“, .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner, Gelesen- und Markiert-Status und die ursprünglichen Daten bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.", mbTarget: "Ziel", mbPick: "Dateien auswählen", mbStopQ: "Der Import läuft noch. Abbrechen?", mbProgress: "{n} importiert, {s} schon vorhanden", mbReading: "Lese {f}…", mbStopped: "Import abgebrochen.", mbDone: "Import abgeschlossen.", mbNothing: "In diesen Dateien wurden keine Nachrichten gefunden.", mbRejected: "{n} nicht gespeichert (Virus gefunden)",
     mailboxes: "Postfächer",
     noSendAs: "Du kannst {m} lesen und ordnen, aber nicht daraus senden. Dafür ist die Berechtigung „Senden als“ oder „Senden im Auftrag“ nötig.",
@@ -3554,9 +3556,10 @@ function openScheduled() {
 // categories). Import reads such an archive, other ZIPs of .eml files, .mbox
 // files or single .eml files in the browser and sends them batch by batch
 // into the open mailbox (own or shared).
-function exportMailbox() {
+// `tgt`: a shared mailbox ({ id, name, email }) or null for one's own.
+function exportMailbox(tgt) {
   const a = document.createElement("a");
-  a.href = "/mail/api/mailbox/export" + mboxQuery(); a.download = "";
+  a.href = "/mail/api/mailbox/export" + (tgt ? "?mailbox=" + tgt.id : ""); a.download = "";
   document.body.appendChild(a); a.click(); a.remove();
   toast(t("mbExporting"));
 }
@@ -3647,8 +3650,8 @@ async function* mbMbox(read, size) {
 }
 const mbB64 = (bytes) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).slice(String(r.result).indexOf(",") + 1)); r.onerror = () => no(r.error); r.readAsDataURL(new Blob([bytes])); });
 const mbDecodeSeg = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
-function openMailboxImport() {
-  const target = mbox ? (mbox.name || mbox.email) : (me.email || t("myMailbox"));
+function openMailboxImport(tgt) {
+  const target = tgt ? (tgt.name || tgt.email) : (me.email || t("myMailbox"));
   const st = { stop: false, running: false, n: 0, s: 0, r: 0 };
   panel(t("mbImportTitle"), `<p class="dm" style="margin:0 0 10px">${esc(t("mbImportHint"))}</p>
     <p style="margin:0 0 12px"><b>${esc(t("mbTarget"))}:</b> ${esc(target)}</p>
@@ -3668,7 +3671,11 @@ function openMailboxImport() {
     const flush = async () => {
       if (!batch || (!batch.messages.length && !batch.empty)) { batch = null; return; }
       const b = batch; batch = null;
-      const r = await api("POST", "/mailbox/import", { folder: b.folder, roles: b.roles, folderId: b.folderId, messages: b.messages });
+      const res = await fetch("/mail/api/mailbox/import", { method: "POST", credentials: "same-origin",
+        headers: Object.assign({ "Content-Type": "application/json", "X-Ondura-Mail": "1" }, tgt ? { "X-Ondura-Mailbox": String(tgt.id) } : {}),
+        body: JSON.stringify({ folder: b.folder, roles: b.roles, folderId: b.folderId, messages: b.messages }) });
+      const r = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((r && r.error) || res.statusText);
       st.n += r.imported; st.s += r.skipped; st.r += r.rejected;
     };
     const add = async (dest, raw, meta) => {
@@ -3720,7 +3727,8 @@ function openMailboxImport() {
             show(t("mbReading").replace("{f}", f.name));
           }
         } else if (lower.endsWith(".eml")) {
-          await add({ folderId: curFolder && curFolder.class === "mail" ? curFolder.id : undefined, folder: [] }, await mbSlice(f, 0, f.size), null);
+          const here = curFolder && curFolder.class === "mail" && (tgt ? mbox && mbox.id === tgt.id : !mbox);
+          await add({ folderId: here ? curFolder.id : undefined, folder: [] }, await mbSlice(f, 0, f.size), null);
         } else {
           // mbox (also without extension, as Thunderbird keeps them).
           const name = f.name.replace(/\.(mbox|mbx)$/i, "");
@@ -3759,8 +3767,6 @@ function renderRail() {
       }).join("");
       if (quarantined.length && !mbox) html += `<div class="folder" id="railQuarantine">${icon("shield")}<span class="nm">${esc(t("quarantine"))}</span><span class="ct">${quarantined.length}</span></div>`;
       if (scheduledMail.length && !mbox) html += `<div class="folder" id="railScheduled">${icon("clock")}<span class="nm">${esc(t("scheduledMail"))}</span><span class="ct">${scheduledMail.length}</span></div>`;
-      html += `<div class="railsep"></div><div class="folder" id="mbExport" style="color:var(--muted)">${icon("download")}<span class="nm">${esc(t("mbExport"))}</span></div>`;
-      html += `<div class="folder" id="mbImport" style="color:var(--muted)">${icon("outbox")}<span class="nm">${esc(t("mbImport"))}</span></div>`;
     }
     if (view === "calendar") {
       html += `<div class="railsep"></div><div class="raillabel">${esc(t("calendars"))}</div>`;
@@ -3819,8 +3825,6 @@ function renderRail() {
     toast(t("imported").replace("{n}", d.added).replace("{m}", d.updated)); renderCalendar();
   }); }
   const rsch = $("#railScheduled"); if (rsch) rsch.onclick = openScheduled;
-  const mbe = $("#mbExport"); if (mbe) mbe.onclick = exportMailbox;
-  const mbi = $("#mbImport"); if (mbi) mbi.onclick = openMailboxImport;
   const rq = $("#railQuarantine"); if (rq) rq.onclick = openQuarantine;
   $("#rail").querySelectorAll("[data-mbox]").forEach((e) => e.onclick = guard(async () => { const id = +e.dataset.mbox; await openMailbox(id ? me.mailboxes.find((m) => m.id === id) : null); }));
   wireFolderDrop();
@@ -7635,7 +7639,9 @@ function showAcctSection(k) {
         ${apField(t("undoSend"), `<select id="stUndo">${[0, 5, 10, 30].map((n) => `<option value="${n}" ${(s.undoSend || 0) === n ? "selected" : ""}>${esc(n ? t("nSeconds").replace("{n}", n) : t("off"))}</option>`).join("")}</select>`)}</div>`) +
       apCard(`${t("focused")} / ${t("other")}`, `<label class="ap-check"><input type="checkbox" id="stFocused" ${s.focusedInbox ? "checked" : ""}> ${esc(t("focusedInboxOpt"))}</label><p class="ap-hint">${esc(t("focusedInboxHint"))}</p><div id="stSenders"></div>`) +
       apSave("apSaveMail") +
-      apCard(t("junkTitle"), '<div id="stJunk"></div>', t("junkHint"));
+      apCard(t("junkTitle"), '<div id="stJunk"></div>', t("junkHint")) +
+      apCard(t("mbCard"), `${(me.mailboxes || []).length ? apField(t("mailboxes"), `<select id="stMbTarget"><option value="">${esc(t("myMailbox"))} (${esc(me.email || "")})</option>${me.mailboxes.map((m) => `<option value="${m.id}">${esc(m.name || m.email)}</option>`).join("")}</select>`) : ""}
+        <div class="ap-actions" style="justify-content:flex-start"><button class="btn" id="stMbExport">${esc(t("mbExport"))}</button><button class="btn" id="stMbImport">${esc(t("mbImport"))}</button></div>`, t("mbCardHint"));
     // Signature editor: one per sending address, edited in place.
     const sigs = Object.assign({}, s.signatures || {});
     if (!sigs[""] && s.signature) sigs[""] = textToHtml(s.signature);
@@ -7660,6 +7666,9 @@ function showAcctSection(k) {
     });
     $("#stSigColor").onchange = () => sfmt("foreColor", $("#stSigColor").value);
     drawFocusedSenders(); drawJunkSenders();
+    const mbTarget = () => { const v = $("#stMbTarget") ? $("#stMbTarget").value : ""; return v ? (me.mailboxes || []).find((m) => String(m.id) === v) || null : null; };
+    $("#stMbExport").onclick = () => exportMailbox(mbTarget());
+    $("#stMbImport").onclick = () => { const tgt = mbTarget(); closeAccountPage(); openMailboxImport(tgt); };
     $("#apSaveMail").onclick = guard(async () => {
       sigs[sigAddr] = ed.innerHTML;
       for (const a of sigDirty) {

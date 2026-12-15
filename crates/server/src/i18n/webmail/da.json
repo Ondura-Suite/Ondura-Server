@@ -2745,5 +2745,7 @@
 "mbStopped": "Import stoppet.",
 "mbDone": "Import fuldført.",
 "mbNothing": "Ingen beskeder fundet i disse filer.",
-"mbRejected": "{n} ikke gemt (virus fundet)"
+"mbRejected": "{n} ikke gemt (virus fundet)",
+"mbCard": "Eksportér og importér postkasse",
+"mbCardHint": "Gemmer alle mapper og beskeder som et ZIP-arkiv eller importerer et sådant arkiv, .mbox- eller .eml-filer. Datoer og læst- og flagstatus bevares."
 }

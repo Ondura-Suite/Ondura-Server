@@ -2745,5 +2745,7 @@
 "mbStopped": "Tuonti keskeytettiin.",
 "mbDone": "Tuonti valmis.",
 "mbNothing": "Tiedostoista ei löytynyt viestejä.",
-"mbRejected": "{n} jäi tallentamatta (virus löytyi)"
+"mbRejected": "{n} jäi tallentamatta (virus löytyi)",
+"mbCard": "Postilaatikon vienti ja tuonti",
+"mbCardHint": "Tallentaa kaikki kansiot ja viestit ZIP-arkistoon tai tuo tällaisen arkiston, .mbox- tai .eml-tiedostoja. Päivämäärät sekä luettu- ja merkintätila säilyvät."
 }

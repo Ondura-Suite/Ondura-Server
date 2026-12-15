@@ -2745,5 +2745,7 @@
 "mbStopped": "Import zastaven.",
 "mbDone": "Import dokončen.",
 "mbNothing": "V těchto souborech nebyly nalezeny žádné zprávy.",
-"mbRejected": "Neuloženo: {n} (nalezen virus)"
+"mbRejected": "Neuloženo: {n} (nalezen virus)",
+"mbCard": "Export a import poštovní schránky",
+"mbCardHint": "Uloží všechny složky a zprávy jako archiv ZIP, nebo importuje takový archiv, soubory .mbox či .eml. Data a stav přečtení a označení zůstanou zachovány."
 }
