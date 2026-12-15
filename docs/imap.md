@@ -31,7 +31,10 @@ always `INBOX`, and Sent/Drafts/Trash/Junk/Archive carry their special-use
 flags. Message flags map to `\Seen`, `\Flagged`, `\Answered` and `\Draft`;
 `\Deleted` is tracked per session and acted on at `EXPUNGE` (moved to Deleted
 Items, or removed outright when already there). Each mailbox reports a stable
-`UIDVALIDITY` and messages carry a monotonic UID that rises on arrival.
+`UIDVALIDITY` and messages carry a monotonic UID that rises on arrival. `APPEND`
+keeps the date-time a client passes as the message's arrival time (so
+imapsync and other migration tools keep the original dates); without one it
+is the time of the upload.
 
 `BODYSTRUCTURE` is reported as a single text part; clients fetch `BODY[]` (and
 `BODY[HEADER]`/`BODY[TEXT]`/`HEADER.FIELDS`) for full content. `SEARCH` covers

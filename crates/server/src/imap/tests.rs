@@ -116,6 +116,12 @@ async fn append_and_expunge() {
     assert!(r.contains("b3 OK"), "{r}");
     let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
     assert_eq!(app.store.mailbox_items(inbox.id).unwrap().len(), 3);
+    // With a date-time, that is the arrival time (imapsync keeps dates).
+    let r = cmd(&mut c, &format!("b3a APPEND INBOX (\\Seen) \" 3-Mar-2020 10:00:00 +0100\" {{{}}}\r\n{msg}", msg.len())).await;
+    assert!(r.contains("b3a OK"), "{r}");
+    let items = app.store.mailbox_items(inbox.id).unwrap();
+    assert_eq!(items.last().unwrap().received, 1_583_226_000);
+    app.store.delete_item(items.last().unwrap().id, "t").unwrap();
 
     // Mark the first message deleted and expunge it (moves to Trash).
     cmd(&mut c, "b4 STORE 1 +FLAGS (\\Deleted)").await;

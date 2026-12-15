@@ -151,6 +151,13 @@ impl Conn {
 
 // ---------------------------------------------------------------- tokenizer
 
+/// An IMAP date-time (`"15-Dec-2026 17:16:33 +0100"`, day possibly
+/// space-padded) as Unix seconds.
+fn append_date(s: &str) -> Option<i64> {
+    let s = s.trim();
+    chrono::DateTime::parse_from_str(s, "%d-%b-%Y %H:%M:%S %z").ok().map(|d| d.timestamp())
+}
+
 #[derive(Debug, Clone)]
 enum Tok {
     Atom(String),
@@ -665,7 +672,14 @@ impl Session {
             conn.write(format!("{tag} NO [CANNOT] {m}\r\n").as_bytes()).await?;
             return Ok(());
         }
-        match self.app.store.insert_mail(NewMail { user_id: self.uid(), folder_id: folder.id, mime: raw, flags: set, received: now(), writer: "imap" }) {
+        // The optional date-time ("15-Dec-2026 17:16:33 +0100") becomes the
+        // arrival time, so migrated mail keeps its original date.
+        let received = args.iter().find_map(|t| match t {
+            Tok::Str(s) => append_date(s),
+            _ => None,
+        });
+        let received = received.filter(|t| *t > 0).map(|t| t.min(now() + 86_400)).unwrap_or_else(now);
+        match self.app.store.insert_mail(NewMail { user_id: self.uid(), folder_id: folder.id, mime: raw, flags: set, received, writer: "imap" }) {
             Ok(id) => {
                 let uid = self.app.store.item(id).ok().flatten().and_then(|i| i.imap_uid).unwrap_or(0);
                 conn.write(format!("{tag} OK [APPENDUID {} {uid}] APPEND completed\r\n", folder.id as u32).as_bytes()).await?;
