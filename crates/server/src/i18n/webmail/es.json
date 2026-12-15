@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Informe",
 "rbUpdateBib": "Actualizar bibliografía",
 "rbUpdateIndex": "Actualizar índice",
-"orgDefault": "Predeterminado de la organización"
+"orgDefault": "Predeterminado de la organización",
+"mbExport": "Exportar buzón",
+"mbImport": "Importar al buzón",
+"mbExporting": "El buzón se está empaquetando y descargando.",
+"mbBadZip": "No se puede leer este archivo ZIP.",
+"mbImportTitle": "Importar correo",
+"mbImportHint": "Elige un archivo ZIP de «Exportar buzón», archivos .mbox (Thunderbird, Apple Mail y otros) o archivos .eml. Se conservan las carpetas, el estado de leído y marcado y las fechas originales. Los mensajes que ya están en una carpeta se omiten.",
+"mbTarget": "Destino",
+"mbPick": "Elegir archivos",
+"mbStopQ": "La importación sigue en curso. ¿Detenerla?",
+"mbProgress": "{n} importados, {s} ya existentes",
+"mbReading": "Leyendo {f}…",
+"mbStopped": "Importación detenida.",
+"mbDone": "Importación terminada.",
+"mbNothing": "No se encontraron mensajes en estos archivos.",
+"mbRejected": "{n} no guardados (virus encontrado)"
 }

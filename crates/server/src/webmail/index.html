@@ -2262,6 +2262,7 @@ const T = {
     completedOn: "completed {d}",
     act_plan_assigned: "{a} assigned you “{s}” in a plan",
     myMailbox: "My mailbox",
+    mbExport: "Export mailbox", mbImport: "Import into mailbox", mbExporting: "The mailbox is being packed and downloaded.", mbBadZip: "This ZIP file can't be read.", mbImportTitle: "Import mail", mbImportHint: "Choose a ZIP archive from “Export mailbox”, .mbox files (Thunderbird, Apple Mail and others) or .eml files. Folders, read and flag status and the original dates are kept. Messages already in a folder are skipped.", mbTarget: "Into", mbPick: "Choose files", mbStopQ: "The import is still running. Stop it?", mbProgress: "{n} imported, {s} already there", mbReading: "Reading {f}…", mbStopped: "Import stopped.", mbDone: "Import finished.", mbNothing: "No messages found in these files.", mbRejected: "{n} not stored (virus found)",
     mailboxes: "Mailboxes",
     noSendAs: "You can read and organise {m}, but not send from it. Ask an administrator for send-as or send-on-behalf permission.",
     searchPeople: "Search by name, title or department",
@@ -2564,6 +2565,7 @@ const T = {
     completedOn: "erledigt {d}",
     act_plan_assigned: "{a} hat dir „{s}“ in einem Plan zugewiesen",
     myMailbox: "Mein Postfach",
+    mbExport: "Postfach exportieren", mbImport: "In Postfach importieren", mbExporting: "Das Postfach wird gepackt und heruntergeladen.", mbBadZip: "Diese ZIP-Datei kann nicht gelesen werden.", mbImportTitle: "E-Mails importieren", mbImportHint: "Wähle ein ZIP-Archiv aus „Postfach exportieren“, .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner, Gelesen- und Markiert-Status und die ursprünglichen Daten bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.", mbTarget: "Ziel", mbPick: "Dateien auswählen", mbStopQ: "Der Import läuft noch. Abbrechen?", mbProgress: "{n} importiert, {s} schon vorhanden", mbReading: "Lese {f}…", mbStopped: "Import abgebrochen.", mbDone: "Import abgeschlossen.", mbNothing: "In diesen Dateien wurden keine Nachrichten gefunden.", mbRejected: "{n} nicht gespeichert (Virus gefunden)",
     mailboxes: "Postfächer",
     noSendAs: "Du kannst {m} lesen und ordnen, aber nicht daraus senden. Dafür ist die Berechtigung „Senden als“ oder „Senden im Auftrag“ nötig.",
     searchPeople: "Nach Name, Position oder Abteilung suchen",
@@ -2739,7 +2741,7 @@ function toast(msg, bad) { const el = document.createElement("div"); el.classNam
 // A mailbox opened with full access (shared mailbox, or a colleague's). Mail
 // calls then run in it; everything else stays with the signed-in account.
 let mbox = null, mailMe = null;
-const MAIL_CALL = /^\/(messages|message\/|categories|categorize|snoozed|snooze|unsnooze|draft|send$|scheduled\/cancel|flag|move|delete$|empty|sweep|bulk|folder|me\?folders)/;
+const MAIL_CALL = /^\/(mailbox\/|messages|message\/|categories|categorize|snoozed|snooze|unsnooze|draft|send$|scheduled\/cancel|flag|move|delete$|empty|sweep|bulk|folder|me\?folders)/;
 function mboxQuery(sep) { return mbox ? (sep || "?") + "mailbox=" + mbox.id : ""; }
 async function openMailbox(m) {
   mbox = m && m.id !== me.id ? m : null;
@@ -3547,6 +3549,198 @@ function openScheduled() {
   };
   loadScheduled().then(draw);
 }
+// The whole mailbox out and in (Mail rail). Export downloads a ZIP archive
+// (folders of .eml files plus ondura-mailbox.json with dates, flags and
+// categories). Import reads such an archive, other ZIPs of .eml files, .mbox
+// files or single .eml files in the browser and sends them batch by batch
+// into the open mailbox (own or shared).
+function exportMailbox() {
+  const a = document.createElement("a");
+  a.href = "/mail/api/mailbox/export" + mboxQuery(); a.download = "";
+  document.body.appendChild(a); a.click(); a.remove();
+  toast(t("mbExporting"));
+}
+const MB_DEC = new TextDecoder();
+async function mbSlice(file, start, len) { return new Uint8Array(await file.slice(start, start + len).arrayBuffer()); }
+const mbU16 = (b, o) => b[o] | (b[o + 1] << 8);
+const mbU32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16)) + b[o + 3] * 0x1000000;
+const mbU64 = (b, o) => mbU32(b, o) + mbU32(b, o + 4) * 0x100000000;
+// Central directory of a ZIP file (ZIP64 too): [{ name, method, csize, off }].
+async function mbZipEntries(file) {
+  const tailLen = Math.min(file.size, 65557 + 76);
+  const tail = await mbSlice(file, file.size - tailLen, tailLen);
+  let e = -1;
+  for (let i = tail.length - 22; i >= 0; i--) if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6) { e = i; break; }
+  if (e < 0) throw new Error(t("mbBadZip"));
+  let count = mbU16(tail, e + 10), cdLen = mbU32(tail, e + 12), cdOff = mbU32(tail, e + 16);
+  if (count === 0xffff || cdLen === 0xffffffff || cdOff === 0xffffffff) {
+    const l = e - 20;
+    if (l >= 0 && mbU32(tail, l) === 0x07064b50) {
+      const rec = await mbSlice(file, mbU64(tail, l + 8), 56);
+      count = mbU64(rec, 32); cdLen = mbU64(rec, 40); cdOff = mbU64(rec, 48);
+    }
+  }
+  const cd = await mbSlice(file, cdOff, cdLen), out = [];
+  for (let p = 0; p + 46 <= cd.length && mbU32(cd, p) === 0x02014b50;) {
+    const nlen = mbU16(cd, p + 28), xlen = mbU16(cd, p + 30), clen = mbU16(cd, p + 32);
+    let csize = mbU32(cd, p + 20), size = mbU32(cd, p + 24), off = mbU32(cd, p + 42);
+    const name = MB_DEC.decode(cd.subarray(p + 46, p + 46 + nlen));
+    for (let x = p + 46 + nlen, end = x + xlen; x + 4 <= end;) {
+      const id = mbU16(cd, x), len = mbU16(cd, x + 2); let q = x + 4;
+      if (id === 1) {
+        if (size === 0xffffffff) { size = mbU64(cd, q); q += 8; }
+        if (csize === 0xffffffff) { csize = mbU64(cd, q); q += 8; }
+        if (off === 0xffffffff) { off = mbU64(cd, q); }
+      }
+      x += 4 + len;
+    }
+    out.push({ name, method: mbU16(cd, p + 10), csize, off });
+    p += 46 + nlen + xlen + clen;
+  }
+  return out;
+}
+async function mbZipRead(file, en) {
+  const h = await mbSlice(file, en.off, 30);
+  const data = await mbSlice(file, en.off + 30 + mbU16(h, 26) + mbU16(h, 28), en.csize);
+  if (en.method === 0) return data;
+  if (en.method === 8 && typeof DecompressionStream !== "undefined") return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+  throw new Error(t("mbBadZip"));
+}
+// Messages of an mbox file, one at a time: { raw, received }.
+async function* mbMbox(read, size) {
+  const CH = 8 * 1024 * 1024;
+  let pos = 0, carry = new Uint8Array(0);
+  const isFrom = (b, i) => b[i] === 70 && b[i + 1] === 114 && b[i + 2] === 111 && b[i + 3] === 109 && b[i + 4] === 32;
+  const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  const finish = (msg) => {
+    const nl = msg.indexOf(10); if (nl < 0) return null;
+    const line = MB_DEC.decode(msg.subarray(0, nl));
+    const m = line.match(/([A-Za-z]{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(?:[A-Z]{2,5}\s+|[+-]\d{4}\s+)?(\d{4})/);
+    const received = m && MON[m[1].toLowerCase()] !== undefined ? Math.floor(Date.UTC(+m[6], MON[m[1].toLowerCase()], +m[2], +m[3], +m[4], +(m[5] || 0)) / 1000) : null;
+    let body = msg.subarray(nl + 1), end = body.length;
+    if (end && body[end - 1] === 10) end--; if (end && body[end - 1] === 13) end--;
+    body = body.subarray(0, end);
+    // mboxrd: ">From " lines lose one ">".
+    const parts = []; let s = 0;
+    for (let i = 0; i < body.length; i++) {
+      if ((i === 0 || body[i - 1] === 10) && body[i] === 62) { let j = i; while (body[j] === 62) j++; if (isFrom(body, j)) { parts.push(body.subarray(s, i)); s = i + 1; } }
+    }
+    parts.push(body.subarray(s));
+    if (parts.length === 1) return { raw: parts[0], received };
+    const raw = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0;
+    for (const p of parts) { raw.set(p, o); o += p.length; }
+    return { raw, received };
+  };
+  while (pos < size || carry.length) {
+    let buf = carry;
+    if (pos < size) { const next = await read(pos, CH); pos += next.length; buf = new Uint8Array(carry.length + next.length); buf.set(carry); buf.set(next, carry.length); }
+    const last = pos >= size, starts = [];
+    for (let i = 0; i < buf.length; i++) {
+      if ((i === 0 || buf[i - 1] === 10) && isFrom(buf, i)) starts.push(i);
+      const nl = buf.indexOf(10, i); if (nl < 0) break; i = nl;
+    }
+    if (!starts.length) { if (last) break; carry = buf; continue; }
+    for (let k = 0; k < starts.length - (last ? 0 : 1); k++) { const m = finish(buf.subarray(starts[k], k + 1 < starts.length ? starts[k + 1] : buf.length)); if (m) yield m; }
+    carry = last ? new Uint8Array(0) : buf.slice(starts[starts.length - 1]);
+    if (last) break;
+  }
+}
+const mbB64 = (bytes) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).slice(String(r.result).indexOf(",") + 1)); r.onerror = () => no(r.error); r.readAsDataURL(new Blob([bytes])); });
+const mbDecodeSeg = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+function openMailboxImport() {
+  const target = mbox ? (mbox.name || mbox.email) : (me.email || t("myMailbox"));
+  const st = { stop: false, running: false, n: 0, s: 0, r: 0 };
+  panel(t("mbImportTitle"), `<p class="dm" style="margin:0 0 10px">${esc(t("mbImportHint"))}</p>
+    <p style="margin:0 0 12px"><b>${esc(t("mbTarget"))}:</b> ${esc(target)}</p>
+    <input type="file" id="mbFiles" multiple accept=".zip,.mbox,.mbx,.eml,application/zip,message/rfc822" style="display:none">
+    <div id="mbState" class="dm" style="white-space:pre-line"></div>`,
+    `<button class="btn primary" id="mbPick">${esc(t("mbPick"))}</button><div style="flex:1"></div><button class="btn" id="mbClose">${esc(t("close"))}</button>`);
+  const pc = $("#pc"), sc = $("#overlay .scrim");
+  const close = () => { if (st.running && !confirm(t("mbStopQ"))) return; st.stop = true; closePanel(); };
+  pc.onclick = sc.onclick = $("#mbClose").onclick = close;
+  const show = (line) => { const el = $("#mbState"); if (el) el.textContent = line + "\n" + t("mbProgress").replace("{n}", st.n).replace("{s}", st.s); };
+  $("#mbPick").onclick = () => $("#mbFiles").click();
+  $("#mbFiles").onchange = guard(async () => {
+    const files = [...$("#mbFiles").files]; if (!files.length) return;
+    $("#mbPick").disabled = true; st.running = true; st.stop = false; st.n = st.s = st.r = 0;
+    // One batch per folder at a time, up to 4 MB or 200 messages.
+    let batch = null;
+    const flush = async () => {
+      if (!batch || (!batch.messages.length && !batch.empty)) { batch = null; return; }
+      const b = batch; batch = null;
+      const r = await api("POST", "/mailbox/import", { folder: b.folder, roles: b.roles, folderId: b.folderId, messages: b.messages });
+      st.n += r.imported; st.s += r.skipped; st.r += r.rejected;
+    };
+    const add = async (dest, raw, meta) => {
+      const key = JSON.stringify([dest.folder, dest.folderId || 0]);
+      if (batch && batch.key !== key) await flush();
+      if (!batch) batch = { key, folder: dest.folder, roles: dest.roles || [], folderId: dest.folderId, messages: [], bytes: 0 };
+      if (!raw) { batch.empty = true; return; }
+      const m = { mime: await mbB64(raw) };
+      if (meta && meta.received) m.received = meta.received;
+      if (meta && meta.flags) m.flags = meta.flags;
+      if (meta && meta.categories) m.categories = meta.categories;
+      batch.messages.push(m); batch.bytes += raw.length;
+      if (batch.bytes > 4 * 1024 * 1024 || batch.messages.length >= 200) await flush();
+    };
+    try {
+      for (const f of files) {
+        if (st.stop) break;
+        show(t("mbReading").replace("{f}", f.name));
+        const head = await mbSlice(f, 0, 5), lower = f.name.toLowerCase();
+        if (head[0] === 0x50 && head[1] === 0x4b) {
+          const entries = await mbZipEntries(f);
+          const man = entries.find((e) => e.name === "ondura-mailbox.json" || e.name.endsWith("/ondura-mailbox.json"));
+          let manifest = null, prefix = "";
+          if (man) { try { manifest = JSON.parse(MB_DEC.decode(await mbZipRead(f, man))); prefix = man.name.slice(0, man.name.length - "ondura-mailbox.json".length); } catch (e) { manifest = null; } }
+          const byFile = new Map(((manifest && manifest.messages) || []).map((m) => [m.file, m]));
+          const roleOf = new Map(((manifest && manifest.folders) || []).map((x) => [x.path, x.role]));
+          const dest = (dir) => {
+            const segs = dir.split("/").filter(Boolean);
+            return { folder: segs.map(mbDecodeSeg), roles: segs.map((_, i) => roleOf.get(segs.slice(0, i + 1).join("/")) || null) };
+          };
+          // Folders first (so empty ones come along), then the messages.
+          for (const x of (manifest && manifest.folders) || []) { if (st.stop) break; await add(dest(x.path), null); }
+          await flush();
+          for (const en of entries) {
+            if (st.stop) break;
+            const rel = prefix && en.name.startsWith(prefix) ? en.name.slice(prefix.length) : en.name;
+            const n = rel.toLowerCase();
+            if (n.endsWith("/") || n.startsWith("__macosx/")) continue;
+            const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+            if (n.endsWith(".eml")) {
+              const meta = byFile.get(rel);
+              await add(dest(dir), await mbZipRead(f, en), meta ? { received: meta.received, flags: meta.flags || [], categories: meta.categories } : null);
+            } else if (n.endsWith(".mbox") || n.endsWith(".mbx") || (n.endsWith("/mbox") && dir.toLowerCase().endsWith(".mbox"))) {
+              const name = n.endsWith("/mbox") ? dir.replace(/\.mbox$/i, "") : rel.replace(/\.(mbox|mbx)$/i, "");
+              show(t("mbReading").replace("{f}", name));
+              const data = await mbZipRead(f, en);
+              for await (const m of mbMbox(async (p, l) => data.subarray(p, p + l), data.length)) { if (st.stop) break; await add(dest(name), m.raw, { received: m.received }); show(t("mbReading").replace("{f}", name)); }
+            }
+            show(t("mbReading").replace("{f}", f.name));
+          }
+        } else if (lower.endsWith(".eml")) {
+          await add({ folderId: curFolder && curFolder.class === "mail" ? curFolder.id : undefined, folder: [] }, await mbSlice(f, 0, f.size), null);
+        } else {
+          // mbox (also without extension, as Thunderbird keeps them).
+          const name = f.name.replace(/\.(mbox|mbx)$/i, "");
+          for await (const m of mbMbox((p, l) => mbSlice(f, p, l), f.size)) { if (st.stop) break; await add({ folder: [name] }, m.raw, { received: m.received }); show(t("mbReading").replace("{f}", f.name)); }
+        }
+        await flush();
+      }
+      await flush();
+    } finally {
+      st.running = false;
+      if ($("#mbPick")) $("#mbPick").disabled = false;
+      $("#mbFiles") && ($("#mbFiles").value = "");
+      await refreshFolders(); if (view === "mail") render();
+    }
+    const done = st.stop ? t("mbStopped") : (st.n + st.s + st.r ? t("mbDone") : t("mbNothing"));
+    const el = $("#mbState");
+    if (el) el.textContent = done + "\n" + t("mbProgress").replace("{n}", st.n).replace("{s}", st.s) + (st.r ? "\n" + t("mbRejected").replace("{n}", st.r) : "");
+    toast(done);
+  });
+}
 function renderRail() {
   let html = "";
   if (inMailApp(view)) {
@@ -3565,6 +3759,8 @@ function renderRail() {
       }).join("");
       if (quarantined.length && !mbox) html += `<div class="folder" id="railQuarantine">${icon("shield")}<span class="nm">${esc(t("quarantine"))}</span><span class="ct">${quarantined.length}</span></div>`;
       if (scheduledMail.length && !mbox) html += `<div class="folder" id="railScheduled">${icon("clock")}<span class="nm">${esc(t("scheduledMail"))}</span><span class="ct">${scheduledMail.length}</span></div>`;
+      html += `<div class="railsep"></div><div class="folder" id="mbExport" style="color:var(--muted)">${icon("download")}<span class="nm">${esc(t("mbExport"))}</span></div>`;
+      html += `<div class="folder" id="mbImport" style="color:var(--muted)">${icon("outbox")}<span class="nm">${esc(t("mbImport"))}</span></div>`;
     }
     if (view === "calendar") {
       html += `<div class="railsep"></div><div class="raillabel">${esc(t("calendars"))}</div>`;
@@ -3623,6 +3819,8 @@ function renderRail() {
     toast(t("imported").replace("{n}", d.added).replace("{m}", d.updated)); renderCalendar();
   }); }
   const rsch = $("#railScheduled"); if (rsch) rsch.onclick = openScheduled;
+  const mbe = $("#mbExport"); if (mbe) mbe.onclick = exportMailbox;
+  const mbi = $("#mbImport"); if (mbi) mbi.onclick = openMailboxImport;
   const rq = $("#railQuarantine"); if (rq) rq.onclick = openQuarantine;
   $("#rail").querySelectorAll("[data-mbox]").forEach((e) => e.onclick = guard(async () => { const id = +e.dataset.mbox; await openMailbox(id ? me.mailboxes.find((m) => m.id === id) : null); }));
   wireFolderDrop();

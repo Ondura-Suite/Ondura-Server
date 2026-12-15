@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Rapport",
 "rbUpdateBib": "Uppdatera litteraturförteckning",
 "rbUpdateIndex": "Uppdatera register",
-"orgDefault": "Organisationens standard"
+"orgDefault": "Organisationens standard",
+"mbExport": "Exportera postlåda",
+"mbImport": "Importera till postlåda",
+"mbExporting": "Postlådan packas och laddas ned.",
+"mbBadZip": "Den här ZIP-filen kan inte läsas.",
+"mbImportTitle": "Importera e-post",
+"mbImportHint": "Välj ett ZIP-arkiv från ”Exportera postlåda”, .mbox-filer (Thunderbird, Apple Mail med flera) eller .eml-filer. Mappar, läst- och flaggstatus och de ursprungliga datumen behålls. Meddelanden som redan finns i en mapp hoppas över.",
+"mbTarget": "Mål",
+"mbPick": "Välj filer",
+"mbStopQ": "Importen pågår fortfarande. Avbryta den?",
+"mbProgress": "{n} importerade, {s} fanns redan",
+"mbReading": "Läser {f}…",
+"mbStopped": "Importen avbröts.",
+"mbDone": "Importen är klar.",
+"mbNothing": "Inga meddelanden hittades i filerna.",
+"mbRejected": "{n} sparades inte (virus hittat)"
 }

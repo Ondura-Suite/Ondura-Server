@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Zpráva",
 "rbUpdateBib": "Aktualizovat bibliografii",
 "rbUpdateIndex": "Aktualizovat rejstřík",
-"orgDefault": "Výchozí nastavení organizace"
+"orgDefault": "Výchozí nastavení organizace",
+"mbExport": "Exportovat poštovní schránku",
+"mbImport": "Importovat do poštovní schránky",
+"mbExporting": "Schránka se balí a stahuje.",
+"mbBadZip": "Tento soubor ZIP nelze přečíst.",
+"mbImportTitle": "Importovat poštu",
+"mbImportHint": "Vyberte archiv ZIP z „Exportovat poštovní schránku“, soubory .mbox (Thunderbird, Apple Mail a další) nebo soubory .eml. Složky, stav přečtení a označení i původní data zůstanou zachovány. Zprávy, které už ve složce jsou, se přeskočí.",
+"mbTarget": "Cíl",
+"mbPick": "Vybrat soubory",
+"mbStopQ": "Import stále probíhá. Zastavit?",
+"mbProgress": "Importováno: {n}, již existuje: {s}",
+"mbReading": "Čtení {f}…",
+"mbStopped": "Import zastaven.",
+"mbDone": "Import dokončen.",
+"mbNothing": "V těchto souborech nebyly nalezeny žádné zprávy.",
+"mbRejected": "Neuloženo: {n} (nalezen virus)"
 }

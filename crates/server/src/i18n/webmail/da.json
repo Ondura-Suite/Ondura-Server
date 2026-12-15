@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Rapport",
 "rbUpdateBib": "Opdater litteraturliste",
 "rbUpdateIndex": "Opdater indeks",
-"orgDefault": "Organisationens standard"
+"orgDefault": "Organisationens standard",
+"mbExport": "Eksportér postkasse",
+"mbImport": "Importér til postkasse",
+"mbExporting": "Postkassen pakkes og downloades.",
+"mbBadZip": "Denne ZIP-fil kan ikke læses.",
+"mbImportTitle": "Importér mail",
+"mbImportHint": "Vælg et ZIP-arkiv fra “Eksportér postkasse”, .mbox-filer (Thunderbird, Apple Mail og andre) eller .eml-filer. Mapper, læst- og flagstatus og de oprindelige datoer bevares. Beskeder, der allerede ligger i en mappe, springes over.",
+"mbTarget": "Mål",
+"mbPick": "Vælg filer",
+"mbStopQ": "Importen kører stadig. Stop den?",
+"mbProgress": "{n} importeret, {s} findes allerede",
+"mbReading": "Læser {f}…",
+"mbStopped": "Import stoppet.",
+"mbDone": "Import fuldført.",
+"mbNothing": "Ingen beskeder fundet i disse filer.",
+"mbRejected": "{n} ikke gemt (virus fundet)"
 }

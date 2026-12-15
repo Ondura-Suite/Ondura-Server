@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Rapport",
 "rbUpdateBib": "Bibliografie bijwerken",
 "rbUpdateIndex": "Index bijwerken",
-"orgDefault": "Standaard van de organisatie"
+"orgDefault": "Standaard van de organisatie",
+"mbExport": "Postvak exporteren",
+"mbImport": "Importeren in postvak",
+"mbExporting": "Het postvak wordt ingepakt en gedownload.",
+"mbBadZip": "Dit ZIP-bestand kan niet worden gelezen.",
+"mbImportTitle": "E-mail importeren",
+"mbImportHint": "Kies een ZIP-archief van ‘Postvak exporteren’, .mbox-bestanden (Thunderbird, Apple Mail en andere) of .eml-bestanden. Mappen, gelezen- en vlagstatus en de oorspronkelijke datums blijven behouden. Berichten die al in een map staan, worden overgeslagen.",
+"mbTarget": "Doel",
+"mbPick": "Bestanden kiezen",
+"mbStopQ": "De import loopt nog. Stoppen?",
+"mbProgress": "{n} geïmporteerd, {s} al aanwezig",
+"mbReading": "{f} lezen…",
+"mbStopped": "Import gestopt.",
+"mbDone": "Import voltooid.",
+"mbNothing": "Geen berichten gevonden in deze bestanden.",
+"mbRejected": "{n} niet opgeslagen (virus gevonden)"
 }

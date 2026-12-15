@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Raport",
 "rbUpdateBib": "Aktualizuj bibliografię",
 "rbUpdateIndex": "Aktualizuj indeks",
-"orgDefault": "Domyślne dla organizacji"
+"orgDefault": "Domyślne dla organizacji",
+"mbExport": "Eksportuj skrzynkę",
+"mbImport": "Importuj do skrzynki",
+"mbExporting": "Skrzynka jest pakowana i pobierana.",
+"mbBadZip": "Nie można odczytać tego pliku ZIP.",
+"mbImportTitle": "Importuj pocztę",
+"mbImportHint": "Wybierz archiwum ZIP z „Eksportuj skrzynkę”, pliki .mbox (Thunderbird, Apple Mail i inne) lub pliki .eml. Foldery, stan przeczytania i oflagowania oraz oryginalne daty zostają zachowane. Wiadomości, które już są w folderze, są pomijane.",
+"mbTarget": "Cel",
+"mbPick": "Wybierz pliki",
+"mbStopQ": "Import nadal trwa. Przerwać?",
+"mbProgress": "Zaimportowano: {n}, już istniało: {s}",
+"mbReading": "Odczyt {f}…",
+"mbStopped": "Import przerwany.",
+"mbDone": "Import zakończony.",
+"mbNothing": "Nie znaleziono wiadomości w tych plikach.",
+"mbRejected": "Nie zapisano: {n} (wykryto wirusa)"
 }

@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Rapor",
 "rbUpdateBib": "Kaynakçayı güncelleştir",
 "rbUpdateIndex": "Dizini güncelleştir",
-"orgDefault": "Kuruluş varsayılanı"
+"orgDefault": "Kuruluş varsayılanı",
+"mbExport": "Posta kutusunu dışa aktar",
+"mbImport": "Posta kutusuna içe aktar",
+"mbExporting": "Posta kutusu paketleniyor ve indiriliyor.",
+"mbBadZip": "Bu ZIP dosyası okunamıyor.",
+"mbImportTitle": "Posta içe aktar",
+"mbImportHint": "“Posta kutusunu dışa aktar” ile oluşturulan bir ZIP arşivi, .mbox dosyaları (Thunderbird, Apple Mail ve diğerleri) veya .eml dosyaları seçin. Klasörler, okundu ve bayrak durumu ile özgün tarihler korunur. Bir klasörde zaten bulunan iletiler atlanır.",
+"mbTarget": "Hedef",
+"mbPick": "Dosya seç",
+"mbStopQ": "İçe aktarma hâlâ sürüyor. Durdurulsun mu?",
+"mbProgress": "{n} içe aktarıldı, {s} zaten vardı",
+"mbReading": "{f} okunuyor…",
+"mbStopped": "İçe aktarma durduruldu.",
+"mbDone": "İçe aktarma tamamlandı.",
+"mbNothing": "Bu dosyalarda ileti bulunamadı.",
+"mbRejected": "{n} kaydedilmedi (virüs bulundu)"
 }

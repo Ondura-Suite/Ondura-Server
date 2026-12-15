@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Raportti",
 "rbUpdateBib": "Päivitä lähdeluettelo",
 "rbUpdateIndex": "Päivitä hakemisto",
-"orgDefault": "Organisaation oletus"
+"orgDefault": "Organisaation oletus",
+"mbExport": "Vie postilaatikko",
+"mbImport": "Tuo postilaatikkoon",
+"mbExporting": "Postilaatikkoa pakataan ja ladataan.",
+"mbBadZip": "Tätä ZIP-tiedostoa ei voi lukea.",
+"mbImportTitle": "Tuo sähköpostia",
+"mbImportHint": "Valitse ZIP-arkisto toiminnosta ”Vie postilaatikko”, .mbox-tiedostoja (Thunderbird, Apple Mail ym.) tai .eml-tiedostoja. Kansiot, luettu- ja merkintätila sekä alkuperäiset päivämäärät säilyvät. Viestit, jotka ovat jo kansiossa, ohitetaan.",
+"mbTarget": "Kohde",
+"mbPick": "Valitse tiedostot",
+"mbStopQ": "Tuonti on yhä käynnissä. Keskeytetäänkö?",
+"mbProgress": "{n} tuotu, {s} oli jo olemassa",
+"mbReading": "Luetaan {f}…",
+"mbStopped": "Tuonti keskeytettiin.",
+"mbDone": "Tuonti valmis.",
+"mbNothing": "Tiedostoista ei löytynyt viestejä.",
+"mbRejected": "{n} jäi tallentamatta (virus löytyi)"
 }

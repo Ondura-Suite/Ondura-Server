@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Rapport",
 "rbUpdateBib": "Mettre à jour la bibliographie",
 "rbUpdateIndex": "Mettre à jour l'index",
-"orgDefault": "Par défaut de l'organisation"
+"orgDefault": "Par défaut de l'organisation",
+"mbExport": "Exporter la boîte aux lettres",
+"mbImport": "Importer dans la boîte aux lettres",
+"mbExporting": "La boîte aux lettres est en cours d'empaquetage et de téléchargement.",
+"mbBadZip": "Ce fichier ZIP est illisible.",
+"mbImportTitle": "Importer des e-mails",
+"mbImportHint": "Choisissez une archive ZIP issue de « Exporter la boîte aux lettres », des fichiers .mbox (Thunderbird, Apple Mail et autres) ou des fichiers .eml. Les dossiers, l'état lu et indicateur ainsi que les dates d'origine sont conservés. Les messages déjà présents dans un dossier sont ignorés.",
+"mbTarget": "Destination",
+"mbPick": "Choisir des fichiers",
+"mbStopQ": "L'importation est en cours. L'arrêter ?",
+"mbProgress": "{n} importés, {s} déjà présents",
+"mbReading": "Lecture de {f}…",
+"mbStopped": "Importation arrêtée.",
+"mbDone": "Importation terminée.",
+"mbNothing": "Aucun message trouvé dans ces fichiers.",
+"mbRejected": "{n} non enregistrés (virus détecté)"
 }

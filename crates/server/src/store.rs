@@ -3087,6 +3087,13 @@ impl Store {
         st.query_map([folder_id], item_from_row)
     }
 
+    /// Message-IDs of the mail in a folder.
+    pub fn folder_message_ids(&self, folder_id: i64) -> Result<Vec<String>> {
+        let db = self.db_read();
+        let st = db.prepare("SELECT message_id FROM items WHERE folder_id = ?1 AND kind = 'mail' AND message_id IS NOT NULL")?;
+        st.query_map([folder_id], |r| r.get(0))
+    }
+
     /// The next IMAP UID a folder would assign (max UID in the mailbox + 1).
     pub fn imap_uidnext(&self, user_id: i64) -> Result<i64> {
         self.db_read().query_row("SELECT COALESCE(MAX(imap_uid), 0) + 1 FROM items WHERE user_id = ?1", [user_id], |r| r.get(0))

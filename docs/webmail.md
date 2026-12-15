@@ -214,6 +214,35 @@ carry `X-Ondura-Mailbox: <account id>` (attachment links `?mailbox=<id>`);
 `GET /mail/api/me` lists the mailboxes under `mailboxes` (with `sendAs` and
 the inbox's unread count).
 
+**Export and import a mailbox** — *Export mailbox* at the bottom of the
+folder list downloads the open mailbox (your own, or a shared one) as a ZIP
+archive: one folder per mail folder, sub-folders nested, every message as its
+original `.eml` file dated with its arrival time, and `ondura-mailbox.json`
+with the arrival times, flags (read, flagged, answered, forwarded, draft,
+complete), categories and folder roles. The archive is streamed, so large
+mailboxes need no memory or temporary space on the server (ZIP64 past 4 GB or
+65 535 entries). Other programs open the `.eml` files, or import the unpacked
+folder tree (Thunderbird with ImportExportTools NG, Apple Mail, Outlook by
+drag and drop).
+
+*Import into mailbox* takes such an archive into the open mailbox, which may
+be another account or a shared one: folders are created where missing,
+Inbox/Sent Items/… go to the mailbox's own system folders by their role, and
+dates, flags and categories come back as they were. It also takes `.mbox`
+files (Thunderbird, Apple Mail, Google Takeout and others; folder named after
+the file, flags from `Status`/`X-Status`/`X-Mozilla-Status`, arrival time from
+the `From ` line), ZIP files of `.mbox` or `.eml` files (folder names such as
+*Sent* or *Trash* map to the system folders) and single `.eml` files (into the
+open folder); without a recorded arrival time a message gets the time in its
+`Date:` header. The browser reads the files and sends them in batches
+(`POST /mail/api/mailbox/import`: `{ folder: [names], roles, folderId,
+messages: [{ mime (base64), received, flags, categories }] }`), so no request
+comes near the upload limit. Messages whose Message-ID is already in the
+target folder are skipped, so an import that was stopped can simply be run
+again. Every message is virus-checked like delivered mail. Export and import
+are recorded in the audit log (`mailbox.export`, `mailbox.import`; in a shared
+mailbox also `delegate.mailbox.*` under your name).
+
 **Focused Inbox** — with *Settings → Focused / Other* turned on, the inbox has
 two tabs: **Focused** and **Other** (with Other's unread count). Every message
 is sorted when it arrives: a sender rule of yours decides first; mail from the

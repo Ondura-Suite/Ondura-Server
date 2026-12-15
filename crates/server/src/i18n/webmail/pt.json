@@ -2730,5 +2730,20 @@
 "rbSrc_Report": "Relatório",
 "rbUpdateBib": "Atualizar bibliografia",
 "rbUpdateIndex": "Atualizar índice",
-"orgDefault": "Padrão da organização"
+"orgDefault": "Padrão da organização",
+"mbExport": "Exportar caixa de correio",
+"mbImport": "Importar para a caixa de correio",
+"mbExporting": "A caixa de correio está sendo empacotada e baixada.",
+"mbBadZip": "Não é possível ler este arquivo ZIP.",
+"mbImportTitle": "Importar e-mails",
+"mbImportHint": "Escolha um arquivo ZIP de “Exportar caixa de correio”, arquivos .mbox (Thunderbird, Apple Mail e outros) ou arquivos .eml. As pastas, o estado de lido e sinalizado e as datas originais são mantidos. Mensagens que já estão numa pasta são ignoradas.",
+"mbTarget": "Destino",
+"mbPick": "Escolher arquivos",
+"mbStopQ": "A importação ainda está em andamento. Parar?",
+"mbProgress": "{n} importadas, {s} já existentes",
+"mbReading": "Lendo {f}…",
+"mbStopped": "Importação interrompida.",
+"mbDone": "Importação concluída.",
+"mbNothing": "Nenhuma mensagem encontrada nestes arquivos.",
+"mbRejected": "{n} não armazenadas (vírus encontrado)"
 }

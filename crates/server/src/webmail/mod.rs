@@ -30,6 +30,7 @@ pub(crate) mod calls_api;
 pub(crate) mod meet_api;
 pub(crate) mod drive_api;
 pub(crate) mod mail_api;
+pub(crate) mod mailbox_io;
 pub(crate) mod pim_api;
 pub(crate) mod plan_api;
 mod chat_api;
@@ -373,6 +374,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
 /// everything the web app does.
 pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
     let method = method.clone();
+    let signed_in_email = user.email.clone();
     // Working in a shared mailbox (or another person's mailbox with full
     // access): mail calls name it in a header and then run as that mailbox.
     let (user, delegated) = match delegated_mailbox(&app, &user, headers, query, &method, api) {
@@ -391,6 +393,19 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
             return security_headers(mail_api::attachment(&app, &user, id, idx, use_keys));
         }
         return security_headers(json_response(mail_api::message(&app, &user, rest, use_keys)));
+    }
+    // The whole mailbox out (a ZIP archive, streamed) and in (batches).
+    if method == Method::GET && api == "/mailbox/export" {
+        if delegated {
+            app.store.audit(&signed_in_email, "delegate.mailbox.export", &user.email);
+        }
+        return security_headers(mailbox_io::export(&app, &user));
+    }
+    if method == Method::POST && api == "/mailbox/import" {
+        if delegated {
+            app.store.audit(&signed_in_email, "delegate.mailbox.import", &user.email);
+        }
+        return security_headers(json_response(crate::blocking(|| mailbox_io::import(&app, &user, &body))));
     }
     // A form's answers, as a list or a CSV file.
     if method == Method::GET
@@ -508,12 +523,12 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
 /// else (settings, calendar, files, …) stays with the signed-in account.
 fn delegable(method: &Method, api: &str) -> bool {
     if *method == Method::GET {
-        return matches!(api, "/me" | "/messages" | "/categories" | "/snoozed") || api.starts_with("/message/");
+        return matches!(api, "/me" | "/messages" | "/categories" | "/snoozed" | "/mailbox/export") || api.starts_with("/message/");
     }
     matches!(
         api,
         "/draft" | "/send" | "/scheduled/cancel" | "/flag" | "/categorize" | "/move" | "/junk" | "/delete" | "/empty" | "/sweep" | "/bulk" | "/snooze" | "/unsnooze"
-            | "/folder" | "/folder/rename" | "/folder/delete" | "/folder/read"
+            | "/folder" | "/folder/rename" | "/folder/delete" | "/folder/read" | "/mailbox/import"
     )
 }
 
