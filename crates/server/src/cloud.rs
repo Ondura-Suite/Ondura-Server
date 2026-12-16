@@ -398,6 +398,14 @@ impl Store {
         }
     }
 
+    /// Every item of a drive that is not in the recycle bin, in the order of
+    /// [`Self::drive_items`] within each folder (one query for a whole tree).
+    pub fn drive_items_all(&self, drive_id: i64) -> Result<Vec<Item>> {
+        let db = self.db_read();
+        let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 ORDER BY CASE kind WHEN 'folder' THEN 0 ELSE 1 END, LOWER(name), id"))?;
+        st.query_map([drive_id], item_from_row)
+    }
+
     /// Collaborative documents, PDFs and Office files in a drive (not in the
     /// recycle bin), with the folder path they sit in, for embedding on site
     /// pages.

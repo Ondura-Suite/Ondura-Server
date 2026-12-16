@@ -240,7 +240,33 @@ pub fn delete_library(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// folder by folder). Each item has its `parent`; trashed ones are left out.
 pub fn tree(app: &Shared, user: &User, query: &str) -> ApiResult {
     let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
-    role_at(app, user, drive_id, None)?;
+    let role = role_at(app, user, drive_id, None)?;
+    // Read before the items: a change while they are read gives a newer
+    // number, so a client that keeps the tree for this number asks again.
+    let seq = crate::drive_changes::wait_now(drive_id);
+    if role.can_admin() {
+        // The drive's owner sees everything (no restricted folder or approval
+        // hides anything from them): the whole drive in one query instead of
+        // several per folder. Sync clients ask for it on every pass.
+        let mut children: std::collections::HashMap<Option<i64>, Vec<crate::cloud::Item>> = std::collections::HashMap::new();
+        for it in app.store.drive_items_all(drive_id).map_err(internal)? {
+            children.entry(it.parent_id).or_default().push(it);
+        }
+        let mut out = Vec::new();
+        let mut stack = vec![None];
+        while let Some(parent) = stack.pop() {
+            for it in children.remove(&parent).unwrap_or_default() {
+                if it.kind == "folder" {
+                    stack.push(Some(it.id));
+                }
+                out.push(item_json(&it));
+                if out.len() > 200_000 {
+                    return Err(bad("too many items"));
+                }
+            }
+        }
+        return Ok(json!({ "items": out, "seq": seq }));
+    }
     let mut out = Vec::new();
     let mut stack = vec![None];
     while let Some(parent) = stack.pop() {
@@ -261,7 +287,7 @@ pub fn tree(app: &Shared, user: &User, query: &str) -> ApiResult {
             }
         }
     }
-    Ok(json!({ "items": out, "seq": crate::drive_changes::wait_now(drive_id) }))
+    Ok(json!({ "items": out, "seq": seq }))
 }
 
 /// GET /cloud/wait?drives=1,2&known=1:<n>,2:<n> — waits (at most 50 s) until
@@ -2138,4 +2164,39 @@ pub fn set_label(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// `GET /labels` — the organisation's sensitivity labels.
 pub fn labels(app: &Shared) -> ApiResult {
     Ok(json!({ "labels": app.store.labels().map_err(internal)? }))
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::*;
+
+    fn ids(v: &Value) -> Vec<i64> {
+        let mut ids: Vec<i64> = v["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    #[test]
+    fn the_owners_tree_in_one_query_matches_the_walk() {
+        let (app, owner) = crate::app::App::test();
+        let s = &app.store;
+        let editor = s.create_user("eva@example.com", "Eva", "pw", "user").unwrap();
+        let lib = s.create_library(owner.id, "Projekte").unwrap();
+        s.set_drive_member(lib, editor.id, Role::Editor).unwrap();
+        let a = s.create_drive_folder(lib, None, "A", owner.id).unwrap();
+        let b = s.create_drive_folder(lib, Some(a), "B", owner.id).unwrap();
+        let gone = s.create_drive_folder(lib, None, "Alt", owner.id).unwrap();
+        let mut want = vec![a, b];
+        want.push(s.create_drive_file(lib, None, "top.txt", 1, "text/plain", owner.id).unwrap());
+        want.push(s.create_drive_file(lib, Some(b), "deep.txt", 1, "text/plain", owner.id).unwrap());
+        s.create_drive_file(lib, Some(gone), "im-papierkorb.txt", 1, "text/plain", owner.id).unwrap();
+        s.trash_item(gone, owner.id).unwrap();
+        want.sort_unstable();
+        let q = format!("drive={lib}");
+        let fast = tree(&app, &owner, &q).unwrap();
+        let walked = tree(&app, &editor, &q).unwrap();
+        assert_eq!(ids(&fast), want);
+        assert_eq!(ids(&walked), want);
+        assert_eq!(fast["seq"], walked["seq"]);
+    }
 }
