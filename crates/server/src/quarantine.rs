@@ -113,7 +113,7 @@ impl Store {
         }
         let t = crate::meetings::new_token();
         self.db().execute("UPDATE quarantine SET token = ?2 WHERE id = ?1 AND token = ''", params![id, t])?;
-        Ok(self.db().query_row("SELECT token FROM quarantine WHERE id = ?1", [id], |r| r.get(0))?)
+        self.db().query_row("SELECT token FROM quarantine WHERE id = ?1", [id], |r| r.get(0))
     }
 
     /// The entry a release link stands for.
