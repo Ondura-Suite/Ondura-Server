@@ -139,3 +139,25 @@ async fn append_and_expunge() {
     assert!(r.contains("1 EXPUNGE"), "{r}");
     assert_eq!(app.store.mailbox_items(inbox.id).unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn idle_reports_new_mail_without_polling() {
+    let (mut c, user, app) = connect().await;
+    read_greeting(&mut c).await;
+    assert!(cmd(&mut c, "a1 LOGIN niklas@example.com secret").await.contains("a1 OK"));
+    assert!(cmd(&mut c, "a2 SELECT INBOX").await.contains("* 2 EXISTS"));
+    let s = cmd(&mut c, "a3 STATUS INBOX (MESSAGES UNSEEN)").await;
+    assert!(s.contains("MESSAGES 2") && s.contains("UNSEEN 2"), "{s}");
+    c.write_all(b"a4 IDLE\r\n").await.unwrap();
+    let mut tmp = [0u8; 256];
+    let n = c.read(&mut tmp).await.unwrap();
+    assert!(tmp[..n].starts_with(b"+ "));
+    // A new mail is reported right away (on the store's notice), long before
+    // the fallback check a minute later.
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: b"Subject: neu\r\n\r\nhi", flags: 0, received: now(), writer: "smtp" }).unwrap();
+    let n = tokio::time::timeout(std::time::Duration::from_secs(5), c.read(&mut tmp)).await.expect("no EXISTS while idling").unwrap();
+    assert_eq!(&tmp[..n], b"* 3 EXISTS\r\n");
+    c.write_all(b"DONE\r\n").await.unwrap();
+    assert!(read_until_tag(&mut c, "a4").await.contains("a4 OK IDLE terminated"));
+}

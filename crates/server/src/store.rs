@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS items_folder ON items(folder_id, modseq);
 CREATE INDEX IF NOT EXISTS items_folder_received ON items(folder_id, received);
 CREATE INDEX IF NOT EXISTS items_uid ON items(user_id, uid);
+CREATE INDEX IF NOT EXISTS items_imap_uid ON items(user_id, imap_uid);
 CREATE TABLE IF NOT EXISTS tombstones (
     user_id INTEGER NOT NULL,
     folder_id INTEGER NOT NULL,
@@ -3096,6 +3097,14 @@ impl Store {
         let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 AND kind = 'mail' ORDER BY imap_uid"))?;
         st.query_map([folder_id], item_from_row)
+    }
+
+    /// IMAP's view of a folder without the message data: (UID, item id,
+    /// flags) of its mail in UID order (SELECT, STATUS and IDLE ask often).
+    pub fn mailbox_uids(&self, folder_id: i64) -> Result<Vec<(i64, i64, i64)>> {
+        let db = self.db_read();
+        let st = db.prepare("SELECT imap_uid, id, flags FROM items WHERE folder_id = ?1 AND kind = 'mail' AND imap_uid IS NOT NULL ORDER BY imap_uid")?;
+        st.query_map([folder_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
 
     /// Message-ID, subject, sender (JSON) and arrival time of the mail in a

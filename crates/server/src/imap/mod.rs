@@ -284,6 +284,11 @@ pub async fn serve(app: Shared, addr: SocketAddr, implicit_tls: bool) -> anyhow:
     }
 }
 
+/// How often IDLE looks at the folder without a change notice.
+const IDLE_RECHECK: Duration = Duration::from_secs(60);
+/// How long IDLE waits after a notice for the others of the same change.
+const IDLE_SETTLE: Duration = Duration::from_millis(300);
+
 struct Mailbox {
     folder: Folder,
     /// Messages in UID order: (uid, item id, flags).
@@ -536,8 +541,7 @@ impl Session {
     }
 
     fn load_mailbox(&self, folder: Folder, read_only: bool) -> Mailbox {
-        let items = self.app.store.mailbox_items(folder.id).unwrap_or_default();
-        let msgs = items.iter().filter_map(|it| it.imap_uid.map(|u| (u, it.id, it.flags))).collect();
+        let msgs = self.app.store.mailbox_uids(folder.id).unwrap_or_default();
         Mailbox { folder, msgs, read_only }
     }
 
@@ -583,9 +587,9 @@ impl Session {
             conn.write(format!("{tag} NO Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let items = self.app.store.mailbox_items(folder.id).unwrap_or_default();
-        let messages = items.len();
-        let unseen = items.iter().filter(|it| it.flags & flags::READ == 0).count();
+        let msgs = self.app.store.mailbox_uids(folder.id).unwrap_or_default();
+        let messages = msgs.len();
+        let unseen = msgs.iter().filter(|(_, _, fl)| fl & flags::READ == 0).count();
         let uidnext = self.app.store.imap_uidnext(self.uid()).unwrap_or(1);
         let uidvalidity = folder.id as u32;
         let wants: Vec<String> = args.iter().skip(1).map(|t| t.text().to_ascii_uppercase()).collect();
@@ -1170,30 +1174,46 @@ impl Session {
     }
 
     async fn cmd_idle(&mut self, conn: &mut Conn, tag: &str) -> io::Result<()> {
+        // Woken by the store's change notices instead of asking the database
+        // every few seconds: an app idles all day, often on several folders.
+        let mut changes = self.app.store.subscribe();
         conn.write(b"+ idling\r\n").await?;
         let folder_id = self.mailbox.as_ref().map(|m| m.folder.id);
+        let user_id = self.uid();
         let mut last_len = self.mailbox.as_ref().map(|m| m.msgs.len()).unwrap_or(0);
-        let mut poll = tokio::time::interval(Duration::from_secs(2));
-        poll.tick().await;
+        // Now and then anyway, for changes made without a notice.
+        let mut fallback = tokio::time::interval(IDLE_RECHECK);
+        fallback.tick().await;
         loop {
-            tokio::select! {
+            let check = tokio::select! {
                 line = conn.read_line() => {
                     match line? {
                         Some(l) if l.trim().eq_ignore_ascii_case("DONE") => break,
-                        Some(_) => {}
+                        Some(_) => false,
                         None => return Ok(()),
                     }
                 }
-                _ = poll.tick() => {
-                    if let Some(fid) = folder_id {
-                        let items = self.app.store.mailbox_items(fid).unwrap_or_default();
-                        if items.len() != last_len {
-                            last_len = items.len();
-                            self.refresh_mailbox();
-                            conn.write(format!("* {} EXISTS\r\n", last_len).as_bytes()).await?;
-                        }
-                    }
-                }
+                notice = changes.recv() => match notice {
+                    Ok(n) => n.user_id == user_id && (Some(n.folder_id) == folder_id || n.folder_id == 0),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
+                    // The store is going away (shutdown): end like a lost connection.
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
+                },
+                _ = fallback.tick() => true,
+            };
+            if !check {
+                continue;
+            }
+            // A delivery or a move raises several notices at once: look once.
+            tokio::time::sleep(IDLE_SETTLE).await;
+            while changes.try_recv().is_ok() {}
+            let Some(mb) = &self.mailbox else { continue };
+            let fresh = self.load_mailbox(mb.folder.clone(), mb.read_only);
+            let len = fresh.msgs.len();
+            if len != last_len {
+                last_len = len;
+                self.mailbox = Some(fresh);
+                conn.write(format!("* {len} EXISTS\r\n").as_bytes()).await?;
             }
         }
         conn.write(format!("{tag} OK IDLE terminated\r\n").as_bytes()).await?;
