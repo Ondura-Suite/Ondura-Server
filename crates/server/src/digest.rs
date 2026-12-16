@@ -141,13 +141,22 @@ pub fn render(sites: &[SiteNews], de: bool, base: &str, tz: chrono_tz::Tz) -> (S
 
 /// The complete message for someone's inbox.
 pub fn message(app: &Shared, user: &User, subject: &str, text: &str, html: &str) -> Vec<u8> {
+    message_from(app, user, "Ondura", &format!("postmaster@{}", app.hostname()), subject, text, html)
+}
+
+/// The same from another sender.
+pub fn message_from(app: &Shared, user: &User, from_name: &str, from: &str, subject: &str, text: &str, html: &str) -> Vec<u8> {
     let b = format!("alt-{}", uuid::Uuid::new_v4().simple());
     let date = chrono::Utc::now().to_rfc2822();
     let to = crate::mime::encode_word(if user.name.is_empty() { &user.email } else { &user.name });
     format!(
-        "From: Ondura <postmaster@{host}>\r\nTo: {to} <{email}>\r\nSubject: {subj}\r\nDate: {date}\r\nMessage-ID: <digest-{id}@{host}>\r\nMIME-Version: 1.0\r\nAuto-Submitted: auto-generated\r\nPrecedence: bulk\r\n\
+        "From: {fname} <{from}>\r\nTo: {to} <{email}>\r\nSubject: {subj}\r\nDate: {date}\r\nMessage-ID: <digest-{id}@{host}>\r\nMIME-Version: 1.0\r\nAuto-Submitted: auto-generated\r\nPrecedence: bulk\r\n\
          Content-Type: multipart/alternative; boundary=\"{b}\"\r\n\r\n--{b}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{t}--{b}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{h}--{b}--\r\n",
         host = app.hostname(),
+        fname = {
+            let w = crate::mime::encode_word(from_name);
+            if w == from_name && from_name.contains(['(', ')', '<', '>', '@', ',', ';', ':', '\\', '"', '.', '[', ']']) { format!("\"{}\"", from_name.replace(['"', '\\'], "")) } else { w }
+        },
         email = user.email,
         subj = crate::mime::encode_word(subject),
         id = uuid::Uuid::new_v4().simple(),

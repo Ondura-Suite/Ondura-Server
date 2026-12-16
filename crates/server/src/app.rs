@@ -91,6 +91,11 @@ pub struct SpamOverrides {
     /// `0` turns the notices off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quarantine_notice_hours: Option<u32>,
+    /// `""` goes back to the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine_notice_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine_notice_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dnsbl: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -115,6 +120,8 @@ impl SpamOverrides {
             reject_score: patch.reject_score.or(self.reject_score),
             quarantine_days: patch.quarantine_days.or(self.quarantine_days),
             quarantine_notice_hours: patch.quarantine_notice_hours.or(self.quarantine_notice_hours),
+            quarantine_notice_from: patch.quarantine_notice_from.clone().or_else(|| self.quarantine_notice_from.clone()),
+            quarantine_notice_name: patch.quarantine_notice_name.clone().or_else(|| self.quarantine_notice_name.clone()),
             dnsbl: patch.dnsbl.clone().or_else(|| self.dnsbl.clone()),
             dnsbl_reject: patch.dnsbl_reject.clone().or_else(|| self.dnsbl_reject.clone()),
             domain_bl: patch.domain_bl.clone().or_else(|| self.domain_bl.clone()),
@@ -163,6 +170,15 @@ impl SpamOverrides {
         if self.quarantine_notice_hours.is_some_and(|h| h > 168) {
             anyhow::bail!("Send quarantine notices at least once a week (at most 168 hours apart).");
         }
+        if let Some(a) = &mut self.quarantine_notice_from {
+            *a = a.trim().to_ascii_lowercase();
+            if !a.is_empty() && !crate::bookings::valid_email(a) {
+                anyhow::bail!("\"{a}\" is not a valid sender address for quarantine notices.");
+            }
+        }
+        if let Some(n) = &mut self.quarantine_notice_name {
+            *n = n.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+        }
         if self.greylist_delay.is_some_and(|d| !(60..=3600).contains(&d)) {
             anyhow::bail!("The greylisting delay must be between 60 and 3600 seconds.");
         }
@@ -179,6 +195,8 @@ impl SpamOverrides {
         if let Some(v) = self.reject_score { s.reject_score = off(v); }
         if let Some(v) = self.quarantine_days { s.quarantine_days = Some(v); }
         if let Some(v) = self.quarantine_notice_hours { s.quarantine_notice_hours = Some(v); }
+        if let Some(v) = &self.quarantine_notice_from { s.quarantine_notice_from = Some(v.clone()).filter(|v| !v.is_empty()); }
+        if let Some(v) = &self.quarantine_notice_name { s.quarantine_notice_name = Some(v.clone()).filter(|v| !v.is_empty()); }
         if let Some(v) = &self.dnsbl { s.dnsbl = v.clone(); }
         if let Some(v) = &self.dnsbl_reject { s.dnsbl_reject = v.clone(); }
         if let Some(v) = &self.domain_bl { s.domain_bl = v.clone(); }
@@ -522,6 +540,9 @@ impl App {
             "rejectScore": s.reject_score,
             "quarantineDays": s.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS),
             "quarantineNoticeHours": crate::quarantine::notice_hours(&s),
+            "quarantineNoticeFrom": s.quarantine_notice_from.clone().unwrap_or_default(),
+            "quarantineNoticeName": s.quarantine_notice_name.clone().unwrap_or_default(),
+            "quarantineNoticeDefault": format!("postmaster@{}", self.hostname()),
             "dnsbl": s.dnsbl,
             "dnsblReject": s.dnsbl_reject,
             "domainBl": s.domain_bl,

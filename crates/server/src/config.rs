@@ -301,6 +301,13 @@ pub struct Spam {
     /// notices). The first held message is reported at once.
     #[serde(default)]
     pub quarantine_notice_hours: Option<u32>,
+    /// Sender address of the quarantine notices (default
+    /// `postmaster@<hostname>`).
+    #[serde(default)]
+    pub quarantine_notice_from: Option<String>,
+    /// Sender name of the quarantine notices (default `Ondura`).
+    #[serde(default)]
+    pub quarantine_notice_name: Option<String>,
     /// The built-in checks (see `antispam`): blocklists, reverse DNS, HELO,
     /// SPF/DKIM/DMARC, the message headers and the Bayesian filter. Used
     /// when no `rspamd` is configured.
@@ -337,6 +344,8 @@ impl Default for Spam {
             quarantine_score: None,
             quarantine_days: None,
             quarantine_notice_hours: None,
+            quarantine_notice_from: None,
+            quarantine_notice_name: None,
             builtin: true,
             dnsbl: default_dnsbl(),
             dnsbl_reject: default_dnsbl_reject(),

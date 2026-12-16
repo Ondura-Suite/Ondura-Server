@@ -267,6 +267,12 @@ pub fn render(items: &[Listed], total: usize, days: u32, de: bool, base: &str, t
     (subject, text, html)
 }
 
+/// Name and address the notices come from.
+pub fn sender(app: &Shared) -> (String, String) {
+    let s = app.spam();
+    (s.quarantine_notice_name.unwrap_or_else(|| "Ondura".into()), s.quarantine_notice_from.unwrap_or_else(|| format!("postmaster@{}", app.hostname())))
+}
+
 /// Whether a mailbox gets a notice now: something new, and the last notice
 /// at least `hours` ago.
 pub fn due(last: Option<i64>, hours: u32, at: i64) -> bool {
@@ -312,7 +318,8 @@ pub async fn notify(app: &Shared) {
         let de = settings.language.as_deref().unwrap_or("en").starts_with("de");
         let days = app.spam().quarantine_days.unwrap_or(DEFAULT_DAYS);
         let (subject, text, html) = render(&items, total, days, de, &format!("https://{}", app.hostname()), tz);
-        let raw = crate::digest::message(app, &user, &subject, &text, &html);
+        let (name, from) = sender(app);
+        let raw = crate::digest::message_from(app, &user, &name, &from, &subject, &text, &html);
         if let Err(e) = crate::smtp::delivery::deliver(app, uid, &raw, Default::default()).await {
             tracing::warn!("quarantine notice for {} failed: {e:#}", user.email);
         }
@@ -495,5 +502,24 @@ mod tests {
         assert!(text.contains("Regel „Sperre“") && text.contains("07.12.2026 08:00") && text.contains("(kein Betreff)"));
         assert!(html.contains("Gewinn &lt;b&gt;") && html.contains("https://mail.example.com/mail/#quarantine"));
         assert!(super::due(None, 4, 100) && !super::due(Some(0), 0, 1_000_000) && !super::due(Some(100), 4, 3600));
+    }
+
+    #[test]
+    fn notice_sender() {
+        let (app, user) = crate::app::App::test();
+        assert_eq!(super::sender(&app), ("Ondura".to_string(), format!("postmaster@{}", app.hostname())));
+        let mut o = crate::app::SpamOverrides { quarantine_notice_from: Some(" Spam@Example.com ".into()), quarantine_notice_name: Some("IT, Spamfilter".into()), ..Default::default() };
+        o.validate().unwrap();
+        let s = o.apply(&app.cfg.spam);
+        assert_eq!((s.quarantine_notice_from.as_deref(), s.quarantine_notice_name.as_deref()), (Some("spam@example.com"), Some("IT, Spamfilter")));
+        let raw = crate::digest::message_from(&app, &user, "IT, Spamfilter", "spam@example.com", "x", "t", "<p>h</p>");
+        assert!(String::from_utf8_lossy(&raw).starts_with("From: \"IT, Spamfilter\" <spam@example.com>\r\n"));
+        let raw = crate::digest::message_from(&app, &user, "Quarantäne", "spam@example.com", "x", "t", "h");
+        assert_eq!(crate::mime::parse_meta(&raw).from.unwrap().name, "Quarantäne");
+        // Empty goes back to the default; a broken address is refused.
+        let mut o = crate::app::SpamOverrides { quarantine_notice_from: Some("".into()), ..Default::default() };
+        o.validate().unwrap();
+        assert!(o.apply(&app.cfg.spam).quarantine_notice_from.is_none());
+        assert!(crate::app::SpamOverrides { quarantine_notice_from: Some("kein mail".into()), ..Default::default() }.validate().is_err());
     }
 }
