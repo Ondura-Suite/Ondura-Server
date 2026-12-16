@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "Pošta s tímto skóre a vyšším se odmítne už při přijímání. 0 = vypnuto.",
 "spamQuarDays": "Uchování v karanténě (dny)",
 "spamQuarDaysHint": "Zadržená pošta se poté odstraní.",
+"spamQuarNotice": "Upozornění na karanténu (hodiny)",
+"spamQuarNoticeHint": "Příjemci dostanou e-mail se zadrženými zprávami a odkazy na uvolnění: první hned, další nejvýše po tolika hodinách. 0 = bez upozornění.",
 "spamContacts": "Důvěřovat kontaktům",
 "spamContactsHint": "Pošta od odesílatelů v kontaktech schránky nikdy není nevyžádaná (pokud neselže DMARC).",
 "spamLists": "DNS blokovací seznamy",

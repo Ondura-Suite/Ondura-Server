@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "La posta con questo punteggio o superiore viene rifiutata durante la ricezione. 0 = disattivato.",
 "spamQuarDays": "Conservazione in quarantena (giorni)",
 "spamQuarDaysHint": "Dopo questo periodo la posta trattenuta viene eliminata.",
+"spamQuarNotice": "Avvisi di quarantena (ore)",
+"spamQuarNoticeHint": "I destinatari ricevono un'e-mail con i messaggi trattenuti e i link per rilasciarli: il primo subito, poi al massimo ogni tante ore. 0 = nessun avviso.",
 "spamContacts": "Considera attendibili i contatti",
 "spamContactsHint": "La posta dei mittenti presenti nei contatti della casella non è mai indesiderata (a meno che DMARC non fallisca).",
 "spamLists": "Blocklist DNS",

@@ -186,6 +186,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         if rest == "/logo-dark.svg" {
             return crate::branding::logo_response(&app, LOGO_DARK);
         }
+        // Release links of quarantine notices: no sign-in, the token is the key.
+        if let Some(token) = rest.strip_prefix("/release/")
+            && (method == Method::GET || method == Method::POST)
+        {
+            return crate::quarantine::release_page(&app, token, method == Method::POST, headers).await;
+        }
         if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::WebApp, code));
         }

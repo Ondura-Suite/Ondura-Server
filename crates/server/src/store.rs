@@ -974,9 +974,16 @@ CREATE TABLE IF NOT EXISTS quarantine (
     subject TEXT NOT NULL,
     reason TEXT NOT NULL,
     size INTEGER NOT NULL,
-    mime BLOB NOT NULL
+    mime BLOB NOT NULL,
+    notified INTEGER NOT NULL DEFAULT 0,
+    token TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS quarantine_user ON quarantine (user_id, received);
+CREATE INDEX IF NOT EXISTS quarantine_token ON quarantine (token);
+CREATE TABLE IF NOT EXISTS quarantine_notices (
+    user_id INTEGER PRIMARY KEY,
+    last_sent INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mail_log (
     id INTEGER PRIMARY KEY,
     at INTEGER NOT NULL,
@@ -1361,6 +1368,9 @@ pub struct UserSettings {
     pub smime_encrypt: bool,
     /// No weekly site digest by mail (see [`crate::digest`]).
     pub no_site_digest: bool,
+    /// No mail when the server holds messages in the quarantine (see
+    /// [`crate::quarantine::notify`]).
+    pub no_quarantine_notice: bool,
     /// The web app's language (a code of [`crate::i18n::LANGUAGES`]), for
     /// mails the server writes.
     pub language: Option<String>,
@@ -2100,6 +2110,7 @@ impl Store {
         tx.execute("DELETE FROM mail_group_members WHERE group_id IN (SELECT id FROM mail_groups WHERE mailbox_id = ?1)", [id])?;
         tx.execute("DELETE FROM mail_groups WHERE mailbox_id = ?1 AND kind = 'team'", [id])?;
         tx.execute("DELETE FROM quarantine WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM quarantine_notices WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM scim_links WHERE kind IN ('user', 'ended') AND local_id = ?1", [id])?;
         tx.execute("DELETE FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [id])?;
         tx.execute("DELETE FROM signin_rules WHERE user_id = ?1", [id])?;

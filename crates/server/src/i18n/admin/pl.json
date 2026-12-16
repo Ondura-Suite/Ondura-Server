@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "Poczta z tym wynikiem lub wyższym jest odrzucana podczas odbioru. 0 = wyłączone.",
 "spamQuarDays": "Przechowywanie w kwarantannie (dni)",
 "spamQuarDaysHint": "Zatrzymana poczta jest potem usuwana.",
+"spamQuarNotice": "Powiadomienia o kwarantannie (godziny)",
+"spamQuarNoticeHint": "Odbiorcy dostają e-mail z wstrzymanymi wiadomościami i linkami do zwolnienia: pierwszy od razu, potem najwyżej co tyle godzin. 0 = bez powiadomień.",
 "spamContacts": "Ufaj kontaktom",
 "spamContactsHint": "Poczta od nadawców z kontaktów skrzynki nigdy nie jest wiadomością-śmieciem (chyba że DMARC się nie powiedzie).",
 "spamLists": "Listy blokowania DNS",

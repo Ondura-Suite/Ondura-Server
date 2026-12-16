@@ -88,6 +88,9 @@ pub struct SpamOverrides {
     pub reject_score: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quarantine_days: Option<u32>,
+    /// `0` turns the notices off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine_notice_hours: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dnsbl: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -111,6 +114,7 @@ impl SpamOverrides {
             quarantine_score: patch.quarantine_score.or(self.quarantine_score),
             reject_score: patch.reject_score.or(self.reject_score),
             quarantine_days: patch.quarantine_days.or(self.quarantine_days),
+            quarantine_notice_hours: patch.quarantine_notice_hours.or(self.quarantine_notice_hours),
             dnsbl: patch.dnsbl.clone().or_else(|| self.dnsbl.clone()),
             dnsbl_reject: patch.dnsbl_reject.clone().or_else(|| self.dnsbl_reject.clone()),
             domain_bl: patch.domain_bl.clone().or_else(|| self.domain_bl.clone()),
@@ -156,6 +160,9 @@ impl SpamOverrides {
         if self.quarantine_days.is_some_and(|d| !(1..=365).contains(&d)) {
             anyhow::bail!("Keep quarantined mail between 1 and 365 days.");
         }
+        if self.quarantine_notice_hours.is_some_and(|h| h > 168) {
+            anyhow::bail!("Send quarantine notices at least once a week (at most 168 hours apart).");
+        }
         if self.greylist_delay.is_some_and(|d| !(60..=3600).contains(&d)) {
             anyhow::bail!("The greylisting delay must be between 60 and 3600 seconds.");
         }
@@ -171,6 +178,7 @@ impl SpamOverrides {
         if let Some(v) = self.quarantine_score { s.quarantine_score = off(v); }
         if let Some(v) = self.reject_score { s.reject_score = off(v); }
         if let Some(v) = self.quarantine_days { s.quarantine_days = Some(v); }
+        if let Some(v) = self.quarantine_notice_hours { s.quarantine_notice_hours = Some(v); }
         if let Some(v) = &self.dnsbl { s.dnsbl = v.clone(); }
         if let Some(v) = &self.dnsbl_reject { s.dnsbl_reject = v.clone(); }
         if let Some(v) = &self.domain_bl { s.domain_bl = v.clone(); }
@@ -513,6 +521,7 @@ impl App {
             "quarantineScore": s.quarantine_score,
             "rejectScore": s.reject_score,
             "quarantineDays": s.quarantine_days.unwrap_or(crate::quarantine::DEFAULT_DAYS),
+            "quarantineNoticeHours": crate::quarantine::notice_hours(&s),
             "dnsbl": s.dnsbl,
             "dnsblReject": s.dnsbl_reject,
             "domainBl": s.domain_bl,

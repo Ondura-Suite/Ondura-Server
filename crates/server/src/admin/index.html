@@ -586,7 +586,7 @@ const T = {
     spamJunkScore: "Junk ab Punktzahl", spamJunkScoreHint: "Ab diesem Wert landet Mail im Junk-E-Mail-Ordner.",
     spamQuarScore: "Quarantäne ab Punktzahl", spamQuarScoreHint: "Ab diesem Wert wird Mail zurückgehalten statt zugestellt. 0 = aus.",
     spamRejectScore: "Abweisen ab Punktzahl", spamRejectScoreHint: "Ab diesem Wert wird Mail schon beim Empfang abgelehnt. 0 = aus.",
-    spamQuarDays: "Quarantäne-Aufbewahrung (Tage)", spamQuarDaysHint: "Danach wird zurückgehaltene Mail gelöscht.",
+    spamQuarDays: "Quarantäne-Aufbewahrung (Tage)", spamQuarDaysHint: "Danach wird zurückgehaltene Mail gelöscht.", spamQuarNotice: "Quarantäne-Benachrichtigung (Stunden)", spamQuarNoticeHint: "Empfänger bekommen eine Mail mit den zurückgehaltenen Nachrichten und Freigabe-Links: die erste sofort, danach höchstens alle so viele Stunden. 0 = keine Benachrichtigung.",
     spamContacts: "Kontakten vertrauen", spamContactsHint: "Mail von Absendern aus den Kontakten des Postfachs ist nie Junk (außer DMARC schlägt fehl).",
     spamLists: "DNS-Blocklisten", spamListsLead: "Eine Zone pro Zeile. Ein Eintrag auf einer Bewertungs-Liste erhöht die Punktzahl, ein Eintrag auf einer Abweisungs-Liste lehnt die Mail sofort ab.",
     spamDnsbl: "Blocklisten (Punkte)", spamDnsblReject: "Blocklisten (abweisen)", spamDomainBl: "Domain-Blocklisten (Absender und Links)", spamDomainBlHint: "Geprüft werden die Domäne des Absenders und die Domänen aller Links in der Mail. Ein Treffer gibt 5 Punkte.",
@@ -800,7 +800,7 @@ const T = {
     spamJunkScore: "Junk from score", spamJunkScoreHint: "Mail at or above this score goes to the Junk Email folder.",
     spamQuarScore: "Quarantine from score", spamQuarScoreHint: "Mail at or above this score is held instead of delivered. 0 = off.",
     spamRejectScore: "Reject from score", spamRejectScoreHint: "Mail at or above this score is refused while it is received. 0 = off.",
-    spamQuarDays: "Quarantine retention (days)", spamQuarDaysHint: "Held mail is deleted after this.",
+    spamQuarDays: "Quarantine retention (days)", spamQuarDaysHint: "Held mail is deleted after this.", spamQuarNotice: "Quarantine notices (hours)", spamQuarNoticeHint: "Recipients get a mail listing held messages with release links: the first at once, then at most every this many hours. 0 = no notices.",
     spamContacts: "Trust contacts", spamContactsHint: "Mail from senders in the mailbox's contacts is never junk (unless DMARC fails).",
     spamLists: "DNS blocklists", spamListsLead: "One zone per line. A listing on a scoring list adds to the score; a listing on a reject list refuses the mail at once.",
     spamDnsbl: "Blocklists (score)", spamDnsblReject: "Blocklists (reject)", spamDomainBl: "Domain blocklists (sender and links)", spamDomainBlHint: "The sender's domain and the domains of all links in the message are checked. A listing adds 5 points.",
@@ -1882,6 +1882,7 @@ async function pageSpam() {
       num("spQuar", t("spamQuarScore"), t("spamQuarScoreHint"), sp.quarantineScore, 0, 100, 0.5) +
       num("spReject", t("spamRejectScore"), t("spamRejectScoreHint"), sp.rejectScore, 0, 100, 0.5) +
       num("spQDays", t("spamQuarDays"), t("spamQuarDaysHint"), sp.quarantineDays, 1, 365, 1) +
+      num("spQNotice", t("spamQuarNotice"), t("spamQuarNoticeHint"), sp.quarantineNoticeHours, 0, 168, 1) +
       opt("spContacts", sp.trustContacts, t("spamContacts"), t("spamContactsHint")) +
     '</div>' +
     '<div class="glass card"><h2>' + esc(t("spamLists")) + '</h2><p class="hint" style="margin-bottom:10px">' + esc(t("spamListsLead")) + '</p>' +
@@ -1906,7 +1907,7 @@ async function pageSpam() {
   $("#spSave").onclick = guard(async () => {
     await api("PATCH", "/settings", { spam: {
       builtin: $("#spBuiltin").checked, junkScore: +$("#spJunk").value, quarantineScore: +$("#spQuar").value || 0, rejectScore: +$("#spReject").value || 0,
-      quarantineDays: Math.round(+$("#spQDays").value), trustContacts: $("#spContacts").checked,
+      quarantineDays: Math.round(+$("#spQDays").value), quarantineNoticeHours: Math.max(0, Math.round(+$("#spQNotice").value || 0)), trustContacts: $("#spContacts").checked,
       dnsbl: lines($("#spDnsbl").value), dnsblReject: lines($("#spDnsblRej").value), domainBl: lines($("#spDomainBl").value),
       greylisting: $("#spGrey").value, greylistDelay: Math.round(+$("#spGreyDelay").value),
     } });

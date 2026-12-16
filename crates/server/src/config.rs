@@ -297,6 +297,10 @@ pub struct Spam {
     /// Days quarantined mail is kept (default 30).
     #[serde(default)]
     pub quarantine_days: Option<u32>,
+    /// Hours between two quarantine notices to a mailbox (default 4, 0 = no
+    /// notices). The first held message is reported at once.
+    #[serde(default)]
+    pub quarantine_notice_hours: Option<u32>,
     /// The built-in checks (see `antispam`): blocklists, reverse DNS, HELO,
     /// SPF/DKIM/DMARC, the message headers and the Bayesian filter. Used
     /// when no `rspamd` is configured.
@@ -332,6 +336,7 @@ impl Default for Spam {
             reject_score: None,
             quarantine_score: None,
             quarantine_days: None,
+            quarantine_notice_hours: None,
             builtin: true,
             dnsbl: default_dnsbl(),
             dnsbl_reject: default_dnsbl_reject(),

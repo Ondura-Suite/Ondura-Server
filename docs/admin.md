@@ -146,6 +146,7 @@ queue_lifetime_days = 5      # then undeliverable mail bounces
 # quarantine_score = 10.0
 # reject_score = 15.0
 # quarantine_days = 30
+# quarantine_notice_hours = 4           # mail recipients about held mail at most this often (0 = never)
 # builtin = true                      # the built-in checks (see "Spam filtering")
 # dnsbl = ["bl.spamcop.net", "psbl.surriel.com"]   # add 4 points each
 # dnsbl_reject = ["zen.spamhaus.org"]              # reject at once
@@ -1203,10 +1204,12 @@ sudo apt install unbound   # then use 127.0.0.1 as resolver (/etc/systemd/resolv
 
 With `quarantine_score` set, mail scoring at or above it (and below `reject_score`) isn't delivered but held on the server (`quarantine.rs`, table `quarantine`), one entry per recipient mailbox. A transport rule can hold mail too (*Hold incoming mail in the quarantine*). Held mail stays `quarantine_days` (default 30) and is then deleted by the daily job; copies that rules would send to outside addresses aren't sent.
 
-- **Recipients** see *Quarantine* with the number of held messages in the web app's folder list: sender, subject, why it was held, the text as plain text only (no HTML, pictures or opened attachments), *Release* (delivered to the inbox with inbox rules and Focused Inbox, marked `X-Ondura-Released: quarantine`) and *Delete*. Endpoints: `GET /mail/api/quarantine`, `GET /mail/api/quarantine/<id>`, `POST /mail/api/quarantine/release` and `/quarantine/delete` (`{ "id" }`).
+- **Recipients** see *Quarantine* with the number of held messages in the web app's folder list (and always under *Settings → Mail → Junk Email → Open quarantine*; `/mail/#quarantine` opens it): sender, subject, why it was held, the text as plain text only (no HTML, pictures or opened attachments), *Release* (delivered to the inbox with inbox rules and Focused Inbox, marked `X-Ondura-Released: quarantine`) and *Delete*. Endpoints: `GET /mail/api/quarantine`, `GET /mail/api/quarantine/<id>`, `POST /mail/api/quarantine/release` and `/quarantine/delete` (`{ "id" }`).
 - **Administrators** see all held mail under *Mail flow → Quarantine*, search by sender, subject or mailbox, download a message as `.eml`, release or delete it. Endpoints: `GET /admin/api/quarantine?q=`, `GET /admin/api/quarantine/<id>.eml`, `POST /admin/api/quarantine/<id>/release`, `DELETE /admin/api/quarantine/<id>`.
 
-Releases, deletions and downloads are audited (`quarantine.*`).
+- **Notices by mail**: when mail is held, the recipient gets a mail (from `postmaster@`, into the inbox) listing what is in their quarantine now – the new messages marked, at most 50 –, each with a *Release* link, and a link to the quarantine in the web app. The first held message is reported within a few minutes; after that a mailbox gets at most one notice every `quarantine_notice_hours` (default 4; *Mail flow → Spam filter → Quarantine notices*, 0 turns them off). A notice only goes out when something new was held. The release link (`/mail/release/<token>`, a random token per held message) works without signing in: it shows sender and subject and asks first, and only the form's button releases the message, so link scanners in mail filters don't release anything. People turn the notices off under *Settings → Mail → Junk Email* (`"quarantineNotice": false` on `POST /mail/api/settings`).
+
+Releases, deletions and downloads are audited (`quarantine.*`; releases by link with `(notice link)`).
 
 ## Virus scanning
 

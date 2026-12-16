@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "Mail med mindst disse point afvises allerede ved modtagelsen. 0 = fra.",
 "spamQuarDays": "Opbevaring i karantæne (dage)",
 "spamQuarDaysHint": "Tilbageholdt mail slettes derefter.",
+"spamQuarNotice": "Karantænebeskeder (timer)",
+"spamQuarNoticeHint": "Modtagere får en mail med tilbageholdte beskeder og links til frigivelse: den første med det samme, derefter højst med så mange timers mellemrum. 0 = ingen beskeder.",
 "spamContacts": "Stol på kontakter",
 "spamContactsHint": "Mail fra afsendere i postkassens kontakter er aldrig uønsket (medmindre DMARC fejler).",
 "spamLists": "DNS-blokeringslister",

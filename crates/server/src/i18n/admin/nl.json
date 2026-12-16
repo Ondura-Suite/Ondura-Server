@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "E-mail met deze score of hoger wordt tijdens het ontvangen geweigerd. 0 = uit.",
 "spamQuarDays": "Bewaartijd quarantaine (dagen)",
 "spamQuarDaysHint": "Vastgehouden e-mail wordt daarna verwijderd.",
+"spamQuarNotice": "Quarantainemeldingen (uren)",
+"spamQuarNoticeHint": "Ontvangers krijgen een mail met tegengehouden berichten en links om ze vrij te geven: de eerste meteen, daarna hoogstens om de zoveel uur. 0 = geen meldingen.",
 "spamContacts": "Contacten vertrouwen",
 "spamContactsHint": "E-mail van afzenders in de contacten van de mailbox is nooit ongewenst (tenzij DMARC mislukt).",
 "spamLists": "DNS-blokkeerlijsten",

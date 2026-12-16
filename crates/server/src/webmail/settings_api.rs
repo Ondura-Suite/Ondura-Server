@@ -35,6 +35,9 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "undoSend": s.undo_send,
         "signatureNewOnly": s.signature_new_only,
         "siteDigest": !s.no_site_digest,
+        "quarantineNotice": !s.no_quarantine_notice,
+        // Whether the server sends quarantine notices at all.
+        "quarantineNotices": crate::quarantine::notice_hours(&app.spam()) > 0,
         "language": s.language,
         "readReceipts": s.read_receipts,
         "theme": s.theme,
@@ -88,6 +91,8 @@ struct SettingsBody {
     #[serde(default)]
     site_digest: Option<bool>,
     #[serde(default)]
+    quarantine_notice: Option<bool>,
+    #[serde(default)]
     language: Option<String>,
     #[serde(default)]
     read_receipts: Option<String>,
@@ -120,6 +125,9 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     if let Some(v) = b.site_digest {
         s.no_site_digest = !v;
+    }
+    if let Some(v) = b.quarantine_notice {
+        s.no_quarantine_notice = !v;
     }
     if let Some(r) = b.read_receipts {
         if !["", "always", "never"].contains(&r.as_str()) {

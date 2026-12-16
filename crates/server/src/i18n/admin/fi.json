@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "Vähintään näin paljon pisteitä saanut posti hylätään jo vastaanotettaessa. 0 = pois.",
 "spamQuarDays": "Säilytys karanteenissa (päivää)",
 "spamQuarDaysHint": "Pidätetty posti poistetaan tämän jälkeen.",
+"spamQuarNotice": "Karanteeni-ilmoitukset (tuntia)",
+"spamQuarNoticeHint": "Vastaanottajat saavat viestin pidätetyistä viesteistä ja vapautuslinkit: ensimmäisen heti, sitten enintään näin monen tunnin välein. 0 = ei ilmoituksia.",
 "spamContacts": "Luota yhteystietoihin",
 "spamContactsHint": "Postilaatikon yhteystiedoissa olevien lähettäjien posti ei ole koskaan roskapostia (ellei DMARC epäonnistu).",
 "spamLists": "DNS-estolistat",

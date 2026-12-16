@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "El correo con esta puntuación o más se rechaza mientras se recibe. 0 = desactivado.",
 "spamQuarDays": "Conservación en cuarentena (días)",
 "spamQuarDaysHint": "El correo retenido se elimina después de este plazo.",
+"spamQuarNotice": "Avisos de cuarentena (horas)",
+"spamQuarNoticeHint": "Los destinatarios reciben un correo con los mensajes retenidos y enlaces para liberarlos: el primero al momento, luego como mucho cada tantas horas. 0 = sin avisos.",
 "spamContacts": "Confiar en los contactos",
 "spamContactsHint": "El correo de remitentes que están en los contactos del buzón nunca es no deseado (salvo que falle DMARC).",
 "spamLists": "Listas de bloqueo DNS",

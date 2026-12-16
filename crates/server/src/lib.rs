@@ -846,6 +846,8 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
         }
         // Monday mornings: the weekly site digest.
         digest::run(&feeds).await;
+        // Mail held in the quarantine: tell the recipients.
+        quarantine::notify(&feeds).await;
         // Directory sync from LDAP / AD when it is due.
         {
             let app = feeds.clone();

@@ -76,6 +76,8 @@
 "spamRejectScoreHint": "Le courrier ayant ce score ou plus est refusé dès la réception. 0 = désactivé.",
 "spamQuarDays": "Conservation en quarantaine (jours)",
 "spamQuarDaysHint": "Le courrier retenu est supprimé après ce délai.",
+"spamQuarNotice": "Avis de quarantaine (heures)",
+"spamQuarNoticeHint": "Les destinataires reçoivent un e-mail listant les messages retenus, avec des liens de libération : le premier tout de suite, puis au plus toutes les N heures. 0 = aucun avis.",
 "spamContacts": "Faire confiance aux contacts",
 "spamContactsHint": "Le courrier des expéditeurs présents dans les contacts de la boîte n'est jamais indésirable (sauf échec DMARC).",
 "spamLists": "Listes de blocage DNS",
