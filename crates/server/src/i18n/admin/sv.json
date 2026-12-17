@@ -767,5 +767,14 @@
 "hiddenInSearch": "Dölj i personsökning",
 "hiddenInSearchHint": "För systemkonton: visas inte i personsökning, adressbok, mottagarförslag eller delningsdialoger. E-post till adressen kommer fortfarande fram.",
 "hiddenBadge": "dold",
-"hiddenFilter": "Dolda"
+"hiddenFilter": "Dolda",
+"bimiLogo": "Logotyp i e-postprogram (BIMI)",
+"bimiHint": "Visas av Gmail, Apple Mail, Yahoo med flera bredvid era mejl. Endast SVG; den görs automatiskt om till BIMI-formatet (SVG Tiny PS, kvadratisk, högst 32 kB). Utan egen logotyp används Onduras logotyp. Kräver DMARC med p=quarantine eller p=reject; Gmail och Apple visar den bara med ett varumärkescertifikat (VMC/CMC).",
+"bimiUpload": "Ladda upp SVG",
+"bimiFromBrand": "Använd varumärkeslogotypen",
+"bimiAddress": "Offentlig adress",
+"bimiDns": "DNS-post (för varje domän, finns även under Domäner → DNS-poster)",
+"bimiSaved": "BIMI-logotypen sparad.",
+"dns_bimi": "BIMI: logotyp bredvid era mejl i e-postprogram",
+"dnsOptional": "valfri"
 }

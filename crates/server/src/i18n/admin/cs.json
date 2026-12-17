@@ -767,5 +767,14 @@
 "hiddenInSearch": "Skrýt ve vyhledávání osob",
 "hiddenInSearchHint": "Pro systémové účty: nezobrazuje se ve vyhledávání osob, adresáři, návrzích příjemců ani v dialozích sdílení. Pošta na adresu dál přichází.",
 "hiddenBadge": "skrytý",
-"hiddenFilter": "Skryté"
+"hiddenFilter": "Skryté",
+"bimiLogo": "Logo v poštovních programech (BIMI)",
+"bimiHint": "Zobrazuje ho Gmail, Apple Mail, Yahoo a další vedle vašich e-mailů. Pouze SVG; automaticky se převede do formátu BIMI (SVG Tiny PS, čtvercové, nejvýše 32 KB). Bez vlastního loga se použije logo Ondura. Vyžaduje DMARC s p=quarantine nebo p=reject; Gmail a Apple ho zobrazí jen s certifikátem značky (VMC/CMC).",
+"bimiUpload": "Nahrát SVG",
+"bimiFromBrand": "Použít logo brandingu",
+"bimiAddress": "Veřejná adresa",
+"bimiDns": "Záznam DNS (pro každou doménu, také v Domény → Záznamy DNS)",
+"bimiSaved": "Logo BIMI uloženo.",
+"dns_bimi": "BIMI: logo vedle vašich e-mailů v poštovních programech",
+"dnsOptional": "volitelné"
 }

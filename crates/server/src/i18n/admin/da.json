@@ -767,5 +767,14 @@
 "hiddenInSearch": "Skjul i personsøgning",
 "hiddenInSearchHint": "Til systemkonti: vises ikke i personsøgning, adressebog, modtagerforslag eller delingsdialoger. Mail til adressen modtages stadig.",
 "hiddenBadge": "skjult",
-"hiddenFilter": "Skjulte"
+"hiddenFilter": "Skjulte",
+"bimiLogo": "Logo i mailprogrammer (BIMI)",
+"bimiHint": "Vises af Gmail, Apple Mail, Yahoo og andre ved siden af jeres mails. Kun SVG; det bliver automatisk tilpasset BIMI-formatet (SVG Tiny PS, kvadratisk, højst 32 KB). Uden eget logo bruges Ondura-logoet. Kræver DMARC med p=quarantine eller p=reject; Gmail og Apple viser det kun med et varemærkecertifikat (VMC/CMC).",
+"bimiUpload": "Upload SVG",
+"bimiFromBrand": "Brug branding-logoet",
+"bimiAddress": "Offentlig adresse",
+"bimiDns": "DNS-post (for hvert domæne, også under Domæner → DNS-poster)",
+"bimiSaved": "BIMI-logo gemt.",
+"dns_bimi": "BIMI: logo ved siden af jeres mails i mailprogrammer",
+"dnsOptional": "valgfri"
 }

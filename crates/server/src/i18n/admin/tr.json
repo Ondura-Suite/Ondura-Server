@@ -767,5 +767,14 @@
 "hiddenInSearch": "Kişi aramasında gizle",
 "hiddenInSearchHint": "Sistem hesapları için: kişi aramasında, adres defterinde, alıcı önerilerinde ve paylaşım iletişim kutularında görünmez. Adrese gelen e-postalar yine ulaşır.",
 "hiddenBadge": "gizli",
-"hiddenFilter": "Gizli"
+"hiddenFilter": "Gizli",
+"bimiLogo": "E-posta programlarında logo (BIMI)",
+"bimiHint": "Gmail, Apple Mail, Yahoo ve diğerleri tarafından e-postalarınızın yanında gösterilir. Yalnızca SVG; otomatik olarak BIMI biçimine (SVG Tiny PS, kare, en fazla 32 KB) getirilir. Kendi logonuz yoksa Ondura logosu kullanılır. p=quarantine veya p=reject ile DMARC gerekir; Gmail ve Apple yalnızca marka sertifikasıyla (VMC/CMC) gösterir.",
+"bimiUpload": "SVG yükle",
+"bimiFromBrand": "Marka logosunu kullan",
+"bimiAddress": "Herkese açık adres",
+"bimiDns": "DNS kaydı (her alan adı için, Alan adları → DNS kayıtları altında da)",
+"bimiSaved": "BIMI logosu kaydedildi.",
+"dns_bimi": "BIMI: e-posta programlarında e-postalarınızın yanındaki logo",
+"dnsOptional": "isteğe bağlı"
 }

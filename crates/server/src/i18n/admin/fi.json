@@ -767,5 +767,14 @@
 "hiddenInSearch": "Piilota henkilöhausta",
 "hiddenInSearchHint": "Järjestelmätileille: ei näy henkilöhaussa, osoitekirjassa, vastaanottajaehdotuksissa eikä jakodialogeissa. Osoitteeseen lähetetty posti saapuu edelleen.",
 "hiddenBadge": "piilotettu",
-"hiddenFilter": "Piilotetut"
+"hiddenFilter": "Piilotetut",
+"bimiLogo": "Logo sähköpostiohjelmissa (BIMI)",
+"bimiHint": "Gmail, Apple Mail, Yahoo ja muut näyttävät sen viestienne vieressä. Vain SVG; se muunnetaan automaattisesti BIMI-muotoon (SVG Tiny PS, neliö, enintään 32 kt). Ilman omaa logoa käytetään Onduran logoa. Vaatii DMARCin, jossa p=quarantine tai p=reject; Gmail ja Apple näyttävät sen vain tavaramerkkisertifikaatin (VMC/CMC) kanssa.",
+"bimiUpload": "Lataa SVG",
+"bimiFromBrand": "Käytä brändäyksen logoa",
+"bimiAddress": "Julkinen osoite",
+"bimiDns": "DNS-tietue (jokaiselle verkkotunnukselle, myös kohdassa Verkkotunnukset → DNS-tietueet)",
+"bimiSaved": "BIMI-logo tallennettu.",
+"dns_bimi": "BIMI: logo viestienne vieressä sähköpostiohjelmissa",
+"dnsOptional": "valinnainen"
 }

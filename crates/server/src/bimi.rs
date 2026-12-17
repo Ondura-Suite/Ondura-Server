@@ -1,0 +1,499 @@
+//! The logo mail programs show next to the organization's mails (BIMI,
+//! "Brand Indicators for Message Identification").
+//!
+//! Set by an admin under *Settings → Branding*, apart from the branding
+//! logo: BIMI only takes an SVG in the "SVG Tiny Portable/Secure" profile
+//! (square, `version="1.2" baseProfile="tiny-ps"`, a `<title>`, no
+//! scripts, links, pictures or CSS, at most 32 KB). An uploaded SVG is
+//! brought into that form where it can be ([`normalize`]): editor data,
+//! scripts and animations are left out, CSS classes and `style` become
+//! attributes, the drawing area is made square. What can't be carried
+//! over without changing the picture (clip paths, masks, filters,
+//! embedded pictures …) is refused with the reason.
+//!
+//! Until an admin sets one, the Ondura logo is used ([`DEFAULT`]). It is
+//! served to everyone, without signing in, at [`PATH`] on the
+//! server's host name; the DNS record `default._bimi.<domain>` points
+//! there (see [`crate::dns::records`]).
+
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use quick_xml::Reader;
+use quick_xml::events::Event;
+
+/// The `meta` key of the BIMI logo (the normalized SVG).
+const KEY: &str = "branding.bimi";
+/// Where the logo is served, on every host name of the server.
+pub const PATH: &str = "/.well-known/bimi.svg";
+/// Largest BIMI logo (after normalizing), as BIMI asks.
+pub const MAX: usize = 32 * 1024;
+/// Largest upload taken in (editors' SVGs shrink a lot when cleaned).
+const MAX_UPLOAD: usize = 512 * 1024;
+
+/// The public address of the logo.
+pub fn url(hostname: &str) -> String {
+    format!("https://{hostname}{PATH}")
+}
+
+/// The Ondura logo as SVG Tiny PS: served while no own logo is set. On a
+/// full square (mail programs cut it round), not the rounded app tile.
+pub const DEFAULT: &str = include_str!("bimi-default.svg");
+
+/// The organization's own logo, if one is set.
+pub fn logo(store: &crate::store::Store) -> Option<String> {
+    store.get_meta(KEY).ok().flatten().filter(|v| !v.is_empty())
+}
+
+/// Store a new logo from an upload; `title` goes into `<title>` when the
+/// SVG has none. An error says what is wrong with it.
+pub fn set(app: &crate::app::App, data: &[u8], title: &str) -> anyhow::Result<()> {
+    let svg = normalize(data, title)?;
+    app.store.set_meta(KEY, &svg)
+}
+
+/// Go back to the Ondura logo.
+pub fn remove(app: &crate::app::App) -> anyhow::Result<()> {
+    app.store.set_meta(KEY, "")
+}
+
+/// The logo for anyone who asks: mail providers fetch it without signing in.
+pub fn response(store: &crate::store::Store) -> Response {
+    let svg = logo(store).unwrap_or_else(|| DEFAULT.to_string());
+    let mut r = (StatusCode::OK, svg).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
+    h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
+    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600"));
+    r
+}
+
+/// Elements of SVG Tiny PS kept as they are.
+const KEEP: &[&str] = &[
+    "svg", "g", "defs", "title", "desc", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "textArea", "tbreak", "use",
+    "linearGradient", "radialGradient", "stop", "solidColor", "switch",
+];
+/// Elements left out without changing the picture.
+const DROP: &[&str] = &[
+    "script", "style", "metadata", "animate", "animateMotion", "animateColor", "animateTransform", "set", "discard", "handler", "listener", "prefetch",
+    "audio", "video", "animation", "cursor",
+];
+/// Presentation attributes SVG Tiny 1.2 knows (what `style` and CSS turn into).
+const PRESENTATION: &[&str] = &[
+    "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray",
+    "stroke-dashoffset", "stroke-opacity", "opacity", "color", "display", "visibility", "font-family", "font-size", "font-style", "font-weight",
+    "font-variant", "text-anchor", "stop-color", "stop-opacity", "solid-color", "solid-opacity", "vector-effect", "display-align", "line-increment",
+    "text-align", "direction", "unicode-bidi", "color-rendering", "shape-rendering", "text-rendering", "image-rendering", "viewport-fill",
+    "viewport-fill-opacity", "buffered-rendering", "pointer-events",
+];
+/// Other attributes kept.
+const ATTRS: &[&str] = &[
+    "id", "viewBox", "preserveAspectRatio", "transform", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "width",
+    "height", "points", "offset", "gradientUnits", "gradientTransform", "spreadMethod", "pathLength", "rotate", "dx", "dy", "xml:space", "xml:lang",
+    "xlink:href", "requiredFeatures", "requiredExtensions", "requiredFormats", "requiredFonts", "systemLanguage", "focusable", "editable",
+];
+
+#[derive(Debug)]
+enum Child {
+    El(El),
+    Text(String),
+}
+
+#[derive(Debug)]
+struct El {
+    name: String,
+    attrs: Vec<(String, String)>,
+    children: Vec<Child>,
+}
+
+impl El {
+    fn attr(&self, k: &str) -> Option<&str> {
+        self.attrs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
+    }
+}
+
+fn parse(svg: &str) -> anyhow::Result<El> {
+    let mut reader = Reader::from_str(svg);
+    let mut stack: Vec<El> = vec![El { name: String::new(), attrs: vec![], children: vec![] }];
+    let start = |e: &quick_xml::events::BytesStart<'_>| -> El {
+        let attrs = e
+            .attributes()
+            .flatten()
+            .filter_map(|a| Some((a.key.as_ref().to_string(), a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok()?.into_owned())))
+            .collect();
+        El { name: e.name().as_ref().to_string(), attrs, children: vec![] }
+    };
+    let text = |stack: &mut Vec<El>, t: String| {
+        if let Some(top) = stack.last_mut() {
+            match top.children.last_mut() {
+                Some(Child::Text(s)) => s.push_str(&t),
+                _ => top.children.push(Child::Text(t)),
+            }
+        }
+    };
+    loop {
+        match reader.read_event().map_err(|e| anyhow::anyhow!("The SVG file can't be read: {e}"))? {
+            Event::Start(e) => stack.push(start(&e)),
+            Event::Empty(e) => {
+                let el = start(&e);
+                if let Some(top) = stack.last_mut() {
+                    top.children.push(Child::El(el));
+                }
+            }
+            Event::End(_) => {
+                let el = stack.pop().ok_or_else(|| anyhow::anyhow!("The SVG file can't be read."))?;
+                match stack.last_mut() {
+                    Some(top) => top.children.push(Child::El(el)),
+                    None => anyhow::bail!("The SVG file can't be read."),
+                }
+            }
+            Event::Text(t) => text(&mut stack, t.to_string()),
+            Event::CData(t) => text(&mut stack, t.to_string()),
+            Event::GeneralRef(r) => {
+                let c = match &*r {
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "amp" => Some('&'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => r.resolve_char_ref().ok().flatten(),
+                };
+                if let Some(c) = c {
+                    text(&mut stack, c.to_string());
+                }
+            }
+            Event::Eof => break,
+            // Declarations, DOCTYPE (and its entities), comments and
+            // processing instructions are left out.
+            _ => {}
+        }
+    }
+    let doc = stack.pop().filter(|_| stack.is_empty()).ok_or_else(|| anyhow::anyhow!("The SVG file can't be read."))?;
+    doc.children
+        .into_iter()
+        .find_map(|c| match c {
+            Child::El(e) if local(&e.name) == "svg" => Some(e),
+            _ => None,
+        })
+        .ok_or_else(|| anyhow::anyhow!("The file is not an SVG image."))
+}
+
+fn local(name: &str) -> &str {
+    name.rsplit_once(':').map_or(name, |(_, l)| l)
+}
+
+/// `a:b;c:d` (or the body of a CSS rule) as name/value pairs.
+fn declarations(css: &str) -> Vec<(String, String)> {
+    css.split(';')
+        .filter_map(|d| {
+            let (k, v) = d.split_once(':')?;
+            let v = v.trim().trim_end_matches("!important").trim();
+            Some((k.trim().to_ascii_lowercase(), v.to_string())).filter(|(k, v)| !k.is_empty() && !v.is_empty())
+        })
+        .collect()
+}
+
+/// Class rules of the `<style>` elements (`.a, .b { fill: red }`); other
+/// selectors are not understood and left out.
+fn class_rules(el: &El, out: &mut Vec<(String, Vec<(String, String)>)>) {
+    for c in &el.children {
+        if let Child::El(e) = c {
+            if local(&e.name) == "style" {
+                let css: String = e.children.iter().filter_map(|c| if let Child::Text(t) = c { Some(t.as_str()) } else { None }).collect();
+                let mut rest = strip_css_comments(&css);
+                while let Some((sel, after)) = rest.split_once('{') {
+                    let Some((body, next)) = after.split_once('}') else { break };
+                    let decls = declarations(body);
+                    for s in sel.split(',') {
+                        if let Some(class) = s.trim().strip_prefix('.').filter(|c| c.chars().all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_')) {
+                            out.push((class.to_string(), decls.clone()));
+                        }
+                    }
+                    rest = next.to_string();
+                }
+            }
+            class_rules(e, out);
+        }
+    }
+}
+
+fn strip_css_comments(css: &str) -> String {
+    let mut out = String::new();
+    let mut rest = css;
+    while let Some(i) = rest.find("/*") {
+        out.push_str(&rest[..i]);
+        rest = rest[i + 2..].split_once("*/").map_or("", |(_, r)| r);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A reference to something outside the file (`url(http…)`, an `href`
+/// that isn't `#id`).
+fn external(v: &str) -> bool {
+    let l = v.to_ascii_lowercase();
+    l.find("url(").is_some_and(|i| !l[i + 4..].trim_start_matches(['\'', '"', ' ']).starts_with('#'))
+}
+
+/// Bring one element (not the root) into SVG Tiny PS; an error names what
+/// can't be carried over.
+fn clean(el: &mut El, rules: &[(String, Vec<(String, String)>)]) -> anyhow::Result<()> {
+    if local(&el.name) == "a" {
+        // A link: its content stays, the link goes.
+        el.name = "g".into();
+    }
+    // Attributes: CSS classes and `style` first (the element's own
+    // attributes and `style` win over classes, like in CSS).
+    let mut from_css: Vec<(String, String)> = Vec::new();
+    if let Some(classes) = el.attr("class") {
+        for c in classes.split_whitespace() {
+            for (_, decls) in rules.iter().filter(|(n, _)| n == c) {
+                from_css.extend(decls.iter().cloned());
+            }
+        }
+    }
+    let style = el.attr("style").map(declarations).unwrap_or_default();
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    let mut put = |k: String, v: String, over: bool| match attrs.iter_mut().find(|(n, _)| *n == k) {
+        Some(a) if over => a.1 = v,
+        Some(_) => {}
+        None => attrs.push((k, v)),
+    };
+    for (k, v) in from_css {
+        if PRESENTATION.contains(&k.as_str()) {
+            put(k, v, true);
+        }
+    }
+    for (k, v) in std::mem::take(&mut el.attrs) {
+        let k = if k == "href" { "xlink:href".to_string() } else { k };
+        if PRESENTATION.contains(&k.as_str()) || ATTRS.contains(&k.as_str()) {
+            put(k, v, true);
+        }
+    }
+    for (k, v) in style {
+        if PRESENTATION.contains(&k.as_str()) {
+            put(k, v, true);
+        }
+    }
+    attrs.retain(|(k, v)| !external(v) && !(k == "xlink:href" && !v.starts_with('#')));
+    el.attrs = attrs;
+    // Children.
+    let mut kept = Vec::new();
+    for c in std::mem::take(&mut el.children) {
+        match c {
+            Child::Text(t) => kept.push(Child::Text(t)),
+            Child::El(mut e) => {
+                let name = e.name.clone();
+                if name.contains(':') || DROP.contains(&name.as_str()) {
+                    // Editor data (inkscape:, sodipodi: …), scripts, animations.
+                    continue;
+                }
+                if !KEEP.contains(&name.as_str()) && name != "a" {
+                    anyhow::bail!(
+                        "The logo uses <{name}>, which BIMI (SVG Tiny PS) doesn't allow. Save it without it, e.g. with clip paths and masks applied and pictures turned into paths."
+                    );
+                }
+                clean(&mut e, rules)?;
+                kept.push(Child::El(e));
+            }
+        }
+    }
+    el.children = kept;
+    Ok(())
+}
+
+fn number(v: &str) -> Option<f64> {
+    let v = v.trim().trim_end_matches("px").trim();
+    v.parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+fn fmt(n: f64) -> String {
+    let s = format!("{:.3}", n);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn esc(s: &str, attr: bool) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' if attr => o.push_str("&quot;"),
+            c if c.is_control() && !matches!(c, '\n' | '\t' | '\r') => {}
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+fn write(el: &El, out: &mut String) {
+    out.push('<');
+    out.push_str(&el.name);
+    for (k, v) in &el.attrs {
+        out.push_str(&format!(" {k}=\"{}\"", esc(v, true)));
+    }
+    if el.children.is_empty() {
+        out.push_str("/>");
+        return;
+    }
+    out.push('>');
+    for c in &el.children {
+        match c {
+            Child::Text(t) => out.push_str(&esc(t, false)),
+            Child::El(e) => write(e, out),
+        }
+    }
+    out.push_str(&format!("</{}>", el.name));
+}
+
+/// Drop text that is only white space between elements (not inside text).
+fn trim_space(el: &mut El) {
+    let texty = matches!(el.name.as_str(), "text" | "tspan" | "textArea" | "title" | "desc");
+    if !texty {
+        el.children.retain(|c| !matches!(c, Child::Text(t) if t.trim().is_empty()));
+    }
+    for c in &mut el.children {
+        if let Child::El(e) = c {
+            trim_space(e);
+        }
+    }
+}
+
+/// An uploaded logo as SVG Tiny PS; an error says what is wrong.
+pub fn normalize(data: &[u8], title: &str) -> anyhow::Result<String> {
+    if data.is_empty() || data.len() > MAX_UPLOAD {
+        anyhow::bail!("The BIMI logo must be an SVG file of at most 512 KB.");
+    }
+    if crate::branding::image_type(data) != Some("image/svg+xml") {
+        anyhow::bail!("BIMI only takes an SVG logo (SVG Tiny PS), not PNG or JPEG.");
+    }
+    let text = std::str::from_utf8(data).map_err(|_| anyhow::anyhow!("The SVG file must be UTF-8 text."))?;
+    let mut root = parse(text)?;
+    let mut rules = Vec::new();
+    class_rules(&root, &mut rules);
+
+    // The drawing area, square: from viewBox, or else width and height.
+    let vb: Option<[f64; 4]> = root.attr("viewBox").and_then(|v| {
+        let n: Vec<f64> = v.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).filter_map(number).collect();
+        <[f64; 4]>::try_from(n).ok()
+    });
+    let [mut x, mut y, mut w, mut h] = match vb {
+        Some(v) => v,
+        None => match (root.attr("width").and_then(number), root.attr("height").and_then(number)) {
+            (Some(w), Some(h)) => [0.0, 0.0, w, h],
+            _ => anyhow::bail!("The SVG needs a viewBox (or a width and height in pixels)."),
+        },
+    };
+    if w <= 0.0 || h <= 0.0 {
+        anyhow::bail!("The SVG's viewBox is empty.");
+    }
+    if (w - h).abs() > 1e-6 * w.max(h) {
+        // Not square: the logo is centred in a square area.
+        let s = w.max(h);
+        x -= (s - w) / 2.0;
+        y -= (s - h) / 2.0;
+        w = s;
+        h = s;
+    }
+    let had_title = root.children.iter().any(|c| matches!(c, Child::El(e) if e.name == "title" && e.children.iter().any(|c| matches!(c, Child::Text(t) if !t.trim().is_empty()))));
+    let keep_root: Vec<(String, String)> = root
+        .attrs
+        .iter()
+        .filter(|(k, _)| PRESENTATION.contains(&k.as_str()) || k == "preserveAspectRatio" || k == "xml:space" || k == "xml:lang" || k == "style" || k == "class")
+        .cloned()
+        .collect();
+    root.attrs = keep_root;
+    root.name = "svg".into();
+    clean(&mut root, &rules)?;
+    root.attrs.retain(|(k, _)| PRESENTATION.contains(&k.as_str()) || k == "preserveAspectRatio" || k == "xml:space" || k == "xml:lang");
+    let mut attrs = vec![
+        ("xmlns".to_string(), "http://www.w3.org/2000/svg".to_string()),
+        ("xmlns:xlink".to_string(), "http://www.w3.org/1999/xlink".to_string()),
+        ("version".to_string(), "1.2".to_string()),
+        ("baseProfile".to_string(), "tiny-ps".to_string()),
+        ("viewBox".to_string(), format!("{} {} {} {}", fmt(x), fmt(y), fmt(w), fmt(h))),
+    ];
+    attrs.append(&mut root.attrs);
+    root.attrs = attrs;
+    // The title first; an empty one is replaced.
+    root.children.retain(|c| !matches!(c, Child::El(e) if e.name == "title") || had_title);
+    if let Some(i) = root.children.iter().position(|c| matches!(c, Child::El(e) if e.name == "title")) {
+        let t = root.children.remove(i);
+        root.children.insert(0, t);
+    } else {
+        let t = title.trim();
+        let t = if t.is_empty() { "Logo" } else { t };
+        root.children.insert(0, Child::El(El { name: "title".into(), attrs: vec![], children: vec![Child::Text(t.to_string())] }));
+    }
+    trim_space(&mut root);
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    write(&root, &mut out);
+    out.push('\n');
+    if out.len() > MAX {
+        anyhow::bail!("The cleaned SVG is {} KB, BIMI allows at most 32 KB. Simplify the logo (fewer points, no hidden layers) and try again.", out.len().div_ceil(1024));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_svg_becomes_tiny_ps() {
+        let src = br##"<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape -->
+<!DOCTYPE svg [ <!ENTITY big "xxxxxxxx"> ]>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" width="200" height="100" x="0" y="0" version="1.1" onload="alert(1)">
+  <sodipodi:namedview id="nv" inkscape:zoom="1"/>
+  <metadata><rdf/></metadata>
+  <style>/* c */ .cls-1, .cls-2 { fill: #0a5; stroke:none } #x { fill: red }</style>
+  <script>alert(1)</script>
+  <a href="https://example.com"><rect class="cls-1" x="0" y="0" width="200" height="100" style="opacity:0.5;cursor:pointer" inkscape:label="bg" onclick="x()"/></a>
+  <use href="#p"/><use xlink:href="https://evil.example/x.svg#a"/>
+  <path id="p" d="M0 0L10 10" fill="url(https://evil.example/g)" stroke="url(#g)"/>
+  <text x="1" y="2">A &amp; B &#x41; &big;</text>
+  <animate attributeName="x"/>
+</svg>"##;
+        let out = normalize(src, "Mirranet").unwrap();
+        assert!(out.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.2\" baseProfile=\"tiny-ps\" viewBox=\"0 -50 200 200\"><title>Mirranet</title>"), "{out}");
+        for bad in ["inkscape", "sodipodi", "metadata", "<style", "script", "alert", "onclick", "onload", "class=", "style=", "<a", "evil", "animate", "<!--", "DOCTYPE", "xxxx", "width=\"200\" height=\"100\" x"] {
+            assert!(!out.contains(bad), "{bad} in {out}");
+        }
+        assert!(out.contains("<rect fill=\"#0a5\" stroke=\"none\" x=\"0\" y=\"0\" width=\"200\" height=\"100\" opacity=\"0.5\"/>"), "{out}");
+        assert!(out.contains("<use xlink:href=\"#p\"/><use/>"), "{out}");
+        assert!(out.contains("<path id=\"p\" d=\"M0 0L10 10\" stroke=\"url(#g)\"/>"), "{out}");
+        assert!(out.contains("<text x=\"1\" y=\"2\">A &amp; B A </text>"), "{out}");
+    }
+
+    #[test]
+    fn keeps_title_and_refuses_what_it_cannot_carry() {
+        let out = normalize(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle r="3"/><title>Contoso</title></svg>"#, "X").unwrap();
+        assert!(out.contains("viewBox=\"0 0 64 64\"><title>Contoso</title><circle r=\"3\"/></svg>"), "{out}");
+        assert!(normalize(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><clipPath id="c"/></svg>"#, "X").unwrap_err().to_string().contains("<clipPath>"));
+        assert!(normalize(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><image href="data:image/png;base64,AA"/></svg>"#, "X").is_err());
+        assert!(normalize(b"\x89PNG\r\n\x1a\nabc", "X").unwrap_err().to_string().contains("SVG"));
+        assert!(normalize(br#"<svg xmlns="http://www.w3.org/2000/svg"><path/></svg>"#, "X").unwrap_err().to_string().contains("viewBox"));
+        let big = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="{}"/></svg>"#, "M0 0 ".repeat(8000));
+        assert!(normalize(big.as_bytes(), "X").unwrap_err().to_string().contains("32 KB"));
+    }
+
+    #[test]
+    fn stored_and_served() {
+        let (app, _) = crate::app::App::test();
+        assert!(logo(&app.store).is_none());
+        assert_eq!(response(&app.store).status(), StatusCode::OK);
+        // The Ondura logo is already in the form normalize() gives.
+        assert_eq!(normalize(DEFAULT.as_bytes(), "Ondura").unwrap(), DEFAULT);
+        set(&app, br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#, "Contoso").unwrap();
+        let r = response(&app.store);
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers().get(header::CONTENT_TYPE).unwrap(), "image/svg+xml");
+        remove(&app).unwrap();
+        assert!(logo(&app.store).is_none());
+        assert_eq!(url("mail.example.com"), "https://mail.example.com/.well-known/bimi.svg");
+    }
+}

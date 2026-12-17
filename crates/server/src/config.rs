@@ -665,5 +665,9 @@ mod tests {
         assert!(value("spf").contains("a:mx.example.com"));
         assert_eq!(value("submission"), "0 1 587 mx.example.com.");
         assert_eq!(value("autodiscover"), "ondura.example.com.");
+        // BIMI, as the only optional record.
+        assert!(recs.iter().all(|r| r.optional == (r.key == "bimi")));
+        let b = recs.iter().find(|r| r.key == "bimi").unwrap();
+        assert_eq!((b.name.as_str(), b.value.as_str(), b.optional), ("default._bimi.example.com.", "v=BIMI1; l=https://ondura.example.com/.well-known/bimi.svg; a=", true));
     }
 }

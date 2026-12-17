@@ -338,6 +338,8 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         "/autodiscover/autodiscover.xml" => autodiscover::xml(&app, &headers, &body, ip).await,
         p if p.starts_with("/.well-known/acme-challenge/") => acme_challenge(&app, &raw_path),
         "/.well-known/ondura-server" | "/ondura-server" => ondura_identity(&app),
+        // The BIMI logo: fetched by mail providers, so without signing in.
+        crate::bimi::PATH => crate::bimi::response(&app.store),
         "/.well-known/caldav" => Redirect::permanent("/caldav/").into_response(),
         "/.well-known/carddav" => Redirect::permanent("/carddav/").into_response(),
         p if p == "/carddav" || p.starts_with("/carddav/") => match basic_login(&app, &headers, ip, false).await {
@@ -563,6 +565,16 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["identifier"], "ondura-server");
         assert_eq!(v["product"], "Ondura Server");
+    }
+
+    #[tokio::test]
+    async fn bimi_logo_without_signing_in() {
+        let (app, _u) = crate::app::App::test();
+        let res = router(app).oneshot(Request::builder().uri("/.well-known/bimi.svg").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "image/svg+xml");
+        let bytes = axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap();
+        assert!(std::str::from_utf8(&bytes).unwrap().contains("baseProfile=\"tiny-ps\""));
     }
 
     #[tokio::test]

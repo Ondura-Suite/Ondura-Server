@@ -671,6 +671,7 @@ const T = {
     allTime: "Gesamter Zeitraum",
     exportCsv: "CSV exportieren",
     loadMore: "Weitere laden",
+    bimiLogo: "Logo in E-Mail-Programmen (BIMI)", bimiHint: "Erscheint bei Gmail, Apple Mail, Yahoo & Co. neben euren Mails. Nur SVG, wird automatisch ins BIMI-Format (SVG Tiny PS, quadratisch, höchstens 32 KB) gebracht. Ohne eigenes steht hier das Ondura-Logo. Braucht DMARC mit p=quarantine oder p=reject; Gmail und Apple zeigen es nur mit einem Markenzertifikat (VMC/CMC).", bimiUpload: "SVG hochladen", bimiFromBrand: "Branding-Logo übernehmen", bimiAddress: "Öffentliche Adresse", bimiDns: "DNS-Eintrag (für jede Domäne, steht auch unter Domänen → DNS-Einträge)", bimiSaved: "BIMI-Logo gespeichert.", dns_bimi: "BIMI: Logo neben euren Mails in E-Mail-Programmen", dnsOptional: "optional",
     secBranding: "Branding", brandingLead: "Eigener Name und eigenes Logo statt „Ondura“ – in der Web-App, im Admin Center und auf den Anmeldeseiten.", brandName: "Name", brandNameHint: "Leer lassen für „Ondura“.", brandLogo: "Logo", brandLogoHint: "PNG, JPEG, WebP, GIF oder SVG, höchstens 512 KB. Am besten quadratisch.", brandUpload: "Logo hochladen", brandReset: "Ondura-Logo verwenden", brandReload: "Gespeichert. Lade die Seite neu, um das Branding überall zu sehen.",
     lookTheme: "Standard-Darstellung", lookAccent: "Standard-Akzentfarbe", lookHint: "Gilt in der Web-App für alle, die in ihren Einstellungen nichts anderes gewählt haben.",
     accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit",
@@ -885,6 +886,7 @@ const T = {
     allTime: "All time",
     exportCsv: "Export CSV",
     loadMore: "Load more",
+    bimiLogo: "Logo in mail programs (BIMI)", bimiHint: "Shown by Gmail, Apple Mail, Yahoo and others next to your mails. SVG only; it is brought into the BIMI form (SVG Tiny PS, square, at most 32 KB) for you. Without your own, the Ondura logo is used. Needs DMARC with p=quarantine or p=reject; Gmail and Apple show it only with a mark certificate (VMC/CMC).", bimiUpload: "Upload SVG", bimiFromBrand: "Use the branding logo", bimiAddress: "Public address", bimiDns: "DNS record (for each domain, also listed under Domains → DNS records)", bimiSaved: "BIMI logo saved.", dns_bimi: "BIMI: logo next to your mails in mail programs", dnsOptional: "optional",
     secBranding: "Branding", brandingLead: "Your own name and logo instead of “Ondura” – in the web app, the Admin Center and on their sign-in pages.", brandName: "Name", brandNameHint: "Leave empty for “Ondura”.", brandLogo: "Logo", brandLogoHint: "PNG, JPEG, WebP, GIF or SVG, at most 512 KB. Square works best.", brandUpload: "Upload logo", brandReset: "Use the Ondura logo", brandReload: "Saved. Reload the page to see the branding everywhere.",
     lookTheme: "Default appearance", lookAccent: "Default accent colour", lookHint: "Applies in the web app to everyone who hasn't chosen their own in their settings.",
     accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite",
@@ -2108,7 +2110,7 @@ async function pageDomains() {
     '<div class="toolbar"><div class="field" style="margin:0;min-width:260px"><input id="newDomain" placeholder="example.com"></div><button class="btn primary" id="addDomain">' + icon("plus") + esc(t("addDomain")) + "</button></div>" +
     (r.domains.length ? r.domains.map((d) => '<div class="card glass"><div class="row"><h2 style="flex:1;margin:0">' + esc(d.name) + '</h2><span class="muted">' + d.mailboxes + " " + esc(t("mailboxes")) + "</span></div>" +
       '<h3 style="margin:14px 0 6px;font-size:14px">' + esc(t("dnsRecords")) + '</h3><table class="list dns"><thead><tr><th>' + esc(t("record")) + "</th><th>" + esc(t("type")) + "</th><th>" + esc(t("value")) + '</th><th class="hide-sm">' + esc(t("purpose")) + "</th></tr></thead><tbody>" +
-      d.records.map((x) => "<tr><td>" + copyable(x.name) + "</td><td><b>" + esc(x.kind) + '</b></td><td class="value">' + copyable(x.value) + '</td><td class="hide-sm muted">' + esc(t("dns_" + x.key)) + "</td></tr>").join("") +
+      d.records.map((x) => "<tr><td>" + copyable(x.name) + "</td><td><b>" + esc(x.kind) + '</b>' + (x.optional ? ' <span class="muted">(' + esc(t("dnsOptional")) + ')</span>' : '') + '</td><td class="value">' + copyable(x.value) + '</td><td class="hide-sm muted">' + esc(t("dns_" + x.key)) + "</td></tr>").join("") +
       '</tbody></table><div class="row" style="margin-top:12px"><button class="btn" data-dkim="' + esc(d.name) + '">' + esc(t("regenerateDkim")) + '</button><span style="flex:1"></span><button class="btn danger" data-del="' + esc(d.name) + '">' + esc(t("deleteDomain")) + "</button></div></div>").join("") :
       '<div class="card glass empty">' + esc(t("none")) + "</div>") +
     (r.proxy ? '<div class="card glass"><h2>' + esc(t("pxTitle")) + '</h2><p style="margin-top:0">' + esc(t("pxLead").replace("{mail}", r.proxy.mailHost).replace("{cert}", r.proxy.cert || "–")) + "</p>" +
@@ -2303,6 +2305,14 @@ async function pageSettings() {
       '<input type="file" id="brandFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" class="hidden">' +
       '<button class="btn" id="brandUpload">' + esc(t("brandUpload")) + '</button>' +
       (e.brandLogo ? '<button class="btn ghost" id="brandReset">' + esc(t("brandReset")) + '</button>' : '') + '</div></div>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("bimiLogo")) + '</b><p class="hint">' + esc(t("bimiHint")) + '</p></div>' +
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><img id="bimiPreview" src="/.well-known/bimi.svg?v=' + Date.now() + '" alt="" style="width:40px;height:40px;object-fit:contain;border-radius:50%">' +
+      '<input type="file" id="bimiFile" accept="image/svg+xml,.svg" class="hidden">' +
+      '<button class="btn" id="bimiUpload">' + esc(t("bimiUpload")) + '</button>' +
+      (e.brandLogo ? '<button class="btn ghost" id="bimiFromBrand">' + esc(t("bimiFromBrand")) + '</button>' : '') +
+      (e.bimiLogo ? '<button class="btn ghost" id="bimiReset">' + esc(t("brandReset")) + '</button>' : '') + '</div></div>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("bimiAddress")) + '</b></div><div>' + copyable(e.bimiUrl) + '</div></div>' +
+      '<div class="optrow"><div class="meta"><b>' + esc(t("bimiDns")) + '</b><p class="hint mono">default._bimi.&lt;domain&gt; TXT</p></div><div>' + copyable("v=BIMI1; l=" + e.bimiUrl + "; a=") + '</div></div>' +
       '<div class="optrow"><div class="meta"><b>' + esc(t("lookTheme")) + '</b><p class="hint">' + esc(t("lookHint")) + '</p></div>' +
       '<div class="field" style="margin:0;width:240px"><select id="lookTheme">' + [["", "themeSystem"], ["light", "themeLight"], ["dark", "themeDark"]].map(([v, k]) => '<option value="' + v + '"' + ((e.defaultTheme || "") === v ? " selected" : "") + '>' + esc(t(k)) + '</option>').join("") + '</select></div></div>' +
       '<div class="optrow"><div class="meta"><b>' + esc(t("lookAccent")) + '</b><p class="hint">' + esc(t("lookHint")) + '</p></div>' +
@@ -2433,6 +2443,17 @@ async function pageSettings() {
   $("#brandUpload").onclick = () => $("#brandFile").click();
   $("#brandFile").onchange = guard(async () => { const f = $("#brandFile").files[0]; if (f) await logoCall("PUT", f); });
   if ($("#brandReset")) $("#brandReset").onclick = guard(async () => logoCall("DELETE"));
+  // The BIMI logo: an SVG, the branding logo taken over, or back to Ondura's.
+  const bimiCall = async (method, file, query) => {
+    if (document.body.classList.contains("ro")) throw new Error(t("roDenied"));
+    const res = await fetch("/admin/api/branding/bimi" + (query || ""), { method, credentials: "same-origin", headers: { "X-Ondura-Admin": "1", "Content-Type": "image/svg+xml" }, body: file });
+    if (!res.ok) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || res.statusText); }
+    toast(t("bimiSaved")); pageSettings();
+  };
+  $("#bimiUpload").onclick = () => $("#bimiFile").click();
+  $("#bimiFile").onchange = guard(async () => { const f = $("#bimiFile").files[0]; if (f) await bimiCall("PUT", f); });
+  if ($("#bimiFromBrand")) $("#bimiFromBrand").onclick = guard(async () => bimiCall("POST", null, "?from=logo"));
+  if ($("#bimiReset")) $("#bimiReset").onclick = guard(async () => bimiCall("DELETE"));
   $("#setProvisioning").onchange = guard(async () => save({ activesyncProvisioning: $("#setProvisioning").checked }));
   $("#setRequirePw").onchange = guard(async () => save({ activesyncRequirePassword: $("#setRequirePw").checked }));
   $("#setCollab").onchange = guard(async () => save({ collabEnabled: $("#setCollab").checked }));
