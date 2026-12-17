@@ -2379,7 +2379,7 @@ const T = {
     sortBy: "Sort:", sortName: "Name", sortModified: "Modified", sortSize: "Size", filterAllItems: "All items",
     librarySettings: "Settings", requireApproval: "Require approval", requireApprovalHint: "New and changed files from editors wait until an owner approves them; until then, people with view access don't see them.",
     approvalPending: "Waiting for approval", approvalRejected: "Rejected", approve: "Approve", reject: "Reject", rejectReason: "Reason (optional)",
-    notifications: "Notifications", language: "Language", noNotifications: "Nothing new.", markAllReadN: "Mark all as read",
+    notifications: "Notifications", language: "Language", noNotifications: "Nothing new.", markAllReadN: "Mark all as read", markMailboxRead: "Mark whole mailbox as read", confirmMarkMailboxRead: "Mark all messages in all folders of this mailbox as read?", markedRead: "{n} messages marked as read",
     act_mention: "{a} mentioned you in “{s}”", act_doc_shared: "{a} shared “{s}” with you", act_folder_access: "{a} gave you access to the folder “{s}”", act_library_member: "{a} added you to the library “{s}”",
     act_calendar_shared: "{a} shared their calendar with you", act_approval_requested: "{a} submitted “{s}” for approval", act_approved: "{a} approved “{s}”", act_rejected: "{a} rejected “{s}”",
     checkOut: "Check out", checkIn: "Check in", discardCheckout: "Discard check-out", checkedOutBy: "Checked out by", checkedOutByYou: "Checked out by you",
@@ -2683,7 +2683,7 @@ const T = {
     sortBy: "Sortieren:", sortName: "Name", sortModified: "Geändert", sortSize: "Größe", filterAllItems: "Alle Elemente",
     librarySettings: "Einstellungen", requireApproval: "Freigabe erforderlich", requireApprovalHint: "Neue und geänderte Dateien von Bearbeitern warten, bis ein Besitzer sie freigibt; bis dahin sehen Personen mit Lesezugriff sie nicht.",
     approvalPending: "Wartet auf Freigabe", approvalRejected: "Abgelehnt", approve: "Freigeben", reject: "Ablehnen", rejectReason: "Begründung (optional)",
-    notifications: "Benachrichtigungen", language: "Sprache", noNotifications: "Nichts Neues.", markAllReadN: "Alle als gelesen markieren",
+    notifications: "Benachrichtigungen", language: "Sprache", noNotifications: "Nichts Neues.", markAllReadN: "Alle als gelesen markieren", markMailboxRead: "Ganzes Postfach als gelesen markieren", confirmMarkMailboxRead: "Alle Nachrichten in allen Ordnern dieses Postfachs als gelesen markieren?", markedRead: "{n} Nachrichten als gelesen markiert",
     act_mention: "{a} hat dich in „{s}“ erwähnt", act_doc_shared: "{a} hat „{s}“ mit dir geteilt", act_folder_access: "{a} hat dir Zugriff auf den Ordner „{s}“ gegeben", act_library_member: "{a} hat dich zur Bibliothek „{s}“ hinzugefügt",
     act_calendar_shared: "{a} hat den Kalender mit dir geteilt", act_approval_requested: "{a} hat „{s}“ zur Freigabe eingereicht", act_approved: "{a} hat „{s}“ freigegeben", act_rejected: "{a} hat „{s}“ abgelehnt",
     checkOut: "Auschecken", checkIn: "Einchecken", discardCheckout: "Auschecken verwerfen", checkedOutBy: "Ausgecheckt von", checkedOutByYou: "Von dir ausgecheckt",
@@ -3892,6 +3892,20 @@ function renderRail() {
   $("#rail").querySelectorAll("[data-mbox]").forEach((e) => e.onclick = guard(async () => { const id = +e.dataset.mbox; await openMailbox(id ? me.mailboxes.find((m) => m.id === id) : null); }));
   wireFolderDrop();
   $("#rail").querySelectorAll("[data-folder]").forEach((e) => e.onclick = (ev) => { if (ev.target.closest(".fmenu")) return; curFolder = folders.find((f) => f.id == e.dataset.folder); curMsg = null; selected.clear(); catFilter = null; msgFilter = "all"; $("#q").value = ""; render(); });
+  // Right-click: mark a folder or the whole mailbox read.
+  $("#rail").querySelectorAll("[data-folder]").forEach((e) => e.oncontextmenu = (ev) => {
+    ev.preventDefault();
+    const f = folders.find((x) => x.id == e.dataset.folder); if (!f) return;
+    openMenu(ev, [
+      { ic: "check", label: t("markAllReadN"), fn: () => markFolderRead(f) },
+      { ic: "check", label: t("markMailboxRead"), fn: () => markMailboxRead(mbox) },
+    ]);
+  });
+  $("#rail").querySelectorAll("[data-mbox]").forEach((e) => e.oncontextmenu = (ev) => {
+    ev.preventDefault();
+    const id = +e.dataset.mbox, m = id ? me.mailboxes.find((x) => x.id === id) : null;
+    openMenu(ev, [{ ic: "check", label: t("markMailboxRead"), fn: () => markMailboxRead(m) }]);
+  });
   const af = $("#addFolder"); if (af) af.onclick = guard(async () => { const name = prompt(t("folderName")); if (!name || !name.trim()) return; await api("POST", "/folder", { name: name.trim() }); await refreshFolders(); renderRail(); toast(t("saved")); });
   $("#rail").querySelectorAll(".fmenu").forEach((b) => b.onclick = guard(async (ev) => {
     ev.stopPropagation();
@@ -4138,9 +4152,23 @@ function renderMail() {
     await api("POST", "/empty", { folder: curFolder.id });
     curMsg = null; loadMessages(); refreshFolders(); toast(t("deleted"));
   });
-  $("#markAll").onclick = guard(async () => { await api("POST", "/folder/read", { folder: curFolder.id }); loadMessages(); refreshFolders(); });
+  $("#markAll").onclick = guard(() => markFolderRead(curFolder));
   $("#threadToggle").onclick = () => { threaded = !threaded; try { localStorage.setItem("ondura-mail-threads", threaded ? "1" : "0"); } catch (e) {} openThreads.clear(); $("#threadToggle").classList.toggle("on", threaded); renderMsgList(); };
   if (curMsg) openMessage(curMsg);
+}
+async function markFolderRead(f) {
+  await api("POST", "/folder/read", { folder: f.id });
+  if (curFolder && curFolder.id === f.id && view === "mail") loadMessages();
+  refreshFolders();
+}
+// The whole mailbox: `m` is a shared mailbox, or null for the own one.
+async function markMailboxRead(m) {
+  if (!confirm(t("confirmMarkMailboxRead"))) return;
+  const open = mbox; mbox = m; const req = api("POST", "/folder/read-all", {}); mbox = open;
+  const r = await req;
+  if (view === "mail" && (open && open.id) === (m && m.id)) loadMessages();
+  refreshFolders();
+  toast(t("markedRead").replace("{n}", r.count || 0));
 }
 function renderSelectionBar() {
   const head = $("#listHead"); if (!head) return;

@@ -335,6 +335,23 @@ fn bulk_mark_read_and_move() {
 }
 
 #[test]
+fn whole_mailbox_marked_read() {
+    use crate::store::{NewMail, now};
+    let (app, user) = App::test();
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let archive = app.store.ensure_folder(user.id, "archive").unwrap();
+    let raw = b"From: a@example.com\r\nSubject: hi\r\n\r\nhello\r\n";
+    for f in [inbox.id, inbox.id, archive.id] {
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: f, mime: raw, flags: 0, received: now(), writer: "smtp" }).unwrap();
+    }
+    let r = pim_api::mark_mailbox_read(&app, &user).unwrap();
+    assert_eq!(r["count"].as_i64().unwrap(), 3);
+    assert_eq!(app.store.unread_count(inbox.id).unwrap().1, 0);
+    assert_eq!(app.store.unread_count(archive.id).unwrap().1, 0);
+    assert_eq!(pim_api::mark_mailbox_read(&app, &user).unwrap()["count"].as_i64().unwrap(), 0);
+}
+
+#[test]
 fn contacts_save_list_delete() {
     let (app, user) = App::test();
     let saved = contacts_api::save(&app, &user, &body(serde_json::json!({

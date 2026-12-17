@@ -536,7 +536,7 @@ fn delegable(method: &Method, api: &str) -> bool {
     matches!(
         api,
         "/draft" | "/send" | "/scheduled/cancel" | "/flag" | "/categorize" | "/move" | "/junk" | "/delete" | "/empty" | "/sweep" | "/bulk" | "/snooze" | "/unsnooze"
-            | "/folder" | "/folder/rename" | "/folder/delete" | "/folder/read" | "/mailbox/import"
+            | "/folder" | "/folder/rename" | "/folder/delete" | "/folder/read" | "/folder/read-all" | "/mailbox/import"
     )
 }
 
@@ -856,6 +856,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/folder/rename") => pim_api::rename_folder(app, user, body),
         (&Method::POST, "/folder/delete") => pim_api::delete_folder(app, user, body),
         (&Method::POST, "/folder/read") => pim_api::mark_folder_read(app, user, body),
+        (&Method::POST, "/folder/read-all") => pim_api::mark_mailbox_read(app, user),
         (&Method::POST, "/bulk") => pim_api::bulk(app, user, body),
         (&Method::GET, _) if api.starts_with("/message/") => mail_api::message(app, user, api.trim_start_matches("/message/"), true),
         (&Method::GET, "/smime") => smime_api::get(app, user),
