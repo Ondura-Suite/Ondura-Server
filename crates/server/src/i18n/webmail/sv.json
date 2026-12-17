@@ -2750,5 +2750,11 @@
 "mbNothing": "Inga meddelanden hittades i filerna.",
 "mbRejected": "{n} sparades inte (virus hittat)",
 "mbCard": "Exportera och importera postlåda",
-"mbCardHint": "Sparar alla mappar och meddelanden som ett ZIP-arkiv, eller importerar ett sådant arkiv, .mbox- eller .eml-filer. Datum och läst- och flaggstatus behålls."
+"mbCardHint": "Sparar alla mappar och meddelanden som ett ZIP-arkiv, eller importerar ett sådant arkiv, .mbox- eller .eml-filer. Datum och läst- och flaggstatus behålls.",
+"presOnline": "Tillgänglig",
+"presBusy": "Upptagen",
+"presAway": "Borta",
+"presOffline": "Offline",
+"presAppearOffline": "Visa som offline",
+"presMine": "Din status"
 }

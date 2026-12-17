@@ -14,6 +14,7 @@ pub mod caldav;
 pub mod calendar;
 pub mod channels;
 pub mod chat;
+pub mod presence;
 pub mod polls;
 pub mod quarantine;
 pub mod recall;

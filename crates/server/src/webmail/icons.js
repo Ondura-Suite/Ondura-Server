@@ -9,6 +9,11 @@ const ICON = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  // Presence dots of Ondura Meet (filled, in the status colours).
+  presOnline: '<circle cx="12" cy="12" r="6" fill="#13a10e" stroke="none"/>',
+  presBusy: '<circle cx="12" cy="12" r="6" fill="#d13438" stroke="none"/>',
+  presAway: '<circle cx="12" cy="12" r="6" fill="#eaa300" stroke="none"/>',
+  presOffline: '<circle cx="12" cy="12" r="5" stroke="#8a8886" stroke-width="2"/>',
   chev: '<path d="m9.5 6 6 6-6 6"/>',
   chevdown: '<path d="m6 9.5 6 6 6-6"/>',
   back: '<path d="m14.5 6-6 6 6 6"/>',

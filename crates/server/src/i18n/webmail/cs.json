@@ -2750,5 +2750,11 @@
 "mbNothing": "V těchto souborech nebyly nalezeny žádné zprávy.",
 "mbRejected": "Neuloženo: {n} (nalezen virus)",
 "mbCard": "Export a import poštovní schránky",
-"mbCardHint": "Uloží všechny složky a zprávy jako archiv ZIP, nebo importuje takový archiv, soubory .mbox či .eml. Data a stav přečtení a označení zůstanou zachovány."
+"mbCardHint": "Uloží všechny složky a zprávy jako archiv ZIP, nebo importuje takový archiv, soubory .mbox či .eml. Data a stav přečtení a označení zůstanou zachovány.",
+"presOnline": "Dostupný",
+"presBusy": "Zaneprázdněný",
+"presAway": "Nepřítomný",
+"presOffline": "Offline",
+"presAppearOffline": "Zobrazit offline",
+"presMine": "Váš stav"
 }

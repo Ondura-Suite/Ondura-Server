@@ -480,6 +480,11 @@ impl Hub {
     }
 
     /// Calls ringing for `user` right now.
+    /// Whether someone is in a call right now (their presence shows busy).
+    pub fn in_call(&self, user: i64) -> bool {
+        self.lock().calls.values().any(|c| c.members.contains(&user))
+    }
+
     pub fn ringing_for(&self, user: i64) -> Vec<Call> {
         self.lock().calls.values().filter(|c| c.ringing.contains(&user)).cloned().collect()
     }
@@ -586,8 +591,17 @@ impl Hub {
     /// Messages for `user` after `after`. Asking counts as being there.
     /// Also returns calls that ended because everyone in them was gone.
     pub fn poll(&self, user: i64, after: i64, now: i64) -> (Vec<Signal>, i64, Vec<(Call, Left)>) {
+        self.poll_as(user, after, now, true)
+    }
+
+    /// `present: false`: a client only watching for calls in the background
+    /// (Ondura Meet without a window) asks without counting as being there,
+    /// so a call it dropped out of still ends.
+    pub fn poll_as(&self, user: i64, after: i64, now: i64, present: bool) -> (Vec<Signal>, i64, Vec<(Call, Left)>) {
         let mut s = self.lock();
-        s.seen.insert(user, now);
+        if present {
+            s.seen.insert(user, now);
+        }
         let ended = s.prune(now);
         let list: Vec<Signal> = s.inbox.get(&user).map(|q| q.iter().filter(|x| x.seq > after).cloned().collect()).unwrap_or_default();
         (list, s.seq, ended)
@@ -595,10 +609,15 @@ impl Hub {
 
     /// Wait up to `timeout` for messages for `user` after `after`.
     pub async fn wait(&self, user: i64, after: i64, timeout: Duration) -> (Vec<Signal>, i64, Vec<(Call, Left)>) {
+        self.wait_as(user, after, timeout, true).await
+    }
+
+    /// [`Hub::wait`], `present` as in [`Hub::poll_as`].
+    pub async fn wait_as(&self, user: i64, after: i64, timeout: Duration, present: bool) -> (Vec<Signal>, i64, Vec<(Call, Left)>) {
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let notified = self.notify.notified();
-            let r = self.poll(user, after, crate::store::now());
+            let r = self.poll_as(user, after, crate::store::now(), present);
             if !r.0.is_empty() || !r.2.is_empty() || tokio::time::Instant::now() >= deadline {
                 return r;
             }

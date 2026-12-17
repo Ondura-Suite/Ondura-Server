@@ -240,10 +240,12 @@ pub async fn wait(app: &Shared, user: &User, query: &str) -> ApiResult {
 }
 
 /// Messages for someone (account or guest) about calls; `after=-1` returns
-/// the counter and the calls ringing now.
+/// the counter and the calls ringing now. `watch=1`: a client only watching
+/// for calls in the background, which doesn't count as being in a call.
 pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
     let after: i64 = query_param(query, "after").and_then(|v| v.parse().ok()).unwrap_or(-1);
-    let (list, seq, ended) = if after < 0 { app.calls.poll(id, i64::MAX, crate::store::now()) } else { app.calls.wait(id, after, Duration::from_secs(25)).await };
+    let present = id < 0 || query_param(query, "watch") != Some("1");
+    let (list, seq, ended) = if after < 0 { app.calls.poll_as(id, i64::MAX, crate::store::now(), present) } else { app.calls.wait_as(id, after, Duration::from_secs(25), present).await };
     for (c, l) in &ended {
         note_missed(app, c, &l.missed);
     }

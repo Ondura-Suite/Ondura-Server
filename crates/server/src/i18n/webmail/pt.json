@@ -2750,5 +2750,11 @@
 "mbNothing": "Nenhuma mensagem encontrada nestes arquivos.",
 "mbRejected": "{n} não armazenadas (vírus encontrado)",
 "mbCard": "Exportar e importar caixa de correio",
-"mbCardHint": "Salva todas as pastas e mensagens num arquivo ZIP, ou importa um arquivo assim, arquivos .mbox ou .eml. As datas e o estado de lido e sinalizado são mantidos."
+"mbCardHint": "Salva todas as pastas e mensagens num arquivo ZIP, ou importa um arquivo assim, arquivos .mbox ou .eml. As datas e o estado de lido e sinalizado são mantidos.",
+"presOnline": "Disponível",
+"presBusy": "Ocupado",
+"presAway": "Ausente",
+"presOffline": "Offline",
+"presAppearOffline": "Aparecer offline",
+"presMine": "Seu status"
 }

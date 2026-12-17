@@ -96,7 +96,8 @@ Every other path under `/api/v1` is the web app's API (`/mail/api`, see
 `webmail.md`, `cloud.md` and `collab.md`) with HTTP Basic instead of the
 session cookie: files and libraries (`/api/v1/cloud/…`, including the binary
 `/cloud/upload` and `/cloud/download/<id>`), sites, plans, notebooks, Ondura
-Meet (`/api/v1/chats`, `/chat/…`, `/chat/file`, `/chat/wait`), calls
+Meet (`/api/v1/chats`, `/chat/…`, `/chat/file`, `/chat/wait`, presence
+`/presence`), calls
 (`/api/v1/call/…`), meetings (`/api/v1/meet/<token>/…`) and forms
 (`/api/v1/forms`, `/forms/<id>/responses`, `/forms/<id>/csv`,
 `/forms/<id>/file/<token>`; the client's Forms app keeps every form on the

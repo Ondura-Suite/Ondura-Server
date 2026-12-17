@@ -2750,5 +2750,11 @@
 "mbNothing": "Geen berichten gevonden in deze bestanden.",
 "mbRejected": "{n} niet opgeslagen (virus gevonden)",
 "mbCard": "Postvak exporteren en importeren",
-"mbCardHint": "Slaat alle mappen en berichten op als ZIP-archief, of importeert zo'n archief, .mbox- of .eml-bestanden. Datums en gelezen- en vlagstatus blijven behouden."
+"mbCardHint": "Slaat alle mappen en berichten op als ZIP-archief, of importeert zo'n archief, .mbox- of .eml-bestanden. Datums en gelezen- en vlagstatus blijven behouden.",
+"presOnline": "Beschikbaar",
+"presBusy": "Bezet",
+"presAway": "Afwezig",
+"presOffline": "Offline",
+"presAppearOffline": "Offline weergeven",
+"presMine": "Je status"
 }
