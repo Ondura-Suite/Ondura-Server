@@ -591,6 +591,8 @@ impl App {
                 "mailLogDays": self.mail_log_days(),
                 "brandName": self.brand_name().unwrap_or_default(),
                 "brandLogo": crate::branding::logo(self).is_some(),
+                "bimiLogo": crate::bimi::logo(&self.store).is_some(),
+                "bimiUrl": crate::bimi::url(&self.cfg.hostname),
                 "defaultTheme": self.overrides().default_theme.unwrap_or_default(),
                 "defaultAccent": self.overrides().default_accent.unwrap_or_default(),
                 "retention": self.retention(),

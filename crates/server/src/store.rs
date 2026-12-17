@@ -1134,6 +1134,10 @@ CREATE TABLE IF NOT EXISTS fed_outbox (
     last_error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS fed_outbox_due ON fed_outbox (next_try);
+CREATE TABLE IF NOT EXISTS presence (
+    user_id INTEGER PRIMARY KEY,
+    status TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meeting_rooms (
     id INTEGER PRIMARY KEY,
     token TEXT NOT NULL UNIQUE,

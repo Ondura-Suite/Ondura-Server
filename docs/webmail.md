@@ -787,7 +787,23 @@ hover (not for anonymous polls). A click votes, another click takes it back
 (`{ "chat", "question", "options", "multi"?, "anon"? }`), `POST …/chat/vote`
 (`{ "id", "choices": [index…] }`), `POST …/chat/poll/close` (`{ "id" }`);
 messages carry `poll` (question, options, counts, own choices, voters, and
-who chose what unless anonymous). Shared
+who chose what unless anonymous).
+**Presence**: a dot on people's pictures (conversation list, header, people
+tab) and a word under a one-to-one conversation's name show whether someone
+is *Available* (green), *Busy* (red), *Away* (yellow) or *Offline* (grey
+ring). Clients that are signed in report every minute: the web app while it
+is open (idle after five minutes without input), the desktop client's Ondura
+Meet also without a window (the computer's idle time). No report for 150 s
+is offline; idle on every client for five minutes is away; in a call is
+busy. The dot beside *Chat* picks one's own status: *Available* (automatic),
+*Busy*, *Away* or *Appear offline*; the choice is kept (table `presence`),
+the reports only in memory (`presence.rs`). `POST /mail/api/presence`
+(`{ "idle"?, "status"?: "auto"|"busy"|"away"|"offline", "leave"?, "users"?:
+[id…] }`: a report, a choice or signing off) and `GET
+/mail/api/presence?users=1,2` answer `{ "me": { "status", "choice" },
+"people": { "<id>": status } }`; signing out is offline at once.
+`/call/wait?watch=1` asks for calls without counting as being in one (the
+desktop client watching for calls in the background). Shared
 and room accounts can't be chatted with. Endpoints: `GET /mail/api/chats`, `GET /mail/api/chat/unread`, `GET
 /mail/api/chat/wait?seq=`, `GET /mail/api/chat?id=&before=`, `POST
 /mail/api/chat` (`{ "email" }` or `{ "emails", "name" }`), `POST

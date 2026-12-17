@@ -34,6 +34,7 @@ pub(crate) mod mailbox_io;
 pub(crate) mod pim_api;
 pub(crate) mod plan_api;
 pub(crate) mod chat_api;
+mod presence_api;
 pub(crate) mod site_api;
 pub(crate) mod smime_api;
 mod notebook_api;
@@ -355,6 +356,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         for t in session_tokens(headers) {
             let _ = app.store.delete_session(&t);
         }
+        crate::presence::leave(user.id);
         return security_headers(json_response(Ok(json!({ "ok": true }))));
     }
     // Two-step sign-in required but not set up: only setting it up works.
@@ -817,6 +819,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/call/decline") => calls_api::decline(app, user, body),
         (&Method::POST, "/call/leave") => calls_api::leave(app, user, body),
         (&Method::POST, "/call/signal") => calls_api::signal(app, user, body),
+        (&Method::GET, "/presence") => presence_api::get(app, user, query),
+        (&Method::POST, "/presence") => presence_api::post(app, user, body),
         (&Method::GET, "/chats") => chat_api::list(app, user),
         (&Method::GET, "/chat/unread") => chat_api::unread(app, user),
         (&Method::GET, "/chat/wait") => chat_api::wait(query).await,

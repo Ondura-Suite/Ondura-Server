@@ -2926,3 +2926,35 @@ fn profile_folders_are_marked_and_guarded() {
     mark(desk, "", false).unwrap();
     drive_api::delete_item(&app, &owner, &body(serde_json::json!({ "item": desk }))).unwrap();
 }
+
+#[tokio::test]
+async fn presence_of_people() {
+    use super::calls_api as calls;
+    use super::chat_api as chat;
+    use super::presence_api as presence;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    // Nobody reported yet: offline.
+    let r = presence::get(&app, &user, &format!("users={}", anna.id)).unwrap();
+    assert_eq!(r["people"][anna.id.to_string()], "offline");
+    // Anna's client reports; she is available, then busy by choice.
+    presence::post(&app, &anna, &body(serde_json::json!({ "idle": false }))).unwrap();
+    let r = presence::get(&app, &user, &format!("users={}%2C{}", anna.id, user.id)).unwrap();
+    assert_eq!(r["people"][anna.id.to_string()], "online");
+    assert_eq!(r["people"][user.id.to_string()], "offline");
+    let r = presence::post(&app, &anna, &body(serde_json::json!({ "status": "busy" }))).unwrap();
+    assert_eq!((r["me"]["status"].as_str(), r["me"]["choice"].as_str()), (Some("busy"), Some("busy")));
+    assert!(presence::post(&app, &anna, &body(serde_json::json!({ "status": "nap" }))).is_err());
+    presence::post(&app, &anna, &body(serde_json::json!({ "status": "auto" }))).unwrap();
+    // In a call: busy by itself.
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).await.unwrap()["id"].as_i64().unwrap();
+    let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": d }))).await.unwrap();
+    calls::join(&app, &anna, &body(serde_json::json!({ "call": c["call"]["id"] }))).unwrap();
+    let r = presence::post(&app, &user, &body(serde_json::json!({ "idle": false, "users": [anna.id] }))).unwrap();
+    assert_eq!((r["me"]["status"].as_str(), r["people"][anna.id.to_string()].as_str()), (Some("busy"), Some("busy")));
+    // Signing off: offline at once.
+    presence::post(&app, &anna, &body(serde_json::json!({ "leave": true }))).unwrap();
+    assert_eq!(presence::get(&app, &user, &format!("users={}", anna.id)).unwrap()["people"][anna.id.to_string()], "offline");
+    // Watching for calls in the background answers without counting as being there.
+    assert!(calls::wait(&app, &anna, "after=-1&watch=1").await.unwrap()["seq"].as_i64().is_some());
+}

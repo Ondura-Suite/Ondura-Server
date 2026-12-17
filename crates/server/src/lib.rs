@@ -14,6 +14,7 @@ pub mod caldav;
 pub mod calendar;
 pub mod channels;
 pub mod chat;
+pub mod presence;
 pub mod polls;
 pub mod quarantine;
 pub mod recall;
@@ -85,6 +86,7 @@ pub mod setup;
 pub mod certificate;
 pub mod apphosts;
 pub mod antispam;
+pub mod bimi;
 pub mod branding;
 pub mod pwa;
 pub mod services;
@@ -744,7 +746,7 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
 
 fn print_dns(s: &Store, cfg: &Config, domain: &str) {
     for r in dns::records(s, &cfg.hostname, cfg.mail_host(), domain) {
-        println!("{:<45} {:<6} {}\n    ; {}", r.name, r.kind, r.value, r.purpose);
+        println!("{:<45} {:<6} {}\n    ; {}{}", r.name, r.kind, r.value, r.purpose, if r.optional { " (optional)" } else { "" });
     }
     println!("\n; {}", dns::host_hint(&cfg.hostname, cfg.mail_host()));
 }
