@@ -1867,6 +1867,35 @@ window.addEventListener("contextmenu", (e) => {
 });
 // The same inside a message's frame (same origin, no script): the browser's
 // menu on links, pictures and selected text, nowhere else.
+// The background a mail paints behind its content, if it brings its own: the
+// body's (bgcolor or style) or that of a wrapper spanning (nearly) the whole
+// width, found by walking down the widest child. Newsletters often colour an
+// outer table only, so the white body margin would frame them in white.
+function mailBackdrop(doc) {
+  const win = doc.defaultView, body = doc.body;
+  if (!win || !body) return null;
+  const opaque = (c) => {
+    const m = /rgba?\(([^)]*)\)/.exec(c); if (!m) return false;
+    const p = m[1].split(/[\s,/]+/).filter(Boolean);
+    return p.length < 4 || parseFloat(p[3]) > 0.9;
+  };
+  const attr = body.getAttribute("bgcolor");
+  if (attr) { const probe = doc.createElement("span"); probe.style.color = attr; if (probe.style.color) return probe.style.color; }
+  if (body.style.backgroundColor || body.style.background) return win.getComputedStyle(body).backgroundColor;
+  const width = body.clientWidth;
+  let el = body;
+  for (let depth = 0; el && depth < 8; depth++) {
+    if (el !== body) {
+      const bg = win.getComputedStyle(el).backgroundColor;
+      if (opaque(bg)) return el.getBoundingClientRect().width >= width * 0.9 ? bg : null;
+    }
+    let widest = null, best = 0;
+    for (const kid of el.children) { const r = kid.getBoundingClientRect(); if (r.height > 0 && r.width > best) { best = r.width; widest = kid; } }
+    el = best >= width * 0.9 ? widest : null;
+  }
+  return null;
+}
+
 function limitFrameMenu(frame) {
   const hook = () => {
     const doc = frame.contentDocument; if (!doc || doc.__menuLimited) return;
@@ -4802,6 +4831,12 @@ async function openMessage(id) {
     // Block remote content (tracking pixels, remote CSS/fonts) via CSP until the
     // reader opts in; inline styles stay allowed so mail still renders.
     const hasRemote = /\b(?:src|background|href)\s*[=:]\s*["'(]?\s*https?:/i.test(m.html) || /url\(\s*["']?\s*https?:/i.test(m.html);
+    f.addEventListener("load", () => {
+      const doc = f.contentDocument; if (!doc) return;
+      const bg = mailBackdrop(doc);
+      f.style.background = bg || "";
+      if (bg) { doc.documentElement.style.background = bg; doc.body.style.background = bg; }
+    });
     const render = (allowRemote) => {
       const csp = allowRemote
         ? `default-src 'none'; img-src https: data: cid:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:`
