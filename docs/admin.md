@@ -1007,6 +1007,26 @@ and puts the name into each page as `<meta name="ondura-brand">`. API: `PATCH
 /admin/api/branding/logo` with the image as the body (`branding.rs`). The
 desktop and phone apps keep their own name and icon.
 
+*Logo in mail programs (BIMI)* is the logo Gmail, Apple Mail, Yahoo and
+others show next to the organization's mails. It is served to everyone,
+without signing in, at `https://<hostname>/.well-known/bimi.svg`; until an
+admin sets one, that is the Ondura logo on a full square. BIMI only takes SVG
+Tiny PS, so an uploaded SVG is cleaned on upload (`bimi.rs`): root set to
+`version="1.2" baseProfile="tiny-ps"`, the viewBox made square (the drawing
+centred), a `<title>` added (the brand name) when missing; editor data,
+comments, DOCTYPE, scripts, animations, links, event handlers and external
+references are left out; CSS classes and `style` become presentation
+attributes. Clip paths, masks, filters, patterns, embedded pictures and the
+like are refused with the reason, and so is a result over 32 KB. *Use the
+branding logo* takes over the branding logo (if it is an SVG). API: `PUT` or
+`DELETE /admin/api/branding/bimi` with the SVG as the body, `POST
+…/branding/bimi?from=logo`. Every domain's DNS records (Admin Center and
+`ondura-server dns`) list the matching TXT record as optional:
+`default._bimi.<domain>  TXT  "v=BIMI1; l=https://<hostname>/.well-known/bimi.svg; a="`.
+Mail programs show the logo only when the domain's DMARC policy is
+`p=quarantine` or `p=reject`; Gmail and Apple Mail also want a mark
+certificate (VMC/CMC, then `a=` points to it).
+
 *Default appearance* (as the system, light, dark) and *Default accent colour*
 set the web app's look for everyone who hasn't chosen their own under
 *Settings → Appearance*; a person's own choice always wins. They are kept with

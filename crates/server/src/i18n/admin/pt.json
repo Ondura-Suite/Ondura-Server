@@ -767,5 +767,14 @@
 "hiddenInSearch": "Ocultar na pesquisa de pessoas",
 "hiddenInSearchHint": "Para contas de sistema: não aparece na pesquisa de pessoas, no livro de endereços, nas sugestões de destinatários nem nos diálogos de partilha. O correio para o endereço continua a chegar.",
 "hiddenBadge": "oculta",
-"hiddenFilter": "Ocultas"
+"hiddenFilter": "Ocultas",
+"bimiLogo": "Logótipo nos programas de e-mail (BIMI)",
+"bimiHint": "Mostrado pelo Gmail, Apple Mail, Yahoo e outros junto aos vossos e-mails. Apenas SVG; é convertido automaticamente para o formato BIMI (SVG Tiny PS, quadrado, no máximo 32 KB). Sem logótipo próprio, é usado o logótipo Ondura. Requer DMARC com p=quarantine ou p=reject; o Gmail e a Apple só o mostram com um certificado de marca (VMC/CMC).",
+"bimiUpload": "Carregar SVG",
+"bimiFromBrand": "Usar o logótipo de branding",
+"bimiAddress": "Endereço público",
+"bimiDns": "Registo DNS (para cada domínio, também em Domínios → Registos DNS)",
+"bimiSaved": "Logótipo BIMI guardado.",
+"dns_bimi": "BIMI: logótipo junto aos vossos e-mails nos programas de e-mail",
+"dnsOptional": "opcional"
 }

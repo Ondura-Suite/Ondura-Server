@@ -190,6 +190,37 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
             _ => Err(not_found()),
         }));
     }
+    // The BIMI logo (Settings → Branding): raw SVG upload, the branding
+    // logo taken over (`?from=logo`), or removal.
+    if api == "/branding/bimi" {
+        if !access.global("settings", Level::Edit) {
+            return denied();
+        }
+        return security_headers(json_response(match method {
+            Method::PUT | Method::POST => {
+                let data = if query.split('&').any(|p| p == "from=logo") {
+                    match crate::branding::logo(&app) {
+                        Some((_, d)) => d,
+                        None => return security_headers(json_response(Err((StatusCode::BAD_REQUEST, "No branding logo is set.".into())))),
+                    }
+                } else {
+                    body.to_vec()
+                };
+                match crate::bimi::set(&app, &data, &crate::branding::name(&app)) {
+                    Ok(()) => {
+                        app.store.audit(&admin.email, "branding.bimi", "set");
+                        Ok(json!({ "url": crate::bimi::url(&app.cfg.hostname) }))
+                    }
+                    Err(e) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+                }
+            }
+            Method::DELETE => crate::bimi::remove(&app).map(|_| {
+                app.store.audit(&admin.email, "branding.bimi", "removed");
+                json!({})
+            }).map_err(internal),
+            _ => Err(not_found()),
+        }));
+    }
     // eDiscovery downloads: one message, all matches as mbox or as CSV.
     if method == Method::GET
         && let Some(file) = api.strip_prefix("/ediscovery/")
