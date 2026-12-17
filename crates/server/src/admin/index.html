@@ -83,6 +83,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+/* iPhone Safari enlarges text in wide blocks on its own ("text autosizing"), so labels and hints came out far bigger than set. Keep the sizes the CSS gives. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   font: 14px/1.45 "Inter", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", sans-serif;
   letter-spacing: -0.005em;
