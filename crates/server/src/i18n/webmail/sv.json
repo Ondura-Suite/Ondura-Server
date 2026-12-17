@@ -2756,5 +2756,8 @@
 "presAway": "Borta",
 "presOffline": "Offline",
 "presAppearOffline": "Visa som offline",
-"presMine": "Din status"
+"presMine": "Din status",
+"markMailboxRead": "Markera hela postlådan som läst",
+"confirmMarkMailboxRead": "Markera alla meddelanden i alla mappar i den här postlådan som lästa?",
+"markedRead": "{n} meddelanden markerade som lästa"
 }

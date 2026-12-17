@@ -2756,5 +2756,8 @@
 "presAway": "Dışarıda",
 "presOffline": "Çevrimdışı",
 "presAppearOffline": "Çevrimdışı görün",
-"presMine": "Durumunuz"
+"presMine": "Durumunuz",
+"markMailboxRead": "Tüm posta kutusunu okundu olarak işaretle",
+"confirmMarkMailboxRead": "Bu posta kutusunun tüm klasörlerindeki tüm iletiler okundu olarak işaretlensin mi?",
+"markedRead": "{n} ileti okundu olarak işaretlendi"
 }

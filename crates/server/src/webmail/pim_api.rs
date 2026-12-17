@@ -469,10 +469,28 @@ pub fn mark_folder_read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let folder = app.store.folder(b.folder).map_err(internal)?.filter(|f| f.user_id == user.id).ok_or_else(not_found)?;
-    for item in app.store.items(folder.id, 0, 100000).map_err(internal)? {
-        if item.flags & flags::READ == 0 {
-            let _ = app.store.update_flags(item.id, flags::READ, 0, None, WRITER);
+    let count = mark_items_read(app, folder.id)?;
+    Ok(json!({ "ok": true, "count": count }))
+}
+
+/// POST /folder/read-all — mark every message of the whole mailbox read
+/// (every folder). Returns how many messages changed.
+pub fn mark_mailbox_read(app: &Shared, user: &User) -> ApiResult {
+    let mut count = 0;
+    for folder in app.store.folders(user.id).map_err(internal)?.into_iter().filter(|f| f.class == FolderClass::Mail) {
+        if app.store.unread_count(folder.id).map_err(internal)?.1 > 0 {
+            count += mark_items_read(app, folder.id)?;
         }
     }
-    Ok(json!({ "ok": true }))
+    Ok(json!({ "ok": true, "count": count }))
+}
+
+fn mark_items_read(app: &Shared, folder_id: i64) -> Result<usize, (axum::http::StatusCode, String)> {
+    let mut count = 0;
+    for item in app.store.items(folder_id, 0, 100000).map_err(internal)? {
+        if item.flags & flags::READ == 0 && app.store.update_flags(item.id, flags::READ, 0, None, WRITER).is_ok() {
+            count += 1;
+        }
+    }
+    Ok(count)
 }

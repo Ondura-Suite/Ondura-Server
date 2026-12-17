@@ -2756,5 +2756,8 @@
 "presAway": "Afwezig",
 "presOffline": "Offline",
 "presAppearOffline": "Offline weergeven",
-"presMine": "Je status"
+"presMine": "Je status",
+"markMailboxRead": "Hele postvak als gelezen markeren",
+"confirmMarkMailboxRead": "Alle berichten in alle mappen van dit postvak als gelezen markeren?",
+"markedRead": "{n} berichten als gelezen gemarkeerd"
 }

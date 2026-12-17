@@ -2756,5 +2756,8 @@
 "presAway": "Zaraz wracam",
 "presOffline": "Offline",
 "presAppearOffline": "Pokaż jako offline",
-"presMine": "Twój status"
+"presMine": "Twój status",
+"markMailboxRead": "Oznacz całą skrzynkę jako przeczytaną",
+"confirmMarkMailboxRead": "Oznaczyć wszystkie wiadomości we wszystkich folderach tej skrzynki jako przeczytane?",
+"markedRead": "Oznaczono jako przeczytane: {n} wiadomości"
 }

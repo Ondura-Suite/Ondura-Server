@@ -2756,5 +2756,8 @@
 "presAway": "Ausente",
 "presOffline": "Offline",
 "presAppearOffline": "Aparecer offline",
-"presMine": "Seu status"
+"presMine": "Seu status",
+"markMailboxRead": "Marcar toda a caixa de correio como lida",
+"confirmMarkMailboxRead": "Marcar todas as mensagens de todas as pastas desta caixa de correio como lidas?",
+"markedRead": "{n} mensagens marcadas como lidas"
 }

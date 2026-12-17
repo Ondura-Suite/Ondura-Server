@@ -2756,5 +2756,8 @@
 "presAway": "Nepřítomný",
 "presOffline": "Offline",
 "presAppearOffline": "Zobrazit offline",
-"presMine": "Váš stav"
+"presMine": "Váš stav",
+"markMailboxRead": "Označit celou poštovní schránku jako přečtenou",
+"confirmMarkMailboxRead": "Označit všechny zprávy ve všech složkách této schránky jako přečtené?",
+"markedRead": "{n} zpráv označeno jako přečtené"
 }

@@ -2756,5 +2756,8 @@
 "presAway": "Væk",
 "presOffline": "Offline",
 "presAppearOffline": "Vis som offline",
-"presMine": "Din status"
+"presMine": "Din status",
+"markMailboxRead": "Markér hele postkassen som læst",
+"confirmMarkMailboxRead": "Markér alle meddelelser i alle mapper i denne postkasse som læst?",
+"markedRead": "{n} meddelelser markeret som læst"
 }

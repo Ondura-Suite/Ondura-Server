@@ -2756,5 +2756,8 @@
 "presAway": "Ausente",
 "presOffline": "Sin conexión",
 "presAppearOffline": "Aparecer sin conexión",
-"presMine": "Tu estado"
+"presMine": "Tu estado",
+"markMailboxRead": "Marcar todo el buzón como leído",
+"confirmMarkMailboxRead": "¿Marcar como leídos todos los mensajes de todas las carpetas de este buzón?",
+"markedRead": "{n} mensajes marcados como leídos"
 }

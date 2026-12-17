@@ -2756,5 +2756,8 @@
 "presAway": "Assente",
 "presOffline": "Offline",
 "presAppearOffline": "Mostra come offline",
-"presMine": "Il tuo stato"
+"presMine": "Il tuo stato",
+"markMailboxRead": "Segna tutta la casella come letta",
+"confirmMarkMailboxRead": "Segnare come letti tutti i messaggi di tutte le cartelle di questa casella?",
+"markedRead": "{n} messaggi segnati come letti"
 }
