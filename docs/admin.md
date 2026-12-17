@@ -1027,6 +1027,17 @@ Mail programs show the logo only when the domain's DMARC policy is
 `p=quarantine` or `p=reject`; Gmail and Apple Mail also want a mark
 certificate (VMC/CMC, then `a=` points to it).
 
+The other way round, Ondura Mail shows the BIMI logos of other senders: mail
+that passed DMARC at delivery, under a policy of `p=quarantine` or `p=reject`,
+is marked (`SENDER_VERIFIED` flag, needs `smtp.verify_incoming`), and the web
+app and the desktop app show the sender domain's logo as its picture in the
+message list when the sender has no profile picture. The server looks up
+`default._bimi.<domain>` (then the organizational domain), fetches the `l=`
+SVG over https from public addresses only, cleans it like an upload and keeps
+it for a day (a missing logo for six hours). Signed-in clients get it at
+`GET /mail/api/bimi/<domain>` or `GET /api/v1/bimi/<domain>` (404 without
+one); the server's own domains answer with the organization's BIMI logo.
+
 *Default appearance* (as the system, light, dark) and *Default accent colour*
 set the web app's look for everyone who hasn't chosen their own under
 *Settings → Appearance*; a person's own choice always wins. They are kept with

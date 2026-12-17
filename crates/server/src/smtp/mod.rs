@@ -747,7 +747,7 @@ impl Session {
                 self.log(Outcome::Quarantined, address, reason, subject);
                 continue;
             }
-            if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone() }).await {
+            if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone(), sender_verified: auth.dmarc_enforced_pass }).await {
                 warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }
@@ -844,6 +844,7 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, raw: &[u8], i
         spf_softfail: spf.result() == mail_auth::SpfResult::SoftFail,
         dkim_fail: !dkim.is_empty() && dkim.iter().all(|d| matches!(d.result(), mail_auth::DkimResult::Fail(_) | mail_auth::DkimResult::PermError(_))),
         dmarc_fail: failed,
+        dmarc_enforced_pass: matches!(dmarc.result(), DmarcResult::Pass) && matches!(dmarc.policy(), Policy::Quarantine | Policy::Reject),
     };
     Verdict { header, reject: failed && dmarc.policy() == Policy::Reject, quarantine: failed && dmarc.policy() == Policy::Quarantine, auth }
 }

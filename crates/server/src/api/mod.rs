@@ -92,6 +92,8 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         (&Method::POST, "/avatar") => set_avatar(&app, user.id, content_type_header(headers), &body),
         (&Method::DELETE, "/avatar") => delete_avatar(&app, user.id),
         (&Method::GET, p) if p.starts_with("/avatar/") => serve_avatar(&app, p.trim_start_matches("/avatar/")),
+        // BIMI logo of a sender domain (for mail with `SENDER_VERIFIED`).
+        (&Method::GET, p) if p.starts_with("/bimi/") => crate::bimi::sender_response(&app, p.trim_start_matches("/bimi/")).await,
         // Incremental sync: changes across the mailbox since a modseq.
         (&Method::GET, "/sync") => {
             let since: i64 = query_value(query, "since").and_then(|v| v.parse().ok()).unwrap_or(0);

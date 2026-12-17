@@ -67,6 +67,8 @@ fn summary(item: &crate::store::Item) -> Value {
         "size": item.size,
         "hasAttachments": item.has_attachments,
         "flags": flags_json(item.flags),
+        // The From domain passed DMARC (enforcing policy): its BIMI logo may show.
+        "verified": item.flags & flags::SENDER_VERIFIED != 0,
         "categories": item.categories,
         "messageId": item.message_id,
         "inReplyTo": item.in_reply_to,

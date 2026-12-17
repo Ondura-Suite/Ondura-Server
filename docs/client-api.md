@@ -74,6 +74,7 @@ These mirror the web front end exactly (same request and response shapes):
 | `GET /api/v1/avatar/<id-or-email>` | Fetch a user's avatar image |
 | `POST /api/v1/avatar` (raw image body, `Content-Type`) | Set the caller's avatar |
 | `DELETE /api/v1/avatar` | Remove the caller's avatar |
+| `GET /api/v1/bimi/<domain>` | BIMI logo of a sender domain (clean SVG Tiny PS), for messages whose flags have `SENDER_VERIFIED` (65536: DMARC passed under quarantine/reject); 404 without one |
 
 `GET /api/v1/me` includes the caller's own numeric `id` and an `avatar` field
 (the time the avatar was last set, or `null`), so the client can build avatar

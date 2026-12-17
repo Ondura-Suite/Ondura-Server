@@ -294,6 +294,9 @@ pub struct Auth {
     pub spf_softfail: bool,
     pub dkim_fail: bool,
     pub dmarc_fail: bool,
+    /// DMARC passed and the domain's policy is quarantine or reject: what
+    /// BIMI asks before a sender's logo is shown.
+    pub dmarc_enforced_pass: bool,
 }
 
 /// The points of a message and why.

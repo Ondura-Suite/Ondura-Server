@@ -452,6 +452,12 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     {
         return image_response(&app, token);
     }
+    // BIMI logos of sender domains, shown for mail that passed DMARC.
+    if method == Method::GET
+        && let Some(domain) = api.strip_prefix("/bimi/")
+    {
+        return security_headers(crate::bimi::sender_response(&app, domain).await);
+    }
     // Avatars (binary / upload), shared with the native client API.
     if let Some(target) = api.strip_prefix("/avatar/") {
         if method == Method::GET {

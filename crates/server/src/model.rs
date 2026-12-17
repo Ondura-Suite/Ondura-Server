@@ -1001,6 +1001,10 @@ pub mod flags {
     pub const FORWARDED: i64 = 8;
     pub const DRAFT: i64 = 16;
     pub const COMPLETE: i64 = 32;
+    /// Set at delivery: the From domain passed DMARC under a policy of
+    /// quarantine or reject, so its BIMI logo may be shown (see
+    /// `crate::bimi::sender_logo`). Not an IMAP flag; kept on copies.
+    pub const SENDER_VERIFIED: i64 = 1 << 16;
 }
 
 #[cfg(test)]

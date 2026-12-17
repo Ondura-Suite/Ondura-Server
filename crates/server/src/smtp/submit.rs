@@ -124,7 +124,7 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
             match app.store.resolve_address(r)? {
                 Some((uid, _)) => {
                     if local_done.insert(uid) {
-                        delivery::deliver(app, uid, &transmit, delivery::Options { junk: false, envelope_from: envelope_from.clone() }).await?;
+                        delivery::deliver(app, uid, &transmit, delivery::Options { junk: false, envelope_from: envelope_from.clone(), sender_verified: false }).await?;
                         log(app, &envelope_from, Outcome::Sent, r, subject, "");
                     }
                 }

@@ -4706,9 +4706,43 @@ function visibleMessages() {
 function msgWho(m) {
   return curFolder && (curFolder.role === "sentitems" || curFolder.role === "drafts") ? (m.to && m.to.length ? personStr(m.to[0]) : "") : personStr(m.from);
 }
+// The person a row of the list shows: the sender, in Sent and Drafts the
+// first recipient.
+function msgPerson(m) {
+  return curFolder && (curFolder.role === "sentitems" || curFolder.role === "drafts") ? (m.to && m.to[0]) || null : m.from;
+}
+// Picture of a sender in the message list: the person's own picture (from the
+// directory), else the BIMI logo of the sender's domain when the mail passed
+// DMARC (`verified`, checked by the server at delivery), else initials.
+let directoryList = null;
+const bimiMissing = new Set();
+function mailAvatar(p, size, verified) {
+  p = p || {};
+  const em = (p.email || "").toLowerCase();
+  if (!directoryList) loadDirectory().then((d) => { if (!directoryList) { directoryList = d || []; if ($("#msgs")) renderMsgList(); } });
+  const d = em && (directoryList || []).find((x) => x.avatar && (x.email || "").toLowerCase() === em);
+  if (d) return dirAvatar(d, size);
+  const domain = em.includes("@") ? em.split("@").pop() : "";
+  if (verified && domain && !bimiMissing.has(domain)) {
+    const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;flex:none`;
+    return `<img class="avatar bimi" style="${st};object-fit:cover;background:#fff" src="/mail/api/bimi/${encodeURIComponent(domain)}" data-domain="${esc(domain)}" data-initials="${esc(initials(p.name || p.email))}" alt="" loading="lazy">`;
+  }
+  return dirAvatar({ name: p.name, email: p.email }, size);
+}
+// A domain without a usable logo: initials instead, and not asked again.
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== "IMG" || !img.classList.contains("bimi")) return;
+  bimiMissing.add(img.dataset.domain);
+  const div = document.createElement("div");
+  div.className = "avatar"; div.style.cssText = img.style.cssText; div.style.background = ""; div.style.objectFit = "";
+  div.textContent = img.dataset.initials || "?";
+  img.replaceWith(div);
+}, true);
 function msgRowHtml(m, child) {
   return `<div class="msg ${m.flags.read ? "" : "unread"} ${curMsg === m.id ? "active" : ""} ${selected.has(m.id) ? "sel" : ""} ${child ? "child" : ""}" data-id="${m.id}" draggable="true">
     <input type="checkbox" class="msgchk" data-id="${m.id}" ${selected.has(m.id) ? "checked" : ""}>
+    ${mailAvatar(msgPerson(m), 32, m.verified && msgPerson(m) === m.from)}
     <div class="msgmain"><div class="top"><span class="mf">${m.flags.read ? "" : '<span class="dot"></span> '}${esc(msgWho(m))}</span><span class="dt">${esc(fmtShort(m.date))}</span></div>
     <div class="su">${m.flags.flagged ? icon("flag", "ico-i ico-flag") : ""}${esc(m.subject || "(" + t("subject") + ")")}</div>
     <div class="pv">${m.hasAttachments ? icon("paperclip", "ico-i") : ""}${esc(m.preview)}</div>
@@ -4749,6 +4783,7 @@ function threadHeadHtml(g) {
   const names = [...new Set(g.msgs.map(msgWho).filter(Boolean))].slice(0, 3).join(", ");
   const open = openThreads.has(g.key);
   return `<div class="msg thread ${unread ? "unread" : ""}" data-thread="${esc(g.key)}" draggable="true">
+    ${mailAvatar(msgPerson(latest), 32, latest.verified && msgPerson(latest) === latest.from)}
     <div class="msgmain"><div class="top"><span class="mf">${unread ? '<span class="dot"></span> ' : ""}${esc(names)}</span><span class="dt">${esc(fmtShort(latest.date))}</span></div>
     <div class="su">${latest.flags.flagged ? icon("flag", "ico-i ico-flag") : ""}${esc(latest.subject || "(" + t("subject") + ")")}<span class="tcount">${g.msgs.length}</span></div>
     <div class="pv">${latest.hasAttachments ? icon("paperclip", "ico-i") : ""}${esc(latest.preview)}</div></div>

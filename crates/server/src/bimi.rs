@@ -437,9 +437,167 @@ pub fn normalize(data: &[u8], title: &str) -> anyhow::Result<String> {
     Ok(out)
 }
 
+// ---- logos of other senders ----
+//
+// Ondura Mail shows the BIMI logo of a sender's domain as its picture in the
+// message list, for mail that passed DMARC under a policy of quarantine or
+// reject ([`crate::model::flags::SENDER_VERIFIED`], set at delivery). The
+// logo is looked up here: the record `default._bimi.<domain>` (or of the
+// organizational domain), the SVG fetched from its `l=` address and brought
+// into SVG Tiny PS with [`normalize`], so only harmless drawing reaches the
+// browser. Answers are kept for a day, missing logos for six hours.
+
+/// How long a found logo is kept.
+const FOUND_TTL: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+/// How long a domain without a (usable) logo is not asked again.
+const MISSING_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+/// Most domains remembered.
+const CACHE_MAX: usize = 4000;
+
+type Cache = std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Option<std::sync::Arc<String>>)>>;
+
+fn cache() -> &'static Cache {
+    static C: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// A domain name as asked for, or `None` when it isn't one.
+pub fn clean_domain(d: &str) -> Option<String> {
+    let d = d.trim().trim_end_matches('.').to_ascii_lowercase();
+    let ok = d.len() <= 253
+        && d.contains('.')
+        && d.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    ok.then_some(d)
+}
+
+/// The `l=` address of a BIMI record (`v=BIMI1; l=https://…; a=…`).
+pub fn record_location(txt: &str) -> Option<String> {
+    let mut tags = txt.split(';').map(|t| t.trim()).filter(|t| !t.is_empty()).filter_map(|t| t.split_once('=')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim()));
+    let (k, v) = tags.next()?;
+    if k != "v" || !v.eq_ignore_ascii_case("BIMI1") {
+        return None;
+    }
+    let l = tags.find(|(k, _)| k == "l").map(|(_, v)| v.to_string())?;
+    // Only the first of a comma list; only https.
+    let l = l.split(',').next().unwrap_or_default().trim().to_string();
+    l.to_ascii_lowercase().starts_with("https://").then_some(l)
+}
+
+/// Where to look for the record: the domain, then its organizational
+/// domain (the last two labels; good enough without a suffix list).
+fn lookup_names(domain: &str) -> Vec<String> {
+    let mut out = vec![format!("default._bimi.{domain}.")];
+    let labels: Vec<&str> = domain.split('.').collect();
+    if labels.len() > 2 {
+        out.push(format!("default._bimi.{}.", labels[labels.len() - 2..].join(".")));
+    }
+    out
+}
+
+async fn txt(dns: &mail_auth::MessageAuthenticator, name: &str) -> Vec<String> {
+    match tokio::time::timeout(std::time::Duration::from_secs(5), dns.0.txt_lookup(name.to_string())).await {
+        Ok(Ok(l)) => l
+            .answers()
+            .iter()
+            .filter_map(|r| match &r.data {
+                hickory_resolver::proto::rr::RData::TXT(t) => Some(t.txt_data.iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect::<String>()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+async fn fetch_logo(app: &crate::app::App, domain: &str) -> Option<String> {
+    let dns = app.dns.as_ref()?;
+    for name in lookup_names(domain) {
+        let records = txt(dns, &name).await;
+        if records.is_empty() {
+            continue;
+        }
+        // A record without a logo (`l=`) says the domain shows none.
+        let url = records.iter().find_map(|r| record_location(r))?;
+        let data = match crate::fetch::get_bytes(&url, MAX_UPLOAD, "image/svg+xml").await {
+            Ok(d) => d,
+            Err(e) => {
+                tracing::debug!(%domain, %url, "BIMI logo not fetched: {e:#}");
+                return None;
+            }
+        };
+        return match normalize(&data, domain) {
+            Ok(svg) if svg.len() <= MAX => Some(svg),
+            Ok(_) => None,
+            Err(e) => {
+                tracing::debug!(%domain, %url, "BIMI logo not usable: {e:#}");
+                None
+            }
+        };
+    }
+    None
+}
+
+/// The BIMI logo of a sender domain as clean SVG, or `None` without one.
+/// The server's own domains answer with the organization's logo.
+pub async fn sender_logo(app: &crate::app::App, domain: &str) -> Option<std::sync::Arc<String>> {
+    let domain = clean_domain(domain)?;
+    if app.store.is_local_domain(&domain) {
+        return Some(std::sync::Arc::new(logo(&app.store).unwrap_or_else(|| DEFAULT.to_string())));
+    }
+    if let Some((at, v)) = cache().lock().unwrap().get(&domain) {
+        let ttl = if v.is_some() { FOUND_TTL } else { MISSING_TTL };
+        if at.elapsed() < ttl {
+            return v.clone();
+        }
+    }
+    let found = fetch_logo(app, &domain).await.map(std::sync::Arc::new);
+    let mut c = cache().lock().unwrap();
+    if c.len() >= CACHE_MAX {
+        let now = std::time::Instant::now();
+        c.retain(|_, (at, v)| now.duration_since(*at) < if v.is_some() { FOUND_TTL } else { MISSING_TTL });
+        if c.len() >= CACHE_MAX {
+            c.clear();
+        }
+    }
+    c.insert(domain, (std::time::Instant::now(), found.clone()));
+    found
+}
+
+/// `GET /mail/api/bimi/<domain>`: the sender logo, or 404.
+pub async fn sender_response(app: &crate::app::App, domain: &str) -> Response {
+    match sender_logo(app, domain).await {
+        Some(svg) => {
+            let mut r = (StatusCode::OK, svg.as_str().to_string()).into_response();
+            let h = r.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
+            h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
+            h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+            r
+        }
+        None => {
+            let mut r = StatusCode::NOT_FOUND.into_response();
+            r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=21600"));
+            r
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sender_records() {
+        assert_eq!(record_location("v=BIMI1; l=https://example.org/logo.svg; a=https://example.org/vmc.pem").as_deref(), Some("https://example.org/logo.svg"));
+        assert_eq!(record_location("v=BIMI1;l=https://a.org/x.svg,https://b.org/y.svg").as_deref(), Some("https://a.org/x.svg"));
+        assert_eq!(record_location("v=BIMI1; l=; a="), None);
+        assert_eq!(record_location("v=BIMI1; l=http://example.org/logo.svg"), None);
+        assert_eq!(record_location("v=spf1 mx ~all"), None);
+        assert_eq!(clean_domain("Mail.Example.ORG.").as_deref(), Some("mail.example.org"));
+        assert_eq!(clean_domain("../etc"), None);
+        assert_eq!(clean_domain("localhost"), None);
+        assert_eq!(lookup_names("news.example.org"), vec!["default._bimi.news.example.org.".to_string(), "default._bimi.example.org.".to_string()]);
+    }
 
     #[test]
     fn editor_svg_becomes_tiny_ps() {
