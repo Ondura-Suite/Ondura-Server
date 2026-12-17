@@ -2750,5 +2750,21 @@
 "mbNothing": "V těchto souborech nebyly nalezeny žádné zprávy.",
 "mbRejected": "Neuloženo: {n} (nalezen virus)",
 "mbCard": "Export a import poštovní schránky",
-"mbCardHint": "Uloží všechny složky a zprávy jako archiv ZIP, nebo importuje takový archiv, soubory .mbox či .eml. Data a stav přečtení a označení zůstanou zachovány."
+"mbCardHint": "Uloží všechny složky a zprávy jako archiv ZIP, nebo importuje takový archiv, soubory .mbox či .eml. Data a stav přečtení a označení zůstanou zachovány.",
+"extNewChatHint": "Lidi na jiných serverech Ondura zastihneš i přes jejich celou adresu (ve dvou, jen text); nejdřív dostanou žádost k přijetí.",
+"extBadge": "Externí",
+"extBadgeHint": "Z jiné organizace ({d})",
+"extRequest": "Žádost",
+"extPendingIn": "{n} z jiné organizace ({d}) s tebou chce chatovat.",
+"extAccept": "Přijmout",
+"extBlock": "Blokovat",
+"extUnblock": "Odblokovat",
+"extPendingOut": "Čeká se, až {n} přijme tvou žádost. Co teď napíšeš, bude doručeno s ní.",
+"extDeclined": "{n} tvou žádost nepřijal(a).",
+"extBlocked": "Zablokoval(a) jsi: {n}.",
+"extTextOnly": "Někdo z jiné organizace ({d}): jen textové zprávy, žádné soubory, ankety ani hovory.",
+"extBlockConfirm": "Zablokovat {n}? Tato osoba ti pak už nemůže psát.",
+"act_chat_request": "{a} z jiné organizace s tebou chce chatovat ({s})",
+"gsExtHd": "Z jiné organizace",
+"gsExtChat": "Chatovat s {n}"
 }

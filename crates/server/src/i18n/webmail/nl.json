@@ -2750,5 +2750,21 @@
 "mbNothing": "Geen berichten gevonden in deze bestanden.",
 "mbRejected": "{n} niet opgeslagen (virus gevonden)",
 "mbCard": "Postvak exporteren en importeren",
-"mbCardHint": "Slaat alle mappen en berichten op als ZIP-archief, of importeert zo'n archief, .mbox- of .eml-bestanden. Datums en gelezen- en vlagstatus blijven behouden."
+"mbCardHint": "Slaat alle mappen en berichten op als ZIP-archief, of importeert zo'n archief, .mbox- of .eml-bestanden. Datums en gelezen- en vlagstatus blijven behouden.",
+"extNewChatHint": "Mensen op andere Ondura-servers bereik je ook via hun volledige adres (met z’n tweeën, alleen tekst); ze krijgen eerst een verzoek om te accepteren.",
+"extBadge": "Extern",
+"extBadgeHint": "Van een andere organisatie ({d})",
+"extRequest": "Verzoek",
+"extPendingIn": "{n} van een andere organisatie ({d}) wil met je chatten.",
+"extAccept": "Accepteren",
+"extBlock": "Blokkeren",
+"extUnblock": "Deblokkeren",
+"extPendingOut": "Wachten tot {n} je verzoek accepteert. Wat je nu schrijft, wordt ermee bezorgd.",
+"extDeclined": "{n} heeft je verzoek niet geaccepteerd.",
+"extBlocked": "Je hebt {n} geblokkeerd.",
+"extTextOnly": "Iemand van een andere organisatie ({d}): alleen tekstberichten, geen bestanden, peilingen of gesprekken.",
+"extBlockConfirm": "{n} blokkeren? Die persoon kan je dan niet meer schrijven.",
+"act_chat_request": "{a} van een andere organisatie wil met je chatten ({s})",
+"gsExtHd": "Van een andere organisatie",
+"gsExtChat": "Chatten met {n}"
 }

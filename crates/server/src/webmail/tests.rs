@@ -505,7 +505,7 @@ async fn freebusy_shows_times_and_details_only_when_shared() {
     calendar_api::save(&app, &anna, &body(serde_json::json!({ "event": event }))).await.unwrap();
 
     let q = format!("from={}&to={}&emails=anna%40example.com,nobody%40else.org", start - 3600, start + 7200);
-    let r = calendar_api::freebusy(&app, &user, &q).unwrap();
+    let r = calendar_api::freebusy(&app, &user, &q).await.unwrap();
     let people = r["people"].as_array().unwrap();
     let a = &people[0];
     assert_eq!(a["known"], true);
@@ -516,7 +516,7 @@ async fn freebusy_shows_times_and_details_only_when_shared() {
 
     // Once Anna shares her calendar for reading, the subject shows.
     app.store.set_calendar_share(anna.id, user.id, Some("read")).unwrap();
-    let r = calendar_api::freebusy(&app, &user, &q).unwrap();
+    let r = calendar_api::freebusy(&app, &user, &q).await.unwrap();
     assert_eq!(r["people"][0]["busy"][0]["subject"], "Dentist");
 }
 
@@ -2187,9 +2187,9 @@ async fn chat_between_accounts() {
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
     let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
     app.store.create_user("team@example.com", "Team", "pw", "shared").unwrap();
-    assert!(chat::open(&app, &user, &body(serde_json::json!({ "email": "team@example.com" }))).is_err());
-    assert!(chat::open(&app, &user, &body(serde_json::json!({ "email": "niemand@example.com" }))).is_err());
-    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "Anna@example.com" }))).unwrap()["id"].as_i64().unwrap();
+    assert!(chat::open(&app, &user, &body(serde_json::json!({ "email": "team@example.com" }))).await.is_err());
+    assert!(chat::open(&app, &user, &body(serde_json::json!({ "email": "niemand@example.com" }))).await.is_err());
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "Anna@example.com" }))).await.unwrap()["id"].as_i64().unwrap();
     chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": "Hast du kurz Zeit?" }))).unwrap();
     let l = chat::list(&app, &anna).unwrap();
     assert_eq!((l["unread"].as_i64(), l["chats"][0]["last"]["body"].as_str()), (Some(1), Some("Hast du kurz Zeit?")));
@@ -2204,7 +2204,7 @@ async fn chat_between_accounts() {
     chat::read(&app, &anna, &body(serde_json::json!({ "chat": d }))).unwrap();
     assert_eq!(chat::unread(&app, &anna).unwrap()["unread"], 0);
     // A group, with someone added later.
-    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Messe" }))).unwrap()["id"].as_i64().unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Messe" }))).await.unwrap()["id"].as_i64().unwrap();
     chat::add_member(&app, &anna, &body(serde_json::json!({ "chat": g, "email": "out@example.com" }))).unwrap();
     assert_eq!(chat::get(&app, &out, &format!("id={g}")).unwrap()["members"].as_array().unwrap().len(), 3);
     chat::rename(&app, &out, &body(serde_json::json!({ "chat": g, "name": "Messe 2027" }))).unwrap();
@@ -2219,14 +2219,14 @@ async fn chat_between_accounts() {
     assert!(waiter.await.unwrap() > seq);
 }
 
-#[test]
-fn chat_files_and_mentions() {
+#[tokio::test]
+async fn chat_files_and_mentions() {
     use super::chat_api as chat;
     use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
     let (app, user) = App::test();
     let anna = app.store.create_user("anna@example.com", "Anna Becker", "pw", "user").unwrap();
     let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
-    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Messe" }))).unwrap()["id"].as_i64().unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Messe" }))).await.unwrap()["id"].as_i64().unwrap();
     let mut h = HeaderMap::new();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
     // Only people in the conversation send files, and not empty ones.
@@ -2259,7 +2259,7 @@ async fn calls_in_conversations() {
     let (app, user) = App::test();
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
     let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
-    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).unwrap()["id"].as_i64().unwrap();
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).await.unwrap()["id"].as_i64().unwrap();
     // Outsiders can't call into a conversation.
     assert!(calls::start(&app, &out, &body(serde_json::json!({ "chat": d }))).await.is_err());
     let w0 = calls::wait(&app, &anna, "after=-1").await.unwrap()["seq"].as_i64().unwrap();
@@ -2360,7 +2360,7 @@ async fn chat_typing_reading_and_reacting() {
     let (app, user) = App::test();
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
     let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
-    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).unwrap()["id"].as_i64().unwrap();
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).await.unwrap()["id"].as_i64().unwrap();
     // Typing reaches the others, not the writer; outsiders can't.
     chat::typing(&app, &user, &body(serde_json::json!({ "chat": d }))).unwrap();
     assert!(chat::typing(&app, &out, &body(serde_json::json!({ "chat": d }))).is_err());

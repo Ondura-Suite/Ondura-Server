@@ -2750,5 +2750,21 @@
 "mbNothing": "No se encontraron mensajes en estos archivos.",
 "mbRejected": "{n} no guardados (virus encontrado)",
 "mbCard": "Exportar e importar buzón",
-"mbCardHint": "Guarda todas las carpetas y mensajes en un archivo ZIP, o importa un archivo así, archivos .mbox o .eml. Se conservan las fechas y el estado de leído y marcado."
+"mbCardHint": "Guarda todas las carpetas y mensajes en un archivo ZIP, o importa un archivo así, archivos .mbox o .eml. Se conservan las fechas y el estado de leído y marcado.",
+"extNewChatHint": "También puedes contactar a personas de otros servidores Ondura con su dirección completa (entre dos, solo texto); primero reciben una solicitud para aceptar.",
+"extBadge": "Externo",
+"extBadgeHint": "De otra organización ({d})",
+"extRequest": "Solicitud",
+"extPendingIn": "{n}, de otra organización ({d}), quiere chatear contigo.",
+"extAccept": "Aceptar",
+"extBlock": "Bloquear",
+"extUnblock": "Desbloquear",
+"extPendingOut": "Esperando a que {n} acepte tu solicitud. Lo que escribas ahora se entregará con ella.",
+"extDeclined": "{n} no ha aceptado tu solicitud.",
+"extBlocked": "Has bloqueado a {n}.",
+"extTextOnly": "Alguien de otra organización ({d}): solo mensajes de texto, sin archivos, encuestas ni llamadas.",
+"extBlockConfirm": "¿Bloquear a {n}? Ya no podrá escribirte.",
+"act_chat_request": "{a}, de otra organización, quiere chatear contigo ({s})",
+"gsExtHd": "De otra organización",
+"gsExtChat": "Chatear con {n}"
 }

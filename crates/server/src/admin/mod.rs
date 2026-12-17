@@ -1423,8 +1423,15 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 ldap: Option<crate::dirsync::LdapSettings>,
                 spam: Option<crate::app::SpamOverrides>,
                 share_links: Option<crate::cloud::LinkPolicy>,
+                federation: Option<crate::federation::FederationSettings>,
             }
             let mut p: Patch = parse(body)?;
+            if let Some(f) = p.federation.as_mut() {
+                f.validate().map_err(|e| bad(e.to_string()))?;
+                if let Some(d) = f.trusted.iter().map(|t| &t.domain).chain(&f.blocked).find(|d| app.store.is_local_domain(d)) {
+                    return Err(bad(format!("{d} is a domain of this server.")));
+                }
+            }
             // Spam settings are a partial patch on top of the stored ones.
             let spam = match &p.spam {
                 Some(patch) => {
@@ -1510,6 +1517,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 spam,
                 features: Default::default(),
                 share_links: p.share_links,
+                federation: p.federation,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {

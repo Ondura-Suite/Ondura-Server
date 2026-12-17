@@ -767,5 +767,22 @@
 "hiddenInSearch": "Dölj i personsökning",
 "hiddenInSearchHint": "För systemkonton: visas inte i personsökning, adressbok, mottagarförslag eller delningsdialoger. E-post till adressen kommer fortfarande fram.",
 "hiddenBadge": "dold",
-"hiddenFilter": "Dolda"
+"hiddenFilter": "Dolda",
+"secFed": "Federation med andra Ondura-servrar",
+"fedLead": "Personer här kan hitta personer på andra Ondura-servrar via deras adress och chatta med dem – som extern åtkomst mellan Microsoft 365-klienter. Den första kontakten är en förfrågan som den andra personen måste godkänna; betrodda domäner ansluter direkt och ser varandras ledig/upptagen-tider. Servrarna känner igen varandra på signerade anrop (nyckel nedan); en domäns server hittas via SRV-posten _autodiscover._tcp, domänen själv, autodiscover.<domän> eller mail.<domän>.",
+"fedMode": "Federation",
+"fedModeHint": "Av: ingen anslutning till andra servrar. Öppen: alla Ondura-servrar, med kontaktförfrågan. Endast betrodda: bara domänerna nedan.",
+"fedModeOff": "Av",
+"fedModeOpen": "Öppen (med kontaktförfrågan)",
+"fedModeTrusted": "Endast betrodda domäner",
+"fedFreeBusy": "Dela ledig/upptagen-tider",
+"fedFreeBusyHint": "Med betrodda domäner och godkända kontakter; bara tider, inga ämnen.",
+"fedTrusted": "Betrodda domäner (en per rad)",
+"fedTrustedHint": "Kontakt utan förfrågan. Valfritt följt av ett mellanslag och servern, om den inte hittas (den får då stå i det lokala nätverket), t.ex. ”partner.de mail.partner.de”.",
+"fedBlocked": "Blockerade domäner (en per rad)",
+"fedBlockedHint": "Gäller åt båda hållen och även för underdomäner.",
+"fedDiscovery": "Den här serverns adress för andra",
+"fedKey": "Den här serverns nyckel",
+"fedWaiting": "Väntar på leverans",
+"svc_federation": "Federation"
 }

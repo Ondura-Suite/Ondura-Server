@@ -1104,6 +1104,36 @@ CREATE TABLE IF NOT EXISTS chat_push (
     user_id INTEGER PRIMARY KEY,
     last_id INTEGER NOT NULL
 );
+-- Federation (see `federation`): people on other Ondura servers as each
+-- person here knows them, the uids other servers know messages by, and the
+-- calls waiting to go out.
+CREATE TABLE IF NOT EXISTS fed_contacts (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    address TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    updated INTEGER NOT NULL,
+    UNIQUE (user_id, address)
+);
+CREATE TABLE IF NOT EXISTS fed_messages (
+    message_id INTEGER PRIMARY KEY,
+    contact_id INTEGER NOT NULL,
+    remote_uid TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fed_messages_uid ON fed_messages (contact_id, remote_uid);
+CREATE TABLE IF NOT EXISTS fed_outbox (
+    id INTEGER PRIMARY KEY,
+    contact_id INTEGER NOT NULL,
+    op TEXT NOT NULL,
+    body TEXT NOT NULL,
+    attempts INTEGER NOT NULL,
+    next_try INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    last_error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS fed_outbox_due ON fed_outbox (next_try);
 CREATE TABLE IF NOT EXISTS meeting_rooms (
     id INTEGER PRIMARY KEY,
     token TEXT NOT NULL UNIQUE,
@@ -2125,6 +2155,10 @@ impl Store {
         tx.execute("DELETE FROM held_items WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM booking_pages WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM chat_members WHERE user_id = ?1", [id])?;
+        // People from other servers in their one-to-one chats.
+        tx.execute("DELETE FROM chat_members WHERE user_id IN (SELECT -id FROM fed_contacts WHERE user_id = ?1)", [id])?;
+        tx.execute("DELETE FROM fed_outbox WHERE contact_id IN (SELECT id FROM fed_contacts WHERE user_id = ?1)", [id])?;
+        tx.execute("DELETE FROM fed_contacts WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM notebook_mirror_items WHERE folder_id IN (SELECT folder_id FROM notebook_mirror_folders WHERE user_id = ?1)", [id])?;
         tx.execute("DELETE FROM notebook_mirror_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM site_calendar_mirror_items WHERE folder_id IN (SELECT folder_id FROM site_calendar_mirror_folders WHERE user_id = ?1)", [id])?;

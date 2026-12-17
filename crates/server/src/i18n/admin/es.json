@@ -767,5 +767,22 @@
 "hiddenInSearch": "Ocultar en la búsqueda de personas",
 "hiddenInSearchHint": "Para cuentas del sistema: no aparece en la búsqueda de personas, la libreta de direcciones, las sugerencias de destinatarios ni los diálogos de compartir. El correo a la dirección sigue llegando.",
 "hiddenBadge": "oculta",
-"hiddenFilter": "Ocultas"
+"hiddenFilter": "Ocultas",
+"secFed": "Federación con otros servidores Ondura",
+"fedLead": "Las personas de aquí pueden encontrar a personas de otros servidores Ondura por su dirección y chatear con ellas, como el acceso externo entre inquilinos de Microsoft 365. El primer contacto es una solicitud que la otra persona debe aceptar; los dominios de confianza se conectan directamente y ven mutuamente su disponibilidad. Los servidores se reconocen mediante llamadas firmadas (clave abajo); el servidor de un dominio se encuentra mediante el registro SRV _autodiscover._tcp, el propio dominio, autodiscover.<dominio> o mail.<dominio>.",
+"fedMode": "Federación",
+"fedModeHint": "Desactivada: sin conexión con otros servidores. Abierta: todos los servidores Ondura, con solicitud de contacto. Solo de confianza: solo los dominios de abajo.",
+"fedModeOff": "Desactivada",
+"fedModeOpen": "Abierta (con solicitud de contacto)",
+"fedModeTrusted": "Solo dominios de confianza",
+"fedFreeBusy": "Compartir disponibilidad",
+"fedFreeBusyHint": "Con dominios de confianza y contactos aceptados; solo horas, sin asunto.",
+"fedTrusted": "Dominios de confianza (uno por línea)",
+"fedTrustedHint": "Contacto sin solicitud. Opcionalmente seguido de un espacio y el servidor, si no se encuentra (puede estar entonces en la red local), p. ej. «partner.de mail.partner.de».",
+"fedBlocked": "Dominios bloqueados (uno por línea)",
+"fedBlockedHint": "Se aplica en ambos sentidos y también a los subdominios.",
+"fedDiscovery": "Dirección de este servidor para otros",
+"fedKey": "Clave de este servidor",
+"fedWaiting": "Pendiente de entrega",
+"svc_federation": "Federación"
 }

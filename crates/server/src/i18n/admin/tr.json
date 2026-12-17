@@ -767,5 +767,22 @@
 "hiddenInSearch": "Kişi aramasında gizle",
 "hiddenInSearchHint": "Sistem hesapları için: kişi aramasında, adres defterinde, alıcı önerilerinde ve paylaşım iletişim kutularında görünmez. Adrese gelen e-postalar yine ulaşır.",
 "hiddenBadge": "gizli",
-"hiddenFilter": "Gizli"
+"hiddenFilter": "Gizli",
+"secFed": "Diğer Ondura sunucularıyla federasyon",
+"fedLead": "Buradaki kişiler diğer Ondura sunucularındaki kişileri adresleriyle bulup onlarla sohbet edebilir – Microsoft 365 kiracıları arasındaki harici erişim gibi. İlk temas, diğer kişinin kabul etmesi gereken bir istektir; güvenilir alan adları doğrudan bağlanır ve birbirlerinin uygunluk durumunu görür. Sunucular birbirini imzalı çağrılardan tanır (anahtar aşağıda); bir alan adının sunucusu _autodiscover._tcp SRV kaydı, alan adının kendisi, autodiscover.<alan adı> veya mail.<alan adı> üzerinden bulunur.",
+"fedMode": "Federasyon",
+"fedModeHint": "Kapalı: diğer sunucularla bağlantı yok. Açık: tüm Ondura sunucuları, iletişim isteğiyle. Yalnızca güvenilir: yalnızca aşağıdaki alan adları.",
+"fedModeOff": "Kapalı",
+"fedModeOpen": "Açık (iletişim isteğiyle)",
+"fedModeTrusted": "Yalnızca güvenilir alan adları",
+"fedFreeBusy": "Uygunluk durumunu paylaş",
+"fedFreeBusyHint": "Güvenilir alan adları ve kabul edilmiş kişilerle; yalnızca saatler, konu olmadan.",
+"fedTrusted": "Güvenilir alan adları (her satıra bir tane)",
+"fedTrustedHint": "İstek olmadan iletişim. Bulunamazsa isteğe bağlı olarak bir boşluktan sonra sunucu (o zaman yerel ağda da olabilir), ör. „partner.de mail.partner.de”.",
+"fedBlocked": "Engellenen alan adları (her satıra bir tane)",
+"fedBlockedHint": "Her iki yönde ve alt alan adlarında da geçerlidir.",
+"fedDiscovery": "Bu sunucunun diğerleri için adresi",
+"fedKey": "Bu sunucunun anahtarı",
+"fedWaiting": "Teslim edilmeyi bekliyor",
+"svc_federation": "Federasyon"
 }

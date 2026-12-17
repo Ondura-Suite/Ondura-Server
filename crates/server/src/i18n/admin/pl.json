@@ -767,5 +767,22 @@
 "hiddenInSearch": "Ukryj w wyszukiwaniu osób",
 "hiddenInSearchHint": "Dla kont systemowych: nie pojawia się w wyszukiwaniu osób, książce adresowej, podpowiedziach odbiorców ani oknach udostępniania. Poczta na ten adres nadal dociera.",
 "hiddenBadge": "ukryte",
-"hiddenFilter": "Ukryte"
+"hiddenFilter": "Ukryte",
+"secFed": "Federacja z innymi serwerami Ondura",
+"fedLead": "Osoby tutaj mogą znaleźć osoby na innych serwerach Ondura po adresie i z nimi czatować – jak dostęp zewnętrzny między dzierżawami Microsoft 365. Pierwszy kontakt to prośba, którą druga osoba musi zaakceptować; zaufane domeny łączą się bezpośrednio i widzą wzajemnie swoją dostępność. Serwery rozpoznają się po podpisanych wywołaniach (klucz poniżej); serwer domeny jest wyszukiwany przez rekord SRV _autodiscover._tcp, samą domenę, autodiscover.<domena> lub mail.<domena>.",
+"fedMode": "Federacja",
+"fedModeHint": "Wyłączona: brak połączeń z innymi serwerami. Otwarta: wszystkie serwery Ondura, z prośbą o kontakt. Tylko zaufane: tylko domeny poniżej.",
+"fedModeOff": "Wyłączona",
+"fedModeOpen": "Otwarta (z prośbą o kontakt)",
+"fedModeTrusted": "Tylko zaufane domeny",
+"fedFreeBusy": "Udostępniaj dostępność",
+"fedFreeBusyHint": "Zaufanym domenom i zaakceptowanym kontaktom; tylko godziny, bez tematów.",
+"fedTrusted": "Zaufane domeny (jedna w wierszu)",
+"fedTrustedHint": "Kontakt bez prośby. Opcjonalnie po spacji serwer, jeśli nie zostanie znaleziony (może wtedy być w sieci lokalnej), np. „partner.de mail.partner.de”.",
+"fedBlocked": "Zablokowane domeny (jedna w wierszu)",
+"fedBlockedHint": "Działa w obu kierunkach i także dla subdomen.",
+"fedDiscovery": "Adres tego serwera dla innych",
+"fedKey": "Klucz tego serwera",
+"fedWaiting": "Oczekuje na dostarczenie",
+"svc_federation": "Federacja"
 }

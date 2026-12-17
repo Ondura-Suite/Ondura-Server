@@ -2750,5 +2750,21 @@
 "mbNothing": "Bu dosyalarda ileti bulunamadı.",
 "mbRejected": "{n} kaydedilmedi (virüs bulundu)",
 "mbCard": "Posta kutusunu dışa ve içe aktar",
-"mbCardHint": "Tüm klasörleri ve iletileri bir ZIP arşivi olarak kaydeder ya da böyle bir arşivi, .mbox veya .eml dosyalarını içe aktarır. Tarihler ile okundu ve bayrak durumu korunur."
+"mbCardHint": "Tüm klasörleri ve iletileri bir ZIP arşivi olarak kaydeder ya da böyle bir arşivi, .mbox veya .eml dosyalarını içe aktarır. Tarihler ile okundu ve bayrak durumu korunur.",
+"extNewChatHint": "Diğer Ondura sunucularındaki kişilere tam adresleriyle de ulaşabilirsin (ikili, yalnızca metin); önce kabul etmeleri gereken bir istek alırlar.",
+"extBadge": "Harici",
+"extBadgeHint": "Başka bir kuruluştan ({d})",
+"extRequest": "İstek",
+"extPendingIn": "Başka bir kuruluştan ({d}) {n} seninle sohbet etmek istiyor.",
+"extAccept": "Kabul et",
+"extBlock": "Engelle",
+"extUnblock": "Engeli kaldır",
+"extPendingOut": "{n} isteğini kabul edene kadar bekleniyor. Şimdi yazdıkların onunla birlikte iletilir.",
+"extDeclined": "{n} isteğini kabul etmedi.",
+"extBlocked": "{n} kişisini engelledin.",
+"extTextOnly": "Başka bir kuruluştan biri ({d}): yalnızca metin mesajları; dosya, anket veya arama yok.",
+"extBlockConfirm": "{n} engellensin mi? Bu kişi sana artık yazamaz.",
+"act_chat_request": "Başka bir kuruluştan {a} seninle sohbet etmek istiyor ({s})",
+"gsExtHd": "Başka bir kuruluştan",
+"gsExtChat": "{n} ile sohbet et"
 }

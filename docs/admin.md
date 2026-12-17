@@ -1047,6 +1047,7 @@ Ondura Server is one program, but its parts run as separate services (`services.
 | `jobs` | Search index, directory sync, retention, online archive, calendar subscriptions, clean-ups |
 | `scheduler` | Send later, snoozed mail, Web Push, copies for mail apps |
 | `maintenance` | Database clean-up every 6 hours |
+| `federation` | Sending chat messages and contact answers to other Ondura servers (see [Federation](#federation)) |
 
 The Admin Center shows them under *Settings → Services* with their state (*Running*, *Stopped*, *Failed* with the error, *Not set up* when the configuration file has no ports for it), the ports, how long they have been running and how often they were restarted. Each can be restarted, stopped and started on its own; the page refreshes every 5 seconds.
 
@@ -1084,6 +1085,30 @@ Team plans in Tasks are kept in the file store: they are only there while both T
 This is different from stopping the `files` or `meet` *service* (see [Services](#services)): a stopped service is an operational pause that answers `503` and leaves the app in place; an app switched off here is gone from the product until it is switched on again.
 
 Endpoints: `GET /admin/api/features`, `PATCH /admin/api/features` with `{"<id>": true|false, …}` (ids left out keep their state; several at once, e.g. Files and Sites together), `POST /admin/api/features/reset`. They belong to the *Settings* area of admin roles. Changes are audited (`features.change`, `features.reset`).
+
+## Federation
+
+Ondura servers of different organisations can work together, like external access between Microsoft 365 tenants (`federation.rs`). People find someone on another Ondura server by their full address – in Meet's people search, in *New conversation* or by writing to the address – and chat with them one-to-one. The first contact is a **request**: the other person sees the conversation with *Accept* and *Block* (writing back accepts too); until then they get at most 20 messages. People of **trusted domains** connect without a request and see each other's free/busy times when scheduling (times only, no subjects). Calls, files, polls and reactions stay within the organisation for now; conversations with someone from outside show an *External* badge.
+
+*Settings → Federation with other Ondura servers* in the Admin Center:
+
+| Setting | Meaning |
+|---|---|
+| Federation | *Off* (no connection to other servers, no discovery document), *Open* (every Ondura server, with a contact request; the default) or *Only trusted domains* |
+| Share free/busy times | With trusted domains and accepted contacts |
+| Trusted domains | One per line: contact without a request. A server name after a space (`partner.de mail.partner.de`) is used when discovery can't find the partner; it may then be on the local network |
+| Blocked domains | One per line, refused both ways, subdomains included |
+
+The page also shows this server's discovery address, its key and how many messages wait to be delivered (with the last error). The settings are kept in the runtime settings (meta key `server_settings`, field `federation`) and can be set with `PATCH /admin/api/settings` (`{"federation": {"mode": "off"|"open"|"trustedOnly", "trusted": [{"domain", "host"}], "blocked": [...], "freeBusy": true}}`); changes are audited (`settings.change`), as are requests (`federation.request`) and answers (`federation.contact`).
+
+**How servers find and trust each other**
+
+- Every server has an Ed25519 key (meta key `federation_key`, made on first use). `GET /.well-known/ondura-federation` publishes it with the server's address, the mail domains it serves and what it offers (`lookup`, `contact`, `chat`, `freebusy`).
+- To reach `someone@example.org` the server looks for that document at the host entered for a trusted domain, else at the target of the `_autodiscover._tcp.example.org` SRV record (see [Domains and DNS](#domains-and-dns)), at `example.org`, `autodiscover.example.org` and `mail.example.org` – HTTPS only, with a valid certificate, on public addresses. The document must list `example.org`. Results are kept for an hour.
+- Servers call each other with `POST /federation/v1/<op>` and a signature over method, path, receiving host, time and body hash (headers `Ondura-Fed-Time`, `Ondura-Fed-Signature`). The receiver checks it with the key of the sending person's domain, so nobody can speak for a domain without controlling its server; calls more than five minutes off are refused. Lookups are limited to 120 per minute and domain and only answer for an exact address of a person (not shared mailboxes, rooms, disabled or hidden accounts).
+- What goes out waits in `fed_outbox` and is sent by the `federation` service, in order per person, retried with growing pauses for up to three days. When the other side blocks, nothing more goes there.
+
+For two servers to find each other, port 443 must be reachable and the Autodiscover records of the domain (or a trusted-domain entry with the server) must be in place. Accounts are not created on the other server: someone from outside is a contact of the person they talk to (`fed_contacts`), shown in the conversation with their name and address.
 
 ## Command line
 

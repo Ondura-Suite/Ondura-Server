@@ -60,6 +60,7 @@ pub const SERVICES: &[Def] = &[
     Def { id: "jobs", kind: Kind::Worker, stoppable: true },
     Def { id: "scheduler", kind: Kind::Worker, stoppable: true },
     Def { id: "maintenance", kind: Kind::Worker, stoppable: true },
+    Def { id: "federation", kind: Kind::Worker, stoppable: true },
 ];
 
 pub fn def(id: &str) -> Option<&'static Def> {
@@ -282,6 +283,9 @@ async fn run_once(app: &Shared, id: &str) -> Result<()> {
         }
         "maintenance" => {
             set.spawn(crate::maintenance_loop(app.clone()));
+        }
+        "federation" => {
+            set.spawn(crate::federation::run(app.clone()));
         }
         _ => bail!("unknown service {id}"),
     }

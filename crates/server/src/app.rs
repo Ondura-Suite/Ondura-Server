@@ -68,6 +68,9 @@ pub struct SettingsOverrides {
     /// What public share links may do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share_links: Option<crate::cloud::LinkPolicy>,
+    /// Working with other Ondura servers (see [`crate::federation`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub federation: Option<crate::federation::FederationSettings>,
 }
 
 /// The spam filter settings that can be changed at runtime. Each `None`
@@ -349,6 +352,11 @@ impl App {
         self.overrides().share_links.unwrap_or_default()
     }
 
+    /// Federation with other Ondura servers (open with requests unless set).
+    pub fn federation(&self) -> crate::federation::FederationSettings {
+        self.overrides().federation.unwrap_or_default()
+    }
+
     /// Reads the configuration file again and applies it. Values read on
     /// use (host names, apps, limits, spam, cloud, …) apply at once;
     /// listeners whose ports or settings changed are restarted. The host
@@ -522,6 +530,9 @@ impl App {
             if patch.share_links.is_some() {
                 g.share_links = patch.share_links.clone();
             }
+            if patch.federation.is_some() {
+                g.federation = patch.federation.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -555,6 +566,17 @@ impl App {
             "bayesHam": ham,
             "bayesMinTrained": crate::antispam::bayes::MIN_TRAINED,
         })
+    }
+
+    /// The federation section of the Admin Center settings.
+    fn federation_json(&self) -> Value {
+        let (waiting, error) = self.store.fed_outbox_state().unwrap_or_default();
+        let mut v = serde_json::to_value(self.federation()).unwrap_or_default();
+        v["waiting"] = json!(waiting);
+        v["lastError"] = json!(error);
+        v["discovery"] = json!(format!("https://{}/.well-known/ondura-federation", self.hostname()));
+        v["key"] = json!(crate::federation::public_key(&self.store).unwrap_or_default());
+        v
     }
 
     /// Settings for the Admin Center: the editable (live) values, plus the
@@ -595,6 +617,7 @@ impl App {
                 "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
                 "antivirus": self.antivirus(),
                 "shareLinks": self.link_policy(),
+                "federation": self.federation_json(),
                 // Only whether a token exists goes out.
                 // The bind password never goes back out.
                 "ldap": {

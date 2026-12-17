@@ -252,7 +252,7 @@ pub async fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// visible across the organisation); subjects are included only
 /// where the caller may see that calendar's details. Other addresses are
 /// reported as unknown.
-pub fn freebusy(app: &Shared, user: &User, query: &str) -> ApiResult {
+pub async fn freebusy(app: &Shared, user: &User, query: &str) -> ApiResult {
     let param = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(x, _)| *x == k).map(|(_, v)| v.to_string());
     let num = |k: &str| param(k).and_then(|v| v.parse::<i64>().ok());
     let from = num("from").ok_or_else(|| bad("from required"))?;
@@ -262,10 +262,17 @@ pub fn freebusy(app: &Shared, user: &User, query: &str) -> ApiResult {
     }
     let emails = param("emails").map(|v| super::mail_api::decode(&v)).unwrap_or_default();
     let mut out = Vec::new();
-    for email in emails.split(',').map(str::trim).filter(|e| !e.is_empty()).take(50) {
+    let list: Vec<&str> = emails.split(',').map(str::trim).filter(|e| !e.is_empty()).take(50).collect();
+    // People of partner organisations on other Ondura servers (see `federation`).
+    let external: Vec<String> = list.iter().filter(|e| crate::federation::is_external(app, e)).map(|e| e.to_string()).collect();
+    let remote = if external.is_empty() { Default::default() } else { crate::federation::remote_free_busy(app, user, &external, from, to).await };
+    for email in list {
         let owner = app.store.resolve_address(email).ok().flatten().and_then(|(id, _)| app.store.user(id).ok().flatten());
         let Some(owner) = owner.filter(|u| u.enabled && u.mailbox) else {
-            out.push(json!({ "email": email, "known": false }));
+            match remote.get(&email.to_ascii_lowercase()).filter(|p| p["known"].as_bool() == Some(true)) {
+                Some(p) => out.push(json!({ "email": email, "known": true, "external": true, "name": p["name"], "busy": p["busy"] })),
+                None => out.push(json!({ "email": email, "known": false })),
+            }
             continue;
         };
         let details = crate::calendar::can_see_details(app, user.id, owner.id);

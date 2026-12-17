@@ -338,6 +338,11 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         "/autodiscover/autodiscover.xml" => autodiscover::xml(&app, &headers, &body, ip).await,
         p if p.starts_with("/.well-known/acme-challenge/") => acme_challenge(&app, &raw_path),
         "/.well-known/ondura-server" | "/ondura-server" => ondura_identity(&app),
+        "/.well-known/ondura-federation" => match crate::federation::discovery(&app) {
+            Some(doc) => axum::Json(doc).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        },
+        p if p.starts_with("/federation/v1/") => crate::federation::handle(&app, &method, p, &headers, &body).await,
         "/.well-known/caldav" => Redirect::permanent("/caldav/").into_response(),
         "/.well-known/carddav" => Redirect::permanent("/carddav/").into_response(),
         p if p == "/carddav" || p.starts_with("/carddav/") => match basic_login(&app, &headers, ip, false).await {

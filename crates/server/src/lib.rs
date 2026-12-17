@@ -48,6 +48,7 @@ pub mod sheetnotes;
 pub mod sheetpivot;
 pub mod sheetlook;
 pub mod eas;
+pub mod federation;
 pub mod fetch;
 pub mod filetext;
 pub mod focused;

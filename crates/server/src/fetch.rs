@@ -151,11 +151,24 @@ pub async fn get_bytes(url: &str, max_bytes: usize, accept: &str) -> Result<Vec<
 /// provider; it may sit on the local network. `https` only, no redirects.
 /// Returns the status and the body.
 pub async fn configured_request(method: &str, url: &str, headers: &[(&str, String)], body: &[u8], max: usize) -> Result<(u16, Vec<u8>)> {
+    request(method, url, headers, body, max, false).await
+}
+
+/// Like [`configured_request`], for a server found on the internet (another
+/// Ondura server, see `federation`): only public addresses.
+pub async fn public_request(method: &str, url: &str, headers: &[(&str, String)], body: &[u8], max: usize) -> Result<(u16, Vec<u8>)> {
+    request(method, url, headers, body, max, true).await
+}
+
+async fn request(method: &str, url: &str, headers: &[(&str, String)], body: &[u8], max: usize, public_only: bool) -> Result<(u16, Vec<u8>)> {
     let u = parse_url(url)?;
     if !u.https || url.trim().starts_with("webcal://") {
         bail!("only https addresses are supported");
     }
     let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
+    if public_only && addrs.iter().any(|a| !is_public(a.ip())) {
+        bail!("the address is not reachable from the internet");
+    }
     let addr = *addrs.first().ok_or_else(|| anyhow!("the address can't be resolved"))?;
     let tcp = tokio::time::timeout(TIMEOUT, TcpStream::connect(addr)).await.map_err(|_| anyhow!("connect timeout"))??;
     let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;

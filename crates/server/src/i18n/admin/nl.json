@@ -767,5 +767,22 @@
 "hiddenInSearch": "Verbergen bij zoeken naar personen",
 "hiddenInSearchHint": "Voor systeemaccounts: verschijnt niet bij zoeken naar personen, in het adresboek, in ontvangersuggesties of in deeldialogen. Mail naar het adres komt nog steeds aan.",
 "hiddenBadge": "verborgen",
-"hiddenFilter": "Verborgen"
+"hiddenFilter": "Verborgen",
+"secFed": "Federatie met andere Ondura-servers",
+"fedLead": "Mensen hier kunnen mensen op andere Ondura-servers vinden via hun adres en met hen chatten – zoals externe toegang tussen Microsoft 365-tenants. Het eerste contact is een verzoek dat de ander moet accepteren; vertrouwde domeinen maken direct verbinding en zien elkaars beschikbaarheid. De servers herkennen elkaar aan ondertekende aanroepen (sleutel hieronder); de server van een domein wordt gevonden via het SRV-record _autodiscover._tcp, het domein zelf, autodiscover.<domein> of mail.<domein>.",
+"fedMode": "Federatie",
+"fedModeHint": "Uit: geen verbinding met andere servers. Open: alle Ondura-servers, met contactverzoek. Alleen vertrouwde: alleen de domeinen hieronder.",
+"fedModeOff": "Uit",
+"fedModeOpen": "Open (met contactverzoek)",
+"fedModeTrusted": "Alleen vertrouwde domeinen",
+"fedFreeBusy": "Beschikbaarheid delen",
+"fedFreeBusyHint": "Met vertrouwde domeinen en geaccepteerde contacten; alleen tijden, geen onderwerpen.",
+"fedTrusted": "Vertrouwde domeinen (één per regel)",
+"fedTrustedHint": "Contact zonder verzoek. Optioneel gevolgd door een spatie en de server, als die niet gevonden wordt (mag dan ook in het lokale netwerk staan), bijv. „partner.de mail.partner.de”.",
+"fedBlocked": "Geblokkeerde domeinen (één per regel)",
+"fedBlockedHint": "Geldt in beide richtingen en ook voor subdomeinen.",
+"fedDiscovery": "Adres van deze server voor anderen",
+"fedKey": "Sleutel van deze server",
+"fedWaiting": "Wacht op bezorging",
+"svc_federation": "Federatie"
 }

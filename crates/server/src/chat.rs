@@ -29,6 +29,10 @@ pub struct ChatMember {
     pub email: String,
     pub name: String,
     pub last_read: i64,
+    /// Someone on another Ondura server (see `federation`); their id is
+    /// the negative id of the contact.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub external: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -178,8 +182,8 @@ pub async fn wait(seen: i64, timeout: Duration) -> i64 {
     }
 }
 
-const MSG_COLS: &str = "m.id, m.chat_id, m.user_id, COALESCE(NULLIF(u.name, ''), u.email, ''), m.body, m.created, m.edited, m.deleted, f.id, f.name, f.content_type, f.size";
-const MSG_FROM: &str = "chat_messages m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN chat_files f ON f.message_id = m.id";
+const MSG_COLS: &str = "m.id, m.chat_id, m.user_id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), m.body, m.created, m.edited, m.deleted, f.id, f.name, f.content_type, f.size";
+const MSG_FROM: &str = "chat_messages m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id";
 
 fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
     let deleted: i64 = r.get(7)?;
@@ -211,8 +215,14 @@ impl Store {
 
     pub fn chat_members(&self, chat_id: i64) -> Result<Vec<ChatMember>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT m.user_id, u.email, u.name, m.last_read FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?1 ORDER BY LOWER(COALESCE(NULLIF(u.name, ''), u.email))")?;
-        st.query_map([chat_id], |r| Ok(ChatMember { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, last_read: r.get(3)? }))
+        let st = db.prepare(
+            "SELECT m.user_id, COALESCE(u.email, fc.address), COALESCE(u.name, fc.name), m.last_read FROM chat_members m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id \
+             WHERE m.chat_id = ?1 AND (u.id IS NOT NULL OR fc.id IS NOT NULL) ORDER BY LOWER(COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address))",
+        )?;
+        st.query_map([chat_id], |r| {
+            let user_id: i64 = r.get(0)?;
+            Ok(ChatMember { user_id, email: r.get(1)?, name: r.get(2)?, last_read: r.get(3)?, external: user_id < 0 })
+        })
     }
 
     /// When `user` joined the conversation, if they are in it.
@@ -293,7 +303,8 @@ impl Store {
         let left: i64 = {
             let db = self.db();
             db.execute("DELETE FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id])?;
-            db.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1", [chat_id], |r| r.get(0))?
+            // People from other servers don't keep a conversation.
+            db.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1 AND user_id > 0", [chat_id], |r| r.get(0))?
         };
         if left == 0 {
             self.delete_chat(chat_id)?;
@@ -442,7 +453,7 @@ impl Store {
         let quotes: Vec<(i64, ChatQuote)> = {
             let db = self.db_read();
             let st = db.prepare(&format!(
-                "SELECT r.message_id, {MSG_COLS} FROM chat_replies r JOIN chat_messages m ON m.id = r.reply_to LEFT JOIN users u ON u.id = m.user_id LEFT JOIN chat_files f ON f.message_id = m.id WHERE r.chat_id = ?1 AND r.message_id BETWEEN ?2 AND ?3"
+                "SELECT r.message_id, {MSG_COLS} FROM chat_replies r JOIN chat_messages m ON m.id = r.reply_to LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id WHERE r.chat_id = ?1 AND r.message_id BETWEEN ?2 AND ?3"
             ))?;
             st.query_map(params![chat_id, lo, hi], |r| {
                 let id: i64 = r.get(0)?;
@@ -521,7 +532,7 @@ impl Store {
     pub fn chat_to_notify(&self, user_id: i64, after: i64) -> Result<Vec<ChatNotice>> {
         let db = self.db_read();
         let st = db.prepare(
-            "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, ''), x.body, c.name, c.kind FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id \
+            "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), x.body, c.name, c.kind FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id LEFT JOIN fed_contacts fc ON fc.id = -x.user_id \
              WHERE x.id > ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined ORDER BY x.id LIMIT 200",
         )?;
         st.query_map(params![user_id, after], |r| Ok(ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: r.get(3)?, name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct", channel: r.get::<_, String>(5)? == "channel" }))

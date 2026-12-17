@@ -767,5 +767,22 @@
 "hiddenInSearch": "Nascondi dalla ricerca persone",
 "hiddenInSearchHint": "Per gli account di sistema: non compare nella ricerca persone, nella rubrica, nei suggerimenti dei destinatari né nelle finestre di condivisione. La posta all’indirizzo continua ad arrivare.",
 "hiddenBadge": "nascosto",
-"hiddenFilter": "Nascosti"
+"hiddenFilter": "Nascosti",
+"secFed": "Federazione con altri server Ondura",
+"fedLead": "Le persone qui possono trovare persone su altri server Ondura tramite il loro indirizzo e chattare con loro, come l’accesso esterno tra tenant Microsoft 365. Il primo contatto è una richiesta che l’altra persona deve accettare; i domini attendibili si collegano direttamente e vedono a vicenda le disponibilità. I server si riconoscono tramite chiamate firmate (chiave sotto); il server di un dominio viene trovato tramite il record SRV _autodiscover._tcp, il dominio stesso, autodiscover.<dominio> o mail.<dominio>.",
+"fedMode": "Federazione",
+"fedModeHint": "Disattivata: nessuna connessione con altri server. Aperta: tutti i server Ondura, con richiesta di contatto. Solo attendibili: solo i domini qui sotto.",
+"fedModeOff": "Disattivata",
+"fedModeOpen": "Aperta (con richiesta di contatto)",
+"fedModeTrusted": "Solo domini attendibili",
+"fedFreeBusy": "Condividi disponibilità",
+"fedFreeBusyHint": "Con domini attendibili e contatti accettati; solo orari, senza oggetto.",
+"fedTrusted": "Domini attendibili (uno per riga)",
+"fedTrustedHint": "Contatto senza richiesta. Facoltativamente seguito da uno spazio e dal server, se non viene trovato (può allora trovarsi nella rete locale), ad es. «partner.de mail.partner.de».",
+"fedBlocked": "Domini bloccati (uno per riga)",
+"fedBlockedHint": "Vale in entrambe le direzioni e anche per i sottodomini.",
+"fedDiscovery": "Indirizzo di questo server per gli altri",
+"fedKey": "Chiave di questo server",
+"fedWaiting": "In attesa di consegna",
+"svc_federation": "Federazione"
 }

@@ -801,6 +801,24 @@ as `Content-Type`), `GET /mail/api/chat/file/<id>`, `POST
 `…/leave` (`{ "chat" }`). At most 250 people per group and 2000
 conversations per person.
 
+**People from other organisations** — with federation on (see the admin
+guide, *Federation*), a full address of someone on another Ondura server
+starts a one-to-one conversation with them (`POST /mail/api/chat` with
+`{ "email" }`); text only (no files, polls, reactions or calls), marked
+*External*. The first contact is a request: they see *Accept* / *Block*, the
+asker sees that it is waiting; messages written meanwhile are delivered with
+it. Writing back accepts. Members from outside have a negative `userId` and
+`external: true`; `GET /mail/api/chat` and the entries of `GET
+/mail/api/chats` carry `external` (`address`, `name`, `domain`, `state`:
+`pending_out`, `pending_in`, `accepted`, `declined`, `blocked`). Endpoints:
+`GET /mail/api/federation/lookup?address=` (`found`, `name`, `allowed`,
+`trusted`, `state`), `GET /mail/api/federation/contacts`, `POST
+/mail/api/federation/contact` (`{ "address", "action": "accept"|"block"|"unblock" }`;
+unblocking forgets the person, so their next message is a new request).
+The scheduling assistant (`GET /mail/api/calendar/freebusy`) also shows the
+free/busy times of people of trusted partner domains and accepted contacts
+(`external: true`, times only).
+
 **Channels** — sites have channels in Ondura Meet: conversations of everyone
 in the site, shown with `#` and the site's name. Editors of the site add them
 (*Channels → New channel* on the site's home page, which also lists them with

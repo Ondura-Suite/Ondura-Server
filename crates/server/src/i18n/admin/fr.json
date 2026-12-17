@@ -767,5 +767,22 @@
 "hiddenInSearch": "Masquer dans la recherche de personnes",
 "hiddenInSearchHint": "Pour les comptes système : n’apparaît pas dans la recherche de personnes, le carnet d’adresses, les suggestions de destinataires ni les dialogues de partage. Le courrier à l’adresse arrive toujours.",
 "hiddenBadge": "masqué",
-"hiddenFilter": "Masqués"
+"hiddenFilter": "Masqués",
+"secFed": "Fédération avec d’autres serveurs Ondura",
+"fedLead": "Les personnes d’ici peuvent trouver des personnes sur d’autres serveurs Ondura par leur adresse et discuter avec elles – comme l’accès externe entre locataires Microsoft 365. Le premier contact est une demande que l’autre personne doit accepter ; les domaines de confiance se connectent directement et voient mutuellement leurs disponibilités. Les serveurs se reconnaissent par des appels signés (clé ci-dessous) ; le serveur d’un domaine est trouvé via l’enregistrement SRV _autodiscover._tcp, le domaine lui-même, autodiscover.<domaine> ou mail.<domaine>.",
+"fedMode": "Fédération",
+"fedModeHint": "Désactivée : aucune connexion à d’autres serveurs. Ouverte : tous les serveurs Ondura, avec demande de contact. Domaines de confiance uniquement : seulement les domaines ci-dessous.",
+"fedModeOff": "Désactivée",
+"fedModeOpen": "Ouverte (avec demande de contact)",
+"fedModeTrusted": "Domaines de confiance uniquement",
+"fedFreeBusy": "Partager les disponibilités",
+"fedFreeBusyHint": "Avec les domaines de confiance et les contacts acceptés ; horaires seulement, sans objet.",
+"fedTrusted": "Domaines de confiance (un par ligne)",
+"fedTrustedHint": "Contact sans demande. Éventuellement suivi d’un espace et du serveur, s’il n’est pas trouvé (il peut alors être sur le réseau local), p. ex. « partner.de mail.partner.de ».",
+"fedBlocked": "Domaines bloqués (un par ligne)",
+"fedBlockedHint": "S’applique dans les deux sens et aux sous-domaines.",
+"fedDiscovery": "Adresse de ce serveur pour les autres",
+"fedKey": "Clé de ce serveur",
+"fedWaiting": "En attente de livraison",
+"svc_federation": "Fédération"
 }

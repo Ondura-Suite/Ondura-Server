@@ -767,5 +767,22 @@
 "hiddenInSearch": "Skjul i personsøk",
 "hiddenInSearchHint": "For systemkontoer: vises ikke i personsøk, adressebok, mottakerforslag eller delingsdialoger. E-post til adressen kommer fortsatt fram.",
 "hiddenBadge": "skjult",
-"hiddenFilter": "Skjulte"
+"hiddenFilter": "Skjulte",
+"secFed": "Føderasjon med andre Ondura-servere",
+"fedLead": "Personer her kan finne personer på andre Ondura-servere via adressen deres og chatte med dem – som ekstern tilgang mellom Microsoft 365-leietakere. Den første kontakten er en forespørsel som den andre personen må godta; klarerte domener kobler seg direkte og ser hverandres ledig/opptatt-tider. Serverne kjenner hverandre igjen på signerte kall (nøkkel nedenfor); serveren til et domene finnes via SRV-posten _autodiscover._tcp, selve domenet, autodiscover.<domene> eller mail.<domene>.",
+"fedMode": "Føderasjon",
+"fedModeHint": "Av: ingen forbindelse til andre servere. Åpen: alle Ondura-servere, med kontaktforespørsel. Bare klarerte: bare domenene nedenfor.",
+"fedModeOff": "Av",
+"fedModeOpen": "Åpen (med kontaktforespørsel)",
+"fedModeTrusted": "Bare klarerte domener",
+"fedFreeBusy": "Del ledig/opptatt-tider",
+"fedFreeBusyHint": "Med klarerte domener og godtatte kontakter; bare tider, ingen emner.",
+"fedTrusted": "Klarerte domener (ett per linje)",
+"fedTrustedHint": "Kontakt uten forespørsel. Eventuelt etterfulgt av et mellomrom og serveren, hvis den ikke blir funnet (den kan da stå i det lokale nettverket), f.eks. «partner.de mail.partner.de».",
+"fedBlocked": "Blokkerte domener (ett per linje)",
+"fedBlockedHint": "Gjelder begge veier og også for underdomener.",
+"fedDiscovery": "Denne serverens adresse for andre",
+"fedKey": "Denne serverens nøkkel",
+"fedWaiting": "Venter på levering",
+"svc_federation": "Føderasjon"
 }

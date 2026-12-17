@@ -2750,5 +2750,21 @@
 "mbNothing": "Inga meddelanden hittades i filerna.",
 "mbRejected": "{n} sparades inte (virus hittat)",
 "mbCard": "Exportera och importera postlåda",
-"mbCardHint": "Sparar alla mappar och meddelanden som ett ZIP-arkiv, eller importerar ett sådant arkiv, .mbox- eller .eml-filer. Datum och läst- och flaggstatus behålls."
+"mbCardHint": "Sparar alla mappar och meddelanden som ett ZIP-arkiv, eller importerar ett sådant arkiv, .mbox- eller .eml-filer. Datum och läst- och flaggstatus behålls.",
+"extNewChatHint": "Personer på andra Ondura-servrar når du också via deras fullständiga adress (två och två, bara text); de får först en förfrågan att godkänna.",
+"extBadge": "Extern",
+"extBadgeHint": "Från en annan organisation ({d})",
+"extRequest": "Förfrågan",
+"extPendingIn": "{n} från en annan organisation ({d}) vill chatta med dig.",
+"extAccept": "Godkänn",
+"extBlock": "Blockera",
+"extUnblock": "Avblockera",
+"extPendingOut": "Väntar på att {n} godkänner din förfrågan. Det du skriver nu levereras med den.",
+"extDeclined": "{n} har inte godkänt din förfrågan.",
+"extBlocked": "Du har blockerat {n}.",
+"extTextOnly": "Någon från en annan organisation ({d}): bara textmeddelanden, inga filer, omröstningar eller samtal.",
+"extBlockConfirm": "Blockera {n}? Personen kan då inte skriva till dig längre.",
+"act_chat_request": "{a} från en annan organisation vill chatta med dig ({s})",
+"gsExtHd": "Från en annan organisation",
+"gsExtChat": "Chatta med {n}"
 }

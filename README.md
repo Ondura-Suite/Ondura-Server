@@ -93,6 +93,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 **Ondura Meet**
 
 - **Chat** one to one, in groups and in the **channels** of sites, with threads, files, reactions, editing, @mentions and read receipts
+- **Federation** with other Ondura servers, like external access between Microsoft 365 tenants: chat with people of other organisations by their address after they accept a request, partner domains connect directly and share free/busy; administrators switch it off, trust or block domains
 - **Audio and video calls** and **meetings** with a link, a lobby for guests, screen sharing, a chat and polls beside the call, breakout rooms, background blur and recording into the drive; the server only connects the participants, the media goes directly between them
 - **Live captions** in calls with a transcript, also saved beside recordings
 - **Whiteboards** drawn on together, on their own in Files or beside a call

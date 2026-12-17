@@ -149,6 +149,9 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let c = app.store.chat(b.chat).map_err(internal)?.ok_or_else(not_found)?;
     app.store.chat_joined(b.chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
+    if app.store.chat_fed_contact(b.chat).map_err(internal)?.is_some() {
+        return Err(bad("Calls with people from other organisations aren't available yet."));
+    }
     let members: Vec<i64> = app.store.chat_members(b.chat).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
     if (members.len() > crate::calls::RING_UP_TO || c.kind == "channel") && app.calls.active(b.chat).is_none() {
         // Channels and large groups: nobody is rung, people join from the conversation.

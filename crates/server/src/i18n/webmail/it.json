@@ -2750,5 +2750,21 @@
 "mbNothing": "Nessun messaggio trovato in questi file.",
 "mbRejected": "{n} non salvati (virus trovato)",
 "mbCard": "Esporta e importa casella di posta",
-"mbCardHint": "Salva tutte le cartelle e i messaggi in un archivio ZIP, oppure importa un archivio simile, file .mbox o .eml. Date e stato letto e contrassegnato vengono mantenuti."
+"mbCardHint": "Salva tutte le cartelle e i messaggi in un archivio ZIP, oppure importa un archivio simile, file .mbox o .eml. Date e stato letto e contrassegnato vengono mantenuti.",
+"extNewChatHint": "Puoi raggiungere anche persone su altri server Ondura con il loro indirizzo completo (in due, solo testo); ricevono prima una richiesta da accettare.",
+"extBadge": "Esterno",
+"extBadgeHint": "Da un’altra organizzazione ({d})",
+"extRequest": "Richiesta",
+"extPendingIn": "{n}, di un’altra organizzazione ({d}), vuole chattare con te.",
+"extAccept": "Accetta",
+"extBlock": "Blocca",
+"extUnblock": "Sblocca",
+"extPendingOut": "In attesa che {n} accetti la tua richiesta. Ciò che scrivi ora verrà consegnato con essa.",
+"extDeclined": "{n} non ha accettato la tua richiesta.",
+"extBlocked": "Hai bloccato {n}.",
+"extTextOnly": "Una persona di un’altra organizzazione ({d}): solo messaggi di testo, niente file, sondaggi o chiamate.",
+"extBlockConfirm": "Bloccare {n}? Non potrà più scriverti.",
+"act_chat_request": "{a}, di un’altra organizzazione, vuole chattare con te ({s})",
+"gsExtHd": "Da un’altra organizzazione",
+"gsExtChat": "Chatta con {n}"
 }

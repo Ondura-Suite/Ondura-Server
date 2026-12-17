@@ -33,7 +33,7 @@ pub(crate) mod mail_api;
 pub(crate) mod mailbox_io;
 pub(crate) mod pim_api;
 pub(crate) mod plan_api;
-mod chat_api;
+pub(crate) mod chat_api;
 pub(crate) mod site_api;
 pub(crate) mod smime_api;
 mod notebook_api;
@@ -759,7 +759,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/event") => calendar_api::save(app, user, body).await,
         (&Method::POST, "/event/delete") => calendar_api::delete(app, user, body).await,
         (&Method::GET, "/event") => calendar_api::get(app, user, query),
-        (&Method::GET, "/calendar/freebusy") => calendar_api::freebusy(app, user, query),
+        (&Method::GET, "/calendar/freebusy") => calendar_api::freebusy(app, user, query).await,
         (&Method::GET, "/calendar/shares") => calendar_api::shares(app, user),
         (&Method::POST, "/calendar/import") => crate::blocking(|| calendar_api::import(app, user, body)),
         (&Method::POST, "/calendar/share") => calendar_api::share(app, user, body),
@@ -821,7 +821,10 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/chat/unread") => chat_api::unread(app, user),
         (&Method::GET, "/chat/wait") => chat_api::wait(query).await,
         (&Method::GET, "/chat") => chat_api::get(app, user, query),
-        (&Method::POST, "/chat") => chat_api::open(app, user, body),
+        (&Method::POST, "/chat") => chat_api::open(app, user, body).await,
+        (&Method::GET, "/federation/lookup") => chat_api::fed_lookup(app, user, query).await,
+        (&Method::GET, "/federation/contacts") => chat_api::fed_contacts(app, user),
+        (&Method::POST, "/federation/contact") => chat_api::fed_contact(app, user, body),
         (&Method::POST, "/chat/message") => chat_api::post(app, user, body),
         (&Method::POST, "/chat/message/edit") => chat_api::edit(app, user, body, false),
         (&Method::POST, "/chat/message/delete") => chat_api::edit(app, user, body, true),
@@ -1123,6 +1126,8 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "cloud": crate::features::on(app, "files"),
         // The apps switched on in the Admin Center (see `features`).
         "features": crate::features::active_json(app),
+        // Chat with people on other Ondura servers (see `federation`).
+        "federation": crate::federation::enabled(app),
         "plans": crate::features::plans_on(app),
         "previews": drive_api::thumb_support(app),
         "mail": user.mailbox,

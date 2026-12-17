@@ -2750,5 +2750,21 @@
 "mbNothing": "Aucun message trouvé dans ces fichiers.",
 "mbRejected": "{n} non enregistrés (virus détecté)",
 "mbCard": "Exporter et importer la boîte aux lettres",
-"mbCardHint": "Enregistre tous les dossiers et messages dans une archive ZIP, ou importe une telle archive, des fichiers .mbox ou .eml. Les dates et l'état lu et indicateur sont conservés."
+"mbCardHint": "Enregistre tous les dossiers et messages dans une archive ZIP, ou importe une telle archive, des fichiers .mbox ou .eml. Les dates et l'état lu et indicateur sont conservés.",
+"extNewChatHint": "Les personnes sur d’autres serveurs Ondura sont aussi joignables par leur adresse complète (à deux, texte seulement) ; elles reçoivent d’abord une demande à accepter.",
+"extBadge": "Externe",
+"extBadgeHint": "D’une autre organisation ({d})",
+"extRequest": "Demande",
+"extPendingIn": "{n}, d’une autre organisation ({d}), souhaite discuter avec toi.",
+"extAccept": "Accepter",
+"extBlock": "Bloquer",
+"extUnblock": "Débloquer",
+"extPendingOut": "En attente de l’acceptation de ta demande par {n}. Ce que tu écris maintenant sera remis avec elle.",
+"extDeclined": "{n} n’a pas accepté ta demande.",
+"extBlocked": "Tu as bloqué {n}.",
+"extTextOnly": "Quelqu’un d’une autre organisation ({d}) : messages texte uniquement, sans fichiers, sondages ni appels.",
+"extBlockConfirm": "Bloquer {n} ? Cette personne ne pourra plus t’écrire.",
+"act_chat_request": "{a}, d’une autre organisation, souhaite discuter avec toi ({s})",
+"gsExtHd": "D’une autre organisation",
+"gsExtChat": "Discuter avec {n}"
 }

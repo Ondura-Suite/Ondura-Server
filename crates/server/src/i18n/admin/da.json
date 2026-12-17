@@ -767,5 +767,22 @@
 "hiddenInSearch": "Skjul i personsøgning",
 "hiddenInSearchHint": "Til systemkonti: vises ikke i personsøgning, adressebog, modtagerforslag eller delingsdialoger. Mail til adressen modtages stadig.",
 "hiddenBadge": "skjult",
-"hiddenFilter": "Skjulte"
+"hiddenFilter": "Skjulte",
+"secFed": "Føderation med andre Ondura-servere",
+"fedLead": "Personer her kan finde personer på andre Ondura-servere via deres adresse og chatte med dem – som ekstern adgang mellem Microsoft 365-lejere. Den første kontakt er en anmodning, som den anden person skal acceptere; betroede domæner forbinder direkte og ser hinandens ledig/optaget-tider. Serverne genkender hinanden på signerede kald (nøgle nedenfor); et domænes server findes via SRV-posten _autodiscover._tcp, selve domænet, autodiscover.<domæne> eller mail.<domæne>.",
+"fedMode": "Føderation",
+"fedModeHint": "Fra: ingen forbindelse til andre servere. Åben: alle Ondura-servere, med kontaktanmodning. Kun betroede: kun domænerne nedenfor.",
+"fedModeOff": "Fra",
+"fedModeOpen": "Åben (med kontaktanmodning)",
+"fedModeTrusted": "Kun betroede domæner",
+"fedFreeBusy": "Del ledig/optaget-tider",
+"fedFreeBusyHint": "Med betroede domæner og accepterede kontakter; kun tider, ingen emner.",
+"fedTrusted": "Betroede domæner (ét pr. linje)",
+"fedTrustedHint": "Kontakt uden anmodning. Eventuelt efterfulgt af et mellemrum og serveren, hvis den ikke findes (den må så stå på det lokale netværk), f.eks. „partner.de mail.partner.de“.",
+"fedBlocked": "Blokerede domæner (ét pr. linje)",
+"fedBlockedHint": "Gælder begge veje og også for underdomæner.",
+"fedDiscovery": "Denne servers adresse for andre",
+"fedKey": "Denne servers nøgle",
+"fedWaiting": "Venter på levering",
+"svc_federation": "Føderation"
 }

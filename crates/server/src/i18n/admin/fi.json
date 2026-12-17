@@ -767,5 +767,22 @@
 "hiddenInSearch": "Piilota henkilöhausta",
 "hiddenInSearchHint": "Järjestelmätileille: ei näy henkilöhaussa, osoitekirjassa, vastaanottajaehdotuksissa eikä jakodialogeissa. Osoitteeseen lähetetty posti saapuu edelleen.",
 "hiddenBadge": "piilotettu",
-"hiddenFilter": "Piilotetut"
+"hiddenFilter": "Piilotetut",
+"secFed": "Federointi muiden Ondura-palvelimien kanssa",
+"fedLead": "Täällä olevat ihmiset voivat löytää ihmisiä muilta Ondura-palvelimilta osoitteen perusteella ja keskustella heidän kanssaan – kuten ulkoinen käyttö Microsoft 365 -vuokraajien välillä. Ensimmäinen yhteydenotto on pyyntö, joka toisen on hyväksyttävä; luotetut toimialueet yhdistyvät suoraan ja näkevät toistensa vapaa/varattu-ajat. Palvelimet tunnistavat toisensa allekirjoitetuista kutsuista (avain alla); toimialueen palvelin löydetään SRV-tietueen _autodiscover._tcp, itse toimialueen, autodiscover.<toimialue> tai mail.<toimialue> kautta.",
+"fedMode": "Federointi",
+"fedModeHint": "Pois: ei yhteyttä muihin palvelimiin. Avoin: kaikki Ondura-palvelimet, yhteyspyynnöllä. Vain luotetut: vain alla olevat toimialueet.",
+"fedModeOff": "Pois",
+"fedModeOpen": "Avoin (yhteyspyynnöllä)",
+"fedModeTrusted": "Vain luotetut toimialueet",
+"fedFreeBusy": "Jaa vapaa/varattu-ajat",
+"fedFreeBusyHint": "Luotettujen toimialueiden ja hyväksyttyjen yhteystietojen kanssa; vain ajat, ei aiheita.",
+"fedTrusted": "Luotetut toimialueet (yksi riviä kohden)",
+"fedTrustedHint": "Yhteys ilman pyyntöä. Valinnaisesti välilyönnin jälkeen palvelin, jos sitä ei löydy (se voi silloin olla myös lähiverkossa), esim. ”partner.de mail.partner.de”.",
+"fedBlocked": "Estetyt toimialueet (yksi riviä kohden)",
+"fedBlockedHint": "Pätee molempiin suuntiin ja myös alitoimialueisiin.",
+"fedDiscovery": "Tämän palvelimen osoite muille",
+"fedKey": "Tämän palvelimen avain",
+"fedWaiting": "Odottaa toimitusta",
+"svc_federation": "Federointi"
 }

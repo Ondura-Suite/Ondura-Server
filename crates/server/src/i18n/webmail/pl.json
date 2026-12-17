@@ -2750,5 +2750,21 @@
 "mbNothing": "Nie znaleziono wiadomości w tych plikach.",
 "mbRejected": "Nie zapisano: {n} (wykryto wirusa)",
 "mbCard": "Eksport i import skrzynki",
-"mbCardHint": "Zapisuje wszystkie foldery i wiadomości jako archiwum ZIP lub importuje takie archiwum, pliki .mbox albo .eml. Daty oraz stan przeczytania i oflagowania zostają zachowane."
+"mbCardHint": "Zapisuje wszystkie foldery i wiadomości jako archiwum ZIP lub importuje takie archiwum, pliki .mbox albo .eml. Daty oraz stan przeczytania i oflagowania zostają zachowane.",
+"extNewChatHint": "Do osób na innych serwerach Ondura dotrzesz też przez ich pełny adres (we dwoje, tylko tekst); najpierw dostają prośbę do zaakceptowania.",
+"extBadge": "Zewnętrzny",
+"extBadgeHint": "Z innej organizacji ({d})",
+"extRequest": "Prośba",
+"extPendingIn": "{n} z innej organizacji ({d}) chce z tobą czatować.",
+"extAccept": "Akceptuj",
+"extBlock": "Zablokuj",
+"extUnblock": "Odblokuj",
+"extPendingOut": "Czekam, aż {n} zaakceptuje twoją prośbę. To, co teraz napiszesz, zostanie dostarczone razem z nią.",
+"extDeclined": "{n} nie zaakceptował(a) twojej prośby.",
+"extBlocked": "Zablokowano: {n}.",
+"extTextOnly": "Osoba z innej organizacji ({d}): tylko wiadomości tekstowe, bez plików, ankiet i połączeń.",
+"extBlockConfirm": "Zablokować {n}? Ta osoba nie będzie mogła już do ciebie pisać.",
+"act_chat_request": "{a} z innej organizacji chce z tobą czatować ({s})",
+"gsExtHd": "Z innej organizacji",
+"gsExtChat": "Czatuj z {n}"
 }

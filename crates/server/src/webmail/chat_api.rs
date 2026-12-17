@@ -29,7 +29,25 @@ fn person(app: &Shared, user: &User, email: &str) -> Result<User, (StatusCode, S
     match other {
         Some(u) if u.id == user.id => Err(bad("That's you.")),
         Some(u) => Ok(u),
+        None if crate::federation::is_external(app, email) => Err(bad(format!("{email} is in another organisation; people from other organisations can only be in one-to-one conversations."))),
         None => Err(bad(format!("There is no account for {email}."))),
+    }
+}
+
+/// Conversations with someone from another server do text only.
+fn local_only(app: &Shared, chat: i64) -> Result<(), (StatusCode, String)> {
+    match app.store.chat_fed_contact(chat).map_err(internal)? {
+        Some(_) => Err(bad("This isn't available in conversations with people from other organisations.")),
+        None => Ok(()),
+    }
+}
+
+/// The person from another server in a conversation, as the web app shows
+/// them.
+fn external_json(app: &Shared, chat: i64) -> serde_json::Value {
+    match app.store.chat_fed_contact(chat).ok().flatten() {
+        Some(c) => json!({ "address": c.address, "name": c.name, "state": c.state, "domain": c.address.rsplit_once('@').map(|(_, d)| d).unwrap_or(""), "id": -c.id }),
+        None => serde_json::Value::Null,
     }
 }
 
@@ -47,6 +65,9 @@ pub fn list(app: &Shared, user: &User) -> ApiResult {
             let mut v = serde_json::to_value(c).unwrap_or_default();
             if c.chat.kind == "channel" {
                 v["site"] = channel_site_json(app, c.chat.id);
+            }
+            if c.members.iter().any(|m| m.external) {
+                v["external"] = external_json(app, c.chat.id);
             }
             v
         })
@@ -123,7 +144,7 @@ pub async fn wait(query: &str) -> ApiResult {
 
 /// POST /chat { email } for a one-to-one conversation, or { emails, name }
 /// for a group.
-pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+pub async fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     #[derive(Deserialize)]
     struct B {
         email: Option<String>,
@@ -134,6 +155,8 @@ pub fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let id = match b.email {
+        // Someone on another Ondura server (see `federation`).
+        Some(e) if app.store.user_for_login(e.trim()).ok().flatten().is_none() && crate::federation::is_external(app, &e) => crate::federation::open_chat(app, user, &e).await.map_err(|e| bad(e.to_string()))?,
         Some(e) => {
             let other = person(app, user, &e)?;
             app.store.direct_chat(user.id, other.id).map_err(|e| bad(e.to_string()))?
@@ -157,7 +180,7 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let (chat, joined_at) = joined(app, user, id)?;
     let mut messages = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
     app.store.fill_polls(id, user.id, &mut messages).map_err(internal)?;
-    Ok(json!({ "chat": chat, "members": app.store.chat_members(id).map_err(internal)?, "messages": messages, "more": messages.len() == 50 }))
+    Ok(json!({ "chat": chat, "members": app.store.chat_members(id).map_err(internal)?, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id) }))
 }
 
 #[derive(Deserialize)]
@@ -176,7 +199,14 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     joined(app, user, b.chat)?;
+    let ext = app.store.chat_fed_contact(b.chat).map_err(internal)?;
+    if let Some(c) = &ext {
+        crate::federation::before_post(app, user, c).map_err(|e| bad(e.to_string()))?;
+    }
     let m = app.store.post_chat_reply(b.chat, user.id, &b.body, b.reply_to).map_err(|e| bad(e.to_string()))?;
+    if let Some(c) = &ext {
+        crate::federation::sent(app, user, c, &m).map_err(internal)?;
+    }
     note_mentions(app, user, b.chat, &b.body);
     Ok(json!({ "message": m }))
 }
@@ -210,6 +240,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     let name = query_param(query, "name").map(super::mail_api::decode).unwrap_or_default();
     let text = query_param(query, "text").map(super::mail_api::decode).unwrap_or_default();
     joined(app, user, chat)?;
+    local_only(app, chat)?;
     if body.is_empty() || body.len() > crate::chat::MAX_FILE {
         return Err(bad("Files can be up to 25 MB."));
     }
@@ -270,6 +301,9 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
     }
     let files = if delete { app.store.chat_message_files(m.id).map_err(internal)? } else { Vec::new() };
     app.store.edit_chat_message(m.id, (!delete).then_some(b.body.as_str())).map_err(|e| bad(e.to_string()))?;
+    if let Some(c) = app.store.chat_fed_contact(m.chat_id).map_err(internal)? {
+        crate::federation::edited(app, user, &c, m.id, (!delete).then_some(b.body.trim_end())).map_err(internal)?;
+    }
     for f in files {
         let _ = std::fs::remove_file(files_dir(app, m.chat_id).join(f.to_string()));
     }
@@ -313,6 +347,7 @@ pub fn poll(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     joined(app, user, b.chat)?;
+    local_only(app, b.chat)?;
     let mut m = vec![app.store.post_chat_poll(b.chat, user.id, &b.question, &b.options, b.multi, b.anon).map_err(|e| bad(e.to_string()))?];
     app.store.fill_polls(b.chat, user.id, &mut m).map_err(internal)?;
     Ok(json!({ "message": m.remove(0) }))
@@ -351,6 +386,7 @@ pub fn react(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
     joined(app, user, m.chat_id)?;
+    local_only(app, m.chat_id)?;
     let on = app.store.toggle_chat_reaction(b.id, user.id, &b.emoji).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "on": on }))
 }
@@ -404,4 +440,27 @@ pub fn rename(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     app.store.rename_chat(chat.id, &b.name).map_err(internal)?;
     Ok(json!({ "ok": true }))
+}
+
+/// GET /federation/lookup?address= — someone on another Ondura server.
+pub async fn fed_lookup(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let address = query_param(query, "address").map(super::mail_api::decode).unwrap_or_default();
+    crate::federation::lookup(app, user, &address).await.map_err(|e| bad(e.to_string()))
+}
+
+/// GET /federation/contacts — the people from other servers the caller
+/// knows, with the state of each.
+pub fn fed_contacts(app: &Shared, user: &User) -> ApiResult {
+    Ok(json!({ "contacts": app.store.fed_contacts(user.id).map_err(internal)?, "enabled": crate::federation::enabled(app) }))
+}
+
+/// POST /federation/contact { address, action } — accept, block or unblock.
+pub fn fed_contact(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        address: String,
+        action: String,
+    }
+    let b: B = parse(body)?;
+    crate::federation::contact_action(app, user, &b.address, &b.action).map_err(|e| bad(e.to_string()))
 }

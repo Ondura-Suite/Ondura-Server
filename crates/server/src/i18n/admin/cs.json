@@ -767,5 +767,22 @@
 "hiddenInSearch": "Skrýt ve vyhledávání osob",
 "hiddenInSearchHint": "Pro systémové účty: nezobrazuje se ve vyhledávání osob, adresáři, návrzích příjemců ani v dialozích sdílení. Pošta na adresu dál přichází.",
 "hiddenBadge": "skrytý",
-"hiddenFilter": "Skryté"
+"hiddenFilter": "Skryté",
+"secFed": "Federace s jinými servery Ondura",
+"fedLead": "Lidé zde mohou najít lidi na jiných serverech Ondura podle adresy a chatovat s nimi – jako externí přístup mezi tenanty Microsoft 365. Prvním kontaktem je žádost, kterou musí druhá osoba přijmout; důvěryhodné domény se spojují přímo a vidí navzájem svou dostupnost. Servery se poznávají podle podepsaných volání (klíč níže); server domény se hledá přes záznam SRV _autodiscover._tcp, samotnou doménu, autodiscover.<doména> nebo mail.<doména>.",
+"fedMode": "Federace",
+"fedModeHint": "Vypnuto: žádné spojení s jinými servery. Otevřeno: všechny servery Ondura, se žádostí o kontakt. Jen důvěryhodné: jen domény níže.",
+"fedModeOff": "Vypnuto",
+"fedModeOpen": "Otevřeno (se žádostí o kontakt)",
+"fedModeTrusted": "Jen důvěryhodné domény",
+"fedFreeBusy": "Sdílet dostupnost",
+"fedFreeBusyHint": "S důvěryhodnými doménami a přijatými kontakty; jen časy, bez předmětu.",
+"fedTrusted": "Důvěryhodné domény (jedna na řádek)",
+"fedTrustedHint": "Kontakt bez žádosti. Volitelně za mezerou server, pokud se nenajde (může pak být i v místní síti), např. „partner.de mail.partner.de“.",
+"fedBlocked": "Blokované domény (jedna na řádek)",
+"fedBlockedHint": "Platí oběma směry a i pro subdomény.",
+"fedDiscovery": "Adresa tohoto serveru pro ostatní",
+"fedKey": "Klíč tohoto serveru",
+"fedWaiting": "Čeká na doručení",
+"svc_federation": "Federace"
 }

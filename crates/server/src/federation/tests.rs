@@ -1,0 +1,227 @@
+//! Federation between two (or three) servers in one process: discovery and
+//! calls go straight to the other server's handler, signatures and policy
+//! are checked as on the network.
+
+use std::sync::{Arc, Mutex, RwLock};
+
+use axum::body::Bytes;
+use serde_json::json;
+
+use super::*;
+use crate::app::{App, LiveConfig, SettingsOverrides};
+use crate::webmail::chat_api;
+
+/// The servers of the running tests, by their domains.
+fn servers() -> &'static Mutex<Vec<Shared>> {
+    static S: std::sync::OnceLock<Mutex<Vec<Shared>>> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+fn by_domain(domain: &str) -> Option<Shared> {
+    servers().lock().unwrap().iter().find(|a| a.store.is_local_domain(domain)).cloned()
+}
+
+pub(super) fn fake_discover(domain: &str) -> Option<Remote> {
+    let app = by_domain(domain)?;
+    let doc = discovery(&app)?;
+    let mut r: Remote = serde_json::from_value(doc).ok()?;
+    r.configured = false;
+    Some(r)
+}
+
+pub(super) async fn fake_call(base: &str, path: &str, _host: &str, time: i64, sig: &str, body: &[u8]) -> Option<Answer> {
+    let app = servers().lock().unwrap().iter().find(|a| format!("https://{}", a.hostname()) == base).cloned()?;
+    let mut h = axum::http::HeaderMap::new();
+    h.insert("ondura-fed-time", time.to_string().parse().unwrap());
+    h.insert("ondura-fed-signature", sig.parse().unwrap());
+    let res = handle(&app, &axum::http::Method::POST, path, &h, body).await;
+    let status = res.status().as_u16();
+    let bytes = axum::body::to_bytes(res.into_body(), MAX_BODY).await.ok()?;
+    Some(Answer { status, body: serde_json::from_slice(&bytes).unwrap_or(Value::Null) })
+}
+
+/// A server for `<name>-<random>.test` with one person, `niklas@…`.
+fn server(name: &str) -> (Shared, User, String) {
+    let domain = format!("{name}-{}.test", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let store = Store::open_memory().unwrap();
+    store.add_domain(&domain).unwrap();
+    let user = store.create_user(&format!("niklas@{domain}"), &format!("Niklas {name}"), "pw", "user").unwrap();
+    let dir = std::env::temp_dir().join(format!("ondura-fed-{}", uuid::Uuid::new_v4().simple()));
+    let cfg: crate::config::Config = toml::from_str(&format!("hostname = \"mail.{domain}\"\ndata_dir = {:?}\n", dir.to_string_lossy())).unwrap();
+    let app = Arc::new(App {
+        cfg: LiveConfig::new(cfg),
+        config_path: None,
+        store,
+        settings: RwLock::new(SettingsOverrides::default()),
+        smtp_tls: None,
+        https_tls: None,
+        dns: None,
+        queue_wake: tokio::sync::Notify::new(),
+        calls: Default::default(),
+        mirrored: Default::default(),
+        services: Default::default(),
+    });
+    servers().lock().unwrap().push(app.clone());
+    (app, user, domain)
+}
+
+fn set_policy(app: &App, f: FederationSettings) {
+    app.update_settings(&SettingsOverrides { federation: Some(f), ..Default::default() }).unwrap();
+}
+
+fn b(v: Value) -> Bytes {
+    Bytes::from(serde_json::to_vec(&v).unwrap())
+}
+
+async fn post(app: &Shared, user: &User, chat: i64, text: &str, reply: Option<i64>) -> Result<Value, (axum::http::StatusCode, String)> {
+    chat_api::post(app, user, &b(json!({ "chat": chat, "body": text, "reply_to": reply })))
+}
+
+fn messages(app: &Shared, user: &User, chat: i64) -> Vec<crate::chat::ChatMessage> {
+    app.store.chat_messages(chat, 0, 0, 50).unwrap().into_iter().filter(|_| app.store.chat_joined(chat, user.id).unwrap().is_some()).collect()
+}
+
+#[tokio::test]
+async fn request_accept_chat_edit_block() {
+    let (a, anna, _) = server("alpha");
+    let (bsrv, ben, bdom) = server("beta");
+    let ben_addr = ben.email.clone();
+
+    // Found by the exact address; nobody else.
+    let found = lookup(&a, &anna, &ben_addr).await.unwrap();
+    assert_eq!((found["found"].as_bool(), found["name"].as_str()), (Some(true), Some("Niklas beta")));
+    assert_eq!(lookup(&a, &anna, &format!("nobody@{bdom}")).await.unwrap()["found"], false);
+
+    // Asking: waiting here, a request there.
+    let chat_a = open_chat(&a, &anna, &ben_addr).await.unwrap();
+    assert_eq!(a.store.fed_contact_of(anna.id, &ben_addr).unwrap().unwrap().state, "pending_out");
+    let theirs = bsrv.store.fed_contact_of(ben.id, &anna.email).unwrap().unwrap();
+    assert_eq!((theirs.state.as_str(), theirs.name.as_str()), ("pending_in", "Niklas alpha"));
+    let chat_b = bsrv.store.chat_fed_contact_chat(theirs.id).unwrap().unwrap();
+    // Asking again keeps the conversation.
+    assert_eq!(open_chat(&a, &anna, &ben_addr).await.unwrap(), chat_a);
+
+    // Writing before the answer: it waits in the request.
+    let first = post(&a, &anna, chat_a, "Hallo Ben, hier Anna", None).await.unwrap();
+    send_due(&a).await.unwrap();
+    let got = messages(&bsrv, &ben, chat_b);
+    assert_eq!(got.iter().map(|m| (m.author.as_str(), m.body.as_str())).collect::<Vec<_>>(), [("Niklas alpha", "Hallo Ben, hier Anna")]);
+    assert_eq!(bsrv.store.chat_unread(ben.id).unwrap(), 1);
+    let list = chat_api::list(&bsrv, &ben).unwrap();
+    assert_eq!(list["chats"][0]["external"]["state"], "pending_in");
+    assert_eq!(list["chats"][0]["members"].as_array().unwrap().iter().filter(|m| m["external"] == true).count(), 1);
+    // Text only with other organisations.
+    assert!(chat_api::react(&bsrv, &ben, &b(json!({ "id": got[0].id, "emoji": "👍" }))).is_err());
+
+    // Answering accepts; the answer quotes Anna's message on both sides.
+    post(&bsrv, &ben, chat_b, "Hallo Anna!", Some(got[0].id)).await.unwrap();
+    assert_eq!(bsrv.store.fed_contact_of(ben.id, &anna.email).unwrap().unwrap().state, "accepted");
+    send_due(&bsrv).await.unwrap();
+    assert_eq!(a.store.fed_contact_of(anna.id, &ben_addr).unwrap().unwrap().state, "accepted");
+    let at_a = messages(&a, &anna, chat_a);
+    assert_eq!(at_a.len(), 2);
+    assert_eq!((at_a[1].body.as_str(), at_a[1].user_id < 0), ("Hallo Anna!", true));
+    assert_eq!(at_a[1].reply.as_ref().map(|q| q.id), Some(first["message"]["id"].as_i64().unwrap()));
+
+    // Anna answers Ben's message: it quotes his on his side.
+    post(&a, &anna, chat_a, "Schön!", Some(at_a[1].id)).await.unwrap();
+    send_due(&a).await.unwrap();
+    let at_b = messages(&bsrv, &ben, chat_b);
+    assert_eq!(at_b[2].reply.as_ref().map(|q| q.author.as_str()), Some("Niklas beta"));
+
+    // Edits and deletions follow.
+    let id = first["message"]["id"].as_i64().unwrap();
+    chat_api::edit(&a, &anna, &b(json!({ "id": id, "body": "Hallo Ben, hier ist Anna" })), false).unwrap();
+    send_due(&a).await.unwrap();
+    assert_eq!(messages(&bsrv, &ben, chat_b)[0].body, "Hallo Ben, hier ist Anna");
+    chat_api::edit(&a, &anna, &b(json!({ "id": id })), true).unwrap();
+    send_due(&a).await.unwrap();
+    assert!(messages(&bsrv, &ben, chat_b)[0].deleted);
+
+    // Ben blocks Anna: she can't write any more, and his server refuses.
+    contact_action(&bsrv, &ben, &anna.email, "block").unwrap();
+    send_due(&bsrv).await.unwrap();
+    assert_eq!(a.store.fed_contact_of(anna.id, &ben_addr).unwrap().unwrap().state, "declined");
+    assert!(post(&a, &anna, chat_a, "Hallo?", None).await.is_err());
+    let msg = json!({ "from": anna.email, "to": ben_addr, "uid": "999", "body": "x" });
+    assert_eq!(call(&a, &bdom, "message", &msg).await.unwrap().error(), "not accepted");
+    // Unblocking forgets her; a new request starts over.
+    contact_action(&bsrv, &ben, &anna.email, "unblock").unwrap();
+    assert!(bsrv.store.fed_contact_of(ben.id, &anna.email).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn policy_trust_and_signatures() {
+    let (a, anna, adom) = server("gamma");
+    let (bsrv, ben, bdom) = server("delta");
+    let (c, carla, cdom) = server("epsilon");
+
+    // Delta trusts gamma: no request, and free/busy is shared.
+    set_policy(&bsrv, FederationSettings { trusted: vec![TrustedDomain { domain: adom.clone(), host: String::new() }], ..Default::default() });
+    let chat = open_chat(&a, &anna, &ben.email).await.unwrap();
+    assert!(chat > 0);
+    assert_eq!(a.store.fed_contact_of(anna.id, &ben.email).unwrap().unwrap().state, "accepted");
+    assert_eq!(bsrv.store.fed_contact_of(ben.id, &anna.email).unwrap().unwrap().state, "accepted");
+    let start = 1_800_000_000i64;
+    let event = json!({ "uid": "f1", "subject": "Geheim", "start": start, "end": start + 3600, "tz": "UTC" });
+    crate::webmail::calendar_api::save(&bsrv, &ben, &b(json!({ "event": event }))).await.unwrap();
+    let fb = crate::webmail::calendar_api::freebusy(&a, &anna, &format!("from={}&to={}&emails={}", start - 3600, start + 7200, ben.email.replace('@', "%40"))).await.unwrap();
+    let p = &fb["people"][0];
+    assert_eq!((p["known"].as_bool(), p["external"].as_bool(), p["busy"][0]["start"].as_i64()), (Some(true), Some(true), Some(start)));
+    assert!(p["busy"][0]["subject"].is_null());
+    // Epsilon is no partner of delta and no contact of Ben: nothing shared.
+    let fb = remote_free_busy(&c, &carla, std::slice::from_ref(&ben.email), start - 3600, start + 7200).await;
+    assert_eq!(fb[&ben.email]["known"], false);
+
+    // Only trusted domains: epsilon is refused, both ways.
+    set_policy(&bsrv, FederationSettings { mode: Mode::TrustedOnly, trusted: vec![TrustedDomain { domain: adom.clone(), host: String::new() }], ..Default::default() });
+    assert!(open_chat(&c, &carla, &ben.email).await.is_err());
+    assert_eq!(lookup(&c, &carla, &ben.email).await.unwrap()["found"], false);
+    // A blocked domain (and its subdomains) is refused here too.
+    set_policy(&c, FederationSettings { blocked: vec![bdom.clone()], ..Default::default() });
+    assert_eq!(access(&c.federation(), &format!("sub.{bdom}")), Access::Blocked);
+    assert_eq!(lookup(&c, &carla, &ben.email).await.unwrap()["allowed"], false);
+    // Off: no discovery document, no calls.
+    set_policy(&c, FederationSettings { mode: Mode::Off, ..Default::default() });
+    assert!(discovery(&c).is_none());
+    assert!(open_chat(&c, &carla, &ben.email).await.is_err());
+
+    // A call signed with another key, or replayed later, is refused.
+    let raw = serde_json::to_vec(&json!({ "from": anna.email, "address": ben.email })).unwrap();
+    let path = "/federation/v1/lookup";
+    let t = now();
+    let host = bsrv.hostname().to_string();
+    let forged = sign(&c.store, "POST", path, &host, t, &raw).unwrap();
+    let mut h = axum::http::HeaderMap::new();
+    h.insert("ondura-fed-time", t.to_string().parse().unwrap());
+    h.insert("ondura-fed-signature", forged.parse().unwrap());
+    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw).await.status(), 401);
+    let good = sign(&a.store, "POST", path, &host, t - 600, &raw).unwrap();
+    h.insert("ondura-fed-time", (t - 600).to_string().parse().unwrap());
+    h.insert("ondura-fed-signature", good.parse().unwrap());
+    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw).await.status(), 401);
+    let good = sign(&a.store, "POST", path, &host, t, &raw).unwrap();
+    h.insert("ondura-fed-time", t.to_string().parse().unwrap());
+    h.insert("ondura-fed-signature", good.parse().unwrap());
+    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw).await.status(), 200);
+    let _ = cdom;
+}
+
+#[test]
+fn settings_are_cleaned() {
+    let mut s = FederationSettings {
+        trusted: vec![TrustedDomain { domain: " Partner.DE ".into(), host: "https://Mail.Partner.de/".into() }, TrustedDomain { domain: "partner.de".into(), host: String::new() }],
+        blocked: vec!["Spam.example".into(), "spam.example".into()],
+        ..Default::default()
+    };
+    s.validate().unwrap();
+    assert_eq!(s.trusted, [TrustedDomain { domain: "partner.de".into(), host: "mail.partner.de".into() }]);
+    assert_eq!(s.blocked, ["spam.example"]);
+    assert_eq!(access(&s, "partner.de"), Access::Trusted);
+    assert_eq!(access(&s, "other.org"), Access::Open);
+    let mut both = FederationSettings { trusted: vec![TrustedDomain { domain: "x.de".into(), host: String::new() }], blocked: vec!["x.de".into()], ..Default::default() };
+    assert!(both.validate().is_err());
+    // The key stays the same once made.
+    let (s, _) = crate::store::test_store();
+    assert_eq!(public_key(&s).unwrap(), public_key(&s).unwrap());
+}
