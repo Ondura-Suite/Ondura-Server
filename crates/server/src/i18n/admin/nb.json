@@ -793,5 +793,9 @@
 "fedDiscovery": "Denne serverens adresse for andre",
 "fedKey": "Denne serverens nøkkel",
 "fedWaiting": "Venter på levering",
-"svc_federation": "Føderasjon"
+"svc_federation": "Føderasjon",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Tilkoblingshjelp og relé for samtaler (UDP)",
+"turnOn": "Den innebygde STUN/TURN-serveren kjører på {a} (UDP) og gis til alle samtaler, med påloggingsdetaljer som utløper etter 24 timer. Brannmuren må slippe inn UDP 3478 og reléportene (49160–49260 som standard). Serverne nedenfor kommer i tillegg.",
+"turnOff": "Den innebygde STUN/TURN-serveren kjører ikke (avsnittet [turn] i konfigurasjonsfilen, tjenesten «STUN/TURN»). Uten den eller en server nedenfor blir samtaler mellom ulike nettverk ofte ikke koblet opp."
 }

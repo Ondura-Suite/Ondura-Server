@@ -394,7 +394,7 @@ impl App {
             report.needs_restart.push("tls".into());
             new.tls = old.tls.clone();
         }
-        let sections: [(&str, bool); 8] = [
+        let sections: [(&str, bool); 9] = [
             ("http", differs(&new.http, &old.http)),
             ("smtp", differs(&new.smtp, &old.smtp)),
             ("imap", differs(&new.imap, &old.imap)),
@@ -403,6 +403,7 @@ impl App {
             ("collab", differs(&new.collab, &old.collab)),
             ("cloud", differs(&new.cloud, &old.cloud)),
             ("features", differs(&new.features, &old.features)),
+            ("turn", differs(&new.turn, &old.turn)),
         ];
         report.changed = sections.iter().filter(|(_, c)| *c).map(|(n, _)| n.to_string()).collect();
         // Listeners take ports and some settings when they start.
@@ -421,6 +422,9 @@ impl App {
         }
         if new.imap.pop3 != old.imap.pop3 || new.imap.pop3s != old.imap.pop3s {
             restart.push("pop3");
+        }
+        if differs(&new.turn, &old.turn) {
+            restart.push("turn");
         }
         self.cfg.replace(new);
         for id in restart {
@@ -617,6 +621,7 @@ impl App {
                 },
                 // The TURN password never goes back out.
                 "ice": { "urls": self.ice().urls, "username": self.ice().username, "credentialSet": !self.ice().credential.is_empty() },
+                "turn": crate::turn::status(),
                 "antivirus": self.antivirus(),
                 "shareLinks": self.link_policy(),
                 "federation": self.federation_json(),

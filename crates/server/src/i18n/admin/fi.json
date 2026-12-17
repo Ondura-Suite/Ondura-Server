@@ -793,5 +793,9 @@
 "fedDiscovery": "Tämän palvelimen osoite muille",
 "fedKey": "Tämän palvelimen avain",
 "fedWaiting": "Odottaa toimitusta",
-"svc_federation": "Federointi"
+"svc_federation": "Federointi",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Yhteysapu ja välitys puheluille (UDP)",
+"turnOn": "Sisäänrakennettu STUN/TURN-palvelin toimii osoitteessa {a} (UDP) ja annetaan jokaiselle puhelulle, tunnuksilla jotka vanhenevat 24 tunnissa. Palomuurin on päästettävä läpi UDP 3478 ja välitysportit (oletuksena 49160–49260). Alla olevat palvelimet tulevat lisäksi.",
+"turnOff": "Sisäänrakennettu STUN/TURN-palvelin ei ole käynnissä (asetustiedoston osio [turn], palvelu ”STUN/TURN”). Ilman sitä tai alla olevaa palvelinta puhelut eri verkkojen välillä eivät usein yhdisty."
 }

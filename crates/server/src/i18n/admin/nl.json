@@ -793,5 +793,9 @@
 "fedDiscovery": "Adres van deze server voor anderen",
 "fedKey": "Sleutel van deze server",
 "fedWaiting": "Wacht op bezorging",
-"svc_federation": "Federatie"
+"svc_federation": "Federatie",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Verbindingshulp en relay voor gesprekken (UDP)",
+"turnOn": "De ingebouwde STUN/TURN-server draait op {a} (UDP) en wordt aan elk gesprek meegegeven, met inloggegevens die na 24 uur verlopen. De firewall moet UDP 3478 en de relaypoorten (standaard 49160–49260) doorlaten. Servers hieronder komen erbij.",
+"turnOff": "De ingebouwde STUN/TURN-server draait niet (sectie [turn] in het configuratiebestand, dienst ‘STUN/TURN’). Zonder deze of een server hieronder komen gesprekken tussen verschillende netwerken vaak niet tot stand."
 }

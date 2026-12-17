@@ -793,5 +793,9 @@
 "fedDiscovery": "Bu sunucunun diğerleri için adresi",
 "fedKey": "Bu sunucunun anahtarı",
 "fedWaiting": "Teslim edilmeyi bekliyor",
-"svc_federation": "Federasyon"
+"svc_federation": "Federasyon",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Aramalar için bağlantı yardımı ve aktarma (UDP)",
+"turnOn": "Yerleşik STUN/TURN sunucusu {a} (UDP) adresinde çalışıyor ve 24 saat sonra geçersiz olan kimlik bilgileriyle her aramaya veriliyor. Güvenlik duvarı UDP 3478'i ve aktarma portlarını (varsayılan 49160–49260) geçirmelidir. Aşağıdaki sunucular buna eklenir.",
+"turnOff": "Yerleşik STUN/TURN sunucusu çalışmıyor (yapılandırma dosyasında [turn] bölümü, “STUN/TURN” hizmeti). O ya da aşağıdaki bir sunucu olmadan farklı ağlar arasındaki aramalar çoğu zaman bağlanmaz."
 }

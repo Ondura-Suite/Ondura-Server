@@ -577,6 +577,7 @@ const T = {
     svc_dav: "CalDAV / CardDAV", svcHint_dav: "Kalender und Kontakte für Apps",
     svc_files: "Dateien", svcHint_files: "Ondura Files, Bibliotheken und WebDAV/Nextcloud-Zugang",
     svc_meet: "Meet", svcHint_meet: "Anrufe und Besprechungen",
+    svc_turn: "STUN/TURN", svcHint_turn: "Verbindungshilfe und Weiterleitung für Anrufe (UDP)", turnOn: "Der eingebaute STUN/TURN-Server läuft unter {a} (UDP) und wird allen Anrufen mitgegeben, mit Zugangsdaten, die nach 24 Stunden ablaufen. In der Firewall müssen UDP 3478 und die Weiterleitungs-Ports (Standard 49160–49260) offen sein. Server hier unten kommen zusätzlich dazu.", turnOff: "Der eingebaute STUN/TURN-Server läuft nicht (Abschnitt [turn] in der Konfigurationsdatei, Dienst „STUN/TURN“). Ohne ihn oder einen Server hier unten kommen Anrufe zwischen verschiedenen Netzen oft nicht zustande.",
     svc_jobs: "Hintergrundaufgaben", svcHint_jobs: "Suchindex, Verzeichnis-Sync, Aufbewahrung, Kalender-Abos",
     svc_scheduler: "Zeitplaner", svcHint_scheduler: "Später senden, zurückgestellte Mail, Push-Benachrichtigungen",
     svc_maintenance: "Wartung", svc_federation: "Föderation", svcHint_maintenance: "Aufräumen der Datenbank",
@@ -792,6 +793,7 @@ const T = {
     svc_dav: "CalDAV / CardDAV", svcHint_dav: "Calendars and contacts for apps",
     svc_files: "Files", svcHint_files: "Ondura Files, libraries and WebDAV/Nextcloud access",
     svc_meet: "Meet", svcHint_meet: "Calls and meetings",
+    svc_turn: "STUN/TURN", svcHint_turn: "Connection help and relay for calls (UDP)", turnOn: "The built-in STUN/TURN server runs at {a} (UDP) and is given to every call, with credentials that expire after 24 hours. The firewall must let in UDP 3478 and the relay ports (49160–49260 by default). Servers below are added to it.", turnOff: "The built-in STUN/TURN server isn't running (section [turn] in the configuration file, service \"STUN/TURN\"). Without it or a server below, calls between different networks often don't connect.",
     svc_jobs: "Background jobs", svcHint_jobs: "Search index, directory sync, retention, calendar subscriptions",
     svc_scheduler: "Scheduler", svcHint_scheduler: "Send later, snoozed mail, push notifications",
     svc_maintenance: "Maintenance", svc_federation: "Federation", svcHint_maintenance: "Database clean-up",
@@ -2406,6 +2408,7 @@ async function pageSettings() {
       '<button class="btn" id="scimNew">' + esc(t("scimNewToken")) + '</button>' +
     '</div>' +
     '<div class="glass card"><h2>' + esc(t("secCalls")) + '</h2><p class="hint" style="margin-bottom:10px">' + esc(t("callsLead")) + '</p>' +
+      '<p class="' + ((e.turn || {}).running ? "hint" : "muted") + '" style="margin-bottom:10px">' + esc((e.turn || {}).running ? t("turnOn").replace("{a}", e.turn.address) : t("turnOff")) + '</p>' +
       '<div class="field"><label>' + esc(t("iceUrls")) + '</label><textarea id="iceUrls" rows="3" placeholder="stun:stun.example.com:3478&#10;turn:turn.example.com:3478?transport=udp&#10;turns:turn.example.com:5349">' + esc(((e.ice || {}).urls || []).join("\n")) + '</textarea></div>' +
       '<div class="row" style="gap:8px"><div class="field" style="flex:1"><label>' + esc(t("iceUser")) + '</label><input id="iceUser" autocomplete="off" value="' + esc((e.ice || {}).username || "") + '"></div>' +
       '<div class="field" style="flex:1"><label>' + esc(t("icePass")) + '</label><input id="icePass" type="password" autocomplete="new-password" placeholder="' + esc((e.ice || {}).credentialSet ? t("ssoSecretKept") : "") + '"></div></div>' +

@@ -793,5 +793,9 @@
 "fedDiscovery": "Endereço deste servidor para outros",
 "fedKey": "Chave deste servidor",
 "fedWaiting": "A aguardar entrega",
-"svc_federation": "Federação"
+"svc_federation": "Federação",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Ajuda de ligação e retransmissão para chamadas (UDP)",
+"turnOn": "O servidor STUN/TURN integrado está ativo em {a} (UDP) e é entregue a cada chamada, com credenciais que expiram após 24 horas. A firewall tem de deixar passar UDP 3478 e as portas de retransmissão (49160–49260 por omissão). Os servidores abaixo juntam-se a ele.",
+"turnOff": "O servidor STUN/TURN integrado não está ativo (secção [turn] do ficheiro de configuração, serviço «STUN/TURN»). Sem ele ou um servidor abaixo, as chamadas entre redes diferentes muitas vezes não ligam."
 }

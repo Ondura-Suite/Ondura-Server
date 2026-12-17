@@ -793,5 +793,9 @@
 "fedDiscovery": "Adresa tohoto serveru pro ostatní",
 "fedKey": "Klíč tohoto serveru",
 "fedWaiting": "Čeká na doručení",
-"svc_federation": "Federace"
+"svc_federation": "Federace",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Pomoc s připojením a přenos pro hovory (UDP)",
+"turnOn": "Vestavěný server STUN/TURN běží na {a} (UDP) a dostává ho každý hovor, s přihlašovacími údaji platnými 24 hodin. Firewall musí propouštět UDP 3478 a přenosové porty (výchozí 49160–49260). Servery níže se přidávají.",
+"turnOff": "Vestavěný server STUN/TURN neběží (oddíl [turn] v konfiguračním souboru, služba „STUN/TURN“). Bez něj nebo serveru níže se hovory mezi různými sítěmi často nespojí."
 }

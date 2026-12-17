@@ -253,7 +253,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
         }
         ("GET", "ice") => {
             who(app, user, headers, &room).ok_or_else(not_found)?;
-            Ok(json!({ "iceServers": app.ice().ice_servers() }))
+            Ok(json!({ "iceServers": crate::turn::all_ice_servers(&app) }))
         }
         // Into the call: accounts right away, guests once let in.
         ("POST", "join") => {

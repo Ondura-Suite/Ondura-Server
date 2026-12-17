@@ -42,6 +42,30 @@ pub struct Config {
     pub features: Features,
     #[serde(default)]
     pub database: Database,
+    #[serde(default)]
+    pub turn: Turn,
+}
+
+/// The built-in STUN/TURN server for Meet calls (see [`crate::turn`]): it
+/// tells browsers their public address and relays a call's media when the
+/// two sides can't reach each other directly.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Turn {
+    /// UDP addresses to listen on; empty turns it off.
+    pub listen: Vec<SocketAddr>,
+    /// The public IPv4 address browsers reach the relay at. When not set, the
+    /// address `hostname` resolves to.
+    pub public_ip: Option<std::net::Ipv4Addr>,
+    /// UDP ports for relayed media (one per relayed connection).
+    pub min_port: u16,
+    pub max_port: u16,
+}
+
+impl Default for Turn {
+    fn default() -> Self {
+        Turn { listen: vec![SocketAddr::from(([0, 0, 0, 0], 3478))], public_ip: None, min_port: 49160, max_port: 49260 }
+    }
 }
 
 /// Which storage backend to use. SQLite is embedded and needs no setup;
@@ -492,6 +516,9 @@ impl Config {
                 bail!("http.apps.{app}: {host} is already used (each app needs a host name of its own, other than hostname)");
             }
         }
+        if !self.turn.listen.is_empty() && (self.turn.min_port < 1024 || self.turn.max_port < self.turn.min_port) {
+            bail!("turn.min_port and turn.max_port must be a range of ports from 1024 up, e.g. 49160 and 49260");
+        }
         if self.database.backend == DbBackend::Postgres && self.database.url.trim().is_empty() {
             bail!("database.url must be set when database.backend = \"postgres\"");
         }
@@ -619,6 +646,15 @@ require_password = false
 # Real-time collaborative documents. Set enabled = false for a mail-only server.
 [collab]
 enabled = true
+
+# Built-in STUN/TURN server for Meet calls. Open UDP 3478 and the relay ports
+# in the firewall. public_ip: the address browsers reach this server at, if
+# hostname doesn't resolve to it (e.g. behind NAT). listen = [] turns it off.
+[turn]
+listen = ["0.0.0.0:3478"]
+# public_ip = "203.0.113.10"
+min_port = 49160
+max_port = 49260
 "#
         )
     }

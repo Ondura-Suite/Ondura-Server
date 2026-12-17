@@ -134,7 +134,7 @@ pub(crate) fn note_missed(app: &Shared, c: &crate::calls::Call, missed: &[i64]) 
 
 /// GET /call/ice — STUN/TURN servers for the browser.
 pub fn ice(app: &Shared) -> ApiResult {
-    Ok(json!({ "iceServers": app.ice().ice_servers() }))
+    Ok(json!({ "iceServers": crate::turn::all_ice_servers(app) }))
 }
 
 /// POST /call/start { chat, video } — call the others in a conversation, or

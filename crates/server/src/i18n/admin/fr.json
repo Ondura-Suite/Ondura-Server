@@ -793,5 +793,9 @@
 "fedDiscovery": "Adresse de ce serveur pour les autres",
 "fedKey": "Clé de ce serveur",
 "fedWaiting": "En attente de livraison",
-"svc_federation": "Fédération"
+"svc_federation": "Fédération",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Aide à la connexion et relais pour les appels (UDP)",
+"turnOn": "Le serveur STUN/TURN intégré fonctionne sur {a} (UDP) et est fourni à chaque appel, avec des identifiants qui expirent après 24 heures. Le pare-feu doit laisser passer UDP 3478 et les ports de relais (49160–49260 par défaut). Les serveurs ci-dessous s'y ajoutent.",
+"turnOff": "Le serveur STUN/TURN intégré ne fonctionne pas (section [turn] du fichier de configuration, service « STUN/TURN »). Sans lui ou un serveur ci-dessous, les appels entre réseaux différents échouent souvent."
 }

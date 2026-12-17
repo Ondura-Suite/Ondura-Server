@@ -793,5 +793,9 @@
 "fedDiscovery": "Indirizzo di questo server per gli altri",
 "fedKey": "Chiave di questo server",
 "fedWaiting": "In attesa di consegna",
-"svc_federation": "Federazione"
+"svc_federation": "Federazione",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Aiuto alla connessione e relay per le chiamate (UDP)",
+"turnOn": "Il server STUN/TURN integrato è attivo su {a} (UDP) e viene fornito a ogni chiamata, con credenziali che scadono dopo 24 ore. Il firewall deve lasciar passare UDP 3478 e le porte di relay (49160–49260 di default). I server qui sotto si aggiungono.",
+"turnOff": "Il server STUN/TURN integrato non è attivo (sezione [turn] del file di configurazione, servizio «STUN/TURN»). Senza di esso o un server qui sotto, le chiamate tra reti diverse spesso non si connettono."
 }

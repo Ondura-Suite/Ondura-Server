@@ -793,5 +793,9 @@
 "fedDiscovery": "Dirección de este servidor para otros",
 "fedKey": "Clave de este servidor",
 "fedWaiting": "Pendiente de entrega",
-"svc_federation": "Federación"
+"svc_federation": "Federación",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Ayuda de conexión y retransmisión para llamadas (UDP)",
+"turnOn": "El servidor STUN/TURN integrado funciona en {a} (UDP) y se entrega a cada llamada, con credenciales que caducan a las 24 horas. El cortafuegos debe permitir UDP 3478 y los puertos de retransmisión (49160–49260 por defecto). Los servidores de abajo se añaden a él.",
+"turnOff": "El servidor STUN/TURN integrado no está en marcha (sección [turn] del archivo de configuración, servicio «STUN/TURN»). Sin él o un servidor de abajo, las llamadas entre redes distintas a menudo no conectan."
 }

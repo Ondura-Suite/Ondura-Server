@@ -793,5 +793,9 @@
 "fedDiscovery": "Adres tego serwera dla innych",
 "fedKey": "Klucz tego serwera",
 "fedWaiting": "Oczekuje na dostarczenie",
-"svc_federation": "Federacja"
+"svc_federation": "Federacja",
+"svc_turn": "STUN/TURN",
+"svcHint_turn": "Pomoc w łączeniu i przekazywanie dla rozmów (UDP)",
+"turnOn": "Wbudowany serwer STUN/TURN działa pod {a} (UDP) i jest przekazywany każdej rozmowie, z danymi logowania ważnymi 24 godziny. Zapora musi przepuszczać UDP 3478 i porty przekazywania (domyślnie 49160–49260). Serwery poniżej są dodawane.",
+"turnOff": "Wbudowany serwer STUN/TURN nie działa (sekcja [turn] w pliku konfiguracyjnym, usługa „STUN/TURN”). Bez niego lub serwera poniżej rozmowy między różnymi sieciami często się nie łączą."
 }

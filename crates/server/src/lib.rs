@@ -114,6 +114,7 @@ pub mod store;
 pub mod tls;
 pub mod totp;
 pub mod transport;
+pub mod turn;
 pub mod tzinfo;
 pub mod usage;
 pub mod views;

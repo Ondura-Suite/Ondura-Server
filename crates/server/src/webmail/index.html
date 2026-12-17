@@ -19058,7 +19058,8 @@ async function startCall(chat, video) {
 }
 async function enterCall(c, video, opts) {
   opts = opts || {};
-  if (!callState.ice) { try { callState.ice = (await api("GET", callPath("ice"))).iceServers; } catch (e) { callState.ice = []; } }
+  // Fetched again for every call: the built-in relay's credentials expire after a day.
+  try { callState.ice = (await api("GET", callPath("ice"))).iceServers; } catch (e) { callState.ice = callState.ice || []; }
   let local = null;
   if (opts.attendee) local = new MediaStream();
   else try {

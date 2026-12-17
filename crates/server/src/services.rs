@@ -57,6 +57,7 @@ pub const SERVICES: &[Def] = &[
     Def { id: "dav", kind: Kind::Web, stoppable: true },
     Def { id: "files", kind: Kind::Web, stoppable: true },
     Def { id: "meet", kind: Kind::Web, stoppable: true },
+    Def { id: "turn", kind: Kind::Listener, stoppable: true },
     Def { id: "jobs", kind: Kind::Worker, stoppable: true },
     Def { id: "scheduler", kind: Kind::Worker, stoppable: true },
     Def { id: "maintenance", kind: Kind::Worker, stoppable: true },
@@ -275,6 +276,11 @@ async fn run_once(app: &Shared, id: &str) -> Result<()> {
                 Ok(())
             });
         }
+        "turn" => {
+            for addr in app.cfg.turn.listen.clone() {
+                set.spawn(crate::turn::serve(app.clone(), addr));
+            }
+        }
         "jobs" => {
             set.spawn(crate::jobs_loop(app.clone()));
         }
@@ -339,6 +345,7 @@ fn addresses(app: &Shared, id: &str) -> Vec<String> {
             }
             v
         }
+        "turn" => list(&app.cfg.turn.listen),
         _ => vec![],
     }
 }
