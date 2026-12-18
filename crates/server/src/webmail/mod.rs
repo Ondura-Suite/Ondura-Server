@@ -47,6 +47,10 @@ const INDEX: &str = include_str!("index.html");
 const LOGO: &str = include_str!("../admin/logo.svg");
 const LOGO_DARK: &str = include_str!("../admin/logo-dark.svg");
 pub(crate) const SERVICE_WORKER: &str = include_str!("sw.js");
+/// Meet's call sounds (incoming ring, ringback), made by Ondura Core's
+/// scripts/meet-sounds.py.
+const RING: &[u8] = include_bytes!("sounds/ring.wav");
+const RINGBACK: &[u8] = include_bytes!("sounds/ringback.wav");
 const COOKIE: &str = "ondura_webmail";
 /// A web app session ends after two weeks without use; every use (at most
 /// once an hour) moves the end on, so people who keep working stay signed in.
@@ -179,6 +183,16 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         if let Some(file) = rest.strip_prefix("/pwa/")
             && let Some(r) = crate::pwa::response(&app, file, query, headers, None)
         {
+            return keep_cache(r);
+        }
+        if let Some(sound) = match rest {
+            "/sounds/ring.wav" => Some(RING),
+            "/sounds/ringback.wav" => Some(RINGBACK),
+            _ => None,
+        } {
+            let mut r = (StatusCode::OK, sound).into_response();
+            r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
+            r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=86400"));
             return keep_cache(r);
         }
         if rest == "/logo.svg" {

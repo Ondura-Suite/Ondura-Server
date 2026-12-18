@@ -19082,7 +19082,7 @@ async function newChat() {
 // Audio and video calls between the people of a conversation. The browsers
 // connect directly (WebRTC, one connection per pair, each with one audio and
 // one video line); the server rings and passes connection messages along.
-const callState = { seq: null, watching: false, cur: null, ring: null, ice: null };
+const callState = { seq: null, watching: false, cur: null, ring: null, ringback: null, ice: null };
 // Guests in a meeting room use the room's own addresses.
 const callPath = (op) => meetGuest ? `/meet/${meetGuest.token}/${op}` : `/call/${op}`;
 async function startCallWatch() {
@@ -19124,23 +19124,26 @@ async function onCallSignal(s) {
   else if (s.kind === "rooms-open") { cur.roomsLive = true; drawRoomBanner(); if (cur.roomsOpen) drawRooms(); }
   else if (s.kind === "rooms-closed") { cur.roomsLive = false; cur.breakout = null; drawRoomBanner(); if (cur.roomsOpen) drawRooms(); }
 }
-function ringTone() {
+// Call sounds (our own, made by scripts/meet-sounds.py in Ondura Core and
+// served from /mail/sounds/): "ring" for a call coming in, "ringback" while
+// one's own call rings at the other side. Each plays in a loop until stopped.
+function callSound(name, volume) {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    let on = true;
-    const beep = () => {
-      if (!on) return;
-      [0, 0.28].forEach((d, i) => {
-        const o = ctx.createOscillator(), g = ctx.createGain(), at = ctx.currentTime + d;
-        o.frequency.value = i ? 659 : 523;
-        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.12, at + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
-        o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 0.26);
-      });
-    };
-    beep();
-    const iv = setInterval(beep, 2200);
-    return () => { on = false; clearInterval(iv); ctx.close().catch(() => {}); };
+    const a = new Audio("/mail/sounds/" + name + ".wav");
+    a.loop = true; a.volume = volume;
+    // Browsers may refuse sound before the page has been used; then it stays quiet.
+    a.play().catch(() => {});
+    return () => { a.pause(); a.removeAttribute("src"); a.load(); };
   } catch (e) { return null; }
+}
+const ringTone = () => callSound("ring", 0.8);
+// Plays the ringback while one's own call (not a meeting) rings unanswered,
+// for at most 45 seconds like the ringing at the other side.
+function syncRingback() {
+  const cur = callState.cur;
+  const want = !!cur && !cur.answered && !cur.room && !cur.attendee && !Object.keys(cur.peers).length && Date.now() - cur.started < 45000;
+  if (want && !callState.ringback) callState.ringback = callSound("ringback", 0.6) || (() => {});
+  else if (!want && callState.ringback) { callState.ringback(); callState.ringback = null; }
 }
 function showRing(s) {
   hideRing();
@@ -19732,6 +19735,7 @@ window.addEventListener("pagehide", () => {
 });
 function drawCall() {
   const cur = callState.cur;
+  syncRingback();
   let v = $("#callView");
   if (!cur) { if (v) v.remove(); return; }
   if (!v) {
@@ -19784,7 +19788,7 @@ function drawCall() {
     v.querySelector("#callLink").onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(siteUrl("/meet/join/" + cur.room)).then(() => toast(t("copied"))).catch(() => {}); };
     v.querySelector("#callChat").onclick = (e) => { e.stopPropagation(); cur.mini = true; drawCall(); history.pushState({}, "", appPath("chat", { chat: cur.chat })); chatState.current = cur.chat; navTo("chat"); };
     v.onclick = () => { if (cur.mini) { cur.mini = false; drawCall(); } };
-    cur.clock = setInterval(() => { const s = Math.floor((Date.now() - cur.started) / 1000), el = v.querySelector(".calltime"); if (el && cur.answered) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
+    cur.clock = setInterval(() => { syncRingback(); const s = Math.floor((Date.now() - cur.started) / 1000), el = v.querySelector(".calltime"); if (el && cur.answered) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
   }
   v.classList.toggle("mini", cur.mini);
   v.classList.toggle("inroom", !!cur.room);
