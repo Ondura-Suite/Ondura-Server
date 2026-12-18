@@ -1008,7 +1008,55 @@ label.chk { display: flex; gap: 8px; align-items: center; }
 /* Presence: a dot on the picture (green available, red busy, yellow away, grey ring offline). */
 .presav { position: relative; display: inline-flex; flex: none; }
 .presdot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--surface-solid, #fff); box-sizing: content-box; background: transparent; display: none; }
-.presdot.online, .presdot.busy, .presdot.away, .presdot.offline { display: block; }
+.presdot.online, .presdot.busy, .presdot.away, .presdot.offline, .presdot.dnd, .presdot.brb { display: block; }
+.presdot.dnd { background: linear-gradient(#fff, #fff) center / 55% 2px no-repeat, #d13438; }
+.presdot.brb { background: radial-gradient(circle, #fff 0 22%, transparent 24%), #eaa300; }
+.presnote { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; font-size: 12.5px; color: var(--text); white-space: normal; }
+.presnote svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--muted); }
+.presnote.oof svg { color: #b4009e; }
+.chatpresnote { display: flex; align-items: flex-start; gap: 8px; margin: 0 18px 4px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--tint) 8%, var(--surface)); font-size: 13px; }
+.chatpresnote svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--tint); }
+.chatpresnote.oof { background: color-mix(in srgb, #b4009e 8%, var(--surface)); }
+.chatpresnote.oof svg { color: #b4009e; }
+.presdlg .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.presdlg textarea { width: 100%; min-height: 84px; resize: vertical; }
+.mccard input, .presdlg select, .presdlg textarea, .presdlg input[type=date], .presdlg input[type=time] { height: 34px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-solid); color: var(--text); font: inherit; box-sizing: border-box; outline: none; }
+.presdlg textarea { height: auto; }
+.mccard input:focus, .presdlg select:focus, .presdlg textarea:focus { border-color: var(--tint); }
+.mccard .row { display: flex; gap: 8px; }
+.presdlg .cnt { font-size: 12px; color: var(--muted); text-align: right; }
+.meetpane { height: 100%; overflow: auto; padding: 18px 24px; box-sizing: border-box; }
+.meetpane h2 { margin: 0; font-size: 20px; }
+.meetpanehd { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.marow { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; cursor: pointer; max-width: 760px; }
+.marow:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.marow.unread { background: color-mix(in srgb, var(--tint) 7%, transparent); }
+.marow .mat { flex: 1; min-width: 0; }
+.marow .mah { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.marow .mah svg { width: 15px; height: 15px; color: var(--tint); flex: none; }
+.marow.unread .mah { font-weight: 600; }
+.marow .mad { font-size: 13px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.marow .maw { font-size: 12px; color: var(--muted); flex: none; }
+.marow.missed .mah svg { color: #d13438; }
+.mcgrid { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.mccard { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--surface); }
+.mccard h3 { margin: 0 0 10px; font-size: 14px; }
+.sdgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.sdtile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 8px; border: 1px solid var(--border); border-radius: 10px; text-align: center; font-size: 13px; }
+.sdtile .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdtile .acts { display: flex; gap: 2px; }
+.sdtile .rm { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; opacity: 0; }
+.sdtile:hover .rm { opacity: 1; }
+.chrow { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; }
+.chrow:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.chrow .cht { flex: 1; min-width: 0; }
+.chrow .chn { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chrow.missed .chn { color: #d13438; font-weight: 600; }
+.chrow .chd { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.chrow .chd svg { width: 13px; height: 13px; }
+.chrow .chw { font-size: 12px; color: var(--muted); flex: none; }
+.chrow .iconbtn { width: 30px; height: 30px; }
+@media (max-width: 820px) { .mcgrid { grid-template-columns: 1fr; } }
 .presdot.online { background: #13a10e; }
 .presdot.busy { background: #d13438; }
 .presdot.away { background: #eaa300; }
@@ -2805,7 +2853,7 @@ const T = {
     editAsText: "Edit as text", gsRecent: "Recent searches", gsClearHistory: "Clear search history", pmOverview: "Overview", copyAddress: "Copy e-mail address", pmVideo: "Video call", pmAudio: "Audio call", mtFilterUnread: "Unread", mtFilterChannels: "Channels", mtFilterGroups: "Group chats", mtFavorites: "Favorites", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Files", mtTabPeople: "People", mtNoFiles: "No files shared in this chat yet.", mtFavAdd: "Add to favorites", mtFavRemove: "Remove from favorites", mtTypeMsg: "Type a message", mtYou: "You",
     fUnsupported: "This file type can't be opened in the browser", fUnsupportedHint: "Download the file to open it with an app on your device.", fSelected: "{n} selected", fDownloadSel: "Download", fClearSel: "Clear selection", fSelect: "Select", fDragMany: "{n} items", fMovedOne: "Moved to {f}", fMovedMany: "{n} items moved to {f}", txeUnsaved: "You have unsaved changes. Close anyway?", txeSaveFailed: "Could not save the file", txeReadOnly: "You can only read this file.", txeTooLarge: "The file is too large to edit in the browser.", zipTooLarge: "The selection is too large to download at once.",
     sharedByMe: "Shared by me", sharesInLibraries: "Shares in libraries", noSharedByMe: "You aren\u2019t sharing anything here yet.", publicLink: "Public link", shareRemove: "Remove share", shareRemoveAsk: "Remove this share? The people or the link lose access at once.", shareCount: "{n} shared", wholeLibrary: "Whole library", sharedByLink: "Shared by link", linkDrop: "File drop (upload only)", linkNoDownload: "no download", linkDownloads: "{n} downloads", linkMail: "Send by e-mail", linkChange: "Change link", linkNew: "New link", linkPermission: "People with the link", linkExpiry: "Expires on (empty: never)", linkPasswordKeep: "Leave empty to keep it", linkPasswordRemove: "Remove the password", linkLabel: "Label", linkLabelHint: "e.g. for the customer", linkNote: "Note for the recipients", linkNoteHint: "Shown on the link\u2019s page", linkHideDownload: "Hide download (view in the browser only)", linkDropHint: "People can upload files but don\u2019t see what is in the folder. Nothing gets overwritten.", linksOff: "Public links are turned off on this server.", linkRevokeAsk: "Revoke this link? It stops working at once.", linkMailText: "I\u2019ve shared \u201c{name}\u201d with you:", linkMailExpires: "The link works until", linkMailPassword: "You\u2019ll get the password separately.", linkMadeCopied: "Link created and copied", guestDropHint: "Drag files here or pick them. You won\u2019t see what others uploaded.", guestDropPick: "Choose files", guestDropDone: "Uploaded:", guestUntil: "Available until {d}", downloadAll: "Download all", shareLink: "Share link", createLink: "Create link", copyLink: "Copy link", copied: "Link copied", linkView: "View only", linkEdit: "Can edit", anyoneCanView: "Anyone with the link can view", anyoneCanEdit: "Anyone with the link can edit", revoke: "Revoke", noLinks: "No links yet", linkInvalid: "This link is invalid or has been revoked.", guestBadge: "Guest",
-    remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content", chatPinMsg: "Pin", chatUnpinMsg: "Unpin", mtActionsApps: "Actions and apps", mtChatWith: "Chat:", mtClearFormat: "Clear formatting", mtCodeBlock: "Code block", mtCodeSnippet: "Code snippet", mtCreateTask: "Create task", mtDelivery: "Set delivery options", mtDraft: "Draft:", mtFormat: "Format", mtForward: "Forward", mtForwardComment: "Add a message (optional)", mtForwardCommentPh: "Type a message", mtForwardFind: "Name, group or chat", mtForwardPreview: "Message", mtForwardTitle: "Forward this message", mtForwardTo: "Forward to", mtForwarded: "Forwarded", mtForwardedTo: "Forwarded to {n}", mtFromChat: "From the chat", mtGroupChat: "Group chat", mtHeading1: "Heading 1", mtHeading2: "Heading 2", mtHeading3: "Heading 3", mtHorizontalRule: "Horizontal line", mtImpStandard: "Standard", mtImportant: "Important", mtImportantCaps: "IMPORTANT", mtInsert: "Insert", mtInsertLink: "Insert link", mtInsertLinkHint: "Web address (https://…) or mailto:", mtMarkUnreadHere: "Mark as unread", mtMentionAll: "Everyone", mtMentionAllHint: "Notify everyone in this chat", mtMoreReactions: "More reactions", mtNextPinned: "Next pinned message", mtParaNormal: "Paragraph", mtParagraph: "Paragraph style", mtPinnedBy: "Pinned by {n}", mtReactLike: "Like", mtReactHeart: "Heart", mtReactLaugh: "Laugh", mtReactSurprised: "Surprised", mtReactSad: "Sad", mtReactThanks: "Thank you", mtSave: "Save this message", mtSaved: "Message saved", mtSavedHint: "Messages you saved in your chats", mtSavedNone: "No saved messages yet. Save one with its menu: … → Save this message.", mtSavedTitle: "Saved", mtSent: "Sent", mtShareMail: "Share by e-mail", mtStartNewMsg: "Start a new message", mtStrike: "Strikethrough", mtUnderline: "Underline", mtUndo: "Undo", mtRedo: "Redo", mtUnsave: "Unsave this message", mtUnsaved: "Removed from saved", mtUrgent: "Urgent", mtUrgentCaps: "URGENT", mtFilterAll: "All", mtFilterAllHint: "Show all chats", mtPictureBad: "This picture can't be read.", mtNotifyAll: "All notifications", mtNotifyMentions: "Only @mentions", mtNotifyOff: "Off (mute)", mtHistNone: "Don't include chat history", mtHistDays: "Include history from the past {n} days", mtHistAll: "Include all chat history", mtSchedule: "Schedule message", mtScheduleHint: "The message goes out at the time you choose. Until then only you see it here.", mtSchedTomorrow: "Tomorrow morning", mtSchedMonday: "Next Monday", mtSchedDate: "Date", mtSchedTime: "Time", mtScheduleSend: "Schedule", mtSchedPast: "Choose a time in the future.", mtScheduleEmpty: "Write the message first.", mtScheduledFor: "Scheduled for {t}", mtSendNow: "Send now", mtReschedule: "Change time", mtPopout: "Pop out chat", mtRemovePerson: "Remove from chat", mtRemovePersonAsk: "Remove {n} from this chat? They keep what they've seen so far.", mtGroupPicture: "Change group picture", mtGroupPictureRemove: "Remove group picture", mtManagePeople: "Manage people", mtAddByName: "Type a name or address; matching people are suggested."
+    remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content", chatPinMsg: "Pin", chatUnpinMsg: "Unpin", mtActionsApps: "Actions and apps", mtChatWith: "Chat:", mtClearFormat: "Clear formatting", mtCodeBlock: "Code block", mtCodeSnippet: "Code snippet", mtCreateTask: "Create task", mtDelivery: "Set delivery options", mtDraft: "Draft:", mtFormat: "Format", mtForward: "Forward", mtForwardComment: "Add a message (optional)", mtForwardCommentPh: "Type a message", mtForwardFind: "Name, group or chat", mtForwardPreview: "Message", mtForwardTitle: "Forward this message", mtForwardTo: "Forward to", mtForwarded: "Forwarded", mtForwardedTo: "Forwarded to {n}", mtFromChat: "From the chat", mtGroupChat: "Group chat", mtHeading1: "Heading 1", mtHeading2: "Heading 2", mtHeading3: "Heading 3", mtHorizontalRule: "Horizontal line", mtImpStandard: "Standard", mtImportant: "Important", mtImportantCaps: "IMPORTANT", mtInsert: "Insert", mtInsertLink: "Insert link", mtInsertLinkHint: "Web address (https://…) or mailto:", mtMarkUnreadHere: "Mark as unread", mtMentionAll: "Everyone", mtMentionAllHint: "Notify everyone in this chat", mtMoreReactions: "More reactions", mtNextPinned: "Next pinned message", mtParaNormal: "Paragraph", mtParagraph: "Paragraph style", mtPinnedBy: "Pinned by {n}", mtReactLike: "Like", mtReactHeart: "Heart", mtReactLaugh: "Laugh", mtReactSurprised: "Surprised", mtReactSad: "Sad", mtReactThanks: "Thank you", mtSave: "Save this message", mtSaved: "Message saved", mtSavedHint: "Messages you saved in your chats", mtSavedNone: "No saved messages yet. Save one with its menu: … → Save this message.", mtSavedTitle: "Saved", mtSent: "Sent", mtShareMail: "Share by e-mail", mtStartNewMsg: "Start a new message", mtStrike: "Strikethrough", mtUnderline: "Underline", mtUndo: "Undo", mtRedo: "Redo", mtUnsave: "Unsave this message", mtUnsaved: "Removed from saved", mtUrgent: "Urgent", mtUrgentCaps: "URGENT", mtFilterAll: "All", mtFilterAllHint: "Show all chats", mtPictureBad: "This picture can't be read.", mtNotifyAll: "All notifications", mtNotifyMentions: "Only @mentions", mtNotifyOff: "Off (mute)", mtHistNone: "Don't include chat history", mtHistDays: "Include history from the past {n} days", mtHistAll: "Include all chat history", mtSchedule: "Schedule message", mtScheduleHint: "The message goes out at the time you choose. Until then only you see it here.", mtSchedTomorrow: "Tomorrow morning", mtSchedMonday: "Next Monday", mtSchedDate: "Date", mtSchedTime: "Time", mtScheduleSend: "Schedule", mtSchedPast: "Choose a time in the future.", mtScheduleEmpty: "Write the message first.", mtScheduledFor: "Scheduled for {t}", mtSendNow: "Send now", mtReschedule: "Change time", mtPopout: "Pop out chat", mtRemovePerson: "Remove from chat", mtRemovePersonAsk: "Remove {n} from this chat? They keep what they've seen so far.", mtGroupPicture: "Change group picture", mtGroupPictureRemove: "Remove group picture", mtManagePeople: "Manage people", mtAddByName: "Type a name or address; matching people are suggested.", presDnd: "Do not disturb", presBrb: "Be right back", presAppearAway: "Appear away", presDuration: "Duration", presUntil: "until {t}", presReset: "Reset status", presSetNote: "Set status message", presEditNote: "Edit status message", presClearNote: "Clear status message", presStatus: "Status", presResetAfter: "Reset status after", pres30m: "30 minutes", pres1h: "1 hour", pres2h: "2 hours", pres4h: "4 hours", presToday: "Today", presWeek: "This week", presCustom: "Custom", presNever: "Never", presPast: "Pick a time in the future.", presNotePh: "Type a status message", presNoteShow: "Show when people message me", presNoteClear: "Clear status message after", presOof: "Out of office", presOofChat: "is out of office", act_chat_reply: "{a} replied in the chat “{s}”", act_chat_reaction: "{a} reacted to your message in “{s}”", mtActivity: "Activity", mtAllNotifications: "All notifications", mtNotifSettings: "Notification settings", mtCallBack: "Call back", mtCallHistory: "History", mtCalls: "Calls", mtClearHistory: "Clear call history", mtClearHistoryQ: "Remove all calls from your history? The others keep theirs.", mtDialPh: "Type a name", mtGoToChat: "Go to chat", mtMakeCall: "Make a call", mtRemoveFromHistory: "Remove from history", mtSpeedDial: "Speed dial", mtSpeedDialAdd: "Add to speed dial", mtSpeedDialRemove: "Remove from speed dial", mtSpeedDialNone: "No one on speed dial yet.", mtViewProfile: "View profile", mtActMentions: "@Mentions", mtActReplies: "Replies", mtActReactions: "Reactions", mtActMissed: "Missed calls", mtActNone: "Nothing new. Mentions, replies, reactions and missed calls show up here.", mtActNoneUnread: "You're all caught up.", mtCallsMissed: "Missed", mtCallsIn: "Incoming", mtCallsOut: "Outgoing", mtCallsMissedOne: "Missed call", mtCallsInOne: "Incoming call", mtCallsOutOne: "Outgoing call", mtCallsDeclined: "Declined", mtCallsNone: "No calls yet.", mtCallsNoneMissed: "No missed calls."
   },
   de: {
     dms: "Archiv", act_dms_shared: "{a} hat das Archiv mit dir geteilt", act_dms_doc_shared: "{a} hat das Dokument „{s}“ mit dir geteilt", dxAdd: "Dokumente hinzufügen", dxInbox: "Posteingang", dxAll: "Alle Dokumente", dxSharedDocs: "Mit mir geteilt", dxMine: "Mein Archiv", dxOf: "Archiv von {n}", dxCorrespondents: "Korrespondenten", dxTypes: "Dokumenttypen", dxTags: "Tags", dxCorrespondent: "Korrespondent", dxType: "Dokumenttyp", dxTag: "Tag", dxK_correspondent: "Korrespondent", dxK_type: "Dokumenttyp", dxK_tag: "Tag", dxNewLabel: "Neu", dxEditLabel: "Bearbeiten", dxNewLabelOpt: "Neu…", dxNoLabels: "Noch keine", dxManage: "Korrespondenten, Typen und Tags", dxManageHint: "Was auf „Auto“ steht, lernt das Archiv aus deinen Dokumenten: Sind ein paar abgelegt, bekommen neue es von selbst.", dxLearning: "Was das Archiv gelernt hat", dxShareArchive: "Archiv teilen", dxLeave: "Archiv verlassen", dxLeaveAsk: "Dieses Archiv verlassen? Du kannst seine Dokumente dann nicht mehr öffnen.", dxAutoTip: "Wird automatisch aus dem Gelernten zugeordnet", dxFilters: "Filter", dxSearch: "Titel, Text und Notizen durchsuchen", dxSort: "Sortieren", dxSortDate: "Datum", dxSortAdded: "Hinzugefügt", dxSortTitle: "Titel", dxAsn: "Archivnummer", dxInboxHint: "Neue Dokumente warten hier. Prüfe die Zuordnung und klicke auf „Erledigt“: Daraus lernt das Archiv.", dxInboxEmpty: "Der Posteingang ist leer. Alles ist abgelegt.", dxEmpty: "Noch keine Dokumente.", dxDropHint: "Dateien hierher ziehen, mit der Schaltfläche hinzufügen oder aus Dateien oder einer E-Mail hierher verschieben.", dxMore: "Mehr anzeigen ({n})", dxNew: "neu", dxReading: "wird gelesen", dxAutoBadge: "auto", dxAutoHint: "Automatisch zugeordnet, bitte prüfen", dxDone: "Erledigt", dxDoneToast: "Abgelegt", dxNone: "Keiner", dxDeleteMany: "{n} Dokumente in den Papierkorb verschieben?", dxPurge: "Endgültig löschen", dxUploading: "Lege {i} von {n} ab…", dxFiled: "{n} abgelegt", dxFiledOne: "„{n}“ im Archiv abgelegt", dxKnown: "davon {n} Duplikate", dxFailed: "{n} fehlgeschlagen", dxOpenNew: "In neuem Tab öffnen", dxNoPreview: "Keine Vorschau für diese Datei.", dxInInbox: "Im Posteingang: Zuordnung prüfen und bestätigen.", dxAutoWas: "Automatisch zugeordnet:", dxByRule: "Regel", dxLearned: "gelernt, {n} % ähnlich", dxDate: "Datum des Dokuments", dxAsnNext: "Nächste freie Nummer", dxNote: "Notiz", dxDetails: "Details", dxFile: "Datei", dxAdded: "Hinzugefügt", dxSource: "Herkunft", dxSrc_upload: "Hochgeladen", dxSrc_files: "Dateien", dxSrc_mail: "E-Mail", dxContent: "Text", dxNoText: "In dieser Datei wurde kein Text gefunden.", dxReassign: "Neu zuordnen", dxReassigned: "Neu zugeordnet", dxColor: "Farbe", dxInboxOpt: "Posteingangs-Tag: neue Dokumente bekommen ihn, bis sie geprüft sind", dxMatching: "Automatisch zuordnen", dxMatch: "Wörter oder Muster", dxCase: "Groß- und Kleinschreibung ignorieren", dxA_auto: "Auto (gelernt)", dxA_any: "Eines dieser Wörter", dxA_all: "Alle diese Wörter", dxA_literal: "Genau dieser Text", dxA_regex: "Regulärer Ausdruck", dxA_fuzzy: "Ähnlicher Text", dxA_none: "Nie", dxAH_auto: "Gelernt aus den Dokumenten, denen du es von Hand gegeben hast.", dxAH_any: "Wenn eines der Wörter vorkommt. \"Wörter in Anführungszeichen\" bleiben zusammen.", dxAH_all: "Wenn jedes der Wörter vorkommt.", dxAH_literal: "Wenn genau dieser Text vorkommt.", dxAH_regex: "Wenn der reguläre Ausdruck auf den Text passt.", dxAH_fuzzy: "Wenn fast dieser Text vorkommt (Schreibweise, Scanfehler).", dxAH_none: "Nur von Hand.", dxDeleteLabelAsk: "„{n}“ löschen? Die Dokumente bleiben, nur ohne diese Zuordnung.", dxDocs: "{n} Dokumente", dxShareDocHint: "Wer das Dokument bekommt, kann es öffnen; Bearbeiter können auch Titel, Datum und Notiz ändern.", dxShareArchHint: "Wer das Archiv bekommt, sieht alle Dokumente darin. Wer ablegen darf, kann auch Dokumente hinzufügen, zuordnen und löschen.", dxCanRead: "Darf lesen", dxCanFile: "Darf ablegen", dxShared: "Mit {n} geteilt", dxLearnHint: "Jedes Dokument, das du aus dem Posteingang nimmst, bringt dem Archiv etwas bei. Was auf „Auto“ steht, ordnet es neuen Dokumenten dann selbst zu.", dxLearnedFrom: "Dokumente gelernt", dxKept: "der automatischen Zuordnungen behalten ({n} geprüft)", dxPending: "warten aufs Lesen", dxLearnedLabels: "gelernt", dxHitRate: "Trefferquote", dxLabelsLearned: "{n} Einträge", dxNotYet: "Es ordnet von selbst zu, sobald {n} Dokumente geprüft sind (bisher {m}).", dxTrained: "Zuletzt gelernt am {d}", dxNeverTrained: "Noch nichts gelernt.", dxNoOcr: "Dieser Server kann keine Scans lesen (kein OCR installiert). Scans werden ohne Text abgelegt; der Administrator kann Tesseract installieren.", dxTrainNow: "Jetzt lernen", dxToArchive: "Ins Archiv verschieben", dxAttToArchive: "Im Archiv ablegen", dxOnlyFiles: "Nur Dateien und Ordner können ins Archiv.", dxToArchiveOne: "„{n}“ ins Dokumentenarchiv verschieben?", dxToArchiveMany: "{n} Elemente ins Dokumentenarchiv verschieben?", dxFolderTags: "Ordnernamen werden zu Tags", dxKeepCopy: "Kopie in Dateien behalten", dxToArchiveHint: "Was abgelegt wurde, verlässt Dateien (in deren Papierkorb). Was schon im Archiv ist, wird als Duplikat markiert.", dxMove: "Verschieben", dxMoving: "Wird verschoben…", dxInboxTag: "Posteingang", dxStartWords: "Startwörter", dxStartHint: "Bis das Archiv es aus ein paar Dokumenten gelernt hat, wird es zugeordnet, wenn eines dieser Wörter vorkommt.", dxByHint: "Startwörter", dxAddDefaults: "Übliche Typen und Tags hinzufügen", dxDefaultsAdded: "{n} hinzugefügt", dxDups: "Duplikate", dxDup: "Duplikat", dxDupHint: "Dieselbe Datei ist schon im Archiv", dxDupNote: "Diese Datei ist schon im Archiv. Du kannst diese Kopie löschen.", dxDupOpen: "Original öffnen", dxDupsHint: "Diese Dateien sind mehrfach im Archiv. Die älteste Kopie steht nicht in der Liste und bleibt, wenn du die Duplikate löschst.", dxNoDups: "Keine Duplikate.", dxDropDups: "Duplikate löschen", dxDropDupsAsk: "{n} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", dxDupsDropped: "{n} in den Papierkorb verschoben", dxAsCards: "Als Kacheln anzeigen", dxAsList: "Als Liste anzeigen", dxRemoveTag: "Tag entfernen", dxAddTag: "Tag hinzufügen", dxToInbox: "Zurück in den Posteingang", dxSetDate: "Datum setzen", dxChanged: "{n} geändert", dxPurgeMany: "{n} Dokumente endgültig löschen? Das kann nicht rückgängig gemacht werden.",  // archive
@@ -3110,7 +3158,7 @@ const T = {
     editAsText: "Als Text bearbeiten", gsRecent: "Zuletzt gesucht", gsClearHistory: "Suchverlauf löschen", pmOverview: "Übersicht", copyAddress: "E-Mail-Adresse kopieren", pmVideo: "Videoanruf", pmAudio: "Audioanruf", mtFilterUnread: "Ungelesen", mtFilterChannels: "Kanäle", mtFilterGroups: "Gruppenchats", mtFavorites: "Favoriten", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Dateien", mtTabPeople: "Personen", mtNoFiles: "In diesem Chat wurden noch keine Dateien geteilt.", mtFavAdd: "Zu Favoriten hinzufügen", mtFavRemove: "Aus Favoriten entfernen", mtTypeMsg: "Nachricht eingeben", mtYou: "Du",
     fUnsupported: "Dieser Dateityp wird nicht unterstützt", fUnsupportedHint: "Lade die Datei herunter, um sie mit einer App auf deinem Gerät zu öffnen.", fSelected: "{n} ausgewählt", fDownloadSel: "Herunterladen", fClearSel: "Auswahl aufheben", fSelect: "Auswählen", fDragMany: "{n} Elemente", fMovedOne: "Nach {f} verschoben", fMovedMany: "{n} Elemente nach {f} verschoben", txeUnsaved: "Es gibt ungespeicherte Änderungen. Trotzdem schließen?", txeSaveFailed: "Die Datei konnte nicht gespeichert werden", txeReadOnly: "Du kannst diese Datei nur lesen.", txeTooLarge: "Die Datei ist zu groß, um sie im Browser zu bearbeiten.", zipTooLarge: "Die Auswahl ist zu groß, um sie auf einmal herunterzuladen.",
     sharedByMe: "Von mir geteilt", sharesInLibraries: "Freigaben in Bibliotheken", noSharedByMe: "Hier teilst du noch nichts.", publicLink: "Öffentlicher Link", shareRemove: "Freigabe entfernen", shareRemoveAsk: "Diese Freigabe entfernen? Die Personen oder der Link verlieren sofort den Zugriff.", shareCount: "{n}× geteilt", wholeLibrary: "Ganze Bibliothek", sharedByLink: "Per Link geteilt", linkDrop: "Datei-Ablage (nur hochladen)", linkNoDownload: "kein Download", linkDownloads: "{n} Downloads", linkMail: "Per E-Mail senden", linkChange: "Link ändern", linkNew: "Neuer Link", linkPermission: "Wer den Link hat", linkExpiry: "Läuft ab am (leer: nie)", linkPasswordKeep: "Leer lassen, um es zu behalten", linkPasswordRemove: "Passwort entfernen", linkLabel: "Bezeichnung", linkLabelHint: "z. B. für den Kunden", linkNote: "Notiz für die Empfänger", linkNoteHint: "Wird auf der Seite des Links gezeigt", linkHideDownload: "Download verbergen (nur im Browser ansehen)", linkDropHint: "Man kann Dateien hochladen, sieht aber nicht, was im Ordner liegt. Nichts wird überschrieben.", linksOff: "Öffentliche Links sind auf diesem Server ausgeschaltet.", linkRevokeAsk: "Diesen Link entziehen? Er funktioniert dann sofort nicht mehr.", linkMailText: "Ich habe „{name}“ mit dir geteilt:", linkMailExpires: "Der Link funktioniert bis", linkMailPassword: "Das Passwort bekommst du separat.", linkMadeCopied: "Link erstellt und kopiert", guestDropHint: "Dateien hierher ziehen oder auswählen. Was andere hochgeladen haben, siehst du nicht.", guestDropPick: "Dateien auswählen", guestDropDone: "Hochgeladen:", guestUntil: "Verfügbar bis {d}", downloadAll: "Alle herunterladen", shareLink: "Freigabelink", createLink: "Link erstellen", copyLink: "Link kopieren", copied: "Link kopiert", linkView: "Nur ansehen", linkEdit: "Darf bearbeiten", anyoneCanView: "Jeder mit dem Link kann ansehen", anyoneCanEdit: "Jeder mit dem Link kann bearbeiten", revoke: "Entziehen", noLinks: "Noch keine Links", linkInvalid: "Dieser Link ist ungültig oder wurde entzogen.", guestBadge: "Gast",
-    remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden", chatPinMsg: "Anheften", chatUnpinMsg: "Lösen", mtActionsApps: "Aktionen und Apps", mtChatWith: "Chat:", mtClearFormat: "Formatierung löschen", mtCodeBlock: "Codeblock", mtCodeSnippet: "Codeausschnitt", mtCreateTask: "Aufgabe erstellen", mtDelivery: "Übermittlungsoptionen festlegen", mtDraft: "Entwurf:", mtFormat: "Formatieren", mtForward: "Weiterleiten", mtForwardComment: "Nachricht hinzufügen (optional)", mtForwardCommentPh: "Nachricht eingeben", mtForwardFind: "Name, Gruppe oder Chat", mtForwardPreview: "Nachricht", mtForwardTitle: "Diese Nachricht weiterleiten", mtForwardTo: "Weiterleiten an", mtForwarded: "Weitergeleitet", mtForwardedTo: "Weitergeleitet an {n}", mtFromChat: "Aus dem Chat", mtGroupChat: "Gruppenchat", mtHeading1: "Überschrift 1", mtHeading2: "Überschrift 2", mtHeading3: "Überschrift 3", mtHorizontalRule: "Horizontale Linie", mtImpStandard: "Standard", mtImportant: "Wichtig", mtImportantCaps: "WICHTIG", mtInsert: "Einfügen", mtInsertLink: "Link einfügen", mtInsertLinkHint: "Webadresse (https://…) oder mailto:", mtMarkUnreadHere: "Als ungelesen markieren", mtMentionAll: "Alle", mtMentionAllHint: "Alle in diesem Chat benachrichtigen", mtMoreReactions: "Weitere Reaktionen", mtNextPinned: "Nächste angeheftete Nachricht", mtParaNormal: "Absatz", mtParagraph: "Absatzformat", mtPinnedBy: "Angeheftet von {n}", mtReactLike: "Gefällt mir", mtReactHeart: "Herz", mtReactLaugh: "Lachen", mtReactSurprised: "Überrascht", mtReactSad: "Traurig", mtReactThanks: "Danke", mtSave: "Diese Nachricht speichern", mtSaved: "Nachricht gespeichert", mtSavedHint: "Nachrichten, die du in deinen Chats gespeichert hast", mtSavedNone: "Noch keine gespeicherten Nachrichten. Speichere eine über ihr Menü: … → Diese Nachricht speichern.", mtSavedTitle: "Gespeichert", mtSent: "Gesendet", mtShareMail: "Per E-Mail teilen", mtStartNewMsg: "Neue Nachricht beginnen", mtStrike: "Durchgestrichen", mtUnderline: "Unterstrichen", mtUndo: "Rückgängig", mtRedo: "Wiederholen", mtUnsave: "Nicht mehr speichern", mtUnsaved: "Aus Gespeichert entfernt", mtUrgent: "Dringend", mtUrgentCaps: "DRINGEND", mtFilterAll: "Alle", mtFilterAllHint: "Alle Chats anzeigen", mtPictureBad: "Dieses Bild lässt sich nicht lesen.", mtNotifyAll: "Alle Benachrichtigungen", mtNotifyMentions: "Nur @Erwähnungen", mtNotifyOff: "Aus (stumm)", mtHistNone: "Chatverlauf nicht einschließen", mtHistDays: "Verlauf der letzten {n} Tage einschließen", mtHistAll: "Gesamten Chatverlauf einschließen", mtSchedule: "Senden planen", mtScheduleHint: "Die Nachricht geht zur gewählten Zeit raus. Bis dahin siehst nur du sie hier.", mtSchedTomorrow: "Morgen früh", mtSchedMonday: "Nächsten Montag", mtSchedDate: "Datum", mtSchedTime: "Uhrzeit", mtScheduleSend: "Planen", mtSchedPast: "Wähle eine Zeit in der Zukunft.", mtScheduleEmpty: "Schreib zuerst die Nachricht.", mtScheduledFor: "Geplant für {t}", mtSendNow: "Jetzt senden", mtReschedule: "Zeit ändern", mtPopout: "Chat in neuem Fenster öffnen", mtRemovePerson: "Aus dem Chat entfernen", mtRemovePersonAsk: "{n} aus diesem Chat entfernen? Was die Person bisher gesehen hat, bleibt ihr.", mtGroupPicture: "Gruppenbild ändern", mtGroupPictureRemove: "Gruppenbild entfernen", mtManagePeople: "Personen verwalten", mtAddByName: "Namen oder Adresse eingeben; passende Personen werden vorgeschlagen."
+    remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden", chatPinMsg: "Anheften", chatUnpinMsg: "Lösen", mtActionsApps: "Aktionen und Apps", mtChatWith: "Chat:", mtClearFormat: "Formatierung löschen", mtCodeBlock: "Codeblock", mtCodeSnippet: "Codeausschnitt", mtCreateTask: "Aufgabe erstellen", mtDelivery: "Übermittlungsoptionen festlegen", mtDraft: "Entwurf:", mtFormat: "Formatieren", mtForward: "Weiterleiten", mtForwardComment: "Nachricht hinzufügen (optional)", mtForwardCommentPh: "Nachricht eingeben", mtForwardFind: "Name, Gruppe oder Chat", mtForwardPreview: "Nachricht", mtForwardTitle: "Diese Nachricht weiterleiten", mtForwardTo: "Weiterleiten an", mtForwarded: "Weitergeleitet", mtForwardedTo: "Weitergeleitet an {n}", mtFromChat: "Aus dem Chat", mtGroupChat: "Gruppenchat", mtHeading1: "Überschrift 1", mtHeading2: "Überschrift 2", mtHeading3: "Überschrift 3", mtHorizontalRule: "Horizontale Linie", mtImpStandard: "Standard", mtImportant: "Wichtig", mtImportantCaps: "WICHTIG", mtInsert: "Einfügen", mtInsertLink: "Link einfügen", mtInsertLinkHint: "Webadresse (https://…) oder mailto:", mtMarkUnreadHere: "Als ungelesen markieren", mtMentionAll: "Alle", mtMentionAllHint: "Alle in diesem Chat benachrichtigen", mtMoreReactions: "Weitere Reaktionen", mtNextPinned: "Nächste angeheftete Nachricht", mtParaNormal: "Absatz", mtParagraph: "Absatzformat", mtPinnedBy: "Angeheftet von {n}", mtReactLike: "Gefällt mir", mtReactHeart: "Herz", mtReactLaugh: "Lachen", mtReactSurprised: "Überrascht", mtReactSad: "Traurig", mtReactThanks: "Danke", mtSave: "Diese Nachricht speichern", mtSaved: "Nachricht gespeichert", mtSavedHint: "Nachrichten, die du in deinen Chats gespeichert hast", mtSavedNone: "Noch keine gespeicherten Nachrichten. Speichere eine über ihr Menü: … → Diese Nachricht speichern.", mtSavedTitle: "Gespeichert", mtSent: "Gesendet", mtShareMail: "Per E-Mail teilen", mtStartNewMsg: "Neue Nachricht beginnen", mtStrike: "Durchgestrichen", mtUnderline: "Unterstrichen", mtUndo: "Rückgängig", mtRedo: "Wiederholen", mtUnsave: "Nicht mehr speichern", mtUnsaved: "Aus Gespeichert entfernt", mtUrgent: "Dringend", mtUrgentCaps: "DRINGEND", mtFilterAll: "Alle", mtFilterAllHint: "Alle Chats anzeigen", mtPictureBad: "Dieses Bild lässt sich nicht lesen.", mtNotifyAll: "Alle Benachrichtigungen", mtNotifyMentions: "Nur @Erwähnungen", mtNotifyOff: "Aus (stumm)", mtHistNone: "Chatverlauf nicht einschließen", mtHistDays: "Verlauf der letzten {n} Tage einschließen", mtHistAll: "Gesamten Chatverlauf einschließen", mtSchedule: "Senden planen", mtScheduleHint: "Die Nachricht geht zur gewählten Zeit raus. Bis dahin siehst nur du sie hier.", mtSchedTomorrow: "Morgen früh", mtSchedMonday: "Nächsten Montag", mtSchedDate: "Datum", mtSchedTime: "Uhrzeit", mtScheduleSend: "Planen", mtSchedPast: "Wähle eine Zeit in der Zukunft.", mtScheduleEmpty: "Schreib zuerst die Nachricht.", mtScheduledFor: "Geplant für {t}", mtSendNow: "Jetzt senden", mtReschedule: "Zeit ändern", mtPopout: "Chat in neuem Fenster öffnen", mtRemovePerson: "Aus dem Chat entfernen", mtRemovePersonAsk: "{n} aus diesem Chat entfernen? Was die Person bisher gesehen hat, bleibt ihr.", mtGroupPicture: "Gruppenbild ändern", mtGroupPictureRemove: "Gruppenbild entfernen", mtManagePeople: "Personen verwalten", mtAddByName: "Namen oder Adresse eingeben; passende Personen werden vorgeschlagen.", presDnd: "Nicht stören", presBrb: "Bin gleich zurück", presAppearAway: "Als abwesend anzeigen", presDuration: "Dauer", presUntil: "bis {t}", presReset: "Status zurücksetzen", presSetNote: "Statusmeldung festlegen", presEditNote: "Statusmeldung bearbeiten", presClearNote: "Statusmeldung löschen", presStatus: "Status", presResetAfter: "Status zurücksetzen nach", pres30m: "30 Minuten", pres1h: "1 Stunde", pres2h: "2 Stunden", pres4h: "4 Stunden", presToday: "Heute", presWeek: "Diese Woche", presCustom: "Benutzerdefiniert", presNever: "Nie", presPast: "Wähle einen Zeitpunkt in der Zukunft.", presNotePh: "Statusmeldung eingeben", presNoteShow: "Anzeigen, wenn mir jemand schreibt", presNoteClear: "Statusmeldung löschen nach", presOof: "Außer Haus", presOofChat: "ist außer Haus", act_chat_reply: "{a} hat im Chat „{s}“ geantwortet", act_chat_reaction: "{a} hat auf deine Nachricht in „{s}“ reagiert", mtActivity: "Aktivität", mtAllNotifications: "Alle Benachrichtigungen", mtNotifSettings: "Benachrichtigungseinstellungen", mtCallBack: "Zurückrufen", mtCallHistory: "Verlauf", mtCalls: "Anrufe", mtClearHistory: "Anrufverlauf löschen", mtClearHistoryQ: "Alle Anrufe aus deinem Verlauf entfernen? Die anderen behalten ihren.", mtDialPh: "Namen eingeben", mtGoToChat: "Zum Chat", mtMakeCall: "Anruf tätigen", mtRemoveFromHistory: "Aus Verlauf entfernen", mtSpeedDial: "Kurzwahl", mtSpeedDialAdd: "Zur Kurzwahl hinzufügen", mtSpeedDialRemove: "Aus Kurzwahl entfernen", mtSpeedDialNone: "Noch niemand in der Kurzwahl.", mtViewProfile: "Profil anzeigen", mtActMentions: "@Erwähnungen", mtActReplies: "Antworten", mtActReactions: "Reaktionen", mtActMissed: "Verpasste Anrufe", mtActNone: "Nichts Neues. Erwähnungen, Antworten, Reaktionen und verpasste Anrufe erscheinen hier.", mtActNoneUnread: "Du bist auf dem neuesten Stand.", mtCallsMissed: "Verpasst", mtCallsIn: "Eingehend", mtCallsOut: "Ausgehend", mtCallsMissedOne: "Verpasster Anruf", mtCallsInOne: "Eingehender Anruf", mtCallsOutOne: "Ausgehender Anruf", mtCallsDeclined: "Abgelehnt", mtCallsNone: "Noch keine Anrufe.", mtCallsNoneMissed: "Keine verpassten Anrufe."
   },
 };
 // The languages the app can be shown in, with their own names. English and
@@ -5818,7 +5866,7 @@ async function loadContacts() {
 // People fields: after a letter or two, the matching contacts, groups and
 // accounts of the organisation. Fields for one person take just the address;
 // the others a list separated by commas.
-const AC_SINGLE = new Set(["acEmail", "csEmail", "mEmail", "nbmEmail", "shEmail", "smEmail"]);
+const AC_SINGLE = new Set(["acEmail", "csEmail", "mEmail", "nbmEmail", "shEmail", "smEmail", "mcDial", "sdAdd"]);
 const AC_PEOPLE = ["evAtt", "seAtt", "ncWho", "wnPres", "callAddWho", "apWho", ...AC_SINGLE];
 function attachAutocomplete(input) {
   if (!input || input.dataset.ac) return;
@@ -18982,6 +19030,7 @@ async function loadActivity() {
   try { const r = await api("GET", "/activity"); activity.items = r.items || []; activity.unread = r.unread || 0; } catch (e) { return; }
   const c = $("#bellCount");
   if (c) { c.textContent = activity.unread > 99 ? "99+" : String(activity.unread); c.classList.toggle("hidden", !activity.unread); }
+  paintMeetActBadge();
 }
 function activityText(a) {
   const tpl = t("act_" + a.kind);
@@ -19570,8 +19619,20 @@ async function startChatWatch() {
 // Presence (online, busy, away, offline): a heartbeat every minute while
 // the web app is open says whether someone works here (input in the last
 // five minutes); the answer brings the status of the people on screen.
-const presence = { me: null, people: {}, details: {}, extra: [], lastInput: Date.now(), timer: null };
-const PRES_LABEL = { online: "presOnline", busy: "presBusy", away: "presAway", offline: "presOffline" };
+const presence = { me: null, people: {}, details: {}, notes: {}, oof: {}, extra: [], lastInput: Date.now(), timer: null };
+// What /presence answered about people, kept beside what was known.
+function presMerge(r) {
+  Object.assign(presence.people, r.people || {});
+  for (const k of Object.keys(r.people || {})) for (const f of ["details", "notes", "oof"]) { if ((r[f] || {})[k]) presence[f][k] = r[f][k]; else delete presence[f][k]; }
+}
+// The status message and out-of-office note under someone's status.
+function presNoteHtml(uid) {
+  const own = me && uid === me.id;
+  const n = own ? (presence.me || {}).note : presence.notes[uid];
+  const o = own ? null : presence.oof[uid];
+  return (n && n.text ? `<div class="presnote">${icon("comment")}<span>${esc(n.text)}</span></div>` : "") + (o ? `<div class="presnote oof">${icon("calendar")}<span>${esc(t("presOof"))}${o.trim() ? ": " + esc(o.trim()) : ""}</span></div>` : "");
+}
+const PRES_LABEL = { online: "presOnline", busy: "presBusy", dnd: "presDnd", brb: "presBrb", away: "presAway", offline: "presOffline" };
 // Like Teams, busy says why when the server knows: in a call, in a meeting.
 const PRES_DETAIL = { call: "presInCall", meeting: "presInMeeting" };
 function presLabelOf(st, detail) { return st ? t(PRES_DETAIL[detail] || PRES_LABEL[st]) : ""; }
@@ -19581,8 +19642,9 @@ function presAvatar(html, uid) { return `<span class="presav">${html}${presDot(u
 function presText(uid, cls) { return `<span class="prestext ${cls || ""}" data-pstext="${uid}">${esc(presLabel(uid))}</span>`; }
 // Dot and words in one line (profile, hover card); one's own from presence.me.
 function presLine(uid) {
-  if (me && uid === me.id) { const m = presence.me || {}; return `<span class="presline"><i class="presdot ${m.status || ""}" data-pme></i><span class="prestext" data-pmetext>${esc(presLabelOf(m.status, m.detail))}</span></span>`; }
-  return `<span class="presline">${presDot(uid)}${presText(uid)}</span>`;
+  const note = `<span data-pnote="${uid}">${presNoteHtml(uid)}</span>`;
+  if (me && uid === me.id) { const m = presence.me || {}; return `<span class="presline"><i class="presdot ${m.status || ""}" data-pme></i><span class="prestext" data-pmetext>${esc(presLabelOf(m.status, m.detail))}</span></span>${note}`; }
+  return `<span class="presline">${presDot(uid)}${presText(uid)}</span>${note}`;
 }
 // Someone shown outside the chats (profile, hover card): ask now and keep
 // asking with the heartbeat.
@@ -19591,9 +19653,7 @@ async function presNeed(uid) {
   presence.extra = [uid].concat(presence.extra.filter((x) => x !== uid)).slice(0, 50);
   if (presence.people[uid]) return;
   try {
-    const r = await api("GET", "/presence?users=" + uid);
-    Object.assign(presence.people, r.people || {});
-    for (const k of Object.keys(r.people || {})) { if ((r.details || {})[k]) presence.details[k] = r.details[k]; else delete presence.details[k]; }
+    presMerge(await api("GET", "/presence?users=" + uid));
     paintPresence();
   } catch (e) {}
 }
@@ -19607,9 +19667,7 @@ function presCatchUp() {
     const ids = presWatched().filter((id) => !presence.people[id]);
     if (!ids.length) return;
     try {
-      const r = await api("GET", "/presence?users=" + ids.slice(0, 200).join(","));
-      Object.assign(presence.people, r.people || {});
-      for (const k of Object.keys(r.people || {})) { if ((r.details || {})[k]) presence.details[k] = r.details[k]; else delete presence.details[k]; }
+      presMerge(await api("GET", "/presence?users=" + ids.slice(0, 200).join(",")));
       paintPresence();
     } catch (e) {}
   }, 50);
@@ -19626,11 +19684,22 @@ function paintPresence() {
   const mine = presence.me ? presence.me.status : "";
   document.querySelectorAll("[data-pme]").forEach((el) => { el.className = "presdot " + mine; });
   document.querySelectorAll("[data-pmetext]").forEach((el) => { el.textContent = presLabelOf(mine, presence.me && presence.me.detail); });
+  document.querySelectorAll("[data-pnote]").forEach((el) => { el.innerHTML = presNoteHtml(+el.dataset.pnote); });
+  document.querySelectorAll("[data-chatpn]").forEach((el) => { el.outerHTML = chatPresNote(+el.dataset.chatpn); });
+}
+// In a chat with someone: their status message (when they want it shown to
+// people who write to them) or their out-of-office note, above the box.
+function chatPresNote(uid) {
+  const n = presence.notes[uid], o = presence.oof[uid];
+  const name = esc(((chatState.data && (chatState.data.members || []).find((m) => m.userId === uid)) || {}).name || "");
+  const body = o ? `<div class="chatpresnote oof">${icon("calendar")}<span><b>${name}</b> ${esc(t("presOofChat"))}${o.trim() ? ": " + esc(o.trim()) : ""}</span></div>`
+    : n && n.show && n.text ? `<div class="chatpresnote">${icon("comment")}<span><b>${name}:</b> ${esc(n.text)}</span></div>` : "";
+  return `<div data-chatpn="${uid}">${body}</div>`;
 }
 async function presenceBeat(extra) {
   try {
     const r = await api("POST", "/presence", Object.assign({ idle: Date.now() - presence.lastInput > 5 * 60000, users: presWatched() }, extra || {}));
-    presence.me = r.me; presence.people = r.people || {}; presence.details = r.details || {};
+    presence.me = r.me; presence.people = r.people || {}; presence.details = r.details || {}; presence.notes = r.notes || {}; presence.oof = r.oof || {};
     paintPresence();
   } catch (e) {}
 }
@@ -19642,22 +19711,255 @@ function startPresence() {
   presenceBeat();
   presence.timer = setInterval(presenceBeat, 60000);
 }
+// Like Teams: the statuses, how long a chosen one lasts, and a status message.
 function presenceMenu(ev) {
   const pick = (status) => () => presenceBeat({ status });
-  const choice = presence.me ? presence.me.choice : "auto";
+  const m = presence.me || {};
+  const choice = m.choice || "auto";
   const item = (status, ic, label) => ({ ic, label: t(label) + (choice === status ? " ✓" : ""), fn: pick(status) });
-  openMenu(ev, [item("auto", "presOnline", "presOnline"), item("busy", "presBusy", "presBusy"), item("away", "presAway", "presAway"), item("offline", "presOffline", "presAppearOffline")]);
+  const until = m.until ? " · " + t("presUntil").replace("{t}", presWhen(m.until)) : "";
+  openMenu(ev, [
+    item("auto", "presOnline", "presOnline"), item("busy", "presBusy", "presBusy"), item("dnd", "presDnd", "presDnd"), item("brb", "presBrb", "presBrb"),
+    item("away", "presAway", "presAppearAway"), item("offline", "presOffline", "presAppearOffline"),
+    { sep: 1 },
+    { ic: "clock", label: t("presDuration") + until, fn: presDurationDialog },
+    choice !== "auto" && { ic: "refresh", label: t("presReset"), fn: pick("auto") },
+    { sep: 1 },
+    { ic: "comment", label: t(m.note ? "presEditNote" : "presSetNote"), fn: presNoteDialog },
+    m.note && { ic: "trash", label: t("presClearNote"), fn: () => presenceBeat({ note: { text: "" } }) },
+  ]);
+}
+const presWhen = (ts) => new Date(ts * 1000).toLocaleString(locale(), new Date(ts * 1000).toDateString() === new Date().toDateString() ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// "Reset status after" / "Clear status message after": when a choice ends.
+function presUntilOf(v, day, time) {
+  const now = new Date();
+  if (/^\d+$/.test(v)) return Math.floor(Date.now() / 1000) + +v;
+  if (v === "today") { now.setHours(23, 59, 59, 0); return Math.floor(now / 1000); }
+  if (v === "week") { now.setDate(now.getDate() + (7 - ((now.getDay() + 6) % 7)) - 1); now.setHours(23, 59, 59, 0); return Math.floor(now / 1000); }
+  if (v === "custom") { const x = new Date(`${day}T${time || "17:00"}`); return isNaN(x) ? -1 : Math.floor(x / 1000); }
+  return 0;
+}
+const PRES_FOR = [["1800", "pres30m"], ["3600", "pres1h"], ["7200", "pres2h"], ["today", "presToday"], ["week", "presWeek"], ["custom", "presCustom"]];
+function presDurationDialog() {
+  const m = presence.me || {};
+  const cur = m.choice && m.choice !== "auto" ? m.choice : "busy";
+  const ov = $("#overlay");
+  const today = new Date(); const pad = (n) => String(n).padStart(2, "0");
+  const iso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  ov.innerHTML = `<div class="scrim"></div><div class="dialog askdlg presdlg"><div class="head"><h2>${esc(t("presDuration"))}</h2><button class="iconbtn" id="pdX">${icon("close")}</button></div>
+    <div class="askbody"><label class="dm">${esc(t("presStatus"))}</label><select id="pdSt" style="width:100%">${[["busy", "presBusy"], ["dnd", "presDnd"], ["brb", "presBrb"], ["away", "presAppearAway"], ["offline", "presAppearOffline"]].map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select>
+    <label class="dm" style="display:block;margin-top:12px">${esc(t("presResetAfter"))}</label><select id="pdFor" style="width:100%">${PRES_FOR.map(([v, l]) => `<option value="${v}">${esc(t(l))}</option>`).join("")}</select>
+    <div class="row hidden" id="pdCustom"><input type="date" id="pdDay" value="${iso}" min="${iso}"><input type="time" id="pdTime" value="17:00"></div></div>
+    <div class="askfoot"><button class="btn" id="pdNo">${esc(t("cancel"))}</button><button class="btn primary" id="pdYes">${esc(t("save"))}</button></div></div>`;
+  const end = () => { ov.innerHTML = ""; };
+  ov.querySelector(".scrim").onclick = end; $("#pdX").onclick = end; $("#pdNo").onclick = end;
+  $("#pdFor").onchange = () => $("#pdCustom").classList.toggle("hidden", $("#pdFor").value !== "custom");
+  $("#pdYes").onclick = guard(async () => {
+    const until = presUntilOf($("#pdFor").value, $("#pdDay").value, $("#pdTime").value);
+    if (until >= 0 && until <= Date.now() / 1000 + 30) return toast(t("presPast"), true);
+    const status = $("#pdSt").value;
+    end(); await presenceBeat({ status, until });
+  });
+}
+const PRES_NOTE_FOR = [["0", "presNever"], ["3600", "pres1h"], ["14400", "pres4h"], ["today", "presToday"], ["week", "presWeek"], ["custom", "presCustom"]];
+function presNoteDialog() {
+  const n = (presence.me || {}).note || { text: "", until: 0, show: false };
+  const ov = $("#overlay");
+  const today = new Date(); const pad = (x) => String(x).padStart(2, "0");
+  const iso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  ov.innerHTML = `<div class="scrim"></div><div class="dialog askdlg presdlg"><div class="head"><h2>${esc(t("presSetNote"))}</h2><button class="iconbtn" id="pnX">${icon("close")}</button></div>
+    <div class="askbody"><textarea id="pnText" maxlength="280" placeholder="${esc(t("presNotePh"))}">${esc(n.text)}</textarea><div class="cnt" id="pnCnt"></div>
+    <label class="row"><input type="checkbox" id="pnShow" ${n.show ? "checked" : ""}> ${esc(t("presNoteShow"))}</label>
+    <label class="dm" style="display:block;margin-top:12px">${esc(t("presNoteClear"))}</label><select id="pnFor" style="width:100%">${n.until ? `<option value="keep">${esc(presWhen(n.until))}</option>` : ""}${PRES_NOTE_FOR.map(([v, l]) => `<option value="${v}">${esc(t(l))}</option>`).join("")}</select>
+    <div class="row hidden" id="pnCustom"><input type="date" id="pnDay" value="${iso}" min="${iso}"><input type="time" id="pnTime" value="17:00"></div></div>
+    <div class="askfoot">${n.text ? `<button class="btn" id="pnDel">${esc(t("presClearNote"))}</button><span style="flex:1"></span>` : ""}<button class="btn" id="pnNo">${esc(t("cancel"))}</button><button class="btn primary" id="pnYes">${esc(t("save"))}</button></div></div>`;
+  const end = () => { ov.innerHTML = ""; };
+  const cnt = () => { $("#pnCnt").textContent = `${$("#pnText").value.length}/280`; };
+  cnt(); $("#pnText").oninput = cnt;
+  ov.querySelector(".scrim").onclick = end; $("#pnX").onclick = end; $("#pnNo").onclick = end;
+  $("#pnFor").onchange = () => $("#pnCustom").classList.toggle("hidden", $("#pnFor").value !== "custom");
+  if ($("#pnDel")) $("#pnDel").onclick = guard(async () => { end(); await presenceBeat({ note: { text: "" } }); });
+  $("#pnYes").onclick = guard(async () => {
+    const v = $("#pnFor").value;
+    const until = v === "keep" ? n.until : presUntilOf(v, $("#pnDay").value, $("#pnTime").value);
+    if (until < 0 || (until > 0 && until <= Date.now() / 1000 + 30)) return toast(t("presPast"), true);
+    const note = { text: $("#pnText").value.trim(), until, show: $("#pnShow").checked };
+    end(); await presenceBeat({ note });
+  });
+  setTimeout(() => $("#pnText").focus(), 0);
+}
+// Ctrl+1 activity, Ctrl+2 chat, Ctrl+4 calendar, Ctrl+5 calls, as in Teams.
+addEventListener("keydown", (e) => {
+  if (view !== "chat" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+  const sec = { 1: "activity", 2: "chat", 4: "calendar", 5: "calls" }[e.key];
+  if (!sec) return;
+  e.preventDefault();
+  if ((chatState.section || "chat") !== sec) { chatState.section = sec; renderChat(); }
+});
+// The Meet part of the activity feed: mentions, replies, reactions, missed calls.
+const MEET_ACT_KINDS = { chat_mention: "at", chat_reply: "reply", chat_reaction: "smile", call_missed: "phone", chat_request: "personadd" };
+const MEET_ACT_FILTERS = { all: "mtFilterAll", unread: "mtFilterUnread", chat_mention: "mtActMentions", chat_reply: "mtActReplies", chat_reaction: "mtActReactions", call_missed: "mtActMissed" };
+function meetActUnread() { return (activity.items || []).filter((a) => MEET_ACT_KINDS[a.kind] && !a.read).length; }
+function paintMeetActBadge() {
+  const b = $("#meetActBadge"); if (!b) return;
+  const n = meetActUnread(); b.textContent = n > 99 ? "99+" : String(n); b.classList.toggle("hidden", !n);
+}
+async function renderMeetActivity() {
+  const body = $("#meetBody");
+  const f = chatState.actFilter || "all";
+  body.innerHTML = `<div class="meetpane"><div class="meetpanehd"><h2>${esc(t("mtActivity"))}</h2><span style="flex:1"></span>
+    <button class="btn" id="maAll" title="${esc(t("markAllReadN"))}">${icon("check")}<span>${esc(t("markAllReadN"))}</span></button>
+    <button class="iconbtn" id="maMore" title="${esc(t("mtMoreOptions"))}">${icon("dots")}</button></div>
+    <div class="chatchips" id="maChips">${Object.entries(MEET_ACT_FILTERS).map(([k, l]) => `<button class="${f === k ? "on" : ""}" data-maf="${k}">${esc(t(l))}</button>`).join("")}</div>
+    <div id="maList"><div class="meetspin"></div></div></div>`;
+  body.querySelectorAll("[data-maf]").forEach((b) => b.onclick = () => { chatState.actFilter = b.dataset.maf; renderMeetActivity(); });
+  const readAll = guard(async () => {
+    const un = activity.items.filter((a) => MEET_ACT_KINDS[a.kind] && !a.read);
+    for (const a of un) await api("POST", "/activity/read", { id: a.id });
+    await loadActivity(); renderMeetActivity();
+  });
+  $("#maAll").onclick = readAll;
+  $("#maMore").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [
+    { ic: "check", label: t("markAllReadN"), fn: readAll },
+    { ic: "bell", label: t("mtAllNotifications"), fn: (e) => openActivity(e || new Event("click")) },
+    { ic: "settings", label: t("mtNotifSettings"), fn: () => { history.pushState({}, "", "/settings"); routeAndRender(); } },
+  ]); };
+  await loadActivity();
+  paintMeetActBadge();
+  const items = activity.items.filter((a) => MEET_ACT_KINDS[a.kind] && (f === "all" || (f === "unread" ? !a.read : a.kind === f)));
+  const list = $("#maList"); if (!list) return;
+  list.innerHTML = items.length ? items.map((a, i) => `<div class="marow ${a.read ? "" : "unread"} ${a.kind === "call_missed" ? "missed" : ""}" data-ma="${a.id}" title="${esc(t("chatOpen"))}">
+      ${dirAvatar({ name: a.actor, email: a.actorEmail || "" }, 36)}<div class="mat"><div class="mah">${icon(MEET_ACT_KINDS[a.kind])}<span>${activityText(a)}</span></div>${a.detail ? `<div class="mad">${esc(a.detail)}</div>` : ""}</div>
+      <span class="maw" title="${esc(new Date(a.created * 1000).toLocaleString(locale()))}">${esc(fmtShort(a.created))}</span>
+      <button class="iconbtn" data-mamenu="${a.id}" title="${esc(t("mtMoreOptions"))}">${icon("dots")}</button></div>`).join("")
+    : `<div class="empty">${esc(t(f === "unread" ? "mtActNoneUnread" : "mtActNone"))}</div>`;
+  const open = async (a) => {
+    if (!a.read) { try { await api("POST", "/activity/read", { id: a.id }); } catch (e) {} loadActivity().then(paintMeetActBadge); }
+    chatState.section = "chat";
+    openActivityLink(a.link);
+  };
+  list.querySelectorAll("[data-ma]").forEach((el) => el.onclick = guard(async (ev) => {
+    const a = activity.items.find((x) => x.id === +el.dataset.ma); if (!a) return;
+    if (ev.target.closest("[data-mamenu]")) {
+      ev.stopPropagation();
+      return openMenu(ev, [
+        { ic: "chat", label: t("chatOpen"), fn: () => open(a) },
+        !a.read && { ic: "check", label: t("chatMarkRead"), fn: guard(async () => { await api("POST", "/activity/read", { id: a.id }); await loadActivity(); renderMeetActivity(); }) },
+        a.kind === "call_missed" && { ic: "phone", label: t("mtCallBack"), fn: guard(async () => { const id = +((a.link.match(/\/meet\/(\d+)/) || [])[1] || 0); if (id) await startCall(id, false); }) },
+      ]);
+    }
+    await open(a);
+  }));
+}
+// Calls: a box to call someone by name, speed dial and the call history.
+const MC_FILTERS = { all: "mtFilterAll", missed: "mtCallsMissed", in: "mtCallsIn", out: "mtCallsOut" };
+async function meetCallPerson(email, video) {
+  const r = await api("POST", "/chat", { email });
+  await startCall(r.id, !!video);
+}
+async function renderMeetCalls() {
+  const body = $("#meetBody");
+  const f = chatState.callFilter || "all";
+  body.innerHTML = `<div class="meetpane"><div class="meetpanehd"><h2>${esc(t("mtCalls"))}</h2></div><div class="mcgrid">
+    <div><div class="mccard"><h3>${esc(t("mtMakeCall"))}</h3><input id="mcDial" placeholder="${esc(t("mtDialPh"))}" autocomplete="off" style="width:100%">
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="mcAudio" title="${esc(t("callAudio"))}">${icon("phone")}<span>${esc(t("callAudio"))}</span></button><button class="btn" id="mcVideo" title="${esc(t("callVideo"))}">${icon("video")}<span>${esc(t("callVideo"))}</span></button></div></div>
+    <div class="mccard" style="margin-top:14px"><div class="meetpanehd" style="margin:0 0 8px"><h3 style="margin:0;flex:1">${esc(t("mtSpeedDial"))}</h3><button class="iconbtn" id="sdAddBtn" title="${esc(t("mtSpeedDialAdd"))}">${icon("personadd")}</button></div>
+      <div class="row hidden" id="sdAddRow" style="margin-bottom:8px"><input id="sdAdd" placeholder="${esc(t("mtDialPh"))}" style="flex:1"><button class="btn" id="sdAddOk">${esc(t("add"))}</button></div>
+      <div class="sdgrid" id="sdGrid"><div class="meetspin"></div></div></div></div>
+    <div class="mccard"><div class="meetpanehd" style="margin:0 0 8px"><h3 style="margin:0;flex:1">${esc(t("mtCallHistory"))}</h3><button class="iconbtn" id="mcClear" title="${esc(t("mtClearHistory"))}">${icon("trash")}</button></div>
+      <div class="chatchips">${Object.entries(MC_FILTERS).map(([k, l]) => `<button class="${f === k ? "on" : ""}" data-mcf="${k}">${esc(t(l))}</button>`).join("")}</div>
+      <div id="mcList"><div class="meetspin"></div></div></div></div></div>`;
+  body.querySelectorAll("[data-mcf]").forEach((b) => b.onclick = () => { chatState.callFilter = b.dataset.mcf; renderMeetCalls(); });
+  const dial = (video) => guard(async () => {
+    const v = $("#mcDial").value.trim().replace(/^.*<([^>]+)>.*$/, "$1").replace(/[,;]+$/, "").trim();
+    if (!v) return $("#mcDial").focus();
+    await meetCallPerson(v, video);
+  });
+  $("#mcAudio").onclick = dial(false); $("#mcVideo").onclick = dial(true);
+  $("#mcDial").onkeydown = (e) => { if (e.key === "Enter" && !e.defaultPrevented) dial(false)(); };
+  $("#sdAddBtn").onclick = () => { $("#sdAddRow").classList.toggle("hidden"); $("#sdAdd").focus(); };
+  const addSd = guard(async () => {
+    const v = $("#sdAdd").value.trim().replace(/^.*<([^>]+)>.*$/, "$1").replace(/[,;]+$/, "").trim();
+    if (!v) return;
+    await api("POST", "/call/speeddial", { email: v, on: true }); renderMeetCalls();
+  });
+  $("#sdAddOk").onclick = addSd;
+  $("#sdAdd").onkeydown = (e) => { if (e.key === "Enter" && !e.defaultPrevented) addSd(); };
+  $("#mcClear").onclick = guard(async () => { if (!await askDialog({ title: t("mtClearHistory"), text: t("mtClearHistoryQ"), action: t("delete"), danger: true })) return; await api("POST", "/call/history/delete", {}); renderMeetCalls(); });
+  const [sd, h] = await Promise.all([api("GET", "/call/speeddial").catch(() => ({ people: [] })), api("GET", "/call/history").catch(() => ({ calls: [] }))]);
+  chatState.calls = h.calls || []; chatState.callsMore = !!h.more;
+  const grid = $("#sdGrid"); if (!grid) return;
+  const onDial = new Set((sd.people || []).map((p) => p.email.toLowerCase()));
+  grid.innerHTML = (sd.people || []).map((p) => `<div class="sdtile">${presAvatar(dirAvatar({ name: p.name || p.email, email: p.email }, 40), p.userId)}<span class="nm" data-prof="${esc(p.email)}" title="${esc(p.email)}">${esc(p.name || p.email)}</span>
+      <div class="acts"><button class="iconbtn" data-sdcall="${esc(p.email)}" title="${esc(t("callAudio"))}">${icon("phone")}</button><button class="iconbtn" data-sdvideo="${esc(p.email)}" title="${esc(t("callVideo"))}">${icon("video")}</button><button class="iconbtn" data-sdchat="${esc(p.email)}" title="${esc(t("mtChatWith"))}">${icon("chat")}</button></div>
+      <button class="iconbtn rm" data-sdrm="${esc(p.email)}" title="${esc(t("mtSpeedDialRemove"))}">${icon("close")}</button></div>`).join("") || `<div class="dm">${esc(t("mtSpeedDialNone"))}</div>`;
+  grid.querySelectorAll("[data-sdcall]").forEach((b) => b.onclick = guard(() => meetCallPerson(b.dataset.sdcall, false)));
+  grid.querySelectorAll("[data-sdvideo]").forEach((b) => b.onclick = guard(() => meetCallPerson(b.dataset.sdvideo, true)));
+  grid.querySelectorAll("[data-sdchat]").forEach((b) => b.onclick = guard(() => { chatState.section = "chat"; return chatWithPerson(b.dataset.sdchat); }));
+  grid.querySelectorAll("[data-sdrm]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/call/speeddial", { email: b.dataset.sdrm, on: false }); renderMeetCalls(); }));
+  presCatchUp();
+  drawMeetCallList(onDial);
+}
+function meetCallName(c) {
+  const ch = c.chat || {};
+  if (ch.kind !== "direct" && ch.name) return ch.name;
+  return (ch.people || []).map((p) => p.name || p.email).join(", ") || t("chatNoName");
+}
+function drawMeetCallList(onDial) {
+  const list = $("#mcList"); if (!list) return;
+  const f = chatState.callFilter || "all";
+  const calls = chatState.calls.filter((c) => f === "all" || (f === "missed" ? c.missed : f === "in" ? !c.outgoing : c.outgoing));
+  const dur = (c) => { if (!c.answered || !c.ended || c.ended <= c.answered) return ""; const s = c.ended - c.answered; const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+  list.innerHTML = calls.map((c) => {
+    const ch = c.chat || {}, p = (ch.people || [])[0] || {};
+    const av = ch.kind === "direct" || (ch.people || []).length === 1 ? presAvatar(dirAvatar({ name: p.name || p.email || "?", email: p.email || "" }, 36), p.userId) : `<div class="avatar grp" style="width:36px;height:36px">${icon("users")}</div>`;
+    const kind = c.missed ? "mtCallsMissedOne" : c.declined ? "mtCallsDeclined" : c.outgoing ? "mtCallsOutOne" : "mtCallsInOne";
+    const d = dur(c);
+    return `<div class="chrow ${c.missed ? "missed" : ""}" data-ch="${c.id}">${av}<div class="cht"><div class="chn" title="${esc(meetCallName(c))}">${esc(meetCallName(c))}</div>
+      <div class="chd">${icon(c.video ? "video" : c.outgoing ? "arrowup" : c.missed ? "phone" : "arrowdown")}<span>${esc(t(kind))}${c.video ? " · " + esc(t("callVideo")) : ""}${d ? " · " + d : ""}</span></div></div>
+      <span class="chw" title="${esc(new Date(c.started * 1000).toLocaleString(locale()))}">${esc(fmtShort(c.started))}</span>
+      <button class="iconbtn" data-chcall="${c.id}" title="${esc(t(c.missed ? "mtCallBack" : "callAudio"))}">${icon("phone")}</button><button class="iconbtn" data-chvideo="${c.id}" title="${esc(t("callVideo"))}">${icon("video")}</button><button class="iconbtn" data-chchat="${c.id}" title="${esc(t("mtGoToChat"))}">${icon("chat")}</button><button class="iconbtn" data-chmenu="${c.id}" title="${esc(t("mtMoreOptions"))}">${icon("dots")}</button></div>`;
+  }).join("") + (chatState.callsMore && f === "all" ? `<button class="btn" id="mcMore" style="margin:8px auto;display:block">${esc(t("mtLoadMore"))}</button>` : "")
+    || `<div class="empty">${esc(t(f === "missed" ? "mtCallsNoneMissed" : "mtCallsNone"))}</div>`;
+  const byId = (el, k) => chatState.calls.find((c) => c.id === +el.dataset[k]);
+  list.querySelectorAll("[data-chcall]").forEach((b) => b.onclick = guard(() => startCall(byId(b, "chcall").chatId, false)));
+  list.querySelectorAll("[data-chvideo]").forEach((b) => b.onclick = guard(() => startCall(byId(b, "chvideo").chatId, true)));
+  list.querySelectorAll("[data-chchat]").forEach((b) => b.onclick = () => { const c = byId(b, "chchat"); chatState.section = "chat"; chatState.current = c.chatId; history.pushState({}, "", appPath("chat", { chat: c.chatId })); routeAndRender(); });
+  list.querySelectorAll("[data-chmenu]").forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    const c = byId(b, "chmenu"), ch = c.chat || {}, p = (ch.people || [])[0];
+    const direct = ch.kind === "direct" && p && p.email;
+    openMenu(ev, [
+      { ic: "phone", label: t(c.missed ? "mtCallBack" : "callAudio"), fn: guard(() => startCall(c.chatId, false)) },
+      { ic: "video", label: t("callVideo"), fn: guard(() => startCall(c.chatId, true)) },
+      { ic: "chat", label: t("mtGoToChat"), fn: () => list.querySelector(`[data-chchat="${c.id}"]`).click() },
+      direct && !onDial.has(p.email.toLowerCase()) && { ic: "star", label: t("mtSpeedDialAdd"), fn: guard(async () => { await api("POST", "/call/speeddial", { email: p.email, on: true }); renderMeetCalls(); }) },
+      direct && onDial.has(p.email.toLowerCase()) && { ic: "star", label: t("mtSpeedDialRemove"), fn: guard(async () => { await api("POST", "/call/speeddial", { email: p.email, on: false }); renderMeetCalls(); }) },
+      direct && { ic: "person", label: t("mtViewProfile"), fn: () => showProfileOf(p.email) },
+      { sep: 1 },
+      { ic: "trash", label: t("mtRemoveFromHistory"), fn: guard(async () => { await api("POST", "/call/history/delete", { id: c.id }); chatState.calls = chatState.calls.filter((x) => x.id !== c.id); drawMeetCallList(onDial); }) },
+    ]);
+  });
+  const more = $("#mcMore");
+  if (more) more.onclick = guard(async () => {
+    const last = chatState.calls[chatState.calls.length - 1];
+    const r = await api("GET", "/call/history?before=" + last.id);
+    chatState.calls = chatState.calls.concat(r.calls || []); chatState.callsMore = !!r.more; drawMeetCallList(onDial); presCatchUp();
+  });
 }
 // Meet is laid out like a team chat app: a narrow bar on the left switches
 // between the chats and the calendar; the chat list has its tools at the
 // top, quick filters, then Favorites and Chats.
 const CHAT_FILTERS = { unread: "mtFilterUnread", meeting: "mtFilterMeetings", direct: "mtFilterDirect", group: "mtFilterGroups", channel: "mtFilterChannels", muted: "mtFilterMuted" };
 async function renderChat() {
-  const sec = chatState.section === "calendar" ? "calendar" : "chat";
+  const sec = ["calendar", "activity", "calls"].includes(chatState.section) ? chatState.section : "chat";
+  const actN = meetActUnread();
   const meAv = me ? dirAvatar({ name: me.name || me.email, email: me.email }, 32) : "";
   $("#view").innerHTML = `<div class="meetshell"><nav class="meetrail" aria-label="Meet">
-      <button class="meetrailbtn ${sec === "chat" ? "on" : ""}" data-msec="chat">${icon("chat")}<span>${esc(t("mtTabChat"))}</span>${chatState.unread ? `<i class="meetrailbadge">${chatState.unread > 99 ? "99+" : chatState.unread}</i>` : ""}</button>
-      <button class="meetrailbtn ${sec === "calendar" ? "on" : ""}" data-msec="calendar">${icon("calendar")}<span>${esc(t("mtCalendar"))}</span></button>
+      <button class="meetrailbtn ${sec === "activity" ? "on" : ""}" data-msec="activity" title="${esc(t("mtActivity"))} (Strg+1)">${icon("bell")}<span>${esc(t("mtActivity"))}</span><i class="meetrailbadge ${actN ? "" : "hidden"}" id="meetActBadge">${actN > 99 ? "99+" : actN}</i></button>
+      <button class="meetrailbtn ${sec === "chat" ? "on" : ""}" data-msec="chat" title="${esc(t("mtTabChat"))} (Strg+2)">${icon("chat")}<span>${esc(t("mtTabChat"))}</span>${chatState.unread ? `<i class="meetrailbadge">${chatState.unread > 99 ? "99+" : chatState.unread}</i>` : ""}</button>
+      <button class="meetrailbtn ${sec === "calendar" ? "on" : ""}" data-msec="calendar" title="${esc(t("mtCalendar"))} (Strg+4)">${icon("calendar")}<span>${esc(t("mtCalendar"))}</span></button>
+      <button class="meetrailbtn ${sec === "calls" ? "on" : ""}" data-msec="calls" title="${esc(t("mtCalls"))} (Strg+5)">${icon("phone")}<span>${esc(t("mtCalls"))}</span></button>
       <span style="flex:1"></span>
       <button class="meetrailme" id="presMine" title="${esc(t("presMine"))}"><span class="presav">${meAv}<i class="presdot ${presence.me ? presence.me.status : ""}" data-pme></i></span></button>
     </nav><div class="meetbody" id="meetBody"></div></div>`;
@@ -19668,6 +19970,8 @@ async function renderChat() {
   });
   $("#presMine").onclick = presenceMenu;
   if (sec === "calendar") return renderMeetCalendar();
+  if (sec === "activity") return renderMeetActivity();
+  if (sec === "calls") return renderMeetCalls();
   $("#meetBody").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>${esc(t("mtTabChat"))}</h2><span style="flex:1"></span>
       <button class="iconbtn" id="chatSavedBtn" title="${esc(t("mtSavedTitle"))}">${icon("bookmark")}</button>
       <button class="iconbtn" id="chatFindBtn" title="${esc(t("chatSearch"))} (Strg+E)">${icon("search")}</button>
@@ -19955,6 +20259,7 @@ async function openChat(id, quiet) {
     ${tab === "files" || tab === "photos" ? `<div class="chatfiles" id="chatTabBody"><div class="meetspin"></div></div>` : tab === "people" ? `<div class="chatfiles">${canAdd ? `<button class="btn chatpeopleadd" id="chatPeopleAdd">${icon("personadd")}<span>${esc(t("mtAddPeople"))}</span></button>` : ""}<div class="dm chatpeoplen">${esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))}</div>${c.members.map((x) => `<div class="chatfilerow" data-prof="${esc(x.email)}" style="cursor:pointer;display:flex">${presAvatar(chatPersonAvatar(x, 30), x.userId === chatState.me ? 0 : x.userId)}<span class="cfn" style="flex:1">${esc(x.name || x.email)}${x.userId === chatState.me ? ` (${esc(t("mtYou"))})` : ""}</span><span class="dm">${esc(x.email)}</span>${c.kind === "group" && x.userId !== chatState.me ? `<button class="iconbtn" data-rmuser="${x.userId}" title="${esc(t("mtRemovePerson"))}">${icon("close")}</button>` : ""}</div>`).join("")}</div>` : ""}
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     ${(d.scheduled || []).length ? `<div class="chatsched">${d.scheduled.map((x) => `<div class="chatschedrow">${icon("clock")}<span class="dm">${esc(t("mtScheduledFor").replace("{t}", new Date(x.at * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })))}</span><span class="cst">${esc((x.fmt ? chatMdPlain(x.body) : x.body).replace(/\s+/g, " "))}</span><button class="iconbtn" data-schednow="${x.id}" title="${esc(t("mtSendNow"))}">${icon("sentitems")}</button><button class="iconbtn" data-schedmove="${x.id}" title="${esc(t("mtReschedule"))}">${icon("clock")}</button><button class="iconbtn" data-scheddel="${x.id}" title="${esc(t("delete"))}">${icon("trash")}</button></div>`).join("")}</div>` : ""}
+    ${c.kind === "direct" && !ext && (others[0] || {}).userId ? chatPresNote(others[0].userId) : ""}
     <div class="chattyping" id="chatTyping"></div>
     ${editingMsg ? `<div class="chatreplybar"><div><b>${esc(t("chatEdit"))}</b><span>${esc(chatMsgText(editingMsg).replace(/\s+/g, " "))}</span></div><button class="iconbtn" id="chatEditX" title="${esc(t("cancel"))}">${icon("close")}</button></div>` : chatState.replyTo && chatState.replyTo.chat === id ? `<div class="chatreplybar"><div><b>${esc(t("chatReplyTo").replace("{n}", chatState.replyTo.author))}</b><span>${esc(chatState.replyTo.text)}</span></div><button class="iconbtn" id="chatReplyX" title="${esc(t("cancel"))}">${icon("close")}</button></div>` : ""}
     <div class="chatcompose ${fmtOpen ? "expanded" : ""}"><div class="chatcomposebox">${fmtBar}${imp ? `<div class="chatimp chatimpset imp${imp}">${icon(imp === 2 ? "bell" : "warning")}<span>${esc(t(imp === 2 ? "mtUrgentCaps" : "mtImportantCaps"))}</span><button class="iconbtn" id="chatImpX" title="${esc(t("mtImpStandard"))}">${icon("close")}</button></div>` : ""}<div id="chatText" class="chatedit" role="textbox" aria-multiline="true" data-ph="${esc(t(fmtOpen ? "mtStartNewMsg" : "mtTypeMsg"))}"></div></div>

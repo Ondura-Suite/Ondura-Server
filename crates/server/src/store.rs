@@ -346,7 +346,8 @@ CREATE TABLE IF NOT EXISTS activity (
     detail TEXT NOT NULL DEFAULT '',
     link TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
-    seen INTEGER NOT NULL DEFAULT 0
+    seen INTEGER NOT NULL DEFAULT 0,
+    actor_id INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS activity_user ON activity(user_id, id);
 CREATE TABLE IF NOT EXISTS plans (

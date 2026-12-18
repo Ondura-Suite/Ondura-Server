@@ -21,6 +21,8 @@ const ICON = {
   presBusy: '<circle cx="12" cy="12" r="6" fill="#d13438" stroke="none"/>',
   presAway: '<circle cx="12" cy="12" r="6" fill="#eaa300" stroke="none"/>',
   presOffline: '<circle cx="12" cy="12" r="5" stroke="#8a8886" stroke-width="2"/>',
+  presDnd: '<circle cx="12" cy="12" r="6" fill="#d13438" stroke="none"/><path d="M9 12h6" stroke="#fff" stroke-width="2"/>',
+  presBrb: '<circle cx="12" cy="12" r="6" fill="#eaa300" stroke="none"/><path d="M12 9v3.2l2 1.3" stroke="#fff" stroke-width="1.6" fill="none"/>',
   chev: '<path d="m9.5 6 6 6-6 6"/>',
   chevdown: '<path d="m6 9.5 6 6 6-6"/>',
   back: '<path d="m14.5 6-6 6 6 6"/>',

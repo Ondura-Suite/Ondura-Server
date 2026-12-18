@@ -31,6 +31,9 @@ pub struct Activity {
     pub link: String,
     pub created: i64,
     pub read: bool,
+    /// The acting account's address, for a picture ("" when unknown).
+    #[serde(rename = "actorEmail")]
+    pub actor_email: String,
 }
 
 impl Store {
@@ -45,8 +48,8 @@ impl Store {
         let detail: String = detail.chars().take(300).collect();
         let db = self.db();
         db.execute(
-            "INSERT INTO activity (user_id, kind, actor, subject, detail, link, created, seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
-            params![user_id, kind, actor, subject, detail, link, now()],
+            "INSERT INTO activity (user_id, kind, actor, subject, detail, link, created, seen, actor_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
+            params![user_id, kind, actor, subject, detail, link, now(), actor_id],
         )?;
         db.execute(
             "DELETE FROM activity WHERE user_id = ?1 AND id NOT IN (SELECT id FROM activity WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)",
@@ -58,7 +61,7 @@ impl Store {
     /// The newest notices for an account.
     pub fn activities(&self, user_id: i64, limit: i64) -> Result<Vec<Activity>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT id, kind, actor, subject, detail, link, created, seen FROM activity WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2")?;
+        let st = db.prepare("SELECT a.id, a.kind, a.actor, a.subject, a.detail, a.link, a.created, a.seen, COALESCE(u.email, '') FROM activity a LEFT JOIN users u ON u.id = a.actor_id WHERE a.user_id = ?1 ORDER BY a.id DESC LIMIT ?2")?;
         st.query_map(params![user_id, limit], |r| {
             Ok(Activity {
                 id: r.get(0)?,
@@ -69,6 +72,7 @@ impl Store {
                 link: r.get(5)?,
                 created: r.get(6)?,
                 read: r.get::<_, i64>(7)? != 0,
+                actor_email: r.get(8)?,
             })
         })
     }
