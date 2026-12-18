@@ -4774,28 +4774,48 @@ function msgPerson(m) {
   return curFolder && (curFolder.role === "sentitems" || curFolder.role === "drafts") ? (m.to && m.to[0]) || null : m.from;
 }
 // Picture of a sender in the message list: the person's own picture (from the
-// directory), else the BIMI logo of the sender's domain when the mail passed
-// DMARC (`verified`, checked by the server at delivery), else initials.
+// directory by primary address, else asked from the server for other
+// addresses of its domains: aliases, plus addresses, catch-all), else the BIMI
+// logo of the sender's domain when the mail passed DMARC (`verified`, checked
+// by the server at delivery), else initials.
 let directoryList = null;
 const bimiMissing = new Set();
+const photoMissing = new Set();
 function mailAvatar(p, size, verified) {
   p = p || {};
   const em = (p.email || "").toLowerCase();
   if (!directoryList) loadDirectory().then((d) => { if (!directoryList) { directoryList = d || []; if ($("#msgs")) renderMsgList(); } });
-  const d = em && (directoryList || []).find((x) => x.avatar && (x.email || "").toLowerCase() === em);
-  if (d) return dirAvatar(d, size);
+  const known = em && (directoryList || []).find((x) => (x.email || "").toLowerCase() === em);
+  if (known && known.avatar) return dirAvatar(known, size);
   const domain = em.includes("@") ? em.split("@").pop() : "";
-  if (verified && domain && !bimiMissing.has(domain)) {
-    const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;flex:none`;
-    return `<img class="avatar bimi" style="${st};object-fit:cover;background:#fff" src="/mail/api/bimi/${encodeURIComponent(domain)}" data-domain="${esc(domain)}" data-initials="${esc(initials(p.name || p.email))}" alt="" loading="lazy">`;
+  const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;flex:none`;
+  const ini = esc(initials(p.name || p.email));
+  const bimi = verified && domain && !bimiMissing.has(domain);
+  const local = ((me && me.localDomains) || []).some((x) => x.toLowerCase() === domain);
+  if (!known && local && !photoMissing.has(em)) {
+    return `<img class="avatar pphoto" style="${st};object-fit:cover" src="/mail/api/avatar/${encodeURIComponent(em)}" data-email="${esc(em)}" data-domain="${bimi ? esc(domain) : ""}" data-initials="${ini}" alt="" loading="lazy">`;
+  }
+  if (bimi) {
+    return `<img class="avatar bimi" style="${st};object-fit:cover;background:#fff" src="/mail/api/bimi/${encodeURIComponent(domain)}" data-domain="${esc(domain)}" data-initials="${ini}" alt="" loading="lazy">`;
   }
   return dirAvatar({ name: p.name, email: p.email }, size);
 }
-// A domain without a usable logo: initials instead, and not asked again.
+// An address without a picture: the domain's logo or initials instead, and
+// not asked again; a domain without a usable logo: initials.
 document.addEventListener("error", (e) => {
   const img = e.target;
-  if (!img || img.tagName !== "IMG" || !img.classList.contains("bimi")) return;
-  bimiMissing.add(img.dataset.domain);
+  if (!img || img.tagName !== "IMG") return;
+  if (img.classList.contains("pphoto")) {
+    photoMissing.add(img.dataset.email);
+    const domain = img.dataset.domain;
+    if (domain && !bimiMissing.has(domain)) {
+      img.classList.replace("pphoto", "bimi"); img.style.background = "#fff";
+      img.src = `/mail/api/bimi/${encodeURIComponent(domain)}`;
+      return;
+    }
+  } else if (img.classList.contains("bimi")) {
+    bimiMissing.add(img.dataset.domain);
+  } else return;
   const div = document.createElement("div");
   div.className = "avatar"; div.style.cssText = img.style.cssText; div.style.background = ""; div.style.objectFit = "";
   div.textContent = img.dataset.initials || "?";

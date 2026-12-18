@@ -228,7 +228,9 @@ const AVATAR_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image
 pub(crate) fn serve_avatar(app: &Shared, target: &str) -> Response {
     let user_id = match target.parse::<i64>() {
         Ok(id) => Some(id),
-        Err(_) => app.store.user_by_email(target).ok().flatten().map(|u| u.id),
+        // Any address that lands in a mailbox: primary, alias, plus address
+        // or catch-all, so mail from someone's alias shows their picture too.
+        Err(_) => app.store.resolve_address(target).ok().flatten().map(|(id, _)| id),
     };
     let Some(user_id) = user_id else {
         return StatusCode::NOT_FOUND.into_response();
@@ -666,6 +668,18 @@ mod tests {
         // And by email.
         let r = handle(app.clone(), Method::GET, &format!("/api/v1/avatar/{}", user.email), "", &h, Bytes::new(), ip()).await;
         assert_eq!(r.status(), StatusCode::OK);
+
+        // By an alias, a plus address and a catch-all address of the mailbox.
+        let domain = user.email.rsplit_once('@').unwrap().1.to_string();
+        app.store.add_alias(&format!("other.name@{domain}"), user.id).unwrap();
+        app.store.add_alias(&format!("@{domain}"), user.id).unwrap();
+        let local = user.email.split('@').next().unwrap();
+        for addr in [format!("other.name@{domain}"), format!("{local}+news@{domain}"), format!("anything@{domain}")] {
+            let r = handle(app.clone(), Method::GET, &format!("/api/v1/avatar/{addr}"), "", &h, Bytes::new(), ip()).await;
+            assert_eq!(r.status(), StatusCode::OK, "{addr}");
+        }
+        let r = handle(app.clone(), Method::GET, "/api/v1/avatar/someone@elsewhere.example", "", &h, Bytes::new(), ip()).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
 
         // Remove it.
         let r = handle(app.clone(), Method::DELETE, "/api/v1/avatar", "", &h, Bytes::new(), ip()).await;

@@ -1156,6 +1156,8 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         // Domains with a catch-all alias: any free address there can be
         // typed as the sender.
         "catchAll": app.store.catch_all_domains(user.id).unwrap_or_default(),
+        // Domains this server hosts: only their addresses can have a picture here.
+        "localDomains": app.store.domains().unwrap_or_default(),
         "collab": app.collab_enabled(),
         "cloud": crate::features::on(app, "files"),
         // The apps switched on in the Admin Center (see `features`).
