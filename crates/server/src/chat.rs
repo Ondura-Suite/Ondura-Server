@@ -1092,11 +1092,11 @@ impl Store {
         if n >= MAX_SCHEDULED {
             bail!("You have too many scheduled messages.");
         }
-        Ok(db.query_row(
+        db.query_row(
             "INSERT INTO chat_scheduled (chat_id, user_id, body, fmt, importance, reply_to, at, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
             params![s.chat_id, s.user_id, &s.body, s.fmt as i64, s.importance, s.reply_to, s.at, now()],
             |r| r.get(0),
-        )?)
+        )
     }
 
     /// Someone's waiting messages (in one conversation, or all with 0).
