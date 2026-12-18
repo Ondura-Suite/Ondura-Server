@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "{n} uit deze chat verwijderen? Wat al gezien is, blijft.",
 "mtGroupPicture": "Groepsafbeelding wijzigen",
 "mtGroupPictureRemove": "Groepsafbeelding verwijderen",
-"mtManagePeople": "Personen beheren"
+"mtManagePeople": "Personen beheren",
+"mtAddByName": "Typ een naam of adres; passende personen worden voorgesteld."
 }

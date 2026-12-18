@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "Retirer {n} de cette conversation ? La personne garde ce qu'elle a déjà vu.",
 "mtGroupPicture": "Modifier l'image du groupe",
 "mtGroupPictureRemove": "Supprimer l'image du groupe",
-"mtManagePeople": "Gérer les personnes"
+"mtManagePeople": "Gérer les personnes",
+"mtAddByName": "Saisissez un nom ou une adresse ; les personnes correspondantes sont proposées."
 }

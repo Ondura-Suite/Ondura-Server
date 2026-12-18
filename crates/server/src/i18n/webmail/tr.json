@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "{n} bu sohbetten çıkarılsın mı? Şimdiye kadar gördükleri kalır.",
 "mtGroupPicture": "Grup resmini değiştir",
 "mtGroupPictureRemove": "Grup resmini kaldır",
-"mtManagePeople": "Kişileri yönet"
+"mtManagePeople": "Kişileri yönet",
+"mtAddByName": "Bir ad veya adres yazın; eşleşen kişiler önerilir."
 }

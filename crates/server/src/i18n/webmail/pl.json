@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "Usunąć {n} z tego czatu? To, co już widział(a), pozostanie.",
 "mtGroupPicture": "Zmień obraz grupy",
 "mtGroupPictureRemove": "Usuń obraz grupy",
-"mtManagePeople": "Zarządzaj osobami"
+"mtManagePeople": "Zarządzaj osobami",
+"mtAddByName": "Wpisz imię lub adres; pasujące osoby zostaną podpowiedziane."
 }

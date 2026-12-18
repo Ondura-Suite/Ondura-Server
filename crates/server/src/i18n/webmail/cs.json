@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "Odebrat {n} z tohoto chatu? Co dosud viděl(a), mu/jí zůstane.",
 "mtGroupPicture": "Změnit obrázek skupiny",
 "mtGroupPictureRemove": "Odebrat obrázek skupiny",
-"mtManagePeople": "Spravovat lidi"
+"mtManagePeople": "Spravovat lidi",
+"mtAddByName": "Zadejte jméno nebo adresu; odpovídající lidé se nabídnou."
 }

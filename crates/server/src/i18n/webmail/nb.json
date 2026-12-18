@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "Fjerne {n} fra denne chatten? Personen beholder det som allerede er sett.",
 "mtGroupPicture": "Endre gruppebilde",
 "mtGroupPictureRemove": "Fjern gruppebilde",
-"mtManagePeople": "Administrer personer"
+"mtManagePeople": "Administrer personer",
+"mtAddByName": "Skriv et navn eller en adresse; passende personer foreslås."
 }

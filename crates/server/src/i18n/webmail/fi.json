@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "Poistetaanko {n} tästä keskustelusta? Jo nähty säilyy.",
 "mtGroupPicture": "Vaihda ryhmän kuva",
 "mtGroupPictureRemove": "Poista ryhmän kuva",
-"mtManagePeople": "Hallitse henkilöitä"
+"mtManagePeople": "Hallitse henkilöitä",
+"mtAddByName": "Kirjoita nimi tai osoite; sopivia henkilöitä ehdotetaan."
 }

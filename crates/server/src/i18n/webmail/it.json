@@ -3091,5 +3091,6 @@
 "mtRemovePersonAsk": "Rimuovere {n} da questa chat? Conserva ciò che ha già visto.",
 "mtGroupPicture": "Cambia immagine del gruppo",
 "mtGroupPictureRemove": "Rimuovi immagine del gruppo",
-"mtManagePeople": "Gestisci persone"
+"mtManagePeople": "Gestisci persone",
+"mtAddByName": "Digita un nome o un indirizzo; vengono suggerite le persone corrispondenti."
 }
