@@ -75,6 +75,9 @@ pub struct Doc {
     pub auto: Value,
     pub source: String,
     pub deleted: i64,
+    /// The same file is already in the archive, as this older document
+    /// (not in the bin): this one is a duplicate. 0 when it isn't.
+    pub dup_of: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -112,6 +115,8 @@ pub struct Archive {
     pub role: &'static str,
     pub docs: i64,
     pub inbox: i64,
+    /// Documents whose file is in the archive already (duplicates).
+    pub dups: i64,
 }
 
 /// What a document list is filtered by.
@@ -124,6 +129,8 @@ pub struct Filter {
     /// All of these.
     pub tags: Vec<i64>,
     pub inbox: bool,
+    /// Only duplicates.
+    pub dups: bool,
     pub from: String,
     pub to: String,
     pub trash: bool,
@@ -146,6 +153,10 @@ pub struct Update {
     pub asn: Option<i64>,
     pub note: Option<String>,
 }
+
+/// `d` is a duplicate: an older document of its archive, not in the bin,
+/// has the same file.
+const DUP: &str = "EXISTS (SELECT 1 FROM dms_docs o WHERE o.owner_id = d.owner_id AND o.sha256 = d.sha256 AND o.deleted = 0 AND o.id < d.id)";
 
 const DOC_COLS: &str = "d.id, d.owner_id, d.title, d.file_name, d.content_type, d.size, d.sha256, d.created, d.added, d.modified, d.added_by, d.correspondent_id, d.type_id, d.asn, d.note, d.state, d.auto, d.source, d.deleted";
 
@@ -171,6 +182,7 @@ fn doc_row(r: &crate::db::Row) -> Result<Doc> {
         auto: serde_json::from_str(&r.get::<_, String>(16)?).unwrap_or(Value::Null),
         source: r.get(17)?,
         deleted: r.get(18)?,
+        dup_of: 0,
     })
 }
 
@@ -228,8 +240,10 @@ impl Store {
 
     pub fn dms_doc(&self, id: i64) -> Result<Option<Doc>> {
         let d = self.db_read().query_row(&format!("SELECT {DOC_COLS} FROM dms_docs d WHERE d.id = ?1"), [id], doc_row).optional()?;
-        let Some(mut d) = d else { return Ok(None) };
-        d.tags = self.dms_doc_tags(id)?;
+        let Some(d) = d else { return Ok(None) };
+        let mut list = [d];
+        self.dms_fill_tags(&mut list)?;
+        let [d] = list;
         Ok(Some(d))
     }
 
@@ -242,13 +256,14 @@ impl Store {
         Ok(self.db_read().query_row("SELECT content FROM dms_docs WHERE id = ?1", [id], |r| r.get(0)).optional()?.unwrap_or_default())
     }
 
-    /// A document of an archive with this file already (not deleted for good).
-    pub fn dms_same_file(&self, owner: i64, sha256: &str) -> Result<Option<Doc>> {
-        let id: Option<i64> = self.db_read().query_row("SELECT id FROM dms_docs WHERE owner_id = ?1 AND sha256 = ?2 ORDER BY id LIMIT 1", params![owner, sha256], |r| r.get(0)).optional()?;
-        match id {
-            Some(id) => self.dms_doc(id),
-            None => Ok(None),
+    /// Puts every duplicate of an archive (a document whose file an older
+    /// one has too) in the bin; the oldest copy stays. Returns their ids.
+    pub fn dms_trash_duplicates(&self, owner: i64) -> Result<Vec<i64>> {
+        let ids: Vec<i64> = self.db_read().prepare(&format!("SELECT d.id FROM dms_docs d WHERE d.owner_id = ?1 AND d.deleted = 0 AND {DUP}"))?.query_map([owner], |r| r.get(0))?;
+        for id in &ids {
+            self.dms_trash(*id, true)?;
         }
+        Ok(ids)
     }
 
     /// File a new document (its text is read afterwards).
@@ -419,6 +434,9 @@ impl Store {
         for t in &f.tags {
             w += &format!(" AND d.id IN (SELECT doc_id FROM dms_doc_tags WHERE tag_id = {})", a.add(*t));
         }
+        if f.dups {
+            w += &format!(" AND {DUP}");
+        }
         if f.inbox {
             w += " AND d.id IN (SELECT t.doc_id FROM dms_doc_tags t JOIN dms_labels l ON l.id = t.tag_id WHERE l.inbox = 1)";
         }
@@ -464,8 +482,18 @@ impl Store {
         for (d, t) in pairs {
             by.entry(d).or_default().push(t);
         }
+        let older: HashMap<i64, i64> = self
+            .db_read()
+            .query_all(
+                &format!("SELECT d.id, MIN(o.id) FROM dms_docs d JOIN dms_docs o ON o.owner_id = d.owner_id AND o.sha256 = d.sha256 AND o.deleted = 0 AND o.id < d.id WHERE d.id IN ({}) GROUP BY d.id", ids.join(",")),
+                Vec::<Val>::new(),
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .into_iter()
+            .collect();
         for d in docs.iter_mut() {
             d.tags = by.remove(&d.id).unwrap_or_default();
+            d.dup_of = older.get(&d.id).copied().unwrap_or(0);
         }
         Ok(())
     }
@@ -635,7 +663,8 @@ impl Store {
                 [owner],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
-            out.push(Archive { owner_id: owner, owner_name: name, owner_email: email, role, docs, inbox });
+            let dups: i64 = db.query_row(&format!("SELECT COUNT(*) FROM dms_docs d WHERE d.owner_id = ?1 AND d.deleted = 0 AND {DUP}"), [owner], |r| r.get(0))?;
+            out.push(Archive { owner_id: owner, owner_name: name, owner_email: email, role, docs, inbox, dups });
         }
         Ok(out)
     }
@@ -987,16 +1016,14 @@ pub fn purge(app: &crate::app::App, owner: i64, id: i64) -> Result<()> {
 }
 
 /// Store a file as a new document of an archive and read what it says
-/// (scans are read later). Refuses a file the archive already has.
+/// (scans are read later). A file the archive already has is filed too,
+/// marked as a duplicate (`dup_of`), so it can be found and deleted.
 pub fn file_document(app: &crate::app::App, owner: i64, by: i64, name: &str, content_type: &str, data: &[u8], source: &str) -> Result<i64, FileError> {
     use sha2::Digest;
     if data.len() > MAX_FILE {
         return Err(FileError::TooLarge);
     }
     let sha = hex::encode(sha2::Sha256::digest(data));
-    if let Some(d) = app.store.dms_same_file(owner, &sha).map_err(FileError::Other)? {
-        return Err(FileError::Duplicate(Box::new(d)));
-    }
     let content_type = if content_type.is_empty() || content_type == "application/octet-stream" { guess_type(name) } else { content_type.to_string() };
     let id = app.store.dms_add(owner, by, name, &content_type, data.len() as i64, &sha, source).map_err(FileError::Other)?;
     let path = file_path(app, owner, id);
@@ -1020,7 +1047,6 @@ pub fn file_document(app: &crate::app::App, owner: i64, by: i64, name: &str, con
 #[derive(Debug)]
 pub enum FileError {
     TooLarge,
-    Duplicate(Box<Doc>),
     Other(anyhow::Error),
 }
 

@@ -1361,7 +1361,12 @@ reads its text so that it can be searched. Every account has its own archive.
 in Files, *Move to archive* in the menu of a file, a folder or a selection
 moves them over (folder names can become tags, and a copy can stay in Files;
 otherwise they go to the Files recycle bin); in Mail, the archive button next
-to an attachment files it. The same file (by SHA-256) is never filed twice.
+to an attachment files it. A file the archive already has (same SHA-256) is filed
+too but marked as a duplicate; the "Duplicates" view lists them, and "Delete
+duplicates" moves them to the bin while the oldest copy of each file stays.
+Selected documents can be marked done, assigned again, given a correspondent,
+type, tag or date, taken out of a tag, put back into the inbox, deleted,
+restored or deleted for good in one go.
 Text comes from the file itself (PDF via `pdftotext`, Word, Excel,
 PowerPoint, OpenDocument, RTF, text); scans and photos are read with
 Tesseract OCR when the server has it (`tesseract-ocr` plus language packs

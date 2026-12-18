@@ -85,8 +85,16 @@ async fn archive_files_assigns_and_shares() {
     assert_eq!((d.title.as_str(), d.created.as_str(), d.state.as_str(), d.correspondent), ("bescheid 2024", "2024-03-12", "ready", fa));
     assert_eq!(d.tags, [inbox]);
     assert_eq!(d.auto["how"]["correspondent"], "rule");
-    // The same file again is refused.
-    assert!(matches!(file_document(&app, owner.id, owner.id, "copy.txt", "text/plain", "Finanzamt Musterstadt, 12.03.2024\nSteuernummer 123/456".as_bytes(), "upload"), Err(FileError::Duplicate(_))));
+    // The same file again is filed, marked as a duplicate of the first.
+    let copy = file_document(&app, owner.id, owner.id, "copy.txt", "text/plain", "Finanzamt Musterstadt, 12.03.2024\nSteuernummer 123/456".as_bytes(), "upload").unwrap();
+    assert_eq!(s.dms_doc(copy).unwrap().unwrap().dup_of, id);
+    assert_eq!(s.dms_doc(id).unwrap().unwrap().dup_of, 0);
+    let only_dups = Filter { dups: true, limit: 100, ..Default::default() };
+    assert_eq!(s.dms_find(owner.id, &only_dups).unwrap().0.iter().map(|d| d.id).collect::<Vec<_>>(), [copy]);
+    assert_eq!(s.dms_archives(owner.id).unwrap()[0].dups, 1);
+    assert_eq!(s.dms_trash_duplicates(owner.id).unwrap(), [copy]);
+    assert_eq!(s.dms_archives(owner.id).unwrap()[0].dups, 0);
+    s.dms_purge(copy).unwrap();
 
     // Filed by hand and checked (out of the inbox): learned from.
     for n in 0..3 {

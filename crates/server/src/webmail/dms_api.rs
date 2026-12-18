@@ -7,6 +7,7 @@
 //!   or `?shared=1` for documents shared one by one.
 //! - `GET /dms/doc?id=`, `POST /dms/doc` (`{ id, title?, created?, correspondent?, type?, tags?, asn?, note? }`),
 //!   `POST /dms/doc/delete|restore|purge|reassign` (`{ id }`), `POST /dms/trash/empty` (`{ archive }`),
+//!   `POST /dms/duplicates/delete` (`{ archive }`: duplicates to the bin),
 //!   `POST /dms/bulk` (`{ ids, addTags?, removeTags?, correspondent?, type?, created?, done?, inbox?,
 //!   reassign?, delete?, restore?, purge? }`).
 //! - `GET /dms/labels?archive=`, `POST /dms/label` (`{ archive, id?, kind, name, color, match, algorithm, insensitive, inbox }`),
@@ -128,6 +129,7 @@ pub fn docs(app: &Shared, user: &User, query: &str) -> ApiResult {
         doc_type: num(query, "type"),
         tags: text("tags").split(',').filter_map(|t| t.trim().parse().ok()).collect(),
         inbox: query_param(query, "inbox") == Some("1"),
+        dups: query_param(query, "dups") == Some("1"),
         from: dms::dates::clean(&text("from")).unwrap_or_default(),
         to: dms::dates::clean(&text("to")).unwrap_or_default(),
         trash: query_param(query, "trash") == Some("1"),
@@ -236,6 +238,18 @@ pub fn empty_trash(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         dms::purge(app, owner, *id).map_err(internal)?;
     }
     Ok(json!({ "removed": ids.len() }))
+}
+
+/// Duplicates of an archive go to the bin; the oldest copy of each file stays.
+pub fn delete_duplicates(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        archive: Option<i64>,
+    }
+    let b: B = parse(body)?;
+    let owner = writable(app, user, b.archive)?;
+    let ids = app.store.dms_trash_duplicates(owner).map_err(internal)?;
+    Ok(json!({ "removed": ids.len(), "days": dms::TRASH_DAYS }))
 }
 
 /// Takes off what was assigned automatically, so rules and the learned
@@ -537,7 +551,6 @@ fn over_quota(app: &Shared, owner: i64, new: i64) -> bool {
 fn file_error(e: FileError) -> (StatusCode, String) {
     match e {
         FileError::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()),
-        FileError::Duplicate(d) => (StatusCode::CONFLICT, format!("This file is already in the archive: {}", d.title)),
         FileError::Other(e) => internal(e),
     }
 }
@@ -628,6 +641,9 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                     };
                     match dms::file_document(app, owner, user.id, &x.name, &x.content_type, &data, "files") {
                         Ok(id) => {
+                            if app.store.dms_doc(id).ok().flatten().is_some_and(|d| d.dup_of > 0) {
+                                known += 1;
+                            }
                             filed += 1;
                             if b.folder_tags && !path.is_empty() {
                                 let mut tags = app.store.dms_doc_tags(id).map_err(internal)?;
@@ -648,7 +664,6 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                                 app.store.dms_set_tags(id, &tags).map_err(internal)?;
                             }
                         }
-                        Err(FileError::Duplicate(_)) => known += 1,
                         Err(_) => {
                             all_ok = false;
                             failed.push(x.name.clone());

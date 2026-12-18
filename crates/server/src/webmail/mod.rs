@@ -692,6 +692,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/dms/doc/reassign") => crate::blocking(|| dms_api::reassign(app, user, body)),
         (&Method::POST, "/dms/trash/empty") => dms_api::empty_trash(app, user, body),
         (&Method::POST, "/dms/bulk") => dms_api::bulk(app, user, body),
+        (&Method::POST, "/dms/duplicates/delete") => dms_api::delete_duplicates(app, user, body),
         (&Method::GET, "/dms/labels") => dms_api::labels(app, user, query),
         (&Method::POST, "/dms/label") => dms_api::save_label(app, user, body),
         (&Method::POST, "/dms/defaults") => dms_api::defaults(app, user, body),
