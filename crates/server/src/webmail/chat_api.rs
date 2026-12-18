@@ -57,7 +57,7 @@ pub fn list(app: &Shared, user: &User) -> ApiResult {
     app.store.sync_channels(user.id).map_err(internal)?;
     let seq = crate::chat::seq();
     let chats = app.store.chats_for(user.id).map_err(internal)?;
-    let unread: i64 = chats.iter().map(|c| c.unread).sum();
+    let unread: i64 = chats.iter().map(|c| if c.marked_unread { 1 } else { c.unread }).sum();
     // Channels carry their site.
     let list: Vec<serde_json::Value> = chats
         .iter()
@@ -169,6 +169,8 @@ pub async fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             app.store.group_chat(&b.name, user.id, &ids).map_err(|e| bad(e.to_string()))?
         }
     };
+    // Opening a hidden conversation brings it back into the list.
+    app.store.unhide_chat(id, user.id).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -420,6 +422,39 @@ pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if app.store.chat(b.chat).map_err(internal)?.is_none() {
         let _ = std::fs::remove_dir_all(files_dir(app, b.chat));
     }
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /chat/settings { chat, pinned?, muted?, unread?, hidden? } — how a
+/// conversation shows in the caller's own list.
+pub fn settings(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        chat: i64,
+        pinned: Option<bool>,
+        muted: Option<bool>,
+        unread: Option<bool>,
+        hidden: Option<bool>,
+    }
+    let b: B = parse(body)?;
+    let (chat, _) = joined(app, user, b.chat)?;
+    if b.hidden == Some(true) && chat.kind == "channel" {
+        return Err(bad("Channels belong to the site; leave the site to leave them."));
+    }
+    app.store.set_chat_prefs(chat.id, user.id, crate::chat::ChatPrefs { pinned: b.pinned, muted: b.muted, unread: b.unread, hidden: b.hidden }).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /chat/clear { chat } — delete the conversation for the caller: its
+/// messages so far are gone for them and it leaves their list until someone
+/// writes again (the others keep everything).
+pub fn clear(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: ChatRef = parse(body)?;
+    let (chat, _) = joined(app, user, b.chat)?;
+    if chat.kind == "channel" {
+        return Err(bad("Channels belong to the site; leave the site to leave them."));
+    }
+    app.store.clear_chat_for(chat.id, user.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 

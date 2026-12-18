@@ -814,8 +814,22 @@ and room accounts can't be chatted with. Endpoints: `GET /mail/api/chats`, `GET 
 as `Content-Type`), `GET /mail/api/chat/file/<id>`, `POST
 /mail/api/chat/message/edit` / `…/delete` (`{ "id", "body"? }`), `POST
 /mail/api/chat/read`, `…/member` (`{ "chat", "email" }`), `…/rename`,
-`…/leave` (`{ "chat" }`). At most 250 people per group and 2000
-conversations per person.
+`…/leave` (`{ "chat" }`), `…/settings` (`{ "chat", "pinned"?, "muted"?,
+"unread"?, "hidden"? }`), `…/clear` (`{ "chat" }`). At most 250 people per
+group and 2000 conversations per person.
+
+**Right-click menus** (like Teams) — a conversation in the list offers open,
+mark as read/unread, pin (pinned ones sit in their own section at the top;
+kept per person on the server, older per-browser favorites still count),
+mute (no push or desktop notifications, a crossed-out bell in the list),
+hide (until someone writes again or it is opened), leave (groups) and
+*Delete chat*: the messages so far disappear for that person only (their
+`joined` moves to now) and the conversation leaves their list until someone
+writes again; the others keep everything. A conversation marked unread counts
+as one unread message and opening it clears the mark. A message offers
+reactions, reply, copy (the selection, or the whole text), copy link,
+download, and edit or delete for one's own. Channels can't be hidden or
+deleted this way.
 
 **People from other organisations** — with federation on (see the admin
 guide, *Federation*), a full address of someone on another Ondura server

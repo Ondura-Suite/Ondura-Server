@@ -117,6 +117,23 @@ pub struct ChatSummary {
     pub members: Vec<ChatMember>,
     pub last: Option<ChatMessage>,
     pub unread: i64,
+    /// Kept at the top of the person's list.
+    pub pinned: bool,
+    /// No notifications for new messages.
+    pub muted: bool,
+    /// Marked unread by the person (shown as unread without a count).
+    pub marked_unread: bool,
+}
+
+/// What someone changes about a conversation in their own list.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChatPrefs {
+    pub pinned: Option<bool>,
+    pub muted: Option<bool>,
+    /// `true` marks it unread, `false` read.
+    pub unread: Option<bool>,
+    /// Hide it from the list until a new message comes.
+    pub hidden: Option<bool>,
 }
 
 pub const MAX_BODY: usize = 8000;
@@ -502,20 +519,74 @@ impl Store {
     pub fn mark_chat_read(&self, chat_id: i64, user_id: i64) -> Result<bool> {
         let db = self.db();
         let last: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
-        Ok(db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2 AND last_read < ?3", params![chat_id, user_id, last])? > 0)
+        let marked = db.execute("UPDATE chat_members SET marked_unread = 0 WHERE chat_id = ?1 AND user_id = ?2 AND marked_unread <> 0", params![chat_id, user_id])? > 0;
+        let read = db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2 AND last_read < ?3", params![chat_id, user_id, last])? > 0;
+        drop(db);
+        if marked {
+            ring();
+        }
+        Ok(read)
+    }
+
+    /// Pin, mute, mark unread or hide a conversation in someone's own list.
+    pub fn set_chat_prefs(&self, chat_id: i64, user_id: i64, p: ChatPrefs) -> Result<()> {
+        if p.unread == Some(false) {
+            self.mark_chat_read(chat_id, user_id)?;
+        }
+        let db = self.db();
+        if let Some(on) = p.pinned {
+            db.execute("UPDATE chat_members SET pinned = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, on as i64])?;
+        }
+        if let Some(on) = p.muted {
+            db.execute("UPDATE chat_members SET muted = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, on as i64])?;
+        }
+        if p.unread == Some(true) {
+            db.execute("UPDATE chat_members SET marked_unread = 1 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id])?;
+        }
+        if let Some(on) = p.hidden {
+            // Hidden until a message newer than the newest one now comes.
+            let last: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
+            let mark = if on { last.max(1) } else { 0 };
+            db.execute("UPDATE chat_members SET hidden = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, mark])?;
+        }
+        drop(db);
+        ring();
+        Ok(())
+    }
+
+    /// Delete a conversation for one person (like Teams' "Delete chat"):
+    /// its messages so far are gone for them and it leaves their list until
+    /// someone writes again. The others keep everything.
+    pub fn clear_chat_for(&self, chat_id: i64, user_id: i64) -> Result<()> {
+        let db = self.db();
+        let last: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
+        // `joined` marks where someone's view of the conversation starts.
+        let from: i64 = db.query_row("SELECT COALESCE(MAX(created), 0) FROM chat_messages WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
+        db.execute(
+            "UPDATE chat_members SET joined = ?3, last_read = ?4, hidden = ?5, marked_unread = 0 WHERE chat_id = ?1 AND user_id = ?2",
+            params![chat_id, user_id, (now().max(from)) + 1, last, last.max(1)],
+        )?;
+        drop(db);
+        ring();
+        Ok(())
     }
 
     /// Someone's conversations, the latest first.
     pub fn chats_for(&self, user_id: i64) -> Result<Vec<ChatSummary>> {
-        let rows: Vec<(i64, i64, i64)> = {
+        type Row = (i64, i64, i64, (i64, i64, i64, i64), i64);
+        let rows: Vec<Row> = {
             let db = self.db_read();
             let st = db.prepare(
-                "SELECT c.id, m.joined, m.last_read FROM chats c JOIN chat_members m ON m.chat_id = c.id AND m.user_id = ?1 ORDER BY COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = c.id), 0) DESC, c.id DESC",
+                "SELECT c.id, m.joined, m.last_read, m.pinned, m.muted, m.hidden, m.marked_unread, COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = c.id), 0) AS newest FROM chats c JOIN chat_members m ON m.chat_id = c.id AND m.user_id = ?1 ORDER BY newest DESC, c.id DESC",
             )?;
-            st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?), r.get(7)?)))?
         };
         let mut out = Vec::new();
-        for (id, joined, last_read) in rows {
+        for (id, joined, last_read, (pinned, muted, hidden, marked), newest) in rows {
+            // Hidden (or deleted for this person) until someone writes again.
+            if hidden > 0 && newest <= hidden {
+                continue;
+            }
             let Some(chat) = self.chat(id)? else { continue };
             let last = self.chat_messages(id, joined, 0, 1)?.into_iter().next();
             let unread: i64 = self.db_read().query_row(
@@ -523,7 +594,7 @@ impl Store {
                 params![id, last_read, user_id, joined],
                 |r| r.get(0),
             )?;
-            out.push(ChatSummary { chat, members: self.chat_members(id)?, last, unread });
+            out.push(ChatSummary { chat, members: self.chat_members(id)?, last, unread, pinned: pinned != 0, muted: muted != 0, marked_unread: marked != 0 && unread == 0 });
         }
         Ok(out)
     }
@@ -533,7 +604,7 @@ impl Store {
         let db = self.db_read();
         let st = db.prepare(
             "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), x.body, c.name, c.kind FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id LEFT JOIN fed_contacts fc ON fc.id = -x.user_id \
-             WHERE x.id > ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined ORDER BY x.id LIMIT 200",
+             WHERE x.id > ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined AND m.muted = 0 ORDER BY x.id LIMIT 200",
         )?;
         st.query_map(params![user_id, after], |r| Ok(ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: r.get(3)?, name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct", channel: r.get::<_, String>(5)? == "channel" }))
     }
@@ -552,13 +623,29 @@ impl Store {
         Ok(())
     }
 
-    /// How many unread messages someone has in all conversations.
+    /// How many unread messages someone has in all conversations (one for
+    /// each conversation marked unread without unread messages).
     pub fn chat_unread(&self, user_id: i64) -> Result<i64> {
-        self.db_read().query_row(
+        let db = self.db_read();
+        let n: i64 = db.query_row(
             "SELECT COUNT(*) FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 WHERE x.id > m.last_read AND x.user_id <> ?1 AND x.created >= m.joined AND x.deleted = 0",
             [user_id],
             |r| r.get(0),
-        )
+        )?;
+        let marked: i64 = db.query_row(
+            "SELECT COUNT(*) FROM chat_members m WHERE m.user_id = ?1 AND m.marked_unread <> 0 AND NOT EXISTS (SELECT 1 FROM chat_messages x WHERE x.chat_id = m.chat_id AND x.id > m.last_read AND x.user_id <> ?1 AND x.created >= m.joined AND x.deleted = 0)",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        Ok(n + marked)
+    }
+
+    /// Show a conversation hidden from someone's list again (they opened it).
+    pub fn unhide_chat(&self, chat_id: i64, user_id: i64) -> Result<()> {
+        if self.db().execute("UPDATE chat_members SET hidden = 0 WHERE chat_id = ?1 AND user_id = ?2 AND hidden <> 0", params![chat_id, user_id])? > 0 {
+            ring();
+        }
+        Ok(())
     }
 }
 
@@ -697,5 +784,42 @@ mod tests {
         let start = std::time::Instant::now();
         let got = wait(now, Duration::from_millis(30)).await;
         assert!(got > now || start.elapsed() >= Duration::from_millis(25));
+    }
+
+    #[test]
+    fn list_preferences() {
+        let (s, u) = crate::store::test_store();
+        let anna = s.create_user("anna2@example.com", "Anna", "pw", "user").unwrap();
+        let d = s.direct_chat(u.id, anna.id).unwrap();
+        s.post_chat_message(d, anna.id, "Hallo").unwrap();
+        let mine = |s: &Store| s.chats_for(u.id).unwrap().into_iter().find(|c| c.chat.id == d);
+        // Pin and mute: muted conversations bring no notifications.
+        s.set_chat_prefs(d, u.id, ChatPrefs { pinned: Some(true), muted: Some(true), ..Default::default() }).unwrap();
+        let c = mine(&s).unwrap();
+        assert!(c.pinned && c.muted);
+        assert!(s.chat_to_notify(u.id, 0).unwrap().iter().all(|n| n.chat != d));
+        // Read, then marked unread: counts as one.
+        s.mark_chat_read(d, u.id).unwrap();
+        assert_eq!(s.chat_unread(u.id).unwrap(), 0);
+        s.set_chat_prefs(d, u.id, ChatPrefs { unread: Some(true), ..Default::default() }).unwrap();
+        assert!(mine(&s).unwrap().marked_unread);
+        assert_eq!(s.chat_unread(u.id).unwrap(), 1);
+        s.mark_chat_read(d, u.id).unwrap();
+        assert!(!mine(&s).unwrap().marked_unread);
+        // Hidden until someone writes again.
+        s.set_chat_prefs(d, u.id, ChatPrefs { hidden: Some(true), ..Default::default() }).unwrap();
+        assert!(mine(&s).is_none());
+        assert!(s.chats_for(anna.id).unwrap().iter().any(|c| c.chat.id == d));
+        s.post_chat_message(d, anna.id, "Noch da?").unwrap();
+        assert!(mine(&s).is_some());
+        // Deleted for me: earlier messages are gone for me only.
+        s.clear_chat_for(d, u.id).unwrap();
+        assert!(mine(&s).is_none());
+        let joined = s.chat_joined(d, u.id).unwrap().unwrap();
+        assert!(s.chat_messages(d, joined, 0, 50).unwrap().is_empty());
+        assert_eq!(s.chat_messages(d, s.chat_joined(d, anna.id).unwrap().unwrap(), 0, 50).unwrap().len(), 2);
+        // Opening it again brings it back, empty.
+        s.unhide_chat(d, u.id).unwrap();
+        assert!(mine(&s).unwrap().last.is_none());
     }
 }

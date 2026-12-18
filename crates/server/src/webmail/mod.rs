@@ -850,6 +850,8 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/chat/member") => chat_api::add_member(app, user, body),
         (&Method::POST, "/chat/leave") => chat_api::leave(app, user, body),
         (&Method::POST, "/chat/rename") => chat_api::rename(app, user, body),
+        (&Method::POST, "/chat/settings") => chat_api::settings(app, user, body),
+        (&Method::POST, "/chat/clear") => chat_api::clear(app, user, body),
         (&Method::GET, "/page-templates") => notebook_api::page_templates(app, user, query),
         (&Method::POST, "/page-template") => notebook_api::save_page_template(app, user, body),
         (&Method::POST, "/page-template/delete") => notebook_api::delete_page_template(app, user, body),

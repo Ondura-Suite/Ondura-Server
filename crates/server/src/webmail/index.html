@@ -637,6 +637,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .actitem .at { font-size: 13px; line-height: 1.35; } .actitem .ad { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 #ctxMenu .navitem.danger { color: var(--danger); }
 .ctxsep { height: 1px; background: var(--border); margin: 4px 8px; }
+.ctxemojis { display: flex; gap: 2px; padding: 2px 4px 4px; } .ctxemojis button { flex: 1; border: 0; background: none; font-size: 18px; padding: 4px 0; border-radius: 6px; cursor: pointer; } .ctxemojis button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.chatrowtop .chatmuted { display: inline-flex; color: var(--muted); margin-left: 4px; vertical-align: -2px; } .chatrowtop .chatmuted svg { width: 13px; height: 13px; }
+.chatunread.dot { width: 9px; height: 9px; padding: 0; }
 .cats { display: flex; flex-wrap: wrap; gap: 4px; }
 .cchip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; line-height: 1; padding: 3px 8px 3px 7px; border-radius: 999px; color: #fff; font-weight: 600; white-space: nowrap; }
 .cchip-rm { cursor: pointer; opacity: .8; font-weight: 700; }
@@ -2180,7 +2183,7 @@ const T = {
     call: "Call", callAudio: "Call", callBlur: "Blur background", callBlurOff: "Don't blur background", callBlurNot: "This camera can't blur the background here.", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
     binKeptDays: "Items are deleted for good {n} days after they were moved here.",
     chatAttach: "Send a file", chatFileTooBig: "Files can be up to 25 MB.",
-    chat: "Meet", chatNoName: "Conversation", newChat: "New conversation", chatSearch: "Search conversations", chatPick: "Pick a conversation or start a new one.", noChats: "No conversations yet.", chatEmpty: "No messages yet", chatDeleted: "This message was deleted.", chatEdited: "edited", you: "You", chatPeople: "{n} people", chatAdd: "Add someone", chatOlder: "Older messages", chatStart: "Say hello!", chatWrite: "Write a message — Enter sends, Shift+Enter for a new line", chatAddPrompt: "E-mail address of the person to add", chatRename: "Rename", chatName: "Name of the group", chatNameHint: "optional, for a group", chatMail: "Write an e-mail", chatLeave: "Leave conversation", chatLeaveConfirm: "Leave this conversation? You won't see its messages any more.", chatEdit: "Edit", chatDeleteConfirm: "Delete this message?", newChatHint: "One address starts a conversation for two; several addresses (or a name) make a group.", extNewChatHint: "People on other Ondura servers can be reached by their full address too (one-to-one, text only); they get a request to accept first.", extBadge: "External", extBadgeHint: "From another organisation ({d})", extRequest: "Request", extPendingIn: "{n} from another organisation ({d}) wants to chat with you.", extAccept: "Accept", extBlock: "Block", extUnblock: "Unblock", extPendingOut: "Waiting for {n} to accept your request. What you write now is delivered with it.", extDeclined: "{n} hasn\u2019t accepted your request.", extBlocked: "You blocked {n}.", extTextOnly: "Someone from another organisation ({d}): text messages only, no files, polls or calls.", extBlockConfirm: "Block {n}? They can\u2019t write to you any more.", act_chat_request: "{a} from another organisation wants to chat with you ({s})", gsExtHd: "From another organisation", gsExtChat: "Chat with {n}", chatWith: "With", chatStartBtn: "Start", presOnline: "Available", presBusy: "Busy", presAway: "Away", presOffline: "Offline", presAppearOffline: "Appear offline", presMine: "Your status",
+    chat: "Meet", chatNoName: "Conversation", newChat: "New conversation", chatSearch: "Search conversations", chatPick: "Pick a conversation or start a new one.", noChats: "No conversations yet.", chatEmpty: "No messages yet", chatDeleted: "This message was deleted.", chatEdited: "edited", you: "You", chatPeople: "{n} people", chatAdd: "Add someone", chatOlder: "Older messages", chatStart: "Say hello!", chatWrite: "Write a message — Enter sends, Shift+Enter for a new line", chatAddPrompt: "E-mail address of the person to add", chatRename: "Rename", chatName: "Name of the group", chatNameHint: "optional, for a group", chatMail: "Write an e-mail", chatLeave: "Leave conversation", chatLeaveConfirm: "Leave this conversation? You won't see its messages any more.", chatEdit: "Edit", chatDeleteConfirm: "Delete this message?", newChatHint: "One address starts a conversation for two; several addresses (or a name) make a group.", extNewChatHint: "People on other Ondura servers can be reached by their full address too (one-to-one, text only); they get a request to accept first.", extBadge: "External", extBadgeHint: "From another organisation ({d})", extRequest: "Request", extPendingIn: "{n} from another organisation ({d}) wants to chat with you.", extAccept: "Accept", extBlock: "Block", extUnblock: "Unblock", extPendingOut: "Waiting for {n} to accept your request. What you write now is delivered with it.", extDeclined: "{n} hasn\u2019t accepted your request.", extBlocked: "You blocked {n}.", extTextOnly: "Someone from another organisation ({d}): text messages only, no files, polls or calls.", extBlockConfirm: "Block {n}? They can\u2019t write to you any more.", act_chat_request: "{a} from another organisation wants to chat with you ({s})", gsExtHd: "From another organisation", gsExtChat: "Chat with {n}", chatWith: "With", chatStartBtn: "Start", presOnline: "Available", presBusy: "Busy", presAway: "Away", presOffline: "Offline", presAppearOffline: "Appear offline", presMine: "Your status", chatPin: "Pin", chatUnpin: "Unpin", chatPinned: "Pinned", chatMute: "Mute", chatUnmute: "Unmute", chatMuted: "Muted", chatMarkUnread: "Mark as unread", chatMarkRead: "Mark as read", chatHide: "Hide", chatDeleteChat: "Delete chat", chatDeleteChatConfirm: "Delete this chat? Its messages so far disappear for you; the others keep them.", chatOpen: "Open", chatCopyText: "Copy text", chatCopySel: "Copy", chatCopyLink: "Copy link", chatCopied: "Copied", chatDownload: "Download", chatReact: "React",
     davTitle: "Calendars and contacts in other apps", davHint: "Thunderbird, iPhone/iPad (Settings → Calendar/Contacts → Accounts → Other) and Android with DAVx⁵ can show and change your calendars and contacts over CalDAV and CardDAV; the calendars of your sites come along. Many apps find everything with just the server name.", davUser: "User name: {e} · Password: your account password or, better, an app password (above).",
     le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noWebmail: "This account can't sign in here.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", le_passkeyFailed: "Sign-in with the passkey didn't work.", upFiles: "Files", upFolder: "Folder", orSignInWith: "or", ssoWith: "Sign in with {n}", ssoDefault: "Sign in with single sign-on", ssoError_denied: "The sign-in was cancelled.", ssoError_unknown: "There is no account here for the address your sign-in provider gave.", ssoError_start: "The sign-in provider can't be reached right now.", ssoError_failed: "Single sign-on didn't work. Please try again.",
     guestEdit: "Edit", guestText: "Plain text",
@@ -2484,7 +2487,7 @@ const T = {
     call: "Anruf", callAudio: "Anrufen", callBlur: "Hintergrund weichzeichnen", callBlurOff: "Hintergrund nicht weichzeichnen", callBlurNot: "Diese Kamera kann den Hintergrund hier nicht weichzeichnen.", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
     binKeptDays: "Elemente werden {n} Tage, nachdem sie hier gelandet sind, endgültig gelöscht.",
     chatAttach: "Datei senden", chatFileTooBig: "Dateien dürfen höchstens 25 MB groß sein.",
-    chat: "Meet", chatNoName: "Unterhaltung", newChat: "Neue Unterhaltung", chatSearch: "Unterhaltungen durchsuchen", chatPick: "Wähle eine Unterhaltung oder beginne eine neue.", noChats: "Noch keine Unterhaltungen.", chatEmpty: "Noch keine Nachrichten", chatDeleted: "Diese Nachricht wurde gelöscht.", chatEdited: "bearbeitet", you: "Du", chatPeople: "{n} Personen", chatAdd: "Jemanden hinzufügen", chatOlder: "Ältere Nachrichten", chatStart: "Sag hallo!", chatWrite: "Nachricht schreiben – Enter sendet, Umschalt+Enter für eine neue Zeile", chatAddPrompt: "E-Mail-Adresse der Person, die dazukommen soll", chatRename: "Umbenennen", chatName: "Name der Gruppe", chatNameHint: "optional, für eine Gruppe", chatMail: "E-Mail schreiben", chatLeave: "Unterhaltung verlassen", chatLeaveConfirm: "Diese Unterhaltung verlassen? Du siehst ihre Nachrichten dann nicht mehr.", chatEdit: "Bearbeiten", chatDeleteConfirm: "Diese Nachricht löschen?", newChatHint: "Eine Adresse startet eine Unterhaltung zu zweit; mehrere Adressen (oder ein Name) ergeben eine Gruppe.", extNewChatHint: "Personen auf anderen Ondura-Servern erreichst du auch über ihre volle Adresse (zu zweit, nur Text); sie bekommen zuerst eine Anfrage zum Annehmen.", extBadge: "Extern", extBadgeHint: "Aus einer anderen Organisation ({d})", extRequest: "Anfrage", extPendingIn: "{n} aus einer anderen Organisation ({d}) möchte mit dir chatten.", extAccept: "Annehmen", extBlock: "Blockieren", extUnblock: "Freigeben", extPendingOut: "Warte darauf, dass {n} deine Anfrage annimmt. Was du jetzt schreibst, wird mit ihr zugestellt.", extDeclined: "{n} hat deine Anfrage nicht angenommen.", extBlocked: "Du hast {n} blockiert.", extTextOnly: "Jemand aus einer anderen Organisation ({d}): nur Textnachrichten, keine Dateien, Umfragen oder Anrufe.", extBlockConfirm: "{n} blockieren? Diese Person kann dir dann nicht mehr schreiben.", act_chat_request: "{a} aus einer anderen Organisation möchte mit dir chatten ({s})", gsExtHd: "Aus einer anderen Organisation", gsExtChat: "Mit {n} chatten", chatWith: "Mit", chatStartBtn: "Starten", presOnline: "Verfügbar", presBusy: "Beschäftigt", presAway: "Abwesend", presOffline: "Offline", presAppearOffline: "Als offline anzeigen", presMine: "Dein Status",
+    chat: "Meet", chatNoName: "Unterhaltung", newChat: "Neue Unterhaltung", chatSearch: "Unterhaltungen durchsuchen", chatPick: "Wähle eine Unterhaltung oder beginne eine neue.", noChats: "Noch keine Unterhaltungen.", chatEmpty: "Noch keine Nachrichten", chatDeleted: "Diese Nachricht wurde gelöscht.", chatEdited: "bearbeitet", you: "Du", chatPeople: "{n} Personen", chatAdd: "Jemanden hinzufügen", chatOlder: "Ältere Nachrichten", chatStart: "Sag hallo!", chatWrite: "Nachricht schreiben – Enter sendet, Umschalt+Enter für eine neue Zeile", chatAddPrompt: "E-Mail-Adresse der Person, die dazukommen soll", chatRename: "Umbenennen", chatName: "Name der Gruppe", chatNameHint: "optional, für eine Gruppe", chatMail: "E-Mail schreiben", chatLeave: "Unterhaltung verlassen", chatLeaveConfirm: "Diese Unterhaltung verlassen? Du siehst ihre Nachrichten dann nicht mehr.", chatEdit: "Bearbeiten", chatDeleteConfirm: "Diese Nachricht löschen?", newChatHint: "Eine Adresse startet eine Unterhaltung zu zweit; mehrere Adressen (oder ein Name) ergeben eine Gruppe.", extNewChatHint: "Personen auf anderen Ondura-Servern erreichst du auch über ihre volle Adresse (zu zweit, nur Text); sie bekommen zuerst eine Anfrage zum Annehmen.", extBadge: "Extern", extBadgeHint: "Aus einer anderen Organisation ({d})", extRequest: "Anfrage", extPendingIn: "{n} aus einer anderen Organisation ({d}) möchte mit dir chatten.", extAccept: "Annehmen", extBlock: "Blockieren", extUnblock: "Freigeben", extPendingOut: "Warte darauf, dass {n} deine Anfrage annimmt. Was du jetzt schreibst, wird mit ihr zugestellt.", extDeclined: "{n} hat deine Anfrage nicht angenommen.", extBlocked: "Du hast {n} blockiert.", extTextOnly: "Jemand aus einer anderen Organisation ({d}): nur Textnachrichten, keine Dateien, Umfragen oder Anrufe.", extBlockConfirm: "{n} blockieren? Diese Person kann dir dann nicht mehr schreiben.", act_chat_request: "{a} aus einer anderen Organisation möchte mit dir chatten ({s})", gsExtHd: "Aus einer anderen Organisation", gsExtChat: "Mit {n} chatten", chatWith: "Mit", chatStartBtn: "Starten", presOnline: "Verfügbar", presBusy: "Beschäftigt", presAway: "Abwesend", presOffline: "Offline", presAppearOffline: "Als offline anzeigen", presMine: "Dein Status", chatPin: "Anheften", chatUnpin: "Lösen", chatPinned: "Angeheftet", chatMute: "Stummschalten", chatUnmute: "Stummschaltung aufheben", chatMuted: "Stummgeschaltet", chatMarkUnread: "Als ungelesen markieren", chatMarkRead: "Als gelesen markieren", chatHide: "Ausblenden", chatDeleteChat: "Chat löschen", chatDeleteChatConfirm: "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für dich; die anderen behalten sie.", chatOpen: "Öffnen", chatCopyText: "Text kopieren", chatCopySel: "Kopieren", chatCopyLink: "Link kopieren", chatCopied: "Kopiert", chatDownload: "Herunterladen", chatReact: "Reagieren",
     davTitle: "Kalender und Kontakte in anderen Apps", davHint: "Thunderbird, iPhone/iPad (Einstellungen → Kalender/Kontakte → Accounts → Andere) und Android mit DAVx⁵ zeigen und ändern deine Kalender und Kontakte über CalDAV und CardDAV; die Kalender deiner Websites kommen mit. Viele Apps finden alles schon mit dem Servernamen.", davUser: "Benutzername: {e} · Passwort: dein Kontopasswort oder besser ein App-Passwort (oben).",
     le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noWebmail: "Dieses Konto kann sich hier nicht anmelden.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", le_passkeyFailed: "Die Anmeldung mit dem Passkey hat nicht geklappt.", upFiles: "Dateien", upFolder: "Ordner", orSignInWith: "oder", ssoWith: "Mit {n} anmelden", ssoDefault: "Mit Single Sign-on anmelden", ssoError_denied: "Die Anmeldung wurde abgebrochen.", ssoError_unknown: "Für die Adresse, die dein Anmeldedienst meldet, gibt es hier kein Konto.", ssoError_start: "Der Anmeldedienst ist gerade nicht erreichbar.", ssoError_failed: "Single Sign-on hat nicht geklappt. Bitte versuche es noch einmal.",
     guestEdit: "Bearbeiten", guestText: "Klartext",
@@ -9355,9 +9358,12 @@ function openMenu(ev, items) {
   items = items.filter(Boolean);
   const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass";
   m.style.cssText = `position:fixed;top:${Math.min(ev.clientY, innerHeight - 40 - items.length * 38)}px;left:${Math.min(ev.clientX, innerWidth - 230)}px;z-index:120;min-width:200px;padding:6px`;
-  m.innerHTML = items.map((x, i) => x.sep ? '<div class="ctxsep"></div>' : `<div class="navitem ${x.danger ? "danger" : ""}" data-i="${i}">${icon(x.ic)}<span>${esc(x.label)}</span></div>`).join("");
+  // `{ emojis, fn }` is a row of emoji buttons (fn gets the one picked).
+  m.innerHTML = items.map((x, i) => x.sep ? '<div class="ctxsep"></div>' : x.emojis ? `<div class="ctxemojis">${x.emojis.map((e, k) => `<button data-i="${i}" data-k="${k}" title="${esc(x.label || "")}">${e}</button>`).join("")}</div>` : `<div class="navitem ${x.danger ? "danger" : ""}" data-i="${i}">${icon(x.ic)}<span>${esc(x.label)}</span></div>`).join("");
   document.body.appendChild(m);
-  m.querySelectorAll("[data-i]").forEach((el) => el.onclick = guard(async () => { const fn = items[+el.dataset.i].fn; closeMenu(); await fn(); }));
+  const box = m.getBoundingClientRect();
+  if (box.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - 8 - box.height) + "px";
+  m.querySelectorAll("[data-i]").forEach((el) => el.onclick = guard(async () => { const x = items[+el.dataset.i]; closeMenu(); await (x.emojis ? x.fn(x.emojis[+el.dataset.k]) : x.fn()); }));
   armMenuClose();
 }
 
@@ -18730,32 +18736,67 @@ function chatPersonAvatar(x, size) {
   const p = (chatState.people || []).find((y) => (em && y.email.toLowerCase() === em) || (x.userId && y.id === x.userId));
   return dirAvatar(p || { name: x.name || x.author || x.email, email: x.email || "" }, size);
 }
+// What a right-click on a conversation in the list offers (like Teams).
+function chatListMenu(c, isPinned) {
+  const set = (prefs) => guard(async () => { await api("POST", "/chat/settings", Object.assign({ chat: c.id }, prefs)); await loadChats(); drawChatList(); });
+  // Marked unread, hidden or deleted: leave it if it is open.
+  const away = () => {
+    if (chatState.current !== c.id) return;
+    chatState.current = null; history.pushState({}, "", "/meet");
+    const m = $("#chatMain"); if (m) { m.className = "chatmain"; m.innerHTML = `<div class="empty">${esc(t("chatPick"))}</div>`; }
+  };
+  const unread = c.unread > 0 || c.markedUnread;
+  const other = c.kind === "direct" ? c.members.find((m) => m.userId !== chatState.me) : null;
+  return [
+    { ic: "chat", label: t("chatOpen"), fn: () => { chatState.tab = "chat"; history.pushState({}, "", appPath("chat", { chat: c.id })); openChat(c.id); } },
+    { sep: true },
+    unread
+      ? { ic: "check", label: t("chatMarkRead"), fn: set({ unread: false }) }
+      : { ic: "mail", label: t("chatMarkUnread"), fn: async () => { away(); await set({ unread: true })(); } },
+    { ic: "pushpin", label: t(isPinned ? "chatUnpin" : "chatPin"), fn: async () => { if (chatFavs().has(c.id)) setChatFav(c.id, false); await set({ pinned: !isPinned })(); } },
+    { ic: c.muted ? "bell" : "belloff", label: t(c.muted ? "chatUnmute" : "chatMute"), fn: set({ muted: !c.muted }) },
+    c.kind !== "channel" ? { ic: "eye", label: t("chatHide"), fn: async () => { away(); await set({ hidden: true })(); } } : null,
+    other && !c.external ? { ic: "mail", label: t("chatMail"), fn: () => composeTo(other.email) } : null,
+    other ? { ic: "copy", label: t("copyAddress"), fn: () => chatCopy(other.email) } : null,
+    c.kind !== "channel" ? { sep: true } : null,
+    c.kind === "group" ? { ic: "close", label: t("chatLeave"), danger: true, fn: guard(async () => { if (!confirm(t("chatLeaveConfirm"))) return; await api("POST", "/chat/leave", { chat: c.id }); away(); await loadChats(); drawChatList(); }) } : null,
+    c.kind !== "channel" ? { ic: "trash", label: t("chatDeleteChat"), danger: true, fn: guard(async () => { if (!confirm(t("chatDeleteChatConfirm"))) return; await api("POST", "/chat/clear", { chat: c.id }); away(); await loadChats(); drawChatList(); }) } : null,
+  ];
+}
+// Copy text to the clipboard and say so.
+function chatCopy(text) {
+  const fallback = () => { const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); toast(t("chatCopied")); } catch (e) {} ta.remove(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast(t("chatCopied")), fallback);
+  else fallback();
+}
 function drawChatList() {
   const box = $("#chatList"); if (!box) return;
   const q = (($("#chatFind") || {}).value || "").toLowerCase();
   const f = chatState.filter;
   const list = chatState.list.filter((c) => (!q || chatTitle(c).toLowerCase().includes(q) || c.members.some((m) => m.email.includes(q)))
-    && (!f || (f === "unread" ? c.unread > 0 : c.kind === f)));
+    && (!f || (f === "unread" ? c.unread > 0 || c.markedUnread : c.kind === f)));
+  // Pinned on the server; favorites this browser kept before count too.
   const favs = chatFavs();
+  const pinned = (c) => c.pinned || favs.has(c.id);
   const rowHtml = (c) => {
     const o = c.kind === "direct" ? c.members.find((m) => m.userId !== chatState.me) || {} : { name: chatTitle(c) };
     const av = c.kind === "channel" ? `<div class="avatar grp chan" style="width:36px;height:36px">#</div>` : c.kind === "group" ? `<div class="avatar grp" style="width:36px;height:36px">${icon("contacts")}</div>` : presAvatar(chatPersonAvatar(o, 36), o.userId);
-    return `<div class="chatrow ${c.id === chatState.current ? "on" : ""} ${c.unread ? "unread" : ""}" data-chat="${c.id}">${av}
-      <div class="chatrowtx"><div class="chatrowtop"><b>${esc(chatTitle(c))}${c.external ? `<span class="extbadge">${esc(c.external.state === "pending_in" ? t("extRequest") : t("extBadge"))}</span>` : ""}</b><span>${c.last ? esc(fmtShort(c.last.created)) : ""}</span></div>
+    return `<div class="chatrow ${c.id === chatState.current ? "on" : ""} ${c.unread || c.markedUnread ? "unread" : ""}" data-chat="${c.id}">${av}
+      <div class="chatrowtx"><div class="chatrowtop"><b>${esc(chatTitle(c))}${c.muted ? `<span class="chatmuted" title="${esc(t("chatMuted"))}">${icon("belloff")}</span>` : ""}${c.external ? `<span class="extbadge">${esc(c.external.state === "pending_in" ? t("extRequest") : t("extBadge"))}</span>` : ""}</b><span>${c.last ? esc(fmtShort(c.last.created)) : ""}</span></div>
       <div class="chatrowlast">${c.last ? esc((c.last.userId === chatState.me ? t("you") + ": " : c.kind === "group" ? c.last.author.split(" ")[0] + ": " : "") + (c.last.deleted ? t("chatDeleted") : c.last.body.replace(/\s+/g, " ") || ((c.last.file || {}).name || t("chatFile")))) : `<i>${esc(t("chatEmpty"))}</i>`}</div></div>
-      ${c.unread ? `<span class="chatunread">${c.unread}</span>` : ""}<button class="iconbtn chatrowmenu" data-chatmenu="${c.id}" title="${esc(t("more"))}">${icon("dots")}</button></div>`;
+      ${c.unread ? `<span class="chatunread">${c.unread}</span>` : c.markedUnread ? `<span class="chatunread dot"></span>` : ""}<button class="iconbtn chatrowmenu" data-chatmenu="${c.id}" title="${esc(t("more"))}">${icon("dots")}</button></div>`;
   };
   const section = (k, title, rows) => rows.length ? `<div class="chatsec ${chatFolded(k) ? "fold" : ""}" data-sec="${k}"><button class="chatsechd" data-fold="${k}"><span class="chev">▾</span>${esc(title)}</button><div class="chatsecrows">${rows.map(rowHtml).join("")}</div></div>` : "";
-  const fav = list.filter((c) => favs.has(c.id)), rest = list.filter((c) => !favs.has(c.id));
-  box.innerHTML = list.length ? section("fav", t("mtFavorites"), fav) + section("chats", t("mtChats"), rest) : `<div class="empty" style="padding:30px 10px">${esc(t("noChats"))}</div>`;
+  const fav = list.filter(pinned), rest = list.filter((c) => !pinned(c));
+  box.innerHTML = list.length ? section("fav", t("chatPinned"), fav) + section("chats", t("mtChats"), rest) : `<div class="empty" style="padding:30px 10px">${esc(t("noChats"))}</div>`;
   box.querySelectorAll("[data-fold]").forEach((b) => b.onclick = () => {
     const sec = b.closest(".chatsec"); sec.classList.toggle("fold");
     try { localStorage.setItem("ondura.meetFold." + b.dataset.fold, sec.classList.contains("fold") ? "1" : "0"); } catch (e) {}
   });
   const menu = (ev, id) => {
     ev.preventDefault(); ev.stopPropagation();
-    const on = favs.has(id);
-    openMenu(ev, [{ ic: "star", label: t(on ? "mtFavRemove" : "mtFavAdd"), fn: () => setChatFav(id, !on) }]);
+    const c = chatState.list.find((x) => x.id === id); if (!c) return;
+    openMenu(ev, chatListMenu(c, pinned(c)));
   };
   box.querySelectorAll("[data-chat]").forEach((r) => {
     r.onclick = () => { chatState.tab = "chat"; history.pushState({}, "", appPath("chat", { chat: +r.dataset.chat })); openChat(+r.dataset.chat); };
@@ -18803,7 +18844,7 @@ async function openChat(id, quiet) {
       <div class="chatmsg ${mine ? "mine" : ""} ${grouped && !day ? "grouped" : ""}" data-mid="${m.id}">
       ${!mine && !(grouped && !day) ? `<div class="chatav" data-person="${esc(((c.members.find((x) => x.userId === m.userId) || {}).email) || "")}" data-pname="${esc(m.author)}">${chatPersonAvatar(c.members.find((x) => x.userId === m.userId) || { name: m.author }, 30)}</div><div class="chatauthor">${esc(m.author)} <span>${hhmm(m.created)}</span></div>` : ""}
       <div class="chatbubble">${m.reply && !chatState.inThreadView ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? t("chatFile") : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : m.poll ? pollCardHtml(m.poll, m.id, (u) => personOf(c, u), mine) : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
-      ${m.deleted ? "" : `<div class="chattools">${ext ? "" : CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}">${e}</button>`).join("")}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button>${mine ? `<button data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</div>`}
+      ${m.deleted ? "" : `<div class="chattools">${ext ? "" : CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}">${e}</button>`).join("")}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button><button data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button></div>`}
       ${(m.reactions || []).length ? `<div class="chatreacts">${m.reactions.map((r) => `<button class="${r.users.includes(chatState.me) ? "on" : ""}" data-react="${r.emoji}" data-rid="${m.id}" title="${esc(r.users.map((u) => personOf(c, u)).join(", "))}">${r.emoji} ${r.users.length}</button>`).join("")}</div>` : ""}
       ${!chatState.inThreadView && threads.has(m.id) ? (() => { const th = threads.get(m.id), last = th[th.length - 1]; return `<button class="chatthreadbtn" data-thread="${m.id}">${icon("comment", "ico-i")}${esc(t(th.length === 1 ? "chatThreadOne" : "chatThreadN").replace("{n}", th.length))} · ${hhmm(last.created)}</button>`; })() : ""}
       ${seenLine(c, m)}</div>`;
@@ -18925,17 +18966,40 @@ async function openChat(id, quiet) {
         : { ic: "close", label: t("chatLeave"), danger: true, fn: guard(async () => { if (!confirm(t("chatLeaveConfirm"))) return; await api("POST", "/chat/leave", { chat: id }); chatState.current = null; history.pushState({}, "", "/meet"); renderChat(); }) },
     ]);
   };
+  // A message's menu (right-click or its "…" button), like Teams: react,
+  // reply, copy, download, and edit or delete one's own.
+  const msgMenu = (ev, m, target) => {
+    const mine = m.userId === chatState.me;
+    const el = main.querySelector(`[data-mid="${m.id}"]`);
+    const sel = window.getSelection && window.getSelection();
+    const picked = sel && !sel.isCollapsed && el && el.contains(sel.anchorNode) ? String(sel) : "";
+    const link = target && target.closest ? target.closest(".chatbubble a[href]:not(.chatfile)") : null;
+    openMenu(ev, [
+      !ext ? { emojis: CHAT_REACTIONS, label: t("chatReact"), fn: async (e) => { await api("POST", "/chat/react", { id: m.id, emoji: e }); } } : null,
+      !ext ? { sep: true } : null,
+      { ic: "reply", label: t("chatReply"), fn: () => { const b = main.querySelector(`[data-reply="${m.id}"]`); if (b) b.click(); } },
+      picked || m.body ? { ic: "copy", label: t(picked ? "chatCopySel" : "chatCopyText"), fn: () => chatCopy(picked || m.body) } : null,
+      link ? { ic: "link", label: t("chatCopyLink"), fn: () => chatCopy(link.href) } : null,
+      m.file ? { ic: "download", label: t("chatDownload"), fn: () => { const a = document.createElement("a"); a.href = `/mail/api/chat/file/${m.file.id}`; a.download = m.file.name; document.body.appendChild(a); a.click(); a.remove(); } } : null,
+      mine ? { sep: true } : null,
+      mine && !m.poll ? { ic: "edit", label: t("chatEdit"), fn: guard(async () => { const body = prompt(t("chatEdit"), m.body); if (body === null || body === m.body) return; await api("POST", "/chat/message/edit", { id: m.id, body }); }) } : null,
+      mine ? { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { if (!confirm(t("chatDeleteConfirm"))) return; await api("POST", "/chat/message/delete", { id: m.id }); }) } : null,
+    ]);
+  };
   main.querySelectorAll("[data-mmenu]").forEach((b) => b.onclick = (ev) => {
     ev.stopPropagation();
     const m = d.messages.find((x) => x.id === +b.dataset.mmenu);
-    openMenu(ev, [
-      { ic: "note", label: t("chatEdit"), fn: guard(async () => { const body = prompt(t("chatEdit"), m.body); if (body === null || body === m.body) return; await api("POST", "/chat/message/edit", { id: m.id, body }); }) },
-      { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { if (!confirm(t("chatDeleteConfirm"))) return; await api("POST", "/chat/message/delete", { id: m.id }); }) },
-    ]);
+    if (m) msgMenu(ev, m, null);
+  });
+  main.querySelectorAll(".chatmsg[data-mid]").forEach((el) => el.oncontextmenu = (ev) => {
+    const m = d.messages.find((x) => x.id === +el.dataset.mid);
+    if (!m || m.deleted) return;
+    ev.preventDefault(); ev.stopPropagation();
+    msgMenu(ev, m, ev.target);
   });
   // Seen: mark read and update the list.
   const row = chatState.list.find((x) => x.id === id);
-  if (row && row.unread) { try { await api("POST", "/chat/read", { chat: id }); } catch (e) {} chatState.unread -= row.unread; row.unread = 0; updateChatBadge(); }
+  if (row && (row.unread || row.markedUnread)) { try { await api("POST", "/chat/read", { chat: id }); } catch (e) {} chatState.unread -= row.unread || 1; row.unread = 0; row.markedUnread = false; updateChatBadge(); }
   drawChatList();
 }
 function openChatWith(d) { chatState.data = d; openChat(d.chat.id, true); }

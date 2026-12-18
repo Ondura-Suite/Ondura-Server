@@ -838,6 +838,10 @@ CREATE TABLE IF NOT EXISTS chat_members (
     user_id INTEGER NOT NULL,
     last_read INTEGER NOT NULL,
     joined INTEGER NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    muted INTEGER NOT NULL DEFAULT 0,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    marked_unread INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (chat_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS chat_members_user ON chat_members (user_id);
