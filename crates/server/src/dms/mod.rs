@@ -946,7 +946,7 @@ pub fn file_document(app: &crate::app::App, owner: i64, by: i64, name: &str, con
     }
     let sha = hex::encode(sha2::Sha256::digest(data));
     if let Some(d) = app.store.dms_same_file(owner, &sha).map_err(FileError::Other)? {
-        return Err(FileError::Duplicate(d));
+        return Err(FileError::Duplicate(Box::new(d)));
     }
     let content_type = if content_type.is_empty() || content_type == "application/octet-stream" { guess_type(name) } else { content_type.to_string() };
     let id = app.store.dms_add(owner, by, name, &content_type, data.len() as i64, &sha, source).map_err(FileError::Other)?;
@@ -971,7 +971,7 @@ pub fn file_document(app: &crate::app::App, owner: i64, by: i64, name: &str, con
 #[derive(Debug)]
 pub enum FileError {
     TooLarge,
-    Duplicate(Doc),
+    Duplicate(Box<Doc>),
     Other(anyhow::Error),
 }
 

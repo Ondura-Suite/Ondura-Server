@@ -81,10 +81,11 @@ pub fn terms(text: &str) -> HashMap<String, u32> {
     let mut m: HashMap<String, u32> = HashMap::new();
     for (i, x) in w.iter().enumerate() {
         *m.entry(x.clone()).or_default() += 1;
-        if let Some(y) = w.get(i + 1) {
-            if !x.chars().all(|c| c.is_ascii_digit()) && !y.chars().all(|c| c.is_ascii_digit()) {
-                *m.entry(format!("{x} {y}")).or_default() += 1;
-            }
+        if let Some(y) = w.get(i + 1)
+            && !x.chars().all(|c| c.is_ascii_digit())
+            && !y.chars().all(|c| c.is_ascii_digit())
+        {
+            *m.entry(format!("{x} {y}")).or_default() += 1;
         }
     }
     m
