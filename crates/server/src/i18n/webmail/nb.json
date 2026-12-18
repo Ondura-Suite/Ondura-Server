@@ -2793,5 +2793,9 @@
 "chatCopyLink": "Kopier kobling",
 "chatCopied": "Kopiert",
 "chatDownload": "Last ned",
-"chatReact": "Reager"
+"chatReact": "Reager",
+"chatDeleteMsg": "Slett melding",
+"chatDeleteMsgText": "Meldingen slettes for alle i samtalen.",
+"chatLeaveBtn": "Forlat",
+"chatFileTooBigN": "Filer kan være høyst {n} MB."
 }

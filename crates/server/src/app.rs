@@ -71,6 +71,9 @@ pub struct SettingsOverrides {
     /// Working with other Ondura servers (see [`crate::federation`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub federation: Option<crate::federation::FederationSettings>,
+    /// Rules for chat messages in Ondura Meet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meet: Option<crate::chat::MeetSettings>,
 }
 
 /// The spam filter settings that can be changed at runtime. Each `None`
@@ -352,6 +355,11 @@ impl App {
         self.overrides().share_links.unwrap_or_default()
     }
 
+    /// What people may do with their chat messages (defaults unless set).
+    pub fn meet(&self) -> crate::chat::MeetSettings {
+        self.overrides().meet.unwrap_or_default().clean()
+    }
+
     /// Federation with other Ondura servers (open with requests unless set).
     pub fn federation(&self) -> crate::federation::FederationSettings {
         self.overrides().federation.unwrap_or_default()
@@ -537,6 +545,9 @@ impl App {
             if patch.federation.is_some() {
                 g.federation = patch.federation.clone();
             }
+            if patch.meet.is_some() {
+                g.meet = patch.meet;
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -625,6 +636,7 @@ impl App {
                 "antivirus": self.antivirus(),
                 "shareLinks": self.link_policy(),
                 "federation": self.federation_json(),
+                "meet": self.meet(),
                 // Only whether a token exists goes out.
                 // The bind password never goes back out.
                 "ldap": {

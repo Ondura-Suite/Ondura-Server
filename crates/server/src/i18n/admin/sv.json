@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Anslutningshjälp och relä för samtal (UDP)",
 "turnOn": "Den inbyggda STUN/TURN-servern körs på {a} (UDP) och ges till varje samtal, med inloggningsuppgifter som går ut efter 24 timmar. Brandväggen måste släppa in UDP 3478 och reläportarna (49160–49260 som standard). Servrarna nedan läggs till.",
-"turnOff": "Den inbyggda STUN/TURN-servern körs inte (avsnittet [turn] i konfigurationsfilen, tjänsten ”STUN/TURN”). Utan den eller en server nedan kopplas samtal mellan olika nätverk ofta inte upp."
+"turnOff": "Den inbyggda STUN/TURN-servern körs inte (avsnittet [turn] i konfigurationsfilen, tjänsten ”STUN/TURN”). Utan den eller en server nedan kopplas samtal mellan olika nätverk ofta inte upp.",
+"secMeet": "Meet",
+"meetLead": "Regler för chattar i Ondura Meet. De gäller i webbappen, skrivbordsappen och alla andra klienter, eftersom servern avvisar det de inte tillåter.",
+"mtAllowEdit": "Redigera egna meddelanden",
+"mtEditMin": "Redigering möjlig i (minuter)",
+"mtAllowDelete": "Ta bort egna meddelanden",
+"mtDeleteMin": "Borttagning möjlig i (minuter)",
+"mtMinHint": "Räknat från sändningen. 0 = ingen tidsgräns.",
+"mtFiles": "Skicka filer och bilder",
+"mtFileMb": "Största fil (MB, högst 25)",
+"mtPolls": "Tillåt omröstningar",
+"mtReceipts": "Läskvitton",
+"mtReceiptsHint": "Andra ser vem som har läst deras meddelanden (”Sett”).",
+"mtTyping": "Visa vem som skriver",
+"mtGroup": "Personer per gruppchatt (högst 250)"
 }

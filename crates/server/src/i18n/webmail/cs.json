@@ -2793,5 +2793,9 @@
 "chatCopyLink": "Kopírovat odkaz",
 "chatCopied": "Zkopírováno",
 "chatDownload": "Stáhnout",
-"chatReact": "Reagovat"
+"chatReact": "Reagovat",
+"chatDeleteMsg": "Odstranit zprávu",
+"chatDeleteMsgText": "Zpráva bude odstraněna pro všechny v konverzaci.",
+"chatLeaveBtn": "Opustit",
+"chatFileTooBigN": "Soubory mohou mít nejvýše {n} MB."
 }

@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Ayuda de conexión y retransmisión para llamadas (UDP)",
 "turnOn": "El servidor STUN/TURN integrado funciona en {a} (UDP) y se entrega a cada llamada, con credenciales que caducan a las 24 horas. El cortafuegos debe permitir UDP 3478 y los puertos de retransmisión (49160–49260 por defecto). Los servidores de abajo se añaden a él.",
-"turnOff": "El servidor STUN/TURN integrado no está en marcha (sección [turn] del archivo de configuración, servicio «STUN/TURN»). Sin él o un servidor de abajo, las llamadas entre redes distintas a menudo no conectan."
+"turnOff": "El servidor STUN/TURN integrado no está en marcha (sección [turn] del archivo de configuración, servicio «STUN/TURN»). Sin él o un servidor de abajo, las llamadas entre redes distintas a menudo no conectan.",
+"secMeet": "Meet",
+"meetLead": "Reglas para los chats de Ondura Meet. Valen en la aplicación web, la de escritorio y cualquier otro cliente, porque el servidor rechaza lo que no permiten.",
+"mtAllowEdit": "Editar mensajes propios",
+"mtEditMin": "Edición posible durante (minutos)",
+"mtAllowDelete": "Eliminar mensajes propios",
+"mtDeleteMin": "Eliminación posible durante (minutos)",
+"mtMinHint": "Contado desde el envío. 0 = sin límite.",
+"mtFiles": "Enviar archivos e imágenes",
+"mtFileMb": "Archivo más grande (MB, como máximo 25)",
+"mtPolls": "Permitir encuestas",
+"mtReceipts": "Confirmaciones de lectura",
+"mtReceiptsHint": "Los demás ven quién ha leído sus mensajes («Visto»).",
+"mtTyping": "Mostrar quién está escribiendo",
+"mtGroup": "Personas por chat de grupo (como máximo 250)"
 }

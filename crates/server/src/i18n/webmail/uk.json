@@ -2793,5 +2793,9 @@
 "chatCopyLink": "Копіювати посилання",
 "chatCopied": "Скопійовано",
 "chatDownload": "Завантажити",
-"chatReact": "Відреагувати"
+"chatReact": "Відреагувати",
+"chatDeleteMsg": "Видалити повідомлення",
+"chatDeleteMsgText": "Повідомлення буде видалено для всіх учасників розмови.",
+"chatLeaveBtn": "Покинути",
+"chatFileTooBigN": "Файли можуть бути не більше {n} МБ."
 }

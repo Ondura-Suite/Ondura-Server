@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Pomoc w łączeniu i przekazywanie dla rozmów (UDP)",
 "turnOn": "Wbudowany serwer STUN/TURN działa pod {a} (UDP) i jest przekazywany każdej rozmowie, z danymi logowania ważnymi 24 godziny. Zapora musi przepuszczać UDP 3478 i porty przekazywania (domyślnie 49160–49260). Serwery poniżej są dodawane.",
-"turnOff": "Wbudowany serwer STUN/TURN nie działa (sekcja [turn] w pliku konfiguracyjnym, usługa „STUN/TURN”). Bez niego lub serwera poniżej rozmowy między różnymi sieciami często się nie łączą."
+"turnOff": "Wbudowany serwer STUN/TURN nie działa (sekcja [turn] w pliku konfiguracyjnym, usługa „STUN/TURN”). Bez niego lub serwera poniżej rozmowy między różnymi sieciami często się nie łączą.",
+"secMeet": "Meet",
+"meetLead": "Zasady czatów w Ondura Meet. Obowiązują w aplikacji webowej, desktopowej i każdym innym kliencie, bo serwer odrzuca to, na co nie pozwalają.",
+"mtAllowEdit": "Edytowanie własnych wiadomości",
+"mtEditMin": "Edycja możliwa przez (minuty)",
+"mtAllowDelete": "Usuwanie własnych wiadomości",
+"mtDeleteMin": "Usuwanie możliwe przez (minuty)",
+"mtMinHint": "Liczone od wysłania. 0 = bez limitu.",
+"mtFiles": "Wysyłanie plików i obrazów",
+"mtFileMb": "Największy plik (MB, najwyżej 25)",
+"mtPolls": "Zezwalaj na ankiety",
+"mtReceipts": "Potwierdzenia odczytu",
+"mtReceiptsHint": "Inni widzą, kto przeczytał ich wiadomości („Wyświetlono”).",
+"mtTyping": "Pokazuj, kto pisze",
+"mtGroup": "Osoby na czat grupowy (najwyżej 250)"
 }

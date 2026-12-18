@@ -2793,5 +2793,9 @@
 "chatCopyLink": "Kopioi linkki",
 "chatCopied": "Kopioitu",
 "chatDownload": "Lataa",
-"chatReact": "Reagoi"
+"chatReact": "Reagoi",
+"chatDeleteMsg": "Poista viesti",
+"chatDeleteMsgText": "Viesti poistetaan kaikilta keskustelussa.",
+"chatLeaveBtn": "Poistu",
+"chatFileTooBigN": "Tiedostot voivat olla enintään {n} Mt."
 }

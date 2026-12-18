@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Tilkoblingshjelp og relé for samtaler (UDP)",
 "turnOn": "Den innebygde STUN/TURN-serveren kjører på {a} (UDP) og gis til alle samtaler, med påloggingsdetaljer som utløper etter 24 timer. Brannmuren må slippe inn UDP 3478 og reléportene (49160–49260 som standard). Serverne nedenfor kommer i tillegg.",
-"turnOff": "Den innebygde STUN/TURN-serveren kjører ikke (avsnittet [turn] i konfigurasjonsfilen, tjenesten «STUN/TURN»). Uten den eller en server nedenfor blir samtaler mellom ulike nettverk ofte ikke koblet opp."
+"turnOff": "Den innebygde STUN/TURN-serveren kjører ikke (avsnittet [turn] i konfigurasjonsfilen, tjenesten «STUN/TURN»). Uten den eller en server nedenfor blir samtaler mellom ulike nettverk ofte ikke koblet opp.",
+"secMeet": "Meet",
+"meetLead": "Regler for chatter i Ondura Meet. De gjelder i nettappen, skrivebordsappen og alle andre klienter, fordi serveren avviser alt de ikke tillater.",
+"mtAllowEdit": "Redigere egne meldinger",
+"mtEditMin": "Redigering mulig i (minutter)",
+"mtAllowDelete": "Slette egne meldinger",
+"mtDeleteMin": "Sletting mulig i (minutter)",
+"mtMinHint": "Regnet fra sendingen. 0 = ingen tidsgrense.",
+"mtFiles": "Sende filer og bilder",
+"mtFileMb": "Største fil (MB, høyst 25)",
+"mtPolls": "Tillat avstemninger",
+"mtReceipts": "Lesebekreftelser",
+"mtReceiptsHint": "Andre ser hvem som har lest meldingene deres («Sett»).",
+"mtTyping": "Vis hvem som skriver",
+"mtGroup": "Personer per gruppechat (høyst 250)"
 }

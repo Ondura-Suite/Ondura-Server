@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Pomoc s připojením a přenos pro hovory (UDP)",
 "turnOn": "Vestavěný server STUN/TURN běží na {a} (UDP) a dostává ho každý hovor, s přihlašovacími údaji platnými 24 hodin. Firewall musí propouštět UDP 3478 a přenosové porty (výchozí 49160–49260). Servery níže se přidávají.",
-"turnOff": "Vestavěný server STUN/TURN neběží (oddíl [turn] v konfiguračním souboru, služba „STUN/TURN“). Bez něj nebo serveru níže se hovory mezi různými sítěmi často nespojí."
+"turnOff": "Vestavěný server STUN/TURN neběží (oddíl [turn] v konfiguračním souboru, služba „STUN/TURN“). Bez něj nebo serveru níže se hovory mezi různými sítěmi často nespojí.",
+"secMeet": "Meet",
+"meetLead": "Pravidla pro chaty v Ondura Meet. Platí ve webové aplikaci, v aplikaci pro počítač i v každém dalším klientovi, protože server odmítne vše, co nepovolují.",
+"mtAllowEdit": "Upravovat vlastní zprávy",
+"mtEditMin": "Úpravy možné po dobu (minuty)",
+"mtAllowDelete": "Mazat vlastní zprávy",
+"mtDeleteMin": "Mazání možné po dobu (minuty)",
+"mtMinHint": "Počítáno od odeslání. 0 = bez omezení.",
+"mtFiles": "Posílat soubory a obrázky",
+"mtFileMb": "Největší soubor (MB, nejvýše 25)",
+"mtPolls": "Povolit ankety",
+"mtReceipts": "Potvrzení o přečtení",
+"mtReceiptsHint": "Ostatní vidí, kdo si přečetl jejich zprávy („Zobrazeno“).",
+"mtTyping": "Zobrazovat, kdo píše",
+"mtGroup": "Osob na skupinový chat (nejvýše 250)"
 }

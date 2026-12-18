@@ -82,6 +82,42 @@ fn messages(app: &Shared, user: &User, chat: i64) -> Vec<crate::chat::ChatMessag
 }
 
 #[tokio::test]
+async fn messages_are_deleted_only_within_two_hours() {
+    let (a, anna, dom) = server("gamma");
+    let ben = a.store.create_user(&format!("ben@{dom}"), "Ben", "pw", "user").unwrap();
+    let chat = a.store.direct_chat(anna.id, ben.id).unwrap();
+    let old = post(&a, &anna, chat, "Alt", None).await.unwrap()["message"]["id"].as_i64().unwrap();
+    let new = post(&a, &anna, chat, "Neu", None).await.unwrap()["message"]["id"].as_i64().unwrap();
+    a.store.db().execute("UPDATE chat_messages SET created = created - 7300 WHERE id = ?1", [old]).unwrap();
+    // Too old: refused, also for the server, and the message stays.
+    let e = chat_api::edit(&a, &anna, &b(json!({ "id": old })), true).unwrap_err();
+    assert_eq!(e.0, axum::http::StatusCode::FORBIDDEN);
+    assert!(!a.store.chat_message(old).unwrap().unwrap().deleted);
+    // Recent: deleted, and only once.
+    chat_api::edit(&a, &anna, &b(json!({ "id": new })), true).unwrap();
+    assert!(a.store.chat_message(new).unwrap().unwrap().deleted);
+    assert!(chat_api::edit(&a, &anna, &b(json!({ "id": new })), true).is_err());
+    // Someone else's message: never.
+    let theirs = post(&a, &ben, chat, "Hallo", None).await.unwrap()["message"]["id"].as_i64().unwrap();
+    assert!(chat_api::edit(&a, &anna, &b(json!({ "id": theirs })), true).is_err());
+    // The Admin Center's rules: no limit, then no deleting or editing at all.
+    let set = |m: crate::chat::MeetSettings| a.update_settings(&crate::app::SettingsOverrides { meet: Some(m), ..Default::default() }).unwrap();
+    set(crate::chat::MeetSettings { delete_minutes: 0, ..Default::default() });
+    chat_api::edit(&a, &anna, &b(json!({ "id": old })), true).unwrap();
+    let next = post(&a, &anna, chat, "Noch eine", None).await.unwrap()["message"]["id"].as_i64().unwrap();
+    set(crate::chat::MeetSettings { allow_delete: false, allow_edit: false, ..Default::default() });
+    assert_eq!(chat_api::edit(&a, &anna, &b(json!({ "id": next })), true).unwrap_err().0, axum::http::StatusCode::FORBIDDEN);
+    assert_eq!(chat_api::edit(&a, &anna, &b(json!({ "id": next, "body": "x" })), false).unwrap_err().0, axum::http::StatusCode::FORBIDDEN);
+    // Polls, typing and read receipts follow the settings too.
+    set(crate::chat::MeetSettings { allow_polls: false, read_receipts: false, max_group: 2, ..Default::default() });
+    assert!(chat_api::poll(&a, &anna, &b(json!({ "chat": chat, "question": "?", "options": ["a", "b"] }))).is_err());
+    chat_api::read(&a, &ben, &b(json!({ "chat": chat }))).unwrap();
+    let got = chat_api::get(&a, &anna, &format!("id={chat}")).unwrap();
+    assert!(got["members"].as_array().unwrap().iter().filter(|m| m["userId"] != anna.id).all(|m| m["lastRead"] == 0));
+    assert_eq!(chat_api::list(&a, &anna).unwrap()["rules"]["maxGroup"], 2);
+}
+
+#[tokio::test]
 async fn request_accept_chat_edit_block() {
     let (a, anna, _) = server("alpha");
     let (bsrv, ben, bdom) = server("beta");

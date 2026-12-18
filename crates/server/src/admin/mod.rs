@@ -1455,6 +1455,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 spam: Option<crate::app::SpamOverrides>,
                 share_links: Option<crate::cloud::LinkPolicy>,
                 federation: Option<crate::federation::FederationSettings>,
+                meet: Option<crate::chat::MeetSettings>,
             }
             let mut p: Patch = parse(body)?;
             if let Some(f) = p.federation.as_mut() {
@@ -1549,6 +1550,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 features: Default::default(),
                 share_links: p.share_links,
                 federation: p.federation,
+                meet: p.meet.map(crate::chat::MeetSettings::clean),
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {

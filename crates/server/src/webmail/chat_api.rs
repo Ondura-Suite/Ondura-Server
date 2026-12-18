@@ -56,7 +56,10 @@ fn external_json(app: &Shared, chat: i64) -> serde_json::Value {
 pub fn list(app: &Shared, user: &User) -> ApiResult {
     app.store.sync_channels(user.id).map_err(internal)?;
     let seq = crate::chat::seq();
-    let chats = app.store.chats_for(user.id).map_err(internal)?;
+    let mut chats = app.store.chats_for(user.id).map_err(internal)?;
+    for c in &mut chats {
+        c.members = without_receipts(app, user, std::mem::take(&mut c.members));
+    }
     let unread: i64 = chats.iter().map(|c| if c.marked_unread { 1 } else { c.unread }).sum();
     // Channels carry their site.
     let list: Vec<serde_json::Value> = chats
@@ -72,7 +75,7 @@ pub fn list(app: &Shared, user: &User) -> ApiResult {
             v
         })
         .collect();
-    Ok(json!({ "chats": list, "unread": unread, "seq": seq, "me": user.id }))
+    Ok(json!({ "chats": list, "unread": unread, "seq": seq, "me": user.id, "rules": app.meet() }))
 }
 
 fn channel_site_json(app: &Shared, chat: i64) -> serde_json::Value {
@@ -163,8 +166,12 @@ pub async fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         None => {
             let mut ids = Vec::new();
+            let max = app.meet().max_group as usize;
             for e in b.emails.iter().filter(|e| !e.trim().is_empty()).take(crate::chat::MAX_MEMBERS) {
                 ids.push(person(app, user, e)?.id);
+            }
+            if ids.len() + 1 > max {
+                return Err(bad(format!("A group can have at most {max} people on this server.")));
             }
             app.store.group_chat(&b.name, user.id, &ids).map_err(|e| bad(e.to_string()))?
         }
@@ -182,7 +189,18 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let (chat, joined_at) = joined(app, user, id)?;
     let mut messages = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
     app.store.fill_polls(id, user.id, &mut messages).map_err(internal)?;
-    Ok(json!({ "chat": chat, "members": app.store.chat_members(id).map_err(internal)?, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id) }))
+    let members = without_receipts(app, user, app.store.chat_members(id).map_err(internal)?);
+    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id) }))
+}
+
+/// With read receipts off, nobody sees how far the others have read.
+fn without_receipts(app: &Shared, user: &User, mut members: Vec<crate::chat::ChatMember>) -> Vec<crate::chat::ChatMember> {
+    if !app.meet().read_receipts {
+        for m in members.iter_mut().filter(|m| m.user_id != user.id) {
+            m.last_read = 0;
+        }
+    }
+    members
 }
 
 #[derive(Deserialize)]
@@ -243,8 +261,12 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     let text = query_param(query, "text").map(super::mail_api::decode).unwrap_or_default();
     joined(app, user, chat)?;
     local_only(app, chat)?;
-    if body.is_empty() || body.len() > crate::chat::MAX_FILE {
-        return Err(bad("Files can be up to 25 MB."));
+    let rules = app.meet();
+    if !rules.allow_files {
+        return Err((StatusCode::FORBIDDEN, "Files can't be sent in chats on this server.".into()));
+    }
+    if body.is_empty() || body.len() > rules.max_file() {
+        return Err(bad(format!("Files can be up to {} MB.", rules.max_file_mb)));
     }
     crate::antivirus::check_file(app, &user.email, &name, body).map_err(|m| (axum::http::StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
@@ -301,6 +323,13 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
     if m.user_id != user.id {
         return Err((StatusCode::FORBIDDEN, "Only its author can change a message.".into()));
     }
+    if m.deleted {
+        return Err(bad("This message was already deleted."));
+    }
+    // The server's rules (Admin Center → Settings → Meet) hold for every client.
+    if let Some(why) = app.meet().refuse(delete, m.created, crate::store::now()) {
+        return Err((StatusCode::FORBIDDEN, why));
+    }
     let files = if delete { app.store.chat_message_files(m.id).map_err(internal)? } else { Vec::new() };
     app.store.edit_chat_message(m.id, (!delete).then_some(b.body.as_str())).map_err(|e| bad(e.to_string()))?;
     if let Some(c) = app.store.chat_fed_contact(m.chat_id).map_err(internal)? {
@@ -316,7 +345,7 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
 pub fn read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
     joined(app, user, b.chat)?;
-    if app.store.mark_chat_read(b.chat, user.id).map_err(internal)? {
+    if app.store.mark_chat_read(b.chat, user.id).map_err(internal)? && app.meet().read_receipts {
         // The others see that it was read.
         app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "read", json!({}), crate::store::now());
     }
@@ -331,6 +360,9 @@ fn member_ids(app: &Shared, chat: i64) -> Vec<i64> {
 pub fn typing(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
     joined(app, user, b.chat)?;
+    if !app.meet().typing {
+        return Ok(json!({ "ok": true }));
+    }
     app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "typing", json!({ "name": crate::activity::display_name(user) }), crate::store::now());
     Ok(json!({ "ok": true }))
 }
@@ -349,6 +381,9 @@ pub fn poll(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     joined(app, user, b.chat)?;
+    if !app.meet().allow_polls {
+        return Err((StatusCode::FORBIDDEN, "Polls are turned off on this server.".into()));
+    }
     local_only(app, b.chat)?;
     let mut m = vec![app.store.post_chat_poll(b.chat, user.id, &b.question, &b.options, b.multi, b.anon).map_err(|e| bad(e.to_string()))?];
     app.store.fill_polls(b.chat, user.id, &mut m).map_err(internal)?;
@@ -406,6 +441,11 @@ pub fn add_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad("People are added to group conversations; start a group instead."));
     }
     let other = person(app, user, &b.email)?;
+    let max = app.meet().max_group as usize;
+    let members = app.store.chat_members(chat.id).map_err(internal)?;
+    if !members.iter().any(|m| m.user_id == other.id) && members.len() >= max {
+        return Err(bad(format!("A group can have at most {max} people on this server.")));
+    }
     app.store.add_chat_member(chat.id, other.id).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "members": app.store.chat_members(chat.id).map_err(internal)? }))
 }

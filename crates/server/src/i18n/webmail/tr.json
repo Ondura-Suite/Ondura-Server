@@ -2793,5 +2793,9 @@
 "chatCopyLink": "Bağlantıyı kopyala",
 "chatCopied": "Kopyalandı",
 "chatDownload": "İndir",
-"chatReact": "Tepki ver"
+"chatReact": "Tepki ver",
+"chatDeleteMsg": "Mesajı sil",
+"chatDeleteMsgText": "Mesaj sohbetteki herkes için silinir.",
+"chatLeaveBtn": "Ayrıl",
+"chatFileTooBigN": "Dosyalar en fazla {n} MB olabilir."
 }

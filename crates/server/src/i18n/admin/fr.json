@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Aide à la connexion et relais pour les appels (UDP)",
 "turnOn": "Le serveur STUN/TURN intégré fonctionne sur {a} (UDP) et est fourni à chaque appel, avec des identifiants qui expirent après 24 heures. Le pare-feu doit laisser passer UDP 3478 et les ports de relais (49160–49260 par défaut). Les serveurs ci-dessous s'y ajoutent.",
-"turnOff": "Le serveur STUN/TURN intégré ne fonctionne pas (section [turn] du fichier de configuration, service « STUN/TURN »). Sans lui ou un serveur ci-dessous, les appels entre réseaux différents échouent souvent."
+"turnOff": "Le serveur STUN/TURN intégré ne fonctionne pas (section [turn] du fichier de configuration, service « STUN/TURN »). Sans lui ou un serveur ci-dessous, les appels entre réseaux différents échouent souvent.",
+"secMeet": "Meet",
+"meetLead": "Règles pour les conversations dans Ondura Meet. Elles s’appliquent dans l’application web, l’application de bureau et tous les autres clients, car le serveur refuse ce qu’elles n’autorisent pas.",
+"mtAllowEdit": "Modifier ses propres messages",
+"mtEditMin": "Modification possible pendant (minutes)",
+"mtAllowDelete": "Supprimer ses propres messages",
+"mtDeleteMin": "Suppression possible pendant (minutes)",
+"mtMinHint": "Compté à partir de l’envoi. 0 = sans limite.",
+"mtFiles": "Envoyer des fichiers et des images",
+"mtFileMb": "Fichier le plus grand (Mo, 25 au plus)",
+"mtPolls": "Autoriser les sondages",
+"mtReceipts": "Accusés de lecture",
+"mtReceiptsHint": "Les autres voient qui a lu leurs messages (« Vu »).",
+"mtTyping": "Afficher qui est en train d’écrire",
+"mtGroup": "Personnes par conversation de groupe (250 au plus)"
 }

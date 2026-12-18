@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Aramalar için bağlantı yardımı ve aktarma (UDP)",
 "turnOn": "Yerleşik STUN/TURN sunucusu {a} (UDP) adresinde çalışıyor ve 24 saat sonra geçersiz olan kimlik bilgileriyle her aramaya veriliyor. Güvenlik duvarı UDP 3478'i ve aktarma portlarını (varsayılan 49160–49260) geçirmelidir. Aşağıdaki sunucular buna eklenir.",
-"turnOff": "Yerleşik STUN/TURN sunucusu çalışmıyor (yapılandırma dosyasında [turn] bölümü, “STUN/TURN” hizmeti). O ya da aşağıdaki bir sunucu olmadan farklı ağlar arasındaki aramalar çoğu zaman bağlanmaz."
+"turnOff": "Yerleşik STUN/TURN sunucusu çalışmıyor (yapılandırma dosyasında [turn] bölümü, “STUN/TURN” hizmeti). O ya da aşağıdaki bir sunucu olmadan farklı ağlar arasındaki aramalar çoğu zaman bağlanmaz.",
+"secMeet": "Meet",
+"meetLead": "Ondura Meet sohbetleri için kurallar. Web uygulamasında, masaüstü uygulamasında ve diğer tüm istemcilerde geçerlidir; sunucu izin vermedikleri her şeyi reddeder.",
+"mtAllowEdit": "Kendi mesajlarını düzenleme",
+"mtEditMin": "Düzenleme süresi (dakika)",
+"mtAllowDelete": "Kendi mesajlarını silme",
+"mtDeleteMin": "Silme süresi (dakika)",
+"mtMinHint": "Gönderimden itibaren sayılır. 0 = süre sınırı yok.",
+"mtFiles": "Dosya ve resim gönderme",
+"mtFileMb": "En büyük dosya (MB, en fazla 25)",
+"mtPolls": "Anketlere izin ver",
+"mtReceipts": "Okundu bilgileri",
+"mtReceiptsHint": "Diğerleri mesajlarını kimin okuduğunu görür (“Görüldü”).",
+"mtTyping": "Kimin yazdığını göster",
+"mtGroup": "Grup sohbeti başına kişi (en fazla 250)"
 }

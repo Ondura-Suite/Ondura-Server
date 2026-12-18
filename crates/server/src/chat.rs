@@ -137,6 +137,62 @@ pub struct ChatPrefs {
 }
 
 pub const MAX_BODY: usize = 8000;
+
+/// What people may do with their own chat messages (Admin Center →
+/// Settings → Meet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MeetSettings {
+    pub allow_edit: bool,
+    /// Minutes after sending during which a message can be edited (0 = always).
+    pub edit_minutes: u32,
+    pub allow_delete: bool,
+    /// Minutes after sending during which a message can be deleted (0 = always).
+    pub delete_minutes: u32,
+    /// Sending files and pictures.
+    pub allow_files: bool,
+    /// Largest file in MB (1 to 25).
+    pub max_file_mb: u32,
+    pub allow_polls: bool,
+    /// Others see who has read what ("Seen").
+    pub read_receipts: bool,
+    /// Others see that someone is writing.
+    pub typing: bool,
+    /// Most people in a group conversation (2 to 250).
+    pub max_group: u32,
+}
+
+impl Default for MeetSettings {
+    fn default() -> Self {
+        MeetSettings { allow_edit: true, edit_minutes: 0, allow_delete: true, delete_minutes: 120, allow_files: true, max_file_mb: 25, allow_polls: true, read_receipts: true, typing: true, max_group: MAX_MEMBERS as u32 }
+    }
+}
+
+impl MeetSettings {
+    /// Values in their ranges (as the Admin Center stores them).
+    pub fn clean(self) -> Self {
+        MeetSettings { edit_minutes: self.edit_minutes.min(525_600), delete_minutes: self.delete_minutes.min(525_600), max_file_mb: self.max_file_mb.clamp(1, (MAX_FILE / 1024 / 1024) as u32), max_group: self.max_group.clamp(2, MAX_MEMBERS as u32), ..self }
+    }
+
+    /// Largest file in bytes.
+    pub fn max_file(&self) -> usize {
+        (self.clean().max_file_mb as usize) * 1024 * 1024
+    }
+
+    /// Why a message sent at `created` can't be edited (or deleted) at `now`.
+    pub fn refuse(&self, delete: bool, created: i64, now: i64) -> Option<String> {
+        let (allowed, minutes) = if delete { (self.allow_delete, self.delete_minutes) } else { (self.allow_edit, self.edit_minutes) };
+        let what = if delete { "deleted" } else { "edited" };
+        if !allowed {
+            return Some(format!("Messages can't be {what} on this server."));
+        }
+        if minutes > 0 && now - created > i64::from(minutes) * 60 {
+            let span = if minutes % 60 == 0 { format!("{} hours", minutes / 60) } else { format!("{minutes} minutes") };
+            return Some(format!("Messages can only be {what} within {span} of sending."));
+        }
+        None
+    }
+}
 pub const MAX_MEMBERS: usize = 250;
 pub const MAX_CHATS: i64 = 2000;
 

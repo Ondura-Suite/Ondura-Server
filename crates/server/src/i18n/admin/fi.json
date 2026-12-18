@@ -797,5 +797,19 @@
 "svc_turn": "STUN/TURN",
 "svcHint_turn": "Yhteysapu ja välitys puheluille (UDP)",
 "turnOn": "Sisäänrakennettu STUN/TURN-palvelin toimii osoitteessa {a} (UDP) ja annetaan jokaiselle puhelulle, tunnuksilla jotka vanhenevat 24 tunnissa. Palomuurin on päästettävä läpi UDP 3478 ja välitysportit (oletuksena 49160–49260). Alla olevat palvelimet tulevat lisäksi.",
-"turnOff": "Sisäänrakennettu STUN/TURN-palvelin ei ole käynnissä (asetustiedoston osio [turn], palvelu ”STUN/TURN”). Ilman sitä tai alla olevaa palvelinta puhelut eri verkkojen välillä eivät usein yhdisty."
+"turnOff": "Sisäänrakennettu STUN/TURN-palvelin ei ole käynnissä (asetustiedoston osio [turn], palvelu ”STUN/TURN”). Ilman sitä tai alla olevaa palvelinta puhelut eri verkkojen välillä eivät usein yhdisty.",
+"secMeet": "Meet",
+"meetLead": "Ondura Meetin keskustelujen säännöt. Ne pätevät verkkosovelluksessa, työpöytäsovelluksessa ja kaikissa muissa asiakasohjelmissa, koska palvelin hylkää kaiken, mitä ne eivät salli.",
+"mtAllowEdit": "Omien viestien muokkaus",
+"mtEditMin": "Muokkaus mahdollista (minuuttia)",
+"mtAllowDelete": "Omien viestien poisto",
+"mtDeleteMin": "Poisto mahdollista (minuuttia)",
+"mtMinHint": "Laskettuna lähettämisestä. 0 = ei aikarajaa.",
+"mtFiles": "Tiedostojen ja kuvien lähetys",
+"mtFileMb": "Suurin tiedosto (Mt, enintään 25)",
+"mtPolls": "Salli kyselyt",
+"mtReceipts": "Lukukuittaukset",
+"mtReceiptsHint": "Muut näkevät, kuka on lukenut heidän viestinsä (”Nähty”).",
+"mtTyping": "Näytä, kuka kirjoittaa",
+"mtGroup": "Henkilöitä ryhmäkeskustelussa (enintään 250)"
 }

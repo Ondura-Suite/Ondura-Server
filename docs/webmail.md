@@ -831,6 +831,15 @@ reactions, reply, copy (the selection, or the whole text), copy link,
 download, and edit or delete for one's own. Channels can't be hidden or
 deleted this way.
 
+**Chat rules** (Admin Center → Settings → *Meet*) — editing and deleting
+one's own messages (each on/off with a time limit in minutes after sending;
+by default deleting is possible for 120 minutes, editing always), sending
+files and their largest size (up to 25 MB), polls, read receipts, the typing
+indicator and the largest group (up to 250). The server refuses what the
+rules don't allow (403), whatever the client; `GET /mail/api/chats` carries
+them as `rules` so clients can hide what would be refused. Deleting or
+editing asks in a dialog of the app's own.
+
 **People from other organisations** — with federation on (see the admin
 guide, *Federation*), a full address of someone on another Ondura server
 starts a one-to-one conversation with them (`POST /mail/api/chat` with

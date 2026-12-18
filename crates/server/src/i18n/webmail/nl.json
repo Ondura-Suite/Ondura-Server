@@ -2793,5 +2793,9 @@
 "chatCopyLink": "Koppeling kopiëren",
 "chatCopied": "Gekopieerd",
 "chatDownload": "Downloaden",
-"chatReact": "Reageren"
+"chatReact": "Reageren",
+"chatDeleteMsg": "Bericht verwijderen",
+"chatDeleteMsgText": "Het bericht wordt voor iedereen in het gesprek verwijderd.",
+"chatLeaveBtn": "Verlaten",
+"chatFileTooBigN": "Bestanden mogen hoogstens {n} MB zijn."
 }
