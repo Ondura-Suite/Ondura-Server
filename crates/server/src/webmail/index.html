@@ -19872,8 +19872,14 @@ function drawShareBar(cur) {
   const mic = callMyState().mic, mb = bar.querySelector('[data-a="mic"]');
   mb.classList.toggle("off", !mic); mb.innerHTML = icon(mic ? "mic" : "micoff"); mb.title = t(mic ? "callMute" : "callUnmute");
 }
-// One's own address, for one's own picture on the call tile (guests have none).
-const myCallEmail = () => (!meetGuest && me && me.email) || "";
+// The picture of someone in the call (accounts; guests have none), else
+// initials. Guests of a meeting load it through the meeting room.
+function callAvatar(cur, uid, name, size) {
+  if (!(uid > 0)) return dirAvatar({ name }, size);
+  const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;flex:none`;
+  const src = meetGuest ? `/mail/api/meet/${encodeURIComponent(meetGuest.token)}/avatar/${uid}?k=${encodeURIComponent(meetGuest.key)}` : `/mail/api/avatar/${uid}`;
+  return `<img class="avatar pphoto" style="${st};object-fit:cover" src="${esc(src)}" data-email="" data-domain="" data-initials="${esc(initials(name))}" alt="">`;
+}
 function sendSignal(uid, data) {
   const cur = callState.cur; if (!cur) return;
   const id = cur.id;
@@ -20511,9 +20517,9 @@ function drawCall() {
     }
     tile.classList.toggle("novideo", !showVideo);
     // The person's picture (accounts), else initials; only redrawn when it changes.
-    const av = tile.querySelector(".callav"), who = me ? { name: cur.myName, email: myCallEmail() } : { name, email: cur.emails[id] || "" };
-    const avKey = showVideo ? "" : who.name + "|" + who.email;
-    if (av.dataset.k !== avKey) { av.dataset.k = avKey; av.innerHTML = showVideo ? "" : who.email ? mailAvatar(who, 72) : dirAvatar(who, 72); }
+    const av = tile.querySelector(".callav"), uid = me ? (meetGuest ? 0 : chatState.me) : +id, avName = me ? cur.myName : name;
+    const avKey = showVideo ? "" : uid + "|" + avName;
+    if (av.dataset.k !== avKey) { av.dataset.k = avKey; av.innerHTML = showVideo ? "" : callAvatar(cur, uid, avName, 72); }
     tile.querySelector(".callname").innerHTML = (st.hand ? icon("hand", "ico-i") : "") + (st.mic === false ? icon("micoff") : "") + esc(name) + (st.screen ? " · " + esc(t("callSharing")) : "");
     tile.classList.toggle("hand", !!st.hand);
   }

@@ -370,6 +370,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         && rest != "webinars"
     {
         let user = session_user(&app, headers);
+        // Pictures of the people in a meeting's call, also for its guests.
+        if method == Method::GET
+            && let Some((token, id)) = rest.split_once("/avatar/")
+        {
+            return security_headers(meet_api::avatar(&app, user, token, id, query));
+        }
         return security_headers(json_response(meet_api::handle(&app, user, &method, rest, query, headers, &body).await));
     }
     let Some(user) = session_user(&app, headers) else {

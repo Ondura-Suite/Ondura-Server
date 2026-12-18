@@ -39,6 +39,27 @@ fn who(app: &Shared, user: Option<User>, headers: &HeaderMap, room: &MeetingRoom
     app.calls.guest_by_key(place(room), key).map(Who::Guest)
 }
 
+/// GET /meet/<token>/avatar/<id>?k=<guest key> — the picture of someone in
+/// the room's call, for anyone in it (guests pass their key in the address,
+/// since a picture is loaded without headers).
+pub fn avatar(app: &Shared, user: Option<User>, token: &str, id: &str, query: &str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Ok(Some(room)) = app.store.meeting_room(token) else { return StatusCode::NOT_FOUND.into_response() };
+    let at = place(&room);
+    let me = match user {
+        Some(u) => Some(u.id),
+        None => crate::webmail::mail_api::query_param(query, "k").and_then(|k| app.calls.guest_by_key(at, k)),
+    };
+    let Ok(id) = id.parse::<i64>() else { return StatusCode::NOT_FOUND.into_response() };
+    // Breakout rooms count as the same call.
+    let main = app.calls.active(at);
+    let allowed = me.is_some_and(|me| main.is_some_and(|c| app.calls.in_family(c.id, me) && app.calls.in_family(c.id, id)));
+    if !allowed || id <= 0 {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    crate::api::serve_avatar(app, &id.to_string())
+}
+
 /// The meeting link of a room.
 pub fn link(app: &Shared, room: &MeetingRoom) -> String {
     format!("https://{}/meet/join/{}", app.hostname(), room.token)
