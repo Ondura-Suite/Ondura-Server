@@ -19142,7 +19142,7 @@ const ringTone = () => callSound("ring", 0.8);
 function syncRingback() {
   const cur = callState.cur;
   const want = !!cur && !cur.answered && !cur.room && !cur.attendee && !Object.keys(cur.peers).length && Date.now() - cur.started < 45000;
-  if (want && !callState.ringback) callState.ringback = callSound("ringback", 0.6) || (() => {});
+  if (want && !callState.ringback) callState.ringback = callSound("ringback", 1) || (() => {});
   else if (!want && callState.ringback) { callState.ringback(); callState.ringback = null; }
 }
 function showRing(s) {
