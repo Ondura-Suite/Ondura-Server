@@ -3278,6 +3278,7 @@ async function start() {
   if (session.look) Object.assign(ondLook, session.look);
   if (typeof session.theme === "string") ondApplyTheme(session.theme);
   if (typeof session.accent === "string") ondApplyAccent(session.accent);
+  startLookSync();
   await adoptAccountLang();
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   renderAcct();
@@ -3303,6 +3304,31 @@ async function start() {
   if (BOOT_HASH === "#settings") { history.replaceState({}, "", curPath()); openSettings(); }
   // A link to the own quarantine (from the quarantine notices).
   if (BOOT_HASH === "#quarantine" && me && me.mail !== false) { history.replaceState({}, "", curPath()); openQuarantine(); }
+}
+
+// The look is kept with the account and shared with the Ondura desktop
+// apps: a change made there (or in another browser) shows up here when the
+// app comes back to the front, and within a minute while it is shown.
+const lookSync = { started: false, at: 0, last: "" };
+async function syncLook() {
+  if (!me || document.hidden || Date.now() - lookSync.at < 10000) return;
+  lookSync.at = Date.now();
+  let r;
+  try { r = await api("GET", "/look"); } catch (e) { return; }
+  const key = JSON.stringify([r.theme, r.accent, r.look]);
+  if (key === lookSync.last) return;
+  lookSync.last = key;
+  if (r.look) Object.assign(ondLook, r.look);
+  if (typeof r.theme === "string") ondApplyTheme(r.theme);
+  if (typeof r.accent === "string") ondApplyAccent(r.accent);
+}
+function startLookSync() {
+  lookSync.last = JSON.stringify([ondPrefGet("theme"), ondPrefGet("accent"), { theme: ondLook.theme, accent: ondLook.accent }]);
+  if (lookSync.started) return;
+  lookSync.started = true;
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) syncLook(); });
+  addEventListener("focus", syncLook);
+  setInterval(syncLook, 60000);
 }
 
 // Each app has its own URL (/mail, /files, /sites[/<id>[/<folder>]] — also

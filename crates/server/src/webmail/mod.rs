@@ -878,6 +878,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/notebook/section") => notebook_api::rename_section(app, user, body),
         (&Method::POST, "/notebook/from-notes") => notebook_api::from_notes(app, user, body),
         (&Method::GET, "/settings") => settings_api::get(app, user),
+        (&Method::GET, "/look") => settings_api::look(app, user),
         (&Method::POST, "/settings") => settings_api::save(app, user, body),
         (&Method::POST, "/password") => settings_api::password(app, user, body),
         (&Method::POST, "/folder") => pim_api::create_folder(app, user, body),

@@ -71,6 +71,7 @@ These mirror the web front end exactly (same request and response shapes):
 | `GET /api/v1/notes`, `POST /api/v1/note[/delete]` | Notes |
 | `POST /api/v1/folder[/rename|/delete|/read]` | Folders |
 | `GET/POST /api/v1/settings`, `POST /api/v1/password` | Settings |
+| `GET /api/v1/look` | The account's colours and accent colour (`theme`, `accent`, `look` = the organization's default); changed with `POST /api/v1/settings { theme?, accent? }` |
 | `GET /api/v1/avatar/<id-or-email>` | Fetch a user's avatar image |
 | `POST /api/v1/avatar` (raw image body, `Content-Type`) | Set the caller's avatar |
 | `DELETE /api/v1/avatar` | Remove the caller's avatar |

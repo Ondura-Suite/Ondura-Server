@@ -153,7 +153,11 @@ default* goes back to following the default. Both are kept with the account
 (`theme`: `""` = the default, `system`, `light`, `dark`; `accent`: `""` = the
 default, `blue`, `teal`, `violet`, `green`, `orange`, `graphite` in `POST
 /settings`; `look` in `/settings` and the session says what the default is)
-and apply on every device after sign-in. The Admin Center has the light/dark buttons and the language
+and apply on every device after sign-in. They are also the look of the
+Ondura desktop apps signed in to the account: the web app asks `GET /look`
+when it comes back to the front and every minute while it is shown, and
+follows a change made in the desktop apps (which do the same and send their
+own changes with `POST /settings`). The Admin Center has the light/dark buttons and the language
 in its account menu and uses the same choices as the web app in the same
 browser.
 

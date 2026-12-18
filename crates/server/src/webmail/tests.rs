@@ -219,6 +219,10 @@ fn settings_and_signature() {
     settings_api::save(&app, &user, &body(serde_json::json!({ "theme": "dark" }))).unwrap();
     assert_eq!(settings_api::get(&app, &user).unwrap()["theme"], "dark");
     assert_eq!(me(&app, &user).unwrap()["theme"], "dark");
+    // The short form the desktop apps and other tabs poll.
+    let look = settings_api::look(&app, &user).unwrap();
+    assert_eq!((look["theme"].as_str(), look["accent"].as_str()), (Some("dark"), Some("blue")));
+    assert_eq!(look["look"]["accent"], "green");
     assert!(settings_api::save(&app, &user, &body(serde_json::json!({ "theme": "pink" }))).is_err());
     // Settings stored before there was a theme still load.
     assert_eq!(serde_json::from_str::<crate::store::UserSettings>(r#"{"signature":"x"}"#).unwrap().theme, "");

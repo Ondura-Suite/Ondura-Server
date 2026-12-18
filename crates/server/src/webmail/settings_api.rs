@@ -504,6 +504,15 @@ pub fn push_unsubscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
+/// GET /look — the account's colours and accent colour, what the web app
+/// and the desktop apps poll to follow a change made in the other one.
+/// `""` stands for the organization's default (`look`). Changed with
+/// `POST /settings { theme?, accent? }`.
+pub fn look(app: &Shared, user: &User) -> ApiResult {
+    let s = app.store.settings(user.id).map_err(internal)?;
+    Ok(json!({ "theme": s.theme, "accent": s.accent, "look": look_json(app) }))
+}
+
 /// The organization's default look (see [`crate::branding::look`]).
 pub fn look_json(app: &crate::app::App) -> serde_json::Value {
     let (theme, accent) = crate::branding::look(app);
