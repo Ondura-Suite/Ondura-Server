@@ -917,10 +917,12 @@ phones and closed tabs through push notifications; after 45 seconds it stops
 ringing, and a call nobody answered shows as a missed call in the bell. An
 incoming call plays a ring tone, and the caller hears a quiet ringback until
 someone answers; entering a meeting or a running call plays a short chime,
-and in meetings and group calls soft tones say when someone comes or goes
+and in meetings and group calls soft tones say when someone comes or goes;
+a short falling tone says that a call is over
 (our own sounds, served from `/mail/sounds/` as `ring.wav`, `ringback.wav`,
-`join.wav`, `joined.wav`, `left.wav`; made by `scripts/meet-sounds.py` in Ondura Core;
-browsers stay silent until the page has been used once). A
+`join.wav`, `joined.wav`, `left.wav`, `hangup.wav`; made by `scripts/meet-sounds.py` in Ondura Core;
+played through Web Audio, which browsers allow only after the page has been
+used: the first click or key press in the tab unlocks it for later calls). A
 conversation with a call running shows *Join*. In the call people can mute
 themselves, turn the camera on and off, share their screen, raise their hand
 (✋ on their picture, a notice for the others), see who is speaking (a green

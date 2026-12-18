@@ -19630,15 +19630,43 @@ async function onCallSignal(s) {
 // served from /mail/sounds/): "ring" for a call coming in, "ringback" while
 // one's own call rings at the other side, both in a loop until stopped;
 // "join" on entering a meeting or a running call, "joined" and "left" when
-// others come and go in a meeting or group call, each once.
+// others come and go in a meeting or group call, "hangup" when a call ends,
+// each once. Played through Web Audio: browsers allow sound only after the
+// page has been used, so the first click or key press anywhere unlocks it,
+// and later a call can ring without anyone touching the page.
+const callAudio = { ctx: null, bufs: {} };
+function callAudioCtx() {
+  if (!callAudio.ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { callAudio.ctx = new C(); } catch (e) { return null; } }
+  return callAudio.ctx;
+}
+(() => {
+  const evs = ["pointerdown", "keydown", "touchend"];
+  const unlock = () => {
+    const c = callAudioCtx(); if (!c) return;
+    const done = () => evs.forEach((ev) => removeEventListener(ev, unlock, true));
+    if (c.state === "running") { done(); return; }
+    c.resume().then(() => { if (c.state === "running") done(); }).catch(() => {});
+  };
+  evs.forEach((ev) => addEventListener(ev, unlock, true));
+})();
+function callSoundBuffer(name) {
+  return callAudio.bufs[name] || (callAudio.bufs[name] = fetch("/mail/sounds/" + name + ".wav")
+    .then((r) => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+    .then((b) => new Promise((ok, no) => callAudioCtx().decodeAudioData(b, ok, no)))
+    .catch(() => { delete callAudio.bufs[name]; return null; }));
+}
 function callSound(name, volume, once) {
-  try {
-    const a = new Audio("/mail/sounds/" + name + ".wav");
-    a.loop = !once; a.volume = volume;
-    // Browsers may refuse sound before the page has been used; then it stays quiet.
-    a.play().catch(() => {});
-    return () => { a.pause(); a.removeAttribute("src"); a.load(); };
-  } catch (e) { return null; }
+  const c = callAudioCtx(); if (!c) return null;
+  if (c.state !== "running") c.resume().catch(() => {});
+  let src = null, stopped = false;
+  const g = c.createGain(); g.gain.value = volume; g.connect(c.destination);
+  callSoundBuffer(name).then((buf) => {
+    if (stopped || !buf) return;
+    src = c.createBufferSource(); src.buffer = buf; src.loop = !once; src.connect(g);
+    if (once) src.onended = () => g.disconnect();
+    src.start();
+  });
+  return () => { stopped = true; if (src) { try { src.stop(); } catch (e) {} } g.disconnect(); };
 }
 const ringTone = () => callSound("ring", 0.8);
 // Plays the ringback while one's own call (not a meeting) rings unanswered,
@@ -20228,6 +20256,7 @@ function toggleCallMic() {
 function endCall() {
   const cur = callState.cur;
   if (!cur) return;
+  callSound("hangup", 0.8, true);
   if (cur.rec) stopRecording(cur);
   stopCaptions(cur);
   clearTimeout(cur.qaTimer);
