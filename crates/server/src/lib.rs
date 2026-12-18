@@ -67,6 +67,7 @@ pub mod mime;
 pub mod plans;
 pub mod qr;
 pub mod calendar_mirror;
+pub mod call_log;
 pub mod calls;
 pub mod retention;
 pub mod rooms;

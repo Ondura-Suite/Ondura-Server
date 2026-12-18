@@ -2532,6 +2532,13 @@ async fn site_channels_in_meet() {
     assert!(m["message"]["id"].as_i64().is_some());
     assert_eq!(app.store.activities(anna.id, 5).unwrap()[0].kind, "chat_mention");
     assert_eq!(chat::site_channels(&app, &anna, &format!("site={site}")).unwrap()["channels"][0]["unread"], 1);
+    // Replies to and reactions on one's message land in one's activity (not one's own).
+    let mid = m["message"]["id"].as_i64().unwrap();
+    chat::post(&app, &anna, &body(serde_json::json!({ "chat": ch, "body": "Gern", "reply_to": mid }))).unwrap();
+    chat::react(&app, &anna, &body(serde_json::json!({ "id": mid, "emoji": "👍" }))).unwrap();
+    chat::react(&app, &viewer, &body(serde_json::json!({ "id": mid, "emoji": "👍" }))).unwrap();
+    let act = app.store.activities(viewer.id, 5).unwrap();
+    assert_eq!(act.iter().map(|a| (a.kind.as_str(), a.detail.as_str())).collect::<Vec<_>>(), [("chat_reaction", "👍 Hallo @anna"), ("chat_reply", "Gern")]);
     // Channels can't be left or added to; only editors rename them.
     assert!(chat::leave(&app, &viewer, &body(serde_json::json!({ "chat": ch }))).is_err());
     assert!(chat::add_member(&app, &anna, &body(serde_json::json!({ "chat": ch, "email": "out@example.com" }))).is_err());

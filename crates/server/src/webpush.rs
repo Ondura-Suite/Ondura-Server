@@ -281,6 +281,10 @@ fn notice_text(kind: &str, actor: &str, subject: &str, de: bool) -> String {
         ("call_missed", true) => "Verpasster Anruf von {a}",
         ("chat_mention", false) => "{a} mentioned you in the chat “{s}”",
         ("chat_mention", true) => "{a} hat dich im Chat „{s}“ erwähnt",
+        ("chat_reply", false) => "{a} replied to your message",
+        ("chat_reply", true) => "{a} hat auf deine Nachricht geantwortet",
+        ("chat_reaction", false) => "{a} reacted to your message",
+        ("chat_reaction", true) => "{a} hat auf deine Nachricht reagiert",
         ("doc_shared", false) => "{a} shared “{s}” with you",
         ("doc_shared", true) => "{a} hat „{s}“ mit dir geteilt",
         ("folder_access", false) => "{a} gave you access to the folder “{s}”",
@@ -369,8 +373,9 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
             let newest = list.iter().map(|a| a.id).max().unwrap_or(0);
             // On the first run for an account nothing old is sent; it starts from here.
             if let Ok(Some(mark)) = app.store.push_mark(uid) {
-                // Mentions in chat come with the chat's own notification.
-                for a in list.iter().rev().filter(|a| a.id > mark && !a.read && a.kind != "chat_mention") {
+                // Mentions and replies in chat come with the chat's own
+                // notification; reactions only show in the activity.
+                for a in list.iter().rev().filter(|a| a.id > mark && !a.read && !matches!(a.kind.as_str(), "chat_mention" | "chat_reply" | "chat_reaction")) {
                     let url = if a.link.starts_with('/') { a.link.clone() } else { "/mail".into() };
                     let msg = |de: bool| Message { title: notice_text(&a.kind, &a.actor, &a.subject, de), body: a.detail.clone(), url: url.clone(), tag: format!("activity-{}", a.id) };
                     send(app, uid, &msg).await;
@@ -402,7 +407,10 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
                         None => per_chat.push((chat, title, text, 1)),
                     }
                 }
-                for (chat, title, text, n) in per_chat {
+                // "Do not disturb": no chat notifications (urgent messages
+                // still come again below, like Teams' priority notifications).
+                let dnd = app.store.presence_choice(uid).is_ok_and(|c| c == "dnd");
+                for (chat, title, text, n) in per_chat.into_iter().filter(|_| !dnd) {
                     let msg = |de: bool| Message {
                         title: title.clone(),
                         body: if n > 1 { format!("{text} (+{} {})", n - 1, if de { "weitere" } else { "more" }) } else { text.clone() },

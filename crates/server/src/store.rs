@@ -846,6 +846,26 @@ CREATE TABLE IF NOT EXISTS chat_scheduled (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_scheduled_at ON chat_scheduled (at);
+CREATE TABLE IF NOT EXISTS call_log (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    call_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    outgoing INTEGER NOT NULL DEFAULT 0,
+    video INTEGER NOT NULL DEFAULT 0,
+    started INTEGER NOT NULL,
+    answered INTEGER NOT NULL DEFAULT 0,
+    ended INTEGER NOT NULL DEFAULT 0,
+    declined INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS call_log_user ON call_log (user_id, id);
+CREATE INDEX IF NOT EXISTS call_log_call ON call_log (call_id);
+CREATE TABLE IF NOT EXISTS call_speed_dial (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    pos INTEGER NOT NULL,
+    PRIMARY KEY (user_id, email)
+);
 CREATE TABLE IF NOT EXISTS link_previews (
     url TEXT PRIMARY KEY,
     data TEXT NOT NULL,
@@ -1176,7 +1196,11 @@ CREATE TABLE IF NOT EXISTS fed_outbox (
 CREATE INDEX IF NOT EXISTS fed_outbox_due ON fed_outbox (next_try);
 CREATE TABLE IF NOT EXISTS presence (
     user_id INTEGER PRIMARY KEY,
-    status TEXT NOT NULL
+    status TEXT NOT NULL,
+    until INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    note_until INTEGER NOT NULL DEFAULT 0,
+    note_show INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS meeting_rooms (
     id INTEGER PRIMARY KEY,

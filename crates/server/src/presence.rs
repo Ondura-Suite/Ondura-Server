@@ -17,8 +17,10 @@
 //! someone with a busy appointment in their calendar right now is "in a
 //! meeting" too, even without joining anything.
 //!
-//! The chosen status (`busy`, `away`, `offline`; `auto` clears it) is kept
-//! in the database, the heartbeats only in memory.
+//! The chosen status (`busy`, `dnd` "do not disturb", `brb` "be right
+//! back", `away`, `offline`; `auto` clears it) is kept in the database,
+//! optionally until a time ("reset status after"), the heartbeats only in
+//! memory. A status message ([`Note`]) is kept beside it, also with an end.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -35,7 +37,44 @@ pub const GONE_AFTER: i64 = 150;
 pub const AWAY_AFTER: i64 = 300;
 
 /// What someone chose; `auto` follows their activity.
-pub const CHOICES: [&str; 4] = ["auto", "busy", "away", "offline"];
+pub const CHOICES: [&str; 6] = ["auto", "busy", "dnd", "brb", "away", "offline"];
+
+/// Longest status message.
+pub const MAX_NOTE: usize = 280;
+
+/// A status message (Teams: "Set status message").
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub text: String,
+    /// When it is cleared by itself (0 = never).
+    pub until: i64,
+    /// Shown to people when they write to the person.
+    pub show: bool,
+}
+
+/// What someone chose, as kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// One of [`CHOICES`] (`auto` once `until` has passed).
+    pub status: String,
+    /// When the chosen status goes back to `auto` (0 = never).
+    pub until: i64,
+    pub note: Note,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Choice { status: "auto".into(), until: 0, note: Note::default() }
+    }
+}
+
+/// A kept row as it applies at `now`: a status or message past its end is gone.
+fn current(status: String, until: i64, note: String, note_until: i64, note_show: bool, now: i64) -> Choice {
+    let (status, until) = if until > 0 && until <= now { ("auto".to_string(), 0) } else { (status, until) };
+    let note = if note.is_empty() || (note_until > 0 && note_until <= now) { Note::default() } else { Note { text: note, until: note_until, show: note_show } };
+    Choice { status, until, note }
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Seen {
@@ -135,6 +174,8 @@ fn derive(choice: &str, s: Seen, in_call: bool, now: i64) -> &'static str {
     }
     match choice {
         "busy" => "busy",
+        "dnd" => "dnd",
+        "brb" => "brb",
         "away" => "away",
         _ if in_call => "busy",
         _ if s.active < now - AWAY_AFTER => "away",
@@ -143,35 +184,65 @@ fn derive(choice: &str, s: Seen, in_call: bool, now: i64) -> &'static str {
 }
 
 impl Store {
-    /// The status someone chose (`auto` when none).
-    pub fn presence_choice(&self, user_id: i64) -> Result<String> {
-        Ok(self.db_read().query_opt("SELECT status FROM presence WHERE user_id = ?1", [user_id], |r| r.get(0))?.unwrap_or_else(|| "auto".into()))
+    /// What someone chose (`auto` and no message when nothing).
+    pub fn presence(&self, user_id: i64) -> Result<Choice> {
+        Ok(self.presences(&[user_id])?.remove(&user_id).unwrap_or_default())
     }
 
     /// The choices of several people (those without one are left out).
-    pub fn presence_choices(&self, ids: &[i64]) -> Result<HashMap<i64, String>> {
+    pub fn presences(&self, ids: &[i64]) -> Result<HashMap<i64, Choice>> {
         let mut out = HashMap::new();
-        if ids.is_empty() {
-            return Ok(out);
-        }
+        let now = crate::store::now();
         let db = self.db_read();
         for id in ids {
-            if let Some(s) = db.query_opt("SELECT status FROM presence WHERE user_id = ?1", [*id], |r| r.get::<_, String>(0))? {
-                out.insert(*id, s);
+            let row = db.query_opt("SELECT status, until, note, note_until, note_show FROM presence WHERE user_id = ?1", [*id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)? != 0))
+            })?;
+            if let Some((status, until, note, note_until, show)) = row {
+                out.insert(*id, current(status, until, note, note_until, show, now));
             }
         }
         Ok(out)
     }
 
+    /// The status someone chose (`auto` when none).
+    pub fn presence_choice(&self, user_id: i64) -> Result<String> {
+        Ok(self.presence(user_id)?.status)
+    }
+
+    /// The choices of several people (those without one are left out).
+    pub fn presence_choices(&self, ids: &[i64]) -> Result<HashMap<i64, String>> {
+        Ok(self.presences(ids)?.into_iter().map(|(k, v)| (k, v.status)).collect())
+    }
+
     pub fn set_presence_choice(&self, user_id: i64, status: &str) -> Result<()> {
+        self.set_presence_until(user_id, status, 0)
+    }
+
+    /// Chooses a status, back to `auto` at `until` (0 = stays).
+    pub fn set_presence_until(&self, user_id: i64, status: &str, until: i64) -> Result<()> {
         if !CHOICES.contains(&status) {
             bail!("unknown status {status}");
         }
-        if status == "auto" {
-            self.db().execute("DELETE FROM presence WHERE user_id = ?1", [user_id])?;
-        } else {
-            self.db().execute("INSERT INTO presence (user_id, status) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET status = excluded.status", params![user_id, status])?;
-        }
+        let until = if status == "auto" { 0 } else { until.max(0) };
+        self.db().execute(
+            "INSERT INTO presence (user_id, status, until) VALUES (?1, ?2, ?3) ON CONFLICT (user_id) DO UPDATE SET status = excluded.status, until = excluded.until",
+            params![user_id, status, until],
+        )?;
+        Ok(())
+    }
+
+    /// Sets the status message (an empty text clears it).
+    pub fn set_presence_note(&self, user_id: i64, note: &Note) -> Result<()> {
+        let text: String = note.text.trim().chars().take(MAX_NOTE).collect();
+        let keep = self.presence(user_id)?;
+        let until = if text.is_empty() { 0 } else { note.until.max(0) };
+        let show = i64::from(note.show && !text.is_empty());
+        self.db().execute(
+            "INSERT INTO presence (user_id, status, until, note, note_until, note_show) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (user_id) DO UPDATE SET note = excluded.note, note_until = excluded.note_until, note_show = excluded.note_show",
+            params![user_id, keep.status, keep.until, text, until, show],
+        )?;
         Ok(())
     }
 }
@@ -241,5 +312,29 @@ mod tests {
         s.set_presence_choice(u.id, "auto").unwrap();
         assert_eq!(s.presence_choice(u.id).unwrap(), "auto");
         assert!(s.set_presence_choice(u.id, "nap").is_err());
+        // Do not disturb for a while, then back to automatic.
+        let now = crate::store::now();
+        s.set_presence_until(u.id, "dnd", now + 1800).unwrap();
+        assert_eq!(s.presence(u.id).unwrap().status, "dnd");
+        s.set_presence_until(u.id, "brb", now - 1).unwrap();
+        assert_eq!(s.presence(u.id).unwrap().status, "auto");
+        // A status message stays beside the status and ends by itself.
+        s.set_presence_until(u.id, "busy", 0).unwrap();
+        s.set_presence_note(u.id, &Note { text: "  Heute im Kundentermin  ".into(), until: now + 600, show: true }).unwrap();
+        let c = s.presence(u.id).unwrap();
+        assert_eq!((c.status.as_str(), c.note.text.as_str(), c.note.show), ("busy", "Heute im Kundentermin", true));
+        s.set_presence_note(u.id, &Note { text: "alt".into(), until: now - 5, show: false }).unwrap();
+        assert_eq!(s.presence(u.id).unwrap().note, Note::default());
+        s.set_presence_choice(u.id, "auto").unwrap();
+        assert_eq!(s.presence(u.id).unwrap().note, Note::default());
+    }
+
+    #[test]
+    fn dnd_and_brb_are_shown() {
+        let now = 10_000;
+        let here = Seen { at: now - 30, active: now - 30 };
+        assert_eq!(derive("dnd", here, true, now), "dnd");
+        assert_eq!(derive("brb", here, false, now), "brb");
+        assert_eq!(derive("dnd", Seen::default(), false, now), "offline");
     }
 }

@@ -146,6 +146,27 @@ pub(crate) fn note_missed(app: &Shared, c: &crate::calls::Call, missed: &[i64]) 
     }
 }
 
+/// Keeps the calls list (see [`crate::call_log`]); a failure there doesn't
+/// stop the call.
+fn log(app: &Shared, c: &crate::calls::Call, f: impl FnOnce(&crate::store::Store) -> anyhow::Result<()>) {
+    if crate::call_log::listed(c)
+        && let Err(e) = f(&app.store)
+    {
+        tracing::warn!("calls list: {e:#}");
+    }
+}
+
+/// A call (or one's part in it) is over.
+fn log_left(app: &Shared, c: &crate::calls::Call, user: Option<i64>, l: &crate::calls::Left) {
+    let now = crate::store::now();
+    log(app, c, |s| {
+        if let Some(u) = user {
+            s.log_call_ended(c, Some(u), now)?;
+        }
+        if l.ended { s.log_call_ended(c, None, now) } else { Ok(()) }
+    });
+}
+
 /// GET /call/ice — STUN/TURN servers for the browser.
 pub fn ice(app: &Shared) -> ApiResult {
     Ok(json!({ "iceServers": crate::turn::all_ice_servers(app) }))
@@ -171,12 +192,22 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         // Channels and large groups: nobody is rung, people join from the
         // conversation; the apps show that a meeting started.
         let (call, new) = app.calls.start(b.chat, user.id, &[user.id], b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+        let now = crate::store::now();
+        log(app, &call, |s| s.log_call(user.id, &call, new, now));
         if new {
             app.calls.announce_start(call.id, user.id, &members, json!({ "title": c.name, "video": b.video }), crate::store::now());
         }
         return Ok(json!({ "call": call_json(app, &call) }));
     }
     let (call, new) = app.calls.start(b.chat, user.id, &members, b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    let now = crate::store::now();
+    log(app, &call, |s| {
+        if !new {
+            return s.log_call_joined(user.id, &call, now);
+        }
+        s.log_call(user.id, &call, true, now)?;
+        call.ringing.iter().try_for_each(|r| s.log_call(*r, &call, false, 0))
+    });
     if new {
         // Phones and closed tabs ring through Web Push.
         let who = name_of(user);
@@ -214,6 +245,7 @@ pub fn join(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: CallRef = parse(body)?;
     call_for(app, user, b.call)?;
     let c = app.calls.join(b.call, user.id, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    log(app, &c, |s| s.log_call_joined(user.id, &c, crate::store::now()));
     Ok(json!({ "call": call_json(app, &c) }))
 }
 
@@ -248,6 +280,7 @@ pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         data["room"] = json!(token);
     }
     let (call, new) = app.calls.invite(b.call, user.id, &people, data, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    log(app, &call, |s| new.iter().try_for_each(|r| s.log_call(*r, &call, false, 0)));
     let (app2, who, id, video) = (app.clone(), name_of(user), call.id, call.video);
     let url = match &room {
         Some((token, _)) => format!("/meet/join/{token}"),
@@ -276,6 +309,9 @@ pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn decline(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: CallRef = parse(body)?;
     call_for(app, user, b.call)?;
+    if let Some(c) = app.calls.call(b.call) {
+        log(app, &c, |s| s.log_call_declined(user.id, &c));
+    }
     app.calls.decline(b.call, user.id, crate::store::now());
     Ok(json!({ "ok": true }))
 }
@@ -286,6 +322,7 @@ pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let Some(c) = app.calls.call(b.call) else { return Ok(json!({ "ok": true })) };
     let l = app.calls.leave(b.call, user.id, crate::store::now());
     note_missed(app, &c, &l.missed);
+    log_left(app, &c, Some(user.id), &l);
     Ok(json!({ "ok": true, "ended": l.ended }))
 }
 
@@ -324,6 +361,7 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
     let (list, seq, ended) = if after < 0 { app.calls.poll_as(id, i64::MAX, crate::store::now(), present) } else { app.calls.wait_as(id, after, Duration::from_secs(25), present).await };
     for (c, l) in &ended {
         note_missed(app, c, &l.missed);
+        log_left(app, c, None, l);
     }
     // A call ringing right now, for a window opened while it rings.
     let ringing: Vec<Value> = if after < 0 { app.calls.ringing_for(id).iter().map(|c| call_json(app, c)).collect() } else { Vec::new() };
@@ -356,4 +394,78 @@ pub fn active(app: &Shared, user: &User, query: &str) -> ApiResult {
     let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).ok_or_else(|| bad("chat missing"))?;
     app.store.chat_joined(chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
     Ok(json!({ "call": app.calls.active(chat).map(|c| call_json(app, &c)) }))
+}
+
+/// GET /call/history?before= — one's calls, newest first, with the other
+/// people of each conversation.
+pub fn history(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let before = query_param(query, "before").and_then(|v| v.parse().ok());
+    let list = app.store.call_history(user.id, before, 50).map_err(internal)?;
+    let mut chats: std::collections::HashMap<i64, Value> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for e in &list {
+        let with = chats
+            .entry(e.chat_id)
+            .or_insert_with(|| {
+                let c = app.store.chat(e.chat_id).ok().flatten();
+                let people: Vec<Value> = app
+                    .store
+                    .chat_members(e.chat_id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|m| m.user_id != user.id)
+                    .take(6)
+                    .map(|m| json!({ "userId": m.user_id, "name": m.name, "email": m.email }))
+                    .collect();
+                json!({ "kind": c.as_ref().map(|c| c.kind.as_str()).unwrap_or(""), "name": c.map(|c| c.name).unwrap_or_default(), "people": people })
+            })
+            .clone();
+        let mut v = json!(e);
+        v["chat"] = with;
+        out.push(v);
+    }
+    Ok(json!({ "calls": out, "more": list.len() == 50 }))
+}
+
+/// POST /call/history/delete { id? } — removes one entry, or all of them.
+pub fn forget(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        #[serde(default)]
+        id: Option<i64>,
+    }
+    let b: B = parse(body)?;
+    app.store.forget_calls(user.id, b.id).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// GET /call/speeddial — the people one keeps for quick calls.
+pub fn speed_dial(app: &Shared, user: &User) -> ApiResult {
+    let people: Vec<Value> = app
+        .store
+        .speed_dial(user.id)
+        .map_err(internal)?
+        .into_iter()
+        .map(|email| {
+            let u = app.store.user_for_login(&email).ok().flatten();
+            json!({ "email": email, "name": u.as_ref().map(|u| u.name.clone()).unwrap_or_default(), "userId": u.map(|u| u.id).unwrap_or(0) })
+        })
+        .collect();
+    Ok(json!({ "people": people }))
+}
+
+/// POST /call/speeddial { email, on } — adds someone to speed dial or takes
+/// them off.
+pub fn set_speed_dial(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        email: String,
+        on: bool,
+    }
+    let b: B = parse(body)?;
+    if b.on && !app.store.user_for_login(b.email.trim()).ok().flatten().is_some_and(|u| u.enabled && u.kind == "user") {
+        return Err(bad(format!("There is no account for {}.", b.email.trim())));
+    }
+    app.store.set_speed_dial(user.id, &b.email, b.on).map_err(|e| bad(e.to_string()))?;
+    speed_dial(app, user)
 }

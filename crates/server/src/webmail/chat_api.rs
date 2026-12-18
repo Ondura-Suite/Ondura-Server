@@ -263,7 +263,28 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         crate::federation::sent(app, user, c, &m).map_err(internal)?;
     }
     note_mentions(app, user, b.chat, &text, fmt);
+    if let Some(r) = b.reply_to {
+        note_reply(app, user, r, &text, fmt);
+    }
     Ok(json!({ "message": m }))
+}
+
+/// The conversation's name for a notice (empty for one-to-one chats, which
+/// the reader names by the person).
+fn notice_chat(app: &Shared, chat: i64) -> String {
+    app.store.chat(chat).ok().flatten().map(|c| c.name).unwrap_or_default()
+}
+
+/// Puts a notice in the activity of the person whose message was answered
+/// (Teams: "replied to your message").
+fn note_reply(app: &Shared, user: &User, reply_to: i64, text: &str, fmt: bool) {
+    let Ok(Some(orig)) = app.store.chat_message(reply_to) else { return };
+    if orig.user_id == user.id || orig.deleted {
+        return;
+    }
+    let detail: String = crate::chat::plain(text, fmt).chars().take(200).collect();
+    let by = crate::activity::display_name(user);
+    let _ = app.store.add_activity(orig.user_id, (user.id, &by), "chat_reply", &notice_chat(app, orig.chat_id), &detail, &format!("/meet/{}", orig.chat_id));
 }
 
 /// Puts a notice in the bell of everyone a group message mentions.
@@ -740,6 +761,12 @@ pub fn react(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     joined(app, user, m.chat_id)?;
     local_only(app, m.chat_id)?;
     let on = app.store.toggle_chat_reaction(b.id, user.id, &b.emoji).map_err(|e| bad(e.to_string()))?;
+    // Teams: "reacted to your message" in the author's activity.
+    if on && m.user_id != user.id && !m.deleted {
+        let text: String = crate::chat::plain(&m.body, m.fmt).chars().take(160).collect();
+        let by = crate::activity::display_name(user);
+        let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_reaction", &notice_chat(app, m.chat_id), &format!("{} {text}", b.emoji), &format!("/meet/{}", m.chat_id));
+    }
     Ok(json!({ "on": on }))
 }
 

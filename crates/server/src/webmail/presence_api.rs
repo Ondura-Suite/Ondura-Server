@@ -17,32 +17,64 @@ const MAX_PEOPLE: usize = 500;
 struct Report {
     /// A heartbeat: whether the person is idle at this client.
     idle: Option<bool>,
-    /// A new choice: `auto`, `busy`, `away`, `offline`.
+    /// A new choice: `auto`, `busy`, `dnd`, `brb`, `away`, `offline`.
     status: Option<String>,
+    /// With `status`: when it goes back to `auto` (Unix seconds, 0 = stays).
+    until: i64,
+    /// A new status message (an empty text clears it).
+    note: Option<crate::presence::Note>,
     /// The client signs out or quits.
     leave: bool,
     /// Whose status to return.
     users: Vec<i64>,
 }
 
-/// Everyone's status, and for some what they are doing (`call`, `meeting`).
-fn people(app: &Shared, ids: &[i64], now: i64) -> Result<(Value, Value), (axum::http::StatusCode, String)> {
+/// What `people` answers besides the status: what some are doing (`call`,
+/// `meeting`), their status messages and out-of-office notes.
+struct More {
+    details: Value,
+    notes: Value,
+    oof: Value,
+}
+
+/// Everyone's status, and what more there is to say about them.
+fn people(app: &Shared, ids: &[i64], now: i64) -> Result<(Value, More), (axum::http::StatusCode, String)> {
     let mut ids: Vec<i64> = ids.iter().copied().filter(|i| *i > 0).collect();
     ids.sort_unstable();
     ids.dedup();
     ids.truncate(MAX_PEOPLE);
-    let choices = app.store.presence_choices(&ids).map_err(internal)?;
+    let choices = app.store.presences(&ids).map_err(internal)?;
     let mut out = Map::new();
     let mut details = Map::new();
+    let mut notes = Map::new();
+    let mut oof = Map::new();
     for id in ids {
-        let choice = choices.get(&id).map(String::as_str).unwrap_or("auto");
-        let (status, detail) = of(app, id, choice, now);
+        let choice = choices.get(&id).cloned().unwrap_or_default();
+        let (status, detail) = of(app, id, &choice.status, now);
         out.insert(id.to_string(), json!(status));
         if !detail.is_empty() {
             details.insert(id.to_string(), json!(detail));
         }
+        if !choice.note.text.is_empty() {
+            notes.insert(id.to_string(), json!(choice.note));
+        }
+        if let Some(text) = out_of_office(app, id, now) {
+            oof.insert(id.to_string(), json!(text));
+        }
     }
-    Ok((Value::Object(out), Value::Object(details)))
+    Ok((Value::Object(out), More { details: Value::Object(details), notes: Value::Object(notes), oof: Value::Object(oof) }))
+}
+
+/// The internal automatic reply of someone who is out of office now (Teams
+/// shows it on their card and in a chat with them), as plain text.
+fn out_of_office(app: &Shared, id: i64, now: i64) -> Option<String> {
+    let s = app.store.settings(id).ok()?;
+    if !s.oof.active(now) {
+        return None;
+    }
+    let text = crate::mime::html_to_text(&s.oof.internal_reply);
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect();
+    Some(if text.is_empty() { " ".into() } else { text })
 }
 
 /// Status and detail of one person (see [`crate::presence::status_detail`]).
@@ -58,17 +90,22 @@ fn in_appointment(app: &Shared, id: i64, now: i64) -> bool {
 }
 
 fn me(app: &Shared, user: &User, now: i64) -> Result<Value, (axum::http::StatusCode, String)> {
-    let choice = app.store.presence_choice(user.id).map_err(internal)?;
-    let (status, detail) = of(app, user.id, &choice, now);
-    Ok(json!({ "status": status, "detail": detail, "choice": choice }))
+    let choice = app.store.presence(user.id).map_err(internal)?;
+    let (status, detail) = of(app, user.id, &choice.status, now);
+    let note = if choice.note.text.is_empty() { Value::Null } else { json!(choice.note) };
+    Ok(json!({ "status": status, "detail": detail, "choice": choice.status, "until": choice.until, "note": note, "oof": out_of_office(app, user.id, now).is_some() }))
+}
+
+fn answer(app: &Shared, user: &User, ids: &[i64], now: i64) -> ApiResult {
+    let (people, more) = people(app, ids, now)?;
+    Ok(json!({ "me": me(app, user, now)?, "people": people, "details": more.details, "notes": more.notes, "oof": more.oof }))
 }
 
 /// GET /presence?users=1,2,3 — the status of people (and one's own).
 pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let now = crate::store::now();
     let ids: Vec<i64> = super::mail_api::decode(query_param(query, "users").unwrap_or("")).split(',').filter_map(|v| v.trim().parse().ok()).collect();
-    let (people, details) = people(app, &ids, now)?;
-    Ok(json!({ "me": me(app, user, now)?, "people": people, "details": details }))
+    answer(app, user, &ids, now)
 }
 
 /// POST /presence { idle?, status?, leave?, users? } — a heartbeat, a new
@@ -80,16 +117,21 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         if !crate::presence::CHOICES.contains(&s.as_str()) {
             return Err(bad("Unknown status."));
         }
-        app.store.set_presence_choice(user.id, s).map_err(internal)?;
+        if r.until > 0 && r.until <= now {
+            return Err(bad("The time has passed."));
+        }
+        app.store.set_presence_until(user.id, s, r.until).map_err(internal)?;
+    }
+    if let Some(n) = &r.note {
+        app.store.set_presence_note(user.id, n).map_err(internal)?;
     }
     if r.leave {
         crate::presence::leave(user.id);
     } else if let Some(idle) = r.idle {
         crate::presence::beat(user.id, idle, now);
-    } else if r.status.is_some() {
+    } else if r.status.is_some() || r.note.is_some() {
         // Choosing a status is being there.
         crate::presence::beat(user.id, false, now);
     }
-    let (people, details) = people(app, &r.users, now)?;
-    Ok(json!({ "me": me(app, user, now)?, "people": people, "details": details }))
+    answer(app, user, &r.users, now)
 }
