@@ -549,6 +549,19 @@ impl Hub {
         Ok((call, new))
     }
 
+    /// Tells the people in `to` (not `by`) that `by` started a call that
+    /// rings nobody (a meeting, a channel, a large group): `started`, for
+    /// the "has started the meeting" notices of the apps.
+    pub fn announce_start(&self, id: i64, by: i64, to: &[i64], data: Value, now: i64) {
+        let mut s = self.lock();
+        let Some(call) = s.calls.get(&id).cloned() else { return };
+        for u in to.iter().copied().filter(|u| *u != by && *u > 0) {
+            s.send(u, &call, by, "started", data.clone(), now);
+        }
+        drop(s);
+        self.wake();
+    }
+
     /// Join a call (answering it if it rang).
     pub fn join(&self, id: i64, user: i64, now: i64) -> Result<Call> {
         self.join_as(id, user, false, now)
@@ -733,6 +746,19 @@ mod tests {
         assert_eq!(hub.leave(c.id, 2, t), Left { ended: true, missed: vec![3] });
         assert!(hub.active(5).is_none() && hub.join(c.id, 3, t).is_err());
         assert_eq!(hub.poll(3, 0, t).0.last().map(|s| s.kind.as_str()), Some("ended"));
+    }
+
+    #[test]
+    fn started_meetings_are_announced() {
+        let hub = Hub::default();
+        let t = 1_000;
+        let (c, _) = hub.start(-4, 1, &[1], true, t).unwrap();
+        hub.announce_start(c.id, 1, &[1, 2, 3], json!({ "title": "Planung" }), t);
+        let (sig, _, _) = hub.poll(2, 0, t);
+        assert_eq!((sig.len(), sig[0].kind.as_str(), sig[0].data["title"].as_str(), sig[0].from), (1, "started", Some("Planung"), 1));
+        // Not to the one who started it, and nobody is rung.
+        assert!(hub.poll(1, 0, t).0.is_empty());
+        assert!(hub.call(c.id).unwrap().ringing.is_empty());
     }
 
     #[test]

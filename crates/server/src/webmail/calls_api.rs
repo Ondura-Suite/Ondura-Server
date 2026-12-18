@@ -168,8 +168,12 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let members: Vec<i64> = app.store.chat_members(b.chat).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
     if (members.len() > crate::calls::RING_UP_TO || c.kind == "channel") && app.calls.active(b.chat).is_none() {
-        // Channels and large groups: nobody is rung, people join from the conversation.
-        let (call, _) = app.calls.start(b.chat, user.id, &[user.id], b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+        // Channels and large groups: nobody is rung, people join from the
+        // conversation; the apps show that a meeting started.
+        let (call, new) = app.calls.start(b.chat, user.id, &[user.id], b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+        if new {
+            app.calls.announce_start(call.id, user.id, &members, json!({ "title": c.name, "video": b.video }), crate::store::now());
+        }
         return Ok(json!({ "call": call_json(app, &call) }));
     }
     let (call, new) = app.calls.start(b.chat, user.id, &members, b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
@@ -327,13 +331,13 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
         .iter()
         .map(|s| {
             let mut v = serde_json::to_value(s).unwrap_or_default();
-            if s.kind == "ring" || s.kind == "joined" {
+            if s.kind == "ring" || s.kind == "joined" || s.kind == "started" {
                 let p = person(app, s.from).unwrap_or_default();
                 v["name"] = p["name"].clone();
                 // The caller's picture in the call windows of the apps, and
                 // the picture on the tile of who joined.
                 v["email"] = p["email"].clone();
-                if s.kind == "ring" {
+                if s.kind != "joined" {
                     v["avatar"] = json!(if s.from > 0 { app.store.avatar_updated(s.from).ok().flatten() } else { None });
                 }
             }
