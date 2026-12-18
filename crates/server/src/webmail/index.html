@@ -19137,7 +19137,7 @@ async function startCallWatch() {
   try {
     const r = await api("GET", callPath("wait?after=-1"));
     callState.seq = r.seq;
-    (r.ringing || []).forEach((c) => { const by = c.members.find((m) => m.id === c.startedBy) || {}; showRing({ call: c.id, chat: c.chat, from: c.startedBy, name: by.name || "", data: { video: c.video } }); });
+    (r.ringing || []).forEach((c) => { const by = c.members.find((m) => m.id === c.startedBy) || {}; showRing({ call: c.id, chat: c.chat, from: c.startedBy, name: by.name || "", email: by.email || "", data: { video: c.video } }); });
   } catch (e) { callState.watching = false; return; }
   for (;;) {
     try {
@@ -19199,12 +19199,22 @@ function showRing(s) {
   const where = chat && chat.kind === "group" ? " · " + chatTitle(chat) : "";
   const el = document.createElement("div");
   el.id = "callRing"; el.className = "callring";
-  el.innerHTML = `${dirAvatar({ name: s.name }, 52)}<div class="crtx"><b>${esc(s.name)}</b><span>${esc(t(s.data && s.data.video ? "callIncomingVideo" : "callIncoming") + where)}</span></div>
+  el.innerHTML = `${dirAvatar({ id: s.from, name: s.name, email: s.email, avatar: s.avatar }, 52)}<div class="crtx"><b>${esc(s.name)}</b><span>${esc(t(s.data && s.data.video ? "callIncomingVideo" : "callIncoming") + where)}</span></div>
     <button class="callbtn ok" data-a="audio" title="${esc(t("callAccept"))}">${icon("phone")}</button>
     ${s.data && s.data.video ? `<button class="callbtn ok" data-a="video" title="${esc(t("callAcceptVideo"))}">${icon("video")}</button>` : ""}
     <button class="callbtn end" data-a="decline" title="${esc(t("callDecline"))}">${icon("hangup")}</button>`;
   document.body.appendChild(el);
-  callState.ring = { call: s.call, chat: s.chat, timer: setTimeout(hideRing, 45000), stop: ringTone() };
+  // With the tab in the background or another window in front, the browser
+  // shows the call too (when notifications are allowed); a click brings the tab.
+  let note = null;
+  if ((document.hidden || !document.hasFocus()) && "Notification" in window && Notification.permission === "granted") {
+    try {
+      note = new Notification(s.name || t("call"), { body: t(s.data && s.data.video ? "callIncomingVideo" : "callIncoming") + where, tag: "call-" + s.call, requireInteraction: true,
+        icon: s.avatar && s.from > 0 ? `/mail/api/avatar/${s.from}?v=${s.avatar}` : "/mail/pwa/hub-192.png" });
+      note.onclick = () => { window.focus(); note.close(); };
+    } catch (e) { note = null; }
+  }
+  callState.ring = { call: s.call, chat: s.chat, timer: setTimeout(hideRing, 45000), stop: ringTone(), note };
   el.querySelectorAll("[data-a]").forEach((b) => b.onclick = guard(async () => {
     const r = callState.ring, a = b.dataset.a;
     hideRing();
@@ -19217,6 +19227,7 @@ function hideRing() {
   const r = callState.ring;
   if (!r) return;
   clearTimeout(r.timer); if (r.stop) r.stop();
+  if (r.note) try { r.note.close(); } catch (e) {}
   callState.ring = null;
   const el = $("#callRing"); if (el) el.remove();
 }

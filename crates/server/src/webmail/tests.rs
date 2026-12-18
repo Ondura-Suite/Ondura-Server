@@ -2290,6 +2290,7 @@ async fn calls_in_conversations() {
     // It rings for Anna, with the caller's name; a new window sees it ringing too.
     let w = calls::wait(&app, &anna, &format!("after={w0}")).await.unwrap();
     assert_eq!((w["signals"][0]["kind"].as_str(), w["signals"][0]["name"].as_str()), (Some("ring"), Some("Niklas Linz")));
+    assert_eq!(w["signals"][0]["email"].as_str(), Some(user.email.as_str()));
     assert_eq!(calls::wait(&app, &anna, "after=-1").await.unwrap()["ringing"][0]["id"].as_i64(), Some(id));
     assert!(calls::join(&app, &out, &body(serde_json::json!({ "call": id }))).is_err());
     assert!(calls::active(&app, &out, &format!("chat={d}")).is_err());

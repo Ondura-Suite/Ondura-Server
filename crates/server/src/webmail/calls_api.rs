@@ -259,7 +259,13 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
         .map(|s| {
             let mut v = serde_json::to_value(s).unwrap_or_default();
             if s.kind == "ring" || s.kind == "joined" {
-                v["name"] = person(app, s.from).map(|p| p["name"].clone()).unwrap_or_default();
+                let p = person(app, s.from).unwrap_or_default();
+                v["name"] = p["name"].clone();
+                // The caller's picture in the call windows of the apps.
+                if s.kind == "ring" {
+                    v["email"] = p["email"].clone();
+                    v["avatar"] = json!(if s.from > 0 { app.store.avatar_updated(s.from).ok().flatten() } else { None });
+                }
             }
             if s.kind == "moved" {
                 let people: Vec<Value> = s.data["members"].as_array().map(|a| a.iter().filter_map(|m| m.as_i64().and_then(|m| person(app, m))).collect()).unwrap_or_default();
