@@ -811,5 +811,12 @@
 "mtReceipts": "Accusés de lecture",
 "mtReceiptsHint": "Les autres voient qui a lu leurs messages (« Vu »).",
 "mtTyping": "Afficher qui est en train d’écrire",
-"mtGroup": "Personnes par conversation de groupe (250 au plus)"
+"mtGroup": "Personnes par conversation de groupe (250 au plus)",
+"gifOn": "Autoriser les GIF dans les conversations",
+"gifOnHint": "Avec une clé API GIPHY, chacun peut chercher des GIF ; le serveur les récupère, les applis ne se connectent jamais à GIPHY. Sans clé, on peut envoyer ses propres fichiers GIF.",
+"gifKey": "Clé API GIPHY",
+"gifKeySet": "enregistrée (laisser vide pour la garder)",
+"gifKeyNone": "aucune – gratuite sur developers.giphy.com",
+"gifRating": "Classification maximale des GIF",
+"gifKeyRemove": "Supprimer la clé"
 }

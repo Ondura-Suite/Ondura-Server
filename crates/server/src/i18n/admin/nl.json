@@ -811,5 +811,12 @@
 "mtReceipts": "Leesbevestigingen",
 "mtReceiptsHint": "Anderen zien wie hun berichten heeft gelezen (‘Gezien’).",
 "mtTyping": "Tonen wie aan het typen is",
-"mtGroup": "Personen per groepschat (hoogstens 250)"
+"mtGroup": "Personen per groepschat (hoogstens 250)",
+"gifOn": "GIF's in chats toestaan",
+"gifOnHint": "Met een GIPHY-API-sleutel kan iedereen GIF's zoeken; de server haalt ze op, de apps maken nooit verbinding met GIPHY. Zonder sleutel kun je eigen GIF-bestanden sturen.",
+"gifKey": "GIPHY-API-sleutel",
+"gifKeySet": "opgeslagen (leeg laten om te behouden)",
+"gifKeyNone": "geen – gratis op developers.giphy.com",
+"gifRating": "Hoogste leeftijdsclassificatie van GIF's",
+"gifKeyRemove": "Sleutel verwijderen"
 }

@@ -2274,6 +2274,53 @@ async fn chat_files_and_mentions() {
 }
 
 #[tokio::test]
+async fn chat_files_and_photos_tabs() {
+    use super::chat_api as chat;
+    use axum::http::{HeaderMap, HeaderValue, header};
+    let (app, user) = App::test();
+    app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).await.unwrap()["id"].as_i64().unwrap();
+    let send = |name: &str, ct: &'static str| {
+        let mut h = HeaderMap::new();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static(ct));
+        chat::upload(&app, &user, &format!("chat={d}&name={name}"), &h, &Bytes::from_static(b"GIF89a")).unwrap()["message"]["id"].as_i64().unwrap()
+    };
+    send("a.png", "image/png");
+    send("b.pdf", "application/pdf");
+    let gone = send("c.gif", "image/gif");
+    send("d.gif", "image/gif");
+    // More messages than one page of the conversation: the tabs still list everything.
+    for i in 0..60 {
+        chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": format!("{i}") }))).unwrap();
+    }
+    chat::edit(&app, &user, &body(serde_json::json!({ "id": gone })), true).unwrap();
+    let names = |q: &str| chat::files(&app, &user, &format!("chat={d}{q}")).unwrap()["files"].as_array().unwrap().iter().map(|m| m["file"]["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names("&pictures=1"), ["d.gif", "a.png"]);
+    assert_eq!(names(""), ["b.pdf"]);
+    assert!(chat::files(&app, &out, &format!("chat={d}")).is_err());
+    // Without a GIPHY key the search isn't offered and nothing is fetched.
+    let r = chat::gif_search(&app, "q=hallo").await.unwrap();
+    assert_eq!((r["enabled"].as_bool(), r["search"].as_bool()), (Some(true), Some(false)));
+    assert!(chat::gif_send(&app, &user, &body(serde_json::json!({ "chat": d, "id": "abc123" }))).await.is_err());
+}
+
+#[tokio::test]
+async fn meeting_rooms_get_a_conversation() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let room = app.store.create_meeting_room(user.id, "Planung").unwrap();
+    let c = app.store.join_meeting_chat(&room, user.id).unwrap();
+    assert_eq!(app.store.join_meeting_chat(&room, anna.id).unwrap(), c);
+    let list = chat::list(&app, &anna).unwrap();
+    let row = list["chats"].as_array().unwrap().iter().find(|x| x["id"] == c).unwrap().clone();
+    assert_eq!((row["kind"].as_str(), row["name"].as_str()), (Some("meeting"), Some("Planung")));
+    assert!(row["meeting"]["url"].as_str().unwrap().ends_with(&room.token));
+    assert_eq!(chat::get(&app, &user, &format!("id={c}")).unwrap()["members"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn calls_in_conversations() {
     use super::calls_api as calls;
     use super::chat_api as chat;

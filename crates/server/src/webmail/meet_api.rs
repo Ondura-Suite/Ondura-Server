@@ -281,7 +281,9 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             match w {
                 Who::User(u) => {
                     let (c, _) = app.calls.start(at, u.id, &[u.id], b.video, now).map_err(|e| bad(e.to_string()))?;
-                    Ok(json!({ "call": call_json(app, &c) }))
+                    // The meeting's conversation, in everyone's chat list.
+                    let chat = app.store.join_meeting_chat(&room, u.id).ok();
+                    Ok(json!({ "call": call_json(app, &c), "chat": chat }))
                 }
                 Who::Guest(g) => match app.calls.active(at) {
                     Some(c) if app.calls.is_admitted(at, g) => {

@@ -811,5 +811,12 @@
 "mtReceipts": "Potwierdzenia odczytu",
 "mtReceiptsHint": "Inni widzą, kto przeczytał ich wiadomości („Wyświetlono”).",
 "mtTyping": "Pokazuj, kto pisze",
-"mtGroup": "Osoby na czat grupowy (najwyżej 250)"
+"mtGroup": "Osoby na czat grupowy (najwyżej 250)",
+"gifOn": "Zezwalaj na GIF-y w czatach",
+"gifOnHint": "Z kluczem API GIPHY każdy może szukać GIF-ów; serwer je pobiera, aplikacje nigdy nie łączą się z GIPHY. Bez klucza można wysyłać własne pliki GIF.",
+"gifKey": "Klucz API GIPHY",
+"gifKeySet": "zapisany (zostaw puste, aby go zachować)",
+"gifKeyNone": "brak – bezpłatny na developers.giphy.com",
+"gifRating": "Najwyższa kategoria wiekowa GIF-ów",
+"gifKeyRemove": "Usuń klucz"
 }

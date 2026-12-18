@@ -811,5 +811,12 @@
 "mtReceipts": "Okundu bilgileri",
 "mtReceiptsHint": "Diğerleri mesajlarını kimin okuduğunu görür (“Görüldü”).",
 "mtTyping": "Kimin yazdığını göster",
-"mtGroup": "Grup sohbeti başına kişi (en fazla 250)"
+"mtGroup": "Grup sohbeti başına kişi (en fazla 250)",
+"gifOn": "Sohbetlerde GIF'lere izin ver",
+"gifOnHint": "GIPHY API anahtarıyla herkes GIF arayabilir; sunucu onları indirir, uygulamalar GIPHY'ye hiç bağlanmaz. Anahtar olmadan kendi GIF dosyalarınızı gönderebilirsiniz.",
+"gifKey": "GIPHY API anahtarı",
+"gifKeySet": "kaydedildi (korumak için boş bırakın)",
+"gifKeyNone": "yok – developers.giphy.com adresinde ücretsiz",
+"gifRating": "GIF'lerin en yüksek yaş sınıfı",
+"gifKeyRemove": "Anahtarı kaldır"
 }

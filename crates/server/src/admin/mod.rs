@@ -1456,6 +1456,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 share_links: Option<crate::cloud::LinkPolicy>,
                 federation: Option<crate::federation::FederationSettings>,
                 meet: Option<crate::chat::MeetSettings>,
+                gifs: Option<crate::chat::GifSettings>,
             }
             let mut p: Patch = parse(body)?;
             if let Some(f) = p.federation.as_mut() {
@@ -1499,6 +1500,15 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                     o.client_secret = app.oidc().client_secret;
                 }
                 o.validate().map_err(|e| bad(e.to_string()))?;
+            }
+            if let Some(g) = p.gifs.as_mut() {
+                // An empty key keeps the stored one; "-" removes it.
+                if g.giphy_key.trim().is_empty() {
+                    g.giphy_key = app.gifs().giphy_key;
+                } else if g.giphy_key.trim() == "-" {
+                    g.giphy_key.clear();
+                }
+                *g = g.clone().clean();
             }
             if let Some(l) = &p.share_links {
                 l.validate().map_err(|e| bad(e.to_string()))?;
@@ -1551,6 +1561,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 share_links: p.share_links,
                 federation: p.federation,
                 meet: p.meet.map(crate::chat::MeetSettings::clean),
+                gifs: p.gifs,
             };
             // The client secret stays out of the audit log.
             let logged = match serde_json::from_slice::<Value>(body) {
@@ -1563,6 +1574,9 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                     }
                     if let Some(o) = v.get_mut("ldap").and_then(|o| o.as_object_mut()) {
                         o.remove("bindPassword");
+                    }
+                    if let Some(o) = v.get_mut("gifs").and_then(|o| o.as_object_mut()) {
+                        o.remove("giphyKey");
                     }
                     v.to_string()
                 }

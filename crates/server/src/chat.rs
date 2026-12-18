@@ -193,6 +193,45 @@ impl MeetSettings {
         None
     }
 }
+/// GIFs in chats (Admin Center → Settings → Meet): searched at GIPHY by
+/// the server, which also fetches the picture someone picks and sends it as
+/// a file, so the apps never talk to GIPHY themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GifSettings {
+    pub enabled: bool,
+    /// The GIPHY API key (empty: only GIFs people have themselves).
+    pub giphy_key: String,
+    /// Highest GIPHY content rating: g, pg, pg-13 or r.
+    pub rating: String,
+}
+
+impl Default for GifSettings {
+    fn default() -> Self {
+        GifSettings { enabled: true, giphy_key: String::new(), rating: "g".into() }
+    }
+}
+
+impl GifSettings {
+    pub fn clean(mut self) -> Self {
+        self.giphy_key = self.giphy_key.trim().chars().filter(|c| c.is_ascii_alphanumeric()).take(100).collect();
+        if !["g", "pg", "pg-13", "r"].contains(&self.rating.as_str()) {
+            self.rating = "g".into();
+        }
+        self
+    }
+
+    /// Whether the search can be offered.
+    pub fn search(&self) -> bool {
+        self.enabled && !self.giphy_key.is_empty()
+    }
+}
+
+/// Whether a text is a GIPHY id (letters and digits).
+pub fn is_gif_id(id: &str) -> bool {
+    (4..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
 pub const MAX_MEMBERS: usize = 250;
 pub const MAX_CHATS: i64 = 2000;
 
@@ -401,7 +440,7 @@ impl Store {
 
     pub fn rename_chat(&self, chat_id: i64, name: &str) -> Result<()> {
         let name: String = name.trim().chars().take(100).collect();
-        self.db().execute("UPDATE chats SET name = ?2 WHERE id = ?1 AND kind IN ('group', 'channel')", params![chat_id, &name])?;
+        self.db().execute("UPDATE chats SET name = ?2 WHERE id = ?1 AND kind IN ('group', 'channel', 'meeting')", params![chat_id, &name])?;
         ring();
         Ok(())
     }
@@ -503,6 +542,45 @@ impl Store {
         }
         ring();
         Ok(())
+    }
+
+    /// Every file and picture sent in a conversation since `joined`, newest
+    /// first: `pictures` picks images (GIFs too) or, when false, the other
+    /// files. For the Files and Photos tabs.
+    pub fn chat_files_of(&self, chat_id: i64, joined: i64, pictures: bool, before: i64, limit: i64) -> Result<Vec<ChatMessage>> {
+        let db = self.db_read();
+        let st = db.prepare(&format!(
+            "SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.chat_id = ?1 AND m.created >= ?2 AND m.deleted = 0 AND f.id IS NOT NULL AND (?3 = 0 OR m.id < ?3) \
+             AND (CASE WHEN f.content_type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp') THEN 1 ELSE 0 END) = ?4 ORDER BY m.id DESC LIMIT ?5"
+        ))?;
+        st.query_map(params![chat_id, joined, before, i64::from(pictures), limit], msg_row)
+    }
+
+    /// The conversation of a meeting room, made when the first person with
+    /// an account joins; everyone with an account who joins is added.
+    pub fn join_meeting_chat(&self, room: &crate::meetings::MeetingRoom, user_id: i64) -> Result<i64> {
+        let have: i64 = self.db_read().query_row("SELECT chat_id FROM meeting_rooms WHERE id = ?1", [room.id], |r| r.get(0))?;
+        if have > 0 && self.chat(have)?.is_some() {
+            if self.chat_joined(have, user_id)?.is_none() {
+                self.add_chat_member(have, user_id)?;
+            } else {
+                self.unhide_chat(have, user_id)?;
+            }
+            return Ok(have);
+        }
+        let name = if room.title.trim().is_empty() { "Meeting".to_string() } else { room.title.clone() };
+        let id = self.new_chat("meeting", &name, user_id, &[user_id])?;
+        self.db().execute("UPDATE meeting_rooms SET chat_id = ?2 WHERE id = ?1", params![room.id, id])?;
+        Ok(id)
+    }
+
+    /// The meeting room a meeting conversation belongs to.
+    pub fn meeting_room_of_chat(&self, chat_id: i64) -> Result<Option<crate::meetings::MeetingRoom>> {
+        let id: Option<i64> = self.db_read().query_row("SELECT id FROM meeting_rooms WHERE chat_id = ?1", [chat_id], |r| r.get(0)).optional()?;
+        match id {
+            Some(id) => self.meeting_room_by_id(id),
+            None => Ok(None),
+        }
     }
 
     /// Messages of a conversation since `joined`, older than `before` (0 =

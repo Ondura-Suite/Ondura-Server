@@ -811,5 +811,12 @@
 "mtReceipts": "Läskvitton",
 "mtReceiptsHint": "Andra ser vem som har läst deras meddelanden (”Sett”).",
 "mtTyping": "Visa vem som skriver",
-"mtGroup": "Personer per gruppchatt (högst 250)"
+"mtGroup": "Personer per gruppchatt (högst 250)",
+"gifOn": "Tillåt GIF:ar i chattar",
+"gifOnHint": "Med en GIPHY API-nyckel kan alla söka GIF:ar; servern hämtar dem, apparna ansluter aldrig till GIPHY. Utan nyckel kan man skicka egna GIF-filer.",
+"gifKey": "GIPHY API-nyckel",
+"gifKeySet": "sparad (lämna tom för att behålla den)",
+"gifKeyNone": "ingen – gratis på developers.giphy.com",
+"gifRating": "Högsta åldersgräns för GIF:ar",
+"gifKeyRemove": "Ta bort nyckel"
 }

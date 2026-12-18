@@ -811,5 +811,12 @@
 "mtReceipts": "Potvrzení o přečtení",
 "mtReceiptsHint": "Ostatní vidí, kdo si přečetl jejich zprávy („Zobrazeno“).",
 "mtTyping": "Zobrazovat, kdo píše",
-"mtGroup": "Osob na skupinový chat (nejvýše 250)"
+"mtGroup": "Osob na skupinový chat (nejvýše 250)",
+"gifOn": "Povolit GIFy v chatech",
+"gifOnHint": "S klíčem API GIPHY může každý hledat GIFy; server je stahuje, aplikace se ke GIPHY nepřipojují. Bez klíče lze posílat vlastní soubory GIF.",
+"gifKey": "Klíč API GIPHY",
+"gifKeySet": "uložen (ponechte prázdné, aby zůstal)",
+"gifKeyNone": "žádný – zdarma na developers.giphy.com",
+"gifRating": "Nejvyšší věková klasifikace GIFů",
+"gifKeyRemove": "Odebrat klíč"
 }

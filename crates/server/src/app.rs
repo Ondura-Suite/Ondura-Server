@@ -74,6 +74,9 @@ pub struct SettingsOverrides {
     /// Rules for chat messages in Ondura Meet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meet: Option<crate::chat::MeetSettings>,
+    /// GIFs in chats (GIPHY search).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gifs: Option<crate::chat::GifSettings>,
 }
 
 /// The spam filter settings that can be changed at runtime. Each `None`
@@ -360,6 +363,11 @@ impl App {
         self.overrides().meet.unwrap_or_default().clean()
     }
 
+    /// GIFs in chats (on, without a search key, unless set).
+    pub fn gifs(&self) -> crate::chat::GifSettings {
+        self.overrides().gifs.unwrap_or_default().clean()
+    }
+
     /// Federation with other Ondura servers (open with requests unless set).
     pub fn federation(&self) -> crate::federation::FederationSettings {
         self.overrides().federation.unwrap_or_default()
@@ -548,6 +556,9 @@ impl App {
             if patch.meet.is_some() {
                 g.meet = patch.meet;
             }
+            if patch.gifs.is_some() {
+                g.gifs = patch.gifs.clone();
+            }
         }
         let raw = serde_json::to_string(&self.overrides())?;
         self.store.set_meta(SETTINGS_KEY, &raw)?;
@@ -637,6 +648,8 @@ impl App {
                 "shareLinks": self.link_policy(),
                 "federation": self.federation_json(),
                 "meet": self.meet(),
+                // The GIPHY key never goes back out.
+                "gifs": { "enabled": self.gifs().enabled, "rating": self.gifs().rating, "keySet": !self.gifs().giphy_key.is_empty() },
                 // Only whether a token exists goes out.
                 // The bind password never goes back out.
                 "ldap": {

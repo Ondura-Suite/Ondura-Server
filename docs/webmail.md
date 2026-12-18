@@ -757,7 +757,36 @@ section; see [admin.md](admin.md). Endpoints: `GET /mail/api/notebooks`, `GET
 is opened with `/collab/api/docs/<docId>`.
 
 **Ondura Meet** (`/meet`, the tile *Meet* on the home page; `/chat` still
-opens it) — chat and calls. Conversations with other people
+opens it) — chat and calls, laid out like a team chat app: a narrow bar on
+the left switches between *Chat* and *Calendar* and carries one's own
+picture with the presence status (a click sets it). The chat list has
+search, *Meet now* (with *New meeting* and webinars) and *New conversation*
+at the top, the quick filters *Unread* and *Meeting chats* (more behind the
+arrow: one-to-one, group chats, channels, muted), then the sections
+*Favorites* (pinned) and *Chats*. A conversation's head shows the picture,
+name and address, the tabs *Chat*, *Files*, *Photos* (and *People* in
+groups), and on the right video call, call (or *Join* in a meeting chat),
+*Add people* (in a one-to-one chat this starts a new group with everyone),
+search in the conversation and *More options*. *Files* and *Photos* list
+everything ever sent in the conversation, not only the messages loaded
+(`GET /mail/api/chat/files?chat=&pictures=1&before=`, 100 at a time, newest
+first; pictures and GIFs under *Photos*, everything else under *Files*); a
+picture opens over the page. The message box has emoji, file, picture, GIF
+and *+* (poll, meet now, new meeting) beside the text, and the send button.
+**Meeting chats**: the first person with an account who joins a meeting link
+makes its conversation (kind `meeting`, named after the meeting, column
+`meeting_rooms.chat_id`); everyone with an account who joins is added, so the
+chat stays in their list after the call (`meeting` with `url` in `/chats` and
+`/chat`). **Calendar** shows one's own calendar as a week or a day; events
+with a Meet link have *Join* right on them, *New meeting* opens the event
+editor with the Meet link switched on. **GIFs** come from GIPHY through the
+server when the administrator has entered a GIPHY API key (Admin Center →
+Settings → *Meet*): `GET /mail/api/chat/gif/search?q=&offset=` (trending
+without a search), previews from `GET …/chat/gif/preview/<id>` and `POST
+…/chat/gif` (`{ "chat", "id", "title", "text" }`), which fetches the GIF and
+sends it as a picture; the apps never connect to GIPHY. Without a key people
+send GIF files of their own and the GIFs already sent in the conversation.
+Conversations with other people
 on the server: one-to-one (one address; the same two people always share one
 conversation) or groups (several addresses or a name; anyone in a group can
 add people, rename it or leave; people see messages from when they joined).
@@ -839,7 +868,9 @@ deleted this way.
 one's own messages (each on/off with a time limit in minutes after sending;
 by default deleting is possible for 120 minutes, editing always), sending
 files and their largest size (up to 25 MB), polls, read receipts, the typing
-indicator and the largest group (up to 250). The server refuses what the
+indicator and the largest group (up to 250); GIFs on or off, the GIPHY API
+key (kept on the server, never sent back) and the highest content rating of
+GIFs (G, PG, PG-13, R). The server refuses what the
 rules don't allow (403), whatever the client; `GET /mail/api/chats` carries
 them as `rules` so clients can hide what would be refused. Deleting or
 editing asks in a dialog of the app's own.
@@ -980,8 +1011,8 @@ People signed in to the server join the meeting's call directly. Guests enter
 their name and wait in the lobby; anyone signed in who is in the meeting lets
 them in or declines (the lobby shows in the call). Admissions last as long as
 the meeting runs. In the call the link can be copied for others. Ondura Meet lists
-the meetings with a link from now to the end of the day above the
-conversations, with *Join* (the calendar list carries the link as `meetUrl`).
+the meetings with a link in its *Calendar*, with *Join* on them (the
+calendar list carries the link as `meetUrl`).
 A connection that drops (new network, laptop waking up) is reconnected with
 fresh network paths without leaving the call. Meetings are
 calls like those in conversations (same limits, up to 16 people); guests are

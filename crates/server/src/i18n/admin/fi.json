@@ -811,5 +811,12 @@
 "mtReceipts": "Lukukuittaukset",
 "mtReceiptsHint": "Muut näkevät, kuka on lukenut heidän viestinsä (”Nähty”).",
 "mtTyping": "Näytä, kuka kirjoittaa",
-"mtGroup": "Henkilöitä ryhmäkeskustelussa (enintään 250)"
+"mtGroup": "Henkilöitä ryhmäkeskustelussa (enintään 250)",
+"gifOn": "Salli GIFit keskusteluissa",
+"gifOnHint": "GIPHY-API-avaimella kaikki voivat hakea GIFejä; palvelin noutaa ne, sovellukset eivät ota yhteyttä GIPHYyn. Ilman avainta voi lähettää omia GIF-tiedostoja.",
+"gifKey": "GIPHY-API-avain",
+"gifKeySet": "tallennettu (jätä tyhjäksi säilyttääksesi)",
+"gifKeyNone": "ei avainta – ilmainen osoitteessa developers.giphy.com",
+"gifRating": "GIFien korkein ikäraja",
+"gifKeyRemove": "Poista avain"
 }

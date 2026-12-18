@@ -1147,7 +1147,8 @@ CREATE TABLE IF NOT EXISTS meeting_rooms (
     token TEXT NOT NULL UNIQUE,
     owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS meeting_rooms_owner ON meeting_rooms(owner_id);
 CREATE TABLE IF NOT EXISTS drive_text (

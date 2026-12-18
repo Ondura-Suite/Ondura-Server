@@ -811,5 +811,12 @@
 "mtReceipts": "Læsekvitteringer",
 "mtReceiptsHint": "Andre ser, hvem der har læst deres beskeder (”Set”).",
 "mtTyping": "Vis, hvem der skriver",
-"mtGroup": "Personer pr. gruppechat (højst 250)"
+"mtGroup": "Personer pr. gruppechat (højst 250)",
+"gifOn": "Tillad GIF'er i chats",
+"gifOnHint": "Med en GIPHY API-nøgle kan alle søge efter GIF'er; serveren henter dem, apps forbinder sig aldrig til GIPHY. Uden nøgle kan man sende egne GIF-filer.",
+"gifKey": "GIPHY API-nøgle",
+"gifKeySet": "gemt (lad stå tom for at beholde den)",
+"gifKeyNone": "ingen – gratis på developers.giphy.com",
+"gifRating": "Højeste aldersgrænse for GIF'er",
+"gifKeyRemove": "Fjern nøgle"
 }

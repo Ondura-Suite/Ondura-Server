@@ -42,6 +42,14 @@ fn local_only(app: &Shared, chat: i64) -> Result<(), (StatusCode, String)> {
     }
 }
 
+/// The meeting link of a meeting's conversation.
+fn meeting_json(app: &Shared, chat: i64) -> serde_json::Value {
+    match app.store.meeting_room_of_chat(chat).ok().flatten() {
+        Some(r) => json!({ "url": super::meet_api::link(app, &r), "token": r.token, "title": r.title }),
+        None => serde_json::Value::Null,
+    }
+}
+
 /// The person from another server in a conversation, as the web app shows
 /// them.
 fn external_json(app: &Shared, chat: i64) -> serde_json::Value {
@@ -68,6 +76,9 @@ pub fn list(app: &Shared, user: &User) -> ApiResult {
             let mut v = serde_json::to_value(c).unwrap_or_default();
             if c.chat.kind == "channel" {
                 v["site"] = channel_site_json(app, c.chat.id);
+            }
+            if c.chat.kind == "meeting" {
+                v["meeting"] = meeting_json(app, c.chat.id);
             }
             if c.members.iter().any(|m| m.external) {
                 v["external"] = external_json(app, c.chat.id);
@@ -190,7 +201,8 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let mut messages = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
     app.store.fill_polls(id, user.id, &mut messages).map_err(internal)?;
     let members = without_receipts(app, user, app.store.chat_members(id).map_err(internal)?);
-    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id) }))
+    let meeting = if chat.kind == "meeting" { meeting_json(app, id) } else { serde_json::Value::Null };
+    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id), "meeting": meeting }))
 }
 
 /// With read receipts off, nobody sees how far the others have read.
@@ -306,6 +318,121 @@ pub fn download(app: &Shared, user: &User, id: &str) -> axum::response::Response
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
     r
+}
+
+/// GET /chat/files?chat=&pictures=1&before= — everything sent as a file in
+/// a conversation (the Files tab), or the pictures and GIFs (the Photos
+/// tab), newest first, 100 at a time.
+pub fn files(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).ok_or_else(|| bad("chat missing"))?;
+    let pictures = query_param(query, "pictures").is_some_and(|v| v == "1" || v == "true");
+    let before = query_param(query, "before").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let (_, joined_at) = joined(app, user, chat)?;
+    let list = app.store.chat_files_of(chat, joined_at, pictures, before, 100).map_err(internal)?;
+    let more = list.len() == 100;
+    Ok(json!({ "files": list, "more": more }))
+}
+
+/// Ask GIPHY (with the server's key) for GIFs.
+async fn giphy(app: &Shared, path: &str, params: &str) -> Result<serde_json::Value, (StatusCode, String)> {
+    let g = app.gifs();
+    if !g.search() {
+        return Err(not_found());
+    }
+    let url = format!("https://api.giphy.com/v1/gifs/{path}?api_key={}&rating={}&{params}", g.giphy_key, g.rating);
+    let body = crate::fetch::get_bytes(&url, 2 * 1024 * 1024, "application/json").await.map_err(|e| (StatusCode::BAD_GATEWAY, format!("GIPHY: {e}")))?;
+    serde_json::from_slice(&body).map_err(|_| (StatusCode::BAD_GATEWAY, "GIPHY sent something unexpected.".to_string()))
+}
+
+/// GET /chat/gif/search?q=&offset=&lang= — GIFs for a search (trending
+/// ones without one), as ids the apps load through /chat/gif/preview/.
+pub async fn gif_search(app: &Shared, query: &str) -> ApiResult {
+    let g = app.gifs();
+    if !g.enabled {
+        return Ok(json!({ "enabled": false, "search": false, "gifs": [] }));
+    }
+    if !g.search() {
+        return Ok(json!({ "enabled": true, "search": false, "gifs": [] }));
+    }
+    let q: String = query_param(query, "q").map(super::mail_api::decode).unwrap_or_default().trim().chars().take(50).collect();
+    let offset: u32 = query_param(query, "offset").and_then(|v| v.parse().ok()).unwrap_or(0).min(4999);
+    let lang: String = query_param(query, "lang").unwrap_or("en").chars().filter(|c| c.is_ascii_alphabetic()).take(2).collect();
+    let enc: String = q.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let v = if q.is_empty() { giphy(app, "trending", &format!("limit=24&offset={offset}")).await? } else { giphy(app, "search", &format!("q={enc}&limit=24&offset={offset}&lang={lang}")).await? };
+    let gifs: Vec<serde_json::Value> = v["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| {
+                    let id = x["id"].as_str().filter(|id| crate::chat::is_gif_id(id))?;
+                    let img = &x["images"]["fixed_width"];
+                    let n = |k: &str| img[k].as_str().and_then(|v| v.parse::<u32>().ok()).unwrap_or(200);
+                    Some(json!({ "id": id, "title": x["title"].as_str().unwrap_or(""), "width": n("width"), "height": n("height") }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(json!({ "enabled": true, "search": true, "gifs": gifs, "next": offset + 24 }))
+}
+
+/// GET /chat/gif/preview/<id> — a small GIF from GIPHY, fetched by the
+/// server so the apps don't connect there.
+pub async fn gif_preview(app: &Shared, id: &str) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    use axum::response::IntoResponse;
+    if !app.gifs().search() || !crate::chat::is_gif_id(id) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+    match crate::fetch::get_bytes(&format!("https://media.giphy.com/media/{id}/200w.gif"), 4 * 1024 * 1024, "image/gif").await {
+        Ok(data) if data.starts_with(b"GIF8") => {
+            let mut r = data.into_response();
+            let h = r.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/gif"));
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=604800"));
+            h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+            r
+        }
+        _ => (StatusCode::BAD_GATEWAY, "Not available").into_response(),
+    }
+}
+
+/// POST /chat/gif { chat, id, title, text } — send a GIF from GIPHY: the
+/// server fetches it and sends it as a picture.
+pub async fn gif_send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        chat: i64,
+        id: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        text: String,
+    }
+    let b: B = parse(body)?;
+    joined(app, user, b.chat)?;
+    local_only(app, b.chat)?;
+    let rules = app.meet();
+    if !rules.allow_files {
+        return Err((StatusCode::FORBIDDEN, "Files can't be sent in chats on this server.".into()));
+    }
+    if !app.gifs().search() || !crate::chat::is_gif_id(&b.id) {
+        return Err(not_found());
+    }
+    let mut data = crate::fetch::get_bytes(&format!("https://media.giphy.com/media/{}/giphy-downsized.gif", b.id), rules.max_file(), "image/gif").await;
+    if data.as_ref().map_or(true, |d| !d.starts_with(b"GIF8")) {
+        data = crate::fetch::get_bytes(&format!("https://media.giphy.com/media/{}/200.gif", b.id), rules.max_file(), "image/gif").await;
+    }
+    let data = data.ok().filter(|d| d.starts_with(b"GIF8")).ok_or_else(|| (StatusCode::BAD_GATEWAY, "The GIF could not be fetched from GIPHY.".to_string()))?;
+    let title: String = b.title.trim().chars().filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c)).take(60).collect();
+    let name = format!("{}.gif", if title.is_empty() { "GIF" } else { title.as_str() });
+    let (m, fid) = app.store.post_chat_file(b.chat, user.id, &name, "image/gif", data.len() as i64, &b.text).map_err(|e| bad(e.to_string()))?;
+    note_mentions(app, user, b.chat, &b.text);
+    let dir = files_dir(app, b.chat);
+    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), &data)).is_err() {
+        let _ = app.store.edit_chat_message(m.id, None);
+        return Err(internal(anyhow::anyhow!("could not store the file")));
+    }
+    Ok(json!({ "message": m }))
 }
 
 /// POST /chat/message/edit { id, body } and /chat/message/delete { id } —
@@ -437,7 +564,7 @@ pub fn add_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let (chat, _) = joined(app, user, b.chat)?;
-    if chat.kind != "group" {
+    if chat.kind != "group" && chat.kind != "meeting" {
         return Err(bad("People are added to group conversations; start a group instead."));
     }
     let other = person(app, user, &b.email)?;
@@ -508,7 +635,7 @@ pub fn rename(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let (chat, _) = joined(app, user, b.chat)?;
     match chat.kind.as_str() {
-        "group" => {}
+        "group" | "meeting" => {}
         "channel" if channel_role(app, user, chat.id)?.can_write() => {}
         "channel" => return Err((StatusCode::FORBIDDEN, "Only editors of the site rename channels.".into())),
         _ => return Err(bad("Only group conversations have a name.")),

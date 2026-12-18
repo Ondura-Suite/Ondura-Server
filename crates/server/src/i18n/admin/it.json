@@ -811,5 +811,12 @@
 "mtReceipts": "Conferme di lettura",
 "mtReceiptsHint": "Gli altri vedono chi ha letto i loro messaggi («Visto»).",
 "mtTyping": "Mostrare chi sta scrivendo",
-"mtGroup": "Persone per chat di gruppo (al massimo 250)"
+"mtGroup": "Persone per chat di gruppo (al massimo 250)",
+"gifOn": "Consenti GIF nelle chat",
+"gifOnHint": "Con una chiave API GIPHY tutti possono cercare GIF; il server le scarica, le app non si collegano mai a GIPHY. Senza chiave si possono inviare file GIF propri.",
+"gifKey": "Chiave API GIPHY",
+"gifKeySet": "salvata (lascia vuoto per mantenerla)",
+"gifKeyNone": "nessuna – gratuita su developers.giphy.com",
+"gifRating": "Classificazione massima delle GIF",
+"gifKeyRemove": "Rimuovi chiave"
 }
