@@ -2756,6 +2756,8 @@
 "presAway": "Poissa",
 "presOffline": "Offline",
 "presAppearOffline": "Näytä offline-tilassa",
+"presInCall": "Puhelussa",
+"presInMeeting": "Kokouksessa",
 "presMine": "Tilasi",
 "markMailboxRead": "Merkitse koko postilaatikko luetuksi",
 "confirmMarkMailboxRead": "Merkitäänkö tämän postilaatikon kaikkien kansioiden kaikki viestit luetuiksi?",

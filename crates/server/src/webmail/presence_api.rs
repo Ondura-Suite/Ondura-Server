@@ -25,30 +25,50 @@ struct Report {
     users: Vec<i64>,
 }
 
-fn people(app: &Shared, ids: &[i64], now: i64) -> Result<Value, (axum::http::StatusCode, String)> {
+/// Everyone's status, and for some what they are doing (`call`, `meeting`).
+fn people(app: &Shared, ids: &[i64], now: i64) -> Result<(Value, Value), (axum::http::StatusCode, String)> {
     let mut ids: Vec<i64> = ids.iter().copied().filter(|i| *i > 0).collect();
     ids.sort_unstable();
     ids.dedup();
     ids.truncate(MAX_PEOPLE);
     let choices = app.store.presence_choices(&ids).map_err(internal)?;
     let mut out = Map::new();
+    let mut details = Map::new();
     for id in ids {
         let choice = choices.get(&id).map(String::as_str).unwrap_or("auto");
-        out.insert(id.to_string(), json!(crate::presence::status(choice, id, app.calls.in_call(id), now)));
+        let (status, detail) = of(app, id, choice, now);
+        out.insert(id.to_string(), json!(status));
+        if !detail.is_empty() {
+            details.insert(id.to_string(), json!(detail));
+        }
     }
-    Ok(Value::Object(out))
+    Ok((Value::Object(out), Value::Object(details)))
+}
+
+/// Status and detail of one person (see [`crate::presence::status_detail`]).
+fn of(app: &Shared, id: i64, choice: &str, now: i64) -> (&'static str, &'static str) {
+    crate::presence::status_detail(choice, id, app.calls.doing(id), || crate::presence::in_appointment(id, now, || in_appointment(app, id, now)), now)
+}
+
+/// A busy appointment right now that isn't a whole-day one.
+fn in_appointment(app: &Shared, id: i64, now: i64) -> bool {
+    crate::calendar::busy_times(app, id, now, now + 1)
+        .map(|b| b.iter().any(|b| b.status == crate::model::BusyStatus::Busy && b.start <= now && b.end > now && b.end - b.start < 86_400))
+        .unwrap_or(false)
 }
 
 fn me(app: &Shared, user: &User, now: i64) -> Result<Value, (axum::http::StatusCode, String)> {
     let choice = app.store.presence_choice(user.id).map_err(internal)?;
-    Ok(json!({ "status": crate::presence::status(&choice, user.id, app.calls.in_call(user.id), now), "choice": choice }))
+    let (status, detail) = of(app, user.id, &choice, now);
+    Ok(json!({ "status": status, "detail": detail, "choice": choice }))
 }
 
 /// GET /presence?users=1,2,3 — the status of people (and one's own).
 pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let now = crate::store::now();
     let ids: Vec<i64> = super::mail_api::decode(query_param(query, "users").unwrap_or("")).split(',').filter_map(|v| v.trim().parse().ok()).collect();
-    Ok(json!({ "me": me(app, user, now)?, "people": people(app, &ids, now)? }))
+    let (people, details) = people(app, &ids, now)?;
+    Ok(json!({ "me": me(app, user, now)?, "people": people, "details": details }))
 }
 
 /// POST /presence { idle?, status?, leave?, users? } — a heartbeat, a new
@@ -70,5 +90,6 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         // Choosing a status is being there.
         crate::presence::beat(user.id, false, now);
     }
-    Ok(json!({ "me": me(app, user, now)?, "people": people(app, &r.users, now)? }))
+    let (people, details) = people(app, &r.users, now)?;
+    Ok(json!({ "me": me(app, user, now)?, "people": people, "details": details }))
 }

@@ -2756,6 +2756,8 @@
 "presAway": "Ausente",
 "presOffline": "Sin conexión",
 "presAppearOffline": "Aparecer sin conexión",
+"presInCall": "En una llamada",
+"presInMeeting": "En una reunión",
 "presMine": "Tu estado",
 "markMailboxRead": "Marcar todo el buzón como leído",
 "confirmMarkMailboxRead": "¿Marcar como leídos todos los mensajes de todas las carpetas de este buzón?",

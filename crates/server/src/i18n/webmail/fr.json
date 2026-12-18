@@ -2756,6 +2756,8 @@
 "presAway": "Absent",
 "presOffline": "Hors ligne",
 "presAppearOffline": "Apparaître hors ligne",
+"presInCall": "En communication",
+"presInMeeting": "En réunion",
 "presMine": "Votre statut",
 "markMailboxRead": "Marquer toute la boîte aux lettres comme lue",
 "confirmMarkMailboxRead": "Marquer comme lus tous les messages de tous les dossiers de cette boîte aux lettres ?",

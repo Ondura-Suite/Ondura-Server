@@ -2756,6 +2756,8 @@
 "presAway": "Відійшов",
 "presOffline": "Не в мережі",
 "presAppearOffline": "Показувати не в мережі",
+"presInCall": "Під час дзвінка",
+"presInMeeting": "На нараді",
 "presMine": "Ваш статус",
 "markMailboxRead": "Позначити всю поштову скриньку як прочитану",
 "confirmMarkMailboxRead": "Позначити всі повідомлення в усіх папках цієї скриньки як прочитані?",

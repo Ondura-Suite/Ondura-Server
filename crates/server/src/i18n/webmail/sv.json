@@ -2756,6 +2756,8 @@
 "presAway": "Borta",
 "presOffline": "Offline",
 "presAppearOffline": "Visa som offline",
+"presInCall": "I ett samtal",
+"presInMeeting": "I ett möte",
 "presMine": "Din status",
 "markMailboxRead": "Markera hela postlådan som läst",
 "confirmMarkMailboxRead": "Markera alla meddelanden i alla mappar i den här postlådan som lästa?",

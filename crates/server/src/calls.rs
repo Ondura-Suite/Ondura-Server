@@ -485,6 +485,14 @@ impl Hub {
         self.lock().calls.values().any(|c| c.members.contains(&user))
     }
 
+    /// What a call makes of someone's presence: in a meeting room (or one of
+    /// its breakout rooms, or a webinar) a meeting, otherwise a call.
+    pub fn doing(&self, user: i64) -> Option<crate::presence::Detail> {
+        let s = self.lock();
+        let c = s.calls.values().find(|c| c.members.contains(&user))?;
+        Some(if c.chat < 0 { crate::presence::Detail::Meeting } else { crate::presence::Detail::Call })
+    }
+
     pub fn ringing_for(&self, user: i64) -> Vec<Call> {
         self.lock().calls.values().filter(|c| c.ringing.contains(&user)).cloned().collect()
     }

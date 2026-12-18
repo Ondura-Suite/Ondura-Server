@@ -3021,6 +3021,20 @@ async fn presence_of_people() {
     calls::join(&app, &anna, &body(serde_json::json!({ "call": c["call"]["id"] }))).unwrap();
     let r = presence::post(&app, &user, &body(serde_json::json!({ "idle": false, "users": [anna.id] }))).unwrap();
     assert_eq!((r["me"]["status"].as_str(), r["people"][anna.id.to_string()].as_str()), (Some("busy"), Some("busy")));
+    // Like Teams, it says why: in a call.
+    assert_eq!((r["me"]["detail"].as_str(), r["details"][anna.id.to_string()].as_str()), (Some("call"), Some("call")));
+    calls::leave(&app, &anna, &body(serde_json::json!({ "call": c["call"]["id"] }))).unwrap();
+    calls::leave(&app, &user, &body(serde_json::json!({ "call": c["call"]["id"] }))).unwrap();
+    // An appointment in the calendar right now: in a meeting (the calendar
+    // is looked at once a minute, so Ben, with the appointment made before anyone asked).
+    let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+    let now = crate::store::now();
+    let event = serde_json::json!({ "uid": "p1", "subject": "Planning", "start": now - 600, "end": now + 1800, "tz": "UTC" });
+    calendar_api::save(&app, &ben, &body(serde_json::json!({ "event": event }))).await.unwrap();
+    presence::post(&app, &ben, &body(serde_json::json!({ "idle": false }))).unwrap();
+    let r = presence::post(&app, &user, &body(serde_json::json!({ "idle": false, "users": [ben.id] }))).unwrap();
+    assert_eq!((r["people"][ben.id.to_string()].as_str(), r["details"][ben.id.to_string()].as_str()), (Some("busy"), Some("meeting")));
+    assert_eq!((r["me"]["status"].as_str(), r["me"]["detail"].as_str()), (Some("online"), Some("")));
     // Signing off: offline at once.
     presence::post(&app, &anna, &body(serde_json::json!({ "leave": true }))).unwrap();
     assert_eq!(presence::get(&app, &user, &format!("users={}", anna.id)).unwrap()["people"][anna.id.to_string()], "offline");

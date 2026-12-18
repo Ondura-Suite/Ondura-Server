@@ -926,6 +926,23 @@ label.chk { display: flex; gap: 8px; align-items: center; }
 .presbtn { display: inline-flex; align-items: center; gap: 6px; }
 .presbtn .presdot { position: static; display: block; border: 0; }
 .prestext { white-space: nowrap; }
+.prestext.sep:not(:empty)::after { content: " · "; }
+.presav.big .presdot { width: 18px; height: 18px; right: 2px; bottom: 2px; border-width: 3px; }
+.presav.mid .presdot { width: 13px; height: 13px; right: 0; bottom: 0; }
+.presline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.presline .presdot { position: static; border: 0; }
+.presline .prestext:empty { display: none; }
+#profModal .pmhead .presline { margin: 2px 0 4px; font-size: 14px; }
+/* The card hovering over a person shows (like Teams): picture with status, what they are doing, quick actions. */
+#presHover { position: fixed; z-index: 460; width: 320px; padding: 14px 16px 10px; background: var(--surface-solid); border-radius: 10px; }
+#presHover .hvhead { display: flex; gap: 12px; align-items: center; }
+#presHover .hvname { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#presHover .hvsub { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#presHover .hvacts { display: flex; gap: 2px; margin: 10px 0 4px -6px; }
+#presHover .hvacts button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
+#presHover .hvacts button:hover { background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
+#presHover .hvacts svg { width: 18px; height: 18px; }
+#presHover .hvfoot { border-top: 1px solid var(--border); padding-top: 8px; font-size: 13px; }
 .cthead { min-width: 0; max-width: 40%; } .cthead b { font-size: 16px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cthead .dm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .cttabs { display: flex; gap: 14px; align-self: stretch; align-items: stretch; margin-left: 6px; }
@@ -2425,7 +2442,7 @@ const T = {
     call: "Call", callAudio: "Call", callBlur: "Blur background", callBlurOff: "Don't blur background", callBlurNot: "This camera can't blur the background here.", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callAddHint: "Names or addresses of people here, separated by commas. Their phone or browser rings.", callRingBtn: "Call", callRingingFor: "Calling {n} …", callPresenting: "You're presenting", callStopShare: "Stop sharing", callLChat: "Chat", callLPeople: "People", callLHand: "Raise", callLCC: "Captions", callLRec: "Record", callLBg: "Background", callLCam: "Camera", callLMic: "Mic", callLShare: "Share", callLLeave: "Leave", callStopShareShort: "Stop", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
     binKeptDays: "Items are deleted for good {n} days after they were moved here.",
     chatAttach: "Send a file", chatFileTooBig: "Files can be up to 25 MB.",
-    chat: "Meet", chatNoName: "Conversation", newChat: "New conversation", chatSearch: "Search conversations", chatPick: "Pick a conversation or start a new one.", noChats: "No conversations yet.", chatEmpty: "No messages yet", chatDeleted: "This message was deleted.", chatEdited: "edited", you: "You", chatPeople: "{n} people", chatAdd: "Add someone", chatOlder: "Older messages", chatStart: "Say hello!", chatWrite: "Write a message — Enter sends, Shift+Enter for a new line", chatAddPrompt: "E-mail address of the person to add", chatRename: "Rename", chatName: "Name of the group", chatNameHint: "optional, for a group", chatMail: "Write an e-mail", chatLeave: "Leave conversation", chatLeaveConfirm: "Leave this conversation? You won't see its messages any more.", chatEdit: "Edit", chatDeleteConfirm: "Delete this message?", newChatHint: "One address starts a conversation for two; several addresses (or a name) make a group.", extNewChatHint: "People on other Ondura servers can be reached by their full address too (one-to-one, text only); they get a request to accept first.", extBadge: "External", extBadgeHint: "From another organisation ({d})", extRequest: "Request", extPendingIn: "{n} from another organisation ({d}) wants to chat with you.", extAccept: "Accept", extBlock: "Block", extUnblock: "Unblock", extPendingOut: "Waiting for {n} to accept your request. What you write now is delivered with it.", extDeclined: "{n} hasn\u2019t accepted your request.", extBlocked: "You blocked {n}.", extTextOnly: "Someone from another organisation ({d}): text messages only, no files, polls or calls.", extBlockConfirm: "Block {n}? They can\u2019t write to you any more.", act_chat_request: "{a} from another organisation wants to chat with you ({s})", gsExtHd: "From another organisation", gsExtChat: "Chat with {n}", chatWith: "With", chatStartBtn: "Start", presOnline: "Available", presBusy: "Busy", presAway: "Away", presOffline: "Offline", presAppearOffline: "Appear offline", presMine: "Your status", chatPin: "Pin", chatUnpin: "Unpin", chatPinned: "Pinned", chatMute: "Mute", chatUnmute: "Unmute", chatMuted: "Muted", chatMarkUnread: "Mark as unread", chatMarkRead: "Mark as read", chatHide: "Hide", chatDeleteChat: "Delete chat", chatDeleteChatConfirm: "Delete this chat? Its messages so far disappear for you; the others keep them.", chatOpen: "Open", chatCopyText: "Copy text", chatCopySel: "Copy", chatDeleteMsg: "Delete message", chatDeleteMsgText: "The message is deleted for everyone in the conversation.", chatLeaveBtn: "Leave", chatFileTooBigN: "Files can be up to {n} MB.", chatCopyLink: "Copy link", chatCopied: "Copied", chatDownload: "Download", chatReact: "React", mtFavorites: "Favorites", mtFilterMeetings: "Meeting chats", mtFilterDirect: "One-to-one chats", mtFilterMuted: "Muted", mtMoreFilters: "More filters", mtTabPhotos: "Photos", mtNoPhotos: "No photos or GIFs have been shared in this chat yet.", mtFileName: "Name", mtSharedBy: "Shared by", mtSharedOn: "Date", mtSize: "Size", mtLoadMore: "Load more", mtSearchChat: "Search in this chat", mtSearchNone: "No messages found.", mtAddPeople: "Add people", mtAddPeopleHint: "E-mail addresses, separated by commas. A new group chat with everyone starts.", mtEmoji: "Emoji", mtSendImage: "Send a picture", mtGif: "GIF", mtGifSearch: "Search GIFs", mtGifOwn: "GIF file", mtGifRecent: "Sent in this chat", mtGifNone: "No GIFs found.", mtGifOff: "GIFs are turned off on this server.", mtGifNoKey: "GIF search isn't set up on this server; you can send GIF files of your own.", mtPoweredGiphy: "Powered by GIPHY", mtMoreOptions: "More options", mtCalendar: "Calendar", mtNewMeeting: "New meeting", mtMeetingChat: "Meeting chat", mtExtNote: "{n} belongs to another organisation ({d}). Only text messages go back and forth here.",
+    chat: "Meet", chatNoName: "Conversation", newChat: "New conversation", chatSearch: "Search conversations", chatPick: "Pick a conversation or start a new one.", noChats: "No conversations yet.", chatEmpty: "No messages yet", chatDeleted: "This message was deleted.", chatEdited: "edited", you: "You", chatPeople: "{n} people", chatAdd: "Add someone", chatOlder: "Older messages", chatStart: "Say hello!", chatWrite: "Write a message — Enter sends, Shift+Enter for a new line", chatAddPrompt: "E-mail address of the person to add", chatRename: "Rename", chatName: "Name of the group", chatNameHint: "optional, for a group", chatMail: "Write an e-mail", chatLeave: "Leave conversation", chatLeaveConfirm: "Leave this conversation? You won't see its messages any more.", chatEdit: "Edit", chatDeleteConfirm: "Delete this message?", newChatHint: "One address starts a conversation for two; several addresses (or a name) make a group.", extNewChatHint: "People on other Ondura servers can be reached by their full address too (one-to-one, text only); they get a request to accept first.", extBadge: "External", extBadgeHint: "From another organisation ({d})", extRequest: "Request", extPendingIn: "{n} from another organisation ({d}) wants to chat with you.", extAccept: "Accept", extBlock: "Block", extUnblock: "Unblock", extPendingOut: "Waiting for {n} to accept your request. What you write now is delivered with it.", extDeclined: "{n} hasn\u2019t accepted your request.", extBlocked: "You blocked {n}.", extTextOnly: "Someone from another organisation ({d}): text messages only, no files, polls or calls.", extBlockConfirm: "Block {n}? They can\u2019t write to you any more.", act_chat_request: "{a} from another organisation wants to chat with you ({s})", gsExtHd: "From another organisation", gsExtChat: "Chat with {n}", chatWith: "With", chatStartBtn: "Start", presOnline: "Available", presBusy: "Busy", presAway: "Away", presOffline: "Offline", presAppearOffline: "Appear offline", presInCall: "In a call", presInMeeting: "In a meeting", presMine: "Your status", chatPin: "Pin", chatUnpin: "Unpin", chatPinned: "Pinned", chatMute: "Mute", chatUnmute: "Unmute", chatMuted: "Muted", chatMarkUnread: "Mark as unread", chatMarkRead: "Mark as read", chatHide: "Hide", chatDeleteChat: "Delete chat", chatDeleteChatConfirm: "Delete this chat? Its messages so far disappear for you; the others keep them.", chatOpen: "Open", chatCopyText: "Copy text", chatCopySel: "Copy", chatDeleteMsg: "Delete message", chatDeleteMsgText: "The message is deleted for everyone in the conversation.", chatLeaveBtn: "Leave", chatFileTooBigN: "Files can be up to {n} MB.", chatCopyLink: "Copy link", chatCopied: "Copied", chatDownload: "Download", chatReact: "React", mtFavorites: "Favorites", mtFilterMeetings: "Meeting chats", mtFilterDirect: "One-to-one chats", mtFilterMuted: "Muted", mtMoreFilters: "More filters", mtTabPhotos: "Photos", mtNoPhotos: "No photos or GIFs have been shared in this chat yet.", mtFileName: "Name", mtSharedBy: "Shared by", mtSharedOn: "Date", mtSize: "Size", mtLoadMore: "Load more", mtSearchChat: "Search in this chat", mtSearchNone: "No messages found.", mtAddPeople: "Add people", mtAddPeopleHint: "E-mail addresses, separated by commas. A new group chat with everyone starts.", mtEmoji: "Emoji", mtSendImage: "Send a picture", mtGif: "GIF", mtGifSearch: "Search GIFs", mtGifOwn: "GIF file", mtGifRecent: "Sent in this chat", mtGifNone: "No GIFs found.", mtGifOff: "GIFs are turned off on this server.", mtGifNoKey: "GIF search isn't set up on this server; you can send GIF files of your own.", mtPoweredGiphy: "Powered by GIPHY", mtMoreOptions: "More options", mtCalendar: "Calendar", mtNewMeeting: "New meeting", mtMeetingChat: "Meeting chat", mtExtNote: "{n} belongs to another organisation ({d}). Only text messages go back and forth here.",
     davTitle: "Calendars and contacts in other apps", davHint: "Thunderbird, iPhone/iPad (Settings → Calendar/Contacts → Accounts → Other) and Android with DAVx⁵ can show and change your calendars and contacts over CalDAV and CardDAV; the calendars of your sites come along. Many apps find everything with just the server name.", davUser: "User name: {e} · Password: your account password or, better, an app password (above).",
     le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noWebmail: "This account can't sign in here.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", le_passkeyFailed: "Sign-in with the passkey didn't work.", upFiles: "Files", upFolder: "Folder", orSignInWith: "or", ssoWith: "Sign in with {n}", ssoDefault: "Sign in with single sign-on", ssoError_denied: "The sign-in was cancelled.", ssoError_unknown: "There is no account here for the address your sign-in provider gave.", ssoError_start: "The sign-in provider can't be reached right now.", ssoError_failed: "Single sign-on didn't work. Please try again.",
     guestEdit: "Edit", guestText: "Plain text",
@@ -2730,7 +2747,7 @@ const T = {
     call: "Anruf", callAudio: "Anrufen", callBlur: "Hintergrund weichzeichnen", callBlurOff: "Hintergrund nicht weichzeichnen", callBlurNot: "Diese Kamera kann den Hintergrund hier nicht weichzeichnen.", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callAddHint: "Namen oder Adressen von Personen hier, durch Kommas getrennt. Bei ihnen klingelt es.", callRingBtn: "Anrufen", callRingingFor: "{n} wird angerufen …", callPresenting: "Du präsentierst", callStopShare: "Freigabe beenden", callLChat: "Chat", callLPeople: "Personen", callLHand: "Hand", callLCC: "Untertitel", callLRec: "Aufnehmen", callLBg: "Hintergrund", callLCam: "Kamera", callLMic: "Mikrofon", callLShare: "Teilen", callLLeave: "Verlassen", callStopShareShort: "Beenden", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
     binKeptDays: "Elemente werden {n} Tage, nachdem sie hier gelandet sind, endgültig gelöscht.",
     chatAttach: "Datei senden", chatFileTooBig: "Dateien dürfen höchstens 25 MB groß sein.",
-    chat: "Meet", chatNoName: "Unterhaltung", newChat: "Neue Unterhaltung", chatSearch: "Unterhaltungen durchsuchen", chatPick: "Wähle eine Unterhaltung oder beginne eine neue.", noChats: "Noch keine Unterhaltungen.", chatEmpty: "Noch keine Nachrichten", chatDeleted: "Diese Nachricht wurde gelöscht.", chatEdited: "bearbeitet", you: "Du", chatPeople: "{n} Personen", chatAdd: "Jemanden hinzufügen", chatOlder: "Ältere Nachrichten", chatStart: "Sag hallo!", chatWrite: "Nachricht schreiben – Enter sendet, Umschalt+Enter für eine neue Zeile", chatAddPrompt: "E-Mail-Adresse der Person, die dazukommen soll", chatRename: "Umbenennen", chatName: "Name der Gruppe", chatNameHint: "optional, für eine Gruppe", chatMail: "E-Mail schreiben", chatLeave: "Unterhaltung verlassen", chatLeaveConfirm: "Diese Unterhaltung verlassen? Du siehst ihre Nachrichten dann nicht mehr.", chatEdit: "Bearbeiten", chatDeleteConfirm: "Diese Nachricht löschen?", newChatHint: "Eine Adresse startet eine Unterhaltung zu zweit; mehrere Adressen (oder ein Name) ergeben eine Gruppe.", extNewChatHint: "Personen auf anderen Ondura-Servern erreichst du auch über ihre volle Adresse (zu zweit, nur Text); sie bekommen zuerst eine Anfrage zum Annehmen.", extBadge: "Extern", extBadgeHint: "Aus einer anderen Organisation ({d})", extRequest: "Anfrage", extPendingIn: "{n} aus einer anderen Organisation ({d}) möchte mit dir chatten.", extAccept: "Annehmen", extBlock: "Blockieren", extUnblock: "Freigeben", extPendingOut: "Warte darauf, dass {n} deine Anfrage annimmt. Was du jetzt schreibst, wird mit ihr zugestellt.", extDeclined: "{n} hat deine Anfrage nicht angenommen.", extBlocked: "Du hast {n} blockiert.", extTextOnly: "Jemand aus einer anderen Organisation ({d}): nur Textnachrichten, keine Dateien, Umfragen oder Anrufe.", extBlockConfirm: "{n} blockieren? Diese Person kann dir dann nicht mehr schreiben.", act_chat_request: "{a} aus einer anderen Organisation möchte mit dir chatten ({s})", gsExtHd: "Aus einer anderen Organisation", gsExtChat: "Mit {n} chatten", chatWith: "Mit", chatStartBtn: "Starten", presOnline: "Verfügbar", presBusy: "Beschäftigt", presAway: "Abwesend", presOffline: "Offline", presAppearOffline: "Als offline anzeigen", presMine: "Dein Status", chatPin: "Anheften", chatUnpin: "Lösen", chatPinned: "Angeheftet", chatMute: "Stummschalten", chatUnmute: "Stummschaltung aufheben", chatMuted: "Stummgeschaltet", chatMarkUnread: "Als ungelesen markieren", chatMarkRead: "Als gelesen markieren", chatHide: "Ausblenden", chatDeleteChat: "Chat löschen", chatDeleteChatConfirm: "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für dich; die anderen behalten sie.", chatOpen: "Öffnen", chatCopyText: "Text kopieren", chatCopySel: "Kopieren", chatDeleteMsg: "Nachricht löschen", chatDeleteMsgText: "Die Nachricht wird für alle in der Unterhaltung gelöscht.", chatLeaveBtn: "Verlassen", chatFileTooBigN: "Dateien dürfen höchstens {n} MB groß sein.", chatCopyLink: "Link kopieren", chatCopied: "Kopiert", chatDownload: "Herunterladen", chatReact: "Reagieren", mtFavorites: "Favoriten", mtFilterMeetings: "Besprechungschats", mtFilterDirect: "Einzelchats", mtFilterMuted: "Stummgeschaltet", mtMoreFilters: "Weitere Filter", mtTabPhotos: "Fotos", mtNoPhotos: "In diesem Chat wurden noch keine Fotos oder GIFs geteilt.", mtFileName: "Name", mtSharedBy: "Geteilt von", mtSharedOn: "Datum", mtSize: "Größe", mtLoadMore: "Mehr laden", mtSearchChat: "In diesem Chat suchen", mtSearchNone: "Keine Nachrichten gefunden.", mtAddPeople: "Personen hinzufügen", mtAddPeopleHint: "E-Mail-Adressen, durch Kommas getrennt. Ein neuer Gruppenchat mit allen beginnt.", mtEmoji: "Emoji", mtSendImage: "Bild senden", mtGif: "GIF", mtGifSearch: "GIFs suchen", mtGifOwn: "GIF-Datei", mtGifRecent: "In diesem Chat gesendet", mtGifNone: "Keine GIFs gefunden.", mtGifOff: "GIFs sind auf diesem Server ausgeschaltet.", mtGifNoKey: "Die GIF-Suche ist auf diesem Server nicht eingerichtet; eigene GIF-Dateien kannst du senden.", mtPoweredGiphy: "Powered by GIPHY", mtMoreOptions: "Weitere Optionen", mtCalendar: "Kalender", mtNewMeeting: "Neue Besprechung", mtMeetingChat: "Besprechungschat", mtExtNote: "{n} gehört zu einer anderen Organisation ({d}). Hier gehen nur Textnachrichten hin und her.",
+    chat: "Meet", chatNoName: "Unterhaltung", newChat: "Neue Unterhaltung", chatSearch: "Unterhaltungen durchsuchen", chatPick: "Wähle eine Unterhaltung oder beginne eine neue.", noChats: "Noch keine Unterhaltungen.", chatEmpty: "Noch keine Nachrichten", chatDeleted: "Diese Nachricht wurde gelöscht.", chatEdited: "bearbeitet", you: "Du", chatPeople: "{n} Personen", chatAdd: "Jemanden hinzufügen", chatOlder: "Ältere Nachrichten", chatStart: "Sag hallo!", chatWrite: "Nachricht schreiben – Enter sendet, Umschalt+Enter für eine neue Zeile", chatAddPrompt: "E-Mail-Adresse der Person, die dazukommen soll", chatRename: "Umbenennen", chatName: "Name der Gruppe", chatNameHint: "optional, für eine Gruppe", chatMail: "E-Mail schreiben", chatLeave: "Unterhaltung verlassen", chatLeaveConfirm: "Diese Unterhaltung verlassen? Du siehst ihre Nachrichten dann nicht mehr.", chatEdit: "Bearbeiten", chatDeleteConfirm: "Diese Nachricht löschen?", newChatHint: "Eine Adresse startet eine Unterhaltung zu zweit; mehrere Adressen (oder ein Name) ergeben eine Gruppe.", extNewChatHint: "Personen auf anderen Ondura-Servern erreichst du auch über ihre volle Adresse (zu zweit, nur Text); sie bekommen zuerst eine Anfrage zum Annehmen.", extBadge: "Extern", extBadgeHint: "Aus einer anderen Organisation ({d})", extRequest: "Anfrage", extPendingIn: "{n} aus einer anderen Organisation ({d}) möchte mit dir chatten.", extAccept: "Annehmen", extBlock: "Blockieren", extUnblock: "Freigeben", extPendingOut: "Warte darauf, dass {n} deine Anfrage annimmt. Was du jetzt schreibst, wird mit ihr zugestellt.", extDeclined: "{n} hat deine Anfrage nicht angenommen.", extBlocked: "Du hast {n} blockiert.", extTextOnly: "Jemand aus einer anderen Organisation ({d}): nur Textnachrichten, keine Dateien, Umfragen oder Anrufe.", extBlockConfirm: "{n} blockieren? Diese Person kann dir dann nicht mehr schreiben.", act_chat_request: "{a} aus einer anderen Organisation möchte mit dir chatten ({s})", gsExtHd: "Aus einer anderen Organisation", gsExtChat: "Mit {n} chatten", chatWith: "Mit", chatStartBtn: "Starten", presOnline: "Verfügbar", presBusy: "Beschäftigt", presAway: "Abwesend", presOffline: "Offline", presAppearOffline: "Als offline anzeigen", presInCall: "Im Anruf", presInMeeting: "In einer Besprechung", presMine: "Dein Status", chatPin: "Anheften", chatUnpin: "Lösen", chatPinned: "Angeheftet", chatMute: "Stummschalten", chatUnmute: "Stummschaltung aufheben", chatMuted: "Stummgeschaltet", chatMarkUnread: "Als ungelesen markieren", chatMarkRead: "Als gelesen markieren", chatHide: "Ausblenden", chatDeleteChat: "Chat löschen", chatDeleteChatConfirm: "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für dich; die anderen behalten sie.", chatOpen: "Öffnen", chatCopyText: "Text kopieren", chatCopySel: "Kopieren", chatDeleteMsg: "Nachricht löschen", chatDeleteMsgText: "Die Nachricht wird für alle in der Unterhaltung gelöscht.", chatLeaveBtn: "Verlassen", chatFileTooBigN: "Dateien dürfen höchstens {n} MB groß sein.", chatCopyLink: "Link kopieren", chatCopied: "Kopiert", chatDownload: "Herunterladen", chatReact: "Reagieren", mtFavorites: "Favoriten", mtFilterMeetings: "Besprechungschats", mtFilterDirect: "Einzelchats", mtFilterMuted: "Stummgeschaltet", mtMoreFilters: "Weitere Filter", mtTabPhotos: "Fotos", mtNoPhotos: "In diesem Chat wurden noch keine Fotos oder GIFs geteilt.", mtFileName: "Name", mtSharedBy: "Geteilt von", mtSharedOn: "Datum", mtSize: "Größe", mtLoadMore: "Mehr laden", mtSearchChat: "In diesem Chat suchen", mtSearchNone: "Keine Nachrichten gefunden.", mtAddPeople: "Personen hinzufügen", mtAddPeopleHint: "E-Mail-Adressen, durch Kommas getrennt. Ein neuer Gruppenchat mit allen beginnt.", mtEmoji: "Emoji", mtSendImage: "Bild senden", mtGif: "GIF", mtGifSearch: "GIFs suchen", mtGifOwn: "GIF-Datei", mtGifRecent: "In diesem Chat gesendet", mtGifNone: "Keine GIFs gefunden.", mtGifOff: "GIFs sind auf diesem Server ausgeschaltet.", mtGifNoKey: "Die GIF-Suche ist auf diesem Server nicht eingerichtet; eigene GIF-Dateien kannst du senden.", mtPoweredGiphy: "Powered by GIPHY", mtMoreOptions: "Weitere Optionen", mtCalendar: "Kalender", mtNewMeeting: "Neue Besprechung", mtMeetingChat: "Besprechungschat", mtExtNote: "{n} gehört zu einer anderen Organisation ({d}). Hier gehen nur Textnachrichten hin und her.",
     davTitle: "Kalender und Kontakte in anderen Apps", davHint: "Thunderbird, iPhone/iPad (Einstellungen → Kalender/Kontakte → Accounts → Andere) und Android mit DAVx⁵ zeigen und ändern deine Kalender und Kontakte über CalDAV und CardDAV; die Kalender deiner Websites kommen mit. Viele Apps finden alles schon mit dem Servernamen.", davUser: "Benutzername: {e} · Passwort: dein Kontopasswort oder besser ein App-Passwort (oben).",
     le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noWebmail: "Dieses Konto kann sich hier nicht anmelden.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", le_passkeyFailed: "Die Anmeldung mit dem Passkey hat nicht geklappt.", upFiles: "Dateien", upFolder: "Ordner", orSignInWith: "oder", ssoWith: "Mit {n} anmelden", ssoDefault: "Mit Single Sign-on anmelden", ssoError_denied: "Die Anmeldung wurde abgebrochen.", ssoError_unknown: "Für die Adresse, die dein Anmeldedienst meldet, gibt es hier kein Konto.", ssoError_start: "Der Anmeldedienst ist gerade nicht erreichbar.", ssoError_failed: "Single Sign-on hat nicht geklappt. Bitte versuche es noch einmal.",
     guestEdit: "Bearbeiten", guestText: "Klartext",
@@ -6592,14 +6609,16 @@ function openProfileModal(people, id, tab) {
   m.id = "profModal";
   m.innerHTML = `<div class="pmcard" role="dialog" aria-modal="true" aria-label="${esc(p.name || p.email)}">
     <button class="iconbtn pmclose" data-pm="close" title="${esc(t("close"))}">${icon("close")}</button>
-    <div class="pmhead">${dirAvatar(p, 96)}<div style="min-width:0">
-      <h2>${esc(p.name || p.email)}</h2>
+    <div class="pmhead">${room || shared ? dirAvatar(p, 96) : `<span class="presav big">${dirAvatar(p, 96)}${self ? `<i class="presdot ${(presence.me || {}).status || ""}" data-pme></i>` : presDot(p.id)}</span>`}<div style="min-width:0">
+      <h2>${esc(p.name || p.email)}</h2>${(person || self) && feat("meet") ? presLine(p.id) : ""}
       <div class="dm">${esc([p.title, p.department].filter(Boolean).join(" · ") || (room ? t("room") : p.email))}</div>
       <div class="pmacts">${person && feat("meet") ? act("chat", "chat", t("pcChat")) : ""}${person && feat("meet") && window.RTCPeerConnection ? act("video", "video", t("pmVideo")) + act("call", "phone", t("pmAudio")) : ""}${act("mail", "mail", t("sendEmail"))}${act("more", "dots", t("more"))}</div>
     </div></div>
     <div class="pmtabs">${[["overview", t("pmOverview")], ["contact", t("pcContact")], ["org", t("pcOrg")]].map(([k, l]) => `<button data-pmtab="${k}" class="${k === tab ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
     <div class="pmbody">${body}</div></div>`;
   document.body.appendChild(m);
+  closeHoverCard();
+  if (person) presNeed(p.id);
   document.addEventListener("keydown", profileKey);
   m.onclick = (e) => { if (e.target === m) closeProfileModal(); };
   m.querySelectorAll("[data-pmtab]").forEach((b) => b.onclick = () => openProfileModal(people, id, b.dataset.pmtab));
@@ -6656,7 +6675,8 @@ async function openPersonCard(email, name, anchor) {
   const mgr = p && p.manager ? (people.find((y) => y.email.toLowerCase() === p.manager.toLowerCase()) || { name: p.manager }) : null;
   const card = document.createElement("div");
   card.id = "personCard"; card.className = "personcard glass";
-  card.innerHTML = `<div class="pchead">${dirAvatar(x, 56)}<div style="min-width:0"><div class="pcname">${esc(x.name || x.email)}</div>
+  const pres = known && feat("meet") && p.kind !== "room" && p.kind !== "shared";
+  card.innerHTML = `<div class="pchead">${pres ? `<span class="presav mid">${dirAvatar(x, 56)}${me && x.id === me.id ? `<i class="presdot ${(presence.me || {}).status || ""}" data-pme></i>` : presDot(x.id)}</span>` : dirAvatar(x, 56)}<div style="min-width:0"><div class="pcname">${esc(x.name || x.email)}</div>${pres ? presLine(x.id) : ""}
       <div class="dm">${esc([x.title, x.department].filter(Boolean).join(" · ") || (known ? "" : t("pcNotInDir")))}</div>${x.office ? `<div class="dm">${esc(x.office)}</div>` : ""}</div></div>
     <div class="pcacts"><button class="btn primary" data-pc="mail">${icon("mail")}<span>${esc(t("sendEmail"))}</span></button>${known && x.id !== (me && me.id) ? `<button class="btn" data-pc="chat">${icon("chat")}<span>${esc(t("pcChat"))}</span></button>` : ""}${me && me.mail !== false ? `<button class="btn" data-pc="meet">${icon("calendar")}<span>${esc(t("pcMeeting"))}</span></button>` : ""}</div>
     <div class="pcrows"><div class="k">${esc(t("email"))}</div><div><a href="#" data-pc="mail">${esc(x.email)}</a></div>
@@ -6664,6 +6684,8 @@ async function openPersonCard(email, name, anchor) {
       ${mgr ? `<div class="k">${esc(t("manager"))}</div><div>${esc(mgr.name || mgr.email)}</div>` : ""}</div>
     <div class="pcfoot">${known ? `<a href="#" data-pc="profile">${esc(t("pcProfile"))}</a>` : `<a href="#" data-pc="add">${esc(t("addToContacts"))}</a>`}</div>`;
   document.body.appendChild(card);
+  closeHoverCard();
+  if (pres) presNeed(x.id);
   const r = anchor.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight;
   card.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
   card.style.top = (r.bottom + 6 + h > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + "px";
@@ -6682,7 +6704,64 @@ document.addEventListener("click", (e) => {
   if (a) { e.preventDefault(); e.stopPropagation(); openPersonCard(a.dataset.person, a.dataset.pname, a); return; }
   if (!e.target.closest("#personCard")) closePersonCard();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePersonCard(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePersonCard(); closeHoverCard(); } });
+// Resting the pointer on a person's picture or name (in Meet, profiles,
+// member lists) shows a small card like Teams: status with what they are
+// doing (in a call, in a meeting), title, address and quick actions.
+const HOVER_SEL = ".presav, .chatav, [data-prof]";
+const hover = { timer: 0, hide: 0, el: null };
+function closeHoverCard() { clearTimeout(hover.timer); clearTimeout(hover.hide); hover.timer = hover.hide = 0; hover.el = null; const c = $("#presHover"); if (c) c.remove(); }
+function hoverTarget(el) {
+  const prof = el.closest("[data-prof]");
+  const email = el.dataset.prof || el.dataset.person || (prof && prof.dataset.prof) || "";
+  const dot = el.querySelector("[data-puid]");
+  return { email, uid: dot ? +dot.dataset.puid : 0 };
+}
+async function openHoverCard(el) {
+  const { email, uid } = hoverTarget(el);
+  if (!email && !uid) return;
+  const people = await loadDirectory().catch(() => []);
+  const p = (people || []).find((x) => (email && x.email.toLowerCase() === email.toLowerCase()) || (uid && x.id === uid));
+  if (!p || p.kind === "room" || hover.el !== el || !el.isConnected || $("#profModal") || $("#personCard")) return;
+  const self = me && p.id === me.id;
+  if (!self) presNeed(p.id);
+  const act = (k, ic, label) => `<button data-hv="${k}" title="${esc(label)}" aria-label="${esc(label)}">${icon(ic)}</button>`;
+  const calls = !self && feat("meet") && window.RTCPeerConnection;
+  const c = document.createElement("div");
+  c.id = "presHover"; c.className = "glass";
+  c.innerHTML = `<div class="hvhead"><span class="presav mid">${dirAvatar(p, 52)}${self ? `<i class="presdot ${(presence.me || {}).status || ""}" data-pme></i>` : presDot(p.id)}</span><div style="min-width:0">
+      <div class="hvname">${esc(p.name || p.email)}</div>${feat("meet") ? presLine(p.id) : ""}
+      ${p.title || p.department ? `<div class="hvsub dm">${esc([p.title, p.department].filter(Boolean).join(" · "))}</div>` : ""}<div class="hvsub dm">${esc(p.email)}</div></div></div>
+    <div class="hvacts">${!self && feat("meet") ? act("chat", "chat", t("pcChat")) : ""}${calls ? act("video", "video", t("pmVideo")) + act("call", "phone", t("pmAudio")) : ""}${act("mail", "mail", t("sendEmail"))}</div>
+    <div class="hvfoot"><a href="#" data-hv="profile">${esc(t("pcProfile"))}</a></div>`;
+  document.body.appendChild(c);
+  const r = el.getBoundingClientRect(), w = c.offsetWidth, h = c.offsetHeight;
+  c.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+  c.style.top = (r.bottom + 6 + h > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + "px";
+  c.querySelectorAll("[data-hv]").forEach((b) => b.onclick = guard(async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const a = b.dataset.hv;
+    closeHoverCard();
+    if (a === "mail") composeTo(p.email);
+    else if (a === "chat") await chatWithPerson(p.email);
+    else if (a === "profile") await showProfileOf(p.email);
+    else { const r = await api("POST", "/chat", { email: p.email }); await startCall(r.id, a === "video"); }
+  }));
+}
+document.addEventListener("mouseover", (e) => {
+  if (!e.target.closest) return;
+  if (e.target.closest("#presHover")) { clearTimeout(hover.hide); hover.hide = 0; return; }
+  const el = e.target.closest(HOVER_SEL);
+  const ok = el && !el.closest("#profModal, #personCard, .meetrailme") && matchMedia("(hover: hover)").matches;
+  if (ok && el === hover.el) { clearTimeout(hover.hide); hover.hide = 0; return; }
+  clearTimeout(hover.timer); hover.timer = 0;
+  if (!ok) { if (hover.el && !hover.hide) hover.hide = setTimeout(closeHoverCard, 300); if (!$("#presHover")) hover.el = null; return; }
+  const c = $("#presHover"); if (c) c.remove();
+  clearTimeout(hover.hide); hover.hide = 0;
+  hover.el = el;
+  hover.timer = setTimeout(() => openHoverCard(el), 600);
+});
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest || !e.target.closest("#presHover")) closeHoverCard(); }, true);
 // Phones: one pane at a time. A list's detail pane counts as open when it
 // shows more than its "nothing selected" note; Back empties it again.
 const DETAIL_PANES = ["#reader", "#cdetail", "#noteDetail", "#chatMain"];
@@ -18958,6 +19037,7 @@ async function loadChats() {
   try {
     const r = await api("GET", "/chats");
     chatState.list = r.chats; chatState.unread = r.unread; chatState.me = r.me; chatState.seq = r.seq; chatState.rules = r.rules || {};
+    presCatchUp();
   } catch (e) {}
   updateChatBadge();
 }
@@ -18982,28 +19062,67 @@ async function startChatWatch() {
 // Presence (online, busy, away, offline): a heartbeat every minute while
 // the web app is open says whether someone works here (input in the last
 // five minutes); the answer brings the status of the people on screen.
-const presence = { me: null, people: {}, lastInput: Date.now(), timer: null };
+const presence = { me: null, people: {}, details: {}, extra: [], lastInput: Date.now(), timer: null };
 const PRES_LABEL = { online: "presOnline", busy: "presBusy", away: "presAway", offline: "presOffline" };
+// Like Teams, busy says why when the server knows: in a call, in a meeting.
+const PRES_DETAIL = { call: "presInCall", meeting: "presInMeeting" };
+function presLabelOf(st, detail) { return st ? t(PRES_DETAIL[detail] || PRES_LABEL[st]) : ""; }
+function presLabel(uid) { return presLabelOf(presence.people[uid], presence.details[uid]); }
 function presDot(uid) { return uid ? `<i class="presdot ${presence.people[uid] || ""}" data-puid="${uid}"></i>` : ""; }
 function presAvatar(html, uid) { return `<span class="presav">${html}${presDot(uid)}</span>`; }
-function presText(uid) { const st = presence.people[uid]; return `<span class="prestext" data-pstext="${uid}">${st ? esc(t(PRES_LABEL[st])) : ""}</span>`; }
+function presText(uid, cls) { return `<span class="prestext ${cls || ""}" data-pstext="${uid}">${esc(presLabel(uid))}</span>`; }
+// Dot and words in one line (profile, hover card); one's own from presence.me.
+function presLine(uid) {
+  if (me && uid === me.id) { const m = presence.me || {}; return `<span class="presline"><i class="presdot ${m.status || ""}" data-pme></i><span class="prestext" data-pmetext>${esc(presLabelOf(m.status, m.detail))}</span></span>`; }
+  return `<span class="presline">${presDot(uid)}${presText(uid)}</span>`;
+}
+// Someone shown outside the chats (profile, hover card): ask now and keep
+// asking with the heartbeat.
+async function presNeed(uid) {
+  if (!uid || (me && uid === me.id) || !feat("meet")) return;
+  presence.extra = [uid].concat(presence.extra.filter((x) => x !== uid)).slice(0, 50);
+  if (presence.people[uid]) return;
+  try {
+    const r = await api("GET", "/presence?users=" + uid);
+    Object.assign(presence.people, r.people || {});
+    for (const k of Object.keys(r.people || {})) { if ((r.details || {})[k]) presence.details[k] = r.details[k]; else delete presence.details[k]; }
+    paintPresence();
+  } catch (e) {}
+}
+// People who just came into view (chat list loaded, a chat opened): ask now
+// instead of at the next heartbeat.
+let presCatchTimer = 0;
+function presCatchUp() {
+  if (!feat("meet") || presCatchTimer) return;
+  presCatchTimer = setTimeout(async () => {
+    presCatchTimer = 0;
+    const ids = presWatched().filter((id) => !presence.people[id]);
+    if (!ids.length) return;
+    try {
+      const r = await api("GET", "/presence?users=" + ids.slice(0, 200).join(","));
+      Object.assign(presence.people, r.people || {});
+      for (const k of Object.keys(r.people || {})) { if ((r.details || {})[k]) presence.details[k] = r.details[k]; else delete presence.details[k]; }
+      paintPresence();
+    } catch (e) {}
+  }, 50);
+}
 function presWatched() {
-  const ids = new Set();
+  const ids = new Set(presence.extra);
   for (const c of chatState.list || []) if (c.kind === "direct") for (const m of c.members) if (m.userId !== chatState.me) ids.add(m.userId);
   if (chatState.data) for (const m of chatState.data.members || []) if (m.userId !== chatState.me) ids.add(m.userId);
   return [...ids].slice(0, 500);
 }
 function paintPresence() {
   document.querySelectorAll("[data-puid]").forEach((el) => { el.className = "presdot " + (presence.people[el.dataset.puid] || ""); });
-  document.querySelectorAll("[data-pstext]").forEach((el) => { const st = presence.people[el.dataset.pstext]; el.textContent = st ? t(PRES_LABEL[st]) : ""; });
+  document.querySelectorAll("[data-pstext]").forEach((el) => { el.textContent = presLabel(el.dataset.pstext); });
   const mine = presence.me ? presence.me.status : "";
   document.querySelectorAll("[data-pme]").forEach((el) => { el.className = "presdot " + mine; });
-  document.querySelectorAll("[data-pmetext]").forEach((el) => { el.textContent = mine ? t(PRES_LABEL[mine]) : ""; });
+  document.querySelectorAll("[data-pmetext]").forEach((el) => { el.textContent = presLabelOf(mine, presence.me && presence.me.detail); });
 }
 async function presenceBeat(extra) {
   try {
     const r = await api("POST", "/presence", Object.assign({ idle: Date.now() - presence.lastInput > 5 * 60000, users: presWatched() }, extra || {}));
-    presence.me = r.me; presence.people = r.people || {};
+    presence.me = r.me; presence.people = r.people || {}; presence.details = r.details || {};
     paintPresence();
   } catch (e) {}
 }
@@ -19226,6 +19345,7 @@ async function openChat(id, quiet) {
   let d;
   try { d = await api("GET", "/chat?id=" + id); } catch (e) { if (!quiet) toast(e.message, true); chatState.current = null; drawChatList(); return; }
   chatState.data = d;
+  presCatchUp();
   const c = Object.assign({}, d.chat, { members: d.members });
   // Someone from another organisation (another Ondura server): text only.
   const ext = d.external || null;
@@ -19282,7 +19402,7 @@ async function openChat(id, quiet) {
   const headAv = c.kind === "channel" ? `<div class="avatar grp chan" style="width:32px;height:32px">#</div>` : c.kind === "group" ? `<div class="avatar grp" style="width:32px;height:32px">${icon("contacts")}</div>` : c.kind === "meeting" ? `<div class="avatar grp meetav" style="width:32px;height:32px">${icon("calendar")}</div>` : `<span class="cthav presav" data-prof="${esc((others[0] || {}).email || "")}">${chatPersonAvatar(others[0] || {}, 32)}${presDot((others[0] || {}).userId)}</span>`;
   const sub = c.kind === "channel" ? `${esc(t("channelOf"))} <a href="#" id="chatSite">${esc(site ? site.name : "")}</a>`
     : c.kind === "meeting" ? esc(t("mtMeetingChat")) + " · " + esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))
-    : c.kind === "group" ? esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length)) : esc((ext && ext.address) || (others[0] || {}).email || "");
+    : c.kind === "group" ? esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length)) : (!ext && (others[0] || {}).userId ? presText(others[0].userId, "sep") : "") + esc((ext && ext.address) || (others[0] || {}).email || "");
   const tabLabel = { chat: "mtTabChat", files: "mtTabFiles", photos: "mtTabPhotos", people: "mtTabPeople" };
   const canCall = window.RTCPeerConnection && !ext && c.kind !== "meeting";
   const canAdd = !ext && c.kind !== "channel";

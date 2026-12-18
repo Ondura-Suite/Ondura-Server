@@ -12,6 +12,11 @@
 //! * `away`: chosen, or idle for [`AWAY_AFTER`] seconds on every client;
 //! * `online` otherwise.
 //!
+//! Like Teams, a status can say more ([`Detail`]): someone busy because of a
+//! call is "in a call", in a meeting room (or a webinar) "in a meeting", and
+//! someone with a busy appointment in their calendar right now is "in a
+//! meeting" too, even without joining anything.
+//!
 //! The chosen status (`busy`, `away`, `offline`; `auto` clears it) is kept
 //! in the database, the heartbeats only in memory.
 
@@ -70,6 +75,58 @@ pub fn leave(user: i64) {
 pub fn status(choice: &str, user: i64, in_call: bool, now: i64) -> &'static str {
     let s = seen().lock().unwrap_or_else(|e| e.into_inner()).get(&user).copied().unwrap_or_default();
     derive(choice, s, in_call, now)
+}
+
+/// What someone is doing, as far as the server knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    /// In a call in a conversation.
+    Call,
+    /// In a meeting room or a webinar.
+    Meeting,
+    /// A busy appointment in their calendar right now.
+    Appointment,
+}
+
+/// The status and what it says more (`call`, `meeting` or empty).
+/// `calendar` is asked only when it could matter.
+pub fn status_detail(choice: &str, user: i64, doing: Option<Detail>, calendar: impl FnOnce() -> bool, now: i64) -> (&'static str, &'static str) {
+    let s = seen().lock().unwrap_or_else(|e| e.into_inner()).get(&user).copied().unwrap_or_default();
+    let status = derive(choice, s, doing.is_some(), now);
+    if status == "offline" {
+        return (status, "");
+    }
+    match doing {
+        Some(Detail::Call) if choice == "auto" => ("busy", "call"),
+        Some(Detail::Meeting | Detail::Appointment) if choice == "auto" => ("busy", "meeting"),
+        None if choice == "auto" && calendar() => ("busy", "meeting"),
+        _ => (status, ""),
+    }
+}
+
+/// Seconds a look at someone's calendar is reused.
+const CALENDAR_FOR: i64 = 60;
+
+fn calendar_seen() -> &'static Mutex<HashMap<i64, (i64, bool)>> {
+    static S: std::sync::OnceLock<Mutex<HashMap<i64, (i64, bool)>>> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Whether `user` has a busy appointment now (not a whole-day one), from a
+/// cache that `look` fills at most once a minute per person.
+pub fn in_appointment(user: i64, now: i64, look: impl FnOnce() -> bool) -> bool {
+    if let Some((at, busy)) = calendar_seen().lock().unwrap_or_else(|e| e.into_inner()).get(&user).copied()
+        && at > now - CALENDAR_FOR
+    {
+        return busy;
+    }
+    let busy = look();
+    let mut m = calendar_seen().lock().unwrap_or_else(|e| e.into_inner());
+    if m.len() > 10_000 {
+        m.retain(|_, (at, _)| *at > now - CALENDAR_FOR);
+    }
+    m.insert(user, (now, busy));
+    busy
 }
 
 fn derive(choice: &str, s: Seen, in_call: bool, now: i64) -> &'static str {
@@ -152,6 +209,25 @@ mod tests {
         assert_eq!(status("auto", -9002, false, now + AWAY_AFTER + 60), "online");
         leave(-9001);
         assert_eq!(status("auto", -9001, false, now), "offline");
+    }
+
+    #[test]
+    fn says_what_someone_is_doing() {
+        let now = crate::store::now();
+        beat(-9101, false, now);
+        assert_eq!(status_detail("auto", -9101, None, || false, now), ("online", ""));
+        assert_eq!(status_detail("auto", -9101, Some(Detail::Call), || false, now), ("busy", "call"));
+        assert_eq!(status_detail("auto", -9101, Some(Detail::Meeting), || false, now), ("busy", "meeting"));
+        assert_eq!(status_detail("auto", -9101, None, || true, now), ("busy", "meeting"));
+        // A chosen status wins; offline says nothing more.
+        assert_eq!(status_detail("away", -9101, Some(Detail::Call), || true, now), ("away", ""));
+        assert_eq!(status_detail("offline", -9101, None, || true, now), ("offline", ""));
+        assert_eq!(status_detail("auto", -9102, None, || true, now), ("offline", ""));
+        // The calendar is looked at once a minute.
+        assert!(in_appointment(-9101, now, || true));
+        assert!(in_appointment(-9101, now + 10, || false));
+        assert!(!in_appointment(-9101, now + CALENDAR_FOR + 1, || false));
+        leave(-9101);
     }
 
     #[test]

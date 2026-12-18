@@ -2756,6 +2756,8 @@
 "presAway": "Нет на месте",
 "presOffline": "Не в сети",
 "presAppearOffline": "Показывать не в сети",
+"presInCall": "Во время звонка",
+"presInMeeting": "На собрании",
 "presMine": "Ваш статус",
 "markMailboxRead": "Отметить весь почтовый ящик как прочитанный",
 "confirmMarkMailboxRead": "Отметить все сообщения во всех папках этого почтового ящика как прочитанные?",

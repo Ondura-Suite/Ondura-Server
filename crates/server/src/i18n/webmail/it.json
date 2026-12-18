@@ -2756,6 +2756,8 @@
 "presAway": "Assente",
 "presOffline": "Offline",
 "presAppearOffline": "Mostra come offline",
+"presInCall": "In una chiamata",
+"presInMeeting": "In una riunione",
 "presMine": "Il tuo stato",
 "markMailboxRead": "Segna tutta la casella come letta",
 "confirmMarkMailboxRead": "Segnare come letti tutti i messaggi di tutte le cartelle di questa casella?",

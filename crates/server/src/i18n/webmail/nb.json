@@ -2756,6 +2756,8 @@
 "presAway": "Borte",
 "presOffline": "Frakoblet",
 "presAppearOffline": "Vis som frakoblet",
+"presInCall": "I en samtale",
+"presInMeeting": "I et møte",
 "presMine": "Din status",
 "markMailboxRead": "Merk hele postkassen som lest",
 "confirmMarkMailboxRead": "Merke alle meldinger i alle mapper i denne postkassen som lest?",
