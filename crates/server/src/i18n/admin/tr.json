@@ -818,5 +818,8 @@
 "gifKeySet": "kaydedildi (korumak için boş bırakın)",
 "gifKeyNone": "yok – developers.giphy.com adresinde ücretsiz",
 "gifRating": "GIF'lerin en yüksek yaş sınıfı",
-"gifKeyRemove": "Anahtarı kaldır"
+"gifKeyRemove": "Anahtarı kaldır",
+"mtLinkPreviews": "Bağlantı önizlemeleri",
+"mtLinkPreviewsHint": "Sunucu, iletilerdeki bağlantıların başlığını ve resmini alır; uygulamalar siteye bağlanmaz.",
+"mtScheduleSend": "Zamanlanmış iletiler (daha sonra gönder)"
 }

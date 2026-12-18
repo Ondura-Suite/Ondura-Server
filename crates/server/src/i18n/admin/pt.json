@@ -818,5 +818,8 @@
 "gifKeySet": "guardada (deixe vazio para a manter)",
 "gifKeyNone": "nenhuma – gratuita em developers.giphy.com",
 "gifRating": "Classificação máxima dos GIFs",
-"gifKeyRemove": "Remover chave"
+"gifKeyRemove": "Remover chave",
+"mtLinkPreviews": "Pré-visualizações de ligações",
+"mtLinkPreviewsHint": "O servidor obtém o título e a imagem das ligações; as apps nunca contactam o site.",
+"mtScheduleSend": "Mensagens agendadas (enviar mais tarde)"
 }

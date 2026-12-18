@@ -818,5 +818,8 @@
 "gifKeySet": "zapisany (zostaw puste, aby go zachować)",
 "gifKeyNone": "brak – bezpłatny na developers.giphy.com",
 "gifRating": "Najwyższa kategoria wiekowa GIF-ów",
-"gifKeyRemove": "Usuń klucz"
+"gifKeyRemove": "Usuń klucz",
+"mtLinkPreviews": "Podglądy linków",
+"mtLinkPreviewsHint": "Serwer pobiera tytuł i obraz linków; aplikacje nie łączą się ze stroną.",
+"mtScheduleSend": "Zaplanowane wiadomości (wyślij później)"
 }

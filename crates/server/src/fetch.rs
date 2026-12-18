@@ -84,7 +84,7 @@ fn parse_url(url: &str) -> Result<Url> {
     Ok(Url { https, host, port, path: path.split('#').next().unwrap_or("/").to_string() })
 }
 
-async fn read_all<S: AsyncRead + Unpin>(s: &mut S, max: usize) -> Result<Vec<u8>> {
+async fn read_all<S: AsyncRead + Unpin>(s: &mut S, max: usize, cut: bool) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 16384];
     loop {
@@ -94,15 +94,19 @@ async fn read_all<S: AsyncRead + Unpin>(s: &mut S, max: usize) -> Result<Vec<u8>
         }
         buf.extend_from_slice(&tmp[..n]);
         if buf.len() > max {
+            if cut {
+                buf.truncate(max);
+                return Ok(buf);
+            }
             bail!("the response is too large");
         }
     }
 }
 
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, u: &Url, max: usize, accept: &str) -> Result<Vec<u8>> {
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, u: &Url, max: usize, accept: &str, cut: bool) -> Result<Vec<u8>> {
     let req = format!("GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Ondura\r\nAccept: {accept}\r\nConnection: close\r\n\r\n", u.path, u.host);
     s.write_all(req.as_bytes()).await?;
-    read_all(s, max).await
+    read_all(s, max, cut).await
 }
 
 /// GET a URL and return the body as text, refusing internal addresses.
@@ -112,6 +116,16 @@ pub async fn get(url: &str, max_bytes: usize) -> Result<String> {
 
 /// GET a URL and return the body, refusing internal addresses.
 pub async fn get_bytes(url: &str, max_bytes: usize, accept: &str) -> Result<Vec<u8>> {
+    fetch(url, max_bytes, accept, false).await
+}
+
+/// The first `max_bytes` of a URL's body (a web page's head for a link
+/// preview), refusing internal addresses.
+pub async fn get_start(url: &str, max_bytes: usize, accept: &str) -> Result<Vec<u8>> {
+    fetch(url, max_bytes, accept, true).await
+}
+
+async fn fetch(url: &str, max_bytes: usize, accept: &str, cut: bool) -> Result<Vec<u8>> {
     let mut url = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let u = parse_url(&url)?;
@@ -124,10 +138,10 @@ pub async fn get_bytes(url: &str, max_bytes: usize, accept: &str) -> Result<Vec<
         let raw = if u.https {
             let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
             let mut tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??;
-            exchange(&mut tls, &u, max_bytes, accept).await?
+            exchange(&mut tls, &u, max_bytes, accept, cut).await?
         } else {
             let mut tcp = tcp;
-            exchange(&mut tcp, &u, max_bytes, accept).await?
+            exchange(&mut tcp, &u, max_bytes, accept, cut).await?
         };
         let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| anyhow!("no response body"))?;
         let head = String::from_utf8_lossy(&raw[..split]).to_string();
@@ -186,7 +200,7 @@ async fn request(method: &str, url: &str, headers: &[(&str, String)], body: &[u8
     req.push_str("\r\n");
     tls.write_all(req.as_bytes()).await?;
     tls.write_all(body).await?;
-    let raw = read_all(&mut tls, max).await?;
+    let raw = read_all(&mut tls, max, false).await?;
     let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| anyhow!("no response body"))?;
     let head = String::from_utf8_lossy(&raw[..split]).to_string();
     let status: u16 = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).unwrap_or(0);

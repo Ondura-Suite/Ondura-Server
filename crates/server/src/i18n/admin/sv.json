@@ -818,5 +818,8 @@
 "gifKeySet": "sparad (lämna tom för att behålla den)",
 "gifKeyNone": "ingen – gratis på developers.giphy.com",
 "gifRating": "Högsta åldersgräns för GIF:ar",
-"gifKeyRemove": "Ta bort nyckel"
+"gifKeyRemove": "Ta bort nyckel",
+"mtLinkPreviews": "Förhandsvisning av länkar",
+"mtLinkPreviewsHint": "Servern hämtar titel och bild för länkar; apparna kontaktar aldrig webbplatsen.",
+"mtScheduleSend": "Schemalagda meddelanden (skicka senare)"
 }

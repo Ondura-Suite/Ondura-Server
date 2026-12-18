@@ -242,7 +242,31 @@ pub struct ChatSummary {
     pub muted: bool,
     /// Marked unread by the person (shown as unread without a count).
     pub marked_unread: bool,
+    /// Notifications: 0 all, 1 only when mentioned (muted = none).
+    pub notify: i64,
+    /// The group's picture (a data URL, empty for none).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub picture: String,
 }
+
+/// A message waiting to be sent at a chosen time.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scheduled {
+    pub id: i64,
+    pub chat_id: i64,
+    pub user_id: i64,
+    pub body: String,
+    pub fmt: bool,
+    pub importance: i64,
+    pub reply_to: i64,
+    pub at: i64,
+}
+
+/// Largest group picture (a small JPEG or PNG as a data URL).
+pub const MAX_PICTURE: usize = 96 * 1024;
+/// Most messages someone can have waiting to be sent.
+pub const MAX_SCHEDULED: i64 = 100;
 
 /// What someone changes about a conversation in their own list.
 #[derive(Debug, Clone, Copy, Default)]
@@ -253,6 +277,8 @@ pub struct ChatPrefs {
     pub unread: Option<bool>,
     /// Hide it from the list until a new message comes.
     pub hidden: Option<bool>,
+    /// 0 all notifications, 1 only mentions.
+    pub notify: Option<i64>,
 }
 
 pub const MAX_BODY: usize = 8000;
@@ -279,11 +305,15 @@ pub struct MeetSettings {
     pub typing: bool,
     /// Most people in a group conversation (2 to 250).
     pub max_group: u32,
+    /// Previews (title, picture) of links in messages, fetched by the server.
+    pub link_previews: bool,
+    /// Sending messages later at a chosen time.
+    pub schedule_send: bool,
 }
 
 impl Default for MeetSettings {
     fn default() -> Self {
-        MeetSettings { allow_edit: true, edit_minutes: 0, allow_delete: true, delete_minutes: 120, allow_files: true, max_file_mb: 25, allow_polls: true, read_receipts: true, typing: true, max_group: MAX_MEMBERS as u32 }
+        MeetSettings { allow_edit: true, edit_minutes: 0, allow_delete: true, delete_minutes: 120, allow_files: true, max_file_mb: 25, allow_polls: true, read_receipts: true, typing: true, max_group: MAX_MEMBERS as u32, link_previews: true, schedule_send: true }
     }
 }
 
@@ -561,7 +591,7 @@ impl Store {
     /// files from disk).
     pub fn delete_chat(&self, chat_id: i64) -> Result<()> {
         let db = self.db();
-        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_saved", "chat_pins", "chat_messages", "site_channels"] {
+        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_saved", "chat_pins", "chat_scheduled", "chat_messages", "site_channels"] {
             db.execute(&format!("DELETE FROM {table} WHERE chat_id = ?1"), [chat_id])?;
         }
         db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
@@ -953,6 +983,9 @@ impl Store {
         if let Some(on) = p.muted {
             db.execute("UPDATE chat_members SET muted = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, on as i64])?;
         }
+        if let Some(n) = p.notify {
+            db.execute("UPDATE chat_members SET notify = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, n.clamp(0, 1)])?;
+        }
         if p.unread == Some(true) {
             db.execute("UPDATE chat_members SET marked_unread = 1 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id])?;
         }
@@ -986,16 +1019,16 @@ impl Store {
 
     /// Someone's conversations, the latest first.
     pub fn chats_for(&self, user_id: i64) -> Result<Vec<ChatSummary>> {
-        type Row = (i64, i64, i64, (i64, i64, i64, i64), i64);
+        type Row = (i64, i64, i64, (i64, i64, i64, i64), i64, (i64, String));
         let rows: Vec<Row> = {
             let db = self.db_read();
             let st = db.prepare(
-                "SELECT c.id, m.joined, m.last_read, m.pinned, m.muted, m.hidden, m.marked_unread, COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = c.id), 0) AS newest FROM chats c JOIN chat_members m ON m.chat_id = c.id AND m.user_id = ?1 ORDER BY newest DESC, c.id DESC",
+                "SELECT c.id, m.joined, m.last_read, m.pinned, m.muted, m.hidden, m.marked_unread, COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = c.id), 0) AS newest, m.notify, c.picture FROM chats c JOIN chat_members m ON m.chat_id = c.id AND m.user_id = ?1 ORDER BY newest DESC, c.id DESC",
             )?;
-            st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?), r.get(7)?)))?
+            st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?), r.get(7)?, (r.get(8)?, r.get(9)?))))?
         };
         let mut out = Vec::new();
-        for (id, joined, last_read, (pinned, muted, hidden, marked), newest) in rows {
+        for (id, joined, last_read, (pinned, muted, hidden, marked), newest, (notify, picture)) in rows {
             // Hidden (or deleted for this person) until someone writes again.
             if hidden > 0 && newest <= hidden {
                 continue;
@@ -1007,7 +1040,7 @@ impl Store {
                 params![id, last_read, user_id, joined],
                 |r| r.get(0),
             )?;
-            out.push(ChatSummary { chat, members: self.chat_members(id)?, last, unread, pinned: pinned != 0, muted: muted != 0, marked_unread: marked != 0 && unread == 0 });
+            out.push(ChatSummary { chat, members: self.chat_members(id)?, last, unread, pinned: pinned != 0, muted: muted != 0, marked_unread: marked != 0 && unread == 0, notify, picture });
         }
         Ok(out)
     }
@@ -1016,10 +1049,97 @@ impl Store {
     pub fn chat_to_notify(&self, user_id: i64, after: i64) -> Result<Vec<ChatNotice>> {
         let db = self.db_read();
         let st = db.prepare(
-            "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), x.body, c.name, c.kind, x.fmt FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id LEFT JOIN fed_contacts fc ON fc.id = -x.user_id \
+            "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), x.body, c.name, c.kind, x.fmt, m.notify FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id LEFT JOIN fed_contacts fc ON fc.id = -x.user_id \
              WHERE x.id > ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined AND m.muted = 0 ORDER BY x.id LIMIT 200",
         )?;
-        st.query_map(params![user_id, after], |r| Ok(ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: plain(&r.get::<_, String>(3)?, r.get::<_, i64>(6)? != 0), name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct", channel: r.get::<_, String>(5)? == "channel" }))
+        let all: Vec<(ChatNotice, String, bool)> = st.query_map(params![user_id, after], |r| {
+            let body: String = r.get(3)?;
+            Ok((ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: plain(&body, r.get::<_, i64>(6)? != 0), name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct", channel: r.get::<_, String>(5)? == "channel" }, body, r.get::<_, i64>(7)? != 0))
+        })?;
+        drop(st);
+        // "Only mentions": the rest stays quiet.
+        let me: Option<(String, String)> = db.query_row("SELECT name, email FROM users WHERE id = ?1", [user_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let (name, email) = me.unwrap_or_default();
+        Ok(all.into_iter().filter(|(n, body, only)| !only || n.direct || mentions(body, &name, &email)).map(|(n, ..)| n).collect())
+    }
+
+    /// The group's picture.
+    pub fn set_chat_picture(&self, chat_id: i64, data: &str) -> Result<()> {
+        if data.len() > MAX_PICTURE {
+            bail!("The picture is too large.");
+        }
+        self.db().execute("UPDATE chats SET picture = ?2 WHERE id = ?1", params![chat_id, data])?;
+        ring();
+        Ok(())
+    }
+
+    pub fn chat_picture(&self, chat_id: i64) -> Result<String> {
+        Ok(self.db_read().query_row("SELECT picture FROM chats WHERE id = ?1", [chat_id], |r| r.get(0)).optional()?.unwrap_or_default())
+    }
+
+    /// Someone joins with the history from `joined` on (0: all of it).
+    pub fn add_chat_member_from(&self, chat_id: i64, user_id: i64, joined: i64) -> Result<()> {
+        self.add_chat_member(chat_id, user_id)?;
+        self.db().execute("UPDATE chat_members SET joined = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, joined])?;
+        ring();
+        Ok(())
+    }
+
+    /// A message to send later.
+    pub fn schedule_chat(&self, s: &Scheduled) -> Result<i64> {
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM chat_scheduled WHERE user_id = ?1", [s.user_id], |r| r.get(0))?;
+        if n >= MAX_SCHEDULED {
+            bail!("You have too many scheduled messages.");
+        }
+        Ok(db.query_row(
+            "INSERT INTO chat_scheduled (chat_id, user_id, body, fmt, importance, reply_to, at, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
+            params![s.chat_id, s.user_id, &s.body, s.fmt as i64, s.importance, s.reply_to, s.at, now()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Someone's waiting messages (in one conversation, or all with 0).
+    pub fn scheduled_chat(&self, user_id: i64, chat_id: i64) -> Result<Vec<Scheduled>> {
+        let db = self.db_read();
+        let st = db.prepare("SELECT id, chat_id, user_id, body, fmt, importance, reply_to, at FROM chat_scheduled WHERE user_id = ?1 AND (?2 = 0 OR chat_id = ?2) ORDER BY at, id")?;
+        st.query_map(params![user_id, chat_id], scheduled_row)
+    }
+
+    /// Change when a waiting message goes, or drop it (`at` 0).
+    pub fn reschedule_chat(&self, id: i64, user_id: i64, at: i64) -> Result<bool> {
+        let n = if at == 0 {
+            self.db().execute("DELETE FROM chat_scheduled WHERE id = ?1 AND user_id = ?2", params![id, user_id])?
+        } else {
+            self.db().execute("UPDATE chat_scheduled SET at = ?3 WHERE id = ?1 AND user_id = ?2", params![id, user_id, at])?
+        };
+        Ok(n > 0)
+    }
+
+    /// Messages whose time has come; they leave the queue.
+    pub fn take_due_scheduled(&self, until: i64) -> Result<Vec<Scheduled>> {
+        let db = self.db();
+        let list: Vec<Scheduled> = {
+            let st = db.prepare("SELECT id, chat_id, user_id, body, fmt, importance, reply_to, at FROM chat_scheduled WHERE at <= ?1 ORDER BY at, id LIMIT 200")?;
+            st.query_map([until], scheduled_row)?
+        };
+        for s in &list {
+            db.execute("DELETE FROM chat_scheduled WHERE id = ?1", [s.id])?;
+        }
+        Ok(list)
+    }
+
+    /// A link's preview, if fetched within `max_age` seconds.
+    pub fn link_preview(&self, url: &str, max_age: i64) -> Result<Option<String>> {
+        self.db_read().query_row("SELECT data FROM link_previews WHERE url = ?1 AND fetched >= ?2", params![url, now() - max_age], |r| r.get(0)).optional()
+    }
+
+    pub fn set_link_preview(&self, url: &str, data: &str) -> Result<()> {
+        let db = self.db();
+        db.execute("INSERT INTO link_previews (url, data, fetched) VALUES (?1, ?2, ?3) ON CONFLICT (url) DO UPDATE SET data = excluded.data, fetched = excluded.fetched", params![url, data, now()])?;
+        // Old previews go.
+        db.execute("DELETE FROM link_previews WHERE fetched < ?1", [now() - 30 * 86_400])?;
+        Ok(())
     }
 
     /// The newest message id of all conversations.
@@ -1060,6 +1180,10 @@ impl Store {
         }
         Ok(())
     }
+}
+
+fn scheduled_row(r: &crate::db::Row) -> Result<Scheduled> {
+    Ok(Scheduled { id: r.get(0)?, chat_id: r.get(1)?, user_id: r.get(2)?, body: r.get(3)?, fmt: r.get::<_, i64>(4)? != 0, importance: r.get(5)?, reply_to: r.get(6)?, at: r.get(7)? })
 }
 
 #[cfg(test)]

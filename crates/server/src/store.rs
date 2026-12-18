@@ -831,7 +831,25 @@ CREATE TABLE IF NOT EXISTS chats (
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
     created_by INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    picture TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS chat_scheduled (
+    id INTEGER PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    fmt INTEGER NOT NULL,
+    importance INTEGER NOT NULL,
+    reply_to INTEGER NOT NULL,
+    at INTEGER NOT NULL,
     created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_scheduled_at ON chat_scheduled (at);
+CREATE TABLE IF NOT EXISTS link_previews (
+    url TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    fetched INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS chat_members (
     chat_id INTEGER NOT NULL,
@@ -842,6 +860,7 @@ CREATE TABLE IF NOT EXISTS chat_members (
     muted INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     marked_unread INTEGER NOT NULL DEFAULT 0,
+    notify INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (chat_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS chat_members_user ON chat_members (user_id);

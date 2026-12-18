@@ -818,5 +818,8 @@
 "gifKeySet": "tallennettu (jätä tyhjäksi säilyttääksesi)",
 "gifKeyNone": "ei avainta – ilmainen osoitteessa developers.giphy.com",
 "gifRating": "GIFien korkein ikäraja",
-"gifKeyRemove": "Poista avain"
+"gifKeyRemove": "Poista avain",
+"mtLinkPreviews": "Linkkien esikatselut",
+"mtLinkPreviewsHint": "Palvelin hakee viestien linkkien otsikon ja kuvan; sovellukset eivät ota yhteyttä sivustoon.",
+"mtScheduleSend": "Ajoitetut viestit (lähetä myöhemmin)"
 }

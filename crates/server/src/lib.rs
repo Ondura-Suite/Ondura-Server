@@ -926,6 +926,7 @@ pub(crate) async fn scheduler_loop(later: Arc<App>) -> Result<()> {
         tick.tick().await;
         webmail::mail_api::send_due(&later).await;
         webmail::mail_api::wake_snoozed(&later);
+        webmail::chat_api::send_scheduled(&later);
         let until = store::now();
         webpush::run(&later, pushed_until, until).await;
         pushed_until = until;

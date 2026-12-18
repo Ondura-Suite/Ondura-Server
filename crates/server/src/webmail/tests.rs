@@ -3120,3 +3120,57 @@ async fn denoise_files_are_served() {
     let r = get("/mail/").await;
     assert!(r.headers()["content-security-policy"].to_str().unwrap().contains("'wasm-unsafe-eval'"));
 }
+
+#[tokio::test]
+async fn chat_members_picture_notify_and_schedule() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna Muster", "pw", "user").unwrap();
+    let max = app.store.create_user("max@example.com", "Max", "pw", "user").unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Team" }))).await.unwrap()["id"].as_i64().unwrap();
+    chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "alt" }))).unwrap();
+    app.store.db().execute("UPDATE chat_messages SET created = created - 100", crate::db::params![]).unwrap();
+    // Added without the history: Max sees nothing from before.
+    chat::add_member(&app, &anna, &body(serde_json::json!({ "chat": g, "email": "max@example.com", "history": "none" }))).unwrap();
+    assert!(chat::get(&app, &max, &format!("id={g}")).unwrap()["messages"].as_array().unwrap().is_empty());
+    // Removed by someone else, added again with all of it.
+    chat::remove_member(&app, &user, &body(serde_json::json!({ "chat": g, "user": max.id }))).unwrap();
+    assert!(chat::get(&app, &max, &format!("id={g}")).is_err());
+    chat::add_member(&app, &user, &body(serde_json::json!({ "chat": g, "email": "max@example.com", "history": "all" }))).unwrap();
+    assert_eq!(chat::get(&app, &max, &format!("id={g}")).unwrap()["messages"].as_array().unwrap().len(), 1);
+    // The group's picture.
+    assert!(chat::picture(&app, &anna, &body(serde_json::json!({ "chat": g, "picture": "data:text/html;base64,AA==" }))).is_err());
+    chat::picture(&app, &anna, &body(serde_json::json!({ "chat": g, "picture": "data:image/png;base64,iVBORw0KGgo=" }))).unwrap();
+    assert_eq!(chat::list(&app, &max).unwrap()["chats"][0]["picture"], "data:image/png;base64,iVBORw0KGgo=");
+    // Only mentions: Anna is notified of the message naming her, not the other.
+    chat::settings(&app, &anna, &body(serde_json::json!({ "chat": g, "notify": 1 }))).unwrap();
+    let mark = app.store.chat_last_id().unwrap();
+    chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "für alle" }))).unwrap();
+    chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "@[Anna Muster](anna@example.com) schau mal", "fmt": true }))).unwrap();
+    let n = app.store.chat_to_notify(anna.id, mark).unwrap();
+    assert_eq!(n.len(), 1);
+    assert!(n[0].text.contains("schau mal"));
+    assert_eq!(app.store.chat_to_notify(max.id, mark).unwrap().len(), 2);
+    // Scheduled: waits, then goes out.
+    let now = crate::store::now();
+    assert!(chat::schedule(&app, &user, &body(serde_json::json!({ "chat": g, "body": "später", "at": now - 10 }))).is_err());
+    let id = chat::schedule(&app, &user, &body(serde_json::json!({ "chat": g, "body": "später", "at": now + 3600 }))).unwrap()["id"].as_i64().unwrap();
+    assert_eq!(chat::get(&app, &user, &format!("id={g}")).unwrap()["scheduled"][0]["id"], id);
+    assert!(chat::get(&app, &anna, &format!("id={g}")).unwrap()["scheduled"].as_array().unwrap().is_empty());
+    chat::reschedule(&app, &user, &body(serde_json::json!({ "id": id, "now": true }))).unwrap();
+    let got = chat::get(&app, &anna, &format!("id={g}")).unwrap();
+    assert_eq!(got["messages"].as_array().unwrap().last().unwrap()["body"], "später");
+    assert!(chat::scheduled(&app, &user, "").unwrap()["scheduled"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn link_preview_meta() {
+    let head = r#"<html><head><title>Fallback</title><meta property="og:title" content="Ondura &amp; Co"><meta name="description" content='Mail, Dateien und Meet'><meta property="og:image" content="/img/card.png"></head>"#;
+    let m = super::chat_api::link_meta(head, "https://www.example.com/a/b");
+    assert_eq!(m.title, "Ondura & Co");
+    assert_eq!(m.description, "Mail, Dateien und Meet");
+    assert_eq!(m.image, "https://www.example.com/img/card.png");
+    assert_eq!(m.site, "example.com");
+    let m = super::chat_api::link_meta("<title>Nur Titel</title>", "https://x.de");
+    assert_eq!(m.title, "Nur Titel");
+}

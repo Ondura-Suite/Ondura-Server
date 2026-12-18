@@ -207,6 +207,7 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let members = without_receipts(app, user, app.store.chat_members(id).map_err(internal)?);
     let meeting = if chat.kind == "meeting" { meeting_json(app, id) } else { serde_json::Value::Null };
     // Pinned messages from before someone joined stay hidden from them.
+    let picture = app.store.chat_picture(id).map_err(internal)?;
     let pins: Vec<serde_json::Value> = app
         .store
         .chat_pins(id)
@@ -215,7 +216,7 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
         .filter(|(m, ..)| m.created >= joined_at)
         .map(|(m, by, at)| json!({ "message": m, "by": by, "at": at }))
         .collect();
-    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id), "meeting": meeting, "pins": pins }))
+    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id), "meeting": meeting, "pins": pins, "picture": picture, "scheduled": app.store.scheduled_chat(user.id, id).map_err(internal)? }))
 }
 
 /// With read receipts off, nobody sees how far the others have read.
@@ -748,6 +749,10 @@ pub fn add_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     struct B {
         chat: i64,
         email: String,
+        /// How much of the history they see (Teams: "Include chat
+        /// history"): `none`, `all` or a number of days.
+        #[serde(default)]
+        history: Option<serde_json::Value>,
     }
     let b: B = parse(body)?;
     let (chat, _) = joined(app, user, b.chat)?;
@@ -757,11 +762,273 @@ pub fn add_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let other = person(app, user, &b.email)?;
     let max = app.meet().max_group as usize;
     let members = app.store.chat_members(chat.id).map_err(internal)?;
-    if !members.iter().any(|m| m.user_id == other.id) && members.len() >= max {
+    if members.iter().any(|m| m.user_id == other.id) {
+        return Ok(json!({ "members": members }));
+    }
+    if members.len() >= max {
         return Err(bad(format!("A group can have at most {max} people on this server.")));
     }
-    app.store.add_chat_member(chat.id, other.id).map_err(|e| bad(e.to_string()))?;
+    let now = crate::store::now();
+    let from = match &b.history {
+        Some(serde_json::Value::String(s)) if s == "all" => Some(0),
+        Some(serde_json::Value::Number(n)) => n.as_i64().map(|d| (now - d.clamp(0, 36_500) * 86_400).max(0)),
+        _ => None,
+    };
+    match from {
+        Some(t) => app.store.add_chat_member_from(chat.id, other.id, t),
+        None => app.store.add_chat_member(chat.id, other.id),
+    }
+    .map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "members": app.store.chat_members(chat.id).map_err(internal)? }))
+}
+
+/// POST /chat/member/remove { chat, user } — take someone out of a group
+/// (any member can, like Teams).
+pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        chat: i64,
+        user: i64,
+    }
+    let b: B = parse(body)?;
+    let (chat, _) = joined(app, user, b.chat)?;
+    if chat.kind != "group" {
+        return Err(bad("Only people in group conversations can be removed."));
+    }
+    if b.user == user.id {
+        return Err(bad("Leave the conversation instead."));
+    }
+    let members = app.store.chat_members(chat.id).map_err(internal)?;
+    if !members.iter().any(|m| m.user_id == b.user) {
+        return Err(not_found());
+    }
+    app.store.leave_chat(chat.id, b.user).map_err(internal)?;
+    Ok(json!({ "members": app.store.chat_members(chat.id).map_err(internal)? }))
+}
+
+/// POST /chat/picture { chat, picture } — a group's picture as a data URL
+/// (a small JPEG, PNG or WebP; empty removes it).
+pub fn picture(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        chat: i64,
+        #[serde(default)]
+        picture: String,
+    }
+    let b: B = parse(body)?;
+    let (chat, _) = joined(app, user, b.chat)?;
+    if chat.kind != "group" && chat.kind != "meeting" {
+        return Err(bad("Only group conversations have a picture."));
+    }
+    let p = b.picture.trim();
+    if !p.is_empty() && !["data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,"].iter().any(|x| p.starts_with(x)) {
+        return Err(bad("The picture must be a JPEG, PNG or WebP image."));
+    }
+    app.store.set_chat_picture(chat.id, p).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /chat/schedule { chat, body, fmt, importance, reply_to?, at } — send
+/// a message later (Teams: "Schedule message").
+pub fn schedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        chat: i64,
+        body: String,
+        #[serde(default)]
+        fmt: bool,
+        #[serde(default)]
+        importance: i64,
+        #[serde(default)]
+        reply_to: Option<i64>,
+        at: i64,
+    }
+    let b: B = parse(body)?;
+    if !app.meet().schedule_send {
+        return Err(bad("Scheduled messages are off on this server."));
+    }
+    joined(app, user, b.chat)?;
+    local_only(app, b.chat)?;
+    let now = crate::store::now();
+    if b.at < now + 30 || b.at > now + 366 * 86_400 {
+        return Err(bad("Choose a time in the future (within a year)."));
+    }
+    if b.body.trim().is_empty() || b.body.len() > crate::chat::MAX_BODY {
+        return Err(bad("The message is empty or too long."));
+    }
+    let s = crate::chat::Scheduled { id: 0, chat_id: b.chat, user_id: user.id, body: b.body, fmt: b.fmt, importance: b.importance.clamp(0, 2), reply_to: b.reply_to.unwrap_or(0), at: b.at };
+    let id = app.store.schedule_chat(&s).map_err(|e| bad(e.to_string()))?;
+    crate::chat::ring();
+    Ok(json!({ "id": id }))
+}
+
+/// GET /chat/scheduled?chat= — the caller's waiting messages.
+pub fn scheduled(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).unwrap_or(0);
+    Ok(json!({ "scheduled": app.store.scheduled_chat(user.id, chat).map_err(internal)? }))
+}
+
+/// POST /chat/scheduled { id, at } — move a waiting message (`at` 0
+/// deletes it; `now` sends it right away).
+pub fn reschedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        #[serde(default)]
+        at: i64,
+        #[serde(default)]
+        now: bool,
+    }
+    let b: B = parse(body)?;
+    let at = if b.now { crate::store::now() } else { b.at };
+    if !app.store.reschedule_chat(b.id, user.id, at).map_err(internal)? {
+        return Err(not_found());
+    }
+    if b.now {
+        send_scheduled(app);
+    }
+    crate::chat::ring();
+    Ok(json!({ "ok": true }))
+}
+
+/// Sends the scheduled messages whose time has come (scheduler, every 30 s).
+pub fn send_scheduled(app: &Shared) {
+    let due = match app.store.take_due_scheduled(crate::store::now()) {
+        Ok(d) => d,
+        Err(e) => return tracing::warn!("scheduled chat messages: {e:#}"),
+    };
+    for s in due {
+        // Still in the conversation?
+        if !matches!(app.store.chat_joined(s.chat_id, s.user_id), Ok(Some(_))) {
+            continue;
+        }
+        let Ok(Some(user)) = app.store.user(s.user_id) else { continue };
+        let reply_to = (s.reply_to > 0).then_some(s.reply_to);
+        let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None };
+        match app.store.post_chat(s.chat_id, s.user_id, &s.body, o) {
+            Ok(_) => note_mentions(app, &user, s.chat_id, &s.body, s.fmt),
+            Err(e) => tracing::warn!("sending a scheduled chat message failed: {e:#}"),
+        }
+    }
+}
+
+/// GET /chat/preview?url= — a link's title, text and picture (Open Graph),
+/// fetched by the server so the apps don't contact the site; cached a day.
+pub async fn preview(app: &Shared, query: &str) -> ApiResult {
+    let url = query_param(query, "url").map(super::mail_api::decode).unwrap_or_default();
+    if !app.meet().link_previews || !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 2000 {
+        return Ok(json!({}));
+    }
+    if let Ok(Some(d)) = app.store.link_preview(&url, 86_400) {
+        return Ok(serde_json::from_str(&d).unwrap_or_else(|_| json!({})));
+    }
+    let v = fetch_preview(&url).await.unwrap_or_else(|_| json!({}));
+    let _ = app.store.set_link_preview(&url, &v.to_string());
+    Ok(v)
+}
+
+async fn fetch_preview(url: &str) -> anyhow::Result<serde_json::Value> {
+    let page = crate::fetch::get_start(url, 256 * 1024, "text/html").await?;
+    let html = String::from_utf8_lossy(&page);
+    let head = html.split("</head>").next().unwrap_or(&html);
+    let p = link_meta(head, url);
+    if p.title.is_empty() {
+        return Ok(json!({}));
+    }
+    let mut image = String::new();
+    if !p.image.is_empty()
+        && let Ok(data) = crate::fetch::get_bytes(&p.image, 400 * 1024, "image/*").await
+        && let Some(kind) = image_kind(&data)
+    {
+        use base64::Engine;
+        image = format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&data));
+    }
+    Ok(json!({ "url": url, "title": p.title, "description": p.description, "site": p.site, "image": image }))
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct LinkMeta {
+    pub title: String,
+    pub description: String,
+    pub site: String,
+    pub image: String,
+}
+
+/// Title, description, site name and picture from a page's head.
+pub(crate) fn link_meta(head: &str, url: &str) -> LinkMeta {
+    let attr = |tag: &str, name: &str| -> Option<String> {
+        let lower = tag.to_ascii_lowercase();
+        let at = lower.find(&format!("{name}="))? + name.len() + 1;
+        let rest = &tag[at..];
+        let (q, rest) = match rest.chars().next()? {
+            c @ ('"' | '\'') => (c, &rest[1..]),
+            _ => (' ', rest),
+        };
+        let end = rest.find(|c: char| c == q || (q == ' ' && c == '>')).unwrap_or(rest.len());
+        Some(unescape_html(&rest[..end]))
+    };
+    let mut m = LinkMeta::default();
+    let lower = head.to_ascii_lowercase();
+    let mut i = 0;
+    while let Some(off) = lower[i..].find("<meta") {
+        let start = i + off;
+        let end = lower[start..].find('>').map(|e| start + e).unwrap_or(lower.len());
+        let tag = &head[start..end];
+        i = end;
+        let key = attr(tag, "property").or_else(|| attr(tag, "name")).unwrap_or_default().to_ascii_lowercase();
+        let Some(content) = attr(tag, "content") else { continue };
+        let content = content.trim().to_string();
+        match key.as_str() {
+            "og:title" | "twitter:title" if m.title.is_empty() => m.title = content,
+            "og:description" | "twitter:description" | "description" if m.description.is_empty() => m.description = content,
+            "og:site_name" if m.site.is_empty() => m.site = content,
+            "og:image" | "og:image:url" | "twitter:image" if m.image.is_empty() => m.image = content,
+            _ => {}
+        }
+    }
+    if m.title.is_empty()
+        && let Some(a) = lower.find("<title")
+        && let Some(b) = lower[a..].find('>')
+        && let Some(c) = lower[a + b..].find("</title")
+    {
+        m.title = unescape_html(head[a + b + 1..a + b + c].trim());
+    }
+    // A picture given relative to the page.
+    if m.image.starts_with("//") {
+        m.image = format!("https:{}", m.image);
+    } else if m.image.starts_with('/')
+        && let Some(origin) = url.find("://").and_then(|p| url[p + 3..].find('/').map(|q| &url[..p + 3 + q]).or(Some(url)))
+    {
+        m.image = format!("{origin}{}", m.image);
+    } else if !m.image.is_empty() && !m.image.starts_with("http") {
+        m.image.clear();
+    }
+    if m.site.is_empty() {
+        m.site = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("").trim_start_matches("www.").to_string();
+    }
+    m.title = m.title.chars().take(200).collect();
+    m.description = m.description.chars().take(300).collect();
+    m.site = m.site.chars().take(100).collect();
+    m
+}
+
+fn unescape_html(s: &str) -> String {
+    s.replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&")
+}
+
+/// The picture formats a preview may carry, by their first bytes.
+fn image_kind(d: &[u8]) -> Option<&'static str> {
+    if d.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if d.starts_with(b"\x89PNG") {
+        Some("image/png")
+    } else if d.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if d.len() > 12 && &d[..4] == b"RIFF" && &d[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
 }
 
 /// POST /chat/leave { chat }
@@ -792,6 +1059,8 @@ pub fn settings(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         /// Mark unread from this message on.
         #[serde(default, rename = "unreadFrom")]
         unread_from: Option<i64>,
+        /// 0 all notifications, 1 only mentions.
+        notify: Option<i64>,
     }
     let b: B = parse(body)?;
     let (chat, _) = joined(app, user, b.chat)?;
@@ -802,7 +1071,7 @@ pub fn settings(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if b.hidden == Some(true) && chat.kind == "channel" {
         return Err(bad("Channels belong to the site; leave the site to leave them."));
     }
-    app.store.set_chat_prefs(chat.id, user.id, crate::chat::ChatPrefs { pinned: b.pinned, muted: b.muted, unread: b.unread, hidden: b.hidden }).map_err(internal)?;
+    app.store.set_chat_prefs(chat.id, user.id, crate::chat::ChatPrefs { pinned: b.pinned, muted: b.muted, unread: b.unread, hidden: b.hidden, notify: b.notify }).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 

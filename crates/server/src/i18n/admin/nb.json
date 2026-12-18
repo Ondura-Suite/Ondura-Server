@@ -818,5 +818,8 @@
 "gifKeySet": "lagret (la stå tom for å beholde den)",
 "gifKeyNone": "ingen – gratis på developers.giphy.com",
 "gifRating": "Høyeste aldersgrense for GIF-er",
-"gifKeyRemove": "Fjern nøkkel"
+"gifKeyRemove": "Fjern nøkkel",
+"mtLinkPreviews": "Forhåndsvisning av lenker",
+"mtLinkPreviewsHint": "Serveren henter tittel og bilde for lenker; appene kontakter aldri nettstedet.",
+"mtScheduleSend": "Planlagte meldinger (send senere)"
 }

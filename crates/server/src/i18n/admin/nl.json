@@ -818,5 +818,8 @@
 "gifKeySet": "opgeslagen (leeg laten om te behouden)",
 "gifKeyNone": "geen – gratis op developers.giphy.com",
 "gifRating": "Hoogste leeftijdsclassificatie van GIF's",
-"gifKeyRemove": "Sleutel verwijderen"
+"gifKeyRemove": "Sleutel verwijderen",
+"mtLinkPreviews": "Linkvoorbeelden",
+"mtLinkPreviewsHint": "De server haalt titel en afbeelding van links op; de apps maken nooit contact met de site.",
+"mtScheduleSend": "Geplande berichten (later verzenden)"
 }

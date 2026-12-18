@@ -818,5 +818,8 @@
 "gifKeySet": "uložen (ponechte prázdné, aby zůstal)",
 "gifKeyNone": "žádný – zdarma na developers.giphy.com",
 "gifRating": "Nejvyšší věková klasifikace GIFů",
-"gifKeyRemove": "Odebrat klíč"
+"gifKeyRemove": "Odebrat klíč",
+"mtLinkPreviews": "Náhledy odkazů",
+"mtLinkPreviewsHint": "Server načte název a obrázek odkazů ve zprávách; aplikace se se stránkou nespojují.",
+"mtScheduleSend": "Naplánované zprávy (odeslat později)"
 }
