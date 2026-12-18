@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Zarchiwizowane znika z Plików (do ich kosza). Pliki już obecne w archiwum nie są dodawane drugi raz.",
 "dxMove": "Przenieś",
 "dxMoving": "Przenoszenie…",
-"dxInboxTag": "Skrzynka"
+"dxInboxTag": "Skrzynka",
+"dxStartWords": "Słowa startowe",
+"dxStartHint": "Dopóki archiwum nie nauczy się tego z kilku dokumentów, przypisuje to, gdy wystąpi jedno z tych słów.",
+"dxByHint": "słowa startowe",
+"dxAddDefaults": "Dodaj typowe typy i tagi",
+"dxDefaultsAdded": "Dodano: {n}"
 }

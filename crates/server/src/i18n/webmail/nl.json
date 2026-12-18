@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Wat opgeborgen is, verlaat Bestanden (naar de prullenbak). Wat al in het archief zit, wordt niet dubbel opgeborgen.",
 "dxMove": "Verplaatsen",
 "dxMoving": "Bezig met verplaatsen…",
-"dxInboxTag": "Postvak IN"
+"dxInboxTag": "Postvak IN",
+"dxStartWords": "Startwoorden",
+"dxStartHint": "Tot het archief het uit een paar documenten heeft geleerd, wordt het toegewezen als een van deze woorden voorkomt.",
+"dxByHint": "startwoorden",
+"dxAddDefaults": "Gangbare typen en tags toevoegen",
+"dxDefaultsAdded": "{n} toegevoegd"
 }

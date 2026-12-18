@@ -140,3 +140,33 @@ async fn archive_files_assigns_and_shares() {
     let (_, total) = s.dms_find(owner.id, &Filter { correspondent: Some(0), limit: 50, ..Default::default() }).unwrap();
     assert_eq!(total, 3);
 }
+
+#[tokio::test]
+async fn starter_set_assigns_from_the_first_document() {
+    let (app, owner) = crate::app::App::test();
+    let s = &app.store;
+    assert!(!s.dms_seeded(owner.id).unwrap());
+    defaults::ensure(s, owner.id, "de").unwrap();
+    assert!(s.dms_seeded(owner.id).unwrap());
+    let labels = s.dms_labels(owner.id).unwrap();
+    let id_of = |name: &str| labels.iter().find(|l| l.name == name).map(|l| l.id).unwrap();
+    assert!(labels.iter().any(|l| l.inbox && l.name == "Posteingang"));
+    // Once only, and adding again keeps what is there.
+    let n = labels.len();
+    defaults::ensure(s, owner.id, "de").unwrap();
+    assert_eq!(defaults::seed(s, owner.id, "en").unwrap(), 0);
+    assert_eq!(s.dms_labels(owner.id).unwrap().len(), n);
+
+    // Start words assign before anything is learned; the earliest fitting type wins.
+    let id = file_document(&app, owner.id, owner.id, "brief.txt", "text/plain", "Mahnung\nZu unserer Rechnung Nr. 4711 vom 02.01.2024 haben wir keine Zahlung erhalten.\nFinanzamt? Nein. Ihre Stadtwerke, Abschlag Strom".as_bytes(), "upload").unwrap();
+    let d = s.dms_doc(id).unwrap().unwrap();
+    assert_eq!(d.doc_type, id_of("Mahnung"));
+    assert_eq!(d.auto["how"]["type"], "hint");
+    assert!(d.tags.contains(&id_of("Energie")) && d.tags.contains(&id_of("Steuer")));
+    assert!(!d.tags.contains(&id_of("Wichtig")));
+
+    // An English archive gets English names.
+    let ben = s.create_user("ben@example.com", "Ben", "pw-pw-pw-1", "user").unwrap();
+    defaults::ensure(s, ben.id, "en").unwrap();
+    assert!(s.dms_labels(ben.id).unwrap().iter().any(|l| l.name == "Invoice" && l.algorithm == "auto" && !l.matching.is_empty()));
+}

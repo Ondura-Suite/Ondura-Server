@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Lo archivado sale de Archivos (a su papelera). Lo que ya está en el archivo no se archiva dos veces.",
 "dxMove": "Mover",
 "dxMoving": "Moviendo…",
-"dxInboxTag": "Bandeja de entrada"
+"dxInboxTag": "Bandeja de entrada",
+"dxStartWords": "Palabras iniciales",
+"dxStartHint": "Hasta que el archivo lo haya aprendido de algunos documentos, se asigna cuando aparece una de estas palabras.",
+"dxByHint": "palabras iniciales",
+"dxAddDefaults": "Añadir tipos y etiquetas habituales",
+"dxDefaultsAdded": "{n} añadidos"
 }

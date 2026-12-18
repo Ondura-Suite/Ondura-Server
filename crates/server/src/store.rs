@@ -1385,6 +1385,10 @@ CREATE TABLE IF NOT EXISTS dms_models (
     hits INTEGER NOT NULL DEFAULT 0,
     misses INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS dms_seeded (
+    owner_id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL
+);
 "#;
 
 pub fn now() -> i64 {
@@ -2241,6 +2245,7 @@ impl Store {
         tx.execute("DELETE FROM dms_labels WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM dms_shares WHERE owner_id = ?1 OR user_id = ?1", [id])?;
         tx.execute("DELETE FROM dms_models WHERE owner_id = ?1", [id])?;
+        tx.execute("DELETE FROM dms_seeded WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
         tx.commit()?;
         crate::auth::forget(id);

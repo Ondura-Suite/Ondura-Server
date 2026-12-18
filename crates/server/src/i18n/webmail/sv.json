@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Det som arkiveras lämnar Filer (till papperskorgen). Filer som redan finns i arkivet arkiveras inte två gånger.",
 "dxMove": "Flytta",
 "dxMoving": "Flyttar…",
-"dxInboxTag": "Inkorg"
+"dxInboxTag": "Inkorg",
+"dxStartWords": "Startord",
+"dxStartHint": "Tills arkivet har lärt sig det av några dokument tilldelas det när ett av dessa ord förekommer.",
+"dxByHint": "startord",
+"dxAddDefaults": "Lägg till vanliga typer och taggar",
+"dxDefaultsAdded": "{n} tillagda"
 }

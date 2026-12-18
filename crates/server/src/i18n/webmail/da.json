@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Det arkiverede forlader Filer (til papirkurven). Filer, der allerede er i arkivet, arkiveres ikke to gange.",
 "dxMove": "Flyt",
 "dxMoving": "Flytter…",
-"dxInboxTag": "Indbakke"
+"dxInboxTag": "Indbakke",
+"dxStartWords": "Startord",
+"dxStartHint": "Indtil arkivet har lært det af nogle dokumenter, tildeles det, når et af disse ord forekommer.",
+"dxByHint": "startord",
+"dxAddDefaults": "Tilføj almindelige typer og mærker",
+"dxDefaultsAdded": "{n} tilføjet"
 }

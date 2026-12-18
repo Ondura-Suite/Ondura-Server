@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Co se zařadí, zmizí ze Souborů (do jejich koše). Soubory, které už v archivu jsou, se nezařadí dvakrát.",
 "dxMove": "Přesunout",
 "dxMoving": "Přesouvám…",
-"dxInboxTag": "Příchozí"
+"dxInboxTag": "Příchozí",
+"dxStartWords": "Počáteční slova",
+"dxStartHint": "Dokud se to archiv nenaučí z několika dokumentů, přiřadí se, když se vyskytne některé z těchto slov.",
+"dxByHint": "počáteční slova",
+"dxAddDefaults": "Přidat běžné typy a štítky",
+"dxDefaultsAdded": "Přidáno: {n}"
 }

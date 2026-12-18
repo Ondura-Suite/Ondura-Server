@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Ce qui est classé quitte Fichiers (vers sa corbeille). Les fichiers déjà dans les archives ne sont pas classés deux fois.",
 "dxMove": "Déplacer",
 "dxMoving": "Déplacement…",
-"dxInboxTag": "Boîte de réception"
+"dxInboxTag": "Boîte de réception",
+"dxStartWords": "Mots de départ",
+"dxStartHint": "Tant que l’archive ne l’a pas appris de quelques documents, il est attribué quand l’un de ces mots apparaît.",
+"dxByHint": "mots de départ",
+"dxAddDefaults": "Ajouter les types et étiquettes courants",
+"dxDefaultsAdded": "{n} ajouté(s)"
 }

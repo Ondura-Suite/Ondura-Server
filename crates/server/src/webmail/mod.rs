@@ -694,6 +694,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/dms/bulk") => dms_api::bulk(app, user, body),
         (&Method::GET, "/dms/labels") => dms_api::labels(app, user, query),
         (&Method::POST, "/dms/label") => dms_api::save_label(app, user, body),
+        (&Method::POST, "/dms/defaults") => dms_api::defaults(app, user, body),
         (&Method::POST, "/dms/label/delete") => dms_api::delete_label(app, user, body),
         (&Method::GET, "/dms/shares") => dms_api::shares(app, user, query),
         (&Method::POST, "/dms/share") => dms_api::share(app, user, body),

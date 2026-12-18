@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Arşivlenen Dosyalar’dan çıkar (çöp kutusuna). Arşivde zaten olan dosyalar iki kez arşivlenmez.",
 "dxMove": "Taşı",
 "dxMoving": "Taşınıyor…",
-"dxInboxTag": "Gelen"
+"dxInboxTag": "Gelen",
+"dxStartWords": "Başlangıç sözcükleri",
+"dxStartHint": "Arşiv bunu birkaç belgeden öğrenene kadar, bu sözcüklerden biri geçtiğinde atanır.",
+"dxByHint": "başlangıç sözcükleri",
+"dxAddDefaults": "Yaygın tür ve etiketleri ekle",
+"dxDefaultsAdded": "{n} eklendi"
 }

@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "O que é arquivado sai de Ficheiros (para a reciclagem). O que já está no arquivo não é arquivado duas vezes.",
 "dxMove": "Mover",
 "dxMoving": "A mover…",
-"dxInboxTag": "Caixa de entrada"
+"dxInboxTag": "Caixa de entrada",
+"dxStartWords": "Palavras iniciais",
+"dxStartHint": "Até o arquivo o aprender com alguns documentos, é atribuído quando aparece uma destas palavras.",
+"dxByHint": "palavras iniciais",
+"dxAddDefaults": "Adicionar tipos e etiquetas comuns",
+"dxDefaultsAdded": "{n} adicionados"
 }

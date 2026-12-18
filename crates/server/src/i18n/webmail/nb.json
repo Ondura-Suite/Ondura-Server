@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Det som arkiveres, forlater Filer (til papirkurven). Filer som alt er i arkivet, arkiveres ikke to ganger.",
 "dxMove": "Flytt",
 "dxMoving": "Flytter…",
-"dxInboxTag": "Innboks"
+"dxInboxTag": "Innboks",
+"dxStartWords": "Startord",
+"dxStartHint": "Til arkivet har lært det av noen dokumenter, tildeles det når ett av disse ordene forekommer.",
+"dxByHint": "startord",
+"dxAddDefaults": "Legg til vanlige typer og etiketter",
+"dxDefaultsAdded": "{n} lagt til"
 }

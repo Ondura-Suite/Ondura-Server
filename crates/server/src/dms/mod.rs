@@ -18,6 +18,7 @@
 //! recycle bin for [`TRASH_DAYS`] days.
 
 pub mod dates;
+pub mod defaults;
 pub mod extract;
 pub mod learn;
 
@@ -667,6 +668,16 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the archive got its starter set (see `defaults`).
+    pub fn dms_seeded(&self, owner: i64) -> Result<bool> {
+        Ok(self.db_read().query_row("SELECT 1 FROM dms_seeded WHERE owner_id = ?1", [owner], |r| r.get::<_, i64>(0)).optional()?.is_some())
+    }
+
+    pub fn dms_mark_seeded(&self, owner: i64) -> Result<()> {
+        self.db().execute("INSERT INTO dms_seeded (owner_id, at) VALUES (?1, ?2) ON CONFLICT (owner_id) DO NOTHING", params![owner, now()])?;
+        Ok(())
+    }
+
     /// Archives changed since they were last learned from.
     pub fn dms_stale_archives(&self) -> Result<Vec<i64>> {
         self.db_read()
@@ -798,8 +809,35 @@ pub fn rule_matches(l: &Label, text: &str) -> bool {
     }
 }
 
+/// Whether what was learned already knows a label well enough to assign it.
+fn learned_label(model: Option<&learn::Model>, kind: &str, id: i64) -> bool {
+    let Some(m) = model else { return false };
+    let group = match kind {
+        "correspondent" => &m.correspondent,
+        "type" => &m.doc_type,
+        _ => &m.tags,
+    };
+    (m.docs as usize) >= learn::MIN_DOCS && group.classes.iter().any(|c| c.id == id && (c.docs as usize) >= learn::MIN_LABEL_DOCS)
+}
+
+/// How well the start words of a learned label fit a text (until it has
+/// been learned): how many of them occur, and where the first one is
+/// (earlier is better). `None` when none occurs.
+fn start_words(l: &Label, text: &str) -> Option<(usize, usize)> {
+    let mut hits = 0;
+    let mut first = usize::MAX;
+    for w in match_words(l.matching.trim()) {
+        if let Some(m) = word_regex(&w, l.insensitive).and_then(|r| r.find(text)) {
+            hits += 1;
+            first = first.min(m.start());
+        }
+    }
+    (hits > 0).then_some((hits, first))
+}
+
 /// Assign labels to a document that has none of that kind yet: by rules
-/// first, then by what was learned. Records what was assigned.
+/// first, then by what was learned, and for learned labels that aren't
+/// learned yet by their start words. Records what was assigned.
 pub fn classify(store: &Store, doc_id: i64, model: Option<&learn::Model>) -> Result<()> {
     let Some(d) = store.dms_doc(doc_id)? else { return Ok(()) };
     let labels = store.dms_labels(d.owner_id)?;
@@ -813,8 +851,17 @@ pub fn classify(store: &Store, doc_id: i64, model: Option<&learn::Model>) -> Res
         if let Some(l) = by_rule {
             return Some((l.id, "rule", 1.0));
         }
-        let p = learned?;
-        labels.iter().any(|l| l.id == p.id && l.kind == kind && l.algorithm == "auto").then_some((p.id, "learned", p.score))
+        if let Some(p) = learned
+            && labels.iter().any(|l| l.id == p.id && l.kind == kind && l.algorithm == "auto")
+        {
+            return Some((p.id, "learned", p.score));
+        }
+        labels
+            .iter()
+            .filter(|l| l.kind == kind && l.algorithm == "auto" && !l.matching.trim().is_empty() && !learned_label(model, kind, l.id))
+            .filter_map(|l| start_words(l, &text).map(|fit| (l, fit)))
+            .max_by(|(_, a), (_, b)| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|(l, _)| (l.id, "hint", 1.0))
     };
     let mut u = Update::default();
     if d.correspondent == 0 && let Some((id, h, s)) = pick("correspondent", prediction.correspondent) {
@@ -836,7 +883,9 @@ pub fn classify(store: &Store, doc_id: i64, model: Option<&learn::Model>) -> Res
             continue;
         }
         let hit = match l.algorithm.as_str() {
-            "auto" => prediction.tags.iter().find(|p| p.id == l.id).map(|p| ("learned", p.score)),
+            "auto" => prediction.tags.iter().find(|p| p.id == l.id).map(|p| ("learned", p.score)).or_else(|| {
+                (!l.matching.trim().is_empty() && !learned_label(model, "tag", l.id) && start_words(l, &text).is_some()).then_some(("hint", 1.0))
+            }),
             "none" => None,
             _ => rule_matches(l, &text).then_some(("rule", 1.0)),
         };

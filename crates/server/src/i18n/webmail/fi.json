@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Arkistoitu poistuu Tiedostoista (niiden roskakoriin). Jo arkistossa olevia tiedostoja ei arkistoida kahdesti.",
 "dxMove": "Siirrä",
 "dxMoving": "Siirretään…",
-"dxInboxTag": "Saapuneet"
+"dxInboxTag": "Saapuneet",
+"dxStartWords": "Aloitussanat",
+"dxStartHint": "Kunnes arkisto on oppinut sen muutamasta asiakirjasta, se määritetään, kun jokin näistä sanoista esiintyy.",
+"dxByHint": "aloitussanat",
+"dxAddDefaults": "Lisää yleiset tyypit ja tunnisteet",
+"dxDefaultsAdded": "{n} lisätty"
 }

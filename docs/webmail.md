@@ -1369,6 +1369,19 @@ such as `tesseract-ocr-deu`; the Debian package recommends them), in the
 background. The date of the document is taken from the first date in the
 text (`12.03.2024`, `2024-03-12`, `12. März 2024`, `March 12, 2024`, …).
 
+**Starter set:** the first time an owner opens the archive (or files
+something), it gets the inbox tag and common document types (invoice,
+payment reminder, quote, contract, termination, official notice, bank
+statement, payslip, insurance policy, receipt, certificate, letter) and tags
+(tax, important, home, car, health, insurance, finance, work, utilities,
+phone & internet, warranty), named in German for German apps and in English
+otherwise (`dms/defaults.rs`, table `dms_seeded`). They are learned labels
+with *start words*: until the archive has learned a label from at least two
+checked documents, it is assigned when one of its start words occurs (the
+label whose words fit most often, then earliest, wins); learned predictions
+come first. *Add common types and tags* in the label dialog (`POST
+/mail/api/dms/defaults`, `{ "archive"?, "lang" }`) adds what is missing.
+
 **Inbox and learning (as in Paperless-ngx):** new documents get the inbox
 tag and wait in *Inbox*. Each correspondent, type and tag has a matching
 mode: *Auto* (learned), *Any*/*All of these words*, *Exactly this text*,
@@ -1393,7 +1406,7 @@ under `<data_dir>/dms/<owner>/` and count towards the account's quota
 together with its drive. Tables: `dms_docs`, `dms_labels`, `dms_doc_tags`,
 `dms_shares`, `dms_models` (`dms/`). Endpoints under `/mail/api/dms/…`:
 `archives`, `docs`, `doc` (GET/POST), `doc/delete|restore|purge|reassign`,
-`bulk`, `labels`, `label`, `label/delete`, `shares`, `share`, `share/delete`,
+`bulk`, `labels`, `label`, `label/delete`, `defaults`, `shares`, `share`, `share/delete`,
 `learning`, `learn`, `next-asn`, `upload`, `from-drive`, `from-mail`,
 `file/<id>`, `thumb/<id>`.
 

@@ -2952,5 +2952,10 @@
 "dxToArchiveHint": "Ciò che viene archiviato lascia File (nel suo cestino). I file già nell'archivio non vengono archiviati due volte.",
 "dxMove": "Sposta",
 "dxMoving": "Spostamento…",
-"dxInboxTag": "In arrivo"
+"dxInboxTag": "In arrivo",
+"dxStartWords": "Parole iniziali",
+"dxStartHint": "Finché l’archivio non l’ha imparato da alcuni documenti, viene assegnato quando compare una di queste parole.",
+"dxByHint": "parole iniziali",
+"dxAddDefaults": "Aggiungi tipi ed etichette comuni",
+"dxDefaultsAdded": "{n} aggiunti"
 }

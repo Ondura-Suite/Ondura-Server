@@ -304,9 +304,47 @@ pub fn bulk(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 // --------------------------------------------------------------- labels
 
+/// The language of the app asking (`lang`), for the starter set's names.
+fn lang_of(query: &str, headers: Option<&HeaderMap>) -> String {
+    query_param(query, "lang")
+        .map(str::to_string)
+        .or_else(|| headers.and_then(|h| h.get(header::ACCEPT_LANGUAGE)).and_then(|v| v.to_str().ok()).map(str::to_string))
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_alphabetic)
+        .take(2)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// An archive gets its starter set when its owner first uses it.
+fn seed(app: &Shared, user: &User, owner: i64, lang: &str) {
+    if owner == user.id
+        && let Err(e) = dms::defaults::ensure(&app.store, owner, lang)
+    {
+        tracing::warn!(error = %e, "archive starter set");
+    }
+}
+
 pub fn labels(app: &Shared, user: &User, query: &str) -> ApiResult {
     let (owner, role) = archive(app, user, num(query, "archive"))?;
+    seed(app, user, owner, &lang_of(query, None));
     Ok(json!({ "labels": app.store.dms_labels(owner).map_err(internal)?, "role": role.as_str() }))
+}
+
+/// `POST /dms/defaults` (`{ archive?, lang }`): adds what is missing of the
+/// starter set (common document types and tags).
+pub fn defaults(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        archive: Option<i64>,
+        #[serde(default)]
+        lang: String,
+    }
+    let b: B = parse(body)?;
+    let owner = writable(app, user, b.archive)?;
+    let added = dms::defaults::seed(&app.store, owner, &b.lang).map_err(|e| bad(e.to_string()))?;
+    Ok(json!({ "added": added, "labels": app.store.dms_labels(owner).map_err(internal)? }))
 }
 
 pub fn save_label(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -466,6 +504,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
     crate::antivirus::check_file(app, &user.email, &name, body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
+    seed(app, user, owner, &lang_of(query, Some(headers)));
     let id = dms::file_document(app, owner, user.id, &name, ct, body, "upload").map_err(file_error)?;
     let (d, role) = open(app, user, id)?;
     Ok(doc_json(&d, role))
@@ -485,6 +524,8 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         keep: bool,
         #[serde(default = "yes")]
         folder_tags: bool,
+        #[serde(default)]
+        lang: String,
     }
     fn yes() -> bool {
         true
@@ -494,6 +535,7 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let owner = writable(app, user, b.archive)?;
+    seed(app, user, owner, &b.lang);
     let (mut filed, mut known, mut failed) = (0, 0, Vec::<String>::new());
     let mut tag_ids: std::collections::HashMap<String, i64> = app.store.dms_labels(owner).map_err(internal)?.into_iter().filter(|l| l.kind == "tag").map(|l| (l.name.to_lowercase(), l.id)).collect();
     for top in b.items.iter().take(500) {
@@ -580,9 +622,12 @@ pub fn from_mail(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         message: i64,
         index: usize,
         archive: Option<i64>,
+        #[serde(default)]
+        lang: String,
     }
     let b: B = parse(body)?;
     let owner = writable(app, user, b.archive)?;
+    seed(app, user, owner, &b.lang);
     let (name, ct, data) = super::mail_api::attachment_file(app, user, b.message, b.index).ok_or_else(not_found)?;
     if over_quota(app, owner, data.len() as i64) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
