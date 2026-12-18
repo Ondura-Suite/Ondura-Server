@@ -2988,5 +2988,7 @@
 "callLMic": "Mikrofon",
 "callLShare": "Paylaş",
 "callLLeave": "Ayrıl",
-"callStopShareShort": "Durdur"
+"callStopShareShort": "Durdur",
+"dxAsCards": "Kart olarak göster",
+"dxAsList": "Liste olarak göster"
 }

@@ -2988,5 +2988,7 @@
 "callLMic": "Mikrofon",
 "callLShare": "Udostępnij",
 "callLLeave": "Opuść",
-"callStopShareShort": "Zatrzymaj"
+"callStopShareShort": "Zatrzymaj",
+"dxAsCards": "Pokaż jako kafelki",
+"dxAsList": "Pokaż jako listę"
 }

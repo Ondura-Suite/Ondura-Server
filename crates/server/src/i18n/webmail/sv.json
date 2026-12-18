@@ -2988,5 +2988,7 @@
 "callLMic": "Mikrofon",
 "callLShare": "Dela",
 "callLLeave": "Lämna",
-"callStopShareShort": "Stoppa"
+"callStopShareShort": "Stoppa",
+"dxAsCards": "Visa som kort",
+"dxAsList": "Visa som lista"
 }

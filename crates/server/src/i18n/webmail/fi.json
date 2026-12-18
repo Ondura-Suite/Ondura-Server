@@ -2988,5 +2988,7 @@
 "callLMic": "Mikrofoni",
 "callLShare": "Jaa",
 "callLLeave": "Poistu",
-"callStopShareShort": "Lopeta"
+"callStopShareShort": "Lopeta",
+"dxAsCards": "Näytä kortteina",
+"dxAsList": "Näytä luettelona"
 }

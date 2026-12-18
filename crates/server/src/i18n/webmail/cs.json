@@ -2988,5 +2988,7 @@
 "callLMic": "Mikrofon",
 "callLShare": "Sdílet",
 "callLLeave": "Odejít",
-"callStopShareShort": "Ukončit"
+"callStopShareShort": "Ukončit",
+"dxAsCards": "Zobrazit jako dlaždice",
+"dxAsList": "Zobrazit jako seznam"
 }

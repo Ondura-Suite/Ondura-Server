@@ -2988,5 +2988,7 @@
 "callLMic": "Мікрофон",
 "callLShare": "Показати",
 "callLLeave": "Вийти",
-"callStopShareShort": "Стоп"
+"callStopShareShort": "Стоп",
+"dxAsCards": "Показати плитками",
+"dxAsList": "Показати списком"
 }

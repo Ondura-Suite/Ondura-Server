@@ -2988,5 +2988,7 @@
 "callLMic": "Micro",
 "callLShare": "Partager",
 "callLLeave": "Quitter",
-"callStopShareShort": "Arrêter"
+"callStopShareShort": "Arrêter",
+"dxAsCards": "Afficher en vignettes",
+"dxAsList": "Afficher en liste"
 }
