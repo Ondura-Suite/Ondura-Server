@@ -29,6 +29,7 @@ mod passkey_api;
 pub(crate) mod calls_api;
 pub(crate) mod meet_api;
 pub(crate) mod drive_api;
+mod dms_api;
 pub(crate) mod mail_api;
 pub(crate) mod mailbox_io;
 pub(crate) mod pim_api;
@@ -492,6 +493,17 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         }
     }
     // Files in chat conversations (binary upload / download).
+    if crate::features::on(&app, "dms") {
+        if method == Method::POST && api == "/dms/upload" {
+            return security_headers(json_response(crate::blocking(|| dms_api::upload(&app, &user, query, headers, &body))));
+        }
+        if method == Method::GET && let Some(id) = api.strip_prefix("/dms/file/") {
+            return dms_api::file(&app, &user, id, query);
+        }
+        if method == Method::GET && let Some(id) = api.strip_prefix("/dms/thumb/") {
+            return dms_api::thumb(&app, &user, id).await;
+        }
+    }
     if method == Method::POST && api == "/chat/file" {
         return security_headers(json_response(chat_api::upload(&app, &user, query, headers, &body)));
     }
@@ -670,6 +682,27 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/cloud/views") => drive_api::views(app, user, query),
         (&Method::POST, "/cloud/view") => drive_api::save_view(app, user, body),
         (&Method::POST, "/cloud/view/delete") => drive_api::delete_view(app, user, body),
+        (&Method::GET, "/dms/archives") => dms_api::archives(app, user),
+        (&Method::GET, "/dms/docs") => dms_api::docs(app, user, query),
+        (&Method::GET, "/dms/doc") => dms_api::doc(app, user, query),
+        (&Method::POST, "/dms/doc") => dms_api::save_doc(app, user, body),
+        (&Method::POST, "/dms/doc/delete") => dms_api::delete_doc(app, user, body),
+        (&Method::POST, "/dms/doc/restore") => dms_api::restore_doc(app, user, body),
+        (&Method::POST, "/dms/doc/purge") => dms_api::purge_doc(app, user, body),
+        (&Method::POST, "/dms/doc/reassign") => crate::blocking(|| dms_api::reassign(app, user, body)),
+        (&Method::POST, "/dms/trash/empty") => dms_api::empty_trash(app, user, body),
+        (&Method::POST, "/dms/bulk") => dms_api::bulk(app, user, body),
+        (&Method::GET, "/dms/labels") => dms_api::labels(app, user, query),
+        (&Method::POST, "/dms/label") => dms_api::save_label(app, user, body),
+        (&Method::POST, "/dms/label/delete") => dms_api::delete_label(app, user, body),
+        (&Method::GET, "/dms/shares") => dms_api::shares(app, user, query),
+        (&Method::POST, "/dms/share") => dms_api::share(app, user, body),
+        (&Method::POST, "/dms/share/delete") => dms_api::unshare(app, user, body),
+        (&Method::GET, "/dms/learning") => dms_api::learning(app, user, query),
+        (&Method::POST, "/dms/learn") => crate::blocking(|| dms_api::learn(app, user, body)),
+        (&Method::GET, "/dms/next-asn") => dms_api::next_asn(app, user, query),
+        (&Method::POST, "/dms/from-drive") => crate::blocking(|| dms_api::from_drive(app, user, body)),
+        (&Method::POST, "/dms/from-mail") => crate::blocking(|| dms_api::from_mail(app, user, body)),
         (&Method::GET, "/sites") => site_api::list(app, user),
         (&Method::GET, "/site/page") => site_api::get_page(app, user, query),
         (&Method::GET, "/site/documents") => site_api::documents(app, user, query),

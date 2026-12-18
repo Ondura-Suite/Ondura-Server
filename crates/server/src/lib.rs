@@ -104,6 +104,7 @@ pub mod webauthn;
 pub mod antivirus;
 pub mod compliance;
 pub mod docs;
+pub mod dms;
 pub mod ediscovery;
 pub mod site_templates;
 pub mod sites;

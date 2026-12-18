@@ -1324,6 +1324,67 @@ CREATE TABLE IF NOT EXISTS mail_rules (
     sort INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS mail_rules_user ON mail_rules(user_id);
+CREATE TABLE IF NOT EXISTS dms_docs (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT '',
+    added INTEGER NOT NULL,
+    modified INTEGER NOT NULL,
+    added_by INTEGER NOT NULL,
+    correspondent_id INTEGER NOT NULL DEFAULT 0,
+    type_id INTEGER NOT NULL DEFAULT 0,
+    asn INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    search TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'new',
+    auto TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS dms_docs_owner ON dms_docs(owner_id, deleted);
+CREATE INDEX IF NOT EXISTS dms_docs_sha ON dms_docs(owner_id, sha256);
+CREATE TABLE IF NOT EXISTS dms_labels (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT '',
+    matching TEXT NOT NULL DEFAULT '',
+    algorithm TEXT NOT NULL DEFAULT 'auto',
+    insensitive INTEGER NOT NULL DEFAULT 1,
+    inbox INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS dms_labels_owner ON dms_labels(owner_id);
+CREATE TABLE IF NOT EXISTS dms_doc_tags (
+    doc_id INTEGER NOT NULL REFERENCES dms_docs(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES dms_labels(id) ON DELETE CASCADE,
+    PRIMARY KEY (doc_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS dms_doc_tags_tag ON dms_doc_tags(tag_id);
+CREATE TABLE IF NOT EXISTS dms_shares (
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    doc_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    can_edit INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (owner_id, doc_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS dms_shares_user ON dms_shares(user_id);
+CREATE TABLE IF NOT EXISTS dms_models (
+    owner_id INTEGER PRIMARY KEY,
+    trained INTEGER NOT NULL,
+    docs INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    model TEXT NOT NULL,
+    hits INTEGER NOT NULL DEFAULT 0,
+    misses INTEGER NOT NULL DEFAULT 0
+);
 "#;
 
 pub fn now() -> i64 {
@@ -2175,6 +2236,11 @@ impl Store {
         tx.execute("DELETE FROM plan_mirror_items WHERE folder_id IN (SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1)", [id])?;
         tx.execute("DELETE FROM plan_mirror_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM site_digests WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM dms_doc_tags WHERE doc_id IN (SELECT id FROM dms_docs WHERE owner_id = ?1)", [id])?;
+        tx.execute("DELETE FROM dms_docs WHERE owner_id = ?1", [id])?;
+        tx.execute("DELETE FROM dms_labels WHERE owner_id = ?1", [id])?;
+        tx.execute("DELETE FROM dms_shares WHERE owner_id = ?1 OR user_id = ?1", [id])?;
+        tx.execute("DELETE FROM dms_models WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
         tx.commit()?;
         crate::auth::forget(id);

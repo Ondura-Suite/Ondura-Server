@@ -108,6 +108,10 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **Forms and quizzes**: sections with branching, Likert scales, rankings, file uploads, points and right answers, answered through a link by the organisation or anyone, with summaries and CSV export
 - **Booking pages**, also for teams with several people and services
 
+**Document archive**
+
+- **Archive (DMS)** for letters, invoices and contracts: full-text search, OCR for scans, correspondents, document types and tags that it learns to assign from what you filed, moving files in from Files or mail, shared with others as a whole or one document at a time
+
 **Notes and plans**
 
 - **Notebooks** with sections and pages, shared with people or belonging to a site, with page templates, comments and version history; also over EWS and ActiveSync

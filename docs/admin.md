@@ -179,6 +179,7 @@ enabled = true               # personal drives + shared libraries (see docs/clou
 # notes = true
 # forms = true
 # bookings = true
+# dms = true                # the document archive
 ```
 
 Mail, collaboration (`[collab]`) and cloud storage (`[cloud]`) are independent
@@ -224,7 +225,7 @@ hostname = "ondura.example.com"
 mail = "mail.ondura.example.com"      # Mail, calendar, contacts
 files = "files.ondura.example.com"
 sites = "sites.ondura.example.com"
-# also: tasks, notes, meet (chat and meetings), forms, bookings,
+# also: tasks, notes, meet (chat and meetings), forms, bookings, dms,
 # and auth (the sign-in page, see below)
 ```
 
@@ -1127,6 +1128,7 @@ Administrators decide which apps the organization has (`features.rs`): **Files**
 | `notes` | – | Notes in the web app and shared notebooks (`/mail/api/note…`, `/mail/api/notebook…`), the Nextcloud Notes API (`/index.php/apps/notes/…`) |
 | `forms` | – | Forms and their public pages (`/mail/api/forms…`, `/mail/api/form/…`) |
 | `bookings` | – | Booking pages and their public pages (`/mail/api/bookings…`, `/mail/api/book/…`) |
+| `dms` | – | The document archive (`/dms`, `/mail/api/dms…`); its documents stay on disk while it is off |
 
 Team plans in Tasks are kept in the file store: they are only there while both Tasks and Files are on.
 

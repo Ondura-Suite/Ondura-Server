@@ -433,6 +433,16 @@ pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool
     r
 }
 
+/// An attachment of one's own message: name, type and content (for filing
+/// it in the document archive).
+pub(crate) fn attachment_file(app: &Shared, user: &User, id: i64, idx: usize) -> Option<(String, String, Vec<u8>)> {
+    let item = own_item(app, user, id).ok()?;
+    let raw = app.store.mime(id).ok().flatten().unwrap_or_default();
+    let (raw, _) = readable(app, user, &item, raw, true);
+    let (info, data) = mime::attachment_data(&raw, idx)?;
+    Some((info.name, info.content_type, data))
+}
+
 fn parse_addresses(s: &str) -> Vec<Person> {
     // Split on commas and semicolons; accept "Name <addr>" or bare addresses.
     s.split([',', ';'])

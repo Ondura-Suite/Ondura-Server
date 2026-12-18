@@ -157,7 +157,7 @@ pub(crate) fn file_changed(app: &Shared, item: i64, by: Option<&User>) {
 
 /// Refuse a change to an item (or anything below it) that someone else has
 /// checked out.
-fn ensure_unlocked(app: &Shared, user: &User, item: i64) -> Result<(), (StatusCode, String)> {
+pub(crate) fn ensure_unlocked(app: &Shared, user: &User, item: i64) -> Result<(), (StatusCode, String)> {
     if app.store.locked_for(item, Some(user.id)).map_err(internal)? {
         return Err((StatusCode::LOCKED, "Checked out by someone else.".into()));
     }
@@ -431,7 +431,7 @@ struct ItemRename {
 /// What is inside it is changed as usual. The lock ends when the backup
 /// ends (the app reports it), when the computer is released in the web app,
 /// or when it hasn't reported for [`crate::library::PROFILE_STALE`] seconds.
-fn guard_profile(app: &Shared, it: &crate::cloud::Item, _force: bool) -> Result<(), (StatusCode, String)> {
+pub(crate) fn guard_profile(app: &Shared, it: &crate::cloud::Item, _force: bool) -> Result<(), (StatusCode, String)> {
     if it.kind == "folder" && app.store.is_profile_folder(it.id).map_err(internal)? {
         return Err((StatusCode::CONFLICT, "This folder is the backup of a profile folder (Desktop, Documents …) of a computer with Ondura Drive and can't be deleted, renamed or moved here. Turn off its backup in Ondura Drive on that computer first.".into()));
     }
@@ -1677,7 +1677,7 @@ pub fn shared_zip(app: &Shared, token: &str, query: &str) -> Response {
 }
 
 /// Percent-encode a file name for `filename*`.
-fn urlencode(s: &str) -> String {
+pub(crate) fn urlencode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 

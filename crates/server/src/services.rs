@@ -283,6 +283,12 @@ async fn run_once(app: &Shared, id: &str) -> Result<()> {
         }
         "jobs" => {
             set.spawn(crate::jobs_loop(app.clone()));
+            // The document archive: reading scans, assigning, learning.
+            let dms = app.clone();
+            set.spawn(async move {
+                crate::dms::run(dms).await;
+                Ok(())
+            });
         }
         "scheduler" => {
             set.spawn(crate::scheduler_loop(app.clone()));

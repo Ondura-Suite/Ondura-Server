@@ -1,5 +1,6 @@
 //! Features (apps) an administrator can switch on and off for the whole
-//! organisation: Files, Sites, Meet, Tasks, Notes, Forms and Bookings. Mail
+//! organisation: Files, Sites, Meet, Tasks, Notes, Forms, Bookings and the
+//! document archive. Mail
 //! with its calendar and contacts is the core of the server and always on.
 //!
 //! A feature can depend on others: Sites keep their documents in the file
@@ -43,6 +44,7 @@ pub const FEATURES: &[Def] = &[
     Def { id: "notes", requires: &[] },
     Def { id: "forms", requires: &[] },
     Def { id: "bookings", requires: &[] },
+    Def { id: "dms", requires: &[] },
 ];
 
 pub fn def(id: &str) -> Option<&'static Def> {
@@ -60,6 +62,7 @@ fn from_config(app: &App, id: &str) -> bool {
         "notes" => f.notes,
         "forms" => f.forms,
         "bookings" => f.bookings,
+        "dms" => f.dms,
         _ => false,
     }
 }
@@ -155,6 +158,7 @@ fn name(id: &str) -> &'static str {
         "notes" => "Notes",
         "forms" => "Forms",
         "bookings" => "Bookings",
+        "dms" => "Archive",
         _ => "This feature",
     }
 }
@@ -189,6 +193,7 @@ pub fn feature_of(path: &str) -> Option<&'static str> {
         "note" | "notes" | "notebook" | "notebooks" if webmail => "notes",
         "form" | "forms" if webmail => "forms",
         "book" | "bookings" if webmail => "bookings",
+        "dms" if webmail => "dms",
         _ => return None,
     })
 }
@@ -227,6 +232,7 @@ mod tests {
         assert_eq!(feature_of("/mail/api/notebooks"), Some("notes"));
         assert_eq!(feature_of("/mail/api/form/abc"), Some("forms"));
         assert_eq!(feature_of("/mail/api/book/abc"), Some("bookings"));
+        assert_eq!(feature_of("/mail/api/dms/docs"), Some("dms"));
         assert_eq!(feature_of("/mail/api/messages"), None);
         assert_eq!(feature_of("/mail/api/calendar"), None);
         assert_eq!(feature_of("/mail/api/settings"), None);

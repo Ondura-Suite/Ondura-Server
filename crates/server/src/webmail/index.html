@@ -1912,6 +1912,113 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 }
 /* Search fields are type=search (password managers skip them); keep the app's own look. */
 input[type=search] { -webkit-appearance: none; appearance: none; }
+/* Archive (DMS): filters on the left, the list, the open document on the right. */
+.dxgrid { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: 100%; min-height: 0; }
+.dxgrid.doc { grid-template-columns: 240px minmax(280px, 1fr) minmax(380px, 1.25fr); }
+.dxside { border-right: 1px solid var(--border); padding: 14px 10px; overflow: auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.dxarch { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.dxup { justify-content: center; }
+.dxnavs { display: flex; flex-direction: column; gap: 1px; }
+.dxnav, .dxlab { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.dxnav svg { width: 16px; height: 16px; color: var(--muted); }
+.dxnav span, .dxlab span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxnav b, .dxlab b { font-weight: 500; font-size: 12px; color: var(--muted); }
+.dxnav:hover, .dxlab:hover { background: var(--surface-hover); }
+.dxnav.on, .dxlab.on { background: var(--tint-soft); color: var(--tint-strong); font-weight: 600; }
+.dxlab em { display: inline-flex; color: var(--muted); opacity: .7; } .dxlab em svg { width: 11px; height: 11px; }
+.dxgroup { display: flex; flex-direction: column; gap: 1px; }
+.dxgh { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 8px 2px; }
+.iconbtn.sm { width: 24px; height: 24px; } .iconbtn.sm svg { width: 14px; height: 14px; }
+.dxnone { font-size: 12px; padding: 2px 8px; }
+.dxdot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+.dxfoot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 8px; }
+.dxfoot .btn { justify-content: flex-start; height: auto; min-height: 32px; padding-top: 6px; padding-bottom: 6px; white-space: normal; text-align: left; line-height: 1.3; }
+.dxmain { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+.dxmain.drop { outline: 2px dashed var(--tint); outline-offset: -8px; background: var(--tint-soft); }
+.dxmain[data-busy]::after { content: attr(data-busy); position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--surface-solid); border: 1px solid var(--border); box-shadow: var(--shadow-pop); padding: 8px 14px; border-radius: 999px; font-size: 13px; }
+.dxbar { display: flex; align-items: center; gap: 8px; padding: 12px 16px 8px; flex-wrap: wrap; }
+.dxbar h1 { font-size: 19px; margin: 0 8px 0 0; }
+.dxmenu { display: none; }
+.dxsearch { flex: 1; min-width: 120px; display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; height: 34px; }
+.dxsearch svg { width: 15px; height: 15px; color: var(--muted); }
+.dxsearch input { flex: 1; border: 0; background: transparent; color: inherit; font: inherit; outline: none; min-width: 0; }
+.dxbar select { max-width: 140px; height: 34px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; padding: 0 8px; }
+.dxfilters { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 16px 6px; }
+.dxfilter { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--tint-soft); color: var(--tint-strong); cursor: pointer; }
+.dxhint { margin: 0; padding: 0 16px 8px; font-size: 12.5px; }
+.dxlist { flex: 1; overflow: auto; padding: 0 8px 80px; min-height: 0; }
+.dxrow { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.dxrow:hover { background: var(--surface-hover); }
+.dxrow.on { background: var(--tint-soft); }
+.dxrow.sel { background: color-mix(in srgb, var(--tint) 18%, transparent); }
+.dxck { accent-color: var(--tint); }
+.dxthumb { width: 40px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 4px; overflow: hidden; background: var(--surface-sunk); border: 1px solid var(--border); }
+.dxthumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; background: #fff; }
+.dxthumb svg { width: 20px; height: 20px; color: var(--muted); }
+.dxrmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dxrmain b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxrmain .dm { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxtags { display: flex; gap: 4px; flex-wrap: wrap; }
+.dxchip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--lc); background: color-mix(in srgb, var(--lc) 13%, transparent); border: 1px solid color-mix(in srgb, var(--lc) 35%, transparent); }
+.dxchip svg { width: 11px; height: 11px; }
+.dxchipx { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 0 0 2px; font-size: 13px; line-height: 1; }
+.dxauto { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--warn); font-weight: 600; }
+.dxauto svg { width: 11px; height: 11px; }
+.dxrdate { font-size: 12.5px; color: var(--muted); text-align: right; display: flex; flex-direction: column; white-space: nowrap; }
+.dxempty { text-align: center; padding: 60px 20px; color: var(--muted); }
+.dxempty svg { width: 40px; height: 40px; opacity: .5; }
+.dxmore { margin: 12px auto; display: flex; }
+.dxselbar { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 12px; box-shadow: var(--shadow-pop); }
+.dxdoc[hidden] { display: none; }
+.dxdoc { border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface-solid); }
+.dxdhd { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.dxtitle { flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 600; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; background: transparent; color: inherit; }
+.dxtitle:hover:not([readonly]), .dxtitle:focus { border-color: var(--border); outline: none; }
+.dxbody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.dxprev { height: 58vh; min-height: 280px; flex: none; background: var(--surface-sunk); border-bottom: 1px solid var(--border); display: grid; place-items: center; overflow: hidden; }
+.dxprev iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.dxprev img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.dxtext { margin: 0; padding: 16px; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, Consolas, monospace; width: 100%; height: 100%; overflow: auto; box-sizing: border-box; align-self: stretch; }
+.dxmeta { padding: 14px 16px 30px; }
+.dxmeta .field select, .dxmeta .field input, .dxmeta .field textarea { width: 100%; box-sizing: border-box; }
+.dxro { padding: 6px 0; }
+.dxtwo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dxasn { display: flex; gap: 4px; } .dxasn input { flex: 1; min-width: 0; }
+.dxtagbox { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-height: 30px; }
+.btn.sm { padding: 3px 8px; font-size: 12.5px; height: auto; }
+.dxinbox { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--tint-soft); margin-bottom: 12px; }
+.dxinbox > svg { width: 18px; height: 18px; color: var(--tint-strong); } .dxinbox span { flex: 1; font-size: 13px; }
+.dxautoline { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+.dxautoline svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--warn); }
+.dxsave { display: flex; justify-content: flex-end; gap: 8px; }
+.dxinfo { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 13px; }
+.dxinfo summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+.dxinfo > div { display: flex; gap: 10px; padding: 3px 0; } .dxinfo > div > span { width: 110px; flex: none; color: var(--muted); } .dxinfo > div > b { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.dxcontent { flex-direction: column; } .dxcontent pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; max-height: 320px; overflow: auto; background: var(--surface-sunk); padding: 10px; border-radius: 8px; margin: 4px 0 0; }
+.dxcolors { display: flex; gap: 6px; flex-wrap: wrap; }
+.dxcol { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 2px var(--surface-solid); }
+.dxcol.on { border-color: var(--text); }
+.dxlh { display: flex; align-items: center; justify-content: space-between; font-size: 14px; margin: 16px 0 6px; }
+.dxlrow { align-items: center; gap: 8px; }
+.dxstat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 16px; }
+.dxstat > div { border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+.dxstat b { font-size: 20px; } .dxstat span { font-size: 12px; color: var(--muted); }
+.dxlrn { display: grid; grid-template-columns: 1.3fr 1fr 70px; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.dxlrn.dxlhd { display: grid; font-size: 11.5px; color: var(--muted); border-top: 0; } .dxlrn b { font-weight: 500; }
+.dxwait { padding: 12px; border-radius: 10px; background: var(--surface-sunk); }
+.dxwarn { display: flex; gap: 6px; align-items: flex-start; } .dxwarn svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.att .attdx { margin-left: 4px; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; border: 0; background: transparent; color: var(--muted); cursor: pointer; vertical-align: middle; }
+.att .attdx:hover { background: var(--surface-hover); color: var(--text); } .att .attdx svg { width: 14px; height: 14px; }
+@media (max-width: 1100px) { .dxgrid.doc { grid-template-columns: 240px minmax(0, 1fr); } .dxgrid.doc .dxdoc { position: fixed; inset: 56px 0 0 auto; width: min(560px, 100%); z-index: 40; box-shadow: var(--shadow-pop); } }
+@media (max-width: 760px) {
+  .dxgrid, .dxgrid.doc { grid-template-columns: minmax(0, 1fr); }
+  .dxside { display: none; }
+  .dxgrid.side .dxside { display: flex; position: fixed; inset: 56px auto 0 0; width: min(300px, 86vw); z-index: 45; background: var(--surface-solid); box-shadow: var(--shadow-pop); }
+  .dxmenu { display: grid; }
+  .dxgrid.doc .dxdoc { inset: 56px 0 0 0; width: 100%; }
+  .dxprev { height: 46vh; }
+  .dxrdate { display: none; }
+}
 </style>
 <!--ondura:icons-->
 <script>
@@ -2157,7 +2264,7 @@ const BOOT_HASH = location.hash;
 // gives the address shown in that form, and history entries for paths of
 // another host load that host.
 const HOSTS = (() => { try { return JSON.parse((document.querySelector('meta[name="ondura-hosts"]') || {}).content || "null"); } catch (e) { return null; } })();
-const APP_HOME = { auth: "/auth", mail: "/mail", files: "/files", sites: "/sites", tasks: "/tasks", notes: "/notes", meet: "/meet", forms: "/forms", bookings: "/bookings" };
+const APP_HOME = { auth: "/auth", mail: "/mail", files: "/files", sites: "/sites", tasks: "/tasks", notes: "/notes", meet: "/meet", forms: "/forms", bookings: "/bookings", dms: "/dms" };
 const HOST_APP = HOSTS ? Object.keys(HOSTS.apps || {}).find((a) => HOSTS.apps[a] === location.hostname) || null : null;
 const HOST_PORT = location.port ? ":" + location.port : "";
 function curPath() {
@@ -2228,6 +2335,7 @@ if (HOSTS) {
 }
 const T = {
   en: {
+    dms: "Archive", act_dms_shared: "{a} shared their archive with you", act_dms_doc_shared: "{a} shared the document “{s}” with you", dxAdd: "Add documents", dxInbox: "Inbox", dxAll: "All documents", dxSharedDocs: "Shared with me", dxMine: "My archive", dxOf: "Archive of {n}", dxCorrespondents: "Correspondents", dxTypes: "Document types", dxTags: "Tags", dxCorrespondent: "Correspondent", dxType: "Document type", dxTag: "Tag", dxK_correspondent: "Correspondent", dxK_type: "Document type", dxK_tag: "Tag", dxNewLabel: "New", dxEditLabel: "Edit", dxNewLabelOpt: "New…", dxNoLabels: "None yet", dxManage: "Correspondents, types and tags", dxManageHint: "Labels set to “Auto” are learned from your documents: once a few are filed, new ones get them by themselves.", dxLearning: "What the archive has learned", dxShareArchive: "Share archive", dxLeave: "Leave this archive", dxLeaveAsk: "Leave this archive? You can no longer open its documents.", dxAutoTip: "Assigned automatically from what was learned", dxFilters: "Filters", dxSearch: "Search title, text and notes", dxSort: "Sort", dxSortDate: "Date", dxSortAdded: "Added", dxSortTitle: "Title", dxAsn: "Archive no.", dxInboxHint: "New documents wait here. Check what was assigned and click “Done”: the archive learns from it.", dxInboxEmpty: "The inbox is empty. Everything is filed.", dxEmpty: "No documents yet.", dxDropHint: "Drop files here, add them with the button, or move them here from Files or from a mail.", dxMore: "Show more ({n})", dxNew: "new", dxReading: "being read", dxAutoBadge: "auto", dxAutoHint: "Assigned automatically; please check", dxDone: "Done", dxDoneToast: "Filed", dxNone: "None", dxDeleteMany: "Move {n} documents to the recycle bin?", dxPurge: "Delete permanently", dxUploading: "Filing {i} of {n}…", dxFiled: "{n} filed", dxFiledOne: "“{n}” filed in the archive", dxKnown: "{n} already in the archive", dxFailed: "{n} failed", dxOpenNew: "Open in a new tab", dxNoPreview: "No preview for this file.", dxInInbox: "In the inbox: check and confirm the assignment.", dxAutoWas: "Assigned automatically:", dxByRule: "rule", dxLearned: "learned, {n} % alike", dxDate: "Date of the document", dxAsnNext: "Next free number", dxNote: "Note", dxDetails: "Details", dxFile: "File", dxAdded: "Added", dxSource: "Came from", dxSrc_upload: "Upload", dxSrc_files: "Files", dxSrc_mail: "Mail", dxContent: "Text", dxNoText: "No text was found in this file.", dxReassign: "Assign again", dxReassigned: "Assigned again", dxColor: "Colour", dxInboxOpt: "Inbox tag: new documents get it until they are checked", dxMatching: "Assign automatically", dxMatch: "Words or pattern", dxCase: "Ignore upper and lower case", dxA_auto: "Auto (learned)", dxA_any: "Any of these words", dxA_all: "All of these words", dxA_literal: "Exactly this text", dxA_regex: "Regular expression", dxA_fuzzy: "Similar text", dxA_none: "Never", dxAH_auto: "Learned from the documents you filed with it by hand.", dxAH_any: "When one of the words occurs. \"Quoted words\" stay together.", dxAH_all: "When every one of the words occurs.", dxAH_literal: "When exactly this text occurs.", dxAH_regex: "When the regular expression matches the text.", dxAH_fuzzy: "When nearly this text occurs (spelling, scan errors).", dxAH_none: "Only by hand.", dxDeleteLabelAsk: "Delete “{n}”? Its documents stay, only without it.", dxDocs: "{n} documents", dxShareDocHint: "People you share the document with can open it; editors can also change its title, date and note.", dxShareArchHint: "People you share the archive with see all its documents. Those who may file can add, assign and delete documents too.", dxCanRead: "Can read", dxCanFile: "Can file", dxShared: "Shared with {n}", dxLearnHint: "Every document you take out of the inbox teaches the archive. Labels set to “Auto” are then assigned to new documents by themselves.", dxLearnedFrom: "documents learned from", dxKept: "of automatic assignments kept ({n} checked)", dxPending: "waiting to be read", dxLearnedLabels: "learned", dxHitRate: "hit rate", dxLabelsLearned: "{n} labels", dxNotYet: "It starts assigning by itself after {n} checked documents ({m} so far).", dxTrained: "Last learned {d}", dxNeverTrained: "Not learned yet.", dxNoOcr: "This server can't read scans (no OCR installed). Scans are filed without text; the administrator can install Tesseract.", dxTrainNow: "Learn now", dxToArchive: "Move to archive", dxAttToArchive: "File in the archive", dxOnlyFiles: "Only files and folders can go to the archive.", dxToArchiveOne: "Move “{n}” to the document archive?", dxToArchiveMany: "Move {n} items to the document archive?", dxFolderTags: "Folder names become tags", dxKeepCopy: "Keep a copy in Files", dxToArchiveHint: "What is filed leaves Files (into its recycle bin). Files already in the archive are not filed twice.", dxMove: "Move", dxMoving: "Moving…", dxInboxTag: "Inbox",  // archive
     psTr_morph: "Morph", rbA11y: "Check accessibility", rbA11yAlt: "{n} picture(s) without alternative text", rbA11yContrast: "{n} place(s) with light text colour", rbA11yCrowded: "Slides with a lot of text: {n}", rbA11yEmpty: "{n} empty paragraph(s) used for spacing", rbA11yEmptyPh: "Slides with empty placeholders: {n}", rbA11yGrp: "Accessibility", rbA11yHeads: "Headings skip a level ({a} after {b})", rbA11yMerged: "{n} merged area(s)", rbA11yNoHead: "The document has no headings to find one's way", rbA11yNoTitle: "Slides without a title: {n}", rbA11yOk: "No problems found.", rbA11yRed: "{n} cell(s) where colour alone carries meaning (red text)", rbA11ySheetNames: "{n} sheet(s) with a default name", rbA11yTable: "{n} table(s) without a header row text", rbAddName: "Add or change", rbAdvAfter: "After (s)", rbAdvHint: "Move to the next slide by itself after this many seconds", rbAfter: "After", rbAlign: "Align", rbAlignText: "Align text", rbAnalyze: "Analyze", rbApply: "Apply", rbAsc: "A to Z", rbAudio: "Audio", rbAudioHint: "Insert a sound (WAV, MP3 or M4A) that plays when clicked or with the slide", rbAuditing: "Formula Auditing", rbAutoCol: "AutoFit column width", rbAutoRow: "AutoFit row height", rbBackward: "Send backward", rbBdBottom: "Bottom border", rbBdBox: "Outside borders", rbBdNone: "No border", rbBdTop: "Top border", rbBdTopBottom: "Top and bottom border", rbBefore: "Before", rbBgAll: "Apply to all", rbBibTitle: "Bibliography", rbBibliography: "Bibliography", rbBlankPage: "Blank page", rbBodyFont: "Body font", rbBorders: "Borders", rbBrCol: "Column break", rbBrPage: "Page break", rbBrSecCont: "Section break (continuous)", rbBrSecNext: "Section break (next page)", rbCalcNow: "Calculate now", rbCalculation: "Calculation", rbCaseLower: "lowercase", rbCaseSentence: "Sentence case.", rbCaseTitle: "Capitalize Each Word", rbCaseToggle: "tOGGLE cASE", rbCaseUpper: "UPPERCASE", rbCellSize: "Cell size", rbCellStyles: "Cell styles", rbChangeCase: "Change case", rbCharSpacing: "Character spacing", rbCitations: "Citations & Bibliography", rbClearAll: "Clear all", rbClearCells: "Clear cell contents", rbClearContents: "Clear contents", rbClearFormats: "Clear formats", rbClearLinks: "Clear hyperlinks", rbClearNotes: "Clear notes", rbClearOutline: "Clear outline", rbClearPrintArea: "Clear print area", rbColWidth: "Column width…", rbColsWord: "Columns", rbColumnN: "Column {c}", rbCoverPage: "Cover page", rbCoverSub: "Subtitle", rbCoverTitle: "Document title", rbCreate: "Create", rbCustomSort: "Custom sort…", rbDateFormats: "Pick a format", rbDateTime: "Date & Time", rbDateTimeFns: "Date & Time", rbDcDropped: "Dropped", rbDcMargin: "In margin", rbDcNone: "None", rbDefWidth: "Default width", rbDefineName: "Define name", rbDefinedNames: "Defined Names", rbDelComment: "Delete comment", rbDelNote: "Delete note", rbDelSheet: "Delete sheet", rbDelTable: "Delete table", rbDelivery: "Delivery address", rbDesc: "Z to A", rbDgHint: "One entry per line.", rbDgHintHier: "One entry per line; indent with two spaces per level.", rbDgSample: "Plan|Build|Test|Launch", rbDgSampleHier: "Management|  Sales|    North|    South|  Development|  Support", rbDg_cycle: "Cycle", rbDg_hier: "Hierarchy", rbDg_list: "List", rbDg_process: "Process", rbDg_pyramid: "Pyramid", rbDiagramGfx: "Diagram graphic", rbDictate: "Dictate", rbDictateNo: "This browser can't take dictation.", rbDraw: "Draw", rbDrawTools: "Drawing tools", rbDropCap: "Drop Cap", rbDtAuto: "Update automatically", rbDtFixed: "Fixed", rbEditName: "Edit", rbEditRecipients: "Edit recipient list", rbEditSource: "Edit source", rbEndnote: "Insert endnote", rbEndnoteHint: "Add a note at the end of the document", rbEndnoteText: "Endnote text", rbEndnotes: "Endnotes", rbEnvHint: "Merge fields like «Name» are filled in for each recipient.", rbEnvNeed: "Enter an address first.", rbEnvSize: "Envelope size", rbEnvelopes: "Envelopes", rbEqBracket: "Bracket", rbEqEditHint: "Double-click to change the equation", rbEqFrac: "Fraction", rbEqHint: "For example (a+b)/2, x^2, x_i, \\sqrt(x), \\sum_(i=1)^n i, \\alpha. Enter inserts.", rbEqLarge: "Large operator", rbEqLinear: "Equation (linear)", rbEqRoot: "Radical", rbEqScript: "Script", rbEquation: "Equation", rbEquationHint: "Insert a mathematical equation", rbErrCheck: "Error checking", rbErrorsN: "Cells with errors", rbEvalFormula: "Evaluate formula", rbEvalNone: "The cell holds no formula.", rbEvalParts: "Parts", rbEvalResult: "Result", rbFill: "Fill", rbFillDown: "Down", rbFillLeft: "Left", rbFillRight: "Right", rbFillSeries: "Series", rbFillUp: "Up", rbFilters: "Filters", rbFindSelect: "Find & Select", rbFinish: "Finish", rbFinishMerge: "Finish & merge", rbFirstLine: "First line", rbFitColumns: "Fit all columns on one page", rbFitSheet: "Fit sheet on one page", rbFitWindow: "Fit to window", rbFlipH: "Flip horizontal", rbFlipV: "Flip vertical", rbFmtTable: "Format as table", rbFocus: "Focus", rbFocusHint: "Esc leaves", rbForAll: "One for each recipient of the mail merge", rbForecast: "Forecast", rbForward: "Bring forward", rbFoundN: "{n} cells", rbFreezeFirst: "Freeze first column", rbFreezePanes: "Freeze panes", rbFreezeTop: "Freeze top row", rbGoTo: "Go to…", rbGoalSeek: "Goal seek…", rbGreetingLine: "Greeting line", rbGreetingWord: "Dear", rbGroupBtn: "Group", rbGsBad: "Check the cells: the set cell needs a formula, the changing cell a number.", rbGsBy: "By changing cell", rbGsDone: "Found: {v}", rbGsFail: "No solution found.", rbGsSet: "Set cell", rbGsTo: "To value", rbHasHeader: "My data has headers", rbHeadingFont: "Headings font", rbHeight: "Height", rbHfNoTitle: "Don't show on title slide", rbHiddenN: "Hidden slides", rbHideBgGfx: "Hide background graphics", rbHideDetail: "Hide detail", rbHyAuto: "Automatic", rbHyNone: "None", rbHyphenation: "Hyphenation", rbIndFirst: "First line (cm, negative: hanging)", rbIndLeft: "Left (cm)", rbIndRight: "Right (cm)", rbIndent: "Indent", rbIndexGrp: "Index", rbIndexTitle: "Index", rbInkNew: "New drawing", rbInsertCitation: "Insert Citation", rbInsertIndex: "Insert Index", rbInsertMergeField: "Insert merge field", rbInsertShapes: "Insert shapes", rbKeepTimings: "The show took {t}. Keep the new slide timings?", rbLabelEach: "One label for each recipient of the mail merge", rbLabelHint: "Without a recipient list, the whole sheet is filled with the same label.", rbLabelSize: "Label size", rbLabelText: "Address or text", rbLabels: "Labels", rbLeft: "Left", rbLineNumbers: "Line numbers", rbLnCont: "Continuous line numbers", rbLnNone: "No line numbers", rbLoop: "Loop", rbLoopHint: "Start again after the last slide until Esc", rbMacroText: "This file contains macros. They don't run in the browser, but they are kept when the file is saved.", rbMacroTitle: "Macros", rbMailings: "Mailings", rbManageSources: "Manage Sources", rbMarkEntry: "Mark Entry", rbMarkEntryAsk: "Index entry", rbMarkEntryHint: "Mark the selected text for the index", rbMarkup: "Markup display", rbMarkupAll: "All markup", rbMarkupNone: "No markup", rbMarkupOrig: "Original", rbMarkupSimple: "Simple markup", rbMasterBg: "Master background", rbMasterViews: "Master views", rbMedia: "Media", rbMfCompany: "Company", rbMfEmail: "Email", rbMfFirst: "First name", rbMfLast: "Last name", rbMfName: "Name", rbMfPhone: "Phone", rbMfTitle: "Job title", rbMmContacts: "Use my contacts", rbMmCsv: "Use a CSV file…", rbMmEmail: "Send email messages", rbMmEmailHint: "Each of the {n} recipients gets their own message with the merged text.", rbMmFirst: "Select recipients first.", rbMmLoaded: "{n} recipients loaded", rbMmNone: "The recipient list is empty.", rbMmPrint: "Print documents", rbMmSend: "Send", rbMmSent: "{n} messages sent", rbMmTo: "To (field)", rbMmType: "Type a new list…", rbMmTypeHint: "One recipient per line, fields separated by semicolons. The first line holds the field names.", rbMoveEarlier: "Move earlier", rbMoveLater: "Move later", rbNameBad: "Use a name that starts with a letter and doesn't look like a cell reference.", rbNameManager: "Name Manager", rbNewSource: "Add new source…", rbNextChange: "Next change", rbNextComment: "Next comment", rbNextEndnote: "Next endnote", rbNextFootnote: "Next footnote", rbNextNote: "Next note", rbNextRecord: "Next record", rbNoColor: "No color", rbNoEntries: "No index entries yet. Mark words with Mark Entry.", rbNoErrors: "No errors in this sheet.", rbNoGroup: "Select rows or columns of a group first.", rbNoMaster: "This presentation has no slide master that can be changed.", rbNoMore: "Nothing more in this direction", rbNoNames: "The workbook has no names yet.", rbNoScaling: "No scaling", rbNoSources: "The document has no sources yet.", rbNoneFound: "No cells found.", rbNormal: "Normal", rbNotesWords: "Words in the notes", rbNow: "Now", rbOk: "OK", rbOnePage: "One page", rbOrganize: "Organize sheets", rbOutline: "Outline", rbOutlineView: "Outline view", rbPageBackground: "Page background", rbPageColor: "Page color", rbPageLayout: "Page Layout", rbPageNumber: "Page number", rbPageSaved: "Page setup saved with the file", rbPasteFormats: "Formatting", rbPasteFormulas: "Formulas", rbPasteNoBorders: "No borders", rbPasteNoClip: "Copy cells in this workbook first.", rbPasteSpecial: "Paste options", rbPasteTranspose: "Transpose", rbPasteValues: "Values", rbPasteWidths: "Column widths", rbPrevChange: "Previous change", rbPrevComment: "Previous comment", rbPrevNote: "Previous note", rbPrevRecord: "Previous record", rbPreview: "Preview", rbPreviewResults: "Preview results", rbPrintArea: "Print area", rbPrintLayout: "Print layout", rbReadAloud: "Read aloud", rbReadMode: "Read mode", rbReapply: "Reapply", rbRecDone: "Narration saved on {n} slide(s). It plays when the slide comes up.", rbRecNoMic: "No microphone is available in this browser.", rbRecSaving: "Saving the recording…", rbRecord: "Record", rbRecordHint: "Run the show and record your narration and the slide timings", rbRefBad: "The reference isn't valid.", rbRefersTo: "Refers to", rbRehearse: "Rehearse timings", rbRehearseHint: "Run the show and record how long each slide stays", rbRemoveArrows: "Remove arrows", rbRenameSheet: "Rename sheet", rbResetSlide: "Reset", rbResetSlideHint: "Put the placeholders back where the layout has them", rbReturnAddr: "Return address", rbRight: "Right", rbRotL: "Rotate left 90°", rbRotR: "Rotate right 90°", rbRotate: "Rotate", rbRotation: "Rotation", rbRowHeight: "Row height…", rbRowsWord: "Rows", rbScale: "Scaling", rbScaleToFit: "Scale to fit", rbSelBlanks: "Blanks", rbSelConst: "Constants", rbSelFormulas: "Formulas", rbSelNotes: "Notes", rbSelectRecipients: "Select recipients", rbSetPrintArea: "Set print area", rbShapeFormat: "Shape Format", rbShapeStyles: "Shape styles", rbSheetOptions: "Sheet options", rbShowDetail: "Show detail", rbShowFormulas: "Show formulas", rbShowMarks: "Show paragraph marks", rbShowNotes: "Show all notes", rbSize: "Size", rbSizePx: "Size in pixels", rbSlicer: "Slicer", rbSlicerClear: "Clear filter", rbSlicerHint: "Filter the data with buttons for the values of a column", rbSlicerPick: "Pick the columns to get a slicer for:", rbSlicerRemove: "Remove slicer", rbSlideMaster: "Slide Master", rbSlideMasterHint: "Background and fonts of the master, used by its layouts and slides", rbSlideNumber: "Slide number", rbSlvAdd: "Add", rbSlvBad: "Check the cells: the objective needs a cell, the variable cells values (no formulas, at most 50), constraints a cell and a number or cell.", rbSlvCons: "Subject to the constraints", rbSlvDone: "Solver found a solution. All constraints are satisfied.", rbSlvInt: "integer", rbSlvMax: "Max", rbSlvMin: "Min", rbSlvNoFit: "Solver could not find a solution that satisfies all constraints. The closest one is shown.", rbSlvNonneg: "Make unconstrained variables non-negative", rbSlvObj: "Set objective", rbSlvSolve: "Solve", rbSlvUndo: "Undo (Ctrl+Z) restores the original values.", rbSlvVal: "Value of", rbSlvVars: "By changing variable cells", rbSolver: "Solver", rbSolverHint: "Find the best value for a formula by changing cells within limits", rbSort: "Sort", rbSortBy: "Sort by", rbSortParasAZ: "Sort paragraphs A to Z", rbSortParasZA: "Sort paragraphs Z to A", rbSorter: "Slide sorter", rbSpAfter: "After (pt)", rbSpBefore: "Before (pt)", rbSpacing: "Spacing", rbSparklines: "Sparklines", rbSpcLoose: "Loose", rbSpcLoose2: "Very loose", rbSpcNormal: "Normal", rbSpcTight: "Tight", rbSpcTight2: "Very tight", rbSpeech: "Speech", rbSpelling: "Spelling", rbSpellingHint: "Check spelling as you type", rbSpkAt: "Location range", rbSpkBad: "The location range must be one cell, or one cell per row or column of the data range.", rbSpkClear: "Clear sparklines", rbSpkColumn: "Column", rbSpkData: "Data range", rbSpkLine: "Line", rbSpkMarkers: "Show markers", rbSpkWin: "Win/​Loss", rbSrcAuthor: "Author", rbSrcAuthorHint: "Last name, first name; more authors separated by semicolons", rbSrcCity: "City", rbSrcJournal: "Journal name", rbSrcNeed: "Enter an author or a title.", rbSrcPublisher: "Publisher", rbSrcTitle: "Title", rbSrcType: "Type of source", rbSrcUrl: "URL", rbSrcYear: "Year", rbSrc_Book: "Book", rbSrc_InternetSite: "Website", rbSrc_JournalArticle: "Journal article", rbSrc_Misc: "Miscellaneous", rbSrc_Report: "Report", rbStBad: "Bad", rbStCalc: "Calculation", rbStCells: "Cells with data", rbStCharts: "Charts", rbStFormulas: "Formulas", rbStGood: "Good", rbStH1: "Heading 1", rbStH2: "Heading 2", rbStInput: "Input", rbStMerged: "Merged cells", rbStNeutral: "Neutral", rbStNormal: "Normal", rbStNotes: "Notes", rbStOutput: "Output", rbStSheets: "Sheets", rbStTitle: "Title", rbStTotal: "Total", rbStWarn: "Warning text", rbStartMerge: "Start mail merge", rbStats: "Workbook statistics", rbStyledText: "Styled text", rbStyledTextHere: "Your text here", rbSymbolIns: "Symbol", rbTblBlue: "Blue", rbTblGray: "Gray", rbTblGreen: "Green", rbTblOrange: "Orange", rbTextFromFile: "Text from file", rbThenBy: "Then by", rbToday: "Today", rbTraceDep: "Trace dependents", rbTracePrec: "Trace precedents", rbUndoGrp: "Undo", rbUnfreeze: "Unfreeze panes", rbUngroup: "Ungroup", rbUpdateBib: "Update bibliography", rbUpdateIndex: "Update index", rbUpdateToc: "Update table", rbUseTimings: "Use timings", rbViews: "Views", rbVoice: "Voice", rbWatermark: "Watermark", rbWebLayout: "Web layout", rbWeight: "Weight", rbWhatIf: "What-if analysis", rbWidth: "Width", rbWmConfidential: "CONFIDENTIAL", rbWmCopy: "COPY", rbWmCustom: "Custom watermark…", rbWmDraft: "DRAFT", rbWmRemove: "Remove watermark", rbWmSample: "SAMPLE", rbWmUrgent: "URGENT", rbWriteInsert: "Write & insert fields", rbZoomSel: "Zoom to selection", // office parity
     rbAccess: "Access", rbAlignBottom: "Bottom align", rbAlignMiddle: "Middle align", rbAlignTop: "Top align", rbAlignment: "Alignment", rbAnimation: "Animation", rbAnimations: "Animations", rbAppSheets: "Sheets", rbAppSlides: "Slides", rbAppText: "Text", rbAppliedAll: "The transition now applies to all slides.", rbApplyAll: "Timing", rbApplyAllBtn: "Apply to all", rbArrange: "Align", rbAutoSum: "AutoSum", rbBack: "Send backward", rbBackground: "Background", rbBreaks: "Breaks", rbCanEdit: "You can edit this file", rbCells: "Cells", rbChanges: "Changes", rbChart: "Chart", rbCharts: "Charts", rbClipKeys: "Your browser doesn't allow this here. Use Ctrl+C, Ctrl+X or Ctrl+V.", rbClipboard: "Clipboard", rbCloseDoc: "Close", rbCollapse: "Collapse the ribbon (Ctrl+F1)", rbColumns: "Columns", rbComment: "Comment", rbComments: "Comments", rbCondFormat: "Conditional formatting", rbCopy: "Copy", rbCustomize: "Customize", rbCut: "Cut", rbData: "Data", rbDataTools: "Data Tools", rbDelCols: "Delete columns", rbDelRows: "Delete rows", rbDelete: "Delete", rbDeleteObj: "Delete object", rbDesign: "Design", rbDlHint: "Save a copy on this device", rbDrawing: "Drawing", rbDuplicate: "Duplicate", rbEditing: "Editing", rbExpand: "Pin the ribbon (Ctrl+F1)", rbFile: "File", rbFilter: "Filter", rbFind: "Find", rbFnDate: "Date & Time", rbFnFinancial: "Financial", rbFnInfo: "Information", rbFnLibrary: "Function Library", rbFnLogical: "Logical", rbFnLookup: "Lookup & Reference", rbFnMath: "Math & Trig", rbFnSearch: "Search for a function", rbFnStats: "Statistical", rbFnText: "Text", rbFn_AVERAGE: "Average", rbFn_COUNT: "Count numbers", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Sum", rbFont: "Font", rbFooter: "Footer", rbFootnote: "Insert footnote", rbFootnotes: "Footnotes", rbFormat: "Format", rbFormulaBar: "Formula bar", rbFormulas: "Formulas", rbFreeze: "Freeze panes", rbFromCurrent: "From current slide", rbFromStart: "From beginning", rbFront: "Bring forward", rbGridlines: "Gridlines", rbGrow: "Increase font size", rbHeader: "Header", rbHeaderFooter: "Header & Footer", rbHideSlide: "Hide slide", rbHistHint: "See and restore earlier versions", rbHome: "Home", rbIllustrations: "Illustrations", rbImages: "Images", rbInfo: "Info", rbInsAbove: "Insert above", rbInsBelow: "Insert below", rbInsLeft: "Insert left", rbInsRight: "Insert right", rbInsSheet: "Insert sheet", rbInsert: "Insert", rbInsertFn: "Insert function", rbKindSheets: "Workbook", rbKindSlides: "Presentation", rbKindText: "Document", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links start with https:// or mailto:", rbLinks: "Links", rbMargins: "Margins", rbMerge: "Merge & center", rbNewComment: "New comment", rbNote: "Note", rbNotes: "Notes", rbNumber: "Number", rbOrientation: "Orientation", rbPageBreak: "Page break", rbPageSetup: "Page Setup", rbPageWidth: "Page width", rbPages: "Pages", rbPainter: "Format painter", rbParagraph: "Paragraph", rbPaste: "Paste", rbPicture: "Pictures", rbPivot: "Summary table", rbPrintHint: "Print or save as PDF", rbProofing: "Proofing", rbReadOnly: "Read only", rbReady: "Ready", rbReferences: "References", rbReplace: "Replace", rbReview: "Review", rbRowsCols: "Rows & Columns", rbSelectAll: "Select all", rbSetUp: "Set Up", rbShading: "Shading", rbShapes: "Shapes", rbSheetsN: "Sheets", rbShow: "Show", rbShowComments: "Show comments", rbShowHint: "Present from the first slide", rbShrink: "Decrease font size", rbSlideOf: "Slide {n} of {m}", rbSlideShow: "Slide Show", rbSlides: "Slides", rbSlidesN: "Slides", rbSortAZ: "Sort A to Z", rbSortFilter: "Sort & Filter", rbSortZA: "Sort Z to A", rbStChars: "Characters (no spaces)", rbStCharsSp: "Characters (with spaces)", rbStParas: "Paragraphs", rbStWords: "Words", rbStartShow: "Start Slide Show", rbStyles: "Styles", rbSymbol: "Symbol", rbSymbols: "Symbols", rbTable: "Table", rbTableIns: "Insert table", rbTableSize: "{c} × {r} table", rbTableTab: "Table", rbTables: "Tables", rbTellMe: "Tell me what you want to do", rbTellNone: "No matching command", rbText: "Text", rbTextBox: "Text box", rbThousands: "Thousands separator", rbThumbs: "Slide list", rbTiming: "Timing", rbToc: "Table of Contents", rbTocBtn: "Table of contents", rbTracking: "Tracking", rbTransTo: "Transition to this slide", rbTransitions: "Transitions", rbView: "View", rbVisibility: "Visibility", rbWindow: "Window", rbWordCount: "Word count", rbWrap: "Wrap text", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Zoom in", zoomOut: "Zoom out", // office ribbon
     accent: "Accent colour", accent_blue: "Blue", accent_teal: "Teal", accent_violet: "Violet", accent_green: "Green", accent_orange: "Orange", accent_graphite: "Graphite", sharedTag: "shared", chatFile: "File",
@@ -2532,6 +2640,7 @@ const T = {
     remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
   },
   de: {
+    dms: "Archiv", act_dms_shared: "{a} hat das Archiv mit dir geteilt", act_dms_doc_shared: "{a} hat das Dokument „{s}“ mit dir geteilt", dxAdd: "Dokumente hinzufügen", dxInbox: "Posteingang", dxAll: "Alle Dokumente", dxSharedDocs: "Mit mir geteilt", dxMine: "Mein Archiv", dxOf: "Archiv von {n}", dxCorrespondents: "Korrespondenten", dxTypes: "Dokumenttypen", dxTags: "Tags", dxCorrespondent: "Korrespondent", dxType: "Dokumenttyp", dxTag: "Tag", dxK_correspondent: "Korrespondent", dxK_type: "Dokumenttyp", dxK_tag: "Tag", dxNewLabel: "Neu", dxEditLabel: "Bearbeiten", dxNewLabelOpt: "Neu…", dxNoLabels: "Noch keine", dxManage: "Korrespondenten, Typen und Tags", dxManageHint: "Was auf „Auto“ steht, lernt das Archiv aus deinen Dokumenten: Sind ein paar abgelegt, bekommen neue es von selbst.", dxLearning: "Was das Archiv gelernt hat", dxShareArchive: "Archiv teilen", dxLeave: "Archiv verlassen", dxLeaveAsk: "Dieses Archiv verlassen? Du kannst seine Dokumente dann nicht mehr öffnen.", dxAutoTip: "Wird automatisch aus dem Gelernten zugeordnet", dxFilters: "Filter", dxSearch: "Titel, Text und Notizen durchsuchen", dxSort: "Sortieren", dxSortDate: "Datum", dxSortAdded: "Hinzugefügt", dxSortTitle: "Titel", dxAsn: "Archivnummer", dxInboxHint: "Neue Dokumente warten hier. Prüfe die Zuordnung und klicke auf „Erledigt“: Daraus lernt das Archiv.", dxInboxEmpty: "Der Posteingang ist leer. Alles ist abgelegt.", dxEmpty: "Noch keine Dokumente.", dxDropHint: "Dateien hierher ziehen, mit der Schaltfläche hinzufügen oder aus Dateien oder einer E-Mail hierher verschieben.", dxMore: "Mehr anzeigen ({n})", dxNew: "neu", dxReading: "wird gelesen", dxAutoBadge: "auto", dxAutoHint: "Automatisch zugeordnet, bitte prüfen", dxDone: "Erledigt", dxDoneToast: "Abgelegt", dxNone: "Keiner", dxDeleteMany: "{n} Dokumente in den Papierkorb verschieben?", dxPurge: "Endgültig löschen", dxUploading: "Lege {i} von {n} ab…", dxFiled: "{n} abgelegt", dxFiledOne: "„{n}“ im Archiv abgelegt", dxKnown: "{n} schon im Archiv", dxFailed: "{n} fehlgeschlagen", dxOpenNew: "In neuem Tab öffnen", dxNoPreview: "Keine Vorschau für diese Datei.", dxInInbox: "Im Posteingang: Zuordnung prüfen und bestätigen.", dxAutoWas: "Automatisch zugeordnet:", dxByRule: "Regel", dxLearned: "gelernt, {n} % ähnlich", dxDate: "Datum des Dokuments", dxAsnNext: "Nächste freie Nummer", dxNote: "Notiz", dxDetails: "Details", dxFile: "Datei", dxAdded: "Hinzugefügt", dxSource: "Herkunft", dxSrc_upload: "Hochgeladen", dxSrc_files: "Dateien", dxSrc_mail: "E-Mail", dxContent: "Text", dxNoText: "In dieser Datei wurde kein Text gefunden.", dxReassign: "Neu zuordnen", dxReassigned: "Neu zugeordnet", dxColor: "Farbe", dxInboxOpt: "Posteingangs-Tag: neue Dokumente bekommen ihn, bis sie geprüft sind", dxMatching: "Automatisch zuordnen", dxMatch: "Wörter oder Muster", dxCase: "Groß- und Kleinschreibung ignorieren", dxA_auto: "Auto (gelernt)", dxA_any: "Eines dieser Wörter", dxA_all: "Alle diese Wörter", dxA_literal: "Genau dieser Text", dxA_regex: "Regulärer Ausdruck", dxA_fuzzy: "Ähnlicher Text", dxA_none: "Nie", dxAH_auto: "Gelernt aus den Dokumenten, denen du es von Hand gegeben hast.", dxAH_any: "Wenn eines der Wörter vorkommt. \"Wörter in Anführungszeichen\" bleiben zusammen.", dxAH_all: "Wenn jedes der Wörter vorkommt.", dxAH_literal: "Wenn genau dieser Text vorkommt.", dxAH_regex: "Wenn der reguläre Ausdruck auf den Text passt.", dxAH_fuzzy: "Wenn fast dieser Text vorkommt (Schreibweise, Scanfehler).", dxAH_none: "Nur von Hand.", dxDeleteLabelAsk: "„{n}“ löschen? Die Dokumente bleiben, nur ohne diese Zuordnung.", dxDocs: "{n} Dokumente", dxShareDocHint: "Wer das Dokument bekommt, kann es öffnen; Bearbeiter können auch Titel, Datum und Notiz ändern.", dxShareArchHint: "Wer das Archiv bekommt, sieht alle Dokumente darin. Wer ablegen darf, kann auch Dokumente hinzufügen, zuordnen und löschen.", dxCanRead: "Darf lesen", dxCanFile: "Darf ablegen", dxShared: "Mit {n} geteilt", dxLearnHint: "Jedes Dokument, das du aus dem Posteingang nimmst, bringt dem Archiv etwas bei. Was auf „Auto“ steht, ordnet es neuen Dokumenten dann selbst zu.", dxLearnedFrom: "Dokumente gelernt", dxKept: "der automatischen Zuordnungen behalten ({n} geprüft)", dxPending: "warten aufs Lesen", dxLearnedLabels: "gelernt", dxHitRate: "Trefferquote", dxLabelsLearned: "{n} Einträge", dxNotYet: "Es ordnet von selbst zu, sobald {n} Dokumente geprüft sind (bisher {m}).", dxTrained: "Zuletzt gelernt am {d}", dxNeverTrained: "Noch nichts gelernt.", dxNoOcr: "Dieser Server kann keine Scans lesen (kein OCR installiert). Scans werden ohne Text abgelegt; der Administrator kann Tesseract installieren.", dxTrainNow: "Jetzt lernen", dxToArchive: "Ins Archiv verschieben", dxAttToArchive: "Im Archiv ablegen", dxOnlyFiles: "Nur Dateien und Ordner können ins Archiv.", dxToArchiveOne: "„{n}“ ins Dokumentenarchiv verschieben?", dxToArchiveMany: "{n} Elemente ins Dokumentenarchiv verschieben?", dxFolderTags: "Ordnernamen werden zu Tags", dxKeepCopy: "Kopie in Dateien behalten", dxToArchiveHint: "Was abgelegt wurde, verlässt Dateien (in deren Papierkorb). Was schon im Archiv ist, wird nicht doppelt abgelegt.", dxMove: "Verschieben", dxMoving: "Wird verschoben…", dxInboxTag: "Posteingang",  // archive
     psTr_morph: "Morphen", rbA11y: "Barrierefreiheit überprüfen", rbA11yAlt: "{n} Bild(er) ohne Alternativtext", rbA11yContrast: "{n} Stelle(n) mit heller Schriftfarbe", rbA11yCrowded: "Folien mit sehr viel Text: {n}", rbA11yEmpty: "{n} leere Absätze als Abstand", rbA11yEmptyPh: "Folien mit leeren Platzhaltern: {n}", rbA11yGrp: "Barrierefreiheit", rbA11yHeads: "Überschriften überspringen eine Ebene ({a} nach {b})", rbA11yMerged: "{n} verbundene Bereiche", rbA11yNoHead: "Das Dokument hat keine Überschriften zur Orientierung", rbA11yNoTitle: "Folien ohne Titel: {n}", rbA11yOk: "Keine Probleme gefunden.", rbA11yRed: "{n} Zelle(n), bei denen nur die Farbe etwas aussagt (rote Schrift)", rbA11ySheetNames: "{n} Blatt/Blätter mit Standardnamen", rbA11yTable: "{n} Tabelle(n) ohne Text in der Kopfzeile", rbAddName: "Hinzufügen oder ändern", rbAdvAfter: "Nach (s)", rbAdvHint: "Nach so vielen Sekunden von selbst zur nächsten Folie wechseln", rbAfter: "Nach", rbAlign: "Ausrichten", rbAlignText: "Text ausrichten", rbAnalyze: "Analyse", rbApply: "Übernehmen", rbAsc: "A bis Z", rbAudio: "Audio", rbAudioHint: "Einen Ton (WAV, MP3 oder M4A) einfügen, der per Klick oder mit der Folie abgespielt wird", rbAuditing: "Formelüberwachung", rbAutoCol: "Spaltenbreite automatisch anpassen", rbAutoRow: "Zeilenhöhe automatisch anpassen", rbBackward: "Ebene nach hinten", rbBdBottom: "Rahmenlinie unten", rbBdBox: "Rahmenlinien außen", rbBdNone: "Kein Rahmen", rbBdTop: "Rahmenlinie oben", rbBdTopBottom: "Rahmenlinien oben und unten", rbBefore: "Vor", rbBgAll: "Für alle übernehmen", rbBibTitle: "Literaturverzeichnis", rbBibliography: "Literaturverzeichnis", rbBlankPage: "Leere Seite", rbBodyFont: "Schriftart für Text", rbBorders: "Rahmenlinien", rbBrCol: "Spaltenumbruch", rbBrPage: "Seitenumbruch", rbBrSecCont: "Abschnittsumbruch (fortlaufend)", rbBrSecNext: "Abschnittsumbruch (nächste Seite)", rbCalcNow: "Neu berechnen", rbCalculation: "Berechnung", rbCaseLower: "kleinbuchstaben", rbCaseSentence: "Satzanfang groß", rbCaseTitle: "Ersten Buchstaben Groß", rbCaseToggle: "gROSS-/kLEINSCHREIBUNG umkehren", rbCaseUpper: "GROSSBUCHSTABEN", rbCellSize: "Zellengröße", rbCellStyles: "Zellenformatvorlagen", rbChangeCase: "Groß-/Kleinschreibung", rbCharSpacing: "Zeichenabstand", rbCitations: "Zitate und Literaturverzeichnis", rbClearAll: "Alle löschen", rbClearCells: "Inhalt der Zellen löschen", rbClearContents: "Inhalte löschen", rbClearFormats: "Formate löschen", rbClearLinks: "Links löschen", rbClearNotes: "Notizen löschen", rbClearOutline: "Gliederung entfernen", rbClearPrintArea: "Druckbereich aufheben", rbColWidth: "Spaltenbreite…", rbColsWord: "Spalten", rbColumnN: "Spalte {c}", rbCoverPage: "Deckblatt", rbCoverSub: "Untertitel", rbCoverTitle: "Dokumenttitel", rbCreate: "Erstellen", rbCustomSort: "Benutzerdefiniertes Sortieren…", rbDateFormats: "Format auswählen", rbDateTime: "Datum und Uhrzeit", rbDateTimeFns: "Datum und Uhrzeit", rbDcDropped: "Im Text", rbDcMargin: "Im Rand", rbDcNone: "Ohne", rbDefWidth: "Standardbreite", rbDefineName: "Namen definieren", rbDefinedNames: "Definierte Namen", rbDelComment: "Kommentar löschen", rbDelNote: "Notiz löschen", rbDelSheet: "Blatt löschen", rbDelTable: "Tabelle löschen", rbDelivery: "Empfängeradresse", rbDesc: "Z bis A", rbDgHint: "Ein Eintrag pro Zeile.", rbDgHintHier: "Ein Eintrag pro Zeile; pro Ebene mit zwei Leerzeichen einrücken.", rbDgSample: "Planen|Umsetzen|Testen|Starten", rbDgSampleHier: "Geschäftsführung|  Vertrieb|    Nord|    Süd|  Entwicklung|  Support", rbDg_cycle: "Zyklus", rbDg_hier: "Hierarchie", rbDg_list: "Liste", rbDg_process: "Prozess", rbDg_pyramid: "Pyramide", rbDiagramGfx: "Diagrammgrafik", rbDictate: "Diktieren", rbDictateNo: "Dieser Browser kann kein Diktat aufnehmen.", rbDraw: "Zeichnen", rbDrawTools: "Zeichentools", rbDropCap: "Initiale", rbDtAuto: "Automatisch aktualisieren", rbDtFixed: "Fest", rbEditName: "Bearbeiten", rbEditRecipients: "Empfängerliste bearbeiten", rbEditSource: "Quelle bearbeiten", rbEndnote: "Endnote einfügen", rbEndnoteHint: "Fügt eine Anmerkung am Ende des Dokuments ein", rbEndnoteText: "Text der Endnote", rbEndnotes: "Endnoten", rbEnvHint: "Seriendruckfelder wie «Name» werden je Empfänger ausgefüllt.", rbEnvNeed: "Bitte zuerst eine Adresse eingeben.", rbEnvSize: "Umschlagformat", rbEnvelopes: "Umschläge", rbEqBracket: "Klammer", rbEqEditHint: "Doppelklick ändert die Formel", rbEqFrac: "Bruch", rbEqHint: "Zum Beispiel (a+b)/2, x^2, x_i, \\sqrt(x), \\sum_(i=1)^n i, \\alpha. Eingabe fügt ein.", rbEqLarge: "Großer Operator", rbEqLinear: "Formel (linear)", rbEqRoot: "Wurzel", rbEqScript: "Skript", rbEquation: "Formel", rbEquationHint: "Fügt eine mathematische Formel ein", rbErrCheck: "Fehlerüberprüfung", rbErrorsN: "Zellen mit Fehlern", rbEvalFormula: "Formel auswerten", rbEvalNone: "Die Zelle enthält keine Formel.", rbEvalParts: "Bestandteile", rbEvalResult: "Ergebnis", rbFill: "Ausfüllen", rbFillDown: "Unten", rbFillLeft: "Links", rbFillRight: "Rechts", rbFillSeries: "Reihe", rbFillUp: "Oben", rbFilters: "Filter", rbFindSelect: "Suchen und Auswählen", rbFinish: "Fertig stellen", rbFinishMerge: "Fertig stellen und zusammenführen", rbFirstLine: "Erste Zeile", rbFitColumns: "Alle Spalten auf einer Seite darstellen", rbFitSheet: "Blatt auf einer Seite darstellen", rbFitWindow: "An Fenster anpassen", rbFlipH: "Horizontal kippen", rbFlipV: "Vertikal kippen", rbFmtTable: "Als Tabelle formatieren", rbFocus: "Fokus", rbFocusHint: "Esc beendet", rbForAll: "Einen für jeden Empfänger des Seriendrucks", rbForecast: "Prognose", rbForward: "Ebene nach vorne", rbFoundN: "{n} Zellen", rbFreezeFirst: "Erste Spalte fixieren", rbFreezePanes: "Fenster fixieren", rbFreezeTop: "Oberste Zeile fixieren", rbGoTo: "Gehe zu…", rbGoalSeek: "Zielwertsuche…", rbGreetingLine: "Grußzeile", rbGreetingWord: "Sehr geehrte(r)", rbGroupBtn: "Gruppieren", rbGsBad: "Zellen prüfen: Die Zielzelle braucht eine Formel, die veränderbare Zelle eine Zahl.", rbGsBy: "Veränderbare Zelle", rbGsDone: "Gefunden: {v}", rbGsFail: "Keine Lösung gefunden.", rbGsSet: "Zielzelle", rbGsTo: "Zielwert", rbHasHeader: "Daten haben Überschriften", rbHeadingFont: "Schriftart für Überschriften", rbHeight: "Höhe", rbHfNoTitle: "Auf Titelfolie nicht anzeigen", rbHiddenN: "Ausgeblendete Folien", rbHideBgGfx: "Hintergrundgrafiken ausblenden", rbHideDetail: "Detail ausblenden", rbHyAuto: "Automatisch", rbHyNone: "Keine", rbHyphenation: "Silbentrennung", rbIndFirst: "Erste Zeile (cm, negativ: hängend)", rbIndLeft: "Links (cm)", rbIndRight: "Rechts (cm)", rbIndent: "Einzug", rbIndexGrp: "Index", rbIndexTitle: "Stichwortverzeichnis", rbInkNew: "Neue Zeichnung", rbInsertCitation: "Zitat einfügen", rbInsertIndex: "Index einfügen", rbInsertMergeField: "Seriendruckfeld einfügen", rbInsertShapes: "Formen einfügen", rbKeepTimings: "Die Präsentation dauerte {t}. Neue Folienzeiten übernehmen?", rbLabelEach: "Ein Etikett für jeden Empfänger des Seriendrucks", rbLabelHint: "Ohne Empfängerliste wird der ganze Bogen mit demselben Etikett gefüllt.", rbLabelSize: "Etikettenformat", rbLabelText: "Adresse oder Text", rbLabels: "Etiketten", rbLeft: "Links", rbLineNumbers: "Zeilennummern", rbLnCont: "Fortlaufende Zeilennummern", rbLnNone: "Keine Zeilennummern", rbLoop: "Endlos wiederholen", rbLoopHint: "Nach der letzten Folie wieder beginnen, bis Esc gedrückt wird", rbMacroText: "Diese Datei enthält Makros. Sie laufen im Browser nicht, bleiben beim Speichern aber erhalten.", rbMacroTitle: "Makros", rbMailings: "Sendungen", rbManageSources: "Quellen verwalten", rbMarkEntry: "Eintrag festlegen", rbMarkEntryAsk: "Haupteintrag", rbMarkEntryHint: "Markierten Text in das Stichwortverzeichnis aufnehmen", rbMarkup: "Markup-Anzeige", rbMarkupAll: "Alle Markups", rbMarkupNone: "Kein Markup", rbMarkupOrig: "Original", rbMarkupSimple: "Einfaches Markup", rbMasterBg: "Hintergrund des Masters", rbMasterViews: "Masteransichten", rbMedia: "Medien", rbMfCompany: "Firma", rbMfEmail: "E-Mail", rbMfFirst: "Vorname", rbMfLast: "Nachname", rbMfName: "Name", rbMfPhone: "Telefon", rbMfTitle: "Position", rbMmContacts: "Meine Kontakte verwenden", rbMmCsv: "CSV-Datei verwenden…", rbMmEmail: "E-Mail-Nachrichten senden", rbMmEmailHint: "Jeder der {n} Empfänger erhält eine eigene Nachricht mit dem zusammengeführten Text.", rbMmFirst: "Wählen Sie zuerst Empfänger aus.", rbMmLoaded: "{n} Empfänger geladen", rbMmNone: "Die Empfängerliste ist leer.", rbMmPrint: "Dokumente drucken", rbMmSend: "Senden", rbMmSent: "{n} Nachrichten gesendet", rbMmTo: "An (Feld)", rbMmType: "Neue Liste eingeben…", rbMmTypeHint: "Ein Empfänger pro Zeile, Felder durch Semikolons getrennt. Die erste Zeile enthält die Feldnamen.", rbMoveEarlier: "Früher", rbMoveLater: "Später", rbNameBad: "Verwenden Sie einen Namen, der mit einem Buchstaben beginnt und nicht wie ein Zellbezug aussieht.", rbNameManager: "Namens-Manager", rbNewSource: "Neue Quelle hinzufügen…", rbNextChange: "Nächste Änderung", rbNextComment: "Nächster Kommentar", rbNextEndnote: "Nächste Endnote", rbNextFootnote: "Nächste Fußnote", rbNextNote: "Nächste Notiz", rbNextRecord: "Nächster Datensatz", rbNoColor: "Keine Farbe", rbNoEntries: "Noch keine Einträge. Wörter mit „Eintrag festlegen“ aufnehmen.", rbNoErrors: "Keine Fehler in diesem Blatt.", rbNoGroup: "Wählen Sie zuerst Zeilen oder Spalten einer Gruppe aus.", rbNoMaster: "Diese Präsentation hat keinen änderbaren Folienmaster.", rbNoMore: "Keine weiteren in dieser Richtung", rbNoNames: "Die Arbeitsmappe hat noch keine Namen.", rbNoScaling: "Keine Skalierung", rbNoSources: "Das Dokument hat noch keine Quellen.", rbNoneFound: "Keine Zellen gefunden.", rbNormal: "Normal", rbNotesWords: "Wörter in den Notizen", rbNow: "Jetzt", rbOk: "OK", rbOnePage: "Eine Seite", rbOrganize: "Blätter organisieren", rbOutline: "Gliederung", rbOutlineView: "Gliederungsansicht", rbPageBackground: "Seitenhintergrund", rbPageColor: "Seitenfarbe", rbPageLayout: "Seitenlayout", rbPageNumber: "Seitenzahl", rbPageSaved: "Seiteneinrichtung wird mit der Datei gespeichert", rbPasteFormats: "Formatierung", rbPasteFormulas: "Formeln", rbPasteNoBorders: "Ohne Rahmen", rbPasteNoClip: "Zuerst Zellen in dieser Arbeitsmappe kopieren.", rbPasteSpecial: "Einfügeoptionen", rbPasteTranspose: "Transponieren", rbPasteValues: "Werte", rbPasteWidths: "Spaltenbreiten der Quelle", rbPrevChange: "Vorherige Änderung", rbPrevComment: "Vorheriger Kommentar", rbPrevNote: "Vorherige Notiz", rbPrevRecord: "Vorheriger Datensatz", rbPreview: "Vorschau", rbPreviewResults: "Vorschau Ergebnisse", rbPrintArea: "Druckbereich", rbPrintLayout: "Drucklayout", rbReadAloud: "Laut vorlesen", rbReadMode: "Lesemodus", rbReapply: "Erneut anwenden", rbRecDone: "Kommentar auf {n} Folie(n) gespeichert. Er wird abgespielt, sobald die Folie erscheint.", rbRecNoMic: "In diesem Browser steht kein Mikrofon zur Verfügung.", rbRecSaving: "Aufzeichnung wird gespeichert…", rbRecord: "Aufzeichnen", rbRecordHint: "Bildschirmpräsentation vorführen und dabei Kommentar und Folienzeiten aufzeichnen", rbRefBad: "Der Bezug ist ungültig.", rbRefersTo: "Bezieht sich auf", rbRehearse: "Neue Einblendezeiten testen", rbRehearseHint: "Bildschirmpräsentation vorführen und die Zeit je Folie aufzeichnen", rbRemoveArrows: "Pfeile entfernen", rbRenameSheet: "Blatt umbenennen", rbResetSlide: "Zurücksetzen", rbResetSlideHint: "Platzhalter wieder an die Stellen des Layouts setzen", rbReturnAddr: "Absenderadresse", rbRight: "Rechts", rbRotL: "90° nach links drehen", rbRotR: "90° nach rechts drehen", rbRotate: "Drehen", rbRotation: "Drehung", rbRowHeight: "Zeilenhöhe…", rbRowsWord: "Zeilen", rbScale: "Skalierung", rbScaleToFit: "An Format anpassen", rbSelBlanks: "Leerzellen", rbSelConst: "Konstanten", rbSelFormulas: "Formeln", rbSelNotes: "Notizen", rbSelectRecipients: "Empfänger auswählen", rbSetPrintArea: "Druckbereich festlegen", rbShapeFormat: "Formformat", rbShapeStyles: "Formenarten", rbSheetOptions: "Blattoptionen", rbShowDetail: "Detail einblenden", rbShowFormulas: "Formeln anzeigen", rbShowMarks: "Alle anzeigen (Absatzmarken)", rbShowNotes: "Alle Notizen anzeigen", rbSize: "Größe", rbSizePx: "Größe in Pixel", rbSlicer: "Datenschnitt", rbSlicerClear: "Filter löschen", rbSlicerHint: "Daten mit Schaltflächen für die Werte einer Spalte filtern", rbSlicerPick: "Spalten auswählen, für die ein Datenschnitt angezeigt wird:", rbSlicerRemove: "Datenschnitt entfernen", rbSlideMaster: "Folienmaster", rbSlideMasterHint: "Hintergrund und Schriften des Masters, die seine Layouts und Folien verwenden", rbSlideNumber: "Foliennummer", rbSlvAdd: "Hinzufügen", rbSlvBad: "Zellen prüfen: Das Ziel braucht eine Zelle, die Variablenzellen Werte (keine Formeln, höchstens 50), Nebenbedingungen eine Zelle und eine Zahl oder Zelle.", rbSlvCons: "Unterliegt den Nebenbedingungen", rbSlvDone: "Solver hat eine Lösung gefunden. Alle Nebenbedingungen sind erfüllt.", rbSlvInt: "ganzzahlig", rbSlvMax: "Max.", rbSlvMin: "Min.", rbSlvNoFit: "Solver konnte keine Lösung finden, die alle Nebenbedingungen erfüllt. Die nächstliegende wird gezeigt.", rbSlvNonneg: "Nicht eingeschränkte Variablen als nicht-negativ festlegen", rbSlvObj: "Ziel festlegen", rbSlvSolve: "Lösen", rbSlvUndo: "Rückgängig (Strg+Z) stellt die ursprünglichen Werte wieder her.", rbSlvVal: "Wert:", rbSlvVars: "Durch Ändern von Variablenzellen", rbSolver: "Solver", rbSolverHint: "Den besten Wert einer Formel finden, indem Zellen innerhalb von Grenzen geändert werden", rbSort: "Sortieren", rbSortBy: "Sortieren nach", rbSortParasAZ: "Absätze aufsteigend sortieren (A–Z)", rbSortParasZA: "Absätze absteigend sortieren (Z–A)", rbSorter: "Foliensortierung", rbSpAfter: "Nach (pt)", rbSpBefore: "Vor (pt)", rbSpacing: "Abstand", rbSparklines: "Sparklines", rbSpcLoose: "Weit", rbSpcLoose2: "Sehr weit", rbSpcNormal: "Normal", rbSpcTight: "Eng", rbSpcTight2: "Sehr eng", rbSpeech: "Sprachausgabe", rbSpelling: "Rechtschreibung", rbSpellingHint: "Rechtschreibung während der Eingabe prüfen", rbSpkAt: "Positionsbereich", rbSpkBad: "Der Positionsbereich muss eine Zelle sein oder eine Zelle je Zeile bzw. Spalte des Datenbereichs.", rbSpkClear: "Sparklines löschen", rbSpkColumn: "Säule", rbSpkData: "Datenbereich", rbSpkLine: "Linie", rbSpkMarkers: "Datenpunkte anzeigen", rbSpkWin: "Gewinn/​Verlust", rbSrcAuthor: "Autor", rbSrcAuthorHint: "Nachname, Vorname; weitere Autoren durch Semikolon getrennt", rbSrcCity: "Ort", rbSrcJournal: "Name der Zeitschrift", rbSrcNeed: "Bitte einen Autor oder einen Titel eingeben.", rbSrcPublisher: "Verlag", rbSrcTitle: "Titel", rbSrcType: "Quellentyp", rbSrcUrl: "URL", rbSrcYear: "Jahr", rbSrc_Book: "Buch", rbSrc_InternetSite: "Website", rbSrc_JournalArticle: "Zeitschriftenartikel", rbSrc_Misc: "Sonstiges", rbSrc_Report: "Bericht", rbStBad: "Schlecht", rbStCalc: "Berechnung", rbStCells: "Zellen mit Daten", rbStCharts: "Diagramme", rbStFormulas: "Formeln", rbStGood: "Gut", rbStH1: "Überschrift 1", rbStH2: "Überschrift 2", rbStInput: "Eingabe", rbStMerged: "Verbundene Zellen", rbStNeutral: "Neutral", rbStNormal: "Standard", rbStNotes: "Notizen", rbStOutput: "Ausgabe", rbStSheets: "Blätter", rbStTitle: "Titel", rbStTotal: "Ergebnis", rbStWarn: "Warnender Text", rbStartMerge: "Seriendruck starten", rbStats: "Arbeitsmappenstatistik", rbStyledText: "Effekttext", rbStyledTextHere: "Hier steht Ihr Text", rbSymbolIns: "Symbol", rbTblBlue: "Blau", rbTblGray: "Grau", rbTblGreen: "Grün", rbTblOrange: "Orange", rbTextFromFile: "Text aus Datei", rbThenBy: "Dann nach", rbToday: "Heute", rbTraceDep: "Spur zum Nachfolger", rbTracePrec: "Spur zum Vorgänger", rbUndoGrp: "Rückgängig", rbUnfreeze: "Fixierung aufheben", rbUngroup: "Gruppierung aufheben", rbUpdateBib: "Literaturverzeichnis aktualisieren", rbUpdateIndex: "Index aktualisieren", rbUpdateToc: "Verzeichnis aktualisieren", rbUseTimings: "Neue Einblendezeiten verwenden", rbViews: "Ansichten", rbVoice: "Sprache", rbWatermark: "Wasserzeichen", rbWebLayout: "Weblayout", rbWeight: "Stärke", rbWhatIf: "Was-wäre-wenn-Analyse", rbWidth: "Breite", rbWmConfidential: "VERTRAULICH", rbWmCopy: "KOPIE", rbWmCustom: "Benutzerdefiniertes Wasserzeichen…", rbWmDraft: "ENTWURF", rbWmRemove: "Wasserzeichen entfernen", rbWmSample: "MUSTER", rbWmUrgent: "DRINGEND", rbWriteInsert: "Felder schreiben und einfügen", rbZoomSel: "Auswahl vergrößern", // office parity
     rbAccess: "Zugriff", rbAlignBottom: "Unten ausrichten", rbAlignMiddle: "Zentriert ausrichten", rbAlignTop: "Oben ausrichten", rbAlignment: "Ausrichtung", rbAnimation: "Animation", rbAnimations: "Animationen", rbAppSheets: "Tabellen", rbAppSlides: "Präsentation", rbAppText: "Text", rbAppliedAll: "Der Übergang gilt jetzt für alle Folien.", rbApplyAll: "Anzeigedauer", rbApplyAllBtn: "Für alle übernehmen", rbArrange: "Ausrichten", rbAutoSum: "AutoSumme", rbBack: "Nach hinten", rbBackground: "Hintergrund", rbBreaks: "Umbrüche", rbCanEdit: "Du kannst diese Datei bearbeiten", rbCells: "Zellen", rbChanges: "Änderungen", rbChart: "Diagramm", rbCharts: "Diagramme", rbClipKeys: "Dein Browser erlaubt das hier nicht. Verwende Strg+C, Strg+X oder Strg+V.", rbClipboard: "Zwischenablage", rbCloseDoc: "Schließen", rbCollapse: "Menüband reduzieren (Strg+F1)", rbColumns: "Spalten", rbComment: "Kommentar", rbComments: "Kommentare", rbCondFormat: "Bedingte Formatierung", rbCopy: "Kopieren", rbCustomize: "Anpassen", rbCut: "Ausschneiden", rbData: "Daten", rbDataTools: "Datentools", rbDelCols: "Spalten löschen", rbDelRows: "Zeilen löschen", rbDelete: "Löschen", rbDeleteObj: "Objekt löschen", rbDesign: "Entwurf", rbDlHint: "Eine Kopie auf diesem Gerät speichern", rbDrawing: "Zeichnen", rbDuplicate: "Duplizieren", rbEditing: "Bearbeiten", rbExpand: "Menüband anheften (Strg+F1)", rbFile: "Datei", rbFilter: "Filtern", rbFind: "Suchen", rbFnDate: "Datum und Uhrzeit", rbFnFinancial: "Finanzmathematik", rbFnInfo: "Information", rbFnLibrary: "Funktionsbibliothek", rbFnLogical: "Logisch", rbFnLookup: "Nachschlagen und Verweisen", rbFnMath: "Mathematik und Trigonometrie", rbFnSearch: "Funktion suchen", rbFnStats: "Statistik", rbFnText: "Text", rbFn_AVERAGE: "Mittelwert", rbFn_COUNT: "Anzahl", rbFn_MAX: "Max", rbFn_MIN: "Min", rbFn_SUM: "Summe", rbFont: "Schriftart", rbFooter: "Fußzeile", rbFootnote: "Fußnote einfügen", rbFootnotes: "Fußnoten", rbFormat: "Format", rbFormulaBar: "Bearbeitungsleiste", rbFormulas: "Formeln", rbFreeze: "Fenster fixieren", rbFromCurrent: "Ab aktueller Folie", rbFromStart: "Von Beginn an", rbFront: "Nach vorne", rbGridlines: "Gitternetzlinien", rbGrow: "Schriftgrad vergrößern", rbHeader: "Kopfzeile", rbHeaderFooter: "Kopf- und Fußzeile", rbHideSlide: "Folie ausblenden", rbHistHint: "Frühere Versionen ansehen und wiederherstellen", rbHome: "Start", rbIllustrations: "Illustrationen", rbImages: "Bilder", rbInfo: "Informationen", rbInsAbove: "Oberhalb einfügen", rbInsBelow: "Unterhalb einfügen", rbInsLeft: "Links einfügen", rbInsRight: "Rechts einfügen", rbInsSheet: "Blatt einfügen", rbInsert: "Einfügen", rbInsertFn: "Funktion einfügen", rbKindSheets: "Arbeitsmappe", rbKindSlides: "Präsentation", rbKindText: "Dokument", rbLayout: "Layout", rbLink: "Link", rbLinkBad: "Links beginnen mit https:// oder mailto:", rbLinks: "Links", rbMargins: "Seitenränder", rbMerge: "Verbinden und zentrieren", rbNewComment: "Neuer Kommentar", rbNote: "Notiz", rbNotes: "Notizen", rbNumber: "Zahl", rbOrientation: "Ausrichtung", rbPageBreak: "Seitenumbruch", rbPageSetup: "Seite einrichten", rbPageWidth: "Seitenbreite", rbPages: "Seiten", rbPainter: "Format übertragen", rbParagraph: "Absatz", rbPaste: "Einfügen", rbPicture: "Bilder", rbPivot: "Zusammenfassung", rbPrintHint: "Drucken oder als PDF speichern", rbProofing: "Dokumentprüfung", rbReadOnly: "Nur lesen", rbReady: "Bereit", rbReferences: "Referenzen", rbReplace: "Ersetzen", rbReview: "Überprüfen", rbRowsCols: "Zeilen und Spalten", rbSelectAll: "Alles markieren", rbSetUp: "Einrichten", rbShading: "Schattierung", rbShapes: "Formen", rbSheetsN: "Blätter", rbShow: "Anzeigen", rbShowComments: "Kommentare anzeigen", rbShowHint: "Ab der ersten Folie vorführen", rbShrink: "Schriftgrad verkleinern", rbSlideOf: "Folie {n} von {m}", rbSlideShow: "Bildschirmpräsentation", rbSlides: "Folien", rbSlidesN: "Folien", rbSortAZ: "Von A bis Z sortieren", rbSortFilter: "Sortieren und Filtern", rbSortZA: "Von Z bis A sortieren", rbStChars: "Zeichen (ohne Leerzeichen)", rbStCharsSp: "Zeichen (mit Leerzeichen)", rbStParas: "Absätze", rbStWords: "Wörter", rbStartShow: "Bildschirmpräsentation starten", rbStyles: "Formatvorlagen", rbSymbol: "Symbol", rbSymbols: "Symbole", rbTable: "Tabelle", rbTableIns: "Tabelle einfügen", rbTableSize: "Tabelle {c} × {r}", rbTableTab: "Tabelle", rbTables: "Tabellen", rbTellMe: "Was möchten Sie tun?", rbTellNone: "Kein passender Befehl", rbText: "Text", rbTextBox: "Textfeld", rbThousands: "1.000er-Trennzeichen", rbThumbs: "Folienübersicht", rbTiming: "Anzeigedauer", rbToc: "Inhaltsverzeichnis", rbTocBtn: "Inhaltsverzeichnis", rbTracking: "Nachverfolgung", rbTransTo: "Übergang zu dieser Folie", rbTransitions: "Übergänge", rbView: "Ansicht", rbVisibility: "Sichtbarkeit", rbWindow: "Fenster", rbWordCount: "Wörter zählen", rbWrap: "Textumbruch", rbZoom: "Zoom", rbZoom100: "100 %", zoomIn: "Vergrößern", zoomOut: "Verkleinern", // office ribbon
     accent: "Akzentfarbe", accent_blue: "Blau", accent_teal: "Petrol", accent_violet: "Violett", accent_green: "Grün", accent_orange: "Orange", accent_graphite: "Graphit", sharedTag: "geteilt", chatFile: "Datei",
@@ -3424,6 +3533,7 @@ function routeFromPath() {
     case "tasks": return { view: "tasks" };
     case "forms": return { view: "forms" };
     case "bookings": return { view: "bookings" };
+    case "dms": return { view: "dms" };
     case "notes": return { view: "notes" };
     case "chat": case "meet": chatState.current = seg[1] ? +seg[1] : chatState.current; return { view: "chat" };
     default: return { view: "home" };
@@ -3457,6 +3567,7 @@ function appPath(v, o) {
   if (v === "tasks") return "/tasks";
   if (v === "forms") return "/forms";
   if (v === "bookings") return "/bookings";
+  if (v === "dms") return "/dms";
   if (v === "notes") return "/notes";
   if (v === "chat") return "/meet" + (o.chat ? "/" + o.chat : "");
   return "/";
@@ -4067,7 +4178,7 @@ function renderRail() {
 // everything counts as on until the account is loaded.
 function feat(k) { return !me || !me.features || me.features[k] !== false; }
 // The app a view belongs to.
-const VIEW_FEATURE = { files: "files", sharepoint: "sites", tasks: "tasks", notes: "notes", chat: "meet", forms: "forms", bookings: "bookings" };
+const VIEW_FEATURE = { files: "files", sharepoint: "sites", tasks: "tasks", notes: "notes", chat: "meet", forms: "forms", bookings: "bookings", dms: "dms" };
 // Top-level apps shown on the home dashboard and in the app launcher. Mail
 // bundles mail, calendar and contacts; Files (personal), Sites (shared libraries; view key "sharepoint"), Tasks and Notes are their own apps.
 // Admins also get a link to the Admin Center.
@@ -4084,6 +4195,7 @@ const APP_LOGO = {
   chat: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%238184d4'/%3E %3Cstop offset='1' stop-color='%234145be'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23efeff9'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M19 13h26a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H31l-9 8v-8h-3a6 6 0 0 1-6-6V19a6 6 0 0 1 6-6z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='22' y='22' width='13' height='10' rx='2.5'/%3E%3Cpath d='M35 27l6-4v8z'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   forms: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%23ee9a15'/%3E %3Cstop offset='1' stop-color='%23a1670c'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23f9f2e7'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='16' y='15' width='32' height='37' rx='5'/%3E%3C/g%3E%3Cg fill='%23e0be86' stroke='%23fff' stroke-width='2.5'%3E%3Crect x='25' y='11' width='14' height='8' rx='3'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22.5 30l3 3 5-5.5M22.5 41.5l3 3 5-5.5M35 30.5h7M35 42h7'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   bookings: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%237275c2'/%3E %3Cstop offset='1' stop-color='%2343469a'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23edeef7'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='12' y='16' width='40' height='35' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%234f52b2' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12v7M42 12v7'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 26h40'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.74' stroke-linecap='round'%3E%3Cpath d='M22 34h0M32 34h0M42 34h0M22 42.5h0M32 42.5h0'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
+  dms: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%23b07742'/%3E %3Cstop offset='1' stop-color='%23714c2a'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23f3efeb'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='10' y='13' width='44' height='11' rx='3'/%3E%3Cpath d='M13 27h38v19a5 5 0 0 1-5 5H18a5 5 0 0 1-5-5z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M27 35.5h10'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   admin: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%236c7d96'/%3E %3Cstop offset='1' stop-color='%23475364'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23eef0f2'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M32 11l18 6.5V30c0 11.5-7.5 19.5-18 23.5C21.5 49.5 14 41.5 14 30V17.5z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 32l5.5 5.5L40.5 26'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   text: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%23567cdf'/%3E %3Cstop offset='1' stop-color='%23234ebb'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23eaeffb'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M21 12h15l10 10v27a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3z'/%3E%3C/g%3E%3Cg fill='%2395adeb'%3E%3Cpath d='M36 12v7a3 3 0 0 0 3 3h7z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 30h16M24 36h16M24 42h10'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   sheets: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%2316a959'/%3E %3Cstop offset='1' stop-color='%230c5c30'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23e7f2ec'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='13' y='15' width='38' height='34' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 26h38M13 37.5h38M26 26v23M38.5 26v23'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
@@ -4098,6 +4210,7 @@ const APP_LOGO_DARK = {
   chat: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%23afb1e4'/%3E %3Cstop offset='1' stop-color='%237275cf'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%232b2d48'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M19 13h26a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H31l-9 8v-8h-3a6 6 0 0 1-6-6V19a6 6 0 0 1 6-6z'/%3E%3C/g%3E%3Cg fill='none' stroke='%232b2d48' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='22' y='22' width='13' height='10' rx='2.5'/%3E%3Cpath d='M35 27l6-4v8z'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   forms: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%23f2b24e'/%3E %3Cstop offset='1' stop-color='%23df8e10'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23403323'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='16' y='15' width='32' height='37' rx='5'/%3E%3C/g%3E%3Cg fill='%23895c17' stroke='%23403323' stroke-width='2.5'%3E%3Crect x='25' y='11' width='14' height='8' rx='3'/%3E%3C/g%3E%3Cg fill='none' stroke='%23403323' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22.5 30l3 3 5-5.5M22.5 41.5l3 3 5-5.5M35 30.5h7M35 42h7'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   bookings: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%239d9fd4'/%3E %3Cstop offset='1' stop-color='%236467bb'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23292b44'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='12' y='16' width='40' height='35' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%237a7cc5' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12v7M42 12v7'/%3E%3C/g%3E%3Cg fill='none' stroke='%23292b44' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 26h40'/%3E%3C/g%3E%3Cg fill='none' stroke='%23292b44' stroke-width='3.74' stroke-linecap='round'%3E%3Cpath d='M22 34h0M32 34h0M42 34h0M22 42.5h0M32 42.5h0'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
+  dms: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%23c79669'/%3E %3Cstop offset='1' stop-color='%23a16d3c'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23352d2a'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='10' y='13' width='44' height='11' rx='3'/%3E%3Cpath d='M13 27h38v19a5 5 0 0 1-5 5H18a5 5 0 0 1-5-5z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23352d2a' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M27 35.5h10'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   admin: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%238f9cb0'/%3E %3Cstop offset='1' stop-color='%2363738b'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%232a2e38'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M32 11l18 6.5V30c0 11.5-7.5 19.5-18 23.5C21.5 49.5 14 41.5 14 30V17.5z'/%3E%3C/g%3E%3Cg fill='none' stroke='%232a2e38' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 32l5.5 5.5L40.5 26'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   text: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%2389a4e9'/%3E %3Cstop offset='1' stop-color='%23456fdc'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%23212d4b'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Cpath d='M21 12h15l10 10v27a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3z'/%3E%3C/g%3E%3Cg fill='%2327479a'%3E%3Cpath d='M36 12v7a3 3 0 0 0 3 3h7z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23212d4b' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 30h16M24 36h16M24 42h10'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
   sheets: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E %3Cdefs%3E %3ClinearGradient id='f' x1='0' y1='0' x2='0' y2='1'%3E %3Cstop offset='0' stop-color='%231ddf75'/%3E %3Cstop offset='1' stop-color='%2313974f'/%3E %3C/linearGradient%3E %3C/defs%3E %3Crect x='4' y='4' width='56' height='56' rx='15' fill='%231c332d'/%3E %3Cg transform='translate(32 32) scale(0.8736) translate(-32 -32)'%3E%3Cg fill='url(%23f)'%3E%3Crect x='13' y='15' width='38' height='34' rx='5'/%3E%3C/g%3E%3Cg fill='none' stroke='%231c332d' stroke-width='2.89' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 26h38M13 37.5h38M26 26v23M38.5 26v23'/%3E%3C/g%3E%3C/g%3E %3C/svg%3E",
@@ -4115,6 +4228,7 @@ function appList() {
   if (feat("meet")) a.push({ k: "chat", ic: "chat", c: "#f59e0b" });
   if (feat("forms")) a.push({ k: "forms", ic: "form", c: "#db2777" });
   if ((!me || me.mail !== false) && feat("bookings")) a.push({ k: "bookings", ic: "calendar", c: "#7c3aed" });
+  if (feat("dms")) a.push({ k: "dms", ic: "archive", c: "#8b5e34" });
   if (me && me.admin) a.push({ k: "admin", ic: "shield", c: "#e11d48", ext: "/admin/" });
   return a;
 }
@@ -4257,6 +4371,7 @@ function render() {
   else if (view === "tasks") renderTasks();
   else if (view === "forms") renderForms();
   else if (view === "bookings") renderBookings();
+  else if (view === "dms") renderDms();
   else if (view === "notes") renderNotes();
   else if (view === "chat") renderChat();
   else if (view === "sharepoint" && sp.pageId) renderPage();
@@ -5041,7 +5156,7 @@ async function openMessage(id) {
   } else {
     bodyHtml = `<pre class="text">${esc(m.text || "")}</pre>`;
   }
-  const atts = (m.attachments || []).map((a) => `<a class="att" href="/mail/api/message/${id}/attachment/${a.index}${mboxQuery()}" download>${icon("paperclip")}${esc(a.name)} <span style="color:var(--muted)">${fmtBytes(a.size)}</span></a>`).join("");
+  const atts = (m.attachments || []).map((a) => `<a class="att" href="/mail/api/message/${id}/attachment/${a.index}${mboxQuery()}" download>${icon("paperclip")}${esc(a.name)} <span style="color:var(--muted)">${fmtBytes(a.size)}</span>${!mbox && feat("dms") ? `<button class="attdx" data-dx="${a.index}" title="${esc(t("dxAttToArchive"))}">${icon("archive")}</button>` : ""}</a>`).join("");
   reader.innerHTML = `
     <div class="rh"><h1>${esc(m.subject || "")}</h1>
       <div class="meta">${m.onBehalfBy ? `<b>${personLink(m.onBehalfBy)}</b> ${esc(t("onBehalfOf"))} ` : ""}<b>${personLink(m.from)}</b> &lt;${esc(m.from ? m.from.email : "")}&gt; · ${esc(fmtDate(m.date))}<br>
@@ -5069,6 +5184,7 @@ async function openMessage(id) {
     </div>
     <div class="bodywrap">${bodyHtml}</div>
     ${atts ? `<div class="atts">${atts}</div>` : ""}`;
+  reader.querySelectorAll("[data-dx]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); const a = m.attachments.find((x) => x.index === +b.dataset.dx); dxFromMail(id, a.index, a.name); });
   const sb = $("#smimeInfo"); if (sb) sb.onclick = () => showSmime(m.smime);
   wireMeetingBar(m, id);
   wireReceiptBar(m, id);
@@ -9845,6 +9961,7 @@ function downloadSelection(list) {
 function selectionMenu(ev) {
   const list = selectedItems();
   const items = [{ ic: "inbox", label: t("fDownloadSel"), fn: () => downloadSelection(list) }];
+  if (fs.canWrite && feat("dms")) items.push({ ic: "archive", label: t("dxToArchive"), fn: () => dxFromFiles(list) });
   if (fs.canWrite && !fs.search) items.push({ ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { if (!await deleteItems(list)) return; clearFileSel(); renderFiles(); }) });
   items.push({ ic: "check", label: t("fClearSel"), fn: () => clearFileSel() });
   openMenu(ev, items);
@@ -9860,10 +9977,12 @@ function drawSelBar() {
   if (!bar) { bar = document.createElement("div"); bar.id = "fSelBar"; bar.className = "glass"; box.parentElement.appendChild(bar); }
   bar.innerHTML = `<b>${esc(t("fSelected").replace("{n}", n))}</b><span style="flex:1"></span>
     <button class="btn primary" id="fSelDl">${icon("download")}<span>${esc(t("fDownloadSel"))}</span></button>
+    ${fs.canWrite && feat("dms") ? `<button class="btn" id="fSelDx">${icon("archive")}<span>${esc(t("dxToArchive"))}</span></button>` : ""}
     ${fs.canWrite && !fs.search ? `<button class="btn" id="fSelDel">${icon("trash")}<span>${esc(t("delete"))}</span></button>` : ""}
     <button class="iconbtn" id="fSelX" title="${esc(t("fClearSel"))}">${icon("close")}</button>`;
   $("#fSelDl").onclick = () => downloadSelection();
   const del = $("#fSelDel"); if (del) del.onclick = guard(async () => { if (!await deleteItems(selectedItems())) return; clearFileSel(); renderFiles(); });
+  const dx = $("#fSelDx"); if (dx) dx.onclick = () => dxFromFiles(selectedItems());
   $("#fSelX").onclick = () => clearFileSel();
 }
 
@@ -18486,6 +18605,7 @@ function itemMenu(ev, it) {
   if (it.kind === "folder") items.push({ ic: "folder", label: t("open"), fn: () => openItem(it) });
   if (it.kind === "file" || it.kind === "folder") items.push({ ic: "inbox", label: t("download"), fn: () => downloadSelection([it]) });
   if (fs.canWrite && it.kind !== "doc") items.push({ ic: "share", label: t("share"), fn: () => openItemShare(it) });
+  if (fs.canWrite && feat("dms") && !it.profile && (it.kind === "file" || it.kind === "folder")) items.push({ ic: "archive", label: t("dxToArchive"), fn: () => dxFromFiles([it]) });
   if (it.kind === "file") items.push({ ic: "clock", label: t("versionHistory"), fn: () => openVersions(it) });
   if (fs.canWrite && it.kind !== "doc" && (orgLabels || []).length) items.push({ ic: "tag", label: t("lblSet"), fn: (e) => labelMenu(it) });
   items.push({ ic: "star", label: it.favorite ? t("unfavorite") : t("favorite"), fn: guard(async () => { await api("POST", "/cloud/favorite", { item: it.id, on: !it.favorite }); it.favorite = !it.favorite; if (fs.favView) renderFavorites(); else renderFiles(); }) });
@@ -20579,6 +20699,401 @@ function fmNextPage(groups, cur, answers) {
   if (next === "end") return -1;
   if (next) { const i = groups.findIndex((g) => g[0] && g[0].k === "section" && g[0].id === next); if (i > cur) return i; }
   return cur + 1 < groups.length ? cur + 1 : -1;
+}
+// ------------------------------------------------------------ ARCHIVE (DMS)
+// The document archive: letters, invoices and contracts with correspondent,
+// document type, tags, date and archive serial number. New documents wait in
+// the inbox, assigned as far as rules and what the archive has learned allow;
+// taking them out of the inbox ("Done") says the assignment is right, and
+// the archive learns from it (see dms/learn.rs).
+const dms = { archives: null, sharedDocs: 0, ocr: false, archive: null, role: "owner", labels: [], view: "inbox", q: "", correspondent: null, type: null, tags: [], sort: "created", asc: false, docs: [], total: 0, sel: new Set(), open: null, side: false, learning: null };
+const DX_COLORS = ["#4a62d2", "#0f766e", "#1d7a3e", "#a8650a", "#c2410c", "#c22f45", "#9333ea", "#db2777", "#3f4754", "#0891b2"];
+const DX_ALGOS = ["auto", "any", "all", "literal", "regex", "fuzzy", "none"];
+function dxLabel(id) { return dms.labels.find((l) => l.id === id); }
+function dxOf(kind) { return dms.labels.filter((l) => l.kind === kind); }
+function dxChip(l, removable) { return l ? `<span class="dxchip" style="--lc:${esc(l.color || "#5f6673")}" data-tag="${l.id}">${l.inbox ? icon("inbox") : ""}${esc(l.name)}${removable ? `<button class="dxchipx" data-rmtag="${l.id}" title="${esc(t("remove"))}">×</button>` : ""}</span>` : ""; }
+function dxDate(s) { if (!s) return ""; const d = new Date(s + "T00:00:00"); return isNaN(d) ? s : d.toLocaleDateString(locale(), { dateStyle: "medium" }); }
+function dxIcon(d) { return itemIcon({ name: d.fileName, contentType: d.contentType, kind: "file" }); }
+function dxQuery() {
+  const p = new URLSearchParams();
+  if (dms.view === "shared") { p.set("shared", "1"); return p; }
+  p.set("archive", dms.archive);
+  if (dms.view === "inbox") p.set("inbox", "1");
+  if (dms.view === "trash") p.set("trash", "1");
+  if (dms.q) p.set("q", dms.q);
+  if (dms.correspondent != null) p.set("correspondent", dms.correspondent);
+  if (dms.type != null) p.set("type", dms.type);
+  if (dms.tags.length) p.set("tags", dms.tags.join(","));
+  p.set("sort", dms.sort); if (dms.asc) p.set("asc", "1");
+  return p;
+}
+async function dxLoadArchives() {
+  const r = await api("GET", "/dms/archives");
+  dms.archives = r.archives; dms.sharedDocs = r.sharedDocs; dms.ocr = r.ocr;
+  if (dms.archive == null || !dms.archives.some((a) => a.ownerId === dms.archive)) dms.archive = me.id;
+  const a = dms.archives.find((x) => x.ownerId === dms.archive); dms.role = a ? a.role : "viewer";
+}
+async function dxLoadLabels() {
+  const r = await api("GET", "/dms/labels?archive=" + dms.archive);
+  dms.labels = r.labels;
+  // One's own archive gets an inbox tag to start with.
+  const key = "ondDmsInbox:" + me.id;
+  if (dms.archive === me.id && !dms.labels.some((l) => l.inbox) && !localStorage.getItem(key)) {
+    try { const n = await api("POST", "/dms/label", { archive: me.id, kind: "tag", name: t("dxInboxTag"), color: "#4a62d2", algorithm: "none", inbox: true }); dms.labels.push(n.label); } catch (e) {}
+    localStorage.setItem(key, "1");
+  }
+}
+async function renderDms() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("archive")) { dms.archive = +q.get("archive"); dms.view = "all"; }
+  const openDoc = q.get("doc") ? +q.get("doc") : null;
+  if (q.get("archive") || q.get("doc")) history.replaceState(history.state, "", appPath("dms"));
+  $("#view").innerHTML = `<div class="dxgrid${dms.side ? " side" : ""}"><aside class="dxside" id="dxSide"></aside><main class="dxmain" id="dxMain"><div class="dm" style="padding:24px">${esc(t("loading"))}</div></main><section class="dxdoc" id="dxDoc" hidden></section></div>`;
+  try { await dxLoadArchives(); await dxLoadLabels(); } catch (e) { toast(e.message, true); return; }
+  dxSide();
+  await dxList();
+  if (openDoc) dxOpen(openDoc);
+}
+function dxSide() {
+  const box = $("#dxSide"); if (!box) return;
+  const a = dms.archives.find((x) => x.ownerId === dms.archive) || {};
+  const write = dms.role !== "viewer";
+  const nav = (k, ic, label, n) => `<button class="dxnav${dms.view === k && dms.correspondent == null && dms.type == null && !dms.tags.length ? " on" : ""}" data-view="${k}">${icon(ic)}<span>${esc(label)}</span>${n ? `<b>${n}</b>` : ""}</button>`;
+  const group = (kind, title) => {
+    const list = dxOf(kind).filter((l) => !(kind === "tag" && l.inbox));
+    const on = (l) => kind === "correspondent" ? dms.correspondent === l.id : kind === "type" ? dms.type === l.id : dms.tags.includes(l.id);
+    return `<div class="dxgroup"><div class="dxgh"><span>${esc(title)}</span>${write ? `<button class="iconbtn sm" data-newlabel="${kind}" title="${esc(t("dxNewLabel"))}">${icon("plus")}</button>` : ""}</div>
+      ${list.map((l) => `<button class="dxlab${on(l) ? " on" : ""}" data-lab="${l.id}" data-kind="${kind}">${kind === "tag" ? `<i class="dxdot" style="background:${esc(l.color || "#5f6673")}"></i>` : ""}<span>${esc(l.name)}</span>${l.algorithm === "auto" ? `<em title="${esc(t("dxAutoTip"))}">${icon("refresh")}</em>` : ""}<b>${l.docs || ""}</b></button>`).join("") || `<div class="dm dxnone">${esc(t("dxNoLabels"))}</div>`}</div>`;
+  };
+  const others = dms.archives.length > 1;
+  box.innerHTML = `${others ? `<select id="dxArch" class="dxarch">${dms.archives.map((x) => `<option value="${x.ownerId}"${x.ownerId === dms.archive ? " selected" : ""}>${esc(x.ownerId === me.id ? t("dxMine") : t("dxOf").replace("{n}", x.ownerName || x.ownerEmail))}</option>`).join("")}</select>` : ""}
+    ${write ? `<button class="btn primary dxup" id="dxUp">${icon("upload")}<span>${esc(t("dxAdd"))}</span></button><input type="file" id="dxFile" multiple hidden>` : ""}
+    <nav class="dxnavs">${nav("inbox", "inbox", t("dxInbox"), a.inbox)}${nav("all", "archive", t("dxAll"), a.docs)}${dms.sharedDocs ? nav("shared", "share", t("dxSharedDocs"), dms.sharedDocs) : ""}${write ? nav("trash", "trash", t("recycleBin")) : ""}</nav>
+    ${group("correspondent", t("dxCorrespondents"))}${group("type", t("dxTypes"))}${group("tag", t("dxTags"))}
+    <div class="dxfoot">${write ? `<button class="btn ghost" id="dxLabels">${icon("tag")}<span>${esc(t("dxManage"))}</span></button>` : ""}
+      <button class="btn ghost" id="dxLearn">${icon("refresh")}<span>${esc(t("dxLearning"))}</span></button>
+      ${dms.archive === me.id ? `<button class="btn ghost" id="dxShareArch">${icon("share")}<span>${esc(t("dxShareArchive"))}</span></button>` : `<button class="btn ghost" id="dxLeave">${icon("close")}<span>${esc(t("dxLeave"))}</span></button>`}</div>`;
+  const arch = $("#dxArch"); if (arch) arch.onchange = guard(async () => { dms.archive = +arch.value; dms.view = "inbox"; dms.correspondent = dms.type = null; dms.tags = []; dms.sel.clear(); dxCloseDoc(); await dxLoadArchives(); await dxLoadLabels(); dxSide(); dxList(); });
+  box.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { dms.view = b.dataset.view; dms.correspondent = dms.type = null; dms.tags = []; dms.sel.clear(); dms.side = false; dxSide(); dxList(); });
+  box.querySelectorAll("[data-lab]").forEach((b) => {
+    b.onclick = () => {
+      const id = +b.dataset.lab, k = b.dataset.kind;
+      if (dms.view === "shared" || dms.view === "trash") dms.view = "all";
+      if (k === "correspondent") dms.correspondent = dms.correspondent === id ? null : id;
+      else if (k === "type") dms.type = dms.type === id ? null : id;
+      else dms.tags = dms.tags.includes(id) ? dms.tags.filter((x) => x !== id) : [...dms.tags, id];
+      dms.side = false; dxSide(); dxList();
+    };
+    if (write) b.oncontextmenu = (ev) => { ev.preventDefault(); const l = dxLabel(+b.dataset.lab); openMenu(ev, [{ ic: "edit", label: t("fmEditBtn"), fn: () => dxEditLabel(l) }, { ic: "trash", label: t("delete"), danger: true, fn: () => dxDeleteLabel(l) }]); };
+  });
+  box.querySelectorAll("[data-newlabel]").forEach((b) => b.onclick = () => dxEditLabel({ kind: b.dataset.newlabel }));
+  const up = $("#dxUp"); if (up) { up.onclick = () => $("#dxFile").click(); $("#dxFile").onchange = (e) => { dxUpload([...e.target.files]); e.target.value = ""; }; }
+  const lb = $("#dxLabels"); if (lb) lb.onclick = () => dxManageLabels();
+  $("#dxLearn").onclick = () => dxLearning();
+  const sh = $("#dxShareArch"); if (sh) sh.onclick = () => dxShare(0, t("dxShareArchive"));
+  const lv = $("#dxLeave"); if (lv) lv.onclick = guard(async () => { if (!confirm(t("dxLeaveAsk"))) return; await api("POST", "/dms/share/delete", { archive: dms.archive, doc: 0, user: me.id }); dms.archive = me.id; renderDms(); });
+}
+async function dxList(more) {
+  const main = $("#dxMain"); if (!main) return;
+  const p = dxQuery(); p.set("limit", "100"); if (more) p.set("offset", dms.docs.length);
+  let r;
+  try { r = await api("GET", "/dms/docs?" + p.toString()); } catch (e) { toast(e.message, true); return; }
+  dms.docs = more ? dms.docs.concat(r.docs) : r.docs; dms.total = r.total;
+  dxDrawList();
+}
+function dxDrawList() {
+  const main = $("#dxMain"); if (!main) return;
+  const write = dms.role !== "viewer" && dms.view !== "shared";
+  const title = dms.view === "inbox" ? t("dxInbox") : dms.view === "trash" ? t("recycleBin") : dms.view === "shared" ? t("dxSharedDocs") : t("dxAll");
+  const filters = [dms.correspondent != null ? dxLabel(dms.correspondent) : null, dms.type != null ? dxLabel(dms.type) : null, ...dms.tags.map(dxLabel)].filter(Boolean);
+  const sorts = [["created", t("dxSortDate")], ["added", t("dxSortAdded")], ["title", t("dxSortTitle")], ["correspondent", t("dxCorrespondent")], ["asn", t("dxAsn")]];
+  const row = (d) => {
+    const n = d.names || {};
+    const c = n.correspondent || dxLabel(d.correspondent), ty = n.type || dxLabel(d.type);
+    const tags = (n.tags || d.tags.map(dxLabel)).filter((l) => l && !l.inbox);
+    const auto = d.auto && d.auto.how && Object.keys(d.auto.how).length && dxInInbox(d);
+    return `<div class="dxrow${dms.open === d.id ? " on" : ""}${dms.sel.has(d.id) ? " sel" : ""}" data-doc="${d.id}">
+      ${write ? `<input type="checkbox" class="dxck" data-ck="${d.id}"${dms.sel.has(d.id) ? " checked" : ""}>` : ""}
+      <span class="dxthumb">${d.preview ? `<img loading="lazy" src="/mail/api/dms/thumb/${d.id}" alt="" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.ic))" data-ic="${esc(icon(dxIcon(d)))}">` : icon(dxIcon(d))}</span>
+      <span class="dxrmain"><b>${esc(d.title)}</b><span class="dm">${[c ? esc(c.name) : "", ty ? esc(ty.name) : "", d.ownerName ? esc(t("dxOf").replace("{n}", d.ownerName)) : ""].filter(Boolean).join(" · ")}${d.state !== "ready" ? ` · <i>${esc(t(d.state === "ocr" ? "dxReading" : "dxNew"))}</i>` : ""}</span>
+        ${tags.length || auto ? `<span class="dxtags">${auto ? `<span class="dxauto" title="${esc(t("dxAutoHint"))}">${icon("refresh")}${esc(t("dxAutoBadge"))}</span>` : ""}${tags.map((l) => dxChip(l)).join("")}</span>` : ""}</span>
+      <span class="dxrdate">${esc(dxDate(d.created))}${d.asn ? `<span class="dm">#${d.asn}</span>` : ""}</span></div>`;
+  };
+  main.innerHTML = `<div class="dxbar"><button class="iconbtn dxmenu" id="dxSideBtn" title="${esc(t("dxFilters"))}">${icon("menu")}</button><h1>${esc(title)}</h1>
+      <div class="dxsearch">${icon("search")}<input id="dxQ" type="search" placeholder="${esc(t("dxSearch"))}" value="${esc(dms.q)}"></div>
+      ${dms.view !== "shared" ? `<select id="dxSort" title="${esc(t("dxSort"))}">${sorts.map(([k, l]) => `<option value="${k}"${dms.sort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="iconbtn" id="dxDir" title="${esc(t("dxSort"))}">${icon(dms.asc ? "sortasc" : "sortdesc")}</button>` : ""}
+      ${dms.view === "trash" && dms.role === "owner" && dms.docs.length ? `<button class="btn" id="dxEmpty">${esc(t("emptyBin"))}</button>` : ""}</div>
+    ${filters.length ? `<div class="dxfilters">${filters.map((l) => `<span class="dxfilter" data-unf="${l.id}">${esc(l.name)} ×</span>`).join("")}</div>` : ""}
+    ${dms.view === "inbox" && dms.docs.length ? `<p class="dm dxhint">${esc(t("dxInboxHint"))}</p>` : ""}
+    <div class="dxlist" id="dxRows">${dms.docs.map(row).join("") || `<div class="dxempty">${icon(dms.view === "trash" ? "trash" : "archive")}<p>${esc(dms.view === "inbox" ? t("dxInboxEmpty") : dms.view === "trash" ? t("binEmpty") : dms.q || filters.length ? t("noResults") : t("dxEmpty"))}</p>${write && dms.view !== "trash" ? `<p class="dm">${esc(t("dxDropHint"))}</p>` : ""}</div>`}
+    ${dms.docs.length < dms.total ? `<button class="btn dxmore" id="dxMore">${esc(t("dxMore").replace("{n}", dms.total - dms.docs.length))}</button>` : ""}</div>
+    <div id="dxSel"></div>`;
+  let timer;
+  $("#dxQ").oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { dms.q = e.target.value.trim(); if (dms.view === "inbox" && dms.q) dms.view = "all"; dxList(); }, 300); };
+  $("#dxSideBtn").onclick = () => { dms.side = !dms.side; $(".dxgrid").classList.toggle("side", dms.side); };
+  const so = $("#dxSort"); if (so) so.onchange = () => { dms.sort = so.value; dms.asc = so.value === "title" || so.value === "correspondent"; dxList(); };
+  const di = $("#dxDir"); if (di) di.onclick = () => { dms.asc = !dms.asc; dxList(); };
+  const em = $("#dxEmpty"); if (em) em.onclick = guard(async () => { if (!confirm(t("confirmEmptyBin"))) return; await api("POST", "/dms/trash/empty", { archive: dms.archive }); dxList(); });
+  const mo = $("#dxMore"); if (mo) mo.onclick = () => dxList(true);
+  main.querySelectorAll("[data-unf]").forEach((b) => b.onclick = () => { const id = +b.dataset.unf; if (dms.correspondent === id) dms.correspondent = null; if (dms.type === id) dms.type = null; dms.tags = dms.tags.filter((x) => x !== id); dxSide(); dxList(); });
+  main.querySelectorAll("[data-doc]").forEach((el) => {
+    el.onclick = (ev) => { if (ev.target.closest(".dxck")) return; if (ev.ctrlKey || ev.metaKey) { dxToggleSel(+el.dataset.doc); return; } dxOpen(+el.dataset.doc); };
+    el.oncontextmenu = (ev) => { ev.preventDefault(); const d = dms.docs.find((x) => x.id === +el.dataset.doc); dxDocMenu(ev, d); };
+  });
+  main.querySelectorAll("[data-ck]").forEach((c) => c.onchange = () => dxToggleSel(+c.dataset.ck));
+  // Files dropped on the list are filed.
+  if (write && dms.view !== "trash") {
+    main.ondragover = (e) => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); main.classList.add("drop"); } };
+    main.ondragleave = (e) => { if (e.target === main) main.classList.remove("drop"); };
+    main.ondrop = (e) => { e.preventDefault(); main.classList.remove("drop"); dxUpload([...e.dataTransfer.files]); };
+  }
+  dxSelBar();
+}
+function dxInInbox(d) { const n = d.names; return (n ? n.tags : d.tags.map(dxLabel)).some((l) => l && l.inbox); }
+function dxToggleSel(id) { if (dms.sel.has(id)) dms.sel.delete(id); else dms.sel.add(id); const r = $(`.dxrow[data-doc="${id}"]`); if (r) { r.classList.toggle("sel", dms.sel.has(id)); const c = r.querySelector(".dxck"); if (c) c.checked = dms.sel.has(id); } dxSelBar(); }
+function dxSelBar() {
+  const box = $("#dxSel"); if (!box) return;
+  const n = dms.sel.size;
+  if (!n) { box.innerHTML = ""; return; }
+  const trash = dms.view === "trash";
+  box.innerHTML = `<div class="dxselbar glass"><b>${esc(t("fSelected").replace("{n}", n))}</b><span style="flex:1"></span>
+    ${trash ? `<button class="btn" data-b="restore">${icon("undo")}<span>${esc(t("restore"))}</span></button>` : `<button class="btn primary" data-b="done">${icon("check")}<span>${esc(t("dxDone"))}</span></button>
+    <button class="btn" data-b="tag">${icon("tag")}<span>${esc(t("dxTag"))}</span></button><button class="btn" data-b="corr">${icon("person")}<span>${esc(t("dxCorrespondent"))}</span></button><button class="btn" data-b="type">${icon("doc")}<span>${esc(t("dxType"))}</span></button>
+    <button class="btn" data-b="del">${icon("trash")}<span>${esc(t("delete"))}</span></button>`}<button class="iconbtn" data-b="x" title="${esc(t("fClearSel"))}">${icon("close")}</button></div>`;
+  const ids = () => [...dms.sel];
+  const bulk = async (body) => { await api("POST", "/dms/bulk", Object.assign({ ids: ids() }, body)); dms.sel.clear(); await dxLoadArchives(); await dxLoadLabels(); dxSide(); dxList(); if (dms.open) dxOpen(dms.open); };
+  const pick = (ev, kind, fn) => openMenu(ev, [kind !== "tag" ? { ic: "close", label: t("dxNone"), fn: () => fn(0) } : null, ...dxOf(kind).filter((l) => !l.inbox).map((l) => ({ ic: kind === "tag" ? "tag" : kind === "type" ? "doc" : "person", label: l.name, fn: () => fn(l.id) }))]);
+  box.querySelectorAll("[data-b]").forEach((b) => b.onclick = guard(async (ev) => {
+    const k = b.dataset.b;
+    if (k === "x") { dms.sel.clear(); dxDrawList(); return; }
+    if (k === "done") return bulk({ done: true });
+    if (k === "del") { if (!confirm(t("dxDeleteMany").replace("{n}", ids().length))) return; return bulk({ delete: true }); }
+    if (k === "restore") { for (const id of ids()) await api("POST", "/dms/doc/restore", { id }); dms.sel.clear(); dxList(); return; }
+    if (k === "tag") return pick(ev, "tag", (id) => bulk({ addTags: [id] }));
+    if (k === "corr") return pick(ev, "correspondent", (id) => bulk({ correspondent: id }));
+    if (k === "type") return pick(ev, "type", (id) => bulk({ type: id }));
+  }));
+}
+function dxDocMenu(ev, d) {
+  if (!d) return;
+  const write = d.role !== "viewer";
+  openMenu(ev, [
+    { ic: "eye", label: t("open"), fn: () => dxOpen(d.id) },
+    { ic: "download", label: t("download"), fn: () => { location.href = `/mail/api/dms/file/${d.id}?download=1`; } },
+    write && d.deleted ? { ic: "undo", label: t("restore"), fn: guard(async () => { await api("POST", "/dms/doc/restore", { id: d.id }); dxList(); }) } : null,
+    write && !d.deleted && dxInInbox(d) ? { ic: "check", label: t("dxDone"), fn: guard(async () => { await api("POST", "/dms/bulk", { ids: [d.id], done: true }); dxRefresh(); }) } : null,
+    d.ownerId === me.id && !d.deleted ? { ic: "share", label: t("share"), fn: () => dxShare(d.id, d.title) } : null,
+    write && !d.deleted ? { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { await api("POST", "/dms/doc/delete", { id: d.id }); if (dms.open === d.id) dxCloseDoc(); dxRefresh(); }) } : null,
+    d.deleted && d.ownerId === me.id ? { ic: "trash", label: t("dxPurge"), danger: true, fn: guard(async () => { if (!confirm(t("confirmPurge"))) return; await api("POST", "/dms/doc/purge", { id: d.id }); dxList(); }) } : null,
+  ]);
+}
+async function dxRefresh() { await dxLoadArchives(); dxSide(); await dxList(); }
+// Files chosen or dropped: filed one after the other.
+async function dxUpload(files) {
+  if (!files.length) return;
+  let ok = 0, known = 0;
+  for (const [i, f] of files.entries()) {
+    const main = $("#dxMain"); if (main) main.dataset.busy = t("dxUploading").replace("{i}", i + 1).replace("{n}", files.length);
+    try {
+      const res = await fetch(`/mail/api/dms/upload?archive=${dms.archive}&name=${encodeURIComponent(f.name)}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": f.type || "application/octet-stream", "X-Ondura-Mail": "1" }, body: f });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) known++; else if (!res.ok) toast(`${f.name}: ${data.error || res.statusText}`, true); else ok++;
+    } catch (e) { toast(`${f.name}: ${e.message}`, true); }
+  }
+  const main = $("#dxMain"); if (main) delete main.dataset.busy;
+  toast(t("dxFiled").replace("{n}", ok) + (known ? " · " + t("dxKnown").replace("{n}", known) : ""));
+  if (dms.view !== "inbox" && dms.view !== "all") dms.view = "inbox";
+  dxRefresh();
+}
+function dxCloseDoc() { dms.open = null; const p = $("#dxDoc"); if (p) { p.hidden = true; p.innerHTML = ""; } const g = $(".dxgrid"); if (g) g.classList.remove("doc"); document.querySelectorAll(".dxrow.on").forEach((r) => r.classList.remove("on")); }
+async function dxOpen(id) {
+  let d;
+  try { d = await api("GET", "/dms/doc?id=" + id); } catch (e) { toast(e.message, true); return; }
+  dms.open = id;
+  document.querySelectorAll(".dxrow").forEach((r) => r.classList.toggle("on", +r.dataset.doc === id));
+  const pane = $("#dxDoc"); if (!pane) return;
+  pane.hidden = false; $(".dxgrid").classList.add("doc");
+  const write = d.role !== "viewer" && !d.deleted;
+  const full = d.inArchive && write;
+  // Labels: the archive's own list, or (shared alone) just the names it carries.
+  const labelsOf = (kind) => d.inArchive && d.ownerId === dms.archive ? dxOf(kind) : [];
+  const n = d.names || {};
+  const sel = (kind, val) => full && labelsOf(kind).length + 1 ? `<select data-f="${kind}"><option value="0">${esc(t("dxNone"))}</option>${labelsOf(kind).map((l) => `<option value="${l.id}"${l.id === val ? " selected" : ""}>${esc(l.name)}</option>`).join("")}<option value="new">${esc(t("dxNewLabelOpt"))}</option></select>` : `<div class="dxro">${esc((n[kind] && n[kind].name) || "–")}</div>`;
+  let tags = d.tags.slice();
+  const how = (d.auto && d.auto.how) || {}, score = (d.auto && d.auto.score) || {};
+  const autoLine = Object.keys(how).length ? Object.keys(how).map((k) => {
+    const l = k === "correspondent" ? (n.correspondent || {}) : k === "type" ? (n.type || {}) : (n.tags || []).find((x) => "tag" + x.id === k) || dxLabel(+k.slice(3)) || {};
+    return `${esc(l.name || "?")} (${esc(how[k] === "rule" ? t("dxByRule") : t("dxLearned").replace("{n}", score[k] || 0))})`;
+  }).join(", ") : "";
+  const ct = (d.contentType || "").toLowerCase();
+  const pdf = ct === "application/pdf", img = ct.startsWith("image/") && !ct.includes("svg");
+  pane.innerHTML = `<div class="dxdhd"><button class="iconbtn" id="dxX" title="${esc(t("close"))}">${icon("back")}</button>
+      <input id="dxTitle" class="dxtitle" value="${esc(d.title)}"${write ? "" : " readonly"}>
+      <a class="iconbtn" href="/mail/api/dms/file/${d.id}" target="_blank" rel="noopener" title="${esc(t("dxOpenNew"))}">${icon("arrowright")}</a>
+      <a class="iconbtn" href="/mail/api/dms/file/${d.id}?download=1" title="${esc(t("download"))}">${icon("download")}</a>
+      <button class="iconbtn" id="dxMore2" title="${esc(t("more"))}">${icon("dots")}</button></div>
+    <div class="dxbody">
+      <div class="dxprev">${pdf ? `<iframe src="/mail/api/dms/file/${d.id}" title="${esc(d.title)}"></iframe>` : img ? `<img src="/mail/api/dms/file/${d.id}" alt="">` : `<pre class="dxtext">${esc((d.content || "").slice(0, 20000)) || esc(t("dxNoPreview"))}</pre>`}</div>
+      <div class="dxmeta">
+        ${dxInInbox(d) && write ? `<div class="dxinbox">${icon("inbox")}<span>${esc(t("dxInInbox"))}</span><button class="btn primary" id="dxDone">${icon("check")}<span>${esc(t("dxDone"))}</span></button></div>` : ""}
+        ${autoLine ? `<div class="dxautoline">${icon("refresh")}<span>${esc(t("dxAutoWas"))} ${autoLine}</span></div>` : ""}
+        <div class="field"><label>${esc(t("dxCorrespondent"))}</label>${sel("correspondent", d.correspondent)}</div>
+        <div class="field"><label>${esc(t("dxType"))}</label>${sel("type", d.type)}</div>
+        <div class="field"><label>${esc(t("dxTags"))}</label><div class="dxtagbox" id="dxTags"></div></div>
+        <div class="dxtwo"><div class="field"><label>${esc(t("dxDate"))}</label><input type="date" id="dxCreated" value="${esc(d.created)}"${write ? "" : " readonly"}></div>
+          <div class="field"><label>${esc(t("dxAsn"))}</label><div class="dxasn"><input type="number" min="0" id="dxAsn" value="${d.asn || ""}"${full ? "" : " readonly"}>${full ? `<button class="iconbtn" id="dxAsnNext" title="${esc(t("dxAsnNext"))}">${icon("plus")}</button>` : ""}</div></div></div>
+        <div class="field"><label>${esc(t("dxNote"))}</label><textarea id="dxNote" rows="3"${write ? "" : " readonly"}>${esc(d.note)}</textarea></div>
+        ${write ? `<div class="dxsave"><button class="btn primary" id="dxSave">${esc(t("save"))}</button></div>` : ""}
+        <details class="dxinfo"><summary>${esc(t("dxDetails"))}</summary>
+          <div><span>${esc(t("dxFile"))}</span><b>${esc(d.fileName)} · ${esc(fmtSize(d.size))}</b></div>
+          <div><span>${esc(t("dxAdded"))}</span><b>${esc(fmtDate(d.added))}${d.addedByName ? " · " + esc(d.addedByName) : ""}</b></div>
+          <div><span>${esc(t("dxSource"))}</span><b>${esc(t("dxSrc_" + (d.source || "upload")))}</b></div>
+          ${d.ownerId !== me.id ? `<div><span>${esc(t("owner"))}</span><b>${esc(d.ownerName)}</b></div>` : ""}
+          ${(d.shares || []).length ? `<div><span>${esc(t("sharedWith"))}</span><b>${esc(d.shares.map((s) => s.name || s.email).join(", "))}</b></div>` : ""}
+          <div class="dxcontent"><span>${esc(t("dxContent"))}</span><pre>${esc((d.content || "").slice(0, 50000)) || esc(d.state === "ready" ? t("dxNoText") : t("dxReading"))}</pre></div>
+        </details>
+      </div></div>`;
+  const drawTags = () => {
+    const box = $("#dxTags"); if (!box) return;
+    const chips = full ? tags.map((id) => dxChip(dxLabel(id), true)).join("") : (n.tags || []).map((l) => dxChip(l)).join("");
+    box.innerHTML = chips + (full ? `<button class="btn ghost sm" id="dxAddTag">${icon("plus")}<span>${esc(t("dxTag"))}</span></button>` : "") || "–";
+    box.querySelectorAll("[data-rmtag]").forEach((b) => b.onclick = () => { tags = tags.filter((x) => x !== +b.dataset.rmtag); drawTags(); });
+    const add = $("#dxAddTag"); if (add) add.onclick = (ev) => openMenu(ev, [...dxOf("tag").filter((l) => !tags.includes(l.id)).map((l) => ({ ic: l.inbox ? "inbox" : "tag", label: l.name, fn: () => { tags.push(l.id); drawTags(); } })), { sep: true }, { ic: "plus", label: t("dxNewLabelOpt"), fn: async () => { const l = await dxEditLabel({ kind: "tag" }); if (l) { tags.push(l.id); drawTags(); } } }]);
+  };
+  drawTags();
+  pane.querySelectorAll("select[data-f]").forEach((s) => s.onchange = async () => { if (s.value !== "new") return; const l = await dxEditLabel({ kind: s.dataset.f }); const v = l ? l.id : 0; s.insertAdjacentHTML("beforeend", l ? `<option value="${l.id}">${esc(l.name)}</option>` : ""); s.value = v; });
+  $("#dxX").onclick = () => dxCloseDoc();
+  $("#dxMore2").onclick = (ev) => openMenu(ev, [
+    d.ownerId === me.id && !d.deleted ? { ic: "share", label: t("share"), fn: () => dxShare(d.id, d.title) } : null,
+    full && !d.deleted ? { ic: "refresh", label: t("dxReassign"), fn: guard(async () => { await api("POST", "/dms/doc/reassign", { id: d.id }); toast(t("dxReassigned")); dxRefresh(); dxOpen(d.id); }) } : null,
+    write ? { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { await api("POST", "/dms/doc/delete", { id: d.id }); dxCloseDoc(); dxRefresh(); }) } : null,
+    d.deleted && d.role !== "viewer" ? { ic: "undo", label: t("restore"), fn: guard(async () => { await api("POST", "/dms/doc/restore", { id: d.id }); dxCloseDoc(); dxRefresh(); }) } : null,
+  ]);
+  const nx = $("#dxAsnNext"); if (nx) nx.onclick = guard(async () => { const r = await api("GET", "/dms/next-asn?archive=" + d.ownerId); $("#dxAsn").value = r.asn; });
+  const body = (done) => {
+    const b = { id: d.id, title: $("#dxTitle").value, created: $("#dxCreated").value, note: $("#dxNote").value };
+    if (full) {
+      const v = (k) => { const s = pane.querySelector(`select[data-f="${k}"]`); return s ? +s.value || 0 : undefined; };
+      b.correspondent = v("correspondent"); b.type = v("type");
+      b.tags = done ? tags.filter((id) => !(dxLabel(id) || {}).inbox) : tags;
+      b.asn = +$("#dxAsn").value || 0;
+    }
+    return b;
+  };
+  const save = async (done) => { await api("POST", "/dms/doc", body(done)); toast(t(done ? "dxDoneToast" : "saved")); await dxRefresh(); if (done && dms.view === "inbox") { const next = dms.docs.find((x) => x.id !== d.id); if (next) dxOpen(next.id); else dxCloseDoc(); } else dxOpen(d.id); };
+  const sv = $("#dxSave"); if (sv) sv.onclick = guard(() => save(false));
+  const dn = $("#dxDone"); if (dn) dn.onclick = guard(() => save(true));
+}
+// Create or change a label; resolves to the saved label (or null).
+function dxEditLabel(l) {
+  return new Promise((resolve) => {
+    const isNew = !l.id, kind = l.kind;
+    const algo = l.algorithm || "auto";
+    panel(t(isNew ? "dxNewLabel" : "dxEditLabel") + " · " + t("dxK_" + kind), `
+      <div class="field"><label>${esc(t("fName"))}</label><input id="dlName" value="${esc(l.name || "")}" maxlength="120"></div>
+      ${kind === "tag" ? `<div class="field"><label>${esc(t("dxColor"))}</label><div class="dxcolors">${DX_COLORS.map((c) => `<button class="dxcol${(l.color || DX_COLORS[0]) === c ? " on" : ""}" data-c="${c}" style="background:${c}"></button>`).join("")}</div></div>
+        <div class="field"><label><input type="checkbox" id="dlInbox"${l.inbox ? " checked" : ""}> ${esc(t("dxInboxOpt"))}</label></div>` : ""}
+      <div class="field"><label>${esc(t("dxMatching"))}</label><select id="dlAlgo">${DX_ALGOS.map((a) => `<option value="${a}"${a === algo ? " selected" : ""}>${esc(t("dxA_" + a))}</option>`).join("")}</select><p class="dm" id="dlAlgoHint" style="margin:4px 0 0"></p></div>
+      <div class="field" id="dlMatchBox"><label>${esc(t("dxMatch"))}</label><input id="dlMatch" value="${esc(l.match || "")}" maxlength="1000"><label style="margin-top:6px"><input type="checkbox" id="dlCase"${l.insensitive === false ? "" : " checked"}> ${esc(t("dxCase"))}</label></div>`,
+      `${!isNew ? `<button class="btn danger" id="dlDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn" id="dlCancel">${esc(t("cancel"))}</button><button class="btn primary" id="dlSave">${esc(t("save"))}</button>`);
+    let color = l.color || DX_COLORS[0], done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const hint = () => { const a = $("#dlAlgo").value; $("#dlAlgoHint").textContent = t("dxAH_" + a); $("#dlMatchBox").style.display = a === "auto" || a === "none" ? "none" : ""; };
+    hint(); $("#dlAlgo").onchange = hint;
+    document.querySelectorAll(".dxcol").forEach((b) => b.onclick = () => { color = b.dataset.c; document.querySelectorAll(".dxcol").forEach((x) => x.classList.toggle("on", x === b)); });
+    const close = () => { closePanel(); finish(null); };
+    $("#dlCancel").onclick = close; $("#overlay .scrim").onclick = close; $("#pc").onclick = close;
+    const del = $("#dlDel"); if (del) del.onclick = async () => { closePanel(); await dxDeleteLabel(l); finish(null); };
+    $("#dlName").focus();
+    $("#dlSave").onclick = guard(async () => {
+      const ib = $("#dlInbox");
+      const r = await api("POST", "/dms/label", { archive: dms.archive, id: l.id || 0, kind, name: $("#dlName").value, color, match: $("#dlMatch").value, algorithm: $("#dlAlgo").value, insensitive: $("#dlCase").checked, inbox: ib ? ib.checked : false });
+      closePanel();
+      await dxLoadLabels(); dxSide();
+      if (!isNew) dxDrawList();
+      finish(r.label);
+    });
+  });
+}
+async function dxDeleteLabel(l) {
+  if (!l || !confirm(t("dxDeleteLabelAsk").replace("{n}", l.name))) return;
+  try { await api("POST", "/dms/label/delete", { id: l.id }); } catch (e) { toast(e.message, true); return; }
+  if (dms.correspondent === l.id) dms.correspondent = null; if (dms.type === l.id) dms.type = null; dms.tags = dms.tags.filter((x) => x !== l.id);
+  await dxLoadLabels(); dxSide(); dxList();
+}
+function dxManageLabels() {
+  const draw = () => {
+    const sec = (kind, title) => `<h3 class="dxlh">${esc(title)}<button class="iconbtn sm" data-new="${kind}" title="${esc(t("dxNewLabel"))}">${icon("plus")}</button></h3>
+      ${dxOf(kind).map((l) => `<div class="mrow dxlrow" data-l="${l.id}">${kind === "tag" ? `<i class="dxdot" style="background:${esc(l.color || "#5f6673")}"></i>` : ""}<div style="flex:1;min-width:0"><div>${esc(l.name)}${l.inbox ? ` <span class="dm">· ${esc(t("dxInbox"))}</span>` : ""}</div><div class="dm">${esc(t("dxA_" + l.algorithm))}${l.match && l.algorithm !== "auto" && l.algorithm !== "none" ? ": " + esc(l.match) : ""} · ${esc(t("dxDocs").replace("{n}", l.docs))}</div></div><button class="iconbtn" data-e="${l.id}" title="${esc(t("fmEditBtn"))}">${icon("edit")}</button></div>`).join("") || `<div class="dm">${esc(t("dxNoLabels"))}</div>`}`;
+    panel(t("dxManage"), `<p class="dm" style="margin-top:0">${esc(t("dxManageHint"))}</p>${sec("correspondent", t("dxCorrespondents"))}${sec("type", t("dxTypes"))}${sec("tag", t("dxTags"))}`, `<div style="flex:1"></div><button class="btn" id="dlmClose">${esc(t("close"))}</button>`);
+    $("#dlmClose").onclick = closePanel;
+    document.querySelectorAll("#overlay [data-new]").forEach((b) => b.onclick = async () => { await dxEditLabel({ kind: b.dataset.new }); draw(); });
+    document.querySelectorAll("#overlay [data-e]").forEach((b) => b.onclick = async () => { await dxEditLabel(dxLabel(+b.dataset.e)); draw(); });
+  };
+  draw();
+}
+// Share the archive (doc 0) or one document with people.
+async function dxShare(doc, title) {
+  const draw = (shares) => {
+    panel(t("share") + " · " + title, `<p class="dm" style="margin-top:0">${esc(t(doc ? "dxShareDocHint" : "dxShareArchHint"))}</p>
+      ${shares.map((s) => `<div class="mrow"><div style="flex:1;min-width:0"><div>${esc(s.name || s.email)}</div><div class="dm">${esc(s.email)}</div></div>
+        <select data-srole="${esc(s.email)}" style="width:auto"><option value="viewer"${s.role === "viewer" ? " selected" : ""}>${esc(t("dxCanRead"))}</option><option value="editor"${s.role === "editor" ? " selected" : ""}>${esc(t(doc ? "canEdit" : "dxCanFile"))}</option></select>
+        <button class="iconbtn" data-srm="${s.userId}" title="${esc(t("remove"))}">×</button></div>`).join("") || `<div class="dm">${esc(t("notSharedYet"))}</div>`}
+      <div style="display:flex;gap:6px;margin-top:14px"><input id="dsEmail" type="email" placeholder="${esc(t("email"))}" style="flex:1" list="dsPeople"><datalist id="dsPeople"></datalist><select id="dsRole" style="width:auto"><option value="viewer">${esc(t("dxCanRead"))}</option><option value="editor">${esc(t(doc ? "canEdit" : "dxCanFile"))}</option></select><button class="btn primary" id="dsAdd">${esc(t("add"))}</button></div>`,
+      `<div style="flex:1"></div><button class="btn" id="dsClose">${esc(t("close"))}</button>`);
+    $("#dsClose").onclick = closePanel;
+    api("GET", "/directory").then((list) => { const dl = $("#dsPeople"); if (dl) dl.innerHTML = (list || []).filter((p) => p.email && p.email !== me.email).slice(0, 500).map((p) => `<option value="${esc(p.email)}">${esc(p.name || "")}</option>`).join(""); }).catch(() => {});
+    const after = (r) => draw(r.shares);
+    document.querySelectorAll("#overlay [data-srole]").forEach((s) => s.onchange = guard(async () => after(await api("POST", "/dms/share", { doc, email: s.dataset.srole, role: s.value }))));
+    document.querySelectorAll("#overlay [data-srm]").forEach((b) => b.onclick = guard(async () => after(await api("POST", "/dms/share/delete", { archive: me.id, doc, user: +b.dataset.srm }))));
+    $("#dsAdd").onclick = guard(async () => { const email = $("#dsEmail").value.trim(); if (!email) return; after(await api("POST", "/dms/share", { doc, email, role: $("#dsRole").value })); toast(t("dxShared").replace("{n}", email)); });
+  };
+  try { const r = await api("GET", `/dms/shares?archive=${me.id}&doc=${doc}`); draw(r.shares); } catch (e) { toast(e.message, true); }
+}
+// What the archive has learned so far.
+async function dxLearning() {
+  let s;
+  try { s = await api("GET", "/dms/learning?archive=" + dms.archive); } catch (e) { toast(e.message, true); return; }
+  const pct = (g) => g && g.accuracy != null ? `${g.accuracy} %` : "–";
+  const reviewed = s.hits + s.misses;
+  const row = (label, g) => `<div class="dxlrn"><span>${esc(label)}</span><b>${g ? esc(t("dxLabelsLearned").replace("{n}", g.labels)) : "–"}</b><b>${esc(pct(g))}</b></div>`;
+  panel(t("dxLearning"), `<p class="dm" style="margin-top:0">${esc(t("dxLearnHint"))}</p>
+    <div class="dxstat"><div><b>${s.docs}</b><span>${esc(t("dxLearnedFrom"))}</span></div><div><b>${reviewed ? Math.round(100 * s.hits / reviewed) + " %" : "–"}</b><span>${esc(t("dxKept").replace("{n}", reviewed))}</span></div><div><b>${s.pending}</b><span>${esc(t("dxPending"))}</span></div></div>
+    ${s.active ? `<div class="dxlrn dxlhd"><span>&nbsp;</span><span>${esc(t("dxLearnedLabels"))}</span><span>${esc(t("dxHitRate"))}</span></div>${row(t("dxCorrespondents"), s.correspondent)}${row(t("dxTypes"), s.type)}${row(t("dxTags"), s.tags)}`
+      : `<p class="dxwait">${esc(t("dxNotYet").replace("{n}", s.minDocs).replace("{m}", s.docs))}</p>`}
+    <p class="dm">${esc(s.trained ? t("dxTrained").replace("{d}", fmtDate(s.trained)) : t("dxNeverTrained"))}</p>
+    ${s.ocr ? "" : `<p class="dm dxwarn">${icon("info")} ${esc(t("dxNoOcr"))}</p>`}`,
+    `<div style="flex:1"></div>${dms.role !== "viewer" ? `<button class="btn" id="dxTrain">${icon("refresh")}<span>${esc(t("dxTrainNow"))}</span></button>` : ""}<button class="btn primary" id="dxLClose">${esc(t("close"))}</button>`);
+  $("#dxLClose").onclick = closePanel;
+  const tr = $("#dxTrain"); if (tr) tr.onclick = guard(async () => { tr.disabled = true; await api("POST", "/dms/learn", { archive: dms.archive }); dxLearning(); });
+}
+// From Files: move (or copy) files and folders into the archive.
+async function dxFromFiles(list) {
+  list = (list || []).filter((x) => x && (x.kind === "file" || x.kind === "folder"));
+  if (!list.length) return toast(t("dxOnlyFiles"), true);
+  let arch = [];
+  try { arch = (await api("GET", "/dms/archives")).archives.filter((a) => a.role !== "viewer"); } catch (e) { toast(e.message, true); return; }
+  const folders = list.some((x) => x.kind === "folder");
+  panel(t("dxToArchive"), `<p style="margin-top:0">${esc(list.length === 1 ? t("dxToArchiveOne").replace("{n}", list[0].name) : t("dxToArchiveMany").replace("{n}", list.length))}</p>
+    ${arch.length > 1 ? `<div class="field"><label>${esc(t("dms"))}</label><select id="taArch">${arch.map((a) => `<option value="${a.ownerId}">${esc(a.ownerId === me.id ? t("dxMine") : t("dxOf").replace("{n}", a.ownerName || a.ownerEmail))}</option>`).join("")}</select></div>` : ""}
+    ${folders ? `<div class="field"><label><input type="checkbox" id="taTags" checked> ${esc(t("dxFolderTags"))}</label></div>` : ""}
+    <div class="field"><label><input type="checkbox" id="taKeep"> ${esc(t("dxKeepCopy"))}</label></div>
+    <p class="dm">${esc(t("dxToArchiveHint"))}</p>`, `<div style="flex:1"></div><button class="btn" id="taCancel">${esc(t("cancel"))}</button><button class="btn primary" id="taGo">${icon("archive")}<span>${esc(t("dxMove"))}</span></button>`);
+  $("#taCancel").onclick = closePanel;
+  $("#taGo").onclick = guard(async () => {
+    const go = $("#taGo"); go.disabled = true; go.lastChild.textContent = t("dxMoving");
+    const a = $("#taArch"), tg = $("#taTags");
+    const r = await api("POST", "/dms/from-drive", { items: list.map((x) => x.id), archive: a ? +a.value : me.id, keep: $("#taKeep").checked, folderTags: tg ? tg.checked : false });
+    closePanel();
+    toast(t("dxFiled").replace("{n}", r.filed) + (r.known ? " · " + t("dxKnown").replace("{n}", r.known) : "") + (r.failed.length ? " · " + t("dxFailed").replace("{n}", r.failed.length) : ""), r.failed.length > 0);
+    if (typeof clearFileSel === "function") clearFileSel();
+    if (view === "files" || view === "sharepoint") renderFiles();
+  });
+}
+// A mail attachment into the archive.
+async function dxFromMail(message, index, name) {
+  try { await api("POST", "/dms/from-mail", { message, index }); toast(t("dxFiledOne").replace("{n}", name)); }
+  catch (e) { toast(e.message, true); }
 }
 let fmState = { open: null };
 async function renderForms() {

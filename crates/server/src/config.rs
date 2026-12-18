@@ -166,11 +166,13 @@ pub struct Features {
     pub notes: bool,
     pub forms: bool,
     pub bookings: bool,
+    /// The document archive (DMS).
+    pub dms: bool,
 }
 
 impl Default for Features {
     fn default() -> Self {
-        Features { files: None, sites: true, meet: true, tasks: true, notes: true, forms: true, bookings: true }
+        Features { files: None, sites: true, meet: true, tasks: true, notes: true, forms: true, bookings: true, dms: true }
     }
 }
 
@@ -245,7 +247,7 @@ pub struct Http {
 
 /// Apps of the web app that can have a host name of their own, with the
 /// path they have on the main host. `auth` is the sign-in page.
-pub const APPS: &[(&str, &str)] = &[("auth", "/auth"), ("mail", "/mail"), ("files", "/files"), ("sites", "/sites"), ("tasks", "/tasks"), ("notes", "/notes"), ("meet", "/meet"), ("forms", "/forms"), ("bookings", "/bookings")];
+pub const APPS: &[(&str, &str)] = &[("auth", "/auth"), ("mail", "/mail"), ("files", "/files"), ("sites", "/sites"), ("tasks", "/tasks"), ("notes", "/notes"), ("meet", "/meet"), ("forms", "/forms"), ("bookings", "/bookings"), ("dms", "/dms")];
 
 impl Default for Http {
     fn default() -> Self {

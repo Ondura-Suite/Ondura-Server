@@ -27,7 +27,7 @@ const logos = {};
 for (const m of block.matchAll(/^\s+(\w+): "data:image\/svg\+xml,([^"]+)"/gm)) logos[m[1]] = decodeURIComponent(m[2]);
 logos.hub = readFileSync(join(root, "admin", "logo.svg"), "utf8");
 // The web app's view keys under the names the server uses for the apps.
-const NAMES = { hub: "hub", mail: "mail", files: "files", sharepoint: "sites", tasks: "tasks", notes: "notes", chat: "meet", forms: "forms", bookings: "bookings", admin: "admin" };
+const NAMES = { hub: "hub", mail: "mail", files: "files", sharepoint: "sites", tasks: "tasks", notes: "notes", chat: "meet", forms: "forms", bookings: "bookings", dms: "dms", admin: "admin" };
 
 const fullBleed = (svg) => svg.replace(/<rect x=["']4["'] y=["']4["'] width=["']56["'] height=["']56["'] rx=["']15["']/, "<rect width='64' height='64'");
 

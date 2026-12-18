@@ -18,6 +18,7 @@ has its own URL:
 | Meet | `/meet` | Chats, site channels, calls and meetings (Ondura Meet). |
 | Forms | `/forms`, `/forms/<id>`, `/forms/f/<link>` | Forms and surveys: made here, answered through a link, answers summarised and exported. |
 | Bookings | `/bookings`, `/book/<link>`, `/book/c/<link>` | Booking pages: others pick a free time in your calendar and book it (accounts with a mailbox). |
+| Archive | `/dms`, `/dms?doc=<id>`, `/dms?archive=<owner>` | Document archive (DMS): documents with correspondent, type, tags and date, assigned by rules or learned from what you filed; shareable as a whole or one by one. |
 | Home | `/` | The dashboard: the apps, and below them the files and documents used last (as on the start page of the Ondura apps). |
 
 Word, Excel, PowerPoint and PDF files open in the browser editors from Files
@@ -1348,6 +1349,53 @@ Endpoints: `GET /mail/api/bookings`, `POST /mail/api/bookings` (`{ "id"?,
 …/bookings/cancel` (`{ "id" }`); through the link, signed in or not: `GET
 /mail/api/book/<link>?from=` and `POST /mail/api/book/<link>` (`{ "start",
 "name", "email", "note"? }`), `GET`/`POST /mail/api/book/c/<cancel link>`.
+
+## Document archive
+
+*Archive* (`/dms`) keeps documents such as letters, invoices and contracts
+apart from Files: each one gets a title, a date, a correspondent (who it is
+from), a document type, tags, an archive number and a note, and the archive
+reads its text so that it can be searched. Every account has its own archive.
+
+**Getting documents in:** drag files into the app or use *Add documents*;
+in Files, *Move to archive* in the menu of a file, a folder or a selection
+moves them over (folder names can become tags, and a copy can stay in Files;
+otherwise they go to the Files recycle bin); in Mail, the archive button next
+to an attachment files it. The same file (by SHA-256) is never filed twice.
+Text comes from the file itself (PDF via `pdftotext`, Word, Excel,
+PowerPoint, OpenDocument, RTF, text); scans and photos are read with
+Tesseract OCR when the server has it (`tesseract-ocr` plus language packs
+such as `tesseract-ocr-deu`; the Debian package recommends them), in the
+background. The date of the document is taken from the first date in the
+text (`12.03.2024`, `2024-03-12`, `12. März 2024`, `March 12, 2024`, …).
+
+**Inbox and learning (as in Paperless-ngx):** new documents get the inbox
+tag and wait in *Inbox*. Each correspondent, type and tag has a matching
+mode: *Auto* (learned), *Any*/*All of these words*, *Exactly this text*,
+*Regular expression*, *Similar text* or *Never*. Rules are applied first;
+everything on *Auto* is then predicted from the documents that have left the
+inbox, that is, the ones a person checked. The model (TF-IDF over words and
+word pairs, nearest centroid per label, a "none" class for correspondent and
+type, one-against-the-rest for tags) is trained per archive in the
+background when something changed and kept in `dms_models`; it starts once
+three documents are checked, and a label needs two documents before it is
+assigned. *What the archive has learned* shows the leave-one-out hit rate
+and how many automatic assignments people kept. Assignments made
+automatically are marked *auto* until the document is confirmed with *Done*.
+
+**Sharing:** *Share archive* gives others the whole archive, to read or to
+file (add, assign, delete); documents can also be shared one by one (read or
+edit title, date and note). People get a notification. Shared archives show
+up in the archive picker, single documents under *Shared with me*.
+
+Deleted documents stay in the archive's recycle bin for 30 days. Files live
+under `<data_dir>/dms/<owner>/` and count towards the account's quota
+together with its drive. Tables: `dms_docs`, `dms_labels`, `dms_doc_tags`,
+`dms_shares`, `dms_models` (`dms/`). Endpoints under `/mail/api/dms/…`:
+`archives`, `docs`, `doc` (GET/POST), `doc/delete|restore|purge|reassign`,
+`bulk`, `labels`, `label`, `label/delete`, `shares`, `share`, `share/delete`,
+`learning`, `learn`, `next-asn`, `upload`, `from-drive`, `from-mail`,
+`file/<id>`, `thumb/<id>`.
 
 ## Turning it off
 

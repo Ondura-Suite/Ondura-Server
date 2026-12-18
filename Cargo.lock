@@ -1803,6 +1803,7 @@ dependencies = [
  "quick-xml",
  "rand 0.10.4",
  "rcgen",
+ "regex",
  "ring",
  "rusqlite",
  "rustls",

@@ -42,6 +42,7 @@ const APPS: &[PwaApp] = &[
     PwaApp { key: "meet", feature: Some("meet"), path: "/meet", text: "chat", en: "Meet", de: "Meet" },
     PwaApp { key: "forms", feature: Some("forms"), path: "/forms", text: "forms", en: "Forms", de: "Formulare" },
     PwaApp { key: "bookings", feature: Some("bookings"), path: "/bookings", text: "bookings", en: "Bookings", de: "Buchungen" },
+    PwaApp { key: "dms", feature: Some("dms"), path: "/dms", text: "dms", en: "Archive", de: "Archiv" },
     PwaApp { key: "admin", feature: None, path: "/admin/", text: "admin", en: "Admin Center", de: "Admin Center" },
 ];
 
@@ -56,7 +57,7 @@ macro_rules! icons {
         )*];
     };
 }
-icons!("hub", "mail", "files", "sites", "tasks", "notes", "meet", "forms", "bookings", "admin");
+icons!("hub", "mail", "files", "sites", "tasks", "notes", "meet", "forms", "bookings", "dms", "admin");
 
 /// Page background (the splash screen) and title bar, light theme.
 const BACKGROUND: &str = "#f5f6f8";
