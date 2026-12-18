@@ -42,7 +42,8 @@ impl Store {
     /// `by` is the acting account's id and display name.
     pub fn add_activity(&self, user_id: i64, by: (i64, &str), kind: &str, subject: &str, detail: &str, link: &str) -> Result<()> {
         let (actor_id, actor) = by;
-        if user_id == actor_id {
+        // Messages from other servers carry no local account (-1).
+        if user_id <= 0 || user_id == actor_id {
             return Ok(());
         }
         let detail: String = detail.chars().take(300).collect();
