@@ -2972,5 +2972,21 @@
 "dxNoDups": "Žádné duplikáty.",
 "dxDropDups": "Smazat duplikáty",
 "dxDropDupsAsk": "Přesunout {n} duplikátů do koše? Nejstarší kopie každého souboru zůstane.",
-"dxDupsDropped": "Přesunuto do koše: {n}"
+"dxDupsDropped": "Přesunuto do koše: {n}",
+"callAddHint": "Jména nebo adresy lidí zde, oddělené čárkami. Začne jim zvonit.",
+"callRingBtn": "Zavolat",
+"callRingingFor": "Volá se {n} …",
+"callPresenting": "Prezentujete",
+"callStopShare": "Ukončit sdílení",
+"callLChat": "Chat",
+"callLPeople": "Lidé",
+"callLHand": "Ruka",
+"callLCC": "Titulky",
+"callLRec": "Nahrát",
+"callLBg": "Pozadí",
+"callLCam": "Kamera",
+"callLMic": "Mikrofon",
+"callLShare": "Sdílet",
+"callLLeave": "Odejít",
+"callStopShareShort": "Ukončit"
 }

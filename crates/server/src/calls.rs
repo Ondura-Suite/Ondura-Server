@@ -514,6 +514,33 @@ impl Hub {
         Ok((call, true))
     }
 
+    /// Someone in a call rings for more people (Teams' "Add people"). Those
+    /// already in it are left out; someone rung before who didn't answer is
+    /// rung again. Returns the call and the people it now rings for.
+    pub fn invite(&self, id: i64, by: i64, people: &[i64], data: Value, now: i64) -> Result<(Call, Vec<i64>)> {
+        let mut s = self.lock();
+        let Some(mut call) = s.calls.get(&id).cloned() else { bail!("The call has ended.") };
+        if !call.members.contains(&by) || call.attendees.contains(&by) {
+            bail!("Not in this call.");
+        }
+        let mut new: Vec<i64> = people.iter().copied().filter(|p| *p != by && !call.members.contains(p)).collect();
+        new.dedup();
+        let more = new.iter().filter(|p| !call.ringing.contains(p)).count();
+        if call.members.len() - call.attendees.len() + call.ringing.len() + more > MAX_IN_CALL {
+            bail!("The call is full.");
+        }
+        for p in &new {
+            if !call.ringing.contains(p) {
+                call.ringing.push(*p);
+            }
+            s.send(*p, &call, by, "ring", data.clone(), now);
+        }
+        s.calls.insert(id, call.clone());
+        drop(s);
+        self.wake();
+        Ok((call, new))
+    }
+
     /// Join a call (answering it if it rang).
     pub fn join(&self, id: i64, user: i64, now: i64) -> Result<Call> {
         self.join_as(id, user, false, now)
@@ -698,6 +725,22 @@ mod tests {
         assert_eq!(hub.leave(c.id, 2, t), Left { ended: true, missed: vec![3] });
         assert!(hub.active(5).is_none() && hub.join(c.id, 3, t).is_err());
         assert_eq!(hub.poll(3, 0, t).0.last().map(|s| s.kind.as_str()), Some("ended"));
+    }
+
+    #[test]
+    fn adding_people_to_a_running_call() {
+        let hub = Hub::default();
+        let t = 1_000;
+        let (c, _) = hub.start(-4, 1, &[1], false, t).unwrap();
+        // Only people in the call ring for others.
+        assert!(hub.invite(c.id, 7, &[2], json!({}), t).is_err());
+        let (c2, new) = hub.invite(c.id, 1, &[1, 2, 3], json!({ "room": "abc" }), t).unwrap();
+        assert!(new == [2, 3] && c2.ringing == [2, 3]);
+        assert_eq!(hub.poll(2, 0, t).0.iter().map(|s| (s.kind.as_str(), s.data["room"].as_str())).collect::<Vec<_>>(), [("ring", Some("abc"))]);
+        hub.join(c.id, 2, t).unwrap();
+        // Rung again: once, and not those in the call already.
+        let (c3, new) = hub.invite(c.id, 1, &[2, 3], json!({}), t).unwrap();
+        assert!(new == [3] && c3.ringing == [3]);
     }
 
     #[test]

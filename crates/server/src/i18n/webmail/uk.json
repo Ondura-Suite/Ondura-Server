@@ -2972,5 +2972,21 @@
 "dxNoDups": "Дублікатів немає.",
 "dxDropDups": "Видалити дублікати",
 "dxDropDupsAsk": "Перемістити {n} дублікатів до кошика? Найстаріша копія кожного файлу залишиться.",
-"dxDupsDropped": "Переміщено до кошика: {n}"
+"dxDupsDropped": "Переміщено до кошика: {n}",
+"callAddHint": "Імена або адреси людей звідси через кому. У них задзвонить.",
+"callRingBtn": "Зателефонувати",
+"callRingingFor": "Дзвонимо: {n} …",
+"callPresenting": "Ви показуєте екран",
+"callStopShare": "Зупинити показ",
+"callLChat": "Чат",
+"callLPeople": "Люди",
+"callLHand": "Рука",
+"callLCC": "Субтитри",
+"callLRec": "Запис",
+"callLBg": "Тло",
+"callLCam": "Камера",
+"callLMic": "Мікрофон",
+"callLShare": "Показати",
+"callLLeave": "Вийти",
+"callStopShareShort": "Стоп"
 }

@@ -2972,5 +2972,21 @@
 "dxNoDups": "Ingen dubletter.",
 "dxDropDups": "Slet dubletter",
 "dxDropDupsAsk": "Flyt {n} dubletter til papirkurven? Den ældste kopi af hver fil bliver.",
-"dxDupsDropped": "{n} flyttet til papirkurven"
+"dxDupsDropped": "{n} flyttet til papirkurven",
+"callAddHint": "Navne eller adresser på personer her, adskilt med kommaer. Det ringer hos dem.",
+"callRingBtn": "Ring op",
+"callRingingFor": "Ringer til {n} …",
+"callPresenting": "Du præsenterer",
+"callStopShare": "Stop deling",
+"callLChat": "Chat",
+"callLPeople": "Personer",
+"callLHand": "Hånd",
+"callLCC": "Undertekster",
+"callLRec": "Optag",
+"callLBg": "Baggrund",
+"callLCam": "Kamera",
+"callLMic": "Mikrofon",
+"callLShare": "Del",
+"callLLeave": "Forlad",
+"callStopShareShort": "Stop"
 }

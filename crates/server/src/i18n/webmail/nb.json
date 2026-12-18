@@ -2972,5 +2972,21 @@
 "dxNoDups": "Ingen duplikater.",
 "dxDropDups": "Slett duplikater",
 "dxDropDupsAsk": "Flytte {n} duplikater til papirkurven? Den eldste kopien av hver fil blir værende.",
-"dxDupsDropped": "{n} flyttet til papirkurven"
+"dxDupsDropped": "{n} flyttet til papirkurven",
+"callAddHint": "Navn eller adresser til personer her, adskilt med komma. Det ringer hos dem.",
+"callRingBtn": "Ring",
+"callRingingFor": "Ringer {n} …",
+"callPresenting": "Du presenterer",
+"callStopShare": "Stopp deling",
+"callLChat": "Chat",
+"callLPeople": "Personer",
+"callLHand": "Hånd",
+"callLCC": "Teksting",
+"callLRec": "Ta opp",
+"callLBg": "Bakgrunn",
+"callLCam": "Kamera",
+"callLMic": "Mikrofon",
+"callLShare": "Del",
+"callLLeave": "Forlat",
+"callStopShareShort": "Stopp"
 }

@@ -2972,5 +2972,21 @@
 "dxNoDups": "Дубликатов нет.",
 "dxDropDups": "Удалить дубликаты",
 "dxDropDupsAsk": "Переместить {n} дубликатов в корзину? Самая старая копия каждого файла останется.",
-"dxDupsDropped": "Перемещено в корзину: {n}"
+"dxDupsDropped": "Перемещено в корзину: {n}",
+"callAddHint": "Имена или адреса людей отсюда через запятую. У них зазвонит.",
+"callRingBtn": "Позвонить",
+"callRingingFor": "Звоним: {n} …",
+"callPresenting": "Вы показываете экран",
+"callStopShare": "Остановить показ",
+"callLChat": "Чат",
+"callLPeople": "Люди",
+"callLHand": "Рука",
+"callLCC": "Субтитры",
+"callLRec": "Запись",
+"callLBg": "Фон",
+"callLCam": "Камера",
+"callLMic": "Микрофон",
+"callLShare": "Показать",
+"callLLeave": "Выйти",
+"callStopShareShort": "Стоп"
 }

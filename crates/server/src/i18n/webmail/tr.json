@@ -2972,5 +2972,21 @@
 "dxNoDups": "Kopya yok.",
 "dxDropDups": "Kopyaları sil",
 "dxDropDupsAsk": "{n} kopya çöp kutusuna taşınsın mı? Her dosyanın en eski kopyası kalır.",
-"dxDupsDropped": "{n} çöp kutusuna taşındı"
+"dxDupsDropped": "{n} çöp kutusuna taşındı",
+"callAddHint": "Buradaki kişilerin adları veya adresleri, virgülle ayrılmış. Onlarda çalar.",
+"callRingBtn": "Ara",
+"callRingingFor": "{n} aranıyor …",
+"callPresenting": "Sunum yapıyorsunuz",
+"callStopShare": "Paylaşımı durdur",
+"callLChat": "Sohbet",
+"callLPeople": "Kişiler",
+"callLHand": "El",
+"callLCC": "Altyazı",
+"callLRec": "Kaydet",
+"callLBg": "Arka plan",
+"callLCam": "Kamera",
+"callLMic": "Mikrofon",
+"callLShare": "Paylaş",
+"callLLeave": "Ayrıl",
+"callStopShareShort": "Durdur"
 }

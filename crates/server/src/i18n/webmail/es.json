@@ -2972,5 +2972,21 @@
 "dxNoDups": "No hay duplicados.",
 "dxDropDups": "Eliminar duplicados",
 "dxDropDupsAsk": "¿Mover {n} duplicados a la papelera? Se conserva la copia más antigua de cada archivo.",
-"dxDupsDropped": "{n} movidos a la papelera"
+"dxDupsDropped": "{n} movidos a la papelera",
+"callAddHint": "Nombres o direcciones de personas de aquí, separados por comas. Les sonará la llamada.",
+"callRingBtn": "Llamar",
+"callRingingFor": "Llamando a {n} …",
+"callPresenting": "Estás presentando",
+"callStopShare": "Dejar de compartir",
+"callLChat": "Chat",
+"callLPeople": "Personas",
+"callLHand": "Mano",
+"callLCC": "Subtítulos",
+"callLRec": "Grabar",
+"callLBg": "Fondo",
+"callLCam": "Cámara",
+"callLMic": "Micrófono",
+"callLShare": "Compartir",
+"callLLeave": "Salir",
+"callStopShareShort": "Detener"
 }

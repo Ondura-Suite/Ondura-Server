@@ -2972,5 +2972,21 @@
 "dxNoDups": "Aucun doublon.",
 "dxDropDups": "Supprimer les doublons",
 "dxDropDupsAsk": "Déplacer {n} doublons vers la corbeille ? La copie la plus ancienne de chaque fichier reste.",
-"dxDupsDropped": "{n} déplacé(s) vers la corbeille"
+"dxDupsDropped": "{n} déplacé(s) vers la corbeille",
+"callAddHint": "Noms ou adresses de personnes d’ici, séparés par des virgules. Leur appareil sonne.",
+"callRingBtn": "Appeler",
+"callRingingFor": "Appel vers {n} …",
+"callPresenting": "Vous présentez",
+"callStopShare": "Arrêter le partage",
+"callLChat": "Conversation",
+"callLPeople": "Personnes",
+"callLHand": "Main",
+"callLCC": "Sous-titres",
+"callLRec": "Enregistrer",
+"callLBg": "Arrière-plan",
+"callLCam": "Caméra",
+"callLMic": "Micro",
+"callLShare": "Partager",
+"callLLeave": "Quitter",
+"callStopShareShort": "Arrêter"
 }

@@ -2972,5 +2972,21 @@
 "dxNoDups": "Inga dubbletter.",
 "dxDropDups": "Radera dubbletter",
 "dxDropDupsAsk": "Flytta {n} dubbletter till papperskorgen? Den äldsta kopian av varje fil finns kvar.",
-"dxDupsDropped": "{n} flyttade till papperskorgen"
+"dxDupsDropped": "{n} flyttade till papperskorgen",
+"callAddHint": "Namn eller adresser till personer här, åtskilda med kommatecken. Det ringer hos dem.",
+"callRingBtn": "Ring",
+"callRingingFor": "Ringer {n} …",
+"callPresenting": "Du presenterar",
+"callStopShare": "Sluta dela",
+"callLChat": "Chatt",
+"callLPeople": "Personer",
+"callLHand": "Hand",
+"callLCC": "Undertexter",
+"callLRec": "Spela in",
+"callLBg": "Bakgrund",
+"callLCam": "Kamera",
+"callLMic": "Mikrofon",
+"callLShare": "Dela",
+"callLLeave": "Lämna",
+"callStopShareShort": "Stoppa"
 }

@@ -882,6 +882,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/call") => calls_api::active(app, user, query),
         (&Method::POST, "/call/start") => calls_api::start(app, user, body).await,
         (&Method::POST, "/call/join") => calls_api::join(app, user, body),
+        (&Method::POST, "/call/invite") => calls_api::invite(app, user, body).await,
         (&Method::POST, "/call/decline") => calls_api::decline(app, user, body),
         (&Method::POST, "/call/leave") => calls_api::leave(app, user, body),
         (&Method::POST, "/call/signal") => calls_api::signal(app, user, body),

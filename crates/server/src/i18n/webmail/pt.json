@@ -2972,5 +2972,21 @@
 "dxNoDups": "Sem duplicados.",
 "dxDropDups": "Eliminar duplicados",
 "dxDropDupsAsk": "Mover {n} duplicados para a reciclagem? A cópia mais antiga de cada ficheiro fica.",
-"dxDupsDropped": "{n} movidos para a reciclagem"
+"dxDupsDropped": "{n} movidos para a reciclagem",
+"callAddHint": "Nomes ou endereços de pessoas daqui, separados por vírgulas. O dispositivo delas toca.",
+"callRingBtn": "Ligar",
+"callRingingFor": "A ligar a {n} …",
+"callPresenting": "Está a apresentar",
+"callStopShare": "Parar partilha",
+"callLChat": "Chat",
+"callLPeople": "Pessoas",
+"callLHand": "Mão",
+"callLCC": "Legendas",
+"callLRec": "Gravar",
+"callLBg": "Fundo",
+"callLCam": "Câmara",
+"callLMic": "Microfone",
+"callLShare": "Partilhar",
+"callLLeave": "Sair",
+"callStopShareShort": "Parar"
 }

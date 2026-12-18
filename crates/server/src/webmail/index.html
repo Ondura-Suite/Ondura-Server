@@ -298,7 +298,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callttl { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: baseline; }
 .callttl b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .callrec { color: #ff5a5a; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-#callRec.active { background: #d93a3a; color: #fff; }
+.callview.mini #callRec.active { background: #d93a3a; color: #fff; }
 .calltime { opacity: .7; font-size: 13px; font-variant-numeric: tabular-nums; }
 .callgrid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 0 16px; grid-template-columns: 1fr; grid-auto-rows: 1fr; }
 .callgrid[data-n="2"] { grid-template-columns: 1fr; }
@@ -316,7 +316,31 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 @keyframes callpulse { 50% { opacity: .45; } }
 .calltile .callname { position: absolute; left: 10px; bottom: 10px; display: inline-flex; gap: 4px; align-items: center; padding: 3px 9px; border-radius: 8px; background: rgba(0, 0, 0, .5); font-size: 13px; }
 .calltile .callname svg { width: 14px; height: 14px; color: #ff8a96; }
-.callbar { display: flex; justify-content: center; gap: 14px; padding: 16px; }
+.callbar { display: flex; justify-content: center; padding: 8px 12px 14px; }
+/* The controls like in Teams: icon over a short label, in groups. */
+.calltools { display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 14px; background: #22222c; border: 1px solid #30303c; box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .6); max-width: 100%; overflow-x: auto; }
+.callbar .callbtn { width: 72px; height: 54px; flex: none; flex-direction: column; gap: 3px; border-radius: 10px; background: transparent; color: #e6e6ee; font: inherit; font-size: 11px; line-height: 13px; }
+.callbar .callbtn > span { max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callbar .callbtn svg { width: 22px; height: 22px; }
+.callbar .callbtn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.callbar .callbtn.off { background: transparent; color: #e6e6ee; }
+.callbar .callbtn.active, .callbar .callbtn.active:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+.callbar #callHand.active { background: rgba(255, 255, 255, .16); color: #f5b83d; }
+.callbar #callRec.active { background: rgba(255, 255, 255, .16); color: #fff; }
+.callbar .callbtn.end { width: auto; height: 40px; flex-direction: row; gap: 8px; padding: 0 16px; margin-left: 6px; border-radius: 8px; background: #c4314b; color: #fff; font-size: 14px; font-weight: 600; }
+.callbar .callbtn.end:hover { background: #a5283f; }
+.callbar .callbtn.end > span { max-width: none; }
+.callsep { width: 1px; height: 34px; background: #3a3a48; margin: 0 6px; flex: none; }
+.callbar .ccico { font-size: 11px; font-weight: 700; letter-spacing: .5px; border: 1.6px solid currentColor; border-radius: 4px; padding: 1px 3px; line-height: 13px; }
+.callbar .recdot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+.callbar .recdot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.callbar #callRec.active .recdot { color: #ff5a5a; }
+.callbar .blurico { width: 20px; height: 20px; border-radius: 5px; border: 2px dashed currentColor; box-sizing: border-box; }
+@media (max-width: 1050px) { .callbar .callbtn { width: 48px; } .callbar .callbtn:not(.end) > span { display: none; } }
+.callview.mini .calltools { background: transparent; border: 0; box-shadow: none; padding: 0; gap: 8px; }
+.callview.mini .callbar .callbtn > span, .callview.mini .callsep, .callview.mini #callCC, .callview.mini #callRec, .callview.mini #callQA, .callview.mini #callBlur { display: none; }
+.callview.mini .callbar .callbtn { border-radius: 50%; background: rgba(255, 255, 255, .14); }
+.callview.mini .callbar .callbtn.end { width: 36px; padding: 0; margin: 0; border-radius: 50%; background: #d33a4c; }
 .callview.mini { inset: auto 20px 20px auto; width: 300px; height: 210px; border-radius: 16px; box-shadow: 0 18px 50px -10px rgba(0, 0, 0, .55); overflow: hidden; cursor: pointer; }
 .callview.mini .callgrid { padding: 0; gap: 0; grid-template-columns: 1fr !important; }
 .callview.mini .calltile { border-radius: 0; }
@@ -328,13 +352,26 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callview.mini .callbtn { width: 36px; height: 36px; }
 .callview.mini .callbtn svg { width: 18px; height: 18px; }
 .callview.mini #callScreen { display: none; }
+.callview.mini { touch-action: none; }
+.calladd { position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%); z-index: 6; width: 340px; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; background: var(--surface-solid); color: var(--text); box-shadow: 0 18px 50px -10px rgba(0, 0, 0, .55); cursor: default; }
+.calladd input { width: 100%; }
+.calladd .row { display: flex; gap: 8px; align-items: center; }
+.calladd .dm { font-size: 12.5px; }
+.callview.mini .calladd, .callview.mini #callAdd { display: none; }
+.sharebar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 260; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 12px; background: #1f2130; color: #fff; box-shadow: 0 12px 36px -8px rgba(0, 0, 0, .55); font-size: 13.5px; white-space: nowrap; }
+.sharebar .sbdot { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; }
+.sharebar .sbtime { opacity: .7; font-variant-numeric: tabular-nums; }
+.sharebar .callbtn { width: 34px; height: 34px; }
+.sharebar .callbtn svg { width: 17px; height: 17px; }
+.sharebar .sbstop { background: #d33a4c; border-color: #d33a4c; color: #fff; }
+.sharebar .sbstop:hover { background: #b82f40; }
 .callview .callhd #callLink { display: none; }
 .callview.inroom .callhd #callLink { display: inline-flex; }
 .callview.inroom #callChat, .callview.inroom #callMini { display: none; }
 .calltile.speaking { outline: 3px solid #35c27a; outline-offset: -3px; }
 .calltile.hand { outline: 3px solid #f5b83d; outline-offset: -3px; }
 .callview.talking .callgrid[data-n="2"] .calltile.me { right: 368px; }
-#callHand { font-size: 20px; }
+
 .callcaps { position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; max-width: min(900px, 90%); display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 2; }
 .callcaps > div { background: rgba(0,0,0,.72); color: #fff; font-size: 17px; line-height: 1.35; padding: 6px 12px; border-radius: 8px; text-align: center; }
 .callview.mini .callcaps, #callCC.hidden { display: none; }
@@ -367,7 +404,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .wbc { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; }
 .wbc.on { outline: 2px solid var(--tint); outline-offset: 1px; }
 .wbedit { position: absolute; border: 1px dashed var(--tint); resize: none; outline: none; font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.25; z-index: 3; box-sizing: border-box; }
-#callHand.active { background: #f5b83d; }
+.callview.mini #callHand.active { background: #f5b83d; }
 #callTalk { position: relative; }
 .talkbadge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #d33a4c; color: #fff; font-size: 11px; line-height: 18px; }
 .callview.talking .callgrid { margin-right: 340px; }
@@ -2370,7 +2407,7 @@ const T = {
     callRaiseHand: "Raise hand", callLowerHand: "Lower hand", callHandUp: "{n} raised their hand", callChatTitle: "Chat in the call", callChatHint: "Message to everyone in the call", callChatEmpty: "Messages here go to everyone in the call and are gone when it ends.", pollNew: "Poll", pdfNew: "New PDF", pdfNewHint: "Start with an empty page, or put PDFs and pictures (JPEG, PNG) of this folder together into one file, in the order you tick them.", pdfNewName: "Name", pdfEmpty: "Empty page", pdfCombine: "Put together", pdfNoFiles: "This folder has no PDFs or pictures.", pdfOrder: "Order", pollQuestion: "Question", pollOptions: "Options, one per line", pollMulti: "More than one answer allowed", pollAnon: "Anonymous (nobody sees who voted what)", pollAsk: "Ask", pollVotes: "{n} voted", pollVoteOne: "1 voted", pollClosed: "closed", pollEnd: "End poll", pollEndAsk: "End this poll? Nobody can vote any more.", pollAnonNote: "anonymous", pollMultiNote: "several answers", pollNeedTwo: "A poll needs a question and at least two options.",
     chatReply: "Reply", chatReplyTo: "Replying to {n}", chatSeen: "Seen", chatSeenBy: "Seen by {n}", chatTypingOne: "{n} is typing…", chatTypingMany: "{n} are typing…",
     meetNotFound: "This meeting link doesn't exist (any more).", meetUntitled: "Meeting", meetBy: "Organized by {n}", meetRunning: "{n} in the meeting", meetLeft: "You left the meeting.", meetAs: "You join as {n}.", meetYourName: "Your name", meetJoin: "Join now", meetRejoin: "Join again", meetHaveAccount: "Have an account here?", meetWaiting: "Someone in the meeting will let you in shortly.", meetNameNeeded: "Please enter your name.", meetDenied: "You were not let into the meeting.", meetLobby: "Waiting in the lobby", meetAdmit: "Let in", meetDeny: "Decline", meetKnock: "{n} is waiting in the lobby", meetCopyLink: "Copy meeting link", meetAdd: "Ondura Meet meeting", meetJoinBtn: "Join meeting", meetBodyLine: "Join the Ondura Meet meeting:", meetNow: "Meet now", meetToday: "Meetings today", meetAlone: "Waiting for others…",
-    call: "Call", callAudio: "Call", callBlur: "Blur background", callBlurOff: "Don't blur background", callBlurNot: "This camera can't blur the background here.", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
+    call: "Call", callAudio: "Call", callBlur: "Blur background", callBlurOff: "Don't blur background", callBlurNot: "This camera can't blur the background here.", callVideo: "Video call", callIncoming: "Calling you", callIncomingVideo: "Video call for you", callAccept: "Answer", callAcceptVideo: "Answer with video", callDecline: "Decline", callRinging: "Ringing…", callEnded: "The call has ended.", callDeclined: "{n} declined the call.", callNoMic: "Calls need access to a microphone. Allow it in the browser and try again.", callNoCamera: "The camera could not be turned on; joining with audio only.", callUnsupported: "This browser can't make calls.", callMute: "Mute", callUnmute: "Unmute", callCamOn: "Turn camera on", callCamOff: "Turn camera off", callShareScreen: "Share screen", callSharing: "sharing screen", callHangUp: "Leave", callMinimize: "Smaller window", callAddHint: "Names or addresses of people here, separated by commas. Their phone or browser rings.", callRingBtn: "Call", callRingingFor: "Calling {n} …", callPresenting: "You're presenting", callStopShare: "Stop sharing", callLChat: "Chat", callLPeople: "People", callLHand: "Raise", callLCC: "Captions", callLRec: "Record", callLBg: "Background", callLCam: "Camera", callLMic: "Mic", callLShare: "Share", callLLeave: "Leave", callStopShareShort: "Stop", callOpenChat: "Show the conversation", callRunning: "Call in progress: {n}", callJoin: "Join", callBusy: "Leave your current call first.", act_call_missed: "Missed call from {a}",
     binKeptDays: "Items are deleted for good {n} days after they were moved here.",
     chatAttach: "Send a file", chatFileTooBig: "Files can be up to 25 MB.",
     chat: "Meet", chatNoName: "Conversation", newChat: "New conversation", chatSearch: "Search conversations", chatPick: "Pick a conversation or start a new one.", noChats: "No conversations yet.", chatEmpty: "No messages yet", chatDeleted: "This message was deleted.", chatEdited: "edited", you: "You", chatPeople: "{n} people", chatAdd: "Add someone", chatOlder: "Older messages", chatStart: "Say hello!", chatWrite: "Write a message — Enter sends, Shift+Enter for a new line", chatAddPrompt: "E-mail address of the person to add", chatRename: "Rename", chatName: "Name of the group", chatNameHint: "optional, for a group", chatMail: "Write an e-mail", chatLeave: "Leave conversation", chatLeaveConfirm: "Leave this conversation? You won't see its messages any more.", chatEdit: "Edit", chatDeleteConfirm: "Delete this message?", newChatHint: "One address starts a conversation for two; several addresses (or a name) make a group.", extNewChatHint: "People on other Ondura servers can be reached by their full address too (one-to-one, text only); they get a request to accept first.", extBadge: "External", extBadgeHint: "From another organisation ({d})", extRequest: "Request", extPendingIn: "{n} from another organisation ({d}) wants to chat with you.", extAccept: "Accept", extBlock: "Block", extUnblock: "Unblock", extPendingOut: "Waiting for {n} to accept your request. What you write now is delivered with it.", extDeclined: "{n} hasn\u2019t accepted your request.", extBlocked: "You blocked {n}.", extTextOnly: "Someone from another organisation ({d}): text messages only, no files, polls or calls.", extBlockConfirm: "Block {n}? They can\u2019t write to you any more.", act_chat_request: "{a} from another organisation wants to chat with you ({s})", gsExtHd: "From another organisation", gsExtChat: "Chat with {n}", chatWith: "With", chatStartBtn: "Start", presOnline: "Available", presBusy: "Busy", presAway: "Away", presOffline: "Offline", presAppearOffline: "Appear offline", presMine: "Your status", chatPin: "Pin", chatUnpin: "Unpin", chatPinned: "Pinned", chatMute: "Mute", chatUnmute: "Unmute", chatMuted: "Muted", chatMarkUnread: "Mark as unread", chatMarkRead: "Mark as read", chatHide: "Hide", chatDeleteChat: "Delete chat", chatDeleteChatConfirm: "Delete this chat? Its messages so far disappear for you; the others keep them.", chatOpen: "Open", chatCopyText: "Copy text", chatCopySel: "Copy", chatDeleteMsg: "Delete message", chatDeleteMsgText: "The message is deleted for everyone in the conversation.", chatLeaveBtn: "Leave", chatFileTooBigN: "Files can be up to {n} MB.", chatCopyLink: "Copy link", chatCopied: "Copied", chatDownload: "Download", chatReact: "React", mtFavorites: "Favorites", mtFilterMeetings: "Meeting chats", mtFilterDirect: "One-to-one chats", mtFilterMuted: "Muted", mtMoreFilters: "More filters", mtTabPhotos: "Photos", mtNoPhotos: "No photos or GIFs have been shared in this chat yet.", mtFileName: "Name", mtSharedBy: "Shared by", mtSharedOn: "Date", mtSize: "Size", mtLoadMore: "Load more", mtSearchChat: "Search in this chat", mtSearchNone: "No messages found.", mtAddPeople: "Add people", mtAddPeopleHint: "E-mail addresses, separated by commas. A new group chat with everyone starts.", mtEmoji: "Emoji", mtSendImage: "Send a picture", mtGif: "GIF", mtGifSearch: "Search GIFs", mtGifOwn: "GIF file", mtGifRecent: "Sent in this chat", mtGifNone: "No GIFs found.", mtGifOff: "GIFs are turned off on this server.", mtGifNoKey: "GIF search isn't set up on this server; you can send GIF files of your own.", mtPoweredGiphy: "Powered by GIPHY", mtMoreOptions: "More options", mtCalendar: "Calendar", mtNewMeeting: "New meeting", mtMeetingChat: "Meeting chat", mtExtNote: "{n} belongs to another organisation ({d}). Only text messages go back and forth here.",
@@ -2675,7 +2712,7 @@ const T = {
     callRaiseHand: "Hand heben", callLowerHand: "Hand senken", callHandUp: "{n} hat die Hand gehoben", callChatTitle: "Chat im Anruf", callChatHint: "Nachricht an alle im Anruf", callChatEmpty: "Nachrichten hier gehen an alle im Anruf und sind weg, wenn er endet.", pollNew: "Umfrage", pdfNew: "Neue PDF", pdfNewHint: "Mit einer leeren Seite beginnen oder PDFs und Bilder (JPEG, PNG) dieses Ordners zu einer Datei zusammenfügen, in der Reihenfolge des Anhakens.", pdfNewName: "Name", pdfEmpty: "Leere Seite", pdfCombine: "Zusammenfügen", pdfNoFiles: "In diesem Ordner gibt es keine PDFs oder Bilder.", pdfOrder: "Reihenfolge", pollQuestion: "Frage", pollOptions: "Antworten, eine pro Zeile", pollMulti: "Mehrere Antworten erlaubt", pollAnon: "Anonym (niemand sieht, wer was gewählt hat)", pollAsk: "Fragen", pollVotes: "{n} haben abgestimmt", pollVoteOne: "1 hat abgestimmt", pollClosed: "beendet", pollEnd: "Umfrage beenden", pollEndAsk: "Diese Umfrage beenden? Dann kann niemand mehr abstimmen.", pollAnonNote: "anonym", pollMultiNote: "mehrere Antworten", pollNeedTwo: "Eine Umfrage braucht eine Frage und mindestens zwei Antworten.",
     chatReply: "Antworten", chatReplyTo: "Antwort an {n}", chatSeen: "Gesehen", chatSeenBy: "Gesehen von {n}", chatTypingOne: "{n} schreibt…", chatTypingMany: "{n} schreiben…",
     meetNotFound: "Diesen Besprechungslink gibt es nicht (mehr).", meetUntitled: "Besprechung", meetBy: "Organisiert von {n}", meetRunning: "{n} in der Besprechung", meetLeft: "Du hast die Besprechung verlassen.", meetAs: "Du nimmst als {n} teil.", meetYourName: "Dein Name", meetJoin: "Jetzt teilnehmen", meetRejoin: "Erneut teilnehmen", meetHaveAccount: "Du hast hier ein Konto?", meetWaiting: "Gleich lässt dich jemand aus der Besprechung herein.", meetNameNeeded: "Bitte gib deinen Namen ein.", meetDenied: "Du wurdest nicht in die Besprechung gelassen.", meetLobby: "Im Wartebereich", meetAdmit: "Zulassen", meetDeny: "Ablehnen", meetKnock: "{n} wartet im Wartebereich", meetCopyLink: "Besprechungslink kopieren", meetAdd: "Ondura Meet-Besprechung", meetJoinBtn: "An Besprechung teilnehmen", meetBodyLine: "An der Ondura Meet-Besprechung teilnehmen:", meetNow: "Jetzt besprechen", meetToday: "Besprechungen heute", meetAlone: "Wartet auf andere…",
-    call: "Anruf", callAudio: "Anrufen", callBlur: "Hintergrund weichzeichnen", callBlurOff: "Hintergrund nicht weichzeichnen", callBlurNot: "Diese Kamera kann den Hintergrund hier nicht weichzeichnen.", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
+    call: "Anruf", callAudio: "Anrufen", callBlur: "Hintergrund weichzeichnen", callBlurOff: "Hintergrund nicht weichzeichnen", callBlurNot: "Diese Kamera kann den Hintergrund hier nicht weichzeichnen.", callVideo: "Videoanruf", callIncoming: "ruft dich an", callIncomingVideo: "Videoanruf für dich", callAccept: "Annehmen", callAcceptVideo: "Mit Video annehmen", callDecline: "Ablehnen", callRinging: "Klingelt…", callEnded: "Der Anruf ist beendet.", callDeclined: "{n} hat den Anruf abgelehnt.", callNoMic: "Für Anrufe braucht es Zugriff auf ein Mikrofon. Erlaube ihn im Browser und versuche es noch einmal.", callNoCamera: "Die Kamera ließ sich nicht einschalten; du bist nur mit Ton dabei.", callUnsupported: "Mit diesem Browser kann man nicht telefonieren.", callMute: "Stummschalten", callUnmute: "Stummschaltung aufheben", callCamOn: "Kamera einschalten", callCamOff: "Kamera ausschalten", callShareScreen: "Bildschirm teilen", callSharing: "teilt den Bildschirm", callHangUp: "Auflegen", callMinimize: "Kleines Fenster", callAddHint: "Namen oder Adressen von Personen hier, durch Kommas getrennt. Bei ihnen klingelt es.", callRingBtn: "Anrufen", callRingingFor: "{n} wird angerufen …", callPresenting: "Du präsentierst", callStopShare: "Freigabe beenden", callLChat: "Chat", callLPeople: "Personen", callLHand: "Hand", callLCC: "Untertitel", callLRec: "Aufnehmen", callLBg: "Hintergrund", callLCam: "Kamera", callLMic: "Mikrofon", callLShare: "Teilen", callLLeave: "Verlassen", callStopShareShort: "Beenden", callOpenChat: "Unterhaltung zeigen", callRunning: "Laufender Anruf: {n}", callJoin: "Teilnehmen", callBusy: "Beende zuerst deinen laufenden Anruf.", act_call_missed: "Verpasster Anruf von {a}",
     binKeptDays: "Elemente werden {n} Tage, nachdem sie hier gelandet sind, endgültig gelöscht.",
     chatAttach: "Datei senden", chatFileTooBig: "Dateien dürfen höchstens 25 MB groß sein.",
     chat: "Meet", chatNoName: "Unterhaltung", newChat: "Neue Unterhaltung", chatSearch: "Unterhaltungen durchsuchen", chatPick: "Wähle eine Unterhaltung oder beginne eine neue.", noChats: "Noch keine Unterhaltungen.", chatEmpty: "Noch keine Nachrichten", chatDeleted: "Diese Nachricht wurde gelöscht.", chatEdited: "bearbeitet", you: "Du", chatPeople: "{n} Personen", chatAdd: "Jemanden hinzufügen", chatOlder: "Ältere Nachrichten", chatStart: "Sag hallo!", chatWrite: "Nachricht schreiben – Enter sendet, Umschalt+Enter für eine neue Zeile", chatAddPrompt: "E-Mail-Adresse der Person, die dazukommen soll", chatRename: "Umbenennen", chatName: "Name der Gruppe", chatNameHint: "optional, für eine Gruppe", chatMail: "E-Mail schreiben", chatLeave: "Unterhaltung verlassen", chatLeaveConfirm: "Diese Unterhaltung verlassen? Du siehst ihre Nachrichten dann nicht mehr.", chatEdit: "Bearbeiten", chatDeleteConfirm: "Diese Nachricht löschen?", newChatHint: "Eine Adresse startet eine Unterhaltung zu zweit; mehrere Adressen (oder ein Name) ergeben eine Gruppe.", extNewChatHint: "Personen auf anderen Ondura-Servern erreichst du auch über ihre volle Adresse (zu zweit, nur Text); sie bekommen zuerst eine Anfrage zum Annehmen.", extBadge: "Extern", extBadgeHint: "Aus einer anderen Organisation ({d})", extRequest: "Anfrage", extPendingIn: "{n} aus einer anderen Organisation ({d}) möchte mit dir chatten.", extAccept: "Annehmen", extBlock: "Blockieren", extUnblock: "Freigeben", extPendingOut: "Warte darauf, dass {n} deine Anfrage annimmt. Was du jetzt schreibst, wird mit ihr zugestellt.", extDeclined: "{n} hat deine Anfrage nicht angenommen.", extBlocked: "Du hast {n} blockiert.", extTextOnly: "Jemand aus einer anderen Organisation ({d}): nur Textnachrichten, keine Dateien, Umfragen oder Anrufe.", extBlockConfirm: "{n} blockieren? Diese Person kann dir dann nicht mehr schreiben.", act_chat_request: "{a} aus einer anderen Organisation möchte mit dir chatten ({s})", gsExtHd: "Aus einer anderen Organisation", gsExtChat: "Mit {n} chatten", chatWith: "Mit", chatStartBtn: "Starten", presOnline: "Verfügbar", presBusy: "Beschäftigt", presAway: "Abwesend", presOffline: "Offline", presAppearOffline: "Als offline anzeigen", presMine: "Dein Status", chatPin: "Anheften", chatUnpin: "Lösen", chatPinned: "Angeheftet", chatMute: "Stummschalten", chatUnmute: "Stummschaltung aufheben", chatMuted: "Stummgeschaltet", chatMarkUnread: "Als ungelesen markieren", chatMarkRead: "Als gelesen markieren", chatHide: "Ausblenden", chatDeleteChat: "Chat löschen", chatDeleteChatConfirm: "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für dich; die anderen behalten sie.", chatOpen: "Öffnen", chatCopyText: "Text kopieren", chatCopySel: "Kopieren", chatDeleteMsg: "Nachricht löschen", chatDeleteMsgText: "Die Nachricht wird für alle in der Unterhaltung gelöscht.", chatLeaveBtn: "Verlassen", chatFileTooBigN: "Dateien dürfen höchstens {n} MB groß sein.", chatCopyLink: "Link kopieren", chatCopied: "Kopiert", chatDownload: "Herunterladen", chatReact: "Reagieren", mtFavorites: "Favoriten", mtFilterMeetings: "Besprechungschats", mtFilterDirect: "Einzelchats", mtFilterMuted: "Stummgeschaltet", mtMoreFilters: "Weitere Filter", mtTabPhotos: "Fotos", mtNoPhotos: "In diesem Chat wurden noch keine Fotos oder GIFs geteilt.", mtFileName: "Name", mtSharedBy: "Geteilt von", mtSharedOn: "Datum", mtSize: "Größe", mtLoadMore: "Mehr laden", mtSearchChat: "In diesem Chat suchen", mtSearchNone: "Keine Nachrichten gefunden.", mtAddPeople: "Personen hinzufügen", mtAddPeopleHint: "E-Mail-Adressen, durch Kommas getrennt. Ein neuer Gruppenchat mit allen beginnt.", mtEmoji: "Emoji", mtSendImage: "Bild senden", mtGif: "GIF", mtGifSearch: "GIFs suchen", mtGifOwn: "GIF-Datei", mtGifRecent: "In diesem Chat gesendet", mtGifNone: "Keine GIFs gefunden.", mtGifOff: "GIFs sind auf diesem Server ausgeschaltet.", mtGifNoKey: "Die GIF-Suche ist auf diesem Server nicht eingerichtet; eigene GIF-Dateien kannst du senden.", mtPoweredGiphy: "Powered by GIPHY", mtMoreOptions: "Weitere Optionen", mtCalendar: "Kalender", mtNewMeeting: "Neue Besprechung", mtMeetingChat: "Besprechungschat", mtExtNote: "{n} gehört zu einer anderen Organisation ({d}). Hier gehen nur Textnachrichten hin und her.",
@@ -5658,7 +5695,7 @@ async function loadContacts() {
 // accounts of the organisation. Fields for one person take just the address;
 // the others a list separated by commas.
 const AC_SINGLE = new Set(["acEmail", "csEmail", "mEmail", "nbmEmail", "shEmail", "smEmail"]);
-const AC_PEOPLE = ["evAtt", "seAtt", "ncWho", "wnPres", ...AC_SINGLE];
+const AC_PEOPLE = ["evAtt", "seAtt", "ncWho", "wnPres", "callAddWho", ...AC_SINGLE];
 function attachAutocomplete(input) {
   if (!input || input.dataset.ac) return;
   input.dataset.ac = "1";
@@ -19593,7 +19630,7 @@ async function startCallWatch() {
   try {
     const r = await api("GET", callPath("wait?after=-1"));
     callState.seq = r.seq;
-    (r.ringing || []).forEach((c) => { const by = c.members.find((m) => m.id === c.startedBy) || {}; showRing({ call: c.id, chat: c.chat, from: c.startedBy, name: by.name || "", email: by.email || "", data: { video: c.video } }); });
+    (r.ringing || []).forEach((c) => { const by = c.members.find((m) => m.id === c.startedBy) || {}; showRing({ call: c.id, chat: c.chat, from: c.startedBy, name: by.name || "", email: by.email || "", data: { video: c.video, room: c.room ? c.room.token : undefined, title: c.room ? c.room.title : undefined } }); });
   } catch (e) { callState.watching = false; return; }
   for (;;) {
     try {
@@ -19618,7 +19655,7 @@ async function onCallSignal(s) {
   if (s.kind === "ring") { if (!cur) showRing(s); }
   else if (s.kind === "ring-end" || s.kind === "ended") { if (callState.ring && callState.ring.call === s.call) hideRing(); }
   else if (!mine) return;
-  else if (s.kind === "joined") { cur.names[s.from] = s.name; cur.answered = true; if (s.data && s.data.attendee) cur.attendees.add(+s.from); else if (!cur.direct) callSound("joined", 0.8, true); drawCall(); }
+  else if (s.kind === "joined") { cur.names[s.from] = s.name; if (s.email) cur.emails[s.from] = s.email; cur.answered = true; if (s.data && s.data.attendee) cur.attendees.add(+s.from); else if (!cur.direct) callSound("joined", 0.8, true); drawCall(); }
   else if (s.kind === "left") { if (!cur.direct && !cur.attendees.has(+s.from)) callSound("left", 0.8, true); dropPeer(s.from); if (cur.direct) { toast(t("callEnded")); endCall(); } }
   else if (s.kind === "declined") { toast(t("callDeclined").replace("{n}", cur.names[s.from] || "")); if (cur.direct && !Object.keys(cur.peers).length) endCall(); }
   else if (s.kind === "signal") await onPeerMessage(s.from, s.data);
@@ -19680,7 +19717,8 @@ function syncRingback() {
 function showRing(s) {
   hideRing();
   const chat = chatState.list.find((x) => x.id === s.chat);
-  const where = chat && chat.kind === "group" ? " · " + chatTitle(chat) : "";
+  // A group's or meeting's name; someone added to a running call may not be in its conversation.
+  const where = chat && chat.kind === "group" ? " · " + chatTitle(chat) : !chat && s.data && s.data.title ? " · " + s.data.title : "";
   const el = document.createElement("div");
   el.id = "callRing"; el.className = "callring";
   el.innerHTML = `${dirAvatar({ id: s.from, name: s.name, email: s.email, avatar: s.avatar }, 52)}<div class="crtx"><b>${esc(s.name)}</b><span>${esc(t(s.data && s.data.video ? "callIncomingVideo" : "callIncoming") + where)}</span></div>
@@ -19698,13 +19736,19 @@ function showRing(s) {
       note.onclick = () => { window.focus(); note.close(); };
     } catch (e) { note = null; }
   }
-  callState.ring = { call: s.call, chat: s.chat, timer: setTimeout(hideRing, 45000), stop: ringTone(), note };
+  callState.ring = { call: s.call, chat: s.chat, room: s.data && s.data.room, title: s.data && s.data.title, timer: setTimeout(hideRing, 45000), stop: ringTone(), note };
   el.querySelectorAll("[data-a]").forEach((b) => b.onclick = guard(async () => {
     const r = callState.ring, a = b.dataset.a;
     hideRing();
     if (!r) return;
     if (a === "decline") { await api("POST", "/call/decline", { call: r.call }); return; }
-    await enterCall((await api("POST", "/call/join", { call: r.call })).call, a === "video");
+    // Rung into a meeting: in through the meeting room, like with its link.
+    if (r.room) {
+      const j = await api("POST", `/meet/${r.room}/join`, { video: a === "video" });
+      await enterCall(j.call, a === "video", { room: r.room, title: r.title || t("meetUntitled") });
+      return;
+    }
+    await enterCall((await api("POST", "/call/join", { call: r.call })).call, a === "video", r.title && !chatState.list.some((x) => x.id === r.chat) ? { title: r.title } : undefined);
   }));
 }
 function hideRing() {
@@ -19735,11 +19779,12 @@ async function enterCall(c, video, opts) {
   if (!local) { await api("POST", callPath("leave"), { call: c.id }).catch(() => {}); throw new Error(t("callNoMic")); }
   const chat = chatState.list.find((x) => x.id === c.chat);
   const names = {};
-  c.members.concat(c.ringing).forEach((p) => names[p.id] = p.name);
+  const emails = {};
+  c.members.concat(c.ringing).forEach((p) => { names[p.id] = p.name; if (p.email) emails[p.id] = p.email; });
   const myName = ((chat && chat.members.find((m) => m.userId === chatState.me)) || {}).name || "";
   const lobby = {};
   (c.lobby || []).forEach((p) => lobby[p.id] = p.name);
-  callState.cur = { levels: {}, talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve(), attendee: !!opts.attendee, webinar: opts.webinar || null, attendees: new Set(c.attendees || []) };
+  callState.cur = { levels: {}, talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, emails, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve(), attendee: !!opts.attendee, webinar: opts.webinar || null, attendees: new Set(c.attendees || []) };
   if (opts.mic === false) { const a = local.getAudioTracks()[0]; if (a) a.enabled = false; }
   if (local.getAudioTracks().length) listenLevel("me", new MediaStream(local.getAudioTracks()));
   if (opts.attendee) callState.cur.answered = true;
@@ -19751,6 +19796,84 @@ async function enterCall(c, video, opts) {
   // In a webinar, attendees connect to the presenters only.
   for (const m of c.members) if (m.id !== chatState.me && !(opts.attendee && callState.cur.attendees.has(m.id))) await connectPeer(m.id);
 }
+// "Add people" in a running call (like Teams): rings for people of the
+// organisation, also those outside the call's conversation or meeting.
+function callAddPeople(cur) {
+  const v = $("#callView"); if (!v) return;
+  let box = v.querySelector(".calladd");
+  if (box) { box.remove(); return; }
+  box = document.createElement("form");
+  box.className = "calladd";
+  box.innerHTML = `<b>${esc(t("mtAddPeople"))}</b><input id="callAddWho" autocomplete="off" placeholder="${esc(t("pvAddPeople"))}"><span class="dm">${esc(t("callAddHint"))}</span>
+    <div class="row"><span style="flex:1"></span><button type="button" class="btn" data-x>${esc(t("cancel"))}</button><button class="btn primary">${icon("phone")}<span>${esc(t("callRingBtn"))}</span></button></div>`;
+  box.onclick = (e) => e.stopPropagation();
+  box.querySelector("[data-x]").onclick = () => box.remove();
+  box.onsubmit = guard(async (e) => {
+    e.preventDefault();
+    const emails = box.querySelector("#callAddWho").value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+    if (!emails.length) return;
+    const r = await api("POST", "/call/invite", { call: cur.id, emails });
+    (r.call.ringing || []).forEach((p) => { cur.names[p.id] = p.name; if (p.email) cur.emails[p.id] = p.email; });
+    box.remove();
+    toast(t("callRingingFor").replace("{n}", (r.call.ringing || []).map((p) => p.name || p.email).join(", ")));
+  });
+  v.appendChild(box);
+  setTimeout(() => box.querySelector("#callAddWho").focus(), 0);
+}
+// The small call window can be dragged anywhere on the page by its picture;
+// it stays inside the window. A click without moving opens the call again.
+function callDrag(v, cur) {
+  let start = null;
+  v.addEventListener("pointerdown", (e) => {
+    if (!cur.mini || e.button !== 0 || e.target.closest("button, input, a, .calladd")) return;
+    const r = v.getBoundingClientRect();
+    start = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
+    v.setPointerCapture(e.pointerId);
+  });
+  v.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (!start.moved && Math.hypot(dx, dy) < 5) return;
+    start.moved = true;
+    const w = v.offsetWidth, h = v.offsetHeight;
+    v.style.left = Math.max(0, Math.min(window.innerWidth - w, start.left + dx)) + "px";
+    v.style.top = Math.max(0, Math.min(window.innerHeight - h, start.top + dy)) + "px";
+    v.style.right = v.style.bottom = "auto";
+  });
+  const end = (e) => {
+    if (!start) return;
+    // A drag isn't a click: the call stays small.
+    if (start.moved) v.addEventListener("click", (c) => c.stopImmediatePropagation(), { capture: true, once: true });
+    start = null;
+    try { v.releasePointerCapture(e.pointerId); } catch (x) {}
+  };
+  v.addEventListener("pointerup", end);
+  v.addEventListener("pointercancel", end);
+}
+// While one shares one's screen: a bar at the top of the page (like Teams)
+// with the time, the microphone and "Stop sharing". It stays when the call
+// is made small.
+function drawShareBar(cur) {
+  let bar = $("#shareBar");
+  if (!cur || !cur.screen) { if (bar) { clearInterval(bar._t); bar.remove(); } return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "shareBar"; bar.className = "sharebar";
+    bar.innerHTML = `<span class="sbdot"></span><b>${esc(t("callPresenting"))}</b><span class="sbtime"></span>
+      <button class="callbtn" data-a="mic"></button><button class="btn sbstop" data-a="stop">${icon("screen")}<span>${esc(t("callStopShare"))}</span></button><button class="callbtn end" data-a="end" title="${esc(t("callHangUp"))}">${icon("hangup")}</button>`;
+    const since = Date.now();
+    const tick = () => { const s = Math.floor((Date.now() - since) / 1000); bar.querySelector(".sbtime").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    tick(); bar._t = setInterval(tick, 1000);
+    bar.querySelector('[data-a="mic"]').onclick = () => { const b = $("#callMic"); if (b) b.click(); };
+    bar.querySelector('[data-a="stop"]').onclick = () => { const b = $("#callScreen"); if (b) b.click(); };
+    bar.querySelector('[data-a="end"]').onclick = () => { const b = $("#callEnd"); if (b) b.click(); };
+    document.body.appendChild(bar);
+  }
+  const mic = callMyState().mic, mb = bar.querySelector('[data-a="mic"]');
+  mb.classList.toggle("off", !mic); mb.innerHTML = icon(mic ? "mic" : "micoff"); mb.title = t(mic ? "callMute" : "callUnmute");
+}
+// One's own address, for one's own picture on the call tile (guests have none).
+const myCallEmail = () => (!meetGuest && me && me.email) || "";
 function sendSignal(uid, data) {
   const cur = callState.cur; if (!cur) return;
   const id = cur.id;
@@ -20283,14 +20406,14 @@ function drawCall() {
   const cur = callState.cur;
   syncRingback();
   let v = $("#callView");
-  if (!cur) { if (v) v.remove(); return; }
+  if (!cur) { if (v) v.remove(); drawShareBar(null); return; }
   if (!v) {
     v = document.createElement("div");
     v.id = "callView"; v.className = "callview";
     v.innerHTML = `<div class="callhd"><div class="callttl"><b></b><span class="calltime"></span></div>
         <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callBoard" title="${esc(t("wbCall"))}">${icon("whiteboard")}</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
       <div class="callboard"></div><div class="callgrid"></div><div class="callcaps hidden"></div>
-      <div class="callbar"><button class="callbtn" id="callMic"></button><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}">◌</button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}</button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">${icon("hand")}</button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b style="font-size:13px;letter-spacing:.5px">CC</b></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}">⏺</button>`}<button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<b class="talkbadge hidden"></b></button><button class="callbtn hidden" id="callQA" title="${esc(t("wbnQA"))}"><b style="font-size:13px">Q&amp;A</b></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}</button></div>
+      <div class="callbar"><div class="calltools" role="toolbar"><button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<span>${esc(t("callLChat"))}</span><b class="talkbadge hidden"></b></button>${meetGuest ? "" : `<button class="callbtn" id="callAdd" title="${esc(t("mtAddPeople"))}">${icon("personadd")}<span>${esc(t("callLPeople"))}</span></button>`}<button class="callbtn hidden" id="callQA" title="${esc(t("wbnQA"))}">${icon("help")}<span>Q&amp;A</span></button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">${icon("hand")}<span>${esc(t("callLHand"))}</span></button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b class="ccico">CC</b><span>${esc(t("callLCC"))}</span></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}"><i class="recdot"></i><span>${esc(t("callLRec"))}</span></button>`}<span class="callsep"></span><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}"><i class="blurico"></i><span>${esc(t("callLBg"))}</span></button><button class="callbtn" id="callMic"></button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}<span>${esc(t("callLShare"))}</span></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}<span>${esc(t("callLLeave"))}</span></button></div></div>
       <aside class="callqa hidden"><div class="callsidehd"><b>${esc(t("wbnQA"))}</b><span style="flex:1"></span><button class="iconbtn" id="callQAX">${icon("close")}</button></div><div class="qalist"></div>
         <form class="talkform qaform"><input id="callQAText" maxlength="1000" autocomplete="off" placeholder="${esc(t("wbnAsk"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>
       <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPoll" title="${esc(t("pollNew"))}">${icon("poll")}</button><button class="iconbtn" id="callTranscript" title="${esc(t("ccTranscript"))}">${icon("doc")}</button><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
@@ -20330,6 +20453,8 @@ function drawCall() {
       drawTalk();
     };
     v.querySelector("#callMini").onclick = (e) => { e.stopPropagation(); cur.mini = !cur.mini; drawCall(); };
+    const addBtn = v.querySelector("#callAdd"); if (addBtn) addBtn.onclick = (e) => { e.stopPropagation(); callAddPeople(cur); };
+    callDrag(v, cur);
     v.querySelector("#callRooms").onclick = (e) => { e.stopPropagation(); cur.roomsOpen = !cur.roomsOpen; drawRooms(); };
     v.querySelector("#callLink").onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(siteUrl("/meet/join/" + cur.room)).then(() => toast(t("copied"))).catch(() => {}); };
     v.querySelector("#callChat").onclick = (e) => { e.stopPropagation(); cur.mini = true; drawCall(); history.pushState({}, "", appPath("chat", { chat: cur.chat })); chatState.current = cur.chat; navTo("chat"); };
@@ -20337,7 +20462,10 @@ function drawCall() {
     cur.clock = setInterval(() => { syncRingback(); const s = Math.floor((Date.now() - cur.started) / 1000), el = v.querySelector(".calltime"); if (el && cur.answered) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
   }
   v.classList.toggle("mini", cur.mini);
+  if (!cur.mini) { v.style.left = v.style.top = v.style.right = v.style.bottom = ""; }
   v.classList.toggle("inroom", !!cur.room);
+  const addBtn = v.querySelector("#callAdd"); if (addBtn) addBtn.classList.toggle("hidden", !!cur.attendee);
+  drawShareBar(cur);
   // Breakout rooms are for group calls and meetings.
   v.querySelector("#callRooms").classList.toggle("hidden", cur.direct || !!cur.attendee);
   drawRoomBanner();
@@ -20382,20 +20510,24 @@ function drawCall() {
       tile.classList.toggle("connecting", !["connected", "completed"].includes(p.pc.connectionState) && !!p.pc.remoteDescription);
     }
     tile.classList.toggle("novideo", !showVideo);
-    tile.querySelector(".callav").innerHTML = showVideo ? "" : dirAvatar({ name: me ? cur.myName : name }, 72);
+    // The person's picture (accounts), else initials; only redrawn when it changes.
+    const av = tile.querySelector(".callav"), who = me ? { name: cur.myName, email: myCallEmail() } : { name, email: cur.emails[id] || "" };
+    const avKey = showVideo ? "" : who.name + "|" + who.email;
+    if (av.dataset.k !== avKey) { av.dataset.k = avKey; av.innerHTML = showVideo ? "" : who.email ? mailAvatar(who, 72) : dirAvatar(who, 72); }
     tile.querySelector(".callname").innerHTML = (st.hand ? icon("hand", "ico-i") : "") + (st.mic === false ? icon("micoff") : "") + esc(name) + (st.screen ? " · " + esc(t("callSharing")) : "");
     tile.classList.toggle("hand", !!st.hand);
   }
   grid.dataset.n = String(Math.min(ids.length, 9));
   const mic = callMyState().mic;
-  const b = (id, on, ic, title) => { const el = v.querySelector(id); el.classList.toggle("off", !on); el.innerHTML = icon(ic); el.title = t(title); };
-  b("#callMic", mic, mic ? "mic" : "micoff", mic ? "callMute" : "callUnmute");
-  b("#callCam", !!cur.cam, cur.cam ? "video" : "camoff", cur.cam ? "callCamOff" : "callCamOn");
+  const b = (id, on, ic, title, label) => { const el = v.querySelector(id); el.classList.toggle("off", !on); el.innerHTML = icon(ic) + `<span>${esc(t(label))}</span>`; el.title = t(title); };
+  b("#callMic", mic, mic ? "mic" : "micoff", mic ? "callMute" : "callUnmute", "callLMic");
+  b("#callCam", !!cur.cam, cur.cam ? "video" : "camoff", cur.cam ? "callCamOff" : "callCamOn", "callLCam");
   // Background blur where the browser and system offer it for the camera.
   const blurBtn = v.querySelector("#callBlur");
   blurBtn.classList.toggle("hidden", !cur.cam || !!cur.screen || !!cur.attendee);
   if (cur.cam) { const on = nativeBlur(cur.cam) ? !!(cur.cam.getSettings && cur.cam.getSettings().backgroundBlur) : !!cur.blur; blurBtn.classList.toggle("active", on); blurBtn.title = t(on ? "callBlurOff" : "callBlur"); }
   v.querySelector("#callScreen").classList.toggle("active", !!cur.screen);
+  v.querySelector("#callScreen span").textContent = t(cur.screen ? "callStopShareShort" : "callLShare");
   v.querySelector("#callHand").classList.toggle("active", !!cur.hand);
   v.querySelector("#callHand").title = t(cur.hand ? "callLowerHand" : "callRaiseHand");
   v.querySelector("#callCC").classList.toggle("active", !!(cur.cc || cur.ccView));
@@ -20625,7 +20757,7 @@ async function movedToCall(s) {
   const cur = callState.cur;
   for (const uid of Object.keys(cur.peers)) { const p = cur.peers[uid]; clearTimeout(p.retry); p.pc.close(); delete cur.peers[uid]; delete cur.states[uid]; delete cur.levels[uid]; }
   cur.id = s.call; cur.early = {}; cur.talk = []; cur.answered = true;
-  (s.data.members || []).forEach((p) => cur.names[p.id] = p.name);
+  (s.data.members || []).forEach((p) => { cur.names[p.id] = p.name; if (p.email) cur.emails[p.id] = p.email; });
   cur.breakout = s.data.name ? { name: s.data.name, main: s.data.main, until: s.data.until } : null;
   cur.roomsLive = !!s.data.name || cur.roomsLive;
   toast(s.data.name ? t("brMovedTo").replace("{n}", s.data.name) : t("brBack"));

@@ -2972,5 +2972,21 @@
 "dxNoDups": "Geen duplicaten.",
 "dxDropDups": "Duplicaten verwijderen",
 "dxDropDupsAsk": "{n} duplicaten naar de prullenbak verplaatsen? De oudste kopie van elk bestand blijft.",
-"dxDupsDropped": "{n} naar de prullenbak verplaatst"
+"dxDupsDropped": "{n} naar de prullenbak verplaatst",
+"callAddHint": "Namen of adressen van mensen hier, gescheiden door komma’s. Bij hen gaat de telefoon.",
+"callRingBtn": "Bellen",
+"callRingingFor": "{n} wordt gebeld …",
+"callPresenting": "Je presenteert",
+"callStopShare": "Delen stoppen",
+"callLChat": "Chat",
+"callLPeople": "Personen",
+"callLHand": "Hand",
+"callLCC": "Ondertitels",
+"callLRec": "Opnemen",
+"callLBg": "Achtergrond",
+"callLCam": "Camera",
+"callLMic": "Microfoon",
+"callLShare": "Delen",
+"callLLeave": "Verlaten",
+"callStopShareShort": "Stoppen"
 }

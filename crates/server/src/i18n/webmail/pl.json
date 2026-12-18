@@ -2972,5 +2972,21 @@
 "dxNoDups": "Brak duplikatów.",
 "dxDropDups": "Usuń duplikaty",
 "dxDropDupsAsk": "Przenieść {n} duplikatów do kosza? Najstarsza kopia każdego pliku zostaje.",
-"dxDupsDropped": "Przeniesiono do kosza: {n}"
+"dxDupsDropped": "Przeniesiono do kosza: {n}",
+"callAddHint": "Imiona lub adresy osób z tej organizacji, oddzielone przecinkami. U nich zadzwoni.",
+"callRingBtn": "Zadzwoń",
+"callRingingFor": "Dzwonienie do: {n} …",
+"callPresenting": "Prezentujesz",
+"callStopShare": "Zatrzymaj udostępnianie",
+"callLChat": "Czat",
+"callLPeople": "Osoby",
+"callLHand": "Ręka",
+"callLCC": "Napisy",
+"callLRec": "Nagraj",
+"callLBg": "Tło",
+"callLCam": "Kamera",
+"callLMic": "Mikrofon",
+"callLShare": "Udostępnij",
+"callLLeave": "Opuść",
+"callStopShareShort": "Zatrzymaj"
 }

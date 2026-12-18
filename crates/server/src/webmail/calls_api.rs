@@ -21,11 +21,24 @@ fn name_of(u: &User) -> String {
     crate::activity::display_name(u)
 }
 
-/// The call, if the caller is in its conversation.
+/// The call, if the caller is in its conversation, or in the call or rung
+/// for it (people added to a running call needn't be in its conversation).
 fn call_for(app: &Shared, user: &User, id: i64) -> Result<crate::calls::Call, (StatusCode, String)> {
     let c = app.calls.call(id).ok_or_else(|| bad("The call has ended."))?;
+    if c.members.contains(&user.id) || c.ringing.contains(&user.id) {
+        return Ok(c);
+    }
     app.store.chat_joined(c.chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
     Ok(c)
+}
+
+/// A meeting room's token and title for a call in it (`None` for a
+/// conversation's call).
+fn room_of(app: &Shared, c: &crate::calls::Call) -> Option<(String, String)> {
+    if c.chat >= 0 {
+        return None;
+    }
+    app.store.meeting_room_by_id(-c.chat).ok().flatten().map(|r| (r.token, r.title))
 }
 
 /// Name and address of someone in a call (guests have no address).
@@ -45,6 +58,7 @@ pub(crate) fn call_json(app: &Shared, c: &crate::calls::Call) -> Value {
         "lobby": app.calls.lobby(c.chat).iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
         "parent": c.parent, "name": c.name, "roomsOpen": !c.rooms.is_empty(),
         "attendees": c.attendees,
+        "room": room_of(app, c).map(|r| json!({ "token": r.0, "title": r.1 })),
     })
 }
 
@@ -199,6 +213,61 @@ pub fn join(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "call": call_json(app, &c) }))
 }
 
+/// POST /call/invite { call, emails } — someone in a call rings for more
+/// people of the organisation (also people outside the call's conversation).
+pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        call: i64,
+        emails: Vec<String>,
+    }
+    let b: B = parse(body)?;
+    let c = app.calls.call(b.call).ok_or_else(|| bad("The call has ended."))?;
+    if !c.members.contains(&user.id) {
+        return Err(not_found());
+    }
+    let mut people = Vec::new();
+    for e in b.emails.iter().map(|e| e.trim()).filter(|e| !e.is_empty()).take(crate::calls::MAX_IN_CALL) {
+        let u = e.contains('@').then(|| app.store.user_for_login(e).ok().flatten()).flatten().filter(|u| u.kind == "user" && u.enabled);
+        match u {
+            Some(u) => people.push(u.id),
+            None if crate::federation::is_external(app, e) => return Err(bad(format!("{e} is in another organisation; calls with people from other organisations aren't available yet."))),
+            None => return Err(bad(format!("There is no account for {e}."))),
+        }
+    }
+    let room = room_of(app, &c);
+    let chat = app.store.chat(c.chat).map_err(internal)?;
+    // What the ringing window shows: the meeting's or the group's name.
+    let title = room.as_ref().map(|r| r.1.clone()).or_else(|| chat.as_ref().filter(|x| x.kind != "direct").map(|x| x.name.clone())).unwrap_or_default();
+    let mut data = json!({ "video": c.video, "title": title });
+    if let Some((token, _)) = &room {
+        data["room"] = json!(token);
+    }
+    let (call, new) = app.calls.invite(b.call, user.id, &people, data, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    let (app2, who, id, video) = (app.clone(), name_of(user), call.id, call.video);
+    let url = match &room {
+        Some((token, _)) => format!("/meet/join/{token}"),
+        None => format!("/meet/{}", call.chat),
+    };
+    tokio::spawn(async move {
+        for r in new {
+            let msg = |de: bool| crate::webpush::Message {
+                title: if de { format!("{who} ruft an") } else { format!("{who} is calling") },
+                body: match (video, de) {
+                    (true, true) => "Videoanruf".into(),
+                    (true, false) => "Video call".into(),
+                    (false, true) => "Anruf".into(),
+                    (false, false) => "Call".into(),
+                },
+                url: url.clone(),
+                tag: format!("call-{id}"),
+            };
+            crate::webpush::send(&app2, r, &msg).await;
+        }
+    });
+    Ok(json!({ "call": call_json(app, &call) }))
+}
+
 /// POST /call/decline { call }
 pub fn decline(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: CallRef = parse(body)?;
@@ -261,9 +330,10 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
             if s.kind == "ring" || s.kind == "joined" {
                 let p = person(app, s.from).unwrap_or_default();
                 v["name"] = p["name"].clone();
-                // The caller's picture in the call windows of the apps.
+                // The caller's picture in the call windows of the apps, and
+                // the picture on the tile of who joined.
+                v["email"] = p["email"].clone();
                 if s.kind == "ring" {
-                    v["email"] = p["email"].clone();
                     v["avatar"] = json!(if s.from > 0 { app.store.avatar_updated(s.from).ok().flatten() } else { None });
                 }
             }

@@ -2972,5 +2972,21 @@
 "dxNoDups": "Ei kaksoiskappaleita.",
 "dxDropDups": "Poista kaksoiskappaleet",
 "dxDropDupsAsk": "Siirretäänkö {n} kaksoiskappaletta roskakoriin? Kunkin tiedoston vanhin kopio säilyy.",
-"dxDupsDropped": "{n} siirretty roskakoriin"
+"dxDupsDropped": "{n} siirretty roskakoriin",
+"callAddHint": "Täkäläisten henkilöiden nimet tai osoitteet pilkuilla erotettuina. Heille soi.",
+"callRingBtn": "Soita",
+"callRingingFor": "Soitetaan: {n} …",
+"callPresenting": "Esität",
+"callStopShare": "Lopeta jakaminen",
+"callLChat": "Chat",
+"callLPeople": "Henkilöt",
+"callLHand": "Käsi",
+"callLCC": "Tekstitys",
+"callLRec": "Tallenna",
+"callLBg": "Tausta",
+"callLCam": "Kamera",
+"callLMic": "Mikrofoni",
+"callLShare": "Jaa",
+"callLLeave": "Poistu",
+"callStopShareShort": "Lopeta"
 }

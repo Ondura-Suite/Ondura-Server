@@ -2972,5 +2972,21 @@
 "dxNoDups": "Nessun duplicato.",
 "dxDropDups": "Elimina duplicati",
 "dxDropDupsAsk": "Spostare {n} duplicati nel cestino? La copia più vecchia di ogni file resta.",
-"dxDupsDropped": "{n} spostati nel cestino"
+"dxDupsDropped": "{n} spostati nel cestino",
+"callAddHint": "Nomi o indirizzi di persone di qui, separati da virgole. Il loro dispositivo squilla.",
+"callRingBtn": "Chiama",
+"callRingingFor": "Chiamata a {n} …",
+"callPresenting": "Stai presentando",
+"callStopShare": "Interrompi condivisione",
+"callLChat": "Chat",
+"callLPeople": "Persone",
+"callLHand": "Mano",
+"callLCC": "Sottotitoli",
+"callLRec": "Registra",
+"callLBg": "Sfondo",
+"callLCam": "Fotocamera",
+"callLMic": "Microfono",
+"callLShare": "Condividi",
+"callLLeave": "Esci",
+"callStopShareShort": "Interrompi"
 }
