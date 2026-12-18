@@ -1286,7 +1286,6 @@ fn post_document(ctx: &Ctx, headers: &HeaderMap, body: &Bytes) -> Res {
             }
             task.done(Some(id), "SUCCESS", &format!("Success. New document id {id} created"));
         }
-        Err(FileError::Duplicate(d)) => task.done(None, "FAILURE", &format!("{name}: Not consuming {name}: It is a duplicate of {} (#{}).", d.title, d.id)),
         Err(FileError::TooLarge) => return Err(detail(StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.")),
         Err(FileError::Other(e)) => return Err(internal(e)),
     }

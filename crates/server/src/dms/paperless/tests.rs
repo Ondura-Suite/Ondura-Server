@@ -146,10 +146,6 @@ async fn an_app_signs_in_and_files_documents() {
     let doc_id: i64 = task["related_document"].as_str().unwrap().parse().unwrap();
     let d = app.store.dms_doc(doc_id).unwrap().unwrap();
     assert_eq!((d.title.as_str(), d.correspondent, d.created.as_str()), ("Stromrechnung", corr_id, "2024-05-02"));
-    // The same file again: the task fails the way Paperless reports duplicates.
-    let dup = upload(&app, &auth, &[], "copy.txt", "Stadtwerke Musterstadt Abschlag Strom".as_bytes()).await;
-    assert_eq!(dup["status"], "FAILURE");
-    assert_eq!(dup["result"], format!("copy.txt: Not consuming copy.txt: It is a duplicate of Stromrechnung (#{doc_id})."));
     let second = upload(&app, &auth, &[], "brief.txt", b"Ein Brief ohne Datum").await;
     let second_id: i64 = second["related_document"].as_str().unwrap().parse().unwrap();
 
