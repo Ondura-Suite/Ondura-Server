@@ -2798,7 +2798,6 @@
 "chatDeleteMsgText": "Wiadomość zostanie usunięta dla wszystkich w rozmowie.",
 "chatLeaveBtn": "Opuść",
 "chatFileTooBigN": "Pliki mogą mieć najwyżej {n} MB.",
-"mtFavorites": "Ulubione",
 "mtFilterMeetings": "Czaty spotkań",
 "mtFilterDirect": "Czaty jeden na jeden",
 "mtFilterMuted": "Wyciszone",
@@ -2957,5 +2956,11 @@
 "dxStartHint": "Dopóki archiwum nie nauczy się tego z kilku dokumentów, przypisuje to, gdy wystąpi jedno z tych słów.",
 "dxByHint": "słowa startowe",
 "dxAddDefaults": "Dodaj typowe typy i tagi",
-"dxDefaultsAdded": "Dodano: {n}"
+"dxDefaultsAdded": "Dodano: {n}",
+"dxRemoveTag": "Usuń tag",
+"dxToInbox": "Z powrotem do skrzynki",
+"dxSetDate": "Ustaw datę",
+"dxChanged": "Zmieniono: {n}",
+"dxPurgeMany": "Trwale usunąć {n} dokumentów? Tej operacji nie można cofnąć.",
+"dxAddTag": "Dodaj tag"
 }

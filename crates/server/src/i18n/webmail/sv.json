@@ -2798,7 +2798,6 @@
 "chatDeleteMsgText": "Meddelandet tas bort för alla i konversationen.",
 "chatLeaveBtn": "Lämna",
 "chatFileTooBigN": "Filer får vara högst {n} MB.",
-"mtFavorites": "Favoriter",
 "mtFilterMeetings": "Möteschattar",
 "mtFilterDirect": "En-till-en-chattar",
 "mtFilterMuted": "Ljud av",
@@ -2957,5 +2956,11 @@
 "dxStartHint": "Tills arkivet har lärt sig det av några dokument tilldelas det när ett av dessa ord förekommer.",
 "dxByHint": "startord",
 "dxAddDefaults": "Lägg till vanliga typer och taggar",
-"dxDefaultsAdded": "{n} tillagda"
+"dxDefaultsAdded": "{n} tillagda",
+"dxRemoveTag": "Ta bort tagg",
+"dxToInbox": "Tillbaka till inkorgen",
+"dxSetDate": "Ange datum",
+"dxChanged": "{n} ändrade",
+"dxPurgeMany": "Radera {n} dokument permanent? Det går inte att ångra.",
+"dxAddTag": "Lägg till tagg"
 }

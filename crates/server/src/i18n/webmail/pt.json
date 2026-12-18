@@ -2798,7 +2798,6 @@
 "chatDeleteMsgText": "A mensagem é eliminada para todos na conversa.",
 "chatLeaveBtn": "Sair",
 "chatFileTooBigN": "Os ficheiros podem ter no máximo {n} MB.",
-"mtFavorites": "Favoritos",
 "mtFilterMeetings": "Chats de reuniões",
 "mtFilterDirect": "Chats individuais",
 "mtFilterMuted": "Silenciados",
@@ -2957,5 +2956,11 @@
 "dxStartHint": "Até o arquivo o aprender com alguns documentos, é atribuído quando aparece uma destas palavras.",
 "dxByHint": "palavras iniciais",
 "dxAddDefaults": "Adicionar tipos e etiquetas comuns",
-"dxDefaultsAdded": "{n} adicionados"
+"dxDefaultsAdded": "{n} adicionados",
+"dxRemoveTag": "Remover etiqueta",
+"dxToInbox": "Voltar à caixa de entrada",
+"dxSetDate": "Definir data",
+"dxChanged": "{n} alterados",
+"dxPurgeMany": "Eliminar permanentemente {n} documentos? Esta ação não pode ser anulada.",
+"dxAddTag": "Adicionar etiqueta"
 }

@@ -2798,7 +2798,6 @@
 "chatDeleteMsgText": "Beskeden slettes for alle i samtalen.",
 "chatLeaveBtn": "Forlad",
 "chatFileTooBigN": "Filer må højst være {n} MB.",
-"mtFavorites": "Favoritter",
 "mtFilterMeetings": "Mødechats",
 "mtFilterDirect": "Chats en-til-en",
 "mtFilterMuted": "Slået lyden fra",
@@ -2957,5 +2956,11 @@
 "dxStartHint": "Indtil arkivet har lært det af nogle dokumenter, tildeles det, når et af disse ord forekommer.",
 "dxByHint": "startord",
 "dxAddDefaults": "Tilføj almindelige typer og mærker",
-"dxDefaultsAdded": "{n} tilføjet"
+"dxDefaultsAdded": "{n} tilføjet",
+"dxRemoveTag": "Fjern tag",
+"dxToInbox": "Tilbage til indbakken",
+"dxSetDate": "Angiv dato",
+"dxChanged": "{n} ændret",
+"dxPurgeMany": "Slet {n} dokumenter permanent? Det kan ikke fortrydes.",
+"dxAddTag": "Tilføj tag"
 }

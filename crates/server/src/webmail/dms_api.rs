@@ -7,13 +7,17 @@
 //!   or `?shared=1` for documents shared one by one.
 //! - `GET /dms/doc?id=`, `POST /dms/doc` (`{ id, title?, created?, correspondent?, type?, tags?, asn?, note? }`),
 //!   `POST /dms/doc/delete|restore|purge|reassign` (`{ id }`), `POST /dms/trash/empty` (`{ archive }`),
-//!   `POST /dms/bulk` (`{ ids, addTags?, removeTags?, correspondent?, type?, done?, delete? }`).
+//!   `POST /dms/bulk` (`{ ids, addTags?, removeTags?, correspondent?, type?, created?, done?, inbox?,
+//!   reassign?, delete?, restore?, purge? }`).
 //! - `GET /dms/labels?archive=`, `POST /dms/label` (`{ archive, id?, kind, name, color, match, algorithm, insensitive, inbox }`),
 //!   `POST /dms/label/delete` (`{ id }`).
 //! - `GET /dms/shares?archive=&doc=`, `POST /dms/share` (`{ archive, doc, email, role }`), `POST /dms/share/delete` (`{ archive, doc, user }`).
 //! - `GET /dms/learning?archive=`, `POST /dms/learn` (`{ archive }`), `GET /dms/next-asn?archive=`.
 //! - `POST /dms/from-drive` (`{ items, archive?, keep?, folderTags? }`), `POST /dms/from-mail` (`{ message, index, archive? }`).
 //! - Binary: `POST /dms/upload?archive=&name=` (the file as the body), `GET /dms/file/<id>[?download=1]`, `GET /dms/thumb/<id>`.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -234,11 +238,10 @@ pub fn empty_trash(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "removed": ids.len() }))
 }
 
-/// Assign a document again: what was assigned automatically is taken off
-/// and rules and the learned model run once more.
-pub fn reassign(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
-    let b: Id = parse(body)?;
-    let d = open_writable(app, user, b.id)?;
+/// Takes off what was assigned automatically, so rules and the learned
+/// model can run once more. Keeps it in the inbox: this is not a check by
+/// a person.
+fn clear_auto(app: &Shared, d: &Doc) -> Result<(), (StatusCode, String)> {
     let auto = &d.auto;
     let mut u = Update::default();
     if auto.get("correspondent").and_then(Value::as_i64) == Some(d.correspondent) {
@@ -249,8 +252,16 @@ pub fn reassign(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let auto_tags: Vec<i64> = auto.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).collect();
     u.tags = Some(d.tags.iter().copied().filter(|t| !auto_tags.contains(t)).collect());
-    // Keeps it in the inbox: this is not a check by a person.
     app.store.dms_update(d.id, &u).map_err(|e| bad(e.to_string()))?;
+    Ok(())
+}
+
+/// Assign a document again: what was assigned automatically is taken off
+/// and rules and the learned model run once more.
+pub fn reassign(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: Id = parse(body)?;
+    let d = open_writable(app, user, b.id)?;
+    clear_auto(app, &d)?;
     let model = dms::train(&app.store, d.owner_id, false).map_err(internal)?;
     dms::classify(&app.store, d.id, model.as_ref()).map_err(internal)?;
     let (d, role) = open(app, user, d.id)?;
@@ -269,32 +280,71 @@ pub fn bulk(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         correspondent: Option<i64>,
         #[serde(rename = "type")]
         doc_type: Option<i64>,
+        /// A date for all of them (`YYYY-MM-DD`, empty clears it).
+        created: Option<String>,
         /// Out of the inbox (filed and checked).
         #[serde(default)]
         done: bool,
+        /// Back into the inbox, to be checked again.
+        #[serde(default)]
+        inbox: bool,
+        /// Automatic assignment once more.
+        #[serde(default)]
+        reassign: bool,
         #[serde(default)]
         delete: bool,
+        #[serde(default)]
+        restore: bool,
+        /// Gone for good (only the owner, only from the bin).
+        #[serde(default)]
+        purge: bool,
     }
     let b: B = parse(body)?;
+    let created = match &b.created {
+        Some(c) if !c.trim().is_empty() => Some(dms::dates::clean(c).ok_or_else(|| bad("invalid date"))?),
+        Some(_) => Some(String::new()),
+        None => None,
+    };
     let mut changed = 0;
+    let mut models: HashMap<i64, Option<dms::learn::Model>> = HashMap::new();
     for id in b.ids.iter().take(1000) {
         let d = open_writable(app, user, *id)?;
-        if !app.store.dms_archive_role(user.id, d.owner_id).map_err(internal)?.is_some_and(|r| r.can_write()) {
-            return Err(forbidden());
-        }
-        if b.delete {
-            app.store.dms_trash(d.id, true).map_err(internal)?;
+        if b.purge {
+            if d.owner_id != user.id || d.deleted == 0 {
+                return Err(forbidden());
+            }
+            dms::purge(app, d.owner_id, d.id).map_err(internal)?;
             changed += 1;
             continue;
         }
-        let inbox: Vec<i64> = if b.done { app.store.dms_labels(d.owner_id).map_err(internal)?.into_iter().filter(|l| l.inbox).map(|l| l.id).collect() } else { Vec::new() };
-        let mut tags: Vec<i64> = d.tags.iter().copied().filter(|t| !b.remove_tags.contains(t) && !inbox.contains(t)).collect();
-        for t in &b.add_tags {
+        if b.delete || b.restore {
+            app.store.dms_trash(d.id, b.delete).map_err(internal)?;
+            changed += 1;
+            continue;
+        }
+        // Labels belong to the archive: only who may file in it sets them.
+        if !app.store.dms_archive_role(user.id, d.owner_id).map_err(internal)?.is_some_and(|r| r.can_write()) {
+            return Err(forbidden());
+        }
+        if b.reassign {
+            clear_auto(app, &d)?;
+            let model = match models.entry(d.owner_id) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) => e.insert(dms::train(&app.store, d.owner_id, false).map_err(internal)?),
+            };
+            dms::classify(&app.store, d.id, model.as_ref()).map_err(internal)?;
+            changed += 1;
+            continue;
+        }
+        let inbox: Vec<i64> = if b.done || b.inbox { app.store.dms_labels(d.owner_id).map_err(internal)?.into_iter().filter(|l| l.inbox).map(|l| l.id).collect() } else { Vec::new() };
+        let mut tags: Vec<i64> = d.tags.iter().copied().filter(|t| !b.remove_tags.contains(t) && !(b.done && inbox.contains(t))).collect();
+        let add = b.add_tags.iter().chain(if b.inbox { inbox.first() } else { None });
+        for t in add {
             if !tags.contains(t) {
                 tags.push(*t);
             }
         }
-        let u = Update { correspondent: b.correspondent, doc_type: b.doc_type, tags: Some(tags), ..Default::default() };
+        let u = Update { correspondent: b.correspondent, doc_type: b.doc_type, created: created.clone(), tags: Some(tags), ..Default::default() };
         app.store.dms_update(d.id, &u).map_err(|e| bad(e.to_string()))?;
         changed += 1;
     }

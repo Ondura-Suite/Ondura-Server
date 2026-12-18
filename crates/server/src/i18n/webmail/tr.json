@@ -2798,7 +2798,6 @@
 "chatDeleteMsgText": "Mesaj sohbetteki herkes için silinir.",
 "chatLeaveBtn": "Ayrıl",
 "chatFileTooBigN": "Dosyalar en fazla {n} MB olabilir.",
-"mtFavorites": "Sık kullanılanlar",
 "mtFilterMeetings": "Toplantı sohbetleri",
 "mtFilterDirect": "Bire bir sohbetler",
 "mtFilterMuted": "Sesi kapalı",
@@ -2957,5 +2956,11 @@
 "dxStartHint": "Arşiv bunu birkaç belgeden öğrenene kadar, bu sözcüklerden biri geçtiğinde atanır.",
 "dxByHint": "başlangıç sözcükleri",
 "dxAddDefaults": "Yaygın tür ve etiketleri ekle",
-"dxDefaultsAdded": "{n} eklendi"
+"dxDefaultsAdded": "{n} eklendi",
+"dxRemoveTag": "Etiketi kaldır",
+"dxToInbox": "Gelen'e geri al",
+"dxSetDate": "Tarih belirle",
+"dxChanged": "{n} değiştirildi",
+"dxPurgeMany": "{n} belge kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
+"dxAddTag": "Etiket ekle"
 }
