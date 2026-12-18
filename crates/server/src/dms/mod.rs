@@ -839,19 +839,17 @@ pub fn rule_matches(l: &Label, text: &str) -> bool {
     }
 }
 
-/// Whether what was learned already knows a label well enough to assign it.
-fn learned_label(model: Option<&learn::Model>, kind: &str, id: i64) -> bool {
-    let Some(m) = model else { return false };
-    let group = match kind {
-        "correspondent" => &m.correspondent,
-        "type" => &m.doc_type,
-        _ => &m.tags,
-    };
-    (m.docs as usize) >= learn::MIN_DOCS && group.classes.iter().any(|c| c.id == id && (c.docs as usize) >= learn::MIN_LABEL_DOCS)
+/// Whether the archive assigns from what it learned: then start words are
+/// no longer used. A label nobody gave to the checked documents is then
+/// left out on purpose, so its start words must not bring it back (a
+/// payslip mentions "Steuer" and "Krankenversicherung" without being about
+/// taxes or health).
+fn learning(model: Option<&learn::Model>) -> bool {
+    model.is_some_and(|m| (m.docs as usize) >= learn::MIN_DOCS)
 }
 
-/// How well the start words of a learned label fit a text (until it has
-/// been learned): how many of them occur, and where the first one is
+/// How well the start words of a learned label fit a text (until the
+/// archive has learned): how many of them occur, and where the first one is
 /// (earlier is better). `None` when none occurs.
 fn start_words(l: &Label, text: &str) -> Option<(usize, usize)> {
     let mut hits = 0;
@@ -866,8 +864,8 @@ fn start_words(l: &Label, text: &str) -> Option<(usize, usize)> {
 }
 
 /// Assign labels to a document that has none of that kind yet: by rules
-/// first, then by what was learned, and for learned labels that aren't
-/// learned yet by their start words. Records what was assigned.
+/// first, then by what was learned, and until the archive has learned
+/// by the start words of its learned labels. Records what was assigned.
 pub fn classify(store: &Store, doc_id: i64, model: Option<&learn::Model>) -> Result<()> {
     let Some(d) = store.dms_doc(doc_id)? else { return Ok(()) };
     let labels = store.dms_labels(d.owner_id)?;
@@ -888,7 +886,7 @@ pub fn classify(store: &Store, doc_id: i64, model: Option<&learn::Model>) -> Res
         }
         labels
             .iter()
-            .filter(|l| l.kind == kind && l.algorithm == "auto" && !l.matching.trim().is_empty() && !learned_label(model, kind, l.id))
+            .filter(|l| l.kind == kind && l.algorithm == "auto" && !l.matching.trim().is_empty() && !learning(model))
             .filter_map(|l| start_words(l, &text).map(|fit| (l, fit)))
             .max_by(|(_, a), (_, b)| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(l, _)| (l.id, "hint", 1.0))
@@ -914,7 +912,7 @@ pub fn classify(store: &Store, doc_id: i64, model: Option<&learn::Model>) -> Res
         }
         let hit = match l.algorithm.as_str() {
             "auto" => prediction.tags.iter().find(|p| p.id == l.id).map(|p| ("learned", p.score)).or_else(|| {
-                (!l.matching.trim().is_empty() && !learned_label(model, "tag", l.id) && start_words(l, &text).is_some()).then_some(("hint", 1.0))
+                (!l.matching.trim().is_empty() && !learning(model) && start_words(l, &text).is_some()).then_some(("hint", 1.0))
             }),
             "none" => None,
             _ => rule_matches(l, &text).then_some(("rule", 1.0)),

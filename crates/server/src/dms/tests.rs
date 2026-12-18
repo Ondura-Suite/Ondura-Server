@@ -172,6 +172,22 @@ async fn starter_set_assigns_from_the_first_document() {
     assert_eq!(d.auto["how"]["type"], "hint");
     assert!(d.tags.contains(&id_of("Energie")) && d.tags.contains(&id_of("Steuer")));
     assert!(!d.tags.contains(&id_of("Wichtig")));
+    s.dms_purge(id).unwrap();
+
+    // Once it learns, start words stop: payslips checked with only "Arbeit"
+    // don't get "Steuer" or "Gesundheit" because the words occur in them.
+    let slip = |n: u32| format!("Entgeltabrechnung {n}/2026 HagerGroup\nLohnsteuer Kirchensteuer Krankenversicherung Pflegeversicherung Bank IBAN Auszahlung Bruttolohn {n}");
+    for n in 1..=3 {
+        let id = file_document(&app, owner.id, owner.id, &format!("slip{n}.txt"), "text/plain", slip(n).as_bytes(), "upload").unwrap();
+        s.dms_update(id, &Update { doc_type: Some(id_of("Lohnabrechnung")), tags: Some(vec![id_of("Arbeit")]), ..Default::default() }).unwrap();
+    }
+    let model = train(s, owner.id, true).unwrap();
+    let id = file_document(&app, owner.id, owner.id, "slip4.txt", "text/plain", slip(4).as_bytes(), "upload").unwrap();
+    classify(s, id, model.as_ref()).unwrap();
+    let d = s.dms_doc(id).unwrap().unwrap();
+    let inbox_tag = labels.iter().find(|l| l.inbox).unwrap().id;
+    assert_eq!(d.tags.iter().filter(|t| **t != inbox_tag).copied().collect::<Vec<_>>(), [id_of("Arbeit")]);
+    assert_eq!(d.doc_type, id_of("Lohnabrechnung"));
 
     // An English archive gets English names.
     let ben = s.create_user("ben@example.com", "Ben", "pw-pw-pw-1", "user").unwrap();

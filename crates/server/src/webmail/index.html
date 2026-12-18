@@ -1952,6 +1952,7 @@ input[type=search] { -webkit-appearance: none; appearance: none; }
 .dxrow.on { background: var(--tint-soft); }
 .dxrow.sel { background: color-mix(in srgb, var(--tint) 18%, transparent); }
 .dxck { accent-color: var(--tint); }
+.dxall { width: 16px; height: 16px; margin: 0 4px 0 2px; cursor: pointer; }
 .dxthumb { width: 40px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 4px; overflow: hidden; background: var(--surface-sunk); border: 1px solid var(--border); }
 .dxthumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; background: #fff; }
 .dxthumb svg { width: 20px; height: 20px; color: var(--muted); }
@@ -20827,7 +20828,7 @@ function dxDrawList() {
         ${tags.length || auto || d.dupOf ? `<span class="dxtags">${d.dupOf ? `<span class="dxdup" title="${esc(t("dxDupHint"))}">${icon("duplicate")}${esc(t("dxDup"))}</span>` : ""}${auto ? `<span class="dxauto" title="${esc(t("dxAutoHint"))}">${icon("refresh")}${esc(t("dxAutoBadge"))}</span>` : ""}${tags.map((l) => dxChip(l)).join("")}</span>` : ""}</span>
       <span class="dxrdate">${esc(dxDate(d.created))}${d.asn ? `<span class="dm">#${d.asn}</span>` : ""}</span></div>`;
   };
-  main.innerHTML = `<div class="dxbar"><button class="iconbtn dxmenu" id="dxSideBtn" title="${esc(t("dxFilters"))}">${icon("menu")}</button><h1>${esc(title)}</h1>
+  main.innerHTML = `<div class="dxbar"><button class="iconbtn dxmenu" id="dxSideBtn" title="${esc(t("dxFilters"))}">${icon("menu")}</button>${write && dms.docs.length ? `<input type="checkbox" class="dxck dxall" id="dxAll" title="${esc(t("selectAll"))}"${dms.docs.length && dms.docs.every((d) => dms.sel.has(d.id)) && dms.docs.length >= dms.total ? " checked" : ""}>` : ""}<h1>${esc(title)}</h1>
       <div class="dxsearch">${icon("search")}<input id="dxQ" type="search" placeholder="${esc(t("dxSearch"))}" value="${esc(dms.q)}"></div>
       ${dms.view !== "shared" ? `<select id="dxSort" title="${esc(t("dxSort"))}">${sorts.map(([k, l]) => `<option value="${k}"${dms.sort === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="iconbtn" id="dxDir" title="${esc(t("dxSort"))}">${icon(dms.asc ? "sortasc" : "sortdesc")}</button>` : ""}
       ${dms.view === "trash" && dms.role === "owner" && dms.docs.length ? `<button class="btn" id="dxEmpty">${esc(t("emptyBin"))}</button>` : ""}
@@ -20845,6 +20846,7 @@ function dxDrawList() {
   const di = $("#dxDir"); if (di) di.onclick = () => { dms.asc = !dms.asc; dxList(); };
   const em = $("#dxEmpty"); if (em) em.onclick = guard(async () => { if (!confirm(t("confirmEmptyBin"))) return; await api("POST", "/dms/trash/empty", { archive: dms.archive }); dxList(); });
   const mo = $("#dxMore"); if (mo) mo.onclick = () => dxList(true);
+  const al = $("#dxAll"); if (al) { al.indeterminate = dms.sel.size > 0 && !al.checked; al.onclick = guard(dxSelectAll); }
   const dd = $("#dxDropDups"); if (dd) dd.onclick = guard(async () => {
     if (!confirm(t("dxDropDupsAsk").replace("{n}", dms.total))) return;
     const r = await api("POST", "/dms/duplicates/delete", { archive: dms.archive });
@@ -20873,14 +20875,23 @@ function dxDrawList() {
   }
   dxSelBar();
 }
+// Everything in the current view, also what isn't loaded yet; again: nothing.
+async function dxSelectAll() {
+  const all = dms.docs.length >= dms.total && dms.docs.every((d) => dms.sel.has(d.id));
+  if (all) { dms.sel.clear(); dxDrawList(); return; }
+  while (dms.docs.length < dms.total && dms.docs.length < 1000) { const n = dms.docs.length; await dxList(true); if (dms.docs.length === n) break; }
+  for (const d of dms.docs) dms.sel.add(d.id);
+  dxDrawList();
+}
 function dxInInbox(d) { const n = d.names; return (n ? n.tags : d.tags.map(dxLabel)).some((l) => l && l.inbox); }
 function dxToggleSel(id) { if (dms.sel.has(id)) dms.sel.delete(id); else dms.sel.add(id); const r = $(`.dxrow[data-doc="${id}"]`); if (r) { r.classList.toggle("sel", dms.sel.has(id)); const c = r.querySelector(".dxck"); if (c) c.checked = dms.sel.has(id); } dxSelBar(); }
 function dxSelBar() {
   const box = $("#dxSel"); if (!box) return;
   const n = dms.sel.size;
+  const al = $("#dxAll"); if (al) { al.checked = dms.docs.length >= dms.total && dms.docs.length > 0 && dms.docs.every((d) => dms.sel.has(d.id)); al.indeterminate = n > 0 && !al.checked; }
   if (!n) { box.innerHTML = ""; return; }
   const trash = dms.view === "trash";
-  const all = dms.docs.length && dms.docs.every((d) => dms.sel.has(d.id));
+  const all = dms.docs.length >= dms.total && dms.docs.every((d) => dms.sel.has(d.id));
   const btn = (k, ic, label, cls) => `<button class="btn${cls ? " " + cls : ""}" data-b="${k}" title="${esc(label)}">${icon(ic)}<span>${esc(label)}</span></button>`;
   box.innerHTML = `<div class="dxselbar glass"><b>${esc(t("fSelected").replace("{n}", n))}</b>${all ? "" : `<button class="btn ghost sm" data-b="all">${esc(t("selectAll"))}</button>`}<span style="flex:1"></span>
     ${trash ? btn("restore", "undo", t("restore")) + (dms.role === "owner" ? btn("purge", "trash", t("dxPurge"), "danger") : "")
@@ -20906,7 +20917,7 @@ function dxSelBar() {
   box.querySelectorAll("[data-b]").forEach((b) => b.onclick = guard(async (ev) => {
     const k = b.dataset.b;
     if (k === "x") { dms.sel.clear(); dxDrawList(); return; }
-    if (k === "all") { for (const d of dms.docs) dms.sel.add(d.id); dxDrawList(); return; }
+    if (k === "all") return dxSelectAll();
     if (k === "done") return bulk({ done: true });
     if (k === "reassign") return bulk({ reassign: true }, true);
     if (k === "del") { if (!confirm(t("dxDeleteMany").replace("{n}", ids().length))) return; return bulk({ delete: true }); }
