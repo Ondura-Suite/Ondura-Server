@@ -352,6 +352,12 @@ pub fn due_reminders(app: &Shared, user_id: i64, since: i64, until: i64) -> Vec<
 
 /// One run of the push job: new notices and due reminders for every account
 /// with a subscription. `since` is the end of the previous run.
+/// When an urgent chat message was last pushed to someone again.
+fn urgent_sent() -> &'static std::sync::Mutex<std::collections::HashMap<(i64, i64), i64>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(i64, i64), i64>>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
 pub async fn run(app: &Shared, since: i64, until: i64) {
     let Ok(users) = app.store.push_users() else { return };
     for uid in users {
@@ -407,6 +413,21 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
                 }
             }
             let _ = app.store.set_chat_push_mark(uid, newest);
+        }
+        // Urgent messages: again every two minutes for twenty minutes, until read.
+        let now = crate::store::now();
+        for (n, created) in app.store.urgent_unread(uid, now - 1200).unwrap_or_default() {
+            {
+                let mut sent = urgent_sent().lock().unwrap_or_else(|e| e.into_inner());
+                if sent.get(&(uid, n.id)).is_some_and(|at| now - at < 115) || now - created < 100 {
+                    continue;
+                }
+                sent.insert((uid, n.id), now);
+                sent.retain(|_, at| *at > now - 1800);
+            }
+            let title = if n.direct || n.name.is_empty() { format!("‼ {}", n.author) } else { format!("‼ {} · {}", n.author, n.name) };
+            let msg = |de: bool| Message { title: title.clone(), body: format!("{}: {}", if de { "Dringend" } else { "Urgent" }, n.text.chars().take(200).collect::<String>()), url: format!("/meet/{}", n.chat), tag: format!("chat-{}", n.chat) };
+            send(app, uid, &msg).await;
         }
         for (key, title, body, url) in due_reminders(app, uid, since, until) {
             {

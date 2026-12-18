@@ -2266,11 +2266,69 @@ async fn chat_files_and_mentions() {
     assert_eq!(bell.iter().map(|a| (a.kind.as_str(), a.subject.as_str(), a.link.clone())).collect::<Vec<_>>(), [("chat_mention", "Messe", format!("/meet/{g}"))]);
     chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "@Niklas notiere ich mir" }))).unwrap();
     assert!(app.store.activities(user.id, 10).unwrap().iter().all(|a| a.kind != "chat_mention"));
-    // Deleting the message removes the file.
+    // Deleting the message hides the file; its author can undo that for an
+    // hour, then the file is removed.
     let mid = r["message"]["id"].as_i64().unwrap();
     chat::edit(&app, &user, &body(serde_json::json!({ "id": mid })), true).unwrap();
     assert_eq!(chat::download(&app, &anna, &f.to_string()).status(), StatusCode::NOT_FOUND);
-    assert!(!app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(g.to_string()).join(f.to_string()).exists());
+    assert!(chat::restore(&app, &anna, &body(serde_json::json!({ "id": mid }))).is_err());
+    chat::restore(&app, &user, &body(serde_json::json!({ "id": mid }))).unwrap();
+    assert_eq!(chat::download(&app, &anna, &f.to_string()).status(), StatusCode::OK);
+    chat::edit(&app, &user, &body(serde_json::json!({ "id": mid })), true).unwrap();
+    let file = app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(g.to_string()).join(f.to_string());
+    chat::purge_deleted(&app);
+    assert!(file.exists());
+    app.store.db().execute("UPDATE chat_messages SET edited = edited - 4000 WHERE id = ?1", [mid]).unwrap();
+    chat::purge_deleted(&app);
+    assert!(!file.exists());
+    assert!(chat::restore(&app, &user, &body(serde_json::json!({ "id": mid }))).is_err());
+}
+
+#[tokio::test]
+async fn chat_forward_save_pin_and_format() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let max = app.store.create_user("max@example.com", "Max", "pw", "user").unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Team" }))).await.unwrap()["id"].as_i64().unwrap();
+    let r = chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "**Wichtig:** @[Anna](anna@example.com) bitte lesen", "fmt": true, "importance": 2 }))).unwrap();
+    let mid = r["message"]["id"].as_i64().unwrap();
+    assert_eq!(r["message"]["fmt"], true);
+    assert_eq!(r["message"]["importance"], 2);
+    // The mention reaches Anna's bell as plain text.
+    let bell = app.store.activities(anna.id, 10).unwrap();
+    assert_eq!(bell[0].detail, "Wichtig: @Anna bitte lesen");
+    // Urgent and unread: Anna is reminded.
+    assert_eq!(app.store.urgent_unread(anna.id, 0).unwrap().len(), 1);
+    assert!(app.store.urgent_unread(user.id, 0).unwrap().is_empty());
+    // Pinned for everyone in the chat.
+    chat::pin(&app, &anna, &body(serde_json::json!({ "id": mid, "on": true }))).unwrap();
+    let got = chat::get(&app, &user, &format!("id={g}")).unwrap();
+    assert_eq!(got["pins"][0]["message"]["id"], mid);
+    assert_eq!(got["pins"][0]["by"], "Anna");
+    assert!(chat::pin(&app, &max, &body(serde_json::json!({ "id": mid, "on": true }))).is_err());
+    // Saved for oneself only.
+    chat::save(&app, &anna, &body(serde_json::json!({ "id": mid, "on": true }))).unwrap();
+    assert_eq!(chat::saved(&app, &anna).unwrap()["saved"][0]["message"]["id"], mid);
+    assert!(chat::saved(&app, &user).unwrap()["saved"].as_array().unwrap().is_empty());
+    assert_eq!(chat::get(&app, &anna, &format!("id={g}")).unwrap()["messages"][0]["saved"], true);
+    // Forwarded to Max, who gets a new one-to-one chat with the original quoted.
+    let f = chat::forward(&app, &anna, &body(serde_json::json!({ "id": mid, "emails": ["max@example.com"], "comment": "FYI" }))).unwrap();
+    let to = f["sent"][0]["chat"].as_i64().unwrap();
+    let seen = chat::get(&app, &max, &format!("id={to}")).unwrap();
+    let m = &seen["messages"][0];
+    assert_eq!(m["body"], "FYI");
+    assert_eq!(m["forward"]["author"], app.store.user(user.id).unwrap().unwrap().name);
+    assert_eq!(m["forward"]["chat"], "Team");
+    assert_eq!(m["forward"]["fmt"], true);
+    // Max can't forward from a chat he is not in.
+    assert!(chat::forward(&app, &max, &body(serde_json::json!({ "id": mid, "chats": [to] }))).is_err());
+    // Any emoji as a reaction.
+    chat::react(&app, &anna, &body(serde_json::json!({ "id": mid, "emoji": "🎉" }))).unwrap();
+    // Unread from a message on.
+    chat::read(&app, &anna, &body(serde_json::json!({ "chat": g }))).unwrap();
+    chat::settings(&app, &anna, &body(serde_json::json!({ "chat": g, "unreadFrom": mid }))).unwrap();
+    assert_eq!(app.store.chat_unread(anna.id).unwrap(), 1);
 }
 
 #[tokio::test]

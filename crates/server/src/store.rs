@@ -852,9 +852,26 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     body TEXT NOT NULL,
     created INTEGER NOT NULL,
     edited INTEGER NOT NULL,
-    deleted INTEGER NOT NULL
+    deleted INTEGER NOT NULL,
+    fmt INTEGER NOT NULL DEFAULT 0,
+    importance INTEGER NOT NULL DEFAULT 0,
+    fwd TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat_id, id);
+CREATE TABLE IF NOT EXISTS chat_saved (
+    user_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (user_id, message_id)
+);
+CREATE TABLE IF NOT EXISTS chat_pins (
+    chat_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, message_id)
+);
 CREATE TABLE IF NOT EXISTS chat_files (
     id INTEGER PRIMARY KEY,
     chat_id INTEGER NOT NULL,

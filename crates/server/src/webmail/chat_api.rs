@@ -200,9 +200,22 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let (chat, joined_at) = joined(app, user, id)?;
     let mut messages = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
     app.store.fill_polls(id, user.id, &mut messages).map_err(internal)?;
+    let saved = app.store.saved_chat_ids(user.id).map_err(internal)?;
+    for m in messages.iter_mut() {
+        m.saved = saved.contains(&m.id);
+    }
     let members = without_receipts(app, user, app.store.chat_members(id).map_err(internal)?);
     let meeting = if chat.kind == "meeting" { meeting_json(app, id) } else { serde_json::Value::Null };
-    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id), "meeting": meeting }))
+    // Pinned messages from before someone joined stay hidden from them.
+    let pins: Vec<serde_json::Value> = app
+        .store
+        .chat_pins(id)
+        .map_err(internal)?
+        .into_iter()
+        .filter(|(m, ..)| m.created >= joined_at)
+        .map(|(m, by, at)| json!({ "message": m, "by": by, "at": at }))
+        .collect();
+    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id), "meeting": meeting, "pins": pins }))
 }
 
 /// With read receipts off, nobody sees how far the others have read.
@@ -228,6 +241,12 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         body: String,
         #[serde(default)]
         reply_to: Option<i64>,
+        /// The body is formatted text (see `chat::plain`).
+        #[serde(default)]
+        fmt: bool,
+        /// 1 important, 2 urgent.
+        #[serde(default)]
+        importance: i64,
     }
     let b: B = parse(body)?;
     joined(app, user, b.chat)?;
@@ -235,16 +254,19 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if let Some(c) = &ext {
         crate::federation::before_post(app, user, c).map_err(|e| bad(e.to_string()))?;
     }
-    let m = app.store.post_chat_reply(b.chat, user.id, &b.body, b.reply_to).map_err(|e| bad(e.to_string()))?;
+    // Other servers get plain text.
+    let (text, fmt, importance) = if ext.is_some() { (crate::chat::plain(&b.body, b.fmt), false, 0) } else { (b.body.clone(), b.fmt, b.importance) };
+    let o = crate::chat::SendOpts { reply_to: b.reply_to, fmt, importance, forward: None };
+    let m = app.store.post_chat(b.chat, user.id, &text, o).map_err(|e| bad(e.to_string()))?;
     if let Some(c) = &ext {
         crate::federation::sent(app, user, c, &m).map_err(internal)?;
     }
-    note_mentions(app, user, b.chat, &b.body);
+    note_mentions(app, user, b.chat, &text, fmt);
     Ok(json!({ "message": m }))
 }
 
 /// Puts a notice in the bell of everyone a group message mentions.
-fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str) {
+fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str, fmt: bool) {
     if !text.contains('@') {
         return;
     }
@@ -253,7 +275,7 @@ fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str) {
         return;
     }
     let by = crate::activity::display_name(user);
-    let detail: String = text.chars().take(200).collect();
+    let detail: String = crate::chat::plain(text, fmt).chars().take(200).collect();
     for m in app.store.chat_members(chat).unwrap_or_default() {
         if m.user_id != user.id && crate::chat::mentions(text, &m.name, &m.email) {
             let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/meet/{chat}"));
@@ -271,6 +293,8 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).ok_or_else(|| bad("chat missing"))?;
     let name = query_param(query, "name").map(super::mail_api::decode).unwrap_or_default();
     let text = query_param(query, "text").map(super::mail_api::decode).unwrap_or_default();
+    let fmt = query_param(query, "fmt").is_some_and(|v| v == "1");
+    let importance = query_param(query, "importance").and_then(|v| v.parse().ok()).unwrap_or(0);
     joined(app, user, chat)?;
     local_only(app, chat)?;
     let rules = app.meet();
@@ -282,8 +306,9 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     }
     crate::antivirus::check_file(app, &user.email, &name, body).map_err(|m| (axum::http::StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
-    let (m, fid) = app.store.post_chat_file(chat, user.id, &name, ct, body.len() as i64, &text).map_err(|e| bad(e.to_string()))?;
-    note_mentions(app, user, chat, &text);
+    let o = crate::chat::SendOpts { fmt, importance, ..Default::default() };
+    let (m, fid) = app.store.post_chat_file_with(chat, user.id, &name, ct, body.len() as i64, &text, o).map_err(|e| bad(e.to_string()))?;
+    note_mentions(app, user, chat, &text, fmt);
     let dir = files_dir(app, chat);
     if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), body)).is_err() {
         let _ = app.store.edit_chat_message(m.id, None);
@@ -426,7 +451,7 @@ pub async fn gif_send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let title: String = b.title.trim().chars().filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c)).take(60).collect();
     let name = format!("{}.gif", if title.is_empty() { "GIF" } else { title.as_str() });
     let (m, fid) = app.store.post_chat_file(b.chat, user.id, &name, "image/gif", data.len() as i64, &b.text).map_err(|e| bad(e.to_string()))?;
-    note_mentions(app, user, b.chat, &b.text);
+    note_mentions(app, user, b.chat, &b.text, false);
     let dir = files_dir(app, b.chat);
     if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), &data)).is_err() {
         let _ = app.store.edit_chat_message(m.id, None);
@@ -443,6 +468,8 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
         id: i64,
         #[serde(default)]
         body: String,
+        #[serde(default)]
+        fmt: Option<bool>,
     }
     let b: B = parse(body)?;
     let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
@@ -450,6 +477,8 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
     if m.user_id != user.id {
         return Err((StatusCode::FORBIDDEN, "Only its author can change a message.".into()));
     }
+    let ext = app.store.chat_fed_contact(m.chat_id).map_err(internal)?;
+    let (text, fmt) = if ext.is_some() { (crate::chat::plain(&b.body, b.fmt.unwrap_or(false)), Some(false)) } else { (b.body.clone(), b.fmt) };
     if m.deleted {
         return Err(bad("This message was already deleted."));
     }
@@ -457,15 +486,173 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
     if let Some(why) = app.meet().refuse(delete, m.created, crate::store::now()) {
         return Err((StatusCode::FORBIDDEN, why));
     }
-    let files = if delete { app.store.chat_message_files(m.id).map_err(internal)? } else { Vec::new() };
-    app.store.edit_chat_message(m.id, (!delete).then_some(b.body.as_str())).map_err(|e| bad(e.to_string()))?;
-    if let Some(c) = app.store.chat_fed_contact(m.chat_id).map_err(internal)? {
-        crate::federation::edited(app, user, &c, m.id, (!delete).then_some(b.body.trim_end())).map_err(internal)?;
+    // A deleted message keeps its file for an hour, so its author can undo.
+    app.store.edit_chat_message_fmt(m.id, (!delete).then_some(text.as_str()), fmt).map_err(|e| bad(e.to_string()))?;
+    if let Some(c) = ext {
+        crate::federation::edited(app, user, &c, m.id, (!delete).then_some(text.trim_end())).map_err(internal)?;
     }
-    for f in files {
-        let _ = std::fs::remove_file(files_dir(app, m.chat_id).join(f.to_string()));
+    Ok(json!({ "ok": true, "undoSecs": crate::chat::UNDO_DELETE_SECS }))
+}
+
+/// POST /chat/message/restore { id } — its author takes a deletion back
+/// within an hour (not in conversations with other organisations, where the
+/// deletion has already gone out).
+pub fn restore(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+    }
+    let b: B = parse(body)?;
+    let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    joined(app, user, m.chat_id)?;
+    local_only(app, m.chat_id)?;
+    if m.user_id != user.id {
+        return Err((StatusCode::FORBIDDEN, "Only its author can bring a message back.".into()));
+    }
+    if !app.store.restore_chat_message(m.id).map_err(internal)? {
+        return Err(bad("This message can no longer be brought back."));
     }
     Ok(json!({ "ok": true }))
+}
+
+/// Wipe deleted messages past their undo time and remove their files.
+pub fn purge_deleted(app: &Shared) {
+    match app.store.purge_deleted_chat_messages() {
+        Ok(files) => {
+            for (chat, f) in files {
+                let _ = std::fs::remove_file(files_dir(app, chat).join(f.to_string()));
+            }
+        }
+        Err(e) => tracing::warn!("purging deleted chat messages failed: {e:#}"),
+    }
+}
+
+/// POST /chat/save { id, on } — keep a message in one's saved list.
+pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        on: bool,
+    }
+    let b: B = parse(body)?;
+    let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    joined(app, user, m.chat_id)?;
+    app.store.save_chat_message(m.id, m.chat_id, user.id, b.on && !m.deleted).map_err(internal)?;
+    Ok(json!({ "saved": b.on && !m.deleted }))
+}
+
+/// GET /chat/saved — the caller's saved messages with their conversation.
+pub fn saved(app: &Shared, user: &User) -> ApiResult {
+    let mut titles: std::collections::HashMap<i64, serde_json::Value> = std::collections::HashMap::new();
+    let list: Vec<serde_json::Value> = app
+        .store
+        .saved_chat_messages(user.id)
+        .map_err(internal)?
+        .into_iter()
+        .map(|(mut m, at)| {
+            m.saved = true;
+            let chat = titles
+                .entry(m.chat_id)
+                .or_insert_with(|| match app.store.chat(m.chat_id).ok().flatten() {
+                    Some(c) => {
+                        let members: Vec<serde_json::Value> = app.store.chat_members(c.id).unwrap_or_default().into_iter().map(|x| json!({ "userId": x.user_id, "name": x.name, "email": x.email })).collect();
+                        json!({ "id": c.id, "kind": c.kind, "name": c.name, "members": members })
+                    }
+                    None => serde_json::Value::Null,
+                })
+                .clone();
+            json!({ "message": m, "chat": chat, "savedAt": at })
+        })
+        .collect();
+    Ok(json!({ "saved": list }))
+}
+
+/// POST /chat/pin { id, on } — pin a message at the top of its conversation
+/// for everyone in it (up to three).
+pub fn pin(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        on: bool,
+    }
+    let b: B = parse(body)?;
+    let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (_, joined_at) = joined(app, user, m.chat_id)?;
+    if m.deleted || m.created < joined_at {
+        return Err(not_found());
+    }
+    app.store.pin_chat_message(m.id, m.chat_id, user.id, b.on).map_err(internal)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// POST /chat/forward { id, chats: [id], emails: [address], comment, fmt }
+/// — pass a message on to other conversations (made for addresses without
+/// one), each with the comment above it. A file travels along as a copy.
+pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        id: i64,
+        #[serde(default)]
+        chats: Vec<i64>,
+        #[serde(default)]
+        emails: Vec<String>,
+        #[serde(default)]
+        comment: String,
+        #[serde(default)]
+        fmt: bool,
+    }
+    let b: B = parse(body)?;
+    let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (src, joined_at) = joined(app, user, m.chat_id)?;
+    if m.deleted || m.created < joined_at || m.poll.is_some() {
+        return Err(not_found());
+    }
+    if b.comment.len() > crate::chat::MAX_BODY {
+        return Err(bad("The message is too long."));
+    }
+    let mut targets: Vec<i64> = Vec::new();
+    for c in b.chats.iter().take(20) {
+        joined(app, user, *c)?;
+        targets.push(*c);
+    }
+    for e in b.emails.iter().filter(|e| !e.trim().is_empty()).take(20) {
+        let other = person(app, user, e)?;
+        targets.push(app.store.direct_chat(user.id, other.id).map_err(|e| bad(e.to_string()))?);
+    }
+    targets.sort_unstable();
+    targets.dedup();
+    if targets.is_empty() {
+        return Err(bad("Pick where to forward the message."));
+    }
+    // A forwarded message passes on what it forwarded.
+    let (author, created, text, fmt) = match &m.forward {
+        Some(f) => (f["author"].as_str().unwrap_or("").to_string(), f["created"].as_i64().unwrap_or(m.created), f["text"].as_str().unwrap_or("").to_string(), f["fmt"].as_bool().unwrap_or(false)),
+        None => (m.author.clone(), m.created, m.body.clone(), m.fmt),
+    };
+    let chat_name = if src.kind == "direct" { String::new() } else { src.name.clone() };
+    let fwd = json!({ "author": author, "created": created, "chat": chat_name, "text": text, "fmt": fmt });
+    let mut sent = Vec::new();
+    for c in targets {
+        local_only(app, c)?;
+        app.store.unhide_chat(c, user.id).map_err(internal)?;
+        let o = crate::chat::SendOpts { reply_to: None, fmt: b.fmt, importance: 0, forward: Some(fwd.clone()) };
+        let out = match &m.file {
+            Some(f) => {
+                let data = std::fs::read(files_dir(app, m.chat_id).join(f.id.to_string())).map_err(|_| not_found())?;
+                let (nm, fid) = app.store.post_chat_file_with(c, user.id, &f.name, &f.content_type, f.size, &b.comment, o).map_err(|e| bad(e.to_string()))?;
+                let dir = files_dir(app, c);
+                if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), &data)).is_err() {
+                    let _ = app.store.edit_chat_message(nm.id, None);
+                    return Err(internal(anyhow::anyhow!("could not store the file")));
+                }
+                nm
+            }
+            None => app.store.post_chat(c, user.id, &b.comment, o).map_err(|e| bad(e.to_string()))?,
+        };
+        note_mentions(app, user, c, &b.comment, b.fmt);
+        sent.push(json!({ "chat": c, "id": out.id }));
+    }
+    Ok(json!({ "sent": sent }))
 }
 
 /// POST /chat/read { chat }
@@ -602,9 +789,16 @@ pub fn settings(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         muted: Option<bool>,
         unread: Option<bool>,
         hidden: Option<bool>,
+        /// Mark unread from this message on.
+        #[serde(default, rename = "unreadFrom")]
+        unread_from: Option<i64>,
     }
     let b: B = parse(body)?;
     let (chat, _) = joined(app, user, b.chat)?;
+    if let Some(from) = b.unread_from {
+        app.store.unread_from(chat.id, user.id, from).map_err(internal)?;
+        return Ok(json!({ "ok": true }));
+    }
     if b.hidden == Some(true) && chat.kind == "channel" {
         return Err(bad("Channels belong to the site; leave the site to leave them."));
     }

@@ -1,6 +1,7 @@
 //! Chat: one-to-one and group conversations between accounts, in the web
-//! app. Messages are plain text (links are shown as links); people see a
-//! conversation's messages from when they joined it.
+//! app. Messages are plain text (links are shown as links) or, with `fmt`,
+//! formatted text in Ondura's small Markdown dialect (see [`plain`]);
+//! people see a conversation's messages from when they joined it.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -57,6 +58,32 @@ pub struct ChatMessage {
     /// A poll asked with the message, as the reader sees it (see `polls`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poll: Option<serde_json::Value>,
+    /// The body is formatted text (Markdown dialect), not plain text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fmt: bool,
+    /// 1 important, 2 urgent (notified again every two minutes for twenty
+    /// minutes until read).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub importance: i64,
+    /// The message this one passes on: { author, created, chat, text, fmt }.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forward: Option<serde_json::Value>,
+    /// The reader saved it (filled in for the reader only).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub saved: bool,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
+/// How a new message is sent besides its text.
+#[derive(Debug, Clone, Default)]
+pub struct SendOpts {
+    pub reply_to: Option<i64>,
+    pub fmt: bool,
+    pub importance: i64,
+    pub forward: Option<serde_json::Value>,
 }
 
 /// The start of an answered message.
@@ -79,8 +106,100 @@ pub struct ChatReaction {
     pub users: Vec<i64>,
 }
 
-/// The reactions people can give.
+/// The quick reactions offered first; any other emoji can be given too.
 pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+/// Whether a text is one emoji (possibly with skin tone, joiners or flags)
+/// and nothing else.
+pub fn is_emoji(e: &str) -> bool {
+    !e.is_empty()
+        && e.len() <= 32
+        && e.chars().count() <= 10
+        && e.chars().any(|c| (c as u32) >= 0x2100)
+        && e.chars().all(|c| !c.is_whitespace() && !c.is_control() && !c.is_ascii_alphanumeric() && !"<>&\"'`".contains(c))
+}
+
+/// How long a deleted message can be brought back by its author.
+pub const UNDO_DELETE_SECS: i64 = 3600;
+
+/// The text of a formatted message without its marks, for notifications,
+/// previews and searching.
+pub fn plain(body: &str, fmt: bool) -> String {
+    if !fmt {
+        return body.to_string();
+    }
+    let mut out = Vec::new();
+    let mut code = false;
+    for line in body.lines() {
+        let t = line.trim_start();
+        if t.starts_with("```") {
+            code = !code;
+            continue;
+        }
+        if code {
+            out.push(line.to_string());
+            continue;
+        }
+        if t == "---" {
+            continue;
+        }
+        let mut l = t;
+        for p in ["### ", "## ", "# ", "> ", "- ", "* "] {
+            if let Some(r) = l.strip_prefix(p) {
+                l = r;
+                break;
+            }
+        }
+        if let Some(i) = l.find(". ").filter(|&i| i > 0 && i < 4 && l[..i].bytes().all(|b| b.is_ascii_digit())) {
+            l = &l[i + 2..];
+        }
+        out.push(inline_plain(l));
+    }
+    out.join("\n").trim().to_string()
+}
+
+fn inline_plain(l: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = l.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let rest: String = chars[i..].iter().take(8).collect();
+        if rest.starts_with("http://") || rest.starts_with("https://") {
+            // Web addresses as they are.
+            while i < chars.len() && !chars[i].is_whitespace() {
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+        match c {
+            '\\' if i + 1 < chars.len() => {
+                out.push(chars[i + 1]);
+                i += 2;
+                continue;
+            }
+            '`' => {
+                // Code as it is.
+                if let Some(e) = chars[i + 1..].iter().position(|&x| x == '`') {
+                    out.extend(&chars[i + 1..i + 1 + e]);
+                    i += e + 2;
+                    continue;
+                }
+            }
+            '*' | '_' | '~' | '[' => {}
+            ']' if chars.get(i + 1) == Some(&'(') => {
+                // Skip the link target.
+                while i < chars.len() && chars[i] != ')' {
+                    i += 1;
+                }
+            }
+            _ => out.push(c),
+        }
+        i += 1;
+    }
+    out
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -233,6 +352,8 @@ pub fn is_gif_id(id: &str) -> bool {
 }
 
 pub const MAX_MEMBERS: usize = 250;
+/// Pinned messages a conversation keeps.
+pub const MAX_PINS: usize = 3;
 pub const MAX_CHATS: i64 = 2000;
 
 /// Whether a message mentions someone: `@` and their first name, the part
@@ -240,6 +361,10 @@ pub const MAX_CHATS: i64 = 2000;
 pub fn mentions(text: &str, name: &str, email: &str) -> bool {
     let lower = text.to_lowercase();
     let email = email.to_lowercase();
+    // Picked from the suggestions: @[Name](address), or @[Everyone](everyone).
+    if !email.is_empty() && (lower.contains(&format!("]({email})")) || lower.contains("](everyone)")) {
+        return true;
+    }
     let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
     let local = email.split('@').next().unwrap_or("").to_string();
     [first, local, email].iter().filter(|w| !w.is_empty()).any(|w| {
@@ -294,7 +419,7 @@ pub async fn wait(seen: i64, timeout: Duration) -> i64 {
     }
 }
 
-const MSG_COLS: &str = "m.id, m.chat_id, m.user_id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), m.body, m.created, m.edited, m.deleted, f.id, f.name, f.content_type, f.size";
+const MSG_COLS: &str = "m.id, m.chat_id, m.user_id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), m.body, m.created, m.edited, m.deleted, f.id, f.name, f.content_type, f.size, m.fmt, m.importance, m.fwd";
 const MSG_FROM: &str = "chat_messages m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id";
 
 fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
@@ -315,6 +440,13 @@ fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
         reply: None,
         reactions: Vec::new(),
         poll: None,
+        fmt: r.get::<_, i64>(12)? != 0,
+        importance: r.get(13)?,
+        forward: match r.get::<_, String>(14)? {
+            f if f.is_empty() || deleted != 0 => None,
+            f => serde_json::from_str(&f).ok(),
+        },
+        saved: false,
     })
 }
 
@@ -429,7 +561,7 @@ impl Store {
     /// files from disk).
     pub fn delete_chat(&self, chat_id: i64) -> Result<()> {
         let db = self.db();
-        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_messages", "site_channels"] {
+        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_saved", "chat_pins", "chat_messages", "site_channels"] {
             db.execute(&format!("DELETE FROM {table} WHERE chat_id = ?1"), [chat_id])?;
         }
         db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
@@ -451,13 +583,19 @@ impl Store {
 
     /// A message, possibly answering another one of the same conversation.
     pub fn post_chat_reply(&self, chat_id: i64, user_id: i64, body: &str, reply_to: Option<i64>) -> Result<ChatMessage> {
+        self.post_chat(chat_id, user_id, body, SendOpts { reply_to, ..Default::default() })
+    }
+
+    /// A message with everything it can carry (see [`SendOpts`]).
+    pub fn post_chat(&self, chat_id: i64, user_id: i64, body: &str, o: SendOpts) -> Result<ChatMessage> {
+        let reply_to = o.reply_to;
         if let Some(r) = reply_to
             && self.chat_message(r)?.is_none_or(|m| m.chat_id != chat_id)
         {
             bail!("The message you answer is not in this conversation.");
         }
         let body = body.trim_end();
-        if body.trim().is_empty() {
+        if body.trim().is_empty() && o.forward.is_none() {
             bail!("The message is empty.");
         }
         if body.len() > MAX_BODY {
@@ -466,7 +604,12 @@ impl Store {
         let t = now();
         let id: i64 = {
             let db = self.db();
-            let id = db.query_row("INSERT INTO chat_messages (chat_id, user_id, body, created, edited, deleted) VALUES (?1, ?2, ?3, ?4, 0, 0) RETURNING id", params![chat_id, user_id, body, t], |r| r.get(0))?;
+            let fwd = o.forward.as_ref().map(|f| f.to_string()).unwrap_or_default();
+            let id = db.query_row(
+                "INSERT INTO chat_messages (chat_id, user_id, body, created, edited, deleted, fmt, importance, fwd) VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7) RETURNING id",
+                params![chat_id, user_id, body, t, o.fmt as i64, o.importance.clamp(0, 2), &fwd],
+                |r| r.get(0),
+            )?;
             // Writing reads everything before.
             db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, id])?;
             if let Some(r) = reply_to {
@@ -483,6 +626,12 @@ impl Store {
     /// A message carrying a file (stored by the caller under the returned
     /// file id).
     pub fn post_chat_file(&self, chat_id: i64, user_id: i64, name: &str, content_type: &str, size: i64, text: &str) -> Result<(ChatMessage, i64)> {
+        self.post_chat_file_with(chat_id, user_id, name, content_type, size, text, SendOpts::default())
+    }
+
+    /// A file message with formatting, importance or a forwarded original.
+    #[allow(clippy::too_many_arguments)]
+    pub fn post_chat_file_with(&self, chat_id: i64, user_id: i64, name: &str, content_type: &str, size: i64, text: &str, o: SendOpts) -> Result<(ChatMessage, i64)> {
         let name: String = name.trim().chars().filter(|c| !c.is_control() && *c != '/' && *c != '\\').take(200).collect();
         if name.is_empty() {
             bail!("The file needs a name.");
@@ -493,7 +642,12 @@ impl Store {
         let t = now();
         let (id, fid): (i64, i64) = {
             let db = self.db();
-            let id: i64 = db.query_row("INSERT INTO chat_messages (chat_id, user_id, body, created, edited, deleted) VALUES (?1, ?2, ?3, ?4, 0, 0) RETURNING id", params![chat_id, user_id, text.trim_end(), t], |r| r.get(0))?;
+            let fwd = o.forward.as_ref().map(|f| f.to_string()).unwrap_or_default();
+            let id: i64 = db.query_row(
+                "INSERT INTO chat_messages (chat_id, user_id, body, created, edited, deleted, fmt, importance, fwd) VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7) RETURNING id",
+                params![chat_id, user_id, text.trim_end(), t, o.fmt as i64, o.importance.clamp(0, 2), &fwd],
+                |r| r.get(0),
+            )?;
             let ct: String = content_type.chars().take(100).collect();
             let fid: i64 = db.query_row("INSERT INTO chat_files (chat_id, message_id, name, content_type, size) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id", params![chat_id, id, &name, &ct, size], |r| r.get(0))?;
             db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, id])?;
@@ -525,23 +679,148 @@ impl Store {
 
     /// Change or remove a message (its author only, checked by the caller).
     pub fn edit_chat_message(&self, id: i64, body: Option<&str>) -> Result<()> {
+        self.edit_chat_message_fmt(id, body, None)
+    }
+
+    /// Change a message, saying whether its text is formatted (`None` keeps
+    /// it), or remove it. A removed message keeps its text and file for
+    /// [`UNDO_DELETE_SECS`] so its author can take the deletion back (see
+    /// [`Store::restore_chat_message`]); nobody else sees them meanwhile.
+    pub fn edit_chat_message_fmt(&self, id: i64, body: Option<&str>, fmt: Option<bool>) -> Result<()> {
         match body {
             Some(b) => {
                 let b = b.trim_end();
                 if b.trim().is_empty() || b.len() > MAX_BODY {
                     bail!("The message is empty or too long.");
                 }
-                self.db().execute("UPDATE chat_messages SET body = ?2, edited = ?3 WHERE id = ?1 AND deleted = 0", params![id, b, now()])?;
+                let db = self.db();
+                db.execute("UPDATE chat_messages SET body = ?2, edited = ?3 WHERE id = ?1 AND deleted = 0", params![id, b, now()])?;
+                if let Some(f) = fmt {
+                    db.execute("UPDATE chat_messages SET fmt = ?2 WHERE id = ?1", params![id, f as i64])?;
+                }
             }
             None => {
                 let db = self.db();
-                db.execute("UPDATE chat_messages SET body = '', deleted = 1, edited = ?2 WHERE id = ?1", params![id, now()])?;
-                db.execute("DELETE FROM chat_files WHERE message_id = ?1", [id])?;
-                db.execute("DELETE FROM chat_reactions WHERE message_id = ?1", [id])?;
+                db.execute("UPDATE chat_messages SET deleted = 1, edited = ?2 WHERE id = ?1", params![id, now()])?;
+                db.execute("DELETE FROM chat_pins WHERE message_id = ?1", [id])?;
             }
         }
         ring();
         Ok(())
+    }
+
+    /// Bring back a message deleted less than [`UNDO_DELETE_SECS`] ago.
+    pub fn restore_chat_message(&self, id: i64) -> Result<bool> {
+        let n = self.db().execute("UPDATE chat_messages SET deleted = 0 WHERE id = ?1 AND deleted = 1 AND edited >= ?2", params![id, now() - UNDO_DELETE_SECS])?;
+        ring();
+        Ok(n > 0)
+    }
+
+    /// Wipe what deleted messages kept for undoing; returns (chat, file id)
+    /// of the files to remove from disk.
+    pub fn purge_deleted_chat_messages(&self) -> Result<Vec<(i64, i64)>> {
+        let cut = now() - UNDO_DELETE_SECS;
+        let db = self.db();
+        let files: Vec<(i64, i64)> = db.query_all(
+            "SELECT f.chat_id, f.id FROM chat_files f JOIN chat_messages m ON m.id = f.message_id WHERE m.deleted = 1 AND m.edited < ?1",
+            [cut],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        db.execute("DELETE FROM chat_files WHERE message_id IN (SELECT id FROM chat_messages WHERE deleted = 1 AND edited < ?1)", [cut])?;
+        db.execute("DELETE FROM chat_reactions WHERE message_id IN (SELECT id FROM chat_messages WHERE deleted = 1 AND edited < ?1)", [cut])?;
+        db.execute("DELETE FROM chat_saved WHERE message_id IN (SELECT id FROM chat_messages WHERE deleted = 1 AND edited < ?1)", [cut])?;
+        db.execute("UPDATE chat_messages SET body = '', fwd = '' WHERE deleted = 1 AND edited < ?1 AND (body <> '' OR fwd <> '')", [cut])?;
+        Ok(files)
+    }
+
+    /// The text of a message, deleted or not (for undoing a deletion).
+    pub fn chat_message_deleted_at(&self, id: i64) -> Result<Option<i64>> {
+        self.db_read().query_row("SELECT edited FROM chat_messages WHERE id = ?1 AND deleted = 1", [id], |r| r.get(0)).optional()
+    }
+
+    /// Save a message for oneself (Teams' "Save this message") or take it
+    /// back out of the saved list.
+    pub fn save_chat_message(&self, message_id: i64, chat_id: i64, user_id: i64, on: bool) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM chat_saved WHERE user_id = ?1 AND message_id = ?2", params![user_id, message_id])?;
+        if on {
+            db.execute("INSERT INTO chat_saved (user_id, message_id, chat_id, created) VALUES (?1, ?2, ?3, ?4)", params![user_id, message_id, chat_id, now()])?;
+        }
+        drop(db);
+        ring();
+        Ok(())
+    }
+
+    /// The ids of the messages someone saved.
+    pub fn saved_chat_ids(&self, user_id: i64) -> Result<Vec<i64>> {
+        self.db_read().query_all("SELECT message_id FROM chat_saved WHERE user_id = ?1", [user_id], |r| r.get(0))
+    }
+
+    /// Someone's saved messages, the latest saved first, in conversations
+    /// they are still in.
+    pub fn saved_chat_messages(&self, user_id: i64) -> Result<Vec<(ChatMessage, i64)>> {
+        let db = self.db_read();
+        let st = db.prepare(&format!(
+            "SELECT {MSG_COLS}, s.created FROM chat_saved s JOIN chat_messages m ON m.id = s.message_id JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?1 LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id \
+             WHERE s.user_id = ?1 AND m.deleted = 0 ORDER BY s.created DESC LIMIT 500"
+        ))?;
+        st.query_map([user_id], |r| Ok((msg_row(r)?, r.get(15)?)))
+    }
+
+    /// Pin a message at the top of its conversation for everyone, or unpin
+    /// it. At most [`MAX_PINS`] stay pinned; the oldest pin goes.
+    pub fn pin_chat_message(&self, message_id: i64, chat_id: i64, user_id: i64, on: bool) -> Result<()> {
+        let db = self.db();
+        db.execute("DELETE FROM chat_pins WHERE chat_id = ?1 AND message_id = ?2", params![chat_id, message_id])?;
+        if on {
+            db.execute("INSERT INTO chat_pins (chat_id, message_id, user_id, created) VALUES (?1, ?2, ?3, ?4)", params![chat_id, message_id, user_id, now()])?;
+            let old: Vec<i64> = db.query_all("SELECT message_id FROM chat_pins WHERE chat_id = ?1 ORDER BY created DESC, message_id DESC", [chat_id], |r| r.get(0))?;
+            for m in old.iter().skip(MAX_PINS) {
+                db.execute("DELETE FROM chat_pins WHERE chat_id = ?1 AND message_id = ?2", params![chat_id, m])?;
+            }
+        }
+        drop(db);
+        ring();
+        Ok(())
+    }
+
+    /// The pinned messages of a conversation, newest pin first, with who
+    /// pinned them.
+    pub fn chat_pins(&self, chat_id: i64) -> Result<Vec<(ChatMessage, String, i64)>> {
+        let db = self.db_read();
+        let st = db.prepare(&format!(
+            "SELECT {MSG_COLS}, COALESCE(NULLIF(pu.name, ''), pu.email, ''), p.created FROM chat_pins p JOIN chat_messages m ON m.id = p.message_id LEFT JOIN users pu ON pu.id = p.user_id LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id \
+             WHERE p.chat_id = ?1 AND m.deleted = 0 ORDER BY p.created DESC, p.message_id DESC"
+        ))?;
+        st.query_map([chat_id], |r| Ok((msg_row(r)?, r.get(15)?, r.get(16)?)))
+    }
+
+    /// Mark a conversation unread from one message on ("Mark as unread"
+    /// on a message).
+    pub fn unread_from(&self, chat_id: i64, user_id: i64, message_id: i64) -> Result<()> {
+        let db = self.db();
+        let before: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE chat_id = ?1 AND id < ?2", params![chat_id, message_id], |r| r.get(0))?;
+        db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, before])?;
+        drop(db);
+        ring();
+        Ok(())
+    }
+
+    /// Urgent messages someone has not read, sent in the last twenty
+    /// minutes: (chat, message id, created, author, text, chat name, direct).
+    pub fn urgent_unread(&self, user_id: i64, since: i64) -> Result<Vec<(ChatNotice, i64)>> {
+        let db = self.db_read();
+        let st = db.prepare(
+            "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, ''), x.body, c.name, c.kind, x.fmt, x.created FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id \
+             WHERE x.importance = 2 AND x.created >= ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined ORDER BY x.id LIMIT 50",
+        )?;
+        st.query_map(params![user_id, since], |r| {
+            let kind: String = r.get(5)?;
+            Ok((
+                ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: plain(&r.get::<_, String>(3)?, r.get::<_, i64>(6)? != 0), name: r.get(4)?, direct: kind == "direct", channel: kind == "channel" },
+                r.get(7)?,
+            ))
+        })
     }
 
     /// Every file and picture sent in a conversation since `joined`, newest
@@ -609,7 +888,7 @@ impl Store {
             st.query_map(params![chat_id, lo, hi], |r| {
                 let id: i64 = r.get(0)?;
                 let deleted: i64 = r.get(8)?;
-                let text: String = if deleted != 0 { String::new() } else { r.get::<_, String>(5)?.chars().take(200).collect() };
+                let text: String = if deleted != 0 { String::new() } else { plain(&r.get::<_, String>(5)?, r.get::<_, i64>(13)? != 0).chars().take(200).collect() };
                 Ok((id, ChatQuote { id: r.get(1)?, author: r.get(4)?, text, deleted: deleted != 0, file: deleted == 0 && r.get::<_, Option<i64>>(9)?.is_some() }))
             })?
         };
@@ -635,7 +914,7 @@ impl Store {
 
     /// Give or take back a reaction; returns whether it is now given.
     pub fn toggle_chat_reaction(&self, message_id: i64, user_id: i64, emoji: &str) -> Result<bool> {
-        if !REACTIONS.contains(&emoji) {
+        if !is_emoji(emoji) {
             bail!("Unknown reaction.");
         }
         let m = self.chat_message(message_id)?.filter(|m| !m.deleted).ok_or_else(|| anyhow::anyhow!("The message is gone."))?;
@@ -737,10 +1016,10 @@ impl Store {
     pub fn chat_to_notify(&self, user_id: i64, after: i64) -> Result<Vec<ChatNotice>> {
         let db = self.db_read();
         let st = db.prepare(
-            "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), x.body, c.name, c.kind FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id LEFT JOIN fed_contacts fc ON fc.id = -x.user_id \
+            "SELECT x.chat_id, x.id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), x.body, c.name, c.kind, x.fmt FROM chat_messages x JOIN chat_members m ON m.chat_id = x.chat_id AND m.user_id = ?1 JOIN chats c ON c.id = x.chat_id LEFT JOIN users u ON u.id = x.user_id LEFT JOIN fed_contacts fc ON fc.id = -x.user_id \
              WHERE x.id > ?2 AND x.id > m.last_read AND x.user_id <> ?1 AND x.deleted = 0 AND x.created >= m.joined AND m.muted = 0 ORDER BY x.id LIMIT 200",
         )?;
-        st.query_map(params![user_id, after], |r| Ok(ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: r.get(3)?, name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct", channel: r.get::<_, String>(5)? == "channel" }))
+        st.query_map(params![user_id, after], |r| Ok(ChatNotice { chat: r.get(0)?, id: r.get(1)?, author: r.get(2)?, text: plain(&r.get::<_, String>(3)?, r.get::<_, i64>(6)? != 0), name: r.get(4)?, direct: r.get::<_, String>(5)? == "direct", channel: r.get::<_, String>(5)? == "channel" }))
     }
 
     /// The newest message id of all conversations.
@@ -786,6 +1065,16 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formatted_text_as_plain_text() {
+        let md = "# Plan\n**Bitte** lesen, @[Anna Muster](anna@example.com): `a*b` https://x.de/a_b\n- eins\n> zitat\n```\nlet *x*\n```\n2 \\* 3";
+        assert_eq!(plain(md, true), "Plan\nBitte lesen, @Anna Muster: a*b https://x.de/a_b\neins\nzitat\nlet *x*\n2 * 3");
+        assert_eq!(plain("a *b*", false), "a *b*");
+        assert!(mentions("Hallo @[Anna Muster](anna@example.com)", "Anna Muster", "anna@example.com"));
+        assert!(mentions("@[Alle](everyone) bitte", "Max", "max@example.com"));
+        assert!(is_emoji("👍🏽") && is_emoji("🏳️‍🌈") && !is_emoji("ab") && !is_emoji("<b>") && !is_emoji(""));
+    }
 
     #[test]
     fn conversations() {
@@ -870,7 +1159,7 @@ mod tests {
         let r = s.post_chat_reply(d, anna.id, "Ja, gleich", Some(q.id)).unwrap();
         assert_eq!(r.reply, Some(ChatQuote { id: q.id, author: "Niklas Linz".into(), text: "Hast du die Folien fertig?".into(), deleted: false, file: false }));
         // Reactions: a fixed set, given and taken back.
-        assert!(s.toggle_chat_reaction(q.id, anna.id, "🤖").is_err());
+        assert!(s.toggle_chat_reaction(q.id, anna.id, "ok").is_err());
         assert!(s.toggle_chat_reaction(q.id, anna.id, "👍").unwrap());
         assert!(s.toggle_chat_reaction(q.id, u.id, "👍").unwrap());
         assert!(s.toggle_chat_reaction(q.id, u.id, "❤️").unwrap());

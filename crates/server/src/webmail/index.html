@@ -516,7 +516,63 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .chatreacts button.on { border-color: var(--tint); background: var(--tint-soft); }
 .chatquote { display: flex; flex-direction: column; gap: 1px; margin: -2px -4px 6px; padding: 5px 9px; border-left: 3px solid var(--tint); border-radius: 6px; background: color-mix(in srgb, currentColor 7%, transparent); font-size: 12.5px; cursor: pointer; max-width: 420px; }
 .chatquote span { opacity: .8; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.chatseen { font-size: 11.5px; color: var(--muted); margin-top: 2px; text-align: right; }
+.chatseen { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
+.chatseen svg { width: 13px; height: 13px; }
+.chatseen.seen { color: var(--tint-strong); }
+.chatedit { flex: 1; min-height: 22px; max-height: 260px; overflow-y: auto; outline: none; padding: 8px 10px; line-height: 1.45; overflow-wrap: anywhere; cursor: text; }
+.chatedit.isempty::before { content: attr(data-ph); color: var(--muted); pointer-events: none; position: absolute; }
+.chatcomposebox { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.chatcompose.expanded { flex-direction: column; align-items: stretch; }
+.chatcompose.expanded .chatedit { min-height: 80px; }
+.chatcomposetools { display: flex; gap: 2px; align-items: center; justify-content: flex-end; }
+.chatcomposetools .iconbtn.on { color: var(--tint); background: var(--tint-soft); }
+.chatfmtbar { display: flex; flex-wrap: wrap; gap: 1px; padding: 4px 6px; border-bottom: 1px solid var(--border); align-items: center; }
+.chatfmtbar .iconbtn { width: 30px; height: 30px; color: var(--text); }
+.chatfmtbar .chatfmtpara { width: auto; padding: 0 4px; gap: 0; }
+.chatfmtbar .chatfmtpara svg + svg { width: 12px; height: 12px; }
+.chatfmtbar .ctsep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.chatedit p, .chatrich p { margin: 0; }
+.chatrich h3, .chatrich h4, .chatrich h5, .chatedit h1, .chatedit h2, .chatedit h3, .chatedit h4, .chatedit h5 { margin: 4px 0 2px; line-height: 1.3; }
+.chatrich h3, .chatedit h1, .chatedit h3 { font-size: 1.3em; } .chatrich h4, .chatedit h2, .chatedit h4 { font-size: 1.15em; } .chatrich h5, .chatedit h5 { font-size: 1.02em; }
+.chatrich ul, .chatrich ol, .chatedit ul, .chatedit ol { margin: 2px 0; padding-left: 22px; }
+.chatrich blockquote, .chatedit blockquote { margin: 4px 0; padding: 2px 10px; border-left: 3px solid var(--border-strong, var(--border)); color: var(--muted); }
+.chatrich code, .chatedit code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, currentColor 9%, transparent); }
+.chatrich pre, .chatedit pre { margin: 4px 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, currentColor 7%, transparent); font-family: ui-monospace, Consolas, monospace; font-size: .9em; white-space: pre-wrap; overflow-x: auto; }
+.chatrich pre code { background: none; padding: 0; }
+.chatrich hr, .chatedit hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
+.chatedit .chatat { background: var(--tint-soft); border-radius: 4px; padding: 0 3px; }
+.chatrich .chatat[data-person], .chatfwd .chatat[data-person] { cursor: pointer; }
+.chatimp { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--danger); margin-bottom: 3px; }
+.chatimp svg { width: 14px; height: 14px; }
+.chatimpset { padding: 6px 10px 0; margin: 0; }
+.chatimpset .iconbtn { width: 22px; height: 22px; margin-left: auto; }
+.chatmsg.imp1 .chatbubble, .chatmsg.imp2 .chatbubble { border-left: 3px solid var(--danger); }
+.chatmsg.mine .chatimp { color: #fff; } .chatmsg.mine.imp1 .chatbubble, .chatmsg.mine.imp2 .chatbubble { border-left-color: #ffb3b8; }
+.chatmsg.mine .chatfwd { border-color: rgba(255,255,255,.35); } .chatmsg.mine .chatfwdhd, .chatmsg.mine .chatfwdwho span { color: rgba(255,255,255,.8); }
+.chatfwd { margin: -2px -4px 6px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border); background: color-mix(in srgb, currentColor 4%, transparent); }
+.chatfwdhd { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+.chatfwdhd svg { width: 14px; height: 14px; }
+.chatfwdwho { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; } .chatfwdwho span { color: var(--muted); font-size: 11.5px; }
+.chatpins { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 18px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 13px; }
+.chatpins > svg { width: 16px; height: 16px; color: var(--tint); flex: none; }
+.chatpins .cpbody { flex: 1; min-width: 0; display: flex; gap: 8px; cursor: pointer; }
+.chatpins .cpbody span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatpins .iconbtn { width: 26px; height: 26px; }
+.chatundo { margin-left: 6px; font-weight: 600; }
+.chatdraft { color: var(--danger); font-weight: 600; }
+.chatmentionpop { padding: 4px; border-radius: 10px; }
+.chatmentionpop .cmprow { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.chatmentionpop .cmprow.on, .chatmentionpop .cmprow:hover { background: var(--surface-hover); }
+.chatmentionpop .cmprow span { display: flex; flex-direction: column; min-width: 0; } .chatmentionpop small { color: var(--muted); }
+.fwdchips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; } .fwdchips .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; border-radius: 14px; background: var(--tint-soft); font-size: 12.5px; } .fwdchips .iconbtn { width: 20px; height: 20px; }
+.fwdlist { max-height: 210px; overflow-y: auto; margin-top: 4px; border: 1px solid var(--border); border-radius: 8px; }
+.fwdrow { display: flex; gap: 8px; align-items: center; padding: 6px 8px; cursor: pointer; } .fwdrow:hover { background: var(--surface-hover); } .fwdrow span { display: flex; flex-direction: column; min-width: 0; } .fwdrow small { color: var(--muted); }
+.fwdedit { border: 1px solid var(--border); border-radius: 8px; min-height: 60px; position: relative; }
+.fwdprev { max-height: 200px; overflow: auto; }
+.savedlist { gap: 2px; }
+.savedrow { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; cursor: pointer; } .savedrow:hover { background: var(--surface-hover); }
+.savedtx { flex: 1; min-width: 0; } .savedbody { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.savedrow .iconbtn { color: var(--tint); }
 .extbadge { display: inline-block; font-size: 10.5px; font-weight: 600; line-height: 1; padding: 3px 6px; margin-left: 6px; border-radius: 999px; border: 1px solid var(--tint); color: var(--tint); vertical-align: 1px; }
 .extbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 18px 0; padding: 10px 12px; border-radius: 10px; background: var(--tint-soft); font-size: 13.5px; }
 .extbar span { flex: 1; min-width: 200px; }
@@ -532,6 +588,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .mtrow .btn { padding: 3px 10px; font-size: 12.5px; text-decoration: none; }
 .avatar.chan, .sci.chan { font-weight: 700; font-size: 18px; color: var(--tint-strong); }
 .chatcompose textarea { flex: 1; resize: none; min-height: 38px; max-height: 160px; }
+.chatcompose { position: relative; }
 .appicon { position: relative; } .appbadge { position: absolute; top: -6px; right: -8px; background: var(--danger); color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 6px; font-style: normal; }
 #appLauncher.hasbadge::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); } #appLauncher { position: relative; }
 @media (max-width: 760px) { .chatgrid { grid-template-columns: 1fr; } .chatside { display: none; } }
@@ -827,7 +884,8 @@ label.chk { display: flex; gap: 8px; align-items: center; }
 .chatfindbox { display: flex; align-items: center; gap: 6px; margin: 0 8px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-solid); }
 .chatfindbox svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
 .chatfindbox input { border: 0 !important; background: none !important; box-shadow: none !important; padding: 7px 0 !important; flex: 1; min-width: 0; outline: none; }
-.chatchips { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 8px; }
+.chatchips { display: flex; gap: 5px; flex-wrap: nowrap; padding: 0 8px; align-items: center; min-width: 0; }
+.chatchips button { white-space: nowrap; flex: none; padding: 3px 9px !important; }
 .chatchips button { border: 1px solid var(--border); background: none; color: var(--text); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .chatchips button:hover { border-color: var(--tint); } .chatchips button.on { background: var(--bubble-mine); border-color: var(--bubble-mine); color: #fff; }
 #chatList { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: 10px; }
@@ -2713,7 +2771,7 @@ const T = {
     editAsText: "Edit as text", gsRecent: "Recent searches", gsClearHistory: "Clear search history", pmOverview: "Overview", copyAddress: "Copy e-mail address", pmVideo: "Video call", pmAudio: "Audio call", mtFilterUnread: "Unread", mtFilterChannels: "Channels", mtFilterGroups: "Group chats", mtFavorites: "Favorites", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Files", mtTabPeople: "People", mtNoFiles: "No files shared in this chat yet.", mtFavAdd: "Add to favorites", mtFavRemove: "Remove from favorites", mtTypeMsg: "Type a message", mtYou: "You",
     fUnsupported: "This file type can't be opened in the browser", fUnsupportedHint: "Download the file to open it with an app on your device.", fSelected: "{n} selected", fDownloadSel: "Download", fClearSel: "Clear selection", fSelect: "Select", fDragMany: "{n} items", fMovedOne: "Moved to {f}", fMovedMany: "{n} items moved to {f}", txeUnsaved: "You have unsaved changes. Close anyway?", txeSaveFailed: "Could not save the file", txeReadOnly: "You can only read this file.", txeTooLarge: "The file is too large to edit in the browser.", zipTooLarge: "The selection is too large to download at once.",
     sharedByMe: "Shared by me", sharesInLibraries: "Shares in libraries", noSharedByMe: "You aren\u2019t sharing anything here yet.", publicLink: "Public link", shareRemove: "Remove share", shareRemoveAsk: "Remove this share? The people or the link lose access at once.", shareCount: "{n} shared", wholeLibrary: "Whole library", sharedByLink: "Shared by link", linkDrop: "File drop (upload only)", linkNoDownload: "no download", linkDownloads: "{n} downloads", linkMail: "Send by e-mail", linkChange: "Change link", linkNew: "New link", linkPermission: "People with the link", linkExpiry: "Expires on (empty: never)", linkPasswordKeep: "Leave empty to keep it", linkPasswordRemove: "Remove the password", linkLabel: "Label", linkLabelHint: "e.g. for the customer", linkNote: "Note for the recipients", linkNoteHint: "Shown on the link\u2019s page", linkHideDownload: "Hide download (view in the browser only)", linkDropHint: "People can upload files but don\u2019t see what is in the folder. Nothing gets overwritten.", linksOff: "Public links are turned off on this server.", linkRevokeAsk: "Revoke this link? It stops working at once.", linkMailText: "I\u2019ve shared \u201c{name}\u201d with you:", linkMailExpires: "The link works until", linkMailPassword: "You\u2019ll get the password separately.", linkMadeCopied: "Link created and copied", guestDropHint: "Drag files here or pick them. You won\u2019t see what others uploaded.", guestDropPick: "Choose files", guestDropDone: "Uploaded:", guestUntil: "Available until {d}", downloadAll: "Download all", shareLink: "Share link", createLink: "Create link", copyLink: "Copy link", copied: "Link copied", linkView: "View only", linkEdit: "Can edit", anyoneCanView: "Anyone with the link can view", anyoneCanEdit: "Anyone with the link can edit", revoke: "Revoke", noLinks: "No links yet", linkInvalid: "This link is invalid or has been revoked.", guestBadge: "Guest",
-    remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content",
+    remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content", chatPinMsg: "Pin", chatUnpinMsg: "Unpin", mtActionsApps: "Actions and apps", mtChatWith: "Chat:", mtClearFormat: "Clear formatting", mtCodeBlock: "Code block", mtCodeSnippet: "Code snippet", mtCreateTask: "Create task", mtDelivery: "Set delivery options", mtDraft: "Draft:", mtFormat: "Format", mtForward: "Forward", mtForwardComment: "Add a message (optional)", mtForwardCommentPh: "Type a message", mtForwardFind: "Name, group or chat", mtForwardPreview: "Message", mtForwardTitle: "Forward this message", mtForwardTo: "Forward to", mtForwarded: "Forwarded", mtForwardedTo: "Forwarded to {n}", mtFromChat: "From the chat", mtGroupChat: "Group chat", mtHeading1: "Heading 1", mtHeading2: "Heading 2", mtHeading3: "Heading 3", mtHorizontalRule: "Horizontal line", mtImpStandard: "Standard", mtImportant: "Important", mtImportantCaps: "IMPORTANT", mtInsert: "Insert", mtInsertLink: "Insert link", mtInsertLinkHint: "Web address (https://…) or mailto:", mtMarkUnreadHere: "Mark as unread", mtMentionAll: "Everyone", mtMentionAllHint: "Notify everyone in this chat", mtMoreReactions: "More reactions", mtNextPinned: "Next pinned message", mtParaNormal: "Paragraph", mtParagraph: "Paragraph style", mtPinnedBy: "Pinned by {n}", mtReactLike: "Like", mtReactHeart: "Heart", mtReactLaugh: "Laugh", mtReactSurprised: "Surprised", mtReactSad: "Sad", mtReactThanks: "Thank you", mtSave: "Save this message", mtSaved: "Message saved", mtSavedHint: "Messages you saved in your chats", mtSavedNone: "No saved messages yet. Save one with its menu: … → Save this message.", mtSavedTitle: "Saved", mtSent: "Sent", mtShareMail: "Share by e-mail", mtStartNewMsg: "Start a new message", mtStrike: "Strikethrough", mtUnderline: "Underline", mtUndo: "Undo", mtRedo: "Redo", mtUnsave: "Unsave this message", mtUnsaved: "Removed from saved", mtUrgent: "Urgent", mtUrgentCaps: "URGENT", mtFilterAll: "All", mtFilterAllHint: "Show all chats"
   },
   de: {
     dms: "Archiv", act_dms_shared: "{a} hat das Archiv mit dir geteilt", act_dms_doc_shared: "{a} hat das Dokument „{s}“ mit dir geteilt", dxAdd: "Dokumente hinzufügen", dxInbox: "Posteingang", dxAll: "Alle Dokumente", dxSharedDocs: "Mit mir geteilt", dxMine: "Mein Archiv", dxOf: "Archiv von {n}", dxCorrespondents: "Korrespondenten", dxTypes: "Dokumenttypen", dxTags: "Tags", dxCorrespondent: "Korrespondent", dxType: "Dokumenttyp", dxTag: "Tag", dxK_correspondent: "Korrespondent", dxK_type: "Dokumenttyp", dxK_tag: "Tag", dxNewLabel: "Neu", dxEditLabel: "Bearbeiten", dxNewLabelOpt: "Neu…", dxNoLabels: "Noch keine", dxManage: "Korrespondenten, Typen und Tags", dxManageHint: "Was auf „Auto“ steht, lernt das Archiv aus deinen Dokumenten: Sind ein paar abgelegt, bekommen neue es von selbst.", dxLearning: "Was das Archiv gelernt hat", dxShareArchive: "Archiv teilen", dxLeave: "Archiv verlassen", dxLeaveAsk: "Dieses Archiv verlassen? Du kannst seine Dokumente dann nicht mehr öffnen.", dxAutoTip: "Wird automatisch aus dem Gelernten zugeordnet", dxFilters: "Filter", dxSearch: "Titel, Text und Notizen durchsuchen", dxSort: "Sortieren", dxSortDate: "Datum", dxSortAdded: "Hinzugefügt", dxSortTitle: "Titel", dxAsn: "Archivnummer", dxInboxHint: "Neue Dokumente warten hier. Prüfe die Zuordnung und klicke auf „Erledigt“: Daraus lernt das Archiv.", dxInboxEmpty: "Der Posteingang ist leer. Alles ist abgelegt.", dxEmpty: "Noch keine Dokumente.", dxDropHint: "Dateien hierher ziehen, mit der Schaltfläche hinzufügen oder aus Dateien oder einer E-Mail hierher verschieben.", dxMore: "Mehr anzeigen ({n})", dxNew: "neu", dxReading: "wird gelesen", dxAutoBadge: "auto", dxAutoHint: "Automatisch zugeordnet, bitte prüfen", dxDone: "Erledigt", dxDoneToast: "Abgelegt", dxNone: "Keiner", dxDeleteMany: "{n} Dokumente in den Papierkorb verschieben?", dxPurge: "Endgültig löschen", dxUploading: "Lege {i} von {n} ab…", dxFiled: "{n} abgelegt", dxFiledOne: "„{n}“ im Archiv abgelegt", dxKnown: "davon {n} Duplikate", dxFailed: "{n} fehlgeschlagen", dxOpenNew: "In neuem Tab öffnen", dxNoPreview: "Keine Vorschau für diese Datei.", dxInInbox: "Im Posteingang: Zuordnung prüfen und bestätigen.", dxAutoWas: "Automatisch zugeordnet:", dxByRule: "Regel", dxLearned: "gelernt, {n} % ähnlich", dxDate: "Datum des Dokuments", dxAsnNext: "Nächste freie Nummer", dxNote: "Notiz", dxDetails: "Details", dxFile: "Datei", dxAdded: "Hinzugefügt", dxSource: "Herkunft", dxSrc_upload: "Hochgeladen", dxSrc_files: "Dateien", dxSrc_mail: "E-Mail", dxContent: "Text", dxNoText: "In dieser Datei wurde kein Text gefunden.", dxReassign: "Neu zuordnen", dxReassigned: "Neu zugeordnet", dxColor: "Farbe", dxInboxOpt: "Posteingangs-Tag: neue Dokumente bekommen ihn, bis sie geprüft sind", dxMatching: "Automatisch zuordnen", dxMatch: "Wörter oder Muster", dxCase: "Groß- und Kleinschreibung ignorieren", dxA_auto: "Auto (gelernt)", dxA_any: "Eines dieser Wörter", dxA_all: "Alle diese Wörter", dxA_literal: "Genau dieser Text", dxA_regex: "Regulärer Ausdruck", dxA_fuzzy: "Ähnlicher Text", dxA_none: "Nie", dxAH_auto: "Gelernt aus den Dokumenten, denen du es von Hand gegeben hast.", dxAH_any: "Wenn eines der Wörter vorkommt. \"Wörter in Anführungszeichen\" bleiben zusammen.", dxAH_all: "Wenn jedes der Wörter vorkommt.", dxAH_literal: "Wenn genau dieser Text vorkommt.", dxAH_regex: "Wenn der reguläre Ausdruck auf den Text passt.", dxAH_fuzzy: "Wenn fast dieser Text vorkommt (Schreibweise, Scanfehler).", dxAH_none: "Nur von Hand.", dxDeleteLabelAsk: "„{n}“ löschen? Die Dokumente bleiben, nur ohne diese Zuordnung.", dxDocs: "{n} Dokumente", dxShareDocHint: "Wer das Dokument bekommt, kann es öffnen; Bearbeiter können auch Titel, Datum und Notiz ändern.", dxShareArchHint: "Wer das Archiv bekommt, sieht alle Dokumente darin. Wer ablegen darf, kann auch Dokumente hinzufügen, zuordnen und löschen.", dxCanRead: "Darf lesen", dxCanFile: "Darf ablegen", dxShared: "Mit {n} geteilt", dxLearnHint: "Jedes Dokument, das du aus dem Posteingang nimmst, bringt dem Archiv etwas bei. Was auf „Auto“ steht, ordnet es neuen Dokumenten dann selbst zu.", dxLearnedFrom: "Dokumente gelernt", dxKept: "der automatischen Zuordnungen behalten ({n} geprüft)", dxPending: "warten aufs Lesen", dxLearnedLabels: "gelernt", dxHitRate: "Trefferquote", dxLabelsLearned: "{n} Einträge", dxNotYet: "Es ordnet von selbst zu, sobald {n} Dokumente geprüft sind (bisher {m}).", dxTrained: "Zuletzt gelernt am {d}", dxNeverTrained: "Noch nichts gelernt.", dxNoOcr: "Dieser Server kann keine Scans lesen (kein OCR installiert). Scans werden ohne Text abgelegt; der Administrator kann Tesseract installieren.", dxTrainNow: "Jetzt lernen", dxToArchive: "Ins Archiv verschieben", dxAttToArchive: "Im Archiv ablegen", dxOnlyFiles: "Nur Dateien und Ordner können ins Archiv.", dxToArchiveOne: "„{n}“ ins Dokumentenarchiv verschieben?", dxToArchiveMany: "{n} Elemente ins Dokumentenarchiv verschieben?", dxFolderTags: "Ordnernamen werden zu Tags", dxKeepCopy: "Kopie in Dateien behalten", dxToArchiveHint: "Was abgelegt wurde, verlässt Dateien (in deren Papierkorb). Was schon im Archiv ist, wird als Duplikat markiert.", dxMove: "Verschieben", dxMoving: "Wird verschoben…", dxInboxTag: "Posteingang", dxStartWords: "Startwörter", dxStartHint: "Bis das Archiv es aus ein paar Dokumenten gelernt hat, wird es zugeordnet, wenn eines dieser Wörter vorkommt.", dxByHint: "Startwörter", dxAddDefaults: "Übliche Typen und Tags hinzufügen", dxDefaultsAdded: "{n} hinzugefügt", dxDups: "Duplikate", dxDup: "Duplikat", dxDupHint: "Dieselbe Datei ist schon im Archiv", dxDupNote: "Diese Datei ist schon im Archiv. Du kannst diese Kopie löschen.", dxDupOpen: "Original öffnen", dxDupsHint: "Diese Dateien sind mehrfach im Archiv. Die älteste Kopie steht nicht in der Liste und bleibt, wenn du die Duplikate löschst.", dxNoDups: "Keine Duplikate.", dxDropDups: "Duplikate löschen", dxDropDupsAsk: "{n} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", dxDupsDropped: "{n} in den Papierkorb verschoben", dxAsCards: "Als Kacheln anzeigen", dxAsList: "Als Liste anzeigen", dxRemoveTag: "Tag entfernen", dxAddTag: "Tag hinzufügen", dxToInbox: "Zurück in den Posteingang", dxSetDate: "Datum setzen", dxChanged: "{n} geändert", dxPurgeMany: "{n} Dokumente endgültig löschen? Das kann nicht rückgängig gemacht werden.",  // archive
@@ -3018,7 +3076,7 @@ const T = {
     editAsText: "Als Text bearbeiten", gsRecent: "Zuletzt gesucht", gsClearHistory: "Suchverlauf löschen", pmOverview: "Übersicht", copyAddress: "E-Mail-Adresse kopieren", pmVideo: "Videoanruf", pmAudio: "Audioanruf", mtFilterUnread: "Ungelesen", mtFilterChannels: "Kanäle", mtFilterGroups: "Gruppenchats", mtFavorites: "Favoriten", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Dateien", mtTabPeople: "Personen", mtNoFiles: "In diesem Chat wurden noch keine Dateien geteilt.", mtFavAdd: "Zu Favoriten hinzufügen", mtFavRemove: "Aus Favoriten entfernen", mtTypeMsg: "Nachricht eingeben", mtYou: "Du",
     fUnsupported: "Dieser Dateityp wird nicht unterstützt", fUnsupportedHint: "Lade die Datei herunter, um sie mit einer App auf deinem Gerät zu öffnen.", fSelected: "{n} ausgewählt", fDownloadSel: "Herunterladen", fClearSel: "Auswahl aufheben", fSelect: "Auswählen", fDragMany: "{n} Elemente", fMovedOne: "Nach {f} verschoben", fMovedMany: "{n} Elemente nach {f} verschoben", txeUnsaved: "Es gibt ungespeicherte Änderungen. Trotzdem schließen?", txeSaveFailed: "Die Datei konnte nicht gespeichert werden", txeReadOnly: "Du kannst diese Datei nur lesen.", txeTooLarge: "Die Datei ist zu groß, um sie im Browser zu bearbeiten.", zipTooLarge: "Die Auswahl ist zu groß, um sie auf einmal herunterzuladen.",
     sharedByMe: "Von mir geteilt", sharesInLibraries: "Freigaben in Bibliotheken", noSharedByMe: "Hier teilst du noch nichts.", publicLink: "Öffentlicher Link", shareRemove: "Freigabe entfernen", shareRemoveAsk: "Diese Freigabe entfernen? Die Personen oder der Link verlieren sofort den Zugriff.", shareCount: "{n}× geteilt", wholeLibrary: "Ganze Bibliothek", sharedByLink: "Per Link geteilt", linkDrop: "Datei-Ablage (nur hochladen)", linkNoDownload: "kein Download", linkDownloads: "{n} Downloads", linkMail: "Per E-Mail senden", linkChange: "Link ändern", linkNew: "Neuer Link", linkPermission: "Wer den Link hat", linkExpiry: "Läuft ab am (leer: nie)", linkPasswordKeep: "Leer lassen, um es zu behalten", linkPasswordRemove: "Passwort entfernen", linkLabel: "Bezeichnung", linkLabelHint: "z. B. für den Kunden", linkNote: "Notiz für die Empfänger", linkNoteHint: "Wird auf der Seite des Links gezeigt", linkHideDownload: "Download verbergen (nur im Browser ansehen)", linkDropHint: "Man kann Dateien hochladen, sieht aber nicht, was im Ordner liegt. Nichts wird überschrieben.", linksOff: "Öffentliche Links sind auf diesem Server ausgeschaltet.", linkRevokeAsk: "Diesen Link entziehen? Er funktioniert dann sofort nicht mehr.", linkMailText: "Ich habe „{name}“ mit dir geteilt:", linkMailExpires: "Der Link funktioniert bis", linkMailPassword: "Das Passwort bekommst du separat.", linkMadeCopied: "Link erstellt und kopiert", guestDropHint: "Dateien hierher ziehen oder auswählen. Was andere hochgeladen haben, siehst du nicht.", guestDropPick: "Dateien auswählen", guestDropDone: "Hochgeladen:", guestUntil: "Verfügbar bis {d}", downloadAll: "Alle herunterladen", shareLink: "Freigabelink", createLink: "Link erstellen", copyLink: "Link kopieren", copied: "Link kopiert", linkView: "Nur ansehen", linkEdit: "Darf bearbeiten", anyoneCanView: "Jeder mit dem Link kann ansehen", anyoneCanEdit: "Jeder mit dem Link kann bearbeiten", revoke: "Entziehen", noLinks: "Noch keine Links", linkInvalid: "Dieser Link ist ungültig oder wurde entzogen.", guestBadge: "Gast",
-    remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden",
+    remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden", chatPinMsg: "Anheften", chatUnpinMsg: "Lösen", mtActionsApps: "Aktionen und Apps", mtChatWith: "Chat:", mtClearFormat: "Formatierung löschen", mtCodeBlock: "Codeblock", mtCodeSnippet: "Codeausschnitt", mtCreateTask: "Aufgabe erstellen", mtDelivery: "Übermittlungsoptionen festlegen", mtDraft: "Entwurf:", mtFormat: "Formatieren", mtForward: "Weiterleiten", mtForwardComment: "Nachricht hinzufügen (optional)", mtForwardCommentPh: "Nachricht eingeben", mtForwardFind: "Name, Gruppe oder Chat", mtForwardPreview: "Nachricht", mtForwardTitle: "Diese Nachricht weiterleiten", mtForwardTo: "Weiterleiten an", mtForwarded: "Weitergeleitet", mtForwardedTo: "Weitergeleitet an {n}", mtFromChat: "Aus dem Chat", mtGroupChat: "Gruppenchat", mtHeading1: "Überschrift 1", mtHeading2: "Überschrift 2", mtHeading3: "Überschrift 3", mtHorizontalRule: "Horizontale Linie", mtImpStandard: "Standard", mtImportant: "Wichtig", mtImportantCaps: "WICHTIG", mtInsert: "Einfügen", mtInsertLink: "Link einfügen", mtInsertLinkHint: "Webadresse (https://…) oder mailto:", mtMarkUnreadHere: "Als ungelesen markieren", mtMentionAll: "Alle", mtMentionAllHint: "Alle in diesem Chat benachrichtigen", mtMoreReactions: "Weitere Reaktionen", mtNextPinned: "Nächste angeheftete Nachricht", mtParaNormal: "Absatz", mtParagraph: "Absatzformat", mtPinnedBy: "Angeheftet von {n}", mtReactLike: "Gefällt mir", mtReactHeart: "Herz", mtReactLaugh: "Lachen", mtReactSurprised: "Überrascht", mtReactSad: "Traurig", mtReactThanks: "Danke", mtSave: "Diese Nachricht speichern", mtSaved: "Nachricht gespeichert", mtSavedHint: "Nachrichten, die du in deinen Chats gespeichert hast", mtSavedNone: "Noch keine gespeicherten Nachrichten. Speichere eine über ihr Menü: … → Diese Nachricht speichern.", mtSavedTitle: "Gespeichert", mtSent: "Gesendet", mtShareMail: "Per E-Mail teilen", mtStartNewMsg: "Neue Nachricht beginnen", mtStrike: "Durchgestrichen", mtUnderline: "Unterstrichen", mtUndo: "Rückgängig", mtRedo: "Wiederholen", mtUnsave: "Nicht mehr speichern", mtUnsaved: "Aus Gespeichert entfernt", mtUrgent: "Dringend", mtUrgentCaps: "DRINGEND", mtFilterAll: "Alle", mtFilterAllHint: "Alle Chats anzeigen"
   },
 };
 // The languages the app can be shown in, with their own names. English and
@@ -19005,6 +19063,72 @@ function chatTitle(c) {
   return o.name || o.email || t("chatNoName");
 }
 const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const CHAT_REACTION_NAMES = { "👍": "mtReactLike", "❤️": "mtReactHeart", "😂": "mtReactLaugh", "😮": "mtReactSurprised", "😢": "mtReactSad", "🙏": "mtReactThanks" };
+// A forwarded message as it shows inside the new one.
+function chatFwdHtml(f, me) {
+  return `<div class="chatfwd"><div class="chatfwdhd">${icon("forward")}<span>${esc(t("mtForwarded"))}</span></div><div class="chatfwdbody"><div class="chatfwdwho"><b>${esc(f.author || "")}</b><span>${esc(fmtShort(f.created || 0))}${f.chat ? " · " + esc(f.chat) : ""}</span></div>${f.text ? (f.fmt ? `<div class="chatrich">${chatMdHtml(f.text, me)}</div>` : `<div>${chatLinkify(f.text, null)}</div>`) : ""}</div></div>`;
+}
+// Forward a message to conversations or people, with a comment (Teams' "Forward").
+function chatForward(m) {
+  const picked = [];
+  const people = chatState.people || [];
+  panel(t("mtForwardTitle"), `<div class="field"><label>${esc(t("mtForwardTo"))}</label><div class="fwdchips" id="fwChips"></div><input id="fwFind" autocomplete="off" placeholder="${esc(t("mtForwardFind"))}"><div class="fwdlist" id="fwList"></div></div>
+    <div class="field"><label>${esc(t("mtForwardComment"))}</label><div id="fwText" class="chatedit fwdedit" data-ph="${esc(t("mtForwardCommentPh"))}"></div></div>
+    <div class="field"><label>${esc(t("mtForwardPreview"))}</label><div class="chatbubble fwdprev">${chatFwdHtml({ author: m.forward ? m.forward.author : m.author, created: m.forward ? m.forward.created : m.created, chat: "", text: m.forward ? m.forward.text : m.body, fmt: m.forward ? m.forward.fmt : m.fmt }, null)}${m.file ? chatFileHtml(m.file) : ""}</div></div>`,
+    `<div style="flex:1"></div><button class="btn" id="fwCancel">${esc(t("cancel"))}</button><button class="btn primary" id="fwGo" disabled>${icon("forward")}<span>${esc(t("mtForward"))}</span></button>`);
+  const ed = chatEditor($("#fwText"), { expanded: () => true, onSend: () => $("#fwGo").click(), people: () => [] });
+  const drawChips = () => {
+    $("#fwChips").innerHTML = picked.map((p, i) => `<span class="chip">${esc(p.label)}<button class="iconbtn" data-rm="${i}" title="${esc(t("mtRemove"))}">${icon("close")}</button></span>`).join("");
+    $("#fwChips").querySelectorAll("[data-rm]").forEach((b) => b.onclick = () => { picked.splice(+b.dataset.rm, 1); drawChips(); drawList(); });
+    $("#fwGo").disabled = !picked.length;
+  };
+  const drawList = () => {
+    const q = $("#fwFind").value.trim().toLowerCase();
+    const chats = chatState.list.filter((c) => !c.external && c.kind !== "channel" && (!q || chatTitle(c).toLowerCase().includes(q))).map((c) => ({ chat: c.id, label: chatTitle(c), sub: c.kind === "direct" ? (c.members.find((x) => x.userId !== chatState.me) || {}).email || "" : t(c.kind === "meeting" ? "mtMeetingChat" : "mtGroupChat"), c }));
+    const known = new Set(chatState.list.filter((c) => c.kind === "direct").map((c) => ((c.members.find((x) => x.userId !== chatState.me) || {}).email || "").toLowerCase()));
+    const ppl = q ? people.filter((p) => p.email && !known.has(p.email.toLowerCase()) && p.email !== (me && me.email) && ((p.name || "").toLowerCase().includes(q) || p.email.toLowerCase().includes(q))).slice(0, 8).map((p) => ({ email: p.email, label: p.name || p.email, sub: p.email, p })) : [];
+    const rows = chats.slice(0, q ? 12 : 8).concat(ppl).filter((r) => !picked.some((x) => (r.chat && x.chat === r.chat) || (r.email && x.email === r.email)));
+    $("#fwList").innerHTML = rows.map((r, i) => `<div class="fwdrow" data-i="${i}">${r.c ? (r.c.kind === "direct" ? chatPersonAvatar(r.c.members.find((x) => x.userId !== chatState.me) || {}, 28) : `<div class="avatar grp" style="width:28px;height:28px">${icon(r.c.kind === "meeting" ? "calendar" : "contacts")}</div>`) : dirAvatar(r.p, 28)}<span><b>${esc(r.label)}</b><small>${esc(r.sub)}</small></span></div>`).join("") || `<div class="dm" style="padding:8px">${esc(t("noResults"))}</div>`;
+    $("#fwList").querySelectorAll("[data-i]").forEach((x) => x.onclick = () => { if (picked.length >= 20) return; picked.push(rows[+x.dataset.i]); $("#fwFind").value = ""; drawChips(); drawList(); });
+  };
+  $("#fwFind").oninput = drawList; drawList(); drawChips(); setTimeout(() => $("#fwFind").focus(), 0);
+  $("#fwCancel").onclick = closePanel;
+  $("#fwGo").onclick = guard(async () => {
+    if (!picked.length) return;
+    const r = await api("POST", "/chat/forward", { id: m.id, chats: picked.filter((x) => x.chat).map((x) => x.chat), emails: picked.filter((x) => x.email).map((x) => x.email), comment: ed.value, fmt: true });
+    closePanel(); toast(t("mtForwardedTo").replace("{n}", picked.map((x) => x.label).join(", ")));
+    if (r.sent && r.sent.length === 1) { await loadChats(); chatState.tab = "chat"; history.pushState({}, "", appPath("chat", { chat: r.sent[0].chat })); openChat(r.sent[0].chat); }
+  });
+}
+// A task from a message (Teams: "More actions → Create task").
+function chatToTask(m, c) {
+  const text = chatMsgText(m);
+  openTask(null, { subject: text.split("\n")[0].slice(0, 120) || (m.file ? m.file.name : t("mtFromChat")), body: `${text}\n\n— ${m.author}, ${fmtShort(m.created)} (${chatTitle(c)})\n${siteUrl("/meet/" + c.id)}` });
+}
+// Share a message by mail (Teams: "Share to Outlook").
+function composeChatMessage(m, c) {
+  const text = chatMsgText(m) || (m.file ? m.file.name : "");
+  composeTo("", { subject: `${t("mtChatWith")} ${chatTitle(c)}`, text: `${m.author} (${fmtShort(m.created)}):\n${text}\n\n${siteUrl("/meet/" + c.id)}` });
+}
+// Saved messages (Teams: Saved), in the conversation pane.
+async function openSavedView() {
+  const main = $("#chatMain"); if (!main) return;
+  chatState.current = null; drawChatList();
+  main.className = "chatmain"; main.innerHTML = `<div class="chattop"><div class="avatar grp" style="width:32px;height:32px">${icon("bookmark")}</div><div class="cthead"><b>${esc(t("mtSavedTitle"))}</b><div class="dm">${esc(t("mtSavedHint"))}</div></div></div><div class="chatmsgs savedlist"><div class="meetspin"></div></div>`;
+  let r = { saved: [] };
+  try { r = await api("GET", "/chat/saved"); } catch (e) { toast(e.message, true); }
+  const box = main.querySelector(".savedlist"); if (!box) return;
+  box.innerHTML = r.saved.length ? r.saved.map((x, i) => {
+    const ch = x.chat ? Object.assign({}, x.chat, { members: x.chat.members || [] }) : null;
+    return `<div class="savedrow" data-i="${i}">${chatPersonAvatar({ name: x.message.author, userId: x.message.userId, email: ((ch && ch.members.find((y) => y.userId === x.message.userId)) || {}).email }, 32)}<div class="savedtx"><div><b>${esc(x.message.author)}</b> <span class="dm">${esc(fmtShort(x.message.created))}${ch ? " · " + esc(chatTitle(ch)) : ""}</span></div><div class="savedbody">${esc((chatMsgText(x.message) || (x.message.file || {}).name || (x.message.forward ? x.message.forward.text : "")).slice(0, 300))}</div></div><button class="iconbtn" data-unsave="${x.message.id}" title="${esc(t("mtUnsave"))}">${icon("bookmark")}</button></div>`;
+  }).join("") : `<div class="empty">${esc(t("mtSavedNone"))}</div>`;
+  box.querySelectorAll("[data-i]").forEach((row) => row.onclick = (e) => {
+    if (e.target.closest("[data-unsave]")) return;
+    const x = r.saved[+row.dataset.i]; if (!x.chat) return;
+    chatState.tab = "chat"; history.pushState({}, "", appPath("chat", { chat: x.chat.id })); openChat(x.chat.id).then(() => setTimeout(() => { const el = document.querySelector(`[data-mid="${x.message.id}"]`); if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); } }, 50));
+  });
+  box.querySelectorAll("[data-unsave]").forEach((b) => b.onclick = guard(async (e) => { e.stopPropagation(); await api("POST", "/chat/save", { id: +b.dataset.unsave, on: false }); openSavedView(); }));
+}
 const personOf = (c, uid) => { const m = c.members.find((x) => x.userId === uid); return m ? m.name || m.email : "?"; };
 // Who is writing where: chat -> user -> { name, until }.
 const chatTyping = {};
@@ -19017,6 +19141,251 @@ function drawTyping() {
   const el = $("#chatTyping"); if (!el) return;
   const now = Date.now(), list = Object.values(chatTyping[chatState.current] || {}).filter((x) => x.until > now).map((x) => x.name.split(" ")[0]);
   el.textContent = list.length ? t(list.length === 1 ? "chatTypingOne" : "chatTypingMany").replace("{n}", list.join(", ")) : "";
+}
+// ---- Formatted chat messages: Ondura's small Markdown dialect (the desktop
+// app reads and writes the same): **bold**, *italic*, __underline__,
+// ~~strike~~, `code`, [text](https://…), @[Name](address) mentions,
+// "# " headings, "> " quotes, "- " and "1. " lists, ``` code blocks, "---".
+const CHAT_MD_ESC = /([\\*_~`\[\]])/g;
+// Marks in typed text are escaped; web addresses stay as they are.
+function chatMdEscape(s) { return s.split(/(https?:\/\/[^\s<>"'`]+)/).map((p, i) => i % 2 ? p : p.replace(CHAT_MD_ESC, "\\$1")).join(""); }
+// Inline marks to HTML. `me` is the reader's member entry (their mentions stand out).
+function chatMdInline(s, me) {
+  const mine = me ? [me.email.toLowerCase()] : [];
+  let out = "", i = 0;
+  const closing = (mark, from) => { for (let k = from; k <= s.length - mark.length; k++) { if (s[k] === "\\") { k++; continue; } if (s.startsWith(mark, k) && k > from) return k; } return -1; };
+  const target = (from) => { if (s[from] !== "(") return -1; for (let k = from + 1; k < s.length; k++) { if (s[k] === ")") return k; if (s[k] === " ") return -1; } return -1; };
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "\\" && i + 1 < s.length) { out += esc(s[i + 1]); i += 2; continue; }
+    if (c === "`") { const e = s.indexOf("`", i + 1); if (e > i + 1) { out += `<code>${esc(s.slice(i + 1, e))}</code>`; i = e + 1; continue; } }
+    let hit = false;
+    for (const [mark, tag] of [["**", "b"], ["__", "u"], ["~~", "s"], ["*", "i"]]) {
+      if (!s.startsWith(mark, i)) continue;
+      const e = closing(mark, i + mark.length);
+      if (e < 0) continue;
+      out += `<${tag}>${chatMdInline(s.slice(i + mark.length, e), me)}</${tag}>`; i = e + mark.length; hit = true; break;
+    }
+    if (hit) continue;
+    if (c === "@" && s[i + 1] === "[") {
+      const e = closing("]", i + 2), te = e > 0 ? target(e + 1) : -1;
+      if (te > 0) {
+        const name = s.slice(i + 2, e).replace(/\\(.)/g, "$1"), who = s.slice(e + 2, te).toLowerCase();
+        const all = who === "everyone";
+        out += `<span class="chatat${all || mine.includes(who) ? " me" : ""}"${all ? "" : ` data-person="${esc(who)}" data-pname="${esc(name)}"`}>${esc(name)}</span>`;
+        i = te + 1; continue;
+      }
+    }
+    if (c === "[") {
+      const e = closing("]", i + 1), te = e > 0 ? target(e + 1) : -1;
+      const url = te > 0 ? s.slice(e + 2, te) : "";
+      if (te > 0 && /^(https?:\/\/|mailto:)/i.test(url)) { out += `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${chatMdInline(s.slice(i + 1, e), me)}</a>`; i = te + 1; continue; }
+    }
+    const m = /^https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)*_~]/.exec(s.slice(i));
+    if (m && (i === 0 || /[\s(]/.test(s[i - 1]))) { out += `<a href="${esc(m[0])}" target="_blank" rel="noopener noreferrer">${esc(m[0])}</a>`; i += m[0].length; continue; }
+    out += esc(c); i++;
+  }
+  return out;
+}
+// A whole formatted message to HTML.
+function chatMdHtml(md, me) {
+  const lines = String(md || "").split("\n");
+  let out = "", para = [];
+  const flush = () => { if (para.length) { out += `<p>${para.map((l) => chatMdInline(l, me)).join("<br>")}</p>`; para = []; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^```/.test(l)) {
+      flush(); const code = [];
+      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
+      out += `<pre class="chatcode"><code>${esc(code.join("\n"))}</code></pre>`; continue;
+    }
+    if (l === "---") { flush(); out += "<hr>"; continue; }
+    const h = /^(#{1,3}) (.*)$/.exec(l);
+    if (h) { flush(); out += `<h${h[1].length + 2}>${chatMdInline(h[2], me)}</h${h[1].length + 2}>`; continue; }
+    if (/^> ?/.test(l)) {
+      flush(); const q = [];
+      for (; i < lines.length && /^> ?/.test(lines[i]); i++) q.push(lines[i].replace(/^> ?/, ""));
+      i--; out += `<blockquote>${chatMdHtml(q.join("\n"), me)}</blockquote>`; continue;
+    }
+    if (/^- /.test(l) || /^\d{1,3}\. /.test(l)) {
+      flush(); const ol = /^\d/.test(l), items = [];
+      for (; i < lines.length && (ol ? /^\d{1,3}\. /.test(lines[i]) : /^- /.test(lines[i])); i++) items.push(lines[i].replace(/^(- |\d{1,3}\. )/, ""));
+      i--; out += `<${ol ? "ol" : "ul"}>${items.map((x) => `<li>${chatMdInline(x, me)}</li>`).join("")}</${ol ? "ol" : "ul"}>`; continue;
+    }
+    para.push(l);
+  }
+  flush();
+  return out;
+}
+// The text without marks (list previews, copying, searching).
+function chatMdPlain(md) {
+  return chatMdHtml(md, null).replace(/<(br|\/p|\/li|\/h\d|hr|\/pre|\/blockquote)[^>]*>/g, "\n").replace(/<span class="chatat[^>]*>/g, "@").replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\n{2,}/g, "\n").trim();
+}
+function chatMsgText(m) { return m.fmt ? chatMdPlain(m.body) : m.body || ""; }
+// The editor's HTML back to Markdown.
+function chatDomToMd(root) {
+  const lines = [];
+  const inline = (n) => {
+    let s = "";
+    n.childNodes.forEach((x) => {
+      if (x.nodeType === 3) { s += chatMdEscape(x.nodeValue.replace(/\u00a0/g, " ").replace(/\n/g, " ")); return; }
+      if (x.nodeType !== 1) return;
+      const tg = x.tagName;
+      if (x.dataset && x.dataset.mention) { s += `@[${chatMdEscape(x.textContent.replace(/^@/, ""))}](${x.dataset.mention})`; return; }
+      if (tg === "BR") { s += "\n"; return; }
+      const inner = inline(x);
+      if (!inner.trim()) { s += inner; return; }
+      const st = x.style || {};
+      const wrap = (m) => { const lead = inner.match(/^\s*/)[0], tail = inner.match(/\s*$/)[0]; s += lead + m + inner.trim() + m + tail; };
+      if (tg === "B" || tg === "STRONG" || +st.fontWeight >= 600 || st.fontWeight === "bold") wrap("**");
+      else if (tg === "I" || tg === "EM" || st.fontStyle === "italic") wrap("*");
+      else if (tg === "U" || /underline/.test(st.textDecoration || "")) wrap("__");
+      else if (tg === "S" || tg === "STRIKE" || tg === "DEL" || /line-through/.test(st.textDecoration || "")) wrap("~~");
+      else if (tg === "CODE") s += "`" + x.textContent.replace(/`/g, "'") + "`";
+      else if (tg === "A" && /^(https?:|mailto:)/i.test(x.getAttribute("href") || "")) s += x.textContent === x.getAttribute("href") ? x.getAttribute("href") : `[${inner}](${x.getAttribute("href").replace(/[()\s]/g, encodeURIComponent)})`;
+      else s += inner;
+    });
+    return s;
+  };
+  const lineStart = (l) => l.replace(/^(#{1,3} |> |- |\d{1,3}\. |---$|```)/, "\\$1");
+  const block = (n, prefix) => {
+    let buf = null;
+    const push = (text, raw) => { text.split("\n").forEach((l) => lines.push(prefix + (raw ? l : lineStart(l)))); };
+    const end = () => { if (buf !== null) { push(buf.replace(/\s+$/, "")); buf = null; } };
+    n.childNodes.forEach((x) => {
+      const tg = x.nodeType === 1 ? x.tagName : "";
+      if (["DIV", "P", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "PRE", "HR", "TABLE"].includes(tg)) {
+        end();
+        if (/^H[1-6]$/.test(tg)) { const lv = Math.min(3, Math.max(1, +tg[1] - 2)); const t1 = inline(x).replace(/\n/g, " ").trim(); if (t1) lines.push(prefix + "#".repeat(lv) + " " + t1); }
+        else if (tg === "UL" || tg === "OL") { let k = 0; x.querySelectorAll(":scope > li").forEach((li) => { const t1 = inline(li).replace(/\n/g, " ").trim(); if (t1) lines.push(prefix + (tg === "OL" ? `${++k}. ` : "- ") + t1); }); }
+        else if (tg === "BLOCKQUOTE") block(x, prefix + "> ");
+        else if (tg === "PRE") { lines.push(prefix + "```"); x.textContent.replace(/\n$/, "").split("\n").forEach((l) => lines.push(prefix + l.replace(/^```/, "'''"))); lines.push(prefix + "```"); }
+        else if (tg === "HR") lines.push(prefix + "---");
+        else block(x, prefix);
+      } else {
+        const piece = x.nodeType === 1 ? inline({ childNodes: [x] }) : x.nodeType === 3 ? chatMdEscape(x.nodeValue.replace(/\u00a0/g, " ")) : "";
+        buf = (buf || "") + piece;
+      }
+    });
+    end();
+  };
+  block(root, "");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  while (lines.length && !lines[0].trim()) lines.shift();
+  return lines.join("\n");
+}
+// Markdown into the editor: as shown, with mentions as chips.
+function chatMdEditHtml(md) {
+  return chatMdHtml(md, null).replace(/<span class="chatat[^"]*" data-person="([^"]*)" data-pname="([^"]*)">[^<]*<\/span>/g, (a, who, name) => `<span class="chatat" contenteditable="false" data-mention="${who}">${name}</span>`)
+    .replace(/<span class="chatat[^"]*">([^<]*)<\/span>/g, (a, name) => `<span class="chatat" contenteditable="false" data-mention="everyone">${name}</span>`)
+    .replace(/<p>/g, "<div>").replace(/<\/p>/g, "</div>");
+}
+// The rich message box: Markdown in, Markdown out, with the Format bar,
+// @mentions and the keys of Teams (Ctrl+B/I/U, Ctrl+Shift+X, Ctrl+K).
+function chatEditor(el, o) {
+  el.contentEditable = "true";
+  el.spellcheck = true;
+  const ed = {
+    el,
+    get value() { return chatDomToMd(el); },
+    set value(md) { el.innerHTML = md ? chatMdEditHtml(md) : ""; ed.sync(); },
+    get empty() { return !el.textContent.trim() && !el.querySelector("[data-mention],hr,li"); },
+    focus(atEnd) { el.focus(); if (atEnd !== false) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } },
+    insertText(s) { el.focus(); if (last) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(last); } document.execCommand("insertText", false, s); ed.sync(); },
+    sync() { el.classList.toggle("isempty", ed.empty); if (o.onChange) o.onChange(); },
+    cmd(c, v) {
+      el.focus();
+      if (c === "code") return ed.wrapCode();
+      if (c === "link") return ed.link();
+      if (c === "hr") document.execCommand("insertHTML", false, "<hr><div><br></div>");
+      else if (c === "h1" || c === "h2" || c === "h3" || c === "p" || c === "blockquote" || c === "pre") document.execCommand("formatBlock", false, c === "p" ? "div" : c);
+      else document.execCommand(c, false, v || null);
+      ed.sync();
+    },
+    // Inline code around the selection, or a code block when it spans lines.
+    wrapCode() {
+      const s = getSelection(); if (!s.rangeCount) return;
+      const r = s.getRangeAt(0); const text = String(s);
+      if (!text || text.includes("\n")) { document.execCommand("formatBlock", false, "pre"); ed.sync(); return; }
+      const c = document.createElement("code"); c.textContent = text; r.deleteContents(); r.insertNode(c);
+      r.setStartAfter(c); r.collapse(true); s.removeAllRanges(); s.addRange(r); ed.sync();
+    },
+    async link() {
+      const s = getSelection(); const keep = s.rangeCount ? s.getRangeAt(0).cloneRange() : null; const label = String(s);
+      const url = await askDialog({ title: t("mtInsertLink"), text: t("mtInsertLinkHint"), value: "https://", action: t("mtInsert") });
+      if (!url || !/^(https?:\/\/|mailto:)\S+$/i.test(url.trim())) return;
+      el.focus(); if (keep) { s.removeAllRanges(); s.addRange(keep); }
+      if (label) document.execCommand("createLink", false, url.trim());
+      else document.execCommand("insertHTML", false, `<a href="${esc(url.trim())}">${esc(url.trim())}</a>&nbsp;`);
+      ed.sync();
+    },
+  };
+  // Where the caret was, for emoji picked while the box has no focus.
+  let last = null;
+  const keepCaret = () => { const sel = getSelection(); if (sel.rangeCount && el.contains(sel.anchorNode)) last = sel.getRangeAt(0).cloneRange(); };
+  ["keyup", "mouseup", "input", "focus"].forEach((k) => el.addEventListener(k, keepCaret));
+  el.addEventListener("input", () => { ed.sync(); mention(); });
+  el.addEventListener("keydown", (e) => {
+    if (pop && pop.isConnected) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pick += e.key === "ArrowDown" ? 1 : -1; drawPop(); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(found[(pick % found.length + found.length) % found.length]); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); pop.remove(); return; }
+    }
+    const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && k === "k") { e.preventDefault(); ed.link(); return; }
+    if (mod && e.shiftKey && k === "x") { e.preventDefault(); if (o.onToggleFormat) o.onToggleFormat(); return; }
+    if (mod && !e.shiftKey && (k === "b" || k === "i" || k === "u")) { e.preventDefault(); ed.cmd(k === "b" ? "bold" : k === "i" ? "italic" : "underline"); return; }
+    if (e.key === "Enter" && !e.isComposing) {
+      // With the Format bar open (and in lists and code) Enter starts a new line, Ctrl+Enter sends.
+      const inBlock = (() => { const n = getSelection().anchorNode; const x = n && (n.nodeType === 1 ? n : n.parentElement); return !!(x && x.closest("li,pre")); })();
+      if (mod || (!e.shiftKey && !o.expanded() && !inBlock)) { e.preventDefault(); o.onSend(); }
+    }
+  });
+  // Pasted text keeps bold, lists and links but nothing else (it goes through Markdown).
+  el.addEventListener("paste", (e) => {
+    const cd = e.clipboardData; if (!cd) return;
+    if ([...cd.files].length && o.onFile) { e.preventDefault(); o.onFile([...cd.files][0]); return; }
+    e.preventDefault();
+    const html = cd.getData("text/html");
+    if (html) { const tmp = document.createElement("div"); tmp.innerHTML = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ""); document.execCommand("insertHTML", false, chatMdEditHtml(chatDomToMd(tmp))); }
+    else document.execCommand("insertText", false, cd.getData("text/plain"));
+    ed.sync();
+  });
+  // @ suggestions: people of the conversation (and "everyone" in groups).
+  let pop = null, found = [], pick = 0, at = null;
+  const choose = (p) => {
+    if (!p || !at) return;
+    const s = getSelection(), r = document.createRange();
+    r.setStart(at.node, at.start); r.setEnd(at.node, at.end); r.deleteContents();
+    const chip = document.createElement("span"); chip.className = "chatat"; chip.contentEditable = "false"; chip.dataset.mention = p.email || "everyone"; chip.textContent = p.label;
+    r.insertNode(chip); const sp = document.createTextNode("\u00a0"); chip.after(sp);
+    r.setStart(sp, 1); r.collapse(true); s.removeAllRanges(); s.addRange(r);
+    if (pop) pop.remove(); at = null; ed.sync();
+  };
+  const drawPop = () => {
+    if (!found.length) { if (pop) pop.remove(); return; }
+    if (!pop || !pop.isConnected) { pop = document.createElement("div"); pop.className = "chatmentionpop glass"; document.body.appendChild(pop); }
+    const n = (pick % found.length + found.length) % found.length;
+    pop.innerHTML = found.map((p, i) => `<div class="cmprow ${i === n ? "on" : ""}" data-i="${i}">${p.email ? chatPersonAvatar({ name: p.label, email: p.email }, 24) : `<span class="avatar grp" style="width:24px;height:24px">@</span>`}<span><b>${esc(p.label)}</b><small>${esc(p.email || t("mtMentionAllHint"))}</small></span></div>`).join("");
+    pop.querySelectorAll("[data-i]").forEach((x) => x.onmousedown = (e) => { e.preventDefault(); choose(found[+x.dataset.i]); });
+    const b = el.getBoundingClientRect();
+    pop.style.cssText = `position:fixed;left:${b.left}px;bottom:${innerHeight - b.top + 6}px;z-index:130;min-width:260px;max-width:340px`;
+  };
+  const mention = () => {
+    const s = getSelection(); const n = s.anchorNode;
+    if (!n || n.nodeType !== 3 || !el.contains(n)) { if (pop) pop.remove(); return; }
+    const before = n.nodeValue.slice(0, s.anchorOffset);
+    const m = /(^|[\s(\u00a0])@([^\s@]{0,30})$/.exec(before);
+    if (!m) { if (pop) pop.remove(); at = null; return; }
+    at = { node: n, start: s.anchorOffset - m[2].length - 1, end: s.anchorOffset };
+    const q = m[2].toLowerCase();
+    found = (o.people() || []).filter((p) => !q || p.label.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) || (p.email || "").toLowerCase().startsWith(q) || p.label.toLowerCase().startsWith(q)).slice(0, 8);
+    pick = 0; drawPop();
+  };
+  el.addEventListener("blur", () => setTimeout(() => { if (pop && document.activeElement !== el) pop.remove(); }, 150));
+  ed.sync();
+  return ed;
 }
 function chatLinkify(text, me) {
   const mine = me ? [(me.name || "").split(/\s+/)[0], me.email.split("@")[0], me.email].filter(Boolean).map((w) => w.toLowerCase()) : [];
@@ -19161,7 +19530,8 @@ async function renderChat() {
   $("#presMine").onclick = presenceMenu;
   if (sec === "calendar") return renderMeetCalendar();
   $("#meetBody").innerHTML = `<div class="chatgrid"><aside class="chatside"><div class="chathd"><h2>${esc(t("mtTabChat"))}</h2><span style="flex:1"></span>
-      <button class="iconbtn" id="chatFindBtn" title="${esc(t("chatSearch"))}">${icon("search")}</button>
+      <button class="iconbtn" id="chatSavedBtn" title="${esc(t("mtSavedTitle"))}">${icon("bookmark")}</button>
+      <button class="iconbtn" id="chatFindBtn" title="${esc(t("chatSearch"))} (Strg+E)">${icon("search")}</button>
       <button class="iconbtn" id="meetNow" title="${esc(t("meetNow"))}">${icon("video")}</button>
       <button class="iconbtn" id="chatNew" title="${esc(t("newChat"))}">${icon("compose")}</button></div>
       <div class="chatfindbox ${chatState.findOpen ? "" : "hidden"}">${icon("search")}<input id="chatFind" type="search" placeholder="${esc(t("chatSearch"))}" value="${esc(chatState.find || "")}"></div>
@@ -19170,6 +19540,7 @@ async function renderChat() {
   drawChatChips();
   loadDirectory().then((p) => { chatState.people = p || []; }).catch(() => {});
   $("#chatNew").onclick = () => newChat();
+  $("#chatSavedBtn").onclick = () => openSavedView();
   $("#chatFindBtn").onclick = () => {
     chatState.findOpen = !chatState.findOpen;
     $(".chatfindbox").classList.toggle("hidden", !chatState.findOpen);
@@ -19194,12 +19565,13 @@ function drawChatChips() {
   const box = $("#chatChips"); if (!box) return;
   const f = chatState.filter;
   const shown = ["unread", "meeting"].concat(f && !["unread", "meeting"].includes(f) ? [f] : []);
-  box.innerHTML = shown.map((k) => `<button data-cf="${k}" class="${f === k ? "on" : ""}">${esc(t(CHAT_FILTERS[k]))}${f === k && !["unread", "meeting"].includes(k) ? ` ${icon("close")}` : ""}</button>`).join("") +
+  box.innerHTML = `<button data-cf="" class="${f ? "" : "on"}" title="${esc(t("mtFilterAllHint"))}">${esc(t("mtFilterAll"))}</button>` + shown.map((k) => `<button data-cf="${k}" class="${f === k ? "on" : ""}">${esc(t(CHAT_FILTERS[k]))}</button>`).join("") +
     `<span style="flex:1"></span><button class="iconbtn chatchipmore" id="chatChipMore" title="${esc(t("mtMoreFilters"))}">${icon("chevdown")}</button>`;
-  box.querySelectorAll("[data-cf]").forEach((b) => b.onclick = () => { chatState.filter = chatState.filter === b.dataset.cf ? null : b.dataset.cf; drawChatChips(); drawChatList(); });
+  // One filter at a time, like tabs: "All" is the default.
+  box.querySelectorAll("[data-cf]").forEach((b) => b.onclick = () => { chatState.filter = b.dataset.cf || null; drawChatChips(); drawChatList(); });
   $("#chatChipMore").onclick = (ev) => {
     ev.stopPropagation();
-    openMenu(ev, Object.keys(CHAT_FILTERS).map((k) => ({ ic: chatState.filter === k ? "check" : "filter", label: t(CHAT_FILTERS[k]), fn: () => { chatState.filter = chatState.filter === k ? null : k; drawChatChips(); drawChatList(); } })));
+    openMenu(ev, Object.keys(CHAT_FILTERS).map((k) => ({ ic: chatState.filter === k ? "check" : "filter", label: t(CHAT_FILTERS[k]), fn: () => { chatState.filter = chatState.filter === k ? null : k; drawChatChips(); drawChatList(); } })).concat([{ sep: true }, { ic: "bookmark", label: t("mtSavedTitle"), fn: openSavedView }]));
   };
 }
 // A new calendar meeting with an Ondura Meet link.
@@ -19299,6 +19671,9 @@ function chatListMenu(c, isPinned) {
     c.kind !== "channel" ? { ic: "trash", label: t("chatDeleteChat"), danger: true, fn: guard(async () => { if (!await askDialog({ title: t("chatDeleteChat"), text: t("chatDeleteChatConfirm"), action: t("delete"), danger: true })) return; await api("POST", "/chat/clear", { chat: c.id }); away(); await loadChats(); drawChatList(); }) } : null,
   ];
 }
+// Drafts stay per conversation (in this browser) until sent.
+function chatDraft(id) { try { return localStorage.getItem("ondura.meetDraft." + id) || ""; } catch (e) { return ""; } }
+function setChatDraft(id, md) { try { if (md && md.trim()) localStorage.setItem("ondura.meetDraft." + id, md); else localStorage.removeItem("ondura.meetDraft." + id); } catch (e) {} }
 // Copy text to the clipboard and say so.
 function chatCopy(text) {
   const fallback = () => { const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); toast(t("chatCopied")); } catch (e) {} ta.remove(); };
@@ -19319,7 +19694,7 @@ function drawChatList() {
     const av = c.kind === "channel" ? `<div class="avatar grp chan" style="width:36px;height:36px">#</div>` : c.kind === "group" ? `<div class="avatar grp" style="width:36px;height:36px">${icon("contacts")}</div>` : c.kind === "meeting" ? `<div class="avatar grp meetav" style="width:36px;height:36px">${icon("calendar")}</div>` : presAvatar(chatPersonAvatar(o, 36), o.userId);
     return `<div class="chatrow ${c.id === chatState.current ? "on" : ""} ${c.unread || c.markedUnread ? "unread" : ""}" data-chat="${c.id}">${av}
       <div class="chatrowtx"><div class="chatrowtop"><b>${esc(chatTitle(c))}${c.muted ? `<span class="chatmuted" title="${esc(t("chatMuted"))}">${icon("belloff")}</span>` : ""}${c.external ? `<span class="extbadge">${esc(c.external.state === "pending_in" ? t("extRequest") : t("extBadge"))}</span>` : ""}</b><span>${c.last ? esc(fmtShort(c.last.created)) : ""}</span></div>
-      <div class="chatrowlast">${c.last ? esc((c.last.userId === chatState.me ? t("you") + ": " : c.kind === "group" ? c.last.author.split(" ")[0] + ": " : "") + (c.last.deleted ? t("chatDeleted") : c.last.body.replace(/\s+/g, " ") || ((c.last.file || {}).name || t("chatFile")))) : `<i>${esc(t("chatEmpty"))}</i>`}</div></div>
+      <div class="chatrowlast">${c.id !== chatState.current && chatDraft(c.id) ? `<span class="chatdraft">${esc(t("mtDraft"))}</span> ${esc(chatMdPlain(chatDraft(c.id)).replace(/\s+/g, " "))}` : c.last ? esc((c.last.userId === chatState.me ? t("you") + ": " : c.kind === "group" ? c.last.author.split(" ")[0] + ": " : "") + (c.last.deleted ? t("chatDeleted") : chatMsgText(c.last).replace(/\s+/g, " ") || (c.last.forward ? t("mtForwarded") : (c.last.file || {}).name || t("chatFile")))) : `<i>${esc(t("chatEmpty"))}</i>`}</div></div>
       ${c.unread ? `<span class="chatunread">${c.unread}</span>` : c.markedUnread ? `<span class="chatunread dot"></span>` : ""}<button class="iconbtn chatrowmenu" data-chatmenu="${c.id}" title="${esc(t("more"))}">${icon("dots")}</button></div>`;
   };
   const section = (k, title, rows) => rows.length ? `<div class="chatsec ${chatFolded(k) ? "fold" : ""}" data-sec="${k}"><button class="chatsechd" data-fold="${k}"><span class="chev">▾</span>${esc(title)}</button><div class="chatsecrows">${rows.map(rowHtml).join("")}</div></div>` : "";
@@ -19351,20 +19726,24 @@ async function openChat(id, quiet) {
   const ext = d.external || null;
   const main = $("#chatMain"); if (!main) return;
   const keep = main.querySelector("#chatText");
-  const draft = keep ? keep.value : "";
+  const hadFocus = keep && document.activeElement === keep;
+  if (keep && keep._ed && keep._ed.chat !== id) setChatDraft(keep._ed.chat, keep._ed.value);
+  const draft = keep && keep._ed && keep._ed.chat === id ? keep._ed.value : chatDraft(id);
   const atBottom = !quiet || (() => { const l = main.querySelector(".chatmsgs"); return !l || l.scrollHeight - l.scrollTop - l.clientHeight < 60; })();
   // Whoever just wrote has stopped typing.
   const newest = d.messages[d.messages.length - 1];
   if (newest && chatTyping[id] && chatTyping[id][newest.userId] && newest.created * 1000 > chatTyping[id][newest.userId].until - 6000) delete chatTyping[id][newest.userId];
   let prev = null;
   const meMember = c.kind === "group" ? c.members.find((m) => m.userId === chatState.me) : null;
+  const myMember = c.members.find((m) => m.userId === chatState.me) || null;
   // Read receipts under my newest message.
   const myLast = [...d.messages].reverse().find((m) => m.userId === chatState.me && !m.deleted);
   const seenLine = (c, m) => {
     if (!myLast || m.id !== myLast.id) return "";
     const seen = c.members.filter((x) => x.userId !== chatState.me && x.lastRead >= m.id);
-    if (!seen.length) return "";
-    return `<div class="chatseen">${esc(c.kind === "direct" ? t("chatSeen") : t("chatSeenBy").replace("{n}", seen.length))}</div>`;
+    if (!seen.length) return `<div class="chatseen" title="${esc(t("mtSent"))}">${icon("check")}<span>${esc(t("mtSent"))}</span></div>`;
+    const label = c.kind === "direct" ? t("chatSeen") : t("chatSeenBy").replace("{n}", seen.length);
+    return `<div class="chatseen seen" title="${esc(c.kind === "direct" ? label : seen.map((x) => x.name || x.email).join(", "))}">${icon("eye")}<span>${esc(label)}</span></div>`;
   };
   // Channels show replies as threads under the message they started from.
   const isChannel = c.kind === "channel";
@@ -19378,10 +19757,10 @@ async function openChat(id, quiet) {
     const day = !prev || new Date(prev.created * 1000).toDateString() !== new Date(m.created * 1000).toDateString();
     prev = m;
     return `${day ? `<div class="chatday">${esc(new Date(m.created * 1000).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" }))}</div>` : ""}
-      <div class="chatmsg ${mine ? "mine" : ""} ${grouped && !day ? "grouped" : ""}" data-mid="${m.id}">
+      <div class="chatmsg ${mine ? "mine" : ""} ${grouped && !day ? "grouped" : ""} ${m.importance && !m.deleted ? "imp" + m.importance : ""}" data-mid="${m.id}">
       ${!mine && !(grouped && !day) ? `<div class="chatav" data-person="${esc(((c.members.find((x) => x.userId === m.userId) || {}).email) || "")}" data-pname="${esc(m.author)}">${chatPersonAvatar(c.members.find((x) => x.userId === m.userId) || { name: m.author }, 30)}</div><div class="chatauthor">${esc(m.author)} <span>${hhmm(m.created)}</span></div>` : ""}
-      <div class="chatbubble">${m.reply && !chatState.inThreadView ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? t("chatFile") : ""))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : m.poll ? pollCardHtml(m.poll, m.id, (u) => personOf(c, u), mine) : (m.file ? chatFileHtml(m.file) : "") + (m.body ? chatLinkify(m.body, meMember) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
-      ${m.deleted ? "" : `<div class="chattools">${ext ? "" : CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}">${e}</button>`).join("")}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button><button data-mmenu="${m.id}" title="${esc(t("more"))}">${icon("dots")}</button></div>`}
+      <div class="chatbubble">${m.reply && !chatState.inThreadView ? `<div class="chatquote" data-goto="${m.reply.id}"><b>${esc(m.reply.author)}</b><span>${m.reply.deleted ? `<i>${esc(t("chatDeleted"))}</i>` : esc(m.reply.text || (m.reply.file ? t("chatFile") : ""))}</span></div>` : ""}${m.importance && !m.deleted ? `<div class="chatimp">${icon(m.importance === 2 ? "bell" : "warning")}<span>${esc(t(m.importance === 2 ? "mtUrgentCaps" : "mtImportantCaps"))}</span></div>` : ""}${m.deleted ? `<i>${esc(t("chatDeleted"))}</i>${mine && !ext && Date.now() / 1000 - m.edited < 3500 ? ` <a href="#" class="chatundo" data-undo="${m.id}">${esc(t("mtUndo"))}</a>` : ""}` : m.poll ? pollCardHtml(m.poll, m.id, (u) => personOf(c, u), mine) : (m.forward ? chatFwdHtml(m.forward, myMember) : "") + (m.file ? chatFileHtml(m.file) : "") + (m.body ? (m.fmt ? `<div class="chatrich">${chatMdHtml(m.body, myMember)}</div>` : chatLinkify(m.body, meMember)) : "")}<span class="chattime">${hhmm(m.created)}${m.edited && !m.deleted ? " · " + esc(t("chatEdited")) : ""}</span></div>
+      ${m.deleted ? "" : `<div class="chattools">${ext ? "" : CHAT_REACTIONS.map((e) => `<button data-react="${e}" data-rid="${m.id}" title="${esc(t(CHAT_REACTION_NAMES[e] || "chatReact"))}">${e}</button>`).join("") + `<button data-morereact="${m.id}" title="${esc(t("mtMoreReactions"))}">${icon("smile")}</button>`}<button data-reply="${m.id}" title="${esc(t("chatReply"))}">${icon("reply")}</button><button data-mmenu="${m.id}" title="${esc(t("mtMoreOptions"))}">${icon("dots")}</button></div>`}
       ${(m.reactions || []).length ? `<div class="chatreacts">${m.reactions.map((r) => `<button class="${r.users.includes(chatState.me) ? "on" : ""}" data-react="${r.emoji}" data-rid="${m.id}" title="${esc(r.users.map((u) => personOf(c, u)).join(", "))}">${r.emoji} ${r.users.length}</button>`).join("")}</div>` : ""}
       ${!chatState.inThreadView && threads.has(m.id) ? (() => { const th = threads.get(m.id), last = th[th.length - 1]; return `<button class="chatthreadbtn" data-thread="${m.id}">${icon("comment", "ico-i")}${esc(t(th.length === 1 ? "chatThreadOne" : "chatThreadN").replace("{n}", th.length))} · ${hhmm(last.created)}</button>`; })() : ""}
       ${seenLine(c, m)}</div>`;
@@ -19409,6 +19788,20 @@ async function openChat(id, quiet) {
   // Someone from another organisation: a strip under the head (it can be closed once the request is settled).
   const extNoteKey = "ondura.extNote." + id;
   const extNote = ext && (ext.state !== "accepted" || localStorage.getItem(extNoteKey) !== "0");
+  // Pinned messages (up to three): the newest shows, the arrow steps through them.
+  const pins = d.pins || [];
+  const pinAt = Math.min(chatState.pinIdx && chatState.pinIdx.chat === id ? chatState.pinIdx.i : 0, Math.max(0, pins.length - 1));
+  const pin = pins[pinAt];
+  const pinBar = pin ? `<div class="chatpins">${icon("pushpin")}<div class="cpbody" data-goto="${pin.message.id}" title="${esc(t("mtPinnedBy").replace("{n}", pin.by))}"><b>${esc(pin.message.author)}</b><span>${esc(chatMsgText(pin.message).replace(/\s+/g, " ") || (pin.message.file || {}).name || "")}</span></div>${pins.length > 1 ? `<span class="dm">${pinAt + 1}/${pins.length}</span><button class="iconbtn" id="chatPinNext" title="${esc(t("mtNextPinned"))}">${icon("chevdown")}</button>` : ""}<button class="iconbtn" id="chatPinOff" title="${esc(t("chatUnpinMsg"))}">${icon("close")}</button></div>` : "";
+  const fmtOpen = !!chatState.fmtOpen;
+  const imp = chatState.importance && chatState.importance.chat === id ? chatState.importance.v : 0;
+  const editingMsg = chatState.editing && chatState.editing.chat === id ? d.messages.find((x) => x.id === chatState.editing.id) : null;
+  const fb = (cmd, ic, label, key) => `<button class="iconbtn" data-fmt="${cmd}" title="${esc(t(label) + (key ? ` (${key})` : ""))}">${icon(ic)}</button>`;
+  const fmtBar = fmtOpen ? `<div class="chatfmtbar">${fb("bold", "bold", "fmt_bold", "Strg+B")}${fb("italic", "italic", "fmt_italic", "Strg+I")}${fb("underline", "underline", "mtUnderline", "Strg+U")}${fb("strikeThrough", "strike", "mtStrike")}<span class="ctsep"></span>
+      <button class="iconbtn chatfmtpara" data-fmt="para" title="${esc(t("mtParagraph"))}">${icon("heading")}${icon("chevdown")}</button><span class="ctsep"></span>
+      ${fb("insertUnorderedList", "bullets", "fmt_ul")}${fb("insertOrderedList", "numbers", "fmt_ol")}${fb("blockquote", "quote", "fmt_quote")}<span class="ctsep"></span>
+      ${fb("link", "link", "mtInsertLink", "Strg+K")}${fb("code", "code", "mtCodeSnippet")}${fb("hr", "minus", "mtHorizontalRule")}<span class="ctsep"></span>
+      ${fb("removeFormat", "clearformat", "mtClearFormat")}${fb("undo", "undo", "undo", "Strg+Z")}${fb("redo", "redo", "mtRedo", "Strg+Y")}</div>` : "";
   main.innerHTML = `<div class="chattop">${headAv}<div class="cthead"><b ${c.kind === "direct" ? `data-prof="${esc((others[0] || {}).email || "")}"` : ""}>${c.kind === "channel" ? "# " : ""}${esc(chatTitle(c))}${ext ? `<span class="extbadge" title="${esc(t("extBadgeHint").replace("{d}", ext.domain))}">${esc(t("extBadge"))}</span>` : ""}</b><div class="dm">${sub}</div></div>
       <nav class="cttabs">${tabs.map((k) => `<button data-ctab="${k}" class="${tab === k ? "on" : ""}">${esc(t(tabLabel[k]))}</button>`).join("")}</nav><span style="flex:1"></span>
       ${meeting ? `<a class="btn primary" id="chatJoinMeeting" href="${esc(meeting.url)}" target="_blank" rel="noopener">${icon("video")}<span>${esc(t("callJoin"))}</span></a>` : ""}
@@ -19416,15 +19809,18 @@ async function openChat(id, quiet) {
       ${canAdd ? `<button class="iconbtn" id="chatAdd" title="${esc(t("mtAddPeople"))}">${icon("personadd")}</button>` : ""}<span class="ctsep"></span>
       <button class="iconbtn" id="chatSearchBtn" title="${esc(t("mtSearchChat"))}">${icon("search")}</button><button class="iconbtn" id="chatMenu" title="${esc(t("mtMoreOptions"))}">${icon("dots")}</button></div>
     ${extNote ? extBarHtml(ext, ext.state === "accepted") : ""}
+    ${pinBar}
     <div class="chatsearchbar ${chatState.msgFind && chatState.msgFind.chat === id ? "" : "hidden"}">${icon("search")}<input id="chatMsgFind" type="search" placeholder="${esc(t("mtSearchChat"))}" value="${esc(chatState.msgFind && chatState.msgFind.chat === id ? chatState.msgFind.q : "")}"><span class="dm" id="chatMsgFindN"></span><button class="iconbtn" id="chatMsgFindX">${icon("close")}</button></div>
     ${tab === "files" || tab === "photos" ? `<div class="chatfiles" id="chatTabBody"><div class="meetspin"></div></div>` : tab === "people" ? `<div class="chatfiles">${c.members.map((x) => `<div class="chatfilerow" data-prof="${esc(x.email)}" style="cursor:pointer">${presAvatar(chatPersonAvatar(x, 30), x.userId === chatState.me ? 0 : x.userId)}<span class="cfn">${esc(x.name || x.email)}${x.userId === chatState.me ? ` (${esc(t("mtYou"))})` : ""}</span><span class="dm">${esc(x.email)}</span></div>`).join("")}</div>` : ""}
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     <div class="chattyping" id="chatTyping"></div>
-    ${chatState.replyTo && chatState.replyTo.chat === id ? `<div class="chatreplybar"><div><b>${esc(t("chatReplyTo").replace("{n}", chatState.replyTo.author))}</b><span>${esc(chatState.replyTo.text)}</span></div><button class="iconbtn" id="chatReplyX">${icon("close")}</button></div>` : ""}
-    <div class="chatcompose"><textarea id="chatText" rows="1" placeholder="${esc(t("mtTypeMsg"))}">${esc(draft)}</textarea>
+    ${editingMsg ? `<div class="chatreplybar"><div><b>${esc(t("chatEdit"))}</b><span>${esc(chatMsgText(editingMsg).replace(/\s+/g, " "))}</span></div><button class="iconbtn" id="chatEditX" title="${esc(t("cancel"))}">${icon("close")}</button></div>` : chatState.replyTo && chatState.replyTo.chat === id ? `<div class="chatreplybar"><div><b>${esc(t("chatReplyTo").replace("{n}", chatState.replyTo.author))}</b><span>${esc(chatState.replyTo.text)}</span></div><button class="iconbtn" id="chatReplyX" title="${esc(t("cancel"))}">${icon("close")}</button></div>` : ""}
+    <div class="chatcompose ${fmtOpen ? "expanded" : ""}"><div class="chatcomposebox">${fmtBar}${imp ? `<div class="chatimp chatimpset imp${imp}">${icon(imp === 2 ? "bell" : "warning")}<span>${esc(t(imp === 2 ? "mtUrgentCaps" : "mtImportantCaps"))}</span><button class="iconbtn" id="chatImpX" title="${esc(t("mtImpStandard"))}">${icon("close")}</button></div>` : ""}<div id="chatText" class="chatedit" role="textbox" aria-multiline="true" data-ph="${esc(t(fmtOpen ? "mtStartNewMsg" : "mtTypeMsg"))}"></div></div>
+      <div class="chatcomposetools"><button class="iconbtn ${fmtOpen ? "on" : ""}" id="chatFormat" title="${esc(t("mtFormat"))} (Strg+Umschalt+X)">${icon("textformat")}</button>
+      ${ext ? "" : `<button class="iconbtn ${imp ? "on" : ""}" id="chatImp" title="${esc(t("mtDelivery"))}">${icon("exclaim")}</button>`}
       <button class="iconbtn" id="chatEmoji" title="${esc(t("mtEmoji"))}">${icon("smile")}</button>
       ${ext || chatState.rules.allowFiles === false ? "" : `<label class="iconbtn" title="${esc(t("chatAttach"))}" style="cursor:pointer">${icon("paperclip")}<input type="file" id="chatFile" hidden></label><label class="iconbtn" title="${esc(t("mtSendImage"))}" style="cursor:pointer">${icon("image")}<input type="file" id="chatImage" accept="image/*" hidden></label><button class="iconbtn" id="chatGif" title="${esc(t("mtGif"))}">${icon("gif")}</button>`}
-      ${ext ? "" : `<button class="iconbtn" id="chatPlus" title="${esc(t("mtMoreOptions"))}">${icon("plus")}</button>`}<span class="ctsep"></span><button class="iconbtn chatsendbtn" id="chatSend" title="${esc(t("send"))}">${icon("sentitems")}</button></div>${threadHtml}`;
+      ${ext ? "" : `<button class="iconbtn" id="chatPlus" title="${esc(t("mtActionsApps"))}">${icon("plus")}</button>`}<span class="ctsep"></span><button class="iconbtn chatsendbtn" id="chatSend" title="${esc(t("send") + (fmtOpen ? " (Strg+Enter)" : " (Enter)"))}">${icon("sentitems")}</button></div></div>${threadHtml}`;
   main.classList.toggle("withthread", !!openThread);
   main.classList.toggle("cttab-other", tab !== "chat");
   if (tab === "files" || tab === "photos") drawChatFiles(id, tab === "photos");
@@ -19439,7 +19835,7 @@ async function openChat(id, quiet) {
     let n = 0;
     main.querySelectorAll(".chatmsgs:not(.ctlist) .chatmsg[data-mid]").forEach((el) => {
       const m = d.messages.find((x) => x.id === +el.dataset.mid);
-      const hit = !q || (m && ((m.body || "").toLowerCase().includes(q) || (m.file && m.file.name.toLowerCase().includes(q)) || (m.author || "").toLowerCase().includes(q)));
+      const hit = !q || (m && (chatMsgText(m).toLowerCase().includes(q) || (m.forward && (m.forward.text || "").toLowerCase().includes(q)) || (m.file && m.file.name.toLowerCase().includes(q)) || (m.author || "").toLowerCase().includes(q)));
       el.classList.toggle("srchhide", !hit); if (q && hit) n++;
     });
     main.querySelectorAll(".chatmsgs:not(.ctlist) .chatday").forEach((el) => el.classList.toggle("srchhide", !!q));
@@ -19452,20 +19848,65 @@ async function openChat(id, quiet) {
   if (chatState.msgFind && chatState.msgFind.chat === id && !quiet) setTimeout(() => { const x = $("#chatMsgFind"); if (x) x.focus(); }, 0);
   const list = main.querySelector(".chatmsgs");
   if (atBottom) list.scrollTop = list.scrollHeight;
-  const ta = $("#chatText");
-  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
-  grow(); ta.oninput = grow;
-  if (!quiet) ta.focus();
-  const send = guard(async () => {
-    const text = ta.value; if (!text.trim()) return;
-    const r = chatState.replyTo && chatState.replyTo.chat === id ? chatState.replyTo.id : undefined;
-    ta.value = ""; grow(); chatState.replyTo = null; chatState.typedAt = 0;
-    const rb = main.querySelector(".chatreplybar"); if (rb) rb.remove();
-    await api("POST", "/chat/message", { chat: id, body: text, reply_to: r });
+  // The message box (formatted text, like Teams).
+  let send = () => {};
+  const mentionPeople = () => (c.kind === "direct" ? [] : [{ label: t("mtMentionAll"), email: "" }]).concat(c.members.filter((x) => x.userId !== chatState.me && !x.external).map((x) => ({ label: x.name || x.email, email: x.email })));
+  let ta = null;
+  ta = chatEditor($("#chatText"), {
+    expanded: () => !!chatState.fmtOpen,
+    onSend: () => send(),
+    onFile: (f) => { if (!ext && chatState.rules.allowFiles !== false) sendChatFile(f); },
+    onToggleFormat: () => { setChatDraft(id, ta.value); chatState.fmtOpen = !chatState.fmtOpen; openChatWith(d); setTimeout(() => { const x = $("#chatText"); if (x && x._ed) x._ed.focus(); }, 0); },
+    people: mentionPeople,
+    onChange: () => {
+      // Tell the others someone is writing, at most every three seconds.
+      if (!ta) return;
+      if (!ta.empty && Date.now() - (chatState.typedAt || 0) > 3000) { chatState.typedAt = Date.now(); api("POST", "/chat/typing", { chat: id }).catch(() => {}); }
+      clearTimeout(chatState.draftTimer); chatState.draftTimer = setTimeout(() => { if (!editingMsg) setChatDraft(id, ta.value); }, 400);
+    },
   });
-  // Tell the others someone is writing, at most every three seconds.
-  ta.addEventListener("input", () => { if (ta.value.trim() && Date.now() - (chatState.typedAt || 0) > 3000) { chatState.typedAt = Date.now(); api("POST", "/chat/typing", { chat: id }).catch(() => {}); } });
+  ta.chat = id; $("#chatText")._ed = ta;
+  ta.value = editingMsg ? (chatState.editing.md || "") : draft;
+  if (!quiet || hadFocus) ta.focus();
+  const grow = () => {};
+  send = guard(async () => {
+    const text = ta.value; if (!text.trim()) return;
+    if (editingMsg) {
+      ta.value = ""; chatState.editing = null; setChatDraft(id, "");
+      await api("POST", "/chat/message/edit", { id: editingMsg.id, body: text, fmt: !ext });
+      return openChatWith(d);
+    }
+    const r = chatState.replyTo && chatState.replyTo.chat === id ? chatState.replyTo.id : undefined;
+    const importance = imp;
+    ta.value = ""; chatState.replyTo = null; chatState.typedAt = 0; chatState.importance = null; setChatDraft(id, "");
+    const rb = main.querySelector(".chatreplybar"); if (rb) rb.remove();
+    const ib = main.querySelector(".chatimpset"); if (ib) ib.remove();
+    await api("POST", "/chat/message", { chat: id, body: text, reply_to: r, fmt: !ext, importance });
+  });
   if ($("#chatReplyX")) $("#chatReplyX").onclick = () => { chatState.replyTo = null; main.querySelector(".chatreplybar").remove(); };
+  if ($("#chatEditX")) $("#chatEditX").onclick = () => { chatState.editing = null; ta.value = ""; openChatWith(d); };
+  $("#chatFormat").onclick = () => { setChatDraft(id, ta.value); chatState.fmtOpen = !chatState.fmtOpen; openChatWith(d); setTimeout(() => { const x = $("#chatText"); if (x && x._ed) x._ed.focus(); }, 0); };
+  main.querySelectorAll("[data-fmt]").forEach((b) => {
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = (ev) => {
+      if (b.dataset.fmt !== "para") return ta.cmd(b.dataset.fmt);
+      ev.stopPropagation();
+      openMenu(ev, [["p", "mtParaNormal"], ["h1", "mtHeading1"], ["h2", "mtHeading2"], ["h3", "mtHeading3"], ["pre", "mtCodeBlock"]].map(([k, l]) => ({ ic: k === "pre" ? "code" : k === "p" ? "text" : "heading", label: t(l), fn: () => ta.cmd(k) })));
+    };
+  });
+  const setImp = (v) => { chatState.importance = v ? { chat: id, v } : null; setChatDraft(id, ta.value); openChatWith(d); setTimeout(() => { const x = $("#chatText"); if (x && x._ed) x._ed.focus(); }, 0); };
+  if ($("#chatImp")) $("#chatImp").onclick = (ev) => { ev.stopPropagation(); openMenu(ev, [
+    { ic: imp === 0 ? "check" : "chat", label: t("mtImpStandard"), fn: () => setImp(0) },
+    { ic: imp === 1 ? "check" : "warning", label: t("mtImportant"), fn: () => setImp(1) },
+    { ic: imp === 2 ? "check" : "bell", label: t("mtUrgent"), fn: () => setImp(2) },
+  ]); };
+  if ($("#chatImpX")) $("#chatImpX").onclick = () => setImp(0);
+  // Pinned messages bar.
+  if ($("#chatPinNext")) $("#chatPinNext").onclick = () => { chatState.pinIdx = { chat: id, i: (pinAt + 1) % pins.length }; openChatWith(d); };
+  if ($("#chatPinOff")) $("#chatPinOff").onclick = guard(async () => { await api("POST", "/chat/pin", { id: pin.message.id, on: false }); });
+  main.querySelectorAll("[data-undo]").forEach((a) => a.onclick = guard(async (e) => { e.preventDefault(); await api("POST", "/chat/message/restore", { id: +a.dataset.undo }); }));
+  main.querySelectorAll("[data-morereact]").forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); chatEmojiPicker(b, guard(async (e) => { closeChatPopup(); await api("POST", "/chat/react", { id: +b.dataset.morereact, emoji: e }); })); });
+  main.querySelectorAll(".chatrich [data-person], .chatfwd [data-person]").forEach((x) => x.onclick = (e) => { e.stopPropagation(); showProfileOf(x.dataset.person); });
   main.querySelectorAll("[data-react]").forEach((b) => b.onclick = guard(async () => { await api("POST", "/chat/react", { id: +b.dataset.rid, emoji: b.dataset.react }); }));
   // Polls: vote with a click, end one's own, ask a new one.
   main.querySelectorAll(".pollcard").forEach((card) => {
@@ -19500,28 +19941,26 @@ async function openChat(id, quiet) {
   main.querySelectorAll("[data-reply]").forEach((b) => b.onclick = () => {
     if (isChannel) { const m = d.messages.find((x) => x.id === +b.dataset.reply); if (m) showThread(rootOf(m).id); return; }
     const m = d.messages.find((x) => x.id === +b.dataset.reply);
-    chatState.replyTo = { chat: id, id: m.id, author: m.author, text: (m.body || (m.file ? m.file.name : "")).replace(/\s+/g, " ").slice(0, 140) };
+    chatState.replyTo = { chat: id, id: m.id, author: m.author, text: (chatMsgText(m) || (m.file ? m.file.name : "")).replace(/\s+/g, " ").slice(0, 140) };
     openChatWith(d); setTimeout(() => { const x = $("#chatText"); if (x) x.focus(); }, 0);
   });
   main.querySelectorAll("[data-goto]").forEach((q) => q.onclick = () => { const el = main.querySelector(`[data-mid="${q.dataset.goto}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); } });
   drawTyping();
-  ta.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
-  $("#chatSend").onclick = send;
-  const sendChatFile = guard(async (f) => {
+  $("#chatSend").onclick = () => send();
+  async function sendChatFile(f) { return sendChatFileG(f); }
+  const sendChatFileG = guard(async (f) => {
     if (!f) return;
     const maxMb = chatState.rules.maxFileMb || 25;
     if (f.size > maxMb * 1024 * 1024) throw new Error(t("chatFileTooBigN").replace("{n}", maxMb));
     const text = ta.value.trim();
-    const res = await fetch(`/mail/api/chat/file?chat=${id}&name=${encodeURIComponent(f.name)}&text=${encodeURIComponent(text)}`, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
+    const res = await fetch(`/mail/api/chat/file?chat=${id}&name=${encodeURIComponent(f.name)}&text=${encodeURIComponent(text)}&fmt=1&importance=${imp}`, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
     if (res.status === 401) { showLogin(); return; }
     if (!res.ok) { let msg = res.statusText; try { msg = (await res.json()).error || msg; } catch (x) {} throw new Error(msg); }
-    ta.value = ""; grow();
+    ta.value = ""; chatState.importance = null; setChatDraft(id, "");
   });
   ["#chatFile", "#chatImage"].forEach((sel) => { const inp = $(sel); if (inp) inp.onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; sendChatFile(f); }; });
-  // Pasting a picture sends it.
-  ta.addEventListener("paste", (e) => { const f = !ext && e.clipboardData && [...e.clipboardData.files][0]; if (f && chatState.rules.allowFiles !== false) { e.preventDefault(); sendChatFile(f); } });
-  $("#chatEmoji").onclick = (ev) => { ev.stopPropagation(); chatEmojiPicker($("#chatEmoji"), (e) => { const at = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, at) + e + ta.value.slice(ta.selectionEnd ?? at); ta.focus(); ta.setSelectionRange(at + e.length, at + e.length); grow(); }); };
-  if ($("#chatGif")) $("#chatGif").onclick = (ev) => { ev.stopPropagation(); chatGifPicker($("#chatGif"), id, sendChatFile, () => { const text = ta.value.trim(); ta.value = ""; grow(); return text; }); };
+  $("#chatEmoji").onclick = (ev) => { ev.stopPropagation(); chatEmojiPicker($("#chatEmoji"), (e) => ta.insertText(e)); };
+  if ($("#chatGif")) $("#chatGif").onclick = (ev) => { ev.stopPropagation(); chatGifPicker($("#chatGif"), id, sendChatFile, () => { const text = chatMdPlain(ta.value); ta.value = ""; setChatDraft(id, ""); return text; }); };
   if ($("#chatPlus")) $("#chatPlus").onclick = (ev) => {
     ev.stopPropagation();
     openMenu(ev, [
@@ -19572,16 +20011,26 @@ async function openChat(id, quiet) {
     const sel = window.getSelection && window.getSelection();
     const picked = sel && !sel.isCollapsed && el && el.contains(sel.anchorNode) ? String(sel) : "";
     const link = target && target.closest ? target.closest(".chatbubble a[href]:not(.chatfile)") : null;
+    const text = chatMsgText(m);
+    const pinned = pins.some((p) => p.message.id === m.id);
     openMenu(ev, [
       !ext ? { emojis: CHAT_REACTIONS, label: t("chatReact"), fn: async (e) => { await api("POST", "/chat/react", { id: m.id, emoji: e }); } } : null,
+      !ext ? { ic: "smile", label: t("mtMoreReactions"), fn: () => { const b = el && el.querySelector("[data-morereact]"); if (b) b.click(); } } : null,
       !ext ? { sep: true } : null,
+      mine && !m.poll && chatMay("edit", m) ? { ic: "edit", label: t("chatEdit"), fn: () => { chatState.editing = { chat: id, id: m.id, md: m.fmt ? m.body : chatMdEscape(m.body || "") }; chatState.replyTo = null; openChatWith(d); setTimeout(() => { const x = $("#chatText"); if (x && x._ed) x._ed.focus(); }, 0); } } : null,
+      mine && chatMay("delete", m) ? { ic: "trash", label: t("delete"), fn: guard(async () => { await api("POST", "/chat/message/delete", { id: m.id }); }) } : null,
+      mine && (chatMay("edit", m) || chatMay("delete", m)) ? { sep: true } : null,
       { ic: "reply", label: t("chatReply"), fn: () => { const b = main.querySelector(`[data-reply="${m.id}"]`); if (b) b.click(); } },
-      picked || m.body ? { ic: "copy", label: t(picked ? "chatCopySel" : "chatCopyText"), fn: () => chatCopy(picked || m.body) } : null,
+      !ext && !m.poll ? { ic: "forward", label: t("mtForward"), fn: () => chatForward(m) } : null,
+      picked || text ? { ic: "copy", label: t(picked ? "chatCopySel" : "chatCopyText"), fn: () => chatCopy(picked || text) } : null,
       link ? { ic: "link", label: t("chatCopyLink"), fn: () => chatCopy(link.href) } : null,
       m.file ? { ic: "download", label: t("chatDownload"), fn: () => { const a = document.createElement("a"); a.href = `/mail/api/chat/file/${m.file.id}`; a.download = m.file.name; document.body.appendChild(a); a.click(); a.remove(); } } : null,
-      mine && (chatMay("edit", m) || chatMay("delete", m)) ? { sep: true } : null,
-      mine && !m.poll && chatMay("edit", m) ? { ic: "edit", label: t("chatEdit"), fn: guard(async () => { const body = await askDialog({ title: t("chatEdit"), value: m.body, action: t("save") }); if (body === false || !body.trim() || body === m.body) return; await api("POST", "/chat/message/edit", { id: m.id, body }); }) } : null,
-      mine && chatMay("delete", m) ? { ic: "trash", label: t("delete"), danger: true, fn: guard(async () => { if (!await askDialog({ title: t("chatDeleteMsg"), text: t("chatDeleteMsgText"), action: t("delete"), danger: true })) return; await api("POST", "/chat/message/delete", { id: m.id }); }) } : null,
+      { sep: true },
+      { ic: "bookmark", label: t(m.saved ? "mtUnsave" : "mtSave"), fn: guard(async () => { await api("POST", "/chat/save", { id: m.id, on: !m.saved }); toast(t(m.saved ? "mtUnsaved" : "mtSaved")); }) },
+      !ext ? { ic: "pushpin", label: t(pinned ? "chatUnpinMsg" : "chatPinMsg"), fn: guard(async () => { await api("POST", "/chat/pin", { id: m.id, on: !pinned }); }) } : null,
+      !mine ? { ic: "mail", label: t("mtMarkUnreadHere"), fn: guard(async () => { await api("POST", "/chat/settings", { chat: id, unreadFrom: m.id }); chatState.current = null; history.pushState({}, "", "/meet"); await loadChats(); renderChat(); }) } : null,
+      !ext && !m.poll && feat("tasks") ? { ic: "tasks", label: t("mtCreateTask"), fn: () => chatToTask(m, c) } : null,
+      !m.poll && me && me.mail !== false ? { ic: "mail", label: t("mtShareMail"), fn: () => composeChatMessage(m, c) } : null,
     ]);
   };
   main.querySelectorAll("[data-mmenu]").forEach((b) => b.onclick = (ev) => {

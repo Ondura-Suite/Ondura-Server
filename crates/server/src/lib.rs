@@ -863,6 +863,11 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
             let app = feeds.clone();
             let _ = tokio::task::spawn_blocking(move || quarantine::purge(&app)).await;
         }
+        // Chat messages deleted over an hour ago lose what was kept for undoing.
+        {
+            let app = feeds.clone();
+            let _ = tokio::task::spawn_blocking(move || webmail::chat_api::purge_deleted(&app)).await;
+        }
         // Once a day: form uploads never sent with an answer.
         if rounds % 288 == 2 {
             let app = feeds.clone();

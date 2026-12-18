@@ -5,6 +5,12 @@
 const ICON = {
   // ---- general
   search: '<circle cx="11" cy="11" r="6.75"/><path d="m20 20-4.2-4.2"/>',
+  bookmark: '<path d="M6.75 3.75h10.5v16.5L12 16.5l-5.25 3.75z"/>',
+  textformat: '<path d="M4 17 9 5l5 12M5.7 13h6.6"/><path d="m14.5 19.5 5.25-5.25 1.5 1.5L16 21h-1.5z"/>',
+  exclaim: '<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5v5.5M12 16.2v.3"/>',
+  code: '<path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5M13.5 5l-3 14"/>',
+  heading: '<path d="M6 5v14M16 5v14M6 12h10"/><path d="M19 10.5 20.5 9v10"/>',
+  quote: '<path d="M5 18.5c3-1 4-3.5 4-6.5V7H5v5h4M14 18.5c3-1 4-3.5 4-6.5V7h-4v5h4"/>',
   close: '<path d="M17.5 6.5l-11 11M6.5 6.5l11 11"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
