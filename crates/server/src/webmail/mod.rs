@@ -47,10 +47,13 @@ const INDEX: &str = include_str!("index.html");
 const LOGO: &str = include_str!("../admin/logo.svg");
 const LOGO_DARK: &str = include_str!("../admin/logo-dark.svg");
 pub(crate) const SERVICE_WORKER: &str = include_str!("sw.js");
-/// Meet's call sounds (incoming ring, ringback), made by Ondura Core's
+/// Meet's call sounds (incoming ring, ringback, joining and leaving), made by Ondura Core's
 /// scripts/meet-sounds.py.
 const RING: &[u8] = include_bytes!("sounds/ring.wav");
 const RINGBACK: &[u8] = include_bytes!("sounds/ringback.wav");
+const JOIN: &[u8] = include_bytes!("sounds/join.wav");
+const JOINED: &[u8] = include_bytes!("sounds/joined.wav");
+const LEFT: &[u8] = include_bytes!("sounds/left.wav");
 const COOKIE: &str = "ondura_webmail";
 /// A web app session ends after two weeks without use; every use (at most
 /// once an hour) moves the end on, so people who keep working stay signed in.
@@ -188,6 +191,9 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         if let Some(sound) = match rest {
             "/sounds/ring.wav" => Some(RING),
             "/sounds/ringback.wav" => Some(RINGBACK),
+            "/sounds/join.wav" => Some(JOIN),
+            "/sounds/joined.wav" => Some(JOINED),
+            "/sounds/left.wav" => Some(LEFT),
             _ => None,
         } {
             let mut r = (StatusCode::OK, sound).into_response();

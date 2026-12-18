@@ -880,8 +880,10 @@ of the others, with *Answer*, *Answer with video* and *Decline*, and on their
 phones and closed tabs through push notifications; after 45 seconds it stops
 ringing, and a call nobody answered shows as a missed call in the bell. An
 incoming call plays a ring tone, and the caller hears a quiet ringback until
-someone answers (both our own sounds, served as `/mail/sounds/ring.wav` and
-`/mail/sounds/ringback.wav`; made by `scripts/meet-sounds.py` in Ondura Core;
+someone answers; entering a meeting or a running call plays a short chime,
+and in meetings and group calls soft tones say when someone comes or goes
+(our own sounds, served from `/mail/sounds/` as `ring.wav`, `ringback.wav`,
+`join.wav`, `joined.wav`, `left.wav`; made by `scripts/meet-sounds.py` in Ondura Core;
 browsers stay silent until the page has been used once). A
 conversation with a call running shows *Join*. In the call people can mute
 themselves, turn the camera on and off, share their screen, raise their hand

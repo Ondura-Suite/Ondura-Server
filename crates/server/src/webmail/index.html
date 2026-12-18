@@ -19116,8 +19116,8 @@ async function onCallSignal(s) {
   if (s.kind === "ring") { if (!cur) showRing(s); }
   else if (s.kind === "ring-end" || s.kind === "ended") { if (callState.ring && callState.ring.call === s.call) hideRing(); }
   else if (!mine) return;
-  else if (s.kind === "joined") { cur.names[s.from] = s.name; cur.answered = true; if (s.data && s.data.attendee) cur.attendees.add(+s.from); drawCall(); }
-  else if (s.kind === "left") { dropPeer(s.from); if (cur.direct) { toast(t("callEnded")); endCall(); } }
+  else if (s.kind === "joined") { cur.names[s.from] = s.name; cur.answered = true; if (s.data && s.data.attendee) cur.attendees.add(+s.from); else if (!cur.direct) callSound("joined", 0.8, true); drawCall(); }
+  else if (s.kind === "left") { if (!cur.direct && !cur.attendees.has(+s.from)) callSound("left", 0.8, true); dropPeer(s.from); if (cur.direct) { toast(t("callEnded")); endCall(); } }
   else if (s.kind === "declined") { toast(t("callDeclined").replace("{n}", cur.names[s.from] || "")); if (cur.direct && !Object.keys(cur.peers).length) endCall(); }
   else if (s.kind === "signal") await onPeerMessage(s.from, s.data);
   else if (s.kind === "announce") { toast(s.data.text); cur.talk.push({ from: s.from, name: t("brHost"), text: s.data.text, at: Date.now(), id: "a" + s.seq }); if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1; drawTalk(); }
@@ -19126,11 +19126,13 @@ async function onCallSignal(s) {
 }
 // Call sounds (our own, made by scripts/meet-sounds.py in Ondura Core and
 // served from /mail/sounds/): "ring" for a call coming in, "ringback" while
-// one's own call rings at the other side. Each plays in a loop until stopped.
-function callSound(name, volume) {
+// one's own call rings at the other side, both in a loop until stopped;
+// "join" on entering a meeting or a running call, "joined" and "left" when
+// others come and go in a meeting or group call, each once.
+function callSound(name, volume, once) {
   try {
     const a = new Audio("/mail/sounds/" + name + ".wav");
-    a.loop = true; a.volume = volume;
+    a.loop = !once; a.volume = volume;
     // Browsers may refuse sound before the page has been used; then it stays quiet.
     a.play().catch(() => {});
     return () => { a.pause(); a.removeAttribute("src"); a.load(); };
@@ -19203,6 +19205,8 @@ async function enterCall(c, video, opts) {
   // Blur stays on from call to call.
   if (callState.blur && callState.cur.cam) { if (nativeBlur(callState.cur.cam)) callState.cur.cam.applyConstraints({ backgroundBlur: true }).catch(() => {}); else callState.cur.blur = await ownBlur(callState.cur.cam); }
   drawCall(); drawLobby();
+  // Entering a meeting or a call already running (one's own new call rings instead).
+  if (callState.cur.room || callState.cur.answered) callSound("join", 0.8, true);
   // In a webinar, attendees connect to the presenters only.
   for (const m of c.members) if (m.id !== chatState.me && !(opts.attendee && callState.cur.attendees.has(m.id))) await connectPeer(m.id);
 }
