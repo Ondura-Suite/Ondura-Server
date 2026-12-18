@@ -5849,7 +5849,9 @@ function attachAutocomplete(input) {
     const n = (r.name || "").toLowerCase(), e = (r.email || "").toLowerCase();
     if (n.startsWith(ql) || e.startsWith(ql)) return 0;
     if (n.split(/\s+/).some((w) => w.startsWith(ql))) return 1;
-    return n.includes(ql) || e.includes(ql) ? 2 : 9;
+    // Inside an address only its name part counts ("le" shouldn't find
+    // everyone at example.com).
+    return n.includes(ql) || e.split("@")[0].includes(ql) ? 2 : 9;
   };
   const place = () => {
     if (!drop) return;
@@ -5876,8 +5878,9 @@ function attachAutocomplete(input) {
     if (!drop || !matches.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(sel + 1, matches.length - 1); show(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(sel - 1, 0); show(); }
-    else if ((e.key === "Enter" || e.key === "Tab") && sel >= 0) { e.preventDefault(); e.stopPropagation(); apply(matches[sel]); }
-    else if (e.key === "Escape") { e.stopPropagation(); close(); }
+    // Picking a suggestion is all Enter does then (a dialog doesn't submit).
+    else if ((e.key === "Enter" || e.key === "Tab") && sel >= 0) { e.preventDefault(); e.stopImmediatePropagation(); apply(matches[sel]); }
+    else if (e.key === "Escape") { e.stopImmediatePropagation(); close(); }
   });
   input.addEventListener("blur", () => setTimeout(close, 150));
   window.addEventListener("scroll", place, true);
@@ -19138,7 +19141,7 @@ function chatAddPeopleDialog(direct) {
     // Names suggest the people of the organisation as you type (like Teams);
     // Enter picks a suggestion first, then adds.
     attachAutocomplete($("#apWho"));
-    $("#apWho").onkeydown = (e) => { if (document.querySelector(".acdrop .acitem.sel")) return; if (e.key === "Enter") { e.preventDefault(); yes(); } else if (e.key === "Escape" && !document.querySelector(".acdrop")) end(null); };
+    $("#apWho").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); yes(); } else if (e.key === "Escape") end(null); };
     setTimeout(() => $("#apWho").focus(), 0);
   });
 }
