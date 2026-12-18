@@ -3056,5 +3056,15 @@
 "mtUrgent": "Kiireellinen",
 "mtUrgentCaps": "KIIREELLINEN",
 "mtFilterAll": "Kaikki",
-"mtFilterAllHint": "Näytä kaikki keskustelut"
+"mtFilterAllHint": "Näytä kaikki keskustelut",
+"noise": "Kohinanvaimennus",
+"noise_auto": "Automaattinen",
+"noise_off": "Pois",
+"noise_low": "Matala",
+"noise_high": "Korkea",
+"noiseHint_auto": "Suodattaa taustamelun ja jättää hieman huoneen ääntä.",
+"noiseHint_off": "Mikrofonin ääni lähetetään muuttamattomana, hyvä musiikille.",
+"noiseHint_low": "Vaimentaa tasaista melua, kuten tuulettimia tai ilmastointia.",
+"noiseHint_high": "Vaimentaa kaiken paitsi äänesi, myös näppäilyn ja taustalla puhuvat äänet.",
+"noiseRight": "Hiiren oikea painike: kohinanvaimennus"
 }

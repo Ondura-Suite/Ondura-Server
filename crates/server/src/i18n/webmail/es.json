@@ -3056,5 +3056,15 @@
 "mtUrgent": "Urgente",
 "mtUrgentCaps": "URGENTE",
 "mtFilterAll": "Todo",
-"mtFilterAllHint": "Mostrar todos los chats"
+"mtFilterAllHint": "Mostrar todos los chats",
+"noise": "Supresión de ruido",
+"noise_auto": "Automático",
+"noise_off": "Desactivado",
+"noise_low": "Baja",
+"noise_high": "Alta",
+"noiseHint_auto": "Filtra el ruido de fondo y conserva algo del sonido de la sala.",
+"noiseHint_off": "El micrófono se envía sin cambios, ideal para música.",
+"noiseHint_low": "Suprime ruidos constantes como ventiladores o aire acondicionado.",
+"noiseHint_high": "Suprime todo excepto tu voz, incluidos el tecleo y las voces de fondo.",
+"noiseRight": "Clic derecho: supresión de ruido"
 }

@@ -56,6 +56,18 @@ const JOIN: &[u8] = include_bytes!("sounds/join.wav");
 const JOINED: &[u8] = include_bytes!("sounds/joined.wav");
 const LEFT: &[u8] = include_bytes!("sounds/left.wav");
 const HANGUP: &[u8] = include_bytes!("sounds/hangup.wav");
+/// Noise suppression for the microphone in calls (DeepFilterNet3 and RNNoise
+/// in AudioWorklets), built by Ondura Core's scripts/denoise-build.sh. The
+/// DeepFilterNet wasm is kept gzip-compressed and sent that way.
+const DENOISE: &[(&str, &[u8], &str, bool)] = &[
+    ("df-worklet.js", include_bytes!("denoise/df-worklet.js"), "application/javascript; charset=utf-8", false),
+    ("df.wasm", include_bytes!("denoise/df.wasm.gz"), "application/wasm", true),
+    ("df-model.tar.gz", include_bytes!("denoise/df-model.tar.gz"), "application/octet-stream", false),
+    ("rnnoise-worklet.js", include_bytes!("denoise/rnnoise-worklet.js"), "application/javascript; charset=utf-8", false),
+    ("rnnoise.wasm", include_bytes!("denoise/rnnoise.wasm"), "application/wasm", false),
+    ("rnnoise_simd.wasm", include_bytes!("denoise/rnnoise_simd.wasm"), "application/wasm", false),
+    ("LICENSES.txt", include_bytes!("denoise/LICENSES.txt"), "text/plain; charset=utf-8", false),
+];
 const COOKIE: &str = "ondura_webmail";
 /// A web app session ends after two weeks without use; every use (at most
 /// once an hour) moves the end on, so people who keep working stay signed in.
@@ -126,8 +138,9 @@ fn security_headers(mut r: Response) -> Response {
         h.insert(
         "Content-Security-Policy",
         // The message pane renders sanitized HTML mail; images are allowed from
-        // https and data: so remote and inline pictures display.
-        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"),
+        // https and data: so remote and inline pictures display. WebAssembly
+        // runs the noise suppression of calls.
+        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"),
         );
     }
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -202,6 +215,18 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             let mut r = (StatusCode::OK, sound).into_response();
             r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=86400"));
+            return keep_cache(r);
+        }
+        if let Some(name) = rest.strip_prefix("/denoise/")
+            && let Some((_, data, kind, gzipped)) = DENOISE.iter().find(|(n, ..)| *n == name)
+        {
+            let mut r = (StatusCode::OK, *data).into_response();
+            let h = r.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+            if *gzipped {
+                h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            }
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=86400"));
             return keep_cache(r);
         }
         if rest == "/logo.svg" {

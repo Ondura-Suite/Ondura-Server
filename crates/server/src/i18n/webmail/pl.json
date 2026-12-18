@@ -3056,5 +3056,15 @@
 "mtUrgent": "Pilne",
 "mtUrgentCaps": "PILNE",
 "mtFilterAll": "Wszystko",
-"mtFilterAllHint": "Pokaż wszystkie czaty"
+"mtFilterAllHint": "Pokaż wszystkie czaty",
+"noise": "Tłumienie szumów",
+"noise_auto": "Automatycznie",
+"noise_off": "Wył.",
+"noise_low": "Niski",
+"noise_high": "Wysoki",
+"noiseHint_auto": "Odfiltrowuje hałas w tle i zostawia trochę brzmienia pomieszczenia.",
+"noiseHint_off": "Mikrofon jest przesyłany bez zmian, dobre do muzyki.",
+"noiseHint_low": "Tłumi stały hałas, np. wentylator lub klimatyzację.",
+"noiseHint_high": "Tłumi wszystko oprócz twojego głosu, także pisanie na klawiaturze i głosy w tle.",
+"noiseRight": "Prawy przycisk: tłumienie szumów"
 }

@@ -3099,3 +3099,24 @@ async fn presence_of_people() {
     // Watching for calls in the background answers without counting as being there.
     assert!(calls::wait(&app, &anna, "after=-1&watch=1").await.unwrap()["seq"].as_i64().is_some());
 }
+
+/// The noise suppression files of calls are served without sign-in, the
+/// DeepFilterNet wasm gzip-compressed, and the page may run WebAssembly.
+#[tokio::test]
+async fn denoise_files_are_served() {
+    use axum::http::{HeaderMap, Method};
+    let (app, _) = App::test();
+    let get = |path: &'static str| {
+        let app = app.clone();
+        async move { super::handle(app, Method::GET, path, "", &HeaderMap::new(), Bytes::new(), "127.0.0.1".parse().unwrap()).await }
+    };
+    let r = get("/mail/denoise/df.wasm").await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "application/wasm");
+    assert_eq!(r.headers()["content-encoding"], "gzip");
+    let r = get("/mail/denoise/df-worklet.js").await;
+    assert!(r.headers()["content-type"].to_str().unwrap().starts_with("application/javascript"));
+    assert!(r.headers().get("content-encoding").is_none());
+    let r = get("/mail/").await;
+    assert!(r.headers()["content-security-policy"].to_str().unwrap().contains("'wasm-unsafe-eval'"));
+}

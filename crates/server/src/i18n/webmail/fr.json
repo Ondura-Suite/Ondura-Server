@@ -3056,5 +3056,15 @@
 "mtUrgent": "Urgent",
 "mtUrgentCaps": "URGENT",
 "mtFilterAll": "Tout",
-"mtFilterAllHint": "Afficher toutes les conversations"
+"mtFilterAllHint": "Afficher toutes les conversations",
+"noise": "Suppression du bruit",
+"noise_auto": "Automatique",
+"noise_off": "Désactivé",
+"noise_low": "Basse",
+"noise_high": "Haute",
+"noiseHint_auto": "Filtre les bruits de fond en gardant un peu l'ambiance de la pièce.",
+"noiseHint_off": "Le microphone est envoyé tel quel, idéal pour la musique.",
+"noiseHint_low": "Supprime les bruits constants comme un ventilateur ou la climatisation.",
+"noiseHint_high": "Supprime tout sauf votre voix, y compris la frappe et les voix en arrière-plan.",
+"noiseRight": "Clic droit : suppression du bruit"
 }

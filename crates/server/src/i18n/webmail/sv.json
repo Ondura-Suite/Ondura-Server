@@ -3056,5 +3056,15 @@
 "mtUrgent": "Brådskande",
 "mtUrgentCaps": "BRÅDSKANDE",
 "mtFilterAll": "Alla",
-"mtFilterAllHint": "Visa alla chattar"
+"mtFilterAllHint": "Visa alla chattar",
+"noise": "Brusreducering",
+"noise_auto": "Automatiskt",
+"noise_off": "Av",
+"noise_low": "Låg",
+"noise_high": "Hög",
+"noiseHint_auto": "Filtrerar bort bakgrundsljud och behåller lite rumsklang.",
+"noiseHint_off": "Mikrofonen skickas oförändrad, bra för musik.",
+"noiseHint_low": "Dämpar jämnt brus som fläktar eller luftkonditionering.",
+"noiseHint_high": "Dämpar allt utom din röst, även tangentknapprande och röster i bakgrunden.",
+"noiseRight": "Högerklick: brusreducering"
 }

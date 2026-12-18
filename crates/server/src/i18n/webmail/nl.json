@@ -3056,5 +3056,15 @@
 "mtUrgent": "Dringend",
 "mtUrgentCaps": "DRINGEND",
 "mtFilterAll": "Alles",
-"mtFilterAllHint": "Alle chats weergeven"
+"mtFilterAllHint": "Alle chats weergeven",
+"noise": "Ruisonderdrukking",
+"noise_auto": "Automatisch",
+"noise_off": "Uit",
+"noise_low": "Laag",
+"noise_high": "Hoog",
+"noiseHint_auto": "Filtert achtergrondgeluid weg en laat wat ruimteklank over.",
+"noiseHint_off": "De microfoon wordt ongewijzigd verzonden, goed voor muziek.",
+"noiseHint_low": "Onderdrukt constant geluid zoals ventilatoren of airconditioning.",
+"noiseHint_high": "Onderdrukt alles behalve je stem, ook typen en stemmen op de achtergrond.",
+"noiseRight": "Rechtsklik: ruisonderdrukking"
 }

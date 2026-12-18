@@ -3056,5 +3056,15 @@
 "mtUrgent": "Haster",
 "mtUrgentCaps": "HASTER",
 "mtFilterAll": "Alle",
-"mtFilterAllHint": "Vis alle chatter"
+"mtFilterAllHint": "Vis alle chatter",
+"noise": "Støydemping",
+"noise_auto": "Automatisk",
+"noise_off": "Av",
+"noise_low": "Lav",
+"noise_high": "Høy",
+"noiseHint_auto": "Filtrerer bort bakgrunnsstøy og beholder litt romklang.",
+"noiseHint_off": "Mikrofonen sendes uendret, bra for musikk.",
+"noiseHint_low": "Demper jevn støy som vifter eller klimaanlegg.",
+"noiseHint_high": "Demper alt unntatt stemmen din, også tasting og stemmer i bakgrunnen.",
+"noiseRight": "Høyreklikk: støydemping"
 }

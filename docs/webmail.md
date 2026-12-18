@@ -936,7 +936,18 @@ shoulders below it, which follows the face where the browser finds faces
 segmentation at the edges of hair and hands, but in every browser; the
 blurred picture is what everyone sees and what recordings show; it is
 remembered and put back when the camera comes on again or in the next
-call), ask quick polls in the call chat (📊; votes and results live for everyone in
+call), choose the noise suppression of their microphone like in Teams
+(right-click on the microphone button, or on the meeting's start page:
+*Automatic*, *Off*, *Low*, *High*, kept in the browser and applied at
+once; *Off* sends the microphone as it is, *Low* uses the browser's own
+suppression of steady noise, *Automatic* and *High* run DeepFilterNet3
+on the device as WebAssembly in an AudioWorklet — limited to 30 dB in
+*Automatic* so a little room sound stays, without a limit in *High* —
+and devices without WebAssembly SIMD, with fewer than four cores or that
+fall behind during a call get RNNoise instead, the next week too; nothing
+leaves the device. The files are served from `/mail/denoise/` (about
+10 MB, loaded on the first call), built by `scripts/denoise-build.sh` in
+Ondura Core; their licenses are in `/mail/denoise/LICENSES.txt`), ask quick polls in the call chat (📊; votes and results live for everyone in
 the call, anonymous if chosen, ended by the asker; like the chat they are
 only passed along the connections, handed to latecomers, and gone when the
 call ends — guests in meetings vote too), write in a chat beside the

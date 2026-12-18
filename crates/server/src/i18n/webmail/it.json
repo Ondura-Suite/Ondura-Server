@@ -3056,5 +3056,15 @@
 "mtUrgent": "Urgente",
 "mtUrgentCaps": "URGENTE",
 "mtFilterAll": "Tutto",
-"mtFilterAllHint": "Mostra tutte le chat"
+"mtFilterAllHint": "Mostra tutte le chat",
+"noise": "Soppressione del rumore",
+"noise_auto": "Automatico",
+"noise_off": "Disattivato",
+"noise_low": "Bassa",
+"noise_high": "Alta",
+"noiseHint_auto": "Filtra i rumori di fondo e mantiene un po' di suono ambiente.",
+"noiseHint_off": "Il microfono viene inviato senza modifiche, ideale per la musica.",
+"noiseHint_low": "Sopprime i rumori costanti come ventole o aria condizionata.",
+"noiseHint_high": "Sopprime tutto tranne la tua voce, anche la digitazione e le voci in sottofondo.",
+"noiseRight": "Clic destro: soppressione del rumore"
 }

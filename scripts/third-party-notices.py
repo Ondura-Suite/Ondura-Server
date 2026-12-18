@@ -120,6 +120,16 @@ def main():
         lines.append("-" * 78)
         lines.append(text)
         lines.append("")
+    # Built separately and kept in the repository (scripts/denoise-build.sh in
+    # Ondura Core): the noise suppression of Meet calls.
+    extra = os.path.join(ROOT, "crates/server/src/webmail/denoise/LICENSES.txt")
+    if os.path.isfile(extra):
+        lines.append("=" * 78)
+        lines.append("Bundled in the web app: noise suppression for Meet calls (crates/server/src/webmail/denoise/LICENSES.txt)")
+        lines.append("-" * 78)
+        with open(extra, encoding="utf-8") as f:
+            lines.append(f.read().strip())
+        lines.append("")
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
     print(f"{OUT}: {count} packages, {len(groups)} license texts")

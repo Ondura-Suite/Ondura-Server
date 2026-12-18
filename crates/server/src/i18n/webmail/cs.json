@@ -3056,5 +3056,15 @@
 "mtUrgent": "Naléhavé",
 "mtUrgentCaps": "NALÉHAVÉ",
 "mtFilterAll": "Vše",
-"mtFilterAllHint": "Zobrazit všechny chaty"
+"mtFilterAllHint": "Zobrazit všechny chaty",
+"noise": "Potlačení šumu",
+"noise_auto": "Automaticky",
+"noise_off": "Vyp.",
+"noise_low": "Nízká",
+"noise_high": "Vysoká",
+"noiseHint_auto": "Odfiltruje hluk v pozadí a ponechá trochu zvuku místnosti.",
+"noiseHint_off": "Mikrofon se odesílá beze změn, vhodné pro hudbu.",
+"noiseHint_low": "Potlačí stálý hluk, jako je ventilátor nebo klimatizace.",
+"noiseHint_high": "Potlačí vše kromě vašeho hlasu, včetně psaní na klávesnici a hlasů v pozadí.",
+"noiseRight": "Pravé tlačítko: potlačení šumu"
 }

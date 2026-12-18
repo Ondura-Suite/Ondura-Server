@@ -3056,5 +3056,15 @@
 "mtUrgent": "Haster",
 "mtUrgentCaps": "HASTER",
 "mtFilterAll": "Alle",
-"mtFilterAllHint": "Vis alle chats"
+"mtFilterAllHint": "Vis alle chats",
+"noise": "Støjdæmpning",
+"noise_auto": "Automatisk",
+"noise_off": "Fra",
+"noise_low": "Lav",
+"noise_high": "Høj",
+"noiseHint_auto": "Filtrerer baggrundsstøj fra og bevarer lidt rumklang.",
+"noiseHint_off": "Mikrofonen sendes uændret, godt til musik.",
+"noiseHint_low": "Dæmper konstant støj som blæsere eller aircondition.",
+"noiseHint_high": "Dæmper alt undtagen din stemme, også tastning og stemmer i baggrunden.",
+"noiseRight": "Højreklik: støjdæmpning"
 }
