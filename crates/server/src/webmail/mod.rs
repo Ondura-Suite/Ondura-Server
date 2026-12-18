@@ -29,7 +29,7 @@ mod passkey_api;
 pub(crate) mod calls_api;
 pub(crate) mod meet_api;
 pub(crate) mod drive_api;
-mod dms_api;
+pub(crate) mod dms_api;
 pub(crate) mod mail_api;
 pub(crate) mod mailbox_io;
 pub(crate) mod pim_api;

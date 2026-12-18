@@ -1415,6 +1415,45 @@ together with its drive. Tables: `dms_docs`, `dms_labels`, `dms_doc_tags`,
 `learning`, `learn`, `next-asn`, `upload`, `from-drive`, `from-mail`,
 `file/<id>`, `thumb/<id>`.
 
+### Paperless apps
+
+The archive also answers the REST API of **Paperless-ngx**, so the Paperless
+apps work with it: Swift Paperless (iPhone, iPad), Paperless Mobile
+(Android), Paperparrot and other programs written for Paperless-ngx. In the
+app, enter the server's address (for example `https://mail.example.com`,
+without a path) and sign in with the account's address and password, or with
+an app password. Accounts that may use only app passwords in apps (or that
+need two-step sign-in) sign in with an app password; in Swift Paperless the
+*Token* sign-in takes one directly.
+
+The app sees what the web app shows: its own archive, archives shared with it
+(their correspondents, types and tags carry the owner's name, for example
+*Invoice (Anna Berg)*) and documents shared one by one. It can search and
+filter, view, download and upload documents, change title, date,
+correspondent, type, tags and archive number, take documents out of the inbox
+(the archive learns from that as in the web app), add and remove notes, move
+documents to the recycle bin and restore them, and create, change and delete
+correspondents, types and tags. Rights are those of the web app: an archive
+shared to read stays read-only in the app. Uploads and new labels go into
+the person's own archive; uploaded documents are assigned and wait in the
+inbox like any other. The note of a document appears as one note; new notes
+are added below it.
+
+Not there (empty lists): storage paths, saved views, custom fields, share
+links, mail rules and workflows. Thumbnails need `pdftoppm` for PDFs, as in
+the web app.
+
+How it works: every path under `/api/` except Ondura's own `/api/v1/…` is
+this API (`dms/paperless.rs`), while the Archive feature is on. The server
+says it is Paperless-ngx 2.20 with API version 9 (`X-Version`,
+`X-Api-Version`) and refuses newer API versions with `406`, so the apps fall
+back to version 9. `POST /api/token/` (`{ username, password }`) answers with
+an app password of the account (named *Paperless app*, listed and revocable
+under *Devices and sign-ins*), which the app then sends as `Authorization:
+Token …`; signing in with an app password gives back that same one. HTTP
+Basic works too. Upload status (`/api/tasks/`) is kept in memory for a day.
+Behind a reverse proxy, `/api/` has to reach Ondura like the rest.
+
 ## Turning it off
 
 Webmail is on by default. To disable it, set `webmail = false` in the `[http]`

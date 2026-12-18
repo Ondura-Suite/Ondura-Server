@@ -21,6 +21,7 @@ pub mod dates;
 pub mod defaults;
 pub mod extract;
 pub mod learn;
+pub mod paperless;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

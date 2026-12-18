@@ -390,6 +390,8 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
             webmail::handle(app.clone(), method, &path, &query, &headers, body, ip).await
         }
         p if p.starts_with("/collab/api") => crate::collab::server::handle(app.clone(), method, &path, &query, &headers, body).await,
+        // The document archive for Paperless-ngx apps (every /api/ path but Ondura's own /api/v1).
+        p if crate::dms::paperless::claims(p) => crate::dms::paperless::handle(app.clone(), method, &path, &query, &headers, body, ip).await,
         // Nextcloud-compatible surface (status.php, OCS, Login Flow v2, WebDAV, previews, avatars, Notes API).
         p if crate::nextcloud::claims(p) => {
             crate::nextcloud::handle(app.clone(), method, &raw_path, &query, &headers, body).await
