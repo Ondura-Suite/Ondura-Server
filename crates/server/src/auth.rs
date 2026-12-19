@@ -65,11 +65,14 @@ impl Drop for Pending {
     }
 }
 
+/// A sign-in name and the address it comes from.
+type LockKey = (String, Option<IpAddr>);
+
 /// Checks of one name from one address run one after the other: each sees
 /// the failures of the one before, and after a right password the others
 /// find it cached instead of checking it again.
-fn key_lock(key: &(String, Option<IpAddr>)) -> Arc<Mutex<()>> {
-    static LOCKS: OnceLock<Mutex<HashMap<(String, Option<IpAddr>), Weak<Mutex<()>>>>> = OnceLock::new();
+fn key_lock(key: &LockKey) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<LockKey, Weak<Mutex<()>>>>> = OnceLock::new();
     let mut m = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     if let Some(l) = m.get(key).and_then(Weak::upgrade) {
         return l;
