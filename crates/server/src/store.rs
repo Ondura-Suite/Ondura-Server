@@ -867,6 +867,12 @@ CREATE TABLE IF NOT EXISTS call_speed_dial (
     pos INTEGER NOT NULL,
     PRIMARY KEY (user_id, email)
 );
+CREATE TABLE IF NOT EXISTS chat_notes (
+    chat_id INTEGER PRIMARY KEY,
+    body TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    updated_by TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS link_previews (
     url TEXT PRIMARY KEY,
     data TEXT NOT NULL,

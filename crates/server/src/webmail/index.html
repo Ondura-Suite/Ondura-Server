@@ -408,6 +408,47 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 #callTalk { position: relative; }
 .talkbadge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #d33a4c; color: #fff; font-size: 11px; line-height: 18px; }
 .callview.talking .callgrid { margin-right: 340px; }
+.callpeople { position: absolute; top: 56px; right: 16px; bottom: 88px; width: 320px; z-index: 3; display: flex; flex-direction: column; background: var(--surface-solid); color: var(--text); border-radius: 14px; overflow: hidden; }
+.callpeople .cpbody { flex: 1; overflow-y: auto; padding: 8px; }
+.callpeople .cptools { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.callpeople .cptools { flex-wrap: wrap; }
+.callpeople .cptools .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; font-size: 13px; padding: 6px 10px; }
+.callpeople .cpsec { font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 6px 4px; }
+.cprow { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; }
+.cprow:hover { background: var(--surface-hover); }
+.cprow .cpn { flex: 1; min-width: 0; }
+.cprow .cpn b { display: block; font-weight: 500; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cprow .cpn span { font-size: 12px; color: var(--muted); }
+.cprow > svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.cprow > svg.off { color: #d13438; }
+.cprow .iconbtn { width: 28px; height: 28px; opacity: 0; }
+.cprow:hover .iconbtn, .cprow .iconbtn:focus { opacity: 1; }
+.callreact { position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 4px; padding: 6px; border-radius: 14px; background: var(--surface-solid); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.callreact button { font-size: 24px; width: 44px; height: 44px; border-radius: 10px; border: 0; background: none; cursor: pointer; transition: transform .12s; }
+.callreact button:hover { background: var(--surface-hover); transform: scale(1.15); }
+.callreact .sep { width: 1px; background: var(--border); margin: 6px 2px; }
+.callreact button.hand svg { width: 24px; height: 24px; color: var(--text); }
+.callfloat { position: absolute; bottom: 44px; font-size: 38px; pointer-events: none; animation: callfloat 2.6s ease-out forwards; z-index: 4; text-shadow: 0 2px 8px rgba(0,0,0,.35); }
+@keyframes callfloat { 0% { transform: translateY(0) scale(.6); opacity: 0; } 12% { transform: translateY(-14px) scale(1.1); opacity: 1; } 80% { opacity: 1; } 100% { transform: translateY(-160px) scale(1); opacity: 0; } }
+.callgrid.focus { display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: repeat(var(--rows, 4), minmax(0, 1fr)); }
+.callgrid.focus .calltile { grid-column: 2; }
+.callgrid.focus .calltile.big { grid-column: 1; grid-row: 1 / -1; }
+.callgrid.focus .calltile.me { position: relative; inset: auto; width: auto; height: auto; box-shadow: none; }
+.callgrid.focus.solo { grid-template-columns: 1fr; }
+.calltile .callflag { position: absolute; top: 10px; left: 10px; display: inline-flex; gap: 4px; align-items: center; padding: 3px 8px; border-radius: 8px; background: rgba(0,0,0,.55); font-size: 12px; }
+.calltile .callflag svg { width: 13px; height: 13px; }
+.calltile .callflag:empty { display: none; }
+.calltile.held::after { content: attr(data-held); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(17,19,29,.82); font-size: 15px; }
+.calltile .tilemenu { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 8px; background: rgba(0,0,0,.45); color: #fff; opacity: 0; }
+.calltile:hover .tilemenu { opacity: 1; }
+.callview.mini .tilemenu, .callview.mini .callflag { display: none; }
+.callopts label.row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.callopts select { width: 100%; height: 34px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-solid); color: var(--text); font: inherit; }
+.callopts h3 { font-size: 13px; margin: 14px 0 4px; }
+.bgpick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+.bgpick button { aspect-ratio: 16 / 9; border-radius: 8px; border: 2px solid transparent; cursor: pointer; background-size: cover; background-position: center; display: flex; align-items: center; justify-content: center; color: var(--text); background-color: var(--surface-hover); font-size: 12px; padding: 0; }
+.bgpick button.on { border-color: var(--tint); }
+.bgpick button svg { width: 20px; height: 20px; }
 .callside { position: absolute; top: 56px; right: 16px; bottom: 88px; width: 320px; z-index: 3; display: flex; flex-direction: column; background: var(--surface-solid); color: var(--text); border-radius: 14px; overflow: hidden; }
 .callsidehd { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .talklist { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
@@ -1087,6 +1128,11 @@ label.chk { display: flex; gap: 8px; align-items: center; }
 .cttabs button { border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; padding: 0 2px; cursor: pointer; border-bottom: 2px solid transparent; }
 .cttabs button.on { font-weight: 600; border-bottom-color: var(--tint); }
 .chatmain.cttab-other .chatmsgs, .chatmain.cttab-other .chatcompose, .chatmain.cttab-other .chattyping, .chatmain.cttab-other .chatreplybar, .chatmain.cttab-other .extbar { display: none; }
+.chatnotes { flex: 1; display: flex; flex-direction: column; padding: 12px 18px; gap: 8px; min-height: 0; }
+.chatnotes .cnhead { display: flex; align-items: center; gap: 8px; }
+.chatnotes .cnhead .dm { margin-left: auto; }
+.chatnotes textarea { flex: 1; resize: none; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; font: inherit; line-height: 1.55; background: var(--surface-solid); color: inherit; }
+.chatnotes textarea:focus { outline: 2px solid var(--tint); outline-offset: -1px; }
 .chatfiles { flex: 1; overflow: auto; padding: 12px 18px; display: flex; flex-direction: column; gap: 2px; }
 .chatfilerow { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 14px; align-items: center; padding: 9px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
 .chatfilerow:hover { background: color-mix(in srgb, var(--text) 6%, transparent); } .chatfilerow .cfn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1791,6 +1837,9 @@ textarea.pdfield { resize: none; padding-top: 1px; }
 
 /* ---------- panels ---------- */
 #overlay:not(:empty) { position: fixed; inset: 0; z-index: 90; }
+/* Menus and dialogs opened from a running call sit above the call view. */
+body:has(#callView) #overlay:not(:empty) { z-index: 270; }
+body:has(#callView) #ctxMenu { z-index: 280 !important; }
 .scrim { position: absolute; inset: 0; background: rgba(15,23,42,.28); }
 .panel { position: absolute; top: 0; right: 0; height: 100%; width: 620px; max-width: 100%; background: var(--surface-solid); border-left: 1px solid var(--border); box-shadow: var(--shadow); display: flex; flex-direction: column; animation: slide .16s ease-out; }
 @keyframes slide { from { transform: translateX(16px); opacity: .6; } to { transform: none; opacity: 1; } }
@@ -2853,7 +2902,7 @@ const T = {
     editAsText: "Edit as text", gsRecent: "Recent searches", gsClearHistory: "Clear search history", pmOverview: "Overview", copyAddress: "Copy e-mail address", pmVideo: "Video call", pmAudio: "Audio call", mtFilterUnread: "Unread", mtFilterChannels: "Channels", mtFilterGroups: "Group chats", mtFavorites: "Favorites", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Files", mtTabPeople: "People", mtNoFiles: "No files shared in this chat yet.", mtFavAdd: "Add to favorites", mtFavRemove: "Remove from favorites", mtTypeMsg: "Type a message", mtYou: "You",
     fUnsupported: "This file type can't be opened in the browser", fUnsupportedHint: "Download the file to open it with an app on your device.", fSelected: "{n} selected", fDownloadSel: "Download", fClearSel: "Clear selection", fSelect: "Select", fDragMany: "{n} items", fMovedOne: "Moved to {f}", fMovedMany: "{n} items moved to {f}", txeUnsaved: "You have unsaved changes. Close anyway?", txeSaveFailed: "Could not save the file", txeReadOnly: "You can only read this file.", txeTooLarge: "The file is too large to edit in the browser.", zipTooLarge: "The selection is too large to download at once.",
     sharedByMe: "Shared by me", sharesInLibraries: "Shares in libraries", noSharedByMe: "You aren\u2019t sharing anything here yet.", publicLink: "Public link", shareRemove: "Remove share", shareRemoveAsk: "Remove this share? The people or the link lose access at once.", shareCount: "{n} shared", wholeLibrary: "Whole library", sharedByLink: "Shared by link", linkDrop: "File drop (upload only)", linkNoDownload: "no download", linkDownloads: "{n} downloads", linkMail: "Send by e-mail", linkChange: "Change link", linkNew: "New link", linkPermission: "People with the link", linkExpiry: "Expires on (empty: never)", linkPasswordKeep: "Leave empty to keep it", linkPasswordRemove: "Remove the password", linkLabel: "Label", linkLabelHint: "e.g. for the customer", linkNote: "Note for the recipients", linkNoteHint: "Shown on the link\u2019s page", linkHideDownload: "Hide download (view in the browser only)", linkDropHint: "People can upload files but don\u2019t see what is in the folder. Nothing gets overwritten.", linksOff: "Public links are turned off on this server.", linkRevokeAsk: "Revoke this link? It stops working at once.", linkMailText: "I\u2019ve shared \u201c{name}\u201d with you:", linkMailExpires: "The link works until", linkMailPassword: "You\u2019ll get the password separately.", linkMadeCopied: "Link created and copied", guestDropHint: "Drag files here or pick them. You won\u2019t see what others uploaded.", guestDropPick: "Choose files", guestDropDone: "Uploaded:", guestUntil: "Available until {d}", downloadAll: "Download all", shareLink: "Share link", createLink: "Create link", copyLink: "Copy link", copied: "Link copied", linkView: "View only", linkEdit: "Can edit", anyoneCanView: "Anyone with the link can view", anyoneCanEdit: "Anyone with the link can edit", revoke: "Revoke", noLinks: "No links yet", linkInvalid: "This link is invalid or has been revoked.", guestBadge: "Guest",
-    remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content", chatPinMsg: "Pin", chatUnpinMsg: "Unpin", mtActionsApps: "Actions and apps", mtChatWith: "Chat:", mtClearFormat: "Clear formatting", mtCodeBlock: "Code block", mtCodeSnippet: "Code snippet", mtCreateTask: "Create task", mtDelivery: "Set delivery options", mtDraft: "Draft:", mtFormat: "Format", mtForward: "Forward", mtForwardComment: "Add a message (optional)", mtForwardCommentPh: "Type a message", mtForwardFind: "Name, group or chat", mtForwardPreview: "Message", mtForwardTitle: "Forward this message", mtForwardTo: "Forward to", mtForwarded: "Forwarded", mtForwardedTo: "Forwarded to {n}", mtFromChat: "From the chat", mtGroupChat: "Group chat", mtHeading1: "Heading 1", mtHeading2: "Heading 2", mtHeading3: "Heading 3", mtHorizontalRule: "Horizontal line", mtImpStandard: "Standard", mtImportant: "Important", mtImportantCaps: "IMPORTANT", mtInsert: "Insert", mtInsertLink: "Insert link", mtInsertLinkHint: "Web address (https://…) or mailto:", mtMarkUnreadHere: "Mark as unread", mtMentionAll: "Everyone", mtMentionAllHint: "Notify everyone in this chat", mtMoreReactions: "More reactions", mtNextPinned: "Next pinned message", mtParaNormal: "Paragraph", mtParagraph: "Paragraph style", mtPinnedBy: "Pinned by {n}", mtReactLike: "Like", mtReactHeart: "Heart", mtReactLaugh: "Laugh", mtReactSurprised: "Surprised", mtReactSad: "Sad", mtReactThanks: "Thank you", mtSave: "Save this message", mtSaved: "Message saved", mtSavedHint: "Messages you saved in your chats", mtSavedNone: "No saved messages yet. Save one with its menu: … → Save this message.", mtSavedTitle: "Saved", mtSent: "Sent", mtShareMail: "Share by e-mail", mtStartNewMsg: "Start a new message", mtStrike: "Strikethrough", mtUnderline: "Underline", mtUndo: "Undo", mtRedo: "Redo", mtUnsave: "Unsave this message", mtUnsaved: "Removed from saved", mtUrgent: "Urgent", mtUrgentCaps: "URGENT", mtFilterAll: "All", mtFilterAllHint: "Show all chats", mtPictureBad: "This picture can't be read.", mtNotifyAll: "All notifications", mtNotifyMentions: "Only @mentions", mtNotifyOff: "Off (mute)", mtHistNone: "Don't include chat history", mtHistDays: "Include history from the past {n} days", mtHistAll: "Include all chat history", mtSchedule: "Schedule message", mtScheduleHint: "The message goes out at the time you choose. Until then only you see it here.", mtSchedTomorrow: "Tomorrow morning", mtSchedMonday: "Next Monday", mtSchedDate: "Date", mtSchedTime: "Time", mtScheduleSend: "Schedule", mtSchedPast: "Choose a time in the future.", mtScheduleEmpty: "Write the message first.", mtScheduledFor: "Scheduled for {t}", mtSendNow: "Send now", mtReschedule: "Change time", mtPopout: "Pop out chat", mtRemovePerson: "Remove from chat", mtRemovePersonAsk: "Remove {n} from this chat? They keep what they've seen so far.", mtGroupPicture: "Change group picture", mtGroupPictureRemove: "Remove group picture", mtManagePeople: "Manage people", mtAddByName: "Type a name or address; matching people are suggested.", presDnd: "Do not disturb", presBrb: "Be right back", presAppearAway: "Appear away", presDuration: "Duration", presUntil: "until {t}", presReset: "Reset status", presSetNote: "Set status message", presEditNote: "Edit status message", presClearNote: "Clear status message", presStatus: "Status", presResetAfter: "Reset status after", pres30m: "30 minutes", pres1h: "1 hour", pres2h: "2 hours", pres4h: "4 hours", presToday: "Today", presWeek: "This week", presCustom: "Custom", presNever: "Never", presPast: "Pick a time in the future.", presNotePh: "Type a status message", presNoteShow: "Show when people message me", presNoteClear: "Clear status message after", presOof: "Out of office", presOofChat: "is out of office", act_chat_reply: "{a} replied in the chat “{s}”", act_chat_reaction: "{a} reacted to your message in “{s}”", mtActivity: "Activity", mtAllNotifications: "All notifications", mtNotifSettings: "Notification settings", mtCallBack: "Call back", mtCallHistory: "History", mtCalls: "Calls", mtClearHistory: "Clear call history", mtClearHistoryQ: "Remove all calls from your history? The others keep theirs.", mtDialPh: "Type a name", mtGoToChat: "Go to chat", mtMakeCall: "Make a call", mtRemoveFromHistory: "Remove from history", mtSpeedDial: "Speed dial", mtSpeedDialAdd: "Add to speed dial", mtSpeedDialRemove: "Remove from speed dial", mtSpeedDialNone: "No one on speed dial yet.", mtViewProfile: "View profile", mtActMentions: "@Mentions", mtActReplies: "Replies", mtActReactions: "Reactions", mtActMissed: "Missed calls", mtActNone: "Nothing new. Mentions, replies, reactions and missed calls show up here.", mtActNoneUnread: "You're all caught up.", mtCallsMissed: "Missed", mtCallsIn: "Incoming", mtCallsOut: "Outgoing", mtCallsMissedOne: "Missed call", mtCallsInOne: "Incoming call", mtCallsOutOne: "Outgoing call", mtCallsDeclined: "Declined", mtCallsNone: "No calls yet.", mtCallsNoneMissed: "No missed calls."
+    remoteBlocked: "Remote content (such as images) was blocked to protect your privacy.", loadRemote: "Load content", chatPinMsg: "Pin", chatUnpinMsg: "Unpin", mtActionsApps: "Actions and apps", mtChatWith: "Chat:", mtClearFormat: "Clear formatting", mtCodeBlock: "Code block", mtCodeSnippet: "Code snippet", mtCreateTask: "Create task", mtDelivery: "Set delivery options", mtDraft: "Draft:", mtFormat: "Format", mtForward: "Forward", mtForwardComment: "Add a message (optional)", mtForwardCommentPh: "Type a message", mtForwardFind: "Name, group or chat", mtForwardPreview: "Message", mtForwardTitle: "Forward this message", mtForwardTo: "Forward to", mtForwarded: "Forwarded", mtForwardedTo: "Forwarded to {n}", mtFromChat: "From the chat", mtGroupChat: "Group chat", mtHeading1: "Heading 1", mtHeading2: "Heading 2", mtHeading3: "Heading 3", mtHorizontalRule: "Horizontal line", mtImpStandard: "Standard", mtImportant: "Important", mtImportantCaps: "IMPORTANT", mtInsert: "Insert", mtInsertLink: "Insert link", mtInsertLinkHint: "Web address (https://…) or mailto:", mtMarkUnreadHere: "Mark as unread", mtMentionAll: "Everyone", mtMentionAllHint: "Notify everyone in this chat", mtMoreReactions: "More reactions", mtNextPinned: "Next pinned message", mtParaNormal: "Paragraph", mtParagraph: "Paragraph style", mtPinnedBy: "Pinned by {n}", mtReactLike: "Like", mtReactHeart: "Heart", mtReactLaugh: "Laugh", mtReactSurprised: "Surprised", mtReactSad: "Sad", mtReactThanks: "Thank you", mtSave: "Save this message", mtSaved: "Message saved", mtSavedHint: "Messages you saved in your chats", mtSavedNone: "No saved messages yet. Save one with its menu: … → Save this message.", mtSavedTitle: "Saved", mtSent: "Sent", mtShareMail: "Share by e-mail", mtStartNewMsg: "Start a new message", mtStrike: "Strikethrough", mtUnderline: "Underline", mtUndo: "Undo", mtRedo: "Redo", mtUnsave: "Unsave this message", mtUnsaved: "Removed from saved", mtUrgent: "Urgent", mtUrgentCaps: "URGENT", mtFilterAll: "All", mtFilterAllHint: "Show all chats", mtPictureBad: "This picture can't be read.", mtNotifyAll: "All notifications", mtNotifyMentions: "Only @mentions", mtNotifyOff: "Off (mute)", mtHistNone: "Don't include chat history", mtHistDays: "Include history from the past {n} days", mtHistAll: "Include all chat history", mtSchedule: "Schedule message", mtScheduleHint: "The message goes out at the time you choose. Until then only you see it here.", mtSchedTomorrow: "Tomorrow morning", mtSchedMonday: "Next Monday", mtSchedDate: "Date", mtSchedTime: "Time", mtScheduleSend: "Schedule", mtSchedPast: "Choose a time in the future.", mtScheduleEmpty: "Write the message first.", mtScheduledFor: "Scheduled for {t}", mtSendNow: "Send now", mtReschedule: "Change time", mtPopout: "Pop out chat", mtRemovePerson: "Remove from chat", mtRemovePersonAsk: "Remove {n} from this chat? They keep what they've seen so far.", mtGroupPicture: "Change group picture", mtGroupPictureRemove: "Remove group picture", mtManagePeople: "Manage people", mtAddByName: "Type a name or address; matching people are suggested.", presDnd: "Do not disturb", presBrb: "Be right back", presAppearAway: "Appear away", presDuration: "Duration", presUntil: "until {t}", presReset: "Reset status", presSetNote: "Set status message", presEditNote: "Edit status message", presClearNote: "Clear status message", presStatus: "Status", presResetAfter: "Reset status after", pres30m: "30 minutes", pres1h: "1 hour", pres2h: "2 hours", pres4h: "4 hours", presToday: "Today", presWeek: "This week", presCustom: "Custom", presNever: "Never", presPast: "Pick a time in the future.", presNotePh: "Type a status message", presNoteShow: "Show when people message me", presNoteClear: "Clear status message after", presOof: "Out of office", presOofChat: "is out of office", act_chat_reply: "{a} replied in the chat “{s}”", act_chat_reaction: "{a} reacted to your message in “{s}”", mtActivity: "Activity", mtAllNotifications: "All notifications", mtNotifSettings: "Notification settings", mtCallBack: "Call back", mtCallHistory: "History", mtCalls: "Calls", mtClearHistory: "Clear call history", mtClearHistoryQ: "Remove all calls from your history? The others keep theirs.", mtDialPh: "Type a name", mtGoToChat: "Go to chat", mtMakeCall: "Make a call", mtRemoveFromHistory: "Remove from history", mtSpeedDial: "Speed dial", mtSpeedDialAdd: "Add to speed dial", mtSpeedDialRemove: "Remove from speed dial", mtSpeedDialNone: "No one on speed dial yet.", mtViewProfile: "View profile", mtActMentions: "@Mentions", mtActReplies: "Replies", mtActReactions: "Reactions", mtActMissed: "Missed calls", mtActNone: "Nothing new. Mentions, replies, reactions and missed calls show up here.", mtActNoneUnread: "You're all caught up.", mtCallsMissed: "Missed", mtCallsIn: "Incoming", mtCallsOut: "Outgoing", mtCallsMissedOne: "Missed call", mtCallsInOne: "Incoming call", mtCallsOutOne: "Outgoing call", mtCallsDeclined: "Declined", mtCallsNone: "No calls yet.", mtCallsNoneMissed: "No missed calls.", cvView: "View", cvPeopleTitle: "People", cvReact: "React", cvReactShort: "React", cvMore: "More actions", cvMoreShort: "More", cvSpotlit: "Spotlighted", cvPinned: "Pinned", cvOrganizer: "Organizer", cvYouHold: "You put the call on hold", cvOnHold: "On hold", cvRemovedYou: "You were removed from the meeting.", cvChatOff: "The organizer turned off the meeting chat.", cvNowPresenter: "You're now a presenter.", cvNowAttendee: "You're now an attendee.", cvSpotYou: "You're in the spotlight.", cvMutedBy: "{n} muted you.", cvReactWith: "React with {e}", cvGallery: "Gallery", cvSpeaker: "Speaker", cvContent: "Focus on content", cvUnpin: "Unpin", cvPin: "Pin for me", cvFullscreen: "Full screen", cvFullscreenOff: "Exit full screen", cvInfo: "Meeting info", cvOptions: "Meeting options", cvOnlyOrganizer: "Only the organizer can change this.", cvDevices: "Device settings", cvEffects: "Video effects", cvNotes: "Meeting notes", cvAttendance: "Download attendance list", cvResume: "Resume", cvHold: "Hold", cvTransfer: "Transfer", cvTransferHint: "Hand this call over to someone else. You leave the call once they are invited.", cvTransferBtn: "Transfer", cvTransferred: "Call transferred to {n}", cvTransferSay: "Transferring the call to {n}…", cvJoinLink: "Join link", cvMeetingId: "Meeting ID", cvNoLink: "This call has no join link. Invite people from the People panel.", cvWhoPresents: "Who can present?", cvPresAll: "Everyone", cvPresMe: "Only me and people I choose", cvForAttendees: "For attendees", cvAllowMic: "Allow mic for attendees", cvAllowCam: "Allow camera for attendees", cvInteraction: "Meeting engagement", cvAllowReactions: "Allow reactions", cvAllowChat: "Allow meeting chat", cvOptionsHint: "The options apply to this meeting while it runs.", cvOptionsSaved: "Meeting options saved", cvDefault: "Default", cvDeviceN: "Device {n}", cvMic: "Microphone", cvCamera: "Camera", cvEffectsHint: "Pick a background. Only you see the preview while it is applied.", cvBgNone: "None", cvBg_dawn: "Dawn", cvBg_sea: "Sea", cvBg_forest: "Forest", cvBg_dusk: "Dusk", cvBg_office: "Office", cvBg_night: "Night", cvBgOwn: "My picture", cvBgUpload: "Add new picture", cvBgTooBig: "The picture is too large.", cvAName: "Name", cvAEmail: "Email", cvARole: "Role", cvAJoined: "Joined", cvALeft: "Left", cvAMinutes: "Minutes", cvAttendee: "Attendee", cvPresenter: "Presenter", cvStillIn: "still in the meeting", cvAttendanceFile: "Attendance", cvMute: "Mute participant", cvSpotOn: "Spotlight for everyone", cvSpotOff: "Stop spotlighting", cvMakePresenter: "Make a presenter", cvMakeAttendee: "Make an attendee", cvRemove: "Remove from meeting", cvRemoveQ: "Remove {n} from the meeting?", cvRemoveBtn: "Remove", cvMuteAllHint: "Mute everyone except yourself", cvMuteAll: "Mute all", cvMutedAll: "Everyone is muted.", cvLobby: "Waiting in the lobby", cvInMeeting: "In this meeting", cvMicOff: "Mic off", cvNotesEmpty: "No notes yet. Write the agenda, decisions and follow-ups here. Everyone in the meeting chat can edit.", cvNotesSaved: "Saved", cvNotesSaving: "Saving…", cvNotesConflict: "{n} changed the notes at the same time. Their version is loaded; your text is on the clipboard.", cvNotesBy: "Last edited by {n}, {t}", cvNotesTab: "Notes"
   },
   de: {
     dms: "Archiv", act_dms_shared: "{a} hat das Archiv mit dir geteilt", act_dms_doc_shared: "{a} hat das Dokument „{s}“ mit dir geteilt", dxAdd: "Dokumente hinzufügen", dxInbox: "Posteingang", dxAll: "Alle Dokumente", dxSharedDocs: "Mit mir geteilt", dxMine: "Mein Archiv", dxOf: "Archiv von {n}", dxCorrespondents: "Korrespondenten", dxTypes: "Dokumenttypen", dxTags: "Tags", dxCorrespondent: "Korrespondent", dxType: "Dokumenttyp", dxTag: "Tag", dxK_correspondent: "Korrespondent", dxK_type: "Dokumenttyp", dxK_tag: "Tag", dxNewLabel: "Neu", dxEditLabel: "Bearbeiten", dxNewLabelOpt: "Neu…", dxNoLabels: "Noch keine", dxManage: "Korrespondenten, Typen und Tags", dxManageHint: "Was auf „Auto“ steht, lernt das Archiv aus deinen Dokumenten: Sind ein paar abgelegt, bekommen neue es von selbst.", dxLearning: "Was das Archiv gelernt hat", dxShareArchive: "Archiv teilen", dxLeave: "Archiv verlassen", dxLeaveAsk: "Dieses Archiv verlassen? Du kannst seine Dokumente dann nicht mehr öffnen.", dxAutoTip: "Wird automatisch aus dem Gelernten zugeordnet", dxFilters: "Filter", dxSearch: "Titel, Text und Notizen durchsuchen", dxSort: "Sortieren", dxSortDate: "Datum", dxSortAdded: "Hinzugefügt", dxSortTitle: "Titel", dxAsn: "Archivnummer", dxInboxHint: "Neue Dokumente warten hier. Prüfe die Zuordnung und klicke auf „Erledigt“: Daraus lernt das Archiv.", dxInboxEmpty: "Der Posteingang ist leer. Alles ist abgelegt.", dxEmpty: "Noch keine Dokumente.", dxDropHint: "Dateien hierher ziehen, mit der Schaltfläche hinzufügen oder aus Dateien oder einer E-Mail hierher verschieben.", dxMore: "Mehr anzeigen ({n})", dxNew: "neu", dxReading: "wird gelesen", dxAutoBadge: "auto", dxAutoHint: "Automatisch zugeordnet, bitte prüfen", dxDone: "Erledigt", dxDoneToast: "Abgelegt", dxNone: "Keiner", dxDeleteMany: "{n} Dokumente in den Papierkorb verschieben?", dxPurge: "Endgültig löschen", dxUploading: "Lege {i} von {n} ab…", dxFiled: "{n} abgelegt", dxFiledOne: "„{n}“ im Archiv abgelegt", dxKnown: "davon {n} Duplikate", dxFailed: "{n} fehlgeschlagen", dxOpenNew: "In neuem Tab öffnen", dxNoPreview: "Keine Vorschau für diese Datei.", dxInInbox: "Im Posteingang: Zuordnung prüfen und bestätigen.", dxAutoWas: "Automatisch zugeordnet:", dxByRule: "Regel", dxLearned: "gelernt, {n} % ähnlich", dxDate: "Datum des Dokuments", dxAsnNext: "Nächste freie Nummer", dxNote: "Notiz", dxDetails: "Details", dxFile: "Datei", dxAdded: "Hinzugefügt", dxSource: "Herkunft", dxSrc_upload: "Hochgeladen", dxSrc_files: "Dateien", dxSrc_mail: "E-Mail", dxContent: "Text", dxNoText: "In dieser Datei wurde kein Text gefunden.", dxReassign: "Neu zuordnen", dxReassigned: "Neu zugeordnet", dxColor: "Farbe", dxInboxOpt: "Posteingangs-Tag: neue Dokumente bekommen ihn, bis sie geprüft sind", dxMatching: "Automatisch zuordnen", dxMatch: "Wörter oder Muster", dxCase: "Groß- und Kleinschreibung ignorieren", dxA_auto: "Auto (gelernt)", dxA_any: "Eines dieser Wörter", dxA_all: "Alle diese Wörter", dxA_literal: "Genau dieser Text", dxA_regex: "Regulärer Ausdruck", dxA_fuzzy: "Ähnlicher Text", dxA_none: "Nie", dxAH_auto: "Gelernt aus den Dokumenten, denen du es von Hand gegeben hast.", dxAH_any: "Wenn eines der Wörter vorkommt. \"Wörter in Anführungszeichen\" bleiben zusammen.", dxAH_all: "Wenn jedes der Wörter vorkommt.", dxAH_literal: "Wenn genau dieser Text vorkommt.", dxAH_regex: "Wenn der reguläre Ausdruck auf den Text passt.", dxAH_fuzzy: "Wenn fast dieser Text vorkommt (Schreibweise, Scanfehler).", dxAH_none: "Nur von Hand.", dxDeleteLabelAsk: "„{n}“ löschen? Die Dokumente bleiben, nur ohne diese Zuordnung.", dxDocs: "{n} Dokumente", dxShareDocHint: "Wer das Dokument bekommt, kann es öffnen; Bearbeiter können auch Titel, Datum und Notiz ändern.", dxShareArchHint: "Wer das Archiv bekommt, sieht alle Dokumente darin. Wer ablegen darf, kann auch Dokumente hinzufügen, zuordnen und löschen.", dxCanRead: "Darf lesen", dxCanFile: "Darf ablegen", dxShared: "Mit {n} geteilt", dxLearnHint: "Jedes Dokument, das du aus dem Posteingang nimmst, bringt dem Archiv etwas bei. Was auf „Auto“ steht, ordnet es neuen Dokumenten dann selbst zu.", dxLearnedFrom: "Dokumente gelernt", dxKept: "der automatischen Zuordnungen behalten ({n} geprüft)", dxPending: "warten aufs Lesen", dxLearnedLabels: "gelernt", dxHitRate: "Trefferquote", dxLabelsLearned: "{n} Einträge", dxNotYet: "Es ordnet von selbst zu, sobald {n} Dokumente geprüft sind (bisher {m}).", dxTrained: "Zuletzt gelernt am {d}", dxNeverTrained: "Noch nichts gelernt.", dxNoOcr: "Dieser Server kann keine Scans lesen (kein OCR installiert). Scans werden ohne Text abgelegt; der Administrator kann Tesseract installieren.", dxTrainNow: "Jetzt lernen", dxToArchive: "Ins Archiv verschieben", dxAttToArchive: "Im Archiv ablegen", dxOnlyFiles: "Nur Dateien und Ordner können ins Archiv.", dxToArchiveOne: "„{n}“ ins Dokumentenarchiv verschieben?", dxToArchiveMany: "{n} Elemente ins Dokumentenarchiv verschieben?", dxFolderTags: "Ordnernamen werden zu Tags", dxKeepCopy: "Kopie in Dateien behalten", dxToArchiveHint: "Was abgelegt wurde, verlässt Dateien (in deren Papierkorb). Was schon im Archiv ist, wird als Duplikat markiert.", dxMove: "Verschieben", dxMoving: "Wird verschoben…", dxInboxTag: "Posteingang", dxStartWords: "Startwörter", dxStartHint: "Bis das Archiv es aus ein paar Dokumenten gelernt hat, wird es zugeordnet, wenn eines dieser Wörter vorkommt.", dxByHint: "Startwörter", dxAddDefaults: "Übliche Typen und Tags hinzufügen", dxDefaultsAdded: "{n} hinzugefügt", dxDups: "Duplikate", dxDup: "Duplikat", dxDupHint: "Dieselbe Datei ist schon im Archiv", dxDupNote: "Diese Datei ist schon im Archiv. Du kannst diese Kopie löschen.", dxDupOpen: "Original öffnen", dxDupsHint: "Diese Dateien sind mehrfach im Archiv. Die älteste Kopie steht nicht in der Liste und bleibt, wenn du die Duplikate löschst.", dxNoDups: "Keine Duplikate.", dxDropDups: "Duplikate löschen", dxDropDupsAsk: "{n} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", dxDupsDropped: "{n} in den Papierkorb verschoben", dxAsCards: "Als Kacheln anzeigen", dxAsList: "Als Liste anzeigen", dxRemoveTag: "Tag entfernen", dxAddTag: "Tag hinzufügen", dxToInbox: "Zurück in den Posteingang", dxSetDate: "Datum setzen", dxChanged: "{n} geändert", dxPurgeMany: "{n} Dokumente endgültig löschen? Das kann nicht rückgängig gemacht werden.",  // archive
@@ -3158,7 +3207,7 @@ const T = {
     editAsText: "Als Text bearbeiten", gsRecent: "Zuletzt gesucht", gsClearHistory: "Suchverlauf löschen", pmOverview: "Übersicht", copyAddress: "E-Mail-Adresse kopieren", pmVideo: "Videoanruf", pmAudio: "Audioanruf", mtFilterUnread: "Ungelesen", mtFilterChannels: "Kanäle", mtFilterGroups: "Gruppenchats", mtFavorites: "Favoriten", mtChats: "Chats", mtTabChat: "Chat", mtTabFiles: "Dateien", mtTabPeople: "Personen", mtNoFiles: "In diesem Chat wurden noch keine Dateien geteilt.", mtFavAdd: "Zu Favoriten hinzufügen", mtFavRemove: "Aus Favoriten entfernen", mtTypeMsg: "Nachricht eingeben", mtYou: "Du",
     fUnsupported: "Dieser Dateityp wird nicht unterstützt", fUnsupportedHint: "Lade die Datei herunter, um sie mit einer App auf deinem Gerät zu öffnen.", fSelected: "{n} ausgewählt", fDownloadSel: "Herunterladen", fClearSel: "Auswahl aufheben", fSelect: "Auswählen", fDragMany: "{n} Elemente", fMovedOne: "Nach {f} verschoben", fMovedMany: "{n} Elemente nach {f} verschoben", txeUnsaved: "Es gibt ungespeicherte Änderungen. Trotzdem schließen?", txeSaveFailed: "Die Datei konnte nicht gespeichert werden", txeReadOnly: "Du kannst diese Datei nur lesen.", txeTooLarge: "Die Datei ist zu groß, um sie im Browser zu bearbeiten.", zipTooLarge: "Die Auswahl ist zu groß, um sie auf einmal herunterzuladen.",
     sharedByMe: "Von mir geteilt", sharesInLibraries: "Freigaben in Bibliotheken", noSharedByMe: "Hier teilst du noch nichts.", publicLink: "Öffentlicher Link", shareRemove: "Freigabe entfernen", shareRemoveAsk: "Diese Freigabe entfernen? Die Personen oder der Link verlieren sofort den Zugriff.", shareCount: "{n}× geteilt", wholeLibrary: "Ganze Bibliothek", sharedByLink: "Per Link geteilt", linkDrop: "Datei-Ablage (nur hochladen)", linkNoDownload: "kein Download", linkDownloads: "{n} Downloads", linkMail: "Per E-Mail senden", linkChange: "Link ändern", linkNew: "Neuer Link", linkPermission: "Wer den Link hat", linkExpiry: "Läuft ab am (leer: nie)", linkPasswordKeep: "Leer lassen, um es zu behalten", linkPasswordRemove: "Passwort entfernen", linkLabel: "Bezeichnung", linkLabelHint: "z. B. für den Kunden", linkNote: "Notiz für die Empfänger", linkNoteHint: "Wird auf der Seite des Links gezeigt", linkHideDownload: "Download verbergen (nur im Browser ansehen)", linkDropHint: "Man kann Dateien hochladen, sieht aber nicht, was im Ordner liegt. Nichts wird überschrieben.", linksOff: "Öffentliche Links sind auf diesem Server ausgeschaltet.", linkRevokeAsk: "Diesen Link entziehen? Er funktioniert dann sofort nicht mehr.", linkMailText: "Ich habe „{name}“ mit dir geteilt:", linkMailExpires: "Der Link funktioniert bis", linkMailPassword: "Das Passwort bekommst du separat.", linkMadeCopied: "Link erstellt und kopiert", guestDropHint: "Dateien hierher ziehen oder auswählen. Was andere hochgeladen haben, siehst du nicht.", guestDropPick: "Dateien auswählen", guestDropDone: "Hochgeladen:", guestUntil: "Verfügbar bis {d}", downloadAll: "Alle herunterladen", shareLink: "Freigabelink", createLink: "Link erstellen", copyLink: "Link kopieren", copied: "Link kopiert", linkView: "Nur ansehen", linkEdit: "Darf bearbeiten", anyoneCanView: "Jeder mit dem Link kann ansehen", anyoneCanEdit: "Jeder mit dem Link kann bearbeiten", revoke: "Entziehen", noLinks: "Noch keine Links", linkInvalid: "Dieser Link ist ungültig oder wurde entzogen.", guestBadge: "Gast",
-    remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden", chatPinMsg: "Anheften", chatUnpinMsg: "Lösen", mtActionsApps: "Aktionen und Apps", mtChatWith: "Chat:", mtClearFormat: "Formatierung löschen", mtCodeBlock: "Codeblock", mtCodeSnippet: "Codeausschnitt", mtCreateTask: "Aufgabe erstellen", mtDelivery: "Übermittlungsoptionen festlegen", mtDraft: "Entwurf:", mtFormat: "Formatieren", mtForward: "Weiterleiten", mtForwardComment: "Nachricht hinzufügen (optional)", mtForwardCommentPh: "Nachricht eingeben", mtForwardFind: "Name, Gruppe oder Chat", mtForwardPreview: "Nachricht", mtForwardTitle: "Diese Nachricht weiterleiten", mtForwardTo: "Weiterleiten an", mtForwarded: "Weitergeleitet", mtForwardedTo: "Weitergeleitet an {n}", mtFromChat: "Aus dem Chat", mtGroupChat: "Gruppenchat", mtHeading1: "Überschrift 1", mtHeading2: "Überschrift 2", mtHeading3: "Überschrift 3", mtHorizontalRule: "Horizontale Linie", mtImpStandard: "Standard", mtImportant: "Wichtig", mtImportantCaps: "WICHTIG", mtInsert: "Einfügen", mtInsertLink: "Link einfügen", mtInsertLinkHint: "Webadresse (https://…) oder mailto:", mtMarkUnreadHere: "Als ungelesen markieren", mtMentionAll: "Alle", mtMentionAllHint: "Alle in diesem Chat benachrichtigen", mtMoreReactions: "Weitere Reaktionen", mtNextPinned: "Nächste angeheftete Nachricht", mtParaNormal: "Absatz", mtParagraph: "Absatzformat", mtPinnedBy: "Angeheftet von {n}", mtReactLike: "Gefällt mir", mtReactHeart: "Herz", mtReactLaugh: "Lachen", mtReactSurprised: "Überrascht", mtReactSad: "Traurig", mtReactThanks: "Danke", mtSave: "Diese Nachricht speichern", mtSaved: "Nachricht gespeichert", mtSavedHint: "Nachrichten, die du in deinen Chats gespeichert hast", mtSavedNone: "Noch keine gespeicherten Nachrichten. Speichere eine über ihr Menü: … → Diese Nachricht speichern.", mtSavedTitle: "Gespeichert", mtSent: "Gesendet", mtShareMail: "Per E-Mail teilen", mtStartNewMsg: "Neue Nachricht beginnen", mtStrike: "Durchgestrichen", mtUnderline: "Unterstrichen", mtUndo: "Rückgängig", mtRedo: "Wiederholen", mtUnsave: "Nicht mehr speichern", mtUnsaved: "Aus Gespeichert entfernt", mtUrgent: "Dringend", mtUrgentCaps: "DRINGEND", mtFilterAll: "Alle", mtFilterAllHint: "Alle Chats anzeigen", mtPictureBad: "Dieses Bild lässt sich nicht lesen.", mtNotifyAll: "Alle Benachrichtigungen", mtNotifyMentions: "Nur @Erwähnungen", mtNotifyOff: "Aus (stumm)", mtHistNone: "Chatverlauf nicht einschließen", mtHistDays: "Verlauf der letzten {n} Tage einschließen", mtHistAll: "Gesamten Chatverlauf einschließen", mtSchedule: "Senden planen", mtScheduleHint: "Die Nachricht geht zur gewählten Zeit raus. Bis dahin siehst nur du sie hier.", mtSchedTomorrow: "Morgen früh", mtSchedMonday: "Nächsten Montag", mtSchedDate: "Datum", mtSchedTime: "Uhrzeit", mtScheduleSend: "Planen", mtSchedPast: "Wähle eine Zeit in der Zukunft.", mtScheduleEmpty: "Schreib zuerst die Nachricht.", mtScheduledFor: "Geplant für {t}", mtSendNow: "Jetzt senden", mtReschedule: "Zeit ändern", mtPopout: "Chat in neuem Fenster öffnen", mtRemovePerson: "Aus dem Chat entfernen", mtRemovePersonAsk: "{n} aus diesem Chat entfernen? Was die Person bisher gesehen hat, bleibt ihr.", mtGroupPicture: "Gruppenbild ändern", mtGroupPictureRemove: "Gruppenbild entfernen", mtManagePeople: "Personen verwalten", mtAddByName: "Namen oder Adresse eingeben; passende Personen werden vorgeschlagen.", presDnd: "Nicht stören", presBrb: "Bin gleich zurück", presAppearAway: "Als abwesend anzeigen", presDuration: "Dauer", presUntil: "bis {t}", presReset: "Status zurücksetzen", presSetNote: "Statusmeldung festlegen", presEditNote: "Statusmeldung bearbeiten", presClearNote: "Statusmeldung löschen", presStatus: "Status", presResetAfter: "Status zurücksetzen nach", pres30m: "30 Minuten", pres1h: "1 Stunde", pres2h: "2 Stunden", pres4h: "4 Stunden", presToday: "Heute", presWeek: "Diese Woche", presCustom: "Benutzerdefiniert", presNever: "Nie", presPast: "Wähle einen Zeitpunkt in der Zukunft.", presNotePh: "Statusmeldung eingeben", presNoteShow: "Anzeigen, wenn mir jemand schreibt", presNoteClear: "Statusmeldung löschen nach", presOof: "Außer Haus", presOofChat: "ist außer Haus", act_chat_reply: "{a} hat im Chat „{s}“ geantwortet", act_chat_reaction: "{a} hat auf deine Nachricht in „{s}“ reagiert", mtActivity: "Aktivität", mtAllNotifications: "Alle Benachrichtigungen", mtNotifSettings: "Benachrichtigungseinstellungen", mtCallBack: "Zurückrufen", mtCallHistory: "Verlauf", mtCalls: "Anrufe", mtClearHistory: "Anrufverlauf löschen", mtClearHistoryQ: "Alle Anrufe aus deinem Verlauf entfernen? Die anderen behalten ihren.", mtDialPh: "Namen eingeben", mtGoToChat: "Zum Chat", mtMakeCall: "Anruf tätigen", mtRemoveFromHistory: "Aus Verlauf entfernen", mtSpeedDial: "Kurzwahl", mtSpeedDialAdd: "Zur Kurzwahl hinzufügen", mtSpeedDialRemove: "Aus Kurzwahl entfernen", mtSpeedDialNone: "Noch niemand in der Kurzwahl.", mtViewProfile: "Profil anzeigen", mtActMentions: "@Erwähnungen", mtActReplies: "Antworten", mtActReactions: "Reaktionen", mtActMissed: "Verpasste Anrufe", mtActNone: "Nichts Neues. Erwähnungen, Antworten, Reaktionen und verpasste Anrufe erscheinen hier.", mtActNoneUnread: "Du bist auf dem neuesten Stand.", mtCallsMissed: "Verpasst", mtCallsIn: "Eingehend", mtCallsOut: "Ausgehend", mtCallsMissedOne: "Verpasster Anruf", mtCallsInOne: "Eingehender Anruf", mtCallsOutOne: "Ausgehender Anruf", mtCallsDeclined: "Abgelehnt", mtCallsNone: "Noch keine Anrufe.", mtCallsNoneMissed: "Keine verpassten Anrufe."
+    remoteBlocked: "Externe Inhalte (z. B. Bilder) wurden zum Schutz deiner Privatsphäre blockiert.", loadRemote: "Inhalte laden", chatPinMsg: "Anheften", chatUnpinMsg: "Lösen", mtActionsApps: "Aktionen und Apps", mtChatWith: "Chat:", mtClearFormat: "Formatierung löschen", mtCodeBlock: "Codeblock", mtCodeSnippet: "Codeausschnitt", mtCreateTask: "Aufgabe erstellen", mtDelivery: "Übermittlungsoptionen festlegen", mtDraft: "Entwurf:", mtFormat: "Formatieren", mtForward: "Weiterleiten", mtForwardComment: "Nachricht hinzufügen (optional)", mtForwardCommentPh: "Nachricht eingeben", mtForwardFind: "Name, Gruppe oder Chat", mtForwardPreview: "Nachricht", mtForwardTitle: "Diese Nachricht weiterleiten", mtForwardTo: "Weiterleiten an", mtForwarded: "Weitergeleitet", mtForwardedTo: "Weitergeleitet an {n}", mtFromChat: "Aus dem Chat", mtGroupChat: "Gruppenchat", mtHeading1: "Überschrift 1", mtHeading2: "Überschrift 2", mtHeading3: "Überschrift 3", mtHorizontalRule: "Horizontale Linie", mtImpStandard: "Standard", mtImportant: "Wichtig", mtImportantCaps: "WICHTIG", mtInsert: "Einfügen", mtInsertLink: "Link einfügen", mtInsertLinkHint: "Webadresse (https://…) oder mailto:", mtMarkUnreadHere: "Als ungelesen markieren", mtMentionAll: "Alle", mtMentionAllHint: "Alle in diesem Chat benachrichtigen", mtMoreReactions: "Weitere Reaktionen", mtNextPinned: "Nächste angeheftete Nachricht", mtParaNormal: "Absatz", mtParagraph: "Absatzformat", mtPinnedBy: "Angeheftet von {n}", mtReactLike: "Gefällt mir", mtReactHeart: "Herz", mtReactLaugh: "Lachen", mtReactSurprised: "Überrascht", mtReactSad: "Traurig", mtReactThanks: "Danke", mtSave: "Diese Nachricht speichern", mtSaved: "Nachricht gespeichert", mtSavedHint: "Nachrichten, die du in deinen Chats gespeichert hast", mtSavedNone: "Noch keine gespeicherten Nachrichten. Speichere eine über ihr Menü: … → Diese Nachricht speichern.", mtSavedTitle: "Gespeichert", mtSent: "Gesendet", mtShareMail: "Per E-Mail teilen", mtStartNewMsg: "Neue Nachricht beginnen", mtStrike: "Durchgestrichen", mtUnderline: "Unterstrichen", mtUndo: "Rückgängig", mtRedo: "Wiederholen", mtUnsave: "Nicht mehr speichern", mtUnsaved: "Aus Gespeichert entfernt", mtUrgent: "Dringend", mtUrgentCaps: "DRINGEND", mtFilterAll: "Alle", mtFilterAllHint: "Alle Chats anzeigen", mtPictureBad: "Dieses Bild lässt sich nicht lesen.", mtNotifyAll: "Alle Benachrichtigungen", mtNotifyMentions: "Nur @Erwähnungen", mtNotifyOff: "Aus (stumm)", mtHistNone: "Chatverlauf nicht einschließen", mtHistDays: "Verlauf der letzten {n} Tage einschließen", mtHistAll: "Gesamten Chatverlauf einschließen", mtSchedule: "Senden planen", mtScheduleHint: "Die Nachricht geht zur gewählten Zeit raus. Bis dahin siehst nur du sie hier.", mtSchedTomorrow: "Morgen früh", mtSchedMonday: "Nächsten Montag", mtSchedDate: "Datum", mtSchedTime: "Uhrzeit", mtScheduleSend: "Planen", mtSchedPast: "Wähle eine Zeit in der Zukunft.", mtScheduleEmpty: "Schreib zuerst die Nachricht.", mtScheduledFor: "Geplant für {t}", mtSendNow: "Jetzt senden", mtReschedule: "Zeit ändern", mtPopout: "Chat in neuem Fenster öffnen", mtRemovePerson: "Aus dem Chat entfernen", mtRemovePersonAsk: "{n} aus diesem Chat entfernen? Was die Person bisher gesehen hat, bleibt ihr.", mtGroupPicture: "Gruppenbild ändern", mtGroupPictureRemove: "Gruppenbild entfernen", mtManagePeople: "Personen verwalten", mtAddByName: "Namen oder Adresse eingeben; passende Personen werden vorgeschlagen.", presDnd: "Nicht stören", presBrb: "Bin gleich zurück", presAppearAway: "Als abwesend anzeigen", presDuration: "Dauer", presUntil: "bis {t}", presReset: "Status zurücksetzen", presSetNote: "Statusmeldung festlegen", presEditNote: "Statusmeldung bearbeiten", presClearNote: "Statusmeldung löschen", presStatus: "Status", presResetAfter: "Status zurücksetzen nach", pres30m: "30 Minuten", pres1h: "1 Stunde", pres2h: "2 Stunden", pres4h: "4 Stunden", presToday: "Heute", presWeek: "Diese Woche", presCustom: "Benutzerdefiniert", presNever: "Nie", presPast: "Wähle einen Zeitpunkt in der Zukunft.", presNotePh: "Statusmeldung eingeben", presNoteShow: "Anzeigen, wenn mir jemand schreibt", presNoteClear: "Statusmeldung löschen nach", presOof: "Außer Haus", presOofChat: "ist außer Haus", act_chat_reply: "{a} hat im Chat „{s}“ geantwortet", act_chat_reaction: "{a} hat auf deine Nachricht in „{s}“ reagiert", mtActivity: "Aktivität", mtAllNotifications: "Alle Benachrichtigungen", mtNotifSettings: "Benachrichtigungseinstellungen", mtCallBack: "Zurückrufen", mtCallHistory: "Verlauf", mtCalls: "Anrufe", mtClearHistory: "Anrufverlauf löschen", mtClearHistoryQ: "Alle Anrufe aus deinem Verlauf entfernen? Die anderen behalten ihren.", mtDialPh: "Namen eingeben", mtGoToChat: "Zum Chat", mtMakeCall: "Anruf tätigen", mtRemoveFromHistory: "Aus Verlauf entfernen", mtSpeedDial: "Kurzwahl", mtSpeedDialAdd: "Zur Kurzwahl hinzufügen", mtSpeedDialRemove: "Aus Kurzwahl entfernen", mtSpeedDialNone: "Noch niemand in der Kurzwahl.", mtViewProfile: "Profil anzeigen", mtActMentions: "@Erwähnungen", mtActReplies: "Antworten", mtActReactions: "Reaktionen", mtActMissed: "Verpasste Anrufe", mtActNone: "Nichts Neues. Erwähnungen, Antworten, Reaktionen und verpasste Anrufe erscheinen hier.", mtActNoneUnread: "Du bist auf dem neuesten Stand.", mtCallsMissed: "Verpasst", mtCallsIn: "Eingehend", mtCallsOut: "Ausgehend", mtCallsMissedOne: "Verpasster Anruf", mtCallsInOne: "Eingehender Anruf", mtCallsOutOne: "Ausgehender Anruf", mtCallsDeclined: "Abgelehnt", mtCallsNone: "Noch keine Anrufe.", mtCallsNoneMissed: "Keine verpassten Anrufe.", cvView: "Ansicht", cvPeopleTitle: "Personen", cvReact: "Reagieren", cvReactShort: "Reagieren", cvMore: "Weitere Aktionen", cvMoreShort: "Mehr", cvSpotlit: "Hervorgehoben", cvPinned: "Angeheftet", cvOrganizer: "Organisator", cvYouHold: "Du hast den Anruf gehalten", cvOnHold: "Gehalten", cvRemovedYou: "Du wurdest aus der Besprechung entfernt.", cvChatOff: "Der Organisator hat den Besprechungschat deaktiviert.", cvNowPresenter: "Du bist jetzt Referent.", cvNowAttendee: "Du bist jetzt Teilnehmer.", cvSpotYou: "Du wirst hervorgehoben.", cvMutedBy: "{n} hat dich stummgeschaltet.", cvReactWith: "Mit {e} reagieren", cvGallery: "Katalog", cvSpeaker: "Lautsprecher", cvContent: "Fokus auf Inhalte", cvUnpin: "Lösen", cvPin: "Für mich anheften", cvFullscreen: "Vollbild", cvFullscreenOff: "Vollbild beenden", cvInfo: "Besprechungsinformationen", cvOptions: "Besprechungsoptionen", cvOnlyOrganizer: "Nur der Organisator kann das ändern.", cvDevices: "Geräteeinstellungen", cvEffects: "Videoeffekte", cvNotes: "Besprechungsnotizen", cvAttendance: "Teilnehmerliste herunterladen", cvResume: "Fortsetzen", cvHold: "Halten", cvTransfer: "Weiterleiten", cvTransferHint: "Übergib diesen Anruf an jemand anderen. Du verlässt den Anruf, sobald die Person eingeladen ist.", cvTransferBtn: "Weiterleiten", cvTransferred: "Anruf an {n} weitergeleitet", cvTransferSay: "Anruf wird an {n} weitergeleitet…", cvJoinLink: "Teilnahmelink", cvMeetingId: "Besprechungs-ID", cvNoLink: "Dieser Anruf hat keinen Teilnahmelink. Lade Personen über „Personen“ ein.", cvWhoPresents: "Wer kann präsentieren?", cvPresAll: "Alle", cvPresMe: "Nur ich und von mir gewählte Personen", cvForAttendees: "Für Teilnehmer", cvAllowMic: "Mikrofon für Teilnehmer zulassen", cvAllowCam: "Kamera für Teilnehmer zulassen", cvInteraction: "Interaktion in der Besprechung", cvAllowReactions: "Reaktionen zulassen", cvAllowChat: "Besprechungschat zulassen", cvOptionsHint: "Die Optionen gelten für diese Besprechung, solange sie läuft.", cvOptionsSaved: "Besprechungsoptionen gespeichert", cvDefault: "Standard", cvDeviceN: "Gerät {n}", cvMic: "Mikrofon", cvCamera: "Kamera", cvEffectsHint: "Wähle einen Hintergrund. Die Vorschau siehst nur du.", cvBgNone: "Keiner", cvBg_dawn: "Morgenrot", cvBg_sea: "Meer", cvBg_forest: "Wald", cvBg_dusk: "Abend", cvBg_office: "Büro", cvBg_night: "Nacht", cvBgOwn: "Mein Bild", cvBgUpload: "Neues Bild hinzufügen", cvBgTooBig: "Das Bild ist zu groß.", cvAName: "Name", cvAEmail: "E-Mail", cvARole: "Rolle", cvAJoined: "Beigetreten", cvALeft: "Verlassen", cvAMinutes: "Minuten", cvAttendee: "Teilnehmer", cvPresenter: "Referent", cvStillIn: "noch in der Besprechung", cvAttendanceFile: "Teilnehmerliste", cvMute: "Teilnehmer stummschalten", cvSpotOn: "Für alle hervorheben", cvSpotOff: "Hervorhebung beenden", cvMakePresenter: "Zum Referenten machen", cvMakeAttendee: "Zum Teilnehmer machen", cvRemove: "Aus Besprechung entfernen", cvRemoveQ: "{n} aus der Besprechung entfernen?", cvRemoveBtn: "Entfernen", cvMuteAllHint: "Alle außer dir stummschalten", cvMuteAll: "Alle stummschalten", cvMutedAll: "Alle sind stummgeschaltet.", cvLobby: "Im Wartebereich", cvInMeeting: "In dieser Besprechung", cvMicOff: "Mikrofon aus", cvNotesEmpty: "Noch keine Notizen. Schreibe hier Agenda, Beschlüsse und Aufgaben auf. Alle im Besprechungschat können bearbeiten.", cvNotesSaved: "Gespeichert", cvNotesSaving: "Wird gespeichert…", cvNotesConflict: "{n} hat die Notizen gleichzeitig geändert. Deren Fassung ist geladen, dein Text liegt in der Zwischenablage.", cvNotesBy: "Zuletzt bearbeitet von {n}, {t}", cvNotesTab: "Notizen"
   },
 };
 // The languages the app can be shown in, with their own names. English and
@@ -5866,7 +5915,7 @@ async function loadContacts() {
 // People fields: after a letter or two, the matching contacts, groups and
 // accounts of the organisation. Fields for one person take just the address;
 // the others a list separated by commas.
-const AC_SINGLE = new Set(["acEmail", "csEmail", "mEmail", "nbmEmail", "shEmail", "smEmail", "mcDial", "sdAdd"]);
+const AC_SINGLE = new Set(["acEmail", "csEmail", "mEmail", "nbmEmail", "shEmail", "smEmail", "mcDial", "sdAdd", "trWho"]);
 const AC_PEOPLE = ["evAtt", "seAtt", "ncWho", "wnPres", "callAddWho", "apWho", ...AC_SINGLE];
 function attachAutocomplete(input) {
   if (!input || input.dataset.ac) return;
@@ -19117,6 +19166,7 @@ async function checkReminders() {
 // Conversations with other people here: a list on the left, the messages on
 // the right. A long poll (/chat/wait) brings new messages in right away.
 const chatState = { list: [], unread: 0, seq: -1, current: null, data: null, me: null, watching: false, editing: null, rules: {} };
+if (new URLSearchParams(location.search).get("tab") === "notes") chatState.tab = "notes";
 // The server's chat rules (Admin Center → Settings → Meet); the server
 // enforces them, the app only hides what it would refuse.
 function chatMay(what, m) {
@@ -20221,13 +20271,13 @@ async function openChat(id, quiet) {
   const others = c.members.filter((m) => m.userId !== chatState.me);
   const site = c.kind === "channel" ? ((chatState.list.find((x) => x.id === id) || {}).site || null) : null;
   const meeting = d.meeting || null;
-  const tabs = ["chat"].concat(ext ? [] : ["files", "photos"], c.kind !== "direct" ? ["people"] : []);
+  const tabs = ["chat"].concat(ext ? [] : ["files", "photos"], c.kind !== "direct" ? ["people"] : [], c.kind === "meeting" ? ["notes"] : []);
   const tab = tabs.includes(chatState.tab) ? chatState.tab : "chat";
   const headAv = c.kind === "channel" ? `<div class="avatar grp chan" style="width:32px;height:32px">#</div>` : c.kind === "group" ? chatGroupAv(c, 32) : c.kind === "meeting" ? `<div class="avatar grp meetav" style="width:32px;height:32px">${icon("calendar")}</div>` : `<span class="cthav presav" data-prof="${esc((others[0] || {}).email || "")}">${chatPersonAvatar(others[0] || {}, 32)}${presDot((others[0] || {}).userId)}</span>`;
   const sub = c.kind === "channel" ? `${esc(t("channelOf"))} <a href="#" id="chatSite">${esc(site ? site.name : "")}</a>`
     : c.kind === "meeting" ? esc(t("mtMeetingChat")) + " · " + esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))
     : c.kind === "group" ? esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length)) : (!ext && (others[0] || {}).userId ? presText(others[0].userId, "sep") : "") + esc((ext && ext.address) || (others[0] || {}).email || "");
-  const tabLabel = { chat: "mtTabChat", files: "mtTabFiles", photos: "mtTabPhotos", people: "mtTabPeople" };
+  const tabLabel = { chat: "mtTabChat", files: "mtTabFiles", photos: "mtTabPhotos", people: "mtTabPeople", notes: "cvNotesTab" };
   const canCall = window.RTCPeerConnection && !ext && c.kind !== "meeting";
   const canAdd = !ext && c.kind !== "channel";
   // Someone from another organisation: a strip under the head (it can be closed once the request is settled).
@@ -20256,7 +20306,7 @@ async function openChat(id, quiet) {
     ${extNote ? extBarHtml(ext, ext.state === "accepted") : ""}
     ${pinBar}
     <div class="chatsearchbar ${chatState.msgFind && chatState.msgFind.chat === id ? "" : "hidden"}">${icon("search")}<input id="chatMsgFind" type="search" placeholder="${esc(t("mtSearchChat"))}" value="${esc(chatState.msgFind && chatState.msgFind.chat === id ? chatState.msgFind.q : "")}"><span class="dm" id="chatMsgFindN"></span><button class="iconbtn" id="chatMsgFindX">${icon("close")}</button></div>
-    ${tab === "files" || tab === "photos" ? `<div class="chatfiles" id="chatTabBody"><div class="meetspin"></div></div>` : tab === "people" ? `<div class="chatfiles">${canAdd ? `<button class="btn chatpeopleadd" id="chatPeopleAdd">${icon("personadd")}<span>${esc(t("mtAddPeople"))}</span></button>` : ""}<div class="dm chatpeoplen">${esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))}</div>${c.members.map((x) => `<div class="chatfilerow" data-prof="${esc(x.email)}" style="cursor:pointer;display:flex">${presAvatar(chatPersonAvatar(x, 30), x.userId === chatState.me ? 0 : x.userId)}<span class="cfn" style="flex:1">${esc(x.name || x.email)}${x.userId === chatState.me ? ` (${esc(t("mtYou"))})` : ""}</span><span class="dm">${esc(x.email)}</span>${c.kind === "group" && x.userId !== chatState.me ? `<button class="iconbtn" data-rmuser="${x.userId}" title="${esc(t("mtRemovePerson"))}">${icon("close")}</button>` : ""}</div>`).join("")}</div>` : ""}
+    ${tab === "files" || tab === "photos" ? `<div class="chatfiles" id="chatTabBody"><div class="meetspin"></div></div>` : tab === "notes" ? `<div class="chatnotes" id="chatTabBody"><div class="meetspin"></div></div>` : tab === "people" ? `<div class="chatfiles">${canAdd ? `<button class="btn chatpeopleadd" id="chatPeopleAdd">${icon("personadd")}<span>${esc(t("mtAddPeople"))}</span></button>` : ""}<div class="dm chatpeoplen">${esc(t(c.members.length === 1 ? "chatPeopleOne" : "chatPeople").replace("{n}", c.members.length))}</div>${c.members.map((x) => `<div class="chatfilerow" data-prof="${esc(x.email)}" style="cursor:pointer;display:flex">${presAvatar(chatPersonAvatar(x, 30), x.userId === chatState.me ? 0 : x.userId)}<span class="cfn" style="flex:1">${esc(x.name || x.email)}${x.userId === chatState.me ? ` (${esc(t("mtYou"))})` : ""}</span><span class="dm">${esc(x.email)}</span>${c.kind === "group" && x.userId !== chatState.me ? `<button class="iconbtn" data-rmuser="${x.userId}" title="${esc(t("mtRemovePerson"))}">${icon("close")}</button>` : ""}</div>`).join("")}</div>` : ""}
     <div class="chatmsgs">${d.more ? `<button class="btn" id="chatOlder" style="align-self:center">${esc(t("chatOlder"))}</button>` : ""}${msgs || `<div class="empty">${esc(t("chatStart"))}</div>`}</div>
     ${(d.scheduled || []).length ? `<div class="chatsched">${d.scheduled.map((x) => `<div class="chatschedrow">${icon("clock")}<span class="dm">${esc(t("mtScheduledFor").replace("{t}", new Date(x.at * 1000).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })))}</span><span class="cst">${esc((x.fmt ? chatMdPlain(x.body) : x.body).replace(/\s+/g, " "))}</span><button class="iconbtn" data-schednow="${x.id}" title="${esc(t("mtSendNow"))}">${icon("sentitems")}</button><button class="iconbtn" data-schedmove="${x.id}" title="${esc(t("mtReschedule"))}">${icon("clock")}</button><button class="iconbtn" data-scheddel="${x.id}" title="${esc(t("delete"))}">${icon("trash")}</button></div>`).join("")}</div>` : ""}
     ${c.kind === "direct" && !ext && (others[0] || {}).userId ? chatPresNote(others[0].userId) : ""}
@@ -20271,6 +20321,7 @@ async function openChat(id, quiet) {
   main.classList.toggle("withthread", !!openThread);
   main.classList.toggle("cttab-other", tab !== "chat");
   if (tab === "files" || tab === "photos") drawChatFiles(id, tab === "photos");
+  if (tab === "notes") drawChatNotes(id);
   main.querySelectorAll("[data-ctab]").forEach((b) => b.onclick = () => { chatState.tab = b.dataset.ctab; openChatWith(d); });
   main.querySelectorAll("[data-prof]").forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); if (b.dataset.prof) showProfileOf(b.dataset.prof); });
   main.querySelectorAll(".chatmsgs .chatimg").forEach((a) => a.onclick = (e) => { e.preventDefault(); chatViewPicture(a.href, (a.querySelector("img") || {}).alt); });
@@ -20541,6 +20592,36 @@ function extBarHtml(x, closable) {
   return `<div class="extbar"><span>${t("mtExtNote").replace("{n}", `<b>${n}</b>`).replace("{d}", d)}</span>${closable ? `<button class="iconbtn" id="extNoteX" title="${esc(t("close"))}">${icon("close")}</button>` : ""}</div>`;
 }
 // The Files and Photos tabs: everything ever sent in the conversation (from the server, not only the messages loaded).
+// Meeting notes (Teams: the "Notes" tab of a meeting chat): one shared text,
+// saved a moment after typing stops; `base` keeps two writers from overwriting each other.
+async function drawChatNotes(id) {
+  const box = $("#chatTabBody"); if (!box) return;
+  let r; try { r = await api("GET", "/chat/notes?chat=" + id); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (!box.isConnected) return;
+  let base = r.updated || 0, timer = 0, saving = false, last = r.text || "";
+  const stamp = (x) => x.updated ? t("cvNotesBy").replace("{n}", x.by || "").replace("{t}", new Date(x.updated * 1000).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : "";
+  box.innerHTML = `<div class="cnhead">${icon("note")}<b>${esc(t("cvNotes"))}</b><span class="dm" id="cnState">${esc(stamp(r))}</span></div>
+    <textarea id="cnText" placeholder="${esc(t("cvNotesEmpty"))}" spellcheck="true">${esc(last)}</textarea>`;
+  const ta = $("#cnText"), st = $("#cnState");
+  const save = async () => {
+    if (saving) { timer = setTimeout(save, 400); return; }
+    const text = ta.value; if (text === last) return;
+    saving = true; st.textContent = t("cvNotesSaving");
+    try {
+      const x = await api("POST", "/chat/notes", { chat: id, text, base });
+      if (x.conflict) {
+        try { await navigator.clipboard.writeText(text); } catch (e) {}
+        ta.value = x.text; last = x.text; base = x.updated;
+        toast(t("cvNotesConflict").replace("{n}", x.by || ""), true);
+        st.textContent = stamp(x);
+      } else { last = x.text; base = x.updated; st.textContent = t("cvNotesSaved") + " · " + stamp(x); }
+    } catch (e) { st.textContent = e.message; } finally { saving = false; }
+  };
+  ta.oninput = () => { clearTimeout(timer); timer = setTimeout(save, 1200); };
+  ta.onblur = () => { clearTimeout(timer); save(); };
+  ta.focus();
+}
+
 async function drawChatFiles(id, pictures, before, append) {
   let r;
   try { r = await api("GET", `/chat/files?chat=${id}${pictures ? "&pictures=1" : ""}${before ? "&before=" + before : ""}`); } catch (e) { r = { files: [], more: false }; toast(e.message, true); }
@@ -20723,6 +20804,7 @@ async function onCallSignal(s) {
   else if (s.kind === "left") { if (!cur.direct && !cur.attendees.has(+s.from)) callSound("left", 0.8, true); dropPeer(s.from); if (cur.direct) { toast(t("callEnded")); endCall(); } }
   else if (s.kind === "declined") { toast(t("callDeclined").replace("{n}", cur.names[s.from] || "")); if (cur.direct && !Object.keys(cur.peers).length) endCall(); }
   else if (s.kind === "signal") await onPeerMessage(s.from, s.data);
+  else if (s.kind === "removed") { toast(t("cvRemovedYou"), true); endCall(); }
   else if (s.kind === "announce") { toast(s.data.text); cur.talk.push({ from: s.from, name: t("brHost"), text: s.data.text, at: Date.now(), id: "a" + s.seq }); if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1; drawTalk(); }
   else if (s.kind === "rooms-open") { cur.roomsLive = true; drawRoomBanner(); if (cur.roomsOpen) drawRooms(); }
   else if (s.kind === "rooms-closed") { cur.roomsLive = false; cur.breakout = null; drawRoomBanner(); if (cur.roomsOpen) drawRooms(); }
@@ -20740,7 +20822,9 @@ async function onCallSignal(s) {
 // RNNoise instead. When none of that works, the browser's own is used.
 const NOISE_MODES = ["auto", "off", "low", "high"];
 function noiseMode() { try { const m = localStorage.getItem("ondura.callNoise"); return NOISE_MODES.includes(m) ? m : "auto"; } catch (e) { return "auto"; } }
-const micAudio = () => ({ echoCancellation: true, noiseSuppression: noiseMode() === "low" });
+const callDev = (k) => { try { return localStorage.getItem("ondura.call" + k) || ""; } catch (e) { return ""; } };
+const micAudio = () => Object.assign({ echoCancellation: true, noiseSuppression: noiseMode() === "low" }, callDev("Mic") ? { deviceId: { ideal: callDev("Mic") } } : {});
+const camVideo = () => Object.assign({ width: { ideal: 1280 }, height: { ideal: 720 } }, callDev("Cam") ? { deviceId: { ideal: callDev("Cam") } } : {});
 const NOISE_SLOW = "ondura.callNoiseSlow";
 const noiseSimd = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch (e) { return false; } })();
 // A device that fell behind with DeepFilterNet uses RNNoise for a week.
@@ -20904,7 +20988,7 @@ function showRing(s) {
     // Rung into a meeting: in through the meeting room, like with its link.
     if (r.room) {
       const j = await api("POST", `/meet/${r.room}/join`, { video: a === "video" });
-      await enterCall(j.call, a === "video", { room: r.room, title: r.title || t("meetUntitled") });
+      await enterCall(j.call, a === "video", { room: r.room, title: r.title || t("meetUntitled"), meetChat: j.chat || (r.chat > 0 ? r.chat : 0) });
       return;
     }
     await enterCall((await api("POST", "/call/join", { call: r.call })).call, a === "video", r.title && !chatState.list.some((x) => x.id === r.chat) ? { title: r.title } : undefined);
@@ -20931,7 +21015,7 @@ async function enterCall(c, video, opts) {
   let local = null;
   if (opts.attendee) local = new MediaStream();
   else try {
-    local = await navigator.mediaDevices.getUserMedia({ audio: micAudio(), video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false });
+    local = await navigator.mediaDevices.getUserMedia({ audio: micAudio(), video: video ? camVideo() : false });
   } catch (e) {
     if (video) { try { local = await navigator.mediaDevices.getUserMedia({ audio: micAudio() }); toast(t("callNoCamera"), true); } catch (x) {} }
   }
@@ -20946,7 +21030,7 @@ async function enterCall(c, video, opts) {
   const myName = ((chat && chat.members.find((m) => m.userId === chatState.me)) || {}).name || "";
   const lobby = {};
   (c.lobby || []).forEach((p) => lobby[p.id] = p.name);
-  callState.cur = { levels: {}, talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, emails, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve(), attendee: !!opts.attendee, webinar: opts.webinar || null, attendees: new Set(c.attendees || []) };
+  callState.cur = { organizer: c.startedBy || 0, opts: {}, roles: {}, layout: (() => { try { return localStorage.getItem("ondura.callLayout") || "gallery"; } catch (e) { return "gallery"; } })(), pin: null, spot: null, hold: false, peopleOpen: false, levels: {}, talk: [], talkOpen: false, hand: false, myName: myName || (meetGuest ? meetGuest.name : (meetState.info && meetState.info.me && meetState.info.me.name) || ""), room: opts.room || null, lobby, id: c.id, chat: c.chat > 0 ? c.chat : opts.meetChat || c.chat, title: opts.title || (chat ? chatTitle(chat) : t("call")), direct: !!chat && chat.kind === "direct", local, cam: local.getVideoTracks()[0] || null, screen: null, peers: {}, early: {}, names, emails, states: {}, started: Date.now(), answered: c.members.length > 1, mini: false, sendQ: Promise.resolve(), attendee: !!opts.attendee, webinar: opts.webinar || null, attendees: new Set(c.attendees || []) };
   if (opts.mic === false) { const a = local.getAudioTracks()[0]; if (a) a.enabled = false; }
   if (local.getAudioTracks().length) listenLevel("me", new MediaStream(local.getAudioTracks()));
   if (opts.attendee) callState.cur.answered = true;
@@ -21049,7 +21133,7 @@ function sendSignal(uid, data) {
   cur.sendQ = cur.sendQ.then(() => api("POST", callPath("signal"), { call: id, to: +uid, data })).catch(() => {});
 }
 const callVideo = () => callState.cur && (callState.cur.screen || (callState.cur.blur && callState.cur.blur.track) || callState.cur.cam);
-const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen, hand: !!c.hand, rec: !!c.rec, cc: !!c.cc }; };
+const callMyState = () => { const c = callState.cur; return { mic: !!c.local.getAudioTracks()[0] && c.local.getAudioTracks()[0].enabled, cam: !!c.cam, screen: !!c.screen, hand: !!c.hand, rec: !!c.rec, cc: !!c.cc, hold: !!c.hold }; };
 function makePeer(uid) {
   const cur = callState.cur;
   const pc = new RTCPeerConnection({ iceServers: callState.ice || [] });
@@ -21108,6 +21192,7 @@ function drawLevels() {
     if (l.on) l.spoke = Date.now();
     const tile = v.querySelector(`[data-tile="${uid}"]`);
     if (tile) tile.classList.toggle("speaking", l.on);
+    if (l.on && cur.layout === "speaker" && uid !== "me" && cur.bigNow !== uid && !cur.pin && !cur.spot) setTimeout(drawCall, 0);
   }
 }
 // Video sent to each person, by how many there are: everyone sends to
@@ -21147,6 +21232,7 @@ async function flushPending(uid) {
 // Someone (re)joining gets the call's chat so far, as much of the newest as fits a signal.
 function sendTalkHistory(uid) {
   const cur = callState.cur; if (!cur) return;
+  if (cur.organizer === chatState.me) sendSignal(uid, { opts: cur.opts, roles: cur.roles, spot: cur.spot });
   if (cur.board) sendSignal(uid, { board: cur.board });
   if (!cur.talk.length) { if ((cur.transcript || []).length) sendSignal(uid, { lines: cur.transcript.slice(-500) }); return; }
   const items = []; let size = 0;
@@ -21187,6 +21273,7 @@ async function onPeerMessage(uid, d) {
   if (typeof d.pollEnd === "string") { const p = (cur.polls || []).find((x) => x.id === d.pollEnd); if (p && p.from === +uid) { p.closed = true; drawTalk(); } }
   if (d.state && d.state.cc && !cur.cc && !(cur.ccTold || {})[uid]) { (cur.ccTold = cur.ccTold || {})[uid] = 1; toast(t("ccOther").replace("{n}", cur.names[uid] || "")); }
   if (d.board) gotCallBoard(cur, uid, d.board);
+  onCallMeetingMessage(cur, +uid, d);
   if (typeof d.cap === "string") gotCaption(cur, +uid, cur.names[uid] || "", d.cap, !!d.cf, d.cid);
   if (Array.isArray(d.lines)) for (const l of d.lines.slice(-500)) if (l && typeof l.text === "string") gotCaption(cur, +l.from || 0, String(l.name || "").slice(0, 80), l.text, true, l.id, +l.at);
   if (typeof d.say === "string" && d.say.trim() && !(d.sid && cur.talk.some((m) => m.id === d.sid))) {
@@ -21467,7 +21554,7 @@ async function toggleCallBlur() {
 // around the face and the shoulders below it. The oval follows the face
 // where the browser can find faces (FaceDetector), else where the picture
 // moves; it eases towards each new place so it doesn't jump.
-async function ownBlur(cam) {
+async function ownBlur(cam, bg) {
   const video = document.createElement("video"); video.muted = true; video.playsInline = true; video.srcObject = new MediaStream([cam]);
   try { await video.play(); } catch (e) { return null; }
   const st = cam.getSettings ? cam.getSettings() : {};
@@ -21509,7 +21596,8 @@ async function ownBlur(cam) {
     drawMask();
     // Drawn a little larger, so the blur has no light seam at the edges.
     const br = Math.max(8, Math.round(h / 40)), pad = br * 2;
-    g.filter = `blur(${br}px)`; g.drawImage(video, -pad, -pad, w + 2 * pad, h + 2 * pad); g.filter = "none";
+    if (bg) { const k = Math.max(w / bg.width, h / bg.height); g.drawImage(bg, (w - bg.width * k) / 2, (h - bg.height * k) / 2, bg.width * k, bg.height * k); }
+    else { g.filter = `blur(${br}px)`; g.drawImage(video, -pad, -pad, w + 2 * pad, h + 2 * pad); g.filter = "none"; }
     sg.globalCompositeOperation = "source-over"; sg.clearRect(0, 0, w, h); sg.drawImage(video, 0, 0, w, h);
     sg.globalCompositeOperation = "destination-in"; sg.drawImage(mask, 0, 0);
     g.drawImage(sharp, 0, 0);
@@ -21523,7 +21611,7 @@ async function toggleCallCam() {
   const cur = callState.cur;
   if (cur.cam) { cur.cam.stop(); cur.cam = null; if (cur.blur) { cur.blur.stop(); cur.blur = null; } }
   else {
-    try { cur.cam = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } })).getVideoTracks()[0]; }
+    try { cur.cam = (await navigator.mediaDevices.getUserMedia({ video: camVideo() })).getVideoTracks()[0]; }
     catch (e) { throw new Error(t("callNoCamera")); }
     if (callState.blur) { if (nativeBlur(cur.cam)) cur.cam.applyConstraints({ backgroundBlur: true }).catch(() => {}); else cur.blur = await ownBlur(cur.cam); }
   }
@@ -21540,6 +21628,10 @@ async function toggleCallScreen() {
   await setCallVideo();
 }
 function toggleCallMic() {
+  const cur = callState.cur;
+  if (cur.hold) return;
+  const a0 = cur.local.getAudioTracks()[0];
+  if (a0 && !a0.enabled && callRole(cur, chatState.me) === "attendee" && cur.opts.mic === false) return toast(t("cvMicOff"), true);
   const a = callState.cur.local.getAudioTracks()[0];
   if (a) a.enabled = !a.enabled;
   shareState(); drawCall();
@@ -21570,6 +21662,280 @@ window.addEventListener("pagehide", () => {
   const cur = callState.cur;
   if (cur) fetch("/mail/api" + callPath("leave"), { method: "POST", keepalive: true, credentials: "same-origin", headers: Object.assign({ "Content-Type": "application/json", "X-Ondura-Mail": "1" }, meetGuest ? { "X-Ondura-Guest": meetGuest.key } : {}), body: JSON.stringify({ call: cur.id }) });
 });
+// ---- Meetings like Teams: roles, options, reactions, views, people, hold.
+const CALL_REACTIONS = ["👍", "❤️", "👏", "😂", "😮"];
+// Organizer (who started the call), presenter or attendee.
+function callRole(cur, uid) {
+  if (+uid === cur.organizer) return "organizer";
+  if (cur.roles[uid]) return cur.roles[uid];
+  return cur.opts.presenters === "organizer" ? "attendee" : "presenter";
+}
+const callCanManage = (cur) => ["organizer", "presenter"].includes(callRole(cur, chatState.me)) && !cur.attendee;
+const callAll = (cur, data) => Object.keys(cur.peers).forEach((uid) => sendSignal(uid, data));
+function callLoudest(cur, ids) {
+  let best = null, at = 0;
+  for (const id of ids) { if (id === "me") continue; const l = cur.levels[id]; if (l && l.spoke && l.spoke > at) { at = l.spoke; best = id; } }
+  return best;
+}
+function onCallMeetingMessage(cur, uid, d) {
+  const from = callRole(cur, uid);
+  if (typeof d.react === "string" && CALL_REACTIONS.includes(d.react) && cur.opts.reactions !== false) callFloat(cur, String(uid), d.react);
+  // From the organizer only: options and roles.
+  if (uid === cur.organizer && d.opts && typeof d.opts === "object") { cur.opts = d.opts; callApplyLimits(cur); }
+  if (uid === cur.organizer && d.roles && typeof d.roles === "object") { const was = callRole(cur, chatState.me); cur.roles = d.roles; const now = callRole(cur, chatState.me); if (was !== now) toast(t(now === "presenter" ? "cvNowPresenter" : "cvNowAttendee")); callApplyLimits(cur); }
+  if (from === "attendee") return;
+  if ("spot" in d) { cur.spot = d.spot ? +d.spot : null; if (cur.spot === chatState.me) toast(t("cvSpotYou")); drawCall(); }
+  if (d.cmd === "mute") { const a = cur.local.getAudioTracks()[0]; if (a && a.enabled) { a.enabled = false; shareState(); drawCall(); toast(t("cvMutedBy").replace("{n}", cur.names[uid] || "")); } }
+  if (d.cmd === "lowerHand" && cur.hand) { cur.hand = false; shareState(); drawCall(); }
+  drawCallPeople();
+}
+// Enforces the organizer's options on oneself.
+function callApplyLimits(cur) {
+  if (callRole(cur, chatState.me) === "attendee") {
+    const a = cur.local.getAudioTracks()[0];
+    if (cur.opts.mic === false && a && a.enabled) { a.enabled = false; shareState(); }
+    if (cur.opts.cam === false && cur.cam) toggleCallCam().catch(() => {});
+    if (cur.screen) { cur.screen.stop(); cur.screen = null; setCallVideo(); }
+  }
+  drawCall(); drawCallPeople();
+}
+function callFloat(cur, tileId, emoji) {
+  const v = $("#callView"); if (!v) return;
+  const tile = v.querySelector(`[data-tile="${tileId}"]`) || v.querySelector(".callgrid");
+  const el = document.createElement("span"); el.className = "callfloat"; el.textContent = emoji;
+  el.style.left = (20 + Math.random() * 50) + "%";
+  tile.appendChild(el); setTimeout(() => el.remove(), 2700);
+}
+function callReactBar(cur) {
+  const v = $("#callView"); let bar = v.querySelector(".callreact");
+  if (bar) { bar.remove(); return; }
+  bar = document.createElement("div"); bar.className = "callreact";
+  bar.innerHTML = CALL_REACTIONS.map((e) => `<button data-r="${e}" title="${esc(t("cvReactWith").replace("{e}", e))}">${e}</button>`).join("") + `<span class="sep"></span><button class="hand" data-hand title="${esc(t(cur.hand ? "callLowerHand" : "callRaiseHand"))} (Strg+Umschalt+K)">${icon("hand")}</button>`;
+  bar.onclick = (e) => {
+    e.stopPropagation();
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.hand !== undefined) { cur.hand = !cur.hand; shareState(); drawCall(); }
+    else { callAll(cur, { react: b.dataset.r }); callFloat(cur, "me", b.dataset.r); }
+    bar.remove();
+  };
+  v.appendChild(bar);
+  setTimeout(() => document.addEventListener("click", () => bar.remove(), { once: true }), 0);
+}
+function callLayoutMenu(ev, cur) {
+  const item = (k, ic, label) => ({ ic, label: t(label) + (cur.layout === k ? " ✓" : ""), fn: () => { cur.layout = k; try { localStorage.setItem("ondura.callLayout", k); } catch (e) {} drawCall(); } });
+  openMenu(ev, [
+    item("gallery", "grid", "cvGallery"), item("speaker", "person", "cvSpeaker"), item("content", "screen", "cvContent"),
+    cur.pin && { sep: 1 }, cur.pin && { ic: "pushpin", label: t("cvUnpin"), fn: () => { cur.pin = null; drawCall(); } },
+    { sep: 1 },
+    { ic: "screen", label: t(document.fullscreenElement ? "cvFullscreenOff" : "cvFullscreen"), fn: () => document.fullscreenElement ? document.exitFullscreen() : $("#callView").requestFullscreen().catch(() => {}) },
+  ]);
+}
+// The "…" of the call bar: info, options, devices, effects, notes, report, hold.
+function callMoreMenu(ev, cur) {
+  const org = callRole(cur, chatState.me) === "organizer";
+  openMenu(ev, [
+    { ic: "info", label: t("cvInfo"), fn: () => callInfoDialog(cur) },
+    !meetGuest && !cur.attendee && { ic: "settings", label: t("cvOptions"), fn: () => org ? callOptionsDialog(cur) : toast(t("cvOnlyOrganizer"), true) },
+    { ic: "mic", label: t("cvDevices"), fn: () => callDevicesDialog(cur) },
+    !cur.attendee && { ic: "image", label: t("cvEffects"), fn: () => callEffectsDialog(cur) },
+    { sep: 1 },
+    !meetGuest && cur.chat > 0 && { ic: "note", label: t("cvNotes"), fn: () => { if (meetState.token) return callChatWindow(cur.chat, "notes"); cur.mini = true; drawCall(); chatState.tab = "notes"; history.pushState({}, "", appPath("chat", { chat: cur.chat })); chatState.current = cur.chat; navTo("chat"); } },
+    !meetGuest && { ic: "download", label: t("cvAttendance"), fn: guard(() => callAttendance(cur)) },
+    { sep: 1 },
+    cur.direct && { ic: cur.hold ? "play" : "clock", label: t(cur.hold ? "cvResume" : "cvHold"), fn: () => callHold(cur, !cur.hold) },
+    cur.direct && !meetGuest && { ic: "forward", label: t("cvTransfer"), fn: () => callTransferDialog(cur) },
+    { ic: "screen", label: t(document.fullscreenElement ? "cvFullscreenOff" : "cvFullscreen"), fn: () => document.fullscreenElement ? document.exitFullscreen() : $("#callView").requestFullscreen().catch(() => {}) },
+  ]);
+}
+// Hold: one's microphone and camera pause and the others can't be heard.
+function callHold(cur, on) {
+  cur.hold = on;
+  const a = cur.local.getAudioTracks()[0];
+  if (on) { cur.holdMic = !!a && a.enabled; if (a) a.enabled = false; if (cur.cam) cur.cam.enabled = false; }
+  else { if (a && cur.holdMic) a.enabled = true; if (cur.cam) cur.cam.enabled = true; }
+  shareState(); drawCall();
+}
+function callTransferDialog(cur) {
+  const ov = $("#overlay");
+  ov.innerHTML = `<div class="scrim"></div><div class="dialog askdlg"><div class="head"><h2>${esc(t("cvTransfer"))}</h2><button class="iconbtn" id="trX">${icon("close")}</button></div>
+    <div class="askbody"><p>${esc(t("cvTransferHint"))}</p><input id="trWho" autocomplete="off" placeholder="${esc(t("mtDialPh"))}" style="width:100%"></div>
+    <div class="askfoot"><button class="btn" id="trNo">${esc(t("cancel"))}</button><button class="btn primary" id="trYes">${icon("forward")}<span>${esc(t("cvTransferBtn"))}</span></button></div></div>`;
+  const end = () => { ov.innerHTML = ""; };
+  ov.querySelector(".scrim").onclick = end; $("#trX").onclick = end; $("#trNo").onclick = end;
+  $("#trYes").onclick = guard(async () => {
+    const v = $("#trWho").value.replace(/^.*<([^>]+)>.*$/, "$1").replace(/[,;\s]+$/, "").trim(); if (!v) return;
+    end();
+    // The other person gets a new call with the one transferred to; one leaves.
+    const other = Object.keys(cur.peers).map((id) => cur.emails[id]).filter(Boolean);
+    const r = await api("POST", "/chat", { emails: [...new Set(other.concat([v]))], name: "" });
+    await api("POST", "/call/invite", { call: cur.id, emails: [v] }).catch(() => {});
+    toast(t("cvTransferred").replace("{n}", v));
+    callAll(cur, { say: t("cvTransferSay").replace("{n}", v), sid: "tr" + Date.now() });
+    setTimeout(() => endCall(), 1200);
+    void r;
+  });
+  setTimeout(() => $("#trWho").focus(), 0);
+}
+function callInfoDialog(cur) {
+  const link = cur.room ? siteUrl("/meet/join/" + cur.room) : "";
+  const ov = $("#overlay");
+  ov.innerHTML = `<div class="scrim"></div><div class="dialog askdlg"><div class="head"><h2>${esc(t("cvInfo"))}</h2><button class="iconbtn" id="ciX">${icon("close")}</button></div>
+    <div class="askbody"><p><b>${esc(cur.title)}</b></p><p class="dm">${esc(t("cvOrganizer"))}: ${esc(cur.organizer === chatState.me ? cur.myName : cur.names[cur.organizer] || "")}</p>
+    ${link ? `<p>${esc(t("cvJoinLink"))}</p><div class="row" style="display:flex;gap:6px"><input readonly value="${esc(link)}" style="flex:1" id="ciLink"><button class="btn" id="ciCopy">${icon("copy")}<span>${esc(t("chatCopyLink"))}</span></button></div><p class="dm" style="margin-top:8px">${esc(t("cvMeetingId"))}: <b>${esc(cur.room)}</b></p>` : `<p class="dm">${esc(t("cvNoLink"))}</p>`}</div>
+    <div class="askfoot"><button class="btn primary" id="ciOk">${esc(t("close"))}</button></div></div>`;
+  const end = () => { ov.innerHTML = ""; };
+  ov.querySelector(".scrim").onclick = end; $("#ciX").onclick = end; $("#ciOk").onclick = end;
+  if ($("#ciCopy")) $("#ciCopy").onclick = () => navigator.clipboard.writeText(link).then(() => toast(t("copied"))).catch(() => {});
+}
+function callOptionsDialog(cur) {
+  const o = cur.opts, ov = $("#overlay");
+  const chk = (id, on, label) => `<label class="row"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${esc(t(label))}</label>`;
+  ov.innerHTML = `<div class="scrim"></div><div class="dialog askdlg callopts"><div class="head"><h2>${esc(t("cvOptions"))}</h2><button class="iconbtn" id="coX">${icon("close")}</button></div>
+    <div class="askbody"><h3>${esc(t("cvWhoPresents"))}</h3><select id="coPres"><option value="all" ${o.presenters !== "organizer" ? "selected" : ""}>${esc(t("cvPresAll"))}</option><option value="organizer" ${o.presenters === "organizer" ? "selected" : ""}>${esc(t("cvPresMe"))}</option></select>
+    <h3>${esc(t("cvForAttendees"))}</h3>${chk("coMic", o.mic !== false, "cvAllowMic")}${chk("coCam", o.cam !== false, "cvAllowCam")}
+    <h3>${esc(t("cvInteraction"))}</h3>${chk("coReact", o.reactions !== false, "cvAllowReactions")}${chk("coChat", o.chat !== false, "cvAllowChat")}
+    <p class="dm">${esc(t("cvOptionsHint"))}</p></div>
+    <div class="askfoot"><button class="btn" id="coNo">${esc(t("cancel"))}</button><button class="btn primary" id="coYes">${esc(t("save"))}</button></div></div>`;
+  const end = () => { ov.innerHTML = ""; };
+  ov.querySelector(".scrim").onclick = end; $("#coX").onclick = end; $("#coNo").onclick = end;
+  $("#coYes").onclick = () => {
+    cur.opts = { presenters: $("#coPres").value, mic: $("#coMic").checked, cam: $("#coCam").checked, reactions: $("#coReact").checked, chat: $("#coChat").checked };
+    end(); callAll(cur, { opts: cur.opts }); toast(t("cvOptionsSaved")); drawCall(); drawCallPeople();
+  };
+}
+async function callDevicesDialog(cur) {
+  let devs = [];
+  try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) {}
+  const sel = (kind, k, cur0) => { const list = devs.filter((d) => d.kind === kind); return `<select id="dv${k}"><option value="">${esc(t("cvDefault"))}</option>${list.map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur0 ? "selected" : ""}>${esc(d.label || t("cvDeviceN").replace("{n}", i + 1))}</option>`).join("")}</select>`; };
+  const ov = $("#overlay");
+  const spk = "setSinkId" in HTMLMediaElement.prototype;
+  ov.innerHTML = `<div class="scrim"></div><div class="dialog askdlg callopts"><div class="head"><h2>${esc(t("cvDevices"))}</h2><button class="iconbtn" id="dvX">${icon("close")}</button></div>
+    <div class="askbody"><h3>${esc(t("cvMic"))}</h3>${sel("audioinput", "Mic", callDev("Mic"))}
+    ${spk ? `<h3>${esc(t("cvSpeaker"))}</h3>${sel("audiooutput", "Spk", callDev("Spk"))}` : ""}
+    <h3>${esc(t("cvCamera"))}</h3>${sel("videoinput", "Cam", callDev("Cam"))}
+    <h3>${esc(t("noise"))}</h3><select id="dvNoise">${NOISE_MODES.map((m) => `<option value="${m}" ${m === noiseMode() ? "selected" : ""}>${esc(t("noise_" + m))}</option>`).join("")}</select></div>
+    <div class="askfoot"><button class="btn" id="dvNo">${esc(t("cancel"))}</button><button class="btn primary" id="dvYes">${esc(t("save"))}</button></div></div>`;
+  const end = () => { ov.innerHTML = ""; };
+  ov.querySelector(".scrim").onclick = end; $("#dvX").onclick = end; $("#dvNo").onclick = end;
+  $("#dvYes").onclick = guard(async () => {
+    const set = (k, v) => { try { if (v) localStorage.setItem("ondura.call" + k, v); else localStorage.removeItem("ondura.call" + k); } catch (e) {} };
+    const mic = $("#dvMic").value, cam = $("#dvCam").value, spkv = $("#dvSpk") ? $("#dvSpk").value : "", noise = $("#dvNoise").value;
+    const micChanged = mic !== callDev("Mic"), camChanged = cam !== callDev("Cam");
+    set("Mic", mic); set("Cam", cam); set("Spk", spkv);
+    callState.sink = spkv || "default";
+    end();
+    if (micChanged || noise !== noiseMode()) await setCallNoise(noise);
+    if (camChanged && cur.cam) { await toggleCallCam(); await toggleCallCam(); }
+    drawCall();
+  });
+}
+// Background effects: none, blur, or a picture behind oneself.
+const CALL_BGS = [["dawn", ["#f6d365", "#fda085"]], ["sea", ["#2193b0", "#6dd5ed"]], ["forest", ["#134e5e", "#71b280"]], ["dusk", ["#42275a", "#734b6d"]], ["office", ["#e0e5ec", "#b8c6db"]], ["night", ["#0f2027", "#2c5364"]]];
+function callBgImage(key) {
+  if (key === "own") { const url = (() => { try { return localStorage.getItem("ondura.callBgOwn") || ""; } catch (e) { return ""; } })(); if (!url) return Promise.resolve(null); return new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = url; }); }
+  const bg = CALL_BGS.find((b) => b[0] === key); if (!bg) return Promise.resolve(null);
+  const c = document.createElement("canvas"); c.width = 1280; c.height = 720; const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0, 0, 1280, 720); gr.addColorStop(0, bg[1][0]); gr.addColorStop(1, bg[1][1]); g.fillStyle = gr; g.fillRect(0, 0, 1280, 720);
+  // Soft shapes so it looks like a room, not a flat colour.
+  g.globalAlpha = 0.12; g.fillStyle = "#fff";
+  for (let i = 0; i < 7; i++) { g.beginPath(); g.arc(((i * 197) % 1280), 120 + ((i * 131) % 480), 60 + (i * 37) % 140, 0, Math.PI * 2); g.fill(); }
+  g.globalAlpha = 1;
+  return Promise.resolve(c);
+}
+function callEffectsDialog(cur) {
+  const curBg = callState.bg || (callState.blur ? "blur" : "none");
+  const own = (() => { try { return localStorage.getItem("ondura.callBgOwn") || ""; } catch (e) { return ""; } })();
+  const ov = $("#overlay");
+  const btn = (k, style, inner, title) => `<button data-bg="${k}" class="${curBg === k ? "on" : ""}" style="${style}" title="${esc(title)}">${inner}</button>`;
+  ov.innerHTML = `<div class="scrim"></div><div class="dialog askdlg callopts"><div class="head"><h2>${esc(t("cvEffects"))}</h2><button class="iconbtn" id="efX">${icon("close")}</button></div>
+    <div class="askbody"><p class="dm">${esc(t("cvEffectsHint"))}</p><div class="bgpick">
+    ${btn("none", "", icon("ban"), t("cvBgNone"))}${btn("blur", "", `<span>${esc(t("callBlur"))}</span>`, t("callBlur"))}
+    ${CALL_BGS.map(([k, c]) => btn(k, `background-image:linear-gradient(135deg,${c[0]},${c[1]})`, "", t("cvBg_" + k))).join("")}
+    ${own ? btn("own", `background-image:url('${own}')`, "", t("cvBgOwn")) : ""}
+    <button data-up title="${esc(t("cvBgUpload"))}">${icon("upload")}</button></div><input type="file" id="efFile" accept="image/*" class="hidden"></div>
+    <div class="askfoot"><button class="btn primary" id="efOk">${esc(t("close"))}</button></div></div>`;
+  const end = () => { ov.innerHTML = ""; };
+  ov.querySelector(".scrim").onclick = end; $("#efX").onclick = end; $("#efOk").onclick = end;
+  const apply = guard(async (k) => {
+    callState.bg = k === "none" || k === "blur" ? null : k;
+    if (cur.blur) { cur.blur.stop(); cur.blur = null; }
+    callState.blur = k === "blur";
+    if (cur.cam) {
+      if (k === "blur") { if (nativeBlur(cur.cam)) await cur.cam.applyConstraints({ backgroundBlur: true }).catch(() => {}); else cur.blur = await ownBlur(cur.cam); }
+      else if (k !== "none") { if (nativeBlur(cur.cam)) await cur.cam.applyConstraints({ backgroundBlur: false }).catch(() => {}); cur.blur = await ownBlur(cur.cam, await callBgImage(k)); }
+      else if (nativeBlur(cur.cam)) await cur.cam.applyConstraints({ backgroundBlur: false }).catch(() => {});
+      await setCallVideo();
+    }
+    ov.querySelectorAll("[data-bg]").forEach((b) => b.classList.toggle("on", b.dataset.bg === k));
+  });
+  ov.querySelectorAll("[data-bg]").forEach((b) => b.onclick = () => apply(b.dataset.bg));
+  ov.querySelector("[data-up]").onclick = () => $("#efFile").click();
+  $("#efFile").onchange = () => {
+    const f = $("#efFile").files[0]; if (!f) return;
+    const img = new Image(); img.onload = () => {
+      const c = document.createElement("canvas"), k = Math.min(1, 1280 / img.width); c.width = img.width * k; c.height = img.height * k; c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      try { localStorage.setItem("ondura.callBgOwn", c.toDataURL("image/jpeg", 0.8)); } catch (e) { return toast(t("cvBgTooBig"), true); }
+      callEffectsDialog(cur); apply("own");
+    };
+    img.src = URL.createObjectURL(f);
+  };
+}
+async function callAttendance(cur) {
+  const r = await api("GET", "/call/attendance?call=" + cur.id);
+  const when = (s) => s ? new Date(s * 1000).toLocaleString(locale()) : "";
+  const mins = (a) => Math.max(0, Math.round(((a.left || Date.now() / 1000) - a.joined) / 60));
+  const rows = [[t("cvAName"), t("cvAEmail"), t("cvARole"), t("cvAJoined"), t("cvALeft"), t("cvAMinutes")]].concat(r.attendance.map((a) => [a.name, a.email, t(callRole(cur, a.id) === "organizer" ? "cvOrganizer" : callRole(cur, a.id) === "attendee" ? "cvAttendee" : "cvPresenter"), when(a.joined), a.left ? when(a.left) : t("cvStillIn"), String(mins(a))]));
+  const csv = "\ufeff" + rows.map((x) => x.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `${t("cvAttendanceFile")} ${cur.title}.csv`.replace(/[\\/:*?"<>|]/g, "_"); a.click();
+}
+// The people of a call (Teams: Participants), with roles and what the organizer can do.
+function callPersonMenu(ev, cur, uid) {
+  const me = uid === "me" || uid === chatState.me, id = me ? chatState.me : uid, tileId = me ? "me" : String(uid);
+  const manage = callCanManage(cur), org = callRole(cur, chatState.me) === "organizer";
+  const st = me ? callMyState() : cur.states[uid] || {};
+  openMenu(ev, [
+    !me && manage && st.mic !== false && { ic: "micoff", label: t("cvMute"), fn: () => sendSignal(uid, { cmd: "mute" }) },
+    !me && manage && st.hand && { ic: "hand", label: t("callLowerHand"), fn: () => sendSignal(uid, { cmd: "lowerHand" }) },
+    { ic: "pushpin", label: t(cur.pin === tileId ? "cvUnpin" : "cvPin"), fn: () => { cur.pin = cur.pin === tileId ? null : tileId; drawCall(); } },
+    manage && { ic: "presenter", label: t(cur.spot === id ? "cvSpotOff" : "cvSpotOn"), fn: () => { cur.spot = cur.spot === id ? null : id; callAll(cur, { spot: cur.spot }); drawCall(); drawCallPeople(); } },
+    org && !me && { sep: 1 },
+    org && !me && { ic: "person", label: t(callRole(cur, id) === "attendee" ? "cvMakePresenter" : "cvMakeAttendee"), fn: () => { cur.roles = Object.assign({}, cur.roles, { [id]: callRole(cur, id) === "attendee" ? "presenter" : "attendee" }); callAll(cur, { roles: cur.roles }); drawCallPeople(); } },
+    org && !me && !meetGuest && { ic: "close", label: t("cvRemove"), danger: true, fn: guard(async () => { if (!await askDialog({ title: t("cvRemove"), text: t("cvRemoveQ").replace("{n}", cur.names[uid] || ""), action: t("cvRemoveBtn"), danger: true })) return; await api("POST", "/call/remove", { call: cur.id, user: +uid }); }) },
+    !me && cur.emails[uid] && !meetGuest && { sep: 1 },
+    !me && cur.emails[uid] && !meetGuest && { ic: "person", label: t("mtViewProfile"), fn: () => showProfileOf(cur.emails[uid]) },
+  ]);
+}
+function drawCallPeople() {
+  const cur = callState.cur, v = $("#callView");
+  if (!cur || !v) return;
+  const box = v.querySelector(".callpeople");
+  box.classList.toggle("hidden", !cur.peopleOpen);
+  v.querySelector("#callAdd").classList.toggle("active", !!cur.peopleOpen);
+  if (!cur.peopleOpen) return;
+  const manage = callCanManage(cur);
+  box.querySelector(".cptools").innerHTML = `${meetGuest || cur.attendee ? "" : `<button class="btn" id="cpAdd">${icon("personadd")}<span>${esc(t("mtAddPeople"))}</span></button>`}${manage && Object.keys(cur.peers).length ? `<button class="btn" id="cpMuteAll" title="${esc(t("cvMuteAllHint"))}">${icon("micoff")}<span>${esc(t("cvMuteAll"))}</span></button>` : ""}`;
+  const ids = [chatState.me].concat(Object.keys(cur.peers).map(Number));
+  const row = (id) => {
+    const me = id === chatState.me, st = me ? callMyState() : cur.states[id] || {};
+    const name = me ? `${cur.myName} (${t("you")})` : cur.names[id] || "…";
+    const role = callRole(cur, id);
+    return `<div class="cprow" data-cp="${me ? "me" : id}">${callAvatar(cur, me ? (meetGuest ? 0 : chatState.me) : id, me ? cur.myName : cur.names[id] || "", 32)}<div class="cpn"><b>${esc(name)}</b><span>${esc(t(role === "organizer" ? "cvOrganizer" : role === "attendee" ? "cvAttendee" : "cvPresenter"))}${cur.spot === id ? " · " + esc(t("cvSpotlit")) : ""}${st.hold ? " · " + esc(t("cvOnHold")) : ""}</span></div>${st.hand ? icon("hand") : ""}${st.screen ? icon("screen") : ""}${icon(st.cam ? "video" : "camoff", st.cam ? "" : "off")}${icon(st.mic === false ? "micoff" : "mic", st.mic === false ? "off" : "")}<button class="iconbtn" data-cpm="${me ? "me" : id}" title="${esc(t("mtMoreOptions"))}">${icon("dots")}</button></div>`;
+  };
+  const att = ids.filter((id) => !cur.attendees.has(id));
+  const lobby = Object.entries(cur.lobby || {});
+  box.querySelector(".cpbody").innerHTML = (lobby.length ? `<div class="cpsec">${esc(t("cvLobby"))} (${lobby.length})</div>` + lobby.map(([gid, n]) => `<div class="cprow"><div class="cpn"><b>${esc(n)}</b></div><button class="btn" data-admit="${gid}">${esc(t("meetAdmit"))}</button></div>`).join("") : "")
+    + `<div class="cpsec">${esc(t("cvInMeeting"))} (${att.length})</div>` + att.map(row).join("")
+    + (cur.attendees.size ? `<div class="cpsec">${esc(t("wbnAudience").replace("{n}", cur.attendees.size))}</div>` + ids.filter((id) => cur.attendees.has(id)).map(row).join("") : "");
+  box.querySelectorAll("[data-cpm]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); callPersonMenu(e, cur, b.dataset.cpm === "me" ? "me" : +b.dataset.cpm); });
+  box.querySelectorAll("[data-admit]").forEach((b) => b.onclick = guard(async () => { await api("POST", `/meet/${cur.room}/admit`, { guest: +b.dataset.admit, admit: true }); delete cur.lobby[b.dataset.admit]; drawLobby(); drawCallPeople(); }));
+  const add = box.querySelector("#cpAdd"); if (add) add.onclick = (e) => { e.stopPropagation(); callAddPeople(cur); };
+  const all = box.querySelector("#cpMuteAll"); if (all) all.onclick = () => { callAll(cur, { cmd: "mute" }); toast(t("cvMutedAll")); };
+}
+// On a meeting's own page (its link) the chat isn't part of the page: it opens in a window of its own.
+function callChatWindow(chat, tab) {
+  if (!(chat > 0)) return;
+  window.open(appPath("chat", { chat }) + "?popout=1" + (tab ? "&tab=" + tab : ""), "ondura-chat-" + chat, "popup,width=" + (tab ? 680 : 520) + ",height=760");
+}
 function drawCall() {
   const cur = callState.cur;
   syncRingback();
@@ -21579,11 +21945,12 @@ function drawCall() {
     v = document.createElement("div");
     v.id = "callView"; v.className = "callview";
     v.innerHTML = `<div class="callhd"><div class="callttl"><b></b><span class="calltime"></span></div>
-        <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callBoard" title="${esc(t("wbCall"))}">${icon("whiteboard")}</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
+        <button class="iconbtn" id="callLink" title="${esc(t("meetCopyLink"))}">${icon("link")}</button><button class="iconbtn" id="callChat" title="${esc(t("callOpenChat"))}">${icon("chat")}</button><button class="iconbtn" id="callBoard" title="${esc(t("wbCall"))}">${icon("whiteboard")}</button><button class="iconbtn" id="callRooms" title="${esc(t("brTitle"))}">${icon("layout")}</button><button class="iconbtn" id="callLayout" title="${esc(t("cvView"))}">${icon("grid")}</button><button class="iconbtn" id="callMini" title="${esc(t("callMinimize"))}">${icon("minimize")}</button></div>
       <div class="callboard"></div><div class="callgrid"></div><div class="callcaps hidden"></div>
-      <div class="callbar"><div class="calltools" role="toolbar"><button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<span>${esc(t("callLChat"))}</span><b class="talkbadge hidden"></b></button>${meetGuest ? "" : `<button class="callbtn" id="callAdd" title="${esc(t("mtAddPeople"))}">${icon("personadd")}<span>${esc(t("callLPeople"))}</span></button>`}<button class="callbtn hidden" id="callQA" title="${esc(t("wbnQA"))}">${icon("help")}<span>Q&amp;A</span></button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">${icon("hand")}<span>${esc(t("callLHand"))}</span></button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b class="ccico">CC</b><span>${esc(t("callLCC"))}</span></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}"><i class="recdot"></i><span>${esc(t("callLRec"))}</span></button>`}<span class="callsep"></span><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}"><i class="blurico"></i><span>${esc(t("callLBg"))}</span></button><button class="callbtn" id="callMic"></button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}<span>${esc(t("callLShare"))}</span></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}<span>${esc(t("callLLeave"))}</span></button></div></div>
+      <div class="callbar"><div class="calltools" role="toolbar"><button class="callbtn" id="callTalk" title="${esc(t("callChatTitle"))}">${icon("chat")}<span>${esc(t("callLChat"))}</span><b class="talkbadge hidden"></b></button><button class="callbtn" id="callAdd" title="${esc(t("cvPeopleTitle"))}">${icon("users")}<span>${esc(t("callLPeople"))}</span></button><button class="callbtn hidden" id="callQA" title="${esc(t("wbnQA"))}">${icon("help")}<span>Q&amp;A</span></button><button class="callbtn" id="callReact" title="${esc(t("cvReact"))}">${icon("smile")}<span>${esc(t("cvReactShort"))}</span></button><button class="callbtn" id="callHand" title="${esc(t("callRaiseHand"))}">${icon("hand")}<span>${esc(t("callLHand"))}</span></button><button class="callbtn" id="callCC" title="${esc(t("ccOn"))}"><b class="ccico">CC</b><span>${esc(t("callLCC"))}</span></button>${meetGuest ? "" : `<button class="callbtn" id="callRec" title="${esc(t("callRecStart"))}"><i class="recdot"></i><span>${esc(t("callLRec"))}</span></button>`}<span class="callsep"></span><button class="callbtn" id="callCam"></button><button class="callbtn hidden" id="callBlur" title="${esc(t("callBlur"))}"><i class="blurico"></i><span>${esc(t("callLBg"))}</span></button><button class="callbtn" id="callMic"></button><button class="callbtn" id="callScreen" title="${esc(t("callShareScreen"))}">${icon("screen")}<span>${esc(t("callLShare"))}</span></button><button class="callbtn" id="callMore" title="${esc(t("cvMore"))}">${icon("dots")}<span>${esc(t("cvMoreShort"))}</span></button><button class="callbtn end" id="callEnd" title="${esc(t("callHangUp"))}">${icon("hangup")}<span>${esc(t("callLLeave"))}</span></button></div></div>
       <aside class="callqa hidden"><div class="callsidehd"><b>${esc(t("wbnQA"))}</b><span style="flex:1"></span><button class="iconbtn" id="callQAX">${icon("close")}</button></div><div class="qalist"></div>
         <form class="talkform qaform"><input id="callQAText" maxlength="1000" autocomplete="off" placeholder="${esc(t("wbnAsk"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>
+      <aside class="callpeople hidden"><div class="callsidehd"><b>${esc(t("callLPeople"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPeopleX">${icon("close")}</button></div><div class="cptools"></div><div class="cpbody"></div></aside>
       <aside class="callside hidden"><div class="callsidehd"><b>${esc(t("callChatTitle"))}</b><span style="flex:1"></span><button class="iconbtn" id="callPoll" title="${esc(t("pollNew"))}">${icon("poll")}</button><button class="iconbtn" id="callTranscript" title="${esc(t("ccTranscript"))}">${icon("doc")}</button><button class="iconbtn" id="callTalkX">${icon("close")}</button></div><div class="talklist"></div>
         <form class="talkform"><input id="callTalkText" maxlength="2000" autocomplete="off" placeholder="${esc(t("callChatHint"))}"><button class="btn primary">${esc(t("send"))}</button></form></aside>`;
     document.body.appendChild(v);
@@ -21607,7 +21974,7 @@ function drawCall() {
     v.querySelector("#callTranscript").onclick = () => downloadTranscript(cur);
     const recBtn = v.querySelector("#callRec"); if (recBtn) recBtn.onclick = (e) => { e.stopPropagation(); if (cur.rec) stopRecording(cur); else startRecording(cur); };
     const toggleTalk = (open) => { cur.talkOpen = open; if (open) cur.talkUnread = 0; drawTalk(); if (open) setTimeout(() => { const i = v.querySelector("#callTalkText"); if (i) i.focus(); }, 0); };
-    v.querySelector("#callTalk").onclick = (e) => { e.stopPropagation(); toggleTalk(!cur.talkOpen); };
+    v.querySelector("#callTalk").onclick = (e) => { e.stopPropagation(); if (cur.opts.chat === false && callRole(cur, chatState.me) !== "organizer") return toast(t("cvChatOff"), true); toggleTalk(!cur.talkOpen); };
     v.querySelector("#callTalkX").onclick = () => toggleTalk(false);
     v.querySelector("#callPoll").onclick = () => { cur.pollForm = !cur.pollForm; drawTalk(); };
     v.querySelector(".callside").onclick = (e) => e.stopPropagation();
@@ -21622,18 +21989,25 @@ function drawCall() {
       drawTalk();
     };
     v.querySelector("#callMini").onclick = (e) => { e.stopPropagation(); cur.mini = !cur.mini; drawCall(); };
-    const addBtn = v.querySelector("#callAdd"); if (addBtn) addBtn.onclick = (e) => { e.stopPropagation(); callAddPeople(cur); };
+    v.querySelector("#callAdd").onclick = (e) => { e.stopPropagation(); cur.peopleOpen = !cur.peopleOpen; drawCallPeople(); };
+    v.querySelector("#callPeopleX").onclick = () => { cur.peopleOpen = false; drawCallPeople(); };
+    v.querySelector(".callpeople").onclick = (e) => e.stopPropagation();
+    v.querySelector("#callReact").onclick = (e) => { e.stopPropagation(); callReactBar(cur); };
+    v.querySelector("#callLayout").onclick = (e) => { e.stopPropagation(); callLayoutMenu(e, cur); };
+    v.querySelector("#callMore").onclick = (e) => { e.stopPropagation(); callMoreMenu(e, cur); };
     callDrag(v, cur);
     v.querySelector("#callRooms").onclick = (e) => { e.stopPropagation(); cur.roomsOpen = !cur.roomsOpen; drawRooms(); };
     v.querySelector("#callLink").onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(siteUrl("/meet/join/" + cur.room)).then(() => toast(t("copied"))).catch(() => {}); };
-    v.querySelector("#callChat").onclick = (e) => { e.stopPropagation(); cur.mini = true; drawCall(); history.pushState({}, "", appPath("chat", { chat: cur.chat })); chatState.current = cur.chat; navTo("chat"); };
+    v.querySelector("#callChat").onclick = (e) => { e.stopPropagation(); if (meetState.token) return callChatWindow(cur.chat); cur.mini = true; drawCall(); history.pushState({}, "", appPath("chat", { chat: cur.chat })); chatState.current = cur.chat; navTo("chat"); };
     v.onclick = () => { if (cur.mini) { cur.mini = false; drawCall(); } };
     cur.clock = setInterval(() => { syncRingback(); const s = Math.floor((Date.now() - cur.started) / 1000), el = v.querySelector(".calltime"); if (el && cur.answered) el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
   }
   v.classList.toggle("mini", cur.mini);
   if (!cur.mini) { v.style.left = v.style.top = v.style.right = v.style.bottom = ""; }
   v.classList.toggle("inroom", !!cur.room);
-  const addBtn = v.querySelector("#callAdd"); if (addBtn) addBtn.classList.toggle("hidden", !!cur.attendee);
+  v.querySelector("#callAdd").classList.toggle("hidden", !!cur.attendee);
+  v.querySelector("#callReact").classList.toggle("hidden", !!cur.attendee || cur.opts.reactions === false);
+  v.querySelector("#callTalk").classList.toggle("off", cur.opts.chat === false);
   drawShareBar(cur);
   // Breakout rooms are for group calls and meetings.
   v.querySelector("#callRooms").classList.toggle("hidden", cur.direct || !!cur.attendee);
@@ -21658,10 +22032,13 @@ function drawCall() {
     if (!tile) {
       tile = document.createElement("div");
       tile.className = "calltile" + (me ? " me" : ""); tile.dataset.tile = id;
-      tile.innerHTML = `<video autoplay playsinline${me ? " muted" : ""}></video><div class="callav"></div><span class="callname"></span>`;
+      tile.innerHTML = `<video autoplay playsinline${me ? " muted" : ""}></video><div class="callav"></div><span class="callflag"></span><span class="callname"></span><button class="iconbtn tilemenu" title="${esc(t("mtMoreOptions"))}">${icon("dots")}</button>`;
+      tile.querySelector(".tilemenu").onclick = (e) => { e.stopPropagation(); callPersonMenu(e, cur, id === "me" ? "me" : +id); };
       grid.appendChild(tile);
     }
     const video = tile.querySelector("video");
+    if (!me && callState.sink && video.setSinkId && video._sink !== callState.sink) { video._sink = callState.sink; video.setSinkId(callState.sink).catch(() => {}); }
+    video.muted = me || !!cur.hold;
     const st = me ? callMyState() : cur.states[id] || {};
     const name = me ? t("you") : cur.names[id] || "…";
     let src, showVideo;
@@ -21685,8 +22062,27 @@ function drawCall() {
     if (av.dataset.k !== avKey) { av.dataset.k = avKey; av.innerHTML = showVideo ? "" : callAvatar(cur, uid, avName, 72); }
     tile.querySelector(".callname").innerHTML = (st.hand ? icon("hand", "ico-i") : "") + (st.mic === false ? icon("micoff") : "") + esc(name) + (st.screen ? " · " + esc(t("callSharing")) : "");
     tile.classList.toggle("hand", !!st.hand);
+    const flags = [];
+    if (String(cur.spot) === String(me ? chatState.me : id)) flags.push(icon("presenter") + esc(t("cvSpotlit")));
+    else if (cur.pin === id) flags.push(icon("pushpin") + esc(t("cvPinned")));
+    if (+((me ? chatState.me : id)) === cur.organizer) flags.push(esc(t("cvOrganizer")));
+    tile.querySelector(".callflag").innerHTML = flags.join(" · ");
+    tile.classList.toggle("held", !!st.hold || (me && !!cur.hold));
+    tile.dataset.held = t(me ? "cvYouHold" : "cvOnHold");
   }
   grid.dataset.n = String(Math.min(ids.length, 9));
+  // Views: gallery, speaker (who spoke last large) and content (a shared screen large);
+  // a pinned person or one put in the spotlight for everyone is always large.
+  const shareId = ids.find((id) => (id === "me" ? callMyState() : cur.states[id] || {}).screen);
+  const spotTile = cur.spot ? (+cur.spot === chatState.me ? "me" : String(cur.spot)) : null;
+  let big = (spotTile && ids.includes(spotTile) && spotTile) || (cur.pin && ids.includes(cur.pin) && cur.pin) || null;
+  if (!big && cur.layout === "content") big = shareId || null;
+  if (!big && cur.layout === "speaker" && ids.length > 2) big = callLoudest(cur, ids) || ids.find((x) => x !== "me") || null;
+  grid.classList.toggle("focus", !!big);
+  grid.classList.toggle("solo", !!big && ids.length === 1);
+  grid.style.setProperty("--rows", String(Math.max(3, ids.length - 1)));
+  grid.querySelectorAll("[data-tile]").forEach((el) => el.classList.toggle("big", el.dataset.tile === big));
+  cur.bigNow = big;
   const mic = callMyState().mic;
   const b = (id, on, ic, title, label) => { const el = v.querySelector(id); el.classList.toggle("off", !on); el.innerHTML = icon(ic) + `<span>${esc(t(label))}</span>`; el.title = t(title); };
   b("#callMic", mic, mic ? "mic" : "micoff", mic ? "callMute" : "callUnmute", "callLMic");
@@ -21704,11 +22100,17 @@ function drawCall() {
   v.querySelector("#callBoard").classList.toggle("active", !!cur.boardOpen);
   // Attendees watch and listen; questions go into the Q&A.
   for (const id of ["#callMic", "#callCam", "#callScreen", "#callHand", "#callRec", "#callTalk"]) { const el = v.querySelector(id); if (el) el.classList.toggle("hidden", !!cur.attendee); }
+  // Meeting options of the organizer: attendees may not share, and maybe not unmute or show video.
+  const role = callRole(cur, chatState.me);
+  v.querySelector("#callScreen").classList.toggle("hidden", !!cur.attendee || role === "attendee");
+  v.querySelector("#callMic").disabled = role === "attendee" && cur.opts.mic === false;
+  v.querySelector("#callCam").disabled = role === "attendee" && cur.opts.cam === false;
   if (cur.attendee) v.querySelector("#callBlur").classList.add("hidden");
   v.querySelector("#callQA").classList.toggle("hidden", !(cur.webinar && cur.webinar.qa));
   v.querySelector("#callBoard").classList.toggle("dot", !!cur.board && !cur.boardOpen);
   v.querySelector("#callCC").title = t(cur.cc || cur.ccView ? "ccOff" : "ccOn");
   drawCaptions();
+  if (cur.peopleOpen) drawCallPeople();
 }
 // The chat beside a call: only the people in it, from when one joined.
 function drawTalk() {
@@ -21873,7 +22275,7 @@ async function meetJoin() {
   }
   meetState.waiting = false;
   if (meetState.stopPreview) meetState.stopPreview();
-  await enterCall(r.call, !attendee && meetState.video, { room: meetState.token, title: meetState.info.title || t("meetUntitled"), mic: meetState.mic, attendee, webinar: meetState.info.webinar });
+  await enterCall(r.call, !attendee && meetState.video, { room: meetState.token, title: meetState.info.title || t("meetUntitled"), mic: meetState.mic, attendee, webinar: meetState.info.webinar, meetChat: r.chat || 0 });
 }
 // The page of a webinar for its audience: when, what, registration, join.
 function webinarPage(token, session, info, page) {

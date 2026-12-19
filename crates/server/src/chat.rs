@@ -500,6 +500,25 @@ impl Store {
     }
 
     /// When `user` joined the conversation, if they are in it.
+    /// A meeting chat's shared notes: text, when and by whom last changed.
+    pub fn chat_notes(&self, chat_id: i64) -> Result<(String, i64, String)> {
+        Ok(self
+            .db_read()
+            .query_row("SELECT body, updated, updated_by FROM chat_notes WHERE chat_id = ?1", [chat_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    pub fn set_chat_notes(&self, chat_id: i64, body: &str, by: &str) -> Result<i64> {
+        let at = crate::store::now();
+        self.db().execute(
+            "INSERT INTO chat_notes (chat_id, body, updated, updated_by) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (chat_id) DO UPDATE SET body = excluded.body, updated = excluded.updated, updated_by = excluded.updated_by",
+            params![chat_id, body, at, by],
+        )?;
+        Ok(at)
+    }
+
     pub fn chat_joined(&self, chat_id: i64, user_id: i64) -> Result<Option<i64>> {
         self.db_read().query_row("SELECT joined FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id], |r| r.get(0)).optional()
     }

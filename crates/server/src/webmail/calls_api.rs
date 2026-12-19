@@ -326,6 +326,47 @@ pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true, "ended": l.ended }))
 }
 
+/// POST /call/remove { call, user } — the organizer takes someone out of
+/// the call (Teams: "Remove from meeting").
+pub fn remove(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        call: i64,
+        user: i64,
+    }
+    let b: B = parse(body)?;
+    let c = call_for(app, user, b.call)?;
+    let main = if c.parent != 0 { app.calls.call(c.parent).unwrap_or_else(|| c.clone()) } else { c.clone() };
+    if !is_host(app, user, &main) {
+        return Err((StatusCode::FORBIDDEN, "Only the organizer can remove people.".into()));
+    }
+    let (c, l) = app.calls.remove_person(b.call, user.id, b.user, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    log_left(app, &c, Some(b.user), &l);
+    Ok(json!({ "ok": true }))
+}
+
+/// GET /call/attendance?call= — who came and went (Teams' attendance
+/// report), also for a day after the call ended.
+pub fn attendance(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let id: i64 = query_param(query, "call").and_then(|v| v.parse().ok()).ok_or_else(|| bad("call missing"))?;
+    let list = app.calls.attendance(id);
+    if list.is_empty() {
+        return Err(not_found());
+    }
+    // Only someone who was in it (or is in its conversation) sees it.
+    if !list.iter().any(|a| a.user == user.id) {
+        call_for(app, user, id)?;
+    }
+    let rows: Vec<Value> = list
+        .iter()
+        .map(|a| {
+            let p = person(app, a.user).unwrap_or_else(|| json!({ "id": a.user, "name": "", "email": "" }));
+            json!({ "id": a.user, "name": p["name"], "email": p["email"], "joined": a.joined, "left": a.left })
+        })
+        .collect();
+    Ok(json!({ "call": id, "attendance": rows }))
+}
+
 /// POST /call/signal { call, to, data } — a WebRTC message for someone in
 /// the call.
 pub fn signal(app: &Shared, user: &User, body: &Bytes) -> ApiResult {

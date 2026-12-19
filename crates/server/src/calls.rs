@@ -88,6 +88,18 @@ pub struct Left {
     pub missed: Vec<i64>,
 }
 
+/// When someone was in a call (for the attendance report).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Attend {
+    pub user: i64,
+    pub joined: i64,
+    /// 0 while still there.
+    pub left: i64,
+}
+
+/// How long an attendance report stays available after the last change.
+const KEEP_ATTENDANCE: i64 = 24 * 3600;
+
 /// Someone without an account in a meeting room.
 #[derive(Clone)]
 struct Guest {
@@ -111,9 +123,26 @@ struct State {
     lobby: HashMap<i64, Vec<i64>>,
     /// Guests let in, per place.
     admitted: HashMap<i64, Vec<i64>>,
+    /// Who came and went, per call (kept a day after the last change).
+    attendance: HashMap<i64, (i64, Vec<Attend>)>,
 }
 
 impl State {
+    fn came(&mut self, call: i64, user: i64, now: i64) {
+        let e = self.attendance.entry(call).or_default();
+        e.0 = now;
+        e.1.push(Attend { user, joined: now, left: 0 });
+    }
+
+    fn went(&mut self, call: i64, user: i64, now: i64) {
+        if let Some(e) = self.attendance.get_mut(&call) {
+            e.0 = now;
+            for a in e.1.iter_mut().filter(|a| a.user == user && a.left == 0) {
+                a.left = now;
+            }
+        }
+    }
+
     fn send(&mut self, to: i64, call: &Call, from: i64, kind: &str, data: Value, now: i64) {
         self.seq += 1;
         let q = self.inbox.entry(to).or_default();
@@ -127,6 +156,7 @@ impl State {
     fn remove(&mut self, id: i64, user: i64, now: i64) -> Left {
         let Some(mut call) = self.calls.remove(&id) else { return Left::default() };
         call.members.retain(|m| *m != user);
+        self.went(id, user, now);
         for m in call.members.clone() {
             self.send(m, &call, user, "left", json!({}), now);
         }
@@ -175,6 +205,7 @@ impl State {
             self.send(*m, &target, user, "joined", json!({}), now);
         }
         target.members.push(user);
+        self.came(to, user, now);
         self.calls.insert(to, target.clone());
         self.remove(from, user, now);
         let main = if target.parent != 0 { target.parent } else { target.id };
@@ -213,6 +244,8 @@ impl State {
 
     /// Take out whoever stopped asking for news.
     fn prune(&mut self, now: i64) -> Vec<(Call, Left)> {
+        let live: std::collections::HashSet<i64> = self.calls.keys().copied().collect();
+        self.attendance.retain(|id, (at, _)| live.contains(id) || *at >= now - KEEP_ATTENDANCE);
         let due: Vec<i64> = self.calls.values().filter(|c| c.rooms_until > 0 && c.rooms_until <= now).map(|c| c.id).collect();
         for main in due {
             self.close_rooms(main, now);
@@ -513,6 +546,7 @@ impl Hub {
         let ringing: Vec<i64> = members.iter().copied().filter(|m| *m != by).collect();
         let call = Call { id: s.next, chat, started_by: by, started: now, video, members: vec![by], ringing: ringing.clone(), ..Default::default() };
         s.seen.insert(by, now);
+        s.came(call.id, by, now);
         for r in ringing {
             s.send(r, &call, by, "ring", json!({ "video": video }), now);
         }
@@ -593,6 +627,7 @@ impl Hub {
         s.send(user, &call, user, "ring-end", json!({}), now);
         call.members.push(user);
         s.seen.insert(user, now);
+        s.came(id, user, now);
         s.calls.insert(id, call.clone());
         drop(s);
         self.wake();
@@ -621,6 +656,26 @@ impl Hub {
         let l = self.lock().remove(id, user, now);
         self.wake();
         l
+    }
+
+    /// The organizer `by` takes someone out of a call (the caller checks
+    /// that `by` may); they get `removed`, the others `left`.
+    pub fn remove_person(&self, id: i64, by: i64, user: i64, now: i64) -> Result<(Call, Left)> {
+        let mut s = self.lock();
+        let Some(call) = s.calls.get(&id).cloned() else { bail!("The call has ended.") };
+        if user == by || !call.members.contains(&user) {
+            bail!("Not in this call.");
+        }
+        s.send(user, &call, by, "removed", json!({}), now);
+        let l = s.remove(id, user, now);
+        drop(s);
+        self.wake();
+        Ok((call, l))
+    }
+
+    /// Who came and went in a call (also for a while after it ended).
+    pub fn attendance(&self, id: i64) -> Vec<Attend> {
+        self.lock().attendance.get(&id).map(|e| e.1.clone()).unwrap_or_default()
     }
 
     /// Pass a WebRTC message from one person in a call to another.
@@ -722,6 +777,22 @@ impl IceSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_people_and_attendance() {
+        let hub = Hub::default();
+        let (c, _) = hub.start(5, 1, &[1, 2, 3], false, 100).unwrap();
+        hub.join(c.id, 2, 110).unwrap();
+        hub.join(c.id, 3, 120).unwrap();
+        hub.remove_person(c.id, 1, 3, 150).unwrap();
+        assert!(hub.poll(3, 0, 150).0.iter().any(|s| s.kind == "removed"));
+        assert_eq!(hub.call(c.id).unwrap().members, [1, 2]);
+        assert!(hub.remove_person(c.id, 1, 1, 150).is_err());
+        hub.leave(c.id, 2, 200);
+        hub.leave(c.id, 1, 210);
+        let a = hub.attendance(c.id);
+        assert_eq!(a.iter().map(|x| (x.user, x.joined, x.left)).collect::<Vec<_>>(), [(1, 100, 210), (2, 110, 200), (3, 120, 150)]);
+    }
 
     #[test]
     fn ringing_joining_and_leaving() {

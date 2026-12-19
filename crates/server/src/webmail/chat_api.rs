@@ -1156,3 +1156,38 @@ pub fn fed_contact(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     crate::federation::contact_action(app, user, &b.address, &b.action).map_err(|e| bad(e.to_string()))
 }
+
+/// GET /chat/notes?chat= — a meeting's shared notes (Teams: "Notes").
+pub fn notes(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).ok_or_else(|| bad("chat missing"))?;
+    app.store.chat_joined(chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
+    let (text, updated, by) = app.store.chat_notes(chat).map_err(internal)?;
+    Ok(json!({ "text": text, "updated": updated, "by": by }))
+}
+
+/// POST /chat/notes { chat, text, base } — saves the notes; `base` is the
+/// `updated` they were read at, so two people don't overwrite each other.
+pub fn set_notes(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        chat: i64,
+        text: String,
+        #[serde(default)]
+        base: Option<i64>,
+    }
+    let b: B = parse(body)?;
+    app.store.chat_joined(b.chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
+    if b.text.len() > 200_000 {
+        return Err(bad("The notes are too long."));
+    }
+    let (cur, updated, by) = app.store.chat_notes(b.chat).map_err(internal)?;
+    if let Some(base) = b.base
+        && base != updated
+        && cur != b.text
+    {
+        return Ok(json!({ "conflict": true, "text": cur, "updated": updated, "by": by }));
+    }
+    let name = crate::activity::display_name(user);
+    let at = app.store.set_chat_notes(b.chat, &b.text, &name).map_err(internal)?;
+    Ok(json!({ "text": b.text, "updated": at, "by": name }))
+}
