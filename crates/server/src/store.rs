@@ -1164,7 +1164,8 @@ CREATE INDEX IF NOT EXISTS notebook_mirror_items_folder ON notebook_mirror_items
 CREATE TABLE IF NOT EXISTS site_channels (
     chat_id INTEGER PRIMARY KEY,
     site_id INTEGER NOT NULL,
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    folder_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS site_channels_site ON site_channels (site_id);
 CREATE TABLE IF NOT EXISTS chat_push (

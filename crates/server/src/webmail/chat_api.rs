@@ -198,7 +198,17 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let id = query_param(query, "id").and_then(|v| v.parse().ok()).ok_or_else(|| bad("id missing"))?;
     let before = query_param(query, "before").and_then(|v| v.parse().ok()).unwrap_or(0);
     let (chat, joined_at) = joined(app, user, id)?;
-    let mut messages = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
+    // Channels page by posts (Teams): the posts with the newest activity and
+    // all their replies; `cursor` (or `before`) continues with older ones.
+    let (mut messages, more, cursor) = if chat.kind == "channel" {
+        let from = query_param(query, "cursor").and_then(|v| v.parse().ok()).unwrap_or(before);
+        let (ids, next) = app.store.channel_page(id, joined_at, from, 20).map_err(internal)?;
+        (app.store.chat_messages_by_id(id, &ids).map_err(internal)?, next.is_some(), json!(next))
+    } else {
+        let m = app.store.chat_messages(id, joined_at, before, 50).map_err(internal)?;
+        let more = m.len() == 50;
+        (m, more, serde_json::Value::Null)
+    };
     app.store.fill_polls(id, user.id, &mut messages).map_err(internal)?;
     let saved = app.store.saved_chat_ids(user.id).map_err(internal)?;
     for m in messages.iter_mut() {
@@ -216,7 +226,7 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
         .filter(|(m, ..)| m.created >= joined_at)
         .map(|(m, by, at)| json!({ "message": m, "by": by, "at": at }))
         .collect();
-    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": messages.len() == 50, "external": external_json(app, id), "meeting": meeting, "pins": pins, "picture": picture, "scheduled": app.store.scheduled_chat(user.id, id).map_err(internal)? }))
+    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": more, "cursor": cursor, "external": external_json(app, id), "meeting": meeting, "pins": pins, "picture": picture, "scheduled": app.store.scheduled_chat(user.id, id).map_err(internal)? }))
 }
 
 /// With read receipts off, nobody sees how far the others have read.

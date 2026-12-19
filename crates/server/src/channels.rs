@@ -3,9 +3,12 @@
 //! site adds its channels, leaving it takes them away. Channel posts are not
 //! pushed to phones unless they mention someone.
 
+use std::collections::HashMap;
+
 use anyhow::{Result, bail};
 
 use crate::db::params;
+use crate::chat::{ChatMessage, MSG_COLS, MSG_FROM, msg_row};
 use crate::store::{Store, now};
 
 /// Most channels a site has.
@@ -80,6 +83,89 @@ impl Store {
         Ok(())
     }
 
+    /// The folder of a channel in its team's library, if it has one yet.
+    pub fn channel_folder(&self, chat_id: i64) -> Result<Option<i64>> {
+        use crate::db::OptionalExtension;
+        let f: Option<Option<i64>> = self.db_read().query_row("SELECT folder_id FROM site_channels WHERE chat_id = ?1", [chat_id], |r| r.get(0)).optional()?;
+        Ok(f.flatten())
+    }
+
+    pub fn set_channel_folder(&self, chat_id: i64, folder: i64) -> Result<()> {
+        self.db().execute("UPDATE site_channels SET folder_id = ?2 WHERE chat_id = ?1", params![chat_id, folder])?;
+        Ok(())
+    }
+
+    /// The post each reply of a conversation belongs to (reply -> post). A
+    /// reply to a reply belongs to the same post.
+    pub fn chat_threads(&self, chat_id: i64) -> Result<HashMap<i64, i64>> {
+        let pairs: Vec<(i64, i64)> = {
+            let db = self.db_read();
+            let st = db.prepare("SELECT message_id, reply_to FROM chat_replies WHERE chat_id = ?1")?;
+            st.query_map([chat_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        };
+        let to: HashMap<i64, i64> = pairs.into_iter().collect();
+        Ok(to
+            .keys()
+            .map(|&m| {
+                let mut root = m;
+                for _ in 0..50 {
+                    match to.get(&root) {
+                        Some(&up) if up != root => root = up,
+                        _ => break,
+                    }
+                }
+                (m, root)
+            })
+            .collect())
+    }
+
+    /// Messages of one conversation by id, oldest first, with their quotes
+    /// and reactions.
+    pub fn chat_messages_by_id(&self, chat_id: i64, ids: &[i64]) -> Result<Vec<ChatMessage>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+        let mut v = {
+            let db = self.db_read();
+            let st = db.prepare(&format!("SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.chat_id = ?1 AND m.id IN ({list}) ORDER BY m.id"))?;
+            st.query_map([chat_id], msg_row)?
+        };
+        self.add_extras(chat_id, &mut v)?;
+        Ok(v)
+    }
+
+    /// One page of a channel, Teams style: the posts with the newest activity
+    /// (a post or a reply to it) and all their replies. Returns the message
+    /// ids and, when there are more, the cursor for the next page (posts
+    /// whose last activity is older).
+    pub fn channel_page(&self, chat_id: i64, joined: i64, cursor: i64, posts: usize) -> Result<(Vec<i64>, Option<i64>)> {
+        let threads = self.chat_threads(chat_id)?;
+        let ids: Vec<i64> = {
+            let db = self.db_read();
+            let st = db.prepare("SELECT id FROM chat_messages WHERE chat_id = ?1 AND created >= ?2")?;
+            st.query_map(params![chat_id, joined], |r| r.get(0))?
+        };
+        let post_of = |id: i64| threads.get(&id).copied().unwrap_or(id);
+        // A reply whose post is gone (or from before joining) counts as a post.
+        let have: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        let root = |id: i64| if have.contains(&post_of(id)) { post_of(id) } else { id };
+        let mut last: HashMap<i64, i64> = HashMap::new();
+        for &id in &ids {
+            let e = last.entry(root(id)).or_insert(id);
+            *e = (*e).max(id);
+        }
+        let mut order: Vec<(i64, i64)> = last.into_iter().filter(|(_, a)| cursor == 0 || *a < cursor).collect();
+        order.sort_by(|a, b| b.1.cmp(&a.1));
+        let more = order.len() > posts;
+        order.truncate(posts);
+        let next = if more { order.last().map(|(_, a)| *a) } else { None };
+        let page: std::collections::HashSet<i64> = order.iter().map(|(p, _)| *p).collect();
+        let mut out: Vec<i64> = ids.into_iter().filter(|id| page.contains(&root(*id))).collect();
+        out.sort_unstable();
+        Ok((out, next))
+    }
+
     /// Remove all channels of a site; returns their ids (for files on disk).
     pub fn delete_site_channels(&self, site_id: i64) -> Result<Vec<i64>> {
         let ids: Vec<i64> = self.site_channels(site_id)?.into_iter().map(|(id, _)| id).collect();
@@ -121,5 +207,27 @@ mod tests {
         // Deleting the site takes its channels along.
         s.delete_site(site).unwrap();
         assert!(s.chat(ch).unwrap().is_none());
+    }
+
+    #[test]
+    fn channel_pages_go_by_activity() {
+        let (s, u) = crate::store::test_store();
+        let site = s.create_site(u.id, "Messe", "").unwrap();
+        let ch = s.create_site_channel(site, u.id, "Allgemein").unwrap();
+        let post = |t: &str, r: Option<i64>| s.post_chat(ch, u.id, t, crate::chat::SendOpts { reply_to: r, ..Default::default() }).unwrap().id;
+        let a = post("A", None);
+        let b = post("B", None);
+        let c = post("C", None);
+        // A reply to A (and a reply to that reply) brings A back to the top.
+        let ra = post("re A", Some(a));
+        let rra = post("re re A", Some(ra));
+        assert_eq!(s.chat_threads(ch).unwrap().get(&rra), Some(&a));
+        let (ids, next) = s.channel_page(ch, 0, 0, 2).unwrap();
+        assert_eq!(ids, vec![a, c, ra, rra]);
+        let (ids, next) = s.channel_page(ch, 0, next.unwrap(), 2).unwrap();
+        assert_eq!((ids, next), (vec![b], None));
+        assert!(s.channel_folder(ch).unwrap().is_none());
+        s.set_channel_folder(ch, 7).unwrap();
+        assert_eq!(s.channel_folder(ch).unwrap(), Some(7));
     }
 }

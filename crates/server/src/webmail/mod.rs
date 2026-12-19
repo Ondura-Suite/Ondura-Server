@@ -36,6 +36,7 @@ pub(crate) mod pim_api;
 pub(crate) mod plan_api;
 pub(crate) mod chat_api;
 mod presence_api;
+mod teams_api;
 pub(crate) mod site_api;
 pub(crate) mod smime_api;
 mod notebook_api;
@@ -648,7 +649,7 @@ fn delegated_mailbox(app: &Shared, user: &User, headers: &HeaderMap, query: &str
 async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &str, body: &Bytes) -> ApiResult {
     // Shared plans and sites keep their data in the file store (the rest of
     // each feature is checked before, see `features`).
-    if (api.starts_with("/cloud") || api.starts_with("/plan") || api.starts_with("/site")) && !crate::features::on(app, "files") {
+    if (api.starts_with("/cloud") || api.starts_with("/plan") || api.starts_with("/site") || api.starts_with("/team")) && !crate::features::on(app, "files") {
         return Err(not_found());
     }
     match (method, api) {
@@ -944,6 +945,11 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/chat/forward") => chat_api::forward(app, user, body),
         (&Method::POST, "/chat/read") => chat_api::read(app, user, body),
         (&Method::POST, "/chat/typing") => chat_api::typing(app, user, body),
+        (&Method::GET, "/teams") => teams_api::list(app, user),
+        (&Method::POST, "/team") => teams_api::create(app, user, body),
+        (&Method::POST, "/team/enable") => teams_api::enable(app, user, body),
+        (&Method::POST, "/team/leave") => teams_api::leave(app, user, body),
+        (&Method::GET, "/team/files") => teams_api::files(app, user, query),
         (&Method::GET, "/site/channels") => chat_api::site_channels(app, user, query),
         (&Method::POST, "/site/channel") => chat_api::create_channel(app, user, body),
         (&Method::POST, "/site/channel/delete") => chat_api::delete_channel(app, user, body),

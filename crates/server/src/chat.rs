@@ -451,10 +451,10 @@ pub async fn wait(seen: i64, timeout: Duration) -> i64 {
     }
 }
 
-const MSG_COLS: &str = "m.id, m.chat_id, m.user_id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), m.body, m.created, m.edited, m.deleted, f.id, f.name, f.content_type, f.size, m.fmt, m.importance, m.fwd";
-const MSG_FROM: &str = "chat_messages m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id";
+pub(crate) const MSG_COLS: &str = "m.id, m.chat_id, m.user_id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), m.body, m.created, m.edited, m.deleted, f.id, f.name, f.content_type, f.size, m.fmt, m.importance, m.fwd";
+pub(crate) const MSG_FROM: &str = "chat_messages m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id";
 
-fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
+pub(crate) fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
     let deleted: i64 = r.get(7)?;
     Ok(ChatMessage {
         id: r.get(0)?,
@@ -929,7 +929,7 @@ impl Store {
     }
 
     /// Fill in replies and reactions of messages of one conversation.
-    fn add_extras(&self, chat_id: i64, v: &mut [ChatMessage]) -> Result<()> {
+    pub(crate) fn add_extras(&self, chat_id: i64, v: &mut [ChatMessage]) -> Result<()> {
         let (Some(lo), Some(hi)) = (v.iter().map(|m| m.id).min(), v.iter().map(|m| m.id).max()) else { return Ok(()) };
         let quotes: Vec<(i64, ChatQuote)> = {
             let db = self.db_read();

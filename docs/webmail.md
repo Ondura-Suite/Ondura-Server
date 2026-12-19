@@ -763,7 +763,7 @@ the left switches between *Chat* and *Calendar* and carries one's own
 picture with the presence status (a click sets it). The chat list has
 search, *Meet now* (with *New meeting* and webinars) and *New conversation*
 at the top, the quick filters *Unread* and *Meeting chats* (more behind the
-arrow: one-to-one, group chats, channels, muted), then the sections
+arrow: one-to-one, group chats, muted), then the sections
 *Favorites* (pinned) and *Chats*. A conversation's head shows the picture,
 name and address, the tabs *Chat*, *Files*, *Photos* (and *People* in
 groups), and on the right video call, call (or *Join* in a meeting chat),
@@ -908,6 +908,30 @@ call in a channel rings nobody — the others join from the channel.
 Endpoints: `GET /mail/api/site/channels?site=`, `POST /mail/api/site/channel`
 (`{ "site", "name" }`), `POST /mail/api/site/channel/delete` (`{ "chat" }`);
 everything else through the chat endpoints.
+
+**Teams** — the bar's *Teams* (Ctrl+3, between *Chat* and *Calendar*) lists
+the sites the person is in that have channels, each with its channels (the
+first one, *General*, on top); channels no longer show in the chat list. A
+team is its site: its members and owners are the site's (*Manage team*
+opens the site's member list), its files the site's libraries, and *Open the
+team's site* goes to its pages. *+* creates a team (a site from the *Team*
+template with documents, task list, notes and home page, plus a *General*
+channel) or turns a site one owns into a team. A channel shows its posts as
+cards with the two newest replies under each; posts with new replies move to
+the bottom, like in Teams, and the page loads 20 posts at a time with all
+their replies. Its tabs are *Posts*, *Files* — the channel's folder of the
+same name in the team's first library, made the first time someone who may
+edit opens the tab (upload, new folder, files open in a new tab) — and
+*People*. The menu of a team offers add channel, manage, open site, edit,
+leave and (owners) delete; that of a channel mute, read/unread, files,
+rename and delete (not for *General*).
+Endpoints: `GET /mail/api/teams` (teams with channels and unread counts,
+plus `sites` that can become teams), `POST /mail/api/team` (`{ "name",
+"description", "lang" }` → `{ "id", "chat" }`), `POST /mail/api/team/enable`
+(`{ "site", "lang" }`), `POST /mail/api/team/leave` (`{ "site" }`),
+`GET /mail/api/team/files?chat=` (`{ "drive", "folder", "role" }`). `GET
+/mail/api/chat?id=` of a channel pages by posts: it returns `cursor`, to be
+passed back as `&cursor=` for older posts.
 
 **Calls** — the phone and camera buttons above a conversation start an audio
 or video call with its people (groups of up to 8 ring everyone; in larger
