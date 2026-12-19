@@ -202,27 +202,20 @@ fn unauthorized() -> Response {
 
 /// Authenticate a Nextcloud client via HTTP Basic, accepting either the account
 /// password or an app password.
-fn authenticate(app: &Shared, headers: &HeaderMap) -> Result<User, Box<Response>> {
+/// HTTP Basic sign-in of the Nextcloud clients: an app password of the
+/// account, or the account password where the account allows it there. The
+/// same check as for mail apps: rate limited, cached for a while (WebDAV
+/// sends the password with every request), the sign-in rules (network,
+/// two-step) and the directory for accounts synced from LDAP.
+fn authenticate(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Result<User, Box<Response>> {
     let fail = || Box::new(unauthorized());
     let h = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or_else(fail)?;
     let (login, secret) = crate::auth::parse_basic(h).ok_or_else(fail)?;
-    let user = app.store.user_by_email(&login).ok().flatten().ok_or_else(fail)?;
+    let user = crate::blocking(|| crate::auth::login_app(&app.store, &login, &secret, Some(ip))).map_err(|_| fail())?;
     if user.kind != "user" || !user.enabled || !nextcloud_on(app, user.id) {
         return Err(fail());
     }
-    let app_pw = crate::auth::normalize_app_password(&secret);
-    if app.store.app_password_user(&app_pw).ok().flatten() == Some(user.id) {
-        app.store.touch_app_password(&app_pw);
-        return Ok(user);
-    }
-    let only_app = app.store.settings(user.id).map(|s| s.app_passwords_only).unwrap_or(false);
-    // Through the login check: cached for a while (WebDAV sends the password
-    // with every request), rate limited, and against the directory for
-    // accounts synced from LDAP.
-    if !only_app && crate::blocking(|| crate::auth::login(&app.store, &login, &secret, None)).is_ok_and(|u| u.id == user.id) {
-        return Ok(user);
-    }
-    Err(fail())
+    Ok(user)
 }
 
 fn base_url(app: &Shared) -> String {
@@ -279,7 +272,12 @@ fn item_file(app: &Shared, drive_id: i64, item_id: i64) -> PathBuf {
 
 // ------------------------------------------------------------- dispatch
 
+#[cfg(test)]
 pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
+    serve(app, method, raw_path, query, headers, body, std::net::IpAddr::from([127, 0, 0, 1])).await
+}
+
+pub async fn serve(app: Shared, method: Method, raw_path: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: std::net::IpAddr) -> Response {
     let files = crate::features::on(&app, "files");
     let notes = crate::features::on(&app, "notes");
     if !files && !notes {
@@ -290,23 +288,23 @@ pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, he
         return status(&app);
     }
     if let Some(rest) = path.strip_prefix("/index.php/login/v2") {
-        return login_flow(&app, &method, rest, query, headers, &body).await;
+        return login_flow(&app, &method, rest, query, headers, &body, ip).await;
     }
     if path.starts_with("/ocs/") {
-        return ocs(&app, &method, path, query, headers, &body);
+        return ocs(&app, &method, path, query, headers, &body, ip);
     }
     if let Some(rest) = path.strip_prefix(NOTES_API) {
         if !notes {
             return crate::features::off_response("notes");
         }
-        let user = match authenticate(&app, headers) {
+        let user = match authenticate(&app, headers, ip) {
             Ok(u) => u,
             Err(r) => return *r,
         };
         return notes::handle(&app, &user, &method, rest, query, headers, &body);
     }
     if let Some(rest) = path.strip_prefix(AVATAR) {
-        if let Err(r) = authenticate(&app, headers) {
+        if let Err(r) = authenticate(&app, headers, ip) {
             return *r;
         }
         // `<account>/<size>[/dark]`: the size is left to the client.
@@ -317,14 +315,14 @@ pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, he
         return crate::features::off_response("files");
     }
     if preview::is_preview_path(path) {
-        let user = match authenticate(&app, headers) {
+        let user = match authenticate(&app, headers, ip) {
             Ok(u) => u,
             Err(r) => return *r,
         };
         return preview::handle(&app, &user, path, query).await;
     }
     if path.starts_with("/remote.php/dav") || path.starts_with(DAV_WEBDAV) {
-        let user = match authenticate(&app, headers) {
+        let user = match authenticate(&app, headers, ip) {
             Ok(u) => u,
             Err(r) => return *r,
         };
@@ -359,8 +357,8 @@ fn ocs_body(status: StatusCode, code: i64, message: &str, data: serde_json::Valu
     (status, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], body.to_string()).into_response()
 }
 
-fn ocs(app: &Shared, method: &Method, path: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
-    let user = match authenticate(app, headers) {
+fn ocs(app: &Shared, method: &Method, path: &str, query: &str, headers: &HeaderMap, body: &Bytes, ip: std::net::IpAddr) -> Response {
+    let user = match authenticate(app, headers, ip) {
         Ok(u) => u,
         Err(r) => return *r,
     };
@@ -435,7 +433,7 @@ fn drive_used(app: &Shared, drive_id: i64) -> Option<i64> {
 
 // ------------------------------------------------------------ login flow
 
-async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes, ip: std::net::IpAddr) -> Response {
     // POST /index.php/login/v2  -> start a flow.
     if rest.is_empty() && method == Method::POST {
         let Ok((login, poll)) = app.store.create_login_flow() else {
@@ -474,7 +472,7 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
             let form = String::from_utf8_lossy(body);
             let email = form_value(&form, "user").unwrap_or_default();
             let password = form_value(&form, "password").unwrap_or_default();
-            match crate::blocking(|| crate::auth::login(&app.store, &email, &password, None)) {
+            match crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip))) {
                 Ok(u) if u.kind == "user" && u.enabled && !nextcloud_on(app, u.id) => {
                     return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("Nextcloud access is turned off for this account. Enable it in Ondura webmail settings, then try again.")).into_response();
                 }

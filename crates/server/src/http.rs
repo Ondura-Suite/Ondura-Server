@@ -138,7 +138,7 @@ fn ondura_identity(app: &Shared) -> Response {
     axum::Json(body).into_response()
 }
 
-fn client_ip(app: &Shared, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+pub(crate) fn client_ip(app: &Shared, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
     let trusted = app.cfg.http.trusted_proxies.contains(&peer) || (app.cfg.http.behind_proxy && peer.is_loopback());
     if headers.contains_key("X-Forwarded-For") {
         let https = headers.get("X-Forwarded-Proto").and_then(|v| v.to_str().ok()).is_some_and(|v| v.trim().eq_ignore_ascii_case("https"));
@@ -376,7 +376,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
         "/docs" => Redirect::permanent("/docs/").into_response(),
         p if p.starts_with("/docs/") && method == axum::http::Method::GET => docs_response(&p["/docs/".len()..]),
         p if p == "/scim/v2" || p.starts_with("/scim/v2/") => crate::scim::handle(&app, &method, &raw_path, &query, &headers, &body).await,
-        p if p.starts_with("/app-login/") => crate::app_login::handle(&app, &method, &path, &headers, &body),
+        p if p.starts_with("/app-login/") => crate::app_login::serve(&app, &method, &path, &headers, &body, ip),
         p if p.starts_with("/admin") => {
             if !app.cfg.http.admin_center {
                 return StatusCode::NOT_FOUND.into_response();
@@ -389,12 +389,12 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
             }
             webmail::handle(app.clone(), method, &path, &query, &headers, body, ip).await
         }
-        p if p.starts_with("/collab/api") => crate::collab::server::handle(app.clone(), method, &path, &query, &headers, body).await,
+        p if p.starts_with("/collab/api") => crate::collab::server::handle(app.clone(), method, &path, &query, &headers, body, ip).await,
         // The document archive for Paperless-ngx apps (every /api/ path but Ondura's own /api/v1).
         p if crate::dms::paperless::claims(p) => crate::dms::paperless::handle(app.clone(), method, &path, &query, &headers, body, ip).await,
         // Nextcloud-compatible surface (status.php, OCS, Login Flow v2, WebDAV, previews, avatars, Notes API).
         p if crate::nextcloud::claims(p) => {
-            crate::nextcloud::handle(app.clone(), method, &raw_path, &query, &headers, body).await
+            crate::nextcloud::serve(app.clone(), method, &raw_path, &query, &headers, body, ip).await
         }
         p if p == "/api" || p.starts_with("/api/") => crate::api::handle(app.clone(), method, &path, &query, &headers, body, ip).await,
         _ => StatusCode::NOT_FOUND.into_response(),

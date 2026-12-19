@@ -80,7 +80,12 @@ fn done(de: bool) -> Response {
 }
 
 /// `/app-login/<token>`: confirm with the web session, or sign in here.
+#[cfg(test)]
 pub fn handle(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+    serve(app, method, path, headers, body, std::net::IpAddr::from([127, 0, 0, 1]))
+}
+
+pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, body: &Bytes, ip: std::net::IpAddr) -> Response {
     let token = path.trim_start_matches("/app-login/").trim_end_matches('/');
     let de = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).is_some_and(|l| l.trim_start().starts_with("de"));
     let t = |de_text: &'static str, en_text: &'static str| if de { de_text } else { en_text };
@@ -112,7 +117,7 @@ pub fn handle(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bo
         let email = form_value(&form, "user").unwrap_or_default();
         let password = form_value(&form, "password").unwrap_or_default();
         let code = form_value(&form, "code").unwrap_or_default();
-        if let Ok(u) = crate::blocking(|| crate::auth::login(&app.store, &email, &password, None))
+        if let Ok(u) = crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip)))
             && u.kind == "user"
             && u.enabled
             && (!app.store.totp_enabled(u.id).unwrap_or(true) || app.store.totp_check(u.id, &code).ok() == Some(crate::totp::CodeCheck::Ok))

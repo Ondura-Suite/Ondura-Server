@@ -146,12 +146,12 @@ fn client_app_password(app: &Shared, user: &User, headers: &HeaderMap, body: &By
 
 /// WebSocket push: notify the client whenever something in its mailbox changes,
 /// so it can call `/sync`. Served at `/api/v1/ws`.
-pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, headers: HeaderMap) -> Response {
+pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Option<axum::Extension<crate::http::Peer>>, headers: HeaderMap) -> Response {
     if !headers.contains_key(CLIENT_HEADER) {
         return (StatusCode::BAD_REQUEST, "This endpoint is for the Ondura client.").into_response();
     }
     // WebSocket upgrades carry the Basic credentials in the request headers.
-    let Some(user) = crate::webmail::session_user(&app, &headers).or_else(|| basic_user(&app, &headers)) else {
+    let Some(user) = crate::webmail::session_user(&app, &headers).or_else(|| basic_user(&app, &headers, crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers))) else {
         return (StatusCode::UNAUTHORIZED, "Not signed in").into_response();
     };
     ws.max_message_size(1 << 16).max_frame_size(1 << 16).on_upgrade(move |socket| push_loop(app, socket, user.id))
@@ -159,11 +159,11 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, headers: 
 
 /// Resolve HTTP Basic credentials to a user (used on the WebSocket upgrade).
 /// Returns None when absent or invalid.
-fn basic_user(app: &Shared, headers: &HeaderMap) -> Option<crate::store::User> {
+fn basic_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option<crate::store::User> {
     let raw = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
     let (login, password) = crate::auth::parse_basic(raw)?;
     // The same check as the REST side: cached, rate limited, app passwords.
-    crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, None)).ok().filter(|u| u.mailbox)
+    crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, Some(ip))).ok().filter(|u| u.mailbox)
 }
 
 async fn push_loop(app: Shared, socket: WebSocket, user_id: i64) {

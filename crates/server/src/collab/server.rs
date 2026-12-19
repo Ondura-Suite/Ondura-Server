@@ -97,13 +97,13 @@ fn color_for(id: i64) -> String {
 
 // -------------------------------------------------------------- auth
 
-fn collab_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
+fn collab_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option<User> {
     if let Some(u) = crate::webmail::session_user(app, headers) {
         return Some(u);
     }
     let auth_header = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())?;
     let (email, pass) = auth::parse_basic(auth_header)?;
-    crate::blocking(|| auth::login_client(&app.store, &email, &pass, None)).ok()
+    crate::blocking(|| auth::login_client(&app.store, &email, &pass, Some(ip))).ok()
 }
 
 // -------------------------------------------------------------- WebSocket
@@ -122,11 +122,12 @@ pub struct WsQuery {
 }
 
 /// Axum route handler for `GET /collab/ws?doc=<id>` or `?link=<token>`.
-pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, headers: HeaderMap, Query(q): Query<WsQuery>) -> Response {
+pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Option<axum::Extension<crate::http::Peer>>, headers: HeaderMap, Query(q): Query<WsQuery>) -> Response {
     if !app.collab_enabled() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let user = collab_user(&app, &headers);
+    let ip = crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers);
+    let user = collab_user(&app, &headers, ip);
     // Resolve the document, the write permission, and the author identity from
     // either a signed-in user's access or a share link (which guests may use).
     let (doc_id, write, author_id, name, color) = if let Some(token) = q.link.as_deref() {
@@ -333,7 +334,7 @@ fn handle_client_frame(app: &Shared, room: &Room, conn_id: u64, author_id: i64, 
 
 // -------------------------------------------------------------- REST API
 
-pub async fn handle(app: Shared, method: Method, path: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
+pub async fn handle(app: Shared, method: Method, path: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: std::net::IpAddr) -> Response {
     if !app.collab_enabled() {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -359,12 +360,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     // holders of a valid share link may use it.
     if method == Method::POST && api.trim_matches('/') == "render" {
         let link = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "link").map(|(_, t)| t).filter(|t| app.store.link(t).ok().flatten().is_some());
-        if link.is_none() && collab_user(&app, headers).is_none() {
+        if link.is_none() && collab_user(&app, headers, ip).is_none() {
             return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response();
         }
         return render(&body, link);
     }
-    let Some(user) = collab_user(&app, headers) else {
+    let Some(user) = collab_user(&app, headers, ip) else {
         return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response();
     };
     if method == Method::GET {
