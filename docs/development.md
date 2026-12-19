@@ -145,6 +145,13 @@ itself. A test fails when a guide or picture in `docs/` isn't listed in
 `docs::PAGES`/`docs::PICTURES`, when a link between guides points at a
 missing page or section, or when the admin guide's contents miss a section.
 
+
+The pictures in `docs/screenshots/` are taken from a development server with
+demo accounts: create the six accounts listed in `scripts/demo-data.py`,
+start the server, run `python3 scripts/demo-data.py <url> <password>` (mails,
+calendar, tasks, office files, a site and Meet chats) and then
+`node scripts/docs-screenshots.cjs` (Playwright).
+
 ## Continuous integration
 
 Builds run only on GitHub Actions.
