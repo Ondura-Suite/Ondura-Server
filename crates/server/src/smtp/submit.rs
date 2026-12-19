@@ -73,6 +73,9 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     if recipients.is_empty() {
         bail!("The message has no recipients");
     }
+    if let Some(bad) = recipients.iter().find(|r| !super::outbound::wire_safe(r)) {
+        bail!("The address {bad:?} is not valid.");
+    }
     if raw.len() > app.cfg.smtp.max_message_size {
         bail!("The message is larger than the allowed {} MB", app.cfg.smtp.max_message_size / 1024 / 1024);
     }

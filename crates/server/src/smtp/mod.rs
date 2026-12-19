@@ -120,7 +120,10 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         };
         match verb.as_str() {
             "EHLO" | "HELO" | "LHLO" => {
-                if arg.is_empty() {
+                // The name goes into the Received line and to the spam
+                // filter: no control character (a lone carriage return
+                // passes for a line end in places) and nothing overlong.
+                if arg.is_empty() || arg.len() > 255 || arg.chars().any(|c| c.is_control()) {
                     conn.reply("501 5.5.4 Syntax: EHLO hostname").await?;
                     continue;
                 }
@@ -361,6 +364,11 @@ fn parse_path(arg: &str, prefix: &str) -> Option<(String, Vec<String>)> {
     };
     // Source routes (@a,@b:user@c) are ignored.
     let path = path.rsplit(':').next().unwrap_or(path).trim();
+    // The address goes into commands to other servers later (a relayed
+    // message, a bounce): nothing in it may end one there.
+    if !outbound::wire_safe(path) {
+        return None;
+    }
     Some((path.to_ascii_lowercase(), params.split_whitespace().map(str::to_string).collect()))
 }
 
@@ -859,6 +867,10 @@ mod tests {
         assert_eq!(parse_path("from: <>", "FROM:").unwrap().0, "");
         assert_eq!(parse_path("TO:<@relay:anna@x.de>", "TO:").unwrap().0, "anna@x.de");
         assert!(parse_path("TO anna", "TO:").is_none());
+        // Nothing that would end the address in a command sent on later.
+        for bad in ["TO:<a@x.de\rRSET>", "TO:<a b@x.de>", "FROM:<a@x.de\u{0}>", "TO:a@x.de\rRSET", "FROM:<a<b@x.de>"] {
+            assert!(parse_path(bad, &bad[..bad.find(':').unwrap() + 1]).is_none(), "{bad:?}");
+        }
     }
 
     #[test]

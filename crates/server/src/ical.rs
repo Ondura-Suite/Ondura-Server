@@ -93,7 +93,10 @@ fn unescape(s: &str) -> String {
 }
 
 fn escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace("\r\n", "\\n").replace('\n', "\\n")
+    // A line break becomes `\n`; a lone carriage return or another control
+    // character is dropped, since some readers take those for line breaks
+    // too and would read what follows as a property of its own.
+    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace("\r\n", "\\n").replace(['\n', '\u{85}', '\u{2028}', '\u{2029}'], "\\n").chars().filter(|c| *c == '\t' || !c.is_control()).collect()
 }
 
 /// A date or date-time property: (UTC timestamp, is date only, zone).
@@ -393,7 +396,9 @@ pub fn parse(text: &str) -> Calendar {
 fn fold(line: &str) -> String {
     let mut out = String::new();
     let mut len = 0;
-    for c in line.chars() {
+    // One property, one line: a line break that got into a name or an
+    // address would start a property of its own.
+    for c in line.chars().filter(|c| *c == '\t' || !c.is_control()) {
         let l = c.len_utf8();
         if len + l > 74 {
             out.push_str("\r\n ");
@@ -840,6 +845,22 @@ mod tests {
         assert_eq!(r.method, "REPLY");
         assert_eq!(r.events[0].attendees.len(), 1);
         assert_eq!(r.events[0].attendees[0].status, Response::Accepted);
+    }
+
+    /// A name, an address or a title with a line break in it must not add
+    /// a line to what calendar programs and other servers are sent.
+    #[test]
+    fn nothing_written_starts_a_line_of_its_own() {
+        let mut e = parse(INVITE).events.remove(0);
+        e.subject = "Planung\rATTACH:https://evil.example/a".into();
+        e.location = "Raum 1\r\nX-ONE:1\nX-TWO:2\u{2028}X-THREE:3".into();
+        e.organizer = Some(Person::new("Boss\r\nX-FOUR:4", "boss@example.com\rX-FIVE:5"));
+        e.attendees[0].person.name = "Anna\nX-SIX:6".into();
+        let text = write(&e, &WriteOptions { method: "REQUEST", reply_from: None, occurrence: None });
+        assert!(!text.replace("\r\n", "").contains(['\r', '\n', '\u{2028}']), "{text:?}");
+        for line in text.split("\r\n") {
+            assert!(!line.starts_with("ATTACH") && !["X-ONE", "X-TWO", "X-THREE", "X-FOUR", "X-FIVE", "X-SIX"].iter().any(|x| line.starts_with(x)), "{line}");
+        }
     }
 
     #[test]

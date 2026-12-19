@@ -23,12 +23,15 @@ pub async fn check(url: &str, raw: &[u8], ip: IpAddr, helo: &str, from: &str, rc
     let rest = url.strip_prefix("http://").ok_or_else(|| anyhow!("rspamd URL must start with http://"))?;
     let (host, path) = rest.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap_or((rest, String::new()));
     let path = format!("{}/checkv2", path.trim_end_matches('/'));
+    // What the other side named itself must not add lines to the request.
+    let plain = |v: &str| v.chars().filter(|c| !c.is_control()).collect::<String>();
+    let (helo, from) = (plain(helo), plain(from));
     let mut head = format!(
         "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\nConnection: close\r\nIP: {ip}\r\nHelo: {helo}\r\nFrom: {from}\r\n",
         raw.len()
     );
     for r in rcpts {
-        head.push_str(&format!("Rcpt: {r}\r\n"));
+        head.push_str(&format!("Rcpt: {}\r\n", plain(r)));
     }
     head.push_str("\r\n");
     let fut = async {

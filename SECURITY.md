@@ -84,6 +84,16 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   in sample files and editor text huge, one name at a time.
   The parsers run in randomised smoke tests on every CI run and in
   coverage-guided fuzzers; see [docs/fuzzing.md](docs/fuzzing.md).
+- **Text from senders in what the server writes.** A subject, a name or
+  an address can decode to anything, line breaks and zero bytes included,
+  and a message's bytes need not be text at all. None of it can end the
+  place it is written into: addresses with control characters, spaces or
+  angle brackets never reach an SMTP command (refused at `MAIL`/`RCPT`,
+  at submission and again before sending on), header text is kept as one
+  line when a message is stored, IMAP quoted strings carry no line breaks
+  and literals are written as bytes of exactly the announced length,
+  ActiveSync text carries no zero byte (which ends a WBXML string), and
+  iCalendar and vCard lines carry no control characters.
 - **S/MIME work.** What a signed or encrypted message makes the server
   compute is bounded, because its sender picks the certificates and key
   blocks in it: RSA keys over 16,384 bits or with a public exponent over

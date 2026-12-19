@@ -266,8 +266,10 @@ impl Element {
             match c {
                 Node::Element(e) => e.encode_into(out, page),
                 Node::Text(t) => {
+                    // The text ends at the first zero byte: one inside it
+                    // would hand the rest to the reader as elements.
                     out.push(STR_I);
-                    out.extend_from_slice(t.as_bytes());
+                    out.extend(t.bytes().filter(|b| *b != 0));
                     out.push(0);
                 }
                 Node::Opaque(o) => {
@@ -491,6 +493,22 @@ mod tests {
         // Header, SWITCH_PAGE 7, FolderSync with content, SyncKey with content, "0".
         assert_eq!(bytes, vec![0x03, 0x01, 0x6a, 0x00, 0x00, 0x07, 0x56, 0x52, 0x03, b'0', 0x00, 0x01, 0x01]);
         assert_eq!(Element::decode(&bytes).unwrap(), doc);
+    }
+
+    /// Text is written up to a zero byte, so a zero byte inside it would
+    /// end it early and leave the rest to be read as elements: a mail's
+    /// subject or text could then add commands of its sender to what the
+    /// server tells a phone.
+    #[test]
+    fn text_cannot_end_itself() {
+        // "Hi", then: end of Subject, a Delete command with a ServerId.
+        let subject = "Hi\u{0}\u{1}\u{49}\u{4d}\u{3}4711\u{0}\u{1}\u{1}";
+        let doc = Element::new("AirSync:Sync").with(Element::new("AirSync:Commands").with_text("AirSync:Status", subject).with_text("AirSync:SyncKey", "1"));
+        let back = Element::decode(&doc.encode()).unwrap();
+        let commands = back.child("AirSync:Commands").unwrap();
+        assert_eq!(commands.elements().count(), 2, "{back:?}");
+        assert!(commands.child("AirSync:Delete").is_none());
+        assert_eq!(commands.text_of("Status").as_deref(), Some("Hi\u{1}\u{49}\u{4d}\u{3}4711\u{1}\u{1}"));
     }
 
     #[test]

@@ -549,7 +549,7 @@ impl Session {
             let name = self.mailbox_name(&folders, f);
             if list_match(&pattern, &name) {
                 let kids = if folders.iter().any(|c| c.parent_id == Some(f.id)) { "\\HasChildren" } else { "\\HasNoChildren" };
-                conn.write(format!("* {cmd} ({kids}{}) \"/\" \"{}\"\r\n", Self::special_use(f), name).as_bytes()).await?;
+                conn.write(format!("* {cmd} ({kids}{}) \"/\" \"{}\"\r\n", Self::special_use(f), imap_escape(&name)).as_bytes()).await?;
             }
         }
         conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
@@ -620,7 +620,7 @@ impl Session {
                 _ => {}
             }
         }
-        conn.write(format!("* STATUS \"{name}\" ({})\r\n{tag} OK STATUS completed\r\n", parts.join(" ")).as_bytes()).await?;
+        conn.write(format!("* STATUS \"{}\" ({})\r\n{tag} OK STATUS completed\r\n", imap_escape(&name), parts.join(" ")).as_bytes()).await?;
         Ok(())
     }
 
@@ -795,41 +795,45 @@ impl Session {
         let targets = self.resolve_set(&set, by_uid);
         for (seq, uid, id) in targets {
             if let Some(line) = self.fetch_one(seq, uid, id, &want, by_uid) {
-                conn.write(line.as_bytes()).await?;
+                conn.write(&line).await?;
             }
         }
         conn.write(format!("{tag} OK FETCH completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
-    fn fetch_one(&self, seq: usize, uid: i64, id: i64, want: &FetchWant, by_uid: bool) -> Option<String> {
+    fn fetch_one(&self, seq: usize, uid: i64, id: i64, want: &FetchWant, by_uid: bool) -> Option<Vec<u8>> {
         let item = self.app.store.item(id).ok().flatten()?;
         let raw = if want.needs_body { self.app.store.mime(id).ok().flatten().unwrap_or_default() } else { Vec::new() };
-        let mut parts: Vec<String> = Vec::new();
+        // Bytes, not text: a literal says how many bytes follow, and a message
+        // is whatever its sender sent. Turned into text, every byte that isn't
+        // UTF-8 would grow to three, and the end of the message would spill
+        // out of the literal as answers of the server.
+        let mut parts: Vec<Vec<u8>> = Vec::new();
         // UID is always returned for UID FETCH.
         if want.uid || by_uid {
-            parts.push(format!("UID {uid}"));
+            parts.push(format!("UID {uid}").into_bytes());
         }
         if want.flags {
-            parts.push(format!("FLAGS ({})", self.flags_string(id, item.flags)));
+            parts.push(format!("FLAGS ({})", self.flags_string(id, item.flags)).into_bytes());
         }
         if want.internaldate {
-            parts.push(format!("INTERNALDATE \"{}\"", internal_date(item.received)));
+            parts.push(format!("INTERNALDATE \"{}\"", internal_date(item.received)).into_bytes());
         }
         if want.size {
-            parts.push(format!("RFC822.SIZE {}", item.size.max(raw.len() as i64)));
+            parts.push(format!("RFC822.SIZE {}", item.size.max(raw.len() as i64)).into_bytes());
         }
         if want.envelope {
-            parts.push(format!("ENVELOPE {}", envelope(&item)));
+            parts.push(format!("ENVELOPE {}", envelope(&item)).into_bytes());
         }
         if want.bodystructure {
-            parts.push(format!("BODYSTRUCTURE {}", bodystructure(&raw)));
+            parts.push(format!("BODYSTRUCTURE {}", bodystructure(&raw)).into_bytes());
         }
         for sec in &want.sections {
             let (data, label) = section_data(&raw, sec);
             let shown = apply_partial(&data, sec.partial);
             let off = sec.partial.map(|(o, _)| format!("<{o}>")).unwrap_or_default();
-            parts.push(format!("BODY[{label}]{off} {{{}}}\r\n{}", shown.len(), String::from_utf8_lossy(&shown)));
+            parts.push([format!("BODY[{label}]{off} {{{}}}\r\n", shown.len()).as_bytes(), &shown].concat());
         }
         for r in &want.rfc822 {
             let (data, _) = section_data(&raw, &Section { part: r.clone(), partial: None });
@@ -839,14 +843,14 @@ impl Session {
                 "TEXT" => "RFC822.TEXT",
                 _ => "RFC822",
             };
-            parts.push(format!("{key} {{{}}}\r\n{}", data.len(), String::from_utf8_lossy(&data)));
+            parts.push([format!("{key} {{{}}}\r\n", data.len()).as_bytes(), &data].concat());
         }
         // \Seen is set implicitly by a non-peek BODY[...] fetch.
         if want.sets_seen && !self.mailbox.as_ref().map(|m| m.read_only).unwrap_or(true) && item.flags & flags::READ == 0 {
             let _ = self.app.store.update_flags(id, flags::READ, 0, None, "imap");
             // Reflect the change in the returned FLAGS if present.
         }
-        Some(format!("* {seq} FETCH ({})\r\n", parts.join(" ")))
+        Some([format!("* {seq} FETCH (").as_bytes(), &parts.join(&b' '), b")\r\n"].concat())
     }
 
     fn flags_string(&self, id: i64, bits: i64) -> String {
@@ -1508,8 +1512,12 @@ fn envelope(item: &Item) -> String {
     )
 }
 
+/// Text for a quoted string. A quoted string can't hold a line break, and
+/// one sent as it is would end the answer there and pass the rest off as
+/// answers of the server: subjects and names are the sender's, and folder
+/// names in a shared mailbox someone else's.
 fn imap_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// A simplified but valid single-part BODYSTRUCTURE. Clients fetch BODY[] for

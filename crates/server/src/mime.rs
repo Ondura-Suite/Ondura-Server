@@ -32,15 +32,28 @@ pub struct MailMeta {
     pub calendar: Option<String>,
 }
 
+/// A header's text as one line. An encoded word can decode to anything,
+/// line breaks included, and what is kept here is later written into
+/// protocol answers (IMAP, XML) and headers of replies, where a line break
+/// from the sender would start a line of the sender's own.
+pub fn one_line(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
+}
+
+/// An address or message id without control characters.
+fn no_controls(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string()
+}
+
 fn persons(addr: Option<&MpAddress<'_>>) -> Vec<Person> {
     let Some(addr) = addr else { return vec![] };
     addr.iter()
         .filter_map(|a| {
-            let email = a.address()?.trim().to_string();
+            let email = no_controls(a.address()?);
             if email.is_empty() {
                 return None;
             }
-            Some(Person { name: a.name().map(|n| n.trim().to_string()).unwrap_or_default(), email })
+            Some(Person { name: a.name().map(one_line).unwrap_or_default(), email })
         })
         .collect()
 }
@@ -161,17 +174,17 @@ pub fn parse_meta(raw: &[u8]) -> MailMeta {
     };
     let has_attachments = msg.attachments().any(|a| !a.is_content_type("text", "calendar") && !is_inline_image(a) && !smime(a));
     MailMeta {
-        subject: msg.subject().unwrap_or_default().trim().to_string(),
+        subject: one_line(msg.subject().unwrap_or_default()),
         from: persons(msg.from()).into_iter().next(),
         to: persons(msg.to()),
         cc: persons(msg.cc()),
         bcc: persons(msg.bcc()),
         reply_to: persons(msg.reply_to()),
         date: msg.date().map(|d| d.to_timestamp()),
-        message_id: msg.message_id().map(|m| format!("<{}>", m.trim_matches(['<', '>']))),
-        in_reply_to: text_list(msg.in_reply_to()).into_iter().next().map(|m| format!("<{}>", m.trim_matches(['<', '>']))),
+        message_id: msg.message_id().map(|m| format!("<{}>", no_controls(m).trim_matches(['<', '>']))),
+        in_reply_to: text_list(msg.in_reply_to()).into_iter().next().map(|m| format!("<{}>", no_controls(&m).trim_matches(['<', '>']))),
         references: {
-            let refs: Vec<String> = text_list(msg.references()).into_iter().map(|m| format!("<{}>", m.trim_matches(['<', '>']))).collect();
+            let refs: Vec<String> = text_list(msg.references()).into_iter().map(|m| format!("<{}>", no_controls(&m).trim_matches(['<', '>']))).collect();
             if refs.is_empty() { None } else { Some(refs.join(" ")) }
         },
         importance,

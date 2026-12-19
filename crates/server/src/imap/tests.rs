@@ -103,6 +103,53 @@ async fn login_select_fetch_flow() {
     assert!(r.contains("a9 OK") || r.contains("BYE"), "{r}");
 }
 
+/// Send a line and return the bytes up to the tagged answer.
+async fn cmd_raw(client: &mut TcpStream, line: &str) -> Vec<u8> {
+    client.write_all(format!("{line}\r\n").as_bytes()).await.unwrap();
+    let done = format!("\r\n{} OK", line.split(' ').next().unwrap()).into_bytes();
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 4096];
+    while !buf.windows(done.len()).any(|w| w == done) || !buf.ends_with(b"\r\n") {
+        let n = client.read(&mut tmp).await.unwrap();
+        assert!(n > 0, "{:?}", String::from_utf8_lossy(&buf));
+        buf.extend_from_slice(&tmp[..n]);
+    }
+    buf
+}
+
+/// Whatever a sender puts into a message stays inside the answer about it:
+/// a subject or name that decodes to line breaks, and bytes that aren't
+/// UTF-8, once let the end of the message pass for answers of the server.
+#[tokio::test]
+async fn what_a_sender_wrote_stays_inside_the_answer() {
+    use base64::Engine;
+    let (mut c, user, app) = connect().await;
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let lines = format!("From: =?utf-8?B?{}?= <ceo@partner.example>\r\nTo: niklas@example.com\r\nSubject: =?utf-8?B?{}?=\r\n\r\nHi", b64("Boss\r\n* 2 EXPUNGE"), b64("Bill\r\n* 1 FETCH (FLAGS (\\Deleted))\r\n* BYE"));
+    let tail = b")\r\n* 1 EXPUNGE\r\n* BYE from the sender\r\n* OK (";
+    let bytes = [b"From: ceo@partner.example\r\nSubject: Bytes\r\n\r\n".as_slice(), &vec![0xffu8; tail.len() / 2], tail].concat();
+    for (n, raw) in [lines.as_bytes(), &bytes].into_iter().enumerate() {
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: raw, flags: 0, received: now() + 10 + n as i64, writer: "smtp" }).unwrap();
+    }
+    read_greeting(&mut c).await;
+    cmd(&mut c, "a1 LOGIN niklas@example.com secret").await;
+    let r = cmd(&mut c, "a2 SELECT INBOX").await;
+    assert!(r.contains("* 4 EXISTS"), "{r}");
+    // One answer about the message, and nothing else from the server.
+    let r = String::from_utf8(cmd_raw(&mut c, "a3 FETCH 3 (ENVELOPE)").await).unwrap();
+    let answers: Vec<&str> = r.split("\r\n").filter(|l| !l.is_empty()).collect();
+    assert_eq!(answers.len(), 2, "{r:?}");
+    assert!(answers[0].starts_with("* 3 FETCH (ENVELOPE (") && answers[0].contains("\"Boss  * 2 EXPUNGE\"") && answers[1].starts_with("a3 OK"), "{r:?}");
+    // The literal holds the message, byte for byte, and the answer ends
+    // right behind it.
+    let r = cmd_raw(&mut c, "a4 FETCH 4 (BODY.PEEK[])").await;
+    let head = format!("* 4 FETCH (BODY[] {{{}}}\r\n", bytes.len()).into_bytes();
+    assert!(r.starts_with(&head), "{:?}", String::from_utf8_lossy(&r));
+    assert_eq!(&r[head.len()..head.len() + bytes.len()], &bytes[..]);
+    assert_eq!(&r[head.len() + bytes.len()..], b")\r\na4 OK FETCH completed\r\n");
+}
+
 #[tokio::test]
 async fn append_and_expunge() {
     let (mut c, user, app) = connect().await;

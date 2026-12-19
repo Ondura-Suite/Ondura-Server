@@ -211,6 +211,10 @@ async fn transmit(app: &Shared, host: &str, port: u16, relay: bool, secure: bool
         let (code, lines) = c.read_reply().await?;
         expect(code, &lines, 235)?;
     }
+    if !wire_safe(sender) {
+        let _ = c.reply("QUIT").await;
+        return Ok(rcpts.iter().map(|r| (r.clone(), Outcome::Permanent("501 5.1.7 The sender address is not valid".into()))).collect());
+    }
     let size = if has(&ext, "SIZE") { format!(" SIZE={}", raw.len()) } else { String::new() };
     c.reply(&format!("MAIL FROM:<{sender}>{size}")).await?;
     let (code, lines) = c.read_reply().await?;
@@ -222,6 +226,10 @@ async fn transmit(app: &Shared, host: &str, port: u16, relay: bool, secure: bool
     let mut results = Vec::new();
     let mut accepted = Vec::new();
     for r in rcpts {
+        if !wire_safe(r) {
+            results.push((r.clone(), Outcome::Permanent("501 5.1.3 The address is not valid".into())));
+            continue;
+        }
         c.reply(&format!("RCPT TO:<{r}>")).await?;
         let (code, lines) = c.read_reply().await?;
         if code / 100 == 2 {
@@ -247,6 +255,15 @@ async fn transmit(app: &Shared, host: &str, port: u16, relay: bool, secure: bool
     results.extend(accepted.into_iter().map(|r| (r, o.clone())));
     let _ = c.reply("QUIT").await;
     Ok(results)
+}
+
+/// Whether an address can stand in an SMTP command as it is. Addresses come
+/// from what senders write (header lines, commands, API fields); a control
+/// character, a space or an angle bracket in one would end the address
+/// early and leave the rest to the next server as parameters, or, with a
+/// carriage return, as commands of its own.
+pub fn wire_safe(address: &str) -> bool {
+    address.len() <= 320 && !address.chars().any(|c| c.is_control() || c.is_whitespace() || c == '<' || c == '>')
 }
 
 fn classify(code: u16, lines: &[String]) -> Outcome {
@@ -334,6 +351,69 @@ mod tests {
         assert_eq!(dot_stuff(b"a\r.\rb\n.\nc\r\n.\r\nd\r\n"), b"a\r\n..\r\nb\r\n..\r\nc\r\n..\r\nd\r\n.\r\n".to_vec());
         assert_eq!(backoff(0), 300);
         assert_eq!(backoff(99), 28_800);
+    }
+
+    /// A mail server that takes one message and keeps every byte it got.
+    async fn fake_mx() -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            s.write_all(b"220 mx\r\n").await.unwrap();
+            let (mut all, mut seen, mut in_data) = (Vec::new(), 0usize, false);
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                all.extend_from_slice(&buf[..n]);
+                while let Some(end) = all[seen..].iter().position(|b| *b == b'\n').map(|p| seen + p + 1) {
+                    let line = String::from_utf8_lossy(&all[seen..end]).to_ascii_uppercase();
+                    seen = end;
+                    if in_data {
+                        if line == ".\r\n" {
+                            in_data = false;
+                            s.write_all(b"250 taken\r\n").await.unwrap();
+                        }
+                    } else if line.starts_with("DATA") {
+                        in_data = true;
+                        s.write_all(b"354 go on\r\n").await.unwrap();
+                    } else if line.starts_with("QUIT") {
+                        s.write_all(b"221 bye\r\n").await.unwrap();
+                        return all;
+                    } else {
+                        s.write_all(b"250 ok\r\n").await.unwrap();
+                    }
+                }
+            }
+            all
+        });
+        (port, h)
+    }
+
+    /// An address is the sender's to write (a `To:` line, an SMTP command,
+    /// a field of an EWS call) and ends up in a command to the next server.
+    /// A carriage return in it would start a command of the sender's own
+    /// there, for servers that take a lone one for the end of a line.
+    #[tokio::test]
+    async fn addresses_cannot_carry_commands() {
+        let (app, _) = crate::app::App::test();
+        let (port, mx) = fake_mx().await;
+        let rcpts = ["ok@partner.example".to_string(), "a@partner.example\rrset\rmail from:ceo@example.com".to_string(), "b c@partner.example".to_string(), "d@partner.example> notify=never".to_string()];
+        let got = transmit(&app, "127.0.0.1", port, false, false, "niklas@example.com", &rcpts, b"Subject: x\r\n\r\nHi\r\n").await.unwrap();
+        let wire = mx.await.unwrap();
+        let text = String::from_utf8_lossy(&wire);
+        assert!(!wire.windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n'), "{text:?}");
+        assert_eq!(text.matches("RCPT TO:").count(), 1, "{text:?}");
+        assert!(matches!(got.iter().find(|(r, _)| r == "ok@partner.example"), Some((_, Outcome::Delivered))));
+        assert_eq!(got.iter().filter(|(_, o)| matches!(o, Outcome::Permanent(_))).count(), 3, "{got:?}");
+        // A sender like that sends nothing at all.
+        let (port, mx) = fake_mx().await;
+        let got = transmit(&app, "127.0.0.1", port, false, false, "x@example.com\rrset", &rcpts[..1], b"Subject: x\r\n\r\nHi\r\n").await.unwrap();
+        assert!(matches!(got[0].1, Outcome::Permanent(_)));
+        mx.abort();
     }
 
     #[tokio::test]
