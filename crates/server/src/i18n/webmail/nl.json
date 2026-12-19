@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Opslaan…",
 "cvNotesConflict": "{n} heeft de notities tegelijk gewijzigd. Die versie is geladen; jouw tekst staat op het klembord.",
 "cvNotesBy": "Laatst bewerkt door {n}, {t}",
-"cvNotesTab": "Notities"
+"cvNotesTab": "Notities",
+"cvSpeakerView": "Spreker",
+"cvMicOffByOrg": "De organisator heeft de microfoon voor deelnemers uitgeschakeld.",
+"cvCamOffByOrg": "De organisator heeft de camera voor deelnemers uitgeschakeld.",
+"cvShowPeople": "Deelnemers weergeven",
+"cvCamForBg": "Zet je camera aan om de achtergrond te zien.",
+"cvBlurShort": "Vervagen",
+"cvCsvFile": "CSV-bestand",
+"cvOpenChat": "Chat openen"
 }

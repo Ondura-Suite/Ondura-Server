@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "A guardar…",
 "cvNotesConflict": "{n} alterou as notas ao mesmo tempo. A versão dele foi carregada; o seu texto está na área de transferência.",
 "cvNotesBy": "Última edição por {n}, {t}",
-"cvNotesTab": "Notas"
+"cvNotesTab": "Notas",
+"cvSpeakerView": "Orador",
+"cvMicOffByOrg": "O organizador desativou o microfone para participantes.",
+"cvCamOffByOrg": "O organizador desativou a câmara para participantes.",
+"cvShowPeople": "Mostrar participantes",
+"cvCamForBg": "Ligue a câmara para ver o fundo.",
+"cvBlurShort": "Desfocar",
+"cvCsvFile": "Ficheiro CSV",
+"cvOpenChat": "Abrir chat"
 }

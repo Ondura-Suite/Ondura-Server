@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Enregistrement…",
 "cvNotesConflict": "{n} a modifié les notes en même temps. Sa version est chargée ; votre texte est dans le presse-papiers.",
 "cvNotesBy": "Dernière modification par {n}, {t}",
-"cvNotesTab": "Notes"
+"cvNotesTab": "Notes",
+"cvSpeakerView": "Intervenant",
+"cvMicOffByOrg": "L’organisateur a désactivé le micro pour les participants.",
+"cvCamOffByOrg": "L’organisateur a désactivé la caméra pour les participants.",
+"cvShowPeople": "Afficher les participants",
+"cvCamForBg": "Activez la caméra pour voir l’arrière-plan.",
+"cvBlurShort": "Flouter",
+"cvCsvFile": "Fichier CSV",
+"cvOpenChat": "Ouvrir la conversation"
 }

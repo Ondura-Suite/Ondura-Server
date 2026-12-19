@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Kaydediliyor…",
 "cvNotesConflict": "{n} notları aynı anda değiştirdi. Onun sürümü yüklendi; metniniz panoda.",
 "cvNotesBy": "Son düzenleyen {n}, {t}",
-"cvNotesTab": "Notlar"
+"cvNotesTab": "Notlar",
+"cvSpeakerView": "Konuşmacı",
+"cvMicOffByOrg": "Düzenleyen katılımcılar için mikrofonu kapattı.",
+"cvCamOffByOrg": "Düzenleyen katılımcılar için kamerayı kapattı.",
+"cvShowPeople": "Katılımcıları göster",
+"cvCamForBg": "Arka planı görmek için kamerayı açın.",
+"cvBlurShort": "Bulanıklaştır",
+"cvCsvFile": "CSV dosyası",
+"cvOpenChat": "Sohbeti aç"
 }

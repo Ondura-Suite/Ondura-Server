@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Ukládání…",
 "cvNotesConflict": "{n} upravil(a) poznámky současně. Načetla se jejich verze; váš text je ve schránce.",
 "cvNotesBy": "Naposledy upravil(a) {n}, {t}",
-"cvNotesTab": "Poznámky"
+"cvNotesTab": "Poznámky",
+"cvSpeakerView": "Řečník",
+"cvMicOffByOrg": "Organizátor vypnul mikrofon účastníkům.",
+"cvCamOffByOrg": "Organizátor vypnul kameru účastníkům.",
+"cvShowPeople": "Zobrazit účastníky",
+"cvCamForBg": "Zapněte kameru, aby bylo pozadí vidět.",
+"cvBlurShort": "Rozmazat",
+"cvCsvFile": "Soubor CSV",
+"cvOpenChat": "Otevřít chat"
 }

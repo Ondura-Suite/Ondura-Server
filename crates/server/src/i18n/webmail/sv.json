@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Sparar…",
 "cvNotesConflict": "{n} ändrade anteckningarna samtidigt. Deras version är inläst; din text finns i urklipp.",
 "cvNotesBy": "Senast redigerad av {n}, {t}",
-"cvNotesTab": "Anteckningar"
+"cvNotesTab": "Anteckningar",
+"cvSpeakerView": "Talare",
+"cvMicOffByOrg": "Organisatören har stängt av mikrofonen för deltagare.",
+"cvCamOffByOrg": "Organisatören har stängt av kameran för deltagare.",
+"cvShowPeople": "Visa deltagare",
+"cvCamForBg": "Slå på kameran för att se bakgrunden.",
+"cvBlurShort": "Gör suddig",
+"cvCsvFile": "CSV-fil",
+"cvOpenChat": "Öppna chatt"
 }

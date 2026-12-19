@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Zapisywanie…",
 "cvNotesConflict": "{n} zmienił(a) notatki w tym samym czasie. Wczytano tę wersję; Twój tekst jest w schowku.",
 "cvNotesBy": "Ostatnio edytował(a) {n}, {t}",
-"cvNotesTab": "Notatki"
+"cvNotesTab": "Notatki",
+"cvSpeakerView": "Mówca",
+"cvMicOffByOrg": "Organizator wyłączył mikrofon dla uczestników.",
+"cvCamOffByOrg": "Organizator wyłączył kamerę dla uczestników.",
+"cvShowPeople": "Pokaż uczestników",
+"cvCamForBg": "Włącz kamerę, aby zobaczyć tło.",
+"cvBlurShort": "Rozmyj",
+"cvCsvFile": "Plik CSV",
+"cvOpenChat": "Otwórz czat"
 }

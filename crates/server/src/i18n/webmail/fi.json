@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Tallennetaan…",
 "cvNotesConflict": "{n} muutti muistiinpanoja samaan aikaan. Hänen versionsa ladattiin; tekstisi on leikepöydällä.",
 "cvNotesBy": "Viimeksi muokannut {n}, {t}",
-"cvNotesTab": "Muistiinpanot"
+"cvNotesTab": "Muistiinpanot",
+"cvSpeakerView": "Puhuja",
+"cvMicOffByOrg": "Järjestäjä poisti mikrofonin käytöstä osallistujilta.",
+"cvCamOffByOrg": "Järjestäjä poisti kameran käytöstä osallistujilta.",
+"cvShowPeople": "Näytä osallistujat",
+"cvCamForBg": "Ota kamera käyttöön nähdäksesi taustan.",
+"cvBlurShort": "Sumenna",
+"cvCsvFile": "CSV-tiedosto",
+"cvOpenChat": "Avaa keskustelu"
 }

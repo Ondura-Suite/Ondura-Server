@@ -3249,5 +3249,13 @@
 "cvNotesSaving": "Gemmer…",
 "cvNotesConflict": "{n} ændrede noterne samtidig. Deres version er indlæst; din tekst er i udklipsholderen.",
 "cvNotesBy": "Sidst redigeret af {n}, {t}",
-"cvNotesTab": "Noter"
+"cvNotesTab": "Noter",
+"cvSpeakerView": "Taler",
+"cvMicOffByOrg": "Arrangøren har slået mikrofonen fra for deltagere.",
+"cvCamOffByOrg": "Arrangøren har slået kameraet fra for deltagere.",
+"cvShowPeople": "Vis deltagere",
+"cvCamForBg": "Tænd kameraet for at se baggrunden.",
+"cvBlurShort": "Slør",
+"cvCsvFile": "CSV-fil",
+"cvOpenChat": "Åbn chat"
 }
