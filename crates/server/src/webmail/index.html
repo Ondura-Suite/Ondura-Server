@@ -3037,7 +3037,7 @@ const T = {
     makeTask: "Task", openMail: "Open the e-mail", noSubject: "(no subject)",
     appPasswords: "App passwords", appPasswordsHint: "Mail and calendar apps (Outlook, Apple Mail, Thunderbird, phones) can sign in with an app password instead of your account password. Give each device its own and delete it when the device is gone.",
     appPasswordName: "Name, e.g. iPhone", createAppPassword: "Create", appPasswordShown: "Enter this password in the app now. It is shown only once:", created: "Created", lastUsed: "last used", neverUsed: "not used yet",
-    appPasswordsOnly: "Mail apps only with app passwords", appPasswordsOnlyHint: "Recommended with two-step sign-in: mail and sync apps can no longer sign in with your account password.", confirmDeleteAppPassword: "Delete this app password? Apps using it will be signed out.",
+    appPasswordsOnly: "Mail apps only with app passwords", appPasswordsOnlyHint: "Recommended with two-step sign-in: mail and sync apps can no longer sign in with your account password.", appPasswordsOnlyRequired: "Always on with two-step sign-in: mail and sync apps sign in with an app password, not with your account password.", confirmDeleteAppPassword: "Delete this app password? Apps using it will be signed out.",
     editGroup: "Edit",
     room: "Room", noRoom: "No room", roomFree: "free", roomBusy: "booked",
     importance: "Importance", impLow: "Low", impNormal: "Normal", impHigh: "High", steps: "Steps", addStep: "Add a step", assignTo: "Assign to", assignHint: "E-mail address of a person on this server", assignedBy: "Assigned by",
@@ -3045,7 +3045,7 @@ const T = {
     more: "More", newGroup: "New group", contactGroups: "Groups", groupMembers: "{n} members", groupName: "Group name", groupMembersLabel: "Members", groupMembersHint: "One per line: an address, or Name <address>. Typing the group's name as a recipient adds all members.", addFromContacts: "Add from contacts",
     importVcf: "Import vCard file", exportVcf: "Export as vCard (.vcf)", contactsImported: "{n} added, {m} already there",
     signInCode: "Code from your authenticator app", signInCodeHint: "Or one of your recovery codes.", twoStep: "Two-step sign-in",
-    twoStepHint: "Signing in to the web app and the Admin Center then also needs a code from an authenticator app on your phone. Mail apps keep using your password or an app password (see below).",
+    twoStepHint: "Signing in to the web app and the Admin Center then also needs a code from an authenticator app on your phone. Mail and sync apps then sign in with an app password (see below); your account password no longer works there.",
     twoStepSetup: "Set up", twoStepOn: "Two-step sign-in is on.", recoveryLeft: "{n} recovery codes left.", twoStepOff: "Turn off",
     twoStepScan: "Scan the QR code with your authenticator app (or enter the key), then enter the code it shows.", twoStepKey: "Key", twoStepOpenApp: "Open in an authenticator app on this device",
     twoStepConfirm: "Turn on", twoStepDone: "Two-step sign-in is on. Keep these recovery codes somewhere safe; each works once if your phone is not at hand:", twoStepSaved: "I've saved them",
@@ -3343,7 +3343,7 @@ const T = {
     makeTask: "Aufgabe", openMail: "E-Mail öffnen", noSubject: "(kein Betreff)",
     appPasswords: "App-Passwörter", appPasswordsHint: "Mail- und Kalender-Apps (Outlook, Apple Mail, Thunderbird, Handys) können sich mit einem App-Passwort statt deinem Kontopasswort anmelden. Gib jedem Gerät ein eigenes und lösche es, wenn das Gerät weg ist.",
     appPasswordName: "Name, z. B. iPhone", createAppPassword: "Erstellen", appPasswordShown: "Gib dieses Passwort jetzt in der App ein. Es wird nur einmal angezeigt:", created: "Erstellt", lastUsed: "zuletzt verwendet", neverUsed: "noch nicht verwendet",
-    appPasswordsOnly: "Mail-Apps nur mit App-Passwort", appPasswordsOnlyHint: "Empfohlen mit Zwei-Faktor-Anmeldung: Mail- und Sync-Apps können sich nicht mehr mit deinem Kontopasswort anmelden.", confirmDeleteAppPassword: "Dieses App-Passwort löschen? Apps, die es verwenden, werden abgemeldet.",
+    appPasswordsOnly: "Mail-Apps nur mit App-Passwort", appPasswordsOnlyHint: "Empfohlen mit Zwei-Faktor-Anmeldung: Mail- und Sync-Apps können sich nicht mehr mit deinem Kontopasswort anmelden.", appPasswordsOnlyRequired: "Mit Zwei-Faktor-Anmeldung immer aktiv: Mail- und Sync-Apps melden sich mit einem App-Passwort an, nicht mit deinem Kontopasswort.", confirmDeleteAppPassword: "Dieses App-Passwort löschen? Apps, die es verwenden, werden abgemeldet.",
     editGroup: "Bearbeiten",
     room: "Raum", noRoom: "Kein Raum", roomFree: "frei", roomBusy: "belegt",
     importance: "Wichtigkeit", impLow: "Niedrig", impNormal: "Normal", impHigh: "Hoch", steps: "Schritte", addStep: "Schritt hinzufügen", assignTo: "Zuweisen an", assignHint: "E-Mail-Adresse einer Person auf diesem Server", assignedBy: "Zugewiesen von",
@@ -3351,7 +3351,7 @@ const T = {
     more: "Mehr", newGroup: "Neue Gruppe", contactGroups: "Gruppen", groupMembers: "{n} Mitglieder", groupName: "Gruppenname", groupMembersLabel: "Mitglieder", groupMembersHint: "Eine pro Zeile: eine Adresse oder Name <Adresse>. Wer den Gruppennamen als Empfänger eingibt, fügt alle Mitglieder ein.", addFromContacts: "Aus Kontakten hinzufügen",
     importVcf: "vCard-Datei importieren", exportVcf: "Als vCard exportieren (.vcf)", contactsImported: "{n} hinzugefügt, {m} schon vorhanden",
     signInCode: "Code aus deiner Authenticator-App", signInCodeHint: "Oder einer deiner Wiederherstellungscodes.", twoStep: "Zwei-Faktor-Anmeldung",
-    twoStepHint: "Die Anmeldung an der Web-App und am Admin Center braucht dann zusätzlich einen Code aus einer Authenticator-App auf deinem Handy. Mail-Apps verwenden weiter dein Passwort oder ein App-Passwort (siehe unten).",
+    twoStepHint: "Die Anmeldung an der Web-App und am Admin Center braucht dann zusätzlich einen Code aus einer Authenticator-App auf deinem Handy. Mail- und Sync-Apps melden sich dann mit einem App-Passwort an (siehe unten), dein Kontopasswort funktioniert dort nicht mehr.",
     twoStepSetup: "Einrichten", twoStepOn: "Die Zwei-Faktor-Anmeldung ist aktiv.", recoveryLeft: "Noch {n} Wiederherstellungscodes.", twoStepOff: "Ausschalten",
     twoStepScan: "Scanne den QR-Code mit deiner Authenticator-App (oder gib den Schlüssel ein) und trage dann den angezeigten Code ein.", twoStepKey: "Schlüssel", twoStepOpenApp: "In einer Authenticator-App auf diesem Gerät öffnen",
     twoStepConfirm: "Einschalten", twoStepDone: "Die Zwei-Faktor-Anmeldung ist aktiv. Bewahre diese Wiederherstellungscodes sicher auf; jeder funktioniert einmal, falls dein Handy nicht zur Hand ist:", twoStepSaved: "Gespeichert",
@@ -8745,7 +8745,7 @@ async function drawAppPasswords() {
     <div>${rows}</div>
     <div style="display:flex;gap:8px;margin-top:8px"><input id="apName" placeholder="${esc(t("appPasswordName"))}" style="flex:1"><button class="btn" id="apNew">${esc(t("createAppPassword"))}</button></div>
     <div id="apOut"></div>
-    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;cursor:pointer"><input type="checkbox" id="apOnly" style="width:auto;margin-top:3px" ${r.appPasswordsOnly ? "checked" : ""}><span>${esc(t("appPasswordsOnly"))}<br><span style="font-size:12px;color:var(--muted)">${esc(t("appPasswordsOnlyHint"))}</span></span></label>`;
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;cursor:${r.required ? "default" : "pointer"}"><input type="checkbox" id="apOnly" style="width:auto;margin-top:3px" ${r.appPasswordsOnly ? "checked" : ""} ${r.required ? "disabled" : ""}><span>${esc(t("appPasswordsOnly"))}<br><span style="font-size:12px;color:var(--muted)">${esc(t(r.required ? "appPasswordsOnlyRequired" : "appPasswordsOnlyHint"))}</span></span></label>`;
   box.querySelectorAll("[data-apdel]").forEach((b) => b.onclick = guard(async () => { if (!confirm(t("confirmDeleteAppPassword"))) return; await api("POST", "/security/app-password/delete", { id: b.dataset.apdel }); drawAppPasswords(); }));
   $("#apNew").onclick = guard(async () => {
     const res = await api("POST", "/security/app-password", { name: $("#apName").value });
@@ -8765,7 +8765,7 @@ async function draw2fa() {
   if (st.enabled) {
     box.innerHTML = `<p style="margin:0 0 8px">${esc(t("twoStepOn"))} ${esc(t("recoveryLeft").replace("{n}", st.recoveryLeft))}</p>
       <div style="display:flex;gap:8px"><input id="st2Pw" type="password" autocomplete="current-password" placeholder="${esc(t("password"))}" style="flex:1"><button class="btn" id="st2Off">${esc(t("twoStepOff"))}</button></div>`;
-    $("#st2Off").onclick = guard(async () => { await api("POST", "/security/2fa/disable", { password: $("#st2Pw").value }); toast(t("saved")); draw2fa(); });
+    $("#st2Off").onclick = guard(async () => { await api("POST", "/security/2fa/disable", { password: $("#st2Pw").value }); toast(t("saved")); draw2fa(); drawAppPasswords(); });
     return;
   }
   box.innerHTML = `<p style="margin:0 0 8px;color:var(--muted);font-size:12.5px">${esc(t("twoStepHint"))}</p>
@@ -8785,6 +8785,7 @@ async function draw2fa() {
         <pre style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:13px;columns:2">${e.recovery.map(esc).join("\n")}</pre>
         <button class="btn" id="st2Ok">${esc(t("twoStepSaved"))}</button>`;
       $("#st2Ok").onclick = () => draw2fa();
+      drawAppPasswords();
     });
   });
 }
