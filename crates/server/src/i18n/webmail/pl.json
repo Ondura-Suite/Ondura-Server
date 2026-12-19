@@ -3382,5 +3382,19 @@
 "mkShare": "Udostępnij ekran",
 "mkHangUp": "Opuść połączenie",
 "callNoAnswer": "Nikt nie odebrał.",
-"callNoAnswerBy": "{n} nie odebrał(a)."
+"callNoAnswerBy": "{n} nie odebrał(a).",
+"mtToday": "Dzisiaj",
+"mtYesterday": "Wczoraj",
+"mtThisWeek": "W tym tygodniu",
+"mtOlder": "Starsze",
+"mtChat": "Czat",
+"mtAct_chat_mention": "{a} wspomniał(a) o Tobie",
+"mtAct_chat_reply": "{a} odpowiedział(a)",
+"mtAct_chat_reaction": "{a} zareagował(a) na Twoją wiadomość",
+"mtAct_call_missed": "Nieodebrane połączenie od {a}",
+"mtAct_chat_request": "{a} chce z Tobą porozmawiać",
+"mtActPick": "Wybierz aktywność po lewej, aby ją tu zobaczyć.",
+"mtMissedCall": "Nieodebrane połączenie",
+"mtWantsChat": "Chce z Tobą porozmawiać",
+"mtReply": "Odpowiedz"
 }

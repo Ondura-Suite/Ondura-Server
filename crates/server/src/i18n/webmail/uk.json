@@ -3382,5 +3382,19 @@
 "mkShare": "Показати екран",
 "mkHangUp": "Вийти з дзвінка",
 "callNoAnswer": "Ніхто не відповів.",
-"callNoAnswerBy": "{n} не відповів(ла)."
+"callNoAnswerBy": "{n} не відповів(ла).",
+"mtToday": "Сьогодні",
+"mtYesterday": "Учора",
+"mtThisWeek": "Цього тижня",
+"mtOlder": "Раніше",
+"mtChat": "Чат",
+"mtAct_chat_mention": "{a} згадав(-ла) вас",
+"mtAct_chat_reply": "{a} відповів(-ла)",
+"mtAct_chat_reaction": "{a} відреагував(-ла) на ваше повідомлення",
+"mtAct_call_missed": "Пропущений виклик від {a}",
+"mtAct_chat_request": "{a} хоче поспілкуватися з вами",
+"mtActPick": "Виберіть дію ліворуч, щоб побачити її тут.",
+"mtMissedCall": "Пропущений виклик",
+"mtWantsChat": "Хоче поспілкуватися з вами",
+"mtReply": "Відповісти"
 }

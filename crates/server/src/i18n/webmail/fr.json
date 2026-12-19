@@ -3382,5 +3382,19 @@
 "mkShare": "Partager l’écran",
 "mkHangUp": "Quitter l’appel",
 "callNoAnswer": "Personne n’a répondu.",
-"callNoAnswerBy": "{n} n’a pas répondu."
+"callNoAnswerBy": "{n} n’a pas répondu.",
+"mtToday": "Aujourd’hui",
+"mtYesterday": "Hier",
+"mtThisWeek": "Cette semaine",
+"mtOlder": "Plus ancien",
+"mtChat": "Conversation",
+"mtAct_chat_mention": "{a} vous a mentionné",
+"mtAct_chat_reply": "{a} a répondu",
+"mtAct_chat_reaction": "{a} a réagi à votre message",
+"mtAct_call_missed": "Appel manqué de {a}",
+"mtAct_chat_request": "{a} souhaite discuter avec vous",
+"mtActPick": "Choisissez une activité à gauche pour l’afficher ici.",
+"mtMissedCall": "Appel manqué",
+"mtWantsChat": "Souhaite discuter avec vous",
+"mtReply": "Répondre"
 }

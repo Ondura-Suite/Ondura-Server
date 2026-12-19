@@ -3382,5 +3382,19 @@
 "mkShare": "Jaa näyttö",
 "mkHangUp": "Poistu puhelusta",
 "callNoAnswer": "Kukaan ei vastannut.",
-"callNoAnswerBy": "{n} ei vastannut."
+"callNoAnswerBy": "{n} ei vastannut.",
+"mtToday": "Tänään",
+"mtYesterday": "Eilen",
+"mtThisWeek": "Tällä viikolla",
+"mtOlder": "Vanhemmat",
+"mtChat": "Chat",
+"mtAct_chat_mention": "{a} mainitsi sinut",
+"mtAct_chat_reply": "{a} vastasi",
+"mtAct_chat_reaction": "{a} reagoi viestiisi",
+"mtAct_call_missed": "Vastaamaton puhelu: {a}",
+"mtAct_chat_request": "{a} haluaa keskustella kanssasi",
+"mtActPick": "Valitse toiminto vasemmalta nähdäksesi sen tässä.",
+"mtMissedCall": "Vastaamaton puhelu",
+"mtWantsChat": "Haluaa keskustella kanssasi",
+"mtReply": "Vastaa"
 }

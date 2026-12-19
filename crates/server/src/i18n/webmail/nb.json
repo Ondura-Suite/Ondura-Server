@@ -3382,5 +3382,19 @@
 "mkShare": "Del skjermen",
 "mkHangUp": "Forlat anropet",
 "callNoAnswer": "Ingen svarte.",
-"callNoAnswerBy": "{n} svarte ikke."
+"callNoAnswerBy": "{n} svarte ikke.",
+"mtToday": "I dag",
+"mtYesterday": "I går",
+"mtThisWeek": "Denne uken",
+"mtOlder": "Eldre",
+"mtChat": "Chat",
+"mtAct_chat_mention": "{a} nevnte deg",
+"mtAct_chat_reply": "{a} svarte",
+"mtAct_chat_reaction": "{a} reagerte på meldingen din",
+"mtAct_call_missed": "Tapt anrop fra {a}",
+"mtAct_chat_request": "{a} vil chatte med deg",
+"mtActPick": "Velg en aktivitet til venstre for å se den her.",
+"mtMissedCall": "Tapt anrop",
+"mtWantsChat": "Vil chatte med deg",
+"mtReply": "Svar"
 }

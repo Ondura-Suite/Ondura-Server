@@ -305,9 +305,9 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if let Some(c) = &ext {
         crate::federation::sent(app, user, c, &m).map_err(internal)?;
     }
-    note_mentions(app, user, b.chat, &text, fmt);
+    note_mentions(app, user, b.chat, &text, fmt, m.id);
     if let Some(r) = b.reply_to {
-        note_reply(app, user, r, &text, fmt);
+        note_reply(app, user, r, &text, fmt, m.id);
     }
     Ok(json!({ "message": m }))
 }
@@ -320,18 +320,18 @@ fn notice_chat(app: &Shared, chat: i64) -> String {
 
 /// Puts a notice in the activity of the person whose message was answered
 /// (Teams: "replied to your message").
-fn note_reply(app: &Shared, user: &User, reply_to: i64, text: &str, fmt: bool) {
+fn note_reply(app: &Shared, user: &User, reply_to: i64, text: &str, fmt: bool, msg: i64) {
     let Ok(Some(orig)) = app.store.chat_message(reply_to) else { return };
     if orig.user_id == user.id || orig.deleted {
         return;
     }
     let detail: String = crate::chat::plain(text, fmt).chars().take(200).collect();
     let by = crate::activity::display_name(user);
-    let _ = app.store.add_activity(orig.user_id, (user.id, &by), "chat_reply", &notice_chat(app, orig.chat_id), &detail, &format!("/meet/{}", orig.chat_id));
+    let _ = app.store.add_activity(orig.user_id, (user.id, &by), "chat_reply", &notice_chat(app, orig.chat_id), &detail, &format!("/meet/{}?msg={msg}", orig.chat_id));
 }
 
 /// Puts a notice in the bell of everyone a group message mentions.
-fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str, fmt: bool) {
+fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str, fmt: bool, msg: i64) {
     if !text.contains('@') {
         return;
     }
@@ -343,7 +343,7 @@ fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str, fmt: bool) {
     let detail: String = crate::chat::plain(text, fmt).chars().take(200).collect();
     for m in app.store.chat_members(chat).unwrap_or_default() {
         if m.user_id != user.id && crate::chat::mentions(text, &m.name, &m.email) {
-            let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/meet/{chat}"));
+            let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/meet/{chat}?msg={msg}"));
         }
     }
 }
@@ -373,7 +373,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
     let o = crate::chat::SendOpts { fmt, importance, ..Default::default() };
     let (m, fid) = app.store.post_chat_file_with(chat, user.id, &name, ct, body.len() as i64, &text, o).map_err(|e| bad(e.to_string()))?;
-    note_mentions(app, user, chat, &text, fmt);
+    note_mentions(app, user, chat, &text, fmt, m.id);
     let dir = files_dir(app, chat);
     if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), body)).is_err() {
         let _ = app.store.edit_chat_message(m.id, None);
@@ -516,7 +516,7 @@ pub async fn gif_send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let title: String = b.title.trim().chars().filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c)).take(60).collect();
     let name = format!("{}.gif", if title.is_empty() { "GIF" } else { title.as_str() });
     let (m, fid) = app.store.post_chat_file(b.chat, user.id, &name, "image/gif", data.len() as i64, &b.text).map_err(|e| bad(e.to_string()))?;
-    note_mentions(app, user, b.chat, &b.text, false);
+    note_mentions(app, user, b.chat, &b.text, false, m.id);
     let dir = files_dir(app, b.chat);
     if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), &data)).is_err() {
         let _ = app.store.edit_chat_message(m.id, None);
@@ -714,7 +714,7 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             }
             None => app.store.post_chat(c, user.id, &b.comment, o).map_err(|e| bad(e.to_string()))?,
         };
-        note_mentions(app, user, c, &b.comment, b.fmt);
+        note_mentions(app, user, c, &b.comment, b.fmt, out.id);
         sent.push(json!({ "chat": c, "id": out.id }));
     }
     Ok(json!({ "sent": sent }))
@@ -808,7 +808,7 @@ pub fn react(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if on && m.user_id != user.id && !m.deleted {
         let text: String = crate::chat::plain(&m.body, m.fmt).chars().take(160).collect();
         let by = crate::activity::display_name(user);
-        let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_reaction", &notice_chat(app, m.chat_id), &format!("{} {text}", b.emoji), &format!("/meet/{}", m.chat_id));
+        let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_reaction", &notice_chat(app, m.chat_id), &format!("{} {text}", b.emoji), &format!("/meet/{}?msg={}", m.chat_id, m.id));
     }
     Ok(json!({ "on": on }))
 }
@@ -976,7 +976,7 @@ pub fn send_scheduled(app: &Shared) {
         let reply_to = (s.reply_to > 0).then_some(s.reply_to);
         let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None };
         match app.store.post_chat(s.chat_id, s.user_id, &s.body, o) {
-            Ok(_) => note_mentions(app, &user, s.chat_id, &s.body, s.fmt),
+            Ok(m) => note_mentions(app, &user, s.chat_id, &s.body, s.fmt, m.id),
             Err(e) => tracing::warn!("sending a scheduled chat message failed: {e:#}"),
         }
     }

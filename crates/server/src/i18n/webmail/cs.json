@@ -3382,5 +3382,19 @@
 "mkShare": "Sdílet obrazovku",
 "mkHangUp": "Opustit hovor",
 "callNoAnswer": "Nikdo to nezvedl.",
-"callNoAnswerBy": "{n} to nezvedl(a)."
+"callNoAnswerBy": "{n} to nezvedl(a).",
+"mtToday": "Dnes",
+"mtYesterday": "Včera",
+"mtThisWeek": "Tento týden",
+"mtOlder": "Starší",
+"mtChat": "Chat",
+"mtAct_chat_mention": "{a} vás zmínil(a)",
+"mtAct_chat_reply": "{a} odpověděl(a)",
+"mtAct_chat_reaction": "{a} reagoval(a) na vaši zprávu",
+"mtAct_call_missed": "Zmeškaný hovor od {a}",
+"mtAct_chat_request": "{a} s vámi chce chatovat",
+"mtActPick": "Vyberte vlevo aktivitu, abyste ji viděli zde.",
+"mtMissedCall": "Zmeškaný hovor",
+"mtWantsChat": "Chce s vámi chatovat",
+"mtReply": "Odpovědět"
 }

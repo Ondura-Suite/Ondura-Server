@@ -3382,5 +3382,19 @@
 "mkShare": "Scherm delen",
 "mkHangUp": "Gesprek verlaten",
 "callNoAnswer": "Niemand nam op.",
-"callNoAnswerBy": "{n} nam niet op."
+"callNoAnswerBy": "{n} nam niet op.",
+"mtToday": "Vandaag",
+"mtYesterday": "Gisteren",
+"mtThisWeek": "Deze week",
+"mtOlder": "Ouder",
+"mtChat": "Chat",
+"mtAct_chat_mention": "{a} heeft je genoemd",
+"mtAct_chat_reply": "{a} heeft geantwoord",
+"mtAct_chat_reaction": "{a} heeft op je bericht gereageerd",
+"mtAct_call_missed": "Gemiste oproep van {a}",
+"mtAct_chat_request": "{a} wil met je chatten",
+"mtActPick": "Kies links een activiteit om die hier te zien.",
+"mtMissedCall": "Gemiste oproep",
+"mtWantsChat": "Wil met je chatten",
+"mtReply": "Beantwoorden"
 }

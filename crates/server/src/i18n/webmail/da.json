@@ -3382,5 +3382,19 @@
 "mkShare": "Del din skærm",
 "mkHangUp": "Forlad opkaldet",
 "callNoAnswer": "Ingen svarede.",
-"callNoAnswerBy": "{n} svarede ikke."
+"callNoAnswerBy": "{n} svarede ikke.",
+"mtToday": "I dag",
+"mtYesterday": "I går",
+"mtThisWeek": "Denne uge",
+"mtOlder": "Ældre",
+"mtChat": "Chat",
+"mtAct_chat_mention": "{a} nævnte dig",
+"mtAct_chat_reply": "{a} svarede",
+"mtAct_chat_reaction": "{a} reagerede på din besked",
+"mtAct_call_missed": "Ubesvaret opkald fra {a}",
+"mtAct_chat_request": "{a} vil chatte med dig",
+"mtActPick": "Vælg en aktivitet til venstre for at se den her.",
+"mtMissedCall": "Ubesvaret opkald",
+"mtWantsChat": "Vil chatte med dig",
+"mtReply": "Svar"
 }

@@ -3382,5 +3382,19 @@
 "mkShare": "Ekranı paylaş",
 "mkHangUp": "Aramadan ayrıl",
 "callNoAnswer": "Kimse açmadı.",
-"callNoAnswerBy": "{n} açmadı."
+"callNoAnswerBy": "{n} açmadı.",
+"mtToday": "Bugün",
+"mtYesterday": "Dün",
+"mtThisWeek": "Bu hafta",
+"mtOlder": "Daha eski",
+"mtChat": "Sohbet",
+"mtAct_chat_mention": "{a} sizden bahsetti",
+"mtAct_chat_reply": "{a} yanıtladı",
+"mtAct_chat_reaction": "{a} mesajınıza tepki verdi",
+"mtAct_call_missed": "{a} cevapsız arama",
+"mtAct_chat_request": "{a} sizinle sohbet etmek istiyor",
+"mtActPick": "Burada görmek için soldan bir etkinlik seçin.",
+"mtMissedCall": "Cevapsız arama",
+"mtWantsChat": "Sizinle sohbet etmek istiyor",
+"mtReply": "Yanıtla"
 }

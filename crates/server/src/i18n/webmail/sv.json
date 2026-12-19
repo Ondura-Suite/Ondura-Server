@@ -3382,5 +3382,19 @@
 "mkShare": "Dela skärmen",
 "mkHangUp": "Lämna samtalet",
 "callNoAnswer": "Ingen svarade.",
-"callNoAnswerBy": "{n} svarade inte."
+"callNoAnswerBy": "{n} svarade inte.",
+"mtToday": "Idag",
+"mtYesterday": "Igår",
+"mtThisWeek": "Den här veckan",
+"mtOlder": "Äldre",
+"mtChat": "Chatt",
+"mtAct_chat_mention": "{a} nämnde dig",
+"mtAct_chat_reply": "{a} svarade",
+"mtAct_chat_reaction": "{a} reagerade på ditt meddelande",
+"mtAct_call_missed": "Missat samtal från {a}",
+"mtAct_chat_request": "{a} vill chatta med dig",
+"mtActPick": "Välj en aktivitet till vänster för att se den här.",
+"mtMissedCall": "Missat samtal",
+"mtWantsChat": "Vill chatta med dig",
+"mtReply": "Svara"
 }

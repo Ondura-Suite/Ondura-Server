@@ -2263,7 +2263,7 @@ async fn chat_files_and_mentions() {
     assert_eq!(chat::download(&app, &out, &f.to_string()).status(), StatusCode::NOT_FOUND);
     // The mention lands in Anna's bell, not in the author's.
     let bell = app.store.activities(anna.id, 10).unwrap();
-    assert_eq!(bell.iter().map(|a| (a.kind.as_str(), a.subject.as_str(), a.link.clone())).collect::<Vec<_>>(), [("chat_mention", "Messe", format!("/meet/{g}"))]);
+    assert_eq!(bell.iter().map(|a| (a.kind.as_str(), a.subject.as_str(), a.link.clone())).collect::<Vec<_>>(), [("chat_mention", "Messe", format!("/meet/{g}?msg={}", r["message"]["id"]))]);
     chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "@Niklas notiere ich mir" }))).unwrap();
     assert!(app.store.activities(user.id, 10).unwrap().iter().all(|a| a.kind != "chat_mention"));
     // Deleting the message hides the file; its author can undo that for an
