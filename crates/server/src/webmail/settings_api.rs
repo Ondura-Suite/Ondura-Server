@@ -202,8 +202,10 @@ pub fn password(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         new: String,
     }
     let b: PwBody = parse(body)?;
-    if !auth::verify_hash(&b.current, &user.password) {
-        return Err((axum::http::StatusCode::FORBIDDEN, "The current password is incorrect.".into()));
+    match auth::check_own_password(user, &b.current) {
+        Ok(true) => {}
+        Ok(false) => return Err((axum::http::StatusCode::FORBIDDEN, "The current password is incorrect.".into())),
+        Err(_) => return Err((axum::http::StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.".into())),
     }
     let min = app.cfg.activesync.min_password_length.max(1) as usize;
     if b.new.chars().count() < min {
@@ -226,10 +228,11 @@ struct CodeOnly {
 }
 
 pub(crate) fn check_password(user: &User, password: &str) -> Result<(), (axum::http::StatusCode, String)> {
-    if !auth::verify_hash(password, &user.password) {
-        return Err((axum::http::StatusCode::FORBIDDEN, "The password is incorrect.".into()));
+    match auth::check_own_password(user, password) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err((axum::http::StatusCode::FORBIDDEN, "The password is incorrect.".into())),
+        Err(_) => Err((axum::http::StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.".into())),
     }
-    Ok(())
 }
 
 /// GET /security/2fa — whether two-step sign-in is on, and recovery codes left.

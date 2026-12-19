@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
@@ -45,6 +45,39 @@ struct State {
     failures: HashMap<(String, Option<IpAddr>), (u32, Instant)>,
     /// ip → (failures across all accounts, first failure)
     ip_failures: HashMap<IpAddr, (u32, Instant)>,
+    /// Checks from an address still running, counted like failures until
+    /// they end, so a burst of parallel guesses can't slip past the limit.
+    ip_pending: HashMap<IpAddr, u32>,
+}
+
+/// One password check from an address in progress (see `State::ip_pending`).
+struct Pending(IpAddr);
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = st.ip_pending.get_mut(&self.0) {
+            *n -= 1;
+            if *n == 0 {
+                st.ip_pending.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Checks of one name from one address run one after the other: each sees
+/// the failures of the one before, and after a right password the others
+/// find it cached instead of checking it again.
+fn key_lock(key: &(String, Option<IpAddr>)) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<(String, Option<IpAddr>), Weak<Mutex<()>>>>> = OnceLock::new();
+    let mut m = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = m.get(key).and_then(Weak::upgrade) {
+        return l;
+    }
+    m.retain(|_, w| w.strong_count() > 0);
+    let l = Arc::new(Mutex::new(()));
+    m.insert(key.clone(), Arc::downgrade(&l));
+    l
 }
 
 fn state() -> &'static Mutex<State> {
@@ -52,7 +85,7 @@ fn state() -> &'static Mutex<State> {
     STATE.get_or_init(|| {
         let mut secret = [0u8; 32];
         rand::fill(&mut secret);
-        Mutex::new(State { secret, cache: HashMap::new(), failures: HashMap::new(), ip_failures: HashMap::new() })
+        Mutex::new(State { secret, cache: HashMap::new(), failures: HashMap::new(), ip_failures: HashMap::new(), ip_pending: HashMap::new() })
     })
 }
 
@@ -89,19 +122,26 @@ pub enum LoginError {
 /// Check a login (address, alias or unique local part) and password.
 pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
     let key = (login.trim().to_ascii_lowercase(), ip);
-    {
+    let lock = key_lock(&key);
+    let _turn = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _pending = {
         let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
         st.failures.retain(|_, (_, first)| first.elapsed() < FAILURE_WINDOW);
         st.ip_failures.retain(|_, (_, first)| first.elapsed() < FAILURE_WINDOW);
         if st.failures.get(&key).is_some_and(|(n, _)| *n >= MAX_FAILURES) {
             return Err(LoginError::Locked);
         }
-        if let Some(ip) = ip
-            && st.ip_failures.get(&ip).is_some_and(|(n, _)| *n >= MAX_IP_FAILURES)
-        {
-            return Err(LoginError::Locked);
+        match ip.filter(|i| !shared_address(*i)) {
+            Some(ip) => {
+                if st.ip_failures.get(&ip).map_or(0, |(n, _)| *n) + st.ip_pending.get(&ip).copied().unwrap_or(0) >= MAX_IP_FAILURES {
+                    return Err(LoginError::Locked);
+                }
+                *st.ip_pending.entry(ip).or_insert(0) += 1;
+                Some(Pending(ip))
+            }
+            None => None,
         }
-    }
+    };
     let user = store.user_for_login(login)?;
     let Some(user) = user else {
         // Same cost as a real check, so user names cannot be probed by timing.
@@ -140,13 +180,35 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
         let d = digest(&st.secret, password);
         st.cache.insert(user.id, (d, Instant::now() + CACHE_TTL));
         st.failures.remove(&key);
-        if let Some(ip) = ip {
-            st.ip_failures.remove(&ip);
-        }
+        // The failures from the address stay: signing in to an account of
+        // one's own must not reset the count of guesses at others.
         Ok(user)
     } else {
         fail(key);
         Err(LoginError::Invalid)
+    }
+}
+
+/// Check the account password of someone already signed in (changing the
+/// password, two-step sign-in, passkeys). Wrong ones count like failed
+/// sign-ins, so a taken-over session can't be used to guess it.
+pub fn check_own_password(user: &User, password: &str) -> std::result::Result<bool, LoginError> {
+    let key = (format!("#{}", user.id), None);
+    let lock = key_lock(&key);
+    let _turn = lock.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
+        st.failures.retain(|_, (_, first)| first.elapsed() < FAILURE_WINDOW);
+        if st.failures.get(&key).is_some_and(|(n, _)| *n >= MAX_FAILURES) {
+            return Err(LoginError::Locked);
+        }
+    }
+    if verify_hash(password, &user.password) {
+        state().lock().unwrap_or_else(|e| e.into_inner()).failures.remove(&key);
+        Ok(true)
+    } else {
+        fail(key);
+        Ok(false)
     }
 }
 
@@ -294,6 +356,25 @@ pub fn random_password() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parallel_guesses_stop_at_the_limit() {
+        let (s, _) = crate::store::test_store();
+        let s = std::sync::Arc::new(s);
+        let ip: IpAddr = "203.0.113.200".parse().unwrap();
+        let checked = std::sync::atomic::AtomicU32::new(0);
+        std::thread::scope(|sc| {
+            for i in 0..40 {
+                let (s, checked) = (s.clone(), &checked);
+                sc.spawn(move || {
+                    if matches!(login(&s, "niklas@example.com", &format!("wrong{i}"), Some(ip)), Err(LoginError::Invalid)) {
+                        checked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        assert_eq!(checked.into_inner(), MAX_FAILURES);
+    }
 
     #[test]
     fn random_passwords_use_the_alphabet() {

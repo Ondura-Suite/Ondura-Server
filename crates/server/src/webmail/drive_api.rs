@@ -2000,11 +2000,15 @@ pub fn unlock_link(app: &Shared, token: &str, body: &Bytes, secure: bool) -> Res
         if m.get(token).is_some_and(|(n, _)| *n >= 10) {
             return err(StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.");
         }
+        // Counted before the check, so parallel guesses can't all get past
+        // the limit; a right password takes it back.
+        m.entry(token.to_string()).or_insert((0, std::time::Instant::now())).0 += 1;
     }
     if !crate::auth::verify_hash(&b.password, &hash) {
-        let mut g = UNLOCK_FAILURES.lock().unwrap_or_else(|e| e.into_inner());
-        g.get_or_insert_with(Default::default).entry(token.to_string()).or_insert((0, std::time::Instant::now())).0 += 1;
         return err(StatusCode::FORBIDDEN, "The password is not correct.");
+    }
+    if let Some((n, _)) = UNLOCK_FAILURES.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.get_mut(token)) {
+        *n = n.saturating_sub(1);
     }
     let mut r = axum::Json(json!({ "ok": true })).into_response();
     let cookie = format!(
