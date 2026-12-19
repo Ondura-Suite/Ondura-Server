@@ -71,6 +71,12 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   levels, the XML reader is a patched quick-xml that is not quadratic on
   duplicate attributes, IMAP lines and literals are capped (64 KiB / 64 MiB;
   64 KiB of literals before sign-in).
+  Nothing a request or a file nests is followed without end, because a
+  stack that runs out ends the whole server and not only the request:
+  XML trees (EWS, CalDAV, CardDAV, WebDAV searches, SAML answers, Word,
+  Excel, PowerPoint and OpenDocument files) stop at 200 levels, messages
+  attached inside messages are followed 16 deep, and wildcard patterns
+  (IMAP `LIST`, WebDAV search) are matched without recursion.
   The parsers run in randomised smoke tests on every CI run and in
   coverage-guided fuzzers; see [docs/fuzzing.md](docs/fuzzing.md).
 - **Connection limits.** Every listener caps concurrent connections in total

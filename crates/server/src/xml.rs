@@ -12,6 +12,9 @@ pub struct Node {
     pub children: Vec<Node>,
 }
 
+/// Elements inside each other: far more than any request or document has.
+pub(crate) const MAX_DEPTH: usize = 200;
+
 fn local(name: &str) -> String {
     match name.rsplit_once(':') {
         Some((_, l)) => l.to_string(),
@@ -35,7 +38,14 @@ impl Node {
         };
         loop {
             match reader.read_event().map_err(|e| e.to_string())? {
-                Event::Start(e) => stack.push(Node { name: local(e.name().as_ref()), attrs: attrs(&e), ..Default::default() }),
+                Event::Start(e) => {
+                    // A tree nested without end overflows the stack when
+                    // it is walked or let go, which ends the whole server.
+                    if stack.len() > MAX_DEPTH {
+                        return Err("XML nested too deeply".into());
+                    }
+                    stack.push(Node { name: local(e.name().as_ref()), attrs: attrs(&e), ..Default::default() })
+                }
                 Event::Empty(e) => {
                     let n = Node { name: local(e.name().as_ref()), attrs: attrs(&e), ..Default::default() };
                     stack.last_mut().ok_or("unbalanced XML")?.children.push(n);
@@ -139,6 +149,14 @@ pub fn escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn endless_nesting_is_refused() {
+        let deep = "<a>".repeat(200_000) + &"</a>".repeat(200_000);
+        assert!(Node::parse(&deep).is_err());
+        let fine = "<a>".repeat(150) + &"</a>".repeat(150);
+        assert!(Node::parse(&fine).is_ok());
+    }
 
     #[test]
     fn parses_soap() {

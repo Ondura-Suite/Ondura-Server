@@ -134,7 +134,12 @@ fn parse(svg: &str) -> anyhow::Result<El> {
     };
     loop {
         match reader.read_event().map_err(|e| anyhow::anyhow!("The SVG file can't be read: {e}"))? {
-            Event::Start(e) => stack.push(start(&e)),
+            Event::Start(e) => {
+                if stack.len() > crate::xml::MAX_DEPTH {
+                    anyhow::bail!("the picture is nested too deeply");
+                }
+                stack.push(start(&e))
+            }
             Event::Empty(e) => {
                 let el = start(&e);
                 if let Some(top) = stack.last_mut() {

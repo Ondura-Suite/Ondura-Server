@@ -126,18 +126,42 @@ fn literal(v: &Val, text: &str) -> Val {
 }
 
 /// SQL `LIKE`: `%` any run, `_` one character, case ignored.
+/// Stepped through the text once with the places in the pattern reached
+/// so far: the pattern is the client's, and one with thousands of `%`
+/// must take neither a call inside a call for each of them nor time that
+/// doubles with each.
 fn like(text: &str, pattern: &str) -> bool {
-    fn go(t: &[char], p: &[char]) -> bool {
-        match p.first() {
-            None => t.is_empty(),
-            Some('%') => (0..=t.len()).any(|i| go(&t[i..], &p[1..])),
-            Some('_') => !t.is_empty() && go(&t[1..], &p[1..]),
-            Some(c) => t.first() == Some(c) && go(&t[1..], &p[1..]),
-        }
-    }
     let t: Vec<char> = text.to_lowercase().chars().collect();
     let p: Vec<char> = pattern.to_lowercase().chars().collect();
-    go(&t, &p)
+    if p.len() > 1024 {
+        return false;
+    }
+    let spread = |at: &mut [bool]| {
+        for i in 0..p.len() {
+            if at[i] && p[i] == '%' {
+                at[i + 1] = true;
+            }
+        }
+    };
+    let mut at = vec![false; p.len() + 1];
+    at[0] = true;
+    spread(&mut at);
+    for c in t {
+        let mut next = vec![false; p.len() + 1];
+        for i in 0..p.len() {
+            if !at[i] {
+                continue;
+            }
+            match p[i] {
+                '%' => next[i] = true,
+                x if x == '_' || x == c => next[i + 1] = true,
+                _ => {}
+            }
+        }
+        spread(&mut next);
+        at = next;
+    }
+    at[p.len()]
 }
 
 fn matches(n: &Node, h: &Hit, favorite: bool, owner: &str) -> bool {
@@ -252,4 +276,20 @@ pub(super) fn report(p: &Props, rel: &str, body: &[u8]) -> Response {
     }
     out.push_str("</d:multistatus>");
     multistatus(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::like;
+
+    #[test]
+    fn like_patterns() {
+        assert!(like("Report.PDF", "%.pdf") && like("report.pdf", "rep_rt%") && !like("report.pdf", "%.doc"));
+        assert!(like("", "") && like("", "%") && !like("", "_") && like("abc", "a%c") && !like("abc", "a_"));
+        // Thousands of wildcards neither overflow the stack nor take for ever.
+        assert!(!like("report.pdf", &"%".repeat(100_000)));
+        let t = std::time::Instant::now();
+        assert!(!like(&"a".repeat(2000), &format!("{}b", "%a".repeat(400))));
+        assert!(t.elapsed().as_secs() < 5);
+    }
 }

@@ -3,7 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::Utc;
-use mail_parser::{Address as MpAddress, HeaderValue, MessageParser, MimeHeaders, PartType};
+use mail_parser::{Address as MpAddress, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
 
 use crate::model::{Importance, Person};
 
@@ -53,8 +53,57 @@ fn text_list(v: &HeaderValue<'_>) -> Vec<String> {
     }
 }
 
+/// Messages attached inside messages are followed this deep; one further
+/// down counts as a plain attachment.
+const MAX_NESTED_MESSAGES: usize = 16;
+
+/// Parse a message. Every reader of mail goes through here: the parser
+/// follows `message/rfc822` parts inside each other without end, and a
+/// result nested a hundred thousand deep overflows the stack when it is
+/// let go, which would end the whole server. A mail from anyone could do
+/// that, so the nesting is cut off here.
+pub(crate) fn parse(raw: &[u8]) -> Option<Message<'_>> {
+    let mut msg = MessageParser::default().parse(raw)?;
+    let mut level: Vec<&mut Message<'_>> = vec![&mut msg];
+    for _ in 0..MAX_NESTED_MESSAGES {
+        let mut next = Vec::new();
+        for m in level {
+            for p in m.parts.iter_mut() {
+                if let PartType::Message(inner) = &mut p.body {
+                    next.push(inner);
+                }
+            }
+        }
+        level = next;
+        if level.is_empty() {
+            return Some(msg);
+        }
+    }
+    // What is still nested here becomes an attachment of its bytes, and
+    // is taken apart level by level instead of by one call inside another.
+    let mut loose: Vec<Message<'_>> = Vec::new();
+    for m in level {
+        for p in m.parts.iter_mut() {
+            if matches!(p.body, PartType::Message(_))
+                && let PartType::Message(mut inner) = std::mem::replace(&mut p.body, PartType::Binary(Default::default()))
+            {
+                p.body = PartType::Binary(std::mem::take(&mut inner.raw_message));
+                loose.push(inner);
+            }
+        }
+    }
+    while let Some(mut m) = loose.pop() {
+        for p in m.parts.drain(..) {
+            if let PartType::Message(inner) = p.body {
+                loose.push(inner);
+            }
+        }
+    }
+    Some(msg)
+}
+
 pub fn parse_meta(raw: &[u8]) -> MailMeta {
-    let Some(msg) = MessageParser::default().parse(raw) else {
+    let Some(msg) = parse(raw) else {
         return MailMeta { message_class: "IPM.Note".into(), ..Default::default() };
     };
     let importance = match msg
@@ -170,13 +219,13 @@ fn search_text_of(msg: &mail_parser::Message<'_>) -> String {
 
 /// The Sender header (who sent the message on behalf of From), if any.
 pub fn sender(raw: &[u8]) -> Option<Person> {
-    let msg = MessageParser::default().parse(raw)?;
+    let msg = parse(raw)?;
     persons(msg.sender()).into_iter().next()
 }
 
 /// Bodies of a message: (plain text, HTML).
 pub fn bodies(raw: &[u8]) -> (Option<String>, Option<String>) {
-    let Some(msg) = MessageParser::default().parse(raw) else {
+    let Some(msg) = parse(raw) else {
         return (Some(String::from_utf8_lossy(raw).into_owned()), None);
     };
     // Several inline body parts (e.g. a disclaimer added after the message)
@@ -216,7 +265,7 @@ pub struct AttachmentInfo {
 }
 
 pub fn attachments(raw: &[u8]) -> Vec<AttachmentInfo> {
-    let Some(msg) = MessageParser::default().parse(raw) else { return vec![] };
+    let Some(msg) = parse(raw) else { return vec![] };
     msg.attachments()
         .enumerate()
         .filter(|(_, p)| !p.is_content_type("text", "calendar"))
@@ -239,7 +288,7 @@ pub fn attachments(raw: &[u8]) -> Vec<AttachmentInfo> {
 
 pub fn attachment_data(raw: &[u8], index: usize) -> Option<(AttachmentInfo, Vec<u8>)> {
     let info = attachments(raw).into_iter().find(|a| a.index == index)?;
-    let msg = MessageParser::default().parse(raw)?;
+    let msg = parse(raw)?;
     let part = msg.attachments().nth(index)?;
     let data = match &part.body {
         PartType::Message(m) => m.raw_message.to_vec(),
@@ -785,6 +834,23 @@ mod tests {
         let a = attachments(SAMPLE);
         assert_eq!(a[0].name, "a.pdf");
         assert_eq!(attachment_data(SAMPLE, 0).unwrap().1, b"%PDF");
+    }
+
+    #[test]
+    fn messages_nested_without_end_are_cut_off() {
+        let mut raw = String::from("From: a@example.com\r\nSubject: deep\r\n");
+        for _ in 0..100_000 {
+            raw.push_str("Content-Type: message/rfc822\r\n\r\n");
+        }
+        raw.push_str("Content-Type: text/plain\r\n\r\nhi\r\n");
+        // Parsing and letting go of it must not overflow the stack.
+        let meta = parse_meta(raw.as_bytes());
+        assert_eq!(meta.subject, "deep");
+        let _ = (bodies(raw.as_bytes()), attachments(raw.as_bytes()), attachment_data(raw.as_bytes(), 0), sender(raw.as_bytes()));
+        // An ordinary forwarded message stays a message.
+        let fwd = b"Subject: fwd\r\nContent-Type: message/rfc822\r\n\r\nSubject: inner\r\n\r\nhi\r\n";
+        let m = parse(fwd).unwrap();
+        assert!(m.parts.iter().any(|p| matches!(p.body, PartType::Message(_))));
     }
 
     #[test]

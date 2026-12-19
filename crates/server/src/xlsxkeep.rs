@@ -21,7 +21,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 use serde_json::Value;
@@ -361,14 +361,27 @@ pub(crate) fn events(xml: &str) -> Result<Vec<Ev>> {
     let mut r = Reader::from_str(xml);
     let mut out = Vec::new();
     let mut pos = 0usize;
+    // Elements open at this point. The readers of these events build
+    // trees and walk them by calling themselves, so a file nested without
+    // end would overflow the stack and end the whole server.
+    let mut open = 0usize;
     loop {
         let ev = r.read_event().map_err(|e| anyhow!("XML: {e}"))?;
         let end = r.buffer_position() as usize;
         let kind = match &ev {
             Event::Eof => break,
-            Event::Start(e) => EvKind::Open { name: e.name().as_ref().to_string(), attrs: raw_attrs(e) },
+            Event::Start(e) => {
+                open += 1;
+                if open > crate::xml::MAX_DEPTH {
+                    bail!("XML nested too deeply");
+                }
+                EvKind::Open { name: e.name().as_ref().to_string(), attrs: raw_attrs(e) }
+            }
             Event::Empty(e) => EvKind::Empty { name: e.name().as_ref().to_string(), attrs: raw_attrs(e) },
-            Event::End(e) => EvKind::Close { name: e.name().as_ref().to_string() },
+            Event::End(e) => {
+                open = open.saturating_sub(1);
+                EvKind::Close { name: e.name().as_ref().to_string() }
+            }
             _ => EvKind::Other,
         };
         out.push(Ev { start: pos, end, kind });

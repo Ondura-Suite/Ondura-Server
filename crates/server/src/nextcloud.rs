@@ -1519,14 +1519,24 @@ fn dav_copy(app: &Shared, user: &User, personal: i64, src: &Target, headers: &He
 /// `drive`, folders with their contents. Returns the new item's id.
 fn copy_tree(app: &Shared, user: &User, src: &Target, it: &Item, drive: i64, parent: Option<i64>, name: &str) -> anyhow::Result<i64> {
     if it.kind == "folder" {
-        let id = app.store.create_drive_folder(drive, parent, name, user.id)?;
-        for child in app.store.drive_items(src.drive, Some(it.id))? {
-            if child.kind == "doc" || entry_state(app, user, src, &child).is_none() {
-                continue;
+        // Folder by folder from a list, not by a call for each level:
+        // nothing limits how deep someone nests folders.
+        let top = app.store.create_drive_folder(drive, parent, name, user.id)?;
+        let mut todo = vec![(it.id, top)];
+        while let Some((from, to)) = todo.pop() {
+            for child in app.store.drive_items(src.drive, Some(from))? {
+                if child.kind == "doc" || entry_state(app, user, src, &child).is_none() {
+                    continue;
+                }
+                if child.kind == "folder" {
+                    let id = app.store.create_drive_folder(drive, Some(to), &child.name, user.id)?;
+                    todo.push((child.id, id));
+                } else {
+                    copy_tree(app, user, src, &child, drive, Some(to), &child.name)?;
+                }
             }
-            copy_tree(app, user, src, &child, drive, Some(id), &child.name)?;
         }
-        return Ok(id);
+        return Ok(top);
     }
     let id = app.store.create_drive_file(drive, parent, name, it.size, &it.content_type, user.id)?;
     let to = item_file(app, drive, id);

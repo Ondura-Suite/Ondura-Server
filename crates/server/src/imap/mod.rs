@@ -1259,21 +1259,43 @@ fn parse_point(s: &str, max: i64) -> i64 {
 }
 
 /// IMAP LIST wildcard match: `*` matches anything, `%` matches within a level.
+/// Done by stepping through the name once with the set of places in the
+/// pattern reached so far: a pattern of many wildcards (clients send what
+/// they like) takes neither a call inside a call for each character nor
+/// time that doubles with every wildcard.
 fn list_match(pattern: &str, name: &str) -> bool {
-    if pattern.is_empty() {
-        return name.is_empty();
+    let (p, n) = (pattern.as_bytes(), name.as_bytes());
+    if p.len() > 1024 {
+        return false;
     }
-    fn m(p: &[u8], n: &[u8]) -> bool {
-        if p.is_empty() {
-            return n.is_empty();
+    // After a wildcard the place behind it is reached as well.
+    let spread = |at: &mut [bool]| {
+        for i in 0..p.len() {
+            if at[i] && matches!(p[i], b'*' | b'%') {
+                at[i + 1] = true;
+            }
         }
-        match p[0] {
-            b'*' => m(&p[1..], n) || (!n.is_empty() && m(p, &n[1..])),
-            b'%' => m(&p[1..], n) || (!n.is_empty() && n[0] != b'/' && m(p, &n[1..])),
-            c => !n.is_empty() && (n[0] == c || n[0].eq_ignore_ascii_case(&c)) && m(&p[1..], &n[1..]),
+    };
+    let mut at = vec![false; p.len() + 1];
+    at[0] = true;
+    spread(&mut at);
+    for &c in n {
+        let mut next = vec![false; p.len() + 1];
+        for i in 0..p.len() {
+            if !at[i] {
+                continue;
+            }
+            match p[i] {
+                b'*' => next[i] = true,
+                b'%' if c != b'/' => next[i] = true,
+                x if x == c || x.eq_ignore_ascii_case(&c) => next[i + 1] = true,
+                _ => {}
+            }
         }
+        spread(&mut next);
+        at = next;
     }
-    m(pattern.as_bytes(), name.as_bytes())
+    at[p.len()]
 }
 
 fn internal_date(ts: i64) -> String {

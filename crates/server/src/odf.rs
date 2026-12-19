@@ -69,7 +69,13 @@ impl El {
         };
         loop {
             match r.read_event().map_err(|e| anyhow!("XML: {e}"))? {
-                Event::Start(e) => stack.push(El { name: local(e.name().as_ref()), attrs: attrs(&e), kids: Vec::new() }),
+                Event::Start(e) => {
+                    // See `xml::MAX_DEPTH`: a tree nested without end overflows the stack.
+                    if stack.len() > crate::xml::MAX_DEPTH {
+                        bail!("XML nested too deeply");
+                    }
+                    stack.push(El { name: local(e.name().as_ref()), attrs: attrs(&e), kids: Vec::new() })
+                }
                 Event::Empty(e) => {
                     let el = El { name: local(e.name().as_ref()), attrs: attrs(&e), kids: Vec::new() };
                     stack.last_mut().ok_or_else(|| anyhow!("unbalanced XML"))?.kids.push(Kid::El(el));

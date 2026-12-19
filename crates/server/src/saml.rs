@@ -294,7 +294,14 @@ fn parse_xml(text: &str) -> Result<XEl> {
     };
     loop {
         match r.read_event()? {
-            Event::Start(e) => stack.push(read(&e)?),
+            Event::Start(e) => {
+                // This runs before the signature is checked, so anyone can
+                // send it: a tree nested without end overflows the stack.
+                if stack.len() > crate::xml::MAX_DEPTH {
+                    bail!("the answer is nested too deeply");
+                }
+                stack.push(read(&e)?)
+            }
             Event::Empty(e) => {
                 let el = read(&e)?;
                 stack.last_mut().ok_or_else(|| anyhow!("unbalanced XML"))?.kids.push(XKid::El(el));

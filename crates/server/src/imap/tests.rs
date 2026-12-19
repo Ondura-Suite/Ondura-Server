@@ -161,3 +161,17 @@ async fn idle_reports_new_mail_without_polling() {
     c.write_all(b"DONE\r\n").await.unwrap();
     assert!(read_until_tag(&mut c, "a4").await.contains("a4 OK IDLE terminated"));
 }
+
+#[test]
+fn list_patterns() {
+    use super::list_match as m;
+    assert!(m("*", "INBOX") && m("*", "a/b/c") && m("%", "INBOX") && !m("%", "a/b"));
+    assert!(m("a/%", "a/b") && !m("a/%", "a/b/c") && m("a/*", "a/b/c") && !m("a/%", "a"));
+    assert!(m("inbox", "INBOX") && !m("INBOX", "INBOX2") && !m("", "x") && m("", ""));
+    assert!(m("*x%", "a/bxc") && !m("*x%", "a/bx/c") && m("%/%x", "a/bx") && m("a%/b", "abc/b"));
+    // Tens of thousands of wildcards neither overflow the stack nor take for ever.
+    assert!(!m(&"*".repeat(60_000), "INBOX"));
+    let t = std::time::Instant::now();
+    assert!(!m(&format!("{}b", "*a".repeat(400)), &"a".repeat(2000)));
+    assert!(t.elapsed().as_secs() < 5);
+}
