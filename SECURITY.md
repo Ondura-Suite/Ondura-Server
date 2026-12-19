@@ -124,8 +124,23 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Collaborative documents.** Every REST call and the WebSocket check access;
   changes need write access, renaming, deleting and sharing the owner. Frames
   are capped at 1 MiB and documents at 2,000,000 units; operation counts
-  outside the `u32` range are rejected; a client that falls behind gets a
-  `reset` and reloads instead of drifting apart.
+  outside the `u32` range are rejected, one by one and added up; a client
+  that falls behind gets a `reset` and reloads instead of drifting apart.
+  The WebSocket is refused for a page of another origin: the session
+  cookie is `SameSite=Strict`, but a page on another port or sub-domain of
+  the server's site counts as the same site and would get it sent along.
+- **Calls.** The built-in TURN relay sends only where a call can be: never
+  to the server itself (loopback, or its own addresses other than the
+  relay ports), nor to link-local, multicast or broadcast addresses, and
+  to private networks only while `[turn] private_peers` is on (the
+  default, for people in the server's network). Credentials come with
+  every call, a meeting guest's too, so without the rule the relay would
+  be a way to the UDP services the server can reach.
+- **Federation.** A call from another server is checked against the key
+  its domain publishes, so naming a domain makes this server look it up.
+  What was found is kept for an hour, "nothing there" for five minutes
+  (a forced new look waits as long), for at most 2,000 domains, and no
+  more than 16 lookups run at a time.
 - **Admin Center.** Mutating requests need the `X-Ondura-Admin` header; all
   server-supplied values are escaped, including in attributes; a
   Content-Security-Policy and the usual security headers are sent; every
@@ -190,4 +205,6 @@ toolchain than the build uses today.
   dns`).
 - Put the public listeners behind a firewall that permits only the mail and
   HTTPS ports; restrict the Admin Center to trusted networks where possible.
+- On a server with no people in its own network, set `[turn] private_peers =
+  false` so the call relay can't be pointed at internal addresses.
 - Run the latest release; subscribe to this repository for security updates.

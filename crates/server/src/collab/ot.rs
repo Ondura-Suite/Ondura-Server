@@ -271,11 +271,15 @@ impl TextOp {
     pub fn from_json(v: &Value, base_len: u32) -> Result<TextOp, String> {
         let arr = v.as_array().ok_or("operation must be an array")?;
         let mut op = TextOp::new();
+        // The lengths are kept in 32 bits: counts that add up past that
+        // would wrap around to a length that looks right.
+        let mut total = 0u64;
         for item in arr {
             if let Some(n) = item.as_i64() {
                 // Reject counts outside u32 range rather than truncating or
                 // overflowing on a hostile value such as i64::MIN.
-                if n.unsigned_abs() > u32::MAX as u64 {
+                total += n.unsigned_abs().min(1 << 32);
+                if total > u32::MAX as u64 {
                     return Err("operation count out of range".into());
                 }
                 if n > 0 {
@@ -284,6 +288,10 @@ impl TextOp {
                     op.delete(n.unsigned_abs() as u32);
                 }
             } else if let Some(s) = item.as_str() {
+                total += s.len() as u64;
+                if total > u32::MAX as u64 {
+                    return Err("operation count out of range".into());
+                }
                 op.insert(&to_u16(s));
             } else {
                 return Err("invalid operation component".into());

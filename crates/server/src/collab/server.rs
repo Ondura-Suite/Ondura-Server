@@ -126,6 +126,13 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
     if !app.collab_enabled() {
         return StatusCode::NOT_FOUND.into_response();
     }
+    // A page of another origin may open a WebSocket anywhere, and the
+    // browser sends the session cookie along when that page is on the same
+    // site (another port or sub-domain of the server's). Nothing else would
+    // keep it from reading and changing the reader's documents.
+    if !crate::http::origin_ok(&headers) {
+        return (StatusCode::FORBIDDEN, "Not from this page").into_response();
+    }
     let ip = crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers);
     let user = collab_user(&app, &headers, ip);
     // Resolve the document, the write permission, and the author identity from

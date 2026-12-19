@@ -276,9 +276,57 @@ pub struct Remote {
     pub configured: bool,
 }
 
-fn cache() -> &'static Mutex<HashMap<String, (Instant, Remote)>> {
-    static C: std::sync::OnceLock<Mutex<HashMap<String, (Instant, Remote)>>> = std::sync::OnceLock::new();
+/// What was found for a domain, and when.
+#[derive(Clone)]
+enum Found {
+    Server(Remote),
+    /// Nothing, and why.
+    Nothing(String),
+}
+
+/// How long a found server is used before it is looked up again.
+const KEEP_FOUND: Duration = Duration::from_secs(3600);
+/// How long "no server there" is believed, and how soon a found server is
+/// looked up again when its signature doesn't fit. Anyone can name any
+/// domain in a call: without this each such call would send this server
+/// out to that domain's hosts.
+const KEEP_FAILED: Duration = Duration::from_secs(300);
+/// Domains remembered. They are the callers' to choose.
+const MAX_FOUND: usize = 2000;
+/// Lookups on the network at one time; each can wait on three hosts.
+#[cfg_attr(test, allow(dead_code))]
+const LOOKUPS_AT_ONCE: usize = 16;
+
+fn cache() -> &'static Mutex<HashMap<String, (Instant, Found)>> {
+    static C: std::sync::OnceLock<Mutex<HashMap<String, (Instant, Found)>>> = std::sync::OnceLock::new();
     C.get_or_init(Default::default)
+}
+
+/// What is known about `domain` and still good at `now`; `fresh` asks for a
+/// new look, which a recent one answers as well.
+fn recall(map: &HashMap<String, (Instant, Found)>, domain: &str, fresh: bool, now: Instant) -> Option<Result<Remote>> {
+    let (at, found) = map.get(domain)?;
+    let age = now.saturating_duration_since(*at);
+    match found {
+        Found::Server(r) if age < if fresh { KEEP_FAILED } else { KEEP_FOUND } => Some(Ok(r.clone())),
+        Found::Nothing(why) if age < KEEP_FAILED => Some(Err(anyhow!("{why}"))),
+        _ => None,
+    }
+}
+
+fn remember(map: &mut HashMap<String, (Instant, Found)>, domain: &str, found: Found, now: Instant) {
+    if map.len() >= MAX_FOUND && !map.contains_key(domain) {
+        map.retain(|_, (at, f)| now.saturating_duration_since(*at) < if matches!(f, Found::Server(_)) { KEEP_FOUND } else { KEEP_FAILED });
+        // Still full: the oldest go, failures first.
+        while map.len() >= MAX_FOUND {
+            let oldest = map.iter().min_by_key(|(_, (at, f))| (matches!(f, Found::Server(_)), *at)).map(|(d, _)| d.clone());
+            match oldest {
+                Some(d) => map.remove(&d),
+                None => break,
+            };
+        }
+    }
+    map.insert(domain.to_string(), (now, found));
 }
 
 /// Where the discovery document of a domain may be, best first.
@@ -308,26 +356,34 @@ async fn candidates(app: &App, domain: &str) -> Vec<(String, bool)> {
     hosts.into_iter().map(|h| (format!("https://{h}/.well-known/ondura-federation"), false)).collect()
 }
 
-/// The Ondura server of a domain (`fresh` skips the cache).
+/// The Ondura server of a domain (`fresh`: look again when the last look
+/// is not a recent one).
 pub async fn discover(#[cfg_attr(test, allow(unused_variables))] app: &App, domain: &str, fresh: bool) -> Result<Remote> {
     let domain = domain.to_ascii_lowercase();
-    if !fresh
-        && let Some((at, r)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&domain)
-        && at.elapsed() < Duration::from_secs(3600)
-    {
-        return Ok(r.clone());
+    if let Some(known) = recall(&cache().lock().unwrap_or_else(|e| e.into_inner()), &domain, fresh, Instant::now()) {
+        return known;
     }
     // Tests never go out to the network.
     #[cfg(test)]
     return tests::fake_discover(&domain).ok_or_else(|| anyhow!("no Ondura server found for {domain}"));
     #[cfg(not(test))]
-    discover_online(app, domain).await
+    {
+        static LOOKUPS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(LOOKUPS_AT_ONCE);
+        let Ok(_one) = LOOKUPS.try_acquire() else { bail!("too many servers are being looked up right now") };
+        let found = discover_online(app, &domain).await;
+        let keep = match &found {
+            Ok(r) => Found::Server(r.clone()),
+            Err(e) => Found::Nothing(format!("{e:#}")),
+        };
+        remember(&mut cache().lock().unwrap_or_else(|e| e.into_inner()), &domain, keep, Instant::now());
+        found
+    }
 }
 
 #[cfg_attr(test, allow(dead_code))]
-async fn discover_online(app: &App, domain: String) -> Result<Remote> {
+async fn discover_online(app: &App, domain: &str) -> Result<Remote> {
     let mut last = anyhow!("no Ondura server found for {domain}");
-    for (url, configured) in candidates(app, &domain).await {
+    for (url, configured) in candidates(app, domain).await {
         let got = if configured { crate::fetch::configured_request("GET", &url, &[], &[], 64 * 1024).await } else { crate::fetch::public_request("GET", &url, &[], &[], 64 * 1024).await };
         let body = match got {
             Ok((200, b)) => b,
@@ -346,12 +402,15 @@ async fn discover_online(app: &App, domain: String) -> Result<Remote> {
         };
         r.configured = configured;
         let key_ok = B64.decode(r.key.trim()).is_ok_and(|k| k.len() == 32);
-        if !key_ok || !r.base.starts_with("https://") || !r.domains.iter().any(|d| d.eq_ignore_ascii_case(&domain)) {
+        if !key_ok || !r.base.starts_with("https://") || r.base.len() > 300 || !r.domains.iter().any(|d| d.eq_ignore_ascii_case(domain)) {
             last = anyhow!("{url}: the server doesn't serve {domain}");
             continue;
         }
         r.base = r.base.trim_end_matches('/').to_string();
-        cache().lock().unwrap_or_else(|e| e.into_inner()).insert(domain.clone(), (Instant::now(), r.clone()));
+        // Only what a call needs is kept; the rest can be long.
+        r.server.truncate(300);
+        r.domains = vec![domain.to_string()];
+        r.capabilities.clear();
         return Ok(r);
     }
     Err(last)

@@ -879,11 +879,13 @@ listen = ["0.0.0.0:3478"]     # UDP; [] turns it off
 # public_ip = "203.0.113.10"  # default: the IPv4 address hostname resolves to
 min_port = 49160              # relay ports, one per relayed connection
 max_port = 49260
+private_peers = true          # relay to 10.x, 172.16.x, 192.168.x and 100.64.x
 ```
 
 - Open **UDP 3478** and **UDP 49160–49260** in the firewall (`ufw allow 3478/udp`, `ufw allow 49160:49260/udp`).
 - Behind NAT or a gateway that forwards to the server (port forwarding, WireGuard): forward the same UDP ports to the server with the same port numbers, set `public_ip` to the public address, and don't masquerade (SNAT) the forwarded traffic: the relay checks the callers' real source addresses, and STUN reports what it sees.
 - Every call gets the server's address with credentials that expire after 24 hours (signed with a secret in the database); there is nothing to set up. The Admin Center shows on *Settings → Calls* whether it runs and under which address.
+- Whoever is in a call names the addresses the relay sends to. It never sends to the server itself (loopback and the server's own addresses, except its relay ports) or to link-local, multicast and broadcast addresses. Private networks are allowed, because people in a call may sit in the server's network; on a server with only the internet around it, `private_peers = false` keeps callers and meeting guests away from the UDP services of its internal network.
 - It answers over UDP only. For networks that only let HTTPS through, add a TURN server on TCP/TLS 443 (e.g. coturn with `turns:`) below.
 
 The *Calls* card also lists further STUN and TURN servers (`stun:`, `turn:`,
@@ -1198,7 +1200,7 @@ The page also shows this server's discovery address, its key and how many messag
 **How servers find and trust each other**
 
 - Every server has an Ed25519 key (meta key `federation_key`, made on first use). `GET /.well-known/ondura-federation` publishes it with the server's address, the mail domains it serves and what it offers (`lookup`, `contact`, `chat`, `freebusy`).
-- To reach `someone@example.org` the server looks for that document at the host entered for a trusted domain, else at the target of the `_autodiscover._tcp.example.org` SRV record (see [Domains and DNS](#domains-and-dns)), at `example.org`, `autodiscover.example.org` and `mail.example.org` – HTTPS only, with a valid certificate, on public addresses. The document must list `example.org`. Results are kept for an hour.
+- To reach `someone@example.org` the server looks for that document at the host entered for a trusted domain, else at the target of the `_autodiscover._tcp.example.org` SRV record (see [Domains and DNS](#domains-and-dns)), at `example.org`, `autodiscover.example.org` and `mail.example.org` – HTTPS only, with a valid certificate, on public addresses. The document must list `example.org`. Results are kept for an hour, and "no server there" for five minutes, so a call that names a domain can't send the server out again and again.
 - Servers call each other with `POST /federation/v1/<op>` and a signature over method, path, receiving host, time and body hash (headers `Ondura-Fed-Time`, `Ondura-Fed-Signature`). The receiver checks it with the key of the sending person's domain, so nobody can speak for a domain without controlling its server; calls more than five minutes off are refused. Lookups are limited to 120 per minute and domain and only answer for an exact address of a person (not shared mailboxes, rooms, disabled or hidden accounts).
 - What goes out waits in `fed_outbox` and is sent by the `federation` service, in order per person, retried with growing pauses for up to three days. When the other side blocks, nothing more goes there.
 

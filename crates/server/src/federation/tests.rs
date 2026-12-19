@@ -261,3 +261,36 @@ fn settings_are_cleaned() {
     let (s, _) = crate::store::test_store();
     assert_eq!(public_key(&s).unwrap(), public_key(&s).unwrap());
 }
+
+#[test]
+fn what_was_found_is_remembered_within_bounds() {
+    let remote = |n: usize| Remote { server: format!("s{n}"), base: format!("https://s{n}.example"), key: String::new(), domains: Vec::new(), capabilities: Vec::new(), configured: false };
+    let mut map = HashMap::new();
+    let t0 = Instant::now();
+    let later = |secs: u64| t0 + Duration::from_secs(secs);
+    remember(&mut map, "partner.example", Found::Server(remote(0)), t0);
+    remember(&mut map, "nobody.example", Found::Nothing("no server".into()), t0);
+    // Known for an hour; a forced new look only after five minutes.
+    assert!(recall(&map, "partner.example", false, later(3000)).unwrap().is_ok());
+    assert!(recall(&map, "partner.example", true, later(200)).unwrap().is_ok());
+    assert!(recall(&map, "partner.example", true, later(400)).is_none());
+    assert!(recall(&map, "partner.example", false, later(3700)).is_none());
+    // "Nothing there" holds for five minutes, also against a forced look.
+    assert!(recall(&map, "nobody.example", true, later(200)).unwrap().is_err());
+    assert!(recall(&map, "nobody.example", false, later(400)).is_none());
+    assert!(recall(&map, "other.example", false, t0).is_none());
+    // Any number of made-up domains keeps the map at its size, and they
+    // push each other out before a server that was found.
+    for n in 0..3 * MAX_FOUND {
+        remember(&mut map, &format!("d{n}.example"), Found::Nothing("no server".into()), later(10));
+    }
+    assert_eq!(map.len(), MAX_FOUND);
+    assert!(recall(&map, "partner.example", false, later(20)).unwrap().is_ok());
+    // When everything remembered is a server, the oldest goes.
+    let mut map = HashMap::new();
+    for n in 0..MAX_FOUND + 5 {
+        remember(&mut map, &format!("d{n}.example"), Found::Server(remote(n)), later(n as u64));
+    }
+    assert_eq!(map.len(), MAX_FOUND);
+    assert!(!map.contains_key("d0.example") && map.contains_key(&format!("d{}.example", MAX_FOUND + 4)));
+}

@@ -86,6 +86,9 @@ fn transform_concurrent_delete_overlap() {
 fn from_json_rejects_out_of_range_counts() {
     // i64::MIN must not panic (it would overflow `-n`); huge counts are rejected.
     assert!(TextOp::from_json(&json!([i64::MIN]), 0).is_err());
+    // Counts that only together pass 32 bits must not wrap around to 10.
+    assert!(TextOp::from_json(&json!([4294967280u32, "x", 26]), 10).is_err());
+    assert!(TextOp::from_json(&json!([4294967295u32, -11]), 10).is_err());
     assert!(TextOp::from_json(&json!([5_000_000_000i64]), 0).is_err());
     assert!(TextOp::from_json(&json!([-5_000_000_000i64]), 0).is_err());
 }

@@ -60,11 +60,16 @@ pub struct Turn {
     /// UDP ports for relayed media (one per relayed connection).
     pub min_port: u16,
     pub max_port: u16,
+    /// Whether the relay sends to private addresses (10.x, 172.16.x,
+    /// 192.168.x, 100.64.x): needed when people in calls sit in the
+    /// server's own network. Off, a caller can't use the relay to reach
+    /// that network's UDP services.
+    pub private_peers: bool,
 }
 
 impl Default for Turn {
     fn default() -> Self {
-        Turn { listen: vec![SocketAddr::from(([0, 0, 0, 0], 3478))], public_ip: None, min_port: 49160, max_port: 49260 }
+        Turn { listen: vec![SocketAddr::from(([0, 0, 0, 0], 3478))], public_ip: None, min_port: 49160, max_port: 49260, private_peers: true }
     }
 }
 
