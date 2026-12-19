@@ -271,4 +271,20 @@ mod tests {
         let u = otpauth_uri("Ondura mail.example.com", "niklas@example.com", "ABC");
         assert_eq!(u, "otpauth://totp/Ondura%20mail.example.com:niklas@example.com?secret=ABC&issuer=Ondura%20mail.example.com&algorithm=SHA1&digits=6&period=30");
     }
+
+    #[test]
+    fn client_api_needs_app_password_with_two_step() {
+        use crate::auth::{LoginError, login_app, login_client};
+        let (s, u) = crate::store::test_store();
+        let app_pw = s.create_app_password(u.id, "Ondura").unwrap();
+        assert_eq!(login_client(&s, "niklas@example.com", "secret", None).unwrap().id, u.id);
+        let key = base32_decode(&s.totp_begin(u.id).unwrap()).unwrap();
+        s.totp_enable(u.id, &format!("{:06}", code_at(&key, now() / STEP))).unwrap();
+        // The account password alone no longer opens the full client API …
+        assert!(matches!(login_client(&s, "niklas@example.com", "secret", None), Err(LoginError::AppPasswordNeeded)));
+        assert!(matches!(login_client(&s, "niklas@example.com", "wrong", None), Err(LoginError::Invalid)));
+        // … an app password does, and mail apps keep the password.
+        assert_eq!(login_client(&s, "niklas@example.com", &app_pw, None).unwrap().id, u.id);
+        assert_eq!(login_app(&s, "niklas@example.com", "secret", None).unwrap().id, u.id);
+    }
 }

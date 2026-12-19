@@ -241,7 +241,7 @@ pub async fn client_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::
         return Err(Box::new(unauthorized()));
     };
     let store = app.store.clone();
-    match tokio::task::spawn_blocking(move || auth::login_app(&store, &login, &password, Some(ip))).await {
+    match tokio::task::spawn_blocking(move || auth::login_client(&store, &login, &password, Some(ip))).await {
         Ok(Err(LoginError::AppPasswordNeeded)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "This account signs in to apps with app passwords only.", "appPassword": true }))).into_response())),
         Ok(Err(LoginError::Network)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "Sign-in from this network is not allowed for this account.", "network": true }))).into_response())),
         Ok(Ok(u)) if u.mailbox => Ok(u),

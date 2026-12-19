@@ -46,7 +46,9 @@ X-Ondura-Client: Ondura-Mail/1.0
 A refused sign-in is `401`, except when the password is right but the client
 can't go on with it: `403` with `"appPassword": true` when the account signs
 in to apps with app passwords only (two-step sign-in required by a sign-in
-rule, or chosen by the account) — the client then signs in through the
+rule, or chosen by the account), and when the account has two-step sign-in
+turned on: this API reaches everything the web app does, account security
+included, so there the account password alone is not enough — the client then signs in through the
 browser (below), which gives it an app password — and `403` with
 `"network": true` when a sign-in rule doesn't allow the network.
 

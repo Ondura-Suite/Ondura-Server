@@ -163,7 +163,7 @@ fn basic_user(app: &Shared, headers: &HeaderMap) -> Option<crate::store::User> {
     let raw = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
     let (login, password) = crate::auth::parse_basic(raw)?;
     // The same check as the REST side: cached, rate limited, app passwords.
-    crate::blocking(|| crate::auth::login_app(&app.store, &login, &password, None)).ok().filter(|u| u.mailbox)
+    crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, None)).ok().filter(|u| u.mailbox)
 }
 
 async fn push_loop(app: Shared, socket: WebSocket, user_id: i64) {

@@ -156,6 +156,22 @@ pub fn normalize_app_password(p: &str) -> String {
     p.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_ascii_lowercase()
 }
 
+/// Sign-in for the Ondura client API (`/api/v1`). It reaches everything the
+/// web app does, account security included, so an account with two-step
+/// sign-in gets in there with an app password only (the client then signs in
+/// through the browser), not with the account password alone.
+pub fn login_client(store: &Store, login_name: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
+    let user = login_app(store, login_name, password, ip)?;
+    if store.totp_enabled(user.id).unwrap_or(true) {
+        let pw = normalize_app_password(password);
+        let own = pw.len() >= 16 && store.app_password_user(&pw).ok().flatten() == Some(user.id);
+        if !own {
+            return Err(LoginError::AppPasswordNeeded);
+        }
+    }
+    Ok(user)
+}
+
 /// Sign-in for mail and sync apps (IMAP, POP3, SMTP, ActiveSync, EWS, the
 /// Nextcloud and Ondura clients): an app password of the account, or the
 /// account password unless the account allows only app passwords there.
