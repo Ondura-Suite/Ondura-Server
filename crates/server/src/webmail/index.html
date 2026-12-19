@@ -299,6 +299,28 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callring .crbtns .callbtn.end { background: #c4314b; }
 @keyframes ringpulse { 0% { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 0 rgba(255,255,255,.35); } 70% { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 18px rgba(255,255,255,0); } 100% { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 0 rgba(255,255,255,0); } }
 @keyframes ringin { from { transform: translateY(12px); opacity: 0; } }
+/* New messages while the web app is open (like the desktop notices): cards
+   bottom right, stacked above a call coming in. */
+.chatnotes { position: fixed; right: 20px; bottom: 20px; z-index: 299; display: flex; flex-direction: column; gap: 10px; width: 380px; pointer-events: none; }
+body:has(#callRing) .chatnotes { bottom: 302px; }
+.chatnote { pointer-events: auto; display: flex; flex-direction: column; background: var(--surface-solid); color: var(--text); border: 1px solid var(--border); border-left: 4px solid var(--accent-solid); border-radius: 8px; box-shadow: var(--shadow-pop); overflow: hidden; animation: ringin .25s ease-out; }
+.chatnote .cnhd { display: flex; align-items: center; gap: 8px; height: 32px; padding: 6px 6px 0 12px; box-sizing: border-box; font-size: 12px; color: var(--muted); }
+.chatnote .cnhd .logo { display: inline-flex; width: 16px; height: 16px; }
+.chatnote .cnhd .logo img { width: 16px; height: 16px; }
+.chatnote .cnhd > span:not(.logo) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatnote .cnhd .iconbtn { width: 26px; height: 26px; color: var(--muted); }
+.chatnote .cnbody { display: flex; align-items: center; gap: 12px; padding: 2px 16px 12px; cursor: pointer; }
+.chatnote .cnbody .avatar { border-radius: 50%; }
+.chatnote .cnwho { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chatnote .cnwho b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatnote .cnwho span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; font-size: 13.5px; color: var(--muted); }
+.chatnote .cnwho .urgent { color: var(--danger); font-weight: 600; }
+.chatnote .cnfoot { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px; background: var(--surface-sunk); border-top: 1px solid var(--border); }
+.chatnote .cnfoot .cnreply { flex: 1; justify-content: flex-start; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; }
+.chatnote .cnfoot .cnreply:hover { background: var(--surface-hover); }
+.chatnote .cnfoot .cnreply svg { width: 18px; height: 18px; }
+.chatnote .cnfoot input { flex: 1; min-width: 0; height: 30px; }
+.chatnote .cnfoot .iconbtn.send { color: var(--tint); }
 .callbtn { width: 46px; height: 46px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: rgba(255, 255, 255, .14); color: #fff; transition: background .15s; }
 .callbtn svg { width: 22px; height: 22px; }
 .callbtn:hover { background: rgba(255, 255, 255, .24); }
@@ -361,6 +383,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
   .callbar .callbtn.end { flex: none; width: 52px; padding: 0; margin-left: 4px; }
   .callbar .callbtn.end > span { display: none; }
   .callring { left: 10px; right: 10px; width: auto; bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .chatnotes { left: 10px; right: 10px; width: auto; bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
 .callview.mini .calltools { background: transparent; border: 0; box-shadow: none; padding: 0; gap: 8px; }
 .callview.mini .callbar .callbtn > span, .callview.mini .callsep, .callview.mini #callCC, .callview.mini #callRec, .callview.mini #callQA, .callview.mini #callBlur { display: none; }
@@ -19827,7 +19850,9 @@ async function startChatWatch() {
     try {
       const r = await api("GET", "/chat/wait?seq=" + chatState.seq);
       if (r.seq !== chatState.seq) {
+        const before = chatState.list;
         await loadChats();
+        chatNotify(before);
         if (view === "chat") { drawChatList(); if (chatState.section === "teams") { await loadTeams(); drawTeamsList(); } if (chatState.current) await openChat(chatState.current, true); }
         else if (view === "home") renderHome();
       }
@@ -19836,6 +19861,102 @@ async function startChatWatch() {
       await new Promise((ok) => setTimeout(ok, 10000));
     }
   }
+}
+// New messages while the web app is open, like the notices of the desktop
+// app (Teams style, our own look): a card in the bottom right corner with
+// picture, name and text (a click opens the conversation, "Reply" answers
+// right there), a short sound (made by scripts/meet-sounds.py in Ondura
+// Core) and, while the tab is in the background, the browser's notification
+// (same tag as the server's web push, so it shows once). The same rules as
+// on the desktop: not for one's own messages or muted conversations;
+// channels, "only @mentions" conversations and message notices turned off
+// (Meet > Settings) only when mentioned or urgent; "Do not disturb" only
+// urgent ones; nothing for the conversation one is reading.
+const chatNotes = { soundAt: 0 };
+function chatMentionsMe(raw) {
+  if (!me) return false;
+  const tx = (raw || "").toLowerCase(), em = (me.email || "").toLowerCase();
+  if (tx.includes("](everyone)") || (em && tx.includes("](" + em + ")"))) return true;
+  return [(me.name || "").split(/\s+/)[0].toLowerCase(), em.split("@")[0], em].filter(Boolean).some((w) => tx.includes("@" + w));
+}
+function chatNews(before) {
+  if (!before || !before.length) return [];
+  const old = new Map(before.map((c) => [c.id, c.unread || 0]));
+  const dnd = (presence.me || {}).choice === "dnd";
+  const reading = view === "chat" && (chatState.section || "chat") === "chat" && !document.hidden && document.hasFocus() ? chatState.current : null;
+  return (chatState.list || []).filter((c) => {
+    const l = c.last || {};
+    if ((c.unread || 0) <= (old.get(c.id) || 0) || !l.userId || l.userId === chatState.me || c.muted || c.id === reading) return false;
+    const urgent = l.importance === 2;
+    if (dnd && !urgent) return false;
+    const mentioned = meetPrefs.mentions && chatMentionsMe(l.body);
+    return !((c.kind === "channel" || c.notify === 1 || !meetPrefs.messages) && !mentioned && !urgent);
+  });
+}
+function chatNotify(before) {
+  const news = chatNews(before);
+  if (!news.length) return;
+  const away = document.hidden || !document.hasFocus();
+  for (const c of news) {
+    const l = c.last || {};
+    const text = !meetPrefs.previews ? "…" : (l.fmt ? chatMdPlain(l.body || "") : l.body || "") || (l.file ? "📎 " + l.file.name : "");
+    const who = c.members.find((m) => m.userId === l.userId) || { userId: l.userId, name: l.author };
+    const title = c.kind === "direct" ? l.author || who.name : `${l.author || who.name} · ${chatTitle(c)}`;
+    if (away && "Notification" in window && Notification.permission === "granted") {
+      try {
+        const n = new Notification(title, { body: (l.importance === 2 ? t("mtUrgent") + ": " : "") + text.slice(0, 200), tag: "chat-" + c.id, icon: "/mail/pwa/hub-192.png" });
+        n.onclick = () => { window.focus(); chatNoteOpen(c.id); n.close(); };
+        continue;
+      } catch (e) {}
+    }
+    showChatNote(c, who, title, text, l.importance === 2);
+  }
+  if (meetPrefs.sound && Date.now() - chatNotes.soundAt > 1500 && !$("#callRing")) {
+    chatNotes.soundAt = Date.now();
+    callSound("message", 0.7, true);
+  }
+}
+function chatNoteOpen(id) {
+  chatState.section = "chat"; chatState.current = id;
+  history.pushState({}, "", appPath("chat", { chat: id }));
+  view = "chat"; render();
+}
+function showChatNote(c, who, title, text, urgent) {
+  let box = $("#chatNotes");
+  if (!box) { box = document.createElement("div"); box.id = "chatNotes"; box.className = "chatnotes"; document.body.appendChild(box); }
+  // One card per conversation: a newer message replaces it.
+  const prev = box.querySelector(`[data-cnchat="${c.id}"]`); if (prev) prev.remove();
+  while (box.children.length >= 4) box.firstElementChild.remove();
+  const el = document.createElement("div");
+  el.className = "chatnote"; el.dataset.cnchat = c.id; el.setAttribute("role", "alert");
+  el.innerHTML = `<div class="cnhd"><span class="logo">${appLogo("chat")}</span><span>Ondura ${esc(t("chat"))}</span><button class="iconbtn" data-a="close" title="${esc(t("close"))}">${icon("close")}</button></div>
+    <div class="cnbody" data-a="open">${chatPersonAvatar(who, 40)}<div class="cnwho"><b>${esc(title)}</b><span>${urgent ? `<em class="urgent">${esc(t("mtUrgent"))}</em> ` : ""}${esc(text)}</span></div></div>
+    <div class="cnfoot"><button class="cnreply" data-a="reply">${icon("reply")}<span>${esc(t("reply"))}</span></button></div>`;
+  box.appendChild(el);
+  let hover = false, writing = false, timer = 0;
+  const close = () => { clearTimeout(timer); el.remove(); };
+  const arm = () => { clearTimeout(timer); if (!hover && !writing) timer = setTimeout(close, 8000); };
+  el.onmouseenter = () => { hover = true; arm(); };
+  el.onmouseleave = () => { hover = false; arm(); };
+  el.querySelector('[data-a="close"]').onclick = (e) => { e.stopPropagation(); close(); };
+  el.querySelector('[data-a="open"]').onclick = () => { close(); chatNoteOpen(c.id); };
+  el.querySelector('[data-a="reply"]').onclick = () => {
+    writing = true; arm();
+    const foot = el.querySelector(".cnfoot");
+    foot.innerHTML = `<input type="text" placeholder="${esc(t("replyHint"))}"><button class="iconbtn send" title="${esc(t("send"))}" disabled>${icon("sentitems")}</button>`;
+    const inp = foot.querySelector("input"), btn = foot.querySelector("button");
+    inp.oninput = () => { btn.disabled = !inp.value.trim(); };
+    const send = guard(async () => {
+      const body = inp.value; if (!body.trim()) return;
+      inp.disabled = btn.disabled = true;
+      try { await api("POST", "/chat/message", { chat: c.id, body, reply_to: null }); close(); }
+      catch (e) { inp.disabled = false; btn.disabled = false; throw e; }
+    });
+    btn.onclick = send;
+    inp.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } else if (e.key === "Escape") close(); };
+    inp.focus();
+  };
+  arm();
 }
 // Presence (online, busy, away, offline): a heartbeat every minute while
 // the web app is open says whether someone works here (input in the last
@@ -20100,7 +20221,7 @@ async function renderMeetSettings() {
     <section class="mspane"><h2><button class="iconbtn msback" id="msBack" title="${esc(t("back"))}">${icon("back")}</button>${esc(t(MEET_SET_TABS.find((x) => x[0] === tab)[2]))}</h2>${inner}</section></div>`;
   body.querySelectorAll("[data-mstab]").forEach((b) => b.onclick = () => { chatState.setTab = b.dataset.mstab; chatState.setOpen = true; renderMeetSettings(); });
   $("#msBack").onclick = () => { chatState.setOpen = false; renderMeetSettings(); };
-  const saveMeet = guard(async (patch) => { Object.assign(p, patch); await api("POST", "/settings", { meet: p }); toast(t("saved")); });
+  const saveMeet = guard(async (patch) => { Object.assign(p, patch); await api("POST", "/settings", { meet: p }); meetPrefsFrom(p); toast(t("saved")); });
   const bind = (id, key) => { const el = $("#" + id); if (el) el.onchange = () => saveMeet({ [key]: el.checked }); };
   bind("mpMessages", "messages"); bind("mpPreviews", "previews"); bind("mpMentions", "mentions"); bind("mpReplies", "replies"); bind("mpReactions", "reactions"); bind("mpStarted", "meetingStarted"); bind("mpSound", "sound"); bind("mpSound2", "sound"); bind("mpReceipts", "readReceipts");
   if ($("#mpSound") || $("#mpSound2")) meetPrefs.sound = p.sound;
@@ -20135,8 +20256,9 @@ async function renderMeetSettings() {
   body.querySelectorAll("[data-unblock]").forEach((b) => b.onclick = block(b.dataset.unblock, false));
 }
 // The personal Meet settings the page itself follows (sound).
-const meetPrefs = { sound: true, blocked: [] };
-function loadMeetPrefs() { return api("GET", "/settings").then((s) => { if (s && s.meet) meetPrefs.sound = s.meet.sound !== false; meetPrefs.blocked = ((s && s.meetBlocked) || []).map((x) => (x.email || "").toLowerCase()); }).catch(() => {}); }
+const meetPrefs = { sound: true, messages: true, previews: true, mentions: true, blocked: [] };
+function meetPrefsFrom(m) { for (const k of ["sound", "messages", "previews", "mentions"]) meetPrefs[k] = m[k] !== false; }
+function loadMeetPrefs() { return api("GET", "/settings").then((s) => { if (s && s.meet) meetPrefsFrom(s.meet); meetPrefs.blocked = ((s && s.meetBlocked) || []).map((x) => (x.email || "").toLowerCase()); }).catch(() => {}); }
 // The Meet part of the activity feed: mentions, replies, reactions, missed calls.
 const MEET_ACT_KINDS = { chat_mention: "at", chat_reply: "reply", chat_reaction: "smile", call_missed: "phone", chat_request: "personadd" };
 const MEET_ACT_FILTERS = { all: "mtFilterAll", unread: "mtFilterUnread", chat_mention: "mtActMentions", chat_reply: "mtActReplies", chat_reaction: "mtActReactions", call_missed: "mtActMissed" };

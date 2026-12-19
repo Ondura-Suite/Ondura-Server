@@ -933,6 +933,19 @@ plus `sites` that can become teams), `POST /mail/api/team` (`{ "name",
 /mail/api/chat?id=` of a channel pages by posts: it returns `cursor`, to be
 passed back as `&cursor=` for older posts.
 
+**New messages** — while the web app is open, a new message in another
+conversation shows a card in the bottom right corner (picture, name, the
+start of the text; a click opens the conversation, *Reply* answers right
+there; it goes after eight seconds unless the pointer is on it) and plays a
+short soft sound (`message.wav`). While the tab is in the background the
+browser's notification shows instead (with the same tag as the web push, so
+a message never shows twice). The rules are the desktop app's: nothing for
+one's own messages, muted conversations or the conversation one is reading;
+channels, conversations set to *Only @mentions* and message notifications
+turned off in Meet → Settings bring only mentions and urgent messages;
+*Do not disturb* lets only urgent messages through; the *Sound* switch there
+silences it.
+
 **Calls** — the phone and camera buttons above a conversation start an audio
 or video call with its people (groups of up to 8 ring everyone; in larger
 groups people join from the conversation). It rings in every open Ondura window
@@ -944,7 +957,7 @@ someone answers; entering a meeting or a running call plays a short chime,
 and in meetings and group calls soft tones say when someone comes or goes;
 a short falling tone says that a call is over
 (our own sounds, served from `/mail/sounds/` as `ring.wav`, `ringback.wav`,
-`join.wav`, `joined.wav`, `left.wav`, `hangup.wav`; made by `scripts/meet-sounds.py` in Ondura Core;
+`join.wav`, `joined.wav`, `left.wav`, `hangup.wav`, `message.wav`; made by `scripts/meet-sounds.py` in Ondura Core;
 played through Web Audio, which browsers allow only after the page has been
 used: the first click or key press in the tab unlocks it for later calls). A
 conversation with a call running shows *Join*. In the call people can mute
