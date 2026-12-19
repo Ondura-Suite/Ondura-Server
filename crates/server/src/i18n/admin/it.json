@@ -628,7 +628,7 @@
 "le_needsTwoStep": "Questo account richiede l'accesso in due passaggi. Configuralo prima nell'app web.",
 "le_codeNeeded": "Inserisci il codice della tua app di autenticazione.",
 "le_codeWrong": "Il codice non è corretto.",
-"le_codeLocked": "Troppi codici errati. Riprova più tardi.",
+"le_codeLocked": "Troppi codici errati. Riprova più tardi.","le_passkeyNeeded": "Questo account richiede l’accesso in due passaggi: accedi con la tua passkey oppure aggiungi prima un’app di autenticazione nell’app web.",
 "loadTitle": "Carico",
 "loadLead": "Ciò che Ondura usa in questo momento, con gli ultimi 15 minuti. La rete conta l'intero server.",
 "loadMem": "Memoria (Ondura)",

@@ -510,6 +510,11 @@ with app passwords* stops mail and sync apps — including the Nextcloud client
 — from using the account password at all; together with two-step sign-in that
 leaves no way in with the password alone.
 
+Changing the account password in the web app signs out every other
+browser session of the account (the answer's `ended` says how many), and
+so does a reset in the Admin Center. Sign-in pages for apps opened but not
+used expire after 20 minutes.
+
 If someone loses their phone, turn it off for them in the Admin Center (the
 account's *Password* tab shows a reset button when two-step sign-in is on or
 the account has passkeys) or with `user two-step-reset`; both also remove the
@@ -666,7 +671,11 @@ the general one).
   or passkey can sign in to the web app only to set one up (every other
   call answers `403` with `setup2fa`, and the web app shows the setup); the
   Admin Center refuses it until then. Mail and sync apps then need app
-  passwords; the account password isn't accepted there.
+  passwords; the account password isn't accepted there. An account whose
+  only second step is a passkey signs in with the passkey: its password
+  alone is refused (`403` with `passkeyNeeded`), also in the Admin Center
+  and on the browser pages that connect an app (`/app-login`, the
+  Nextcloud login page), which then ask to sign in to the web app first.
 
 Changes are audited as `signin.rule`. Endpoints: `GET/POST
 /admin/api/signin-rules` (`{ networks, twoStep }`), `GET/POST

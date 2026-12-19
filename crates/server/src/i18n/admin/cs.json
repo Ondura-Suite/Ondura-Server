@@ -628,7 +628,7 @@
 "le_needsTwoStep": "Tento účet vyžaduje dvoufázové přihlášení. Nejprve ho nastavte ve webové aplikaci.",
 "le_codeNeeded": "Zadejte kód z ověřovací aplikace.",
 "le_codeWrong": "Kód není správný.",
-"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.",
+"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.","le_passkeyNeeded": "Tento účet vyžaduje dvoufázové přihlášení: přihlaste se přístupovým klíčem, nebo nejprve ve webové aplikaci přidejte ověřovací aplikaci.",
 "loadTitle": "Zatížení",
 "loadLead": "Co Ondura právě používá, s posledními 15 minutami. Síť zahrnuje celý server.",
 "loadMem": "Paměť (Ondura)",

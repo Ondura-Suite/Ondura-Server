@@ -232,7 +232,7 @@ fn settings_and_signature() {
 fn password_change_requires_current() {
     let (app, user) = App::test();
     // Wrong current password is refused.
-    let err = settings_api::password(&app, &user, &body(serde_json::json!({ "current": "wrong", "new": "longenough1" }))).unwrap_err();
+    let err = settings_api::password(&app, &user, &body(serde_json::json!({ "current": "wrong", "new": "longenough1" })), "").unwrap_err();
     assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
 }
 

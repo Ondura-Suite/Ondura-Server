@@ -68,6 +68,22 @@ impl Drop for Pending {
 /// A sign-in name and the address it comes from.
 type LockKey = (String, Option<IpAddr>);
 
+/// The address failed sign-ins are counted for. One subscriber line has a
+/// whole IPv6 /64 (or more) to send from, so guesses from any of its
+/// addresses count together; an IPv4-mapped address counts as IPv4.
+pub fn limit_address(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(v) => match v.to_ipv4_mapped() {
+            Some(m) => IpAddr::V4(m),
+            None => {
+                let s = v.segments();
+                IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            }
+        },
+    }
+}
+
 /// Checks of one name from one address run one after the other: each sees
 /// the failures of the one before, and after a right password the others
 /// find it cached instead of checking it again.
@@ -124,7 +140,8 @@ pub enum LoginError {
 
 /// Check a login (address, alias or unique local part) and password.
 pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
-    let key = (login.trim().to_ascii_lowercase(), ip);
+    let counted = ip.map(limit_address);
+    let key = (login.trim().to_ascii_lowercase(), counted);
     let lock = key_lock(&key);
     let _turn = lock.lock().unwrap_or_else(|e| e.into_inner());
     let _pending = {
@@ -134,7 +151,7 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
         if st.failures.get(&key).is_some_and(|(n, _)| *n >= MAX_FAILURES) {
             return Err(LoginError::Locked);
         }
-        match ip.filter(|i| !shared_address(*i)) {
+        match counted.filter(|i| !shared_address(*i)) {
             Some(ip) => {
                 if st.ip_failures.get(&ip).map_or(0, |(n, _)| *n) + st.ip_pending.get(&ip).copied().unwrap_or(0) >= MAX_IP_FAILURES {
                     return Err(LoginError::Locked);
@@ -242,7 +259,7 @@ pub fn login_client(store: &Store, login_name: &str, password: &str, ip: Option<
 /// account password unless the account allows only app passwords there.
 /// Browser sign-ins use [`login`] (and a second step where it is turned on).
 pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
-    let key = (login_name.trim().to_ascii_lowercase(), ip);
+    let key = (login_name.trim().to_ascii_lowercase(), ip.map(limit_address));
     let user = store.user_for_login(login_name)?;
     if let Some(u) = &user
         && !crate::signin::allowed_from(store, u.id, ip)
@@ -377,6 +394,20 @@ mod tests {
             }
         });
         assert_eq!(checked.into_inner(), MAX_FAILURES);
+    }
+
+    #[test]
+    fn one_limit_for_an_ipv6_network() {
+        let (s, _) = crate::store::test_store();
+        // Guesses at one name from many addresses of one /64 ...
+        for i in 0..MAX_FAILURES {
+            let ip: IpAddr = format!("2a01:4f8:aa:bb::{:x}", i + 1).parse().unwrap();
+            assert!(matches!(login(&s, "niklas@example.com", "wrong", Some(ip)), Err(LoginError::Invalid)));
+        }
+        // ... lock the name for all of it, not for the next /64.
+        assert!(matches!(login(&s, "niklas@example.com", "wrong", Some("2a01:4f8:aa:bb:1:2:3:4".parse().unwrap())), Err(LoginError::Locked)));
+        assert!(matches!(login(&s, "niklas@example.com", "wrong", Some("2a01:4f8:aa:bc::1".parse().unwrap())), Err(LoginError::Invalid)));
+        assert_eq!(limit_address("::ffff:203.0.113.5".parse().unwrap()), "203.0.113.5".parse::<IpAddr>().unwrap());
     }
 
     #[test]

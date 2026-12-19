@@ -115,6 +115,11 @@ pub(crate) fn sign_in_error(status: StatusCode, code: &str, msg: &str) -> Respon
     (status, axum::Json(json!({ "error": msg, "code": code }))).into_response()
 }
 
+/// Refused by the count per address of what needs no sign-in (see `netlimit::often`).
+fn too_often() -> Response {
+    (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "600")], axum::Json(json!({ "error": "Too many requests from your address. Please try again later." }))).into_response()
+}
+
 /// `security_headers`, keeping the caching header the response brought
 /// (previews and page pictures).
 fn keep_cache(r: Response) -> Response {
@@ -139,10 +144,8 @@ fn security_headers(mut r: Response) -> Response {
     if !own_csp {
         h.insert(
         "Content-Security-Policy",
-        // The message pane renders sanitized HTML mail; images are allowed from
-        // https and data: so remote and inline pictures display. WebAssembly
-        // runs the noise suppression of calls.
-        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"),
+        // Everything but the page itself (see `shell`): nothing there runs script.
+        HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"),
         );
     }
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -177,12 +180,19 @@ static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i1
 
 pub fn shell(app: &Shared, path: &str, headers: &HeaderMap) -> Response {
     let page = crate::pwa::page_for(app, &crate::branding::page(app, &PAGE), path, headers);
+    // The message pane renders sanitized HTML mail; images are allowed from
+    // https and data: so remote and inline pictures display. WebAssembly
+    // runs the noise suppression of calls.
+    let (page, csp) = crate::i18n::for_sending(&page, "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'");
     let mut r = match crate::apphosts::meta(&app.cfg) {
         // With apps under host names of their own the page learns them.
         Some(meta) => (StatusCode::OK, page.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
         None => (StatusCode::OK, page).into_response(),
     };
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    if let Ok(v) = HeaderValue::from_str(&csp) {
+        r.headers_mut().insert("Content-Security-Policy", v);
+    }
     security_headers(r)
 }
 
@@ -382,6 +392,9 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     // Forms answered through their link, signed in or not.
     if let Some(token) = api.strip_prefix("/form/") {
         let user = session_user(&app, headers);
+        if user.is_none() && method == Method::POST && crate::netlimit::often("form", ip, 120, std::time::Duration::from_secs(3600)) {
+            return security_headers(too_often());
+        }
         if let Some(token) = token.strip_suffix("/upload") {
             return security_headers(json_response(forms_api::upload(&app, user, &method, token, query, &body)));
         }
@@ -390,6 +403,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     // Booking pages: anyone with the link picks a free time.
     if let Some(rest) = api.strip_prefix("/book/") {
         let user = session_user(&app, headers);
+        // A booking mails the address given: few per hour from one address.
+        if user.is_none() && method == Method::POST && !rest.starts_with("c/") && crate::netlimit::often("booking", ip, 10, std::time::Duration::from_secs(3600)) {
+            return security_headers(too_often());
+        }
         return security_headers(json_response(bookings_api::handle_public(&app, user, &method, rest, query, &body).await));
     }
     // Meeting rooms: for accounts and for guests with the link.
@@ -398,6 +415,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         && rest != "webinars"
     {
         let user = session_user(&app, headers);
+        // Registering for a webinar mails the address given.
+        if user.is_none() && method == Method::POST && rest.ends_with("/register") && crate::netlimit::often("register", ip, 10, std::time::Duration::from_secs(3600)) {
+            return security_headers(too_often());
+        }
         // Pictures of the people in a meeting's call, also for its guests.
         if method == Method::GET
             && let Some((token, id)) = rest.split_once("/avatar/")
@@ -599,6 +620,11 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     }
     if method == Method::GET && api == "/calendar/export.ics" {
         return security_headers(calendar_api::export(&app, &user, query));
+    }
+    // A new password signs every other browser out (the one asking stays).
+    if method == Method::POST && api == "/password" {
+        let keep = session_tokens(headers).find(|t| app.store.session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
+        return security_headers(json_response(settings_api::password(&app, &user, &body, &keep)));
     }
     let result = route(&app, &user, &method, api, query, &body).await;
     security_headers(json_response(result))
@@ -984,7 +1010,6 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/settings") => settings_api::get(app, user),
         (&Method::GET, "/look") => settings_api::look(app, user),
         (&Method::POST, "/settings") => settings_api::save(app, user, body),
-        (&Method::POST, "/password") => settings_api::password(app, user, body),
         (&Method::POST, "/folder") => pim_api::create_folder(app, user, body),
         (&Method::POST, "/folder/rename") => pim_api::rename_folder(app, user, body),
         (&Method::POST, "/folder/delete") => pim_api::delete_folder(app, user, body),
@@ -1017,10 +1042,12 @@ struct LoginBody {
 /// a code (none given, or a wrong one), `429` after too many wrong codes.
 pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>) -> Option<Response> {
     let ask = |code: &str, msg: &str| Some((StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": msg, "code": code, "mfa": true }))).into_response());
-    match app.store.totp_enabled(user.id) {
-        Ok(false) => None,
-        Err(e) => Some(json_response(Err(internal(e)))),
-        Ok(true) => match code.map(str::trim).filter(|c| !c.is_empty()) {
+    use crate::signin::PasswordStep;
+    match app.store.password_step(user.id) {
+        // Not set up yet: the session that follows only reaches the setup.
+        PasswordStep::Enough | PasswordStep::SetUp => None,
+        PasswordStep::Passkey => Some(sign_in_error(StatusCode::FORBIDDEN, "passkeyNeeded", "This account needs two-step sign-in: sign in with your passkey. For a sign-in with the password, add an authenticator app in the web app.")),
+        PasswordStep::Code => match code.map(str::trim).filter(|c| !c.is_empty()) {
             None => ask("codeNeeded", "Enter the code from your authenticator app."),
             Some(c) => match app.store.totp_check(user.id, c) {
                 Ok(crate::totp::CodeCheck::Ok) => None,

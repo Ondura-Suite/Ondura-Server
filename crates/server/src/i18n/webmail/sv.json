@@ -2038,7 +2038,7 @@
 "le_noWebmail": "Kontot kan inte logga in här.",
 "le_codeNeeded": "Ange koden från din autentiseringsapp.",
 "le_codeWrong": "Koden är fel.",
-"le_codeLocked": "För många felaktiga koder. Försök igen senare.",
+"le_codeLocked": "För många felaktiga koder. Försök igen senare.","le_passkeyNeeded": "Det här kontot kräver tvåstegsinloggning: logga in med din nyckel eller lägg först till en autentiseringsapp i webbappen.",
 "le_passkeyFailed": "Inloggningen med passkey misslyckades.",
 "upFiles": "Filer",
 "upFolder": "Mapp",

@@ -277,7 +277,9 @@ async fn video_frame(src: &Path, tmp: &Path) -> Option<PathBuf> {
     let out = tmp.join("frame.jpg");
     for at in ["1", "0"] {
         let mut c = Command::new("ffmpeg");
-        c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-ss", at, "-i"])
+        // Local files only: a file that is really a playlist or a stream
+        // description must not make ffmpeg open network addresses.
+        c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-ss", at, "-i"])
             .arg(src)
             .args(["-frames:v", "1", "-vf", "scale='min(1024,iw)':-2", "-q:v", "3", "-f", "image2"])
             .arg(&out);

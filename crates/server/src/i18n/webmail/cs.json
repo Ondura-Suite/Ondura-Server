@@ -2038,7 +2038,7 @@
 "le_noWebmail": "Tento účet se zde nemůže přihlásit.",
 "le_codeNeeded": "Zadejte kód z ověřovací aplikace.",
 "le_codeWrong": "Kód není správný.",
-"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.",
+"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.","le_passkeyNeeded": "Tento účet vyžaduje dvoufázové přihlášení: přihlaste se přístupovým klíčem, nebo nejprve ve webové aplikaci přidejte ověřovací aplikaci.",
 "le_passkeyFailed": "Přihlášení přístupovým klíčem se nezdařilo.",
 "upFiles": "Soubory",
 "upFolder": "Složka",

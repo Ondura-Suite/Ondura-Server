@@ -27,6 +27,21 @@ pub struct Rule {
     pub two_step: bool,
 }
 
+/// What has to come with the account password at a sign-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordStep {
+    /// Nothing: the password signs in.
+    Enough,
+    /// A code from the authenticator app (or a recovery code).
+    Code,
+    /// Two-step sign-in is required and the account's second step is a
+    /// passkey: it signs in with that, the password alone isn't accepted.
+    Passkey,
+    /// Two-step sign-in is required and not set up yet: the web app lets
+    /// the account in to set it up and nothing else.
+    SetUp,
+}
+
 /// An address or range as (network bytes, prefix length).
 fn parse_net(s: &str) -> Option<(IpAddr, u8)> {
     let s = s.trim();
@@ -125,6 +140,17 @@ impl Store {
         self.totp_enabled(user_id).unwrap_or(false) || self.passkeys_of(user_id).map(|p| !p.is_empty()).unwrap_or(false)
     }
 
+    /// What a sign-in with the account password still needs.
+    pub fn password_step(&self, user_id: i64) -> PasswordStep {
+        if self.totp_enabled(user_id).unwrap_or(true) {
+            return PasswordStep::Code;
+        }
+        if !self.effective_signin_rule(user_id).is_ok_and(|r| r.two_step) {
+            return PasswordStep::Enough;
+        }
+        if self.passkeys_of(user_id).map(|p| !p.is_empty()).unwrap_or(false) { PasswordStep::Passkey } else { PasswordStep::SetUp }
+    }
+
     /// Whether the account must set up two-step sign-in before anything else.
     pub fn must_set_up_two_step(&self, user_id: i64) -> bool {
         self.effective_signin_rule(user_id).is_ok_and(|r| r.two_step) && !self.has_two_step(user_id)
@@ -163,10 +189,12 @@ mod tests {
         assert!(allowed_from(&s, u.id, Some(ip("10.9.9.9"))));
         assert!(allowed_from(&s, u.id, None));
         assert!(s.must_set_up_two_step(u.id));
+        assert_eq!(s.password_step(u.id), PasswordStep::SetUp);
         // The account's own rule replaces the general one.
         s.set_signin_rule(u.id, Some(&Rule::default())).unwrap();
         assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
         assert!(!s.must_set_up_two_step(u.id));
+        assert_eq!(s.password_step(u.id), PasswordStep::Enough);
         assert!(setup_path("/security/2fa/begin") && setup_path("/passkeys/register") && !setup_path("/messages"));
     }
 }

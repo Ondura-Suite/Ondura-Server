@@ -182,6 +182,11 @@ impl Store {
     /// Check a sign-in code: a current code from the app, or an unused
     /// recovery code (which is then used up).
     pub fn totp_check(&self, user_id: i64, code: &str) -> Result<CodeCheck> {
+        // One check at a time: each sees the wrong codes and the used step
+        // of the one before, so guesses sent together can't get past the
+        // limit and a code can't be used twice.
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let row: Option<(String, String, i64)> = self
             .db()
             .query_row("SELECT secret, recovery, last_step FROM totp WHERE user_id = ?1 AND enabled = 1", [user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))

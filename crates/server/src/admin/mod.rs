@@ -61,7 +61,7 @@ fn security_headers(mut r: Response) -> Response {
     h.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
     h.insert(
         "Content-Security-Policy",
-        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
+        HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
@@ -137,9 +137,13 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::Admin, code));
         }
         static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
-        let mut r = (StatusCode::OK, crate::branding::page(&app, &PAGE)).into_response();
+        let (page, csp) = crate::i18n::for_sending(&crate::branding::page(&app, &PAGE), "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'");
+        let mut r = security_headers((StatusCode::OK, page).into_response());
         r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-        return security_headers(r);
+        if let Ok(v) = HeaderValue::from_str(&csp) {
+            r.headers_mut().insert("Content-Security-Policy", v);
+        }
+        return r;
     }
     let api = rest.trim_start_matches("/api");
     // Mutating requests must come from the Admin Center itself.
@@ -750,6 +754,10 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 return Err(bad("The password must have at least 8 characters."));
             }
             store.set_password(u.id, &password).map_err(internal)?;
+            // The account's sign-ins end (not the administrator's own, when
+            // it is their account).
+            let keep = if u.id == admin.id { session_token(headers).unwrap_or_default() } else { String::new() };
+            store.end_other_sessions(u.id, &keep).map_err(internal)?;
             audit("mailbox.password", &u.email);
             Ok(if generated { json!({ "password": password }) } else { json!({}) })
         }

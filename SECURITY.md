@@ -42,32 +42,53 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   requests. Generated passwords draw every character with equal probability.
 - **Login throttling.** Ten failures per login and address in fifteen minutes,
   and fifty per address across all accounts (against password spraying). Every
-  mail protocol and the web app pass the client address.
+  mail protocol and the web app pass the client address. An IPv6 address
+  counts as its /64 network, which one host can send from.
   `X-Forwarded-For` is only honoured from configured trusted proxies, so the
   address can't be spoofed.
 - **Sessions.** 256-bit random tokens stored on the server; the cookie is
   `HttpOnly`, `SameSite=Strict` and `Secure` (when served over HTTPS). Mutating
   web and collaboration calls also need a custom header and a matching
-  `Origin`, against cross-site request forgery.
+  `Origin`, against cross-site request forgery. A password change or reset
+  ends the account's other sessions.
 - **SMTP.** No open relay: port 25 takes mail for local domains only, relaying
   needs authentication on the submission ports, and submission refuses a
   spoofed `From`. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC
   optionally enforced), outbound mail is DKIM-signed. Header values with
   control characters are encoded, so a display name can't inject headers.
   Per-command and TLS-handshake timeouts bound slow-loris behaviour; size and
-  line limits bound memory per connection.
+  line limits bound memory per connection. From other servers a message ends
+  only at `<CRLF>.<CRLF>`, and outgoing mail is sent with CRLF line ends
+  throughout, so a second message can't be smuggled in behind a bare line
+  feed (SMTP smuggling).
 - **Outbound TLS.** Domains publishing an MTA-STS policy in `enforce` mode get
   verified TLS to a listed MX, or the message waits; other domains get
   opportunistic TLS, as is usual between mail servers.
 - **Untrusted input.** WBXML, SOAP XML, MIME, iCalendar and office files are
   parsed as hostile input: the WBXML decoder rejects nesting deeper than 100
   levels, the XML reader is a patched quick-xml that is not quadratic on
-  duplicate attributes, IMAP lines and literals are capped (64 KiB / 64 MiB).
+  duplicate attributes, IMAP lines and literals are capped (64 KiB / 64 MiB;
+  64 KiB of literals before sign-in).
   The parsers run in randomised smoke tests on every CI run and in
   coverage-guided fuzzers; see [docs/fuzzing.md](docs/fuzzing.md).
 - **Connection limits.** Every listener caps concurrent connections in total
   and per address (SMTP 512/20, HTTP 1024/64; relaxed per address behind a
-  reverse proxy).
+  reverse proxy). IMAP and POP3 close idle connections (a minute before
+  sign-in), HTTP gives a client a minute to send its request head.
+- **Request bodies.** A body is read before its request is handled, so the
+  bytes being received are bounded per client address and in total; past
+  that an upload is answered `503` with `Retry-After`. Unfinished chunked
+  uploads count against the account's storage and are removed after two
+  days. Booking a time, answering a form and registering for a webinar
+  without signing in are limited per address and hour.
+- **Script in the web app.** The web app and the Admin Center run only their
+  own script: each response names it with a fresh nonce in the
+  Content-Security-Policy, so markup that reaches a page some other way (a
+  prepared office file, a name, a mail) can't run script, `on…` attributes
+  or `javascript:` links. Stored files are never handed out as script
+  (requests with `Sec-Fetch-Dest: script` and the like get `403`). The
+  editors also take quotes and angle brackets out of a document's look
+  values (fonts, colours, ids) when they read it.
 - **HTML mail.** Shown in a sandboxed frame whose Content-Security-Policy
   blocks scripts and, until the reader allows it, remote pictures, styles and
   fonts (no tracking pixels).

@@ -132,6 +132,23 @@ ONDURA_LOG=debug cargo run -- -c dev.toml serve
 
 `ONDURA_LOG=debug` logs ActiveSync requests and responses as readable XML.
 
+## Script in the pages
+
+The web app and the Admin Center are single pages with their script inline
+(`webmail/index.html`, `admin/index.html`). Their `<script>` tags get a
+nonce when a page is sent (`i18n::for_sending`), and the
+Content-Security-Policy allows nothing else. So in those pages:
+
+- no `on…` attributes in markup (`onclick="…"`) and no `javascript:` links:
+  attach handlers in script (`el.onclick = …`, `addEventListener`);
+- no script built at run time (`eval`, `new Function`, a `<script>` put in
+  with `innerHTML`);
+- a new script file the server serves has to be named in
+  `http::own_script`, or browsers that say what they fetch it for get `403`.
+
+Values from a document's lines go through `docSafe` when they are read;
+its text is escaped with `esc` where it is shown.
+
 ## Documentation
 
 The guides in `docs/` (and the README as the overview) are the documentation

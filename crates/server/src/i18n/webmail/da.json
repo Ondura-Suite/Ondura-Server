@@ -2038,7 +2038,7 @@
 "le_noWebmail": "Denne konto kan ikke logge ind her.",
 "le_codeNeeded": "Angiv koden fra din godkendelsesapp.",
 "le_codeWrong": "Koden er forkert.",
-"le_codeLocked": "For mange forkerte koder. Prøv igen senere.",
+"le_codeLocked": "For mange forkerte koder. Prøv igen senere.","le_passkeyNeeded": "Denne konto kræver totrinslogin: Log ind med din adgangsnøgle, eller tilføj først en godkendelsesapp i webappen.",
 "le_passkeyFailed": "Login med adgangsnøglen mislykkedes.",
 "upFiles": "Filer",
 "upFolder": "Mappe",

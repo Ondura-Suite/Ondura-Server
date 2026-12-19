@@ -628,7 +628,7 @@
 "le_needsTwoStep": "Ce compte nécessite la connexion en deux étapes. Configurez-la d'abord dans l'application web.",
 "le_codeNeeded": "Saisissez le code de votre application d'authentification.",
 "le_codeWrong": "Le code est incorrect.",
-"le_codeLocked": "Trop de codes erronés. Réessayez plus tard.",
+"le_codeLocked": "Trop de codes erronés. Réessayez plus tard.","le_passkeyNeeded": "Ce compte exige la connexion en deux étapes : connectez-vous avec votre clé d’accès ou ajoutez d’abord une application d’authentification dans l’application web.",
 "loadTitle": "Charge",
 "loadLead": "Ce qu'Ondura utilise en ce moment, avec les 15 dernières minutes. Le réseau compte tout le serveur.",
 "loadMem": "Mémoire (Ondura)",

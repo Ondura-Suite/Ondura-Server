@@ -628,7 +628,7 @@
 "le_needsTwoStep": "To konto wymaga logowania dwuetapowego. Najpierw skonfiguruj je w aplikacji internetowej.",
 "le_codeNeeded": "Wpisz kod z aplikacji uwierzytelniającej.",
 "le_codeWrong": "Kod jest nieprawidłowy.",
-"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.",
+"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.","le_passkeyNeeded": "To konto wymaga logowania dwuetapowego: zaloguj się kluczem dostępu albo najpierw dodaj aplikację uwierzytelniającą w aplikacji internetowej.",
 "loadTitle": "Obciążenie",
 "loadLead": "Co Ondura używa w tej chwili, z ostatnimi 15 minutami. Sieć obejmuje cały serwer.",
 "loadMem": "Pamięć (Ondura)",

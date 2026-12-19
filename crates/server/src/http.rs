@@ -280,6 +280,81 @@ pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox:
     }
 }
 
+/// Request bodies are read whole before a request is handled (also before
+/// its sign-in is checked), so the bytes being received are bounded: for
+/// each client address and in all. Without that a stranger could fill the
+/// server's memory with a few dozen large uploads that are never finished.
+struct BodyHold {
+    address: Option<IpAddr>,
+    /// The largest body taken.
+    limit: usize,
+    /// Bytes received, and those of them counted.
+    seen: usize,
+    counted: usize,
+}
+
+/// Bodies being received: bytes in all, and per client address.
+static BODIES: std::sync::Mutex<(usize, Option<std::collections::HashMap<IpAddr, usize>>)> = std::sync::Mutex::new((0, None));
+
+/// The start of every body is free, so ordinary requests are never held up.
+const BODY_FREE: usize = 256 * 1024;
+
+impl BodyHold {
+    /// For a body from `address` (`None`: the address is a proxy's that
+    /// many people share, only the total counts).
+    fn new(address: Option<IpAddr>, limit: usize) -> BodyHold {
+        BodyHold { address: address.map(auth::limit_address), limit, seen: 0, counted: 0 }
+    }
+
+    /// `n` more bytes arrived; `false` when there is no room for them now.
+    fn grow(&mut self, n: usize) -> bool {
+        self.seen += n;
+        let more = self.seen.saturating_sub(BODY_FREE) - self.counted;
+        if more == 0 {
+            return true;
+        }
+        let (all, each) = ((8 * self.limit).max(1 << 30), (2 * self.limit + self.limit / 2).max(256 << 20));
+        let mut g = BODIES.lock().unwrap_or_else(|e| e.into_inner());
+        if g.0 + more > all {
+            return false;
+        }
+        if let Some(a) = self.address {
+            let used = g.1.get_or_insert_with(Default::default).entry(a).or_insert(0);
+            if *used + more > each {
+                return false;
+            }
+            *used += more;
+        }
+        g.0 += more;
+        self.counted += more;
+        true
+    }
+}
+
+impl Drop for BodyHold {
+    fn drop(&mut self) {
+        if self.counted == 0 {
+            return;
+        }
+        let mut g = BODIES.lock().unwrap_or_else(|e| e.into_inner());
+        g.0 = g.0.saturating_sub(self.counted);
+        if let (Some(a), Some(map)) = (self.address, g.1.as_mut())
+            && let Some(used) = map.get_mut(&a)
+        {
+            *used = used.saturating_sub(self.counted);
+            if *used == 0 {
+                map.remove(&a);
+            }
+        }
+    }
+}
+
+/// The script files of the server itself: the service worker, the audio
+/// worklets of calls and the documentation's search.
+fn own_script(path: &str) -> bool {
+    path == "/mail/sw.js" || path == "/admin/sw.js" || (path.starts_with("/mail/denoise/") && path.ends_with(".js")) || path.starts_with("/docs/")
+}
+
 async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
     let peer = req.extensions().get::<Peer>().map(|p| p.0).unwrap_or(IpAddr::from([127, 0, 0, 1]));
     let ip = client_ip(&app, peer, req.headers());
@@ -290,11 +365,35 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
     let mut headers = req.headers().clone();
     normalize_host(&mut headers, req.uri());
     debug!(%method, %path, %ip, "HTTP request");
+    // Only the server's own script files are given out as script. A stored
+    // file (an upload, an attachment) asked for as one is refused, so it
+    // can't be run in a page of this site.
+    if req.headers().get("Sec-Fetch-Dest").and_then(|v| v.to_str().ok()).is_some_and(|d| matches!(d, "script" | "worker" | "sharedworker" | "serviceworker" | "audioworklet" | "paintworklet"))
+        && !own_script(&path)
+    {
+        return (StatusCode::FORBIDDEN, "Not a script").into_response();
+    }
     let limit = app.cfg.smtp.max_message_size * 2 + 1024 * 1024;
-    let body = match axum::body::to_bytes(req.into_body(), limit).await {
-        Ok(b) => b,
-        Err(_) => return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response(),
-    };
+    if req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<usize>().ok()).is_some_and(|n| n > limit) {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response();
+    }
+    // Behind a proxy that doesn't pass the client's address on, everyone
+    // shares the proxy's: only the total counts then.
+    let mut hold = BodyHold::new((!(app.cfg.http.behind_proxy && ip == peer)).then_some(ip), limit);
+    let mut received: Vec<u8> = Vec::new();
+    let mut stream = req.into_body().into_data_stream();
+    while let Some(chunk) = futures::StreamExt::next(&mut stream).await {
+        let Ok(chunk) = chunk else { return (StatusCode::BAD_REQUEST, "Request cut short").into_response() };
+        if received.len() + chunk.len() > limit {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response();
+        }
+        if !hold.grow(chunk.len()) {
+            debug!(%ip, "request refused: too many large uploads at once");
+            return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "5")], "Too many large uploads at once, try again shortly").into_response();
+        }
+        received.extend_from_slice(&chunk);
+    }
+    let body = axum::body::Bytes::from(received);
     
     // Parts of the web server an administrator stopped (see `services`).
     if let Some(part) = crate::services::web_part(&path)
@@ -410,7 +509,14 @@ where
         req.extensions_mut().insert(Peer(peer.ip()));
         async move { router.oneshot(req.map(Body::new)).await }
     });
-    if let Err(e) = Builder::new(TokioExecutor::new()).serve_connection_with_upgrades(TokioIo::new(io), TowerToHyperService::new(svc)).await {
+    // A connection that sends no request for a minute is closed (also one
+    // kept open between requests; browsers and apps open a new one), and an
+    // HTTP/2 connection that no longer answers pings: otherwise a few
+    // addresses could hold every connection of the listener open for nothing.
+    let mut builder = Builder::new(TokioExecutor::new());
+    builder.http1().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(60));
+    builder.http2().timer(hyper_util::rt::TokioTimer::new()).keep_alive_interval(Some(std::time::Duration::from_secs(60))).keep_alive_timeout(std::time::Duration::from_secs(20));
+    if let Err(e) = builder.serve_connection_with_upgrades(TokioIo::new(io), TowerToHyperService::new(svc)).await {
         debug!(%peer, "HTTP connection: {e}");
     }
 }
@@ -521,6 +627,28 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    #[test]
+    fn large_bodies_in_flight_are_bounded() {
+        let limit = 100 << 20;
+        let a: IpAddr = "203.0.113.50".parse().unwrap();
+        let b: IpAddr = "203.0.113.51".parse().unwrap();
+        let full = |ip: IpAddr| {
+            let mut h = BodyHold::new(Some(ip), limit);
+            h.grow(limit).then_some(h)
+        };
+        // Small bodies always pass and count for nothing.
+        let mut small = BodyHold::new(Some(a), limit);
+        assert!(small.grow(1000) && small.counted == 0);
+        // One address gets two and a half of the largest body at once …
+        let (h1, h2) = (full(a).unwrap(), full(a).unwrap());
+        assert!(full(a).is_none());
+        // … another address isn't held up by it, and room comes back.
+        assert!(full(b).is_some());
+        drop(h1);
+        assert!(full(a).is_some());
+        drop(h2);
+    }
 
     #[test]
     fn origin_check() {

@@ -2038,7 +2038,7 @@
 "le_noWebmail": "To konto nie może się tutaj zalogować.",
 "le_codeNeeded": "Wpisz kod z aplikacji uwierzytelniającej.",
 "le_codeWrong": "Kod jest nieprawidłowy.",
-"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.",
+"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.","le_passkeyNeeded": "To konto wymaga logowania dwuetapowego: zaloguj się kluczem dostępu albo najpierw dodaj aplikację uwierzytelniającą w aplikacji internetowej.",
 "le_passkeyFailed": "Logowanie kluczem dostępu nie powiodło się.",
 "upFiles": "Pliki",
 "upFolder": "Folder",

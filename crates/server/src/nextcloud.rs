@@ -33,6 +33,12 @@ mod shares;
 mod trashbin;
 mod versions;
 
+/// How long the page of a sign-in request (Login Flow v2, the Ondura apps'
+/// browser sign-in) can be used, how long the app can still fetch the
+/// result, and how many requests may be open at once.
+const LOGIN_FLOW_OPEN: i64 = 20 * 60;
+const LOGIN_FLOW_KEPT: i64 = 60 * 60;
+const LOGIN_FLOWS_MAX: i64 = 20_000;
 const DAV_FILES: &str = "/remote.php/dav/files/";
 const DAV_UPLOADS: &str = "/remote.php/dav/uploads/";
 const DAV_WEBDAV: &str = "/remote.php/webdav";
@@ -84,9 +90,14 @@ impl Store {
     /// spaces.
     pub fn create_mail_app_password(&self, user_id: i64, name: &str) -> anyhow::Result<String> {
         const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
-        let mut raw = [0u8; 16];
-        rand::fill(&mut raw);
-        let pw: String = raw.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect();
+        // Bytes at or above the largest multiple of 26 are drawn again, so
+        // every letter is equally likely.
+        let mut pw = String::with_capacity(16);
+        while pw.len() < 16 {
+            let mut raw = [0u8; 32];
+            rand::fill(&mut raw);
+            pw.extend(raw.iter().filter(|b| **b < 234).map(|b| LETTERS[*b as usize % LETTERS.len()] as char).take(16 - pw.len()));
+        }
         let name = name.trim();
         let name = if name.is_empty() { "App" } else { name };
         self.db().execute(
@@ -126,8 +137,16 @@ impl Store {
         let _ = self.db().execute("UPDATE app_passwords SET last_used = ?1 WHERE token = ?2", params![now(), token]);
     }
 
-    /// Start a Login Flow v2; returns `(login_token, poll_token)`.
+    /// Start a Login Flow v2; returns `(login_token, poll_token)`. The page
+    /// can be used for [`LOGIN_FLOW_OPEN`] seconds; the app fetches the
+    /// result a little longer.
     pub fn create_login_flow(&self) -> anyhow::Result<(String, String)> {
+        // Old requests go; anyone can start one, so their number is capped.
+        self.db().execute("DELETE FROM login_flows WHERE created < ?1", [now() - LOGIN_FLOW_KEPT])?;
+        let open: i64 = self.db().query_row("SELECT COUNT(*) FROM login_flows", params![], |r| r.get(0))?;
+        if open >= LOGIN_FLOWS_MAX {
+            anyhow::bail!("too many sign-in requests at once");
+        }
         let (login, poll) = (token(), token());
         self.db().execute(
             "INSERT INTO login_flows (login_token, poll_token, created) VALUES (?1, ?2, ?3)",
@@ -140,7 +159,7 @@ impl Store {
     pub fn login_flow_pending(&self, login_token: &str) -> anyhow::Result<bool> {
         let v: Option<Option<i64>> = self
             .db()
-            .query_row("SELECT user_id FROM login_flows WHERE login_token = ?1", [login_token], |r| r.get(0))
+            .query_row("SELECT user_id FROM login_flows WHERE login_token = ?1 AND created > ?2", params![login_token, now() - LOGIN_FLOW_OPEN], |r| r.get(0))
             .optional()?;
         Ok(matches!(v, Some(None)))
     }
@@ -148,8 +167,8 @@ impl Store {
     /// Record the granted account and app password for a login flow.
     pub fn complete_login_flow(&self, login_token: &str, user_id: i64, app_password: &str) -> anyhow::Result<()> {
         self.db().execute(
-            "UPDATE login_flows SET user_id = ?1, app_password = ?2 WHERE login_token = ?3 AND user_id IS NULL",
-            params![user_id, app_password, login_token],
+            "UPDATE login_flows SET user_id = ?1, app_password = ?2 WHERE login_token = ?3 AND user_id IS NULL AND created > ?4",
+            params![user_id, app_password, login_token, now() - LOGIN_FLOW_OPEN],
         )?;
         Ok(())
     }
@@ -165,8 +184,8 @@ impl Store {
         let row: Option<(i64, String)> = self
             .db()
             .query_row(
-                "SELECT user_id, app_password FROM login_flows WHERE poll_token = ?1 AND app_password IS NOT NULL",
-                [poll_token],
+                "SELECT user_id, app_password FROM login_flows WHERE poll_token = ?1 AND app_password IS NOT NULL AND created > ?2",
+                params![poll_token, now() - LOGIN_FLOW_KEPT],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -288,7 +307,16 @@ pub async fn serve(app: Shared, method: Method, raw_path: &str, query: &str, hea
         return status(&app);
     }
     if let Some(rest) = path.strip_prefix("/index.php/login/v2") {
-        return login_flow(&app, &method, rest, query, headers, &body, ip).await;
+        // The pages take a password and show an app password: never in a
+        // frame of another page, never kept.
+        let mut r = login_flow(&app, &method, rest, query, headers, &body, ip).await;
+        let h = r.headers_mut();
+        h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
+        h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"));
+        h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
+        h.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return r;
     }
     if path.starts_with("/ocs/") {
         return ocs(&app, &method, path, query, headers, &body, ip);
@@ -472,15 +500,30 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
             let form = String::from_utf8_lossy(body);
             let email = form_value(&form, "user").unwrap_or_default();
             let password = form_value(&form, "password").unwrap_or_default();
-            match crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip))) {
+            // An app password of the account in place of its password (for
+            // accounts whose password alone doesn't sign in, see below).
+            let app_pw = crate::auth::normalize_app_password(&password);
+            let by_app_password = app_pw.len() >= 16 && app.store.app_password_user(&app_pw).ok().flatten().is_some();
+            let signed_in = if by_app_password { crate::blocking(|| crate::auth::login_app(&app.store, &email, &password, Some(ip))) } else { crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip))) };
+            match signed_in {
                 Ok(u) if u.kind == "user" && u.enabled && !nextcloud_on(app, u.id) => {
                     return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("Nextcloud access is turned off for this account. Enable it in Ondura webmail settings, then try again.")).into_response();
                 }
                 Ok(u) if u.kind == "user" && u.enabled => {
                     // Accounts with two-step sign-in also enter a code here.
+                    // Where it is required and the password can't show it
+                    // (a passkey, or nothing set up yet), the app gets an app
+                    // password made in the web app instead.
+                    use crate::signin::PasswordStep;
                     let code = form_value(&form, "code").unwrap_or_default();
-                    if app.store.totp_enabled(u.id).unwrap_or(true) && app.store.totp_check(u.id, &code).ok() != Some(crate::totp::CodeCheck::Ok) {
-                        return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response();
+                    match app.store.password_step(u.id) {
+                        _ if by_app_password => {}
+                        PasswordStep::Enough => {}
+                        PasswordStep::Code if app.store.totp_check(u.id, &code).ok() == Some(crate::totp::CodeCheck::Ok) => {}
+                        PasswordStep::Code => return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response(),
+                        PasswordStep::Passkey | PasswordStep::SetUp => {
+                            return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("This account needs two-step sign-in, so the password alone doesn't connect an app. Sign in to the Ondura web app, make an app password under Settings, Security, and enter it here in place of your password.")).into_response();
+                        }
                     }
                     let app_pw = app.store.create_app_password(u.id, "Nextcloud client").unwrap_or_default();
                     // The Android app gets the sign-in through the link back to it
@@ -1502,6 +1545,33 @@ fn copy_tree(app: &Shared, user: &User, src: &Target, it: &Item, drive: i64, par
 
 // ------------------------------------------------------- chunked uploads
 
+/// The bytes of all files below a folder.
+fn dir_size(dir: &std::path::Path) -> i64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries.flatten().map(|e| match e.metadata() {
+        Ok(m) if m.is_dir() => dir_size(&e.path()),
+        Ok(m) => m.len() as i64,
+        Err(_) => 0,
+    }).sum()
+}
+
+/// Remove chunked uploads that were started but not touched for two days:
+/// a client that gave up leaves them behind.
+pub fn purge_stale_uploads(app: &Shared) {
+    let old = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 2 * 86_400);
+    let Ok(users) = std::fs::read_dir(files_root(app).join("_chunks")) else { return };
+    for user in users.flatten() {
+        let Ok(transfers) = std::fs::read_dir(user.path()) else { continue };
+        for t in transfers.flatten() {
+            let path = t.path();
+            let newest_old = std::fs::read_dir(&path).map(|c| c.flatten().all(|e| old(&e.path()))).unwrap_or(true);
+            if old(&path) && newest_old {
+                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            }
+        }
+    }
+}
+
 fn chunk_dir(app: &Shared, user_id: i64, transfer: &str) -> PathBuf {
     files_root(app).join("_chunks").join(user_id.to_string()).join(transfer)
 }
@@ -1531,6 +1601,13 @@ async fn uploads(app: &Shared, user: &User, drive: i64, method: &Method, rest: &
             // decoded[2..] is the chunk name.
             let Some(chunk) = decoded.get(2) else { return (StatusCode::BAD_REQUEST, "").into_response() };
             let name = sanitize_transfer(chunk);
+            // Unfinished uploads take room too: they count against the
+            // account's storage, or the limit could be passed by never
+            // finishing them.
+            let waiting = dir_size(&files_root(app).join("_chunks").join(user.id.to_string()));
+            if over_quota(app, drive, 0, waiting + body.len() as i64) {
+                return (StatusCode::INSUFFICIENT_STORAGE, "").into_response();
+            }
             if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(&name), &body)).is_err() {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
@@ -1568,8 +1645,12 @@ async fn uploads(app: &Shared, user: &User, drive: i64, method: &Method, rest: &
     }
 }
 
+/// A transfer or chunk name as one safe path segment. A name of dots only
+/// (`.`, `..`) would point at the folder itself or the one above, which
+/// holds everyone's unfinished uploads.
 fn sanitize_transfer(s: &str) -> String {
-    s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.').collect()
+    let name: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.').take(128).collect();
+    if name.chars().all(|c| c == '.') { "_".repeat(name.len().max(1)) } else { name }
 }
 
 fn assemble_upload(app: &Shared, user: &User, t: &Target, dir: &std::path::Path, headers: &HeaderMap) -> Response {

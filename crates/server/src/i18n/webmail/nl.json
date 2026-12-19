@@ -2038,7 +2038,7 @@
 "le_noWebmail": "Dit account kan zich hier niet aanmelden.",
 "le_codeNeeded": "Voer de code uit je authenticator-app in.",
 "le_codeWrong": "De code is onjuist.",
-"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.",
+"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.","le_passkeyNeeded": "Dit account vereist aanmelden in twee stappen: meld je aan met je passkey of voeg eerst een authenticator-app toe in de webapp.",
 "le_passkeyFailed": "Aanmelden met de passkey is niet gelukt.",
 "upFiles": "Bestanden",
 "upFolder": "Map",

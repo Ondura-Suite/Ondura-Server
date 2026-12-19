@@ -311,7 +311,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     continue;
                 }
                 conn.reply("354 Start mail input; end with <CRLF>.<CRLF>").await?;
-                match conn.read_data(s.app.cfg.smtp.max_message_size).await {
+                match conn.read_data(s.app.cfg.smtp.max_message_size, s.user.is_none()).await {
                     Ok(raw) => {
                         let tls = conn.is_tls();
                         let reply = s.accept_message(raw, tls).await;

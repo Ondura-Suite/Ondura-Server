@@ -80,7 +80,21 @@ pub fn text(ui: Ui, code: &str, key: &str) -> Option<String> {
 
 /// A page with the icon set put in where it says `<!--ondura:icons-->`.
 pub fn with_icons(page: &str) -> String {
-    page.replacen("<!--ondura:icons-->", &format!("<script>\n{ICONS}</script>"), 1)
+    page.replacen("<!--ondura:icons-->", &format!("<script>\n{ICONS}</script>"), 1).replace("<script>", SCRIPT_TAG)
+}
+
+/// How a page's own scripts are marked until it is sent (see [`for_sending`]).
+const SCRIPT_TAG: &str = "<script nonce=\"ondura-script-nonce\">";
+
+/// A page of [`with_icons`] ready to send, and the Content-Security-Policy
+/// that goes with it. Only the page's own scripts run: each response names
+/// them with a fresh random value, so script that reaches the page some
+/// other way (markup in a document, a mail, a name) is not run by the
+/// browser, and neither are `on…` attributes or `javascript:` links.
+pub fn for_sending(page: &str, rest: &str) -> (String, String) {
+    let nonce = crate::forms::token();
+    let tag = format!("<script nonce=\"{nonce}\">");
+    (page.replace(SCRIPT_TAG, &tag), format!("default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'; {rest}"))
 }
 
 #[cfg(test)]

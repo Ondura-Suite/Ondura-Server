@@ -30,6 +30,9 @@ mod tests;
 
 const MAX_LINE: usize = 64 * 1024;
 const MAX_LITERAL: usize = 64 * 1024 * 1024;
+/// Before the sign-in a command carries a name and a password, nothing
+/// large: strangers can't make the server hold more than this per connection.
+const MAX_LITERAL_SIGNED_OUT: usize = 64 * 1024;
 
 // ---------------------------------------------------------------- TLS-able stream
 
@@ -76,18 +79,26 @@ struct Conn {
     stream: Stream,
     rbuf: Vec<u8>,
     rpos: usize,
+    /// How long the connection may stay silent before it is closed.
+    idle: Duration,
 }
+
+/// A connection that hasn't signed in gets a minute between its lines, so
+/// strangers can't hold the listener's connections open for nothing; a
+/// signed-in one the half hour (and a little) the protocol asks for.
+const IDLE_SIGNED_OUT: Duration = Duration::from_secs(60);
+const IDLE_SIGNED_IN: Duration = Duration::from_secs(35 * 60);
 
 impl Conn {
     fn new(stream: Stream) -> Conn {
-        Conn { stream, rbuf: Vec::with_capacity(8192), rpos: 0 }
+        Conn { stream, rbuf: Vec::with_capacity(8192), rpos: 0, idle: IDLE_SIGNED_OUT }
     }
     fn is_tls(&self) -> bool {
         matches!(self.stream, Stream::Tls(_))
     }
     async fn fill(&mut self) -> io::Result<usize> {
         let mut tmp = [0u8; 8192];
-        let n = self.stream.read(&mut tmp).await?;
+        let n = tokio::time::timeout(self.idle, self.stream.read(&mut tmp)).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle for too long"))??;
         if n > 0 {
             self.rbuf.extend_from_slice(&tmp[..n]);
         }
@@ -141,7 +152,7 @@ impl Conn {
             self.stream = stream;
             return Ok(());
         };
-        let tls = acceptor.accept(tcp).await?;
+        let tls = tokio::time::timeout(Duration::from_secs(30), acceptor.accept(tcp)).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "TLS handshake timeout"))??;
         self.stream = Stream::Tls(Box::new(tls));
         self.rbuf.clear();
         self.rpos = 0;
@@ -234,14 +245,17 @@ fn tokenize_line(line: &str, out: &mut Vec<Tok>) -> Option<(usize, bool)> {
     None
 }
 
-/// Read a full command (tag + tokens), expanding literals.
-async fn read_command(conn: &mut Conn) -> io::Result<Option<(String, Vec<Tok>)>> {
+/// Read a full command (tag + tokens), expanding literals: together at
+/// most `max_literals` bytes.
+async fn read_command(conn: &mut Conn, max_literals: usize) -> io::Result<Option<(String, Vec<Tok>)>> {
     let Some(mut line) = conn.read_line().await? else { return Ok(None) };
     let mut toks = Vec::new();
+    let mut left = max_literals;
     while let Some((n, sync)) = tokenize_line(&line, &mut toks) {
-        if n > MAX_LITERAL {
+        if n > left {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "literal too large"));
         }
+        left -= n;
         if sync {
             conn.write(b"+ OK\r\n").await?;
         }
@@ -322,7 +336,9 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
     let mut s = Session { app, user: None, mailbox: None, deleted: std::collections::HashSet::new(), ip, locked: false };
     conn.write(format!("* OK [CAPABILITY {}] Ondura IMAP ready\r\n", s.capability(&conn)).as_bytes()).await?;
     loop {
-        let Some((tag, args)) = read_command(&mut conn).await? else { return Ok(()) };
+        let max_literals = if s.user.is_some() { MAX_LITERAL } else { MAX_LITERAL_SIGNED_OUT };
+        conn.idle = if s.user.is_some() { IDLE_SIGNED_IN } else { IDLE_SIGNED_OUT };
+        let Some((tag, args)) = read_command(&mut conn, max_literals).await? else { return Ok(()) };
         if tag.is_empty() {
             continue;
         }

@@ -628,7 +628,7 @@
 "le_needsTwoStep": "Esta conta precisa do início de sessão em dois passos. Configure-o primeiro na aplicação web.",
 "le_codeNeeded": "Introduza o código da sua aplicação de autenticação.",
 "le_codeWrong": "O código não está correto.",
-"le_codeLocked": "Demasiados códigos errados. Tente mais tarde.",
+"le_codeLocked": "Demasiados códigos errados. Tente mais tarde.","le_passkeyNeeded": "Esta conta exige o início de sessão em dois passos: inicie sessão com a sua chave de acesso ou adicione primeiro uma aplicação de autenticação na aplicação web.",
 "loadTitle": "Carga",
 "loadLead": "O que o Ondura está a usar neste momento, com os últimos 15 minutos. A rede conta o servidor inteiro.",
 "loadMem": "Memória (Ondura)",

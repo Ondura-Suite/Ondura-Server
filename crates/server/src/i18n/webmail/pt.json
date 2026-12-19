@@ -2038,7 +2038,7 @@
 "le_noWebmail": "Esta conta não pode iniciar sessão aqui.",
 "le_codeNeeded": "Introduza o código da sua aplicação de autenticação.",
 "le_codeWrong": "O código não está correto.",
-"le_codeLocked": "Demasiados códigos errados. Tente mais tarde.",
+"le_codeLocked": "Demasiados códigos errados. Tente mais tarde.","le_passkeyNeeded": "Esta conta exige o início de sessão em dois passos: inicie sessão com a sua chave de acesso ou adicione primeiro uma aplicação de autenticação na aplicação web.",
 "le_passkeyFailed": "O início de sessão com a chave de acesso não funcionou.",
 "upFiles": "Ficheiros",
 "upFolder": "Pasta",

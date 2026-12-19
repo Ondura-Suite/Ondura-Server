@@ -194,7 +194,10 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 }
 
 /// POST /password — verify the current password, then set a new one.
-pub fn password(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+/// POST /password { current, new } — a new account password. The other
+/// sign-ins of the account end with it (`keep`: the session asking), so
+/// whoever knew the old password is out.
+pub fn password(app: &Shared, user: &User, body: &Bytes, keep: &str) -> ApiResult {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct PwBody {
@@ -212,7 +215,9 @@ pub fn password(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad(format!("The new password must be at least {min} characters.")));
     }
     app.store.set_password(user.id, &b.new).map_err(internal)?;
-    Ok(json!({ "ok": true }))
+    let ended = app.store.end_other_sessions(user.id, keep).map_err(internal)?;
+    app.store.audit(&user.email, "password.change", &format!("{ended} other sign-ins ended"));
+    Ok(json!({ "ok": true, "ended": ended }))
 }
 
 // ------------------------------------------------------- two-step sign-in

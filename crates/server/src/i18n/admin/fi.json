@@ -628,7 +628,7 @@
 "le_needsTwoStep": "Tämä tili vaatii kaksivaiheisen kirjautumisen. Ota se ensin käyttöön verkkosovelluksessa.",
 "le_codeNeeded": "Anna todennussovelluksen koodi.",
 "le_codeWrong": "Koodi on väärin.",
-"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.",
+"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.","le_passkeyNeeded": "Tämä tili vaatii kaksivaiheisen kirjautumisen: kirjaudu pääsyavaimella tai lisää ensin todennussovellus verkkosovelluksessa.",
 "loadTitle": "Kuormitus",
 "loadLead": "Mitä Ondura käyttää juuri nyt, viimeiset 15 minuuttia mukaan lukien. Verkko laskee koko palvelimen.",
 "loadMem": "Muisti (Ondura)",

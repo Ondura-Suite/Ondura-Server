@@ -628,7 +628,7 @@
 "le_needsTwoStep": "Denne kontoen krever totrinnspålogging. Konfigurer det først i nettappen.",
 "le_codeNeeded": "Skriv inn koden fra autentiseringsappen din.",
 "le_codeWrong": "Koden er feil.",
-"le_codeLocked": "For mange feil koder. Prøv igjen senere.",
+"le_codeLocked": "For mange feil koder. Prøv igjen senere.","le_passkeyNeeded": "Denne kontoen krever totrinnspålogging: Logg på med passnøkkelen din, eller legg først til en autentiseringsapp i nettappen.",
 "loadTitle": "Belastning",
 "loadLead": "Hva Ondura bruker akkurat nå, med de siste 15 minuttene. Nettverk teller hele serveren.",
 "loadMem": "Minne (Ondura)",

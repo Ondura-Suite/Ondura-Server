@@ -2038,7 +2038,7 @@
 "le_noWebmail": "Bu hesap burada oturum açamaz.",
 "le_codeNeeded": "Kimlik doğrulama uygulamanızdaki kodu girin.",
 "le_codeWrong": "Kod doğru değil.",
-"le_codeLocked": "Çok fazla yanlış kod. Daha sonra tekrar deneyin.",
+"le_codeLocked": "Çok fazla yanlış kod. Daha sonra tekrar deneyin.","le_passkeyNeeded": "Bu hesap iki adımlı oturum açma gerektiriyor: geçiş anahtarınızla oturum açın veya önce web uygulamasında bir kimlik doğrulama uygulaması ekleyin.",
 "le_passkeyFailed": "Geçiş anahtarıyla oturum açma başarısız oldu.",
 "upFiles": "Dosyalar",
 "upFolder": "Klasör",

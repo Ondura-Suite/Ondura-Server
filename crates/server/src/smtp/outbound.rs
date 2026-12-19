@@ -254,16 +254,30 @@ fn classify(code: u16, lines: &[String]) -> Outcome {
     if code / 100 == 5 { Outcome::Permanent(text) } else { Outcome::Temporary(text) }
 }
 
+/// The message as sent after DATA: every line ends with CRLF (a bare
+/// carriage return or line feed becomes one, so no receiving server can
+/// take a line in the text for the end of the message), leading dots are
+/// doubled, and the closing dot follows.
 fn dot_stuff(raw: &[u8]) -> Vec<u8> {
-    let raw = mime::crlf(raw);
-    let mut out = Vec::with_capacity(raw.len() + 64);
+    let mut out = Vec::with_capacity(raw.len() + raw.len() / 40 + 64);
     let mut line_start = true;
-    for &b in &raw {
+    let mut i = 0;
+    while i < raw.len() {
+        let b = raw[i];
+        i += 1;
+        if b == b'\r' || b == b'\n' {
+            if b == b'\r' && raw.get(i) == Some(&b'\n') {
+                i += 1;
+            }
+            out.extend_from_slice(b"\r\n");
+            line_start = true;
+            continue;
+        }
         if line_start && b == b'.' {
             out.push(b'.');
         }
         out.push(b);
-        line_start = b == b'\n';
+        line_start = false;
     }
     if !out.ends_with(b"\r\n") {
         out.extend_from_slice(b"\r\n");
@@ -316,6 +330,8 @@ mod tests {
     #[test]
     fn stuffing() {
         assert_eq!(dot_stuff(b"a\n.b\r\n..c"), b"a\r\n..b\r\n...c\r\n.\r\n".to_vec());
+        // No line of the text can pass for the end of the message.
+        assert_eq!(dot_stuff(b"a\r.\rb\n.\nc\r\n.\r\nd\r\n"), b"a\r\n..\r\nb\r\n..\r\nc\r\n..\r\nd\r\n.\r\n".to_vec());
         assert_eq!(backoff(0), 300);
         assert_eq!(backoff(99), 28_800);
     }

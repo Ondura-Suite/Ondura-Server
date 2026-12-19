@@ -52,6 +52,9 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
     let mut deleted: std::collections::HashSet<usize> = std::collections::HashSet::new();
 
     loop {
+        // Ten minutes of silence end a signed-in session (RFC 1939), one a
+        // connection that hasn't signed in.
+        conn.idle = std::time::Duration::from_secs(if user.is_some() { 600 } else { 60 });
         let Some(line) = conn.read_line().await? else { return Ok(()) };
         let mut it = line.trim_end().splitn(2, ' ');
         let cmd = it.next().unwrap_or("").to_ascii_uppercase();

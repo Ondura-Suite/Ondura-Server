@@ -105,9 +105,17 @@ impl Conn {
     }
 
     /// Message data up to the terminating "." line, dot-unstuffed.
-    pub async fn read_data(&mut self, max: usize) -> Result<Vec<u8>, DataError> {
+    ///
+    /// With `strict` (mail from other servers) the data ends at
+    /// `<CRLF>.<CRLF>` only. A lone dot between bare line feeds is text
+    /// there: a sending server that passes such a line through unchanged
+    /// would otherwise let its user end the message early and add a second
+    /// one with any sender behind it (SMTP smuggling). Signed-in programs
+    /// may end their lines with a bare line feed, as some do.
+    pub async fn read_data(&mut self, max: usize, strict: bool) -> Result<Vec<u8>, DataError> {
         let mut out = Vec::with_capacity(64 * 1024);
         let mut too_large = false;
+        let mut after_crlf = true;
         loop {
             let line = loop {
                 if let Some(pos) = self.buf.iter().position(|b| *b == b'\n') {
@@ -123,15 +131,19 @@ impl Conn {
                     Err(e) => return Err(DataError::Io(e)),
                 }
             };
+            let crlf = line.ends_with(b"\r\n");
             let trimmed = line.strip_suffix(b"\n").unwrap_or(&line);
             let trimmed = trimmed.strip_suffix(b"\r").unwrap_or(trimmed);
-            if trimmed == b"." {
+            let dot = trimmed == b".";
+            if dot && (!strict || (crlf && after_crlf)) {
                 break;
             }
+            after_crlf = crlf;
             if too_large {
                 continue;
             }
-            let content = trimmed.strip_prefix(b".").unwrap_or(trimmed);
+            // A dot that didn't end the data stays as the line it is.
+            let content = if dot { trimmed } else { trimmed.strip_prefix(b".").unwrap_or(trimmed) };
             out.extend_from_slice(content);
             out.extend_from_slice(b"\r\n");
             if out.len() > max {

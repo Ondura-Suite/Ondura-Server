@@ -628,7 +628,7 @@
 "le_needsTwoStep": "Dit account heeft aanmelden in twee stappen nodig. Stel het eerst in de webapp in.",
 "le_codeNeeded": "Voer de code uit je authenticator-app in.",
 "le_codeWrong": "De code is onjuist.",
-"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.",
+"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.","le_passkeyNeeded": "Dit account vereist aanmelden in twee stappen: meld je aan met je passkey of voeg eerst een authenticator-app toe in de webapp.",
 "loadTitle": "Belasting",
 "loadLead": "Wat Ondura op dit moment gebruikt, met de laatste 15 minuten. Netwerk telt de hele server.",
 "loadMem": "Geheugen (Ondura)",

@@ -79,6 +79,16 @@ fn done(de: bool) -> Response {
     page(if de { "<h2 style=\"margin:0 0 8px\">Angemeldet</h2><p>Ondura ist mit Ihrem Konto verbunden. Sie können dieses Fenster schließen und zur App zurückkehren.</p>" } else { "<h2 style=\"margin:0 0 8px\">Signed in</h2><p>Ondura is connected to your account. You can close this window and return to the app.</p>" })
 }
 
+/// The account needs two-step sign-in and the password alone can't give
+/// it here: the way is through the web app.
+fn needs_browser(de: bool) -> Response {
+    page(if de {
+        "<h2 style=\"margin:0 0 8px\">Zweistufige Anmeldung nötig</h2><p>Dieses Konto braucht die zweistufige Anmeldung. Melden Sie sich zuerst <a href=\"/\" target=_blank>im Browser</a> an (mit Ihrem Passkey, oder richten Sie die zweistufige Anmeldung dort ein) und laden Sie diese Seite dann neu.</p>"
+    } else {
+        "<h2 style=\"margin:0 0 8px\">Two-step sign-in needed</h2><p>This account needs two-step sign-in. First sign in <a href=\"/\" target=_blank>in the browser</a> (with your passkey, or set up two-step sign-in there), then reload this page.</p>"
+    })
+}
+
 /// `/app-login/<token>`: confirm with the web session, or sign in here.
 #[cfg(test)]
 pub fn handle(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, body: &Bytes) -> Response {
@@ -108,8 +118,11 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
     if *method == Method::POST {
         let form = String::from_utf8_lossy(body);
         if form_value(&form, "confirm").as_deref() == Some("1") {
-            // Only with the session of the web app (same-site form, Lax cookie).
+            // Only with the session of the web app (same-site form, Strict
+            // cookie) – and not with one that may only set up two-step
+            // sign-in yet.
             return match &session {
+                Some(u) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
                 Some(u) => grant(u),
                 None => StatusCode::FORBIDDEN.into_response(),
             };
@@ -120,13 +133,21 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
         if let Ok(u) = crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip)))
             && u.kind == "user"
             && u.enabled
-            && (!app.store.totp_enabled(u.id).unwrap_or(true) || app.store.totp_check(u.id, &code).ok() == Some(crate::totp::CodeCheck::Ok))
         {
-            return grant(&u);
+            use crate::signin::PasswordStep;
+            match app.store.password_step(u.id) {
+                PasswordStep::Enough => return grant(&u),
+                PasswordStep::Code if app.store.totp_check(u.id, &code).ok() == Some(crate::totp::CodeCheck::Ok) => return grant(&u),
+                PasswordStep::Code => {}
+                // Two-step sign-in is required and the password can't show
+                // it here: through the web app (passkey, or setting it up).
+                PasswordStep::Passkey | PasswordStep::SetUp => return needs_browser(de),
+            }
         }
         return form_page(token, de, true);
     }
     match session {
+        Some(u) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
         Some(u) => page(&format!(
             "<h2 style=\"margin:0 0 6px\">{}</h2><p style=\"color:#555c70\">{}</p><p><b>{}</b></p>\
              <form method=post><input type=hidden name=confirm value=1><button style=\"{BUTTON}\">{}</button></form>\

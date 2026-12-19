@@ -874,6 +874,11 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
             let app = feeds.clone();
             let _ = tokio::task::spawn_blocking(move || webmail::forms_api::purge_pending(&app)).await;
         }
+        // Once a day: chunked uploads that were never finished.
+        if rounds % 288 == 2 {
+            let app = feeds.clone();
+            let _ = tokio::task::spawn_blocking(move || nextcloud::purge_stale_uploads(&app)).await;
+        }
         // Once a day: old mail into the online archives.
         if rounds % 288 == 2 {
             let store = feeds.store.clone();
