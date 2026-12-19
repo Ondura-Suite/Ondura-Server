@@ -77,8 +77,16 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   Excel, PowerPoint and OpenDocument files) stop at 200 levels, messages
   attached inside messages are followed 16 deep, and wildcard patterns
   (IMAP `LIST`, WebDAV search) are matched without recursion.
+  Numbers a file or the browser names (column spans, merged areas,
+  digits of a number format, a PDF's object numbers and row lengths, a
+  picture's size) never decide how much memory is set aside: running out
+  of it ends the server as well. `office_robustness.rs` makes every number
+  in sample files and editor text huge, one name at a time.
   The parsers run in randomised smoke tests on every CI run and in
   coverage-guided fuzzers; see [docs/fuzzing.md](docs/fuzzing.md).
+- **Password hashing.** Argon2id; no more passwords are hashed at once
+  than there are processors (at most 16), so sign-in attempts from many
+  addresses can't take memory by the gigabyte.
 - **Connection limits.** Every listener caps concurrent connections in total
   and per address (SMTP 512/20, HTTP 1024/64; relaxed per address behind a
   reverse proxy). IMAP and POP3 close idle connections (a minute before

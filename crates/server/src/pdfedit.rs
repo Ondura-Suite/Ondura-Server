@@ -470,7 +470,9 @@ fn unpredict(p: &Dict, data: Vec<u8>) -> Result<Vec<u8>> {
     let bpc = p.get("BitsPerComponent").and_then(Obj::num).unwrap_or(8.0).max(1.0) as usize;
     let cols = p.get("Columns").and_then(Obj::num).unwrap_or(1.0).max(1.0) as usize;
     let bpp = (colors * bpc).div_ceil(8).max(1);
-    let row = (colors * bpc * cols).div_ceil(8);
+    // The file names these numbers: a row longer than the data is no row,
+    // and room for it must not be set aside (it could be all memory).
+    let row = colors.checked_mul(bpc).and_then(|n| n.checked_mul(cols)).map(|n| n.div_ceil(8)).filter(|n| *n <= data.len()).ok_or_else(|| anyhow!("predictor row too long"))?;
     let mut out = Vec::with_capacity(data.len());
     let mut prev = vec![0u8; row];
     for chunk in data.chunks(row + 1) {
@@ -545,6 +547,12 @@ impl<'a> Pdf<'a> {
             .and_then(|off| pdf.read_chain(off as usize));
         if chain.is_err() || !pdf.root_ok() {
             pdf.rebuild()?;
+        }
+        // Writing sets aside room per object number, and the file names
+        // its numbers itself: one object called four thousand million
+        // would take all the server's memory.
+        if pdf.xref.keys().any(|n| *n > MAX_OBJECT) {
+            bail!("the file numbers its objects too high to be edited here");
         }
         if pdf.trailer.get("Encrypt").is_some() {
             bail!("the file is encrypted");
@@ -809,7 +817,7 @@ impl<'a> Pdf<'a> {
         let mut idx = Vec::new();
         for _ in 0..n {
             let (Some(o), Some(at)) = (lx.uint(), lx.uint()) else { break };
-            idx.push((o as u32, first + at as usize));
+            idx.push((o as u32, first.saturating_add(at as usize)));
         }
         self.streams.borrow_mut().insert(num, (data, idx.clone()));
         Ok(idx)
@@ -884,9 +892,12 @@ impl<'a> Pdf<'a> {
         Some([v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
     }
 
+    /// The first object number that is free. The file's own word for it
+    /// counts only close above the objects it has (see `MAX_OBJECT`).
     fn size(&self) -> u32 {
         let declared = self.trailer.get("Size").and_then(Obj::num).unwrap_or(0.0) as u32;
-        declared.max(self.xref.keys().max().map_or(0, |m| m + 1))
+        let top = self.xref.keys().max().map_or(0, |m| m + 1);
+        if declared > top && declared - top <= 4096 { declared } else { top }
     }
 }
 
@@ -1307,6 +1318,9 @@ struct Model {
 }
 
 const MAX_PAGES: usize = 10_000;
+
+/// The highest object number of a file that can be edited.
+const MAX_OBJECT: u32 = 2_000_000;
 
 fn kind_of(subtype: &str) -> Option<&'static str> {
     Some(match subtype {
@@ -2332,7 +2346,17 @@ fn rewrite(pdf: &Pdf, ch: &Changes, dropped: &HashSet<u32>) -> Vec<u8> {
     }
     let xref = out.len();
     out.extend_from_slice(format!("xref\n0 {size}\n").as_bytes());
-    let free: Vec<usize> = (1..size as usize).filter(|i| offsets[*i].is_none()).collect();
+    // For each number the next free one above it (0: none), found in one
+    // pass from the top; looking it up per entry takes for ever in a file
+    // with many gaps.
+    let mut next_free = vec![0usize; size as usize];
+    let mut above = 0usize;
+    for i in (0..size as usize).rev() {
+        next_free[i] = above;
+        if offsets[i].is_none() && i > 0 {
+            above = i;
+        }
+    }
     for (i, off) in offsets.iter().enumerate() {
         match off {
             Some(o) => {
@@ -2340,7 +2364,7 @@ fn rewrite(pdf: &Pdf, ch: &Changes, dropped: &HashSet<u32>) -> Vec<u8> {
                 out.extend_from_slice(format!("{o:010} {g:05} n\r\n").as_bytes());
             }
             None => {
-                let next = free.iter().find(|f| **f > i).copied().unwrap_or(0);
+                let next = next_free[i];
                 let g = if i == 0 { 65535 } else { 0 };
                 out.extend_from_slice(format!("{next:010} {g:05} f\r\n").as_bytes());
             }

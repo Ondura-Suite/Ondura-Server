@@ -25,15 +25,46 @@ const MAX_FAILURES: u32 = 10;
 const MAX_IP_FAILURES: u32 = 50;
 const FAILURE_WINDOW: Duration = Duration::from_secs(900);
 
+/// Password hashing at once. Argon2 takes 19 MiB and both a processor's
+/// time for each password, and every sign-in attempt runs it, also for a
+/// name that doesn't exist: without a limit, sign-ins from many addresses
+/// at once (each address is limited, their number is not) could take
+/// gigabytes. More than the processors can work on at once gains nothing
+/// anyway, so the rest wait their turn.
+struct Hashing;
+
+static HASHING: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+impl Hashing {
+    fn turn() -> Hashing {
+        let most = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 16);
+        let mut busy = HASHING.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *busy >= most {
+            busy = HASHING.1.wait(busy).unwrap_or_else(|e| e.into_inner());
+        }
+        *busy += 1;
+        Hashing
+    }
+}
+
+impl Drop for Hashing {
+    fn drop(&mut self) {
+        *HASHING.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        HASHING.1.notify_one();
+    }
+}
+
 pub fn hash_password(password: &str) -> Result<String> {
     if password.is_empty() {
         return Err(anyhow!("password must not be empty"));
     }
+    let _turn = Hashing::turn();
     let hash = Argon2::default().hash_password(password.as_bytes()).map_err(|e| anyhow!("password hashing failed: {e}"))?;
     Ok(hash.to_string())
 }
 
 pub fn verify_hash(password: &str, hash: &str) -> bool {
+    let _turn = Hashing::turn();
     Argon2::default().verify_password(password.as_bytes(), hash).is_ok()
 }
 

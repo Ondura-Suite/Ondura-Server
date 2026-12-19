@@ -294,3 +294,195 @@ fn readers_survive_endless_nesting() {
     }
     assert!(tried >= 30, "only {tried} cases found their place in the sample files");
 }
+
+/// Runs `f` and notes where it panicked, if it did.
+fn noting(fails: &mut std::collections::BTreeSet<String>, f: impl FnOnce() + std::panic::UnwindSafe) {
+    static AT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    let old = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|i| {
+        *AT.lock().unwrap_or_else(|e| e.into_inner()) = i.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+    }));
+    let r = std::panic::catch_unwind(f);
+    std::panic::set_hook(old);
+    if r.is_err() {
+        fails.insert(AT.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    }
+}
+
+/// What the readers and writers do with a file or text form of `kind`.
+fn run_all(kind: &str, d: &[u8]) {
+    let _ = crate::officeprev::preview(kind, d);
+    let _ = crate::dlp::attachment_text(&format!("a.{kind}"), "", d);
+    match kind {
+        "pdf" => {
+            if let Ok(t) = crate::pdfedit::read_pdf(d) {
+                let _ = crate::pdfedit::write_onto(d, &t);
+            }
+            let _ = crate::pdfedit::view_copy(d);
+        }
+        "docx" => {
+            if let Ok(t) = crate::docxfile::read_docx(d) {
+                let _ = crate::docxfile::write_onto(d, &t);
+            }
+        }
+        "pptx" => {
+            if let Ok(t) = crate::pptxfile::read_pptx(d) {
+                let _ = crate::pptxfile::write_onto(d, &t, &no_uploads);
+            }
+        }
+        "xlsx" => {
+            if let Ok(b) = crate::sheetfile::read_xlsx(d) {
+                let _ = crate::xlsxkeep::write_onto(d, &b, &Default::default());
+            }
+            let _ = (crate::sheetlook::extras(d), crate::sheetlook::editable_charts(d), crate::sheetpivot::file_pivots(d), crate::sheetnotes::file_notes(d));
+        }
+        "ods" => {
+            if let Ok((b, v)) = crate::odf::read_ods(d) {
+                let _ = crate::odswrite::write_ods(&b, &v);
+            }
+        }
+        "odt" => {
+            let _ = (crate::odf::odt_text(d), crate::odf::odt_keeps(d), crate::odf::odt_to_docx(d));
+            if let Ok(t) = crate::odf::odt_session_text(d) {
+                let _ = crate::odtwrite::write_odt(&t, &no_uploads);
+            }
+        }
+        _ => {
+            let _ = (crate::odf::odp_to_pptx(d), crate::odf::odp_effects(d), crate::odf::odp_motion_kept(d));
+            if let Ok((_, t)) = crate::odf::odp_session(d) {
+                let _ = crate::odpwrite::write_odp(&t, &no_uploads);
+            }
+        }
+    }
+}
+
+/// Every number a file names, made huge, one name at a time: a count,
+/// width or span from the file must not decide how much memory is set
+/// aside or how long a loop runs (running out of memory ends the server).
+#[test]
+fn readers_survive_huge_numbers() {
+    let files: Vec<(&str, &[u8])> = FILES.into_iter().chain([("odp", &include_bytes!("testdata/libreoffice.odp")[..]), ("xlsx", &include_bytes!("testdata/libreoffice-chart.xlsx")[..]), ("pptx", &include_bytes!("testdata/table.pptx")[..]), ("odt", &include_bytes!("testdata/pictures-comments.odt")[..])]).collect();
+    let attr = regex::Regex::new(r#"([A-Za-z:_-]+)="-?[0-9]+(?:\.[0-9]+)?(?:cm|mm|in|pt|%)?""#).unwrap();
+    let pdf_key = regex::bytes::Regex::new(r"/([A-Za-z]+)\s+[0-9]+\b").unwrap();
+    let mut tried = 0;
+    let mut fails = std::collections::BTreeSet::new();
+    for (kind, data) in files {
+        if kind == "pdf" {
+            let names: std::collections::BTreeSet<Vec<u8>> = pdf_key.captures_iter(data).map(|c| c[1].to_vec()).collect();
+            for name in names {
+                for big in ["4000000000", "99999999999999999999"] {
+                    let key = regex::bytes::Regex::new(&format!(r"/{}\s+[0-9]+\b", String::from_utf8_lossy(&name))).unwrap();
+                    let d = key.replace_all(data, format!("/{} {big}", String::from_utf8_lossy(&name)).as_bytes()).into_owned();
+                    tried += 1;
+                    noting(&mut fails, move || run_all(kind, &d));
+                }
+            }
+            continue;
+        }
+        let zip = crate::zipread::Archive::open(data).unwrap();
+        let parts: Vec<(String, Vec<u8>)> = zip.names().map(str::to_string).collect::<Vec<_>>().into_iter().filter_map(|n| zip.read(&n).ok().flatten().map(|b| (n, b))).collect();
+        let mut names = std::collections::BTreeSet::new();
+        for (n, b) in &parts {
+            if (n.ends_with(".xml") || n.ends_with(".rels"))
+                && let Ok(t) = std::str::from_utf8(b)
+            {
+                names.extend(attr.captures_iter(t).map(|c| c[1].to_string()));
+            }
+        }
+        for name in names {
+            let key = regex::Regex::new(&format!(r#"{}="-?[0-9]+(?:\.[0-9]+)?((?:cm|mm|in|pt|%)?)""#, regex::escape(&name))).unwrap();
+            for big in ["4000000000", "99999999999999999999"] {
+                let out: Vec<crate::zipread::OutEntry> = parts
+                    .iter()
+                    .map(|(n, b)| match std::str::from_utf8(b) {
+                        Ok(t) if n.ends_with(".xml") || n.ends_with(".rels") => crate::zipread::OutEntry::new(n, key.replace_all(t, format!("{name}=\"{big}$1\"")).as_bytes()),
+                        _ => crate::zipread::OutEntry::new(n, b),
+                    })
+                    .collect();
+                tried += 1;
+                let d = crate::zipread::write(&out);
+                noting(&mut fails, move || run_all(kind, &d));
+            }
+        }
+    }
+    assert!(tried > 300, "only {tried} numbers found in the sample files");
+    assert!(fails.is_empty(), "panics at {fails:#?}");
+}
+
+/// The same for the text forms the browser sends back.
+#[test]
+fn writers_survive_huge_numbers() {
+    let prop = regex::Regex::new(r#"([A-Za-z_]+)(=|":)-?[0-9]+(?:\.[0-9]+)?"#).unwrap();
+    let area = regex::Regex::new(r"\b([A-Z]{1,3}[0-9]+):[A-Z]{1,3}[0-9]+\b").unwrap();
+    let mut tried = 0;
+    let mut fails = std::collections::BTreeSet::new();
+    let files: Vec<(&str, &[u8])> = FILES.into_iter().chain([("odp", &include_bytes!("testdata/libreoffice.odp")[..]), ("pptx", &include_bytes!("testdata/table.pptx")[..]), ("odt", &include_bytes!("testdata/pictures-comments.odt")[..]), ("docx", &include_bytes!("testdata/comments.docx")[..])]).collect();
+    for (kind, data) in files {
+        let text = match kind {
+            "pdf" => crate::pdfedit::read_pdf(data).unwrap(),
+            "pptx" => crate::pptxfile::read_pptx(data).unwrap(),
+            "docx" => crate::docxfile::read_docx(data).unwrap(),
+            "xlsx" => crate::sheetfile::read_xlsx(data).unwrap().to_text(),
+            "ods" => crate::odf::read_ods(data).unwrap().0.to_text(),
+            "odt" => crate::odf::odt_session_text(data).unwrap(),
+            _ => crate::odf::odp_session(data).unwrap().1,
+        };
+        // The sheet form names areas and has numbers in tab-separated fields.
+        if kind == "xlsx" || kind == "ods" {
+            let mut variants = vec![area.replace_all(&text, "$1:XFD1048576").into_owned(), area.replace_all(&text, "$1:ZZZ4000000000").into_owned()];
+            let fields: std::collections::BTreeSet<(String, usize)> = text.lines().flat_map(|l| { let f: Vec<&str> = l.split('\t').collect(); (1..f.len()).filter(|k| f[*k].parse::<f64>().is_ok()).map(|k| (f[0].to_string(), k)).collect::<Vec<_>>() }).collect();
+            for (tag, k) in fields {
+                for big in ["4000000000", "1048576", "-1"] {
+                    variants.push(text.lines().map(|l| { let mut f: Vec<&str> = l.split('\t').collect(); if f[0] == tag && k < f.len() && f[k].parse::<f64>().is_ok() { f[k] = big; } f.join("\t") }).collect::<Vec<_>>().join("\n"));
+                }
+            }
+            for t in variants {
+                tried += 1;
+                noting(&mut fails, move || {
+                    let b = crate::sheetfile::Book::parse(&t);
+                    let _ = crate::sheetfile::write_xlsx(&b, &Default::default());
+                    let _ = crate::odswrite::write_ods(&b, &Default::default());
+                    if kind == "xlsx" {
+                        let _ = crate::xlsxkeep::write_onto(data, &b, &Default::default());
+                    }
+                    let _ = b.to_text();
+                });
+            }
+        }
+        let names: std::collections::BTreeSet<(String, String)> = prop.captures_iter(&text).map(|c| (c[1].to_string(), c[2].to_string())).collect();
+        for (name, sep) in names {
+            let key = regex::Regex::new(&format!(r#"\b{}{}-?[0-9]+(?:\.[0-9]+)?"#, regex::escape(&name), regex::escape(&sep))).unwrap();
+            for big in ["4000000000", "99999999999999999999", "-1"] {
+                let t = key.replace_all(&text, format!("{name}{sep}{big}")).into_owned();
+                tried += 1;
+                noting(&mut fails, move || match kind {
+                    "pdf" => {
+                        let _ = crate::pdfedit::write_onto(data, &t);
+                    }
+                    "pptx" => {
+                        let _ = crate::pptxfile::write_onto(data, &t, &no_uploads);
+                    }
+                    "docx" => {
+                        let _ = crate::docxfile::write_onto(data, &t);
+                    }
+                    "xlsx" | "ods" => {
+                        let b = crate::sheetfile::Book::parse(&t);
+                        let _ = crate::sheetfile::write_xlsx(&b, &Default::default());
+                        let _ = crate::odswrite::write_ods(&b, &Default::default());
+                        if kind == "xlsx" {
+                            let _ = crate::xlsxkeep::write_onto(data, &b, &Default::default());
+                        }
+                    }
+                    "odt" => {
+                        let _ = crate::odtwrite::write_odt(&t, &no_uploads);
+                    }
+                    _ => {
+                        let _ = crate::odpwrite::write_odp(&t, &no_uploads);
+                    }
+                });
+            }
+        }
+    }
+    assert!(tried > 100, "only {tried} numbers found in the text forms");
+    assert!(fails.is_empty(), "panics at {fails:#?}");
+}

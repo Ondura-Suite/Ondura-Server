@@ -480,6 +480,10 @@ fn cell_xml(raw: &str, style: Option<(&str, Option<&Kind>)>, result: Option<&Val
 const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" xmlns:calcext=\"urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\"";
 
 /// An ods file of the workbook (`values`: results of formulas by sheet and cell).
+/// The last row and column of a sheet (zero-based).
+const LAST_ROW: u32 = 1_048_575;
+const LAST_COL: u32 = 16_383;
+
 pub fn write_ods(book: &Book, values: &HashMap<String, HashMap<String, Value>>) -> Result<Vec<u8>> {
     let mut cs = CellStyles { by: HashMap::new(), xml: String::new(), data: String::new() };
     let mut col_styles: BTreeMap<u32, String> = BTreeMap::new();
@@ -488,8 +492,25 @@ pub fn write_ods(book: &Book, values: &HashMap<String, HashMap<String, Value>>) 
     let mut tables = String::new();
     for sh in &book.sheets {
         let vals = values.get(&sh.id);
-        let max_col = sh.cells.keys().map(|(_, c)| *c).chain(sh.widths.keys().copied()).chain(sh.hidden_cols.iter().copied()).chain(sh.merges.iter().map(|m| m.3)).max();
-        let max_row = sh.cells.keys().map(|(r, _)| *r).chain(sh.heights.keys().copied()).chain(sh.hidden_rows.iter().copied()).chain(sh.merges.iter().map(|m| m.2)).max();
+        // Merged areas as this file can hold them. The sheet's numbers come
+        // from a file or from the browser: what is written per column, per
+        // row and per covered cell stays within a sheet's size, and an
+        // area of more cells than any table merges is left unmerged
+        // (written out cell by cell it could take all memory).
+        let mut covered_cells = 0u64;
+        let merges: Vec<(u32, u32, u32, u32)> = sh
+            .merges
+            .iter()
+            .filter(|m| m.0 < LAST_ROW && m.1 < LAST_COL)
+            .map(|m| (m.0, m.1, m.2.min(LAST_ROW), m.3.min(LAST_COL)))
+            .filter(|m| {
+                let cells = u64::from(m.2 - m.0 + 1) * u64::from(m.3 - m.1 + 1);
+                covered_cells += cells;
+                cells <= 100_000 && covered_cells <= 400_000
+            })
+            .collect();
+        let max_col = sh.cells.keys().map(|(_, c)| *c).chain(sh.widths.keys().copied()).chain(sh.hidden_cols.iter().copied()).chain(merges.iter().map(|m| m.3)).max().map(|c| c.min(LAST_COL));
+        let max_row = sh.cells.keys().map(|(r, _)| *r).chain(sh.heights.keys().copied()).chain(sh.hidden_rows.iter().copied()).chain(merges.iter().map(|m| m.2)).max().map(|r| r.min(LAST_ROW));
         let mut t = format!("<table:table table:name=\"{}\" table:style-name=\"ta1\">", x(&sh.name));
         // Columns: one element each up to the last used, then the rest.
         let ncols = max_col.map_or(0, |c| c + 1);
@@ -509,7 +530,7 @@ pub fn write_ods(book: &Book, values: &HashMap<String, HashMap<String, Value>>) 
         // Merged areas: their first cell spans, the rest are covered.
         let mut spans: HashMap<(u32, u32), (u32, u32)> = HashMap::new();
         let mut covered: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-        for (r1, c1, r2, c2) in &sh.merges {
+        for (r1, c1, r2, c2) in &merges {
             spans.insert((*r1, *c1), (r2 - r1 + 1, c2 - c1 + 1));
             for r in *r1..=*r2 {
                 for c in *c1..=*c2 {

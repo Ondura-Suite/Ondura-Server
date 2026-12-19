@@ -1777,7 +1777,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
     let mut sheet_tags: Vec<String> = Vec::new();
     let used_ids: HashSet<String> = wb_rels.iter().map(|(i, _, _)| i.clone()).collect();
     let mut next_rid = 1;
-    let mut next_sheet_id = orig_sheets.iter().filter_map(|(_, a, _)| get_attr(a, "sheetId")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let mut next_sheet_id = orig_sheets.iter().filter_map(|(_, a, _)| get_attr(a, "sheetId")?.parse::<u32>().ok()).max().unwrap_or(0).wrapping_add(1);
     let mut next_part = 1;
     let rid_key = orig_sheets.first().and_then(|(_, a, _)| a.iter().find(|(k, _)| k.ends_with(":id")).map(|(k, _)| k.clone())).unwrap_or_else(|| "r:id".into());
     let mut sheet_parts_out: Vec<(String, String)> = Vec::new();
@@ -1835,7 +1835,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
                 new_rels.push((rid.clone(), format!("worksheets/sheet{next_part}.xml")));
                 next_part += 1;
                 let attrs = vec![("name".to_string(), x(&sh.name)), ("sheetId".to_string(), next_sheet_id.to_string()), (rid_key.clone(), rid)];
-                next_sheet_id += 1;
+                next_sheet_id = next_sheet_id.wrapping_add(1);
                 sheet_tags.push(tag(&sheet_name_tag, &attrs, true));
             }
         }

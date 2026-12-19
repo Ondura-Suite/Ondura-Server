@@ -356,7 +356,8 @@ fn number_format(st: &El, all: &HashMap<String, &El>) -> Option<String> {
                 let dec = p.attr("decimal-places").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
                 let min_int = p.attr("min-integer-digits").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1);
                 out.push_str(if p.attr("grouping") == Some("true") { "#,##" } else { "" });
-                out.push_str(&"0".repeat(min_int.max(1)));
+                // The file says how many; never more than a number has digits.
+                out.push_str(&"0".repeat(min_int.clamp(1, 30)));
                 if dec > 0 {
                     out.push('.');
                     out.push_str(&"0".repeat(dec.min(10)));
@@ -787,7 +788,7 @@ pub fn read_ods(data: &[u8]) -> Result<(Book, Values)> {
                         let (cs, rs) = (cell.count("number-columns-spanned"), cell.count("number-rows-spanned"));
                         if cs > 1 || rs > 1 {
                             for kk in 0..times {
-                                sheet.merges.push((rr + kk, c, rr + kk + rs - 1, c + cs - 1));
+                                sheet.merges.push((rr + kk, c, (rr + kk).saturating_add(rs - 1), c.saturating_add(cs - 1)));
                                 if kk == 0 {
                                     break;
                                 }

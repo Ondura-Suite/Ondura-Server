@@ -2434,7 +2434,7 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
     let root = tree(&base_xml)?;
     let sld = root.kids.first().ok_or_else(|| anyhow!("empty slide"))?;
     let tree_node = sp_tree(&root).ok_or_else(|| anyhow!("slide without shapes"))?;
-    let mut next_id = max_id(tree_node).max(1) + 1;
+    let mut next_id = max_id(tree_node).max(1).saturating_add(1);
     let shapes: HashMap<u32, &Node> = tree_node.kids.iter().filter_map(|k| shape_id(k).filter(|_| !k.local().starts_with("nvGrp") && k.local() != "grpSpPr").map(|i| (i, k))).collect();
     let mut body = String::new();
     let mut tail = String::new();
@@ -2485,7 +2485,7 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
             None => {
                 pristine = false;
                 let id = next_id;
-                next_id += 1;
+                next_id = next_id.wrapping_add(1);
                 let mut rid = None;
                 if e.k == "pic" {
                     let Some(src) = &e.src else { continue };
@@ -2812,7 +2812,7 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
     let mut pres_rels = zip.text(&rels_path(&pk.pres))?.unwrap_or_else(|| EMPTY_RELS.to_string());
     let mut used = rel_ids(&pres_rels);
     let by_part: HashMap<&str, (&str, u32)> = pk.slides.iter().map(|(p, r, i)| (p.as_str(), (r.as_str(), *i))).collect();
-    let mut next_sid = pk.slides.iter().map(|(_, _, i)| *i).max().unwrap_or(255).max(255) + 1;
+    let mut next_sid = pk.slides.iter().map(|(_, _, i)| *i).max().unwrap_or(255).max(255).wrapping_add(1);
     let mut list = String::new();
     for (part, kept) in &order {
         match kept.as_deref().and_then(|k| by_part.get(k)) {
@@ -2821,7 +2821,7 @@ pub fn write_onto(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
                 let rid = free_rid(&mut used, "rIdOS");
                 add_rel(&mut pres_rels, &rid, REL_SLIDE, &relative(&pk.pres, part));
                 list.push_str(&format!("<p:sldId id=\"{next_sid}\" r:id=\"{rid}\"/>"));
-                next_sid += 1;
+                next_sid = next_sid.wrapping_add(1);
             }
         }
     }

@@ -124,7 +124,9 @@ fn png(data: &[u8]) -> Result<Picture> {
         }
         i += 12 + len;
     }
-    if w == 0 || h == 0 || w > 12_000 || h > 12_000 {
+    // Unpacked it is held whole, twice: 50 megapixels is a large photo,
+    // 144 would be more than a gigabyte for one request.
+    if w == 0 || h == 0 || w > 12_000 || h > 12_000 || u64::from(w) * u64::from(h) > 50_000_000 {
         bail!("the PNG picture has no usable size");
     }
     if depth != 8 {

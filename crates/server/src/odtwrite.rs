@@ -576,6 +576,11 @@ fn list_of(p: &HashMap<String, String>) -> Option<(bool, usize)> {
 /// A table cell: index, columns spanned, row merge (`r`/`c`), paragraphs.
 type Cell<'a> = (u32, u32, String, Vec<&'a Para>);
 
+/// The most columns one cell spans. The number comes from the browser,
+/// and a covered cell is written for each column: billions of them would
+/// use up the server's memory.
+const MAX_SPAN: u32 = 256;
+
 /// A table from its cell paragraphs (`t=table:row:cell`).
 fn table_xml(paras: &[&Para], auto: &mut Auto<'_>, n: usize, out: &mut String) {
     // Rows → cells (column, span, merge, paragraphs).
@@ -590,7 +595,7 @@ fn table_xml(paras: &[&Para], auto: &mut Auto<'_>, n: usize, out: &mut String) {
         let row = &mut rows[r.min(2000)];
         match row.iter_mut().find(|cell| cell.0 == c) {
             Some(cell) => cell.3.push(p),
-            None => row.push((c, p.props.get("cs").and_then(|v| v.parse().ok()).unwrap_or(1).max(1), p.props.get("vm").cloned().unwrap_or_default(), vec![p])),
+            None => row.push((c, p.props.get("cs").and_then(|v| v.parse().ok()).unwrap_or(1).clamp(1, MAX_SPAN), p.props.get("vm").cloned().unwrap_or_default(), vec![p])),
         }
     }
     // Cell indexes count cells; columns are the spans added up.

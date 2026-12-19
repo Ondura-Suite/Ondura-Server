@@ -2662,7 +2662,7 @@ fn resized(obj: &str, w: u64, h: u64) -> Option<String> {
 fn new_notes(part: Option<&(String, String)>, kind: &str, text: &str) -> HashMap<String, (String, String)> {
     let have: Vec<(String, String)> = part.map(|(_, x)| read_notes(x, kind)).unwrap_or_default();
     let prefix = if kind == "endnote" { "E\t" } else { "F\t" };
-    let mut next = have.iter().filter_map(|(id, _)| id.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let mut next = have.iter().filter_map(|(id, _)| id.parse::<u32>().ok()).max().unwrap_or(0).wrapping_add(1);
     let mut out = HashMap::new();
     for l in text.lines().filter_map(|l| l.strip_prefix(prefix)) {
         let (id, t) = l.split_once('\t').unwrap_or((l, ""));
@@ -2670,7 +2670,7 @@ fn new_notes(part: Option<&(String, String)>, kind: &str, text: &str) -> HashMap
             continue;
         }
         out.insert(id.to_string(), (next.to_string(), unesc(t)));
-        next += 1;
+        next = next.wrapping_add(1);
     }
     out
 }
@@ -3048,7 +3048,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
 /// File ids for the comments of the text form, and the replies that have
 /// no marks of their own (placed with the comment they answer).
 fn comment_plan(src: &Parsed, klines: &[KLine], lines: &[Line]) -> (HashMap<String, String>, HashMap<String, Vec<String>>) {
-    let mut next = src.comments.iter().filter_map(|c| c.id.parse::<u64>().ok()).chain(klines.iter().filter_map(|k| k.id.parse::<u64>().ok())).max().map_or(0, |m| m + 1);
+    let mut next = src.comments.iter().filter_map(|c| c.id.parse::<u64>().ok()).chain(klines.iter().filter_map(|k| k.id.parse::<u64>().ok())).max().map_or(0, |m| m.wrapping_add(1));
     // A comment whose marked text was deleted goes too (with its replies);
     // one the file never marked in the body (in a header, say) stays.
     let marked: HashSet<String> = lines.iter().flat_map(|l| marks_in(&l.content)).map(|(_, c)| c).collect();
@@ -3061,7 +3061,7 @@ fn comment_plan(src: &Parsed, klines: &[KLine], lines: &[Line]) -> (HashMap<Stri
         let id = if k.id.parse::<u64>().is_ok() {
             k.id.clone()
         } else {
-            next += 1;
+            next = next.wrapping_add(1);
             (next - 1).to_string()
         };
         ids.insert(k.id.clone(), id);
