@@ -278,10 +278,27 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .chatat { font-weight: 600; color: var(--tint-strong); }
 .chatmsg.mine .chatat { color: inherit; }
 .chatat.me { background: var(--tint-soft); border-radius: 4px; padding: 0 2px; }
-.callring { position: fixed; right: 20px; top: 70px; z-index: 300; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface-solid); box-shadow: 0 18px 50px -12px rgba(10, 14, 40, .45); border: 1px solid var(--border); animation: ringin .25s ease-out; }
-.callring .crtx { display: flex; flex-direction: column; min-width: 140px; margin-right: 6px; }
-.callring .crtx span { color: var(--muted); font-size: 13px; }
-@keyframes ringin { from { transform: translateY(-12px); opacity: 0; } }
+/* A call coming in: the caller's picture large in the middle, on a blurred copy of it (like a phone's call screen), three wide buttons below. */
+.callring { position: fixed; right: 20px; bottom: 20px; z-index: 300; width: 320px; height: 272px; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; background: #16181f; color: #fff; box-shadow: 0 18px 50px -12px rgba(10, 14, 40, .55); animation: ringin .25s ease-out; isolation: isolate; }
+.callring .crbg { position: absolute; inset: -40px; z-index: -1; background-size: cover; background-position: center; filter: blur(28px) brightness(.5) saturate(1.2); }
+.callring .crbg.plain { inset: 0; filter: none; opacity: .85; background: radial-gradient(circle at 50% 38%, var(--accent-solid) 0%, #1b1e2b 72%); }
+.callring .crhd { display: flex; align-items: center; gap: 8px; height: 36px; padding: 6px 6px 0 14px; box-sizing: border-box; font-size: 12.5px; }
+.callring .crhd .logo { display: inline-flex; width: 16px; height: 16px; }
+.callring .crhd .logo img { width: 16px; height: 16px; }
+.callring .crhd > span:not(.logo) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callring .crhd .iconbtn { color: #fff; }
+.callring .crmid { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0 12px; text-align: center; }
+.callring .crmid .avatar { border-radius: 50%; box-shadow: 0 0 0 3px rgba(255, 255, 255, .9), 0 8px 28px rgba(0, 0, 0, .45); animation: ringpulse 1.8s infinite; }
+.callring .crmid div.avatar { background: #e8eaf2; color: #2a2f45; }
+.callring .crmid b { margin-top: 10px; font-size: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+.callring .crmid span { font-size: 13.5px; color: rgba(255, 255, 255, .85); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callring .crbtns { display: flex; gap: 8px; padding: 10px; }
+.callring .crbtns .callbtn { flex: 1; width: auto; height: 34px; border-radius: 6px; background: var(--accent-solid); color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.callring .crbtns .callbtn svg { width: 20px; height: 20px; }
+.callring .crbtns .callbtn:hover { filter: brightness(1.1); }
+.callring .crbtns .callbtn.end { background: #c4314b; }
+@keyframes ringpulse { 0% { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 0 rgba(255,255,255,.35); } 70% { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 18px rgba(255,255,255,0); } 100% { box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 0 0 rgba(255,255,255,0); } }
+@keyframes ringin { from { transform: translateY(12px); opacity: 0; } }
 .callbtn { width: 46px; height: 46px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: rgba(255, 255, 255, .14); color: #fff; transition: background .15s; }
 .callbtn svg { width: 22px; height: 22px; }
 .callbtn:hover { background: rgba(255, 255, 255, .24); }
@@ -291,7 +308,6 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callbtn.end { background: #d33a4c; }
 .callbtn.ok:hover { background: #18864a; }
 .callbtn.end:hover { background: #b82f40; }
-.callring .callbtn:not(.ok):not(.end) { color: var(--text); }
 .callview { position: fixed; inset: 0; z-index: 250; background: #11131d; color: #fff; display: flex; flex-direction: column; }
 .callhd { display: flex; align-items: center; gap: 6px; padding: 12px 16px; }
 .callhd .iconbtn { color: #fff; }
@@ -344,9 +360,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
   .callbar .callbtn { width: auto; flex: 1 1 0; min-width: 40px; max-width: 56px; height: 48px; }
   .callbar .callbtn.end { flex: none; width: 52px; padding: 0; margin-left: 4px; }
   .callbar .callbtn.end > span { display: none; }
-  .callring { left: 10px; right: 10px; top: calc(10px + env(safe-area-inset-top)); padding: 12px; gap: 8px; }
-  .callring .crtx { min-width: 0; flex: 1; margin-right: 0; }
-  .callring .crtx b, .callring .crtx span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .callring { left: 10px; right: 10px; width: auto; bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
 .callview.mini .calltools { background: transparent; border: 0; box-shadow: none; padding: 0; gap: 8px; }
 .callview.mini .callbar .callbtn > span, .callview.mini .callsep, .callview.mini #callCC, .callview.mini #callRec, .callview.mini #callQA, .callview.mini #callBlur { display: none; }
@@ -21234,10 +21248,14 @@ function showRing(s) {
   const where = chat && chat.kind === "group" ? " · " + chatTitle(chat) : !chat && s.data && s.data.title ? " · " + s.data.title : "";
   const el = document.createElement("div");
   el.id = "callRing"; el.className = "callring";
-  el.innerHTML = `${dirAvatar({ id: s.from, name: s.name, email: s.email, avatar: s.avatar }, 52)}<div class="crtx"><b>${esc(s.name)}</b><span>${esc(t(s.data && s.data.video ? "callIncomingVideo" : "callIncoming") + where)}</span></div>
+  const pic = s.avatar && s.from > 0 ? `/mail/api/avatar/${s.from}?v=${encodeURIComponent(s.avatar)}` : "";
+  el.setAttribute("role", "alertdialog");
+  el.innerHTML = `<div class="crbg${pic ? "" : " plain"}"${pic ? ` style="background-image:url('${pic}')"` : ""}></div>
+    <div class="crhd"><span class="logo">${appLogo("chat")}</span><span>Ondura ${esc(t("chat"))}</span><button class="iconbtn" data-a="close" title="${esc(t("close"))}">${icon("close")}</button></div>
+    <div class="crmid">${dirAvatar({ id: s.from, name: s.name, email: s.email, avatar: s.avatar }, 72)}<b>${esc(s.name)}</b><span>${esc(t(s.data && s.data.video ? "callIncomingVideo" : "callIncoming") + where)}</span></div>
+    <div class="crbtns"><button class="callbtn ok" data-a="video" title="${esc(t("callAcceptVideo"))}">${icon("video")}</button>
     <button class="callbtn ok" data-a="audio" title="${esc(t("callAccept"))}">${icon("phone")}</button>
-    ${s.data && s.data.video ? `<button class="callbtn ok" data-a="video" title="${esc(t("callAcceptVideo"))}">${icon("video")}</button>` : ""}
-    <button class="callbtn end" data-a="decline" title="${esc(t("callDecline"))}">${icon("hangup")}</button>`;
+    <button class="callbtn end" data-a="decline" title="${esc(t("callDecline"))}">${icon("hangup")}</button></div>`;
   document.body.appendChild(el);
   // With the tab in the background or another window in front, the browser
   // shows the call too (when notifications are allowed); a click brings the tab.
@@ -21253,7 +21271,7 @@ function showRing(s) {
   el.querySelectorAll("[data-a]").forEach((b) => b.onclick = guard(async () => {
     const r = callState.ring, a = b.dataset.a;
     hideRing();
-    if (!r) return;
+    if (!r || a === "close") return;
     if (a === "decline") { await api("POST", "/call/decline", { call: r.call }); return; }
     // Rung into a meeting: in through the meeting room, like with its link.
     if (r.room) {
