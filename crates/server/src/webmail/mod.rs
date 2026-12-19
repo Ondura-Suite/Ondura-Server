@@ -685,6 +685,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/member") => drive_api::set_member(app, user, body),
         (&Method::POST, "/cloud/member/delete") => drive_api::remove_member(app, user, body),
         (&Method::GET, "/cloud/recent") => drive_api::recent(app, user, query),
+        (&Method::POST, "/cloud/alive") => drive_api::alive(app, user, body),
         (&Method::GET, "/cloud/shared-with-me") => drive_api::shared_with_me(app, user),
         (&Method::GET, "/cloud/shared-by-me") => drive_api::shared_by_me(app, user),
         (&Method::GET, "/cloud/search") => crate::blocking(|| drive_api::search(app, user, query)),

@@ -452,7 +452,25 @@ impl Store {
 
     /// Whether an item sits in the recycle bin.
     pub fn is_trashed(&self, id: i64) -> Result<bool> {
-        Ok(self.db_read().query_row("SELECT trashed FROM drive_items WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).optional()?.unwrap_or(1) != 0)
+        // Trashing a folder only marks the folder, so its contents are in the
+        // trash too: walk up to the root.
+        let db = self.db_read();
+        let mut cur = Some(id);
+        let mut hops = 0;
+        while let Some(c) = cur {
+            let Some((trashed, parent)) = db.query_row("SELECT trashed, parent_id FROM drive_items WHERE id = ?1", [c], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))).optional()? else {
+                return Ok(true);
+            };
+            if trashed != 0 {
+                return Ok(true);
+            }
+            cur = parent;
+            hops += 1;
+            if hops > 1024 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The drive_item that wraps a given collab document, if any.
@@ -1054,6 +1072,22 @@ fn sanitize_name(name: &str) -> Result<String> {
 mod tests {
     use super::Role;
     use crate::app::App;
+
+    #[test]
+    fn files_in_a_trashed_folder_count_as_trashed() {
+        let (app, user) = App::test();
+        let s = &app.store;
+        let d = s.ensure_personal_drive(user.id).unwrap();
+        let folder = s.create_drive_folder(d, None, "Alt", user.id).unwrap();
+        let inner = s.create_drive_folder(d, Some(folder), "Tief", user.id).unwrap();
+        let file = s.create_drive_file(d, Some(inner), "a.pdf", 3, "application/pdf", user.id).unwrap();
+        assert!(!s.is_trashed(file).unwrap());
+        assert!(s.recent_items(user.id, 10).unwrap().iter().any(|r| r.item.id == file));
+        s.trash_item(folder, user.id).unwrap();
+        assert!(s.is_trashed(file).unwrap());
+        s.restore_item(folder).unwrap();
+        assert!(!s.is_trashed(file).unwrap());
+    }
 
     #[test]
     fn personal_drive_folders_files_and_docs() {

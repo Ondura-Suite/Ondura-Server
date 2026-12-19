@@ -861,9 +861,11 @@ fn serve_file(app: &Shared, it: &crate::cloud::Item, inline: bool) -> Response {
 /// Recently updated files and documents across the user's drives.
 pub fn recent(app: &Shared, user: &User, query: &str) -> ApiResult {
     let limit: i64 = query_param(query, "limit").and_then(|v| v.parse().ok()).unwrap_or(50).clamp(1, 200);
-    let items = app.store.recent_items(user.id, limit).map_err(internal)?;
+    // Files in a trashed folder are not marked themselves: ask for more and
+    // drop those.
+    let items = app.store.recent_items(user.id, limit * 2 + 20).map_err(internal)?;
     Ok(json!({
-        "items": items.iter().filter(|r| visible(app, user, &r.item)).map(|r| {
+        "items": items.iter().filter(|r| visible(app, user, &r.item) && !app.store.is_trashed(r.item.id).unwrap_or(true)).take(limit as usize).map(|r| {
             let mut v = item_json(&r.item);
             v["driveId"] = json!(r.drive_id);
             v["driveName"] = json!(r.drive_name);
@@ -871,6 +873,27 @@ pub fn recent(app: &Shared, user: &User, query: &str) -> ApiResult {
             v
         }).collect::<Vec<_>>(),
     }))
+}
+
+#[derive(Deserialize)]
+struct AliveReq {
+    items: Vec<i64>,
+}
+
+/// `POST /cloud/alive {items}`: which of these files the user can still open
+/// (not deleted, not in the trash, still shared). Apps use it to keep files
+/// they remember, such as their recent list, from showing gone ones.
+pub fn alive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: AliveReq = parse(body)?;
+    let alive: Vec<i64> = b
+        .items
+        .into_iter()
+        .take(200)
+        .filter(|id| {
+            app.store.drive_item(*id).ok().flatten().is_some_and(|it| visible(app, user, &it)) && !app.store.is_trashed(*id).unwrap_or(true)
+        })
+        .collect();
+    Ok(json!({ "alive": alive }))
 }
 
 // ---------------------------------------------------------------- file versions
@@ -948,10 +971,10 @@ pub fn search(app: &Shared, user: &User, query: &str) -> ApiResult {
     if q.is_empty() {
         return Ok(json!({ "items": [] }));
     }
-    let items = app.store.search_items(user.id, q, 50).map_err(internal)?;
+    let items = app.store.search_items(user.id, q, 100).map_err(internal)?;
     let needle = crate::filetext::normalize(q);
     Ok(json!({
-        "items": items.iter().filter(|r| visible(app, user, &r.item)).map(|r| {
+        "items": items.iter().filter(|r| visible(app, user, &r.item) && !app.store.is_trashed(r.item.id).unwrap_or(true)).take(50).map(|r| {
             let mut v = item_json(&r.item);
             v["driveId"] = json!(r.drive_id);
             v["driveName"] = json!(r.drive_name);
