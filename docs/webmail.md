@@ -1090,6 +1090,8 @@ see "n watching" instead of a picture per attendee. With registration on,
 people outside give name and address on the webinar's page and get a
 personal link by mail from the organiser (`?r=<token>`; joining without one
 isn't possible); people with an account here join without registering.
+Registering an address that is registered already doesn't show its link on
+the page: the mail with it goes out again (at most every ten minutes).
 The owner's list of webinars has the link and the registrations as CSV.
 **Q&A** (questions kept on the server, refreshed every few seconds while
 open): everyone asks and votes; presenters mark questions as answered or

@@ -3212,3 +3212,22 @@ fn meet_block_and_privacy_settings() {
     let g = chat::get(&app, &user, &format!("id={d}")).unwrap();
     assert!(g["members"].as_array().unwrap().iter().filter(|m| m["userId"] != user.id).all(|m| m["lastRead"] == 0));
 }
+
+#[tokio::test]
+async fn messages_from_before_joining_stay_hidden() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let late = app.store.create_user("late@example.com", "Late", "pw", "user").unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "G" }))).await.unwrap()["id"].as_i64().unwrap();
+    let old = chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "before" }))).unwrap()["message"]["id"].as_i64().unwrap();
+    app.store.add_chat_member_from(g, late.id, crate::store::now() + 5).unwrap();
+    // Saving, reacting to or voting on an older message is refused, and the
+    // saved list doesn't carry it.
+    assert!(chat::save(&app, &late, &body(serde_json::json!({ "id": old, "on": true }))).is_err());
+    assert!(chat::react(&app, &late, &body(serde_json::json!({ "id": old, "emoji": "👍" }))).is_err());
+    assert!(chat::vote(&app, &late, &body(serde_json::json!({ "id": old, "choices": [0] })), false).is_err());
+    app.store.save_chat_message(old, g, late.id, true).unwrap();
+    assert!(chat::saved(&app, &late).unwrap()["saved"].as_array().unwrap().is_empty());
+    assert!(chat::save(&app, &user, &body(serde_json::json!({ "id": old, "on": true }))).is_ok());
+}

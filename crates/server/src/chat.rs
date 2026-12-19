@@ -813,7 +813,7 @@ impl Store {
         let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {MSG_COLS}, s.created FROM chat_saved s JOIN chat_messages m ON m.id = s.message_id JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?1 LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id \
-             WHERE s.user_id = ?1 AND m.deleted = 0 ORDER BY s.created DESC LIMIT 500"
+             WHERE s.user_id = ?1 AND m.deleted = 0 AND m.created >= cm.joined ORDER BY s.created DESC LIMIT 500"
         ))?;
         st.query_map([user_id], |r| Ok((msg_row(r)?, r.get(15)?)))
     }

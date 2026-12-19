@@ -23130,6 +23130,8 @@ function webinarPage(token, session, info, page) {
   if ($("#meetSignIn")) $("#meetSignIn").onclick = (e) => { e.preventDefault(); page.remove(); showLogin(); };
   if ($("#wrGo")) $("#wrGo").onclick = guard(async () => {
     const r = await api("POST", `/meet/${token}/register`, { name: $("#wrName").value, email: $("#wrMail").value });
+    // Registered before: the personal link goes out by e-mail again.
+    if (!r.token) { toast(t("wbnRegHint")); return; }
     meetState.reg = r.token; history.replaceState({}, "", `/meet/join/${token}?r=${r.token}`);
     toast(t("wbnRegDone")); await openMeeting(token, session);
   });

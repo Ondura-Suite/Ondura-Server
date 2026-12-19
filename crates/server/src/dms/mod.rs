@@ -603,7 +603,8 @@ impl Store {
     /// shared with them on its own.
     pub fn dms_doc_role(&self, user: i64, doc: &Doc) -> Result<Option<Role>> {
         let archive = self.dms_archive_role(user, doc.owner_id)?;
-        let single: Option<i64> = self.db_read().query_row("SELECT can_edit FROM dms_shares WHERE doc_id = ?1 AND user_id = ?2", params![doc.id, user], |r| r.get(0)).optional()?;
+        // A document in the recycle bin is the archive's alone.
+        let single: Option<i64> = if doc.deleted > 0 { None } else { self.db_read().query_row("SELECT can_edit FROM dms_shares WHERE doc_id = ?1 AND user_id = ?2", params![doc.id, user], |r| r.get(0)).optional()? };
         let single = single.map(|e| if e != 0 { Role::Editor } else { Role::Viewer });
         Ok(match (archive, single) {
             (Some(a), Some(s)) => Some(if a.can_write() { a } else { s }),
@@ -1023,7 +1024,11 @@ pub fn file_document(app: &crate::app::App, owner: i64, by: i64, name: &str, con
         return Err(FileError::TooLarge);
     }
     let sha = hex::encode(sha2::Sha256::digest(data));
-    let content_type = if content_type.is_empty() || content_type == "application/octet-stream" { guess_type(name) } else { content_type.to_string() };
+    // The type a client named: only a plain `type/subtype` (no parameters,
+    // nothing a header can't carry); else what the name says.
+    let named: String = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let plain = named.len() <= 100 && named.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty()) && named.chars().all(|c| c.is_ascii_alphanumeric() || "/.+-_".contains(c));
+    let content_type = if !plain || named == "application/octet-stream" { guess_type(name) } else { named };
     let id = app.store.dms_add(owner, by, name, &content_type, data.len() as i64, &sha, source).map_err(FileError::Other)?;
     let path = file_path(app, owner, id);
     if path.parent().is_some_and(|p| std::fs::create_dir_all(p).is_err()) || std::fs::write(&path, data).is_err() {

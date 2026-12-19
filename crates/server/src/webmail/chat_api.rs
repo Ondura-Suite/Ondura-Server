@@ -22,6 +22,16 @@ fn joined(app: &Shared, user: &User, chat: i64) -> Result<(crate::chat::Chat, i6
     Ok((c, j))
 }
 
+/// A message the caller can see: in their conversation and not from before
+/// they joined it (404 otherwise).
+fn seen(app: &Shared, user: &User, m: &crate::chat::ChatMessage) -> Result<(), (StatusCode, String)> {
+    let (_, joined_at) = joined(app, user, m.chat_id)?;
+    if m.created < joined_at {
+        return Err(not_found());
+    }
+    Ok(())
+}
+
 /// An account people can chat with.
 fn person(app: &Shared, user: &User, email: &str) -> Result<User, (StatusCode, String)> {
     let email = email.trim();
@@ -399,8 +409,10 @@ pub fn download(app: &Shared, user: &User, id: &str) -> axum::response::Response
     use axum::response::IntoResponse;
     let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
     let Ok(id) = id.parse::<i64>() else { return nf() };
-    let Ok(Some((chat, _, name, ct))) = app.store.chat_file(id) else { return nf() };
-    if joined(app, user, chat).is_err() {
+    let Ok(Some((chat, message, name, ct))) = app.store.chat_file(id) else { return nf() };
+    // Files sent before someone joined stay hidden from them, like the messages.
+    let Ok(Some(m)) = app.store.chat_message(message) else { return nf() };
+    if m.chat_id != chat || seen(app, user, &m).is_err() {
         return nf();
     }
     let Ok(data) = std::fs::read(files_dir(app, chat).join(id.to_string())) else { return nf() };
@@ -611,7 +623,7 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
-    joined(app, user, m.chat_id)?;
+    seen(app, user, &m)?;
     app.store.save_chat_message(m.id, m.chat_id, user.id, b.on && !m.deleted).map_err(internal)?;
     Ok(json!({ "saved": b.on && !m.deleted }))
 }
@@ -790,7 +802,7 @@ pub fn vote(app: &Shared, user: &User, body: &Bytes, close: bool) -> ApiResult {
     }
     let b: B = parse(body)?;
     let m = app.store.chat_message(b.id).map_err(internal)?.filter(|m| !m.deleted).ok_or_else(not_found)?;
-    joined(app, user, m.chat_id)?;
+    seen(app, user, &m)?;
     if close {
         if m.user_id != user.id {
             return Err((axum::http::StatusCode::FORBIDDEN, "Only who asked can end the poll.".into()));
@@ -810,8 +822,8 @@ pub fn react(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         emoji: String,
     }
     let b: B = parse(body)?;
-    let m = app.store.chat_message(b.id).map_err(internal)?.ok_or_else(not_found)?;
-    joined(app, user, m.chat_id)?;
+    let m = app.store.chat_message(b.id).map_err(internal)?.filter(|m| !m.deleted).ok_or_else(not_found)?;
+    seen(app, user, &m)?;
     local_only(app, m.chat_id)?;
     let on = app.store.toggle_chat_reaction(b.id, user.id, &b.emoji).map_err(|e| bad(e.to_string()))?;
     // Teams: "reacted to your message" in the author's activity.

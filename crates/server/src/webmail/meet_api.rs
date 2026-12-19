@@ -155,6 +155,24 @@ async fn send_registration(app: &Shared, room: &MeetingRoom, spec: &crate::webin
     }
 }
 
+/// Whether a registration mail may go to an address again (once per ten
+/// minutes per webinar).
+fn resend_due(room: i64, email: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static LAST: OnceLock<Mutex<HashMap<(i64, String), i64>>> = OnceLock::new();
+    let now = crate::store::now();
+    let mut last = LAST.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    last.retain(|_, t| now - *t < 600);
+    match last.entry((room, email.to_string())) {
+        std::collections::hash_map::Entry::Occupied(_) => false,
+        std::collections::hash_map::Entry::Vacant(e) => {
+            e.insert(now);
+            true
+        }
+    }
+}
+
 /// Requests under `/meet/<token>/…`, for accounts and guests.
 pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> ApiResult {
     let (token, sub) = rest.split_once('/').unwrap_or((rest, ""));
@@ -218,7 +236,17 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             if spec.end < now {
                 return Err(bad("The webinar is over."));
             }
+            let known = app.store.registrations(room.id).map_err(internal)?.into_iter().any(|r| r.email == b.email.trim().to_ascii_lowercase());
             let r = app.store.register(room.id, &b.name, &b.email).map_err(|e| bad(e.to_string()))?;
+            if known {
+                // Whoever types an address that is registered already doesn't get
+                // that person's link: it goes to the address again (at most every
+                // ten minutes, so nobody is flooded with mail).
+                if resend_due(room.id, &r.email) {
+                    send_registration(app, &room, &spec, &r).await;
+                }
+                return Ok(json!({ "sent": true }));
+            }
             send_registration(app, &room, &spec, &r).await;
             Ok(json!({ "token": r.token, "name": r.name }))
         }

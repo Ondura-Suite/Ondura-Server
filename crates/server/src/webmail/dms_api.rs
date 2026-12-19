@@ -634,6 +634,13 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                     }
                 }
                 "file" => {
+                    // A copy (or a file going into someone else's archive) needs
+                    // room; moving within one's own storage doesn't grow it.
+                    if (b.keep || owner != user.id) && over_quota(app, owner, x.size.max(0)) {
+                        all_ok = false;
+                        failed.push(x.name.clone());
+                        continue;
+                    }
                     let Ok(data) = std::fs::read(super::drive_api::file_path(app, x.drive_id, x.id)) else {
                         all_ok = false;
                         failed.push(x.name.clone());
@@ -726,6 +733,7 @@ pub fn file(app: &Shared, user: &User, id: &str, query: &str) -> Response {
     let csp = if pdf { "default-src 'none'; frame-ancestors 'self'" } else { "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'" };
     h.insert("Content-Security-Policy", HeaderValue::from_static(csp));
     h.insert("X-Frame-Options", HeaderValue::from_static("SAMEORIGIN"));
+    h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
     r
 }
 
