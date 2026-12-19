@@ -19780,7 +19780,8 @@ function chatEditor(el, o) {
     if ([...cd.files].length && o.onFile) { e.preventDefault(); o.onFile([...cd.files][0]); return; }
     e.preventDefault();
     const html = cd.getData("text/html");
-    if (html) { const tmp = document.createElement("div"); tmp.innerHTML = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ""); document.execCommand("insertHTML", false, chatMdEditHtml(chatDomToMd(tmp))); }
+    // Parsed into a document of its own: pasted markup neither runs nor loads anything.
+    if (html) { const tmp = new DOMParser().parseFromString(html, "text/html").body; tmp.querySelectorAll("script,style").forEach((x) => x.remove()); document.execCommand("insertHTML", false, chatMdEditHtml(chatDomToMd(tmp))); }
     else document.execCommand("insertText", false, cd.getData("text/plain"));
     ed.sync();
   });
@@ -20828,7 +20829,7 @@ function meetCalEventMenu(ev) {
       const mine = (me && me.email || "").toLowerCase();
       const emails = [...new Set([(full.event.organizer || {}).email || ""].concat((full.event.attendees || []).filter((a) => a.kind !== "resource").map((a) => a.email)).map((x) => (x || "").toLowerCase()).filter((x) => x && x !== mine))];
       if (!emails.length) return toast(t("mtCalNoOthers"), true);
-      const r = await api("POST", "/chat/open", emails.length === 1 ? { email: emails[0] } : { emails, name: ev.subject || "" });
+      const r = await api("POST", "/chat", emails.length === 1 ? { email: emails[0] } : { emails, name: ev.subject || "" });
       chatState.section = "chat"; chatState.current = r.id; history.pushState({}, "", appPath("chat", { chat: r.id })); await loadChats(); routeAndRender();
     }) } : null,
     invite ? { sep: true } : null,
