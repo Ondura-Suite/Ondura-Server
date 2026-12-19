@@ -112,6 +112,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Administrators.** Every account with administrator rights needs
   two-step sign-in (authenticator app or passkey); without it the Admin
   Center stays closed and mail apps take app passwords only.
+- **Mail apps and the second step.** IMAP, POP3, SMTP, ActiveSync, EWS
+  and the Nextcloud surface can't ask for a code. An account whose
+  password alone no longer opens the web app (authenticator app set up,
+  or two-step sign-in asked for by a rule) is therefore refused there
+  with its account password and signs in with app passwords.
 - **External tools.** `ffmpeg`, `pdftoppm`, `pdftotext`, `tesseract` and
   `heif-convert` read uploaded files in a box of their own (`sandbox.rs`,
   Landlock): the file system is read-only, only the system's directories

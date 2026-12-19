@@ -949,7 +949,7 @@ fn app_passwords_for_mail_apps() {
     assert!(!login("secret"));
     assert!(login(&pw));
     let list = st::app_passwords(&app, &user).unwrap();
-    assert_eq!(list["appPasswordsOnly"], true);
+    assert_eq!((&list["appPasswordsOnly"], &list["required"]), (&serde_json::json!(true), &serde_json::json!(false)));
     assert_eq!(list["items"][0]["name"], "iPhone");
     assert!(list["items"][0]["lastUsed"].as_i64().unwrap() > 0);
     let id = list["items"][0]["id"].as_str().unwrap().to_string();

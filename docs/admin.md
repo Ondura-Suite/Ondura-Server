@@ -507,8 +507,19 @@ They sign in with the account password or with an **app password**: each
 person creates app passwords in the web app's settings (one per device, shown
 once, sixteen letters) and can delete them again. The setting *Mail apps only
 with app passwords* stops mail and sync apps — including the Nextcloud client
-— from using the account password at all; together with two-step sign-in that
-leaves no way in with the password alone.
+— from using the account password at all.
+
+**With two-step sign-in, apps take app passwords only.** As soon as an
+account has an authenticator app set up (or a sign-in rule asks it for
+two-step sign-in), mail and sync apps refuse its account password, so
+nothing opens the mailbox with the password alone. The setting is then
+shown as on and can't be turned off. Outlook, Apple Mail and the like show
+their usual password prompt in that case (the mail protocols can't say
+why); the audit log says `needs an app password`. People who turn on
+two-step sign-in create an app password for each mail app and enter it
+there in place of the account password. A passkey alone doesn't change
+this unless a rule asks for two-step sign-in, because the password still
+signs in to the web app then.
 
 Changing the account password in the web app signs out every other
 browser session of the account (the answer's `ended` says how many), and

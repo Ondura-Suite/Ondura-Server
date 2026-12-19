@@ -154,6 +154,16 @@ impl Store {
         self.totp_enabled(user_id).unwrap_or(false) || self.passkeys_of(user_id).map(|p| !p.is_empty()).unwrap_or(false)
     }
 
+    /// Whether mail and sync apps may sign in to the account with an app
+    /// password only. That is so wherever the account password alone no
+    /// longer opens the web app (an authenticator app is set up, or a rule
+    /// asks for two-step sign-in): an app cannot be asked for the second
+    /// step, so the password would otherwise still open the mailbox. And
+    /// for everyone who chose it in the settings.
+    pub fn apps_need_app_password(&self, user_id: i64) -> bool {
+        !matches!(self.password_step(user_id), PasswordStep::Enough) || self.settings(user_id).map(|s| s.app_passwords_only).unwrap_or(false)
+    }
+
     /// What a sign-in with the account password still needs.
     pub fn password_step(&self, user_id: i64) -> PasswordStep {
         if self.totp_enabled(user_id).unwrap_or(true) {

@@ -288,8 +288,16 @@ mod tests {
         // The account password alone no longer opens the full client API …
         assert!(matches!(login_client(&s, "niklas@example.com", "secret", None), Err(LoginError::AppPasswordNeeded)));
         assert!(matches!(login_client(&s, "niklas@example.com", "wrong", None), Err(LoginError::Invalid)));
-        // … an app password does, and mail apps keep the password.
+        // … an app password does. Mail apps need one as well: they cannot
+        // be asked for the code, so the password alone must not open them.
         assert_eq!(login_client(&s, "niklas@example.com", &app_pw, None).unwrap().id, u.id);
+        assert!(matches!(login_app(&s, "niklas@example.com", "secret", None), Err(LoginError::AppPasswordNeeded)));
+        assert!(matches!(login_app(&s, "niklas@example.com", "wrong", None), Err(LoginError::Invalid)));
+        assert_eq!(login_app(&s, "niklas@example.com", &app_pw, None).unwrap().id, u.id);
+        assert!(s.apps_need_app_password(u.id));
+        // Turned off again, the password works in mail apps as before.
+        s.totp_disable(u.id).unwrap();
         assert_eq!(login_app(&s, "niklas@example.com", "secret", None).unwrap().id, u.id);
+        assert!(!s.apps_need_app_password(u.id));
     }
 }

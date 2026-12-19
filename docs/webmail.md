@@ -1266,7 +1266,8 @@ signatures and undo-send time, see your storage (mail by folder and files, each 
 with the recycle bin, older file versions and the largest files listed), set an
 out-of-office auto-reply (with separate texts for internal and external
 senders), change your password, turn on two-step sign-in with an
-authenticator app, and manage app passwords for mail apps (see `admin.md`).
+authenticator app, and manage app passwords for mail apps (see `admin.md`;
+with two-step sign-in on, mail and sync apps take app passwords only).
 With two-step sign-in on, the sign-in page asks for the code after the
 password. The storage overview is `GET /mail/api/storage`.
 

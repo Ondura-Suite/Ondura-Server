@@ -256,7 +256,8 @@ pub fn login_client(store: &Store, login_name: &str, password: &str, ip: Option<
 
 /// Sign-in for mail and sync apps (IMAP, POP3, SMTP, ActiveSync, EWS, the
 /// Nextcloud and Ondura clients): an app password of the account, or the
-/// account password unless the account allows only app passwords there.
+/// account password unless the account allows only app passwords there
+/// ([`Store::apps_need_app_password`]).
 /// Browser sign-ins use [`login`] (and a second step where it is turned on).
 pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
     let key = (login_name.trim().to_ascii_lowercase(), ip.map(limit_address));
@@ -300,8 +301,9 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
             return Err(LoginError::Locked);
         }
     }
-    // Accounts that need two-step sign-in use app passwords in apps.
-    if user.as_ref().is_some_and(|u| store.settings(u.id).map(|s| s.app_passwords_only).unwrap_or(false) || store.effective_signin_rule(u.id).is_ok_and(|r| r.two_step)) {
+    // Accounts with two-step sign-in (turned on or required) use app
+    // passwords in apps: an app cannot be asked for the second step.
+    if user.as_ref().is_some_and(|u| store.apps_need_app_password(u.id)) {
         // Only who knows the password learns why (the Ondura client then
         // signs in through the browser); a wrong one counts as a failure.
         return match login(store, login_name, password, ip) {
