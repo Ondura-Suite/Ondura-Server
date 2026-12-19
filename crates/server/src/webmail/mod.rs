@@ -25,7 +25,7 @@ mod contacts_api;
 mod junk_api;
 pub mod forms_api;
 mod bookings_api;
-mod passkey_api;
+pub(crate) mod passkey_api;
 pub(crate) mod calls_api;
 pub(crate) mod meet_api;
 pub(crate) mod drive_api;
@@ -1052,7 +1052,15 @@ pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>) -> Opti
             Some(c) => match app.store.totp_check(user.id, c) {
                 Ok(crate::totp::CodeCheck::Ok) => None,
                 Ok(crate::totp::CodeCheck::Wrong) => ask("codeWrong", "The code is not correct."),
-                Ok(crate::totp::CodeCheck::Locked) => Some(sign_in_error(StatusCode::TOO_MANY_REQUESTS, "codeLocked", "Too many wrong codes. Try again later.")),
+                Ok(crate::totp::CodeCheck::Used) => ask("codeUsed", "This code was used already. Wait for the next code in your app."),
+                Ok(crate::totp::CodeCheck::Locked(secs)) => {
+                    let minutes = secs.div_ceil(60);
+                    let mut r = (StatusCode::TOO_MANY_REQUESTS, axum::Json(json!({ "error": "Too many wrong codes. Try again later.", "code": "codeLocked", "minutes": minutes }))).into_response();
+                    if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+                        r.headers_mut().insert(header::RETRY_AFTER, v);
+                    }
+                    Some(r)
+                }
                 Err(e) => Some(json_response(Err(internal(e)))),
             },
         },

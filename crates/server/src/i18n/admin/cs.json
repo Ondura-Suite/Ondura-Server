@@ -628,7 +628,8 @@
 "le_needsTwoStep": "Tento účet vyžaduje dvoufázové přihlášení. Nejprve ho nastavte ve webové aplikaci.",
 "le_codeNeeded": "Zadejte kód z ověřovací aplikace.",
 "le_codeWrong": "Kód není správný.",
-"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.","le_passkeyNeeded": "Tento účet vyžaduje dvoufázové přihlášení: přihlaste se přístupovým klíčem, nebo nejprve ve webové aplikaci přidejte ověřovací aplikaci.",
+"le_codeLocked": "Příliš mnoho chybných kódů. Zkuste to později.",
+"le_passkeyNeeded": "Tento účet vyžaduje dvoufázové přihlášení: přihlaste se přístupovým klíčem, nebo nejprve ve webové aplikaci přidejte ověřovací aplikaci.",
 "loadTitle": "Zatížení",
 "loadLead": "Co Ondura právě používá, s posledními 15 minutami. Síť zahrnuje celý server.",
 "loadMem": "Paměť (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "Server načte název a obrázek odkazů ve zprávách; aplikace se se stránkou nespojují.",
 "mtScheduleSend": "Naplánované zprávy (odeslat později)",
 "mtRing": "Sekundy vyzvánění hovoru (10 až 120)",
-"mtRingHint": "Pokud to nikdo v této době nezvedne, hovor skončí a zobrazí se jako zmeškaný."
+"mtRingHint": "Pokud to nikdo v této době nezvedne, hovor skončí a zobrazí se jako zmeškaný.",
+"le_codeUsed": "Tento kód už byl použit. Počkejte na další kód v aplikaci.",
+"le_codeLockedFor": "Příliš mnoho chybných kódů. Zkuste to znovu za {n} min.",
+"signingIn": "Přihlašování…",
+"pkSignIn": "Přihlásit se přístupovým klíčem",
+"le_passkeyFailed": "Přihlášení přístupovým klíčem se nezdařilo."
 }

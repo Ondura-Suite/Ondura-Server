@@ -628,7 +628,8 @@
 "le_needsTwoStep": "Tämä tili vaatii kaksivaiheisen kirjautumisen. Ota se ensin käyttöön verkkosovelluksessa.",
 "le_codeNeeded": "Anna todennussovelluksen koodi.",
 "le_codeWrong": "Koodi on väärin.",
-"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.","le_passkeyNeeded": "Tämä tili vaatii kaksivaiheisen kirjautumisen: kirjaudu pääsyavaimella tai lisää ensin todennussovellus verkkosovelluksessa.",
+"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.",
+"le_passkeyNeeded": "Tämä tili vaatii kaksivaiheisen kirjautumisen: kirjaudu pääsyavaimella tai lisää ensin todennussovellus verkkosovelluksessa.",
 "loadTitle": "Kuormitus",
 "loadLead": "Mitä Ondura käyttää juuri nyt, viimeiset 15 minuuttia mukaan lukien. Verkko laskee koko palvelimen.",
 "loadMem": "Muisti (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "Palvelin hakee viestien linkkien otsikon ja kuvan; sovellukset eivät ota yhteyttä sivustoon.",
 "mtScheduleSend": "Ajoitetut viestit (lähetä myöhemmin)",
 "mtRing": "Sekunnit, jotka puhelu soi (10–120)",
-"mtRingHint": "Jos kukaan ei vastaa tässä ajassa, puhelu päättyy ja näkyy vastaamattomana."
+"mtRingHint": "Jos kukaan ei vastaa tässä ajassa, puhelu päättyy ja näkyy vastaamattomana.",
+"le_codeUsed": "Tämä koodi on jo käytetty. Odota sovelluksen seuraavaa koodia.",
+"le_codeLockedFor": "Liian monta väärää koodia. Yritä uudelleen {n} min kuluttua.",
+"signingIn": "Kirjaudutaan…",
+"pkSignIn": "Kirjaudu pääsyavaimella",
+"le_passkeyFailed": "Kirjautuminen pääsyavaimella epäonnistui."
 }

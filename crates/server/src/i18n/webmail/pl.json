@@ -2039,7 +2039,8 @@
 "le_noWebmail": "To konto nie może się tutaj zalogować.",
 "le_codeNeeded": "Wpisz kod z aplikacji uwierzytelniającej.",
 "le_codeWrong": "Kod jest nieprawidłowy.",
-"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.","le_passkeyNeeded": "To konto wymaga logowania dwuetapowego: zaloguj się kluczem dostępu albo najpierw dodaj aplikację uwierzytelniającą w aplikacji internetowej.",
+"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.",
+"le_passkeyNeeded": "To konto wymaga logowania dwuetapowego: zaloguj się kluczem dostępu albo najpierw dodaj aplikację uwierzytelniającą w aplikacji internetowej.",
 "le_passkeyFailed": "Logowanie kluczem dostępu nie powiodło się.",
 "upFiles": "Pliki",
 "upFolder": "Folder",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "Jeszcze {n} odpowiedzi",
 "mtRepliesMoreOne": "Jeszcze 1 odpowiedź",
 "mtTabPosts": "Wpisy",
-"mtStartPost": "Rozpocznij wpis. Użyj @, aby wspomnieć kogoś."
+"mtStartPost": "Rozpocznij wpis. Użyj @, aby wspomnieć kogoś.",
+"le_codeUsed": "Ten kod został już użyty. Poczekaj na następny kod w aplikacji.",
+"le_codeLockedFor": "Zbyt wiele błędnych kodów. Spróbuj ponownie za {n} min.",
+"signingIn": "Logowanie…"
 }

@@ -2039,7 +2039,8 @@
 "le_noWebmail": "Tämä tili ei voi kirjautua tänne.",
 "le_codeNeeded": "Anna todennussovelluksen koodi.",
 "le_codeWrong": "Koodi on väärin.",
-"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.","le_passkeyNeeded": "Tämä tili vaatii kaksivaiheisen kirjautumisen: kirjaudu pääsyavaimella tai lisää ensin todennussovellus verkkosovelluksessa.",
+"le_codeLocked": "Liian monta väärää koodia. Yritä myöhemmin uudelleen.",
+"le_passkeyNeeded": "Tämä tili vaatii kaksivaiheisen kirjautumisen: kirjaudu pääsyavaimella tai lisää ensin todennussovellus verkkosovelluksessa.",
 "le_passkeyFailed": "Kirjautuminen pääsyavaimella epäonnistui.",
 "upFiles": "Tiedostot",
 "upFolder": "Kansio",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "{n} vastausta lisää",
 "mtRepliesMoreOne": "1 vastaus lisää",
 "mtTabPosts": "Julkaisut",
-"mtStartPost": "Aloita julkaisu. Mainitse joku @-merkillä."
+"mtStartPost": "Aloita julkaisu. Mainitse joku @-merkillä.",
+"le_codeUsed": "Tämä koodi on jo käytetty. Odota sovelluksen seuraavaa koodia.",
+"le_codeLockedFor": "Liian monta väärää koodia. Yritä uudelleen {n} min kuluttua.",
+"signingIn": "Kirjaudutaan…"
 }

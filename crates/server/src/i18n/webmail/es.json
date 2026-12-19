@@ -2039,7 +2039,8 @@
 "le_noWebmail": "Esta cuenta no puede iniciar sesión aquí.",
 "le_codeNeeded": "Introduce el código de tu aplicación de autenticación.",
 "le_codeWrong": "El código no es correcto.",
-"le_codeLocked": "Demasiados códigos incorrectos. Inténtalo más tarde.","le_passkeyNeeded": "Esta cuenta requiere el inicio de sesión en dos pasos: inicia sesión con tu llave de acceso o añade primero una aplicación de autenticación en la aplicación web.",
+"le_codeLocked": "Demasiados códigos incorrectos. Inténtalo más tarde.",
+"le_passkeyNeeded": "Esta cuenta requiere el inicio de sesión en dos pasos: inicia sesión con tu llave de acceso o añade primero una aplicación de autenticación en la aplicación web.",
 "le_passkeyFailed": "El inicio de sesión con la llave de acceso no ha funcionado.",
 "upFiles": "Archivos",
 "upFolder": "Carpeta",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "{n} respuestas más",
 "mtRepliesMoreOne": "1 respuesta más",
 "mtTabPosts": "Publicaciones",
-"mtStartPost": "Inicia una publicación. Usa @ para mencionar a alguien."
+"mtStartPost": "Inicia una publicación. Usa @ para mencionar a alguien.",
+"le_codeUsed": "Este código ya se ha usado. Espera al siguiente código de tu aplicación.",
+"le_codeLockedFor": "Demasiados códigos incorrectos. Inténtalo de nuevo en {n} min.",
+"signingIn": "Iniciando sesión…"
 }

@@ -500,7 +500,13 @@ authenticator app (any TOTP app — Microsoft or Google Authenticator, Aegis,
 1Password, …) scans a QR code, and from then on signing in to the web app, the
 Admin Center and the Nextcloud client's login page needs a six-digit code as
 well as the password. Ten one-time recovery codes are shown when it is turned
-on. After five wrong codes, codes are refused for 15 minutes.
+on. Codes from two steps (one minute) before or after the server's time are
+taken, so a phone whose clock is a little off still works. Each code signs in
+once: entered again (in another browser, or in the Admin Center right after
+the web app) it is refused as *already used* (`codeUsed`), which doesn't count
+as a wrong code; the next code from the app works. After five wrong codes,
+codes are refused for 15 minutes (`codeLocked`, the page says how many minutes
+are left).
 
 Mail apps (IMAP, POP3, SMTP, ActiveSync, EWS) have no way to ask for a code.
 They sign in with the account password or with an **app password**: each
@@ -539,11 +545,12 @@ Google Password Manager, a security key. The sign-in page then offers *Sign in
 with a passkey*: no address or password needed, the browser asks for the
 fingerprint, face or device PIN. As the device verifies the person, a passkey
 counts as two-step sign-in; no code is asked. Passkeys work for the web app
-only (not the Admin Center or mail apps) and only when the server is opened by
+and the Admin Center (its sign-in page has the same button; the account still
+needs administrator rights), not for mail apps, and only when the server is opened by
 its host name over HTTPS (or `localhost`), because a passkey belongs to the
 host name it was made on; one made on another name of the server shows that
 name in the list. Up to 20 per person; sign-ins are recorded as
-`webmail.login.passkey`, changes as `passkey.add` / `passkey.delete`.
+`webmail.login.passkey` (`admin.login.passkey` in the Admin Center), changes as `passkey.add` / `passkey.delete`.
 Technically: WebAuthn with discoverable credentials and required user
 verification, no attestation; ES256 (P-256), EdDSA (Ed25519) and RS256 keys;
 client data (type, challenge, origin), RP id hash, flags, signature and the
@@ -685,7 +692,7 @@ the general one).
   passwords; the account password isn't accepted there. An account whose
   only second step is a passkey signs in with the passkey: its password
   alone is refused (`403` with `passkeyNeeded`), also in the Admin Center
-  and on the browser pages that connect an app (`/app-login`, the
+  (which takes the passkey itself) and on the browser pages that connect an app (`/app-login`, the
   Nextcloud login page), which then ask to sign in to the web app first.
 
 **Administrators always need two-step sign-in**, whatever the rules say:

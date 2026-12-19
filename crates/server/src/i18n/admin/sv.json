@@ -628,7 +628,8 @@
 "le_needsTwoStep": "Kontot kräver tvåstegsinloggning. Konfigurera det först i webbappen.",
 "le_codeNeeded": "Ange koden från din autentiseringsapp.",
 "le_codeWrong": "Koden är fel.",
-"le_codeLocked": "För många felaktiga koder. Försök igen senare.","le_passkeyNeeded": "Det här kontot kräver tvåstegsinloggning: logga in med din nyckel eller lägg först till en autentiseringsapp i webbappen.",
+"le_codeLocked": "För många felaktiga koder. Försök igen senare.",
+"le_passkeyNeeded": "Det här kontot kräver tvåstegsinloggning: logga in med din nyckel eller lägg först till en autentiseringsapp i webbappen.",
 "loadTitle": "Belastning",
 "loadLead": "Vad Ondura använder just nu, med de senaste 15 minuterna. Nätverket räknar hela servern.",
 "loadMem": "Minne (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "Servern hämtar titel och bild för länkar; apparna kontaktar aldrig webbplatsen.",
 "mtScheduleSend": "Schemalagda meddelanden (skicka senare)",
 "mtRing": "Sekunder ett samtal ringer (10 till 120)",
-"mtRingHint": "Om ingen svarar inom denna tid avslutas samtalet och visas som missat."
+"mtRingHint": "Om ingen svarar inom denna tid avslutas samtalet och visas som missat.",
+"le_codeUsed": "Den här koden har redan använts. Vänta på nästa kod i appen.",
+"le_codeLockedFor": "För många felaktiga koder. Försök igen om {n} min.",
+"signingIn": "Loggar in…",
+"pkSignIn": "Logga in med en passkey",
+"le_passkeyFailed": "Inloggningen med passkey misslyckades."
 }

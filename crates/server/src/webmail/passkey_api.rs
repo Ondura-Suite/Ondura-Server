@@ -116,6 +116,26 @@ pub fn sign_in_begin(app: &Shared, headers: &HeaderMap) -> ApiResult {
 
 /// `POST /passkey/finish`: checks the answer and signs the account in.
 pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAddr) -> Response {
+    let (user, pk) = match check_sign_in(app, body, headers, ip, "passkey") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let token = match app.store.create_session_from(user.id, super::SESSION_LIFETIME, &super::session_origin("web", headers, ip)) {
+        Ok(t) => t,
+        Err(e) => return json_response(Err(internal(e))),
+    };
+    app.store.audit(&user.email, "webmail.login.passkey", &format!("{ip} ({})", pk.name));
+    tracing::info!(user = %user.email, %ip, "Webmail sign-in (passkey)");
+    let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
+    super::set_session_cookie(r.headers_mut(), app, headers, &token);
+    r
+}
+
+/// Checks a passkey answer to a challenge from [`sign_in_begin`]: the
+/// account it opens, if it may sign in from `ip`. Failures are recorded as
+/// failed sign-ins to `what` (the web app, the Admin Center).
+#[allow(clippy::result_large_err)] // the error is the finished response
+pub(crate) fn check_sign_in(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAddr, what: &str) -> Result<(User, webauthn::Passkey), Response> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct B {
@@ -126,11 +146,8 @@ pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAdd
         #[serde(default)]
         user_handle: Option<String>,
     }
-    let b: B = match parse(body) {
-        Ok(b) => b,
-        Err(e) => return json_response(Err(e)),
-    };
-    let Some(rp) = rp_id(app, headers) else { return json_response(Err(no_rp())) };
+    let b: B = parse(body).map_err(|e| json_response(Err(e)))?;
+    let rp = rp_id(app, headers).ok_or_else(|| json_response(Err(no_rp())))?;
     let decoded = (|| -> anyhow::Result<_> {
         let handle = match b.user_handle.as_deref().filter(|h| !h.is_empty()) {
             Some(h) => Some(unb64(h)?),
@@ -138,32 +155,21 @@ pub fn sign_in_finish(app: &Shared, body: &Bytes, headers: &HeaderMap, ip: IpAdd
         };
         Ok((unb64(&b.id)?, unb64(&b.client_data)?, unb64(&b.auth_data)?, unb64(&b.signature)?, handle))
     })();
-    let (id, cd, ad, sig, handle) = match decoded {
-        Ok(v) => v,
-        Err(e) => return json_response(Err(bad(e.to_string()))),
-    };
+    let (id, cd, ad, sig, handle) = decoded.map_err(|e| json_response(Err(bad(e.to_string()))))?;
     let pk = match webauthn::authenticate(&app.store, &rp, &id, &cd, &ad, &sig, handle.as_deref()) {
         Ok(pk) => pk,
         Err(e) => {
-            crate::audit::failed_sign_in(app, "(passkey)", "passkey", ip, false);
-            return super::sign_in_error(StatusCode::UNAUTHORIZED, "passkeyFailed", &e.to_string());
+            crate::audit::failed_sign_in(app, "(passkey)", what, ip, false);
+            return Err(super::sign_in_error(StatusCode::UNAUTHORIZED, "passkeyFailed", &e.to_string()));
         }
     };
     let user = match app.store.user(pk.user_id) {
         Ok(Some(u)) if u.kind == "user" && u.enabled => u,
-        _ => return super::sign_in_error(StatusCode::FORBIDDEN, "noWebmail", "This account cannot sign in here."),
+        _ => return Err(super::sign_in_error(StatusCode::FORBIDDEN, "noWebmail", "This account cannot sign in here.")),
     };
     if !crate::signin::allowed_from(&app.store, user.id, Some(ip)) {
-        crate::audit::failed_sign_in(app, &user.email, "passkey (network)", ip, false);
-        return super::sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network.");
+        crate::audit::failed_sign_in(app, &user.email, &format!("{what} (network)"), ip, false);
+        return Err(super::sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network."));
     }
-    let token = match app.store.create_session_from(user.id, super::SESSION_LIFETIME, &super::session_origin("web", headers, ip)) {
-        Ok(t) => t,
-        Err(e) => return json_response(Err(internal(e))),
-    };
-    app.store.audit(&user.email, "webmail.login.passkey", &format!("{ip} ({})", pk.name));
-    tracing::info!(user = %user.email, %ip, "Webmail sign-in (passkey)");
-    let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
-    super::set_session_cookie(r.headers_mut(), app, headers, &token);
-    r
+    Ok((user, pk))
 }

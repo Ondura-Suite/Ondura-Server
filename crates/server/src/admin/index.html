@@ -503,7 +503,8 @@ ondApplyAccent();
     <div class="field"><label for="lp" data-t="password"></label><input id="lp" type="password" autocomplete="current-password" required></div>
     <div class="field hidden" id="lcWrap"><label for="lc" data-t="signInCode"></label><input id="lc" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"></div>
     <div class="error" id="loginError"></div>
-    <button class="btn primary" style="width:100%;justify-content:center" data-t="signIn"></button>
+    <button class="btn primary" style="width:100%;justify-content:center" type="submit" data-t="signIn"></button>
+    <button class="btn hidden" id="pkSignIn" type="button" style="width:100%;justify-content:center;margin-top:8px" data-t="pkSignIn"></button>
   </form>
 </div>
 
@@ -698,7 +699,7 @@ const T = {
     inTotal: "insgesamt", sharedCount: "freigegebene", roomCount: "Räume", roomCountOne: "Raum",
     adminCenter: "Admin Center", signInLead: "Melde dich mit einem Ondura-Konto mit Administratorrechten an.", email: "E-Mail-Adresse", loginName: "Benutzername", password: "Kennwort",
     profileSettings: "Profil und Einstellungen",
-    themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noAdmin: "Dieses Konto hat keine Administratorrechte.", le_needsTwoStep: "Dieses Konto braucht die Zwei-Faktor-Anmeldung. Richte sie zuerst in der Web-App ein.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", le_passkeyNeeded: "Dieses Konto braucht die zweistufige Anmeldung: Melde dich mit deinem Passkey an oder richte zuerst in der Web-App eine Authenticator-App ein.", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
+    themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noAdmin: "Dieses Konto hat keine Administratorrechte.", le_needsTwoStep: "Dieses Konto braucht die Zwei-Faktor-Anmeldung. Richte sie zuerst in der Web-App ein.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", le_codeUsed: "Dieser Code wurde schon verwendet. Warte auf den nächsten Code in deiner App.", le_codeLockedFor: "Zu viele falsche Codes. Versuche es in {n} Min. noch einmal.", signingIn: "Anmelden …", pkSignIn: "Mit Passkey anmelden", le_passkeyFailed: "Die Anmeldung mit dem Passkey hat nicht geklappt.", le_passkeyNeeded: "Dieses Konto braucht die zweistufige Anmeldung: Melde dich mit deinem Passkey an oder richte zuerst in der Web-App eine Authenticator-App ein.", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
     mailflow: "Nachrichtenfluss", queue: "Warteschlange", domains: "Domänen", devices: "Mobile Geräte", settings: "Einstellungen", audit: "Überwachungsprotokoll",
     settingsPage: "Einstellungen", settingsLead: "Betriebseinstellungen des Servers. Änderungen wirken sofort.", settingsSaved: "Einstellungen gespeichert",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Geräte-Richtlinien (Provisioning)", optProvisioningHint: "Erzwingt Sicherheitsrichtlinien und erlaubt Remote-Wipe auf Mobilgeräten.",
@@ -915,7 +916,7 @@ const T = {
     inTotal: "in total", sharedCount: "shared", roomCount: "rooms", roomCountOne: "room",
     adminCenter: "Admin Center", signInLead: "Sign in with an Ondura account that has administrator rights.", email: "E-mail address", loginName: "User name", password: "Password",
     profileSettings: "Profile and settings",
-    themeSystem: "System", themeLight: "Light", themeDark: "Dark", le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noAdmin: "This account has no administrator rights.", le_needsTwoStep: "This account needs two-step sign-in. Set it up in the web app first.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", le_passkeyNeeded: "This account needs two-step sign-in: sign in with your passkey, or add an authenticator app in the web app first.", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
+    themeSystem: "System", themeLight: "Light", themeDark: "Dark", le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noAdmin: "This account has no administrator rights.", le_needsTwoStep: "This account needs two-step sign-in. Set it up in the web app first.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", le_codeUsed: "This code was used already. Wait for the next code in your app.", le_codeLockedFor: "Too many wrong codes. Try again in {n} min.", signingIn: "Signing in…", pkSignIn: "Sign in with a passkey", le_passkeyFailed: "Sign-in with the passkey didn't work.", le_passkeyNeeded: "This account needs two-step sign-in: sign in with your passkey, or add an authenticator app in the web app first.", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
     mailflow: "Mail flow", queue: "Queue", domains: "Domains", devices: "Mobile devices", settings: "Settings", audit: "Audit log",
     settingsPage: "Settings", settingsLead: "Operational settings of the server. Changes take effect immediately.", settingsSaved: "Settings saved",
     secActivesync: "Exchange ActiveSync", optProvisioning: "Device policies (provisioning)", optProvisioningHint: "Enforces security policies and enables remote wipe on mobile devices.",
@@ -1052,8 +1053,13 @@ function showLogin() {
 }
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const btn = $("#loginForm").querySelector('button[type="submit"]');
+  // One sign-in at a time: a second one with the same code would only be
+  // refused as used. The button says that something is happening.
+  if (btn.disabled) return;
   $("#loginError").textContent = "";
   const code = $("#lc").value.trim();
+  btn.disabled = true; btn.textContent = t("signingIn");
   try {
     await api("POST", "/login", { email: $("#le").value, password: $("#lp").value, code: code || undefined });
     $("#lp").value = ""; $("#lc").value = ""; $("#lcWrap").classList.add("hidden");
@@ -1066,10 +1072,36 @@ $("#loginForm").addEventListener("submit", async (e) => {
       if (first) return;
     }
     $("#loginError").textContent = signInError(err);
-  }
+  } finally { btn.disabled = false; btn.textContent = t("signIn"); }
 });
 // Sign-in errors come with a code; show them in the page's language.
-function signInError(err) { const c = err && err.data && err.data.code; return c && t("le_" + c) !== "le_" + c ? t("le_" + c) : (err && err.message) || String(err); }
+function signInError(err) {
+  const d = (err && err.data) || {}, c = d.code;
+  if (c === "codeLocked" && d.minutes) return t("le_codeLockedFor").replace("{n}", d.minutes);
+  return c && t("le_" + c) !== "le_" + c ? t("le_" + c) : (err && err.message) || String(err);
+}
+// Passkeys: the same ones as in the web app (WebAuthn wants ArrayBuffers,
+// the server talks base64url). Only where the browser offers them and the
+// server is opened by its name.
+const pkB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const pkBuf = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)).buffer;
+if (window.PublicKeyCredential && navigator.credentials && window.isSecureContext && !/^[\d.]+$|^\[/.test(location.hostname)) $("#pkSignIn").classList.remove("hidden");
+$("#pkSignIn").addEventListener("click", async (e) => {
+  e.preventDefault();
+  $("#loginError").textContent = "";
+  try {
+    const o = await api("POST", "/passkey/begin", {});
+    const cred = await navigator.credentials.get({ publicKey: { challenge: pkBuf(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification, allowCredentials: [] } });
+    if (!cred) return;
+    const res = cred.response;
+    await api("POST", "/passkey/finish", { id: pkB64(cred.rawId), clientData: pkB64(res.clientDataJSON), authData: pkB64(res.authenticatorData), signature: pkB64(res.signature), userHandle: res.userHandle ? pkB64(res.userHandle) : undefined });
+    $("#lp").value = ""; $("#lc").value = ""; $("#lcWrap").classList.add("hidden");
+    start();
+  } catch (err) {
+    if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
+    $("#loginError").textContent = signInError(err);
+  }
+});
 
 // ------------------------------------------------------------ shell
 const PAGES = [

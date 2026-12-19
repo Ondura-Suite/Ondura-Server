@@ -2039,7 +2039,8 @@
 "le_noWebmail": "Kontot kan inte logga in här.",
 "le_codeNeeded": "Ange koden från din autentiseringsapp.",
 "le_codeWrong": "Koden är fel.",
-"le_codeLocked": "För många felaktiga koder. Försök igen senare.","le_passkeyNeeded": "Det här kontot kräver tvåstegsinloggning: logga in med din nyckel eller lägg först till en autentiseringsapp i webbappen.",
+"le_codeLocked": "För många felaktiga koder. Försök igen senare.",
+"le_passkeyNeeded": "Det här kontot kräver tvåstegsinloggning: logga in med din nyckel eller lägg först till en autentiseringsapp i webbappen.",
 "le_passkeyFailed": "Inloggningen med passkey misslyckades.",
 "upFiles": "Filer",
 "upFolder": "Mapp",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "{n} svar till",
 "mtRepliesMoreOne": "1 svar till",
 "mtTabPosts": "Inlägg",
-"mtStartPost": "Starta ett inlägg. Använd @ för att nämna någon."
+"mtStartPost": "Starta ett inlägg. Använd @ för att nämna någon.",
+"le_codeUsed": "Den här koden har redan använts. Vänta på nästa kod i appen.",
+"le_codeLockedFor": "För många felaktiga koder. Försök igen om {n} min.",
+"signingIn": "Loggar in…"
 }

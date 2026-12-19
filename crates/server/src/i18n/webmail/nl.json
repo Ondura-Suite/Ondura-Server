@@ -2039,7 +2039,8 @@
 "le_noWebmail": "Dit account kan zich hier niet aanmelden.",
 "le_codeNeeded": "Voer de code uit je authenticator-app in.",
 "le_codeWrong": "De code is onjuist.",
-"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.","le_passkeyNeeded": "Dit account vereist aanmelden in twee stappen: meld je aan met je passkey of voeg eerst een authenticator-app toe in de webapp.",
+"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.",
+"le_passkeyNeeded": "Dit account vereist aanmelden in twee stappen: meld je aan met je passkey of voeg eerst een authenticator-app toe in de webapp.",
 "le_passkeyFailed": "Aanmelden met de passkey is niet gelukt.",
 "upFiles": "Bestanden",
 "upFolder": "Map",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "Nog {n} antwoorden",
 "mtRepliesMoreOne": "Nog 1 antwoord",
 "mtTabPosts": "Berichten",
-"mtStartPost": "Start een bericht. Gebruik @ om iemand te vermelden."
+"mtStartPost": "Start een bericht. Gebruik @ om iemand te vermelden.",
+"le_codeUsed": "Deze code is al gebruikt. Wacht op de volgende code in je app.",
+"le_codeLockedFor": "Te veel verkeerde codes. Probeer het over {n} min. opnieuw.",
+"signingIn": "Aanmelden…"
 }

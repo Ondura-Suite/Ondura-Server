@@ -628,7 +628,8 @@
 "le_needsTwoStep": "Denne konto kræver totrinslogin. Konfigurér det først i webappen.",
 "le_codeNeeded": "Angiv koden fra din godkendelsesapp.",
 "le_codeWrong": "Koden er forkert.",
-"le_codeLocked": "For mange forkerte koder. Prøv igen senere.","le_passkeyNeeded": "Denne konto kræver totrinslogin: Log ind med din adgangsnøgle, eller tilføj først en godkendelsesapp i webappen.",
+"le_codeLocked": "For mange forkerte koder. Prøv igen senere.",
+"le_passkeyNeeded": "Denne konto kræver totrinslogin: Log ind med din adgangsnøgle, eller tilføj først en godkendelsesapp i webappen.",
 "loadTitle": "Belastning",
 "loadLead": "Hvad Ondura bruger lige nu, med de seneste 15 minutter. Netværk tæller hele serveren.",
 "loadMem": "Hukommelse (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "Serveren henter titel og billede for links i meddelelser; apps kontakter aldrig siden.",
 "mtScheduleSend": "Planlagte meddelelser (send senere)",
 "mtRing": "Sekunder et opkald ringer (10 til 120)",
-"mtRingHint": "Hvis ingen svarer inden for denne tid, afsluttes opkaldet og vises som ubesvaret."
+"mtRingHint": "Hvis ingen svarer inden for denne tid, afsluttes opkaldet og vises som ubesvaret.",
+"le_codeUsed": "Denne kode er allerede brugt. Vent på den næste kode i din app.",
+"le_codeLockedFor": "For mange forkerte koder. Prøv igen om {n} min.",
+"signingIn": "Logger ind…",
+"pkSignIn": "Log ind med en adgangsnøgle",
+"le_passkeyFailed": "Login med adgangsnøglen mislykkedes."
 }

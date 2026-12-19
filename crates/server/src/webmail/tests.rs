@@ -804,6 +804,16 @@ async fn sign_in_asks_for_a_code_when_two_step_is_on() {
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
     let r = super::login(&app, &login(Some(code(step + 1))), ip, &HeaderMap::new()).await;
     assert_eq!(r.status(), StatusCode::OK);
+    // The same code once more (another browser, the Admin Center right
+    // after the web app) is told apart from a wrong one and locks nothing.
+    for _ in 0..6 {
+        let r = super::login(&app, &login(Some(code(step + 1))), ip, &HeaderMap::new()).await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        let v: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 10_000).await.unwrap()).unwrap();
+        assert_eq!(v["code"], "codeUsed");
+    }
+    let r = super::login(&app, &login(Some(code(step + 2))), ip, &HeaderMap::new()).await;
+    assert_eq!(r.status(), StatusCode::OK);
     // A recovery code works too.
     let r = super::login(&app, &login(Some(rec["recovery"][0].as_str().unwrap().into())), ip, &HeaderMap::new()).await;
     assert_eq!(r.status(), StatusCode::OK);

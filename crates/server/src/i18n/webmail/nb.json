@@ -2039,7 +2039,8 @@
 "le_noWebmail": "Denne kontoen kan ikke logge på her.",
 "le_codeNeeded": "Skriv inn koden fra autentiseringsappen din.",
 "le_codeWrong": "Koden er feil.",
-"le_codeLocked": "For mange feil koder. Prøv igjen senere.","le_passkeyNeeded": "Denne kontoen krever totrinnspålogging: Logg på med passnøkkelen din, eller legg først til en autentiseringsapp i nettappen.",
+"le_codeLocked": "For mange feil koder. Prøv igjen senere.",
+"le_passkeyNeeded": "Denne kontoen krever totrinnspålogging: Logg på med passnøkkelen din, eller legg først til en autentiseringsapp i nettappen.",
 "le_passkeyFailed": "Pålogging med tilgangsnøkkelen mislyktes.",
 "upFiles": "Filer",
 "upFolder": "Mappe",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "{n} svar til",
 "mtRepliesMoreOne": "1 svar til",
 "mtTabPosts": "Innlegg",
-"mtStartPost": "Start et innlegg. Bruk @ for å nevne noen."
+"mtStartPost": "Start et innlegg. Bruk @ for å nevne noen.",
+"le_codeUsed": "Denne koden er allerede brukt. Vent på neste kode i appen.",
+"le_codeLockedFor": "For mange feil koder. Prøv igjen om {n} min.",
+"signingIn": "Logger på…"
 }

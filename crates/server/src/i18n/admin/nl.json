@@ -628,7 +628,8 @@
 "le_needsTwoStep": "Dit account heeft aanmelden in twee stappen nodig. Stel het eerst in de webapp in.",
 "le_codeNeeded": "Voer de code uit je authenticator-app in.",
 "le_codeWrong": "De code is onjuist.",
-"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.","le_passkeyNeeded": "Dit account vereist aanmelden in twee stappen: meld je aan met je passkey of voeg eerst een authenticator-app toe in de webapp.",
+"le_codeLocked": "Te veel onjuiste codes. Probeer het later opnieuw.",
+"le_passkeyNeeded": "Dit account vereist aanmelden in twee stappen: meld je aan met je passkey of voeg eerst een authenticator-app toe in de webapp.",
 "loadTitle": "Belasting",
 "loadLead": "Wat Ondura op dit moment gebruikt, met de laatste 15 minuten. Netwerk telt de hele server.",
 "loadMem": "Geheugen (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "De server haalt titel en afbeelding van links op; de apps maken nooit contact met de site.",
 "mtScheduleSend": "Geplande berichten (later verzenden)",
 "mtRing": "Seconden dat een gesprek overgaat (10 tot 120)",
-"mtRingHint": "Als niemand binnen deze tijd opneemt, eindigt het gesprek en wordt het als gemist getoond."
+"mtRingHint": "Als niemand binnen deze tijd opneemt, eindigt het gesprek en wordt het als gemist getoond.",
+"le_codeUsed": "Deze code is al gebruikt. Wacht op de volgende code in je app.",
+"le_codeLockedFor": "Te veel verkeerde codes. Probeer het over {n} min. opnieuw.",
+"signingIn": "Aanmelden…",
+"pkSignIn": "Aanmelden met een passkey",
+"le_passkeyFailed": "Aanmelden met de passkey is niet gelukt."
 }

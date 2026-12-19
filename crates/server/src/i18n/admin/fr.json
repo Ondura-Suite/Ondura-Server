@@ -628,7 +628,8 @@
 "le_needsTwoStep": "Ce compte nécessite la connexion en deux étapes. Configurez-la d'abord dans l'application web.",
 "le_codeNeeded": "Saisissez le code de votre application d'authentification.",
 "le_codeWrong": "Le code est incorrect.",
-"le_codeLocked": "Trop de codes erronés. Réessayez plus tard.","le_passkeyNeeded": "Ce compte exige la connexion en deux étapes : connectez-vous avec votre clé d’accès ou ajoutez d’abord une application d’authentification dans l’application web.",
+"le_codeLocked": "Trop de codes erronés. Réessayez plus tard.",
+"le_passkeyNeeded": "Ce compte exige la connexion en deux étapes : connectez-vous avec votre clé d’accès ou ajoutez d’abord une application d’authentification dans l’application web.",
 "loadTitle": "Charge",
 "loadLead": "Ce qu'Ondura utilise en ce moment, avec les 15 dernières minutes. Le réseau compte tout le serveur.",
 "loadMem": "Mémoire (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "Le serveur récupère titre et image des liens ; les applications ne contactent jamais le site.",
 "mtScheduleSend": "Messages planifiés (envoyer plus tard)",
 "mtRing": "Secondes pendant lesquelles un appel sonne (10 à 120)",
-"mtRingHint": "Si personne ne répond dans ce délai, l’appel se termine et apparaît comme manqué."
+"mtRingHint": "Si personne ne répond dans ce délai, l’appel se termine et apparaît comme manqué.",
+"le_codeUsed": "Ce code a déjà été utilisé. Attendez le code suivant dans votre application.",
+"le_codeLockedFor": "Trop de codes erronés. Réessayez dans {n} min.",
+"signingIn": "Connexion…",
+"pkSignIn": "Se connecter avec une clé d'accès",
+"le_passkeyFailed": "La connexion avec la clé d'accès n'a pas fonctionné."
 }

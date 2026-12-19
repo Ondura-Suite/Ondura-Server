@@ -2039,7 +2039,8 @@
 "le_noWebmail": "Denne konto kan ikke logge ind her.",
 "le_codeNeeded": "Angiv koden fra din godkendelsesapp.",
 "le_codeWrong": "Koden er forkert.",
-"le_codeLocked": "For mange forkerte koder. Prøv igen senere.","le_passkeyNeeded": "Denne konto kræver totrinslogin: Log ind med din adgangsnøgle, eller tilføj først en godkendelsesapp i webappen.",
+"le_codeLocked": "For mange forkerte koder. Prøv igen senere.",
+"le_passkeyNeeded": "Denne konto kræver totrinslogin: Log ind med din adgangsnøgle, eller tilføj først en godkendelsesapp i webappen.",
 "le_passkeyFailed": "Login med adgangsnøglen mislykkedes.",
 "upFiles": "Filer",
 "upFolder": "Mappe",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "{n} svar mere",
 "mtRepliesMoreOne": "1 svar mere",
 "mtTabPosts": "Opslag",
-"mtStartPost": "Start et opslag. Brug @ for at nævne nogen."
+"mtStartPost": "Start et opslag. Brug @ for at nævne nogen.",
+"le_codeUsed": "Denne kode er allerede brugt. Vent på den næste kode i din app.",
+"le_codeLockedFor": "For mange forkerte koder. Prøv igen om {n} min.",
+"signingIn": "Logger ind…"
 }

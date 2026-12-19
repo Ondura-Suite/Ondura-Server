@@ -628,7 +628,8 @@
 "le_needsTwoStep": "To konto wymaga logowania dwuetapowego. Najpierw skonfiguruj je w aplikacji internetowej.",
 "le_codeNeeded": "Wpisz kod z aplikacji uwierzytelniającej.",
 "le_codeWrong": "Kod jest nieprawidłowy.",
-"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.","le_passkeyNeeded": "To konto wymaga logowania dwuetapowego: zaloguj się kluczem dostępu albo najpierw dodaj aplikację uwierzytelniającą w aplikacji internetowej.",
+"le_codeLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie później.",
+"le_passkeyNeeded": "To konto wymaga logowania dwuetapowego: zaloguj się kluczem dostępu albo najpierw dodaj aplikację uwierzytelniającą w aplikacji internetowej.",
 "loadTitle": "Obciążenie",
 "loadLead": "Co Ondura używa w tej chwili, z ostatnimi 15 minutami. Sieć obejmuje cały serwer.",
 "loadMem": "Pamięć (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "Serwer pobiera tytuł i obraz linków; aplikacje nie łączą się ze stroną.",
 "mtScheduleSend": "Zaplanowane wiadomości (wyślij później)",
 "mtRing": "Sekundy dzwonienia połączenia (od 10 do 120)",
-"mtRingHint": "Jeśli nikt nie odbierze w tym czasie, połączenie się kończy i jest widoczne jako nieodebrane."
+"mtRingHint": "Jeśli nikt nie odbierze w tym czasie, połączenie się kończy i jest widoczne jako nieodebrane.",
+"le_codeUsed": "Ten kod został już użyty. Poczekaj na następny kod w aplikacji.",
+"le_codeLockedFor": "Zbyt wiele błędnych kodów. Spróbuj ponownie za {n} min.",
+"signingIn": "Logowanie…",
+"pkSignIn": "Zaloguj się kluczem dostępu",
+"le_passkeyFailed": "Logowanie kluczem dostępu nie powiodło się."
 }

@@ -2039,7 +2039,8 @@
 "le_noWebmail": "Questo account non può accedere qui.",
 "le_codeNeeded": "Inserisci il codice della tua app di autenticazione.",
 "le_codeWrong": "Il codice non è corretto.",
-"le_codeLocked": "Troppi codici errati. Riprova più tardi.","le_passkeyNeeded": "Questo account richiede l’accesso in due passaggi: accedi con la tua passkey oppure aggiungi prima un’app di autenticazione nell’app web.",
+"le_codeLocked": "Troppi codici errati. Riprova più tardi.",
+"le_passkeyNeeded": "Questo account richiede l’accesso in due passaggi: accedi con la tua passkey oppure aggiungi prima un’app di autenticazione nell’app web.",
 "le_passkeyFailed": "L'accesso con la passkey non è riuscito.",
 "upFiles": "File",
 "upFolder": "Cartella",
@@ -3436,5 +3437,8 @@
 "mtRepliesMore": "Altre {n} risposte",
 "mtRepliesMoreOne": "Un'altra risposta",
 "mtTabPosts": "Post",
-"mtStartPost": "Inizia un post. Usa @ per menzionare qualcuno."
+"mtStartPost": "Inizia un post. Usa @ per menzionare qualcuno.",
+"le_codeUsed": "Questo codice è già stato usato. Attendi il prossimo codice nella tua app.",
+"le_codeLockedFor": "Troppi codici errati. Riprova tra {n} min.",
+"signingIn": "Accesso in corso…"
 }

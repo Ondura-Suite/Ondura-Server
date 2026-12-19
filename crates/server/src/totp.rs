@@ -22,6 +22,10 @@ use crate::store::{now, Store};
 const STEP: i64 = 30;
 const DIGITS: u32 = 6;
 const RECOVERY_CODES: usize = 10;
+/// Steps before and after now whose codes are taken: phones and servers
+/// whose clocks are up to a minute apart still agree, and a code typed in
+/// its last seconds still counts.
+const WINDOW: i64 = 2;
 /// Wrong codes allowed per account within `LOCK_WINDOW` before codes are
 /// refused for the rest of the window.
 const MAX_FAILURES: u32 = 5;
@@ -85,11 +89,12 @@ pub fn otpauth_uri(issuer: &str, account: &str, secret_b32: &str) -> String {
     format!("otpauth://totp/{}:{}?secret={secret_b32}&issuer={}&algorithm=SHA1&digits={DIGITS}&period={STEP}", enc(issuer), enc(account), enc(issuer))
 }
 
-fn locked(key: &str) -> bool {
+/// Seconds until codes are taken again, while too many were wrong.
+fn locked(key: &str) -> Option<u64> {
     let mut g = FAILURES.lock().unwrap_or_else(|e| e.into_inner());
     let map = g.get_or_insert_with(HashMap::new);
     map.retain(|_, (_, t)| t.elapsed() < LOCK_WINDOW);
-    map.get(key).is_some_and(|(n, _)| *n >= MAX_FAILURES)
+    map.get(key).filter(|(n, _)| *n >= MAX_FAILURES).map(|(_, t)| LOCK_WINDOW.saturating_sub(t.elapsed()).as_secs().max(1))
 }
 
 fn record(key: &str, ok: bool) {
@@ -108,8 +113,19 @@ fn record(key: &str, ok: bool) {
 pub enum CodeCheck {
     Ok,
     Wrong,
-    /// Too many wrong codes recently.
-    Locked,
+    /// A right code that was used already (each code signs in once, also
+    /// across the web app and the Admin Center). Not counted as a guess.
+    Used,
+    /// Too many wrong codes recently; codes are taken again after this
+    /// many seconds.
+    Locked(u64),
+}
+
+/// How a code compares with the codes around now.
+enum StepMatch {
+    New(i64),
+    Used,
+    None,
 }
 
 impl Store {
@@ -147,7 +163,7 @@ impl Store {
     pub fn totp_enable(&self, user_id: i64, code: &str) -> Result<Vec<String>> {
         let secret: Option<(String, i64)> = self.db().query_row("SELECT secret, enabled FROM totp WHERE user_id = ?1", [user_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let Some((secret, 0)) = secret else { bail!("start the setup first") };
-        let Some(step) = self.matching_step(&secret, code, 0) else { bail!("the code is not correct") };
+        let StepMatch::New(step) = self.matching_step(&secret, code, 0) else { bail!("the code is not correct") };
         let codes: Vec<String> = (0..RECOVERY_CODES)
             .map(|_| {
                 let mut b = [0u8; 5];
@@ -166,17 +182,24 @@ impl Store {
         Ok(())
     }
 
-    /// The step a code belongs to, within one step of now and newer than
-    /// `after` (so a code can't be used twice).
-    fn matching_step(&self, secret_b32: &str, code: &str, after: i64) -> Option<i64> {
+    /// The step a code belongs to, within `WINDOW` steps of now. Only a step
+    /// newer than `after` is new, so a code can't be used twice.
+    fn matching_step(&self, secret_b32: &str, code: &str, after: i64) -> StepMatch {
         let code = code.trim().replace(' ', "");
         if code.len() != DIGITS as usize || !code.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
+            return StepMatch::None;
         }
-        let want: u32 = code.parse().ok()?;
-        let secret = base32_decode(secret_b32)?;
+        let (Ok(want), Some(secret)) = (code.parse::<u32>(), base32_decode(secret_b32)) else { return StepMatch::None };
         let cur = now() / STEP;
-        (cur - 1..=cur + 1).find(|s| *s > after && code_at(&secret, *s) == want)
+        let Some(step) = (cur - WINDOW..=cur + WINDOW).find(|s| code_at(&secret, *s) == want) else { return StepMatch::None };
+        if step <= after {
+            return StepMatch::Used;
+        }
+        if step != cur {
+            // Worth knowing when codes stop working: a clock far off.
+            tracing::debug!(offset_secs = (step - cur) * STEP, "Two-step code from a clock that is off");
+        }
+        StepMatch::New(step)
     }
 
     /// Check a sign-in code: a current code from the app, or an unused
@@ -192,13 +215,17 @@ impl Store {
             .query_row("SELECT secret, recovery, last_step FROM totp WHERE user_id = ?1 AND enabled = 1", [user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
         let Some((secret, recovery, last)) = row else { return Ok(CodeCheck::Ok) };
-        if locked(&secret) {
-            return Ok(CodeCheck::Locked);
+        if let Some(secs) = locked(&secret) {
+            return Ok(CodeCheck::Locked(secs));
         }
-        if let Some(step) = self.matching_step(&secret, code, last) {
-            self.db().execute("UPDATE totp SET last_step = ?1 WHERE user_id = ?2", params![step, user_id])?;
-            record(&secret, true);
-            return Ok(CodeCheck::Ok);
+        match self.matching_step(&secret, code, last) {
+            StepMatch::New(step) => {
+                self.db().execute("UPDATE totp SET last_step = ?1 WHERE user_id = ?2", params![step, user_id])?;
+                record(&secret, true);
+                return Ok(CodeCheck::Ok);
+            }
+            StepMatch::Used => return Ok(CodeCheck::Used),
+            StepMatch::None => {}
         }
         let h = hash_recovery(code);
         if code.trim().len() >= 8 && recovery.lines().any(|l| l == h) {
@@ -250,10 +277,21 @@ mod tests {
         assert!(s.totp_begin(user.id).is_err());
 
         // The code used to enable can't be used again; the next one works once.
-        assert_eq!(s.totp_check(user.id, &format!("{:06}", code_at(&key, now() / STEP))).unwrap(), CodeCheck::Wrong);
+        // A used code is told apart from a wrong one and not counted.
+        for _ in 0..MAX_FAILURES + 1 {
+            assert_eq!(s.totp_check(user.id, &format!("{:06}", code_at(&key, now() / STEP))).unwrap(), CodeCheck::Used);
+        }
         let next = format!("{:06}", code_at(&key, now() / STEP + 1));
         assert_eq!(s.totp_check(user.id, &next).unwrap(), CodeCheck::Ok);
-        assert_eq!(s.totp_check(user.id, &next).unwrap(), CodeCheck::Wrong);
+        assert_eq!(s.totp_check(user.id, &next).unwrap(), CodeCheck::Used);
+        // A clock up to a minute ahead or behind still works; further off not.
+        let ahead = format!("{:06}", code_at(&key, now() / STEP + WINDOW));
+        assert_eq!(s.totp_check(user.id, &ahead).unwrap(), CodeCheck::Ok);
+        let far = format!("{:06}", code_at(&key, now() / STEP + WINDOW + 2));
+        if far != ahead {
+            assert_eq!(s.totp_check(user.id, &far).unwrap(), CodeCheck::Wrong);
+            record(&secret, true);
+        }
 
         // A recovery code works once, in any case and with or without the dash.
         assert_eq!(s.totp_check(user.id, &codes[0].to_ascii_uppercase().replace('-', "")).unwrap(), CodeCheck::Ok);
@@ -264,7 +302,7 @@ mod tests {
         for _ in 0..MAX_FAILURES {
             let _ = s.totp_check(user.id, "123456");
         }
-        assert_eq!(s.totp_check(user.id, &codes[1]).unwrap(), CodeCheck::Locked);
+        assert!(matches!(s.totp_check(user.id, &codes[1]).unwrap(), CodeCheck::Locked(n) if n > 0 && n <= LOCK_WINDOW.as_secs()));
         record(&secret, true);
 
         s.totp_disable(user.id).unwrap();

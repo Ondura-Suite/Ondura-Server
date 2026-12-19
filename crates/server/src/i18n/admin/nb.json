@@ -628,7 +628,8 @@
 "le_needsTwoStep": "Denne kontoen krever totrinnspålogging. Konfigurer det først i nettappen.",
 "le_codeNeeded": "Skriv inn koden fra autentiseringsappen din.",
 "le_codeWrong": "Koden er feil.",
-"le_codeLocked": "For mange feil koder. Prøv igjen senere.","le_passkeyNeeded": "Denne kontoen krever totrinnspålogging: Logg på med passnøkkelen din, eller legg først til en autentiseringsapp i nettappen.",
+"le_codeLocked": "For mange feil koder. Prøv igjen senere.",
+"le_passkeyNeeded": "Denne kontoen krever totrinnspålogging: Logg på med passnøkkelen din, eller legg først til en autentiseringsapp i nettappen.",
 "loadTitle": "Belastning",
 "loadLead": "Hva Ondura bruker akkurat nå, med de siste 15 minuttene. Nettverk teller hele serveren.",
 "loadMem": "Minne (Ondura)",
@@ -823,5 +824,10 @@
 "mtLinkPreviewsHint": "Serveren henter tittel og bilde for lenker; appene kontakter aldri nettstedet.",
 "mtScheduleSend": "Planlagte meldinger (send senere)",
 "mtRing": "Sekunder en samtale ringer (10 til 120)",
-"mtRingHint": "Hvis ingen svarer innen denne tiden, avsluttes samtalen og vises som tapt."
+"mtRingHint": "Hvis ingen svarer innen denne tiden, avsluttes samtalen og vises som tapt.",
+"le_codeUsed": "Denne koden er allerede brukt. Vent på neste kode i appen.",
+"le_codeLockedFor": "For mange feil koder. Prøv igjen om {n} min.",
+"signingIn": "Logger på…",
+"pkSignIn": "Logg på med en tilgangsnøkkel",
+"le_passkeyFailed": "Pålogging med tilgangsnøkkelen mislyktes."
 }

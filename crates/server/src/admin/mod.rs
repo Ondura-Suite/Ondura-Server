@@ -154,6 +154,12 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
     if api == "/login" && method == Method::POST {
         return security_headers(login(&app, &body, ip, headers).await);
     }
+    if api == "/passkey/begin" && method == Method::POST {
+        return security_headers(json_response(crate::webmail::passkey_api::sign_in_begin(&app, headers)));
+    }
+    if api == "/passkey/finish" && method == Method::POST {
+        return security_headers(passkey_login(&app, &body, ip, headers));
+    }
     let Some(admin) = session_user(&app, headers) else {
         return json_response(Err((StatusCode::UNAUTHORIZED, "Not signed in".into())));
     };
@@ -360,12 +366,30 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     if let Some(r) = crate::webmail::second_step(app, &user, req.code.as_deref()) {
         return security_headers(r);
     }
+    admin_session(app, &user, ip, headers, "admin.login", "")
+}
+
+/// `POST /admin/api/passkey/finish`: the Admin Center signed in with a
+/// passkey (a challenge from `/admin/api/passkey/begin`). A passkey counts as
+/// two-step sign-in, so it needs no code.
+fn passkey_login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> Response {
+    let (user, pk) = match crate::webmail::passkey_api::check_sign_in(app, body, headers, ip, "admin passkey") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if !Access::of(&app.store, &user).any() {
+        return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "noAdmin", "This account has no administrator rights.");
+    }
+    admin_session(app, &user, ip, headers, "admin.login.passkey", &format!(" ({})", pk.name))
+}
+
+fn admin_session(app: &Shared, user: &User, ip: IpAddr, headers: &HeaderMap, action: &str, note: &str) -> Response {
     let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &crate::webmail::session_origin("admin", headers, ip)) {
         Ok(t) => t,
         Err(e) => return json_response(Err(internal(e))),
     };
-    app.store.audit(&user.email, "admin.login", &ip.to_string());
-    info!(user = %user.email, %ip, "Admin Center sign-in");
+    app.store.audit(&user.email, action, &format!("{ip}{note}"));
+    info!(user = %user.email, %ip, "Admin Center sign-in{note}");
     let mut r = axum::Json(json!({ "email": user.email, "name": user.name })).into_response();
     r.headers_mut().insert(header::SET_COOKIE, admin_cookie(app, headers, &token));
     r
