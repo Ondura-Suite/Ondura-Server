@@ -168,7 +168,7 @@ fn session_tokens(headers: &HeaderMap) -> impl Iterator<Item = String> + '_ {
 pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
     // Any enabled mailbox may use webmail; room and shared mailboxes are not
     // meant for interactive sign-in.
-    session_tokens(headers).find_map(|token| app.store.session_user(&token).ok().flatten()).filter(|u| u.enabled && u.kind == "user")
+    session_tokens(headers).find_map(|token| app.store.web_session_user(&token).ok().flatten()).filter(|u| u.enabled && u.kind == "user")
 }
 
 /// The webmail single-page app shell (index.html). Served under `/mail` and the
@@ -445,7 +445,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if api.starts_with("/security/session") || api == "/security/device/remove" {
         return security_headers(json_response(own_sessions(&app, &user, &method, api, headers, &body)));
     }
-    let token = session_tokens(headers).find(|t| app.store.session_user(t).ok().flatten().is_some());
+    let token = session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some());
     let renewed = token.as_ref().is_some_and(|t| app.store.renew_session(t, SESSION_LIFETIME).unwrap_or(false));
     let mut r = signed_in(app.clone(), user, &method, api, query, headers, body).await;
     if renewed && let Some(t) = token {
@@ -623,7 +623,7 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     }
     // A new password signs every other browser out (the one asking stays).
     if method == Method::POST && api == "/password" {
-        let keep = session_tokens(headers).find(|t| app.store.session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
+        let keep = session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
         return security_headers(json_response(settings_api::password(&app, &user, &body, &keep)));
     }
     let result = route(&app, &user, &method, api, query, &body).await;
@@ -1135,7 +1135,7 @@ fn own_sessions(app: &Shared, user: &User, method: &Method, api: &str, headers: 
             Ok(json!({ "ok": true }))
         }
         (&Method::POST, "/security/sessions/end-others") => {
-            let keep = session_tokens(headers).find(|t| app.store.session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
+            let keep = session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
             let n = app.store.end_other_sessions(user.id, &keep).map_err(internal)?;
             app.store.audit(&user.email, "session.end_others", &n.to_string());
             Ok(json!({ "ended": n }))

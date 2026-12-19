@@ -925,7 +925,7 @@ line it offers:
 - device actions (block, remote wipe),
 - an audit log (see below).
 
-Admin Center sessions end after eight hours without use; web app sessions after two weeks without use (each use moves the end on, so people who keep working stay signed in). Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
+Admin Center sessions end after eight hours without use; web app sessions after two weeks without use (each use moves the end on, so people who keep working stay signed in). The two are separate: a web app session (also one from single sign-on) does not open the Admin Center, which always asks for its own sign-in. Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
 
 ### Admin roles
 

@@ -81,7 +81,7 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
 fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
     let token = session_token(headers)?;
     // An administrator without two-step sign-in sets it up in the web app first.
-    app.store.session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any() && !app.store.must_set_up_two_step(u.id))
+    app.store.admin_session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any() && !app.store.must_set_up_two_step(u.id))
 }
 
 /// An Admin Center session ends after eight hours without use; using it
@@ -384,7 +384,7 @@ fn passkey_login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) ->
 }
 
 fn admin_session(app: &Shared, user: &User, ip: IpAddr, headers: &HeaderMap, action: &str, note: &str) -> Response {
-    let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &crate::webmail::session_origin("admin", headers, ip)) {
+    let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &crate::webmail::session_origin(crate::store::ADMIN_SESSION, headers, ip)) {
         Ok(t) => t,
         Err(e) => return json_response(Err(internal(e))),
     };
@@ -1834,13 +1834,29 @@ mod tests {
         assert!(app.store.must_set_up_two_step(user.id));
         assert!(matches!(crate::auth::login_app(&app.store, "niklas@example.com", "secret", None), Err(crate::auth::LoginError::AppPasswordNeeded)));
         // A session from before the rule doesn't get in either.
-        let old = app.store.create_session(user.id, 3600).unwrap();
+        let admin_origin = crate::store::SessionOrigin { kind: crate::store::ADMIN_SESSION.into(), ..Default::default() };
+        let old = app.store.create_session_from(user.id, 3600, &admin_origin).unwrap();
         let (s, _, _) = req(&app, "GET", "/admin/api/me", Some(&format!("{COOKIE}={old}")), Value::Null).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED);
         let (s, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
         assert_eq!(s, StatusCode::OK);
         let (s, _, _) = req(&app, "GET", "/admin/api/me", cookie.as_deref(), Value::Null).await;
         assert_eq!(s, StatusCode::OK);
+        // The same session is in again now that the second step is set up,
+        // but a session of the web app (single sign-on, two weeks) never is,
+        // and the Admin Center's doesn't open the web app.
+        let (s, _, _) = req(&app, "GET", "/admin/api/me", Some(&format!("{COOKIE}={old}")), Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        let web = app.store.create_session_from(user.id, 3600, &crate::store::SessionOrigin { kind: "web".into(), ..Default::default() }).unwrap();
+        let (s, _, _) = req(&app, "GET", "/admin/api/me", Some(&format!("{COOKIE}={web}")), Value::Null).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let cookie_of = |t: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(header::COOKIE, HeaderValue::from_str(&format!("ondura_webmail={t}")).unwrap());
+            h
+        };
+        assert!(crate::webmail::session_user(&app, &cookie_of(&web)).is_some());
+        assert!(crate::webmail::session_user(&app, &cookie_of(&old)).is_none());
         // Someone who is no administrator is left alone.
         let anna = app.store.create_user("anna@example.com", "Anna", "pw-anna", "user").unwrap();
         assert!(!app.store.must_set_up_two_step(anna.id));

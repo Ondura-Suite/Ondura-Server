@@ -122,7 +122,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Admin Center.** Mutating requests need the `X-Ondura-Admin` header; all
   server-supplied values are escaped, including in attributes; a
   Content-Security-Policy and the usual security headers are sent; every
-  administrative action goes into an audit log.
+  administrative action goes into an audit log. It takes only sessions it
+  started itself: a session of the web app (which may come from single
+  sign-on and lasts two weeks) doesn't open it, and its own session doesn't
+  open the web app.
 - **Administrators.** Every account with administrator rights needs
   two-step sign-in (authenticator app or passkey); without it the Admin
   Center stays closed and mail apps take app passwords only.

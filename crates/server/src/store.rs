@@ -22,6 +22,9 @@ use crate::model::{self, DEFAULT_FOLDERS, FolderClass, ItemKind, Person};
 /// upgrade older databases in `init`.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// The kind of a session the Admin Center started.
+pub const ADMIN_SESSION: &str = "admin";
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS domains (
@@ -3746,14 +3749,32 @@ impl Store {
     }
 
     pub fn session_user(&self, token: &str) -> Result<Option<User>> {
-        let id: Option<i64> = self
+        Ok(self.session(token)?.map(|(u, _)| u))
+    }
+
+    /// The account of a session and where it was started (`web`, `admin`).
+    fn session(&self, token: &str) -> Result<Option<(User, String)>> {
+        let found: Option<(i64, String)> = self
             .db()
-            .query_row("SELECT user_id FROM sessions WHERE token = ?1 AND expires > ?2", params![kept_token(token), now()], |r| r.get(0))
+            .query_row("SELECT user_id, kind FROM sessions WHERE token = ?1 AND expires > ?2", params![kept_token(token), now()], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
-        match id {
-            Some(id) => self.user(id),
+        match found {
+            Some((id, kind)) => Ok(self.user(id)?.map(|u| (u, kind))),
             None => Ok(None),
         }
+    }
+
+    /// The account of a session the Admin Center started. A session of the
+    /// web app doesn't open it: that one may come from single sign-on, lasts
+    /// longer and never asked for what the Admin Center asks for.
+    pub fn admin_session_user(&self, token: &str) -> Result<Option<User>> {
+        Ok(self.session(token)?.filter(|(_, kind)| kind == ADMIN_SESSION).map(|(u, _)| u))
+    }
+
+    /// The account of a session of the web app (not one of the Admin Center,
+    /// which ends after hours and stays with the Admin Center).
+    pub fn web_session_user(&self, token: &str) -> Result<Option<User>> {
+        Ok(self.session(token)?.filter(|(_, kind)| kind != ADMIN_SESSION).map(|(u, _)| u))
     }
 
     /// Keeps a session in use alive: its end moves to `lifetime` from now
