@@ -156,7 +156,7 @@ impl Store {
             *e = (*e).max(id);
         }
         let mut order: Vec<(i64, i64)> = last.into_iter().filter(|(_, a)| cursor == 0 || *a < cursor).collect();
-        order.sort_by(|a, b| b.1.cmp(&a.1));
+        order.sort_by_key(|a| std::cmp::Reverse(a.1));
         let more = order.len() > posts;
         order.truncate(posts);
         let next = if more { order.last().map(|(_, a)| *a) } else { None };
