@@ -3380,5 +3380,7 @@
 "mkCam": "Slå kamera til/fra",
 "mkHand": "Ræk hånden op eller ned",
 "mkShare": "Del din skærm",
-"mkHangUp": "Forlad opkaldet"
+"mkHangUp": "Forlad opkaldet",
+"callNoAnswer": "Ingen svarede.",
+"callNoAnswerBy": "{n} svarede ikke."
 }

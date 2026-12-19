@@ -821,5 +821,7 @@
 "gifKeyRemove": "Sleutel verwijderen",
 "mtLinkPreviews": "Linkvoorbeelden",
 "mtLinkPreviewsHint": "De server haalt titel en afbeelding van links op; de apps maken nooit contact met de site.",
-"mtScheduleSend": "Geplande berichten (later verzenden)"
+"mtScheduleSend": "Geplande berichten (later verzenden)",
+"mtRing": "Seconden dat een gesprek overgaat (10 tot 120)",
+"mtRingHint": "Als niemand binnen deze tijd opneemt, eindigt het gesprek en wordt het als gemist getoond."
 }

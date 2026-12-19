@@ -182,6 +182,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         video: bool,
     }
     let b: B = parse(body)?;
+    app.calls.set_ring_seconds(app.meet().ring_seconds);
     let c = app.store.chat(b.chat).map_err(internal)?.ok_or_else(not_found)?;
     app.store.chat_joined(b.chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
     if app.store.chat_fed_contact(b.chat).map_err(internal)?.is_some() {
@@ -265,6 +266,7 @@ pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !c.members.contains(&user.id) {
         return Err(not_found());
     }
+    app.calls.set_ring_seconds(app.meet().ring_seconds);
     let mut people = Vec::new();
     for e in b.emails.iter().map(|e| e.trim()).filter(|e| !e.is_empty()).take(crate::calls::MAX_IN_CALL) {
         let u = e.contains('@').then(|| app.store.user_for_login(e).ok().flatten()).flatten().filter(|u| u.kind == "user" && u.enabled);

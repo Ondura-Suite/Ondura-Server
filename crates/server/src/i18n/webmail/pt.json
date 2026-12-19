@@ -3380,5 +3380,7 @@
 "mkCam": "Ligar ou desligar câmera",
 "mkHand": "Levantar ou abaixar a mão",
 "mkShare": "Compartilhar tela",
-"mkHangUp": "Sair da chamada"
+"mkHangUp": "Sair da chamada",
+"callNoAnswer": "Ninguém atendeu.",
+"callNoAnswerBy": "{n} não atendeu."
 }

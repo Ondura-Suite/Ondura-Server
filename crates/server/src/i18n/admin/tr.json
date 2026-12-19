@@ -821,5 +821,7 @@
 "gifKeyRemove": "Anahtarı kaldır",
 "mtLinkPreviews": "Bağlantı önizlemeleri",
 "mtLinkPreviewsHint": "Sunucu, iletilerdeki bağlantıların başlığını ve resmini alır; uygulamalar siteye bağlanmaz.",
-"mtScheduleSend": "Zamanlanmış iletiler (daha sonra gönder)"
+"mtScheduleSend": "Zamanlanmış iletiler (daha sonra gönder)",
+"mtRing": "Bir aramanın çaldığı saniye (10 ile 120 arası)",
+"mtRingHint": "Bu sürede kimse açmazsa arama sona erer ve cevapsız olarak görünür."
 }

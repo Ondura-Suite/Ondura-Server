@@ -3380,5 +3380,7 @@
 "mkCam": "Zapnout nebo vypnout kameru",
 "mkHand": "Zvednout nebo sklopit ruku",
 "mkShare": "Sdílet obrazovku",
-"mkHangUp": "Opustit hovor"
+"mkHangUp": "Opustit hovor",
+"callNoAnswer": "Nikdo to nezvedl.",
+"callNoAnswerBy": "{n} to nezvedl(a)."
 }

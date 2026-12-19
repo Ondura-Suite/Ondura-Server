@@ -821,5 +821,7 @@
 "gifKeyRemove": "Fjern nøgle",
 "mtLinkPreviews": "Linkeksempler",
 "mtLinkPreviewsHint": "Serveren henter titel og billede for links i meddelelser; apps kontakter aldrig siden.",
-"mtScheduleSend": "Planlagte meddelelser (send senere)"
+"mtScheduleSend": "Planlagte meddelelser (send senere)",
+"mtRing": "Sekunder et opkald ringer (10 til 120)",
+"mtRingHint": "Hvis ingen svarer inden for denne tid, afsluttes opkaldet og vises som ubesvaret."
 }

@@ -24,6 +24,8 @@ use tokio::sync::Notify;
 pub const GONE_AFTER: i64 = 60;
 /// Most people in one call (every two of them are connected directly).
 pub const MAX_IN_CALL: usize = 16;
+/// Seconds a call rings unanswered unless the Admin Center says otherwise.
+pub const RING_SECONDS: i64 = 30;
 /// Groups up to this size ring everyone; larger ones join from the conversation.
 pub const RING_UP_TO: usize = 8;
 /// Most messages kept for someone who isn't asking for them.
@@ -59,6 +61,8 @@ pub struct Call {
     pub rooms: Vec<i64>,
     /// When the breakout rooms close by themselves (0 = when closed).
     pub rooms_until: i64,
+    /// Someone answered or joined after it started.
+    pub answered: bool,
     /// In a webinar: the members who only watch (see [`crate::webinars`]);
     /// they are connected to the others but not to each other.
     pub attendees: Vec<i64>,
@@ -80,7 +84,7 @@ pub struct Signal {
 }
 
 /// What ending someone's part in a call left behind.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Left {
     /// The call is over.
     pub ended: bool,
@@ -125,6 +129,10 @@ struct State {
     admitted: HashMap<i64, Vec<i64>>,
     /// Who came and went, per call (kept a day after the last change).
     attendance: HashMap<i64, (i64, Vec<Attend>)>,
+    /// When it started ringing for someone, per (call, person).
+    rung: HashMap<(i64, i64), i64>,
+    /// Seconds a call rings before it stops (0: [`RING_SECONDS`]).
+    ring_for: i64,
 }
 
 impl State {
@@ -242,6 +250,43 @@ impl State {
         }
     }
 
+    /// Stops ringing for whoever didn't answer in time. A call of one's own
+    /// that nobody answered ends then (the caller gets `ended` with reason
+    /// `noanswer`); in a running call only those rung stop ringing. Meetings
+    /// go on. Returns the calls with those who missed them.
+    fn unanswered(&mut self, now: i64) -> Vec<(Call, Left)> {
+        let limit = if self.ring_for > 0 { self.ring_for } else { RING_SECONDS };
+        let due: Vec<(i64, i64)> = self.rung.iter().filter(|(_, at)| **at <= now - limit).map(|(k, _)| *k).collect();
+        let mut out: Vec<(Call, Left)> = Vec::new();
+        for (id, user) in due {
+            self.rung.remove(&(id, user));
+            let Some(mut call) = self.calls.get(&id).cloned() else { continue };
+            if !call.ringing.contains(&user) {
+                continue;
+            }
+            call.ringing.retain(|r| *r != user);
+            self.send(user, &call, user, "ring-end", json!({}), now);
+            for m in call.members.clone() {
+                self.send(m, &call, user, "declined", json!({ "noanswer": true }), now);
+            }
+            self.calls.insert(id, call.clone());
+            match out.iter_mut().find(|(c, _)| c.id == id) {
+                Some((_, l)) => l.missed.push(user),
+                None => out.push((call, Left { ended: false, missed: vec![user] })),
+            }
+        }
+        for (c, l) in out.iter_mut() {
+            let Some(call) = self.calls.get(&c.id).cloned() else { continue };
+            // Nobody took one's own call: it ends.
+            if call.chat >= 0 && call.parent == 0 && !call.answered && call.ringing.is_empty() && call.members.len() == 1 {
+                self.send(call.members[0], &call, 0, "ended", json!({ "reason": "noanswer" }), now);
+                self.remove(call.id, call.members[0], now);
+                l.ended = true;
+            }
+        }
+        out
+    }
+
     /// Take out whoever stopped asking for news.
     fn prune(&mut self, now: i64) -> Vec<(Call, Left)> {
         let live: std::collections::HashSet<i64> = self.calls.keys().copied().collect();
@@ -261,7 +306,7 @@ impl State {
             .values()
             .flat_map(|c| c.members.iter().filter(|m| self.seen.get(m).is_none_or(|t| *t < now - GONE_AFTER)).map(|m| (c.id, *m)))
             .collect();
-        let mut out = Vec::new();
+        let mut out = self.unanswered(now);
         for (id, m) in gone {
             let snapshot = self.calls.get(&id).cloned();
             let l = self.remove(id, m, now);
@@ -289,6 +334,11 @@ impl Hub {
 
     fn wake(&self) {
         self.notify.notify_waiters();
+    }
+
+    /// Seconds a call rings unanswered (Admin Center → Settings → Meet).
+    pub fn set_ring_seconds(&self, secs: u32) {
+        self.lock().ring_for = i64::from(secs);
     }
 
     /// A guest with a name at a place; returns their id and secret key.
@@ -548,6 +598,7 @@ impl Hub {
         s.seen.insert(by, now);
         s.came(call.id, by, now);
         for r in ringing {
+            s.rung.insert((call.id, r), now);
             s.send(r, &call, by, "ring", json!({ "video": video }), now);
         }
         s.calls.insert(call.id, call.clone());
@@ -575,6 +626,7 @@ impl Hub {
             if !call.ringing.contains(p) {
                 call.ringing.push(*p);
             }
+            s.rung.insert((id, *p), now);
             s.send(*p, &call, by, "ring", data.clone(), now);
         }
         s.calls.insert(id, call.clone());
@@ -616,6 +668,8 @@ impl Hub {
             call.attendees.push(user);
         }
         call.ringing.retain(|r| *r != user);
+        s.rung.remove(&(id, user));
+        call.answered = true;
         for m in call.members.clone() {
             // Attendees hear of the presenters only.
             if attendee && call.attendees.contains(&m) {
@@ -641,6 +695,7 @@ impl Hub {
             && call.ringing.contains(&user)
         {
             call.ringing.retain(|r| *r != user);
+            s.rung.remove(&(id, user));
             for m in call.members.clone() {
                 s.send(m, &call, user, "declined", json!({}), now);
             }
@@ -724,7 +779,8 @@ impl Hub {
             if !r.0.is_empty() || !r.2.is_empty() || tokio::time::Instant::now() >= deadline {
                 return r;
             }
-            let _ = tokio::time::timeout_at(deadline, notified).await;
+            // Looked at again every few seconds, so calls stop ringing on time.
+            let _ = tokio::time::timeout_at(deadline.min(tokio::time::Instant::now() + Duration::from_secs(5)), notified).await;
         }
     }
 }
@@ -830,6 +886,26 @@ mod tests {
         // Not to the one who started it, and nobody is rung.
         assert!(hub.poll(1, 0, t).0.is_empty());
         assert!(hub.call(c.id).unwrap().ringing.is_empty());
+    }
+
+    #[test]
+    fn unanswered_calls_stop_ringing() {
+        let hub = Hub::default();
+        hub.set_ring_seconds(30);
+        let t = 1_000;
+        let (c, _) = hub.start(5, 1, &[1, 2], false, t).unwrap();
+        assert!(hub.poll(1, 0, t + 29).2.is_empty() && hub.call(c.id).is_some());
+        // Nobody answered: the call ends and counts as missed.
+        let (_, _, ended) = hub.poll(1, 0, t + 30);
+        assert_eq!(ended.iter().map(|(x, l)| (x.id, l.clone())).collect::<Vec<_>>(), [(c.id, Left { ended: true, missed: vec![2] })]);
+        assert!(hub.call(c.id).is_none());
+        assert_eq!(hub.poll(2, 0, t + 30).0.last().map(|s| s.kind.as_str()), Some("ring-end"));
+        // In a running call only the one rung stops ringing.
+        let (c, _) = hub.start(6, 1, &[1, 2, 3], false, t).unwrap();
+        hub.join(c.id, 2, t + 5).unwrap();
+        let (_, _, ended) = hub.poll(1, 0, t + 31);
+        assert!(ended.len() == 1 && !ended[0].1.ended && ended[0].1.missed == [3]);
+        assert!(hub.call(c.id).is_some_and(|x| x.ringing.is_empty() && x.members == [1, 2]));
     }
 
     #[test]

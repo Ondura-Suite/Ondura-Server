@@ -3380,5 +3380,7 @@
 "mkCam": "Włącz lub wyłącz kamerę",
 "mkHand": "Podnieś lub opuść rękę",
 "mkShare": "Udostępnij ekran",
-"mkHangUp": "Opuść połączenie"
+"mkHangUp": "Opuść połączenie",
+"callNoAnswer": "Nikt nie odebrał.",
+"callNoAnswerBy": "{n} nie odebrał(a)."
 }

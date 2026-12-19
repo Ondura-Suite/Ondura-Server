@@ -821,5 +821,7 @@
 "gifKeyRemove": "Supprimer la clé",
 "mtLinkPreviews": "Aperçus des liens",
 "mtLinkPreviewsHint": "Le serveur récupère titre et image des liens ; les applications ne contactent jamais le site.",
-"mtScheduleSend": "Messages planifiés (envoyer plus tard)"
+"mtScheduleSend": "Messages planifiés (envoyer plus tard)",
+"mtRing": "Secondes pendant lesquelles un appel sonne (10 à 120)",
+"mtRingHint": "Si personne ne répond dans ce délai, l’appel se termine et apparaît comme manqué."
 }

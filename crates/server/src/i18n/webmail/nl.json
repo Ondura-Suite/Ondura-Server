@@ -3380,5 +3380,7 @@
 "mkCam": "Camera aan of uit",
 "mkHand": "Hand opsteken of laten zakken",
 "mkShare": "Scherm delen",
-"mkHangUp": "Gesprek verlaten"
+"mkHangUp": "Gesprek verlaten",
+"callNoAnswer": "Niemand nam op.",
+"callNoAnswerBy": "{n} nam niet op."
 }

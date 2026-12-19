@@ -821,5 +821,7 @@
 "gifKeyRemove": "Ta bort nyckel",
 "mtLinkPreviews": "Förhandsvisning av länkar",
 "mtLinkPreviewsHint": "Servern hämtar titel och bild för länkar; apparna kontaktar aldrig webbplatsen.",
-"mtScheduleSend": "Schemalagda meddelanden (skicka senare)"
+"mtScheduleSend": "Schemalagda meddelanden (skicka senare)",
+"mtRing": "Sekunder ett samtal ringer (10 till 120)",
+"mtRingHint": "Om ingen svarar inom denna tid avslutas samtalet och visas som missat."
 }

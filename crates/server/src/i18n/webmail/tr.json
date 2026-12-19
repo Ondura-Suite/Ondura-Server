@@ -3380,5 +3380,7 @@
 "mkCam": "Kamerayı aç veya kapat",
 "mkHand": "El kaldır veya indir",
 "mkShare": "Ekranı paylaş",
-"mkHangUp": "Aramadan ayrıl"
+"mkHangUp": "Aramadan ayrıl",
+"callNoAnswer": "Kimse açmadı.",
+"callNoAnswerBy": "{n} açmadı."
 }

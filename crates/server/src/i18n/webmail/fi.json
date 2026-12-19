@@ -3380,5 +3380,7 @@
 "mkCam": "Kamera päälle tai pois",
 "mkHand": "Nosta tai laske käsi",
 "mkShare": "Jaa näyttö",
-"mkHangUp": "Poistu puhelusta"
+"mkHangUp": "Poistu puhelusta",
+"callNoAnswer": "Kukaan ei vastannut.",
+"callNoAnswerBy": "{n} ei vastannut."
 }

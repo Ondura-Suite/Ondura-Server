@@ -821,5 +821,7 @@
 "gifKeyRemove": "Fjern nøkkel",
 "mtLinkPreviews": "Forhåndsvisning av lenker",
 "mtLinkPreviewsHint": "Serveren henter tittel og bilde for lenker; appene kontakter aldri nettstedet.",
-"mtScheduleSend": "Planlagte meldinger (send senere)"
+"mtScheduleSend": "Planlagte meldinger (send senere)",
+"mtRing": "Sekunder en samtale ringer (10 til 120)",
+"mtRingHint": "Hvis ingen svarer innen denne tiden, avsluttes samtalen og vises som tapt."
 }

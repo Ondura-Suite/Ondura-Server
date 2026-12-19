@@ -309,18 +309,20 @@ pub struct MeetSettings {
     pub link_previews: bool,
     /// Sending messages later at a chosen time.
     pub schedule_send: bool,
+    /// Seconds a call rings before it stops unanswered (10 to 120).
+    pub ring_seconds: u32,
 }
 
 impl Default for MeetSettings {
     fn default() -> Self {
-        MeetSettings { allow_edit: true, edit_minutes: 0, allow_delete: true, delete_minutes: 120, allow_files: true, max_file_mb: 25, allow_polls: true, read_receipts: true, typing: true, max_group: MAX_MEMBERS as u32, link_previews: true, schedule_send: true }
+        MeetSettings { allow_edit: true, edit_minutes: 0, allow_delete: true, delete_minutes: 120, allow_files: true, max_file_mb: 25, allow_polls: true, read_receipts: true, typing: true, max_group: MAX_MEMBERS as u32, link_previews: true, schedule_send: true, ring_seconds: crate::calls::RING_SECONDS as u32 }
     }
 }
 
 impl MeetSettings {
     /// Values in their ranges (as the Admin Center stores them).
     pub fn clean(self) -> Self {
-        MeetSettings { edit_minutes: self.edit_minutes.min(525_600), delete_minutes: self.delete_minutes.min(525_600), max_file_mb: self.max_file_mb.clamp(1, (MAX_FILE / 1024 / 1024) as u32), max_group: self.max_group.clamp(2, MAX_MEMBERS as u32), ..self }
+        MeetSettings { edit_minutes: self.edit_minutes.min(525_600), delete_minutes: self.delete_minutes.min(525_600), max_file_mb: self.max_file_mb.clamp(1, (MAX_FILE / 1024 / 1024) as u32), max_group: self.max_group.clamp(2, MAX_MEMBERS as u32), ring_seconds: self.ring_seconds.clamp(10, 120), ..self }
     }
 
     /// Largest file in bytes.

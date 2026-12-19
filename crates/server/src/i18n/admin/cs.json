@@ -821,5 +821,7 @@
 "gifKeyRemove": "Odebrat klíč",
 "mtLinkPreviews": "Náhledy odkazů",
 "mtLinkPreviewsHint": "Server načte název a obrázek odkazů ve zprávách; aplikace se se stránkou nespojují.",
-"mtScheduleSend": "Naplánované zprávy (odeslat později)"
+"mtScheduleSend": "Naplánované zprávy (odeslat později)",
+"mtRing": "Sekundy vyzvánění hovoru (10 až 120)",
+"mtRingHint": "Pokud to nikdo v této době nezvedne, hovor skončí a zobrazí se jako zmeškaný."
 }

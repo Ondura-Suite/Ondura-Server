@@ -821,5 +821,7 @@
 "gifKeyRemove": "Usuń klucz",
 "mtLinkPreviews": "Podglądy linków",
 "mtLinkPreviewsHint": "Serwer pobiera tytuł i obraz linków; aplikacje nie łączą się ze stroną.",
-"mtScheduleSend": "Zaplanowane wiadomości (wyślij później)"
+"mtScheduleSend": "Zaplanowane wiadomości (wyślij później)",
+"mtRing": "Sekundy dzwonienia połączenia (od 10 do 120)",
+"mtRingHint": "Jeśli nikt nie odbierze w tym czasie, połączenie się kończy i jest widoczne jako nieodebrane."
 }

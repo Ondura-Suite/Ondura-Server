@@ -821,5 +821,7 @@
 "gifKeyRemove": "Quitar clave",
 "mtLinkPreviews": "Vistas previas de vínculos",
 "mtLinkPreviewsHint": "El servidor obtiene el título y la imagen de los vínculos; las apps nunca contactan con el sitio.",
-"mtScheduleSend": "Mensajes programados (enviar más tarde)"
+"mtScheduleSend": "Mensajes programados (enviar más tarde)",
+"mtRing": "Segundos que suena una llamada (10 a 120)",
+"mtRingHint": "Si nadie contesta en este tiempo, la llamada termina y aparece como perdida."
 }

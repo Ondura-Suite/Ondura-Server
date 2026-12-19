@@ -821,5 +821,7 @@
 "gifKeyRemove": "Rimuovi chiave",
 "mtLinkPreviews": "Anteprime dei link",
 "mtLinkPreviewsHint": "Il server recupera titolo e immagine dei link; le app non contattano mai il sito.",
-"mtScheduleSend": "Messaggi pianificati (invia più tardi)"
+"mtScheduleSend": "Messaggi pianificati (invia più tardi)",
+"mtRing": "Secondi di squillo di una chiamata (da 10 a 120)",
+"mtRingHint": "Se nessuno risponde entro questo tempo, la chiamata termina e risulta persa."
 }

@@ -821,5 +821,7 @@
 "gifKeyRemove": "Poista avain",
 "mtLinkPreviews": "Linkkien esikatselut",
 "mtLinkPreviewsHint": "Palvelin hakee viestien linkkien otsikon ja kuvan; sovellukset eivät ota yhteyttä sivustoon.",
-"mtScheduleSend": "Ajoitetut viestit (lähetä myöhemmin)"
+"mtScheduleSend": "Ajoitetut viestit (lähetä myöhemmin)",
+"mtRing": "Sekunnit, jotka puhelu soi (10–120)",
+"mtRingHint": "Jos kukaan ei vastaa tässä ajassa, puhelu päättyy ja näkyy vastaamattomana."
 }
