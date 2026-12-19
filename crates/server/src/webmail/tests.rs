@@ -3181,3 +3181,34 @@ fn link_preview_meta() {
     let m = super::chat_api::link_meta("<title>Nur Titel</title>", "https://x.de");
     assert_eq!(m.title, "Nur Titel");
 }
+
+#[test]
+fn meet_block_and_privacy_settings() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let d = app.store.direct_chat(user.id, anna.id).unwrap();
+    chat::post(&app, &anna, &body(serde_json::json!({ "chat": d, "body": "Hallo" }))).unwrap();
+    // Blocked: no one-to-one messages, the blocker shows as offline.
+    chat::block(&app, &user, &body(serde_json::json!({ "email": "anna@example.com", "block": true }))).unwrap();
+    assert!(chat::post(&app, &anna, &body(serde_json::json!({ "chat": d, "body": "Noch da?" }))).is_err());
+    assert!(chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": "Ich schon" }))).is_ok());
+    let s = super::settings_api::get(&app, &user).unwrap();
+    assert_eq!(s["meetBlocked"][0]["email"], "anna@example.com");
+    // Saving settings keeps the blocked list; turning reactions off stops those notices.
+    let mut m = s["meet"].clone();
+    m["blocked"] = serde_json::json!([]);
+    m["reactions"] = serde_json::json!(false);
+    m["readReceipts"] = serde_json::json!(false);
+    super::settings_api::save(&app, &user, &body(serde_json::json!({ "meet": m }))).unwrap();
+    let st = app.store.settings(user.id).unwrap().meet;
+    assert_eq!((st.blocked.clone(), st.reactions, st.read_receipts), (vec![anna.id], false, false));
+    chat::block(&app, &user, &body(serde_json::json!({ "email": "anna@example.com", "block": false }))).unwrap();
+    let mid = chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": "Wieder da" }))).unwrap()["message"]["id"].as_i64().unwrap();
+    chat::react(&app, &anna, &body(serde_json::json!({ "id": mid, "emoji": "👍" }))).unwrap();
+    assert!(app.store.activities(user.id, 5).unwrap().iter().all(|a| a.kind != "chat_reaction"));
+    // Read receipts off: Anna's read state isn't shown to me, mine not to her.
+    chat::read(&app, &anna, &body(serde_json::json!({ "chat": d }))).unwrap();
+    let g = chat::get(&app, &user, &format!("id={d}")).unwrap();
+    assert!(g["members"].as_array().unwrap().iter().filter(|m| m["userId"] != user.id).all(|m| m["lastRead"] == 0));
+}

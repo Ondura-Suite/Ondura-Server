@@ -1554,6 +1554,51 @@ pub struct UserSettings {
     /// Accent colour of the web app: `""` (the organization's default),
     /// `blue`, `teal`, `violet`, `green`, `orange`, `graphite`.
     pub accent: String,
+    /// Personal Meet settings (notifications, read receipts, blocked people).
+    pub meet: MeetPrefs,
+}
+
+/// Personal Meet settings, like Teams' Settings > Notifications and Privacy.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MeetPrefs {
+    /// Others see how far one has read (and one sees theirs). Only counts
+    /// when the organization has read receipts on.
+    pub read_receipts: bool,
+    /// People (account ids) who can't message or call one in a one-to-one
+    /// chat and see one as offline.
+    pub blocked: Vec<i64>,
+    /// Notifications for new chat messages (mentions and urgent ones come
+    /// anyway).
+    pub messages: bool,
+    /// Show the message text in notifications.
+    pub previews: bool,
+    /// Activity entries for @mentions, replies and reactions.
+    pub mentions: bool,
+    pub replies: bool,
+    pub reactions: bool,
+    /// A notice when a meeting one is invited to starts.
+    pub meeting_started: bool,
+    /// Play a sound with notifications.
+    pub sound: bool,
+}
+
+impl Default for MeetPrefs {
+    fn default() -> Self {
+        MeetPrefs { read_receipts: true, blocked: Vec::new(), messages: true, previews: true, mentions: true, replies: true, reactions: true, meeting_started: true, sound: true }
+    }
+}
+
+impl MeetPrefs {
+    /// Whether an activity of this kind is wanted.
+    pub fn wants(&self, kind: &str) -> bool {
+        match kind {
+            "chat_mention" => self.mentions,
+            "chat_reply" => self.replies,
+            "chat_reaction" => self.reactions,
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

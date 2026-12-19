@@ -46,6 +46,14 @@ impl Store {
         if user_id <= 0 || user_id == actor_id {
             return Ok(());
         }
+        // Meet: what the person turned off (Settings > Notifications), and
+        // nothing from people they blocked.
+        if kind.starts_with("chat_") {
+            let prefs = self.settings(user_id).map(|s| s.meet).unwrap_or_default();
+            if !prefs.wants(kind) || prefs.blocked.contains(&actor_id) {
+                return Ok(());
+            }
+        }
         let detail: String = detail.chars().take(300).collect();
         let db = self.db();
         db.execute(

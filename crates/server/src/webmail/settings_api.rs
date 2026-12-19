@@ -42,6 +42,8 @@ pub fn get(app: &Shared, user: &User) -> ApiResult {
         "readReceipts": s.read_receipts,
         "theme": s.theme,
         "accent": s.accent,
+        "meet": s.meet,
+        "meetBlocked": super::chat_api::blocked_people(app, user),
         // What "" (not chosen) stands for: the organization's default.
         "look": look_json(app),
         "signatures": app.store.signatures(user.id).map_err(internal)?,
@@ -99,6 +101,8 @@ struct SettingsBody {
     #[serde(default)]
     theme: Option<String>,
     accent: Option<String>,
+    #[serde(default)]
+    meet: Option<crate::store::MeetPrefs>,
 }
 
 /// POST /settings
@@ -128,6 +132,11 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     if let Some(v) = b.quarantine_notice {
         s.no_quarantine_notice = !v;
+    }
+    if let Some(mut m) = b.meet {
+        // Blocking goes through /chat/block.
+        m.blocked = std::mem::take(&mut s.meet.blocked);
+        s.meet = m;
     }
     if let Some(r) = b.read_receipts {
         if !["", "always", "never"].contains(&r.as_str()) {

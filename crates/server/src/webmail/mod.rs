@@ -956,6 +956,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/chat/schedule") => chat_api::schedule(app, user, body),
         (&Method::GET, "/chat/scheduled") => chat_api::scheduled(app, user, query),
         (&Method::POST, "/chat/scheduled") => chat_api::reschedule(app, user, body),
+        (&Method::POST, "/chat/block") => chat_api::block(app, user, body),
         (&Method::GET, "/chat/notes") => chat_api::notes(app, user, query),
         (&Method::POST, "/chat/notes") => chat_api::set_notes(app, user, body),
         (&Method::GET, "/chat/preview") => chat_api::preview(app, query).await,

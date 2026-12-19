@@ -187,6 +187,9 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if app.store.chat_fed_contact(b.chat).map_err(internal)?.is_some() {
         return Err(bad("Calls with people from other organisations aren't available yet."));
     }
+    if super::chat_api::blocked_by_other(app, user, &c) {
+        return Err(bad("This person doesn't take calls from you."));
+    }
     let members: Vec<i64> = app.store.chat_members(b.chat).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
     if (members.len() > crate::calls::RING_UP_TO || c.kind == "channel") && app.calls.active(b.chat).is_none() {
         // Channels and large groups: nobody is rung, people join from the

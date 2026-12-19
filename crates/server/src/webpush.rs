@@ -389,15 +389,18 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
             if let Some(mark) = mark {
                 let mut per_chat: Vec<(i64, String, String, usize)> = Vec::new();
                 let me = app.store.user(uid).ok().flatten();
+                let prefs = app.store.settings(uid).map(|s| s.meet).unwrap_or_default();
                 for crate::chat::ChatNotice { chat, author, text, name, direct, channel, .. } in app.store.chat_to_notify(uid, mark).unwrap_or_default() {
                     let mentioned = !direct && me.as_ref().is_some_and(|u| crate::chat::mentions(&text, &u.name, &u.email));
-                    // Channel posts reach phones only when they mention someone.
-                    if channel && !mentioned {
+                    // Channel posts reach phones only when they mention someone;
+                    // with message notifications off only mentions come.
+                    if (channel || !prefs.messages) && !(mentioned && prefs.mentions) {
                         continue;
                     }
+                    let text = if prefs.previews { text } else { String::new() };
                     let who = if mentioned { format!("@ {author}") } else { author.clone() };
                     let title = if direct || name.is_empty() { who } else { format!("{who} · {name}") };
-                    let text = if text.is_empty() { "📎".to_string() } else { text.chars().take(200).collect() };
+                    let text = if !prefs.previews { "…".to_string() } else if text.is_empty() { "📎".to_string() } else { text.chars().take(200).collect() };
                     match per_chat.iter_mut().find(|c| c.0 == chat) {
                         Some(c) => {
                             c.1 = title;

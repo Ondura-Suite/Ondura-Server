@@ -220,13 +220,53 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
 }
 
 /// With read receipts off, nobody sees how far the others have read.
+/// Someone who turned read receipts off neither shows how far they read nor
+/// sees it of others (like Teams).
 fn without_receipts(app: &Shared, user: &User, mut members: Vec<crate::chat::ChatMember>) -> Vec<crate::chat::ChatMember> {
-    if !app.meet().read_receipts {
-        for m in members.iter_mut().filter(|m| m.user_id != user.id) {
+    let all_off = !app.meet().read_receipts || !receipts_on(app, user.id);
+    for m in members.iter_mut().filter(|m| m.user_id != user.id) {
+        if all_off || !receipts_on(app, m.user_id) {
             m.last_read = 0;
         }
     }
     members
+}
+
+fn receipts_on(app: &Shared, user: i64) -> bool {
+    app.store.settings(user).map(|s| s.meet.read_receipts).unwrap_or(true)
+}
+
+/// In a one-to-one chat: the other person blocked `user`.
+pub(super) fn blocked_by_other(app: &Shared, user: &User, chat: &crate::chat::Chat) -> bool {
+    chat.kind == "direct"
+        && app.store.chat_members(chat.id).unwrap_or_default().iter().filter(|m| m.user_id != user.id).any(|m| app.store.settings(m.user_id).is_ok_and(|s| s.meet.blocked.contains(&user.id)))
+}
+
+/// POST /chat/block { email, block } — block or unblock someone.
+pub fn block(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    #[derive(Deserialize)]
+    struct B {
+        email: String,
+        block: bool,
+    }
+    let b: B = parse(body)?;
+    let other = person(app, user, &b.email)?;
+    if other.id == user.id {
+        return Err(bad("You can't block yourself."));
+    }
+    let mut s = app.store.settings(user.id).map_err(internal)?;
+    s.meet.blocked.retain(|i| *i != other.id);
+    if b.block {
+        s.meet.blocked.push(other.id);
+    }
+    app.store.set_settings(user.id, &s).map_err(internal)?;
+    Ok(json!({ "ok": true, "blocked": b.block }))
+}
+
+/// The people one blocked, for Settings > Privacy.
+pub fn blocked_people(app: &Shared, user: &User) -> serde_json::Value {
+    let ids = app.store.settings(user.id).map(|s| s.meet.blocked).unwrap_or_default();
+    json!(ids.iter().filter_map(|i| app.store.user(*i).ok().flatten()).map(|u| json!({ "id": u.id, "name": u.name, "email": u.email })).collect::<Vec<_>>())
 }
 
 #[derive(Deserialize)]
@@ -250,7 +290,10 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         importance: i64,
     }
     let b: B = parse(body)?;
-    joined(app, user, b.chat)?;
+    let (chat, _) = joined(app, user, b.chat)?;
+    if blocked_by_other(app, user, &chat) {
+        return Err(bad("This person doesn't take messages from you."));
+    }
     let ext = app.store.chat_fed_contact(b.chat).map_err(internal)?;
     if let Some(c) = &ext {
         crate::federation::before_post(app, user, c).map_err(|e| bad(e.to_string()))?;
@@ -681,7 +724,7 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
     joined(app, user, b.chat)?;
-    if app.store.mark_chat_read(b.chat, user.id).map_err(internal)? && app.meet().read_receipts {
+    if app.store.mark_chat_read(b.chat, user.id).map_err(internal)? && app.meet().read_receipts && receipts_on(app, user.id) {
         // The others see that it was read.
         app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "read", json!({}), crate::store::now());
     }

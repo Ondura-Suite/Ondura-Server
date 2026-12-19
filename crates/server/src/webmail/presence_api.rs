@@ -38,7 +38,7 @@ struct More {
 }
 
 /// Everyone's status, and what more there is to say about them.
-fn people(app: &Shared, ids: &[i64], now: i64) -> Result<(Value, More), (axum::http::StatusCode, String)> {
+fn people(app: &Shared, viewer: i64, ids: &[i64], now: i64) -> Result<(Value, More), (axum::http::StatusCode, String)> {
     let mut ids: Vec<i64> = ids.iter().copied().filter(|i| *i > 0).collect();
     ids.sort_unstable();
     ids.dedup();
@@ -49,6 +49,11 @@ fn people(app: &Shared, ids: &[i64], now: i64) -> Result<(Value, More), (axum::h
     let mut notes = Map::new();
     let mut oof = Map::new();
     for id in ids {
+        // Someone who blocked the viewer shows as offline, with nothing more.
+        if app.store.settings(id).is_ok_and(|s| s.meet.blocked.contains(&viewer)) {
+            out.insert(id.to_string(), json!("offline"));
+            continue;
+        }
         let choice = choices.get(&id).cloned().unwrap_or_default();
         let (status, detail) = of(app, id, &choice.status, now);
         out.insert(id.to_string(), json!(status));
@@ -97,7 +102,7 @@ fn me(app: &Shared, user: &User, now: i64) -> Result<Value, (axum::http::StatusC
 }
 
 fn answer(app: &Shared, user: &User, ids: &[i64], now: i64) -> ApiResult {
-    let (people, more) = people(app, ids, now)?;
+    let (people, more) = people(app, user.id, ids, now)?;
     Ok(json!({ "me": me(app, user, now)?, "people": people, "details": more.details, "notes": more.notes, "oof": more.oof }))
 }
 
