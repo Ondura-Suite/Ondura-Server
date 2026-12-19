@@ -217,6 +217,10 @@ pub fn content_type(p7: &[u8]) -> Option<String> {
 }
 
 /// Decrypt EnvelopedData with one of the given keys.
+/// How many key blocks addressed to the reader are opened in one message.
+/// A sender uses one for each certificate of the recipient.
+const MAX_KEY_TRIES: usize = 8;
+
 pub fn decrypt(p7: &[u8], keys: &[(Cert, PrivateKey)]) -> Result<Vec<u8>> {
     let ci = asn1::parse(p7)?;
     let auth = match ci.child(0)?.oid()?.as_str() {
@@ -262,22 +266,36 @@ pub fn decrypt(p7: &[u8], keys: &[(Cert, PrivateKey)]) -> Result<Vec<u8>> {
     let mut addressed = false;
     // Content keys to try: from key transport (RSA) and key agreement (EC).
     let mut candidates: Vec<Vec<u8>> = Vec::new();
-    for ri in &infos.children {
+    // Each try is private key work, and the sender decides how many key
+    // blocks carry the reader's certificate.
+    let mut tries = 0;
+    'infos: for ri in &infos.children {
         if ri.tag == asn1::SEQUENCE {
             let rid = ri.child(1)?;
             for (c, k) in keys {
                 let PrivateKey::Rsa(k) = k else { continue };
                 if matches_sid(c, rid) {
                     addressed = true;
+                    if tries == MAX_KEY_TRIES {
+                        break 'infos;
+                    }
+                    tries += 1;
                     candidates.push(k.decrypt_key(&ri.child(3)?.bytes(), key_len));
                 }
             }
         } else if ri.context() == Some(1) {
             for (c, k) in keys {
                 let PrivateKey::Ec(k) = k else { continue };
-                if let Some(cek) = agreed_key(ri, c, k, &mut addressed)? {
-                    candidates.push(cek);
+                if tries == MAX_KEY_TRIES {
+                    break 'infos;
                 }
+                let mut hit = false;
+                let cek = agreed_key(ri, c, k, &mut hit)?;
+                if hit {
+                    addressed = true;
+                    tries += 1;
+                }
+                candidates.extend(cek);
             }
         }
     }
@@ -385,6 +403,31 @@ mod tests {
         assert_eq!(decrypt(&p7, &[(anna, anna_key)]).unwrap(), b"secret entity");
         let only_anna = encrypt(b"x", &[Cert::parse(&testdata::cert2_der()).unwrap()]).unwrap();
         assert!(decrypt(&only_anna, &[me()]).unwrap_err().to_string().contains("wasn't encrypted for"));
+    }
+
+    /// An encrypted message with `junk` key blocks addressed to `c` that
+    /// open nothing, then the real one.
+    fn crowded(c: &Cert, junk: usize) -> Vec<u8> {
+        let real = encrypt(b"secret entity", std::slice::from_ref(c)).unwrap();
+        let ci = asn1::parse(&real).unwrap();
+        let ed = ci.child(1).unwrap().child(0).unwrap();
+        let bad = asn1::seq(&[asn1::small_uint(0), c.issuer_and_serial(), asn1::alg(oids::RSA, Some(asn1::null())), asn1::octets(&[7u8; 256])]);
+        let mut infos = vec![bad; junk];
+        infos.push(ed.child(1).unwrap().child(0).unwrap().raw.to_vec());
+        // Not `set_of`: that would sort the real one to the front.
+        let set = asn1::tlv(asn1::SET, &infos.concat());
+        let ed = asn1::seq(&[asn1::small_uint(0), set, ed.child(2).unwrap().raw.to_vec()]);
+        asn1::seq(&[asn1::oid(oids::ENVELOPED_DATA), asn1::explicit(0, &ed)])
+    }
+
+    #[test]
+    fn only_a_few_key_blocks_are_opened() {
+        let (c, k) = me();
+        // A sender with a spare certificate of the recipient is fine.
+        assert_eq!(decrypt(&crowded(&c, 2), &[me()]).unwrap(), b"secret entity");
+        // Hundreds of blocks for one certificate are a way to keep the
+        // server busy with private key work, nothing else.
+        assert!(decrypt(&crowded(&c, 400), &[(c, k)]).unwrap_err().to_string().contains("could not be decrypted"));
     }
 
     #[test]

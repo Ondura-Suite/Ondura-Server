@@ -9,6 +9,12 @@ use super::asn1;
 
 type Limbs = Vec<u64>;
 
+/// The largest modulus worked with (16,384 bits) and the longest public
+/// exponent (64 bits). Both come from certificates in mail, and the work
+/// grows with the square of the first and with the length of the second.
+const MAX_MODULUS: usize = 2048;
+const MAX_PUBLIC_EXPONENT: usize = 8;
+
 pub(super) fn from_be(b: &[u8], k: usize) -> Limbs {
     let mut out = vec![0u64; k];
     for (i, byte) in b.iter().rev().enumerate() {
@@ -61,7 +67,7 @@ struct Mont {
 impl Mont {
     fn new(n_be: &[u8]) -> Result<Self> {
         let n_be: Vec<u8> = n_be.iter().copied().skip_while(|b| *b == 0).collect();
-        if n_be.len() < 64 || n_be.last().is_none_or(|b| b & 1 == 0) {
+        if n_be.len() < 64 || n_be.len() > MAX_MODULUS || n_be.last().is_none_or(|b| b & 1 == 0) {
             bail!("unsupported RSA modulus");
         }
         let k = n_be.len().div_ceil(8);
@@ -177,6 +183,9 @@ impl PublicKey {
     }
 
     fn raw(&self, v: &[u8]) -> Result<Vec<u8>> {
+        if self.e.iter().skip_while(|b| **b == 0).count() > MAX_PUBLIC_EXPONENT {
+            bail!("unsupported RSA exponent");
+        }
         let m = Mont::new(&self.n)?;
         if !m.below(v) {
             bail!("value out of range");
@@ -235,6 +244,9 @@ impl PrivateKey {
         }
         let public = PublicKey { n: s.child(1)?.uint_bytes()?.to_vec(), e: s.child(2)?.uint_bytes()?.to_vec() };
         let d = s.child(3)?.uint_bytes()?.to_vec();
+        if d.len() > public.n.len() + 8 {
+            bail!("not an RSA private key");
+        }
         Ok(Self { public, d })
     }
 
@@ -322,6 +334,23 @@ mod tests {
         assert_eq!(r.iter().skip_while(|b| **b == 0).copied().collect::<Vec<_>>(), vec![243]);
         let r = to_be(&m.pow(&from_be(&[1, 0, 0], m.k), &[2]), 66);
         assert_eq!(r.iter().skip_while(|b| **b == 0).copied().collect::<Vec<_>>(), vec![1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn oversized_keys_are_refused_at_once() {
+        // A certificate in a mail can carry any numbers: a modulus of 64 KiB
+        // or an exponent of 64 KiB would keep a thread busy for a long time.
+        let di = digest_info_sha256(&[7u8; 32]);
+        let started = std::time::Instant::now();
+        let mut n = vec![0xffu8; 64 * 1024];
+        n[0] = 0x80;
+        assert!(!PublicKey { n: n.clone(), e: vec![1, 0, 1] }.verify(&di, &vec![1u8; n.len()]));
+        let key = PrivateKey::from_der(&super::super::testdata::key_der()).unwrap();
+        let sig = key.sign(&di).unwrap();
+        assert!(!PublicKey { n: key.public.n.clone(), e: vec![0xff; 64 * 1024] }.verify(&di, &sig));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "took {:?}", started.elapsed());
+        // The usual sizes still work.
+        assert!(key.public.verify(&di, &sig));
     }
 
     #[test]

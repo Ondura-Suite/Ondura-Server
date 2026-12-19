@@ -223,30 +223,74 @@ pub fn chains_to(leaf: &Cert, pool: &[Cert], roots: &[Cert], at: i64) -> bool {
 /// trusted root, each followed by its issuer (a trusted leaf or intermediate
 /// is the last one).
 pub fn chain_path(leaf: &Cert, pool: &[Cert], roots: &[Cert], at: i64) -> Option<Vec<Cert>> {
+    path_with(leaf, pool, roots, at, &|c, issuer| c.signed_by(issuer))
+}
+
+/// How many of a message's certificates are looked at for a path. They are
+/// the sender's to choose: without a limit, and without remembering what
+/// was tried, a few hundred certificates that all vouch for each other keep
+/// the search busy for years.
+const MAX_POOL: usize = 32;
+
+/// The longest path: this many intermediates between leaf and root.
+const MAX_DEPTH: usize = 6;
+
+/// [`chain_path`] with the signature check given, so tests can count it.
+fn path_with(leaf: &Cert, pool: &[Cert], roots: &[Cert], at: i64, signed: &dyn Fn(&Cert, &Cert) -> bool) -> Option<Vec<Cert>> {
     if !leaf.valid_at(at) || !leaf.for_email() {
         return None;
     }
-    fn walk(cur: &Cert, pool: &[Cert], roots: &[Cert], at: i64, depth: usize, path: &mut Vec<Cert>) -> bool {
+    struct Walk<'a> {
+        pool: &'a [Cert],
+        roots: &'a [Cert],
+        at: i64,
+        signed: &'a dyn Fn(&Cert, &Cert) -> bool,
+        /// The depth at which a certificate of the pool was found to lead
+        /// nowhere; deeper down it can't do better.
+        failed: Vec<usize>,
+        /// Signature checks done: (certificate, issuer) as places in the
+        /// pool, the leaf counting as the place after the last.
+        checked: std::collections::HashMap<(usize, usize), bool>,
+    }
+    fn walk(w: &mut Walk, cur: &Cert, cur_at: usize, depth: usize, path: &mut Vec<Cert>) -> bool {
         path.push(cur.clone());
-        if roots.iter().any(|r| r.der == cur.der) {
+        if w.roots.iter().any(|r| r.der == cur.der) {
             return true;
         }
-        if let Some(r) = roots.iter().find(|r| r.valid_at(at) && r.ca != Some(false) && cur.signed_by(r)) {
+        if let Some(r) = w.roots.iter().find(|r| r.valid_at(w.at) && r.ca != Some(false) && (w.signed)(cur, r)) {
             path.push(r.clone());
             return true;
         }
-        if depth < 6 {
-            for i in pool.iter().filter(|i| i.der != cur.der && i.ca == Some(true) && i.valid_at(at) && cur.signed_by(i)) {
-                if walk(i, pool, roots, at, depth + 1, path) {
+        if depth < MAX_DEPTH {
+            for idx in 0..w.pool.len() {
+                let i = &w.pool[idx];
+                if w.failed[idx] <= depth + 1 || i.ca != Some(true) || !i.valid_at(w.at) || path.iter().any(|p| p.der == i.der) {
+                    continue;
+                }
+                let signed = match w.checked.get(&(cur_at, idx)) {
+                    Some(known) => *known,
+                    None => {
+                        let found = (w.signed)(cur, i);
+                        w.checked.insert((cur_at, idx), found);
+                        found
+                    }
+                };
+                if !signed {
+                    continue;
+                }
+                if walk(w, i, idx, depth + 1, path) {
                     return true;
                 }
+                w.failed[idx] = w.failed[idx].min(depth + 1);
             }
         }
         path.pop();
         false
     }
+    let pool = &pool[..pool.len().min(MAX_POOL)];
+    let mut w = Walk { pool, roots, at, signed, failed: vec![usize::MAX; pool.len()], checked: std::collections::HashMap::new() };
     let mut path = Vec::new();
-    walk(leaf, pool, roots, at, 0, &mut path).then_some(path)
+    walk(&mut w, leaf, pool.len(), 0, &mut path).then_some(path)
 }
 
 /// Check a signature over `data` with `key`. `sig_alg` is a signature
@@ -366,5 +410,38 @@ mod tests {
         assert!(!anna.signed_by(&c));
         let pem = to_pem(&c.der);
         assert_eq!(Cert::all_from_pem(&pem)[0].fingerprint(), c.fingerprint());
+    }
+
+    #[test]
+    fn a_crowd_of_certificates_vouching_for_each_other_is_searched_quickly() {
+        // 200 CA certificates under one name, each "signed" by every other,
+        // and no root among them: the worst case for the path search.
+        let at = crate::store::now();
+        let ca = Cert::parse(&testdata::root_der()).unwrap();
+        let pool: Vec<Cert> = (0..200u32)
+            .map(|n| {
+                let mut c = ca.clone();
+                c.der.extend_from_slice(&n.to_be_bytes());
+                c
+            })
+            .collect();
+        let leaf = Cert::parse(&testdata::cert_der()).unwrap();
+        let checks = std::cell::Cell::new(0usize);
+        let found = path_with(&leaf, &pool, &[], at, &|_, _| {
+            checks.set(checks.get() + 1);
+            true
+        });
+        assert!(found.is_none());
+        assert!(checks.get() <= (MAX_POOL + 1) * MAX_POOL, "{} signature checks", checks.get());
+        // A real root at the far end of such a crowd is still found.
+        let root = Cert::parse(&testdata::cert2_der()).unwrap();
+        let checks = std::cell::Cell::new(0usize);
+        let path = path_with(&leaf, &pool[..8], std::slice::from_ref(&root), at, &|c, issuer| {
+            checks.set(checks.get() + 1);
+            issuer.der != root.der || c.der == pool[7].der
+        })
+        .unwrap();
+        assert_eq!(path.last().unwrap().der, root.der);
+        assert!(path.len() <= MAX_DEPTH + 2 && checks.get() < 2000, "{} checks, {} long", checks.get(), path.len());
     }
 }

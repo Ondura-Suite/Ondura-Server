@@ -84,6 +84,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   in sample files and editor text huge, one name at a time.
   The parsers run in randomised smoke tests on every CI run and in
   coverage-guided fuzzers; see [docs/fuzzing.md](docs/fuzzing.md).
+- **S/MIME work.** What a signed or encrypted message makes the server
+  compute is bounded, because its sender picks the certificates and key
+  blocks in it: RSA keys over 16,384 bits or with a public exponent over
+  64 bits are refused, the search for a path to a trusted root looks at
+  the first 32 certificates, goes six intermediates deep and checks each
+  pair's signature once, and at most eight key blocks addressed to the
+  reader are opened.
 - **Password hashing.** Argon2id; no more passwords are hashed at once
   than there are processors (at most 16), so sign-in attempts from many
   addresses can't take memory by the gigabyte.
