@@ -337,6 +337,17 @@ input[type=checkbox], input[type=radio] { accent-color: var(--tint); }
 .callbar #callRec.active .recdot { color: #ff5a5a; }
 .callbar .blurico { width: 20px; height: 20px; border-radius: 5px; border: 2px dashed currentColor; box-sizing: border-box; }
 @media (max-width: 1050px) { .callbar .callbtn { width: 48px; } .callbar .callbtn:not(.end) > span { display: none; } }
+@media (max-width: 760px) {
+  .callbar { padding: 6px 8px max(10px, env(safe-area-inset-bottom)); }
+  .calltools { overflow: visible; justify-content: space-between; width: 100%; box-sizing: border-box; }
+  .callview:not(.mini) .callbar :is(#callReact, #callHand, #callCC, #callRec, #callBlur, #callQA, #callScreen, .callsep) { display: none; }
+  .callbar .callbtn { width: auto; flex: 1 1 0; min-width: 40px; max-width: 56px; height: 48px; }
+  .callbar .callbtn.end { flex: none; width: 52px; padding: 0; margin-left: 4px; }
+  .callbar .callbtn.end > span { display: none; }
+  .callring { left: 10px; right: 10px; top: calc(10px + env(safe-area-inset-top)); padding: 12px; gap: 8px; }
+  .callring .crtx { min-width: 0; flex: 1; margin-right: 0; }
+  .callring .crtx b, .callring .crtx span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .callview.mini .calltools { background: transparent; border: 0; box-shadow: none; padding: 0; gap: 8px; }
 .callview.mini .callbar .callbtn > span, .callview.mini .callsep, .callview.mini #callCC, .callview.mini #callRec, .callview.mini #callQA, .callview.mini #callBlur { display: none; }
 .callview.mini .callbar .callbtn { border-radius: 50%; background: rgba(255, 255, 255, .14); }
@@ -2305,6 +2316,47 @@ kbd { font: 12px/1 inherit; font-family: inherit; padding: 3px 6px; border: 1px 
 input.switch { appearance: none; -webkit-appearance: none; width: 36px; height: 20px; border-radius: 10px; background: color-mix(in srgb, var(--text) 25%, transparent); position: relative; cursor: pointer; flex: none; transition: background .15s; margin: 0; }
 input.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
 input.switch:checked { background: var(--tint); } input.switch:checked::after { left: 19px; } input.switch:disabled { opacity: .45; cursor: default; }
+/* Meet on phones: rail at the bottom with the marker on top, panes use the
+   full width, settings open as list then page, chat header and composer fit. */
+.msback { display: none; }
+@media (max-width: 760px) {
+  .meetrail { padding-bottom: max(2px, env(safe-area-inset-bottom)); gap: 0; justify-content: space-around; }
+  .meetrailbtn { flex: 1 1 0; min-width: 0; width: auto; max-width: 76px; }
+  .meetrailbtn > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meetrailbtn.on::before { left: 18px; right: 18px; top: -3px; bottom: auto; width: auto; height: 3px; }
+  .meetrailbadge { right: calc(50% - 22px); }
+  .meetpane { padding: 14px 14px 24px; }
+  .meetpanehd { flex-wrap: wrap; }
+  .meetpanehd h2 { min-width: 0; }
+  #maAll span { display: none; }
+  .chatchips { overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .chatchips::-webkit-scrollbar { display: none; }
+  .mcgrid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .meetset { grid-template-columns: minmax(0, 1fr); }
+  .meetset.list .mspane, .meetset:not(.list) .msnav { display: none; }
+  .msnav { border-right: 0; padding: 14px 8px; }
+  .meetset.list .msnav button.on { background: none; color: var(--text); font-weight: 400; } .meetset.list .msnav button.on svg { color: var(--muted); }
+  .msnav button { padding: 12px 10px; font-size: 15px; }
+  .mspane { padding: 10px 14px 32px; max-width: none; min-width: 0; }
+  .mspane h2 { display: flex; align-items: center; gap: 4px; }
+  .msback { display: inline-grid; margin-left: -8px; }
+  .msrow { gap: 12px; }
+  .msrow select { max-width: 50%; }
+  .msradios { flex-wrap: wrap; }
+  .msblockadd { flex-wrap: wrap; } .msblockadd input { min-width: 0; flex: 1 1 160px; }
+  .mspane video { max-width: 100%; }
+  .chattop { flex-wrap: wrap; gap: 4px 6px; padding: 8px 10px 0; }
+  .chattop .cthead { flex: 1 1 0; min-width: 0; max-width: none; }
+  .chattop .cttabs { order: 5; flex: 1 1 100%; margin: 0; overflow-x: auto; scrollbar-width: none; }
+  .chattop > span[style*="flex:1"], .chattop > .ctsep, #chatPopout, #chatAdd { display: none; }
+  .chattop .btn.primary span { display: none; }
+  .chatcompose { flex-wrap: wrap; padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
+  .chatcompose::before { inset: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
+  .chatcompose .chatcomposebox { flex: 1 1 100%; }
+  .chatcompose .chatcomposetools { flex: 1 1 100%; justify-content: flex-start; padding: 0 2px 2px; }
+  .chatcompose .chatcomposetools .ctsep { flex: 1; background: none; }
+  .chatfmtbar { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+}
 </style>
 <!--ondura:icons-->
 <script>
@@ -9949,12 +10001,13 @@ function openMenu(ev, items) {
   closeMenu();
   items = items.filter(Boolean);
   const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass";
-  m.style.cssText = `position:fixed;top:${Math.min(ev.clientY, innerHeight - 40 - items.length * 38)}px;left:${Math.min(ev.clientX, innerWidth - 230)}px;z-index:120;min-width:200px;padding:6px`;
+  m.style.cssText = `position:fixed;top:${Math.max(8, Math.min(ev.clientY, innerHeight - 40 - items.length * 38))}px;left:${Math.max(8, Math.min(ev.clientX, innerWidth - 230))}px;z-index:120;min-width:200px;padding:6px;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);box-sizing:border-box;overflow:auto`;
   // `{ emojis, fn }` is a row of emoji buttons (fn gets the one picked).
   m.innerHTML = items.map((x, i) => x.sep ? '<div class="ctxsep"></div>' : x.emojis ? `<div class="ctxemojis">${x.emojis.map((e, k) => `<button data-i="${i}" data-k="${k}" title="${esc(x.label || "")}">${e}</button>`).join("")}</div>` : `<div class="navitem ${x.danger ? "danger" : ""}" data-i="${i}">${icon(x.ic)}<span>${esc(x.label)}</span></div>`).join("");
   document.body.appendChild(m);
   const box = m.getBoundingClientRect();
   if (box.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - 8 - box.height) + "px";
+  if (box.right > innerWidth - 8) m.style.left = Math.max(8, innerWidth - 8 - box.width) + "px";
   m.querySelectorAll("[data-i]").forEach((el) => el.onclick = guard(async () => { const x = items[+el.dataset.i]; closeMenu(); await (x.emojis ? x.fn(x.emojis[+el.dataset.k]) : x.fn()); }));
   armMenuClose();
 }
@@ -19947,9 +20000,11 @@ async function renderMeetSettings() {
     <div class="msblockadd"><input id="msBlockWho" autocomplete="off" placeholder="${esc(t("msBlockPh"))}"><button class="btn" id="msBlockAdd">${icon("ban")}<span>${esc(t("msBlock"))}</span></button></div>
     <div class="msblocked">${(st.meetBlocked || []).map((x) => `<div class="msbrow">${dirAvatar({ name: x.name || x.email, email: x.email }, 28)}<span><b>${esc(x.name || x.email)}</b><small>${esc(x.email)}</small></span><button class="btn" data-unblock="${esc(x.email)}">${esc(t("msUnblock"))}</button></div>`).join("") || `<p class="dm">${esc(t("msNoBlocked"))}</p>`}</div>`;
   if (tab === "keys") inner = `<p class="dm">${esc(t("mkHint"))}</p>${meetKeysHtml()}`;
-  body.innerHTML = `<div class="meetset"><nav class="msnav"><h2>${esc(t("mtSettings"))}</h2>${MEET_SET_TABS.map(([k, ic, l]) => `<button class="${tab === k ? "on" : ""}" data-mstab="${k}">${icon(ic)}<span>${esc(t(l))}</span></button>`).join("")}</nav>
-    <section class="mspane"><h2>${esc(t(MEET_SET_TABS.find((x) => x[0] === tab)[2]))}</h2>${inner}</section></div>`;
-  body.querySelectorAll("[data-mstab]").forEach((b) => b.onclick = () => { chatState.setTab = b.dataset.mstab; renderMeetSettings(); });
+  const list = isPhone() && !chatState.setOpen;
+  body.innerHTML = `<div class="meetset ${list ? "list" : ""}"><nav class="msnav"><h2>${esc(t("mtSettings"))}</h2>${MEET_SET_TABS.map(([k, ic, l]) => `<button class="${tab === k ? "on" : ""}" data-mstab="${k}">${icon(ic)}<span>${esc(t(l))}</span></button>`).join("")}</nav>
+    <section class="mspane"><h2><button class="iconbtn msback" id="msBack" title="${esc(t("back"))}">${icon("back")}</button>${esc(t(MEET_SET_TABS.find((x) => x[0] === tab)[2]))}</h2>${inner}</section></div>`;
+  body.querySelectorAll("[data-mstab]").forEach((b) => b.onclick = () => { chatState.setTab = b.dataset.mstab; chatState.setOpen = true; renderMeetSettings(); });
+  $("#msBack").onclick = () => { chatState.setOpen = false; renderMeetSettings(); };
   const saveMeet = guard(async (patch) => { Object.assign(p, patch); await api("POST", "/settings", { meet: p }); toast(t("saved")); });
   const bind = (id, key) => { const el = $("#" + id); if (el) el.onchange = () => saveMeet({ [key]: el.checked }); };
   bind("mpMessages", "messages"); bind("mpPreviews", "previews"); bind("mpMentions", "mentions"); bind("mpReplies", "replies"); bind("mpReactions", "reactions"); bind("mpStarted", "meetingStarted"); bind("mpSound", "sound"); bind("mpSound2", "sound"); bind("mpReceipts", "readReceipts");
@@ -20158,6 +20213,7 @@ async function renderChat() {
   $("#view").querySelectorAll("[data-msec]").forEach((b) => b.onclick = () => {
     if (chatState.section === b.dataset.msec || (!chatState.section && b.dataset.msec === "chat")) return;
     chatState.section = b.dataset.msec;
+    if (b.dataset.msec === "settings") chatState.setOpen = false;
     renderChat();
   });
   $("#presMine").onclick = presenceMenu;
@@ -20219,7 +20275,7 @@ function newMeetMeeting(at) {
 // Teams). Meetings with an Ondura Meet link carry a Join button; a right-click
 // on a meeting offers join, open, copy link and the RSVP answers.
 const meetCal = { ref: null };
-function meetCalMode() { try { const m = localStorage.getItem("ondura.meetCalMode"); return ["day", "workweek", "week", "month"].includes(m) ? m : "workweek"; } catch (e) { return "workweek"; } }
+function meetCalMode() { try { const m = localStorage.getItem("ondura.meetCalMode"); return ["day", "workweek", "week", "month"].includes(m) ? m : isPhone() ? "day" : "workweek"; } catch (e) { return "workweek"; } }
 function setMeetCalMode(m) { try { localStorage.setItem("ondura.meetCalMode", m); } catch (e) {} }
 // "Join with an ID": a meeting link or the meeting ID from its link.
 async function meetJoinWithId() {
@@ -20729,7 +20785,7 @@ async function openChat(id, quiet) {
       c.kind === "group" && c.picture ? { ic: "trash", label: t("mtGroupPictureRemove"), fn: guard(async () => { await api("POST", "/chat/picture", { chat: id, picture: "" }); await loadChats(); drawChatList(); openChat(id, true); }) } : null,
       c.kind !== "direct" ? { ic: "users", label: t("mtManagePeople"), fn: () => { chatState.tab = "people"; openChatWith(d); } } : null,
       !ext && chatState.rules.scheduleSend !== false ? { ic: "clock", label: t("mtSchedule"), fn: scheduleSend } : null,
-      document.documentElement.classList.contains("popout") ? null : { ic: "popout", label: t("mtPopout"), fn: () => $("#chatPopout").click() },
+      document.documentElement.classList.contains("popout") || isPhone() ? null : { ic: "popout", label: t("mtPopout"), fn: () => $("#chatPopout").click() },
       { sep: true },
       ...chatNotifyItems(Object.assign({}, chatState.list.find((x) => x.id === id) || {}, { id }), () => openChat(id, true)),
       { sep: true },
@@ -21955,7 +22011,12 @@ function callLayoutMenu(ev, cur) {
 // The "…" of the call bar: info, options, devices, effects, notes, report, hold.
 function callMoreMenu(ev, cur) {
   const org = callRole(cur, chatState.me) === "organizer";
+  // On phones the bar keeps only chat, people, camera, microphone, more and
+  // leave; the other buttons move into this menu.
+  const phoneBtn = (id, ic) => { const b = $("#" + id); return isPhone() && b && !b.classList.contains("hidden") && { ic, label: b.title.replace(/ \(.*\)$/, ""), fn: () => b.click() }; };
+  const phoneItems = [phoneBtn("callReact", "smile"), phoneBtn("callHand", "hand"), phoneBtn("callCC", "comment"), phoneBtn("callRec", "video"), phoneBtn("callBlur", "image"), navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && phoneBtn("callScreen", "screen"), phoneBtn("callQA", "help")].filter(Boolean);
   openMenu(ev, [
+    ...phoneItems, phoneItems.length && { sep: 1 },
     { ic: "info", label: t("cvInfo"), fn: () => callInfoDialog(cur) },
     !meetGuest && !cur.attendee && { ic: "settings", label: t("cvOptions"), fn: () => org ? callOptionsDialog(cur) : toast(t("cvOnlyOrganizer"), true) },
     { ic: "mic", label: t("cvDevices"), fn: () => callDevicesDialog(cur) },
