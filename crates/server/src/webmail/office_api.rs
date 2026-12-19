@@ -727,7 +727,12 @@ pub fn signatures(app: &Shared, user: &User, query: &str) -> ApiResult {
     let item: i64 = super::mail_api::query_param(query, "item").and_then(|v| v.parse().ok()).ok_or_else(|| bad("item missing"))?;
     let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
     role_at(app, user, it.drive_id, Some(it.id))?;
-    let data = std::fs::read(super::drive_api::file_path(app, it.drive_id, it.id)).map_err(|e| internal(e.into()))?;
+    let path = super::drive_api::file_path(app, it.drive_id, it.id);
+    // A file in Files can be gigabytes; one that large is never read whole.
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
+        return Err(bad("The file is too large to check here."));
+    }
+    let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
     let list = crate::pdfedit::signatures(&data).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "signatures": list }))
 }
@@ -812,7 +817,12 @@ pub fn odf_info(app: &Shared, user: &User, query: &str) -> ApiResult {
     let id: i64 = super::mail_api::query_param(query, "item").and_then(|v| v.parse().ok()).ok_or_else(|| bad("item required"))?;
     let it = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
     role_at(app, user, it.drive_id, Some(it.id))?;
-    let data = std::fs::read(file_path(app, it.drive_id, it.id)).unwrap_or_default();
+    let path = file_path(app, it.drive_id, it.id);
+    // Too large to open in the browser anyway: not read to find out.
+    if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
+        return Ok(json!({ "direct": false }));
+    }
+    let data = std::fs::read(&path).unwrap_or_default();
     let direct = match format_of(&it.name) {
         Some("ods") => data.is_empty() || crate::odswrite::ods_keeps(&data),
         Some("odt") => data.is_empty() || crate::odf::odt_keeps(&data),

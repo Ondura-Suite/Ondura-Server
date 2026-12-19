@@ -513,7 +513,9 @@ They sign in with the account password or with an **app password**: each
 person creates app passwords in the web app's settings (one per device, shown
 once, sixteen letters) and can delete them again. The setting *Mail apps only
 with app passwords* stops mail and sync apps — including the Nextcloud client
-— from using the account password at all.
+— from using the account password at all. An account keeps its 100 most
+recently used app passwords; older ones go when more are made (apps that
+sign in with the account password get a new one each time).
 
 **With two-step sign-in, apps take app passwords only.** As soon as an
 account has an authenticator app set up (or a sign-in rule asks it for

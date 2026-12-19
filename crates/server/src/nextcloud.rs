@@ -39,6 +39,8 @@ mod versions;
 const LOGIN_FLOW_OPEN: i64 = 20 * 60;
 const LOGIN_FLOW_KEPT: i64 = 60 * 60;
 const LOGIN_FLOWS_MAX: i64 = 20_000;
+/// Most app passwords one account keeps.
+const MAX_APP_PASSWORDS: i64 = 100;
 const DAV_FILES: &str = "/remote.php/dav/files/";
 const DAV_UPLOADS: &str = "/remote.php/dav/uploads/";
 const DAV_WEBDAV: &str = "/remote.php/webdav";
@@ -76,7 +78,19 @@ impl Store {
             "INSERT INTO app_passwords (token, user_id, name, created, last_used) VALUES (?1, ?2, ?3, ?4, 0)",
             params![crate::store::kept_token(&t), user_id, name, now()],
         )?;
+        self.trim_app_passwords(user_id)?;
         Ok(t)
+    }
+
+    /// An account keeps its `MAX_APP_PASSWORDS` most recently used app
+    /// passwords: apps that sign in with the account password get a new one
+    /// every time, and nothing else would ever remove those.
+    fn trim_app_passwords(&self, user_id: i64) -> anyhow::Result<()> {
+        self.db().execute(
+            "DELETE FROM app_passwords WHERE user_id = ?1 AND token NOT IN (SELECT token FROM app_passwords WHERE user_id = ?1 ORDER BY CASE WHEN last_used > created THEN last_used ELSE created END DESC, token LIMIT ?2)",
+            params![user_id, MAX_APP_PASSWORDS],
+        )?;
+        Ok(())
     }
 
     /// An app password for mail and sync apps, named by the person (e.g. the
@@ -98,6 +112,7 @@ impl Store {
             "INSERT INTO app_passwords (token, user_id, name, created, last_used) VALUES (?1, ?2, ?3, ?4, 0)",
             params![crate::store::kept_token(&pw), user_id, name.chars().take(80).collect::<String>(), now()],
         )?;
+        self.trim_app_passwords(user_id)?;
         Ok(format!("{} {} {} {}", &pw[..4], &pw[4..8], &pw[8..12], &pw[12..]))
     }
 
@@ -1260,17 +1275,13 @@ fn dav_get(app: &Shared, t: &Target, headers: &HeaderMap, head_only: bool) -> Re
     // downloads resume.
     match byte_range(headers, len) {
         Some(Ok((start, end))) => {
-            use std::io::{Read as _, Seek as _};
-            let mut data = vec![0u8; (end - start + 1) as usize];
-            let read = std::fs::File::open(&path).and_then(|mut f| {
-                f.seek(std::io::SeekFrom::Start(start))?;
-                f.read_exact(&mut data)
-            });
-            if read.is_err() {
+            // Read while it is sent: a part can be as large as the file.
+            let Ok(body) = crate::filebody::part(&path, start, end - start + 1) else {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
-            let mut r = (StatusCode::PARTIAL_CONTENT, data).into_response();
+            };
+            let mut r = (StatusCode::PARTIAL_CONTENT, body).into_response();
             common(&mut r);
+            r.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(end - start + 1));
             r.headers_mut().insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes {start}-{end}/{len}")).unwrap());
             return r;
         }
@@ -1281,8 +1292,7 @@ fn dav_get(app: &Shared, t: &Target, headers: &HeaderMap, head_only: bool) -> Re
         }
         None => {}
     }
-    let data = std::fs::read(&path).unwrap_or_default();
-    let mut r = data.into_response();
+    let mut r = crate::filebody::answer(&path).unwrap_or_else(|| Vec::new().into_response());
     common(&mut r);
     r
 }
@@ -1770,6 +1780,32 @@ mod tests {
         let r = handle(app, Method::GET, "/status.php", "", &HeaderMap::new(), Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::OK);
         assert!(body_string(r).await.contains("\"installed\":true"));
+    }
+
+    #[test]
+    fn an_account_keeps_a_bounded_number_of_app_passwords() {
+        let (app, user) = App::test();
+        let s = &app.store;
+        // One that is in use, then far more than an account keeps.
+        let used = s.create_app_password(user.id, "Phone").unwrap();
+        s.db().execute("UPDATE app_passwords SET created = created - 500, last_used = ?1 WHERE user_id = ?2", params![now() + 5, user.id]).unwrap();
+        let mut made = Vec::new();
+        for n in 0..(MAX_APP_PASSWORDS + 20) {
+            made.push(s.create_app_password(user.id, "Paperless").unwrap());
+            // Each a little newer than the one before.
+            s.db().execute("UPDATE app_passwords SET created = created - 400 + ?1 WHERE token = ?2", params![n, crate::store::kept_token(made.last().unwrap())]).unwrap();
+        }
+        assert_eq!(s.app_passwords(user.id).unwrap().len() as i64, MAX_APP_PASSWORDS);
+        // The one in use and the newest stay; the oldest unused ones went.
+        assert_eq!(s.app_password_user(&used).unwrap(), Some(user.id));
+        assert_eq!(s.app_password_user(made.last().unwrap()).unwrap(), Some(user.id));
+        assert_eq!(s.app_password_user(&made[0]).unwrap(), None);
+        // Other accounts are not touched.
+        let other = s.create_user("other@example.com", "Other", "pw-Other-123", "user").unwrap().id;
+        let theirs = s.create_app_password(other, "Phone").unwrap();
+        s.create_mail_app_password(user.id, "Outlook").unwrap();
+        assert_eq!(s.app_password_user(&theirs).unwrap(), Some(other));
+        assert_eq!(s.app_passwords(user.id).unwrap().len() as i64, MAX_APP_PASSWORDS);
     }
 
     #[test]

@@ -103,11 +103,24 @@ async fn get_json(url: &str) -> Result<Value> {
     Ok(serde_json::from_slice(&body)?)
 }
 
+/// How long the provider's discovery document is kept. Starting a sign-in
+/// needs no account, so without this anyone could make the server ask the
+/// provider as often as they like.
+const DISCOVERY_FOR: Duration = Duration::from_secs(600);
+
 async fn discover(issuer: &str) -> Result<Discovery> {
+    static KNOWN: Mutex<Option<(String, Discovery, Instant)>> = Mutex::new(None);
+    if let Some((of, d, at)) = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && of == issuer
+        && at.elapsed() < DISCOVERY_FOR
+    {
+        return Ok(d.clone());
+    }
     let d: Discovery = serde_json::from_value(get_json(&format!("{issuer}/.well-known/openid-configuration")).await?)?;
     if d.issuer.trim_end_matches('/') != issuer.trim_end_matches('/') {
         bail!("the provider names another issuer ({})", d.issuer);
     }
+    *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some((issuer.to_string(), d.clone(), Instant::now()));
     Ok(d)
 }
 

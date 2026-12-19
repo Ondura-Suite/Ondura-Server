@@ -639,9 +639,8 @@ fn get_attachment(app: &Shared, user: &User, id: i64, query: &str) -> anyhow::Re
         return Ok(not_found());
     };
     let Some(it) = crate::webmail::drive_api::can_open(app, user, att.item).filter(|it| it.kind == "file") else { return Ok(not_found()) };
-    let Ok(data) = std::fs::read(super::item_file(app, it.drive_id, it.id)) else { return Ok(not_found()) };
+    let Some(mut r) = crate::filebody::answer(&super::item_file(app, it.drive_id, it.id)) else { return Ok(not_found()) };
     let ct = if it.content_type.is_empty() { "application/octet-stream".to_string() } else { it.content_type.clone() };
-    let mut r = (StatusCode::OK, data).into_response();
     if let Ok(v) = HeaderValue::from_str(&ct) {
         r.headers_mut().insert(header::CONTENT_TYPE, v);
     }

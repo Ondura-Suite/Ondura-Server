@@ -210,7 +210,13 @@ pub fn zone_for_rule(rule_in: &TzRule) -> Tz {
             .find(|tz| same_clock(&rule(*tz, year), rule_in))
     };
     let tz = found.unwrap_or_else(|| fixed_zone(rule_in.std_offset));
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, tz);
+    let mut known = cache.lock().unwrap_or_else(|e| e.into_inner());
+    // Real clocks are a few dozen; a client that makes rules up doesn't get
+    // to fill memory with them.
+    if known.len() >= 500 {
+        known.clear();
+    }
+    known.insert(key, tz);
     tz
 }
 

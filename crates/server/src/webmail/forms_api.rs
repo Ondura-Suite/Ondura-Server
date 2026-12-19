@@ -138,8 +138,7 @@ pub fn file(app: &Shared, user: &User, id: i64, token: &str) -> Response {
     if ff.response_id == 0 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let Ok(bytes) = std::fs::read(files_dir(app, f.id).join(&ff.token)) else { return StatusCode::NOT_FOUND.into_response() };
-    let mut r = (StatusCode::OK, bytes).into_response();
+    let Some(mut r) = crate::filebody::answer(&files_dir(app, f.id).join(&ff.token)) else { return StatusCode::NOT_FOUND.into_response() };
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, "application/octet-stream".parse().expect("header"));
     h.insert(header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'".parse().expect("header"));

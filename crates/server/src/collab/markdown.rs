@@ -460,69 +460,27 @@ pub fn to_docx(title: &str, blocks: &[Block]) -> Vec<u8> {
 
 /// CRC-32 (IEEE), as used by zip.
 pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= b as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
+    let mut crc = crate::filebody::Crc::new();
+    crc.add(data);
+    crc.sum()
 }
 
 /// A zip archive whose entries are stored uncompressed.
 pub fn zip_stored(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use crate::filebody::{zip_central, zip_end, zip_local};
     let mut out = Vec::new();
     let mut central = Vec::new();
-    // 1980-01-01 00:00, the earliest DOS timestamp.
-    let (time, date) = (0u16, 0x21u16);
     for (name, data) in files {
         let offset = out.len() as u32;
         let crc = crc32(data);
         let len = data.len() as u32;
-        let name_b = name.as_bytes();
-        let mut local = Vec::new();
-        local.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-        local.extend_from_slice(&20u16.to_le_bytes()); // version needed
-        local.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 names
-        local.extend_from_slice(&0u16.to_le_bytes()); // stored
-        local.extend_from_slice(&time.to_le_bytes());
-        local.extend_from_slice(&date.to_le_bytes());
-        local.extend_from_slice(&crc.to_le_bytes());
-        local.extend_from_slice(&len.to_le_bytes());
-        local.extend_from_slice(&len.to_le_bytes());
-        local.extend_from_slice(&(name_b.len() as u16).to_le_bytes());
-        local.extend_from_slice(&0u16.to_le_bytes());
-        local.extend_from_slice(name_b);
-        out.extend_from_slice(&local);
+        out.extend_from_slice(&zip_local(name, crc, len));
         out.extend_from_slice(data);
-
-        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-        central.extend_from_slice(&20u16.to_le_bytes()); // version made by
-        central.extend_from_slice(&20u16.to_le_bytes()); // version needed
-        central.extend_from_slice(&0x0800u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&time.to_le_bytes());
-        central.extend_from_slice(&date.to_le_bytes());
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&len.to_le_bytes());
-        central.extend_from_slice(&len.to_le_bytes());
-        central.extend_from_slice(&(name_b.len() as u16).to_le_bytes());
-        central.extend_from_slice(&[0u8; 8]); // extra, comment, disk, internal attrs
-        central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name_b);
+        central.extend_from_slice(&zip_central(name, crc, len, offset));
     }
-    let cd_offset = out.len() as u32;
-    let cd_len = central.len() as u32;
+    let end = zip_end(files.len() as u16, central.len() as u32, out.len() as u32);
     out.extend_from_slice(&central);
-    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-    out.extend_from_slice(&[0u8; 4]); // disk numbers
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&cd_len.to_le_bytes());
-    out.extend_from_slice(&cd_offset.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&end);
     out
 }
 

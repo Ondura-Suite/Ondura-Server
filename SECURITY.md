@@ -114,6 +114,20 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   uploads count against the account's storage and are removed after two
   days. Booking a time, answering a form and registering for a webinar
   without signing in are limited per address and hour.
+- **Downloads.** Stored files and folder archives are read from disk while
+  they are sent, one piece at a time: a download costs the same little
+  memory whether the file has a kilobyte or four gigabytes and however
+  slowly it is read, also through a share link without an account. (Read
+  whole first, six downloads of a 512 MB file held 3 GB.) Handlers that
+  must have a whole file in memory (editors, signature check, filing into
+  the archive) look at its size first.
+- **What the server remembers.** Lists that grow with what clients ask for
+  have a bound: EWS notification subscriptions (32 per account, forgotten
+  after six idle hours), app passwords (the 100 most recently used per
+  account), remembered MTA-STS policies, time zone rules and per-domain
+  federation counters. The single sign-on provider's discovery document is
+  kept for ten minutes instead of being fetched for every sign-in someone
+  starts.
 - **Script in the web app.** The web app and the Admin Center run only their
   own script: each response names it with a fresh nonce in the
   Content-Security-Policy, so markup that reaches a page some other way (a

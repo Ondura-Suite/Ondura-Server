@@ -52,6 +52,9 @@ struct Cached {
     expires: Instant,
 }
 
+/// Most domains whose policy is remembered.
+const CACHE_MAX: usize = 5000;
+
 fn cache() -> &'static Mutex<HashMap<String, Cached>> {
     static C: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(HashMap::new()))
@@ -70,7 +73,17 @@ pub async fn policy(domain: &str) -> Option<Policy> {
         }
     }
     let (policy, ttl) = fetch(&key).await;
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, Cached { policy: policy.clone(), expires: Instant::now() + ttl });
+    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+    // Bounded: what ran out goes first, and everything when that isn't
+    // enough (the policies are fetched again when needed).
+    if c.len() >= CACHE_MAX {
+        let now = Instant::now();
+        c.retain(|_, e| e.expires > now);
+        if c.len() >= CACHE_MAX {
+            c.clear();
+        }
+    }
+    c.insert(key, Cached { policy: policy.clone(), expires: Instant::now() + ttl });
     policy
 }
 

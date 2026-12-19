@@ -844,6 +844,10 @@ fn lookup_allowed(domain: &str) -> bool {
     static L: std::sync::OnceLock<Mutex<HashMap<String, (i64, u32)>>> = std::sync::OnceLock::new();
     let mut g = L.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     let minute = now() / 60;
+    // Counts of earlier minutes are of no use any more.
+    if g.len() >= 1000 {
+        g.retain(|_, e| e.0 == minute);
+    }
     let e = g.entry(domain.to_string()).or_insert((minute, 0));
     if e.0 != minute {
         *e = (minute, 0);

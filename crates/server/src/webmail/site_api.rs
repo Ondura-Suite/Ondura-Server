@@ -428,10 +428,9 @@ pub fn download_file(app: &Shared, user: &User, id: &str) -> axum::response::Res
     if item_role(app, user, f.item_id).is_err() {
         return nf();
     }
-    let Ok(data) = std::fs::read(files_dir(app, f.site_id).join(f.id.to_string())) else { return nf() };
+    let Some(mut r) = crate::filebody::answer(&files_dir(app, f.site_id).join(f.id.to_string())) else { return nf() };
     let ct = f.content_type.to_ascii_lowercase();
     let inline = matches!(ct.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf");
-    let mut r = data.into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(if inline { &ct } else { "application/octet-stream" }).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     let safe: String = f.name.chars().filter(|c| c.is_ascii() && !c.is_ascii_control() && *c != '"' && *c != '\\').collect();

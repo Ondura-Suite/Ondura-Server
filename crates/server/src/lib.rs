@@ -52,6 +52,7 @@ pub mod sheetlook;
 pub mod eas;
 pub mod federation;
 pub mod fetch;
+pub mod filebody;
 pub mod filetext;
 pub mod focused;
 pub mod ews;

@@ -641,7 +641,11 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                         failed.push(x.name.clone());
                         continue;
                     }
-                    let Ok(data) = std::fs::read(super::drive_api::file_path(app, x.drive_id, x.id)) else {
+                    // The archive takes files up to its own limit: a larger
+                    // one is not read to find that out.
+                    let file = super::drive_api::file_path(app, x.drive_id, x.id);
+                    let fits = std::fs::metadata(&file).is_ok_and(|m| m.len() <= dms::MAX_FILE as u64);
+                    let Some(data) = fits.then(|| std::fs::read(&file).ok()).flatten() else {
                         all_ok = false;
                         failed.push(x.name.clone());
                         continue;
@@ -719,11 +723,10 @@ fn plain(code: StatusCode) -> Response {
 /// plain text), else downloaded; `?download=1` always downloads.
 pub fn file(app: &Shared, user: &User, id: &str, query: &str) -> Response {
     let Some((d, _)) = id.parse().ok().and_then(|id| open(app, user, id).ok()) else { return plain(StatusCode::NOT_FOUND) };
-    let Ok(data) = std::fs::read(dms::file_path(app, d.owner_id, d.id)) else { return plain(StatusCode::NOT_FOUND) };
+    let Some(mut r) = crate::filebody::answer(&dms::file_path(app, d.owner_id, d.id)) else { return plain(StatusCode::NOT_FOUND) };
     let ct = d.content_type.to_ascii_lowercase();
     let pdf = ct == "application/pdf";
     let inline = query_param(query, "download") != Some("1") && ((ct.starts_with("image/") && !ct.contains("svg")) || pdf || ct.starts_with("text/plain"));
-    let mut r = data.into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&d.content_type).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     let safe: String = d.file_name.chars().filter(|c| !c.is_control() && *c != '"' && *c != '\\').collect();

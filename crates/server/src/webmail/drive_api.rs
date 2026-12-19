@@ -748,7 +748,7 @@ pub fn download(app: &Shared, user: &User, item_id: &str) -> Response {
 pub fn download_zip(app: &Shared, user: &User, query: &str) -> Response {
     const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
     let ids: Vec<i64> = query_param(query, "items").map(decode).unwrap_or_default().split(',').filter_map(|v| v.trim().parse().ok()).take(500).collect();
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut files: Vec<crate::filebody::Entry> = Vec::new();
     let mut total: u64 = 0;
     let mut too_big = false;
     // Walk each picked item; folders add their contents under their own name.
@@ -768,13 +768,14 @@ pub fn download_zip(app: &Shared, user: &User, query: &str) -> Response {
                 }
             }
             "file" => {
-                let Ok(data) = std::fs::read(file_path(app, it.drive_id, it.id)) else { continue };
-                total += data.len() as u64;
+                let file = file_path(app, it.drive_id, it.id);
+                let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else { continue };
+                total += size;
                 if total > MAX_TOTAL {
                     too_big = true;
                     break;
                 }
-                files.push((unique_name(&files, &path), data));
+                files.push(crate::filebody::Entry { name: unique_name(&files, &path), path: file, size });
             }
             _ => {}
         }
@@ -785,24 +786,35 @@ pub fn download_zip(app: &Shared, user: &User, query: &str) -> Response {
     if files.is_empty() {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     }
-    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-    let mut r = crate::collab::markdown::zip_stored(&refs).into_response();
-    let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
-    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment; filename=\"Ondura.zip\""));
+    // The archive is written while it is sent: nothing of it is kept in
+    // memory, however many download at once.
+    let Some(mut r) = zip_answer(files) else {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "The selection is too large to download at once.").into_response();
+    };
+    r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment; filename=\"Ondura.zip\""));
     r
 }
 
+/// The files as one zip archive, sent piece by piece.
+fn zip_answer(files: Vec<crate::filebody::Entry>) -> Option<Response> {
+    let (body, len) = crate::filebody::zip(files)?;
+    let mut r = Response::new(body);
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    Some(r)
+}
+
 /// `path`, or `path (2)` and so on when the archive already has that name.
-fn unique_name(files: &[(String, Vec<u8>)], path: &str) -> String {
-    if !files.iter().any(|(n, _)| n == path) {
+fn unique_name(files: &[crate::filebody::Entry], path: &str) -> String {
+    if !files.iter().any(|f| f.name == path) {
         return path.to_string();
     }
     let (stem, ext) = match path.rfind('.') {
         Some(i) if i > path.rfind('/').map(|j| j + 1).unwrap_or(0) => (&path[..i], &path[i..]),
         _ => (path, ""),
     };
-    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|c| !files.iter().any(|(n, _)| n == c)).unwrap_or_default()
+    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|c| !files.iter().any(|f| f.name == *c)).unwrap_or_default()
 }
 
 /// `GET /mail/api/cloud/thumb/{item}` — a preview picture of a PDF or Office
@@ -841,8 +853,8 @@ fn inline_wanted(it: &crate::cloud::Item) -> bool {
 /// Stream a stored file's bytes with the right type and disposition.
 fn serve_file(app: &Shared, it: &crate::cloud::Item, inline: bool) -> Response {
     let not_found = || (StatusCode::NOT_FOUND, "Not found").into_response();
-    let Ok(data) = std::fs::read(file_path(app, it.drive_id, it.id)) else { return not_found() };
-    let mut r = data.into_response();
+    // Sent piece by piece: files here can be gigabytes.
+    let Some(mut r) = crate::filebody::answer(&file_path(app, it.drive_id, it.id)) else { return not_found() };
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&it.content_type).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     let safe: String = it.name.chars().filter(|c| !c.is_control() && *c != '"').collect();
@@ -955,8 +967,7 @@ pub fn download_version(app: &Shared, user: &User, query: &str) -> Response {
         return nf();
     }
     let path = versions_dir(app, it.drive_id, it.id).join(v.id.to_string());
-    let Ok(data) = std::fs::read(&path) else { return nf() };
-    let mut r = data.into_response();
+    let Some(mut r) = crate::filebody::answer(&path) else { return nf() };
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&v.content_type).unwrap_or(HeaderValue::from_static("application/octet-stream")));
     let safe: String = it.name.chars().filter(|c| !c.is_control() && *c != '"').collect();
@@ -1653,7 +1664,7 @@ pub fn shared_zip(app: &Shared, token: &str, query: &str) -> Response {
     if !sc.folder_ok(app, parent) {
         return nf();
     }
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut files: Vec<crate::filebody::Entry> = Vec::new();
     let mut total: u64 = 0;
     let mut stack: Vec<(Option<i64>, String)> = vec![(parent, String::new())];
     let mut seen = std::collections::HashSet::new();
@@ -1669,12 +1680,13 @@ pub fn shared_zip(app: &Shared, token: &str, query: &str) -> Response {
             match child.kind.as_str() {
                 "folder" => stack.push((Some(child.id), path)),
                 "file" => {
-                    let Ok(data) = std::fs::read(file_path(app, child.drive_id, child.id)) else { continue };
-                    total += data.len() as u64;
+                    let file = file_path(app, child.drive_id, child.id);
+                    let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else { continue };
+                    total += size;
                     if total > MAX_TOTAL {
                         return (StatusCode::PAYLOAD_TOO_LARGE, "The folder is too large to download at once.").into_response();
                     }
-                    files.push((unique_name(&files, &path), data));
+                    files.push(crate::filebody::Entry { name: unique_name(&files, &path), path: file, size });
                 }
                 _ => {}
             }
@@ -1683,15 +1695,15 @@ pub fn shared_zip(app: &Shared, token: &str, query: &str) -> Response {
     if files.is_empty() {
         return nf();
     }
+    let Some(mut r) = zip_answer(files) else {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "The folder is too large to download at once.").into_response();
+    };
     let _ = app.store.count_link_download(token);
     let name = match parent {
         Some(p) if Some(p) != sc.root_id() => app.store.drive_item(p).ok().flatten().map(|it| it.name).unwrap_or_else(|| sc.name.clone()),
         _ => sc.name.clone(),
     };
-    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-    let mut r = crate::collab::markdown::zip_stored(&refs).into_response();
     let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
     let ascii: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || " -_.()".contains(c) { c } else { '_' }).collect();
     if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{ascii}.zip\"; filename*=UTF-8''{}.zip", urlencode(&name))) {
         h.insert(header::CONTENT_DISPOSITION, v);

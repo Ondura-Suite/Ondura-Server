@@ -423,6 +423,26 @@ struct Subscription {
     /// Watched folders (empty = all folders of the mailbox).
     folders: HashSet<i64>,
     watermark: i64,
+    /// Who subscribed.
+    by: i64,
+    /// When it was last asked for events.
+    used: i64,
+}
+
+/// Subscriptions nobody asked about for this long are forgotten: clients
+/// subscribe anew after every start and rarely unsubscribe.
+const SUBSCRIPTION_IDLE: i64 = 6 * 3600;
+/// Most subscriptions one account keeps; the least recently used go first.
+const SUBSCRIPTIONS_EACH: usize = 32;
+
+/// Room for one more subscription of `by`: idle ones go, and the account's
+/// least recently used when it has its share.
+fn make_room(map: &mut HashMap<String, Subscription>, by: i64, now: i64) {
+    map.retain(|_, s| now - s.used < SUBSCRIPTION_IDLE);
+    while map.values().filter(|s| s.by == by).count() >= SUBSCRIPTIONS_EACH {
+        let Some(oldest) = map.iter().filter(|(_, s)| s.by == by).min_by_key(|(_, s)| s.used).map(|(id, _)| id.clone()) else { break };
+        map.remove(&oldest);
+    }
 }
 
 fn subscriptions() -> &'static Mutex<HashMap<String, Subscription>> {
@@ -443,14 +463,23 @@ pub fn subscribe(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     }
     let watermark = ctx.app.store.current_modseq(owner)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
-    subscriptions().lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), Subscription { user_id: owner, folders, watermark });
+    {
+        let now = crate::store::now();
+        let mut map = subscriptions().lock().unwrap_or_else(|e| e.into_inner());
+        make_room(&mut map, ctx.user.id, now);
+        map.insert(id.clone(), Subscription { user_id: owner, folders, watermark, by: ctx.user.id, used: now });
+    }
     let inner = format!("<m:SubscriptionId>{id}</m:SubscriptionId><m:Watermark>W{watermark}</m:Watermark>");
     Ok(wrap("Subscribe", &message("Subscribe", Ok(inner))))
 }
 
-pub fn unsubscribe(_ctx: &Ctx, op: &Node) -> EwsResult<String> {
+pub fn unsubscribe(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let id = op.text_of("SubscriptionId").unwrap_or_default();
-    let removed = subscriptions().lock().unwrap_or_else(|e| e.into_inner()).remove(id).is_some();
+    let removed = {
+        let mut map = subscriptions().lock().unwrap_or_else(|e| e.into_inner());
+        // Only one's own.
+        map.get(id).is_some_and(|s| s.by == ctx.user.id) && map.remove(id).is_some()
+    };
     let res = if removed { Ok(String::new()) } else { Err(EwsError::new("ErrorSubscriptionNotFound", "The specified subscription was not found.")) };
     Ok(wrap("Unsubscribe", &message("Unsubscribe", res)))
 }
@@ -480,7 +509,8 @@ fn events_xml(id: &str, folders: &[i64], watermark: i64) -> String {
 
 pub fn get_events(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let id = op.text_of("SubscriptionId").unwrap_or_default().to_string();
-    let sub = subscriptions().lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+    // One's own subscription, or one for a mailbox one may open.
+    let sub = subscriptions().lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned().filter(|s| s.by == ctx.user.id || ctx.app.store.can_access(ctx.user.id, s.user_id));
     let res = match sub {
         None => Err(EwsError::new("ErrorSubscriptionNotFound", "The specified subscription was not found.")),
         Some(sub) => {
@@ -488,6 +518,7 @@ pub fn get_events(ctx: &Ctx, op: &Node) -> EwsResult<String> {
             let now_mark = ctx.app.store.current_modseq(sub.user_id)?;
             if let Some(s) = subscriptions().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
                 s.watermark = now_mark;
+                s.used = crate::store::now();
             }
             Ok(format!("<m:Notification>{}</m:Notification>", events_xml(&id, &changed, sub.watermark).trim_start_matches("<m:Notification>").trim_end_matches("</m:Notification>")))
         }
@@ -505,8 +536,17 @@ pub async fn get_streaming_events(ctx: &Ctx, op: &Node) -> Response {
     let ids: Vec<String> = op.child("SubscriptionIds").map(|s| s.children.iter().map(|c| c.text.trim().to_string()).collect()).unwrap_or_default();
     let minutes: u64 = op.text_of("ConnectionTimeout").and_then(|m| m.parse().ok()).unwrap_or(30).clamp(1, 30);
     let subs: Vec<(String, Subscription)> = {
-        let map = subscriptions().lock().unwrap_or_else(|e| e.into_inner());
-        ids.iter().filter_map(|id| map.get(id).map(|s| (id.clone(), s.clone()))).collect()
+        let now = crate::store::now();
+        let mut map = subscriptions().lock().unwrap_or_else(|e| e.into_inner());
+        ids.iter()
+            .take(SUBSCRIPTIONS_EACH)
+            .filter_map(|id| {
+                map.get_mut(id).map(|s| {
+                    s.used = now;
+                    (id.clone(), s.clone())
+                })
+            })
+            .collect()
     };
     if subs.is_empty() || subs.iter().any(|(_, s)| !ctx.app.store.can_access(ctx.user.id, s.user_id)) {
         let body = envelope(&wrap("GetStreamingEvents", &message("GetStreamingEvents", Err(EwsError::new("ErrorInvalidSubscription", "The subscription is invalid or expired.")))));
@@ -555,6 +595,7 @@ pub async fn get_streaming_events(ctx: &Ctx, op: &Node) -> Response {
                         sub.watermark = mark;
                         if let Some(s) = subscriptions().lock().unwrap_or_else(|e| e.into_inner()).get_mut(id.as_str()) {
                             s.watermark = mark;
+                            s.used = crate::store::now();
                         }
                     }
                     if !notes.is_empty() {
@@ -866,4 +907,29 @@ pub fn get_inbox_rules(ctx: &Ctx) -> EwsResult<String> {
     Ok(format!(
         r#"<m:GetInboxRulesResponse ResponseClass="Success" xmlns:m="{NS_M}" xmlns:t="{NS_T}"><m:ResponseCode>NoError</m:ResponseCode><m:OutlookRuleBlobExists>false</m:OutlookRuleBlobExists><m:InboxRules>{out}</m:InboxRules></m:GetInboxRulesResponse>"#
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subscriptions_are_bounded() {
+        let sub = |by: i64, used: i64| Subscription { user_id: by, folders: HashSet::new(), watermark: 0, by, used };
+        let mut map = HashMap::new();
+        let now = 1_000_000;
+        // One of someone else, an idle one, and one account subscribing over
+        // and over without ever unsubscribing.
+        map.insert("theirs".to_string(), sub(2, now - 60));
+        map.insert("idle".to_string(), sub(3, now - SUBSCRIPTION_IDLE - 1));
+        for n in 0..500i64 {
+            make_room(&mut map, 1, now + n);
+            map.insert(format!("s{n}"), sub(1, now + n));
+        }
+        assert_eq!(map.values().filter(|s| s.by == 1).count(), SUBSCRIPTIONS_EACH);
+        // The newest stay, the oldest went; the idle one too, the other
+        // account's is untouched.
+        assert!(map.contains_key("s499") && !map.contains_key("s0"));
+        assert!(map.contains_key("theirs") && !map.contains_key("idle"));
+    }
 }
