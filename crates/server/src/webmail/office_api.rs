@@ -102,6 +102,20 @@ fn file_stem(name: &str) -> &str {
 
 /// `POST /cloud/office/open {item}` — the document to edit a file in,
 /// read from the file unless it is already open and unchanged.
+/// The lock that runs the opens of one file one after the other.
+fn open_lock(item: i64) -> std::sync::Arc<Mutex<()>> {
+    use std::sync::{Arc, OnceLock, Weak};
+    static LOCKS: OnceLock<Mutex<HashMap<i64, Weak<Mutex<()>>>>> = OnceLock::new();
+    let mut m = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = m.get(&item).and_then(Weak::upgrade) {
+        return l;
+    }
+    m.retain(|_, w| w.strong_count() > 0);
+    let l = Arc::new(Mutex::new(()));
+    m.insert(item, Arc::downgrade(&l));
+    l
+}
+
 pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let b: ItemRef = parse(body)?;
     let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
@@ -123,6 +137,10 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
         return Err(bad("The file is too large to edit in the browser."));
     }
+    // Two opens of one file at once (two people, or a page asking twice)
+    // must end on the same document: the second waits for the first.
+    let lock = open_lock(it.id);
+    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let data = std::fs::read(&path).unwrap_or_default();
     let sig = signature(&data);
     let before = app.store.office_session(it.id).map_err(internal)?;

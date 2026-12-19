@@ -3249,3 +3249,17 @@ async fn blocked_people_send_nothing() {
     let h = axum::http::HeaderMap::new();
     assert!(chat::upload(&app, &user, &format!("chat={d}&name=a.txt"), &h, &Bytes::from_static(b"x")).is_err());
 }
+
+#[test]
+fn files_opened_at_once_share_one_document() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let r = office_api::create(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": null, "name": "Budget", "sheet": "Tabelle1" }))).unwrap();
+    let item = r["item"].as_i64().unwrap();
+    let docs: Vec<i64> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..8).map(|_| s.spawn(|| office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item }))).unwrap()["doc"].as_i64().unwrap())).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert!(docs.iter().all(|d| *d == docs[0]), "{docs:?}");
+    assert!(app.store.doc(docs[0]).unwrap().is_some());
+}
