@@ -22,6 +22,16 @@ fn joined(app: &Shared, user: &User, chat: i64) -> Result<(crate::chat::Chat, i6
     Ok((c, j))
 }
 
+/// The caller's conversation to write in: refused where the other person
+/// blocked them (one-to-one chats).
+fn writable(app: &Shared, user: &User, chat: i64) -> Result<crate::chat::Chat, (StatusCode, String)> {
+    let (c, _) = joined(app, user, chat)?;
+    if blocked_by_other(app, user, &c) {
+        return Err(bad("This person doesn't take messages from you."));
+    }
+    Ok(c)
+}
+
 /// A message the caller can see: in their conversation and not from before
 /// they joined it (404 otherwise).
 fn seen(app: &Shared, user: &User, m: &crate::chat::ChatMessage) -> Result<(), (StatusCode, String)> {
@@ -310,10 +320,7 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         importance: i64,
     }
     let b: B = parse(body)?;
-    let (chat, _) = joined(app, user, b.chat)?;
-    if blocked_by_other(app, user, &chat) {
-        return Err(bad("This person doesn't take messages from you."));
-    }
+    writable(app, user, b.chat)?;
     let ext = app.store.chat_fed_contact(b.chat).map_err(internal)?;
     if let Some(c) = &ext {
         crate::federation::before_post(app, user, c).map_err(|e| bad(e.to_string()))?;
@@ -380,7 +387,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     let text = query_param(query, "text").map(super::mail_api::decode).unwrap_or_default();
     let fmt = query_param(query, "fmt").is_some_and(|v| v == "1");
     let importance = query_param(query, "importance").and_then(|v| v.parse().ok()).unwrap_or(0);
-    joined(app, user, chat)?;
+    writable(app, user, chat)?;
     local_only(app, chat)?;
     let rules = app.meet();
     if !rules.allow_files {
@@ -521,7 +528,7 @@ pub async fn gif_send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         text: String,
     }
     let b: B = parse(body)?;
-    joined(app, user, b.chat)?;
+    writable(app, user, b.chat)?;
     local_only(app, b.chat)?;
     let rules = app.meet();
     if !rules.allow_files {
@@ -699,12 +706,14 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let mut targets: Vec<i64> = Vec::new();
     for c in b.chats.iter().take(20) {
-        joined(app, user, *c)?;
+        writable(app, user, *c)?;
         targets.push(*c);
     }
     for e in b.emails.iter().filter(|e| !e.trim().is_empty()).take(20) {
         let other = person(app, user, e)?;
-        targets.push(app.store.direct_chat(user.id, other.id).map_err(|e| bad(e.to_string()))?);
+        let c = app.store.direct_chat(user.id, other.id).map_err(|e| bad(e.to_string()))?;
+        writable(app, user, c)?;
+        targets.push(c);
     }
     targets.sort_unstable();
     targets.dedup();
@@ -781,7 +790,7 @@ pub fn poll(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         anon: bool,
     }
     let b: B = parse(body)?;
-    joined(app, user, b.chat)?;
+    writable(app, user, b.chat)?;
     if !app.meet().allow_polls {
         return Err((StatusCode::FORBIDDEN, "Polls are turned off on this server.".into()));
     }
@@ -939,7 +948,7 @@ pub fn schedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !app.meet().schedule_send {
         return Err(bad("Scheduled messages are off on this server."));
     }
-    joined(app, user, b.chat)?;
+    writable(app, user, b.chat)?;
     local_only(app, b.chat)?;
     let now = crate::store::now();
     if b.at < now + 30 || b.at > now + 366 * 86_400 {
@@ -995,6 +1004,10 @@ pub fn send_scheduled(app: &Shared) {
             continue;
         }
         let Ok(Some(user)) = app.store.user(s.user_id) else { continue };
+        // Blocked in the meantime: the message isn't delivered.
+        if writable(app, &user, s.chat_id).is_err() {
+            continue;
+        }
         let reply_to = (s.reply_to > 0).then_some(s.reply_to);
         let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None };
         match app.store.post_chat(s.chat_id, s.user_id, &s.body, o) {

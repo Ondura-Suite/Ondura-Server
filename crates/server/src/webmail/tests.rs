@@ -3231,3 +3231,21 @@ async fn messages_from_before_joining_stay_hidden() {
     assert!(chat::saved(&app, &late).unwrap()["saved"].as_array().unwrap().is_empty());
     assert!(chat::save(&app, &user, &body(serde_json::json!({ "id": old, "on": true }))).is_ok());
 }
+
+#[tokio::test]
+async fn blocked_people_send_nothing() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let d = chat::open(&app, &user, &body(serde_json::json!({ "email": "anna@example.com" }))).await.unwrap()["id"].as_i64().unwrap();
+    let m = chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": "hi" }))).unwrap()["message"]["id"].as_i64().unwrap();
+    chat::block(&app, &anna, &body(serde_json::json!({ "email": user.email, "block": true }))).unwrap();
+    assert!(chat::post(&app, &user, &body(serde_json::json!({ "chat": d, "body": "x" }))).is_err());
+    assert!(chat::poll(&app, &user, &body(serde_json::json!({ "chat": d, "question": "?", "options": ["a", "b"] }))).is_err());
+    assert!(chat::forward(&app, &user, &body(serde_json::json!({ "id": m, "chats": [d] }))).is_err());
+    assert!(chat::forward(&app, &user, &body(serde_json::json!({ "id": m, "emails": ["anna@example.com"] }))).is_err());
+    let at = crate::store::now() + 3600;
+    assert!(chat::schedule(&app, &user, &body(serde_json::json!({ "chat": d, "body": "later", "at": at }))).is_err());
+    let h = axum::http::HeaderMap::new();
+    assert!(chat::upload(&app, &user, &format!("chat={d}&name=a.txt"), &h, &Bytes::from_static(b"x")).is_err());
+}
