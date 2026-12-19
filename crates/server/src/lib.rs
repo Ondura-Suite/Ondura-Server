@@ -45,6 +45,7 @@ pub mod pdfedit;
 pub mod pptxfile;
 pub mod sheetchart;
 pub mod signin;
+pub mod sandbox;
 pub mod sheetnotes;
 pub mod sheetpivot;
 pub mod sheetlook;
@@ -405,6 +406,11 @@ pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
 }
 
 pub fn run() -> Result<()> {
+    // Started by the server itself to run an external tool boxed in.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == sandbox::LAUNCHER) {
+        return Err(sandbox::launch(&args[2..]));
+    }
     let cli = Cli::parse();
     let filter = tracing_subscriber::EnvFilter::try_from_env("ONDURA_LOG").unwrap_or_else(|_| "info".into());
     tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();

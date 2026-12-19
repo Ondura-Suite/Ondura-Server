@@ -51,6 +51,10 @@ uuid = { version = "1.29.3", features = ["v4", "v5"] }
 webpki-roots = "1.0.12"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+rlimit = "0.12"
+
 [package.metadata.deb]
 name = "ondura-server"
 maintainer = "Niklas Linz <niklas.linz@mirranet.de>"

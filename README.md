@@ -181,7 +181,7 @@ sudo ondura-server user add you@example.com --name "Your Name" --admin
 sudo systemctl start ondura-server
 ```
 
-Then open `https://<your host name>/admin` and sign in with the mailbox you just created. The [admin guide](docs/admin.md) walks through DNS, certificates, firewalls and client setup.
+Administrators need two-step sign-in: open `https://<your host name>/mail` first, sign in with the mailbox you just created and set up an authenticator app or a passkey when the web app asks. Then open `https://<your host name>/admin` and sign in there. The [admin guide](docs/admin.md) walks through DNS, certificates, firewalls and client setup.
 
 ## Documentation
 

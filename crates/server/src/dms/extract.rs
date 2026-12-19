@@ -93,7 +93,7 @@ fn pdf_pages(data: &[u8]) -> usize {
 /// Read a picture with Tesseract.
 fn ocr_image(path: &Path) -> Option<String> {
     let langs = ocr_languages()?;
-    let out = run(Command::new("tesseract").arg(path).arg("-").arg("-l").arg(langs), Duration::from_secs(180))?;
+    let out = run(crate::sandbox::command("tesseract", &[path], &[]).arg(path).arg("-").arg("-l").arg(langs), Duration::from_secs(180))?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -105,7 +105,7 @@ fn ocr_pdf(path: &Path, work: &Path) -> Option<String> {
     }
     std::fs::create_dir_all(work).ok()?;
     let prefix = work.join("p");
-    let ok = run(Command::new("pdftoppm").args(["-r", "300", "-gray", "-png", "-f", "1", "-l", &OCR_PAGES.to_string()]).arg(path).arg(&prefix), Duration::from_secs(300))?;
+    let ok = run(crate::sandbox::command("pdftoppm", &[path], &[work]).args(["-r", "300", "-gray", "-png", "-f", "1", "-l", &OCR_PAGES.to_string()]).arg(path).arg(&prefix), Duration::from_secs(300))?;
     if !ok.status.success() {
         return None;
     }
@@ -157,7 +157,7 @@ pub fn thumbnail(src: &Path, dest: &Path, name: &str, content_type: &str) -> Opt
             return None;
         }
         let stem = dest.with_extension("");
-        let out = run(Command::new("pdftoppm").args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "480"]).arg(src).arg(&stem), Duration::from_secs(60))?;
+        let out = run(crate::sandbox::command("pdftoppm", &[src], &[dest.parent().unwrap_or(dest)]).args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "480"]).arg(src).arg(&stem), Duration::from_secs(60))?;
         return (out.status.success() && dest.exists()).then(|| dest.to_path_buf());
     }
     if is_image(name, content_type) {

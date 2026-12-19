@@ -264,7 +264,7 @@ async fn decode_heif(src: &Path, tmp: &Path) -> Option<PathBuf> {
     let tool = heif_tool()?;
     std::fs::create_dir_all(tmp).ok()?;
     let out = tmp.join("picture.png");
-    let mut c = Command::new(tool);
+    let mut c = Command::from(crate::sandbox::command(tool, &[src], &[tmp]));
     c.arg(src).arg(&out);
     (run(&mut c, Duration::from_secs(30)).await && out.exists()).then_some(out)
 }
@@ -276,7 +276,7 @@ async fn video_frame(src: &Path, tmp: &Path) -> Option<PathBuf> {
     std::fs::create_dir_all(tmp).ok()?;
     let out = tmp.join("frame.jpg");
     for at in ["1", "0"] {
-        let mut c = Command::new("ffmpeg");
+        let mut c = Command::from(crate::sandbox::command("ffmpeg", &[src], &[tmp]));
         // Local files only: a file that is really a playlist or a stream
         // description must not make ffmpeg open network addresses.
         c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-ss", at, "-i"])
@@ -336,7 +336,7 @@ async fn render_pdf(it: &Item, source_file: &Path, png: &Path) -> bool {
         return false;
     }
     let out = tmp.join("page");
-    let mut c = Command::new("pdftoppm");
+    let mut c = Command::from(crate::sandbox::command("pdftoppm", &[source_file], &[&tmp]));
     c.args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", &SIZE.to_string()]).arg(source_file).arg(&out);
     let ok = run(&mut c, Duration::from_secs(20)).await
         && std::fs::rename(tmp.join("page.png"), png).or_else(|_| std::fs::copy(tmp.join("page.png"), png).map(|_| ())).is_ok();

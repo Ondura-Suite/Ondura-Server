@@ -677,6 +677,16 @@ the general one).
   and on the browser pages that connect an app (`/app-login`, the
   Nextcloud login page), which then ask to sign in to the web app first.
 
+**Administrators always need two-step sign-in**, whatever the rules say:
+organization admins and everyone with an admin role. An administrator
+without an authenticator app or passkey can't open the Admin Center (the
+sign-in page says so, and a session from before is signed out); they sign
+in to the web app, which shows the setup, and then to the Admin Center.
+Their mail and sync apps need app passwords. After installing, set it up
+for the first administrator the same way. If an administrator loses the
+phone, another one resets it, or `ondura-server user two-step-reset` on
+the server.
+
 Changes are audited as `signin.rule`. Endpoints: `GET/POST
 /admin/api/signin-rules` (`{ networks, twoStep }`), `GET/POST
 /admin/api/mailboxes/<id>/signin` (`{ own: rule | null }`).
@@ -796,7 +806,8 @@ attribute holding the e-mail address (empty: `email`, `mail`, the usual
 claim URIs, then a NameID that is an address) and the name on the button.
 The server checks the answer itself (`saml.rs`): an XML signature over the
 response or its assertion made with that certificate (exclusive
-canonicalisation, RSA with SHA-1/256/384/512 or ECDSA), and only what it
+canonicalisation, RSA with SHA-256/384/512 or ECDSA; SHA-1 is refused, so
+set an older provider's signature algorithm to SHA-256), and only what it
 covers is used; the status, destination, the request it answers, audience,
 time limits (three minutes of clock skew), bearer confirmation and that the
 assertion is used only once. Encrypted assertions and sign-ins started at

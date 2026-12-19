@@ -46,7 +46,9 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   counts as its /64 network, which one host can send from.
   `X-Forwarded-For` is only honoured from configured trusted proxies, so the
   address can't be spoofed.
-- **Sessions.** 256-bit random tokens stored on the server; the cookie is
+- **Sessions.** 256-bit random tokens; the server keeps only their SHA-256
+  (app passwords likewise), so a copy of the database holds nothing that
+  signs in. The cookie is
   `HttpOnly`, `SameSite=Strict` and `Secure` (when served over HTTPS). Mutating
   web and collaboration calls also need a custom header and a matching
   `Origin`, against cross-site request forgery. A password change or reset
@@ -107,6 +109,16 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   server-supplied values are escaped, including in attributes; a
   Content-Security-Policy and the usual security headers are sent; every
   administrative action goes into an audit log.
+- **Administrators.** Every account with administrator rights needs
+  two-step sign-in (authenticator app or passkey); without it the Admin
+  Center stays closed and mail apps take app passwords only.
+- **External tools.** `ffmpeg`, `pdftoppm`, `pdftotext`, `tesseract` and
+  `heif-convert` read uploaded files in a box of their own (`sandbox.rs`,
+  Landlock): the file system is read-only, only the system's directories
+  and the one file being read are visible, not the data directory or the
+  configuration; TCP connections are refused on Linux 6.7 and later; CPU
+  time and output size are limited. On kernels without Landlock (before
+  5.13) they run unconfined, as before.
 - **Process.** Runs as a dedicated unprivileged `ondura` user under a hardened
   systemd unit; binds the low ports through `CAP_NET_BIND_SERVICE` rather than
   running as root.

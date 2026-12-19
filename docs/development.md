@@ -132,6 +132,20 @@ ONDURA_LOG=debug cargo run -- -c dev.toml serve
 
 `ONDURA_LOG=debug` logs ActiveSync requests and responses as readable XML.
 
+## External programs
+
+A program that reads what people upload (previews, OCR, text extraction)
+is started with `sandbox::command(tool, read, write)` instead of
+`Command::new(tool)`: it names the files the tool may read and the
+directories it may write to, and the tool sees nothing else (see
+`sandbox.rs`). The server starts itself as `ondura-server run-tool …` for
+that, so the sub-command must stay.
+
+Session tokens and app passwords are in the database as
+`store::kept_token(value)` (their SHA-256); look them up through the store's
+functions, never by the value itself. Rows from releases up to 1.0.112 are
+hashed when the database is opened.
+
 ## Script in the pages
 
 The web app and the Admin Center are single pages with their script inline

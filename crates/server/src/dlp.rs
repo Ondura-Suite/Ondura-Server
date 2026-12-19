@@ -235,8 +235,8 @@ fn office_text(data: &[u8]) -> Option<String> {
 /// Text of a PDF with `pdftotext` (poppler-utils), at most 20 seconds.
 fn pdf_text(data: &[u8]) -> Option<String> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("pdftotext").args(["-q", "-enc", "UTF-8", "-", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    use std::process::Stdio;
+    let mut child = crate::sandbox::command("pdftotext", &[], &[]).args(["-q", "-enc", "UTF-8", "-", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let input = data.to_vec();
     let writer = std::thread::spawn(move || {

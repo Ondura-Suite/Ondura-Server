@@ -18,7 +18,7 @@ use crate::dns;
 use crate::smtp::dkim;
 use crate::store::{User, normalize_domain};
 
-mod roles;
+pub(crate) mod roles;
 pub use roles::{Access, Level, Role};
 
 const INDEX: &str = include_str!("index.html");
@@ -80,7 +80,8 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
 
 fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
     let token = session_token(headers)?;
-    app.store.session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any())
+    // An administrator without two-step sign-in sets it up in the web app first.
+    app.store.session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any() && !app.store.must_set_up_two_step(u.id))
 }
 
 /// An Admin Center session ends after eight hours without use; using it
@@ -1786,6 +1787,41 @@ mod tests {
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null), cookie)
     }
 
+    /// Sign an administrator in. They all need two-step sign-in, so it is
+    /// turned on for the account and the code sent along.
+    async fn sign_in(app: &Shared, email: &str, password: &str) -> (StatusCode, Value, Option<String>) {
+        let user = app.store.user_for_login(email).unwrap().unwrap();
+        let _ = app.store.totp_disable(user.id);
+        let key = crate::totp::base32_decode(&app.store.totp_begin(user.id).unwrap()).unwrap();
+        let step = crate::store::now() / 30;
+        app.store.totp_enable(user.id, &format!("{:06}", crate::totp::code_at(&key, step))).unwrap();
+        let code = format!("{:06}", crate::totp::code_at(&key, step + 1));
+        req(app, "POST", "/admin/api/login", None, json!({ "email": email, "password": password, "code": code })).await
+    }
+
+    #[tokio::test]
+    async fn administrators_need_two_step_sign_in() {
+        let (app, user) = crate::app::App::test();
+        app.store.update_user(user.id, None, None, Some(true), None).unwrap();
+        // Without a second step: not into the Admin Center, and mail apps
+        // take app passwords only.
+        let (s, v, _) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
+        assert_eq!((s, v["code"].clone()), (StatusCode::FORBIDDEN, json!("needsTwoStep")));
+        assert!(app.store.must_set_up_two_step(user.id));
+        assert!(matches!(crate::auth::login_app(&app.store, "niklas@example.com", "secret", None), Err(crate::auth::LoginError::AppPasswordNeeded)));
+        // A session from before the rule doesn't get in either.
+        let old = app.store.create_session(user.id, 3600).unwrap();
+        let (s, _, _) = req(&app, "GET", "/admin/api/me", Some(&format!("{COOKIE}={old}")), Value::Null).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let (s, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = req(&app, "GET", "/admin/api/me", cookie.as_deref(), Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        // Someone who is no administrator is left alone.
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw-anna", "user").unwrap();
+        assert!(!app.store.must_set_up_two_step(anna.id));
+    }
+
     #[tokio::test]
     async fn admin_sign_in_needs_the_code_and_admins_can_reset_it() {
         let (app, user) = crate::app::App::test();
@@ -1816,7 +1852,7 @@ mod tests {
     async fn spam_settings_can_be_changed() {
         let (app, user) = crate::app::App::test();
         app.store.update_user(user.id, None, None, Some(true), None).unwrap();
-        let (_, _, cookie) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
+        let (_, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
         let c = cookie.unwrap();
         let (_, v, _) = req(&app, "GET", "/admin/api/settings", Some(&c), json!(null)).await;
         assert_eq!(v["editable"]["spam"]["junkScore"], 5.0);
@@ -1849,7 +1885,7 @@ mod tests {
     async fn delegated_admin_roles() {
         let (app, user) = crate::app::App::test();
         app.store.update_user(user.id, None, None, Some(true), None).unwrap();
-        let (_, _, cookie) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
+        let (_, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
         let org = cookie.unwrap();
         let org = Some(org.as_str());
         req(&app, "POST", "/admin/api/domains", org, json!({ "name": "other.org" })).await;
@@ -1862,7 +1898,7 @@ mod tests {
         assert_eq!(s, StatusCode::OK, "{role}");
         assert!(role["permissions"].get("spam").is_none());
 
-        let (s, _, cookie) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "anna@example.com", "password": "pw-anna" })).await;
+        let (s, _, cookie) = sign_in(&app, "anna@example.com", "pw-anna").await;
         assert_eq!(s, StatusCode::OK);
         let c = cookie.unwrap();
         let c = Some(c.as_str());
@@ -1906,7 +1942,7 @@ mod tests {
         let (s, _, _) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
         assert_eq!(s, StatusCode::FORBIDDEN);
         app.store.update_user(user.id, None, None, Some(true), None).unwrap();
-        let (s, _, cookie) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
+        let (s, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
         assert_eq!(s, StatusCode::OK);
         let c = cookie.unwrap();
         let (_, v, _) = req(&app, "POST", "/admin/api/mailboxes", Some(&c), json!({ "email": "anna@example.com", "name": "Anna" })).await;

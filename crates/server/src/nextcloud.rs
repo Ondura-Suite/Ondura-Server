@@ -65,12 +65,6 @@ fn token() -> String {
     hex::encode(bytes)
 }
 
-/// A stable, non-secret id for an app password.
-fn app_password_id(token: &str) -> String {
-    use sha2::Digest;
-    hex::encode(&sha2::Sha256::digest(token.as_bytes())[..6])
-}
-
 // ---------------------------------------------------------------- storage
 
 impl Store {
@@ -80,7 +74,7 @@ impl Store {
         let t = token();
         self.db().execute(
             "INSERT INTO app_passwords (token, user_id, name, created, last_used) VALUES (?1, ?2, ?3, ?4, 0)",
-            params![&t, user_id, name, now()],
+            params![crate::store::kept_token(&t), user_id, name, now()],
         )?;
         Ok(t)
     }
@@ -102,7 +96,7 @@ impl Store {
         let name = if name.is_empty() { "App" } else { name };
         self.db().execute(
             "INSERT INTO app_passwords (token, user_id, name, created, last_used) VALUES (?1, ?2, ?3, ?4, 0)",
-            params![&pw, user_id, name.chars().take(80).collect::<String>(), now()],
+            params![crate::store::kept_token(&pw), user_id, name.chars().take(80).collect::<String>(), now()],
         )?;
         Ok(format!("{} {} {} {}", &pw[..4], &pw[4..8], &pw[8..12], &pw[12..]))
     }
@@ -114,7 +108,7 @@ impl Store {
         let st = db.prepare("SELECT token, name, created, last_used FROM app_passwords WHERE user_id = ?1 ORDER BY created")?;
         st.query_map([user_id], |r| {
             let t: String = r.get(0)?;
-            Ok((app_password_id(&t), r.get(1)?, r.get(2)?, r.get(3)?))
+            Ok((crate::store::kept_id(&t, 12), r.get(1)?, r.get(2)?, r.get(3)?))
         })
     }
 
@@ -124,17 +118,17 @@ impl Store {
             let st = db.prepare("SELECT token FROM app_passwords WHERE user_id = ?1")?;
             st.query_map([user_id], |r| r.get(0))?
         };
-        let Some(t) = tokens.iter().find(|t| app_password_id(t) == id) else { return Ok(false) };
+        let Some(t) = tokens.iter().find(|t| crate::store::kept_id(t, 12) == id) else { return Ok(false) };
         self.db().execute("DELETE FROM app_passwords WHERE token = ?1 AND user_id = ?2", params![t, user_id])?;
         Ok(true)
     }
 
     pub fn app_password_user(&self, token: &str) -> anyhow::Result<Option<i64>> {
-        self.db_read().query_row("SELECT user_id FROM app_passwords WHERE token = ?1", [token], |r| r.get(0)).optional()
+        self.db_read().query_row("SELECT user_id FROM app_passwords WHERE token = ?1", [crate::store::kept_token(token)], |r| r.get(0)).optional()
     }
 
     pub fn touch_app_password(&self, token: &str) {
-        let _ = self.db().execute("UPDATE app_passwords SET last_used = ?1 WHERE token = ?2", params![now(), token]);
+        let _ = self.db().execute("UPDATE app_passwords SET last_used = ?1 WHERE token = ?2", params![now(), crate::store::kept_token(token)]);
     }
 
     /// Start a Login Flow v2; returns `(login_token, poll_token)`. The page

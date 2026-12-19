@@ -925,7 +925,7 @@ pub async fn pdf_page(app: &Shared, who: &Who<'_>, query: &str) -> axum::respons
     // pdftoppm adds ".png" to the name it is given.
     let root = cache.with_file_name(format!("{doc}-r{}", uuid::Uuid::new_v4().simple()));
     let made = root.with_extension("png");
-    let ok = run_tool(tokio::process::Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to-x", &w.to_string(), "-scale-to-y", "-1"]).arg(&view).arg(&root)).await.is_some();
+    let ok = run_tool(tokio::process::Command::from(crate::sandbox::command("pdftoppm", &[&view], &[root.parent().unwrap_or(&root)])).args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to-x", &w.to_string(), "-scale-to-y", "-1"]).arg(&view).arg(&root)).await.is_some();
     let png = std::fs::read(&made).ok().filter(|p| ok && p.starts_with(b"\x89PNG"));
     let Some(png) = png else {
         let _ = std::fs::remove_file(&made);
@@ -951,7 +951,7 @@ pub async fn pdf_words(app: &Shared, who: &Who<'_>, query: &str) -> axum::respon
     }
     let Some(view) = pdf_view(app, doc, src.as_deref()).await else { return nf() };
     let n = (page + 1).to_string();
-    let Some(html) = run_tool(tokio::process::Command::new("pdftotext").args(["-bbox", "-f", &n, "-l", &n]).arg(&view).arg("-")).await else { return nf() };
+    let Some(html) = run_tool(tokio::process::Command::from(crate::sandbox::command("pdftotext", &[&view], &[])).args(["-bbox", "-f", &n, "-l", &n]).arg(&view).arg("-")).await else { return nf() };
     let body = serde_json::to_vec(&words_of(&String::from_utf8_lossy(&html))).unwrap_or_default();
     let _ = std::fs::write(&cache, &body);
     cached(body, "application/json")

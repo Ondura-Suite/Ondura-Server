@@ -128,11 +128,25 @@ impl Store {
     }
 
     /// The rule that applies to an account.
+    ///
+    /// Administrators always need two-step sign-in, whatever the rules say:
+    /// the Admin Center reaches every mailbox and setting, so its accounts
+    /// must not hang on a password alone.
     pub fn effective_signin_rule(&self, user_id: i64) -> Result<Rule> {
-        Ok(match self.signin_rule(user_id)? {
+        let mut rule = match self.signin_rule(user_id)? {
             Some(r) => r,
             None => self.signin_rule(0)?.unwrap_or_default(),
-        })
+        };
+        if !rule.two_step && self.is_administrator(user_id) {
+            rule.two_step = true;
+        }
+        Ok(rule)
+    }
+
+    /// An organization admin, or an account with an admin role that grants
+    /// something.
+    pub fn is_administrator(&self, user_id: i64) -> bool {
+        self.user(user_id).ok().flatten().is_some_and(|u| crate::admin::roles::Access::of(self, &u).any())
     }
 
     /// Whether the account has a second step (authenticator app or passkey).

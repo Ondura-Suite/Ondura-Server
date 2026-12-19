@@ -2115,9 +2115,27 @@ impl Store {
         ))?;
         let (notify, _) = broadcast::channel(1024);
         let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify };
+        // Session tokens and app passwords from before they were kept hashed.
+        store.hash_kept_tokens().context("hash stored session tokens and app passwords")?;
         // Data from before managers were linked by account: link them now.
         store.link_managers().context("link managers to their accounts")?;
         Ok(store)
+    }
+
+    /// Releases up to 1.0.112 kept session tokens and app passwords as they
+    /// are: replace each by its hash. The values people hold stay valid.
+    fn hash_kept_tokens(&self) -> Result<()> {
+        for table in ["sessions", "app_passwords"] {
+            let plain: Vec<String> = self.db().query_all(&format!("SELECT token FROM {table} WHERE token NOT LIKE 'h:%'"), params![], |r| r.get(0))?;
+            if plain.is_empty() {
+                continue;
+            }
+            tracing::info!(%table, count = plain.len(), "hashing stored tokens");
+            for t in plain {
+                self.db().execute(&format!("UPDATE {table} SET token = ?1 WHERE token = ?2"), params![kept_token(&t), t])?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn db(&self) -> MutexGuard<'_, Db> {
@@ -3689,7 +3707,7 @@ impl Store {
         let agent: String = origin.agent.chars().take(300).collect();
         self.db().execute(
             "INSERT INTO sessions (token, user_id, created, expires, kind, agent, ip, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3)",
-            params![&token, user_id, now(), now() + lifetime, origin.kind.clone(), agent, origin.ip.clone()],
+            params![kept_token(&token), user_id, now(), now() + lifetime, origin.kind.clone(), agent, origin.ip.clone()],
         )?;
         Ok(token)
     }
@@ -3701,7 +3719,7 @@ impl Store {
             params![user_id, now()],
             |r| {
                 Ok(SessionInfo {
-                    id: session_id(&r.get::<_, String>(0)?),
+                    id: kept_id(&r.get::<_, String>(0)?, 16),
                     created: r.get(1)?,
                     expires: r.get(2)?,
                     kind: r.get(3)?,
@@ -3717,20 +3735,20 @@ impl Store {
     /// there is none.
     pub fn end_session(&self, user_id: i64, id: &str) -> Result<bool> {
         let tokens = self.db_read().query_all("SELECT token FROM sessions WHERE user_id = ?1", params![user_id], |r| r.get::<_, String>(0))?;
-        let Some(token) = tokens.into_iter().find(|t| session_id(t) == id) else { return Ok(false) };
-        self.delete_session(&token)?;
+        let Some(token) = tokens.into_iter().find(|t| kept_id(t, 16) == id) else { return Ok(false) };
+        self.db().execute("DELETE FROM sessions WHERE token = ?1", [token])?;
         Ok(true)
     }
 
     /// End all of the account's sessions but `keep`.
     pub fn end_other_sessions(&self, user_id: i64, keep: &str) -> Result<u64> {
-        self.db().execute("DELETE FROM sessions WHERE user_id = ?1 AND token <> ?2", params![user_id, keep])
+        self.db().execute("DELETE FROM sessions WHERE user_id = ?1 AND token <> ?2", params![user_id, kept_token(keep)])
     }
 
     pub fn session_user(&self, token: &str) -> Result<Option<User>> {
         let id: Option<i64> = self
             .db()
-            .query_row("SELECT user_id FROM sessions WHERE token = ?1 AND expires > ?2", params![token, now()], |r| r.get(0))
+            .query_row("SELECT user_id FROM sessions WHERE token = ?1 AND expires > ?2", params![kept_token(token), now()], |r| r.get(0))
             .optional()?;
         match id {
             Some(id) => self.user(id),
@@ -3744,13 +3762,13 @@ impl Store {
     pub fn renew_session(&self, token: &str, lifetime: i64) -> Result<bool> {
         let n = self.db().execute(
             "UPDATE sessions SET expires = ?1, last_seen = ?3 WHERE token = ?2 AND expires > ?3 AND expires < ?4",
-            params![now() + lifetime, token, now(), now() + lifetime - 3600],
+            params![now() + lifetime, kept_token(token), now(), now() + lifetime - 3600],
         )?;
         Ok(n > 0)
     }
 
     pub fn delete_session(&self, token: &str) -> Result<()> {
-        self.db().execute("DELETE FROM sessions WHERE token = ?1", [token])?;
+        self.db().execute("DELETE FROM sessions WHERE token = ?1", [kept_token(token)])?;
         Ok(())
     }
 }
@@ -3780,8 +3798,20 @@ pub struct SessionInfo {
 
 /// A session's public id: the start of the token's SHA-256.
 pub fn session_id(token: &str) -> String {
+    kept_id(&kept_token(token), 16)
+}
+
+/// How a session token or app password is kept in the database: as its
+/// SHA-256, so a copy of the database (a backup, a dump) holds nothing that
+/// signs in. They are long random values, so a plain hash is enough.
+pub(crate) fn kept_token(token: &str) -> String {
     use sha2::Digest;
-    hex::encode(&sha2::Sha256::digest(token.as_bytes())[..8])
+    format!("h:{}", hex::encode(sha2::Sha256::digest(token.as_bytes())))
+}
+
+/// The non-secret id shown for a kept token: the start of its hash.
+pub(crate) fn kept_id(kept: &str, len: usize) -> String {
+    kept.trim_start_matches("h:").chars().take(len).collect()
 }
 
 fn device_from_row(r: &Row) -> Result<Device> {
@@ -4381,7 +4411,7 @@ mod session_tests {
         assert!(!s.renew_session(&t, 14 * 24 * 3600).unwrap());
         assert!(s.session_user(&t).unwrap().is_some());
         // An ended session isn't brought back.
-        s.db().execute("UPDATE sessions SET expires = 1 WHERE token = ?1", [&t]).unwrap();
+        s.db().execute("UPDATE sessions SET expires = 1 WHERE token = ?1", [super::kept_token(&t)]).unwrap();
         assert!(!s.renew_session(&t, 3600).unwrap());
         assert!(s.session_user(&t).unwrap().is_none());
     }
@@ -4404,6 +4434,17 @@ fn sessions_are_listed_and_ended_by_their_account() {
     assert!(s.session_user(&b).unwrap().is_none());
     s.create_session(u.id, 3600).unwrap();
     assert_eq!(s.end_other_sessions(u.id, &a).unwrap(), 1);
+    // Nothing in the database signs in: tokens are kept as their hashes,
+    // and rows from before that are hashed when the database is opened.
+    let kept: Vec<String> = s.db().query_all("SELECT token FROM sessions", params![], |r| r.get(0)).unwrap();
+    assert!(!kept.is_empty() && kept.iter().all(|t| t.starts_with("h:") && *t != a));
+    s.db().execute("INSERT INTO sessions (token, user_id, created, expires) VALUES ('oldplaintoken', ?1, ?2, ?3)", params![u.id, now(), now() + 3600]).unwrap();
+    s.db().execute("INSERT INTO app_passwords (token, user_id, name, created) VALUES ('abcdefghijklmnop', ?1, 'Phone', ?2)", params![u.id, now()]).unwrap();
+    assert!(s.session_user("oldplaintoken").unwrap().is_none());
+    s.hash_kept_tokens().unwrap();
+    assert_eq!(s.session_user("oldplaintoken").unwrap().unwrap().id, u.id);
+    assert_eq!(s.app_password_user("abcdefghijklmnop").unwrap(), Some(u.id));
+    assert!(s.session_user(&a).unwrap().is_some());
     assert!(s.session_user(&a).unwrap().is_some());
     assert!(s.session_user(&c).unwrap().is_some());
 }

@@ -435,7 +435,8 @@ fn digest(uri: &str, data: &[u8]) -> Result<Vec<u8>> {
         "http://www.w3.org/2001/04/xmlenc#sha256" => &ring::digest::SHA256,
         "http://www.w3.org/2001/04/xmldsig-more#sha384" => &ring::digest::SHA384,
         "http://www.w3.org/2001/04/xmlenc#sha512" => &ring::digest::SHA512,
-        "http://www.w3.org/2000/09/xmldsig#sha1" => &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
+        // SHA-1 is not taken: colliding documents can be made for it.
+        "http://www.w3.org/2000/09/xmldsig#sha1" => bail!("the provider signs with SHA-1, which is not accepted: set its signature algorithm to SHA-256"),
         other => bail!("unsupported digest {other}"),
     };
     Ok(ring::digest::digest(alg, data).as_ref().to_vec())
@@ -449,7 +450,6 @@ fn check_signature_value(key: &Key, method: &str, data: &[u8], sig: &[u8]) -> bo
                 "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" => oids::SHA256_RSA,
                 "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384" => oids::SHA384_RSA,
                 "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512" => oids::SHA512_RSA,
-                "http://www.w3.org/2000/09/xmldsig#rsa-sha1" => oids::SHA1_RSA,
                 _ => return false,
             };
             crate::smime::cert::verify_with(key, alg, None, data, sig)
