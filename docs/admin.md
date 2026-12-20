@@ -281,7 +281,9 @@ sudo systemctl restart ondura-server
 
 The shipped unit makes only `/usr`, `/etc` and `/boot` read-only
 (`ProtectSystem=full`) and hides `/home`, so paths under `/var`, `/srv`,
-`/mnt`, `/opt` and so on work as they are. Older units used
+`/mnt`, `/opt` and so on work as they are. It also limits the service to
+internet and local sockets (`RestrictAddressFamilies`); a helper reached
+another way needs a drop-in that adds its address family. Older units used
 `ProtectSystem=strict`, which allowed writing only to `/var/lib/ondura-server`;
 with such a unit, or a path the unit doesn't allow, the server stops at start
 with "read-only file system" and names the drop-in that allows it
@@ -960,7 +962,9 @@ The server checks every request itself, so the page is no way around a role.
 Only organization admins manage roles and give or take organization admin
 rights, and only they change the accounts of admins (organization admins and
 role members), so a delegated admin can't take over a more powerful account by
-resetting its password. Changes to roles are audited (`admin-role.create`,
+resetting its password. Held items of a mailbox on litigation hold are
+mail: listing and downloading them takes the right to *change* that mailbox,
+reading mailboxes is not enough. Changes to roles are audited (`admin-role.create`,
 `.update`, `.delete`). Taking a role away ends the member's Admin Center
 session at its next request. API: `GET/POST /admin/api/roles`,
 `PUT/DELETE /admin/api/roles/<id>`; `GET /admin/api/me` returns the signed-in

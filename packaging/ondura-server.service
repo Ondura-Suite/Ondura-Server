@@ -33,8 +33,18 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
 RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
 LockPersonality=true
+SystemCallArchitectures=native
+# Internet and local sockets (PostgreSQL, the virus scanner) only.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# New files are not readable by everyone on the machine.
+UMask=0027
 StateDirectory=ondura-server
 # The data directory, and the TLS directory so the server can write a
 # self-signed certificate there on first start if none exists yet.

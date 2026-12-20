@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Jobs get a read-only token unless they ask for more (the release job does).
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-24.04

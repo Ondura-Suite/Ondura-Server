@@ -17,8 +17,11 @@ case "$lineage" in
     *) exit 0 ;;
 esac
 install -d -o root -g ondura -m 0750 /etc/ondura-server/tls
-install -o root -g ondura -m 0640 "$lineage/fullchain.pem" /etc/ondura-server/tls/fullchain.pem.new
-install -o root -g ondura -m 0640 "$lineage/privkey.pem" /etc/ondura-server/tls/privkey.pem.new
-mv /etc/ondura-server/tls/privkey.pem.new /etc/ondura-server/tls/privkey.pem
-mv /etc/ondura-server/tls/fullchain.pem.new /etc/ondura-server/tls/fullchain.pem
+# -T: the names are files, whatever is there. Until this hook first ran the
+# directory belongs to the service, and root must not follow a link in it
+# into another directory.
+install -T -o root -g ondura -m 0640 "$lineage/fullchain.pem" /etc/ondura-server/tls/fullchain.pem.new
+install -T -o root -g ondura -m 0640 "$lineage/privkey.pem" /etc/ondura-server/tls/privkey.pem.new
+mv -T /etc/ondura-server/tls/privkey.pem.new /etc/ondura-server/tls/privkey.pem
+mv -T /etc/ondura-server/tls/fullchain.pem.new /etc/ondura-server/tls/fullchain.pem
 systemctl reload ondura-server 2>/dev/null || true

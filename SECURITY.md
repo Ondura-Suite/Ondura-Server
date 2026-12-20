@@ -172,6 +172,12 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   started itself: a session of the web app (which may come from single
   sign-on and lasts two weeks) doesn't open it, and its own session doesn't
   open the web app.
+  A role that only reads mailboxes doesn't read held mail (litigation
+  hold): that takes the right to change the mailbox, which no role has for
+  an administrator's. A stored directory password or single sign-on client
+  secret is used on only for the server it was entered for: saving or
+  testing with another address asks for it again instead of sending it
+  there.
 - **Administrators.** Every account with administrator rights needs
   two-step sign-in (authenticator app or passkey); without it the Admin
   Center stays closed and mail apps take app passwords only.
@@ -189,7 +195,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   5.13) they run unconfined, as before.
 - **Process.** Runs as a dedicated unprivileged `ondura` user under a hardened
   systemd unit; binds the low ports through `CAP_NET_BIND_SERVICE` rather than
-  running as root.
+  running as root. The unit also keeps it to internet and local sockets,
+  without new namespaces, realtime scheduling, the clock, the host name or
+  the kernel log, and new files are not readable by other users
+  (`UMask=0027`). The certbot hook, which runs as root, writes the
+  certificate files as files whatever the service left in that directory.
 
 ## Known limitations
 
