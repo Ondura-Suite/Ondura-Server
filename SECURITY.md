@@ -186,6 +186,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   password alone no longer opens the web app (authenticator app set up,
   or two-step sign-in asked for by a rule) is therefore refused there
   with its account password and signs in with app passwords.
+- **App passwords don't multiply.** An app password reaches what its app
+  needs (over `/api/v1` nearly all of the web app), but it can't change
+  the password, the second step or passkeys, and it can't make another
+  app password without the account password. A stolen one ends when it
+  is revoked.
 - **External tools.** `ffmpeg`, `pdftoppm`, `pdftotext`, `tesseract` and
   `heif-convert` read uploaded files in a box of their own (`sandbox.rs`,
   Landlock): the file system is read-only, only the system's directories

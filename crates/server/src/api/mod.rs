@@ -88,6 +88,14 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         // password changes or failed guesses lock it. `password` is null when
         // the client already uses an app password.
         (&Method::POST, "/app-password") => webmail::json_response(client_app_password(&app, &user, headers, &body)),
+        // The app password this request came with stops working: a client
+        // that signed in again gives back the one it used before.
+        (&Method::POST, "/app-password/revoke") => webmail::json_response(revoke_own_app_password(&app, &user, headers)),
+        // An app password doesn't make further ones by itself: whoever got
+        // hold of one could otherwise leave a second behind and stay in the
+        // account after the first is revoked. That takes the account
+        // password (or the web app, which has it and the second step).
+        (&Method::POST, "/security/app-password") if own_app_password(&app, &user, headers).is_some() => webmail::json_response(confirmed_app_password(&app, &user, &body)),
         // Avatars: set/remove the caller's own, fetch anyone's by id or email.
         (&Method::POST, "/avatar") => set_avatar(&app, user.id, content_type_header(headers), &body),
         (&Method::DELETE, "/avatar") => delete_avatar(&app, user.id),
@@ -131,10 +139,41 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
 }
 
+/// The app password of the account the request signed in with, if it was
+/// one (and not the account password).
+fn own_app_password(app: &Shared, user: &User, headers: &HeaderMap) -> Option<String> {
+    let presented = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| crate::auth::normalize_app_password(&p))?;
+    (presented.len() >= 16 && app.store.app_password_user(&presented).ok().flatten() == Some(user.id)).then_some(presented)
+}
+
+/// `POST /api/v1/app-password/revoke`: see the route.
+fn revoke_own_app_password(app: &Shared, user: &User, headers: &HeaderMap) -> Result<Value, (StatusCode, String)> {
+    let Some(presented) = own_app_password(app, user, headers) else {
+        return Ok(json!({ "revoked": false }));
+    };
+    let id = crate::store::kept_id(&crate::store::kept_token(&presented), 12);
+    let revoked = app.store.delete_app_password(user.id, &id).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    crate::auth::forget(user.id);
+    if revoked {
+        app.store.audit(&user.email, "app-password.revoke", "by the app that used it");
+    }
+    Ok(json!({ "revoked": revoked }))
+}
+
+/// `POST /api/v1/security/app-password { name, password }` from a client
+/// signed in with an app password: see the route.
+fn confirmed_app_password(app: &Shared, user: &User, body: &Bytes) -> Result<Value, (StatusCode, String)> {
+    let password = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["password"].as_str().map(str::to_string)).unwrap_or_default();
+    if password.is_empty() {
+        return Err((StatusCode::FORBIDDEN, "A new app password takes your account password here. You can also create it in the web app.".into()));
+    }
+    webmail::settings_api::check_password(user, &password)?;
+    webmail::settings_api::create_app_password(app, user, body)
+}
+
 /// `POST /api/v1/app-password { name }`: see the route.
 fn client_app_password(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, String)> {
-    let presented = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| crate::auth::normalize_app_password(&p)).unwrap_or_default();
-    if presented.len() >= 16 && app.store.app_password_user(&presented).ok().flatten() == Some(user.id) {
+    if own_app_password(app, user, headers).is_some() {
         return Ok(json!({ "password": Value::Null }));
     }
     let name = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["name"].as_str().map(str::to_string)).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Ondura".to_string());
@@ -478,6 +517,61 @@ mod tests {
         let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
         assert!(v["password"].is_null());
         assert_eq!(app.store.app_passwords(user.id).unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_app_password_makes_no_further_ones_by_itself() {
+        let (app, user) = App::test();
+        let pw = app.store.create_mail_app_password(user.id, "Ondura (PC)").unwrap();
+        let mut h = HeaderMap::new();
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, &pw)).unwrap());
+        let count = || app.store.app_passwords(user.id).unwrap().len();
+        // Alone, with a wrong password, with another app password: refused.
+        for body in [json!({ "name": "Second" }), json!({ "name": "Second", "password": "wrong" }), json!({ "name": "Second", "password": pw })] {
+            let (st, _, _) = call(&app, &h, Method::POST, "/api/v1/security/app-password", "", body).await;
+            assert_eq!(st, StatusCode::FORBIDDEN);
+        }
+        assert_eq!(count(), 1);
+        // The rest of the account stays open to it, and it may revoke.
+        let (st, v, _) = call(&app, &h, Method::GET, "/api/v1/security/app-passwords", "", Value::Null).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["items"].as_array().unwrap().len(), 1);
+        // With the account password it goes through.
+        let (st, v, _) = call(&app, &h, Method::POST, "/api/v1/security/app-password", "", json!({ "name": "Phone", "password": "secret" })).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(v["password"].as_str().is_some_and(|p| p.len() == 19));
+        assert_eq!(count(), 2);
+        // A client signed in with the account password holds it already.
+        let mut own = h.clone();
+        own.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, "secret")).unwrap());
+        let (st, _, _) = call(&app, &own, Method::POST, "/api/v1/security/app-password", "", json!({ "name": "Tablet" })).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(count(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_client_gives_its_app_password_back() {
+        let (app, user) = App::test();
+        let old = app.store.create_mail_app_password(user.id, "Ondura (PC)").unwrap();
+        let new = app.store.create_mail_app_password(user.id, "Ondura (browser sign-in)").unwrap();
+        let mut h = HeaderMap::new();
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        // Signed in with the account password there is nothing to give back.
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, "secret")).unwrap());
+        let (st, v, _) = call(&app, &h, Method::POST, "/api/v1/app-password/revoke", "", Value::Null).await;
+        assert_eq!((st, v["revoked"].as_bool()), (StatusCode::OK, Some(false)));
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, &old)).unwrap());
+        let (st, v, _) = call(&app, &h, Method::POST, "/api/v1/app-password/revoke", "", Value::Null).await;
+        assert_eq!((st, v["revoked"].as_bool()), (StatusCode::OK, Some(true)));
+        // The old one is gone, the other still signs in.
+        let (st, _, _) = call(&app, &h, Method::GET, "/api/v1/me", "", Value::Null).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, &new)).unwrap());
+        let (st, _, _) = call(&app, &h, Method::GET, "/api/v1/me", "", Value::Null).await;
+        assert_eq!(st, StatusCode::OK);
+        let left = app.store.app_passwords(user.id).unwrap();
+        assert_eq!(left.iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["Ondura (browser sign-in)"]);
     }
 
     #[tokio::test]

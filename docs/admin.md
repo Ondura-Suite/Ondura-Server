@@ -531,6 +531,15 @@ there in place of the account password. A passkey alone doesn't change
 this unless a rule asks for two-step sign-in, because the password still
 signs in to the web app then.
 
+**An app password makes no further ones by itself.** An app signed in
+with an app password (the Ondura apps over `/api/v1`) can list and revoke
+app passwords, but a new one takes the account password with the request;
+the web app, signed in with password and second step, makes them as
+before. The Nextcloud login page and the Paperless token endpoint hand an
+app password that was entered there back to the app instead of making
+another. Whoever gets hold of one app password therefore can't leave a
+second behind that survives the first being revoked.
+
 Changing the account password in the web app signs out every other
 browser session of the account (the answer's `ended` says how many), and
 so does a reset in the Admin Center. Sign-in pages for apps opened but not

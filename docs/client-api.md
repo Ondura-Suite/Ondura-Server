@@ -108,7 +108,11 @@ Meet (`/api/v1/chats`, `/chat/…`, `/chat/file`, `/chat/wait`, presence
 server and people answer through the form's link). Mutating calls
 need no `X-Ondura-Mail` header here; `X-Ondura-Client` serves the same purpose.
 App passwords work like the account password, so accounts with two-step
-sign-in use an app password.
+sign-in use an app password. One thing they don't do alone: `POST
+/api/v1/security/app-password` from a client signed in with an app password
+takes the account password as `password` beside `name` (`403` without it or
+with a wrong one, counted like a failed sign-in). Listing and revoking app
+passwords stay as they are.
 
 ## Sign-in through the browser
 
@@ -134,6 +138,12 @@ with the account password, makes an app password for the device and answers
 password, so it goes on working when the account password changes or failed
 guesses by others lock password sign-ins. Signed in with an app password
 already, the answer is `{ "password": null }` and nothing is made.
+
+`POST /api/v1/app-password/revoke`, signed in with an app password, ends
+that app password (`{ "revoked": true }`; `false` when the request came
+with the account password). A client that signed in again and holds a new
+app password calls it once with the old one, so the account's list doesn't
+collect an entry per sign-in. Servers before this answer `404` or `405`.
 
 ## File sync (Ondura Drive)
 

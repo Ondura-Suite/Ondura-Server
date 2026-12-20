@@ -41,7 +41,7 @@ pub(crate) mod site_api;
 pub(crate) mod smime_api;
 mod notebook_api;
 pub(crate) mod office_api;
-mod settings_api;
+pub(crate) mod settings_api;
 #[cfg(test)]
 mod tests;
 

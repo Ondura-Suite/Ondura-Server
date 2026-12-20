@@ -534,7 +534,9 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
                             return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("This account needs two-step sign-in, so the password alone doesn't connect an app. Sign in to the Ondura web app, make an app password under Settings, Security, and enter it here in place of your password.")).into_response();
                         }
                     }
-                    let app_pw = app.store.create_app_password(u.id, "Nextcloud client").unwrap_or_default();
+                    // Signed in with an app password: the app keeps using that
+                    // one. An app password doesn't make further ones.
+                    let app_pw = if by_app_password { app_pw } else { app.store.create_app_password(u.id, "Nextcloud client").unwrap_or_default() };
                     // The Android app gets the sign-in through the link back to it
                     // (see `connected_page`); it would otherwise also fetch it by
                     // polling and add the account twice.
@@ -1866,6 +1868,17 @@ mod tests {
         assert!(page.contains("Konto verbunden"), "{page}");
         let r = body_string(handle(app.clone(), Method::POST, "/index.php/login/v2/poll", &format!("token={poll}"), &HeaderMap::new(), Bytes::new()).await).await;
         assert!(r.contains("appPassword"), "{r}");
+        // Signed in with an app password made in the web app: the client
+        // keeps that one, no further one is made.
+        let made = app.store.create_mail_app_password(user.id, "Laptop").unwrap();
+        let before = app.store.app_passwords(user.id).unwrap().len();
+        let (login, poll) = start(app.clone()).await;
+        let form = Bytes::from(format!("user={}&password={}&code=", user.email.replace('@', "%40"), made.replace(' ', "+")));
+        let page = body_string(handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (Windows NT 10.0) Firefox/133.0"), form).await).await;
+        assert!(page.contains("Konto verbunden"), "{page}");
+        let r: serde_json::Value = serde_json::from_str(&body_string(handle(app.clone(), Method::POST, "/index.php/login/v2/poll", "", &HeaderMap::new(), Bytes::from(format!("token={poll}"))).await).await).unwrap();
+        assert_eq!(r["appPassword"].as_str(), Some(made.replace(' ', "").as_str()));
+        assert_eq!(app.store.app_passwords(user.id).unwrap().len(), before);
     }
 
     #[tokio::test]

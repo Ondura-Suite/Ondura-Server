@@ -34,7 +34,8 @@ the apps off for everyone (Files, Notes).
 2. The app opens a browser page (Login Flow v2). Sign in with the account
    e-mail and password (and the code of two-step sign-in), or with an app
    password, and press **Grant access**. The page is good for 20 minutes.
-3. The app receives an **app password** and connects. On Android the page
+3. The app receives an **app password** (signed in with an app password,
+   that same one) and connects. On Android the page
    then opens the app again by itself (a `nc://login/…` link with the
    sign-in); the desktop client and the iPhone app pick the account up on
    their own, the page only says that the window can be closed. The home folder is the
