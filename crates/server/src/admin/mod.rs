@@ -255,13 +255,15 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
         r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"quarantine-{id}.eml\"")).unwrap_or(HeaderValue::from_static("attachment")));
         return security_headers(r);
     }
-    // Held items as files: one message, or all mail as one mbox.
+    // Held items as files: one message, or all mail as one mbox. This is
+    // reading someone's mail, so looking at mailboxes is not enough: it takes
+    // the right to change this one (which a role never has for an admin's).
     if method == Method::GET
         && let Some(rest) = api.strip_prefix("/mailboxes/")
         && let Some((id, file)) = rest.split_once("/held/")
     {
         match find_user(&app, id) {
-            Ok(u) if may_mailbox(&app.store, &access, Level::View, &u) => {}
+            Ok(u) if may_mailbox(&app.store, &access, Level::Edit, &u) => {}
             _ => return denied(),
         }
         return security_headers(held_download(&app, &admin, id, file));
@@ -941,6 +943,11 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         ("GET", ["mailboxes", id, "held"]) => {
             let u = find_user(app, id)?;
+            // Subjects, senders and (as files) the mail itself: for those who
+            // may change the mailbox, as with the downloads.
+            if !may_mailbox(store, access, Level::Edit, &u) {
+                return Err(forbidden());
+            }
             let q = crate::webmail::mail_api::query_param(query, "q").map(urldecode).unwrap_or_default();
             let offset: i64 = crate::webmail::mail_api::query_param(query, "offset").and_then(|v| v.parse().ok()).unwrap_or(0).max(0);
             let (items, total) = store.held_items(u.id, &q, offset, 100).map_err(internal)?;
@@ -1415,9 +1422,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         // Directory sync: try settings (not saved yet), or run now.
         ("POST", ["ldap", "test"]) => {
             let mut s: crate::dirsync::LdapSettings = parse(body)?;
-            if s.bind_password.is_empty() {
-                s.bind_password = app.ldap().bind_password;
-            }
+            keep_ldap_password(&mut s, &app.ldap())?;
             s.enabled = true;
             s.validate().map_err(|e| bad(e.to_string()))?;
             let r = tokio::task::spawn_blocking(move || crate::dirsync::test(&s)).await.map_err(|e| internal(e.into()))?;
@@ -1510,9 +1515,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             };
             if let Some(l) = p.ldap.as_mut() {
                 // An empty password keeps the stored one.
-                if l.bind_password.is_empty() {
-                    l.bind_password = app.ldap().bind_password;
-                }
+                keep_ldap_password(l, &app.ldap())?;
                 l.validate().map_err(|e| bad(e.to_string()))?;
             }
             if let Some(a) = p.antivirus.as_mut() {
@@ -1528,9 +1531,14 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 i.validate().map_err(|e| bad(e.to_string()))?;
             }
             if let Some(o) = p.oidc.as_mut() {
-                // An empty secret keeps the stored one.
+                // An empty secret keeps the stored one, for the provider it
+                // was entered for.
                 if o.client_secret.trim().is_empty() {
-                    o.client_secret = app.oidc().client_secret;
+                    let stored = app.oidc();
+                    if !stored.client_secret.is_empty() && !o.issuer.trim().is_empty() && !same_place(&o.issuer, &stored.issuer) {
+                        return Err(bad("Enter the client secret again: the provider's address changed."));
+                    }
+                    o.client_secret = stored.client_secret;
                 }
                 o.validate().map_err(|e| bad(e.to_string()))?;
             }
@@ -1765,6 +1773,26 @@ fn queued_in_scope(scope: &Option<Vec<String>>, m: &crate::store::QueuedMessage)
     in_scope(scope, domain_of(&m.sender)) || m.recipients.iter().any(|r| in_scope(scope, domain_of(r)))
 }
 
+/// Whether two server addresses are the same place.
+fn same_place(a: &str, b: &str) -> bool {
+    a.trim().trim_end_matches('/').eq_ignore_ascii_case(b.trim().trim_end_matches('/'))
+}
+
+/// A directory password left empty keeps the stored one, as long as it goes
+/// to the server it was entered for. With another address it has to be
+/// entered again: otherwise "test" or "save" with a server of one's own
+/// would hand over the stored password.
+fn keep_ldap_password(new: &mut crate::dirsync::LdapSettings, stored: &crate::dirsync::LdapSettings) -> Result<(), (StatusCode, String)> {
+    if !new.bind_password.is_empty() {
+        return Ok(());
+    }
+    if !stored.bind_password.is_empty() && !new.url.trim().is_empty() && !same_place(&new.url, &stored.url) {
+        return Err(bad("Enter the password again: the directory server's address changed."));
+    }
+    new.bind_password = stored.bind_password.clone();
+    Ok(())
+}
+
 fn check_queued(store: &crate::store::Store, access: &Access, id: i64) -> Result<(), (StatusCode, String)> {
     let m = store.queue().map_err(internal)?.into_iter().find(|m| m.id == id).ok_or_else(not_found)?;
     if queued_in_scope(&access.domains("queue", Level::Edit), &m) { Ok(()) } else { Err(forbidden()) }
@@ -1974,6 +2002,86 @@ mod tests {
         req(&app, "DELETE", &format!("/admin/api/roles/{id}"), org, Value::Null).await;
         let (s, _, _) = req(&app, "GET", "/admin/api/me", c, Value::Null).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+
+    /// Held mail is someone's mail: a role that only looks at mailboxes
+    /// doesn't read it, and no role reads an administrator's.
+    #[tokio::test]
+    async fn held_mail_is_for_those_who_may_change_the_mailbox() {
+        let (app, user) = crate::app::App::test();
+        app.store.update_user(user.id, None, None, Some(true), None).unwrap();
+        let (_, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
+        let org = cookie.unwrap();
+        let org = Some(org.as_str());
+        let max = app.store.create_user("max@example.com", "Max", "pw-max-123", "user").unwrap();
+        for (who, level) in [("look@example.com", "view"), ("desk@example.com", "edit")] {
+            app.store.create_user(who, who, "pw-role-123", "user").unwrap();
+            let (s, _, _) = req(&app, "POST", "/admin/api/roles", org, json!({ "name": who, "members": [who], "permissions": { "mailboxes": level } })).await;
+            assert_eq!(s, StatusCode::OK);
+        }
+        let (_, _, cookie) = sign_in(&app, "look@example.com", "pw-role-123").await;
+        let look = cookie.unwrap();
+        let look = Some(look.as_str());
+        let (_, _, cookie) = sign_in(&app, "desk@example.com", "pw-role-123").await;
+        let desk = cookie.unwrap();
+        let desk = Some(desk.as_str());
+        let held = |id: i64| format!("/admin/api/mailboxes/{id}/held");
+        // Looking: the mailbox and how much is held, not what.
+        let (s, _, _) = req(&app, "GET", &format!("/admin/api/mailboxes/{}/compliance", max.id), look, Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = req(&app, "GET", &held(max.id), look, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "GET", &format!("{}/export.mbox", held(max.id)), look, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        // Changing: yes, but never an administrator's.
+        let (s, _, _) = req(&app, "GET", &held(max.id), desk, Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = req(&app, "GET", &format!("{}/export.mbox", held(max.id)), desk, Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, _) = req(&app, "GET", &held(user.id), desk, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "GET", &format!("{}/export.mbox", held(user.id)), desk, Value::Null).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _, _) = req(&app, "GET", &held(user.id), org, Value::Null).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    /// A stored password or secret is used on for the server it was entered
+    /// for; pointing the settings (or "test") at another one asks for it
+    /// again instead of sending it there.
+    #[tokio::test]
+    async fn stored_secrets_stay_with_their_server() {
+        let (app, user) = crate::app::App::test();
+        app.store.update_user(user.id, None, None, Some(true), None).unwrap();
+        let (_, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
+        let c = cookie.unwrap();
+        let c = Some(c.as_str());
+        let ldap = |url: &str, pw: &str| json!({ "ldap": { "enabled": false, "url": url, "bindDn": "cn=sync,dc=example,dc=com", "bindPassword": pw, "baseDn": "dc=example,dc=com" } });
+        let (s, b, _) = req(&app, "PATCH", "/admin/api/settings", c, ldap("ldaps://dc.example.com", "directory-pw")).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        // Same server, other things changed: the password stays.
+        let (s, _, _) = req(&app, "PATCH", "/admin/api/settings", c, ldap("LDAPS://dc.example.com/", "")).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(app.ldap().bind_password, "directory-pw");
+        // Another server: not without entering it again, for saving and for trying out.
+        let (s, b, _) = req(&app, "PATCH", "/admin/api/settings", c, ldap("ldap://collector.example.net", "")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+        let (s, _, _) = req(&app, "POST", "/admin/api/ldap/test", c, ldap("ldap://127.0.0.1:1", "")["ldap"].clone()).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(same_place(&app.ldap().url, "ldaps://dc.example.com"), "{}", app.ldap().url);
+        let (s, _, _) = req(&app, "PATCH", "/admin/api/settings", c, ldap("ldap://new.example.com", "new-pw")).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(app.ldap().bind_password, "new-pw");
+
+        let oidc = |issuer: &str, secret: &str| json!({ "oidc": { "enabled": false, "issuer": issuer, "clientId": "ondura", "clientSecret": secret } });
+        let (s, b, _) = req(&app, "PATCH", "/admin/api/settings", c, oidc("https://login.example.com", "client-secret")).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let (s, _, _) = req(&app, "PATCH", "/admin/api/settings", c, oidc("https://login.example.com/", "")).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(app.oidc().client_secret, "client-secret");
+        let (s, _, _) = req(&app, "PATCH", "/admin/api/settings", c, oidc("https://collector.example.net", "")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert_eq!(app.oidc().issuer, "https://login.example.com");
     }
 
     #[tokio::test]
