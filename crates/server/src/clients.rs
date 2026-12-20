@@ -156,10 +156,13 @@ pub fn seen(store: &Store, user: i64, hello: &Hello, ip: std::net::IpAddr) {
         }
         write.then(|| (l.hello.clone(), main, l.ip.clone()))
     };
-    if let Some((h, main, ip)) = write
-        && let Err(e) = crate::blocking(|| store.save_client(user, &h, main, &ip, now))
-    {
-        tracing::warn!("keeping the client failed: {e:#}");
+    if let Some((h, main, ip)) = write {
+        if !h.device.starts_with("ip:") {
+            live().lock().unwrap_or_else(|e| e.into_inner()).remove(&(user, format!("ip:{ip}")));
+        }
+        if let Err(e) = crate::blocking(|| store.save_client(user, &h, main, &ip, now)) {
+            tracing::warn!("keeping the client failed: {e:#}");
+        }
     }
     // Asked to update and now there: the request is done.
     if let Some(want) = pushed(store, &hello.device)
@@ -295,6 +298,10 @@ pub struct Client {
 pub fn list(store: &Store) -> Result<Vec<Client>> {
     let now = crate::store::now();
     let mut out = store.clients(now - KEEP_FOR)?;
+    // An older client known by its address that now reports its id (an
+    // old process of it may still be running for a moment): shown once.
+    let ids: Vec<(i64, String)> = out.iter().filter(|c| !c.device.starts_with("ip:")).map(|c| (c.user_id, c.ip.clone())).collect();
+    out.retain(|c| !c.device.starts_with("ip:") || !ids.contains(&(c.user_id, c.ip.clone())));
     let m = live().lock().unwrap_or_else(|e| e.into_inner());
     for c in &mut out {
         if let Some(l) = m.get(&(c.user_id, c.device.clone())) {
@@ -320,6 +327,11 @@ impl Store {
             params![user, &h.device, &h.name, &h.platform, &h.version, main.map_or(-1, i64::from), ip, now, &h.updates],
         )?;
         db.execute("DELETE FROM client_devices WHERE last_seen < ?1", params![now - KEEP_FOR])?;
+        // The same computer from before it reported its id (an older
+        // version, known only by its address): it is this one now.
+        if !h.device.starts_with("ip:") {
+            db.execute("DELETE FROM client_devices WHERE user_id = ?1 AND device_id = ?2", params![user, format!("ip:{ip}")])?;
+        }
         Ok(())
     }
 
@@ -423,6 +435,19 @@ mod tests {
     fn releases_are_read_from_github() {
         let body = br#"[{"tag_name":"v1.1.105","draft":false,"prerelease":false},{"tag_name":"v1.1.107","draft":false,"prerelease":false},{"tag_name":"v1.2.0-rc1","prerelease":true},{"tag_name":"v1.1.106","draft":true}]"#;
         assert_eq!(parse_releases(body), vec!["1.1.107".to_string(), "1.1.105".to_string()]);
+    }
+
+    #[test]
+    fn an_old_entry_by_address_goes_once_the_computer_reports_its_id() {
+        let (store, user) = crate::store::test_store();
+        let addr = std::net::IpAddr::from([192, 0, 2, 99]);
+        let old = Hello { device: "ip:192.0.2.99".into(), version: "1.1.105".into(), ..Default::default() };
+        seen(&store, user.id, &old, addr);
+        assert!(list(&store).unwrap().iter().any(|c| c.device == old.device));
+        seen(&store, user.id, &Hello { device: "dev-new".into(), version: "1.1.106".into(), main: Some(true), ..Default::default() }, addr);
+        let all = list(&store).unwrap();
+        assert!(all.iter().all(|c| c.device != old.device) && all.iter().any(|c| c.device == "dev-new"));
+        assert!(store.clients(0).unwrap().iter().all(|c| c.device != old.device));
     }
 
     #[test]
