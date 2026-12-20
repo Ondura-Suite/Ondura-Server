@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Çok fazla yanlış kod. {n} dk sonra tekrar deneyin.",
 "signingIn": "Oturum açılıyor…",
 "pkSignIn": "Geçiş anahtarıyla oturum aç",
-"le_passkeyFailed": "Geçiş anahtarıyla oturum açma başarısız oldu."
+"le_passkeyFailed": "Geçiş anahtarıyla oturum açma başarısız oldu.",
+"signinAppPw": "Uygulama parolalarını zorunlu kıl (Outlook, telefondaki posta ve diğer programlar hesap parolasıyla değil, yalnızca bir uygulama parolasıyla oturum açar)",
+"signinAppPwYes": "uygulama parolaları zorunlu"
 }

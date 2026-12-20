@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Troppi codici errati. Riprova tra {n} min.",
 "signingIn": "Accesso in corso…",
 "pkSignIn": "Accedi con una passkey",
-"le_passkeyFailed": "L'accesso con la passkey non è riuscito."
+"le_passkeyFailed": "L'accesso con la passkey non è riuscito.",
+"signinAppPw": "Richiedi password per app (Outlook, la posta del telefono e altri programmi accedono solo con una password per app, non con la password dell'account)",
+"signinAppPwYes": "password per app obbligatorie"
 }

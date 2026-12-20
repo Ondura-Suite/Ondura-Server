@@ -3440,5 +3440,6 @@
 "mtStartPost": "Start et innlegg. Bruk @ for å nevne noen.",
 "le_codeUsed": "Denne koden er allerede brukt. Vent på neste kode i appen.",
 "le_codeLockedFor": "For mange feil koder. Prøv igjen om {n} min.",
-"signingIn": "Logger på…"
+"signingIn": "Logger på…",
+"appPasswordsOnlyRule": "Bestemt av administrasjonen: e-post- og synkroniseringsapper logger på med et app-passord, ikke med kontopassordet ditt."
 }

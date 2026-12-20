@@ -3440,5 +3440,6 @@
 "mtStartPost": "Bir gönderi başlat. Birinden bahsetmek için @ kullan.",
 "le_codeUsed": "Bu kod zaten kullanıldı. Uygulamanızdaki bir sonraki kodu bekleyin.",
 "le_codeLockedFor": "Çok fazla yanlış kod. {n} dk sonra tekrar deneyin.",
-"signingIn": "Oturum açılıyor…"
+"signingIn": "Oturum açılıyor…",
+"appPasswordsOnlyRule": "Yönetim tarafından belirlendi: posta ve eşitleme uygulamaları hesap parolanızla değil, bir uygulama parolasıyla oturum açar."
 }

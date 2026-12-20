@@ -3440,5 +3440,6 @@
 "mtStartPost": "Start een bericht. Gebruik @ om iemand te vermelden.",
 "le_codeUsed": "Deze code is al gebruikt. Wacht op de volgende code in je app.",
 "le_codeLockedFor": "Te veel verkeerde codes. Probeer het over {n} min. opnieuw.",
-"signingIn": "Aanmelden…"
+"signingIn": "Aanmelden…",
+"appPasswordsOnlyRule": "Ingesteld door het beheer: e-mail- en synchronisatie-apps melden zich aan met een app-wachtwoord, niet met je accountwachtwoord."
 }

@@ -132,7 +132,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **Single sign-on** with any OpenID Connect or SAML 2.0 provider (Microsoft Entra ID, ADFS, Keycloak, Authentik, Shibboleth, Google …)
 - **Browser sign-in for apps**: the Ondura apps sign in through the web app (with SSO and two-step sign-in) and get an app password of their own
 - **Passkeys** (Windows Hello, Touch ID, phones, security keys)
-- **Sign-in rules** per account or for everyone: allowed networks and required two-step sign-in
+- **Sign-in rules** per account or for everyone: allowed networks, required two-step sign-in and required app passwords
 - **Sensitivity labels** on mail and files that keep them inside the organisation or require encrypted mail
 - **Virus scanning** of mail and files with ClamAV
 - Rate-limited sign-ins, sandboxed HTML mail, and the security model and hardening in [SECURITY.md](SECURITY.md)

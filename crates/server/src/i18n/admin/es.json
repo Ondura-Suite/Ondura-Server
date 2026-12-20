@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Demasiados códigos incorrectos. Inténtalo de nuevo en {n} min.",
 "signingIn": "Iniciando sesión…",
 "pkSignIn": "Iniciar sesión con una clave de acceso",
-"le_passkeyFailed": "El inicio de sesión con la llave de acceso no ha funcionado."
+"le_passkeyFailed": "El inicio de sesión con la llave de acceso no ha funcionado.",
+"signinAppPw": "Exigir contraseñas de aplicación (Outlook, el correo del teléfono y otros programas solo inician sesión con una contraseña de aplicación, no con la contraseña de la cuenta)",
+"signinAppPwYes": "contraseñas de aplicación obligatorias"
 }

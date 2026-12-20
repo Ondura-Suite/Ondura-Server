@@ -829,5 +829,7 @@
 "le_codeLockedFor": "For mange forkerte koder. Prøv igen om {n} min.",
 "signingIn": "Logger ind…",
 "pkSignIn": "Log ind med en adgangsnøgle",
-"le_passkeyFailed": "Login med adgangsnøglen mislykkedes."
+"le_passkeyFailed": "Login med adgangsnøglen mislykkedes.",
+"signinAppPw": "Kræv app-adgangskoder (Outlook, mail på telefonen og andre programmer logger kun ind med en app-adgangskode, ikke med kontoadgangskoden)",
+"signinAppPwYes": "app-adgangskoder påkrævet"
 }

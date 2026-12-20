@@ -1049,7 +1049,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let r: crate::signin::Rule = parse(body)?;
             let r = r.clean().map_err(|e| bad(e.to_string()))?;
             store.set_signin_rule(0, Some(&r)).map_err(internal)?;
-            audit("signin.rule", &format!("all: {} networks, two-step {}", r.networks.len(), r.two_step));
+            audit("signin.rule", &format!("all: {} networks, two-step {}, app passwords {}", r.networks.len(), r.two_step, r.app_passwords));
             Ok(json!({ "rule": r }))
         }
         ("GET", ["mailboxes", id, "signin"]) => {
@@ -1068,7 +1068,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 None => None,
             };
             store.set_signin_rule(u.id, own.as_ref()).map_err(internal)?;
-            audit("signin.rule", &format!("{}: {}", u.email, own.as_ref().map_or("as for all".to_string(), |r| format!("{} networks, two-step {}", r.networks.len(), r.two_step))));
+            audit("signin.rule", &format!("{}: {}", u.email, own.as_ref().map_or("as for all".to_string(), |r| format!("{} networks, two-step {}, app passwords {}", r.networks.len(), r.two_step, r.app_passwords))));
             Ok(json!({ "own": own }))
         }
         // ------------------------------------------------ sensitivity labels

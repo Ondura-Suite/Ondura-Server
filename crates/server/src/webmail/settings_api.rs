@@ -282,15 +282,18 @@ pub fn two_step_disable(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// GET /security/app-passwords — the account's app passwords (not the
 /// passwords themselves) and whether mail apps may only use them.
 /// `required` says that this isn't the person's choice: the account has
-/// two-step sign-in, or needs it.
+/// two-step sign-in or needs it, or (`byRule`) its sign-in rule asks for
+/// app passwords.
 pub fn app_passwords(app: &Shared, user: &User) -> ApiResult {
     let items = app.store.app_passwords(user.id).map_err(internal)?;
-    let chosen = app.store.settings(user.id).map_err(internal)?.app_passwords_only;
+    let two_step = !matches!(app.store.password_step(user.id), crate::signin::PasswordStep::Enough);
+    let by_rule = app.store.app_passwords_by_rule(user.id);
     let only = app.store.apps_need_app_password(user.id);
     Ok(json!({
         "items": items.iter().map(|(id, name, created, used)| json!({ "id": id, "name": name, "created": created, "lastUsed": used })).collect::<Vec<_>>(),
         "appPasswordsOnly": only,
-        "required": only && !chosen,
+        "required": two_step || by_rule,
+        "byRule": by_rule && !two_step,
     }))
 }
 

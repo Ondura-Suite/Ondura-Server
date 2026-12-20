@@ -3440,5 +3440,6 @@
 "mtStartPost": "Inicia una publicación. Usa @ para mencionar a alguien.",
 "le_codeUsed": "Este código ya se ha usado. Espera al siguiente código de tu aplicación.",
 "le_codeLockedFor": "Demasiados códigos incorrectos. Inténtalo de nuevo en {n} min.",
-"signingIn": "Iniciando sesión…"
+"signingIn": "Iniciando sesión…",
+"appPasswordsOnlyRule": "Establecido por la administración: las aplicaciones de correo y sincronización inician sesión con una contraseña de aplicación, no con la contraseña de tu cuenta."
 }

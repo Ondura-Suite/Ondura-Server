@@ -531,6 +531,12 @@ there in place of the account password. A passkey alone doesn't change
 this unless a rule asks for two-step sign-in, because the password still
 signs in to the web app then.
 
+**Asking for app passwords without two-step sign-in.** A sign-in rule
+(below) can ask for app passwords on its own: mail and sync apps then
+refuse the account password although the account has no second step. In
+the web app's settings the option is shown as on, with a note that the
+administrator set it.
+
 **An app password makes no further ones by itself.** An app signed in
 with an app password (the Ondura apps over `/api/v1`) can list and revoke
 app passwords, but a new one takes the account password with the request;
@@ -683,8 +689,8 @@ real addresses.
 
 ### Sign-in rules
 
-Where an account may sign in from and whether it needs two-step sign-in
-(`signin.rs`, table `signin_rules`): once for all accounts under *Settings
+Where an account may sign in from, whether it needs two-step sign-in and
+whether its mail apps need app passwords (`signin.rs`, table `signin_rules`): once for all accounts under *Settings
 → Sign-in rules for all accounts*, or per account in the mailbox's
 *Sign-in* tab (*As for all accounts* or a rule of its own, which replaces
 the general one).
@@ -707,6 +713,15 @@ the general one).
   alone is refused (`403` with `passkeyNeeded`), also in the Admin Center
   (which takes the passkey itself) and on the browser pages that connect an app (`/app-login`, the
   Nextcloud login page), which then ask to sign in to the web app first.
+- **Require app passwords** — mail and sync apps (IMAP, POP3, SMTP,
+  ActiveSync, EWS, the Nextcloud and Ondura clients) take app passwords
+  only; the account password opens the web app and nothing else. Use it
+  to keep account passwords out of mail programs without asking everyone
+  for two-step sign-in. It takes effect at once: apps that hold the
+  account password are refused from their next sign-in on (Outlook and
+  the like show their password prompt), and each person creates app
+  passwords in the web app's settings. The Ondura apps then sign in
+  through the browser.
 
 **Administrators always need two-step sign-in**, whatever the rules say:
 organization admins and everyone with an admin role. An administrator
@@ -719,7 +734,7 @@ phone, another one resets it, or `ondura-server user two-step-reset` on
 the server.
 
 Changes are audited as `signin.rule`. Endpoints: `GET/POST
-/admin/api/signin-rules` (`{ networks, twoStep }`), `GET/POST
+/admin/api/signin-rules` (`{ networks, twoStep, appPasswords }`), `GET/POST
 /admin/api/mailboxes/<id>/signin` (`{ own: rule | null }`).
 
 ## Directory sync and provisioning

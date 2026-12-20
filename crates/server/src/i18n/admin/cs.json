@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Příliš mnoho chybných kódů. Zkuste to znovu za {n} min.",
 "signingIn": "Přihlašování…",
 "pkSignIn": "Přihlásit se přístupovým klíčem",
-"le_passkeyFailed": "Přihlášení přístupovým klíčem se nezdařilo."
+"le_passkeyFailed": "Přihlášení přístupovým klíčem se nezdařilo.",
+"signinAppPw": "Vyžadovat hesla aplikací (Outlook, pošta v telefonu a další programy se přihlašují jen heslem aplikace, ne heslem k účtu)",
+"signinAppPwYes": "hesla aplikací povinná"
 }

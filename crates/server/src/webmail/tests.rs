@@ -969,6 +969,14 @@ fn app_passwords_for_mail_apps() {
     assert!(st::delete_app_password(&app, &anna, &body(serde_json::json!({ "id": id }))).is_err());
     st::delete_app_password(&app, &user, &body(serde_json::json!({ "id": id }))).unwrap();
     assert!(!login(&pw));
+
+    // Asked for by the administrator's rule: no longer the person's choice.
+    st::set_app_passwords_only(&app, &user, &body(serde_json::json!({ "on": false }))).unwrap();
+    assert!(login("secret"));
+    app.store.set_signin_rule(0, Some(&crate::signin::Rule { app_passwords: true, ..Default::default() })).unwrap();
+    assert!(!login("secret"));
+    let list = st::app_passwords(&app, &user).unwrap();
+    assert_eq!((&list["appPasswordsOnly"], &list["required"], &list["byRule"]), (&serde_json::json!(true), &serde_json::json!(true), &serde_json::json!(true)));
 }
 
 #[tokio::test]

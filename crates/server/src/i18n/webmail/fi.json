@@ -3440,5 +3440,6 @@
 "mtStartPost": "Aloita julkaisu. Mainitse joku @-merkillä.",
 "le_codeUsed": "Tämä koodi on jo käytetty. Odota sovelluksen seuraavaa koodia.",
 "le_codeLockedFor": "Liian monta väärää koodia. Yritä uudelleen {n} min kuluttua.",
-"signingIn": "Kirjaudutaan…"
+"signingIn": "Kirjaudutaan…",
+"appPasswordsOnlyRule": "Ylläpidon määräämä: sähköposti- ja synkronointisovellukset kirjautuvat sovellussalasanalla, eivät tilin salasanalla."
 }

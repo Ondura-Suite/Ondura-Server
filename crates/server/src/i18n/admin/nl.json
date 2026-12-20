@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Te veel verkeerde codes. Probeer het over {n} min. opnieuw.",
 "signingIn": "Aanmelden…",
 "pkSignIn": "Aanmelden met een passkey",
-"le_passkeyFailed": "Aanmelden met de passkey is niet gelukt."
+"le_passkeyFailed": "Aanmelden met de passkey is niet gelukt.",
+"signinAppPw": "App-wachtwoorden vereisen (Outlook, mail op de telefoon en andere programma's melden zich alleen aan met een app-wachtwoord, niet met het accountwachtwoord)",
+"signinAppPwYes": "app-wachtwoorden verplicht"
 }

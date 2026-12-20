@@ -185,7 +185,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   and the Nextcloud surface can't ask for a code. An account whose
   password alone no longer opens the web app (authenticator app set up,
   or two-step sign-in asked for by a rule) is therefore refused there
-  with its account password and signs in with app passwords.
+  with its account password and signs in with app passwords. A sign-in
+  rule can ask for app passwords without two-step sign-in as well.
 - **App passwords don't multiply.** An app password reaches what its app
   needs (over `/api/v1` nearly all of the web app), but it can't change
   the password, the second step or passkeys, and it can't make another

@@ -3440,5 +3440,6 @@
 "mtStartPost": "Začni příspěvek. Pomocí @ někoho zmíníš.",
 "le_codeUsed": "Tento kód už byl použit. Počkejte na další kód v aplikaci.",
 "le_codeLockedFor": "Příliš mnoho chybných kódů. Zkuste to znovu za {n} min.",
-"signingIn": "Přihlašování…"
+"signingIn": "Přihlašování…",
+"appPasswordsOnlyRule": "Nastaveno správou: poštovní a synchronizační aplikace se přihlašují heslem aplikace, ne heslem k účtu."
 }

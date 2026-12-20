@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Trop de codes erronés. Réessayez dans {n} min.",
 "signingIn": "Connexion…",
 "pkSignIn": "Se connecter avec une clé d'accès",
-"le_passkeyFailed": "La connexion avec la clé d'accès n'a pas fonctionné."
+"le_passkeyFailed": "La connexion avec la clé d'accès n'a pas fonctionné.",
+"signinAppPw": "Exiger des mots de passe d'application (Outlook, la messagerie du téléphone et les autres programmes se connectent uniquement avec un mot de passe d'application, pas avec le mot de passe du compte)",
+"signinAppPwYes": "mots de passe d'application obligatoires"
 }

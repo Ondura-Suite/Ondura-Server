@@ -3440,5 +3440,6 @@
 "mtStartPost": "Démarrer une publication. Utilise @ pour mentionner quelqu'un.",
 "le_codeUsed": "Ce code a déjà été utilisé. Attendez le code suivant dans votre application.",
 "le_codeLockedFor": "Trop de codes erronés. Réessayez dans {n} min.",
-"signingIn": "Connexion…"
+"signingIn": "Connexion…",
+"appPasswordsOnlyRule": "Défini par l'administration : les applications de messagerie et de synchronisation se connectent avec un mot de passe d'application, pas avec le mot de passe de votre compte."
 }

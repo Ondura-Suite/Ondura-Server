@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Liian monta väärää koodia. Yritä uudelleen {n} min kuluttua.",
 "signingIn": "Kirjaudutaan…",
 "pkSignIn": "Kirjaudu pääsyavaimella",
-"le_passkeyFailed": "Kirjautuminen pääsyavaimella epäonnistui."
+"le_passkeyFailed": "Kirjautuminen pääsyavaimella epäonnistui.",
+"signinAppPw": "Vaadi sovellussalasanat (Outlook, puhelimen sähköposti ja muut ohjelmat kirjautuvat vain sovellussalasanalla, eivät tilin salasanalla)",
+"signinAppPwYes": "sovellussalasanat pakolliset"
 }

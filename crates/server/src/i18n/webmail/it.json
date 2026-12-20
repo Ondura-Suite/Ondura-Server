@@ -3440,5 +3440,6 @@
 "mtStartPost": "Inizia un post. Usa @ per menzionare qualcuno.",
 "le_codeUsed": "Questo codice è già stato usato. Attendi il prossimo codice nella tua app.",
 "le_codeLockedFor": "Troppi codici errati. Riprova tra {n} min.",
-"signingIn": "Accesso in corso…"
+"signingIn": "Accesso in corso…",
+"appPasswordsOnlyRule": "Stabilito dall'amministrazione: le app di posta e sincronizzazione accedono con una password per app, non con la password dell'account."
 }

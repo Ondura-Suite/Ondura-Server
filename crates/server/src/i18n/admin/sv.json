@@ -829,5 +829,7 @@
 "le_codeLockedFor": "För många felaktiga koder. Försök igen om {n} min.",
 "signingIn": "Loggar in…",
 "pkSignIn": "Logga in med en passkey",
-"le_passkeyFailed": "Inloggningen med passkey misslyckades."
+"le_passkeyFailed": "Inloggningen med passkey misslyckades.",
+"signinAppPw": "Kräv applösenord (Outlook, e-post i telefonen och andra program loggar bara in med ett applösenord, inte med kontolösenordet)",
+"signinAppPwYes": "applösenord krävs"
 }

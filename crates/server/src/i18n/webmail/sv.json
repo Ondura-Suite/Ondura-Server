@@ -3440,5 +3440,6 @@
 "mtStartPost": "Starta ett inlägg. Använd @ för att nämna någon.",
 "le_codeUsed": "Den här koden har redan använts. Vänta på nästa kod i appen.",
 "le_codeLockedFor": "För många felaktiga koder. Försök igen om {n} min.",
-"signingIn": "Loggar in…"
+"signingIn": "Loggar in…",
+"appPasswordsOnlyRule": "Bestämt av administrationen: e-post- och synkappar loggar in med ett applösenord, inte med ditt kontolösenord."
 }

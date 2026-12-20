@@ -3440,5 +3440,6 @@
 "mtStartPost": "Start et opslag. Brug @ for at nævne nogen.",
 "le_codeUsed": "Denne kode er allerede brugt. Vent på den næste kode i din app.",
 "le_codeLockedFor": "For mange forkerte koder. Prøv igen om {n} min.",
-"signingIn": "Logger ind…"
+"signingIn": "Logger ind…",
+"appPasswordsOnlyRule": "Fastsat af administrationen: mail- og synkroniseringsapps logger ind med en app-adgangskode, ikke med din kontoadgangskode."
 }

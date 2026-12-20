@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Zbyt wiele błędnych kodów. Spróbuj ponownie za {n} min.",
 "signingIn": "Logowanie…",
 "pkSignIn": "Zaloguj się kluczem dostępu",
-"le_passkeyFailed": "Logowanie kluczem dostępu nie powiodło się."
+"le_passkeyFailed": "Logowanie kluczem dostępu nie powiodło się.",
+"signinAppPw": "Wymagaj haseł aplikacji (Outlook, poczta w telefonie i inne programy logują się tylko hasłem aplikacji, a nie hasłem do konta)",
+"signinAppPwYes": "hasła aplikacji wymagane"
 }

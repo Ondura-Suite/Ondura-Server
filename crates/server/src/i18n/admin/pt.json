@@ -829,5 +829,7 @@
 "le_codeLockedFor": "Demasiados códigos errados. Tente novamente dentro de {n} min.",
 "signingIn": "A iniciar sessão…",
 "pkSignIn": "Iniciar sessão com uma chave de acesso",
-"le_passkeyFailed": "O início de sessão com a chave de acesso não funcionou."
+"le_passkeyFailed": "O início de sessão com a chave de acesso não funcionou.",
+"signinAppPw": "Exigir palavras-passe de app (o Outlook, o correio do telemóvel e outros programas só iniciam sessão com uma palavra-passe de app, não com a palavra-passe da conta)",
+"signinAppPwYes": "palavras-passe de app obrigatórias"
 }

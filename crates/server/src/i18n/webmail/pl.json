@@ -3440,5 +3440,6 @@
 "mtStartPost": "Rozpocznij wpis. Użyj @, aby wspomnieć kogoś.",
 "le_codeUsed": "Ten kod został już użyty. Poczekaj na następny kod w aplikacji.",
 "le_codeLockedFor": "Zbyt wiele błędnych kodów. Spróbuj ponownie za {n} min.",
-"signingIn": "Logowanie…"
+"signingIn": "Logowanie…",
+"appPasswordsOnlyRule": "Ustawione przez administrację: aplikacje pocztowe i synchronizujące logują się hasłem aplikacji, a nie hasłem do konta."
 }

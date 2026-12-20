@@ -1,5 +1,6 @@
-//! Sign-in rules: from which networks an account may sign in, and whether
-//! it needs two-step sign-in. Set per account in the Admin Center, or once
+//! Sign-in rules: from which networks an account may sign in, whether it
+//! needs two-step sign-in, and whether its mail apps need app passwords.
+//! Set per account in the Admin Center, or once
 //! for all accounts (the rule of account 0); an account's own rule replaces
 //! the general one (table `signin_rules`).
 //!
@@ -11,6 +12,10 @@
 //!   answers `403` with `setup2fa`), the Admin Center refuses it, and mail
 //!   apps then need app passwords (the account password isn't accepted
 //!   there).
+//! - **App passwords required**: mail and sync apps (IMAP, SMTP, Exchange,
+//!   ActiveSync, Nextcloud, the Ondura apps) sign in with app passwords
+//!   only, also where two-step sign-in is not asked for. The account
+//!   password then opens the web app and nothing else.
 
 use std::net::IpAddr;
 
@@ -25,6 +30,7 @@ use crate::store::Store;
 pub struct Rule {
     pub networks: Vec<String>,
     pub two_step: bool,
+    pub app_passwords: bool,
 }
 
 /// What has to come with the account password at a sign-in.
@@ -159,9 +165,14 @@ impl Store {
     /// longer opens the web app (an authenticator app is set up, or a rule
     /// asks for two-step sign-in): an app cannot be asked for the second
     /// step, so the password would otherwise still open the mailbox. And
-    /// for everyone who chose it in the settings.
+    /// for everyone whose rule asks for it or who chose it in the settings.
     pub fn apps_need_app_password(&self, user_id: i64) -> bool {
-        !matches!(self.password_step(user_id), PasswordStep::Enough) || self.settings(user_id).map(|s| s.app_passwords_only).unwrap_or(false)
+        !matches!(self.password_step(user_id), PasswordStep::Enough) || self.app_passwords_by_rule(user_id) || self.settings(user_id).map(|s| s.app_passwords_only).unwrap_or(false)
+    }
+
+    /// Whether the account's sign-in rule asks for app passwords in apps.
+    pub fn app_passwords_by_rule(&self, user_id: i64) -> bool {
+        self.effective_signin_rule(user_id).is_ok_and(|r| r.app_passwords)
     }
 
     /// What a sign-in with the account password still needs.
@@ -205,10 +216,10 @@ mod tests {
         assert!(in_net(ip("2001:db8::1"), "2001:db8::/32"));
         assert!(!in_net(ip("2001:db9::1"), "2001:db8::/32"));
         assert!(in_net(ip("8.8.8.8"), "0.0.0.0/0"));
-        assert!(Rule { networks: vec!["10.0.0.0/33".into()], two_step: false }.clean().is_err());
+        assert!(Rule { networks: vec!["10.0.0.0/33".into()], ..Rule::default() }.clean().is_err());
         let (s, u) = crate::store::test_store();
         assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
-        s.set_signin_rule(0, Some(&Rule { networks: vec!["10.0.0.0/8".into()], two_step: true })).unwrap();
+        s.set_signin_rule(0, Some(&Rule { networks: vec!["10.0.0.0/8".into()], two_step: true, ..Rule::default() })).unwrap();
         assert!(!allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
         assert!(allowed_from(&s, u.id, Some(ip("10.9.9.9"))));
         assert!(allowed_from(&s, u.id, None));
@@ -220,5 +231,34 @@ mod tests {
         assert!(!s.must_set_up_two_step(u.id));
         assert_eq!(s.password_step(u.id), PasswordStep::Enough);
         assert!(setup_path("/security/2fa/begin") && setup_path("/passkeys/register") && !setup_path("/messages"));
+    }
+
+    #[test]
+    fn a_rule_can_ask_for_app_passwords_alone() {
+        use crate::auth::{LoginError, login, login_app};
+        let (s, u) = crate::store::test_store();
+        let app = s.create_mail_app_password(u.id, "Outlook").unwrap();
+        // Without a rule the account password signs in to mail apps.
+        assert!(!s.apps_need_app_password(u.id));
+        assert!(login_app(&s, &u.email, "secret", None).is_ok());
+        // Rules stored before the option existed read as "not asked".
+        s.db().execute("INSERT INTO signin_rules (user_id, spec) VALUES (?1, ?2)", params![0i64, r#"{"networks":[],"twoStep":false}"#]).unwrap();
+        assert!(!s.apps_need_app_password(u.id));
+        // Asked for all: apps take app passwords only, the web app keeps
+        // the account password, and no second step is forced.
+        s.set_signin_rule(0, Some(&Rule { app_passwords: true, ..Rule::default() })).unwrap();
+        assert!(s.apps_need_app_password(u.id) && s.app_passwords_by_rule(u.id));
+        assert!(matches!(login_app(&s, &u.email, "secret", None), Err(LoginError::AppPasswordNeeded)));
+        assert!(matches!(login_app(&s, &u.email, "wrong", None), Err(LoginError::Invalid)));
+        assert!(login_app(&s, &u.email, &app, None).is_ok());
+        assert!(login(&s, &u.email, "secret", None).is_ok());
+        assert_eq!(s.password_step(u.id), PasswordStep::Enough);
+        // The account's own rule replaces the general one, both ways.
+        s.set_signin_rule(u.id, Some(&Rule::default())).unwrap();
+        assert!(!s.apps_need_app_password(u.id));
+        assert!(login_app(&s, &u.email, "secret", None).is_ok());
+        s.set_signin_rule(0, None).unwrap();
+        s.set_signin_rule(u.id, Some(&Rule { app_passwords: true, ..Rule::default() })).unwrap();
+        assert!(matches!(login_app(&s, &u.email, "secret", None), Err(LoginError::AppPasswordNeeded)));
     }
 }
