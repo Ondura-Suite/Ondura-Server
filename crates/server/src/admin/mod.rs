@@ -1379,6 +1379,31 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
 
         // --------------------------------------------------------- devices
+        // Ondura desktop clients: connected now, version, signed-in account.
+        ("GET", ["clients"]) => {
+            let users = store.users().map_err(internal)?;
+            let scope = scope("devices");
+            let list: Vec<Value> = crate::clients::list(store)
+                .map_err(internal)?
+                .into_iter()
+                .filter_map(|c| {
+                    let u = users.iter().find(|u| u.id == c.user_id).filter(|u| in_scope(&scope, u.domain()))?;
+                    let mut v = json!(c);
+                    v["email"] = json!(u.email);
+                    v["userName"] = json!(u.name);
+                    v["avatar"] = json!(store.avatar_updated(u.id).ok().flatten());
+                    Some(v)
+                })
+                .collect();
+            Ok(json!({ "items": list, "connectedFor": crate::clients::CONNECTED_FOR }))
+        }
+        ("POST", ["clients", "remove"]) => {
+            let req: DeviceBody = parse(body)?;
+            check_device_owner(store, access, req.user_id)?;
+            store.remove_client(req.user_id, &req.device_id).map_err(internal)?;
+            audit("client.remove", &req.device_id);
+            Ok(json!({}))
+        }
         ("GET", ["devices"]) => {
             let users = store.users().map_err(internal)?;
             let scope = scope("devices");

@@ -13,6 +13,7 @@ pub mod autodiscover;
 pub mod caldav;
 pub mod calendar;
 pub mod channels;
+pub mod clients;
 pub mod chat;
 pub mod presence;
 pub mod polls;

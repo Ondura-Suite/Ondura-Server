@@ -951,6 +951,16 @@ line it offers:
   from a trusted proxy (`behind_proxy`, `trusted_proxies`) that also sends
   `X-Forwarded-Proto: https`; and no spam blocklist refused the server's DNS
   resolver in the last day. *Check again* runs the checks once more,
+- the **Ondura clients** on the overview (`GET /admin/api/clients`, for admins
+  with access to devices; domain-limited roles see only their domains): one
+  row per installation of the Ondura desktop apps with the computer's name and
+  system, the **main account** (the first Ondura account signed in there; other
+  accounts of this server on the same computer are listed below it), the
+  version (marked "older" when another client already runs a newer one) and
+  whether it is **connected** (push connection open or a request in the last
+  5½ minutes; otherwise when it was last seen). Clients before 1.1.106 report
+  only their version and are shown by address. Clients not seen for 90 days
+  are dropped,
 - mailbox details with folders and sizes, forwarding, automatic replies status and devices,
 - device actions (block, remote wipe),
 - an audit log (see below).

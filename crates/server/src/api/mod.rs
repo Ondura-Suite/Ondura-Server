@@ -81,6 +81,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         Ok(u) => u,
         Err(r) => return *r,
     };
+    // For the Admin Center's overview: which client, which version.
+    if let Some(hello) = crate::clients::Hello::from_headers(headers, ip) {
+        crate::clients::seen(&app.store, user.id, &hello, ip);
+    }
 
     match (&method, rest) {
         // Trade the account password the client signed in with for an app
@@ -190,10 +194,25 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
         return (StatusCode::BAD_REQUEST, "This endpoint is for the Ondura client.").into_response();
     }
     // WebSocket upgrades carry the Basic credentials in the request headers.
-    let Some(user) = crate::webmail::session_user(&app, &headers).or_else(|| basic_user(&app, &headers, crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers))) else {
+    let ip = crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers);
+    let Some(user) = crate::webmail::session_user(&app, &headers).or_else(|| basic_user(&app, &headers, ip)) else {
         return (StatusCode::UNAUTHORIZED, "Not signed in").into_response();
     };
-    ws.max_message_size(1 << 16).max_frame_size(1 << 16).on_upgrade(move |socket| push_loop(app, socket, user.id))
+    // While the push socket is open the client counts as connected.
+    let hello = crate::clients::Hello::from_headers(&headers, ip);
+    if let Some(h) = &hello {
+        crate::clients::seen(&app.store, user.id, h, ip);
+    }
+    ws.max_message_size(1 << 16).max_frame_size(1 << 16).on_upgrade(move |socket| async move {
+        let device = hello.map(|h| h.device);
+        if let Some(d) = &device {
+            crate::clients::socket(user.id, d, true);
+        }
+        push_loop(app, socket, user.id).await;
+        if let Some(d) = &device {
+            crate::clients::socket(user.id, d, false);
+        }
+    })
 }
 
 /// Resolve HTTP Basic credentials to a user (used on the WebSocket upgrade).

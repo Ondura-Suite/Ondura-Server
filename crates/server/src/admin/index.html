@@ -199,6 +199,9 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .empty { padding: 40px; text-align: center; color: var(--muted); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--surface-hover); border: 1px solid var(--border); }
 .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.clacc { display: flex; gap: 10px; align-items: center; }
+.clacc .avatar { cursor: default; }
+.cldot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
 .badge.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
 .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .badge.tint { color: var(--tint); border-color: color-mix(in srgb, var(--tint) 40%, transparent); }
@@ -721,7 +724,7 @@ const T = {
     secInfra: "Infrastruktur", infraHint: "In /etc/ondura-server/config.toml festgelegt. Zum Ändern die Datei bearbeiten und den Dienst neu starten.",
     infHostname: "Hostname", infMailHost: "Mailserver", infMailHostSame: "wie Hostname", infBackend: "Datenbank", infTimezone: "Zeitzone", infMaxSize: "Max. Nachrichtengröße", infRelay: "Relay-Server", infSpam: "Spam-Filter", infVerify: "Eingehende Prüfung (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "ja", no: "nein",
     avatarTab: "Profilbild", avatarHint: "PNG, JPEG, WebP oder GIF, bis 1 MB.", avatarUpload: "Bild hochladen", avatarRemove: "Entfernen",
-    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
+    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", clTitle: "Ondura-Clients", clLead: "Desktop-Apps von Ondura, die diesen Server nutzen: welche gerade verbunden sind, in welcher Version und mit welchem Hauptkonto.", clSummary: "{n} verbunden · {m} Geräte in den letzten 90 Tagen", clDevice: "Gerät", clMain: "Hauptkonto", clVersion: "Version", clConnected: "Verbunden", clLastSeen: "Zuletzt {t}", clOlder: "älter", clAlso: "Auch angemeldet: {l}", clUnknown: "Gerät an {ip}", clOldClient: "Ältere Version, meldet keinen Gerätenamen", clNone: "Noch kein Ondura-Client hat sich mit diesem Server verbunden.", clMore: "Alle {n} anzeigen", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
     storage: "Belegter Speicher", activeDevices: "Aktive Geräte (7 Tage)", queued: "In der Warteschlange", deferred: "davon verzögert", endpoints: "Verbindungsdaten",
     endpointsLead: "Diese Adressen tragen Clients ein, wenn Autodiscover nicht verfügbar ist.", server: "Server", version: "Version", uptime: "Laufzeit", tls: "TLS",
     spam: "Spamfilter", on: "aktiv", off: "aus", mailboxesLead: "Ondura-Konten für Personen – mit Mail, Dateien, Office, Chat und Meet –, dazu freigegebene Postfächer und Räume.", add: "Hinzufügen", addMailbox: "Konto hinzufügen",
@@ -938,7 +941,7 @@ const T = {
     secInfra: "Infrastructure", infraHint: "Set in /etc/ondura-server/config.toml. To change, edit the file and restart the service.",
     infHostname: "Hostname", infMailHost: "Mail server", infMailHostSame: "same as hostname", infBackend: "Database", infTimezone: "Time zone", infMaxSize: "Max message size", infRelay: "Relay server", infSpam: "Spam filter", infVerify: "Inbound checks (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "yes", no: "no",
     avatarTab: "Avatar", avatarHint: "PNG, JPEG, WebP or GIF, up to 1 MB.", avatarUpload: "Upload image", avatarRemove: "Remove",
-    overviewLead: "Server health and key figures.", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
+    overviewLead: "Server health and key figures.", clTitle: "Ondura clients", clLead: "Ondura desktop apps using this server: which are connected right now, which version they run and which main account they are signed in with.", clSummary: "{n} connected · {m} devices in the last 90 days", clDevice: "Device", clMain: "Main account", clVersion: "Version", clConnected: "Connected", clLastSeen: "Last seen {t}", clOlder: "older", clAlso: "Also signed in: {l}", clUnknown: "Device at {ip}", clOldClient: "Older version, doesn't report a device name", clNone: "No Ondura client has connected to this server yet.", clMore: "Show all {n}", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
     storage: "Storage used", activeDevices: "Active devices (7 days)", queued: "Queued messages", deferred: "deferred", endpoints: "Connection details",
     endpointsLead: "Clients use these addresses when Autodiscover is not available.", server: "Server", version: "Version", uptime: "Uptime", tls: "TLS",
     spam: "Spam filter", on: "on", off: "off", mailboxesLead: "Ondura accounts for people – with mail, files, Office, chat and Meet – plus shared mailboxes and rooms.", add: "Add", addMailbox: "Add account",
@@ -1267,6 +1270,7 @@ async function pageHome() {
     "<div>" + esc(t("spam")) + "</div><div>" + (o.spamFilter ? '<span class="badge ok">rspamd</span>' : o.spamBuiltin ? '<span class="badge ok">' + esc(t("spamBuiltinOn")) + "</span>" : '<span class="badge">' + esc(t("off")) + "</span>") +
       ((o.refusedLists || []).length ? ' <a href="#spam" class="badge warn" style="text-decoration:none" title="' + esc(t("spamRefused").replace("{l}", o.refusedLists.join(", "))) + '">' + esc(t("spamRefusedShort")) + "</a>" : "") + "</div>" +
     "</div></div>" +
+    '<div class="card glass" id="clients" hidden></div>' +
     '<div class="card glass" id="health" hidden><h2>' + esc(t("hcTitle")) + ' <button class="btn" id="hcAgain" style="float:right;font-size:12px">' + esc(t("hcRecheck")) + '</button></h2><p class="muted" style="margin-top:0">' + esc(t("hcLead")) + '</p><div id="hcList"></div></div>' +
     '<div class="card glass"><h2>' + esc(t("endpoints")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("endpointsLead")) + '</p><div class="kv">' +
     "<div>Exchange ActiveSync</div><div>" + copyable(o.endpoints.activesync) + "</div>" +
@@ -1277,7 +1281,66 @@ async function pageHome() {
     '<div class="card glass"><h2>' + esc(t("setupTitle")) + '</h2><p style="margin:0">' + esc(t("setupText")) + "</p></div>";
   drawLoad();
   drawHealth();
+  drawClients();
   $("#hcAgain").onclick = drawHealth;
+}
+
+// The Ondura clients card: one row per installation of the desktop apps,
+// with its main account (the first Ondura account signed in there), the
+// version and whether it is connected. Hidden without access to devices.
+const clVer = (v) => (v || "").split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+function clNewer(a, b) {
+  const x = clVer(a), y = clVer(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+function clPlatform(p) {
+  const [os, arch] = (p || "").split(" ");
+  const o = { windows: "Windows", macos: "macOS", linux: "Linux" }[os] || os || "";
+  const a = { x86_64: "x64", aarch64: "ARM64", x86: "x86" }[arch] || arch || "";
+  return [o, a].filter(Boolean).join(" · ");
+}
+function avatarFor(c) {
+  return '<span class="avatar">' + (c.avatar ? '<img src="/admin/api/mailboxes/' + c.userId + '/avatar?v=' + c.avatar + '" alt="">' : esc(initialsOf(c.userName || c.email))) + "</span>";
+}
+let clShowAll = false;
+async function drawClients() {
+  let r;
+  try { r = await api("GET", "/clients"); } catch (e) { return; }
+  const card = $("#clients");
+  if (!card) return;
+  card.hidden = false;
+  // Group the accounts by installation.
+  const by = new Map();
+  for (const c of r.items) {
+    const d = by.get(c.device) || { device: c.device, accounts: [], name: "", platform: "", version: "", ip: "", last: 0, connected: false };
+    d.accounts.push(c);
+    if (c.lastSeen >= d.last) { d.last = c.lastSeen; d.version = c.version; d.ip = c.ip; d.name = c.name || d.name; d.platform = c.platform || d.platform; }
+    d.connected = d.connected || c.connected;
+    by.set(c.device, d);
+  }
+  const list = [...by.values()].sort((a, b) => (b.connected - a.connected) || (b.last - a.last));
+  const latest = list.reduce((m, d) => clNewer(d.version, m) ? d.version : m, "");
+  const online = list.filter((d) => d.connected).length;
+  const shown = clShowAll ? list : list.slice(0, Math.max(8, online));
+  const row = (d) => {
+    const main = d.accounts.find((a) => a.main) || d.accounts[0];
+    const others = d.accounts.filter((a) => a !== main).map((a) => a.email);
+    const old = !d.device.indexOf("ip:");
+    return "<tr><td><div class=\"name\">" + esc(d.name || t("clUnknown").replace("{ip}", d.ip)) + '</div><div class="sub">' + esc(old ? t("clOldClient") : clPlatform(d.platform)) + "</div></td>" +
+      '<td><div class="clacc">' + avatarFor(main) + '<div><div class="name">' + esc(main.userName || main.email) + '</div><div class="sub">' + esc(main.email) + "</div>" +
+      (others.length ? '<div class="sub">' + esc(t("clAlso").replace("{l}", others.join(", "))) + "</div>" : "") + "</div></div></td>" +
+      '<td><span class="mono">' + esc(d.version || "–") + "</span>" + (latest && clNewer(latest, d.version) ? ' <span class="badge warn" style="margin-left:6px">' + esc(t("clOlder")) + "</span>" : "") + "</td>" +
+      "<td>" + (d.connected ? '<span class="badge ok"><span class="cldot"></span>' + esc(t("clConnected")) + "</span>" : '<span class="muted">' + esc(t("clLastSeen").replace("{t}", fmtTime(d.last))) + "</span>") + "</td></tr>";
+  };
+  card.innerHTML = "<h2>" + esc(t("clTitle")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("clLead")) + "</p>" +
+    (list.length ? '<p style="margin:0 0 10px"><b>' + esc(t("clSummary").replace("{n}", online).replace("{m}", list.length)) + "</b></p>" +
+      '<table class="list"><thead><tr><th>' + esc(t("clDevice")) + "</th><th>" + esc(t("clMain")) + "</th><th>" + esc(t("clVersion")) + "</th><th>" + esc(t("status")) + "</th></tr></thead><tbody>" +
+      shown.map(row).join("") + "</tbody></table>" +
+      (shown.length < list.length ? '<p style="margin:10px 0 0"><button class="btn ghost" id="clAll">' + esc(t("clMore").replace("{n}", list.length)) + "</button></p>" : "")
+    : '<p class="muted" style="margin:0">' + esc(t("clNone")) + "</p>");
+  const more = $("#clAll");
+  if (more) more.onclick = () => { clShowAll = true; drawClients(); };
 }
 
 // The status card: one line per check from /health, with a fix where one

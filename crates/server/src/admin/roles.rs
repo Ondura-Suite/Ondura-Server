@@ -301,7 +301,7 @@ pub fn area_of(first: &str) -> Option<&'static str> {
         "mailflow" => "traffic",
         "queue" => "queue",
         "quarantine" => "quarantine",
-        "devices" => "devices",
+        "devices" | "clients" => "devices",
         "transport-rules" | "transport-rules-test" => "rules",
         "spam" => "spam",
         "labels" => "labels",

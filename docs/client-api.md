@@ -43,6 +43,18 @@ Authorization: Basic base64(email:password)
 X-Ondura-Client: Ondura-Mail/1.0
 ```
 
+The Ondura client also says which installation a request comes from, for the
+Admin Center's list of clients (all optional; on every request and on the
+`/ws` upgrade):
+
+| Header | Value |
+|---|---|
+| `X-Ondura-Client` | `Ondura/<version>`; the version after the slash is shown |
+| `X-Ondura-Device` | random id of the installation, shared by all its apps |
+| `X-Ondura-Device-Name` | the computer's name, percent-encoded (UTF-8) |
+| `X-Ondura-Platform` | operating system and architecture, e.g. `windows x86_64` |
+| `X-Ondura-Main-Account` | `1` for the client's main (first) Ondura account, `0` for others; left out when the request doesn't know |
+
 A refused sign-in is `401`, except when the password is right but the client
 can't go on with it: `403` with `"appPassword": true` when the account signs
 in to apps with app passwords only (two-step sign-in turned on or required
