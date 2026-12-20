@@ -1,0 +1,19 @@
+# Line endings are the same on every system. Several files are read into
+# the program or its tests byte for byte (the web pages, the default BIMI
+# logo, test documents), and shell scripts only run with LF. Without this,
+# Git for Windows checks text out with CRLF and changes those bytes.
+* text=auto eol=lf
+
+# Never text, also where the content looks like it (a PDF without binary
+# bytes would otherwise get its line endings converted and break).
+*.pdf  binary
+*.png  binary
+*.wav  binary
+*.wasm binary
+*.gz   binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.odt  binary
+*.ods  binary
+*.odp  binary
