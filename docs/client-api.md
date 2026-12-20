@@ -54,6 +54,12 @@ Admin Center's list of clients (all optional; on every request and on the
 | `X-Ondura-Device-Name` | the computer's name, percent-encoded (UTF-8) |
 | `X-Ondura-Platform` | operating system and architecture, e.g. `windows x86_64` |
 | `X-Ondura-Main-Account` | `1` for the client's main (first) Ondura account, `0` for others; left out when the request doesn't know |
+| `X-Ondura-Updates` | `allow` / `deny`: whether the person let this server manage updates; `ask` (not answered yet), `store` (Microsoft Store app), `manual` (can't update itself) |
+
+An answer may carry `X-Ondura-Update: <version>`: an admin asked this client
+to update to that release. It is only sent to a client that says `allow`;
+the client fetches the release from GitHub itself. `GET /api/v1/client/updates`
+returns `{ "organization", "host" }` for the client's one-time question.
 
 A refused sign-in is `401`, except when the password is right but the client
 can't go on with it: `403` with `"appPassword": true` when the account signs

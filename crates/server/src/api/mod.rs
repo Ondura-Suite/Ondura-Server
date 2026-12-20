@@ -82,11 +82,25 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         Err(r) => return *r,
     };
     // For the Admin Center's overview: which client, which version.
-    if let Some(hello) = crate::clients::Hello::from_headers(headers, ip) {
-        crate::clients::seen(&app.store, user.id, &hello, ip);
+    let hello = crate::clients::Hello::from_headers(headers, ip);
+    if let Some(h) = &hello {
+        crate::clients::seen(&app.store, user.id, h, ip);
     }
+    let mut resp = route(app.clone(), user, method, rest, query, headers, body).await;
+    // An update an admin asked this client for (only when it allowed it).
+    if let Some(v) = hello.as_ref().and_then(|h| crate::clients::update_for(&app.store, h))
+        && let Ok(v) = axum::http::HeaderValue::from_str(&v)
+    {
+        resp.headers_mut().insert("X-Ondura-Update", v);
+    }
+    resp
+}
 
+async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
     match (&method, rest) {
+        // Who would manage this client's updates, for the question the
+        // client asks once (see `clients`).
+        (&Method::GET, "/client/updates") => axum::Json(json!({ "organization": crate::branding::org_name(&app), "host": app.cfg.hostname })).into_response(),
         // Trade the account password the client signed in with for an app
         // password of its own, so the client keeps working when the account
         // password changes or failed guesses lock it. `password` is null when

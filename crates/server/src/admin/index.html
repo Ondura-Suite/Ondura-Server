@@ -201,6 +201,7 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .clacc { display: flex; gap: 10px; align-items: center; }
 .clacc .avatar { cursor: default; }
+.uptarget { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-weight: 400; }
 .cldot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
 .badge.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
 .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
@@ -724,7 +725,7 @@ const T = {
     secInfra: "Infrastruktur", infraHint: "In /etc/ondura-server/config.toml festgelegt. Zum Ändern die Datei bearbeiten und den Dienst neu starten.",
     infHostname: "Hostname", infMailHost: "Mailserver", infMailHostSame: "wie Hostname", infBackend: "Datenbank", infTimezone: "Zeitzone", infMaxSize: "Max. Nachrichtengröße", infRelay: "Relay-Server", infSpam: "Spam-Filter", infVerify: "Eingehende Prüfung (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "ja", no: "nein",
     avatarTab: "Profilbild", avatarHint: "PNG, JPEG, WebP oder GIF, bis 1 MB.", avatarUpload: "Bild hochladen", avatarRemove: "Entfernen",
-    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", clTitle: "Ondura-Clients", clLead: "Desktop-Apps von Ondura, die diesen Server nutzen: welche gerade verbunden sind, in welcher Version und mit welchem Hauptkonto.", clSummary: "{n} verbunden · {m} Geräte in den letzten 90 Tagen", clDevice: "Gerät", clMain: "Hauptkonto", clVersion: "Version", clConnected: "Verbunden", clLastSeen: "Zuletzt {t}", clOlder: "älter", clAlso: "Auch angemeldet: {l}", clUnknown: "Gerät an {ip}", clOldClient: "Ältere Version, meldet keinen Gerätenamen", clNone: "Noch kein Ondura-Client hat sich mit diesem Server verbunden.", clMore: "Alle {n} anzeigen", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
+    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", clTitle: "Ondura-Clients", clLead: "Desktop-Apps von Ondura, die diesen Server nutzen: welche gerade verbunden sind, in welcher Version und mit welchem Hauptkonto.", clSummary: "{n} verbunden · {m} Geräte in den letzten 90 Tagen", clDevice: "Gerät", clMain: "Hauptkonto", clVersion: "Version", clConnected: "Verbunden", clLastSeen: "Zuletzt {t}", clOlder: "älter", clAlso: "Auch angemeldet: {l}", clUnknown: "Gerät an {ip}", clOldClient: "Ältere Version, meldet keinen Gerätenamen", clNone: "Noch kein Ondura-Client hat sich mit diesem Server verbunden.", clMore: "Alle {n} anzeigen", clUpdates: "Updates", up_allow: "Vom Server verwaltet", up_deny: "Verwaltung abgelehnt", up_ask: "Noch nicht beantwortet", up_store: "Microsoft Store", up_manual: "Kein Selbst-Update", up_none: "Version meldet das nicht", upPending: "Update auf {v} angefordert", upCancel: "Zurücknehmen", upPush: "Update verteilen …", upPushTitle: "Update an Clients verteilen", upPushLead: "Die ausgewählten Clients laden die Version wie gewohnt von Ondura (GitHub), prüfen die Signatur und installieren sie im Hintergrund, sobald gerade kein Anruf läuft und nichts ungespeichert ist. Nur Clients, deren Benutzer der Verwaltung zugestimmt haben, lassen sich auswählen.", upVersion: "Version", upTargets: "Clients", upSend: "Update anfordern", upSent: "{n} Clients werden aktualisiert.", upNoTargets: "Kein Client hat der Verwaltung durch den Server zugestimmt.", upNoReleases: "Die Versionen konnten nicht von GitHub geladen werden. Gib die Version selbst ein, zum Beispiel 1.1.107.", upIsCurrent: "hat diese Version schon", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
     storage: "Belegter Speicher", activeDevices: "Aktive Geräte (7 Tage)", queued: "In der Warteschlange", deferred: "davon verzögert", endpoints: "Verbindungsdaten",
     endpointsLead: "Diese Adressen tragen Clients ein, wenn Autodiscover nicht verfügbar ist.", server: "Server", version: "Version", uptime: "Laufzeit", tls: "TLS",
     spam: "Spamfilter", on: "aktiv", off: "aus", mailboxesLead: "Ondura-Konten für Personen – mit Mail, Dateien, Office, Chat und Meet –, dazu freigegebene Postfächer und Räume.", add: "Hinzufügen", addMailbox: "Konto hinzufügen",
@@ -941,7 +942,7 @@ const T = {
     secInfra: "Infrastructure", infraHint: "Set in /etc/ondura-server/config.toml. To change, edit the file and restart the service.",
     infHostname: "Hostname", infMailHost: "Mail server", infMailHostSame: "same as hostname", infBackend: "Database", infTimezone: "Time zone", infMaxSize: "Max message size", infRelay: "Relay server", infSpam: "Spam filter", infVerify: "Inbound checks (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "yes", no: "no",
     avatarTab: "Avatar", avatarHint: "PNG, JPEG, WebP or GIF, up to 1 MB.", avatarUpload: "Upload image", avatarRemove: "Remove",
-    overviewLead: "Server health and key figures.", clTitle: "Ondura clients", clLead: "Ondura desktop apps using this server: which are connected right now, which version they run and which main account they are signed in with.", clSummary: "{n} connected · {m} devices in the last 90 days", clDevice: "Device", clMain: "Main account", clVersion: "Version", clConnected: "Connected", clLastSeen: "Last seen {t}", clOlder: "older", clAlso: "Also signed in: {l}", clUnknown: "Device at {ip}", clOldClient: "Older version, doesn't report a device name", clNone: "No Ondura client has connected to this server yet.", clMore: "Show all {n}", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
+    overviewLead: "Server health and key figures.", clTitle: "Ondura clients", clLead: "Ondura desktop apps using this server: which are connected right now, which version they run and which main account they are signed in with.", clSummary: "{n} connected · {m} devices in the last 90 days", clDevice: "Device", clMain: "Main account", clVersion: "Version", clConnected: "Connected", clLastSeen: "Last seen {t}", clOlder: "older", clAlso: "Also signed in: {l}", clUnknown: "Device at {ip}", clOldClient: "Older version, doesn't report a device name", clNone: "No Ondura client has connected to this server yet.", clMore: "Show all {n}", clUpdates: "Updates", up_allow: "Managed by the server", up_deny: "Management declined", up_ask: "Not answered yet", up_store: "Microsoft Store", up_manual: "Can't update itself", up_none: "Version doesn't report this", upPending: "Update to {v} requested", upCancel: "Take back", upPush: "Push update …", upPushTitle: "Push an update to clients", upPushLead: "The selected clients download the version from Ondura (GitHub) as usual, check its signature and install it in the background once no call is running and nothing is unsaved. Only clients whose users agreed to management by the server can be selected.", upVersion: "Version", upTargets: "Clients", upSend: "Request update", upSent: "{n} clients will update.", upNoTargets: "No client has agreed to management by the server.", upNoReleases: "The versions couldn't be loaded from GitHub. Enter the version yourself, for example 1.1.107.", upIsCurrent: "already has this version", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
     storage: "Storage used", activeDevices: "Active devices (7 days)", queued: "Queued messages", deferred: "deferred", endpoints: "Connection details",
     endpointsLead: "Clients use these addresses when Autodiscover is not available.", server: "Server", version: "Version", uptime: "Uptime", tls: "TLS",
     spam: "Spam filter", on: "on", off: "off", mailboxesLead: "Ondura accounts for people – with mail, files, Office, chat and Meet – plus shared mailboxes and rooms.", add: "Add", addMailbox: "Add account",
@@ -1313,9 +1314,10 @@ async function drawClients() {
   // Group the accounts by installation.
   const by = new Map();
   for (const c of r.items) {
-    const d = by.get(c.device) || { device: c.device, accounts: [], name: "", platform: "", version: "", ip: "", last: 0, connected: false };
+    const d = by.get(c.device) || { device: c.device, accounts: [], name: "", platform: "", version: "", ip: "", last: 0, connected: false, updates: "", push: "" };
     d.accounts.push(c);
-    if (c.lastSeen >= d.last) { d.last = c.lastSeen; d.version = c.version; d.ip = c.ip; d.name = c.name || d.name; d.platform = c.platform || d.platform; }
+    if (c.lastSeen >= d.last) { d.last = c.lastSeen; d.version = c.version; d.ip = c.ip; d.name = c.name || d.name; d.platform = c.platform || d.platform; d.updates = c.updates || d.updates; }
+    d.push = c.pushVersion || d.push;
     d.connected = d.connected || c.connected;
     by.set(c.device, d);
   }
@@ -1327,20 +1329,58 @@ async function drawClients() {
     const main = d.accounts.find((a) => a.main) || d.accounts[0];
     const others = d.accounts.filter((a) => a !== main).map((a) => a.email);
     const old = !d.device.indexOf("ip:");
+    const up = d.updates || "none";
+    const upCls = { allow: "ok", deny: "bad" }[up] || "";
     return "<tr><td><div class=\"name\">" + esc(d.name || t("clUnknown").replace("{ip}", d.ip)) + '</div><div class="sub">' + esc(old ? t("clOldClient") : clPlatform(d.platform)) + "</div></td>" +
       '<td><div class="clacc">' + avatarFor(main) + '<div><div class="name">' + esc(main.userName || main.email) + '</div><div class="sub">' + esc(main.email) + "</div>" +
       (others.length ? '<div class="sub">' + esc(t("clAlso").replace("{l}", others.join(", "))) + "</div>" : "") + "</div></div></td>" +
       '<td><span class="mono">' + esc(d.version || "–") + "</span>" + (latest && clNewer(latest, d.version) ? ' <span class="badge warn" style="margin-left:6px">' + esc(t("clOlder")) + "</span>" : "") + "</td>" +
+      '<td><span class="badge ' + upCls + '">' + esc(t("up_" + up)) + "</span>" +
+      (d.push ? '<div class="sub">' + esc(t("upPending").replace("{v}", d.push)) + ' · <a href="#" class="upCancel" data-dev="' + esc(d.device) + '">' + esc(t("upCancel")) + "</a></div>" : "") + "</td>" +
       "<td>" + (d.connected ? '<span class="badge ok"><span class="cldot"></span>' + esc(t("clConnected")) + "</span>" : '<span class="muted">' + esc(t("clLastSeen").replace("{t}", fmtTime(d.last))) + "</span>") + "</td></tr>";
   };
-  card.innerHTML = "<h2>" + esc(t("clTitle")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("clLead")) + "</p>" +
+  const canPush = list.some((d) => d.updates === "allow");
+  card.innerHTML = "<h2>" + esc(t("clTitle")) + (canPush ? ' <button class="btn primary" id="upPush" style="float:right;font-size:12px">' + esc(t("upPush")) + "</button>" : "") + '</h2><p class="muted" style="margin-top:0">' + esc(t("clLead")) + "</p>" +
     (list.length ? '<p style="margin:0 0 10px"><b>' + esc(t("clSummary").replace("{n}", online).replace("{m}", list.length)) + "</b></p>" +
-      '<table class="list"><thead><tr><th>' + esc(t("clDevice")) + "</th><th>" + esc(t("clMain")) + "</th><th>" + esc(t("clVersion")) + "</th><th>" + esc(t("status")) + "</th></tr></thead><tbody>" +
+      '<table class="list"><thead><tr><th>' + esc(t("clDevice")) + "</th><th>" + esc(t("clMain")) + "</th><th>" + esc(t("clVersion")) + "</th><th>" + esc(t("clUpdates")) + "</th><th>" + esc(t("status")) + "</th></tr></thead><tbody>" +
       shown.map(row).join("") + "</tbody></table>" +
       (shown.length < list.length ? '<p style="margin:10px 0 0"><button class="btn ghost" id="clAll">' + esc(t("clMore").replace("{n}", list.length)) + "</button></p>" : "")
     : '<p class="muted" style="margin:0">' + esc(t("clNone")) + "</p>");
   const more = $("#clAll");
   if (more) more.onclick = () => { clShowAll = true; drawClients(); };
+  if ($("#upPush")) $("#upPush").onclick = guard(() => openPushUpdate(list, latest));
+  card.querySelectorAll(".upCancel").forEach((a) => a.onclick = guard(async (e) => {
+    e.preventDefault();
+    await api("POST", "/clients/update/cancel", { devices: [a.dataset.dev] });
+    drawClients();
+  }));
+}
+
+// Asks clients that agreed to management by the server to update to a
+// version. The client fetches it from Ondura's releases itself.
+async function openPushUpdate(list, latest) {
+  const targets = list.filter((d) => d.updates === "allow");
+  const r = await api("GET", "/client-releases").catch(() => ({ versions: [] }));
+  const versions = r.versions || [];
+  const c = openPanel(t("upPushTitle"), "", null, '<button class="btn primary" id="upSend">' + esc(t("upSend")) + '</button><button class="btn" id="upClose">' + esc(t("cancel")) + "</button>");
+  const label = (d) => (d.name || t("clUnknown").replace("{ip}", d.ip)) + " · " + ((d.accounts.find((a) => a.main) || d.accounts[0]).email);
+  c.innerHTML = '<p class="hint" style="margin-top:0">' + esc(t("upPushLead")) + "</p>" +
+    '<div class="field"><label for="upVer">' + esc(t("upVersion")) + "</label>" +
+    (versions.length ? '<select id="upVer">' + versions.map((v) => "<option>" + esc(v) + "</option>").join("") + "</select>"
+      : '<input id="upVer" placeholder="1.1.107" value="' + esc(latest || "") + '"><p class="hint">' + esc(t("upNoReleases")) + "</p>") + "</div>" +
+    '<div class="field"><label>' + esc(t("upTargets")) + "</label>" +
+    (targets.length ? targets.map((d, i) => '<label class="uptarget"><input type="checkbox" checked data-i="' + i + '"> <span>' + esc(label(d)) + '</span> <span class="mono muted">' + esc(d.version) + '</span><span class="muted upcur" data-v="' + esc(d.version) + '"></span></label>').join("")
+      : '<p class="muted">' + esc(t("upNoTargets")) + "</p>") + "</div>";
+  const mark = () => c.querySelectorAll(".upcur").forEach((el) => { el.textContent = clNewer($("#upVer").value.trim(), el.dataset.v) ? "" : " · " + t("upIsCurrent"); });
+  $("#upVer").oninput = mark; $("#upVer").onchange = mark; mark();
+  $("#upClose").onclick = closePanel;
+  $("#upSend").onclick = guard(async () => {
+    const devices = [...c.querySelectorAll(".uptarget input:checked")].map((x) => targets[+x.dataset.i].device);
+    const res = await api("POST", "/clients/update", { devices, version: $("#upVer").value.trim() });
+    closePanel();
+    toast(t("upSent").replace("{n}", res.asked));
+    drawClients();
+  });
 }
 
 // The status card: one line per check from /health, with a fix where one

@@ -552,6 +552,13 @@ struct DomainBody {
 }
 
 #[derive(Deserialize)]
+struct ClientUpdateBody {
+    devices: Vec<String>,
+    #[serde(default)]
+    version: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceBody {
     user_id: i64,
@@ -1397,6 +1404,30 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 .collect();
             Ok(json!({ "items": list, "connectedFor": crate::clients::CONNECTED_FOR }))
         }
+        // Ask clients that allowed it to update to a version (fetched by
+        // the client from Ondura's releases), or take the request back.
+        ("POST", ["clients", "update"]) | ("POST", ["clients", "update", "cancel"]) => {
+            let req: ClientUpdateBody = parse(body)?;
+            let cancel = parts.len() == 3;
+            let version = if cancel { String::new() } else { req.version.trim().trim_start_matches('v').to_string() };
+            if !cancel && !crate::clients::valid_version(&version) {
+                return Err(bad("invalid version"));
+            }
+            let all = crate::clients::list(store).map_err(internal)?;
+            for d in &req.devices {
+                let rows: Vec<_> = all.iter().filter(|c| &c.device == d).collect();
+                if rows.is_empty() {
+                    return Err(not_found());
+                }
+                for c in rows {
+                    check_device_owner(store, access, c.user_id)?;
+                }
+            }
+            let n = crate::clients::push(store, &req.devices, &version, &admin.email).map_err(internal)?;
+            audit(if cancel { "client.update.cancel" } else { "client.update" }, &format!("{version} {}", req.devices.join(",")));
+            Ok(json!({ "asked": n }))
+        }
+        ("GET", ["client-releases"]) => Ok(json!({ "versions": crate::clients::releases().await })),
         ("POST", ["clients", "remove"]) => {
             let req: DeviceBody = parse(body)?;
             check_device_owner(store, access, req.user_id)?;

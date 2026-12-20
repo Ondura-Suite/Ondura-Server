@@ -961,6 +961,18 @@ line it offers:
   5½ minutes; otherwise when it was last seen). Clients before 1.1.106 report
   only their version and are shown by address. Clients not seen for 90 days
   are dropped,
+- **pushed client updates** from the same card (*Push update …*): the admin
+  picks a release (listed from GitHub, or typed) and the clients; only
+  clients whose user allowed management by this server can be picked. Each
+  client is asked once, after the update that brought this, whether the
+  organisation (the brand name, else the host name) may manage its updates;
+  the *Updates* column shows the answer ("managed by the server",
+  "management declined", "not answered yet", "Microsoft Store" for the Store
+  app). The server only names the version (`X-Ondura-Update` on its answers
+  to that client); the client downloads it from GitHub, checks the signature
+  and installs it silently once no call runs and nothing is unsaved. A
+  client that declined is never asked to update. The request ends when the
+  client reports the version; *Take back* ends it before,
 - mailbox details with folders and sizes, forwarding, automatic replies status and devices,
 - device actions (block, remote wipe),
 - an audit log (see below).

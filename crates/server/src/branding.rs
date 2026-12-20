@@ -33,6 +33,12 @@ pub fn look(app: &crate::app::App) -> (String, String) {
 }
 
 /// The name shown in place of "Ondura".
+/// The organisation as people should read it: the brand name an admin set,
+/// else the server's host name.
+pub fn org_name(app: &crate::app::App) -> String {
+    app.brand_name().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| app.cfg.hostname.clone())
+}
+
 pub fn name(app: &crate::app::App) -> String {
     app.brand_name().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| DEFAULT_NAME.to_string())
 }

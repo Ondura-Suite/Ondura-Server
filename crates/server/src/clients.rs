@@ -14,7 +14,19 @@
 //!   account on this server; the overview groups them by installation and
 //!   names the main one.
 //!
+//! * `X-Ondura-Updates`: whether the person let this server's organisation
+//!   manage the client's updates: `allow`, `deny`, `ask` (not asked yet),
+//!   `store` (Microsoft Store app, the Store updates it) or `manual` (can't
+//!   install updates by itself).
+//!
 //! Older clients send only the version; they are told apart by address.
+//!
+//! **Pushed updates.** An admin can ask clients that allowed it to update to
+//! a version ([`push`]). The answers of the client API to such a client then
+//! carry `X-Ondura-Update: <version>`; the client fetches that release from
+//! Ondura's own release feed (GitHub), checks its signature and installs it
+//! like an automatic update. The server never hands out files. The request
+//! ends once the client reports the version (or a newer one).
 //!
 //! The last request of each installation and account is kept in memory and
 //! written to the table `client_devices` at most every few minutes, so busy
@@ -42,6 +54,27 @@ const KEEP_FOR: i64 = 90 * 86_400;
 /// Most installations kept in memory at once.
 const MAX_LIVE: usize = 20_000;
 
+/// What a client may say about updates managed by the server.
+pub const UPDATE_CHOICES: [&str; 5] = ["allow", "deny", "ask", "store", "manual"];
+
+/// `a` is a newer version than `b` (`1.1.10` > `1.1.9`; suffixes ignored).
+pub fn newer(a: &str, b: &str) -> bool {
+    let p = |v: &str| v.trim().trim_start_matches('v').split(['-', '+']).next().unwrap_or("").split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let (x, y) = (p(a), p(b));
+    for i in 0..x.len().max(y.len()) {
+        let (m, n) = (x.get(i).copied().unwrap_or(0), y.get(i).copied().unwrap_or(0));
+        if m != n {
+            return m > n;
+        }
+    }
+    false
+}
+
+/// A version as an admin may ask for one: digits and dots.
+pub fn valid_version(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 20 && v.split('.').count() == 3 && v.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// What a request says about the client that sent it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hello {
@@ -49,6 +82,9 @@ pub struct Hello {
     pub name: String,
     pub platform: String,
     pub version: String,
+    /// What the person chose for updates managed by this server (see the
+    /// module docs); empty when the client doesn't say.
+    pub updates: String,
     /// `None`: the request doesn't say.
     pub main: Option<bool>,
 }
@@ -69,7 +105,8 @@ impl Hello {
         let device = if device.is_empty() { format!("ip:{}", ip.to_canonical()) } else { device };
         // The client percent-encodes the computer's name (it may be non-ASCII).
         let name = h("X-Ondura-Device-Name").map(crate::admin::urldecode);
-        Some(Hello { device, name: clean(name.as_deref(), 80), platform: clean(h("X-Ondura-Platform"), 40), version, main: h("X-Ondura-Main-Account").map(|v| v == "1") })
+        let updates = h("X-Ondura-Updates").filter(|v| UPDATE_CHOICES.contains(v)).unwrap_or_default().to_string();
+        Some(Hello { device, name: clean(name.as_deref(), 80), platform: clean(h("X-Ondura-Platform"), 40), version, updates, main: h("X-Ondura-Main-Account").map(|v| v == "1") })
     }
 }
 
@@ -108,7 +145,7 @@ pub fn seen(store: &Store, user: i64, hello: &Hello, ip: std::net::IpAddr) {
         // The Mail app's own requests don't say whether the account is the
         // main one: what the account's other requests said stays.
         let main = hello.main.or(l.main);
-        let changed = l.hello.version != hello.version || l.hello.name != hello.name || l.hello.platform != hello.platform || l.ip != ip || l.main != main;
+        let changed = l.hello.version != hello.version || l.hello.name != hello.name || l.hello.platform != hello.platform || l.ip != ip || l.main != main || (!hello.updates.is_empty() && l.hello.updates != hello.updates);
         l.hello = hello.clone();
         l.main = main;
         l.ip = ip;
@@ -124,6 +161,62 @@ pub fn seen(store: &Store, user: i64, hello: &Hello, ip: std::net::IpAddr) {
     {
         tracing::warn!("keeping the client failed: {e:#}");
     }
+    // Asked to update and now there: the request is done.
+    if let Some(want) = pushed(store, &hello.device)
+        && !newer(&want, &hello.version)
+    {
+        if let Err(e) = crate::blocking(|| store.set_client_push(std::slice::from_ref(&hello.device), "", "", now)) {
+            tracing::warn!("ending the update request failed: {e:#}");
+        }
+        pushes(store).remove(&hello.device);
+    }
+}
+
+/// Versions admins asked installations to update to (device → version),
+/// read from the database once.
+fn pushes(store: &Store) -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    static P: std::sync::OnceLock<Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+    P.get_or_init(|| Mutex::new(crate::blocking(|| store.client_pushes()).unwrap_or_else(|e| {
+        tracing::warn!("reading update requests failed: {e:#}");
+        HashMap::new()
+    })))
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
+}
+
+fn pushed(store: &Store, device: &str) -> Option<String> {
+    pushes(store).get(device).cloned()
+}
+
+/// The version an answer to this client tells it to install
+/// (`X-Ondura-Update`): only when it allowed it and is older.
+pub fn update_for(store: &Store, hello: &Hello) -> Option<String> {
+    if hello.updates != "allow" {
+        return None;
+    }
+    pushed(store, &hello.device).filter(|v| newer(v, &hello.version))
+}
+
+/// Asks `devices` to update to `version` (empty: cancels the request).
+/// Only installations that allowed it are asked; the number asked.
+pub fn push(store: &Store, devices: &[String], version: &str, by: &str) -> Result<usize> {
+    let now = crate::store::now();
+    let allowed: Vec<String> = if version.is_empty() {
+        devices.to_vec()
+    } else {
+        let all = store.clients(0)?;
+        devices.iter().filter(|d| all.iter().any(|c| &c.device == *d && c.updates == "allow")).cloned().collect()
+    };
+    store.set_client_push(&allowed, version, by, now)?;
+    let mut p = pushes(store);
+    for d in &allowed {
+        if version.is_empty() {
+            p.remove(d);
+        } else {
+            p.insert(d.clone(), version.to_string());
+        }
+    }
+    Ok(allowed.len())
 }
 
 /// The push WebSocket of a client opened (`true`) or closed.
@@ -139,6 +232,44 @@ pub fn socket(user: i64, device: &str, open: bool) {
     }
 }
 
+/// Versions of the Ondura desktop apps published on GitHub, newest first
+/// (for the admin's choice; empty when GitHub can't be reached). Kept for
+/// an hour.
+pub async fn releases() -> Vec<String> {
+    static CACHE: Mutex<(i64, Vec<String>)> = Mutex::new((0, Vec::new()));
+    let now = crate::store::now();
+    {
+        let c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if now - c.0 < 3600 && !c.1.is_empty() {
+            return c.1.clone();
+        }
+    }
+    let url = "https://api.github.com/repos/Ondura-Suite/Ondura-Core/releases?per_page=30";
+    let list = match tokio::time::timeout(std::time::Duration::from_secs(10), crate::fetch::get_bytes(url, 4 << 20, "application/vnd.github+json")).await {
+        Ok(Ok(body)) => parse_releases(&body),
+        Ok(Err(e)) => {
+            tracing::info!("listing client releases failed: {e:#}");
+            Vec::new()
+        }
+        Err(_) => Vec::new(),
+    };
+    if !list.is_empty() {
+        *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = (now, list.clone());
+    }
+    list
+}
+
+fn parse_releases(body: &[u8]) -> Vec<String> {
+    let v: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let mut out: Vec<String> = v
+        .as_array()
+        .map(|a| a.iter().filter(|r| r["draft"] != true && r["prerelease"] != true).filter_map(|r| r["tag_name"].as_str()).map(|t| t.trim_start_matches('v').to_string()).filter(|t| valid_version(t)).collect())
+        .unwrap_or_default();
+    out.sort_by(|a, b| if newer(a, b) { std::cmp::Ordering::Less } else if newer(b, a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal });
+    out.dedup();
+    out
+}
+
 /// One installation and account, as the overview lists it.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -150,6 +281,11 @@ pub struct Client {
     pub version: String,
     pub main: bool,
     pub ip: String,
+    pub updates: String,
+    /// The version an admin asked it to update to (empty: none).
+    pub push_version: String,
+    pub push_at: i64,
+    pub push_by: String,
     pub first_seen: i64,
     pub last_seen: i64,
     pub connected: bool,
@@ -176,11 +312,12 @@ impl Store {
     fn save_client(&self, user: i64, h: &Hello, main: Option<bool>, ip: &str, now: i64) -> Result<()> {
         let db = self.db();
         db.execute(
-            "INSERT INTO client_devices (user_id, device_id, name, platform, version, main, ip, first_seen, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN ?6 = 1 THEN 1 ELSE 0 END, ?7, ?8, ?8)
+            "INSERT INTO client_devices (user_id, device_id, name, platform, version, main, ip, first_seen, last_seen, updates) VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN ?6 = 1 THEN 1 ELSE 0 END, ?7, ?8, ?8, ?9)
              ON CONFLICT (user_id, device_id) DO UPDATE SET name = CASE WHEN excluded.name = '' THEN client_devices.name ELSE excluded.name END,
              platform = CASE WHEN excluded.platform = '' THEN client_devices.platform ELSE excluded.platform END,
-             version = excluded.version, main = CASE WHEN ?6 < 0 THEN client_devices.main ELSE excluded.main END, ip = excluded.ip, last_seen = excluded.last_seen",
-            params![user, &h.device, &h.name, &h.platform, &h.version, main.map_or(-1, i64::from), ip, now],
+             version = excluded.version, main = CASE WHEN ?6 < 0 THEN client_devices.main ELSE excluded.main END, ip = excluded.ip, last_seen = excluded.last_seen,
+             updates = CASE WHEN excluded.updates = '' THEN client_devices.updates ELSE excluded.updates END",
+            params![user, &h.device, &h.name, &h.platform, &h.version, main.map_or(-1, i64::from), ip, now, &h.updates],
         )?;
         db.execute("DELETE FROM client_devices WHERE last_seen < ?1", params![now - KEEP_FOR])?;
         Ok(())
@@ -189,7 +326,7 @@ impl Store {
     /// Clients seen since `since`, newest first.
     pub fn clients(&self, since: i64) -> Result<Vec<Client>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT user_id, device_id, name, platform, version, main, ip, first_seen, last_seen FROM client_devices WHERE last_seen >= ?1 ORDER BY last_seen DESC")?;
+        let st = db.prepare("SELECT user_id, device_id, name, platform, version, main, ip, first_seen, last_seen, updates, push_version, push_at, push_by FROM client_devices WHERE last_seen >= ?1 ORDER BY last_seen DESC")?;
         st.query_map([since], |r| {
             Ok(Client {
                 user_id: r.get(0)?,
@@ -201,9 +338,28 @@ impl Store {
                 ip: r.get(6)?,
                 first_seen: r.get(7)?,
                 last_seen: r.get(8)?,
+                updates: r.get(9)?,
+                push_version: r.get(10)?,
+                push_at: r.get(11)?,
+                push_by: r.get(12)?,
                 connected: false,
             })
         })
+    }
+
+    /// Installations asked to update (device → version).
+    fn client_pushes(&self) -> Result<HashMap<String, String>> {
+        let db = self.db_read();
+        let st = db.prepare("SELECT DISTINCT device_id, push_version FROM client_devices WHERE push_version <> ''")?;
+        Ok(st.query_map([0i64; 0], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.into_iter().collect())
+    }
+
+    fn set_client_push(&self, devices: &[String], version: &str, by: &str, now: i64) -> Result<()> {
+        let db = self.db();
+        for d in devices {
+            db.execute("UPDATE client_devices SET push_version = ?1, push_at = ?2, push_by = ?3 WHERE device_id = ?4", params![version, if version.is_empty() { 0 } else { now }, by, d])?;
+        }
+        Ok(())
     }
 
     /// Forget a client (the Admin Center's "remove").
@@ -235,7 +391,7 @@ mod tests {
         h.insert("X-Ondura-Platform", HeaderValue::from_static("windows x86_64"));
         h.insert("X-Ondura-Main-Account", HeaderValue::from_static("1"));
         let new = Hello::from_headers(&h, ip()).unwrap();
-        assert_eq!(new, Hello { device: "4f1c".into(), name: "NIKLAS-PC".into(), platform: "windows x86_64".into(), version: "1.1.105".into(), main: Some(true) });
+        assert_eq!(new, Hello { device: "4f1c".into(), name: "NIKLAS-PC".into(), platform: "windows x86_64".into(), version: "1.1.105".into(), updates: String::new(), main: Some(true) });
         h.insert("X-Ondura-Device-Name", HeaderValue::from_str(&"x".repeat(500)).unwrap());
         assert_eq!(Hello::from_headers(&h, ip()).unwrap().name.len(), 80);
         h.insert("X-Ondura-Device-Name", HeaderValue::from_static("Niklas%E2%80%99 MacBook"));
@@ -245,7 +401,7 @@ mod tests {
     #[test]
     fn clients_are_kept_and_listed() {
         let (store, user) = crate::store::test_store();
-        let hello = Hello { device: "dev-a".into(), name: "PC".into(), platform: "linux x86_64".into(), version: "1.1.106".into(), main: Some(true) };
+        let hello = Hello { device: "dev-a".into(), name: "PC".into(), platform: "linux x86_64".into(), version: "1.1.106".into(), updates: String::new(), main: Some(true) };
         seen(&store, user.id, &hello, ip());
         // A request of the Mail app (no main mark) keeps the mark.
         seen(&store, user.id, &Hello { main: None, ..hello.clone() }, ip());
@@ -261,5 +417,38 @@ mod tests {
         // No longer the main account there.
         seen(&store, user.id, &Hello { main: Some(false), ..hello }, ip());
         assert!(!list(&store).unwrap()[0].main);
+    }
+
+    #[test]
+    fn releases_are_read_from_github() {
+        let body = br#"[{"tag_name":"v1.1.105","draft":false,"prerelease":false},{"tag_name":"v1.1.107","draft":false,"prerelease":false},{"tag_name":"v1.2.0-rc1","prerelease":true},{"tag_name":"v1.1.106","draft":true}]"#;
+        assert_eq!(parse_releases(body), vec!["1.1.107".to_string(), "1.1.105".to_string()]);
+    }
+
+    #[test]
+    fn versions_compare() {
+        assert!(newer("1.1.10", "1.1.9") && !newer("1.1.9", "1.1.9") && !newer("1.0.0", "1.1.0"));
+        assert!(valid_version("1.1.107") && !valid_version("1.1") && !valid_version("1.1.x") && !valid_version("../1.1.1"));
+    }
+
+    #[test]
+    fn updates_are_pushed_only_with_consent() {
+        let (store, user) = crate::store::test_store();
+        let yes = Hello { device: "dev-yes".into(), version: "1.1.106".into(), updates: "allow".into(), main: Some(true), ..Default::default() };
+        let no = Hello { device: "dev-no".into(), version: "1.1.106".into(), updates: "deny".into(), main: Some(true), ..Default::default() };
+        seen(&store, user.id, &yes, ip());
+        seen(&store, user.id, &no, ip());
+        assert_eq!(push(&store, &["dev-yes".into(), "dev-no".into()], "1.1.108", "admin@example.com").unwrap(), 1);
+        assert_eq!(update_for(&store, &yes).as_deref(), Some("1.1.108"));
+        assert_eq!(update_for(&store, &no), None);
+        // Taken back by the person: no longer told.
+        assert_eq!(update_for(&store, &Hello { updates: "deny".into(), ..yes.clone() }), None);
+        let c = store.clients(0).unwrap().into_iter().find(|c| c.device == "dev-yes").unwrap();
+        assert_eq!((c.push_version.as_str(), c.updates.as_str(), c.push_by.as_str()), ("1.1.108", "allow", "admin@example.com"));
+        // Updated: the request is done.
+        let done = Hello { version: "1.1.108".into(), ..yes };
+        seen(&store, user.id, &done, ip());
+        assert_eq!(update_for(&store, &done), None);
+        assert!(store.clients(0).unwrap().iter().all(|c| c.push_version.is_empty()));
     }
 }

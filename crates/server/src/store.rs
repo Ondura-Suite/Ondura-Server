@@ -134,6 +134,10 @@ CREATE TABLE IF NOT EXISTS devices (
     blocked INTEGER NOT NULL DEFAULT 0,
     first_seen INTEGER NOT NULL,
     last_seen INTEGER NOT NULL,
+    updates TEXT NOT NULL DEFAULT '',
+    push_version TEXT NOT NULL DEFAULT '',
+    push_at INTEGER NOT NULL DEFAULT 0,
+    push_by TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, device_id)
 );
 CREATE TABLE IF NOT EXISTS sync_keys (
@@ -1470,6 +1474,10 @@ CREATE TABLE IF NOT EXISTS client_devices (
     ip TEXT NOT NULL DEFAULT '',
     first_seen INTEGER NOT NULL,
     last_seen INTEGER NOT NULL,
+    updates TEXT NOT NULL DEFAULT '',
+    push_version TEXT NOT NULL DEFAULT '',
+    push_at INTEGER NOT NULL DEFAULT 0,
+    push_by TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, device_id)
 );
 "#;
