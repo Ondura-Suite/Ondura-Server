@@ -132,6 +132,19 @@ ONDURA_LOG=debug cargo run -- -c dev.toml serve
 
 `ONDURA_LOG=debug` logs ActiveSync requests and responses as readable XML.
 
+**Line endings.** `.gitattributes` keeps every text file at LF and marks
+documents, pictures and sounds as binary, on Windows too: the pages, the
+default BIMI logo and the test documents are read byte for byte, and Git
+for Windows would otherwise check them out with CRLF (three tests fail
+then, and `testdata/forms.pdf`, which has no binary bytes, gets damaged).
+A clone made on Windows before that file existed keeps its CRLF files
+until they are checked out again; with nothing uncommitted:
+
+```sh
+git rm --cached -r -q .
+git reset --hard
+```
+
 ## External programs
 
 A program that reads what people upload (previews, OCR, text extraction)
