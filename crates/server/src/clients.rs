@@ -301,7 +301,7 @@ pub fn list(store: &Store) -> Result<Vec<Client>> {
     // An older client known by its address that now reports its id (an
     // old process of it may still be running for a moment): shown once.
     let ids: Vec<(i64, String)> = out.iter().filter(|c| !c.device.starts_with("ip:")).map(|c| (c.user_id, c.ip.clone())).collect();
-    out.retain(|c| !c.device.starts_with("ip:") || !ids.contains(&(c.user_id, c.ip.clone())));
+    out.retain(|c| !c.device.starts_with("ip:") || !ids.iter().any(|(u, ip)| *u == c.user_id && (*ip == c.ip || c.last_seen < now - CONNECTED_FOR)));
     let m = live().lock().unwrap_or_else(|e| e.into_inner());
     for c in &mut out {
         if let Some(l) = m.get(&(c.user_id, c.device.clone())) {
@@ -327,10 +327,16 @@ impl Store {
             params![user, &h.device, &h.name, &h.platform, &h.version, main.map_or(-1, i64::from), ip, now, &h.updates],
         )?;
         db.execute("DELETE FROM client_devices WHERE last_seen < ?1", params![now - KEEP_FOR])?;
-        // The same computer from before it reported its id (an older
-        // version, known only by its address): it is this one now.
+        // The account's entries from before its client reported an id (an
+        // older version, known only by its address): from this address it
+        // is this computer now; from another one (the address changed, or
+        // the computer was updated meanwhile) as soon as it isn't
+        // connected any more. One still connected stays: a second computer.
         if !h.device.starts_with("ip:") {
-            db.execute("DELETE FROM client_devices WHERE user_id = ?1 AND device_id = ?2", params![user, format!("ip:{ip}")])?;
+            db.execute(
+                "DELETE FROM client_devices WHERE user_id = ?1 AND device_id LIKE 'ip:%' AND (device_id = ?2 OR last_seen < ?3)",
+                params![user, format!("ip:{ip}"), now - CONNECTED_FOR],
+            )?;
         }
         Ok(())
     }
@@ -448,6 +454,16 @@ mod tests {
         let all = list(&store).unwrap();
         assert!(all.iter().all(|c| c.device != old.device) && all.iter().any(|c| c.device == "dev-new"));
         assert!(store.clients(0).unwrap().iter().all(|c| c.device != old.device));
+        // Last seen from another address, a while ago (the address changed
+        // overnight): gone too; one still connected elsewhere stays.
+        let t = crate::store::now();
+        store.save_client(user.id, &Hello { device: "ip:198.51.100.1".into(), version: "1.1.105".into(), ..Default::default() }, None, "198.51.100.1", t - 3600).unwrap();
+        store.save_client(user.id, &Hello { device: "ip:198.51.100.2".into(), version: "1.1.105".into(), ..Default::default() }, None, "198.51.100.2", t).unwrap();
+        let shown = list(&store).unwrap();
+        assert!(shown.iter().all(|c| c.device != "ip:198.51.100.1") && shown.iter().any(|c| c.device == "ip:198.51.100.2"));
+        store.save_client(user.id, &Hello { device: "dev-new".into(), version: "1.1.106".into(), ..Default::default() }, Some(true), "192.0.2.99", t).unwrap();
+        let kept: Vec<String> = store.clients(0).unwrap().into_iter().map(|c| c.device).collect();
+        assert!(!kept.contains(&"ip:198.51.100.1".to_string()) && kept.contains(&"ip:198.51.100.2".to_string()));
     }
 
     #[test]
