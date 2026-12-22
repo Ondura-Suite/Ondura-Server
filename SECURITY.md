@@ -91,7 +91,9 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   parsed as hostile input: the WBXML decoder rejects nesting deeper than 100
   levels, the XML reader is a patched quick-xml that is not quadratic on
   duplicate attributes, IMAP lines and literals are capped (64 KiB / 64 MiB;
-  64 KiB of literals before sign-in).
+  8 KiB and 64 KiB before sign-in), and so is a whole IMAP command, which
+  literals can carry on over any number of lines. Asking for a message, or a
+  part of it, many times in one command is answered once.
   Nothing a request or a file nests is followed without end, because a
   stack that runs out ends the whole server and not only the request:
   XML trees (EWS, CalDAV, CardDAV, WebDAV searches, SAML answers, Word,

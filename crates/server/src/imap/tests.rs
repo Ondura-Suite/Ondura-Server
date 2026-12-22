@@ -209,6 +209,117 @@ async fn idle_reports_new_mail_without_polling() {
     assert!(read_until_tag(&mut c, "a4").await.contains("a4 OK IDLE terminated"));
 }
 
+/// A command can go on over many lines, but not for ever: a line may end in
+/// an empty literal, which once let a stranger fill the server's memory.
+#[tokio::test]
+async fn a_command_has_an_end() {
+    let (mut c, _user, _app) = connect().await;
+    read_greeting(&mut c).await;
+    let r = cmd(&mut c, "a1 LOGIN {19+}\r\nniklas@example.com {0+}\r\n").await;
+    assert!(r.contains("a1 "), "{r}");
+    for (signed_in, limit) in [(false, 40_000), (true, 400_000)] {
+        let (mut c, _user, _app) = connect().await;
+        read_greeting(&mut c).await;
+        if signed_in {
+            assert!(cmd(&mut c, "a1 LOGIN niklas@example.com secret").await.contains("a1 OK"));
+        }
+        let line = format!("{}{{0+}}\r\n", "a ".repeat(1000));
+        let mut sent = 0;
+        while sent < 2_000_000 && c.write_all(line.as_bytes()).await.is_ok() {
+            sent += line.len();
+            // Ended from the other side?
+            let mut b = [0u8; 16];
+            match tokio::time::timeout(std::time::Duration::from_millis(1), c.read(&mut b)).await {
+                Ok(Ok(0)) | Ok(Err(_)) => break,
+                _ => {}
+            }
+        }
+        assert!(sent < limit, "still reading after {sent} bytes");
+    }
+}
+
+/// However often a FETCH names a message or a part of it, that is sent once,
+/// and it names only so many parts.
+#[tokio::test]
+async fn asking_twice_is_answered_once() {
+    let (mut c, _user, _app) = connect().await;
+    read_greeting(&mut c).await;
+    cmd(&mut c, "a1 LOGIN niklas@example.com secret").await;
+    cmd(&mut c, "a2 SELECT INBOX").await;
+    let many = format!("a3 FETCH {}2 (BODY.PEEK[] BODY.PEEK[] BODY[] RFC822.HEADER RFC822.HEADER)", "1:*,".repeat(500));
+    let r = cmd(&mut c, &many).await;
+    assert_eq!((r.matches(" FETCH (").count(), r.matches("BODY[] {").count(), r.matches("RFC822.HEADER {").count(), r.matches("Hallo Niklas").count()), (2, 2, 2, 2), "{r}");
+    let parts: Vec<String> = (0..101).map(|n| format!("BODY.PEEK[]<{n}.5>")).collect();
+    let r = cmd(&mut c, &format!("a4 FETCH 1 ({})", parts.join(" "))).await;
+    assert!(r.starts_with("a4 BAD"), "{r}");
+    let r = cmd(&mut c, &format!("a5 FETCH 1 ({})", parts[..100].join(" "))).await;
+    assert!(r.contains("BODY[]<99> {5}") && r.contains("a5 OK"), "{r}");
+    // Header lines by name, with the name in the answer.
+    let r = cmd(&mut c, "a6 UID FETCH 1 (BODY.PEEK[HEADER.FIELDS (From \"Subject\")] BODY.PEEK[HEADER.FIELDS.NOT (From Subject)]<0.10>)").await;
+    assert!(r.contains("BODY[HEADER.FIELDS (From \"Subject\")] {49}\r\nFrom: Max <max@other.org>\r\nSubject: Angebot 0\r\n\r\n BODY[HEADER.FIELDS.NOT (From Subject)]<0> {10}\r\nTo: niklas)"), "{r}");
+    // Beyond the end there is nothing.
+    let r = cmd(&mut c, "a7 FETCH 1 (BODY.PEEK[TEXT]<18446744073709551615.18446744073709551615>)").await;
+    assert!(r.contains(" {0}\r\n)"), "{r}");
+    // A command cut short is an answer, not the end of the connection.
+    for line in ["a8 STORE 1", "a8 STORE", "a8 FETCH 1", "a8 FETCH", "a8 COPY 1", "a8 UID", "a8 SEARCH", "a8 STATUS", "a8 LIST", "a8 APPEND INBOX"] {
+        assert!(cmd(&mut c, line).await.contains("a8 "), "{line}");
+    }
+}
+
+#[tokio::test]
+async fn search_keys() {
+    let (mut c, _user, _app) = connect().await;
+    read_greeting(&mut c).await;
+    cmd(&mut c, "a1 LOGIN niklas@example.com secret").await;
+    cmd(&mut c, "a2 SELECT INBOX").await;
+    cmd(&mut c, "a3 STORE 1 +FLAGS (\\Seen \\Deleted)").await;
+    let nested = format!("{}ALL{}", "(".repeat(100), ")".repeat(100));
+    let long = "ALL ".repeat(300);
+    for (keys, found) in [
+        ("ALL", Some("1 2")),
+        ("1:* NOT DELETED", Some("2")),
+        ("NOT SEEN", Some("2")),
+        ("OR SEEN SUBJECT \"Angebot 1\"", Some("1 2")),
+        ("OR (SEEN SUBJECT \"Angebot 1\") FROM nobody", Some("")),
+        ("CHARSET UTF-8 FROM max@OTHER.org UNSEEN", Some("2")),
+        ("HEADER Message-ID <m1@x>", Some("2")),
+        ("HEADER To \"\"", Some("1 2")),
+        ("HEADER X-None \"\"", Some("")),
+        ("UID 2:9,2", Some("2")),
+        ("2,1,1:2", Some("1 2")),
+        ("SINCE 1-Jan-2020 BEFORE 1-Jan-2100", Some("1 2")),
+        ("ON 1-Jan-2020", Some("")),
+        ("LARGER 10 SMALLER 100000 TEXT \"nummer 0\"", Some("1")),
+        ("KEYWORD x", Some("")),
+        ("NOT", None),
+        ("OR SEEN", None),
+        ("(ALL", None),
+        (")", None),
+        ("SUBJECT", None),
+        ("SINCE yesterday", None),
+        ("NONSENSE", None),
+        (&nested, None),
+        (&long, None),
+    ] {
+        let r = cmd(&mut c, &format!("a4 SEARCH {keys}")).await;
+        match found {
+            Some(f) => assert_eq!(r, format!("* SEARCH {f}\r\na4 OK SEARCH completed\r\n"), "{keys}"),
+            None => assert!(r.starts_with("a4 BAD"), "{keys}: {r}"),
+        }
+    }
+}
+
+#[test]
+fn sets_name_each_message_once() {
+    use super::{in_set, parse_set};
+    assert_eq!(parse_set("5,1:3,2:4,*,9:7", 12), [(1, 5), (7, 9), (12, 12)]);
+    assert_eq!(parse_set("3:*", 12), [(3, 12)]);
+    assert_eq!(parse_set(&"1:*,".repeat(10_000), 12), [(0, 12)]);
+    let s = parse_set("1:3,7,9:*", 12);
+    assert_eq!((0..15).filter(|n| in_set(&s, *n)).collect::<Vec<i64>>(), [1, 2, 3, 7, 9, 10, 11, 12]);
+    assert!(!in_set(&parse_set("x", 12), 1) && !in_set(&parse_set("", 0), 1));
+}
+
 #[test]
 fn list_patterns() {
     use super::list_match as m;

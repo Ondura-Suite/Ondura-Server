@@ -7,6 +7,7 @@
 //! CHECK/NOOP, FETCH (+UID), STORE (+UID), SEARCH (+UID), COPY/MOVE (+UID),
 //! EXPUNGE, CLOSE, IDLE and LOGOUT.
 
+use std::borrow::Cow;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -33,6 +34,14 @@ const MAX_LITERAL: usize = 64 * 1024 * 1024;
 /// Before the sign-in a command carries a name and a password, nothing
 /// large: strangers can't make the server hold more than this per connection.
 const MAX_LITERAL_SIGNED_OUT: usize = 64 * 1024;
+const MAX_LINE_SIGNED_OUT: usize = 8 * 1024;
+/// Parts of a message one FETCH may ask for, and keys of one SEARCH: apps
+/// send a handful, and each is work for every message.
+const MAX_SECTIONS: usize = 100;
+const MAX_SEARCH_KEYS: usize = 200;
+/// How long the other side may take for the next 64 KB of an answer. The
+/// message being sent stays in memory until then.
+const WRITE_STALL: Duration = Duration::from_secs(180);
 
 // ---------------------------------------------------------------- TLS-able stream
 
@@ -81,6 +90,8 @@ struct Conn {
     rpos: usize,
     /// How long the connection may stay silent before it is closed.
     idle: Duration,
+    /// The longest line it may send.
+    max_line: usize,
 }
 
 /// A connection that hasn't signed in gets a minute between its lines, so
@@ -91,7 +102,7 @@ const IDLE_SIGNED_IN: Duration = Duration::from_secs(35 * 60);
 
 impl Conn {
     fn new(stream: Stream) -> Conn {
-        Conn { stream, rbuf: Vec::with_capacity(8192), rpos: 0, idle: IDLE_SIGNED_OUT }
+        Conn { stream, rbuf: Vec::with_capacity(8192), rpos: 0, idle: IDLE_SIGNED_OUT, max_line: MAX_LINE_SIGNED_OUT }
     }
     fn is_tls(&self) -> bool {
         matches!(self.stream, Stream::Tls(_))
@@ -122,7 +133,7 @@ impl Conn {
                 self.compact();
                 return Ok(Some(String::from_utf8_lossy(&line).into_owned()));
             }
-            if self.rbuf.len() - self.rpos > MAX_LINE {
+            if self.rbuf.len() - self.rpos > self.max_line {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "line too long"));
             }
             if self.fill().await? == 0 {
@@ -143,8 +154,15 @@ impl Conn {
         Ok(data)
     }
     async fn write(&mut self, s: &[u8]) -> io::Result<()> {
-        self.stream.write_all(s).await?;
-        self.stream.flush().await
+        self.write_part(s).await?;
+        tokio::time::timeout(WRITE_STALL, self.stream.flush()).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "reads nothing"))?
+    }
+    /// Part of an answer; the last one goes through [`Conn::write`].
+    async fn write_part(&mut self, s: &[u8]) -> io::Result<()> {
+        for piece in s.chunks(64 * 1024) {
+            tokio::time::timeout(WRITE_STALL, self.stream.write_all(piece)).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "reads nothing"))??;
+        }
+        Ok(())
     }
     async fn start_tls(&mut self, acceptor: TlsAcceptor) -> io::Result<()> {
         let stream = std::mem::replace(&mut self.stream, Stream::Gone);
@@ -210,24 +228,24 @@ fn tokenize_line(line: &str, out: &mut Vec<Tok>) -> Option<(usize, bool)> {
                 i += 1;
             }
             b'"' => {
-                let mut s = String::new();
+                let mut s = Vec::new();
                 i += 1;
                 while i < b.len() && b[i] != b'"' {
                     if b[i] == b'\\' && i + 1 < b.len() {
                         i += 1;
                     }
-                    s.push(b[i] as char);
+                    s.push(b[i]);
                     i += 1;
                 }
                 i += 1; // closing quote
-                out.push(Tok::Str(s));
+                out.push(Tok::Str(String::from_utf8_lossy(&s).into_owned()));
             }
             b'{' => {
                 // Literal introducer, must be at end of line.
                 let mut j = i + 1;
                 let mut n = 0usize;
                 while j < b.len() && b[j].is_ascii_digit() {
-                    n = n * 10 + (b[j] - b'0') as usize;
+                    n = n.saturating_mul(10).saturating_add((b[j] - b'0') as usize);
                     j += 1;
                 }
                 let sync = !(j < b.len() && b[j] == b'+');
@@ -235,7 +253,15 @@ fn tokenize_line(line: &str, out: &mut Vec<Tok>) -> Option<(usize, bool)> {
             }
             _ => {
                 let start = i;
-                while i < b.len() && !matches!(b[i], b' ' | b'\t' | b'(' | b')') {
+                // `BODY[HEADER.FIELDS (From To)]` is one item: what is in the
+                // brackets belongs to it, spaces and all.
+                let mut section = false;
+                while i < b.len() && (section || !matches!(b[i], b' ' | b'\t' | b'(' | b')')) {
+                    match b[i] {
+                        b'[' if ["BODY", "BODY.PEEK"].iter().any(|k| line[start..i].eq_ignore_ascii_case(k)) => section = true,
+                        b']' => section = false,
+                        _ => {}
+                    }
                     i += 1;
                 }
                 out.push(Tok::Atom(line[start..i].to_string()));
@@ -246,12 +272,16 @@ fn tokenize_line(line: &str, out: &mut Vec<Tok>) -> Option<(usize, bool)> {
 }
 
 /// Read a full command (tag + tokens), expanding literals: together at
-/// most `max_literals` bytes.
+/// most `max_literals` bytes. The lines have a limit together as well: each
+/// can end in a literal, also an empty one, and the command goes on, so with
+/// a limit per line only it would never have to end.
 async fn read_command(conn: &mut Conn, max_literals: usize) -> io::Result<Option<(String, Vec<Tok>)>> {
     let Some(mut line) = conn.read_line().await? else { return Ok(None) };
     let mut toks = Vec::new();
     let mut left = max_literals;
+    let mut text_left = 2 * conn.max_line;
     while let Some((n, sync)) = tokenize_line(&line, &mut toks) {
+        text_left = text_left.checked_sub(line.len()).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "command too long"))?;
         if n > left {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "literal too large"));
         }
@@ -310,6 +340,13 @@ struct Mailbox {
     read_only: bool,
 }
 
+impl Mailbox {
+    /// What `*` means in a set of UIDs.
+    fn max_uid(&self) -> i64 {
+        self.msgs.last().map(|(u, _, _)| *u).unwrap_or(0)
+    }
+}
+
 /// Sign-in refused for a while (RFC 5530 UNAVAILABLE: temporary, not a
 /// wrong password).
 const LOCKED_REPLY: &str = "[UNAVAILABLE] Too many failed sign-ins, try again later";
@@ -343,6 +380,7 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
     loop {
         let max_literals = if s.user.is_some() { MAX_LITERAL } else { MAX_LITERAL_SIGNED_OUT };
         conn.idle = if s.user.is_some() { IDLE_SIGNED_IN } else { IDLE_SIGNED_OUT };
+        conn.max_line = if s.user.is_some() { MAX_LINE } else { MAX_LINE_SIGNED_OUT };
         let Some((tag, args)) = read_command(&mut conn, max_literals).await? else { return Ok(()) };
         if tag.is_empty() {
             continue;
@@ -794,27 +832,8 @@ impl Session {
         if n == 0 {
             return Vec::new();
         }
-        let max_uid = mb.msgs.last().map(|(u, _, _)| *u).unwrap_or(0);
-        let mut out = Vec::new();
-        for part in set.split(',') {
-            let (lo, hi) = match part.split_once(':') {
-                Some((a, b)) => (parse_point(a, if by_uid { max_uid } else { n as i64 }), parse_point(b, if by_uid { max_uid } else { n as i64 })),
-                None => {
-                    let v = parse_point(part, if by_uid { max_uid } else { n as i64 });
-                    (v, v)
-                }
-            };
-            let (lo, hi) = (lo.min(hi), lo.max(hi));
-            for (idx, (uid, id, _)) in mb.msgs.iter().enumerate() {
-                let key = if by_uid { *uid } else { (idx + 1) as i64 };
-                if key >= lo && key <= hi {
-                    out.push((idx + 1, *uid, *id));
-                }
-            }
-        }
-        out.sort_unstable_by_key(|(seq, _, _)| *seq);
-        out.dedup_by_key(|(seq, _, _)| *seq);
-        out
+        let set = parse_set(set, if by_uid { mb.max_uid() } else { n as i64 });
+        mb.msgs.iter().enumerate().filter(|(idx, (uid, _, _))| in_set(&set, if by_uid { *uid } else { (idx + 1) as i64 })).map(|(idx, (uid, id, _))| (idx + 1, *uid, *id)).collect()
     }
 
     async fn cmd_fetch(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> io::Result<()> {
@@ -827,65 +846,79 @@ impl Session {
             return Ok(());
         };
         let want = fetch_items(&args[1..]);
+        if want.sections.len() > MAX_SECTIONS {
+            conn.write(format!("{tag} BAD Too many parts\r\n").as_bytes()).await?;
+            return Ok(());
+        }
         let targets = self.resolve_set(&set, by_uid);
         for (seq, uid, id) in targets {
-            if let Some(line) = self.fetch_one(seq, uid, id, &want, by_uid) {
-                conn.write(&line).await?;
-            }
+            self.fetch_one(conn, seq, uid, id, &want, by_uid).await?;
         }
         conn.write(format!("{tag} OK FETCH completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
-    fn fetch_one(&self, seq: usize, uid: i64, id: i64, want: &FetchWant, by_uid: bool) -> Option<Vec<u8>> {
-        let item = self.app.store.item(id).ok().flatten()?;
+    /// The answer about one message. Its parts go out one after the other,
+    /// straight from the one copy of the message, so asking for many of them
+    /// doesn't multiply it.
+    async fn fetch_one(&self, conn: &mut Conn, seq: usize, uid: i64, id: i64, want: &FetchWant, by_uid: bool) -> io::Result<()> {
+        let Some(item) = self.app.store.item(id).ok().flatten() else { return Ok(()) };
         let raw = if want.needs_body { self.app.store.mime(id).ok().flatten().unwrap_or_default() } else { Vec::new() };
-        // Bytes, not text: a literal says how many bytes follow, and a message
-        // is whatever its sender sent. Turned into text, every byte that isn't
-        // UTF-8 would grow to three, and the end of the message would spill
-        // out of the literal as answers of the server.
-        let mut parts: Vec<Vec<u8>> = Vec::new();
+        let mut parts: Vec<String> = Vec::new();
         // UID is always returned for UID FETCH.
         if want.uid || by_uid {
-            parts.push(format!("UID {uid}").into_bytes());
+            parts.push(format!("UID {uid}"));
         }
         if want.flags {
-            parts.push(format!("FLAGS ({})", self.flags_string(id, item.flags)).into_bytes());
+            parts.push(format!("FLAGS ({})", self.flags_string(id, item.flags)));
         }
         if want.internaldate {
-            parts.push(format!("INTERNALDATE \"{}\"", internal_date(item.received)).into_bytes());
+            parts.push(format!("INTERNALDATE \"{}\"", internal_date(item.received)));
         }
         if want.size {
-            parts.push(format!("RFC822.SIZE {}", item.size.max(raw.len() as i64)).into_bytes());
+            parts.push(format!("RFC822.SIZE {}", item.size.max(raw.len() as i64)));
         }
         if want.envelope {
-            parts.push(format!("ENVELOPE {}", envelope(&item)).into_bytes());
+            parts.push(format!("ENVELOPE {}", envelope(&item)));
         }
         if want.bodystructure {
-            parts.push(format!("BODYSTRUCTURE {}", bodystructure(&raw)).into_bytes());
+            parts.push(format!("BODYSTRUCTURE {}", bodystructure(&raw)));
         }
-        for sec in &want.sections {
-            let (data, label) = section_data(&raw, sec);
-            let shown = apply_partial(&data, sec.partial);
-            let off = sec.partial.map(|(o, _)| format!("<{o}>")).unwrap_or_default();
-            parts.push([format!("BODY[{label}]{off} {{{}}}\r\n", shown.len()).as_bytes(), &shown].concat());
+        let mut out = format!("* {seq} FETCH ({}", parts.join(" ")).into_bytes();
+        let mut first = parts.is_empty();
+        let whole = |key: &str, part: &str| (key.to_string(), section_data(&raw, part));
+        let literals = want
+            .sections
+            .iter()
+            .map(|sec| {
+                let off = sec.partial.map(|(o, _)| format!("<{o}>")).unwrap_or_default();
+                (format!("BODY[{}]{off}", sec.part), apply_partial(section_data(&raw, &sec.part), sec.partial))
+            })
+            .chain(want.rfc822.iter().map(|r| if r.is_empty() { whole("RFC822", "") } else { whole(&format!("RFC822.{r}"), r) }));
+        for (key, data) in literals {
+            if !std::mem::take(&mut first) {
+                out.push(b' ');
+            }
+            // Bytes, not text: a literal says how many bytes follow, and a
+            // message is whatever its sender sent. Turned into text, every
+            // byte that isn't UTF-8 would grow to three, and the end of the
+            // message would spill out of the literal as answers of the server.
+            out.extend_from_slice(format!("{key} {{{}}}\r\n", data.len()).as_bytes());
+            if out.len() + data.len() > 64 * 1024 {
+                conn.write_part(&out).await?;
+                conn.write_part(&data).await?;
+                out.clear();
+            } else {
+                out.extend_from_slice(&data);
+            }
         }
-        for r in &want.rfc822 {
-            let (data, _) = section_data(&raw, &Section { part: r.clone(), partial: None });
-            let key = match r.as_str() {
-                "" => "RFC822",
-                "HEADER" => "RFC822.HEADER",
-                "TEXT" => "RFC822.TEXT",
-                _ => "RFC822",
-            };
-            parts.push([format!("{key} {{{}}}\r\n", data.len()).as_bytes(), &data].concat());
-        }
+        out.extend_from_slice(b")\r\n");
+        conn.write(&out).await?;
         // \Seen is set implicitly by a non-peek BODY[...] fetch.
         if want.sets_seen && !self.mailbox.as_ref().map(|m| m.read_only).unwrap_or(true) && item.flags & flags::READ == 0 {
             let _ = self.app.store.update_flags(id, flags::READ, 0, None, "imap");
-            // Reflect the change in the returned FLAGS if present.
         }
-        Some([format!("* {seq} FETCH (").as_bytes(), &parts.join(&b' '), b")\r\n"].concat())
+        Ok(())
     }
 
     fn flags_string(&self, id: i64, bits: i64) -> String {
@@ -923,7 +956,7 @@ impl Session {
         let mut new_bits = 0i64;
         let mut set_deleted = false;
         let mut in_list = false;
-        for t in &args[2..] {
+        for t in args.iter().skip(2) {
             match t {
                 Tok::LParen => in_list = true,
                 Tok::RParen => in_list = false,
@@ -980,9 +1013,10 @@ impl Session {
 
     fn reload_flags(&mut self) {
         if let Some(mb) = &mut self.mailbox {
+            let now: std::collections::HashMap<i64, i64> = self.app.store.mailbox_uids(mb.folder.id).unwrap_or_default().into_iter().map(|(_, id, fl)| (id, fl)).collect();
             for m in &mut mb.msgs {
-                if let Ok(Some(it)) = self.app.store.item(m.1) {
-                    m.2 = it.flags;
+                if let Some(fl) = now.get(&m.1) {
+                    m.2 = *fl;
                 }
             }
         }
@@ -993,134 +1027,24 @@ impl Session {
             conn.write(format!("{tag} NO No mailbox selected\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let toks: Vec<String> = args.iter().map(|t| t.text()).collect();
-        let mut results = Vec::new();
-        for (idx, (uid, id, fl)) in mb.msgs.iter().enumerate() {
-            if self.search_match(&toks, idx + 1, *uid, *id, *fl, by_uid) {
-                results.push(if by_uid { *uid } else { (idx + 1) as i64 });
-            }
-        }
-        let list = results.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" ");
-        conn.write(format!("* SEARCH {list}\r\n{tag} OK SEARCH completed\r\n").as_bytes()).await?;
+        let Some(key) = SearchParser { toks: args, at: 0, keys: 0, max_seq: mb.msgs.len() as i64, max_uid: mb.max_uid() }.all() else {
+            conn.write(format!("{tag} BAD Search keys not understood\r\n").as_bytes()).await?;
+            return Ok(());
+        };
+        // Reads message after message when it looks for text.
+        let results: Vec<String> = crate::blocking(|| {
+            mb.msgs
+                .iter()
+                .enumerate()
+                .filter(|(idx, (uid, id, fl))| {
+                    let m = Candidate { store: &self.app.store, seq: (idx + 1) as i64, uid: *uid, id: *id, bits: *fl, deleted: self.deleted.contains(id), item: Default::default(), raw: Default::default(), text: Default::default() };
+                    m.matches(&key)
+                })
+                .map(|(idx, (uid, _, _))| if by_uid { uid.to_string() } else { (idx + 1).to_string() })
+                .collect()
+        });
+        conn.write(format!("* SEARCH {}\r\n{tag} OK SEARCH completed\r\n", results.join(" ")).as_bytes()).await?;
         Ok(())
-    }
-
-    fn search_match(&self, crit: &[String], seq: usize, uid: i64, id: i64, bits: i64, by_uid: bool) -> bool {
-        // Evaluate a flat list of criteria, all ANDed. A small, common subset.
-        let mut i = 0;
-        let lazy_item = || self.app.store.item(id).ok().flatten();
-        while i < crit.len() {
-            let k = crit[i].to_ascii_uppercase();
-            match k.as_str() {
-                "ALL" => {}
-                "SEEN" => {
-                    if bits & flags::READ == 0 {
-                        return false;
-                    }
-                }
-                "UNSEEN" => {
-                    if bits & flags::READ != 0 {
-                        return false;
-                    }
-                }
-                "FLAGGED" => {
-                    if bits & flags::FLAGGED == 0 {
-                        return false;
-                    }
-                }
-                "UNFLAGGED" => {
-                    if bits & flags::FLAGGED != 0 {
-                        return false;
-                    }
-                }
-                "ANSWERED" => {
-                    if bits & flags::ANSWERED == 0 {
-                        return false;
-                    }
-                }
-                "UNANSWERED" => {
-                    if bits & flags::ANSWERED != 0 {
-                        return false;
-                    }
-                }
-                "DRAFT" => {
-                    if bits & flags::DRAFT == 0 {
-                        return false;
-                    }
-                }
-                "DELETED" => {
-                    if !self.deleted.contains(&id) {
-                        return false;
-                    }
-                }
-                "UNDELETED" => {
-                    if self.deleted.contains(&id) {
-                        return false;
-                    }
-                }
-                "NEW" | "RECENT" => return false,
-                "UID" => {
-                    i += 1;
-                    if let Some(set) = crit.get(i) {
-                        let hit = self.resolve_set(set, true).iter().any(|(_, u, _)| *u == uid);
-                        if !hit {
-                            return false;
-                        }
-                    }
-                }
-                "FROM" | "TO" | "CC" | "SUBJECT" | "BODY" | "TEXT" => {
-                    i += 1;
-                    let needle = crit.get(i).cloned().unwrap_or_default().to_lowercase();
-                    if let Some(it) = lazy_item() {
-                        let hay = match k.as_str() {
-                            "SUBJECT" => it.subject.to_lowercase(),
-                            "FROM" => it.sender.as_ref().map(|p| format!("{} {}", p.name, p.email)).unwrap_or_default().to_lowercase(),
-                            "TO" | "CC" => it.recipients.to.iter().chain(it.recipients.cc.iter()).map(|p| format!("{} {}", p.name, p.email)).collect::<Vec<_>>().join(" ").to_lowercase(),
-                            _ => String::from_utf8_lossy(&self.app.store.mime(id).ok().flatten().unwrap_or_default()).to_lowercase(),
-                        };
-                        if !hay.contains(&needle) {
-                            return false;
-                        }
-                    } else {
-                        return false;
-                    }
-                }
-                "LARGER" | "SMALLER" => {
-                    i += 1;
-                    let n: i64 = crit.get(i).and_then(|v| v.parse().ok()).unwrap_or(0);
-                    let size = lazy_item().map(|it| it.size).unwrap_or(0);
-                    if (k == "LARGER" && size <= n) || (k == "SMALLER" && size >= n) {
-                        return false;
-                    }
-                }
-                "SINCE" | "BEFORE" | "ON" => {
-                    i += 1;
-                    if let Some(day) = crit.get(i).and_then(|v| parse_imap_date(v)) {
-                        let recv = lazy_item().map(|it| it.received).unwrap_or(0);
-                        let ok = match k.as_str() {
-                            "SINCE" => recv >= day,
-                            "BEFORE" => recv < day,
-                            _ => recv >= day && recv < day + 86_400,
-                        };
-                        if !ok {
-                            return false;
-                        }
-                    }
-                }
-                "NOT" | "OR" => { /* not supported; ignore operand loosely */ }
-                other => {
-                    // A bare number or set in non-UID search = sequence set.
-                    if !by_uid && other.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
-                        let hit = self.resolve_set(other, false).iter().any(|(s, _, _)| *s == seq);
-                        if !hit {
-                            return false;
-                        }
-                    }
-                }
-            }
-            i += 1;
-        }
-        true
     }
 
     async fn cmd_copy(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> io::Result<()> {
@@ -1294,6 +1218,33 @@ fn flag_bit(name: &str) -> i64 {
     }
 }
 
+/// A set (`1:4,7,9:*`) as ranges in order, those that meet put together:
+/// however often a set names the same messages, they are gone through once.
+fn parse_set(set: &str, max: i64) -> Vec<(i64, i64)> {
+    let mut ranges: Vec<(i64, i64)> = set
+        .split(',')
+        .map(|part| {
+            let (a, b) = part.split_once(':').unwrap_or((part, part));
+            let (a, b) = (parse_point(a, max), parse_point(b, max));
+            (a.min(b), a.max(b))
+        })
+        .collect();
+    ranges.sort_unstable();
+    let mut out: Vec<(i64, i64)> = Vec::new();
+    for (lo, hi) in ranges {
+        match out.last_mut() {
+            Some(last) if lo <= last.1.saturating_add(1) => last.1 = last.1.max(hi),
+            _ => out.push((lo, hi)),
+        }
+    }
+    out
+}
+
+/// Whether `n` is in a set from [`parse_set`].
+fn in_set(set: &[(i64, i64)], n: i64) -> bool {
+    set.get(set.partition_point(|r| r.1 < n)).is_some_and(|r| r.0 <= n)
+}
+
 fn parse_point(s: &str, max: i64) -> i64 {
     let s = s.trim();
     if s == "*" {
@@ -1371,6 +1322,182 @@ fn parse_imap_date(s: &str) -> Option<i64> {
     Some(date.and_utc().timestamp())
 }
 
+/// What a SEARCH asks for (RFC 3501, 6.4.4).
+enum Key {
+    All,
+    Never,
+    /// Any of these flags set, or none.
+    Flag(i64, bool),
+    Deleted(bool),
+    Seq(Vec<(i64, i64)>),
+    Uid(Vec<(i64, i64)>),
+    From(String),
+    To(String),
+    Cc(String),
+    Bcc(String),
+    Subject(String),
+    Text(String),
+    Header(String, String),
+    Larger(i64),
+    Smaller(i64),
+    /// Arrived at or after, and before.
+    Arrived(i64, i64),
+    Not(Box<Key>),
+    Or(Box<Key>, Box<Key>),
+    And(Vec<Key>),
+}
+
+struct SearchParser<'a> {
+    toks: &'a [Tok],
+    at: usize,
+    keys: usize,
+    max_seq: i64,
+    max_uid: i64,
+}
+
+impl SearchParser<'_> {
+    /// Everything asked for; `None` when it can't be understood.
+    fn all(mut self) -> Option<Key> {
+        if self.toks.first().is_some_and(|t| t.text().eq_ignore_ascii_case("CHARSET")) {
+            self.at = 2;
+        }
+        let mut keys = Vec::new();
+        while self.at < self.toks.len() {
+            keys.push(self.key(0)?);
+        }
+        (!keys.is_empty()).then_some(Key::And(keys))
+    }
+
+    fn word(&mut self) -> Option<String> {
+        let t = self.toks.get(self.at)?;
+        self.at += 1;
+        (!matches!(t, Tok::LParen | Tok::RParen)).then(|| t.text())
+    }
+
+    fn lower(&mut self) -> Option<String> {
+        self.word().map(|w| w.to_lowercase())
+    }
+
+    fn day(&mut self) -> Option<i64> {
+        self.word().and_then(|w| parse_imap_date(&w))
+    }
+
+    fn key(&mut self, depth: usize) -> Option<Key> {
+        self.keys += 1;
+        if self.keys > MAX_SEARCH_KEYS || depth > 20 {
+            return None;
+        }
+        if matches!(self.toks.get(self.at)?, Tok::LParen) {
+            self.at += 1;
+            let mut keys = Vec::new();
+            while !matches!(self.toks.get(self.at)?, Tok::RParen) {
+                keys.push(self.key(depth + 1)?);
+            }
+            self.at += 1;
+            return Some(Key::And(keys));
+        }
+        let word = self.word()?;
+        const DAY: i64 = 86_400;
+        Some(match word.to_ascii_uppercase().as_str() {
+            "ALL" | "OLD" => Key::All,
+            "SEEN" => Key::Flag(flags::READ, true),
+            "UNSEEN" => Key::Flag(flags::READ, false),
+            "FLAGGED" => Key::Flag(flags::FLAGGED, true),
+            "UNFLAGGED" => Key::Flag(flags::FLAGGED, false),
+            "ANSWERED" => Key::Flag(flags::ANSWERED, true),
+            "UNANSWERED" => Key::Flag(flags::ANSWERED, false),
+            "DRAFT" => Key::Flag(flags::DRAFT, true),
+            "UNDRAFT" => Key::Flag(flags::DRAFT, false),
+            "DELETED" => Key::Deleted(true),
+            "UNDELETED" => Key::Deleted(false),
+            "NEW" | "RECENT" => Key::Never,
+            // There are no keywords.
+            "KEYWORD" => {
+                self.word()?;
+                Key::Never
+            }
+            "UNKEYWORD" => {
+                self.word()?;
+                Key::All
+            }
+            "UID" => Key::Uid(parse_set(&self.word()?, self.max_uid)),
+            "FROM" => Key::From(self.lower()?),
+            "TO" => Key::To(self.lower()?),
+            "CC" => Key::Cc(self.lower()?),
+            "BCC" => Key::Bcc(self.lower()?),
+            "SUBJECT" => Key::Subject(self.lower()?),
+            "BODY" | "TEXT" => Key::Text(self.lower()?),
+            "HEADER" => Key::Header(self.lower()?, self.lower()?),
+            "LARGER" => Key::Larger(self.word()?.parse().ok()?),
+            "SMALLER" => Key::Smaller(self.word()?.parse().ok()?),
+            "SINCE" | "SENTSINCE" => Key::Arrived(self.day()?, i64::MAX),
+            "BEFORE" | "SENTBEFORE" => Key::Arrived(i64::MIN, self.day()?),
+            "ON" | "SENTON" => {
+                let d = self.day()?;
+                Key::Arrived(d, d + DAY)
+            }
+            "NOT" => Key::Not(Box::new(self.key(depth + 1)?)),
+            "OR" => Key::Or(Box::new(self.key(depth + 1)?), Box::new(self.key(depth + 1)?)),
+            set if set.starts_with(|c: char| c.is_ascii_digit() || c == '*') => Key::Seq(parse_set(set, self.max_seq)),
+            _ => return None,
+        })
+    }
+}
+
+/// A message looked at by a SEARCH; what it takes from the store is read
+/// once, however many keys look at it.
+struct Candidate<'a> {
+    store: &'a crate::store::Store,
+    seq: i64,
+    uid: i64,
+    id: i64,
+    bits: i64,
+    deleted: bool,
+    item: std::cell::OnceCell<Option<Item>>,
+    raw: std::cell::OnceCell<Vec<u8>>,
+    text: std::cell::OnceCell<String>,
+}
+
+impl Candidate<'_> {
+    fn item(&self) -> Option<&Item> {
+        self.item.get_or_init(|| self.store.item(self.id).ok().flatten()).as_ref()
+    }
+
+    fn raw(&self) -> &[u8] {
+        self.raw.get_or_init(|| self.store.mime(self.id).ok().flatten().unwrap_or_default())
+    }
+
+    fn matches(&self, key: &Key) -> bool {
+        let person = |p: &crate::model::Person, s: &str| format!("{} {}", p.name, p.email).to_lowercase().contains(s);
+        let people = |of: fn(&Item) -> &Vec<crate::model::Person>, s: &str| self.item().is_some_and(|i| of(i).iter().any(|p| person(p, s)));
+        match key {
+            Key::All => true,
+            Key::Never => false,
+            Key::Flag(bits, on) => (self.bits & bits != 0) == *on,
+            Key::Deleted(on) => self.deleted == *on,
+            Key::Seq(set) => in_set(set, self.seq),
+            Key::Uid(set) => in_set(set, self.uid),
+            Key::From(s) => self.item().is_some_and(|i| i.sender.as_ref().is_some_and(|p| person(p, s))),
+            Key::To(s) => people(|i| &i.recipients.to, s),
+            Key::Cc(s) => people(|i| &i.recipients.cc, s),
+            Key::Bcc(s) => people(|i| &i.recipients.bcc, s),
+            Key::Subject(s) => self.item().is_some_and(|i| i.subject.to_lowercase().contains(s)),
+            Key::Text(s) => self.text.get_or_init(|| String::from_utf8_lossy(self.raw()).to_lowercase()).contains(s),
+            Key::Header(name, s) => {
+                let head = header_fields(self.raw(), std::slice::from_ref(name), false);
+                String::from_utf8_lossy(&head).split_once(':').is_some_and(|(_, v)| v.to_lowercase().contains(s))
+            }
+            Key::Larger(n) => self.item().is_some_and(|i| i.size > *n),
+            Key::Smaller(n) => self.item().is_some_and(|i| i.size < *n),
+            Key::Arrived(from, to) => self.item().is_some_and(|i| (*from..*to).contains(&i.received)),
+            Key::Not(k) => !self.matches(k),
+            Key::Or(a, b) => self.matches(a) || self.matches(b),
+            Key::And(all) => all.iter().all(|k| self.matches(k)),
+        }
+    }
+}
+
+#[derive(PartialEq)]
 struct Section {
     part: String,
     partial: Option<(usize, usize)>,
@@ -1419,17 +1546,13 @@ fn fetch_items(toks: &[Tok]) -> FetchWant {
         } else if up == "BODYSTRUCTURE" || up == "BODY" {
             w.bodystructure = true;
             w.needs_body = true;
-        } else if up == "RFC822" {
-            w.rfc822.push(String::new());
+        } else if up == "RFC822" || up == "RFC822.HEADER" || up == "RFC822.TEXT" {
+            let part = up.strip_prefix("RFC822.").unwrap_or_default().to_string();
             w.needs_body = true;
-            w.sets_seen = true;
-        } else if up == "RFC822.HEADER" {
-            w.rfc822.push("HEADER".into());
-            w.needs_body = true;
-        } else if up == "RFC822.TEXT" {
-            w.rfc822.push("TEXT".into());
-            w.needs_body = true;
-            w.sets_seen = true;
+            w.sets_seen |= part != "HEADER";
+            if !w.rfc822.contains(&part) {
+                w.rfc822.push(part);
+            }
         } else if up.starts_with("BODY.PEEK[") || up.starts_with("BODY[") {
             let peek = up.starts_with("BODY.PEEK[");
             if !peek {
@@ -1440,7 +1563,11 @@ fn fetch_items(toks: &[Tok]) -> FetchWant {
             let close = it.find(']').unwrap_or(it.len());
             let part = it.get(open + 1..close).unwrap_or("").to_string();
             let partial = it[close.min(it.len())..].strip_prefix(']').and_then(parse_partial);
-            w.sections.push(Section { part, partial });
+            let section = Section { part, partial };
+            // One too many is enough to see that there are.
+            if w.sections.len() <= MAX_SECTIONS && !w.sections.contains(&section) {
+                w.sections.push(section);
+            }
             w.needs_body = true;
         }
     }
@@ -1453,33 +1580,30 @@ fn parse_partial(s: &str) -> Option<(usize, usize)> {
     Some((a.parse().ok()?, b.parse().ok()?))
 }
 
-fn apply_partial(data: &[u8], partial: Option<(usize, usize)>) -> Vec<u8> {
-    match partial {
-        Some((off, len)) => data.iter().skip(off).take(len).copied().collect(),
-        None => data.to_vec(),
+fn apply_partial(data: Cow<'_, [u8]>, partial: Option<(usize, usize)>) -> Cow<'_, [u8]> {
+    let Some((off, len)) = partial else { return data };
+    let range = off.min(data.len())..off.saturating_add(len).min(data.len());
+    match data {
+        Cow::Borrowed(d) => Cow::Borrowed(&d[range]),
+        Cow::Owned(d) => Cow::Owned(d[range].to_vec()),
     }
 }
 
-/// Return the bytes for a BODY[...] section label.
-fn section_data(raw: &[u8], sec: &Section) -> (Vec<u8>, String) {
-    let label = sec.part.clone();
-    let up = sec.part.to_ascii_uppercase();
-    let data = if up.is_empty() {
-        raw.to_vec()
-    } else if up == "HEADER" {
-        header_bytes(raw)
+/// The bytes a `BODY[...]` section names.
+fn section_data<'a>(raw: &'a [u8], part: &str) -> Cow<'a, [u8]> {
+    let up = part.to_ascii_uppercase();
+    let names = |fields: &str| -> Vec<String> { fields.trim().trim_start_matches('(').trim_end_matches(')').split_whitespace().map(|s| s.trim_matches('"').to_ascii_lowercase()).collect() };
+    if up == "HEADER" {
+        Cow::Borrowed(split_headers(raw).0)
     } else if up == "TEXT" {
-        text_bytes(raw)
-    } else if let Some(fields) = up.strip_prefix("HEADER.FIELDS") {
-        let names: Vec<String> = fields.trim().trim_start_matches('(').trim_end_matches(')').split_whitespace().map(|s| s.to_ascii_lowercase()).collect();
-        header_fields(raw, &names, false)
+        Cow::Borrowed(split_headers(raw).1)
     } else if let Some(fields) = up.strip_prefix("HEADER.FIELDS.NOT") {
-        let names: Vec<String> = fields.trim().trim_start_matches('(').trim_end_matches(')').split_whitespace().map(|s| s.to_ascii_lowercase()).collect();
-        header_fields(raw, &names, true)
+        Cow::Owned(header_fields(raw, &names(fields), true))
+    } else if let Some(fields) = up.strip_prefix("HEADER.FIELDS") {
+        Cow::Owned(header_fields(raw, &names(fields), false))
     } else {
-        raw.to_vec()
-    };
-    (data, label)
+        Cow::Borrowed(raw)
+    }
 }
 
 fn split_headers(raw: &[u8]) -> (&[u8], &[u8]) {
@@ -1493,14 +1617,6 @@ fn split_headers(raw: &[u8]) -> (&[u8], &[u8]) {
         i += 1;
     }
     (raw, &[])
-}
-
-fn header_bytes(raw: &[u8]) -> Vec<u8> {
-    split_headers(raw).0.to_vec()
-}
-
-fn text_bytes(raw: &[u8]) -> Vec<u8> {
-    split_headers(raw).1.to_vec()
 }
 
 fn header_fields(raw: &[u8], names: &[String], exclude: bool) -> Vec<u8> {
@@ -1564,7 +1680,7 @@ fn imap_escape(s: &str) -> String {
 /// A simplified but valid single-part BODYSTRUCTURE. Clients fetch BODY[] for
 /// the full message; attachment part structure is not broken out.
 fn bodystructure(raw: &[u8]) -> String {
-    let body = text_bytes(raw);
+    let body = split_headers(raw).1;
     let lines = body.iter().filter(|&&b| b == b'\n').count();
     format!("(\"text\" \"plain\" (\"charset\" \"utf-8\") NIL NIL \"8bit\" {} {})", body.len(), lines)
 }

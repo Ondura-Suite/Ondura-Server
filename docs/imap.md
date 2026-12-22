@@ -38,5 +38,13 @@ is the time of the upload.
 
 `BODYSTRUCTURE` is reported as a single text part; clients fetch `BODY[]` (and
 `BODY[HEADER]`/`BODY[TEXT]`/`HEADER.FIELDS`) for full content. `SEARCH` covers
-the common criteria: flags, `UID`, `FROM`/`TO`/`CC`/`SUBJECT`/`BODY`/`TEXT`,
-`SINCE`/`BEFORE`/`ON`, and `LARGER`/`SMALLER`.
+RFC 3501: flags, `UID` and sequence sets, `FROM`/`TO`/`CC`/`BCC`/`SUBJECT`/
+`BODY`/`TEXT`, `HEADER`, `SINCE`/`BEFORE`/`ON` (by arrival, the `SENT…` keys
+too), `LARGER`/`SMALLER`, `NOT`, `OR` and parentheses. A key it doesn't know is
+answered `BAD`.
+
+Limits: a line has at most 64 KiB (8 KiB before the sign-in) and all lines of
+one command together twice that, however many literals join them; literals have
+at most 64 MiB together. A `FETCH` names at most 100 different parts of a
+message, a `SEARCH` at most 200 keys. A client that takes nothing of an answer
+for three minutes is disconnected.
