@@ -3,7 +3,7 @@
 //! ActiveSync and EWS clients send credentials with every request, so
 //! successful logins are cached for a few minutes (keyed by a salted hash of
 //! the password) to avoid running Argon2 on each request. Failed logins are
-//! rate limited per login name and client address.
+//! rate limited per account (however its name was typed) and client address.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -72,8 +72,8 @@ struct State {
     secret: [u8; 32],
     /// user id → (password digest, expires)
     cache: HashMap<i64, (Vec<u8>, Instant)>,
-    /// (login, ip) → (failures, first failure)
-    failures: HashMap<(String, Option<IpAddr>), (u32, Instant)>,
+    /// (account or name, ip) → (failures, first failure)
+    failures: HashMap<LockKey, (u32, Instant)>,
     /// ip → (failures across all accounts, first failure)
     ip_failures: HashMap<IpAddr, (u32, Instant)>,
     /// Checks from an address still running, counted like failures until
@@ -96,8 +96,29 @@ impl Drop for Pending {
     }
 }
 
-/// A sign-in name and the address it comes from.
-type LockKey = (String, Option<IpAddr>);
+/// Whose failures are counted, and the address they come from.
+type LockKey = (LockName, Option<IpAddr>);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum LockName {
+    /// An account: all the names that lead to it (its addresses, the bare
+    /// local part, `DOMAIN\name`) share one count, else each spelling would
+    /// give another ten guesses.
+    Account(i64),
+    /// A name without an account.
+    Unknown(String),
+    /// The person signed in, asked for the password again.
+    Own(i64),
+}
+
+/// What failed sign-ins under the name `login` count for.
+fn lock_name(user: Option<&User>, login: &str) -> LockName {
+    match user {
+        Some(u) => LockName::Account(u.id),
+        // Cut to what an address can have, so made-up names take no memory.
+        None => LockName::Unknown(login.trim().chars().take(320).collect::<String>().to_ascii_lowercase()),
+    }
+}
 
 /// The address failed sign-ins are counted for. One subscriber line has a
 /// whole IPv6 /64 (or more) to send from, so guesses from any of its
@@ -139,9 +160,13 @@ fn state() -> &'static Mutex<State> {
     })
 }
 
-fn digest(secret: &[u8], password: &str) -> Vec<u8> {
+/// What the cache keeps of a password that was right. The stored hash is
+/// part of it: a check that began before the password was changed and ends
+/// after it must not let the old password in again.
+fn digest(secret: &[u8], password: &str, stored: &str) -> Vec<u8> {
     let mut h = Sha256::new();
     h.update(secret);
+    h.update(Sha256::digest(stored.as_bytes()));
     h.update(password.as_bytes());
     h.finalize().to_vec()
 }
@@ -172,7 +197,7 @@ pub enum LoginError {
 /// Check a login (address, alias or unique local part) and password.
 pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
     let counted = ip.map(limit_address);
-    let key = (login.trim().to_ascii_lowercase(), counted);
+    let key = (lock_name(store.user_for_login(login)?.as_ref(), login), counted);
     let lock = key_lock(&key);
     let _turn = lock.lock().unwrap_or_else(|e| e.into_inner());
     let _pending = {
@@ -197,7 +222,7 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
     let Some(user) = user else {
         // Same cost as a real check, so user names cannot be probed by timing.
         let _ = verify_hash(password, "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Hl4SJ1t3H6Lw3cY5u9iV7w1J3oQ2mXgWl1M9cYV7a8s");
-        fail(key);
+        fail(key, login);
         return Err(LoginError::Invalid);
     };
     if !user.enabled {
@@ -205,7 +230,7 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
     }
     if user.kind != "user" {
         // Shared and room mailboxes are opened with delegate rights only.
-        fail(key);
+        fail(key, login);
         return Err(LoginError::Invalid);
     }
     if !crate::signin::allowed_from(store, user.id, ip) {
@@ -213,7 +238,7 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
     }
     {
         let st = state().lock().unwrap_or_else(|e| e.into_inner());
-        let d = digest(&st.secret, password);
+        let d = digest(&st.secret, password, &user.password);
         if let Some((cached, expires)) = st.cache.get(&user.id)
             && *cached == d
             && *expires > Instant::now()
@@ -221,30 +246,31 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
             return Ok(user);
         }
     }
-    // Accounts synced from LDAP / AD check the password there.
-    let ok = match crate::dirsync::check_password(store, user.id, password) {
-        Some(ok) => ok,
-        None => verify_hash(password, &user.password),
-    };
-    if ok {
+    if right_password(store, &user, password) {
         let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
-        let d = digest(&st.secret, password);
+        let d = digest(&st.secret, password, &user.password);
         st.cache.insert(user.id, (d, Instant::now() + CACHE_TTL));
         st.failures.remove(&key);
         // The failures from the address stay: signing in to an account of
         // one's own must not reset the count of guesses at others.
         Ok(user)
     } else {
-        fail(key);
+        fail(key, login);
         Err(LoginError::Invalid)
     }
+}
+
+/// Whether this is the account's password. Accounts synced from LDAP / AD
+/// have it checked there.
+fn right_password(store: &Store, user: &User, password: &str) -> bool {
+    crate::dirsync::check_password(store, user.id, password).unwrap_or_else(|| verify_hash(password, &user.password))
 }
 
 /// Check the account password of someone already signed in (changing the
 /// password, two-step sign-in, passkeys). Wrong ones count like failed
 /// sign-ins, so a taken-over session can't be used to guess it.
-pub fn check_own_password(user: &User, password: &str) -> std::result::Result<bool, LoginError> {
-    let key = (format!("#{}", user.id), None);
+pub fn check_own_password(store: &Store, user: &User, password: &str) -> std::result::Result<bool, LoginError> {
+    let key = (LockName::Own(user.id), None);
     let lock = key_lock(&key);
     let _turn = lock.lock().unwrap_or_else(|e| e.into_inner());
     {
@@ -254,11 +280,11 @@ pub fn check_own_password(user: &User, password: &str) -> std::result::Result<bo
             return Err(LoginError::Locked);
         }
     }
-    if verify_hash(password, &user.password) {
+    if right_password(store, user, password) {
         state().lock().unwrap_or_else(|e| e.into_inner()).failures.remove(&key);
         Ok(true)
     } else {
-        fail(key);
+        fail(key, &user.email);
         Ok(false)
     }
 }
@@ -291,8 +317,8 @@ pub fn login_client(store: &Store, login_name: &str, password: &str, ip: Option<
 /// ([`Store::apps_need_app_password`]).
 /// Browser sign-ins use [`login`] (and a second step where it is turned on).
 pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
-    let key = (login_name.trim().to_ascii_lowercase(), ip.map(limit_address));
     let user = store.user_for_login(login_name)?;
+    let key = (lock_name(user.as_ref(), login_name), ip.map(limit_address));
     if let Some(u) = &user
         && !crate::signin::allowed_from(store, u.id, ip)
     {
@@ -358,10 +384,10 @@ pub fn shared_address(ip: IpAddr) -> bool {
     }
 }
 
-fn fail(key: (String, Option<IpAddr>)) {
+/// Count a failure; `login` is the name as it was typed, for the log.
+fn fail(key: LockKey, login: &str) {
     let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
     let ip = key.1;
-    let login = key.0.clone();
     let n = {
         let e = st.failures.entry(key).or_insert((0, Instant::now()));
         e.0 += 1;
@@ -427,6 +453,42 @@ mod tests {
             }
         });
         assert_eq!(checked.into_inner(), MAX_FAILURES);
+    }
+
+    #[test]
+    fn every_spelling_of_a_name_shares_one_limit() {
+        let (s, u) = crate::store::test_store();
+        s.add_alias("chef@example.com", u.id).unwrap();
+        // A tunnel's address: only the limit per account applies there.
+        let ip: IpAddr = "10.77.0.1".parse().unwrap();
+        let names = ["niklas@example.com", "niklas", "NIKLAS@example.com ", "x\\niklas@example.com", "a\\b\\niklas", "<niklas@example.com>", "chef@example.com", "chef@example.com\t"];
+        let checked = (0..40).filter(|i| matches!(login(&s, names[i % names.len()], &format!("wrong{i}"), Some(ip)), Err(LoginError::Invalid))).count();
+        assert_eq!(checked, MAX_FAILURES as usize);
+        for n in names {
+            assert!(matches!(login(&s, n, "secret", Some(ip)), Err(LoginError::Locked)), "{n}");
+            assert!(matches!(login_app(&s, n, "secret", Some(ip)), Err(LoginError::Locked)), "{n}");
+        }
+        // Addresses that only take mail for the account sign in nowhere, so
+        // guesses at them don't lock their owner out either.
+        s.add_alias("@example.com", u.id).unwrap();
+        let ip: IpAddr = "10.77.0.2".parse().unwrap();
+        for i in 0..MAX_FAILURES + 5 {
+            assert!(matches!(login(&s, &format!("info{i}@example.com"), "secret", Some(ip)), Err(LoginError::Invalid)));
+            assert!(matches!(login(&s, &format!("niklas+{i}@example.com"), "secret", Some(ip)), Err(LoginError::Invalid)));
+        }
+        assert!(login(&s, "niklas@example.com", "secret", Some(ip)).is_ok());
+    }
+
+    #[test]
+    fn a_changed_password_ends_what_the_cache_knows() {
+        let (s, u) = crate::store::test_store();
+        let secret = [7u8; 32];
+        let before = s.user(u.id).unwrap().unwrap().password;
+        s.set_password(u.id, "neu-und-lang").unwrap();
+        let after = s.user(u.id).unwrap().unwrap().password;
+        // A check that began before the change ends with the old hash.
+        assert_ne!(digest(&secret, "secret", &before), digest(&secret, "secret", &after));
+        assert_eq!(digest(&secret, "secret", &before), digest(&secret, "secret", &before));
     }
 
     #[test]

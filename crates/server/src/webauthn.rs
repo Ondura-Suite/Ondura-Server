@@ -13,10 +13,7 @@
 //! device; two-step codes aren't asked then.
 //!
 //! The CBOR needed for this (attestation object, COSE keys) is read by a
-//! small decoder here. Challenges live in memory for five minutes.
-
-use std::collections::HashMap;
-use std::sync::Mutex;
+//! small decoder here. Challenges are good for five minutes.
 
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
@@ -26,6 +23,7 @@ use serde::Serialize;
 
 use crate::db::{OptionalExtension, params};
 use crate::store::{Store, now};
+use crate::tickets;
 
 pub const MAX_PER_USER: i64 = 20;
 const CHALLENGE_SECS: i64 = 300;
@@ -283,36 +281,33 @@ pub fn rp_id_from_host(host: &str) -> Option<String> {
 
 // --- Challenges -------------------------------------------------------------
 
-struct Pending {
-    user: Option<i64>,
-    rp_id: String,
-    expires: i64,
-}
-
-static CHALLENGES: Mutex<Option<HashMap<String, Pending>>> = Mutex::new(None);
-
-/// A new challenge for registering (with the account) or signing in.
-pub fn new_challenge(user: Option<i64>, rp_id: &str) -> String {
-    let mut b = [0u8; 32];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b).expect("random bytes");
-    let c = b64(&b);
-    let at = now();
-    let mut g = CHALLENGES.lock().unwrap_or_else(|e| e.into_inner());
-    let map = g.get_or_insert_with(HashMap::new);
-    map.retain(|_, p| p.expires > at);
-    if map.len() > 10_000 {
-        map.clear();
+/// What a challenge is good for: registering a passkey for an account, or
+/// signing in, at one site.
+fn challenge_purpose(user: Option<i64>, rp_id: &str) -> String {
+    match user {
+        Some(id) => format!("passkey for {id} at {rp_id}"),
+        None => format!("passkey sign-in at {rp_id}"),
     }
-    map.insert(c.clone(), Pending { user, rp_id: rp_id.to_string(), expires: at + CHALLENGE_SECS });
-    c
 }
 
-/// Takes a challenge (once): it must exist, be fresh, and be for the same
-/// account and site.
-pub fn take_challenge(c: &str, user: Option<i64>, rp_id: &str) -> Result<()> {
-    let mut g = CHALLENGES.lock().unwrap_or_else(|e| e.into_inner());
-    let p = g.get_or_insert_with(HashMap::new).remove(c).ok_or_else(|| anyhow!("The request has expired. Please try again."))?;
-    if p.expires <= now() || p.user != user || p.rp_id != rp_id {
+/// A new challenge for registering (with the account) or signing in. Anyone
+/// may ask for one, so it is a ticket and not kept (see `tickets`).
+pub fn new_challenge(user: Option<i64>, rp_id: &str) -> String {
+    tickets::issue(&challenge_purpose(user, rp_id), CHALLENGE_SECS, "")
+}
+
+/// The challenge must come from here, be fresh, and be for the same account
+/// and site.
+fn check_challenge(c: &str, user: Option<i64>, rp_id: &str) -> Result<()> {
+    if tickets::open(&challenge_purpose(user, rp_id), c).is_none() {
+        bail!("The request has expired. Please try again.");
+    }
+    Ok(())
+}
+
+/// Uses up the challenge of an answer that is right: each counts once.
+fn spend_challenge(c: &str, user: Option<i64>, rp_id: &str) -> Result<()> {
+    if !tickets::spend(&challenge_purpose(user, rp_id), c) {
         bail!("The request has expired. Please try again.");
     }
     Ok(())
@@ -413,7 +408,7 @@ impl Store {
 /// Registration: the browser's answer to `navigator.credentials.create`.
 pub fn register(store: &Store, user: i64, rp_id: &str, client_data: &[u8], attestation: &[u8], name: &str) -> Result<Passkey> {
     let challenge = check_client_data(client_data, "webauthn.create", rp_id)?;
-    take_challenge(&challenge, Some(user), rp_id)?;
+    check_challenge(&challenge, Some(user), rp_id)?;
     let (att, _) = cbor_decode(attestation)?;
     let auth = att.field("authData").and_then(Cbor::bytes).ok_or_else(|| anyhow!("no authenticator data"))?;
     let data = parse_auth_data(auth, rp_id)?;
@@ -421,6 +416,7 @@ pub fn register(store: &Store, user: i64, rp_id: &str, client_data: &[u8], attes
     if cred.is_empty() || cred.len() > 1023 {
         bail!("bad credential id");
     }
+    spend_challenge(&challenge, Some(user), rp_id)?;
     store.add_passkey(user, rp_id, &cred, &key, data.count, name)
 }
 
@@ -428,7 +424,7 @@ pub fn register(store: &Store, user: i64, rp_id: &str, client_data: &[u8], attes
 /// Returns the passkey (and so the account) when everything checks out.
 pub fn authenticate(store: &Store, rp_id: &str, cred_id: &[u8], client_data: &[u8], auth_data: &[u8], signature: &[u8], user_handle_in: Option<&[u8]>) -> Result<Passkey> {
     let challenge = check_client_data(client_data, "webauthn.get", rp_id)?;
-    take_challenge(&challenge, None, rp_id)?;
+    check_challenge(&challenge, None, rp_id)?;
     let pk = store.passkey_by_cred(cred_id)?.ok_or_else(|| anyhow!("This passkey isn't known here."))?;
     if pk.rp_id != rp_id {
         bail!("This passkey belongs to another address of the server.");
@@ -445,6 +441,7 @@ pub fn authenticate(store: &Store, rp_id: &str, cred_id: &[u8], client_data: &[u
     if (data.count != 0 || pk.sign_count != 0) && i64::from(data.count) <= pk.sign_count {
         bail!("The passkey's counter went back; it may have been copied.");
     }
+    spend_challenge(&challenge, None, rp_id)?;
     store.passkey_used(pk.id, data.count)?;
     Ok(pk)
 }

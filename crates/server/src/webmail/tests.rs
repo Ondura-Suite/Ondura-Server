@@ -2219,6 +2219,28 @@ async fn saml_sign_in() {
     assert_eq!(acs(form(&resp, &state), Some(cookie)).await.headers()[header::LOCATION], "http://mail.example.com/auth#sso-error=failed");
 }
 
+/// Who the provider vouches for is the account with that very address: with
+/// a catch-all alias, someone the provider knows but this server doesn't
+/// must not end up in the account that takes the domain's other mail.
+#[tokio::test]
+async fn single_sign_on_opens_the_accounts_own_address_only() {
+    use axum::http::{HeaderMap, header};
+    let (app, user) = App::test();
+    app.store.add_alias("@example.com", user.id).unwrap();
+    app.store.add_alias("chef@example.com", user.id).unwrap();
+    let signed_in = |email: &str| {
+        let r = super::sso_sign_in(&app, email, &HeaderMap::new(), "203.0.113.5".parse().unwrap(), "x=");
+        r.headers().get_all(header::SET_COOKIE).iter().any(|c| c.to_str().unwrap().starts_with("ondura_webmail="))
+    };
+    for yes in ["niklas@example.com", "chef@example.com"] {
+        assert!(signed_in(yes), "{yes}");
+    }
+    for no in ["new-colleague@example.com", "niklas+x@example.com", "@example.com", "someone\\niklas@example.com", "niklas"] {
+        assert!(!signed_in(no), "{no}");
+    }
+    assert_eq!(app.store.sessions_of(user.id).unwrap().len(), 2);
+}
+
 #[tokio::test]
 async fn chat_between_accounts() {
     use super::chat_api as chat;

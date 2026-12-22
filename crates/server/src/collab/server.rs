@@ -103,7 +103,7 @@ fn collab_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Optio
     }
     let auth_header = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())?;
     let (email, pass) = auth::parse_basic(auth_header)?;
-    crate::blocking(|| auth::login_client(&app.store, &email, &pass, Some(ip))).ok()
+    crate::blocking(|| auth::login_client(&app.store, &email, &pass, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &email, e, ip)).ok()
 }
 
 // -------------------------------------------------------------- WebSocket

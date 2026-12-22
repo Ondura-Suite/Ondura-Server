@@ -166,9 +166,14 @@ fn session_tokens(headers: &HeaderMap) -> impl Iterator<Item = String> + '_ {
 }
 
 pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
+    session(app, headers).map(|(user, _)| user)
+}
+
+/// Who is signed in to the web app, and the token of that session.
+pub(crate) fn session(app: &Shared, headers: &HeaderMap) -> Option<(User, String)> {
     // Any enabled mailbox may use webmail; room and shared mailboxes are not
     // meant for interactive sign-in.
-    session_tokens(headers).find_map(|token| app.store.web_session_user(&token).ok().flatten()).filter(|u| u.enabled && u.kind == "user")
+    session_tokens(headers).find_map(|token| app.store.web_session_user(&token).ok().flatten().map(|u| (u, token))).filter(|(u, _)| u.enabled && u.kind == "user")
 }
 
 /// The webmail single-page app shell (index.html). Served under `/mail` and the
@@ -1425,7 +1430,10 @@ fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear
         r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(clear));
         r
     };
-    let user = match app.store.user_for_login(email) {
+    // The address itself, never where mail to it would go: with a catch-all
+    // alias every address of the domain would otherwise open its owner's
+    // account.
+    let user = match app.store.user_of_address(email) {
         Ok(Some(u)) if u.kind == "user" && u.enabled => u,
         _ => {
             crate::audit::failed_sign_in(app, email, "sso", ip, false);

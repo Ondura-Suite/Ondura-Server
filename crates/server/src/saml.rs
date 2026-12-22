@@ -16,9 +16,9 @@
 //! confirmation and that the assertion hasn't been used before. Encrypted
 //! assertions and sign-ins started at the provider aren't accepted.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::Shared;
 use crate::smime::cert::{Cert, Key};
+use crate::tickets;
 use crate::xml::escape as x;
 
 const NS_DSIG: &str = "http://www.w3.org/2000/09/xmldsig#";
@@ -36,8 +37,17 @@ const NS_ASSERTION: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
 const EXC_C14N: &str = "http://www.w3.org/2001/10/xml-exc-c14n#";
 const ENVELOPED: &str = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 const SKEW: i64 = 180;
-const PENDING_FOR: Duration = Duration::from_secs(600);
+/// Seconds a person has to sign in at the provider.
+const PENDING_FOR: i64 = 600;
 const MAX_RESPONSE: usize = 512 * 1024;
+/// Limits of an answer. It is read and brought into its canonical form before
+/// its signature is known to be good, so anybody can send one, and the work
+/// grows with the elements times the namespaces. Real answers stay far below
+/// (each group of the person may be an element of its own).
+const MAX_ELEMENTS: usize = 20_000;
+/// Declared at one place in the tree.
+const MAX_NAMESPACES: usize = 50;
+const MAX_PREFIXES: usize = 20;
 
 /// Settings kept in the server settings (Admin Center → Settings).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,22 +118,19 @@ pub fn metadata(host: &str) -> String {
     )
 }
 
-/// A sign-in that went to the provider and hasn't come back yet: request ID → started.
-fn pending() -> &'static Mutex<HashMap<String, (String, Instant)>> {
-    static P: std::sync::OnceLock<Mutex<HashMap<String, (String, Instant)>>> = std::sync::OnceLock::new();
-    P.get_or_init(|| Mutex::new(HashMap::new()))
+/// The relay state of a sign-in is a ticket for this; the ID of its request
+/// is worked out from it, so nothing is kept while the person is at the
+/// provider.
+const SIGN_IN: &str = "saml sign-in";
+
+fn request_id_of(state: &str) -> String {
+    format!("_{}", tickets::secret("saml request", state))
 }
 
 /// Assertions already used, until they expire: ID → expiry.
 fn used() -> &'static Mutex<HashMap<String, i64>> {
     static U: std::sync::OnceLock<Mutex<HashMap<String, i64>>> = std::sync::OnceLock::new();
     U.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn random_hex(n: usize) -> String {
-    let mut b = vec![0u8; n];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b).expect("random bytes");
-    hex::encode(b)
 }
 
 pub(crate) fn url_encode(s: &str) -> String {
@@ -151,15 +158,8 @@ pub fn start(app: &Shared) -> Result<(String, String)> {
         bail!("SAML sign-in is not set up.");
     }
     let host = app.hostname();
-    let (id, state) = (format!("_{}", random_hex(20)), random_hex(20));
-    {
-        let mut p = pending().lock().unwrap_or_else(|e| e.into_inner());
-        p.retain(|_, v| v.1.elapsed() < PENDING_FOR);
-        if p.len() > 10_000 {
-            bail!("Too many sign-ins at once; try again shortly.");
-        }
-        p.insert(state.clone(), (id.clone(), Instant::now()));
-    }
+    let state = tickets::issue(SIGN_IN, PENDING_FOR, "");
+    let id = request_id_of(&state);
     let req = format!(
         "<samlp:AuthnRequest xmlns:samlp=\"{NS_PROTOCOL}\" xmlns:saml=\"{NS_ASSERTION}\" ID=\"{id}\" Version=\"2.0\" IssueInstant=\"{}\" Destination=\"{}\" AssertionConsumerServiceURL=\"{}\" ProtocolBinding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"><saml:Issuer>{}</saml:Issuer><samlp:NameIDPolicy Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified\" AllowCreate=\"false\"/></samlp:AuthnRequest>",
         iso(crate::store::now()),
@@ -177,7 +177,9 @@ pub fn finish(app: &Shared, saml_response: &str, relay_state: &str, cookie_state
     if cookie_state != Some(relay_state) || relay_state.is_empty() {
         bail!("The sign-in was started in another browser or has expired.");
     }
-    let (request_id, _) = pending().lock().unwrap_or_else(|e| e.into_inner()).remove(relay_state).filter(|p| p.1.elapsed() < PENDING_FOR).ok_or_else(|| anyhow!("The sign-in has expired; please start again."))?;
+    if tickets::open(SIGN_IN, relay_state).is_none() {
+        bail!("The sign-in has expired; please start again.");
+    }
     let s = app.saml();
     if !s.ready() {
         bail!("SAML sign-in is not set up.");
@@ -189,8 +191,11 @@ pub fn finish(app: &Shared, saml_response: &str, relay_state: &str, cookie_state
     }
     let xml = String::from_utf8(B64.decode(raw)?)?;
     let host = app.hostname();
-    let checked = check_response(&xml, &Expect { cert: &cert, idp: &s.entity_id, sp: &entity_id_for(host), acs: &acs_for(host), request_id: &request_id, email_attribute: &s.email_attribute }, crate::store::now())?;
-    // Each assertion once.
+    let checked = check_response(&xml, &Expect { cert: &cert, idp: &s.entity_id, sp: &entity_id_for(host), acs: &acs_for(host), request_id: &request_id_of(relay_state), email_attribute: &s.email_attribute }, crate::store::now())?;
+    // Each sign-in and each assertion once.
+    if !tickets::spend(SIGN_IN, relay_state) {
+        bail!("the sign-in has been used before");
+    }
     let mut u = used().lock().unwrap_or_else(|e| e.into_inner());
     let now = crate::store::now();
     u.retain(|_, exp| *exp > now - SKEW);
@@ -253,9 +258,15 @@ fn lookup<'a>(scope: &'a Scope, prefix: &str) -> Option<&'a str> {
 }
 
 fn with_decls(scope: &Scope, e: &XEl) -> Scope {
-    let mut s = scope.clone();
-    s.extend(e.ns.iter().cloned());
-    s
+    scoped(scope, e).into_owned()
+}
+
+/// The same without a copy where the element declares nothing.
+fn scoped<'a>(scope: &'a Scope, e: &XEl) -> Cow<'a, Scope> {
+    if e.ns.is_empty() {
+        return Cow::Borrowed(scope);
+    }
+    Cow::Owned(scope.iter().chain(&e.ns).cloned().collect())
 }
 
 /// The element's namespace URI in its scope (`scope` including its own declarations).
@@ -263,16 +274,38 @@ fn ns_of(scope: &Scope, e: &XEl) -> String {
     lookup(scope, e.prefix()).unwrap_or("").to_string()
 }
 
+/// Whether `n` is a name XML allows for elements and attributes (as far as
+/// ASCII goes). The reader takes others too, with quotes or brackets in
+/// them, and those could make one canonical form stand for two trees.
+fn valid_name(n: &str) -> bool {
+    let plain = |p: &str| p.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || !c.is_ascii()) && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') || !c.is_ascii());
+    match n.split_once(':') {
+        Some((prefix, local)) => plain(prefix) && plain(local),
+        None => plain(n),
+    }
+}
+
 fn parse_xml(text: &str) -> Result<XEl> {
     // Line ends as an XML processor passes them on.
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut r = quick_xml::Reader::from_str(&text);
     let mut stack = vec![XEl { name: "#document".into(), ..Default::default() }];
-    let read = |e: &quick_xml::events::BytesStart<'_>| -> Result<XEl> {
+    let mut elements = 0;
+    let mut read = |e: &quick_xml::events::BytesStart<'_>, above: &[XEl]| -> Result<XEl> {
         let mut el = XEl { name: e.name().as_ref().to_string(), ..Default::default() };
+        elements += 1;
+        if elements > MAX_ELEMENTS {
+            bail!("the answer has too many elements");
+        }
+        if !valid_name(&el.name) {
+            bail!("a name in the answer isn't valid");
+        }
         for a in e.attributes() {
             let a = a?;
             let key = a.key.as_ref().to_string();
+            if !valid_name(&key) {
+                bail!("a name in the answer isn't valid");
+            }
             let value = a.normalized_value(quick_xml::XmlVersion::Implicit1_0)?.into_owned();
             if key == "xmlns" {
                 el.ns.push((String::new(), value));
@@ -281,6 +314,9 @@ fn parse_xml(text: &str) -> Result<XEl> {
             } else {
                 el.attrs.push((key, value));
             }
+        }
+        if !el.ns.is_empty() && el.ns.len() + above.iter().map(|e| e.ns.len()).sum::<usize>() > MAX_NAMESPACES {
+            bail!("the answer has too many namespaces");
         }
         Ok(el)
     };
@@ -300,10 +336,11 @@ fn parse_xml(text: &str) -> Result<XEl> {
                 if stack.len() > crate::xml::MAX_DEPTH {
                     bail!("the answer is nested too deeply");
                 }
-                stack.push(read(&e)?)
+                let el = read(&e, &stack)?;
+                stack.push(el);
             }
             Event::Empty(e) => {
-                let el = read(&e)?;
+                let el = read(&e, &stack)?;
                 stack.last_mut().ok_or_else(|| anyhow!("unbalanced XML"))?.kids.push(XKid::El(el));
             }
             Event::End(_) => {
@@ -378,7 +415,7 @@ fn c14n(e: &XEl, scope: &Scope, rendered: &Scope, inclusive: &[String], skip: Op
     }
     prefixes.sort();
     prefixes.dedup();
-    let mut now = rendered.clone();
+    let mut now = Cow::Borrowed(rendered);
     let mut decls = String::new();
     for p in &prefixes {
         let uri = lookup(scope, p).unwrap_or("");
@@ -386,11 +423,11 @@ fn c14n(e: &XEl, scope: &Scope, rendered: &Scope, inclusive: &[String], skip: Op
         if p.is_empty() {
             if (uri.is_empty() && before.is_some_and(|b| !b.is_empty())) || (!uri.is_empty() && before != Some(uri)) {
                 decls.push_str(&format!(" xmlns=\"{}\"", esc_attr(uri)));
-                now.push((String::new(), uri.to_string()));
+                now.to_mut().push((String::new(), uri.to_string()));
             }
         } else if before != Some(uri) && !uri.is_empty() {
             decls.push_str(&format!(" xmlns:{p}=\"{}\"", esc_attr(uri)));
-            now.push((p.clone(), uri.to_string()));
+            now.to_mut().push((p.clone(), uri.to_string()));
         }
     }
     let mut attrs: Vec<(String, String, &str, &str)> = e
@@ -420,21 +457,25 @@ fn c14n(e: &XEl, scope: &Scope, rendered: &Scope, inclusive: &[String], skip: Op
                 if skip == Some(c as *const XEl) {
                     continue;
                 }
-                c14n(c, &with_decls(scope, c), &now, inclusive, skip, out);
+                c14n(c, &scoped(scope, c), &now, inclusive, skip, out);
             }
         }
     }
     out.push_str(&format!("</{}>", e.name));
 }
 
-fn inclusive_prefixes(scope: &Scope, method: &XEl) -> Vec<String> {
+fn inclusive_prefixes(scope: &Scope, method: &XEl) -> Result<Vec<String>> {
     let s2 = with_decls(scope, method);
-    method
+    let list: Vec<String> = method
         .els()
         .find(|i| i.local() == "InclusiveNamespaces" && ns_of(&with_decls(&s2, i), i) == EXC_C14N)
         .and_then(|i| i.attr("PrefixList"))
-        .map(|l| l.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default()
+        .map(|l| l.split_whitespace().take(MAX_PREFIXES + 1).map(str::to_string).collect())
+        .unwrap_or_default();
+    if list.len() > MAX_PREFIXES {
+        bail!("the signature names too many prefixes");
+    }
+    Ok(list)
 }
 
 fn digest(uri: &str, data: &[u8]) -> Result<Vec<u8>> {
@@ -510,7 +551,7 @@ fn verify_signed(e: &XEl, scope: &Scope, key: &Key) -> Result<bool> {
         for t in ts.els() {
             match t.attr("Algorithm").unwrap_or("") {
                 ENVELOPED => enveloped = true,
-                EXC_C14N | "http://www.w3.org/2001/10/xml-exc-c14n#WithComments" => inclusive = inclusive_prefixes(&tscope, t),
+                EXC_C14N | "http://www.w3.org/2001/10/xml-exc-c14n#WithComments" => inclusive = inclusive_prefixes(&tscope, t)?,
                 other => bail!("unsupported transform {other}"),
             }
         }
@@ -528,7 +569,7 @@ fn verify_signed(e: &XEl, scope: &Scope, key: &Key) -> Result<bool> {
         bail!("the signed content was changed");
     }
     let mut signed = String::new();
-    c14n(info, &iscope, &Vec::new(), &inclusive_prefixes(&iscope, canon), None, &mut signed);
+    c14n(info, &iscope, &Vec::new(), &inclusive_prefixes(&iscope, canon)?, None, &mut signed);
     let value = B64.decode(child(sig, "SignatureValue")?.text().split_whitespace().collect::<String>())?;
     if !check_signature_value(key, &method, signed.as_bytes(), &value) {
         bail!("the signature doesn't match the provider's certificate");
@@ -624,14 +665,20 @@ fn check_response(xml: &str, ex: &Expect, now: i64) -> Result<Checked> {
         }
     }
     // The subject: a bearer confirmation for this sign-in, at this address.
+    // Where only the assertion is signed it has to name the request itself:
+    // the response around it, which names it too, could be anybody's.
     let subject = a.els().find(|c| c.local() == "Subject").ok_or_else(|| anyhow!("the assertion has no subject"))?;
-    let bearer_ok = subject.els().filter(|c| c.local() == "SubjectConfirmation" && c.attr("Method") == Some("urn:oasis:names:tc:SAML:2.0:cm:bearer")).any(|sc| {
-        let Some(d) = sc.els().find(|c| c.local() == "SubjectConfirmationData") else { return false };
-        d.attr("Recipient") == Some(ex.acs) && d.attr("InResponseTo").is_none_or(|r| r == ex.request_id) && d.attr("NotOnOrAfter").and_then(parse_time).is_some_and(|t| t + SKEW > now)
-    });
-    if !bearer_ok {
-        bail!("the assertion's subject isn't confirmed for this sign-in");
-    }
+    let confirmed = subject
+        .els()
+        .filter(|c| c.local() == "SubjectConfirmation" && c.attr("Method") == Some("urn:oasis:names:tc:SAML:2.0:cm:bearer"))
+        .filter_map(|sc| sc.els().find(|c| c.local() == "SubjectConfirmationData"))
+        .filter(|d| d.attr("Recipient") == Some(ex.acs) && d.attr("InResponseTo").map_or(response_signed, |r| r == ex.request_id))
+        .filter_map(|d| d.attr("NotOnOrAfter").and_then(parse_time))
+        .filter(|t| t + SKEW > now)
+        .max()
+        .ok_or_else(|| anyhow!("the assertion's subject isn't confirmed for this sign-in"))?;
+    // Remembered as used for as long as it would be accepted.
+    let expires = expires.max(confirmed);
     // The e-mail address: the attribute named, the usual ones, then the NameID.
     let mut values: Vec<(String, String)> = Vec::new();
     for st in a.els().filter(|c| c.local() == "AttributeStatement") {
@@ -752,6 +799,42 @@ pub(crate) mod tests {
         // Failed status, document types.
         assert!(check_response(&ok.replace("status:Success", "status:Responder"), &expect(&cert), now).is_err());
         assert!(check_response(&format!("<!DOCTYPE x [<!ENTITY a \"b\">]>{ok}"), &expect(&cert), now).is_err());
+    }
+
+    #[test]
+    fn a_signed_assertion_names_its_request() {
+        let cert = Cert::parse(&crate::smime::testdata::cert_der()).unwrap();
+        let now = 2_000_000_000;
+        // From a sign-in started at the provider (it names no request), put
+        // into a response for a request of somebody else's.
+        let loose = assertion(now, "chef@example.com").replace(" InResponseTo=\"_r1\"", "");
+        assert!(!loose.contains("InResponseTo"));
+        assert!(check_response(&response(&sign(&loose, "_a1")), &expect(&cert), now).is_err());
+        // Signed as a whole the response says so itself.
+        assert!(check_response(&sign(&response(&loose), "_resp"), &expect(&cert), now).is_ok());
+        // Remembered as used until nothing would take it any more.
+        let long = assertion(now, "chef@example.com").replacen(&iso(now + 300), &iso(now + 3000), 1);
+        assert_eq!(check_response(&response(&sign(&long, "_a1")), &expect(&cert), now).unwrap().expires, now + 3000);
+    }
+
+    #[test]
+    fn answers_that_only_cost_time_are_refused() {
+        for name in ["saml:Assertion", "_a", "a-b.c1", "xml:lang", "Größe", "xmlns", "xmlns:ds"] {
+            assert!(valid_name(name), "{name}");
+        }
+        for name in ["", ":", "a:", ":a", "a:b:c", "1a", "-a", "a\"b", "a>b", "a=b", "a'b", "a/b", "a<b"] {
+            assert!(!valid_name(name), "{name}");
+        }
+        assert!(parse_xml("<a b\"c=\"1\"/>").is_err());
+        let decls = |n: usize| (0..n).map(|i| format!(" xmlns:n{i}=\"urn:{i}\"")).collect::<String>();
+        // At one place in the tree; every value may declare its own (Keycloak does).
+        assert!(parse_xml(&format!("<a{}><b{}/></a>", decls(MAX_NAMESPACES), decls(0))).is_ok());
+        assert!(parse_xml(&format!("<a{}><b{}/></a>", decls(MAX_NAMESPACES), decls(1))).is_err());
+        assert!(parse_xml(&format!("<a>{}</a>", format!("<b{}/>", decls(2)).repeat(1000))).is_ok());
+        assert!(parse_xml(&format!("<a>{}</a>", "<b/>".repeat(MAX_ELEMENTS))).is_err());
+        let list = |n: usize| parse_xml(&format!("<m><e:InclusiveNamespaces xmlns:e=\"{EXC_C14N}\" PrefixList=\"{}\"/></m>", "xs ".repeat(n))).unwrap();
+        assert_eq!(inclusive_prefixes(&Vec::new(), &list(MAX_PREFIXES)).unwrap().len(), MAX_PREFIXES);
+        assert!(inclusive_prefixes(&Vec::new(), &list(MAX_PREFIXES + 1)).is_err());
     }
 
     #[test]

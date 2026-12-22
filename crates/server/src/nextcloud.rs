@@ -23,6 +23,7 @@ use serde_json::json;
 use crate::app::Shared;
 use crate::cloud::Item;
 use crate::db::{params, OptionalExtension};
+use crate::login_flows::{self, Grant};
 use crate::store::{now, Store};
 use crate::store::User;
 
@@ -33,12 +34,6 @@ mod shares;
 mod trashbin;
 mod versions;
 
-/// How long the page of a sign-in request (Login Flow v2, the Ondura apps'
-/// browser sign-in) can be used, how long the app can still fetch the
-/// result, and how many requests may be open at once.
-const LOGIN_FLOW_OPEN: i64 = 20 * 60;
-const LOGIN_FLOW_KEPT: i64 = 60 * 60;
-const LOGIN_FLOWS_MAX: i64 = 20_000;
 /// Most app passwords one account keeps.
 const MAX_APP_PASSWORDS: i64 = 100;
 const DAV_FILES: &str = "/remote.php/dav/files/";
@@ -145,64 +140,6 @@ impl Store {
     pub fn touch_app_password(&self, token: &str) {
         let _ = self.db().execute("UPDATE app_passwords SET last_used = ?1 WHERE token = ?2", params![now(), crate::store::kept_token(token)]);
     }
-
-    /// Start a Login Flow v2; returns `(login_token, poll_token)`. The page
-    /// can be used for [`LOGIN_FLOW_OPEN`] seconds; the app fetches the
-    /// result a little longer.
-    pub fn create_login_flow(&self) -> anyhow::Result<(String, String)> {
-        // Old requests go; anyone can start one, so their number is capped.
-        self.db().execute("DELETE FROM login_flows WHERE created < ?1", [now() - LOGIN_FLOW_KEPT])?;
-        let open: i64 = self.db().query_row("SELECT COUNT(*) FROM login_flows", params![], |r| r.get(0))?;
-        if open >= LOGIN_FLOWS_MAX {
-            anyhow::bail!("too many sign-in requests at once");
-        }
-        let (login, poll) = (token(), token());
-        self.db().execute(
-            "INSERT INTO login_flows (login_token, poll_token, created) VALUES (?1, ?2, ?3)",
-            params![&login, &poll, now()],
-        )?;
-        Ok((login, poll))
-    }
-
-    /// Whether a login-flow token exists and is still awaiting authorization.
-    pub fn login_flow_pending(&self, login_token: &str) -> anyhow::Result<bool> {
-        let v: Option<Option<i64>> = self
-            .db()
-            .query_row("SELECT user_id FROM login_flows WHERE login_token = ?1 AND created > ?2", params![login_token, now() - LOGIN_FLOW_OPEN], |r| r.get(0))
-            .optional()?;
-        Ok(matches!(v, Some(None)))
-    }
-
-    /// Record the granted account and app password for a login flow.
-    pub fn complete_login_flow(&self, login_token: &str, user_id: i64, app_password: &str) -> anyhow::Result<()> {
-        self.db().execute(
-            "UPDATE login_flows SET user_id = ?1, app_password = ?2 WHERE login_token = ?3 AND user_id IS NULL AND created > ?4",
-            params![user_id, app_password, login_token, now() - LOGIN_FLOW_OPEN],
-        )?;
-        Ok(())
-    }
-
-    /// Drop a login flow (its sign-in went to the app another way).
-    pub fn delete_login_flow(&self, login_token: &str) -> anyhow::Result<()> {
-        self.db().execute("DELETE FROM login_flows WHERE login_token = ?1", [login_token])?;
-        Ok(())
-    }
-
-    /// Poll a login flow: returns `(login_name, app_password)` once granted.
-    pub fn poll_login_flow(&self, poll_token: &str) -> anyhow::Result<Option<(String, String)>> {
-        let row: Option<(i64, String)> = self
-            .db()
-            .query_row(
-                "SELECT user_id, app_password FROM login_flows WHERE poll_token = ?1 AND app_password IS NOT NULL AND created > ?2",
-                params![poll_token, now() - LOGIN_FLOW_KEPT],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((user_id, app_password)) = row else { return Ok(None) };
-        let email = self.user(user_id)?.map(|u| u.email).unwrap_or_default();
-        let _ = self.db().execute("DELETE FROM login_flows WHERE poll_token = ?1", [poll_token]);
-        Ok(Some((email, app_password)))
-    }
 }
 
 // --------------------------------------------------------------- helpers
@@ -228,8 +165,6 @@ fn unauthorized() -> Response {
     r
 }
 
-/// Authenticate a Nextcloud client via HTTP Basic, accepting either the account
-/// password or an app password.
 /// HTTP Basic sign-in of the Nextcloud clients: an app password of the
 /// account, or the account password where the account allows it there. The
 /// same check as for mail apps: rate limited, cached for a while (WebDAV
@@ -239,7 +174,10 @@ fn authenticate(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Resu
     let fail = || Box::new(unauthorized());
     let h = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or_else(fail)?;
     let (login, secret) = crate::auth::parse_basic(h).ok_or_else(fail)?;
-    let user = crate::blocking(|| crate::auth::login_app(&app.store, &login, &secret, Some(ip))).map_err(|_| fail())?;
+    let user = crate::blocking(|| crate::auth::login_app(&app.store, &login, &secret, Some(ip))).map_err(|e| {
+        crate::audit::app_sign_in_failed(app, "Nextcloud", &login, &e, ip);
+        fail()
+    })?;
     if user.kind != "user" || !user.enabled || !nextcloud_on(app, user.id) {
         return Err(fail());
     }
@@ -252,21 +190,7 @@ fn base_url(app: &Shared) -> String {
 
 /// Minimal percent-decoding for a single path segment.
 fn pct_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    crate::http::percent_decode(s, false)
 }
 
 /// Percent-encode a path, keeping `/` separators.
@@ -473,9 +397,7 @@ fn drive_used(app: &Shared, drive_id: i64) -> Option<i64> {
 async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, headers: &HeaderMap, body: &Bytes, ip: std::net::IpAddr) -> Response {
     // POST /index.php/login/v2  -> start a flow.
     if rest.is_empty() && method == Method::POST {
-        let Ok((login, poll)) = app.store.create_login_flow() else {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        };
+        let (login, poll) = login_flows::start(ip);
         let base = base_url(app);
         let out = json!({
             "poll": { "token": poll, "endpoint": format!("{base}/index.php/login/v2/poll") },
@@ -488,7 +410,7 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
     if rest == "/poll" && method == Method::POST {
         let form = String::from_utf8_lossy(body);
         let poll = form_value(&form, "token").filter(|t| !t.is_empty()).or_else(|| form_value(query, "token")).unwrap_or_default();
-        return match app.store.poll_login_flow(&poll) {
+        return match login_flows::fetch(&app.store, &poll) {
             Ok(Some((login_name, app_password))) => {
                 let out = json!({ "server": base_url(app), "loginName": login_name, "appPassword": app_password });
                 (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], out.to_string()).into_response()
@@ -499,8 +421,8 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
     // The browser grant page: GET shows a form, POST verifies and grants.
     if let Some(login_token) = rest.strip_prefix("/flow/") {
         let login_token = login_token.trim_end_matches('/');
-        if !app.store.login_flow_pending(login_token).unwrap_or(false) {
-            return (StatusCode::GONE, html_page("This login request is no longer valid.")).into_response();
+        if login_flows::waiting(login_token).is_none() {
+            return (StatusCode::GONE, axum::response::Html(html_page("This login request is no longer valid."))).into_response();
         }
         if method == Method::GET {
             return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page(login_token)).into_response();
@@ -534,20 +456,31 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
                             return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("This account needs two-step sign-in, so the password alone doesn't connect an app. Sign in to the Ondura web app, make an app password under Settings, Security, and enter it here in place of your password.")).into_response();
                         }
                     }
-                    // Signed in with an app password: the app keeps using that
-                    // one. An app password doesn't make further ones.
-                    let app_pw = if by_app_password { app_pw } else { app.store.create_app_password(u.id, "Nextcloud client").unwrap_or_default() };
+                    let grant = if by_app_password { Grant::Given(app_pw) } else { Grant::New("Nextcloud client".into()) };
                     // The Android app gets the sign-in through the link back to it
                     // (see `connected_page`); it would otherwise also fetch it by
                     // polling and add the account twice.
-                    if is_android(headers) {
-                        let _ = app.store.delete_login_flow(login_token);
-                    } else {
-                        let _ = app.store.complete_login_flow(login_token, u.id, &app_pw);
+                    let android = is_android(headers);
+                    if !login_flows::answer(login_token, (!android).then(|| (u.id, grant.clone()))) {
+                        return (StatusCode::GONE, axum::response::Html(html_page("This login request is no longer valid."))).into_response();
                     }
-                    return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], connected_page(app, headers, &u.email, &app_pw)).into_response();
+                    let link_password = if android {
+                        match grant.redeem(&app.store, u.id) {
+                            Ok(pw) => pw,
+                            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                        }
+                    } else {
+                        String::new()
+                    };
+                    if !by_app_password {
+                        app.store.audit(&u.email, "app-password.create", &format!("Nextcloud client {ip}"));
+                    }
+                    return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], connected_page(app, headers, &u.email, &link_password)).into_response();
                 }
-                _ => {
+                r => {
+                    if let Err(e) = &r {
+                        crate::audit::app_sign_in_failed(app, "app sign-in page", &email, e, ip);
+                    }
                     return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response();
                 }
             }
@@ -557,7 +490,7 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
 }
 
 fn form_value(form: &str, key: &str) -> Option<String> {
-    form.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == key).map(|(_, v)| pct_decode(&v.replace('+', " ")))
+    form.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == key).map(|(_, v)| crate::http::percent_decode(v, true))
 }
 
 fn html_page(msg: &str) -> String {
@@ -1808,23 +1741,6 @@ mod tests {
         s.create_mail_app_password(user.id, "Outlook").unwrap();
         assert_eq!(s.app_password_user(&theirs).unwrap(), Some(other));
         assert_eq!(s.app_passwords(user.id).unwrap().len() as i64, MAX_APP_PASSWORDS);
-    }
-
-    #[test]
-    fn login_flow_and_app_password_roundtrip() {
-        let (app, user) = App::test();
-        let s = &app.store;
-        let (login, poll) = s.create_login_flow().unwrap();
-        assert!(s.login_flow_pending(&login).unwrap());
-        // Not granted yet -> poll returns nothing.
-        assert!(s.poll_login_flow(&poll).unwrap().is_none());
-        let pw = s.create_app_password(user.id, "Nextcloud").unwrap();
-        s.complete_login_flow(&login, user.id, &pw).unwrap();
-        let (login_name, app_pw) = s.poll_login_flow(&poll).unwrap().unwrap();
-        assert_eq!(login_name, user.email);
-        assert_eq!(app_pw, pw);
-        // The app password authenticates that user.
-        assert_eq!(s.app_password_user(&pw).unwrap(), Some(user.id));
     }
 
     /// Granting in the browser: the desktop client gets the account by

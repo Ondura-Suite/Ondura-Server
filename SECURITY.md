@@ -40,7 +40,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   cache is keyed by a salted hash of the password and dropped on a password
   change. Password checks run off the async workers, so they can't stall other
   requests. Generated passwords draw every character with equal probability.
-- **Login throttling.** Ten failures per login and address in fifteen minutes,
+- **Login throttling.** Ten failures per account and address in fifteen
+  minutes (whichever of its names is used),
   and fifty per address across all accounts (against password spraying). Every
   mail protocol and the web app pass the client address. An IPv6 address
   counts as its /64 network, which one host can send from.
@@ -53,6 +54,16 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   web and collaboration calls also need a custom header and a matching
   `Origin`, against cross-site request forgery. A password change or reset
   ends the account's other sessions.
+- **Sign-ins under way.** A passkey challenge, the way out to a single
+  sign-on provider and an app's request to sign in through the browser are
+  signed by the server and not stored (`tickets.rs`): strangers can start as
+  many as they like without filling anything or pushing out others. Allowing
+  an app takes the confirmation page itself, a form on another site can't do
+  it. The app password is made when the app fetches it and is never written
+  down readable.
+- **Logs.** Text from outside is written on one line with control
+  characters shown as `\n` and the like, so nobody can add lines of their
+  own.
 - **SMTP.** No open relay: port 25 takes mail for local domains only, relaying
   needs authentication on the submission ports, and submission refuses a
   spoofed `From`. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC

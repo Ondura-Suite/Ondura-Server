@@ -1364,14 +1364,6 @@ CREATE TABLE IF NOT EXISTS app_passwords (
     last_used INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS app_passwords_user ON app_passwords(user_id);
-CREATE TABLE IF NOT EXISTS login_flows (
-    login_token TEXT PRIMARY KEY,
-    poll_token TEXT NOT NULL,
-    user_id INTEGER,
-    app_password TEXT,
-    created INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS login_flows_poll ON login_flows(poll_token);
 CREATE TABLE IF NOT EXISTS nc_notes (
     item_id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2138,6 +2130,9 @@ impl Store {
         ))?;
         let (notify, _) = broadcast::channel(1024);
         let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify };
+        // App passwords on their way to an app were kept readable here up to
+        // 1.1.100; now they are only in memory (see `login_flows`).
+        store.db().execute_batch("DROP TABLE IF EXISTS login_flows")?;
         // Session tokens and app passwords from before they were kept hashed.
         store.hash_kept_tokens().context("hash stored session tokens and app passwords")?;
         // Data from before managers were linked by account: link them now.
@@ -2286,21 +2281,33 @@ impl Store {
         self.db_read().query_row(&format!("SELECT {USER_COLUMNS} FROM users WHERE email = ?1"), [email], user_from_row).optional()
     }
 
-    /// Find the mailbox for a login name: the address, an alias, or a bare
-    /// local part when it is unambiguous.
+    /// The account an address belongs to: its primary address or one of its
+    /// aliases. [`Store::resolve_address`] says where mail to an address
+    /// goes; here a plus address or a catch-all alias, which take mail for
+    /// addresses nobody has, name no account.
+    pub fn user_of_address(&self, address: &str) -> Result<Option<User>> {
+        if address.trim().trim_matches(['<', '>']).starts_with('@') {
+            return Ok(None);
+        }
+        match self.resolve_address(address)? {
+            Some((id, true)) => self.user(id),
+            _ => Ok(None),
+        }
+    }
+
+    /// Find the account for a sign-in name: one of its addresses (see
+    /// [`Store::user_of_address`]), or a bare local part when it is
+    /// unambiguous.
     pub fn user_for_login(&self, login: &str) -> Result<Option<User>> {
         let login = login.trim().to_ascii_lowercase();
         // DOMAIN\user style logins.
         let login = login.rsplit('\\').next().unwrap_or(&login).to_string();
         if login.contains('@') {
-            return match self.resolve_address(&login)? {
-                Some((id, _)) => self.user(id),
-                None => Ok(None),
-            };
+            return self.user_of_address(&login);
         }
         let db = self.db_read();
-        let st = db.prepare(&format!("SELECT {USER_COLUMNS} FROM users WHERE email LIKE ?1"))?;
-        let found: Vec<User> = st.query_map([format!("{login}@%")], user_from_row)?;
+        let st = db.prepare(&format!("SELECT {USER_COLUMNS} FROM users WHERE email LIKE ?1 ESCAPE '\\'"))?;
+        let found: Vec<User> = st.query_map([format!("{}@%", crate::db::like_literal(&login))], user_from_row)?;
         Ok(if found.len() == 1 { found.into_iter().next() } else { None })
     }
 
@@ -2739,6 +2746,12 @@ impl Store {
         tx.execute("INSERT INTO aliases (address, user_id) VALUES (?1, ?2) ON CONFLICT(address) DO UPDATE SET user_id = excluded.user_id", params![current, user_id])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// The account that has `address` as an alias.
+    pub fn alias_owner(&self, address: &str) -> Result<Option<User>> {
+        let id = self.db_read().query_row("SELECT user_id FROM aliases WHERE address = ?1", [address.trim().to_ascii_lowercase()], |r| r.get(0)).optional()?;
+        id.map_or(Ok(None), |id| self.user(id))
     }
 
     pub fn aliases(&self) -> Result<Vec<(String, i64)>> {
@@ -4371,6 +4384,12 @@ mod tests {
         assert!(s.create_user("x@other.org", "", "pw", "user").is_err());
         assert_eq!(s.user_for_login("niklas").unwrap().unwrap().id, u.id);
         assert_eq!(s.user_for_login("CORP\\niklas@example.com").unwrap().unwrap().id, u.id);
+        assert_eq!(s.user_for_login("info@example.com").unwrap().unwrap().id, u.id);
+        // Addresses that only take mail for the account are no sign-in
+        // names, and a wildcard is a character like any other.
+        for no in ["nobody@example.com", "niklas+news@example.com", "@example.com", "<@example.com>", "nikl_s", "n%", "%", ""] {
+            assert!(s.user_for_login(no).unwrap().is_none(), "{no}");
+        }
     }
 
     #[test]

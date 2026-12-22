@@ -426,6 +426,9 @@ impl Session {
         let store = self.app.store.clone();
         let (l, p, ip) = (login.to_string(), password.to_string(), self.ip);
         let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &l, &p, Some(ip))).await;
+        if let Ok(Err(e)) = &res {
+            crate::audit::mail_sign_in_failed(&self.app, "IMAP", login, e, ip);
+        }
         self.locked = matches!(res, Ok(Err(auth::LoginError::Locked)));
         match res {
             // A valid account with no mailbox cannot use IMAP.

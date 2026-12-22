@@ -78,36 +78,12 @@ const COMMAND_CODES: &[(u8, &str)] = &[
     (22, "ValidateCert"),
 ];
 
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'%' if i + 2 < bytes.len() => {
-                match u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("zz"), 16) {
-                    Ok(b) => {
-                        out.push(b);
-                        i += 3;
-                        continue;
-                    }
-                    Err(_) => out.push(b'%'),
-                }
-            }
-            b'+' => out.push(b' '),
-            b => out.push(b),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 pub fn parse_query(q: &str) -> Option<Query> {
     if q.contains('=') {
         let mut out = Query::default();
         for part in q.split('&') {
             let (k, v) = part.split_once('=').unwrap_or((part, ""));
-            let v = percent_decode(v);
+            let v = crate::http::percent_decode(v, true);
             match k.to_ascii_lowercase().as_str() {
                 "cmd" => out.cmd = v,
                 "user" => out.user = v,
@@ -122,7 +98,7 @@ pub fn parse_query(q: &str) -> Option<Query> {
         return Some(out);
     }
     // Base64-encoded query (MS-ASHTTP 2.2.1.1.1.1).
-    let raw = B64.decode(percent_decode(q).trim()).ok()?;
+    let raw = B64.decode(crate::http::percent_decode(q, false).trim()).ok()?;
     let mut i = 0;
     let mut take = |n: usize| -> Option<&[u8]> {
         let s = raw.get(i..i + n)?;

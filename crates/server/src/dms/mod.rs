@@ -32,7 +32,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::cloud::Role;
-use crate::db::{OptionalExtension, Val, params};
+use crate::db::{OptionalExtension, Val, like_literal, params};
 use crate::store::{Store, now};
 
 /// Days a deleted document stays in the recycle bin.
@@ -232,10 +232,6 @@ impl Args {
     }
 }
 
-fn like_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
-}
-
 impl Store {
     // ---------------------------------------------------------- documents
 
@@ -423,7 +419,7 @@ impl Store {
         let mut w = format!("d.owner_id = {}", a.add(owner));
         w += if f.trash { " AND d.deleted > 0" } else { " AND d.deleted = 0" };
         for word in f.query.split_whitespace().take(10) {
-            let p = a.add(format!("%{}%", like_escape(&crate::filetext::normalize(word))));
+            let p = a.add(format!("%{}%", like_literal(&crate::filetext::normalize(word))));
             w += &format!(" AND d.search LIKE {p} ESCAPE '\\'");
         }
         if let Some(c) = f.correspondent {

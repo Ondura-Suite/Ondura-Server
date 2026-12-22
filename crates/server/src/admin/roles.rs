@@ -215,10 +215,13 @@ pub struct Access {
 
 impl Access {
     pub fn of(store: &Store, user: &User) -> Access {
-        if user.is_admin {
-            return Access { org: true, roles: Vec::new() };
-        }
-        Access { org: false, roles: store.admin_roles_of(user.id).unwrap_or_default() }
+        Access::read(store, user).unwrap_or(Access { org: false, roles: Vec::new() })
+    }
+
+    /// The same, saying so when the roles can't be read (where no roles
+    /// would mean fewer checks, not fewer rights).
+    pub fn read(store: &Store, user: &User) -> Result<Access> {
+        Ok(Access { org: user.is_admin, roles: if user.is_admin { Vec::new() } else { store.admin_roles_of(user.id)? } })
     }
 
     /// Whether the account may use the Admin Center at all.

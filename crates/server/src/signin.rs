@@ -143,7 +143,7 @@ impl Store {
             Some(r) => r,
             None => self.signin_rule(0)?.unwrap_or_default(),
         };
-        if !rule.two_step && self.is_administrator(user_id) {
+        if !rule.two_step && self.is_administrator(user_id)? {
             rule.two_step = true;
         }
         Ok(rule)
@@ -151,8 +151,9 @@ impl Store {
 
     /// An organization admin, or an account with an admin role that grants
     /// something.
-    pub fn is_administrator(&self, user_id: i64) -> bool {
-        self.user(user_id).ok().flatten().is_some_and(|u| crate::admin::roles::Access::of(self, &u).any())
+    pub fn is_administrator(&self, user_id: i64) -> Result<bool> {
+        let Some(user) = self.user(user_id)? else { return Ok(false) };
+        Ok(crate::admin::roles::Access::read(self, &user)?.any())
     }
 
     /// Whether the account has a second step (authenticator app or passkey).
@@ -167,12 +168,18 @@ impl Store {
     /// step, so the password would otherwise still open the mailbox. And
     /// for everyone whose rule asks for it or who chose it in the settings.
     pub fn apps_need_app_password(&self, user_id: i64) -> bool {
-        !matches!(self.password_step(user_id), PasswordStep::Enough) || self.app_passwords_by_rule(user_id) || self.settings(user_id).map(|s| s.app_passwords_only).unwrap_or(false)
+        !matches!(self.password_step(user_id), PasswordStep::Enough) || self.app_passwords_by_rule(user_id) || self.settings(user_id).map(|s| s.app_passwords_only).unwrap_or(true)
     }
 
     /// Whether the account's sign-in rule asks for app passwords in apps.
     pub fn app_passwords_by_rule(&self, user_id: i64) -> bool {
-        self.effective_signin_rule(user_id).is_ok_and(|r| r.app_passwords)
+        self.effective_signin_rule(user_id).map_or(true, |r| r.app_passwords)
+    }
+
+    /// Whether the account's sign-in rule asks for two-step sign-in. A rule
+    /// that can't be read counts as one that does.
+    fn two_step_by_rule(&self, user_id: i64) -> bool {
+        self.effective_signin_rule(user_id).map_or(true, |r| r.two_step)
     }
 
     /// What a sign-in with the account password still needs.
@@ -180,7 +187,7 @@ impl Store {
         if self.totp_enabled(user_id).unwrap_or(true) {
             return PasswordStep::Code;
         }
-        if !self.effective_signin_rule(user_id).is_ok_and(|r| r.two_step) {
+        if !self.two_step_by_rule(user_id) {
             return PasswordStep::Enough;
         }
         if self.passkeys_of(user_id).map(|p| !p.is_empty()).unwrap_or(false) { PasswordStep::Passkey } else { PasswordStep::SetUp }
@@ -188,13 +195,14 @@ impl Store {
 
     /// Whether the account must set up two-step sign-in before anything else.
     pub fn must_set_up_two_step(&self, user_id: i64) -> bool {
-        self.effective_signin_rule(user_id).is_ok_and(|r| r.two_step) && !self.has_two_step(user_id)
+        self.two_step_by_rule(user_id) && !self.has_two_step(user_id)
     }
 }
 
-/// Whether the account may sign in from `ip`.
+/// Whether the account may sign in from `ip` (not while its rule can't be
+/// read).
 pub fn allowed_from(store: &Store, user_id: i64, ip: Option<IpAddr>) -> bool {
-    store.effective_signin_rule(user_id).map(|r| r.allows(ip)).unwrap_or(true)
+    store.effective_signin_rule(user_id).is_ok_and(|r| r.allows(ip))
 }
 
 /// Web app calls an account that must set up two-step sign-in may still make.

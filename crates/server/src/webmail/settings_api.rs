@@ -205,7 +205,10 @@ pub fn password(app: &Shared, user: &User, body: &Bytes, keep: &str) -> ApiResul
         new: String,
     }
     let b: PwBody = parse(body)?;
-    match auth::check_own_password(user, &b.current) {
+    if crate::dirsync::has_password(&app.store, user.id) {
+        return Err(bad("The password of this account is kept in your organization's directory. Change it there."));
+    }
+    match crate::blocking(|| auth::check_own_password(&app.store, user, &b.current)) {
         Ok(true) => {}
         Ok(false) => return Err((axum::http::StatusCode::FORBIDDEN, "The current password is incorrect.".into())),
         Err(_) => return Err((axum::http::StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.".into())),
@@ -232,8 +235,8 @@ struct CodeOnly {
     code: String,
 }
 
-pub(crate) fn check_password(user: &User, password: &str) -> Result<(), (axum::http::StatusCode, String)> {
-    match auth::check_own_password(user, password) {
+pub(crate) fn check_password(app: &Shared, user: &User, password: &str) -> Result<(), (axum::http::StatusCode, String)> {
+    match crate::blocking(|| auth::check_own_password(&app.store, user, password)) {
         Ok(true) => Ok(()),
         Ok(false) => Err((axum::http::StatusCode::FORBIDDEN, "The password is incorrect.".into())),
         Err(_) => Err((axum::http::StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.".into())),
@@ -252,7 +255,7 @@ pub fn two_step_status(app: &Shared, user: &User) -> ApiResult {
 /// app, as text and as an `otpauth://` link (the page shows it as a QR code).
 pub fn two_step_begin(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: PasswordOnly = parse(body)?;
-    check_password(user, &b.password)?;
+    check_password(app, user, &b.password)?;
     let secret = app.store.totp_begin(user.id).map_err(|e| bad(e.to_string()))?;
     let issuer = format!("Ondura {}", app.cfg.hostname);
     let uri = crate::totp::otpauth_uri(&issuer, &user.email, &secret);
@@ -271,7 +274,7 @@ pub fn two_step_enable(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// POST /security/2fa/disable { password } — turn it off.
 pub fn two_step_disable(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: PasswordOnly = parse(body)?;
-    check_password(user, &b.password)?;
+    check_password(app, user, &b.password)?;
     app.store.totp_disable(user.id).map_err(internal)?;
     app.store.audit(&user.email, "2fa.disable", "");
     Ok(json!({ "ok": true }))

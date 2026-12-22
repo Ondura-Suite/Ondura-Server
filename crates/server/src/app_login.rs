@@ -8,8 +8,8 @@
 //! - `POST /api/v1/login/poll` `{ "poll": "<token>" }` → `{ "email", "appPassword" }`
 //!   once granted, `404` until then.
 //!
-//! The requests use the login flows of the Nextcloud interface (table
-//! `login_flows`), but don't need it to be turned on.
+//! The requests themselves are kept by `login_flows`, which the Nextcloud
+//! interface uses as well.
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, Method, StatusCode, header};
@@ -17,43 +17,23 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::app::Shared;
+use crate::login_flows::{self, Grant};
 
-pub fn start(app: &Shared) -> Response {
-    match app.store.create_login_flow() {
-        Ok((login, poll)) => axum::Json(json!({ "path": format!("/app-login/{login}"), "poll": poll })).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+pub fn start(ip: std::net::IpAddr) -> Response {
+    let (login, poll) = login_flows::start(ip);
+    axum::Json(json!({ "path": format!("/app-login/{login}"), "poll": poll })).into_response()
 }
 
 pub fn poll(app: &Shared, body: &Bytes) -> Response {
     let token = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v["poll"].as_str().map(str::to_string)).unwrap_or_default();
-    match app.store.poll_login_flow(&token) {
+    match login_flows::fetch(&app.store, &token) {
         Ok(Some((email, pw))) => axum::Json(json!({ "email": email, "appPassword": pw })).into_response(),
         _ => (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "pending" }))).into_response(),
     }
 }
 
 fn form_value(form: &str, key: &str) -> Option<String> {
-    form.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == key).map(|(_, v)| urlencoding_decode(&v.replace('+', " ")))
-}
-
-fn urlencoding_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("x"), 16)
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    form.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == key).map(|(_, v)| crate::http::percent_decode(v, true))
 }
 
 fn esc(s: &str) -> String {
@@ -98,39 +78,43 @@ pub fn handle(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bo
 pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, body: &Bytes, ip: std::net::IpAddr) -> Response {
     let token = path.trim_start_matches("/app-login/").trim_end_matches('/');
     let de = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).is_some_and(|l| l.trim_start().starts_with("de"));
-    let t = |de_text: &'static str, en_text: &'static str| if de { de_text } else { en_text };
-    if token.is_empty() || !app.store.login_flow_pending(token).unwrap_or(false) {
-        return page(t("<h2>Abgelaufen</h2><p>Diese Anmeldung ist nicht mehr gültig. Bitte in der App neu starten.</p>", "<h2>Expired</h2><p>This sign-in request is no longer valid. Please start again in the app.</p>"));
+    if login_flows::waiting(token).is_none() {
+        return expired(de);
     }
-    let session = crate::webmail::session_user(app, headers);
+    let session = crate::webmail::session(app, headers);
     let grant = |user: &crate::store::User| -> Response {
         let name = if de { "Ondura (Anmeldung im Browser)" } else { "Ondura (browser sign-in)" };
-        match app.store.create_mail_app_password(user.id, name) {
-            Ok(pw) => {
-                let pw = pw.replace(' ', "");
-                let _ = app.store.complete_login_flow(token, user.id, &pw);
-                app.store.audit(&user.email, "apppassword.create", name);
-                done(de)
-            }
-            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        if !login_flows::answer(token, Some((user.id, Grant::NewShort(name.into())))) {
+            return expired(de);
         }
+        app.store.audit(&user.email, "app-password.create", &format!("{name} {ip}"));
+        done(de)
     };
+    // What the page's own form sends along to allow the request with the web
+    // session. Only that page knows it, and only for this session and
+    // request: a form on another site (or on another host of the same
+    // domain, whose requests carry the cookie too) can't allow an app the
+    // person hasn't started.
+    let allow = |session: &str| crate::tickets::secret("allow app", &format!("{token} {session}"));
     if *method == Method::POST {
         let form = String::from_utf8_lossy(body);
-        if form_value(&form, "confirm").as_deref() == Some("1") {
-            // Only with the session of the web app (same-site form, Strict
-            // cookie) – and not with one that may only set up two-step
-            // sign-in yet.
+        if let Some(given) = form_value(&form, "confirm") {
+            // Not with a session that may only set up two-step sign-in yet.
             return match &session {
-                Some(u) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
-                Some(u) => grant(u),
-                None => StatusCode::FORBIDDEN.into_response(),
+                Some((u, _)) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
+                Some((u, s)) if crate::smime::ct_eq(given.as_bytes(), allow(s).as_bytes()) => grant(u),
+                Some((u, s)) => confirm_page(&u.email, &allow(s), de),
+                None => form_page(token, de, false),
             };
         }
         let email = form_value(&form, "user").unwrap_or_default();
         let password = form_value(&form, "password").unwrap_or_default();
         let code = form_value(&form, "code").unwrap_or_default();
-        if let Ok(u) = crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip)))
+        let signed_in = crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip)));
+        if let Err(e) = &signed_in {
+            crate::audit::app_sign_in_failed(app, "app sign-in page", &email, e, ip);
+        }
+        if let Ok(u) = signed_in
             && u.kind == "user"
             && u.enabled
         {
@@ -147,19 +131,30 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
         return form_page(token, de, true);
     }
     match session {
-        Some(u) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
-        Some(u) => page(&format!(
-            "<h2 style=\"margin:0 0 6px\">{}</h2><p style=\"color:#555c70\">{}</p><p><b>{}</b></p>\
-             <form method=post><input type=hidden name=confirm value=1><button style=\"{BUTTON}\">{}</button></form>\
-             <p style=\"color:#8a90a2;font-size:12px;margin-top:14px\">{}</p>",
-            t("Ondura-App anmelden", "Sign in the Ondura app"),
-            t("Die Ondura-App auf Ihrem Computer möchte sich mit diesem Konto anmelden:", "The Ondura app on your computer wants to sign in with this account:"),
-            esc(&u.email),
-            t("Zulassen", "Allow"),
-            t("Nur zulassen, wenn Sie die Anmeldung gerade selbst in der App gestartet haben.", "Only allow this if you just started the sign-in in the app yourself."),
-        )),
+        Some((u, _)) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
+        Some((u, s)) => confirm_page(&u.email, &allow(&s), de),
         None => form_page(token, de, false),
     }
+}
+
+/// Signed in to the web app already: allow the app or not.
+fn confirm_page(email: &str, allow: &str, de: bool) -> Response {
+    let t = |a: &'static str, b: &'static str| if de { a } else { b };
+    page(&format!(
+        "<h2 style=\"margin:0 0 6px\">{}</h2><p style=\"color:#555c70\">{}</p><p><b>{}</b></p>\
+         <form method=post><input type=hidden name=confirm value=\"{}\"><button style=\"{BUTTON}\">{}</button></form>\
+         <p style=\"color:#8a90a2;font-size:12px;margin-top:14px\">{}</p>",
+        t("Ondura-App anmelden", "Sign in the Ondura app"),
+        t("Die Ondura-App auf Ihrem Computer möchte sich mit diesem Konto anmelden:", "The Ondura app on your computer wants to sign in with this account:"),
+        esc(email),
+        esc(allow),
+        t("Zulassen", "Allow"),
+        t("Nur zulassen, wenn Sie die Anmeldung gerade selbst in der App gestartet haben.", "Only allow this if you just started the sign-in in the app yourself."),
+    ))
+}
+
+fn expired(de: bool) -> Response {
+    page(if de { "<h2>Abgelaufen</h2><p>Diese Anmeldung ist nicht mehr gültig. Bitte in der App neu starten.</p>" } else { "<h2>Expired</h2><p>This sign-in request is no longer valid. Please start again in the app.</p>" })
 }
 
 fn form_page(token: &str, de: bool, error: bool) -> Response {

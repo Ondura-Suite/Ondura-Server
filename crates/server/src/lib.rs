@@ -22,6 +22,7 @@ pub mod recall;
 pub mod scim;
 pub mod labels;
 pub mod ldap;
+pub mod login_flows;
 pub mod mdn;
 pub mod maillog;
 pub mod meetings;
@@ -116,6 +117,7 @@ pub mod thumbs;
 pub mod smime;
 pub mod smtp;
 pub mod store;
+pub mod tickets;
 pub mod tls;
 pub mod totp;
 pub mod transport;
@@ -407,6 +409,33 @@ pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
+/// `s` on one line: line ends and other control characters written out
+/// (`\n`, `\u{1b}`).
+fn one_line(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains(char::is_control) {
+        return s.into();
+    }
+    s.chars().fold(String::with_capacity(s.len() + 8), |mut out, c| {
+        if c.is_control() { out.extend(c.escape_default()) } else { out.push(c) }
+        out
+    }).into()
+}
+
+/// Start the server log. One event is one line: log entries quote what
+/// strangers sent (a sign-in name, an error about their message), which must
+/// not add lines of its own or steer the terminal the log is read in.
+fn log_lines(filter: tracing_subscriber::EnvFilter) {
+    use tracing_subscriber::field::MakeExt;
+    let fields = tracing_subscriber::fmt::format::debug_fn(|w, field, value| {
+        let value = format!("{value:?}");
+        match field.name() {
+            "message" => write!(w, "{}", one_line(&value)),
+            name => write!(w, "{name}={}", one_line(&value)),
+        }
+    });
+    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).fmt_fields(fields.delimited(" ")).init();
+}
+
 pub fn run() -> Result<()> {
     // Started by the server itself to run an external tool boxed in.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -415,7 +444,7 @@ pub fn run() -> Result<()> {
     }
     let cli = Cli::parse();
     let filter = tracing_subscriber::EnvFilter::try_from_env("ONDURA_LOG").unwrap_or_else(|_| "info".into());
-    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+    log_lines(filter);
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     if let Some(Command::Docs { out }) = &cli.command {
@@ -980,7 +1009,13 @@ pub(crate) async fn maintenance_loop(maintenance: Arc<App>) -> Result<()> {
 
 #[cfg(test)]
 mod bootstrap_tests {
-    use super::{is_local_peer_auth, mail_domain_from_host, url_user};
+    use super::{is_local_peer_auth, mail_domain_from_host, one_line, url_user};
+
+    #[test]
+    fn log_values_stay_on_their_line() {
+        assert_eq!(one_line("niklas@example.com"), "niklas@example.com");
+        assert_eq!(one_line("bot\r\nINFO sign-in user=ä\u{1b}[2J"), "bot\\r\\nINFO sign-in user=ä\\u{1b}[2J");
+    }
 
     #[test]
     fn domain_derived_from_host() {

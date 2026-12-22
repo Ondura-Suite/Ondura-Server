@@ -191,6 +191,27 @@ pub fn origin_ok(headers: &HeaderMap) -> bool {
     !host.is_empty() && origin_host.eq_ignore_ascii_case(host)
 }
 
+/// Percent-decoding (`%C3%A4`); in a query or a form (`form`) `+` is a
+/// space. A `%` that isn't followed by two hex digits stays as it is.
+pub fn percent_decode(s: &str, form: bool) -> String {
+    let b = s.as_bytes();
+    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16)).map(|d| d as u8);
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let (Some(hi), Some(lo)) = (hex(i + 1), hex(i + 2))
+        {
+            out.push(hi << 4 | lo);
+            i += 3;
+            continue;
+        }
+        out.push(if form && b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// `429` for a locked sign-in, with the time until a new try makes sense.
 fn locked_response() -> Response {
     (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "900")], "Too many failed logins").into_response()
@@ -198,39 +219,6 @@ fn locked_response() -> Response {
 
 pub async fn basic_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::result::Result<User, Box<Response>> {
     basic_login(app, headers, ip, true).await
-}
-
-/// A mail program's sign-in (ActiveSync, EWS, CalDAV/CardDAV) failed: into the
-/// audit log and the server log, with the reason, so an administrator sees
-/// why a phone doesn't sync. A program retries all the time, so the same
-/// failure is written at most every ten minutes.
-fn app_sign_in_failed(app: &Shared, login: &str, e: &LoginError, ip: IpAddr) {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    use std::time::{Duration, Instant};
-    let why = match e {
-        LoginError::Invalid => "wrong user name or password",
-        LoginError::Locked => "locked after failed attempts",
-        LoginError::Disabled => "account disabled",
-        LoginError::Network => "not allowed from this network",
-        LoginError::AppPasswordNeeded => "needs an app password",
-        LoginError::Internal(_) => return,
-        #[allow(unreachable_patterns)]
-        _ => "refused",
-    };
-    type Seen = HashMap<(String, IpAddr, &'static str), Instant>;
-    static SEEN: OnceLock<Mutex<Seen>> = OnceLock::new();
-    let key = (login.trim().to_ascii_lowercase(), ip, why);
-    {
-        let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
-        seen.retain(|_, t| t.elapsed() < Duration::from_secs(600));
-        if seen.contains_key(&key) {
-            return;
-        }
-        seen.insert(key, Instant::now());
-    }
-    warn!(%ip, user = %login, "mail program sign-in refused: {why}");
-    crate::audit::failed_sign_in(app, login, &format!("apps ({why})"), ip, matches!(e, LoginError::Locked));
 }
 
 /// HTTP Basic sign-in of the Ondura client (`/api/v1`): like [`basic_auth`],
@@ -241,7 +229,12 @@ pub async fn client_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::
         return Err(Box::new(unauthorized()));
     };
     let store = app.store.clone();
-    match tokio::task::spawn_blocking(move || auth::login_client(&store, &login, &password, Some(ip))).await {
+    let name = login.clone();
+    let res = tokio::task::spawn_blocking(move || auth::login_client(&store, &login, &password, Some(ip))).await;
+    if let Ok(Err(e)) = &res {
+        crate::audit::app_sign_in_failed(app, "Ondura app", &name, e, ip);
+    }
+    match res {
         Ok(Err(LoginError::AppPasswordNeeded)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "This account signs in to apps with app passwords only.", "appPassword": true }))).into_response())),
         Ok(Err(LoginError::Network)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "Sign-in from this network is not allowed for this account.", "network": true }))).into_response())),
         Ok(Ok(u)) if u.mailbox => Ok(u),
@@ -264,7 +257,7 @@ pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox:
     let name = login.clone();
     let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &login, &password, Some(ip))).await;
     if let Ok(Err(e)) = &res {
-        app_sign_in_failed(app, &name, e, ip);
+        crate::audit::app_sign_in_failed(app, "apps", &name, e, ip);
     }
     match res {
         // EWS, ActiveSync and Autodiscover are mail/PIM protocols, so an account
@@ -627,6 +620,23 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    #[test]
+    fn percent_decoding_takes_any_text() {
+        for (given, plain, form) in [
+            ("a%20b+c", "a b+c", "a b c"),
+            ("%C3%A4", "ä", "ä"),
+            // Cut off, not hex, in the middle of a character.
+            ("%", "%", "%"),
+            ("%4", "%4", "%4"),
+            ("%zz%+1", "%zz%+1", "%zz% 1"),
+            ("%ä%€x", "%ä%€x", "%ä%€x"),
+            ("%41", "A", "A"),
+        ] {
+            assert_eq!(percent_decode(given, false), plain, "{given}");
+            assert_eq!(percent_decode(given, true), form, "{given}");
+        }
+    }
 
     #[test]
     fn large_bodies_in_flight_are_bounded() {

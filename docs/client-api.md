@@ -143,7 +143,8 @@ sign-in work without typing an app password into the app:
 | `POST /api/v1/login/poll` `{ "poll": "<token>" }` | `404` while waiting; `{ "email", "appPassword" }` once the person allowed it (one time) |
 
 The page confirms with the web session (*Allow*) or asks for e-mail,
-password and code. It is good for 20 minutes. An account that must use
+password and code. It is good for 20 minutes, or until the server is
+restarted. An account that must use
 two-step sign-in and has not set it up, or whose second step is a passkey,
 is asked to sign in to the web app first. The app gets an app password of its own, named
 "Ondura (browser sign-in)" in the account's list of app passwords.

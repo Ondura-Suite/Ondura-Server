@@ -86,8 +86,11 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                     continue;
                 };
                 let store = app.store.clone();
-                let (l, p) = (login, arg.clone());
+                let (l, p) = (login.clone(), arg.clone());
                 let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &l, &p, Some(ip))).await;
+                if let Ok(Err(e)) = &res {
+                    crate::audit::mail_sign_in_failed(&app, "POP3", &login, e, ip);
+                }
                 match res {
                     // A valid account with no mailbox cannot use POP3.
                     Ok(Ok(u)) if u.mailbox => {

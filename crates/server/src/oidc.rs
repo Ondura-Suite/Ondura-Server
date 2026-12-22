@@ -7,7 +7,6 @@
 //! ES256/384 with a key from the provider's JWKS), issuer, audience, expiry
 //! and nonce.
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -18,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::app::Shared;
+use crate::tickets;
 
 /// Settings kept in the server settings (Admin Center → Settings).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,24 +66,20 @@ struct Discovery {
 }
 
 const MAX_DOC: usize = 256 * 1024;
-const PENDING_FOR: Duration = Duration::from_secs(600);
+/// Seconds a person has to sign in at the provider.
+const PENDING_FOR: i64 = 600;
 
-/// A sign-in that went to the provider and hasn't come back yet.
-struct Pending {
-    nonce: String,
-    verifier: String,
-    started: Instant,
+/// The `state` of a sign-in is a ticket for this; its nonce and code
+/// verifier are worked out from it, so nothing is kept while the person is
+/// at the provider.
+const SIGN_IN: &str = "openid connect sign-in";
+
+fn nonce_of(state: &str) -> String {
+    tickets::secret("openid connect nonce", state)
 }
 
-fn pending() -> &'static Mutex<HashMap<String, Pending>> {
-    static P: std::sync::OnceLock<Mutex<HashMap<String, Pending>>> = std::sync::OnceLock::new();
-    P.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn random(n: usize) -> String {
-    let mut b = vec![0u8; n];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b).expect("random bytes");
-    B64URL.encode(b)
+fn verifier_of(state: &str) -> String {
+    tickets::secret("openid connect verifier", state)
 }
 
 fn form_encode(s: &str) -> String {
@@ -141,16 +137,9 @@ pub async fn start(app: &Shared) -> Result<(String, String)> {
         bail!("Single sign-on is not set up.");
     }
     let d = discover(&s.issuer).await?;
-    let (state, nonce, verifier) = (random(24), random(24), random(48));
-    let challenge = B64URL.encode(ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes()));
-    {
-        let mut p = pending().lock().unwrap_or_else(|e| e.into_inner());
-        p.retain(|_, v| v.started.elapsed() < PENDING_FOR);
-        if p.len() > 10_000 {
-            bail!("Too many sign-ins at once; try again shortly.");
-        }
-        p.insert(state.clone(), Pending { nonce: nonce.clone(), verifier, started: Instant::now() });
-    }
+    let state = tickets::issue(SIGN_IN, PENDING_FOR, "");
+    let nonce = nonce_of(&state);
+    let challenge = B64URL.encode(ring::digest::digest(&ring::digest::SHA256, verifier_of(&state).as_bytes()));
     let sep = if d.authorization_endpoint.contains('?') { '&' } else { '?' };
     let url = format!(
         "{}{sep}response_type=code&client_id={}&redirect_uri={}&scope=openid%20email%20profile&state={state}&nonce={nonce}&code_challenge={challenge}&code_challenge_method=S256",
@@ -166,7 +155,9 @@ pub async fn finish(app: &Shared, state: &str, cookie_state: Option<&str>, code:
     if cookie_state != Some(state) {
         bail!("The sign-in was started in another browser or has expired.");
     }
-    let p = pending().lock().unwrap_or_else(|e| e.into_inner()).remove(state).filter(|p| p.started.elapsed() < PENDING_FOR).ok_or_else(|| anyhow!("The sign-in has expired; please start again."))?;
+    if tickets::open(SIGN_IN, state).is_none() {
+        bail!("The sign-in has expired; please start again.");
+    }
     let s = app.oidc();
     if !s.ready() {
         bail!("Single sign-on is not set up.");
@@ -178,7 +169,7 @@ pub async fn finish(app: &Shared, state: &str, cookie_state: Option<&str>, code:
         form_encode(&redirect_uri(app)),
         form_encode(&s.client_id),
         form_encode(&s.client_secret),
-        form_encode(&p.verifier)
+        form_encode(&verifier_of(state))
     );
     let (status, body) = crate::fetch::configured_request(
         "POST",
@@ -194,12 +185,31 @@ pub async fn finish(app: &Shared, state: &str, cookie_state: Option<&str>, code:
     }
     let id_token = tokens["id_token"].as_str().ok_or_else(|| anyhow!("the provider sent no ID token"))?;
     let jwks = get_json(&d.jwks_uri).await?;
-    let claims = verify(id_token, &jwks, &d.issuer, &s.client_id, &p.nonce, crate::store::now())?;
-    if claims["email_verified"].as_bool() == Some(false) {
+    let claims = verify(id_token, &jwks, &d.issuer, &s.client_id, &nonce_of(state), crate::store::now())?;
+    let email = email_of(&claims)?;
+    if !tickets::spend(SIGN_IN, state) {
+        bail!("The sign-in has been used before; please start again.");
+    }
+    Ok(email)
+}
+
+/// The e-mail address in an ID token's claims, unless the provider says it
+/// isn't checked. A provider that doesn't tell is taken at its word (its
+/// administrator sets the addresses). Some send the answer as text, and
+/// Microsoft Entra ID says in `xms_edov` whether the address's domain is the
+/// tenant's own: elsewhere anybody can enter any address for themselves.
+fn email_of(claims: &Value) -> Result<String> {
+    let denied = |v: &Value| match v {
+        Value::Null => false,
+        Value::Bool(b) => !b,
+        Value::Number(n) => n.as_i64() != Some(1),
+        Value::String(s) => !matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1"),
+        _ => true,
+    };
+    if denied(&claims["email_verified"]) || denied(&claims["xms_edov"]) {
         bail!("The provider hasn't verified this e-mail address.");
     }
-    let email = claims["email"].as_str().ok_or_else(|| anyhow!("The provider sent no e-mail address."))?;
-    let email = email.trim().to_ascii_lowercase();
+    let email = claims["email"].as_str().unwrap_or_default().trim().to_ascii_lowercase();
     if !email.contains('@') {
         bail!("The provider sent no e-mail address.");
     }
@@ -291,6 +301,18 @@ mod tests {
     }
 
     #[test]
+    fn a_sign_in_is_recognized_by_its_state() {
+        let state = tickets::issue(SIGN_IN, PENDING_FOR, "");
+        assert!(tickets::open(SIGN_IN, &state).is_some());
+        assert_ne!(nonce_of(&state), verifier_of(&state));
+        assert_eq!(nonce_of(&state), nonce_of(&state));
+        // Goes into addresses, a cookie and a code verifier (RFC 7636) as it is.
+        for v in [&state, &nonce_of(&state), &verifier_of(&state)] {
+            assert!(v.len() >= 43 && v.len() <= 128 && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')), "{v}");
+        }
+    }
+
+    #[test]
     fn id_tokens_are_checked() {
         let rng = ring::rand::SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
@@ -319,6 +341,20 @@ mod tests {
         // An audience list must hold the client.
         let multi = sign(&kp, &header, &json!({ "iss": "https://id.example.com/realms/ondura", "aud": ["x", "ondura"], "exp": now + 300, "nonce": "n1" }));
         assert!(verify(&multi, &jwks, "https://id.example.com/realms/ondura", "ondura", "n1", now).is_ok());
+    }
+
+    #[test]
+    fn unverified_addresses_are_refused() {
+        let ok = |v: Value| email_of(&v);
+        assert_eq!(ok(json!({ "email": " Niklas@Example.com" })).unwrap(), "niklas@example.com");
+        for yes in [json!(true), json!("true"), json!("True"), json!(1)] {
+            assert!(ok(json!({ "email": "a@example.com", "email_verified": yes })).is_ok(), "{yes}");
+        }
+        for no in [json!(false), json!("false"), json!(""), json!(0), json!([])] {
+            assert!(ok(json!({ "email": "a@example.com", "email_verified": no })).is_err(), "{no}");
+            assert!(ok(json!({ "email": "a@example.com", "email_verified": true, "xms_edov": no })).is_err(), "{no}");
+        }
+        assert!(ok(json!({ "email": "a" })).is_err() && ok(json!({})).is_err());
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str,
                 password: String,
             }
             let b: B = parse(body)?;
-            super::settings_api::check_password(user, &b.password)?;
+            super::settings_api::check_password(app, user, &b.password)?;
             let rp = rp_id(app, headers).ok_or_else(no_rp)?;
             let exclude: Vec<_> = app.store.passkeys_of(user.id).map_err(internal)?.into_iter().filter(|p| p.rp_id == rp).map(|p| json!({ "type": "public-key", "id": p.cred_id })).collect();
             Ok(json!({

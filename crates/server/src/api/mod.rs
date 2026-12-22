@@ -70,7 +70,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
 
     // Sign-in through the browser (app_login.rs): before there is a password.
     if method == Method::POST && rest == "/login/start" {
-        return crate::app_login::start(&app);
+        return crate::app_login::start(ip);
     }
     if method == Method::POST && rest == "/login/poll" {
         return crate::app_login::poll(&app, &body);
@@ -186,7 +186,7 @@ fn confirmed_app_password(app: &Shared, user: &User, body: &Bytes) -> Result<Val
     if password.is_empty() {
         return Err((StatusCode::FORBIDDEN, "A new app password takes your account password here. You can also create it in the web app.".into()));
     }
-    webmail::settings_api::check_password(user, &password)?;
+    webmail::settings_api::check_password(app, user, &password)?;
     webmail::settings_api::create_app_password(app, user, body)
 }
 
@@ -236,7 +236,7 @@ fn basic_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option
     let raw = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
     let (login, password) = crate::auth::parse_basic(raw)?;
     // The same check as the REST side: cached, rate limited, app passwords.
-    crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, Some(ip))).ok().filter(|u| u.mailbox)
+    crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &login, e, ip)).ok().filter(|u| u.mailbox)
 }
 
 async fn push_loop(app: Shared, socket: WebSocket, user_id: i64) {
@@ -736,6 +736,52 @@ mod tests {
         assert_eq!(handle(app.clone(), Method::GET, "/api/v1/me", "", &auth, Bytes::new(), ip()).await.status(), StatusCode::OK);
         let (st, _) = json(handle(app.clone(), Method::POST, "/api/v1/login/poll", "", &h, body, ip()).await).await;
         assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+
+    /// Someone signed in to the web app allows an app with one click: only on
+    /// the page itself, not through a form another site sends in their name.
+    #[tokio::test]
+    async fn allowing_an_app_takes_its_page() {
+        let (app, user) = App::test();
+        let cookie = |id: i64| {
+            let token = app.store.create_session(id, 3600).unwrap();
+            let mut h = HeaderMap::new();
+            h.insert(axum::http::header::COOKIE, HeaderValue::from_str(&format!("ondura_webmail={token}")).unwrap());
+            h
+        };
+        let text = |r: Response| async move { String::from_utf8(axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap() };
+        let field = |page: &str| page.split("name=confirm value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+        let start = || {
+            let (page, poll) = crate::login_flows::start(ip());
+            (format!("/app-login/{page}"), poll)
+        };
+        let me = cookie(user.id);
+        let (path, poll) = start();
+        let send = |path: &str, h: &HeaderMap, value: &str| crate::app_login::handle(&app, &Method::POST, path, h, &Bytes::from(format!("confirm={value}")));
+        // What the page has for another request, or for another session, doesn't do.
+        let (other_path, _) = start();
+        let other_request = field(&text(crate::app_login::handle(&app, &Method::GET, &other_path, &me, &Bytes::new())).await);
+        let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+        let other_session = field(&text(crate::app_login::handle(&app, &Method::GET, &path, &cookie(ben.id), &Bytes::new())).await);
+        for forged in ["1", "", &other_request, &other_session] {
+            let page = text(send(&path, &me, forged)).await;
+            assert!(page.contains("name=confirm"), "asked again: {page}");
+            assert!(crate::login_flows::fetch(&app.store, &poll).unwrap().is_none(), "{forged}");
+        }
+        assert!(app.store.app_passwords(user.id).unwrap().is_empty());
+        // The page's own button does, once.
+        let mine = field(&text(crate::app_login::handle(&app, &Method::GET, &path, &me, &Bytes::new())).await);
+        assert!(!text(send(&path, &me, &mine)).await.contains("name=confirm"));
+        let (email, password) = crate::login_flows::fetch(&app.store, &poll).unwrap().unwrap();
+        assert_eq!(email, user.email);
+        assert_eq!(app.store.app_password_user(&password).unwrap(), Some(user.id));
+        send(&path, &me, &mine);
+        assert!(crate::login_flows::fetch(&app.store, &poll).unwrap().is_none());
+        assert_eq!(app.store.app_passwords(user.id).unwrap().len(), 1);
+        // Without a session the button does nothing.
+        let (path, poll) = start();
+        send(&path, &HeaderMap::new(), "1");
+        assert!(crate::login_flows::fetch(&app.store, &poll).unwrap().is_none());
     }
 
     #[tokio::test]

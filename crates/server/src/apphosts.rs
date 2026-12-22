@@ -114,7 +114,12 @@ pub fn auth_url(cfg: &Config, scheme: &str, port: &str) -> String {
 /// the person to a stranger's page.
 pub fn safe_return(cfg: &Config, url: &str) -> Option<String> {
     let url = url.trim();
-    if url.starts_with('/') && !url.starts_with("//") && !url.starts_with("/\\") {
+    // Browsers drop tabs and line breaks from an address and read `\` as
+    // `/`, so `/<tab>/evil.example` would lead to another site.
+    if url.contains(|c: char| c.is_control() || c == '\\') {
+        return None;
+    }
+    if url.starts_with('/') && !url.starts_with("//") {
         return Some(url.to_string());
     }
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
@@ -180,7 +185,7 @@ mod tests {
         for ok in ["/mail/calendar", "https://files.ondura.example.com/12", "https://ondura.example.com:8443/tasks?x=1#y"] {
             assert_eq!(safe_return(&c, ok).as_deref(), Some(ok), "{ok}");
         }
-        for no in ["//evil.example/x", "https://evil.example/", "https://ondura.example.com@evil.example/", "javascript:alert(1)", "https://ondura.example.com.evil.example/"] {
+        for no in ["//evil.example/x", "https://evil.example/", "https://ondura.example.com@evil.example/", "javascript:alert(1)", "https://ondura.example.com.evil.example/", "/\t/evil.example", "/\n//evil.example", "/\\evil.example", "/mail\\..\\x", "https://ondura.example.com\\@evil.example"] {
             assert_eq!(safe_return(&c, no), None, "{no}");
         }
     }

@@ -7,7 +7,7 @@
 use anyhow::{bail, Result};
 use serde::Serialize;
 
-use crate::db::{params, OptionalExtension};
+use crate::db::{like_literal, params, OptionalExtension};
 use crate::store::{now, Store};
 
 /// A member's role in a drive, from least to most privileged.
@@ -858,7 +858,7 @@ impl Store {
         self.ensure_personal_drive(user_id)?;
         let cols: String = ITEM_COLUMNS.split(", ").map(|c| format!("i.{c}")).collect::<Vec<_>>().join(", ");
         // Escape LIKE wildcards in the user's query, then match it anywhere.
-        let needle = format!("%{}%", query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let needle = format!("%{}%", like_literal(query));
         let db = self.db_read();
         let st = db.prepare(&format!(
             "SELECT {cols}, d.id, d.name, d.kind FROM drive_items i \
@@ -870,7 +870,7 @@ impl Store {
                     OR d.id IN (SELECT drive_id FROM drive_members WHERE user_id = ?1)) \
              ORDER BY i.updated DESC LIMIT ?3"
         ))?;
-        let lower = format!("%{}%", query.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let lower = format!("%{}%", like_literal(&query.to_lowercase()));
         st.query_map(params![user_id, needle, limit, lower], |r| {
             Ok(RecentItem {
                 item: item_from_row(r)?,

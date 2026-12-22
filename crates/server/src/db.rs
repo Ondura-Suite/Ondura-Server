@@ -46,6 +46,12 @@ impl std::fmt::Display for NoRows {
 }
 impl std::error::Error for NoRows {}
 
+/// `s` standing for itself in a LIKE pattern (used with `ESCAPE '\'`): `%`
+/// and `_` in what someone typed are no wildcards.
+pub fn like_literal(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
 /// Mirrors `rusqlite::OptionalExtension`: turn a "no rows" error into `None`.
 pub trait OptionalExtension<T> {
     fn optional(self) -> Result<Option<T>>;

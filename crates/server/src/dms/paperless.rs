@@ -33,9 +33,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 
-use super::{Args, DOC_COLS, Doc, FileError, Label, Update, doc_row, like_escape};
+use super::{Args, DOC_COLS, Doc, FileError, Label, Update, doc_row};
 use crate::app::Shared;
 use crate::cloud::Role;
+use crate::db::like_literal;
 use crate::store::{Store, User};
 
 /// The Paperless-ngx version the apps are told.
@@ -258,7 +259,11 @@ fn token(app: &Shared, headers: &HeaderMap, body: &Bytes, ip: IpAddr) -> Res {
     if username.trim().is_empty() || password.is_empty() {
         return refused("Unable to log in with provided credentials.");
     }
-    match crate::auth::login_app(&app.store, &username, &password, Some(ip)) {
+    let signed_in = crate::auth::login_app(&app.store, &username, &password, Some(ip));
+    if let Err(e) = &signed_in {
+        crate::audit::app_sign_in_failed(app, "Paperless", &username, e, ip);
+    }
+    match signed_in {
         Ok(u) if u.kind == "user" && u.enabled => {
             // Signed in with an app password: the app keeps using that one.
             let given = crate::auth::normalize_app_password(&password);
@@ -339,21 +344,7 @@ fn truthy(v: &str) -> bool {
 
 /// Percent-decoding of a query part (`+` is a space).
 fn pct(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(v) = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(if b[i] == b'+' { b' ' } else { b[i] });
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    crate::http::percent_decode(s, true)
 }
 
 fn ids(v: &str) -> Vec<i64> {
@@ -714,7 +705,7 @@ impl Store {
         let mut a = Args(Vec::new());
         let mut w = format!("({}){}", scope.join(" OR "), if trash { " AND d.deleted > 0" } else { " AND d.deleted = 0" });
         for (col, word) in words.iter().take(20) {
-            let p = a.add(format!("%{}%", like_escape(word)));
+            let p = a.add(format!("%{}%", like_literal(word)));
             w += &format!(" AND {col} LIKE {p} ESCAPE '\\'");
         }
         let mut docs: Vec<Doc> = self.db_read().query_all(&format!("SELECT {DOC_COLS} FROM dms_docs d WHERE {w}"), a.0, doc_row)?;
