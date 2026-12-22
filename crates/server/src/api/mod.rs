@@ -86,9 +86,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if let Some(h) = &hello {
         crate::clients::seen(&app.store, user.id, h, ip);
     }
+    let uid = user.id;
     let mut resp = route(app.clone(), user, method, rest, query, headers, body).await;
     // An update an admin asked this client for (only when it allowed it).
-    if let Some(v) = hello.as_ref().and_then(|h| crate::clients::update_for(&app.store, h))
+    if let Some(v) = hello.as_ref().and_then(|h| crate::clients::update_for(&app.store, uid, h))
         && let Ok(v) = axum::http::HeaderValue::from_str(&v)
     {
         resp.headers_mut().insert("X-Ondura-Update", v);

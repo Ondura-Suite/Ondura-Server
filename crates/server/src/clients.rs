@@ -53,6 +53,8 @@ const WRITE_EVERY: i64 = 300;
 const KEEP_FOR: i64 = 90 * 86_400;
 /// Most installations kept in memory at once.
 const MAX_LIVE: usize = 20_000;
+/// Most installations kept of one account: a client makes up its id itself.
+const MAX_PER_USER: usize = 50;
 
 /// What a client may say about updates managed by the server.
 pub const UPDATE_CHOICES: [&str; 5] = ["allow", "deny", "ask", "store", "manual"];
@@ -135,10 +137,17 @@ pub fn seen(store: &Store, user: i64, hello: &Hello, ip: std::net::IpAddr) {
     let ip = ip.to_canonical().to_string();
     let write = {
         let mut m = live().lock().unwrap_or_else(|e| e.into_inner());
-        if m.len() >= MAX_LIVE && !m.contains_key(&(user, hello.device.clone())) {
-            m.retain(|_, l| l.sockets > 0 || l.last >= now - CONNECTED_FOR);
+        if !m.contains_key(&(user, hello.device.clone())) {
             if m.len() >= MAX_LIVE {
-                return;
+                m.retain(|_, l| l.sockets > 0 || l.last >= now - CONNECTED_FOR);
+                if m.len() >= MAX_LIVE {
+                    return;
+                }
+            }
+            // The account's one not heard of for the longest makes room.
+            if m.keys().filter(|k| k.0 == user).count() >= MAX_PER_USER {
+                let Some(old) = m.iter().filter(|(k, l)| k.0 == user && l.sockets == 0).min_by_key(|(_, l)| l.last).map(|(k, _)| k.clone()) else { return };
+                m.remove(&old);
             }
         }
         let l = m.entry((user, hello.device.clone())).or_default();
@@ -165,20 +174,22 @@ pub fn seen(store: &Store, user: i64, hello: &Hello, ip: std::net::IpAddr) {
         }
     }
     // Asked to update and now there: the request is done.
-    if let Some(want) = pushed(store, &hello.device)
+    let key = (user, hello.device.clone());
+    if let Some(want) = pushed(store, &key)
         && !newer(&want, &hello.version)
     {
-        if let Err(e) = crate::blocking(|| store.set_client_push(std::slice::from_ref(&hello.device), "", "", now)) {
+        if let Err(e) = crate::blocking(|| store.set_client_push(std::slice::from_ref(&key), "", "", now)) {
             tracing::warn!("ending the update request failed: {e:#}");
         }
-        pushes(store).remove(&hello.device);
+        pushes(store).remove(&key);
     }
 }
 
-/// Versions admins asked installations to update to (device → version),
-/// read from the database once.
-fn pushes(store: &Store) -> std::sync::MutexGuard<'static, HashMap<String, String>> {
-    static P: std::sync::OnceLock<Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+/// Versions admins asked installations to update to, read from the database
+/// once. Per account: what one says about an installation is nothing
+/// another one's client has to follow.
+fn pushes(store: &Store) -> std::sync::MutexGuard<'static, HashMap<Key, String>> {
+    static P: std::sync::OnceLock<Mutex<HashMap<Key, String>>> = std::sync::OnceLock::new();
     P.get_or_init(|| Mutex::new(crate::blocking(|| store.client_pushes()).unwrap_or_else(|e| {
         tracing::warn!("reading update requests failed: {e:#}");
         HashMap::new()
@@ -187,39 +198,34 @@ fn pushes(store: &Store) -> std::sync::MutexGuard<'static, HashMap<String, Strin
     .unwrap_or_else(|e| e.into_inner())
 }
 
-fn pushed(store: &Store, device: &str) -> Option<String> {
-    pushes(store).get(device).cloned()
+fn pushed(store: &Store, key: &Key) -> Option<String> {
+    pushes(store).get(key).cloned()
 }
 
 /// The version an answer to this client tells it to install
 /// (`X-Ondura-Update`): only when it allowed it and is older.
-pub fn update_for(store: &Store, hello: &Hello) -> Option<String> {
+pub fn update_for(store: &Store, user: i64, hello: &Hello) -> Option<String> {
     if hello.updates != "allow" {
         return None;
     }
-    pushed(store, &hello.device).filter(|v| newer(v, &hello.version))
+    pushed(store, &(user, hello.device.clone())).filter(|v| newer(v, &hello.version))
 }
 
 /// Asks `devices` to update to `version` (empty: cancels the request).
 /// Only installations that allowed it are asked; the number asked.
 pub fn push(store: &Store, devices: &[String], version: &str, by: &str) -> Result<usize> {
     let now = crate::store::now();
-    let allowed: Vec<String> = if version.is_empty() {
-        devices.to_vec()
-    } else {
-        let all = store.clients(0)?;
-        devices.iter().filter(|d| all.iter().any(|c| &c.device == *d && c.updates == "allow")).cloned().collect()
-    };
-    store.set_client_push(&allowed, version, by, now)?;
+    let asked: Vec<Key> = store.clients(0)?.into_iter().filter(|c| devices.contains(&c.device) && (version.is_empty() || c.updates == "allow")).map(|c| (c.user_id, c.device)).collect();
+    store.set_client_push(&asked, version, by, now)?;
     let mut p = pushes(store);
-    for d in &allowed {
+    for key in &asked {
         if version.is_empty() {
-            p.remove(d);
+            p.remove(key);
         } else {
-            p.insert(d.clone(), version.to_string());
+            p.insert(key.clone(), version.to_string());
         }
     }
-    Ok(allowed.len())
+    Ok(devices.iter().filter(|d| asked.iter().any(|(_, a)| a == *d)).count())
 }
 
 /// The push WebSocket of a client opened (`true`) or closed.
@@ -327,6 +333,10 @@ impl Store {
             params![user, &h.device, &h.name, &h.platform, &h.version, main.map_or(-1, i64::from), ip, now, &h.updates],
         )?;
         db.execute("DELETE FROM client_devices WHERE last_seen < ?1", params![now - KEEP_FOR])?;
+        db.execute(
+            "DELETE FROM client_devices WHERE user_id = ?1 AND device_id NOT IN (SELECT device_id FROM client_devices WHERE user_id = ?1 ORDER BY last_seen DESC, device_id LIMIT ?2)",
+            params![user, MAX_PER_USER as i64],
+        )?;
         // The account's entries from before its client reported an id (an
         // older version, known only by its address): from this address it
         // is this computer now; from another one (the address changed, or
@@ -365,17 +375,20 @@ impl Store {
         })
     }
 
-    /// Installations asked to update (device → version).
-    fn client_pushes(&self) -> Result<HashMap<String, String>> {
+    /// Installations asked to update, with the version.
+    fn client_pushes(&self) -> Result<HashMap<Key, String>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT DISTINCT device_id, push_version FROM client_devices WHERE push_version <> ''")?;
-        Ok(st.query_map([0i64; 0], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.into_iter().collect())
+        let st = db.prepare("SELECT user_id, device_id, push_version FROM client_devices WHERE push_version <> ''")?;
+        Ok(st.query_map([0i64; 0], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.into_iter().collect())
     }
 
-    fn set_client_push(&self, devices: &[String], version: &str, by: &str, now: i64) -> Result<()> {
+    fn set_client_push(&self, clients: &[Key], version: &str, by: &str, now: i64) -> Result<()> {
         let db = self.db();
-        for d in devices {
-            db.execute("UPDATE client_devices SET push_version = ?1, push_at = ?2, push_by = ?3 WHERE device_id = ?4", params![version, if version.is_empty() { 0 } else { now }, by, d])?;
+        for (user, device) in clients {
+            db.execute(
+                "UPDATE client_devices SET push_version = ?1, push_at = ?2, push_by = ?3 WHERE user_id = ?4 AND device_id = ?5",
+                params![version, if version.is_empty() { 0 } else { now }, by, user, device],
+            )?;
         }
         Ok(())
     }
@@ -467,6 +480,16 @@ mod tests {
     }
 
     #[test]
+    fn an_account_has_a_bounded_number_of_clients() {
+        let (store, user) = crate::store::test_store();
+        for n in 0..MAX_PER_USER + 30 {
+            seen(&store, user.id, &Hello { device: format!("made-up-{n}"), version: "1.1.106".into(), ..Default::default() }, ip());
+        }
+        assert_eq!(store.clients(0).unwrap().len(), MAX_PER_USER);
+        assert!(live().lock().unwrap().keys().filter(|k| k.0 == user.id).count() <= MAX_PER_USER);
+    }
+
+    #[test]
     fn versions_compare() {
         assert!(newer("1.1.10", "1.1.9") && !newer("1.1.9", "1.1.9") && !newer("1.0.0", "1.1.0"));
         assert!(valid_version("1.1.107") && !valid_version("1.1") && !valid_version("1.1.x") && !valid_version("../1.1.1"));
@@ -480,16 +503,22 @@ mod tests {
         seen(&store, user.id, &yes, ip());
         seen(&store, user.id, &no, ip());
         assert_eq!(push(&store, &["dev-yes".into(), "dev-no".into()], "1.1.108", "admin@example.com").unwrap(), 1);
-        assert_eq!(update_for(&store, &yes).as_deref(), Some("1.1.108"));
-        assert_eq!(update_for(&store, &no), None);
+        assert_eq!(update_for(&store, user.id, &yes).as_deref(), Some("1.1.108"));
+        assert_eq!(update_for(&store, user.id, &no), None);
         // Taken back by the person: no longer told.
-        assert_eq!(update_for(&store, &Hello { updates: "deny".into(), ..yes.clone() }), None);
-        let c = store.clients(0).unwrap().into_iter().find(|c| c.device == "dev-yes").unwrap();
+        assert_eq!(update_for(&store, user.id, &Hello { updates: "deny".into(), ..yes.clone() }), None);
+        // Another account that names the same installation neither gets the
+        // request nor ends it.
+        let other = store.create_user("ben@example.com", "Ben", "pw", "user").unwrap().id;
+        seen(&store, other, &Hello { version: "9.9.9".into(), ..yes.clone() }, ip());
+        assert_eq!(update_for(&store, other, &yes), None);
+        assert_eq!(update_for(&store, user.id, &yes).as_deref(), Some("1.1.108"));
+        let c = store.clients(0).unwrap().into_iter().find(|c| c.device == "dev-yes" && c.user_id == user.id).unwrap();
         assert_eq!((c.push_version.as_str(), c.updates.as_str(), c.push_by.as_str()), ("1.1.108", "allow", "admin@example.com"));
         // Updated: the request is done.
         let done = Hello { version: "1.1.108".into(), ..yes };
         seen(&store, user.id, &done, ip());
-        assert_eq!(update_for(&store, &done), None);
+        assert_eq!(update_for(&store, user.id, &done), None);
         assert!(store.clients(0).unwrap().iter().all(|c| c.push_version.is_empty()));
     }
 }
