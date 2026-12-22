@@ -247,7 +247,8 @@ pub async fn serve(app: Shared, method: Method, raw_path: &str, query: &str, hea
         let mut r = login_flow(&app, &method, rest, query, headers, &body, ip).await;
         let h = r.headers_mut();
         h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
-        h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"));
+        let csp = format!("default-src 'none'; style-src 'unsafe-inline'; script-src {}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", crate::i18n::script_hash(BACK_SCRIPT));
+        h.insert("Content-Security-Policy", HeaderValue::from_str(&csp).unwrap_or(HeaderValue::from_static("default-src 'none'")));
         h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
         h.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -499,6 +500,9 @@ fn html_page(msg: &str) -> String {
     format!("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Ondura</title><body style=\"font-family:system-ui;background:#0b0d12;color:#e7e9ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:360px;padding:28px;border:1px solid #232733;border-radius:14px;background:#141824\"><h2 style=\"margin:0 0 8px\">Ondura Cloud</h2><p style=\"color:#9aa3b2\">{}</p></div></body>", xml_escape(msg))
 }
 
+/// The only script of these pages (named in their Content-Security-Policy).
+const BACK_SCRIPT: &str = "location.href=document.getElementById('back').href";
+
 /// Whether the browser runs on Android.
 fn is_android(headers: &HeaderMap) -> bool {
     headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).is_some_and(|ua| ua.to_ascii_lowercase().contains("android"))
@@ -521,7 +525,7 @@ fn connected_page(app: &Shared, headers: &HeaderMap, login: &str, app_password: 
     let link = format!("nc://login/server:{}&user:{}&password:{}", enc(&base_url(app)), enc(login), enc(app_password));
     let body = if phone {
         format!(
-            "<p style=\"color:#9aa3b2\">{msg}</p><a href=\"{href}\" id=back style=\"display:block;text-align:center;padding:10px;border-radius:8px;background:#4f6ef7;color:#fff;font-weight:600;text-decoration:none\">{btn}</a><script>location.href=document.getElementById('back').href</script>",
+            "<p style=\"color:#9aa3b2\">{msg}</p><a href=\"{href}\" id=back style=\"display:block;text-align:center;padding:10px;border-radius:8px;background:#4f6ef7;color:#fff;font-weight:600;text-decoration:none\">{btn}</a><script>{BACK_SCRIPT}</script>",
             msg = xml_escape(mobile), btn = xml_escape(button), href = xml_escape(&link)
         )
     } else {
@@ -1789,7 +1793,12 @@ mod tests {
         assert!(r.contains("appPassword"), "{r}");
         // Android: back to the app with the sign-in; polling gets nothing (no second account).
         let (login, poll) = start(app.clone()).await;
-        let page = body_string(handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile"), form.clone()).await).await;
+        let r = handle(app.clone(), Method::POST, &format!("/index.php/login/v2/flow/{login}"), "", &browser("Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile"), form.clone()).await;
+        let csp = r.headers()["content-security-policy"].to_str().unwrap().to_string();
+        let page = body_string(r).await;
+        // The browser runs the page's own script and no other.
+        let script = page.split("<script>").nth(1).and_then(|x| x.split("</script>").next()).unwrap();
+        assert!(csp.contains(&format!("script-src {};", crate::i18n::script_hash(script))), "{csp}");
         let link = page.split("href=\"").nth(1).unwrap().split('"').next().unwrap().replace("&amp;", "&");
         assert!(link.starts_with("nc://login/server:https%3A%2F%2F") && link.contains(&format!("&user:{}", user.email.replace('@', "%40"))) && link.contains("&password:"), "{link}");
         let pw = link.rsplit("password:").next().unwrap();

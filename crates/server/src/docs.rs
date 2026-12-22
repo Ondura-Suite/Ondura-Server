@@ -531,7 +531,9 @@ footer { margin-top: 18px; color: var(--muted); font-size: 12.5px; text-align: c
 @media print { header, nav { display: none !important; } .layout { display: block; } main { padding: 0; } article { border: 0; padding: 0; } }
 "##;
 
-const SCRIPT: &str = r##"
+/// The guides' only script (named in their Content-Security-Policy, see
+/// `http::docs_response`).
+pub const SCRIPT: &str = r##"
 (() => {
   const q = document.getElementById("q"), box = document.getElementById("results");
   let index = null, sel = 0;

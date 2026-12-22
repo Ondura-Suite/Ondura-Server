@@ -97,6 +97,14 @@ pub fn for_sending(page: &str, rest: &str) -> (String, String) {
     (page.replace(SCRIPT_TAG, &tag), format!("default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'; {rest}"))
 }
 
+/// How a Content-Security-Policy names the one fixed script of a page: only
+/// this very text runs there.
+pub fn script_hash(script: &str) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    format!("'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(script.as_bytes())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{LANGUAGES, Ui, pack};

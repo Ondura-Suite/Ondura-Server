@@ -185,7 +185,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   own script: each response names it with a fresh nonce in the
   Content-Security-Policy, so markup that reaches a page some other way (a
   prepared office file, a name, a mail) can't run script, `on…` attributes
-  or `javascript:` links. Stored files are never handed out as script
+  or `javascript:` links. The other pages with a script (the guides, the page
+  after connecting a Nextcloud app) name it by its hash. Stored files are never handed out as script
   (requests with `Sec-Fetch-Dest: script` and the like get `403`). The
   editors also take quotes and angle brackets out of a document's look
   values (fonts, colours, ids) when they read it, and use a colour only when

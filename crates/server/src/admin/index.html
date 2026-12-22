@@ -1706,7 +1706,8 @@ function tabProfile(c, m, foot) {
 function tabSignature(c, m, foot) {
   c.innerHTML = '<div class="row" style="gap:6px;margin-bottom:6px" id="sgBar">' +
     [["bold", "<b>B</b>"], ["italic", "<i>I</i>"], ["underline", "<u>U</u>"], ["createLink", "🔗"], ["removeFormat", "T<sub>x</sub>"]].map(([cmd, l]) => '<button class="btn ghost" type="button" data-cmd="' + cmd + '">' + l + "</button>").join("") + "</div>" +
-    '<div id="sgEd" contenteditable="true" style="min-height:120px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-solid)"></div>' +
+    // The signature stays inside its box, whatever its styles say.
+    '<div id="sgEd" contenteditable="true" style="contain:paint;overflow:auto;min-height:120px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-solid)"></div>' +
     '<p class="muted">' + esc(t("sharedSigLead")) + "</p>";
   $("#sgEd").innerHTML = m.signature || "";
   c.querySelectorAll("#sgBar button").forEach((b) => b.onmousedown = (e) => {

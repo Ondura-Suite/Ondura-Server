@@ -53,7 +53,10 @@ fn docs_response(rest: &str) -> Response {
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"));
+    static CSP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        format!("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src {}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", crate::i18n::script_hash(crate::docs::SCRIPT))
+    });
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&CSP).unwrap_or(HeaderValue::from_static("default-src 'none'")));
     r
 }
 
@@ -625,6 +628,17 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn a_guide_runs_only_its_own_script() {
+        for page in ["", "admin", "webmail.html"] {
+            let r = docs_response(page);
+            let csp = r.headers()["content-security-policy"].to_str().unwrap().to_string();
+            let html = String::from_utf8(axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+            let script = html.split("<script>").nth(1).and_then(|x| x.split("</script>").next()).unwrap();
+            assert!(csp.contains(&format!("script-src {};", crate::i18n::script_hash(script))), "{page}: {csp}");
+        }
+    }
 
     #[test]
     fn percent_decoding_takes_any_text() {
