@@ -63,9 +63,20 @@ fn flag_bits(names: &[String]) -> i64 {
     names.iter().filter_map(|n| FLAG_NAMES.iter().find(|(k, _)| k.eq_ignore_ascii_case(n.trim_start_matches('\\')))).fold(0, |a, (_, b)| a | b)
 }
 
-/// One folder name as a path segment of the archive: `/` and `%` escaped.
+/// One folder name as a path segment of the archive: `/` and `%` escaped,
+/// and what the program that unpacks it could take for another place than
+/// the folder it unpacks to (`..`, a backslash, a drive's colon).
 fn seg_encode(name: &str) -> String {
-    name.replace('%', "%25").replace('/', "%2F")
+    let dots = matches!(name, "." | "..");
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if c.is_ascii_control() || "%/\\:".contains(c) || (dots && c == '.') {
+            out.push_str(&format!("%{:02X}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// A file name part made from a subject: no path or reserved characters, at
@@ -604,6 +615,8 @@ mod tests {
     fn file_names_are_safe() {
         assert_eq!(file_stem("Re: a/b \"c\"?\t "), "Re a b c");
         assert_eq!(seg_encode("a/b%c"), "a%2Fb%25c");
+        assert_eq!(seg_encode("Größe 1.2 …"), "Größe 1.2 …");
+        assert_eq!((seg_encode(".."), seg_encode("..\\x"), seg_encode("C:\n")), ("%2E%2E".into(), "..%5Cx".into(), "C%3A%0A".into()));
     }
 
     #[test]

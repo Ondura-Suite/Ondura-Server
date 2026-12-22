@@ -2,7 +2,7 @@
 //! calls go straight to the other server's handler, signatures and policy
 //! are checked as on the network.
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use axum::body::Bytes;
 use serde_json::json;
@@ -11,14 +11,18 @@ use super::*;
 use crate::app::{App, LiveConfig, SettingsOverrides};
 use crate::webmail::chat_api;
 
-/// The servers of the running tests, by their domains.
-fn servers() -> &'static Mutex<Vec<Shared>> {
-    static S: std::sync::OnceLock<Mutex<Vec<Shared>>> = std::sync::OnceLock::new();
-    S.get_or_init(Default::default)
+/// The servers of the running tests. Only named here, not kept: each holds
+/// several database connections until its test is over.
+static SERVERS: Mutex<Vec<Weak<App>>> = Mutex::new(Vec::new());
+
+fn servers() -> Vec<Shared> {
+    let mut all = SERVERS.lock().unwrap();
+    all.retain(|a| a.strong_count() > 0);
+    all.iter().filter_map(Weak::upgrade).collect()
 }
 
 fn by_domain(domain: &str) -> Option<Shared> {
-    servers().lock().unwrap().iter().find(|a| a.store.is_local_domain(domain)).cloned()
+    servers().into_iter().find(|a| a.store.is_local_domain(domain))
 }
 
 pub(super) fn fake_discover(domain: &str) -> Option<Remote> {
@@ -39,7 +43,7 @@ pub(super) async fn fake_call(base: &str, path: &str, _host: &str, time: i64, si
     if stuck().lock().unwrap().iter().any(|h| base.ends_with(h.as_str())) {
         return std::future::pending().await;
     }
-    let app = servers().lock().unwrap().iter().find(|a| format!("https://{}", a.hostname()) == base).cloned()?;
+    let app = servers().into_iter().find(|a| format!("https://{}", a.hostname()) == base)?;
     let mut h = axum::http::HeaderMap::new();
     h.insert("ondura-fed-time", time.to_string().parse().unwrap());
     h.insert("ondura-fed-signature", sig.parse().unwrap());
@@ -70,7 +74,7 @@ fn server(name: &str) -> (Shared, User, String) {
         mirrored: Default::default(),
         services: Default::default(),
     });
-    servers().lock().unwrap().push(app.clone());
+    SERVERS.lock().unwrap().push(Arc::downgrade(&app));
     (app, user, domain)
 }
 
