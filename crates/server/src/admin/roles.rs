@@ -126,14 +126,11 @@ impl Store {
     pub fn admin_roles(&self) -> Result<Vec<Role>> {
         let db = self.db_read();
         let mut roles = db.query_all("SELECT id, name, description, permissions, domains FROM admin_roles ORDER BY name, id", params![], |r| {
-            Ok(Role {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                description: r.get(2)?,
-                permissions: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
-                domains: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
-                members: Vec::new(),
-            })
+            // No domains means all of them, so a list that can't be read
+            // leaves the role without rights.
+            let domains: Option<Vec<String>> = serde_json::from_str(&r.get::<_, String>(4)?).ok();
+            let permissions = if domains.is_some() { serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default() } else { BTreeMap::new() };
+            Ok(Role { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, permissions, domains: domains.unwrap_or_default(), members: Vec::new() })
         })?;
         let members = db.query_all(
             "SELECT m.role_id, u.email FROM admin_role_members m JOIN users u ON u.id = m.user_id ORDER BY u.email",
@@ -356,6 +353,9 @@ mod tests {
         assert!(org.org && org.global("spam", Level::Edit) && org.domains("mailboxes", Level::Edit).is_none());
 
         assert!(store.save_admin_role(Role { name: "X".into(), domains: vec!["nope.example".into()], ..Default::default() }).is_err());
+        // Domains that can't be read don't make it a role for all of them.
+        store.db().execute("UPDATE admin_roles SET domains = 'other.org' WHERE id = ?1", params![role.id]).unwrap();
+        assert!(!Access::of(&store, &store.user(anna.id).unwrap().unwrap()).any());
         store.delete_admin_role(role.id).unwrap();
         assert!(!Access::of(&store, &store.user(anna.id).unwrap().unwrap()).any());
     }

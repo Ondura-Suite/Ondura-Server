@@ -2291,6 +2291,9 @@ impl Store {
         if self.resolve_address(&email)?.is_some_and(|(_, exact)| exact) {
             bail!("{email} is already in use");
         }
+        if self.group_by_address(&email)?.is_some() {
+            bail!("{email} is the address of a group");
+        }
         let hash = crate::auth::hash_password(password)?;
         let mut db = self.db();
         let tx = db.transaction()?;
@@ -2763,6 +2766,9 @@ impl Store {
         }
         if self.user_by_email(&address)?.is_some() {
             bail!("{address} is a mailbox");
+        }
+        if self.group_by_address(&address)?.is_some() {
+            bail!("{address} is the address of a group");
         }
         self.db().execute("INSERT INTO aliases (address, user_id) VALUES (?1, ?2) ON CONFLICT(address) DO UPDATE SET user_id = excluded.user_id", params![address, user_id])?;
         Ok(())
@@ -3997,7 +4003,7 @@ pub fn normalize_domain(name: &str) -> Result<String> {
 pub fn normalize_address(address: &str) -> Result<String> {
     let a = address.trim().to_ascii_lowercase();
     let Some((local, domain)) = a.rsplit_once('@') else { bail!("invalid address {address:?}") };
-    if local.is_empty() || local.contains([' ', '<', '>', '"', ',']) {
+    if local.is_empty() || local.contains(['<', '>', '"', ',', ';', '@', '\\']) || local.contains(|c: char| c.is_whitespace() || c.is_control()) {
         bail!("invalid address {address:?}");
     }
     normalize_domain(domain)?;
@@ -4383,6 +4389,14 @@ fn postgres_backend_smoke() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_are_one_plain_word() {
+        assert_eq!(normalize_address(" Jörg.O'Neil+x@Example.com ").unwrap(), "jörg.o'neil+x@example.com");
+        for a in ["a\r\nb@example.com", "a\tb@example.com", "a\u{a0}b@example.com", "anna@example.com@other.org", "a;b@example.com", "a\\b@example.com", "@example.com", "a@b", "a@exa mple.com"] {
+            assert!(normalize_address(a).is_err(), "{a:?}");
+        }
+    }
 
     #[test]
     fn schema_columns_can_be_added_later() {

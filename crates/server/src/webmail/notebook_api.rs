@@ -126,7 +126,11 @@ pub fn set_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad("The notebook already belongs to this person."));
     }
     let had = app.store.notebook_role(target.id, &nb).map_err(internal)?.is_some();
-    let can_write = b.role != "viewer";
+    let can_write = match b.role.as_str() {
+        "editor" | "" => true,
+        "viewer" => false,
+        _ => return Err(bad("no such role")),
+    };
     app.store.set_notebook_member(nb.id, target.id, can_write).map_err(|e| bad(e.to_string()))?;
     app.store.audit(&user.email, "share.notebook", &format!("{} {} {}", nb.name, target.email, if can_write { "editor" } else { "viewer" }));
     if !had {

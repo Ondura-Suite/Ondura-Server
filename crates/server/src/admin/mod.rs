@@ -232,11 +232,13 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
             _ => Err(not_found()),
         }));
     }
-    // eDiscovery downloads: one message, all matches as mbox or as CSV.
+    // eDiscovery downloads: one message, all matches as mbox or as CSV. Like
+    // the search itself they are reading everyone's mail, which a role that
+    // may only look at the Admin Center's pages doesn't include.
     if method == Method::GET
         && let Some(file) = api.strip_prefix("/ediscovery/")
     {
-        if !access.global("ediscovery", Level::View) {
+        if !access.global("ediscovery", Level::Edit) {
             return denied();
         }
         return security_headers(ediscovery_download(&app, &admin, file, query));
@@ -1725,7 +1727,19 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             Ok(app.settings_json())
         }
         // ------------------------------------------------------ admin roles
-        ("GET", ["roles"]) => Ok(json!({ "roles": store.admin_roles().map_err(internal)?, "areas": roles::AREAS.iter().map(|(a, s)| json!({ "id": a, "domains": s })).collect::<Vec<_>>(), "domains": store.domains().map_err(internal)? })),
+        ("GET", ["roles"]) => {
+            let list = store.admin_roles().map_err(internal)?;
+            // Also the domains a role still names after they were removed:
+            // the editor would leave them out otherwise, and saving the role
+            // (a new member, say) would lift its limit.
+            let mut domains = store.domains().map_err(internal)?;
+            for d in list.iter().flat_map(|r| &r.domains) {
+                if !domains.contains(d) {
+                    domains.push(d.clone());
+                }
+            }
+            Ok(json!({ "roles": list, "areas": roles::AREAS.iter().map(|(a, s)| json!({ "id": a, "domains": s })).collect::<Vec<_>>(), "domains": domains }))
+        }
         ("POST", ["roles"]) | ("PUT", ["roles", _]) => {
             let mut r: Role = parse(body)?;
             r.id = match parts.get(1) {
@@ -1978,6 +1992,37 @@ mod tests {
         let (st, _, _) = req(&app, "POST", "/admin/api/aliases", cookie.as_deref(), json!({ "address": "chef@example.com", "mailboxId": carla.id })).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(s.aliases_of(carla.id).unwrap(), ["chef@example.com"]);
+    }
+
+    #[tokio::test]
+    async fn looking_at_ediscovery_reads_no_mail() {
+        let (app, niklas) = crate::app::App::test();
+        let s = &app.store;
+        let inbox = s.folder_by_role(niklas.id, "inbox").unwrap().unwrap();
+        let mime = b"From: a@other.org\r\nTo: niklas@example.com\r\nSubject: Gehalt\r\n\r\nVertraulich\r\n";
+        s.insert_mail(crate::store::NewMail { user_id: niklas.id, folder_id: inbox.id, mime, flags: 0, received: crate::store::now(), writer: "" }).unwrap();
+        s.create_user("ben@example.com", "Ben", "pw-ben", "user").unwrap();
+        let role = |level: &str| roles::Role { name: "R".into(), permissions: [("ediscovery".to_string(), level.to_string())].into(), members: vec!["ben@example.com".into()], ..Default::default() };
+        let id = s.save_admin_role(role("view")).unwrap().id;
+        let (st, _, cookie) = sign_in(&app, "ben@example.com", "pw-ben").await;
+        assert_eq!(st, StatusCode::OK);
+        let q = "q=%7B%22words%22%3A%22gehalt%22%7D";
+        let all = [format!("/admin/api/ediscovery/export.mbox?{q}"), format!("/admin/api/ediscovery/export.csv?{q}"), "/admin/api/ediscovery/item/m1.eml".to_string()];
+        for path in &all {
+            let (st, _, _) = req(&app, "GET", path, cookie.as_deref(), Value::Null).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{path}");
+        }
+        s.save_admin_role(roles::Role { id, ..role("edit") }).unwrap();
+        let (st, _, _) = req(&app, "GET", &all[0], cookie.as_deref(), Value::Null).await;
+        assert_eq!(st, StatusCode::OK);
+        // The role editor shows a role's domain also when it was removed.
+        s.add_domain("old.example").unwrap();
+        s.save_admin_role(roles::Role { name: "Old".into(), domains: vec!["old.example".into()], ..Default::default() }).unwrap();
+        s.remove_domain("old.example").unwrap();
+        s.update_user(niklas.id, None, None, Some(true), None).unwrap();
+        let (_, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
+        let (_, v, _) = req(&app, "GET", "/admin/api/roles", cookie.as_deref(), Value::Null).await;
+        assert_eq!(v["domains"], json!(["example.com", "old.example"]));
     }
 
     #[tokio::test]

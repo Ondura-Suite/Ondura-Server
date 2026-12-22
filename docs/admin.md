@@ -622,7 +622,8 @@ Tables `online_archives`, `online_archive_folders`, `litigation_holds` and
   addresses. Mail to the list from other servers and from people here
   (web app, mail apps, ActiveSync, EWS) is delivered to every member;
   copies for outside members go through the queue. The list's address
-  must not be a mailbox or alias. People find lists among the recipients
+  must not be a mailbox or alias, and none can be made for the address of
+  a group. People find lists among the recipients
   in the web app (`GET /mail/api/directory/groups`).
 - **Team groups** — a shared mailbox of its own
   (inbox and calendar, at the group's address) and a library (owned by the
@@ -1031,7 +1032,10 @@ role members) and their aliases, so a delegated admin can't take over a more
 powerful account by resetting its password or by taking over one of its
 addresses. Held items of a mailbox on litigation hold are
 mail: listing and downloading them takes the right to *change* that mailbox,
-reading mailboxes is not enough. Changes to roles are audited (`admin-role.create`,
+reading mailboxes is not enough. eDiscovery is the same: searching, opening
+and exporting mail take *change*, so a role like *Read only* reads nobody's
+mail. When a role's domain is removed, the role keeps it (and with it its
+limit) until an organization admin takes it out. Changes to roles are audited (`admin-role.create`,
 `.update`, `.delete`). Taking a role away ends the member's Admin Center
 session at its next request. API: `GET/POST /admin/api/roles`,
 `PUT/DELETE /admin/api/roles/<id>`; `GET /admin/api/me` returns the signed-in

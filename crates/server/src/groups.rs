@@ -215,6 +215,9 @@ mod tests {
         let all = s.add_group("alle@example.com", "Alle", "list", "members", 0, 0).unwrap();
         let sales = s.add_group("Vertrieb@Example.com", "Vertrieb", "list", "anyone", 0, 0).unwrap();
         assert_eq!(sales.address, "vertrieb@example.com");
+        // The address is the group's: no mailbox or alias takes its mail.
+        assert!(s.create_user("vertrieb@example.com", "x", "pw", "user").is_err());
+        assert!(s.add_alias("Vertrieb@example.com", anna.id).is_err());
         s.set_group_members(sales.id, &["ben@example.com".into(), "kunde@partner.de".into(), "alle@example.com".into()]).unwrap();
         let (added, _) = s.set_group_members(all.id, &["anna@example.com".into(), "vertrieb@example.com".into(), " ".into()]).unwrap();
         assert_eq!(added.len(), 2);

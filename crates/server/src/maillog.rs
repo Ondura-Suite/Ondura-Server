@@ -137,8 +137,10 @@ fn domain_param(domains: Option<&[String]>) -> String {
     }
 }
 
+/// The domain a line belongs to. The queries match it as a pattern, and an
+/// outside sender can call itself `x@%`: that is no domain of anyone's.
 fn domain_of(address: &str) -> String {
-    address.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).unwrap_or_default()
+    address.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).filter(|d| !d.contains(['%', '_', ','])).unwrap_or_default()
 }
 
 fn cut(s: &str, max: usize) -> String {
@@ -282,12 +284,16 @@ mod tests {
         assert!(s.mail_log(&Query { domains: Some(vec![]), ..Default::default() }).unwrap().is_empty());
         assert_eq!(s.mail_daily(0, 0, Some(&mine)).unwrap().iter().map(|d| d.2).sum::<i64>(), 2);
         assert_eq!(days.iter().map(|d| d.2).sum::<i64>(), 3);
+        // An outside sender can't name a domain that matches all of them.
+        s.mail_log_add(&Event { sender: "a@%", ..ev(Direction::In, Outcome::Received, "anna@example.com", "") }).unwrap();
+        assert_eq!(s.mail_counts(0, Some(&other)).unwrap().values().sum::<i64>(), 3);
+        assert_eq!(s.mail_counts(0, Some(&mine)).unwrap().values().sum::<i64>(), 3);
         // A period: only lines written since then.
-        assert_eq!(s.mail_log(&Query { since: Some(now() - 60), ..Default::default() }).unwrap().len(), 3);
+        assert_eq!(s.mail_log(&Query { since: Some(now() - 60), ..Default::default() }).unwrap().len(), 4);
         assert!(s.mail_log(&Query { since: Some(now() + 60), ..Default::default() }).unwrap().is_empty());
         assert!(s.mail_log_oldest(None).unwrap().is_some_and(|t| t <= now()));
         assert_eq!(s.mail_log_oldest(Some(&[])).unwrap(), None);
-        assert_eq!(s.mail_log_prune(now() + 10).unwrap(), 3);
+        assert_eq!(s.mail_log_prune(now() + 10).unwrap(), 4);
         assert!(s.mail_log(&Query::default()).unwrap().is_empty());
     }
 }
