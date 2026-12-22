@@ -161,6 +161,11 @@ impl Store {
         Ok(())
     }
 
+    /// The directory entry an account is linked to.
+    fn ldap_guid(&self, user_id: i64) -> Result<Option<String>> {
+        self.db_read().query_row("SELECT guid FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [user_id], |r| r.get(0)).optional()
+    }
+
     /// The directory entry (DN) of a synced account.
     pub fn ldap_dn(&self, user_id: i64) -> Result<Option<String>> {
         self.db_read().query_row("SELECT dn FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [user_id], |r| r.get(0)).optional()
@@ -174,15 +179,25 @@ impl Store {
 
 // ------------------------------------------------------------ sign-in
 
-/// For sign-in: `Some(result)` when this account's password is checked by
-/// the directory, `None` when the local password counts.
-pub fn check_password(store: &Store, user_id: i64, password: &str) -> Option<bool> {
+/// Whether the directory checks this account's password: its entry, and how
+/// to reach the directory.
+fn password_entry(store: &Store, user_id: i64) -> Option<(String, LdapSettings)> {
     // Only accounts that came from the directory.
     let dn = store.ldap_dn(user_id).ok().flatten()?;
     let s = current(store);
-    if !s.enabled || !s.sign_in {
-        return None;
-    }
+    (s.enabled && s.sign_in).then_some((dn, s))
+}
+
+/// Whether the account's password is kept in the directory (and can't be
+/// changed here).
+pub fn has_password(store: &Store, user_id: i64) -> bool {
+    password_entry(store, user_id).is_some()
+}
+
+/// For sign-in: `Some(result)` when this account's password is checked by
+/// the directory, `None` when the local password counts.
+pub fn check_password(store: &Store, user_id: i64, password: &str) -> Option<bool> {
+    let (dn, s) = password_entry(store, user_id)?;
     if password.is_empty() {
         return Some(false);
     }
@@ -283,14 +298,29 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
             by_dn.insert(e.dn.to_ascii_lowercase(), m);
         }
     }
+    let found: std::collections::HashSet<String> = entries.iter().map(guid).collect();
     for e in &entries {
         let Some(mail) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| local(m)) else {
             report.skipped += 1;
             continue;
         };
         let id = guid(e);
+        let linked = store.ldap_link_by_guid("user", &id)?.and_then(|uid| store.user(uid).ok().flatten());
+        // An address that is entered twice stays with the entry the account
+        // is linked to. Its password would open the account otherwise, and
+        // whoever may write one entry could take over any other's account.
+        if linked.is_none()
+            && let Some((uid, true)) = store.resolve_address(&mail)?
+            && let Some(other) = store.ldap_guid(uid)?
+            && other != id
+            && found.contains(&other)
+        {
+            tracing::warn!(address = %mail, dn = %e.dn, "directory entry skipped: another entry has the account with this address");
+            report.skipped += 1;
+            continue;
+        }
         let name = name_of(e);
-        let user = match store.ldap_link_by_guid("user", &id)?.and_then(|uid| store.user(uid).ok().flatten()) {
+        let user = match linked {
             Some(u) => u,
             None => match store.resolve_address(&mail)? {
                 Some((uid, true)) => match store.user(uid)? {

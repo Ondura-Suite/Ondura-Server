@@ -136,7 +136,13 @@ fn sync_accounts_groups_and_sign_in() {
     let g = app.store.group_by_address("vertrieb-team@example.com").unwrap().unwrap();
     assert_eq!(app.store.group_members(g.id).unwrap().len(), 2);
 
-    // Passwords are checked by the directory.
+    // Passwords are checked by the directory, also when the person confirms
+    // something with it in the settings. It can't be changed here.
+    assert!(matches!(crate::auth::check_own_password(&app.store, &erika, "geheim1"), Ok(true)));
+    assert!(matches!(crate::auth::check_own_password(&app.store, &erika, "falsch"), Ok(false)));
+    assert!(super::has_password(&app.store, erika.id));
+    let (_, other) = App::test();
+    assert!(!super::has_password(&app.store, other.id));
     assert!(crate::auth::login(&app.store, "erika@example.com", "geheim1", None).is_ok());
     assert!(crate::auth::login(&app.store, "erika@example.com", "falsch", None).is_err());
     assert!(crate::auth::login(&app.store, "erika@example.com", "", None).is_err());
@@ -144,6 +150,35 @@ fn sync_accounts_groups_and_sign_in() {
     // A second run changes nothing; then people leave the directory.
     let r = super::run(&app);
     assert_eq!((r.created, r.updated), (0, 0), "{r:?}");
+}
+
+/// A second entry with the address of an account doesn't get at it.
+#[test]
+fn an_address_stays_with_its_entry() {
+    let boss: Attrs = vec![("mail", vec!["erika@example.com"]), ("cn", vec!["Erika"]), ("entryUUID", vec!["e-1"])];
+    let copy: Attrs = vec![("mail", vec!["erika@example.com"]), ("cn", vec!["Jan"]), ("entryUUID", vec!["j-1"])];
+    let (app, _) = App::test();
+    let sync = |people: Vec<(&'static str, Attrs)>| {
+        let mut s = settings(fake_server(people, vec![]));
+        s.group_filter.clear();
+        app.update_settings(&crate::app::SettingsOverrides { ldap: Some(s), ..Default::default() }).unwrap();
+        super::run(&app)
+    };
+    const ERIKA: &str = "uid=erika,ou=people,dc=example,dc=com";
+    const JAN: &str = "uid=jan,ou=people,dc=example,dc=com";
+    assert_eq!(sync(vec![(ERIKA, boss.clone())]).created, 1);
+    let id = app.store.user_by_email("erika@example.com").unwrap().unwrap().id;
+    // In whichever order the directory lists them.
+    for people in [vec![(ERIKA, boss.clone()), (JAN, copy.clone())], vec![(JAN, copy.clone()), (ERIKA, boss)]] {
+        let r = sync(people);
+        assert_eq!((r.created, r.skipped, r.error), (0, 1, None));
+        assert_eq!(app.store.ldap_dn(id).unwrap().as_deref(), Some(ERIKA));
+        assert_eq!(app.store.user(id).unwrap().unwrap().name, "Erika");
+    }
+    // Once the old entry is gone (made anew after a move, say) the other
+    // one with the address takes its place.
+    assert_eq!(sync(vec![(JAN, copy)]).skipped, 0);
+    assert_eq!(app.store.ldap_dn(id).unwrap().as_deref(), Some(JAN));
 }
 
 #[test]
