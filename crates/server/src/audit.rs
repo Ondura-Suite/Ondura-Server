@@ -185,7 +185,7 @@ fn worth_an_entry(once: Option<String>, ip: IpAddr) -> bool {
 pub fn to_csv(list: &[Entry]) -> String {
     let cell = |s: &str| {
         // Keep spreadsheet programs from treating a cell as a formula.
-        let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
+        let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
         format!("\"{}\"", s.replace('"', "\"\""))
     };
     let mut out = String::from("time,actor,action,detail\r\n");

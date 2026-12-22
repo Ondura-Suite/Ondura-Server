@@ -482,15 +482,35 @@ pub struct File {
     pub inline: bool,
 }
 
+/// A file name for a `name=`/`filename=` quoted-string: an ASCII name with
+/// `\` and `"` escaped, otherwise an RFC 2047 encoded-word (whose characters
+/// are safe inside quotes). So no bare `"` (parameter break) and no CR/LF
+/// (header injection) can slip through a name chosen elsewhere, e.g. the name
+/// of a shared file that is attached or forwarded.
+fn header_filename(name: &str) -> String {
+    if name.is_ascii() && !name.chars().any(|c| c.is_control()) {
+        name.replace('\\', "\\\\").replace('"', "\\\"")
+    } else {
+        encode_word(name)
+    }
+}
+
+/// A media type safe to place in a header value: control characters (CR/LF)
+/// and quotes removed, never empty.
+fn header_content_type(ct: &str) -> String {
+    let ct: String = ct.chars().filter(|c| !c.is_control() && *c != '"').collect();
+    if ct.trim().is_empty() { "application/octet-stream".to_string() } else { ct }
+}
+
 impl File {
     fn part(&self) -> String {
         let cid = self.content_id.as_ref().map(|c| format!("Content-ID: <{c}>\r\n")).unwrap_or_default();
         format!(
             "Content-Type: {}; name=\"{}\"\r\nContent-Disposition: {}; filename=\"{}\"\r\n{cid}Content-Transfer-Encoding: base64\r\n\r\n{}",
-            self.content_type,
-            encode_word(&self.name),
+            header_content_type(&self.content_type),
+            header_filename(&self.name),
             if self.inline { "inline" } else { "attachment" },
-            encode_word(&self.name),
+            header_filename(&self.name),
             wrap_base64(&self.data)
         )
     }
@@ -900,5 +920,33 @@ mod tests {
     #[test]
     fn html_conversion() {
         assert_eq!(html_to_text("<html><head><title>x</title></head><body>A<br>B&nbsp;&#x41;</body></html>"), "A\nB A");
+    }
+
+    #[test]
+    fn attachment_name_cannot_break_the_header() {
+        // A name chosen elsewhere (a shared file, a forwarded part) must not
+        // break out of the quoted filename or add a header line.
+        let o = Outgoing {
+            from: Person::new("", "me@example.com"),
+            to: vec![Person::new("", "you@example.com")],
+            subject: "x".into(),
+            files: vec![File {
+                name: "evil\".exe\r\nX-Injected: 1".into(),
+                content_type: "application/x\"\r\nX-Evil: 1".into(),
+                data: b"hi".to_vec(),
+                content_id: None,
+                inline: false,
+            }],
+            ..Default::default()
+        };
+        let raw = String::from_utf8(o.build("mail.example.com")).unwrap();
+        // No CR/LF from the name or type started a new header line.
+        assert!(!raw.contains("\r\nX-Injected") && !raw.contains("\r\nX-Evil"), "header injection:\n{raw}");
+        // The CR/LF name became an encoded-word inside the quotes.
+        assert!(raw.contains("filename=\"=?UTF-8?B?"));
+        // A plain ASCII quote in a name is escaped, not left bare.
+        assert_eq!(super::header_filename("a\"b.txt"), "a\\\"b.txt");
+        // The media type keeps no quote and no line break.
+        assert!(!super::header_content_type("application/x\"\r\ny").contains(['"', '\r', '\n']));
     }
 }

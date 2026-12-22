@@ -233,7 +233,7 @@ pub fn export_mbox(store: &Store, hits: &[Hit]) -> Vec<u8> {
 /// The matches as CSV (UTF-8, times in UTC).
 pub fn to_csv(hits: &[Hit]) -> String {
     let cell = |s: &str| {
-        let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
+        let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
         format!("\"{}\"", s.replace('"', "\"\""))
     };
     let mut out = String::from("mailbox,folder,received,from,subject,size,attachments,held\r\n");
