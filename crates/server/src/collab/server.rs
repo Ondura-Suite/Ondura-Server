@@ -648,7 +648,7 @@ fn mentioned(app: &Shared, author: &User, doc_id: i64, text: &str) -> (Vec<User>
         if !addr.contains('@') {
             continue;
         }
-        let Some(u) = app.store.resolve_address(addr).ok().flatten().and_then(|(uid, _)| app.store.user(uid).ok().flatten()) else { continue };
+        let Some(u) = app.store.user_of_address(addr).ok().flatten() else { continue };
         if u.id == author.id || !u.enabled || can.iter().chain(cannot.iter()).any(|x| x.id == u.id) {
             continue;
         }

@@ -192,6 +192,7 @@ pub async fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         if req.event.organizer.is_none() {
             req.event.organizer = old.organizer.clone();
         }
+        req.event.invited_by = old.invited_by.clone();
         // Changing a series' time or pattern resets its changed occurrences,
         // since their original start times no longer line up.
         if old.recurrence.is_some() && (old.recurrence != req.event.recurrence || old.start != req.event.start || old.end != req.event.end) {
@@ -267,7 +268,7 @@ pub async fn freebusy(app: &Shared, user: &User, query: &str) -> ApiResult {
     let external: Vec<String> = list.iter().filter(|e| crate::federation::is_external(app, e)).map(|e| e.to_string()).collect();
     let remote = if external.is_empty() { Default::default() } else { crate::federation::remote_free_busy(app, user, &external, from, to).await };
     for email in list {
-        let owner = app.store.resolve_address(email).ok().flatten().and_then(|(id, _)| app.store.user(id).ok().flatten());
+        let owner = app.store.user_of_address(email).ok().flatten();
         let Some(owner) = owner.filter(|u| u.enabled && u.mailbox) else {
             match remote.get(&email.to_ascii_lowercase()).filter(|p| p["known"].as_bool() == Some(true)) {
                 Some(p) => out.push(json!({ "email": email, "known": true, "external": true, "name": p["name"], "busy": p["busy"] })),
@@ -396,9 +397,8 @@ pub fn share(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ShareBody = parse(body)?;
     let grantee = app
         .store
-        .resolve_address(&b.email)
+        .user_of_address(&b.email)
         .map_err(internal)?
-        .and_then(|(id, _)| app.store.user(id).ok().flatten())
         .filter(|u| u.enabled && u.kind == "user")
         .ok_or_else(|| bad("No account with that address on this server."))?;
     if grantee.id == user.id {

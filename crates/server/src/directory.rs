@@ -25,8 +25,7 @@ pub fn search(app: &Shared, query: &str, limit: usize) -> Vec<User> {
 
 /// Exact match on an address (mailbox or alias).
 pub fn resolve(app: &Shared, address: &str) -> Option<User> {
-    let (id, _) = app.store.resolve_address(address).ok().flatten()?;
-    app.store.user(id).ok().flatten()
+    app.store.user_of_address(address).ok().flatten()
 }
 
 /// First and last name guessed from a display name.

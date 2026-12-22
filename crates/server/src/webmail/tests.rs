@@ -1487,6 +1487,33 @@ async fn mail_merge_personalises_each_message() {
     assert!(s["items"][0]["subject"].as_str().unwrap().starts_with("[Test] "));
 }
 
+/// A mistyped address shares nothing with whoever takes the mail nobody
+/// else gets (a catch-all alias).
+#[tokio::test]
+async fn sharing_needs_the_address_of_an_account() {
+    use super::site_api as sa;
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let boss = app.store.create_user("boss@example.com", "Boss", "pw", "user").unwrap();
+    app.store.add_alias("@example.com", boss.id).unwrap();
+    app.store.add_alias("a.meier@example.com", anna.id).unwrap();
+    let site = sa::save(&app, &user, &body(serde_json::json!({ "name": "Team" }))).unwrap()["id"].as_i64().unwrap();
+    for wrong in ["ana@example.com", "anna+x@example.com"] {
+        assert!(sa::set_member(&app, &user, &body(serde_json::json!({ "site": site, "email": wrong, "role": "viewer" }))).is_err());
+        assert!(calendar_api::share(&app, &user, &body(serde_json::json!({ "email": wrong, "level": "read" }))).is_err());
+        let _ = pim_api::save_task(&app, &user, &body(serde_json::json!({ "task": { "subject": "Secret", "assignedTo": wrong } })));
+    }
+    for u in [&anna, &boss] {
+        assert!(app.store.site_role(site, u.id).unwrap().is_none() && calendar_api::shares(&app, u).unwrap()["received"].as_array().unwrap().is_empty());
+        let tasks = app.store.folder_by_role(u.id, "tasks").unwrap().unwrap();
+        assert!(app.store.items(tasks.id, 0, 10).unwrap().is_empty());
+    }
+    // An alias is Anna's own address.
+    sa::set_member(&app, &user, &body(serde_json::json!({ "site": site, "email": "a.meier@example.com", "role": "viewer" }))).unwrap();
+    calendar_api::share(&app, &user, &body(serde_json::json!({ "email": "a.meier@example.com", "level": "read" }))).unwrap();
+    assert!(app.store.site_role(site, anna.id).unwrap().is_some() && !calendar_api::shares(&app, &anna).unwrap()["received"].as_array().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn sites_with_libraries_and_lists() {
     use super::site_api as sa;

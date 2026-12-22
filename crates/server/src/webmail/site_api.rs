@@ -196,11 +196,7 @@ pub fn set_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     owner(app, user, b.site)?;
-    let target = match app.store.resolve_address(b.email.trim()).map_err(internal)? {
-        Some((id, _)) => app.store.user(id).map_err(internal)?.filter(|u| u.kind == "user" && u.enabled),
-        None => None,
-    }
-    .ok_or_else(|| bad("No account with that address."))?;
+    let target = app.store.user_of_address(&b.email).map_err(internal)?.filter(|u| u.kind == "user" && u.enabled).ok_or_else(|| bad("No account with that address."))?;
     let role = match b.role.as_str() {
         "owner" => Role::Owner,
         "editor" => Role::Editor,

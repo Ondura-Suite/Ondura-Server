@@ -338,7 +338,7 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
             multistatus(&response(href, &found, &requested(&body)))
         }
         ("REPORT", Loc::Inbox) => multistatus(""),
-        ("POST", Loc::Outbox) if user.mailbox => free_busy(&app, &user, &body),
+        ("POST", Loc::Outbox) if user.mailbox => free_busy(&app, &body),
         ("PROPFIND", Loc::Home) => propfind_home(&app, &user, headers, &body),
         ("PROPFIND", Loc::Calendar(id)) => match site(id) {
             Some((s, role)) => propfind_calendar(&app, &s, role.can_write(), headers, &body),
@@ -405,8 +405,8 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
 }
 
 /// A free/busy request posted to the outbox (RFC 6638): when each asked-for
-/// person of this server is busy, as far as the caller may see.
-fn free_busy(app: &Shared, user: &User, body: &Bytes) -> Response {
+/// person of this server is busy (times only, which everyone here may see).
+fn free_busy(app: &Shared, body: &Bytes) -> Response {
     let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
     // Unfolded lines of the VFREEBUSY.
     let unfolded = text.replace("\r\n ", "").replace("\r\n\t", "").replace("\n ", "").replace("\n\t", "");
@@ -434,7 +434,7 @@ fn free_busy(app: &Shared, user: &User, body: &Bytes) -> Response {
     let stamp = |t: i64| chrono_like(t);
     let mut out = String::new();
     for email in people {
-        let owner = app.store.resolve_address(&email).ok().flatten().and_then(|(id, _)| app.store.user(id).ok().flatten()).filter(|u| u.enabled && u.mailbox);
+        let owner = app.store.user_of_address(&email).ok().flatten().filter(|u| u.enabled && u.mailbox);
         let (code, data) = match owner {
             None => ("3.7;Invalid calendar user", String::new()),
             Some(o) => {
@@ -453,7 +453,6 @@ fn free_busy(app: &Shared, user: &User, body: &Bytes) -> Response {
                 ("2.0;Success", ics)
             }
         };
-        let _ = user;
         out.push_str(&format!(
             "<c:response><c:recipient><d:href>mailto:{}</d:href></c:recipient><c:request-status>{code}</c:request-status>{}</c:response>",
             escape(&email),

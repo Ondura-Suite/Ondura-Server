@@ -80,7 +80,7 @@ pub fn save_task(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let assignee = match task.assigned_to.as_deref() {
         Some(e) if task.assigned_by.is_none() => {
-            let u = app.store.resolve_address(e).map_err(internal)?.and_then(|(uid, _)| app.store.user(uid).ok().flatten()).filter(|u| u.enabled && u.kind == "user");
+            let u = app.store.user_of_address(e).map_err(internal)?.filter(|u| u.enabled && u.kind == "user");
             let Some(u) = u else { return Err(bad("No account with that address on this server.")) };
             (u.id != user.id).then_some(u)
         }
