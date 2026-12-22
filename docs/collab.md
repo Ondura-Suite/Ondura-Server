@@ -11,12 +11,19 @@ drive, created and opened from the **Files** area, not a separate list.
 A document is text written in a small Markdown dialect (headings, bold, italic,
 strikethrough, inline code, links, bullet and numbered lists, task lists, quotes,
 code blocks and horizontal rules). The server stores the text as typed; the
-formatting is applied when the document is previewed or exported. Each belongs to one owner and can be shared two ways —
+formatting is applied when the document is previewed or exported. Whoever may
+open the drive or library it is in opens the document there, with the role they
+have; beyond that it can be shared two ways —
 with other Ondura accounts (read-only or read-write), or by a share link that
 anyone can open, signed in or as a guest, with the view or edit permission the
 link carries. Editing is real-time over a WebSocket; the server reconciles
 concurrent edits with Operational Transform, so no edit is lost and every
 participant converges on the same text.
+
+Its owner is whoever made it, as long as they may still change it where it is
+kept; in a library the library's owners count as well. Someone who leaves a
+library leaves their documents there: they no longer open, share or delete
+them, and the links they made are for the library's owners to see and revoke.
 
 In the webmail/desktop editor, the owner's **Share** dialog creates and copies
 share links (view or edit), changes a link's permission or revokes it, and
@@ -27,6 +34,14 @@ without an account under a "Guest" identity. Guests also get a formatted view
 load through the link (`/mail/api/image/<token>?link=<link>`, only for
 pictures the document's current text shows, and only while the link is
 valid).
+
+The rules of the Admin Center for public links (*Settings → Public share
+links*, see `cloud.md`) hold for these links too: turned off, none opens; with
+view links only, none can be made that edits; a longest expiry is set on every
+new link; and where links need a password none can be made, since links to
+documents have none. A document in the recycle bin, or one labelled to stay
+inside the organisation (also through a folder above it), doesn't open through
+its links.
 
 ## Authentication
 
@@ -49,7 +64,7 @@ its drive. The endpoints here operate on an existing document by id.
 
 | Method & path | Purpose |
 | --- | --- |
-| `GET /docs/{id}` | Full document: `name`, `revision`, `content`, `owned`, `canWrite`, `shares`. |
+| `GET /docs/{id}` | Full document: `name`, `revision`, `content`, `owned`, `canWrite`, `shares`, and for the owner `links` (`token`, `canWrite`, `expires`). |
 | `POST /docs/{id}/rename` | Owner only. Body `{ "name": "…" }`. |
 | `DELETE /docs/{id}` | Owner only. |
 | `POST /docs/{id}/share` | Owner only. Body `{ "email": "…", "canWrite": true }`. |

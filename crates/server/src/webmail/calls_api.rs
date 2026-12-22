@@ -41,23 +41,35 @@ fn room_of(app: &Shared, c: &crate::calls::Call) -> Option<(String, String)> {
     app.store.meeting_room_by_id(-c.chat).ok().flatten().map(|r| (r.token, r.title))
 }
 
-/// Name and address of someone in a call (guests have no address).
-fn person(app: &Shared, id: i64) -> Option<Value> {
+/// Name and address of someone in a call as `viewer` sees them. Guests have
+/// no address, and don't get those of others: anyone with a meeting's link
+/// may be one.
+fn person(app: &Shared, id: i64, viewer: i64) -> Option<Value> {
     if id < 0 {
         return app.calls.guest_name(id).map(|n| json!({ "id": id, "name": n, "email": "", "guest": true }));
     }
-    app.store.user(id).ok().flatten().map(|u| json!({ "id": u.id, "name": name_of(&u), "email": u.email }))
+    let u = app.store.user(id).ok().flatten()?;
+    if viewer < 0 {
+        let name = if u.name.trim().is_empty() { u.email.split('@').next().unwrap_or("").to_string() } else { name_of(&u) };
+        return Some(json!({ "id": u.id, "name": name, "email": "" }));
+    }
+    Some(json!({ "id": u.id, "name": name_of(&u), "email": u.email }))
 }
 
-/// The call with names, for the web app.
-pub(crate) fn call_json(app: &Shared, c: &crate::calls::Call) -> Value {
+/// The call with names, as `viewer` (an account or a guest) sees it. Who only
+/// watches a webinar learns who presents, not who else watches; who waits
+/// outside is for the people who may let them in.
+pub(crate) fn call_json(app: &Shared, c: &crate::calls::Call, viewer: i64) -> Value {
+    let watching = c.attendees.contains(&viewer);
+    let shown = |id: i64| !watching || id == viewer || !c.attendees.contains(&id);
+    let people = |ids: &[i64]| ids.iter().filter(|m| shown(**m)).filter_map(|m| person(app, *m, viewer)).collect::<Vec<_>>();
     json!({
         "id": c.id, "chat": c.chat, "video": c.video, "started": c.started, "startedBy": c.started_by,
-        "members": c.members.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
-        "ringing": c.ringing.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
-        "lobby": app.calls.lobby(c.chat).iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(),
+        "members": people(&c.members),
+        "ringing": people(&c.ringing),
+        "lobby": if viewer > 0 && !watching { people(&app.calls.lobby(c.chat)) } else { Vec::new() },
         "parent": c.parent, "name": c.name, "roomsOpen": !c.rooms.is_empty(),
-        "attendees": c.attendees,
+        "attendees": c.attendees.iter().filter(|m| shown(**m)).collect::<Vec<_>>(),
         "room": room_of(app, c).map(|r| json!({ "token": r.0, "title": r.1 })),
     })
 }
@@ -79,9 +91,10 @@ fn family_main(app: &Shared, call: i64, id: i64) -> Result<crate::calls::Call, (
     Ok(main)
 }
 
-fn rooms_json(app: &Shared, main: &crate::calls::Call) -> Value {
-    let rooms: Vec<Value> = app.calls.rooms(main.id).iter().map(|r| json!({ "id": r.id, "name": r.name, "members": r.members.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>() })).collect();
-    json!({ "main": main.id, "mainMembers": main.members.iter().filter_map(|m| person(app, *m)).collect::<Vec<_>>(), "rooms": rooms, "until": main.rooms_until })
+fn rooms_json(app: &Shared, main: &crate::calls::Call, user: i64) -> Value {
+    let people = |ids: &[i64]| ids.iter().filter_map(|m| person(app, *m, user)).collect::<Vec<_>>();
+    let rooms: Vec<Value> = app.calls.rooms(main.id).iter().map(|r| json!({ "id": r.id, "name": r.name, "members": people(&r.members) })).collect();
+    json!({ "main": main.id, "mainMembers": people(&main.members), "rooms": rooms, "until": main.rooms_until })
 }
 
 /// Requests under `/call/rooms…` and `/call/move` from accounts.
@@ -90,7 +103,7 @@ pub fn rooms(app: &Shared, user: &User, method: &axum::http::Method, api: &str, 
     if api == "/call/rooms" && method == axum::http::Method::GET {
         let call: i64 = query_param(query, "call").and_then(|v| v.parse().ok()).ok_or_else(|| bad("call missing"))?;
         let main = family_main(app, call, user.id)?;
-        let mut v = rooms_json(app, &main);
+        let mut v = rooms_json(app, &main, user.id);
         v["host"] = json!(is_host(app, user, &main));
         return Ok(v);
     }
@@ -134,7 +147,7 @@ pub fn rooms(app: &Shared, user: &User, method: &axum::http::Method, api: &str, 
         _ => return Err(not_found()),
     }
     let main = app.calls.call(main.id).unwrap_or(main);
-    Ok(rooms_json(app, &main))
+    Ok(rooms_json(app, &main, user.id))
 }
 
 /// Bell notices for people a call rang for without an answer.
@@ -201,7 +214,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         if new {
             app.calls.announce_start(call.id, user.id, &members, json!({ "title": c.name, "video": b.video }), crate::store::now());
         }
-        return Ok(json!({ "call": call_json(app, &call) }));
+        return Ok(json!({ "call": call_json(app, &call, user.id) }));
     }
     let (call, new) = app.calls.start(b.chat, user.id, &members, b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
     let now = crate::store::now();
@@ -241,7 +254,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             }
         });
     }
-    Ok(json!({ "call": call_json(app, &call) }))
+    Ok(json!({ "call": call_json(app, &call, user.id) }))
 }
 
 /// POST /call/join { call }
@@ -250,7 +263,7 @@ pub fn join(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     call_for(app, user, b.call)?;
     let c = app.calls.join(b.call, user.id, crate::store::now()).map_err(|e| bad(e.to_string()))?;
     log(app, &c, |s| s.log_call_joined(user.id, &c, crate::store::now()));
-    Ok(json!({ "call": call_json(app, &c) }))
+    Ok(json!({ "call": call_json(app, &c, user.id) }))
 }
 
 /// POST /call/invite { call, emails } — someone in a call rings for more
@@ -307,7 +320,7 @@ pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             crate::webpush::send(&app2, r, &msg).await;
         }
     });
-    Ok(json!({ "call": call_json(app, &call) }))
+    Ok(json!({ "call": call_json(app, &call, user.id) }))
 }
 
 /// POST /call/decline { call }
@@ -365,7 +378,7 @@ pub fn attendance(app: &Shared, user: &User, query: &str) -> ApiResult {
     let rows: Vec<Value> = list
         .iter()
         .map(|a| {
-            let p = person(app, a.user).unwrap_or_else(|| json!({ "id": a.user, "name": "", "email": "" }));
+            let p = person(app, a.user, user.id).unwrap_or_else(|| json!({ "id": a.user, "name": "", "email": "" }));
             json!({ "id": a.user, "name": p["name"], "email": p["email"], "joined": a.joined, "left": a.left })
         })
         .collect();
@@ -410,13 +423,13 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
         log_left(app, c, None, l);
     }
     // A call ringing right now, for a window opened while it rings.
-    let ringing: Vec<Value> = if after < 0 { app.calls.ringing_for(id).iter().map(|c| call_json(app, c)).collect() } else { Vec::new() };
+    let ringing: Vec<Value> = if after < 0 { app.calls.ringing_for(id).iter().map(|c| call_json(app, c, id)).collect() } else { Vec::new() };
     let from: Vec<Value> = list
         .iter()
         .map(|s| {
             let mut v = serde_json::to_value(s).unwrap_or_default();
             if s.kind == "ring" || s.kind == "joined" || s.kind == "started" {
-                let p = person(app, s.from).unwrap_or_default();
+                let p = person(app, s.from, id).unwrap_or_default();
                 v["name"] = p["name"].clone();
                 // The caller's picture in the call windows of the apps, and
                 // the picture on the tile of who joined.
@@ -426,7 +439,7 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
                 }
             }
             if s.kind == "moved" {
-                let people: Vec<Value> = s.data["members"].as_array().map(|a| a.iter().filter_map(|m| m.as_i64().and_then(|m| person(app, m))).collect()).unwrap_or_default();
+                let people: Vec<Value> = s.data["members"].as_array().map(|a| a.iter().filter_map(|m| m.as_i64().and_then(|m| person(app, m, id))).collect()).unwrap_or_default();
                 v["data"]["members"] = Value::Array(people);
             }
             v
@@ -439,7 +452,7 @@ pub(crate) async fn wait_for(app: &Shared, id: i64, query: &str) -> ApiResult {
 pub fn active(app: &Shared, user: &User, query: &str) -> ApiResult {
     let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).ok_or_else(|| bad("chat missing"))?;
     app.store.chat_joined(chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
-    Ok(json!({ "call": app.calls.active(chat).map(|c| call_json(app, &c)) }))
+    Ok(json!({ "call": app.calls.active(chat).map(|c| call_json(app, &c, user.id)) }))
 }
 
 /// GET /call/history?before= — one's calls, newest first, with the other

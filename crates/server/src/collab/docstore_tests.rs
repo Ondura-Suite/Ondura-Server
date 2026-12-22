@@ -114,10 +114,15 @@ fn share_links_grant_and_revoke() {
     let doc = store.create_doc(user.id, "Plan").unwrap();
 
     // An edit link resolves to the doc with write access.
-    let token = store.create_link(doc, true).unwrap();
+    let token = store.create_link(doc, true, None).unwrap();
     assert_eq!(store.link(&token).unwrap(), Some((doc, true)));
-    assert_eq!(store.link_owner(&token).unwrap(), Some(user.id));
+    assert_eq!(store.link_doc(&token).unwrap(), Some(doc));
     assert_eq!(store.doc_links(doc).unwrap().len(), 1);
+
+    // One that ran out opens nothing, but can still be found and taken back.
+    let past = store.create_link(doc, true, Some(crate::store::now() - 1)).unwrap();
+    assert_eq!((store.link(&past).unwrap(), store.link_doc(&past).unwrap()), (None, Some(doc)));
+    store.revoke_link(&past).unwrap();
 
     // Downgrade to view-only, then revoke.
     store.set_link_write(&token, false).unwrap();

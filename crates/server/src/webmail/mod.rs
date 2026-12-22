@@ -391,7 +391,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         && let Some(link) = mail_api::query_param(query, "link")
     {
         let shown = app.collab_enabled()
-            && app.store.link(link).ok().flatten().and_then(|(doc, _)| app.store.doc(doc).ok().flatten()).is_some_and(|d| d.content.contains(&format!("/mail/api/image/{token}")));
+            && crate::collab::server::opened_by_link(&app, link).and_then(|(doc, _)| app.store.doc(doc).ok().flatten()).is_some_and(|d| d.content.contains(&format!("/mail/api/image/{token}")));
         return if shown { image_response(&app, token) } else { StatusCode::NOT_FOUND.into_response() };
     }
     // Site calendars for calendar apps, by their secret link.
@@ -428,6 +428,11 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         let user = session_user(&app, headers);
         // Registering for a webinar mails the address given.
         if user.is_none() && method == Method::POST && rest.ends_with("/register") && crate::netlimit::often("register", ip, 10, std::time::Duration::from_secs(3600)) {
+            return security_headers(too_often());
+        }
+        // Every name given is a guest the server keeps for an hour. A whole
+        // office may come from one address to a webinar.
+        if user.is_none() && method == Method::POST && rest.ends_with("/guest") && crate::netlimit::often("guest", ip, 200, std::time::Duration::from_secs(3600)) {
             return security_headers(too_often());
         }
         // Pictures of the people in a meeting's call, also for its guests.

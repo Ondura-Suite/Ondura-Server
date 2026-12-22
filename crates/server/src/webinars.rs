@@ -20,8 +20,9 @@ use crate::store::{Store, now};
 pub const MAX_ATTENDEES: usize = 100;
 /// Registrations at most per webinar.
 pub const MAX_REGISTRATIONS: i64 = 2_000;
-/// Questions at most per webinar.
+/// Questions at most per webinar, and from one person.
 pub const MAX_QUESTIONS: i64 = 1_000;
+pub const MAX_QUESTIONS_EACH: i64 = 50;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -169,7 +170,8 @@ impl Store {
             bail!("The question is empty.");
         }
         let n: i64 = self.db().query_row("SELECT COUNT(*) FROM webinar_questions WHERE room_id = ?1", [room_id], |r| r.get(0))?;
-        if n >= MAX_QUESTIONS {
+        let mine: i64 = self.db().query_row("SELECT COUNT(*) FROM webinar_questions WHERE room_id = ?1 AND by_id = ?2", params![room_id, by], |r| r.get(0))?;
+        if n >= MAX_QUESTIONS || mine >= MAX_QUESTIONS_EACH {
             bail!("No more questions can be asked here.");
         }
         self.db().query_row(

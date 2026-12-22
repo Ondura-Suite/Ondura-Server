@@ -1369,10 +1369,12 @@ fn link_scope(app: &Shared, token: &str) -> Option<LinkScope> {
     if !app.link_policy().enabled {
         return None;
     }
-    let opts = app.store.link_options(token).ok().unwrap_or_default();
-    if let Some((it, can_write)) = app.store.item_by_link(token).ok().flatten() {
+    // What can't be looked up right now is refused, here and in `reaches`:
+    // without its options a file drop would show what is in it.
+    let opts = app.store.link_options(token).ok()?;
+    if let Some((it, can_write)) = app.store.item_by_link(token).ok()? {
         // Labelled to stay inside: links stop working.
-        if app.store.kept_inside(it.id).ok().flatten().is_some() {
+        if app.store.kept_inside(it.id).ok()?.is_some() {
             return None;
         }
         let by = app.store.item_link_creator(token).ok().flatten().unwrap_or(0);
@@ -1401,7 +1403,7 @@ impl LinkScope {
         if it.drive_id != self.drive {
             return false;
         }
-        let path = app.store.drive_item_path(item).unwrap_or_default();
+        let Ok(path) = app.store.drive_item_path(item) else { return false };
         let below: Vec<i64> = match self.root_id() {
             Some(r) => match path.iter().position(|(id, _)| *id == r) {
                 Some(pos) => path[pos + 1..].iter().map(|(id, _)| *id).collect(),
@@ -1412,7 +1414,7 @@ impl LinkScope {
         if below.iter().any(|id| app.store.is_restricted(*id).unwrap_or(true)) {
             return false;
         }
-        if path.iter().any(|(id, _)| app.store.item_label(*id).ok().flatten().is_some_and(|l| l.internal_only)) {
+        if path.iter().any(|(id, _)| app.store.item_label(*id).map_or(true, |l| l.is_some_and(|l| l.internal_only))) {
             return false;
         }
         // Guests only see approved files in a library that requires approval.
@@ -1420,8 +1422,7 @@ impl LinkScope {
             return false;
         }
         // Nothing on the way down may be in the recycle bin.
-        let trashed = app.store.trashed_items(self.drive).unwrap_or_default();
-        !path.iter().any(|(id, _)| trashed.iter().any(|t| t.id == *id))
+        !app.store.is_trashed(item).unwrap_or(true)
     }
     /// A folder (or the root, for `None`) the guest may list or upload into.
     fn folder_ok(&self, app: &Shared, folder: Option<i64>) -> bool {
@@ -1548,7 +1549,13 @@ pub fn shared_upload(app: &Shared, token: &str, query: &str, headers: &HeaderMap
             // that is taken gets a number.
             name = free_name(app, sc.drive, parent, &name);
         }
-        let existing = app.store.child_by_name(sc.drive, parent, &name).ok().flatten().filter(|e| e.kind == "file");
+        let mut existing = app.store.child_by_name(sc.drive, parent, &name).ok().flatten().filter(|e| e.kind == "file");
+        if existing.as_ref().is_some_and(|e| !sc.reaches(app, e.id)) {
+            // A file the link doesn't show (labelled to stay inside, waiting
+            // for approval) isn't replaced through it either.
+            name = free_name(app, sc.drive, parent, &name);
+            existing = None;
+        }
         (parent, name, existing)
     } else {
         let Some(root) = sc.root.clone().filter(|r| r.kind == "file") else {

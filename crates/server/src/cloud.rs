@@ -970,9 +970,9 @@ impl Store {
         if expires.is_some_and(|e| e <= now()) {
             return Ok(None);
         }
-        // A trashed item's links stop resolving until it is restored.
-        let live: Option<i64> = self.db_read().query_row("SELECT 1 FROM drive_items WHERE id = ?1 AND trashed = 0", [item_id], |r| r.get(0)).optional()?;
-        if live.is_none() {
+        // A trashed item's links stop resolving until it is restored, also
+        // when a folder above it went to the trash.
+        if self.is_trashed(item_id)? {
             return Ok(None);
         }
         match self.drive_item(item_id)? {
@@ -1239,6 +1239,15 @@ mod tests {
         assert!(s.item_by_link(&token).unwrap().is_none());
         s.restore_item(file).unwrap();
         assert!(s.item_by_link(&token).unwrap().is_some());
+
+        // The same when a folder above it is in the bin.
+        let folder = s.create_drive_folder(d, None, "Docs", user.id).unwrap();
+        let sub = s.create_drive_folder(d, Some(folder), "Sub", user.id).unwrap();
+        let below = s.create_drive_file(d, Some(sub), "b.txt", 3, "text/plain", user.id).unwrap();
+        let deep = s.create_item_link(below, false, None, user.id).unwrap();
+        assert!(s.item_by_link(&deep).unwrap().is_some());
+        s.trash_item(folder, user.id).unwrap();
+        assert!(s.item_by_link(&deep).unwrap().is_none());
 
         // Revoking the link makes it a dead token.
         s.revoke_item_link(&token).unwrap();

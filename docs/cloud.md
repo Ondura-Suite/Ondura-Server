@@ -1229,6 +1229,7 @@ edit links or file drops), require a password, and set a longest expiry in
 days — new links then expire after that at the latest, also when none was
 chosen. The rules apply to new and changed links; a link made before a
 password became required keeps working, but its password can't be removed.
+Links to documents follow them as well (see [collab.md](collab.md)).
 
 A share link may carry an expiry and a password. A guest
 opening a password-protected link enters the password first (ten wrong tries
@@ -1273,8 +1274,10 @@ account: a single file shows an inline preview (images, PDFs, text) with a
 download button, and a folder can be browsed within its own subtree. An edit link
 lets the guest upload — into the shared folder (and its subfolders) or as a new
 version of the shared file; guest uploads are attributed to the account that
-created the link and count toward that drive's quota. A link to a trashed item,
-or one past its expiry, stops resolving.
+created the link and count toward that drive's quota. A file the link doesn't
+show (labelled to stay inside, waiting for approval) isn't replaced through it:
+an upload of that name gets a number. A link to an item in the recycle bin, also
+through a folder above it, or one past its expiry, stops resolving.
 
 Spreadsheets, Word documents, presentations and PDF files a link reaches open
 in the browser's editors (*Edit in the browser* on a file link; a click in a
@@ -1462,8 +1465,8 @@ create a site and becomes its owner.
   to add the site calendar to a phone (iPhone: subscribed calendar; Android: an
   app such as ICSx⁵), Outlook or Thunderbird. It shows the events from a year
   back to three years ahead, read-only, with all-day events in the server's time
-  zone. The link stops working when the person leaves the site; *New link*
-  replaces it.
+  zone. The link stops working when the person leaves the site or their account
+  is turned off; *New link* replaces it.
   To edit site events from a phone or desktop calendar app, the same panel
   shows CalDAV details: server `https://<host>/caldav/` (found from the host
   name through `/.well-known/caldav`), the account's address and its

@@ -158,21 +158,19 @@ impl Store {
         let db = self.db_read();
         let owner: Option<i64> = db.query_row("SELECT owner_id FROM collab_docs WHERE id = ?1", [doc_id], |r| r.get(0)).optional()?;
         let Some(owner) = owner else { return Ok(None) };
-        if owner == user_id {
-            return Ok(Some(Access { read: true, write: true }));
-        }
         let share: Option<i64> = db
             .query_row("SELECT can_write FROM collab_shares WHERE doc_id = ?1 AND user_id = ?2", params![doc_id, user_id], |r| r.get(0))
             .optional()?;
-        if let Some(w) = share {
-            return Ok(Some(Access { read: true, write: w != 0 }));
-        }
         drop(db);
         // A document stored in a drive is accessible like any item there: by the
         // drive's members, or a restricted folder's access list. A viewer may
-        // read, an editor or owner may write.
-        let Some(item) = self.drive_item_for_doc(doc_id)? else { return Ok(None) };
-        Ok(self.item_role(user_id, item.drive_id, Some(item.id))?.map(|r| Access { read: true, write: r.can_write() }))
+        // read, an editor or owner may write. Having made it doesn't count:
+        // whoever leaves a library leaves their documents there.
+        let here = match self.drive_item_for_doc(doc_id)? {
+            Some(item) => self.item_role(user_id, item.drive_id, Some(item.id))?.map(|r| r.can_write()),
+            None => (owner == user_id).then_some(true),
+        };
+        Ok(here.max(share.map(|w| w != 0)).map(|write| Access { read: true, write }))
     }
 
     pub fn rename_doc(&self, doc_id: i64, name: &str) -> Result<()> {
@@ -311,40 +309,36 @@ impl Store {
     // ------------------------------------------------------------ share links
 
     /// Create a shareable link for a document and return its token. The link
-    /// grants view or edit access to anyone who holds it, signed in or not.
-    pub fn create_link(&self, doc_id: i64, can_write: bool) -> Result<String> {
+    /// grants view or edit access to anyone who holds it, signed in or not,
+    /// until `expires` (`None`: until it is revoked).
+    pub fn create_link(&self, doc_id: i64, can_write: bool, expires: Option<i64>) -> Result<String> {
         let mut bytes = [0u8; 24];
         rand::fill(&mut bytes);
         let token = hex::encode(bytes);
         self.db().execute(
-            "INSERT INTO collab_links (token, doc_id, can_write, created) VALUES (?1, ?2, ?3, ?4)",
-            params![&token, doc_id, can_write as i64, now()],
+            "INSERT INTO collab_links (token, doc_id, can_write, created, expires) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![&token, doc_id, can_write as i64, now(), expires],
         )?;
         Ok(token)
     }
 
-    /// Resolve a link token to (doc_id, can_write), if it exists.
+    /// Resolve a link token to (doc_id, can_write), if it exists and hasn't
+    /// expired. Whether it opens now is for `collab::server::opened_by_link`.
     pub fn link(&self, token: &str) -> Result<Option<(i64, bool)>> {
         self.db_read()
-            .query_row("SELECT doc_id, can_write FROM collab_links WHERE token = ?1", [token], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? != 0)))
+            .query_row("SELECT doc_id, can_write FROM collab_links WHERE token = ?1 AND (expires IS NULL OR expires > ?2)", params![token, now()], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? != 0)))
             .optional()
     }
 
-    /// The owner of the document a link points to (for authorizing changes).
-    pub fn link_owner(&self, token: &str) -> Result<Option<i64>> {
-        self.db_read()
-            .query_row(
-                "SELECT d.owner_id FROM collab_links l JOIN collab_docs d ON d.id = l.doc_id WHERE l.token = ?1",
-                [token],
-                |r| r.get(0),
-            )
-            .optional()
+    /// The document of a link, expired or not (for managing the link).
+    pub fn link_doc(&self, token: &str) -> Result<Option<i64>> {
+        self.db_read().query_row("SELECT doc_id FROM collab_links WHERE token = ?1", [token], |r| r.get(0)).optional()
     }
 
-    /// A document's links: (token, can_write, created).
-    pub fn doc_links(&self, doc_id: i64) -> Result<Vec<(String, bool, i64)>> {
+    /// A document's links: (token, can_write, expires).
+    pub fn doc_links(&self, doc_id: i64) -> Result<Vec<(String, bool, Option<i64>)>> {
         let db = self.db_read();
-        let stmt = db.prepare("SELECT token, can_write, created FROM collab_links WHERE doc_id = ?1 ORDER BY created")?;
+        let stmt = db.prepare("SELECT token, can_write, expires FROM collab_links WHERE doc_id = ?1 ORDER BY created")?;
         stmt.query_map([doc_id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?)))
     }
 

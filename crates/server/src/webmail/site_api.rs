@@ -771,7 +771,8 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
     let token = token.trim_end_matches(".ics");
     let found = app.store.site_feed(token).ok().flatten();
     let Some((user_id, site_id)) = found else { return StatusCode::NOT_FOUND.into_response() };
-    if !matches!(app.store.site_role(site_id, user_id), Ok(Some(_))) {
+    // The link is as good as the account it was made for.
+    if !app.store.user(user_id).ok().flatten().is_some_and(|u| u.enabled) || !matches!(app.store.site_role(site_id, user_id), Ok(Some(_))) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let Ok(Some(site)) = app.store.site(site_id) else { return StatusCode::NOT_FOUND.into_response() };

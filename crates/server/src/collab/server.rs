@@ -179,7 +179,7 @@ impl Entry {
         // A signed-in user keeps their own (possibly higher) access.
         let own_write = |u: &User, doc_id: i64| app.store.doc_access(u.id, doc_id).ok().flatten().is_some_and(|a| a.write);
         if let Some(token) = q.link.as_deref() {
-            let Ok(Some((doc_id, link_write))) = app.store.link(token) else {
+            let Some((doc_id, link_write)) = opened_by_link(app, token) else {
                 return Err((StatusCode::NOT_FOUND, "Invalid or revoked link"));
             };
             return Ok(match &user {
@@ -208,6 +208,24 @@ impl Entry {
             _ => Err((StatusCode::NOT_FOUND, "No such document")),
         }
     }
+}
+
+/// The document a share link opens, and whether it may be changed through it.
+/// The organisation's rules for public links count here as for links in Files:
+/// nothing opens while links are turned off, nor does a document in the
+/// recycle bin or one labelled to stay inside. What can't be looked up right
+/// now doesn't open either.
+pub(crate) fn opened_by_link(app: &Shared, token: &str) -> Option<(i64, bool)> {
+    if !app.link_policy().enabled {
+        return None;
+    }
+    let (doc, write) = app.store.link(token).ok()??;
+    if let Some(item) = app.store.drive_item_for_doc(doc).ok()?
+        && (app.store.is_trashed(item.id).ok()? || app.store.kept_inside(item.id).ok()?.is_some())
+    {
+        return None;
+    }
+    Some((doc, write))
 }
 
 fn display_name(u: &User) -> String {
@@ -386,12 +404,12 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if method == Method::GET {
         let seg: Vec<&str> = api.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
         if let ["link", token] = seg.as_slice() {
-            return match app.store.link(token) {
-                Ok(Some((doc_id, can_write))) => {
+            return match opened_by_link(&app, token) {
+                Some((doc_id, can_write)) => {
                     let title = app.store.doc(doc_id).ok().flatten().map(|d| d.name).unwrap_or_default();
                     axum::Json(json!({ "docId": doc_id, "title": title, "canWrite": can_write })).into_response()
                 }
-                _ => (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "Invalid or revoked link" }))).into_response(),
+                None => (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "Invalid or revoked link" }))).into_response(),
             };
         }
     }
@@ -401,7 +419,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     // Rendering the Markdown preview needs no stored data: signed-in users and
     // holders of a valid share link may use it.
     if method == Method::POST && api.trim_matches('/') == "render" {
-        let link = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "link").map(|(_, t)| t).filter(|t| app.store.link(t).ok().flatten().is_some());
+        let link = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "link").map(|(_, t)| t).filter(|t| opened_by_link(&app, t).is_some());
         if link.is_none() && collab_user(&app, headers, ip).is_none() {
             return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response();
         }
@@ -471,10 +489,21 @@ fn require_owner(app: &Shared, user: &User, id: i64) -> Result<(), (StatusCode, 
         return Err((StatusCode::FORBIDDEN, "This is an opened file; it is shared, renamed and deleted in Files.".into()));
     }
     let doc = app.store.doc(id).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
-    if doc.owner_id != user.id {
+    if !manages(app, user, &doc)? {
         return Err((StatusCode::FORBIDDEN, "Only the owner can do that.".into()));
     }
     Ok(())
+}
+
+/// Who shares, renames and deletes a document: whoever made it, as long as
+/// they may still change it where it is kept, and the owners of that library
+/// or drive (they also see and take back the links others made).
+fn manages(app: &Shared, user: &User, doc: &super::docstore::Doc) -> Result<bool, (StatusCode, String)> {
+    if doc.owner_id == user.id {
+        return Ok(app.store.doc_access(user.id, doc.id).map_err(ise)?.is_some_and(|a| a.write));
+    }
+    let Some(item) = app.store.drive_item_for_doc(doc.id).map_err(ise)? else { return Ok(false) };
+    Ok(app.store.item_role(user.id, item.drive_id, Some(item.id)).map_err(ise)?.is_some_and(|r| r.can_admin()))
 }
 
 fn ise(e: anyhow::Error) -> (StatusCode, String) {
@@ -598,7 +627,10 @@ fn delete_comment(app: &Shared, user: &User, id: &str, cid: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     let cid: i64 = cid.parse().map_err(|_| (StatusCode::NOT_FOUND, "Not found".to_string()))?;
     let c = app.store.doc_comment(id, cid).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
-    let owner = app.store.doc(id).map_err(ise)?.is_some_and(|d| d.owner_id == user.id);
+    let owner = match app.store.doc(id).map_err(ise)? {
+        Some(d) => manages(app, user, &d)?,
+        None => false,
+    };
     if c.user_id != user.id && !owner {
         return Err((StatusCode::FORBIDDEN, "You can't do that.".into()));
     }
@@ -678,10 +710,10 @@ fn get_doc(app: &Shared, user: &User, id: &str) -> ApiResult {
         .collect();
     let notebook = app.store.notebook_for_doc(id).map_err(ise)?;
     let file = app.store.office_item_for_doc(id).map_err(ise)?;
-    let owned = doc.owner_id == user.id && notebook.is_none() && file.is_none();
+    let owned = notebook.is_none() && file.is_none() && manages(app, user, &doc)?;
     // Only the owner manages and sees the share links.
     let links: Vec<Value> = if owned {
-        app.store.doc_links(id).map_err(ise)?.iter().map(|(token, w, _)| json!({ "token": token, "canWrite": w })).collect()
+        app.store.doc_links(id).map_err(ise)?.iter().map(|(token, w, expires)| json!({ "token": token, "canWrite": w, "expires": expires })).collect()
     } else {
         Vec::new()
     };
@@ -698,7 +730,8 @@ fn delete_doc(app: &Shared, user: &User, id: &str) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
-/// Create a shareable link (owner only).
+/// Create a shareable link (owner only), within the organisation's rules for
+/// public links.
 fn create_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     require_owner(app, user, id)?;
@@ -709,7 +742,17 @@ fn create_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         can_write: bool,
     }
     let b: B = parse(body)?;
-    let token = app.store.create_link(id, b.can_write).map_err(ise)?;
+    if let Some(item) = app.store.drive_item_for_doc(id).map_err(ise)?
+        && let Some(l) = app.store.kept_inside(item.id).map_err(ise)?
+    {
+        return Err((StatusCode::BAD_REQUEST, format!("This is labelled \u{201c}{}\u{201d} and stays inside the organisation; it can't get a share link.", l.name)));
+    }
+    let policy = app.link_policy();
+    if policy.enabled && policy.require_password {
+        return Err((StatusCode::BAD_REQUEST, "Links on this server need a password, which links to documents don't have. Share the document with people, or share an exported file.".into()));
+    }
+    let expires = crate::webmail::drive_api::check_link(app, false, b.can_write, false, None, None)?;
+    let token = app.store.create_link(id, b.can_write, expires).map_err(ise)?;
     app.store.audit(&user.email, "share.link.create", &format!("document #{id} {}", if b.can_write { "edit" } else { "view" }));
     Ok(json!({ "ok": true, "token": token, "canWrite": b.can_write }))
 }
@@ -726,8 +769,12 @@ fn update_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         can_write: bool,
     }
     let b: B = parse(body)?;
-    if app.store.link(&b.token).map_err(ise)?.map(|(d, _)| d) != Some(id) {
+    if app.store.link_doc(&b.token).map_err(ise)? != Some(id) {
         return Err((StatusCode::NOT_FOUND, "Unknown link".into()));
+    }
+    let policy = app.link_policy();
+    if b.can_write && !(policy.enabled && policy.allow_upload) {
+        return Err((StatusCode::FORBIDDEN, "Links on this server can only let people view.".into()));
     }
     app.store.set_link_write(&b.token, b.can_write).map_err(ise)?;
     Ok(json!({ "ok": true }))
@@ -742,7 +789,7 @@ fn revoke_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         token: String,
     }
     let b: B = parse(body)?;
-    if app.store.link(&b.token).map_err(ise)?.map(|(d, _)| d) != Some(id) {
+    if app.store.link_doc(&b.token).map_err(ise)? != Some(id) {
         return Err((StatusCode::NOT_FOUND, "Unknown link".into()));
     }
     app.store.revoke_link(&b.token).map_err(ise)?;
@@ -878,7 +925,7 @@ mod entry_tests {
         assert_eq!(write(&e), None);
 
         // A link, for a guest: changed, revoked.
-        let token = app.store.create_link(doc, true).unwrap();
+        let token = app.store.create_link(doc, true, None).unwrap();
         let guest = entry(None, WsQuery { doc: 0, link: Some(token.clone()), share: None });
         assert_eq!(guest.seat().ok().map(|s| (s.doc_id, s.write, s.author_id)), Some((doc, true, 0)));
         app.store.set_link_write(&token, false).unwrap();
@@ -891,6 +938,91 @@ mod entry_tests {
         assert_eq!(write(&e), Some(true));
         app.store.delete_session(&session).unwrap();
         assert_eq!(write(&e), None);
+    }
+
+    fn body(v: Value) -> Bytes {
+        Bytes::from(v.to_string())
+    }
+
+    #[test]
+    fn links_to_documents_follow_the_organisations_rules() {
+        use crate::cloud::LinkPolicy;
+        let (app, niklas) = App::test();
+        let drive = app.store.ensure_personal_drive(niklas.id).unwrap();
+        let folder = app.store.create_drive_folder(drive, None, "Projekt", niklas.id).unwrap();
+        let (item, doc) = app.store.create_drive_doc(drive, Some(folder), "Plan", niklas.id).unwrap();
+        let id = doc.to_string();
+        let set = |p: LinkPolicy| app.update_settings(&crate::app::SettingsOverrides { share_links: Some(p), ..Default::default() }).unwrap();
+        let make = |write: bool| create_link(&app, &niklas, &id, &body(json!({ "canWrite": write }))).map(|v| v["token"].as_str().unwrap().to_string());
+        let old = make(true).unwrap();
+        assert_eq!(opened_by_link(&app, &old), Some((doc, true)));
+
+        // Turned off: none opens, none can be made.
+        set(LinkPolicy { enabled: false, ..Default::default() });
+        assert_eq!(opened_by_link(&app, &old), None);
+        assert!(make(false).is_err());
+        // Links to view only, for a week at most.
+        set(LinkPolicy { allow_upload: false, max_expiry_days: 7, ..Default::default() });
+        assert!(make(true).is_err());
+        let week = make(false).unwrap();
+        assert!(update_link(&app, &niklas, &id, &body(json!({ "token": week, "canWrite": true }))).is_err());
+        let until = app.store.doc_links(doc).unwrap().into_iter().find(|l| l.0 == week).unwrap().2.unwrap();
+        assert!(until <= crate::store::now() + 7 * 86_400);
+        // Links need a password, which these can't have.
+        set(LinkPolicy { require_password: true, ..Default::default() });
+        assert!(make(false).is_err());
+        set(LinkPolicy::default());
+        assert_eq!(opened_by_link(&app, &old), Some((doc, true)));
+
+        // A folder above it goes to the recycle bin and comes back.
+        app.store.trash_item(folder, niklas.id).unwrap();
+        assert_eq!(opened_by_link(&app, &old), None);
+        app.store.restore_item(folder).unwrap();
+        assert_eq!(opened_by_link(&app, &old), Some((doc, true)));
+        // Labelled to stay inside.
+        let intern = app.store.save_label(&crate::labels::Label { name: "Intern".into(), internal_only: true, ..Default::default() }).unwrap();
+        app.store.set_item_label(item, Some(intern), niklas.id).unwrap();
+        assert_eq!(opened_by_link(&app, &old), None);
+        assert!(make(false).is_err());
+        // Taking a link back works all the same.
+        revoke_link(&app, &niklas, &id, &body(json!({ "token": old }))).unwrap();
+        app.store.set_item_label(item, None, niklas.id).unwrap();
+        assert_eq!(opened_by_link(&app, &old), None);
+        assert_eq!(app.store.link_doc(&old).unwrap(), None);
+    }
+
+    #[test]
+    fn who_leaves_a_library_leaves_their_documents() {
+        use crate::cloud::Role;
+        let (app, niklas) = App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+        let lib = app.store.create_library(niklas.id, "Team").unwrap();
+        app.store.set_drive_member(lib, anna.id, Role::Editor).unwrap();
+        app.store.set_drive_member(lib, ben.id, Role::Editor).unwrap();
+        let (_, doc) = app.store.create_drive_doc(lib, None, "Plan", anna.id).unwrap();
+        let id = doc.to_string();
+        let shares = |u: &User| get_doc(&app, u, &id).map(|v| (v["owned"] == true, v["links"].as_array().unwrap().len())).ok();
+        let token = create_link(&app, &anna, &id, &body(json!({ "canWrite": true }))).unwrap()["token"].as_str().unwrap().to_string();
+        // Whoever made it and the library's owners manage it, other editors don't.
+        assert_eq!((shares(&anna), shares(&niklas), shares(&ben)), (Some((true, 1)), Some((true, 1)), Some((false, 0))));
+        assert!(create_link(&app, &ben, &id, &body(json!({}))).is_err());
+
+        // Only reading from now on: no longer hers to share or delete.
+        app.store.set_drive_member(lib, anna.id, Role::Viewer).unwrap();
+        assert_eq!(shares(&anna), Some((false, 0)));
+        assert!(create_link(&app, &anna, &id, &body(json!({}))).is_err() && delete_doc(&app, &anna, &id).is_err());
+        // Gone from the library: nothing at all.
+        app.store.remove_drive_member(lib, anna.id).unwrap();
+        assert!(app.store.doc_access(anna.id, doc).unwrap().is_none());
+        assert_eq!(shares(&anna), None);
+        assert!(revoke_link(&app, &anna, &id, &body(json!({ "token": token }))).is_err());
+        // The library's owner takes the link back.
+        revoke_link(&app, &niklas, &id, &body(json!({ "token": token }))).unwrap();
+        assert_eq!(opened_by_link(&app, &token), None);
+        // Shared with her in person, she sees it again.
+        share_doc(&app, &niklas, &id, &body(json!({ "email": "anna@example.com", "canWrite": false }))).unwrap();
+        assert!(app.store.doc_access(anna.id, doc).unwrap().is_some_and(|a| a.read && !a.write));
     }
 }
 

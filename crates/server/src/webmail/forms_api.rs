@@ -207,10 +207,13 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
                 Some(u) => once && app.store.form_answered_by(f.id, u.id).map_err(internal)?,
                 None => false,
             };
-            let spec = crate::forms::public_spec(&f.spec);
+            // The questions are for those who may answer: a form for the
+            // organisation shows them only after signing in.
+            let needs = (org || once) && user.is_none();
+            let spec = if needs { json!({ "color": f.spec.get("color") }) } else { crate::forms::public_spec(&f.spec) };
             Ok(json!({
                 "title": f.title, "spec": spec, "open": is_open(&f.spec, now),
-                "signedIn": user.is_some(), "needsSignIn": (org || once) && user.is_none(), "answered": answered,
+                "signedIn": user.is_some(), "needsSignIn": needs, "answered": answered,
                 "owner": app.store.user(f.owner_id).ok().flatten().map(|u| u.name).unwrap_or_default(),
             }))
         }

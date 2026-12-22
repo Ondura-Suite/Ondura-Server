@@ -707,6 +707,17 @@ fn library_link_lets_guests_in_but_not_into_restricted_folders() {
     let r = drive_api::shared_download(&app, &token, &format!("item={secret}"));
     assert_eq!(r.status(), axum::http::StatusCode::NOT_FOUND);
 
+    // Uploading doesn't replace a file the link doesn't show.
+    let kept = app.store.create_drive_file(lib, Some(docs), "plan.txt", 1, "text/plain", owner.id).unwrap();
+    let intern = app.store.save_label(&crate::labels::Label { name: "Intern".into(), internal_only: true, ..Default::default() }).unwrap();
+    app.store.set_item_label(kept, Some(intern), owner.id).unwrap();
+    let up = drive_api::shared_upload(&app, &token, &format!("parent={docs}&name=plan.txt"), &axum::http::HeaderMap::new(), &Bytes::from_static(b"neu"));
+    assert_eq!(up.status(), StatusCode::OK);
+    assert_eq!(app.store.drive_item(kept).unwrap().unwrap().size, 1);
+    let mut names: Vec<_> = app.store.drive_items(lib, Some(docs)).unwrap().into_iter().map(|i| i.name).collect();
+    names.sort();
+    assert_eq!(names, ["plan (2).txt", "plan.txt"]);
+
     // The link is listed for the owner and can be revoked like an item link.
     let links = drive_api::library_links(&app, &owner, &format!("drive={lib}")).unwrap();
     assert_eq!(links["links"].as_array().unwrap().len(), 1);
@@ -2117,7 +2128,7 @@ async fn guests_on_a_document_link_see_its_pictures() {
     let other = app.store.add_image(user.id, png).unwrap();
     let doc = app.store.create_doc(user.id, "Plan").unwrap();
     app.store.apply_op(doc, user.id, 0, &serde_json::json!([format!("![Plan](/mail/api/image/{shown})")])).unwrap();
-    let link = app.store.create_link(doc, false).unwrap();
+    let link = app.store.create_link(doc, false, None).unwrap();
     let get = |path: String, query: String| {
         let app = app.clone();
         async move { super::handle(app, Method::GET, &path, &query, &HeaderMap::new(), Bytes::new(), "127.0.0.1".parse().unwrap()).await.status() }
@@ -2511,14 +2522,105 @@ async fn meeting_rooms_with_guests() {
     let other = meet::create(&app, &anna, &body(serde_json::json!({}))).unwrap()["token"].as_str().unwrap().to_string();
     assert!(meet::handle(&app, None, &Method::GET, &format!("{other}/wait"), "after=0", &gh, &body(serde_json::json!({}))).await.is_err());
     // Signed-in people join directly.
-    call(Some(anna.clone()), Method::POST, "join", none.clone(), serde_json::json!({})).await.unwrap();
+    let a = call(Some(anna.clone()), Method::POST, "join", none.clone(), serde_json::json!({})).await.unwrap();
     assert_eq!(call(None, Method::GET, "", none.clone(), serde_json::json!({})).await.unwrap()["people"], 3);
+    // They see each other's addresses, a guest sees names only.
+    assert_eq!(a["call"]["members"][0]["email"], user.email.as_str());
+    let j = call(None, Method::POST, "join", gh.clone(), serde_json::json!({})).await.unwrap();
+    assert_eq!(j["call"]["members"].as_array().unwrap().len(), 3);
+    assert!(!j.to_string().contains("@example.com"), "{j}");
+    let w = call(None, Method::GET, "wait", gh.clone(), serde_json::json!({})).await.unwrap();
+    assert!(w["signals"].as_array().unwrap().iter().any(|s| s["kind"] == "joined" && s["name"] == "Anna") && !w.to_string().contains("@example.com"), "{w}");
+    // A second guest outside: only the people inside learn of them, and the
+    // relay is for those in the call.
+    let g2 = call(None, Method::POST, "guest", none.clone(), serde_json::json!({ "name": "Zweiter" })).await.unwrap();
+    let mut gh2 = HeaderMap::new();
+    gh2.insert("X-Ondura-Guest", HeaderValue::from_str(g2["key"].as_str().unwrap()).unwrap());
+    assert_eq!(call(None, Method::POST, "join", gh2.clone(), serde_json::json!({})).await.unwrap()["waiting"], true);
+    assert!(call(None, Method::POST, "join", gh.clone(), serde_json::json!({})).await.unwrap()["call"]["lobby"].as_array().unwrap().is_empty());
+    assert!(call(None, Method::GET, "ice", gh.clone(), serde_json::json!({})).await.is_ok() && call(None, Method::GET, "ice", gh2, serde_json::json!({})).await.is_err());
+    // Taken out by the organizer, the guest waits outside again.
+    app.calls.remove_person(cid, user.id, gid, crate::store::now()).unwrap();
+    assert!(call(None, Method::GET, "ice", gh.clone(), serde_json::json!({})).await.is_err());
+    assert_eq!(call(None, Method::POST, "join", gh.clone(), serde_json::json!({})).await.unwrap()["waiting"], true);
+    call(Some(user.clone()), Method::POST, "admit", none.clone(), serde_json::json!({ "guest": gid })).await.unwrap();
+    assert_eq!(call(None, Method::POST, "join", gh.clone(), serde_json::json!({})).await.unwrap()["call"]["id"].as_i64(), Some(cid));
     for (w, h) in [(None, gh.clone()), (Some(user.clone()), none.clone()), (Some(anna.clone()), none.clone())] {
         call(w, Method::POST, "leave", h, serde_json::json!({})).await.unwrap();
     }
     assert_eq!(call(None, Method::GET, "", none.clone(), serde_json::json!({})).await.unwrap()["running"], false);
     // After the meeting, the guest has to be let in again.
     assert_eq!(call(None, Method::POST, "join", gh, serde_json::json!({})).await.unwrap()["waiting"], true);
+}
+
+#[tokio::test]
+async fn webinar_attendees_see_the_presenters_only() {
+    use super::meet_api as meet;
+    use axum::http::{HeaderMap, HeaderValue, Method};
+    let (app, user) = App::test();
+    let now = crate::store::now();
+    let r = meet::create_webinar(&app, &user, &body(serde_json::json!({ "title": "Neues", "start": now, "end": now + 3600 }))).unwrap();
+    let token = r["token"].as_str().unwrap().to_string();
+    let call = |who: Option<crate::store::User>, sub: &str, h: HeaderMap, b: serde_json::Value| {
+        let (app, path) = (app.clone(), format!("{token}/{sub}"));
+        async move { meet::handle(&app, who, &Method::POST, &path, "", &h, &body(b)).await }
+    };
+    let j = call(Some(user.clone()), "join", HeaderMap::new(), serde_json::json!({})).await.unwrap();
+    let cid = j["call"]["id"].as_i64().unwrap();
+    let mut guests = Vec::new();
+    for name in ["Erste", "Zweiter"] {
+        let g = call(None, "guest", HeaderMap::new(), serde_json::json!({ "name": name })).await.unwrap();
+        let mut h = HeaderMap::new();
+        h.insert("X-Ondura-Guest", HeaderValue::from_str(g["key"].as_str().unwrap()).unwrap());
+        let j = call(None, "join", h.clone(), serde_json::json!({})).await.unwrap();
+        assert_eq!(j["attendee"], true);
+        guests.push((g["id"].as_i64().unwrap(), h, j));
+    }
+    // The second one learns of the presenter and themselves, not of the first.
+    let c = &guests[1].2["call"];
+    let names: Vec<&str> = c["members"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect();
+    assert_eq!((names, c["attendees"].clone()), (vec!["Niklas Linz", "Zweiter"], serde_json::json!([guests[1].0])));
+    // The presenter sees everyone.
+    let j = call(Some(user.clone()), "join", HeaderMap::new(), serde_json::json!({})).await.unwrap();
+    assert_eq!((j["call"]["members"].as_array().unwrap().len(), j["call"]["attendees"].as_array().unwrap().len()), (3, 2));
+    // Who was taken out stays out until the webinar is over.
+    app.calls.remove_person(cid, user.id, guests[0].0, now).unwrap();
+    assert_eq!(call(None, "join", guests[0].1.clone(), serde_json::json!({})).await.unwrap_err().0, StatusCode::FORBIDDEN);
+    assert!(call(None, "join", guests[1].1.clone(), serde_json::json!({})).await.is_ok());
+}
+
+#[test]
+fn a_form_for_the_organisation_shows_its_questions_inside_only() {
+    use super::forms_api as forms;
+    use axum::http::Method;
+    let (app, user) = App::test();
+    let get = |who: Option<crate::store::User>, token: &str| forms::handle_public(&app, who, &Method::GET, token, &Bytes::new()).unwrap();
+    let make = |who: &str| {
+        let spec = serde_json::json!({ "who": who, "questions": [{ "id": "q1", "k": "text", "q": "Wie hoch ist dein Gehalt?" }] });
+        forms::save(&app, &user, &body(serde_json::json!({ "title": "Umfrage", "spec": spec }))).unwrap()["token"].as_str().unwrap().to_string()
+    };
+    let open = make("anyone");
+    assert!(get(None, &open).to_string().contains("Gehalt"));
+    let inside = make("org");
+    let v = get(None, &inside);
+    assert!(v["needsSignIn"] == true && !v.to_string().contains("Gehalt"), "{v}");
+    assert!(get(Some(user.clone()), &inside).to_string().contains("Gehalt"));
+}
+
+#[tokio::test]
+async fn pages_of_an_account_turned_off_close() {
+    use super::{bookings_api as bookings, site_api as sa};
+    use axum::http::Method;
+    let (app, _) = App::test();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let page = bookings::save(&app, &bob, &body(serde_json::json!({ "title": "Beratung", "spec": { "duration": 30, "horizon": 14, "days": (0..7).map(|d| serde_json::json!([d, "00:00", "23:00"])).collect::<Vec<_>>() } }))).unwrap();
+    let token = page["token"].as_str().unwrap().to_string();
+    let site = sa::save(&app, &bob, &body(serde_json::json!({ "name": "Team" }))).unwrap()["id"].as_i64().unwrap();
+    let feed = sa::feed(&app, &bob, &body(serde_json::json!({ "site": site }))).unwrap()["path"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+    let slots = || async { bookings::handle_public(&app, None, &Method::GET, &token, "", &Bytes::new()).await.unwrap()["slots"].as_array().unwrap().len() };
+    assert!(slots().await > 0 && sa::feed_ics(&app, &feed).status().is_success());
+    app.store.update_user(bob.id, None, None, None, Some(false)).unwrap();
+    assert_eq!((slots().await, sa::feed_ics(&app, &feed).status()), (0, StatusCode::NOT_FOUND));
 }
 
 #[tokio::test]

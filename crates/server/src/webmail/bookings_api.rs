@@ -66,7 +66,7 @@ fn page_json(app: &Shared, p: &Page, upcoming: &[Booking]) -> Value {
 fn staff_of(app: &Shared, page: &Page, service: Option<&Value>) -> Vec<User> {
     let listed: Vec<&str> = page.spec.get("staff").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     if listed.is_empty() {
-        return app.store.user(page.owner_id).ok().flatten().into_iter().collect();
+        return app.store.user(page.owner_id).ok().flatten().filter(|u| u.enabled).into_iter().collect();
     }
     let only: Vec<&str> = service.and_then(|s| s.get("staff")).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     listed

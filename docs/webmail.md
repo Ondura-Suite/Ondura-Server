@@ -1066,13 +1066,17 @@ link opens a join page with a camera preview and microphone/camera switches.
 People signed in to the server join the meeting's call directly. Guests enter
 their name and wait in the lobby; anyone signed in who is in the meeting lets
 them in or declines (the lobby shows in the call). Admissions last as long as
-the meeting runs. In the call the link can be copied for others. Ondura Meet lists
+the meeting runs; a guest the organizer takes out waits in the lobby again.
+Guests see the names of the others, not their addresses, and not who else
+waits. In the call the link can be copied for others. Ondura Meet lists
 the meetings with a link in its *Calendar*, with *Join* on them (the
 calendar list carries the link as `meetUrl`).
 A connection that drops (new network, laptop waking up) is reconnected with
 fresh network paths without leaving the call. Meetings are
 calls like those in conversations (same limits, up to 16 people); guests are
-known only while they are there. Endpoints: `POST /mail/api/meet` (`{ "title"
+known only while they are there, up to 400 per meeting. The addresses and
+credentials of the relay (`…/ice`) go to a guest once they are in the call.
+Endpoints: `POST /mail/api/meet` (`{ "title"
 }` → `{ "token", "url" }`), and for accounts and guests (header
 `X-Ondura-Guest` with the key from `…/guest`, valid only for that meeting):
 `GET /mail/api/meet/<token>`, `POST …/guest` (`{ "name" }`), `POST …/join`
@@ -1091,7 +1095,9 @@ and they connect to the presenters only, never to each other (so up to 100
 attendees beside up to 16 presenters; presenters' upload grows with the
 audience). Attendees come in without the lobby once a presenter is there
 (before, they wait on the page and are let in when it starts); presenters
-see "n watching" instead of a picture per attendee. With registration on,
+see "n watching" instead of a picture per attendee, attendees don't learn who
+else watches, and one a presenter took out stays out until the webinar is
+over. With registration on,
 people outside give name and address on the webinar's page and get a
 personal link by mail from the organiser (`?r=<token>`; joining without one
 isn't possible); people with an account here join without registering.
@@ -1099,7 +1105,8 @@ Registering an address that is registered already doesn't show its link on
 the page: the mail with it goes out again (at most every ten minutes).
 The owner's list of webinars has the link and the registrations as CSV.
 **Q&A** (questions kept on the server, refreshed every few seconds while
-open): everyone asks and votes; presenters mark questions as answered or
+open): everyone asks (at most 50 questions each) and votes; presenters mark
+questions as answered or
 hide them (hidden ones stay visible to the asker). Endpoints: `POST
 /mail/api/meet/webinar` (`{ title, start, end, description, presenters,
 registration, qa }`), `GET /mail/api/meet/webinars`, and under
@@ -1335,7 +1342,8 @@ day (daily job, which also removes files of forms that are gone); at most
 (`GET …/forms/<id>/file/<token>`, as an attachment in a sandbox); deleting
 answers or the form deletes their files.
 
-Settings: who may answer (people of the organisation, signed in, or anyone
+Settings: who may answer (people of the organisation, signed in — before that
+the link shows the title only, not the questions — or anyone
 with the link; then a name is asked optionally), one answer per signed-in
 person, taking answers or not, no more answers after a day, a bell notice
 for each answer (`act_form_response`, opening the answers) and the text
@@ -1400,7 +1408,8 @@ a cancellation is mailed and the owner gets a notice
 (`act_booking_cancel`). The owner sees the upcoming bookings under each page
 and can cancel them too. One address can hold three open bookings per page;
 a page takes up to 1,000 open bookings, a person up to 50 pages. Deleting a
-page leaves booked meetings in the calendar; an account's pages go with it.
+page leaves booked meetings in the calendar; an account's pages go with it,
+and while an account is turned off nobody can book a time with it.
 Tables `booking_pages` (spec as JSON) and `bookings` (`bookings.rs`).
 Endpoints: `GET /mail/api/bookings`, `POST /mail/api/bookings` (`{ "id"?,
 "title", "spec" }`), `POST …/bookings/delete` (`{ "id" }`), `POST

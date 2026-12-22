@@ -301,7 +301,12 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             Ok(json!({ "ok": true }))
         }
         ("GET", "ice") => {
-            who(app, user, headers, &room).ok_or_else(not_found)?;
+            // The relay is for those in the call: a guest gets it once let in.
+            if let Who::Guest(g) = who(app, user, headers, &room).ok_or_else(not_found)?
+                && !app.calls.active(at).is_some_and(|m| app.calls.in_family(m.id, g))
+            {
+                return Err(not_found());
+            }
             Ok(json!({ "iceServers": crate::turn::all_ice_servers(app) }))
         }
         // Into the call: accounts right away, guests once let in.
@@ -316,13 +321,16 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             if let Some(spec) = app.store.webinar(room.id).map_err(internal)? {
                 if presenter(app, &room, &spec, &w) {
                     let (c, _) = app.calls.start(at, w.id(), &[w.id()], b.video, now).map_err(|e| bad(e.to_string()))?;
-                    return Ok(json!({ "call": call_json(app, &c), "presenter": true }));
+                    return Ok(json!({ "call": call_json(app, &c, w.id()), "presenter": true }));
                 }
                 // Attendees come in without the lobby once a presenter is there.
+                if app.calls.was_sent_away(at, w.id()) {
+                    return Err((StatusCode::FORBIDDEN, "You were removed from this meeting.".into()));
+                }
                 return match app.calls.active(at) {
                     Some(c) => {
                         let c = app.calls.join_as(c.id, w.id(), true, now).map_err(|e| bad(e.to_string()))?;
-                        Ok(json!({ "call": call_json(app, &c), "attendee": true }))
+                        Ok(json!({ "call": call_json(app, &c, w.id()), "attendee": true }))
                     }
                     None => Ok(json!({ "waiting": true, "webinar": true })),
                 };
@@ -337,12 +345,12 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
                         let people: Vec<i64> = app.store.chat_members(id).map(|m| m.into_iter().map(|m| m.user_id).collect()).unwrap_or_default();
                         app.calls.announce_start(c.id, u.id, &people, json!({ "title": room.title, "room": room.token, "chatId": id, "video": b.video }), now);
                     }
-                    Ok(json!({ "call": call_json(app, &c), "chat": chat }))
+                    Ok(json!({ "call": call_json(app, &c, u.id), "chat": chat }))
                 }
                 Who::Guest(g) => match app.calls.active(at) {
                     Some(c) if app.calls.is_admitted(at, g) => {
                         let c = app.calls.join(c.id, g, now).map_err(|e| bad(e.to_string()))?;
-                        Ok(json!({ "call": call_json(app, &c) }))
+                        Ok(json!({ "call": call_json(app, &c, g) }))
                     }
                     _ => {
                         app.calls.knock(at, g, now);

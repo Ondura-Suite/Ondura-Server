@@ -163,8 +163,16 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   checks access before touching an item or folder, every ActiveSync lookup is
   filtered by the signed-in user, so a guessed id of someone else's item is
   rejected (no IDOR). Admin endpoints require an administrator.
+- **Links for people without an account.** The Admin Center's rules for
+  public links hold for every kind of link, to files, libraries and
+  documents. What such a link shows is checked at each request, and when the
+  check itself fails (a busy database) the answer is no. A label that keeps
+  something inside and the recycle bin count for everything below a folder.
+  Meeting guests get names, no addresses, and no list of who waits outside.
 - **Collaborative documents.** Every REST call and the WebSocket check access;
-  changes need write access, renaming, deleting and sharing the owner. Frames
+  changes need write access, renaming, deleting and sharing the owner. A
+  document in a library belongs to the library: having made it gives nobody
+  access after they left. Frames
   are capped at 1 MiB and documents at 2,000,000 units; operation counts
   outside the `u32` range are rejected, one by one and added up; a client
   that falls behind gets a `reset` and reloads instead of drifting apart.
@@ -176,8 +184,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   relay ports), nor to link-local, multicast or broadcast addresses, and
   to private networks only while `[turn] private_peers` is on (the
   default, for people in the server's network). Credentials come with
-  every call, a meeting guest's too, so without the rule the relay would
-  be a way to the UDP services the server can reach.
+  every call, a meeting guest's too (once they are let in), so without the
+  rule the relay would be a way to the UDP services the server can reach.
 - **Federation.** A call from another server is checked against the key
   its domain publishes, so naming a domain makes this server look it up.
   What was found is kept for an hour, "nothing there" for five minutes

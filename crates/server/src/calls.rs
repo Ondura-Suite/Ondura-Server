@@ -32,8 +32,12 @@ pub const RING_UP_TO: usize = 8;
 const MAX_WAITING: usize = 300;
 /// Seconds a message waits to be picked up.
 const KEEP_SIGNAL: i64 = 120;
-/// Most guests known at once.
+/// Most guests known at once, and in one room (so whoever has the link of
+/// one room can't use up the places of all others).
 const MAX_GUESTS: usize = 2_000;
+const MAX_GUESTS_HERE: usize = 400;
+/// Seconds before the people in a call hear again of a guest who still waits.
+const KNOCK_AGAIN: i64 = 20;
 /// Seconds after which a guest's name is forgotten.
 const FORGET_GUEST: i64 = 3_600;
 /// Largest connection message passed on.
@@ -112,6 +116,8 @@ struct Guest {
     key: String,
     /// The room's place.
     place: i64,
+    /// The call whose people last heard that this guest waits, and when.
+    told: (i64, i64),
 }
 
 #[derive(Default)]
@@ -127,6 +133,8 @@ struct State {
     lobby: HashMap<i64, Vec<i64>>,
     /// Guests let in, per place.
     admitted: HashMap<i64, Vec<i64>>,
+    /// Guests the organizer took out of the running call, per place.
+    sent_away: HashMap<i64, Vec<i64>>,
     /// Who came and went, per call (kept a day after the last change).
     attendance: HashMap<i64, (i64, Vec<Attend>)>,
     /// When it started ringing for someone, per (call, person).
@@ -301,6 +309,12 @@ impl State {
         }
         self.lobby.retain(|_, l| !l.is_empty());
         self.guests.retain(|g, _| seen.get(g).is_some_and(|t| *t >= now - FORGET_GUEST));
+        // With a guest goes what was kept for them.
+        let guests = &self.guests;
+        self.seen.retain(|u, _| *u > 0 || guests.contains_key(u));
+        self.inbox.retain(|u, _| *u > 0 || guests.contains_key(u));
+        let calls = &self.calls;
+        self.sent_away.retain(|place, _| calls.values().any(|c| c.chat == *place));
         let gone: Vec<(i64, i64)> = self
             .calls
             .values()
@@ -351,13 +365,13 @@ impl Hub {
     pub fn add_guest(&self, place: i64, name: &str, now: i64) -> Result<(i64, String)> {
         let mut s = self.lock();
         s.prune(now);
-        if s.guests.len() >= MAX_GUESTS {
+        if s.guests.len() >= MAX_GUESTS || s.guests.values().filter(|g| g.place == place).count() >= MAX_GUESTS_HERE {
             bail!("Too many guests right now; try again later.");
         }
         s.next_guest -= 1;
         let id = s.next_guest;
         let key = crate::meetings::new_token();
-        s.guests.insert(id, Guest { name: name.to_string(), key: key.clone(), place });
+        s.guests.insert(id, Guest { name: name.to_string(), key: key.clone(), place, told: (0, 0) });
         s.seen.insert(id, now);
         Ok((id, key))
     }
@@ -382,8 +396,15 @@ impl Hub {
         if !list.contains(&guest) {
             list.push(guest);
         }
-        let name = s.guests.get(&guest).map(|g| g.name.clone()).unwrap_or_default();
-        if let Some(call) = s.calls.values().find(|c| c.chat == place).cloned() {
+        let (name, told) = s.guests.get(&guest).map(|g| (g.name.clone(), g.told)).unwrap_or_default();
+        // Asking again and again doesn't ring again each time: it would push
+        // what the call itself sends out of everyone's waiting messages.
+        if let Some(call) = s.calls.values().find(|c| c.chat == place).cloned()
+            && (told.0 != call.id || told.1 <= now - KNOCK_AGAIN)
+        {
+            if let Some(g) = s.guests.get_mut(&guest) {
+                g.told = (call.id, now);
+            }
             for m in call.members.iter().filter(|m| **m > 0) {
                 s.send(*m, &call, guest, "lobby", json!({ "name": name }), now);
             }
@@ -401,6 +422,11 @@ impl Hub {
         self.lock().admitted.get(&place).is_some_and(|l| l.contains(&guest))
     }
 
+    /// Whether the organizer took a guest out of the call running at a place.
+    pub fn was_sent_away(&self, place: i64, guest: i64) -> bool {
+        self.lock().sent_away.get(&place).is_some_and(|l| l.contains(&guest))
+    }
+
     /// Someone in the call lets a waiting guest in (or turns them away).
     pub fn admit(&self, place: i64, by: i64, guest: i64, yes: bool, now: i64) -> Result<()> {
         let mut s = self.lock();
@@ -415,6 +441,9 @@ impl Hub {
         list.retain(|g| *g != guest);
         if yes {
             s.admitted.entry(place).or_default().push(guest);
+            if let Some(l) = s.sent_away.get_mut(&place) {
+                l.retain(|g| *g != guest);
+            }
         }
         s.send(guest, &call, by, if yes { "admitted" } else { "denied" }, json!({}), now);
         // The others stop showing the request.
@@ -714,7 +743,8 @@ impl Hub {
     }
 
     /// The organizer `by` takes someone out of a call (the caller checks
-    /// that `by` may); they get `removed`, the others `left`.
+    /// that `by` may); they get `removed`, the others `left`. A guest has to
+    /// be let in anew before they come back.
     pub fn remove_person(&self, id: i64, by: i64, user: i64, now: i64) -> Result<(Call, Left)> {
         let mut s = self.lock();
         let Some(call) = s.calls.get(&id).cloned() else { bail!("The call has ended.") };
@@ -722,6 +752,12 @@ impl Hub {
             bail!("Not in this call.");
         }
         s.send(user, &call, by, "removed", json!({}), now);
+        if user < 0 {
+            if let Some(l) = s.admitted.get_mut(&call.chat) {
+                l.retain(|g| *g != user);
+            }
+            s.sent_away.entry(call.chat).or_default().push(user);
+        }
         let l = s.remove(id, user, now);
         drop(s);
         self.wake();
@@ -991,6 +1027,56 @@ mod tests {
         hub.knock(-4, g2, t);
         hub.poll(1, 0, t + GONE_AFTER + 5);
         assert!(hub.lobby(-4).is_empty());
+    }
+
+    #[test]
+    fn a_guest_taken_out_waits_again() {
+        let hub = Hub::default();
+        let t = 1_000;
+        let (c, _) = hub.start(-4, 1, &[1], false, t).unwrap();
+        let (g, _) = hub.add_guest(-4, "Gast", t).unwrap();
+        hub.knock(-4, g, t);
+        hub.admit(-4, 1, g, true, t).unwrap();
+        hub.join(c.id, g, t).unwrap();
+        assert!(!hub.was_sent_away(-4, g));
+        hub.remove_person(c.id, 1, g, t).unwrap();
+        assert!(hub.was_sent_away(-4, g) && !hub.is_admitted(-4, g));
+        // Let in once more they are back, and nothing is held against them.
+        hub.knock(-4, g, t);
+        hub.admit(-4, 1, g, true, t).unwrap();
+        assert!(!hub.was_sent_away(-4, g) && hub.is_admitted(-4, g));
+        // It counts for the running call only.
+        hub.join(c.id, g, t).unwrap();
+        hub.remove_person(c.id, 1, g, t).unwrap();
+        hub.leave(c.id, 1, t);
+        hub.poll(1, 0, t);
+        assert!(!hub.was_sent_away(-4, g));
+    }
+
+    #[test]
+    fn guests_cannot_flood_a_call() {
+        let hub = Hub::default();
+        let t = 1_000;
+        let (c, _) = hub.start(-4, 1, &[1, 2], false, t).unwrap();
+        hub.join(c.id, 2, t).unwrap();
+        let (g, _) = hub.add_guest(-4, "Gast", t).unwrap();
+        // Knocking a thousand times rings once, and later again.
+        for _ in 0..1_000 {
+            hub.knock(-4, g, t);
+        }
+        let knocks = |now: i64| hub.poll(1, 0, now).0.iter().filter(|s| s.kind == "lobby").count();
+        assert_eq!(knocks(t), 1);
+        assert!(hub.poll(1, 0, t).0.iter().any(|s| s.kind == "joined"));
+        hub.poll(g, 0, t + KNOCK_AGAIN);
+        hub.knock(-4, g, t + KNOCK_AGAIN);
+        assert_eq!(knocks(t + KNOCK_AGAIN), 2);
+        // One room takes only its share of the guests.
+        while hub.add_guest(-4, "x", t).is_ok() {}
+        assert_eq!(hub.lock().guests.len(), MAX_GUESTS_HERE);
+        assert!(hub.add_guest(-5, "y", t).is_ok());
+        // What was kept for guests goes with them.
+        hub.poll(1, 0, t + FORGET_GUEST + 100);
+        assert!(hub.lock().guests.is_empty() && hub.lock().seen.keys().all(|u| *u > 0) && hub.lock().inbox.keys().all(|u| *u > 0));
     }
 
     #[test]

@@ -233,7 +233,8 @@ CREATE TABLE IF NOT EXISTS collab_links (
     token TEXT PRIMARY KEY,
     doc_id INTEGER NOT NULL REFERENCES collab_docs(id) ON DELETE CASCADE,
     can_write INTEGER NOT NULL DEFAULT 0,
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    expires INTEGER
 );
 CREATE INDEX IF NOT EXISTS collab_links_doc ON collab_links(doc_id);
 CREATE TABLE IF NOT EXISTS drives (
