@@ -868,29 +868,39 @@ pub struct Verdict {
     pub auth: antispam::Auth,
 }
 
+/// The check results in a header field, if it names this server.
+fn our_results(name: &str, value: &str, hostname: &str) -> Option<String> {
+    // `(comment) host 1; spf=pass …`
+    let mut depth = 0u32;
+    let plain: String = value
+        .chars()
+        .filter(|c| match c {
+            '(' => {
+                depth += 1;
+                false
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0,
+        })
+        .collect();
+    let by = plain.split([';', ' ']).find(|w| !w.is_empty()).unwrap_or_default();
+    let ours = name.eq_ignore_ascii_case("Authentication-Results") && by.trim_matches('"').trim_end_matches('.').eq_ignore_ascii_case(hostname);
+    ours.then_some(plain)
+}
+
 /// The message without check results that name this server (RFC 8601, 5):
 /// only the line added here is from here.
 fn without_our_results<'a>(raw: &'a [u8], hostname: &str) -> std::borrow::Cow<'a, [u8]> {
-    mime::without_fields(raw, |name, value| {
-        // `(comment) host 1; spf=pass …`
-        let mut depth = 0u32;
-        let plain: String = value
-            .chars()
-            .filter(|c| match c {
-                '(' => {
-                    depth += 1;
-                    false
-                }
-                ')' => {
-                    depth = depth.saturating_sub(1);
-                    false
-                }
-                _ => depth == 0,
-            })
-            .collect();
-        let by = plain.split([';', ' ']).find(|w| !w.is_empty()).unwrap_or_default();
-        name.eq_ignore_ascii_case("Authentication-Results") && by.trim_matches('"').trim_end_matches('.').eq_ignore_ascii_case(hostname)
-    })
+    mime::without_fields(raw, |name, value| our_results(name, value, hostname).is_some())
+}
+
+/// Whether the check at delivery found that the sender's domain doesn't
+/// stand behind a stored message.
+pub fn sender_refuted(raw: &[u8], hostname: &str) -> bool {
+    mime::has_field(raw, |name, value| our_results(name, value, hostname).is_some_and(|r| r.split(';').any(|p| p.trim().starts_with("dmarc=fail"))))
 }
 
 /// SPF, DKIM and DMARC checks of an incoming message: `received` as it came,
@@ -1036,6 +1046,20 @@ mod tests {
         // The rest stays as it came, whatever charset it is in.
         let latin = b"Authentication-Results: mail.example.com; spf=pass\r\nSubject: Gr\xfc\xdfe\r\n\r\nx";
         assert_eq!(without_our_results(latin, "mail.example.com").as_ref(), b"Subject: Gr\xfc\xdfe\r\n\r\nx");
+    }
+
+    #[test]
+    fn a_refuted_sender_is_found_again() {
+        let refuted = |line: &str| sender_refuted(format!("Received: from x\r\n{line}Subject: dmarc=fail\r\n\r\nAuthentication-Results: mail.example.com; dmarc=fail\r\n").as_bytes(), "mail.example.com");
+        assert!(refuted("Authentication-Results: mail.example.com;\r\n\tspf=pass smtp.mailfrom=x@y.example;\r\n\tdmarc=fail (policy not aligned) header.from=bank.example policy.dmarc=none\r\n"));
+        for fine in [
+            "",
+            "Authentication-Results: mail.example.com; spf=fail; dmarc=pass header.from=bank.example policy.dmarc=reject\r\n",
+            "Authentication-Results: mail.example.com; dkim=pass header.i=dmarc=fail\r\n",
+            "Authentication-Results: mx.other.example; dmarc=fail\r\n",
+        ] {
+            assert!(!refuted(fine), "{fine}");
+        }
     }
 
     #[test]

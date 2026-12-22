@@ -69,7 +69,9 @@ pub mod oids {
     pub const ORGANIZATION: &str = "2.5.4.10";
     pub const SUBJECT_ALT_NAME: &str = "2.5.29.17";
     pub const SUBJECT_KEY_ID: &str = "2.5.29.14";
+    pub const KEY_USAGE: &str = "2.5.29.15";
     pub const BASIC_CONSTRAINTS: &str = "2.5.29.19";
+    pub const NAME_CONSTRAINTS: &str = "2.5.29.30";
     pub const EXT_KEY_USAGE: &str = "2.5.29.37";
     pub const CRL_DISTRIBUTION_POINTS: &str = "2.5.29.31";
     pub const AUTHORITY_INFO_ACCESS: &str = "1.3.6.1.5.5.7.1.1";
@@ -309,20 +311,26 @@ impl Store {
         Ok(self.smime_identities(dir, user_id)?.into_iter().find(|i| i.cert.valid_at(t) && i.cert.emails.iter().any(|e| e.eq_ignore_ascii_case(email))))
     }
 
-    /// Remember the certificate a valid signature came with.
-    pub fn remember_smime_cert(&self, user_id: i64, c: &Cert) -> Result<()> {
+    /// Remember the certificate a valid signature came with. Anybody can make
+    /// one that names somebody else: without a trusted issuer it stands for
+    /// the sender of the message alone.
+    pub fn remember_smime_cert(&self, user_id: i64, s: &SenderCert) -> Result<()> {
         let db = self.db();
+        let c = &s.cert;
         let fp = c.fingerprint();
-        for email in &c.emails {
-            let updated = db.execute("UPDATE smime_known SET seen = ?3 WHERE user_id = ?1 AND fingerprint = ?2 AND email = ?4", params![user_id, &fp, now(), email])?;
+        for email in c.emails.iter().filter(|e| s.trusted || **e == s.email) {
+            let updated = db.execute(
+                "UPDATE smime_known SET seen = ?3, trusted = CASE WHEN ?5 = 1 THEN 1 ELSE trusted END WHERE user_id = ?1 AND fingerprint = ?2 AND email = ?4",
+                params![user_id, &fp, now(), email, i64::from(s.trusted)],
+            )?;
             if updated == 0 {
                 let n: i64 = db.query_row("SELECT COUNT(*) FROM smime_known WHERE user_id = ?1", [user_id], |r| r.get(0))?;
                 if n >= MAX_KNOWN {
-                    db.execute("DELETE FROM smime_known WHERE id = (SELECT id FROM smime_known WHERE user_id = ?1 ORDER BY seen LIMIT 1)", [user_id])?;
+                    db.execute("DELETE FROM smime_known WHERE id = (SELECT id FROM smime_known WHERE user_id = ?1 ORDER BY trusted, seen LIMIT 1)", [user_id])?;
                 }
                 db.execute(
-                    "INSERT INTO smime_known (user_id, email, cert, subject, issuer, not_after, fingerprint, seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![user_id, email, STANDARD.encode(&c.der), &c.subject, &c.issuer, c.not_after, &fp, now()],
+                    "INSERT INTO smime_known (user_id, email, cert, subject, issuer, not_after, fingerprint, seen, trusted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![user_id, email, STANDARD.encode(&c.der), &c.subject, &c.issuer, c.not_after, &fp, now(), i64::from(s.trusted)],
                 )?;
             }
         }
@@ -341,7 +349,9 @@ impl Store {
     }
 
     /// The certificate to encrypt for `email`: an account on this server uses
-    /// its own newest certificate; others the newest one seen in signed mail.
+    /// its own newest certificate. Of the ones seen in signed mail the newest
+    /// from a trusted issuer counts, otherwise the first: a later one could be
+    /// from somebody who only calls themselves that.
     pub fn smime_recipient_cert(&self, user_id: i64, email: &str) -> Result<Option<Cert>> {
         let t = now();
         let email = email.trim().to_ascii_lowercase();
@@ -355,7 +365,7 @@ impl Store {
             }
         }
         let db = self.db_read();
-        let st = db.prepare("SELECT cert FROM smime_known WHERE user_id = ?1 AND email = ?2 ORDER BY seen DESC")?;
+        let st = db.prepare("SELECT cert FROM smime_known WHERE user_id = ?1 AND email = ?2 ORDER BY trusted DESC, CASE WHEN trusted = 1 THEN -seen ELSE id END")?;
         let rows: Vec<String> = st.query_map(params![user_id, &email], |r| r.get(0))?;
         Ok(rows.iter().filter_map(|c| STANDARD.decode(c).ok()).filter_map(|d| Cert::parse(&d).ok()).find(|c| c.valid_at(t) && key::usable(c)))
     }
@@ -426,8 +436,12 @@ impl Store {
         Ok(added)
     }
 
+    /// Take a trusted certificate away; the ones it vouched for have to be
+    /// shown to be trusted again.
     pub fn delete_smime_root(&self, id: i64) -> Result<()> {
-        self.db().execute("DELETE FROM smime_roots WHERE id = ?1", [id])?;
+        let db = self.db();
+        db.execute("DELETE FROM smime_roots WHERE id = ?1", [id])?;
+        db.execute("UPDATE smime_known SET trusted = 0 WHERE trusted <> 0", params![])?;
         Ok(())
     }
 }
@@ -649,6 +663,9 @@ pub async fn refresh_crls(store: &Store) {
 
 /// Split a message into its header block (without the blank line) and body.
 fn split(raw: &[u8]) -> (&[u8], &[u8]) {
+    if let Some(body) = raw.strip_prefix(b"\r\n") {
+        return (&[], body);
+    }
     match raw.windows(4).position(|w| w == b"\r\n\r\n") {
         Some(i) => (&raw[..i + 2], &raw[i + 4..]),
         None => (raw, &[]),
@@ -686,7 +703,7 @@ fn header(head: &[u8], name: &str) -> Option<String> {
 /// A parameter of a structured header value (`boundary`, `protocol`, …).
 fn param(value: &str, name: &str) -> Option<String> {
     for part in value.split(';').skip(1) {
-        let (k, v) = part.split_once('=')?;
+        let Some((k, v)) = part.split_once('=') else { continue };
         if k.trim().eq_ignore_ascii_case(name) {
             return Some(v.trim().trim_matches('"').to_string());
         }
@@ -713,6 +730,15 @@ fn entity_of(raw: &[u8]) -> (Vec<u8>, Vec<u8>) {
     inner.extend_from_slice(b"\r\n");
     inner.extend_from_slice(body);
     (outer, inner)
+}
+
+/// A message with the part that was signed or encrypted in it. Of the
+/// part's headers only those about its content count: a second From or
+/// Subject in there mustn't stand beside the message's own.
+fn with_part(message: &[u8], part: &[u8]) -> Vec<u8> {
+    let (mut out, _) = entity_of(message);
+    out.extend_from_slice(&entity_of(part).1);
+    out
 }
 
 fn wrap64(data: &[u8]) -> String {
@@ -931,10 +957,20 @@ pub struct Unwrapped {
     /// The message with S/MIME layers removed (headers kept).
     pub raw: Vec<u8>,
     pub status: Status,
-    /// A certificate worth remembering (valid signature, matching From).
-    pub signer_cert: Option<Cert>,
+    /// The sender's certificate, if the signature is valid and theirs.
+    pub sender: Option<SenderCert>,
     /// Revocation lists and OCSP answers to fetch (missing or out of date).
     pub wanted: Wanted,
+}
+
+/// The certificate a sender signed with.
+pub struct SenderCert {
+    pub cert: Cert,
+    /// The From address, one of those in the certificate.
+    pub email: String,
+    /// It leads to a certificate the administrator trusts.
+    pub trusted: bool,
+    pub revoked: bool,
 }
 
 /// Remove signing and encryption layers so the message can be shown.
@@ -943,7 +979,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
     let from = crate::mime::parse_meta(raw).from.map(|p| p.email.to_ascii_lowercase());
     let mut cur = raw.to_vec();
     let mut status = Status { roots_checked: !trust.roots.is_empty(), ..Default::default() };
-    let mut signer_cert = None;
+    let mut sender = None;
     let mut wanted = Wanted::default();
     let mut key_cache: Option<Vec<(Cert, PrivateKey)>> = None;
     for _ in 0..4 {
@@ -955,11 +991,8 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
                 let b = param(&ct, "boundary").ok_or_else(|| anyhow!("no boundary"))?;
                 let (content, p7) = signed_parts(body, &b)?;
                 let v = cms::verify(&p7, Some(content))?;
-                record(&mut status, &mut signer_cert, &mut wanted, &v, from.as_deref(), trust);
-                let (outer, _) = entity_of(&cur);
-                let mut next = outer;
-                next.extend_from_slice(content);
-                Ok(Some(next))
+                record(&mut status, &mut sender, &mut wanted, &v, from.as_deref(), trust);
+                Ok(Some(with_part(&cur, content)))
             })()
         } else if lower.starts_with("application/pkcs7-mime") || lower.starts_with("application/x-pkcs7-mime") {
             (|| {
@@ -968,7 +1001,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
                 let inner = match cms::content_type(&p7).as_deref() {
                     Some(oids::SIGNED_DATA) => {
                         let v = cms::verify(&p7, None)?;
-                        record(&mut status, &mut signer_cert, &mut wanted, &v, from.as_deref(), trust);
+                        record(&mut status, &mut sender, &mut wanted, &v, from.as_deref(), trust);
                         v.content
                     }
                     Some(oids::ENVELOPED_DATA | oids::AUTH_ENVELOPED_DATA) => {
@@ -981,10 +1014,7 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
                     }
                     _ => bail!("unknown S/MIME content"),
                 };
-                let (outer, _) = entity_of(&cur);
-                let mut next = outer;
-                next.extend_from_slice(&crate::mime::crlf(&inner));
-                Ok(Some(next))
+                Ok(Some(with_part(&cur, &crate::mime::crlf(&inner))))
             })()
         } else {
             Ok(None)
@@ -1002,10 +1032,10 @@ pub fn unwrap(raw: &[u8], keys: &dyn Fn() -> Vec<(Cert, PrivateKey)>, trust: &Tr
     wanted.crls.dedup();
     wanted.ocsp.sort();
     wanted.ocsp.dedup();
-    Unwrapped { raw: cur, status, signer_cert, wanted }
+    Unwrapped { raw: cur, status, sender, wanted }
 }
 
-fn record(status: &mut Status, keep: &mut Option<Cert>, wanted: &mut Wanted, v: &cms::Verified, from: Option<&str>, trust: &Trust) {
+fn record(status: &mut Status, keep: &mut Option<SenderCert>, wanted: &mut Wanted, v: &cms::Verified, from: Option<&str>, trust: &Trust) {
     status.signed = true;
     status.valid = v.valid;
     if v.problem.is_some() {
@@ -1019,6 +1049,8 @@ fn record(status: &mut Status, keep: &mut Option<Cert>, wanted: &mut Wanted, v: 
             Some(p) => check_revocation(p, trust, wanted),
             None => (Revocation::Unchecked, None),
         };
+        let revoked = revocation == Revocation::Revoked;
+        let trusted = path.is_some() && !revoked;
         status.signer = Some(SignerInfo {
             subject: c.subject.clone(),
             emails: c.emails.clone(),
@@ -1030,29 +1062,40 @@ fn record(status: &mut Status, keep: &mut Option<Cert>, wanted: &mut Wanted, v: 
             issued_by_included: v.certs.iter().any(|i| i.der != c.der && c.signed_by(i)),
             matches_from,
             valid_then: c.valid_at(at),
-            trusted: path.is_some() && revocation != Revocation::Revoked,
+            trusted,
             signing_time: v.signing_time,
             revocation,
             revoked_at,
         });
-        if v.valid && matches_from && key::usable(c) {
-            *keep = Some(c.clone());
+        if let Some(from) = from
+            && v.valid
+            && matches_from
+            && key::usable(c)
+        {
+            *keep = Some(SenderCert { cert: c.clone(), email: from.to_string(), trusted, revoked });
         }
     }
 }
 
+/// The longest boundary looked for (RFC 2046 allows 70 characters).
+const MAX_BOUNDARY: usize = 200;
+
 /// The signed content (exact bytes) and the decoded signature of a
 /// multipart/signed body.
 fn signed_parts<'a>(body: &'a [u8], boundary: &str) -> Result<(&'a [u8], Vec<u8>)> {
+    if boundary.is_empty() || boundary.len() > MAX_BOUNDARY {
+        bail!("malformed signed message");
+    }
     let delim = format!("--{boundary}");
     let d = delim.as_bytes();
+    // `from` is the start of a line, and only those are looked at.
     let find = |from: usize| -> Option<usize> {
-        let mut i = from;
-        while i + d.len() <= body.len() {
-            if &body[i..i + d.len()] == d && (i == 0 || body[i - 1] == b'\n') {
-                return Some(i);
+        let mut at = from;
+        while at + d.len() <= body.len() {
+            if body[at..].starts_with(d) {
+                return Some(at);
             }
-            i += 1;
+            at += body[at..].iter().position(|b| *b == b'\n')? + 1;
         }
         None
     };
@@ -1112,12 +1155,12 @@ mod tests {
         let u = unwrap(&signed, &Vec::new, &Trust::roots(&[]));
         assert!(u.status.signed && u.status.valid && !u.status.encrypted, "{:?}", u.status.problem);
         assert!(u.status.signer.as_ref().unwrap().matches_from);
-        assert!(u.signer_cert.is_some());
+        assert!(u.sender.is_some());
         assert_eq!(crate::mime::bodies(&u.raw).0.unwrap().trim(), "Grüße");
         // Tampering is noticed.
         let forged = text.replace("Gr\u{fc}\u{df}e", "Hallo").into_bytes();
         let f = unwrap(&forged, &Vec::new, &Trust::roots(&[]));
-        assert!(f.status.signed && !f.status.valid && f.signer_cert.is_none());
+        assert!(f.status.signed && !f.status.valid && f.sender.is_none());
     }
 
     #[test]
@@ -1172,6 +1215,89 @@ mod tests {
         // A self-signed certificate is trusted when it is pinned itself.
         let s = unwrap(&crlf(testdata::SIGNED), &Vec::new, &Trust::roots(std::slice::from_ref(&other)));
         assert!(s.status.signer.unwrap().trusted);
+    }
+
+    #[test]
+    fn an_ordinary_certificate_vouches_for_nobody() {
+        // The holder of a certificate from a trusted CA issues one in
+        // somebody else's name and sends it all along.
+        let root = testdata::draft("Root", "Root").ca(None).sign();
+        let eve = testdata::draft("Eve", "Root").mail(&["eve@example.com"]).sign();
+        let chef = testdata::draft("Chef", "Eve").mail(&["chef@example.com"]).sign();
+        let id = Identity { cert: chef, chain: vec![eve, root.clone()], key_der: testdata::key_der() };
+        let signed = sign_message(b"From: Chef <chef@example.com>\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\nHallo\r\n", &id).unwrap();
+        let u = unwrap(&signed, &Vec::new, &Trust::roots(std::slice::from_ref(&root)));
+        assert!(u.status.valid && !u.status.signer.unwrap().trusted);
+        assert!(!u.sender.unwrap().trusted);
+    }
+
+    #[test]
+    fn headers_of_the_signed_part_do_not_count() {
+        let key = PrivateKey::from_der(&testdata::key_der()).unwrap();
+        let read = |part: &str| {
+            let p7 = cms::sign(part.as_bytes(), &me().cert, &[], &key, now()).unwrap();
+            let raw = format!(
+                "From: niklas@example.com\r\nSubject: Test\r\nContent-Type: multipart/signed; x; protocol=\"application/pkcs7-signature\"; boundary=b\r\n\r\n--b\r\n{part}\r\n--b\r\nContent-Type: application/pkcs7-signature\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--b--\r\n",
+                wrap64(&p7)
+            );
+            let u = unwrap(raw.as_bytes(), &Vec::new, &Trust::roots(&[]));
+            assert!(u.status.valid, "{:?}", u.status.problem);
+            String::from_utf8(u.raw).unwrap()
+        };
+        const OUTER: &str = "From: niklas@example.com\r\nSubject: Test\r\n";
+        assert_eq!(read("From: chef@example.com\r\nSubject: anders\r\nContent-Type: text/plain\r\n\r\nHallo\r\n"), format!("{OUTER}Content-Type: text/plain\r\n\r\nHallo\r\n"));
+        // A line that would continue the last header, and no headers at all.
+        assert_eq!(read(" und mehr\r\nContent-Type: text/html\r\n\r\nHallo\r\n"), format!("{OUTER}Content-Type: text/html\r\n\r\nHallo\r\n"));
+        assert_eq!(read("\r\nHallo\r\n\r\nWelt\r\n"), format!("{OUTER}Content-Type: text/plain; charset=us-ascii\r\n\r\nHallo\r\n\r\nWelt\r\n"));
+    }
+
+    #[test]
+    fn huge_structures_do_not_hold_up() {
+        let from = std::time::Instant::now();
+        // A boundary of dashes in a body of dashes.
+        let body = format!("{}\r\n", "-".repeat(1000)).repeat(2000);
+        let raw = format!("Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; boundary=\"{}\"\r\n\r\n{body}", "-".repeat(500_000));
+        assert!(unwrap(raw.as_bytes(), &Vec::new, &Trust::roots(&[])).status.problem.is_some());
+        // Millions of empty elements, plain and inside each other.
+        for unit in [&[5u8, 0][..], &[0x30, 0], &[0x30, 0x80]] {
+            assert!(asn1::parse(&asn1::tlv(asn1::SEQUENCE, &unit.repeat(5_000_000))).is_err());
+        }
+        // Long content in pieces is fine, and a long revocation list.
+        let pieces = asn1::tlv(0x24, &asn1::octets(&[7u8; 1000]).repeat(20_000));
+        assert_eq!(asn1::parse(&pieces).unwrap().bytes().len(), 20_000_000);
+        let entry = asn1::seq(&[asn1::uint(&[7u8; 16]), asn1::utc_time(0)]);
+        assert_eq!(asn1::parse_list(&asn1::tlv(asn1::SEQUENCE, &entry.repeat(500_000))).unwrap().children.len(), 500_000);
+        assert!(from.elapsed() < std::time::Duration::from_secs(20), "{:?}", from.elapsed());
+    }
+
+    #[test]
+    fn certificates_of_others_are_learned_with_care() {
+        let (s, u) = crate::store::test_store();
+        let certs = ["Anna", "Eve", "Anna CA"].map(|cn| (cn, testdata::draft(cn, "Eve").mail(&["anna@example.net", "chef@example.net"]).sign()));
+        let made = |cn: &str, trusted: bool| {
+            let cert = certs.iter().find(|(n, _)| *n == cn).unwrap().1.clone();
+            SenderCert { cert, email: "anna@example.net".into(), trusted, revoked: false }
+        };
+        let known = |email: &str| s.smime_recipient_cert(u.id, email).unwrap().map(|c| c.subject);
+        // Made by anyone: it stands for the sender alone, and a later one
+        // doesn't take its place.
+        s.remember_smime_cert(u.id, &made("Anna", false)).unwrap();
+        s.remember_smime_cert(u.id, &made("Eve", false)).unwrap();
+        s.remember_smime_cert(u.id, &made("Eve", false)).unwrap();
+        assert_eq!((known("anna@example.net").as_deref(), known("chef@example.net")), (Some("Anna"), None));
+        // Taken out in the settings, the next one counts.
+        s.forget_smime_cert(u.id, "anna@example.net", &made("Anna", false).cert.fingerprint()).unwrap();
+        assert_eq!(known("anna@example.net").as_deref(), Some("Eve"));
+        // One from a trusted issuer goes first, for all its addresses, and
+        // stays trusted when it is seen without its issuers.
+        s.remember_smime_cert(u.id, &made("Anna CA", true)).unwrap();
+        s.remember_smime_cert(u.id, &made("Eve", false)).unwrap();
+        s.remember_smime_cert(u.id, &made("Anna CA", false)).unwrap();
+        assert_eq!((known("anna@example.net").as_deref(), known("chef@example.net").as_deref()), (Some("Anna CA"), Some("Anna CA")));
+        // Without the administrator's certificate it is one like the others.
+        s.add_smime_roots(&testdata::root_der()).unwrap();
+        s.delete_smime_root(s.smime_roots().unwrap()[0].0.id).unwrap();
+        assert_eq!(known("anna@example.net").as_deref(), Some("Eve"));
     }
 
     #[test]
@@ -1337,7 +1463,7 @@ mod ec_tests {
         let signed = sign_message(b"From: ec@example.com\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\nGruss\r\n", &id).unwrap();
         let u = unwrap(&signed, &Vec::new, &Trust::roots(&[]));
         assert!(u.status.signed && u.status.valid, "{:?}", u.status.problem);
-        assert!(u.signer_cert.is_some());
+        assert!(u.sender.is_some());
     }
 }
 

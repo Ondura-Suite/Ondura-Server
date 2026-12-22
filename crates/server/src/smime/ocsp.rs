@@ -208,7 +208,7 @@ mod tests {
 
     fn leaf() -> Cert {
         let msg = testdata::OCSP_SIGNED.replace('\n', "\r\n");
-        crate::smime::unwrap(msg.as_bytes(), &Vec::new, &crate::smime::Trust::roots(&[])).signer_cert.unwrap()
+        crate::smime::unwrap(msg.as_bytes(), &Vec::new, &crate::smime::Trust::roots(&[])).sender.unwrap().cert
     }
 
     #[test]

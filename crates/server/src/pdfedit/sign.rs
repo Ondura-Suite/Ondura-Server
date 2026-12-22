@@ -153,6 +153,22 @@ pub struct SignatureInfo {
     pub problem: Option<String>,
 }
 
+/// Signatures checked in one file; each is over the whole of it.
+const MAX_SIGNATURES: usize = 100;
+
+/// The bytes a signature is over: everything in front of its own value, the
+/// hex string of /Contents, and everything from there up to an end. Whatever
+/// else the range left out would pass as signed without being it.
+fn signed_range(data: &[u8], range: &[Obj], contents: &[u8]) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let [Obj::Int(0), Obj::Int(gap), Obj::Int(after), Obj::Int(rest)] = range else { return None };
+    let (gap, after) = (usize::try_from(*gap).ok()?, usize::try_from(*after).ok()?);
+    let end = after.checked_add(usize::try_from(*rest).ok()?).filter(|e| *e <= data.len())?;
+    let hex = data.get(gap..after)?.strip_prefix(b"<")?.strip_suffix(b">")?;
+    let digits: Option<Vec<u8>> = hex.iter().filter(|b| !b.is_ascii_whitespace()).map(|b| (*b as char).to_digit(16).map(|d| d as u8)).collect();
+    let own = digits?.chunks(2).map(|c| c[0] << 4 | c.get(1).unwrap_or(&0)).eq(contents.iter().copied());
+    (own && data[..gap].trim_ascii_end().ends_with(b"/Contents")).then_some((0..gap, after..end))
+}
+
 /// The signatures of a file, checked.
 pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
     let pdf = Pdf::load(data)?;
@@ -167,7 +183,7 @@ pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
         {
             continue;
         }
-        if seen.len() > 5000 {
+        if seen.len() > 5000 || out.len() == MAX_SIGNATURES {
             break;
         }
         let d = pdf.rdict(Some(&o));
@@ -181,15 +197,15 @@ pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
         }
         let v = pdf.rdict(d.get("V"));
         let Some(Obj::Str(contents)) = v.get("Contents").map(|c| pdf.resolve(c)) else { continue };
-        let range: Vec<usize> = v.get("ByteRange").map(|r| pdf.resolve(r)).and_then(|r| r.array().map(|a| a.iter().filter_map(|x| pdf.resolve(x).num()).map(|x| x.max(0.0) as usize).collect())).unwrap_or_default();
+        let range: Vec<Obj> = v.get("ByteRange").map(|r| pdf.resolve(r)).and_then(|r| r.array().map(|a| a.iter().map(|x| pdf.resolve(x)).collect())).unwrap_or_default();
         let mut info = SignatureInfo { field: full, name: text_at(&pdf, &v, "Name"), reason: text_at(&pdf, &v, "Reason"), signer: String::new(), email: String::new(), issuer: String::new(), time: None, valid: false, whole: false, problem: None };
-        if range.len() != 4 || range[0] + range[1] > data.len() || range[2] + range[3] > data.len() || range[1] > range[2] {
-            info.problem = Some("The byte range is broken.".into());
+        let Some((before, after)) = signed_range(data, &range, &contents) else {
+            info.problem = Some("The signature leaves out parts of the file.".into());
             out.push(info);
             continue;
-        }
-        info.whole = range[2] + range[3] == data.len() || data[range[2] + range[3]..].iter().all(|b| b.is_ascii_whitespace());
-        let signed = [&data[range[0]..range[0] + range[1]], &data[range[2]..range[2] + range[3]]].concat();
+        };
+        info.whole = data[after.end..].iter().all(|b| b.is_ascii_whitespace());
+        let signed = [&data[before], &data[after]].concat();
         // The DER inside the zero padding.
         let p7 = der_prefix(&contents).unwrap_or(&contents);
         match crate::smime::cms::verify(p7, Some(&signed)) {
@@ -202,6 +218,10 @@ pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
                 info.time = r.signing_time;
                 info.valid = r.valid;
                 info.problem = r.problem;
+                let at = r.signing_time.unwrap_or_else(crate::store::now);
+                if r.valid && r.signer.is_some_and(|c| !c.valid_at(at)) {
+                    info.problem = Some("The certificate wasn't valid when it was used.".into());
+                }
             }
             Err(e) => info.problem = Some(e.to_string()),
         }
@@ -255,5 +275,75 @@ mod tests {
         let p = find(&bad, b"Oeffentlich", 0).unwrap();
         bad[p] = b'X';
         assert!(!signatures(&bad).unwrap()[0].valid);
+    }
+
+    #[test]
+    fn nothing_but_the_signature_is_left_out() {
+        use crate::smime::testdata as td;
+        let cert = Cert::parse(&td::cert_der()).unwrap();
+        let key = PrivateKey::from_der(&td::key_der()).unwrap();
+        let file = sign(&super::super::redact::tests::sample(), &cert, &[], &key, crate::store::now(), "Anna", "", None).unwrap();
+        let at = find(&file, b"/ByteRange [", 0).or_else(|| find(&file, b"/ByteRange[", 0)).unwrap();
+        let open = at + find(&file[at..], b"[", 0).unwrap();
+        let close = open + find(&file[open..], b"]", 0).unwrap() + 1;
+        let numbers: Vec<i64> = String::from_utf8_lossy(&file[open + 1..close - 1]).split_whitespace().map(|n| n.parse().unwrap()).collect();
+        let [_, gap, after, rest] = numbers[..] else { panic!() };
+        let end = file.len() as i64;
+        // The file with another range, and other bytes where the gap ends.
+        let with = |range: [i64; 4], change: &dyn Fn(&mut Vec<u8>)| {
+            let mut f = file.clone();
+            let text = format!("{:<1$}", format!("[{} {} {} {}]", range[0], range[1], range[2], range[3]), close - open);
+            assert_eq!(text.len(), close - open);
+            f[open..close].copy_from_slice(text.as_bytes());
+            change(&mut f);
+            signatures(&f).unwrap().into_iter().map(|s| (s.valid, s.problem.is_some())).collect::<Vec<_>>()
+        };
+        let none = |_: &mut Vec<u8>| ();
+        assert_eq!(with([0, gap, after, rest], &none), [(true, false)]);
+        // Something slipped in behind the signature, in front of it, or in
+        // front of the file.
+        let extra = b" /Extra (slipped in) ";
+        let slip = |f: &mut Vec<u8>| drop(f.splice(after as usize..after as usize, *extra));
+        for (range, change) in [
+            ([0, gap, after + extra.len() as i64, rest], &slip as &dyn Fn(&mut Vec<u8>)),
+            ([0, gap - 10, after, rest], &none),
+            ([0, gap, after + 10, rest - 10], &none),
+            ([1, gap - 1, after, rest], &none),
+            // Ranges that overlap, run backwards, past the end or nowhere.
+            ([0, after, gap, rest], &none),
+            ([0, gap, after, rest + 1], &none),
+            ([0, gap, after, -1], &none),
+            ([0, -1, after, rest], &none),
+            ([0, end, end, 0], &none),
+            ([0, 0, 0, end], &none),
+            ([0, gap, 99_999, 999], &none),
+        ] {
+            assert_eq!(with(range, change), [(false, true)], "{range:?}");
+        }
+        // The signed bytes stay as they are, and in the middle comes a page
+        // and a second value for the signature, which steps over both.
+        let hex = &file[gap as usize..after as usize];
+        let start = file[..gap as usize].windows(6).rposition(|w| w == b" 0 obj").unwrap();
+        let number = file[..start].iter().rev().take_while(|b| b.is_ascii_digit()).count();
+        let number = String::from_utf8_lossy(&file[start - number..start]).into_owned();
+        let wrapped = |from: usize| {
+            let head = format!(" >> endobj\n97 0 obj << /Type /Page >> endobj\n{number} 0 obj << /Type /Sig /ByteRange [0 {gap} {from} {rest}] /Contents ");
+            let extra = [head.as_bytes(), hex, b" >> endobj\n98 0 obj <<"].concat();
+            (after as usize + extra.len(), [&file[..after as usize], &extra, &file[after as usize..]].concat())
+        };
+        let from = wrapped(wrapped(after as usize).0).0;
+        let (length, forged) = wrapped(from);
+        assert_eq!(length, from);
+        let found = signatures(&forged).unwrap();
+        assert!(found.len() == 1 && !found[0].valid && found[0].problem.is_some(), "{found:?}");
+        // Something else than digits in the signature's own string.
+        assert!(with([0, gap, after, rest], &|f: &mut Vec<u8>| f[after as usize - 40] = b'(').iter().all(|(valid, _)| !valid));
+        // The signature cut out of another place than its /Contents.
+        let to = find(&file, b"/Type /Sig", 0).or_else(|| find(&file, b"/Type/Sig", 0)).unwrap();
+        let moved = with([0, to as i64, to as i64 + hex.len() as i64, end - to as i64 - hex.len() as i64], &|f: &mut Vec<u8>| {
+            f.splice(gap as usize..after as usize, []);
+            f.splice(to..to, hex.iter().copied());
+        });
+        assert!(moved.iter().all(|(valid, _)| !valid));
     }
 }

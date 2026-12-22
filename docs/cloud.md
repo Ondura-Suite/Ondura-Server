@@ -1099,8 +1099,10 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   Valid"). `POST /mail/api/cloud/office/sign { item, page, rect?, reason? }`.
   *🛡* lists a file's signatures (`GET …/office/signatures?item=`): signer,
   address, issuer, time, reason, whether the signature matches and whether
-  the file was changed after signing. The certificate chain isn't checked
-  against trusted roots here. Recorded as `pdf.sign`.
+  the file was changed after signing. A signature has to be over everything
+  but its own value: one that leaves out more of the file is not valid. The
+  certificate chain isn't checked against trusted roots here. Recorded as
+  `pdf.sign`.
 - **Not edited:** encrypted files can't be opened; existing annotations of
   other kinds (stamps, links, shapes…) and pushbuttons and signature fields
   stay and are shown as part of the page. Only Flate-compressed

@@ -609,7 +609,8 @@ CREATE TABLE IF NOT EXISTS smime_known (
     issuer TEXT NOT NULL DEFAULT '',
     not_after INTEGER NOT NULL,
     fingerprint TEXT NOT NULL,
-    seen INTEGER NOT NULL
+    seen INTEGER NOT NULL,
+    trusted INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS smime_known_user ON smime_known(user_id, email);
 CREATE TABLE IF NOT EXISTS site_list_views (
@@ -4227,7 +4228,11 @@ fn postgres_backend_smoke() {
     let smid = s.add_smime_identity(&smdir, u.id, &ident).unwrap();
     assert_eq!(s.smime_certs_own(u.id).unwrap()[0].id, smid);
     assert_eq!(s.smime_identities(&smdir, u.id).unwrap()[0].key_der, crate::smime::testdata::key_der());
-    s.remember_smime_cert(u.id, &crate::smime::Cert::parse(&crate::smime::testdata::cert2_der()).unwrap()).unwrap();
+    let anna_cert = crate::smime::Cert::parse(&crate::smime::testdata::cert2_der()).unwrap();
+    let mut from_anna = crate::smime::SenderCert { cert: anna_cert, email: "anna@example.com".into(), trusted: false, revoked: false };
+    s.remember_smime_cert(u.id, &from_anna).unwrap();
+    from_anna.trusted = true;
+    s.remember_smime_cert(u.id, &from_anna).unwrap();
     assert!(s.smime_recipient_cert(u.id, "anna@example.com").unwrap().is_some());
     s.delete_smime_identity(u.id, smid).unwrap();
     assert_eq!(s.add_smime_roots(&crate::smime::testdata::root_der()).unwrap(), 1);

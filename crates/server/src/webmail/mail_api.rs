@@ -788,8 +788,14 @@ fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, 
         let app = app.clone();
         rt.spawn(async move { crate::smime::refresh_crls(&app.store).await });
     }
-    if own && let Some(c) = &u.signer_cert {
-        let _ = app.store.remember_smime_cert(user.id, c);
+    // Answers can be encrypted for the sender; not when somebody else seems
+    // to have written the mail.
+    if own
+        && let Some(s) = &u.sender
+        && !crate::smtp::sender_refuted(&raw, app.hostname())
+        && app.store.folder(item.folder_id).ok().flatten().is_some_and(|f| f.role.as_deref() != Some("junkemail"))
+    {
+        let _ = if s.revoked { app.store.forget_smime_cert(user.id, &s.email, &s.cert.fingerprint()) } else { app.store.remember_smime_cert(user.id, s) };
     }
     (u.raw, Some(u.status))
 }

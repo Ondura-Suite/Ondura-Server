@@ -5,6 +5,8 @@
 
 use base64::Engine;
 
+use super::{Cert, asn1, cert, oids, rsa};
+
 fn b64(s: &str) -> Vec<u8> {
     base64::engine::general_purpose::STANDARD.decode(s).unwrap()
 }
@@ -590,4 +592,63 @@ pub fn ocsp_revoked() -> Vec<u8> {
 /// OCSP responder.
 pub fn ocsp_wrong_signer() -> Vec<u8> {
     b64("MIIDhgoBAKCCA38wggN7BgkrBgEFBQcwAQEEggNsMIIDaDCBlqEcMBoxGDAWBgNVBAMMD05vdCBBIFJlc3BvbmRlchgPMjAyNjExMjkxMzM2NTNaMGUwYzA7MAkGBSsOAwIaBQAEFH478YIlYEIEtvWZQwJcrwBzP2S7BBT9GqINzg5nA8mUyXNiKGtCgQmlRQICYWGAABgPMjAyNjExMjkxMzM2NTNaoBEYDzIwMzYxMTI2MTMzNjUzWjAKBggqhkjOPQQDAgNHADBEAiACkcii2zMSgF/KsO/eqDMiwSsgGOXD0pUIvvvZWLR1VQIgVUptLmS9tD2VfUpWqyP+d1DJmIMlA/igMFRbSXrbLhKgggJ2MIICcjCCAm4wggFWoAMCAQICAmNjMA0GCSqGSIb3DQEBCwUAMDQxHDAaBgNVBAMME09uZHVyYSBUZXN0IE1haWwgQ0ExFDASBgNVBAoMC09uZHVyYSBUZXN0MB4XDTI2MTEyOTEzMzY1M1oXDTQ4MTAyNDEzMzY1M1owGjEYMBYGA1UEAwwPTm90IEEgUmVzcG9uZGVyMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENGQBhf2SVWsK75+su/XahEoxK+MFpIVaKJuZtAJZc2n5/vWqJA2r1D32hndaHdSrmDHtHTsrfebB1he1rXRWsqNvMG0wCQYDVR0TBAIwADALBgNVHQ8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwQwHQYDVR0OBBYEFH96SE922vbI08D1IYmwT0O7mFh5MB8GA1UdIwQYMBaAFP0aog3ODmcDyZTJc2Ioa0KBCaVFMA0GCSqGSIb3DQEBCwUAA4IBAQCWh4ZYk3HWUX3awSfgsg+WyTh3QBKpWw4JT2/d7xz7trfneSf8aTA8jifaMG4oVwxouNTzVx4jAmZV2uX+CsbE1ZCVWXHjW+gL/vJYY7udxzXSPvbnqoVS9u69bZUbyOSO2/lluDXIjjvbTuLhkm1iveNhchC/9bFXWMRob2xTfuzFGKhHpqAb3weX+MYTxLvZnoBH5CmuKj6+dAWq9WfoFX45UfMSenpPhY9PY2dSDH4MkylbUlXg1N5w9QOX+oWgf4Il1hTvS7a1yLEgaW99rA7S2lFAiUvBWEZqbI3sxOAf74+r8MAdDL5i/vZvEfJNp/NbBvdZYfdVVeOSAzBa")
+}
+
+/// A certificate made in a test. All of them have the key of [`key_der`], so
+/// who issued which is a matter of the names and the rules in them.
+pub struct Draft {
+    pub subject: Vec<u8>,
+    pub issuer: Vec<u8>,
+    pub emails: Vec<String>,
+    pub extensions: Vec<Vec<u8>>,
+    pub until: i64,
+    pub sha1: bool,
+}
+
+pub fn name(cn: &str) -> Vec<u8> {
+    asn1::seq(&[asn1::set_of(&[asn1::seq(&[asn1::oid(oids::COMMON_NAME), asn1::tlv(0x0c, cn.as_bytes())])])])
+}
+
+pub fn draft(subject: &str, issuer: &str) -> Draft {
+    Draft { subject: name(subject), issuer: name(issuer), emails: Vec::new(), extensions: Vec::new(), until: crate::store::now() + 30 * 86_400, sha1: false }
+}
+
+impl Draft {
+    pub fn mail(mut self, emails: &[&str]) -> Self {
+        self.emails = emails.iter().map(|e| e.to_string()).collect();
+        self
+    }
+
+    pub fn with(mut self, id: &str, critical: bool, value: Vec<u8>) -> Self {
+        let mark = if critical { asn1::tlv(asn1::BOOLEAN, &[0xff]) } else { Vec::new() };
+        self.extensions.push(asn1::tlv(asn1::SEQUENCE, &[asn1::oid(id), mark, asn1::octets(&value)].concat()));
+        self
+    }
+
+    pub fn ca(self, path_len: Option<u64>) -> Self {
+        let value = asn1::tlv(asn1::SEQUENCE, &[asn1::tlv(asn1::BOOLEAN, &[0xff]), path_len.map(asn1::small_uint).unwrap_or_default()].concat());
+        self.with(oids::BASIC_CONSTRAINTS, true, value)
+    }
+
+    pub fn purpose(self, id: &str) -> Self {
+        self.with(oids::EXT_KEY_USAGE, false, asn1::seq(&[asn1::oid(id)]))
+    }
+
+    pub fn sign(mut self) -> Cert {
+        let own = cert_der();
+        let spki = asn1::parse(&own).unwrap().child(0).unwrap().child(6).unwrap().raw.to_vec();
+        if !self.emails.is_empty() {
+            let names: Vec<Vec<u8>> = self.emails.iter().map(|e| asn1::implicit(1, false, e.as_bytes())).collect();
+            self = self.with(oids::SUBJECT_ALT_NAME, false, asn1::seq(&names));
+        }
+        let (alg, hash) = if self.sha1 { (oids::SHA1_RSA, oids::SHA1) } else { (oids::SHA256_RSA, oids::SHA256) };
+        let from = crate::store::now() - 60 * 86_400;
+        let mut tbs = vec![asn1::explicit(0, &asn1::small_uint(2)), asn1::small_uint(7), asn1::alg(alg, Some(asn1::null())), self.issuer, asn1::seq(&[asn1::utc_time(from), asn1::utc_time(self.until)]), self.subject, spki];
+        if !self.extensions.is_empty() {
+            tbs.push(asn1::explicit(3, &asn1::seq(&self.extensions)));
+        }
+        let tbs = asn1::seq(&tbs);
+        let signature = rsa::PrivateKey::from_der(&key_der()).unwrap().sign(&rsa::digest_info(hash, &cert::digest(hash, &tbs).unwrap())).unwrap();
+        Cert::parse(&asn1::seq(&[tbs, asn1::alg(alg, Some(asn1::null())), asn1::tlv(asn1::BIT_STRING, &[&[0u8][..], &signature].concat())])).unwrap()
+    }
 }

@@ -26,7 +26,7 @@ impl Crl {
             let Some(der) = cert::pem_blocks(&text, "X509 CRL").into_iter().next() else { bail!("no CRL in the PEM text") };
             return Self::parse(&der);
         }
-        let c = asn1::parse(data)?;
+        let c = asn1::parse_list(data)?;
         c.expect(asn1::SEQUENCE)?;
         let tbs = c.child(0)?;
         let sig_alg = c.child(1)?.child(0)?.oid()?;

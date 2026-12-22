@@ -753,29 +753,41 @@ pub fn settle_lines(raw: &[u8]) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
-/// The message without the header fields `drop` picks, asked with the name
-/// and the unfolded value of each. What stays keeps its bytes: a header may
-/// hold text in another charset.
-pub fn without_fields(raw: &[u8], drop: impl Fn(&str, &str) -> bool) -> Cow<'_, [u8]> {
-    let end = find_header_end(raw);
+/// Where each header field lies, and whether `test` picks it, asked with its
+/// name and unfolded value.
+fn picked_fields(raw: &[u8], test: impl Fn(&str, &str) -> bool) -> Vec<(std::ops::Range<usize>, bool)> {
     let mut fields: Vec<std::ops::Range<usize>> = Vec::new();
     let mut at = 0;
-    for line in raw[..end].split_inclusive(|b| *b == b'\n') {
+    for line in raw[..find_header_end(raw)].split_inclusive(|b| *b == b'\n') {
         match fields.last_mut() {
             Some(f) if line.starts_with(b" ") || line.starts_with(b"\t") => f.end += line.len(),
             _ => fields.push(at..at + line.len()),
         }
         at += line.len();
     }
-    let all = fields.len();
-    fields.retain(|f| {
+    let picked = |f: &std::ops::Range<usize>| {
         let field = String::from_utf8_lossy(&raw[f.clone()]);
-        !field.split_once(':').is_some_and(|(n, v)| drop(n.trim(), &v.split_whitespace().collect::<Vec<_>>().join(" ")))
-    });
+        field.split_once(':').is_some_and(|(n, v)| test(n.trim(), &v.split_whitespace().collect::<Vec<_>>().join(" ")))
+    };
+    fields.into_iter().map(|f| (f.clone(), picked(&f))).collect()
+}
+
+/// Whether the message has a header field `test` picks.
+pub fn has_field(raw: &[u8], test: impl Fn(&str, &str) -> bool) -> bool {
+    picked_fields(raw, test).iter().any(|(_, picked)| *picked)
+}
+
+/// The message without the header fields `drop` picks. What stays keeps its
+/// bytes: a header may hold text in another charset.
+pub fn without_fields(raw: &[u8], drop: impl Fn(&str, &str) -> bool) -> Cow<'_, [u8]> {
+    let end = find_header_end(raw);
+    let mut fields = picked_fields(raw, drop);
+    let all = fields.len();
+    fields.retain(|(_, picked)| !picked);
     if fields.len() == all {
         return Cow::Borrowed(raw);
     }
-    let mut out: Vec<u8> = fields.into_iter().flat_map(|f| &raw[f]).copied().collect();
+    let mut out: Vec<u8> = fields.into_iter().flat_map(|(f, _)| &raw[f]).copied().collect();
     out.extend_from_slice(&raw[end..]);
     Cow::Owned(out)
 }

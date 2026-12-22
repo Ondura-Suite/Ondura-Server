@@ -1711,6 +1711,20 @@ async fn smime_sign_encrypt_and_read() {
     let sent = app.store.folder_by_role(user.id, "sentitems").unwrap().unwrap();
     let copy = &app.store.items(sent.id, 0, 1).unwrap()[0];
     assert!(mail_api::message(&app, &user, &copy.id.to_string(), true).unwrap()["text"].as_str().unwrap().contains("42.000"));
+    // Nothing is learned from mail whose sender the check at delivery
+    // refuted, or that lies in Junk.
+    let signed = crate::smime::sign_message(b"From: niklas@example.com\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\nHallo\r\n", &crate::smime::import(&crate::smime::testdata::p12_aes(), "geheim").unwrap()).unwrap();
+    let fp = app.store.smime_known(anna.id).unwrap()[0].fingerprint.clone();
+    let learned = |role: &str, header: String| {
+        app.store.forget_smime_cert(anna.id, "niklas@example.com", &fp).unwrap();
+        let folder = app.store.folder_by_role(anna.id, role).unwrap().unwrap();
+        let id = app.store.insert_mail(crate::store::NewMail { user_id: anna.id, folder_id: folder.id, mime: &[header.as_bytes(), &signed].concat(), flags: 0, received: crate::store::now(), writer: "test" }).unwrap();
+        assert_eq!(mail_api::message(&app, &anna, &id.to_string(), true).unwrap()["smime"]["valid"], true);
+        !app.store.smime_known(anna.id).unwrap().is_empty()
+    };
+    assert!(!learned("inbox", format!("Authentication-Results: {}; dmarc=fail header.from=example.com\r\n", app.hostname())));
+    assert!(!learned("junkemail", String::new()));
+    assert!(learned("inbox", format!("Authentication-Results: {}; dmarc=pass header.from=example.com\r\n", app.hostname())));
     // Without keys (a delegate) the message stays closed.
     let closed = mail_api::message(&app, &anna, &item.id.to_string(), false).unwrap();
     assert!(closed["smime"]["problem"].as_str().unwrap().contains("Settings"));

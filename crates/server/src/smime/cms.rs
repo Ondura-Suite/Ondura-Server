@@ -76,6 +76,7 @@ pub fn verify(p7: &[u8], detached: Option<&[u8]>) -> Result<Verified> {
     }
     let sd = ci.child(1)?.child(0)?;
     let encap = sd.child(2)?;
+    let content_type = encap.child(0)?.oid()?;
     let content = match detached {
         Some(c) => c.to_vec(),
         None => encap.find_context(0).map(|e| e.child(0).map(|o| o.bytes()).unwrap_or_default()).ok_or_else(|| anyhow!("the signed content is missing"))?,
@@ -104,22 +105,30 @@ pub fn verify(p7: &[u8], detached: Option<&[u8]>) -> Result<Verified> {
     let signed_bytes = match attrs {
         Some(a) => {
             let mut digest_ok = false;
+            let mut type_ok = true;
             for at in &a.children {
                 let id = at.child(0)?.oid()?;
                 let val = at.child(1)?.child(0)?;
                 match id.as_str() {
                     oids::MESSAGE_DIGEST => digest_ok = super::ct_eq(&val.bytes(), &digest),
+                    oids::CONTENT_TYPE => type_ok = val.oid().is_ok_and(|t| t == content_type),
                     oids::SIGNING_TIME => v.signing_time = val.time().ok(),
                     _ => {}
                 }
             }
-            if !digest_ok {
+            if !digest_ok || !type_ok {
                 v.problem = Some("The message was changed after it was signed.".into());
                 return Ok(v);
             }
             let mut b = a.raw.to_vec();
             b[0] = asn1::SET;
             b
+        }
+        // Without attributes the signature is over the content itself. The
+        // attributes of another signature mustn't pass as such content.
+        None if is_attributes(&v.content) => {
+            v.problem = Some("The signature doesn't match.".into());
+            return Ok(v);
         }
         None => v.content.clone(),
     };
@@ -128,6 +137,12 @@ pub fn verify(p7: &[u8], detached: Option<&[u8]>) -> Result<Verified> {
         v.problem = Some("The signature doesn't match.".into());
     }
     Ok(v)
+}
+
+/// Whether the data are the signed attributes of a signature.
+fn is_attributes(data: &[u8]) -> bool {
+    let known = |a: &Node| a.child(0).and_then(|i| i.oid()).is_ok_and(|i| i == oids::MESSAGE_DIGEST || i == oids::CONTENT_TYPE);
+    data.first() == Some(&asn1::SET) && asn1::parse(data).is_ok_and(|s| s.children.iter().any(known))
 }
 
 fn matches_sid(c: &Cert, sid: &Node) -> bool {
@@ -216,11 +231,11 @@ pub fn content_type(p7: &[u8]) -> Option<String> {
     asn1::parse(p7).ok()?.child(0).ok()?.oid().ok()
 }
 
-/// Decrypt EnvelopedData with one of the given keys.
 /// How many key blocks addressed to the reader are opened in one message.
 /// A sender uses one for each certificate of the recipient.
 const MAX_KEY_TRIES: usize = 8;
 
+/// Decrypt EnvelopedData with one of the given keys.
 pub fn decrypt(p7: &[u8], keys: &[(Cert, PrivateKey)]) -> Result<Vec<u8>> {
     let ci = asn1::parse(p7)?;
     let auth = match ci.child(0)?.oid()?.as_str() {
@@ -393,6 +408,25 @@ mod tests {
     }
 
     #[test]
+    fn attributes_do_not_pass_as_content() {
+        // The attributes of a signature, handed out as the content of a
+        // second one without any: the key did sign those bytes.
+        let (c, k) = me();
+        let real = sign(b"Hallo", &c, &[], &k, 1_800_000_000).unwrap();
+        let ci = asn1::parse(&real).unwrap();
+        let sd = ci.child(1).unwrap().child(0).unwrap();
+        let info = sd.child(4).unwrap().child(0).unwrap();
+        let part = |i: usize| info.child(i).unwrap().raw.to_vec();
+        let mut content = part(3);
+        content[0] = asn1::SET;
+        let bare = asn1::seq(&[part(0), part(1), part(2), part(4), part(5)]);
+        let all = [sd.child(0).unwrap().raw, sd.child(1).unwrap().raw, sd.child(2).unwrap().raw, sd.child(3).unwrap().raw, &asn1::set_of(&[bare])].concat();
+        let forged = asn1::seq(&[asn1::oid(oids::SIGNED_DATA), asn1::explicit(0, &asn1::tlv(asn1::SEQUENCE, &all))]);
+        let v = verify(&forged, Some(&content)).unwrap();
+        assert!(!v.valid && v.problem.is_some());
+    }
+
+    #[test]
     fn encrypt_and_decrypt_round_trip() {
         let (c, k) = me();
         let anna = Cert::parse(&testdata::cert2_der()).unwrap();
@@ -426,8 +460,10 @@ mod tests {
         // A sender with a spare certificate of the recipient is fine.
         assert_eq!(decrypt(&crowded(&c, 2), &[me()]).unwrap(), b"secret entity");
         // Hundreds of blocks for one certificate are a way to keep the
-        // server busy with private key work, nothing else.
-        assert!(decrypt(&crowded(&c, 400), &[(c, k)]).unwrap_err().to_string().contains("could not be decrypted"));
+        // server busy with private key work, nothing else: the real one
+        // behind them isn't reached. (A wrong key can come out with a valid
+        // padding by chance.)
+        assert_ne!(decrypt(&crowded(&c, 400), &[(c, k)]).ok().as_deref(), Some(&b"secret entity"[..]));
     }
 
     #[test]

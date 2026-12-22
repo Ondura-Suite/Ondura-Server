@@ -346,9 +346,10 @@ included); each can be downloaded as a `.cer` file to hand to others.
   detached SHA-256 signature, the certificate and the sender's capabilities.
   Encryption uses AES-256-CBC for every recipient and the sender (so Sent Items
   stays readable). A recipient on this server uses the certificate they
-  imported; for others the newest valid certificate seen in a correctly signed
-  message from them is used. If a recipient has none, the composer asks whether
-  to send unencrypted.
+  imported. For others one from correctly signed mail of theirs is used: the
+  newest from a trusted issuer, otherwise the first one seen that is still
+  valid (to take a newer one, remove the old one in Settings). If a recipient
+  has none, the composer asks whether to send unencrypted.
 - **Reading:** signed and encrypted messages (multipart/signed, opaque signed
   and enveloped data with AES or 3DES) are opened when shown, with a line above
   the message: *Encrypted*, *Signed by …* (green), with a doubt such as a
@@ -358,14 +359,23 @@ included); each can be downloaded as a `.cer` file to hand to others.
   added trusted root certificates (Admin Center → *S/MIME trust*), a signature
   shows as *verified* if the signer's certificate leads to one of them —
   directly or through intermediate certificates that came with the message —
-  and every certificate on the way was valid at signing time, the
-  intermediates are CA certificates and the signer's certificate is meant for
-  e-mail (no extended key usage, or e-mail protection). Otherwise it shows
+  and every certificate on the way was valid at signing time, is meant for
+  e-mail (no extended key usage, or e-mail protection) and isn't signed with
+  SHA-1. The intermediates have to be CA certificates that may issue others
+  (basic constraints with the path length, key usage) and vouch for the
+  signer's addresses and name (name constraints); a certificate with a
+  critical rule the server doesn't know doesn't count. Otherwise it shows
   *issuer not trusted* in amber. Without trusted roots nothing is checked: a
   valid signature then proves the message is unchanged and was made with that
-  certificate, not who owns it. Certificates from valid
-  signatures whose address matches the sender are remembered per account
-  (*Certificates of others* in Settings, where they can be removed).
+  certificate, not who owns it. Of the signed part only the headers about its
+  content are used; a second From or Subject in it is left out.
+- **Certificates of others** from valid signatures whose address matches the
+  sender are remembered per account (Settings, where they can be removed).
+  Anybody can make a certificate that names somebody else, so one without a
+  trusted issuer is kept for the sender's address alone, doesn't take the
+  place of one that is still valid, and isn't kept at all from mail in Junk
+  or mail that failed the DMARC check. One that turns out to be revoked is
+  removed.
 - **Revocation**: with trusted roots set up, the signer's certificate and
   its intermediates are checked against the revocation lists (CRLs) their
   certificates name (http/https addresses on the internet). A list is fetched

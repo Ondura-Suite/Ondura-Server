@@ -137,9 +137,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   compute is bounded, because its sender picks the certificates and key
   blocks in it: RSA keys over 16,384 bits or with a public exponent over
   64 bits are refused, the search for a path to a trusted root looks at
-  the first 32 certificates, goes six intermediates deep and checks each
-  pair's signature once, and at most eight key blocks addressed to the
-  reader are opened.
+  the first 32 CA certificates, goes six intermediates deep and checks each
+  pair's signature once, at most eight key blocks addressed to the reader
+  are opened, and a structure with more elements than a message of its size
+  can need is refused (each takes many times its own size in memory).
 - **Password hashing.** Argon2id; no more passwords are hashed at once
   than there are processors (at most 16), so sign-in attempts from many
   addresses can't take memory by the gigabyte.
@@ -184,15 +185,15 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Script in the web app.** The web app and the Admin Center run only their
   own script: each response names it with a fresh nonce in the
   Content-Security-Policy, so markup that reaches a page some other way (a
-  prepared office file, a name, a mail) can't run script, `on…` attributes
-  or `javascript:` links. The other pages with a script (the guides, the page
-  after connecting a Nextcloud app) name it by its hash. Stored files are never handed out as script
-  (requests with `Sec-Fetch-Dest: script` and the like get `403`). The
-  editors also take quotes and angle brackets out of a document's look
-  values (fonts, colours, ids) when they read it, and use a colour only when
-  it is one, so a prepared document can't lay something over the page or load
-  a picture from elsewhere. A mail draft of someone else stays inside the
-  message field, whatever its styles say.
+  prepared office file, a name, a mail) can't run script, `on…` attributes or
+  `javascript:` links. The other pages with a script (the guides, the page
+  after connecting a Nextcloud app) name it by its hash. Stored files are
+  never handed out as script (requests with `Sec-Fetch-Dest: script` and the
+  like get `403`). The editors also take quotes and angle brackets out of a
+  document's look values (fonts, colours, ids) when they read it, and use a
+  colour only when it is one, so a prepared document can't lay something over
+  the page or load a picture from elsewhere. A mail draft of someone else
+  stays inside the message field, whatever its styles say.
 - **HTML mail.** Shown in a sandboxed frame whose Content-Security-Policy
   blocks scripts and, until the reader allows it, remote pictures, styles and
   fonts (no tracking pixels).

@@ -24,6 +24,16 @@ pub const SET: u8 = 0x31;
 /// Deepest nesting the reader follows.
 const MAX_DEPTH: usize = 40;
 
+/// Elements read from one structure. An element of two bytes takes sixty to
+/// keep, so a mail full of them would fill the memory. Certificates and
+/// recipients need a few hundred each, long content comes in pieces of a
+/// kilobyte or so.
+const MAX_ELEMENTS: usize = 50_000;
+const BYTES_PER_ELEMENT: usize = 64;
+
+/// The same for revocation lists, which hold little else than small ones.
+const MAX_LIST_ELEMENTS: usize = 3_000_000;
+
 /// One decoded element.
 #[derive(Debug, Clone)]
 pub struct Node<'a> {
@@ -144,14 +154,25 @@ impl<'a> Node<'a> {
 
 /// Parse one element that fills `data` (trailing bytes are ignored).
 pub fn parse(data: &[u8]) -> Result<Node<'_>> {
-    let (node, _) = parse_at(data, 0)?;
+    parse_up_to(data, MAX_ELEMENTS + data.len() / BYTES_PER_ELEMENT)
+}
+
+/// [`parse`] for a revocation list.
+pub fn parse_list(data: &[u8]) -> Result<Node<'_>> {
+    parse_up_to(data, MAX_LIST_ELEMENTS)
+}
+
+fn parse_up_to(data: &[u8], mut elements: usize) -> Result<Node<'_>> {
+    let (node, _) = parse_at(data, 0, &mut elements)?;
     Ok(node)
 }
 
-fn parse_at(data: &[u8], depth: usize) -> Result<(Node<'_>, usize)> {
+/// `left`: how many more elements may be read.
+fn parse_at<'a>(data: &'a [u8], depth: usize, left: &mut usize) -> Result<(Node<'a>, usize)> {
     if depth > MAX_DEPTH {
         bail!("structure nested too deeply");
     }
+    *left = left.checked_sub(1).ok_or_else(|| anyhow::anyhow!("too many elements"))?;
     if data.len() < 2 {
         bail!("truncated element");
     }
@@ -179,7 +200,7 @@ fn parse_at(data: &[u8], depth: usize) -> Result<(Node<'_>, usize)> {
             if constructed {
                 let mut pos = 0;
                 while pos < body.len() {
-                    let (c, used) = parse_at(&body[pos..], depth + 1)?;
+                    let (c, used) = parse_at(&body[pos..], depth + 1, left)?;
                     children.push(c);
                     pos += used;
                 }
@@ -200,7 +221,7 @@ fn parse_at(data: &[u8], depth: usize) -> Result<(Node<'_>, usize)> {
                     pos += 2;
                     break;
                 }
-                let (c, used) = parse_at(&data[pos..], depth + 1)?;
+                let (c, used) = parse_at(&data[pos..], depth + 1, left)?;
                 children.push(c);
                 pos += used;
             }
