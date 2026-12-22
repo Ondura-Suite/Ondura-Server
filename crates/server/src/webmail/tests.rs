@@ -4,7 +4,7 @@
 use axum::body::Bytes;
 use axum::http::StatusCode;
 
-use super::{calendar_api, contacts_api, drive_api, mail_api, me, office_api, pim_api, plan_api, settings_api};
+use super::{calendar_api, contacts_api, drive_api, mail_api, me, me_opened, office_api, pim_api, plan_api, settings_api};
 use crate::app::App;
 
 fn body(v: serde_json::Value) -> Bytes {
@@ -1178,6 +1178,58 @@ fn shared_mailbox_is_opened_with_full_access_only() {
     assert!(super::delegated_mailbox(&app, &user, &h, "", &Method::POST, "/delete").unwrap().is_some());
     let log = app.store.audit_search(&crate::audit::Filter { action: "delegate.delete".into(), ..Default::default() }).unwrap();
     assert_eq!((log[0].actor.as_str(), log[0].detail.as_str()), (user.email.as_str(), "team@example.com"));
+}
+
+/// Full access and send-as to a mailbox: its addresses, not those its owner
+/// may write from in turn, and never the owner's own S/MIME key.
+#[tokio::test]
+async fn an_opened_mailbox_lends_only_itself() {
+    use base64::Engine;
+    let dir = std::env::temp_dir().join(format!("ondura-opened-{}", uuid::Uuid::new_v4().simple()));
+    let (app, boss) = App::test_in(dir.clone());
+    let mia = app.store.create_user("mia@example.com", "Mia", "pw", "user").unwrap();
+    let board = app.store.create_user("board@example.com", "Board", "pw", "shared").unwrap();
+    app.store.add_alias("chef@example.com", boss.id).unwrap();
+    // Mia opens the boss's mailbox; the boss writes as the board.
+    app.store.grant(boss.id, mia.id, true, true).unwrap();
+    app.store.grant(board.id, boss.id, true, true).unwrap();
+    let b64 = |d: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(d);
+    super::smime_api::import(&app, &boss, &body(serde_json::json!({ "data": b64(crate::smime::testdata::p12_legacy()), "password": "geheim" }))).unwrap();
+    let to = |from: &str, more: serde_json::Value| {
+        let mut v = serde_json::json!({ "to": "mia@example.com", "subject": "x", "text": "y", "from": from });
+        v.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap());
+        body(v)
+    };
+    let none = || serde_json::json!({});
+    let mine = me_opened(&app, &boss, &mia).unwrap();
+    assert_eq!(mine["addresses"], serde_json::json!(["niklas@example.com", "chef@example.com"]));
+    assert_eq!((mine["mailboxes"].as_array().unwrap().len(), mine["smime"]["sign"].as_bool()), (0, Some(false)));
+    assert!(mail_api::send_opened(&app, &boss, &mia, &to("board@example.com", none())).await.is_err());
+    mail_api::send_opened(&app, &boss, &mia, &to("chef@example.com", none())).await.unwrap();
+    mail_api::send_opened(&app, &boss, &mia, &to("", none())).await.unwrap();
+    assert!(mail_api::send_opened(&app, &boss, &mia, &to("", serde_json::json!({ "sign": true }))).await.is_err());
+    mail_api::send(&app, &boss, &to("", serde_json::json!({ "sign": true }))).await.unwrap();
+    // A finished message can't be slipped into one that is sent later.
+    let raw = b64(b"From: board@example.com\r\nTo: mia@example.com\r\nSubject: slipped\r\n\r\nx".to_vec());
+    let r = mail_api::send_opened(&app, &boss, &mia, &to("", serde_json::json!({ "sendAt": crate::store::now() + 3600, "native": { "mime": raw } }))).await.unwrap();
+    let kept = app.store.take_scheduled_mail(boss.id, r["scheduled"].as_i64().unwrap()).unwrap().unwrap();
+    assert!(!kept.contains("native") && kept.contains("mia@example.com"), "{kept}");
+    // Saving a draft doesn't write over a message.
+    let inbox = app.store.folder_by_role(mia.id, "inbox").unwrap().unwrap();
+    let got = app.store.items(inbox.id, 0, 1).unwrap()[0].clone();
+    let before = app.store.mime(got.id).unwrap();
+    let d = mail_api::draft(&app, &mia, &body(serde_json::json!({ "id": got.id, "to": "", "subject": "gone", "text": "" }))).unwrap()["id"].as_i64().unwrap();
+    assert!(d != got.id && app.store.mime(got.id).unwrap() == before);
+    assert_eq!(mail_api::draft(&app, &mia, &body(serde_json::json!({ "id": d, "to": "", "subject": "again", "text": "" }))).unwrap()["id"], d);
+    // Nothing planned goes out for an account that was disabled.
+    let count = || app.store.items(inbox.id, 0, 50).unwrap().len();
+    let n = count();
+    mail_api::send(&app, &boss, &to("", serde_json::json!({ "sendAt": crate::store::now() + 3600 }))).await.unwrap();
+    app.store.db().execute("UPDATE scheduled_mail SET send_at = 1", crate::db::params![]).unwrap();
+    app.store.update_user(boss.id, None, None, None, Some(false)).unwrap();
+    mail_api::send_due(&app).await;
+    assert_eq!((count(), app.store.scheduled_mail(boss.id).unwrap().len()), (n, 0));
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

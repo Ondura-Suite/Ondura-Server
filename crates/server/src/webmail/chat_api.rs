@@ -1003,6 +1003,9 @@ pub fn send_scheduled(app: &Shared) {
             continue;
         }
         let Ok(Some(user)) = app.store.user(s.user_id) else { continue };
+        if !user.enabled {
+            continue;
+        }
         // Blocked in the meantime: the message isn't delivered.
         if writable(app, &user, s.chat_id).is_err() {
             continue;

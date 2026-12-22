@@ -3307,6 +3307,11 @@ impl Store {
             let mut db = self.db();
             let tx = db.transaction()?;
             let modseq = Self::next_modseq(&tx, item.user_id)?;
+            // Drafts are written over without keeping what they said, so what
+            // becomes one now is kept as it is (see `replace_mime`).
+            if flags & !item.flags & crate::model::flags::DRAFT != 0 {
+                tx.execute(&crate::compliance::hold_copy("i.id"), params![id, now(), writer])?;
+            }
             tx.execute(
                 "UPDATE items SET flags = ?1, categories = COALESCE(?2, categories), modseq = ?3, writer = ?4 WHERE id = ?5",
                 params![flags, cats, modseq, writer, id],
@@ -3317,7 +3322,9 @@ impl Store {
         Ok(())
     }
 
-    /// Replace the MIME content of a mail item (drafts).
+    /// Replace the MIME content of a mail item (drafts, attachments taken
+    /// out of a message). On litigation hold the message it was is kept,
+    /// unless it was a draft.
     pub fn replace_mime(&self, id: i64, raw: &[u8], writer: &str) -> Result<()> {
         let item = self.item(id)?.ok_or_else(|| anyhow!("item not found"))?;
         let meta = mime::parse_meta(raw);
@@ -3326,6 +3333,9 @@ impl Store {
             let mut db = self.db();
             let tx = db.transaction()?;
             let modseq = Self::next_modseq(&tx, item.user_id)?;
+            if item.flags & crate::model::flags::DRAFT == 0 {
+                tx.execute(&crate::compliance::hold_copy("i.id"), params![id, now(), writer])?;
+            }
             tx.execute(
                 "UPDATE items SET mime = ?1, size = ?2, subject = ?3, sender = ?4, recipients = ?5, preview = ?6, has_attachments = ?7, message_id = ?8, modseq = ?9, writer = ?10, body_text = ?12 WHERE id = ?11",
                 params![

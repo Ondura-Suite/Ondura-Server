@@ -596,9 +596,11 @@ A mailbox's *Archive & hold* tab in the Admin Center has two things:
 - **Litigation hold** — with a reason or case number. While it is on,
   everything deleted from the mailbox for good — by the person, a mail app,
   emptying a folder, deleting a folder, the retention policy — is copied
-  first and kept out of the person's sight. Calendar, contacts, tasks and
-  notes are kept too (their data as JSON); changes to items are not. *Held
-  items* lists them (search by subject, sender or folder); each can be
+  first and kept out of the person's sight. So is a message whose content is
+  replaced, for example when a mail app takes its attachments out. Calendar,
+  contacts, tasks and notes are kept too (their data as JSON), but not what
+  they said before a change, and drafts aren't kept each time they are saved.
+  *Held items* lists them (search by subject, sender or folder); each can be
   downloaded (`.eml`), all mail exported as one mbox file. A mailbox on hold
   can't be deleted, and held items can only be deleted after the hold ends.
   Setting and ending a hold, exports and downloads are in the audit log

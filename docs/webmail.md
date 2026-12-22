@@ -213,7 +213,9 @@ Sending needs the *send-as* or the *send-on-behalf* permission as well;
 with only send-on-behalf the message goes out from you on behalf of the
 mailbox (the composer says so), and without either the composer says that
 sending isn't possible. Messages sent on behalf of someone show "X on behalf
-of Y" in the reading pane. Calendar, contacts and settings stay your own. Sending, deleting and moving
+of Y" in the reading pane. Only the mailbox's own addresses can be used
+there (and those you may use anyway), not those its owner may send as.
+Calendar, contacts and settings stay your own. Sending, deleting and moving
 there are recorded in the audit log under your name. Technically, mail calls
 carry `X-Ondura-Mailbox: <account id>` (attachment links `?mailbox=<id>`);
 `GET /mail/api/me` lists the mailboxes under `mailboxes` (with `sendAs` and
@@ -404,7 +406,8 @@ included); each can be downloaded as a `.cer` file to hand to others.
   web app; people who send as the mailbox (from it, or as its address from
   their own mailbox) sign with it, and its certificate is added when they
   encrypt, so the shared Sent Items stay readable. Personal keys are still
-  never used in another person's mailbox.
+  never used in another person's mailbox: a message sent from there with
+  `sign` is refused.
 
 Endpoints: `GET /mail/api/smime`, `POST /mail/api/smime/import` (`{ "data":
 <base64 of the file>, "password" }`), `POST /mail/api/smime/delete`, `POST

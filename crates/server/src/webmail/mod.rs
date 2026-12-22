@@ -479,11 +479,19 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     let signed_in_email = user.email.clone();
     // Working in a shared mailbox (or another person's mailbox with full
     // access): mail calls name it in a header and then run as that mailbox.
-    let (user, delegated) = match delegated_mailbox(&app, &user, headers, query, &method, api) {
-        Ok(Some(owner)) => (owner, true),
-        Ok(None) => (user, false),
+    let (user, opened_by) = match delegated_mailbox(&app, &user, headers, query, &method, api) {
+        Ok(Some(owner)) => (owner, Some(user)),
+        Ok(None) => (user, None),
         Err(e) => return security_headers(json_response(Err(e))),
     };
+    let delegated = opened_by.is_some();
+    if let Some(by) = &opened_by {
+        match (method.as_str(), api) {
+            ("GET", "/me") => return security_headers(json_response(me_opened(&app, &user, by))),
+            ("POST", "/send") => return security_headers(json_response(mail_api::send_opened(&app, &user, by, &body).await)),
+            _ => {}
+        }
+    }
     // Attachment downloads return binary, handled before the JSON router.
     // S/MIME keys are used in one's own mailbox and, by those with full
     // access, in a shared mailbox (its own keys); never in another person's.
@@ -1335,6 +1343,19 @@ fn me(app: &Shared, user: &User) -> ApiResult {
         "folders": list,
         "mailboxes": delegated_list(app, user),
     }))
+}
+
+/// `/me` of a mailbox that `by` opened with full access: its folders and what
+/// `by` can write from it, not what its owner may open and send as in turn.
+fn me_opened(app: &Shared, owner: &User, by: &User) -> ApiResult {
+    let mut v = me(app, owner)?;
+    let addresses: Vec<String> = v["addresses"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    v["addresses"] = json!(addresses.into_iter().filter(|a| mail_api::writes_from(app, owner, by, a).unwrap_or(false)).collect::<Vec<_>>());
+    v["mailboxes"] = json!([]);
+    if owner.kind != "shared" {
+        v["smime"]["sign"] = json!(false);
+    }
+    Ok(v)
 }
 
 /// Shared helper: confirm an item id belongs to this user and load it.

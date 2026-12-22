@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::{bad, internal, not_found, own_item, parse, role_folder, ApiResult, WRITER};
 use crate::app::Shared;
 use crate::mime::{self, File, Outgoing};
-use crate::model::{flags, Person};
+use crate::model::{flags, ItemKind, Person};
 use crate::store::{NewMail, User};
 
 pub(crate) fn query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
@@ -614,6 +614,42 @@ fn inline_pictures(app: &Shared, html: &str, files: &mut Vec<File>) -> String {
     out
 }
 
+/// Whether `by`, working in the mailbox `owner`, may write from `address`:
+/// the mailbox's own addresses, and those `by` may use anyway. What the owner
+/// may send as in turn isn't handed on.
+pub(super) fn writes_from(app: &Shared, owner: &User, by: &User, address: &str) -> anyhow::Result<bool> {
+    let own = address.eq_ignore_ascii_case(&owner.email) || app.store.delivers_to(owner.id, address)?;
+    Ok(own || app.store.send_as_addresses(by.id)?.iter().any(|a| a.eq_ignore_ascii_case(address)))
+}
+
+/// POST /send by `by` in the mailbox `owner`, opened with full access.
+pub async fn send_opened(app: &Shared, owner: &User, by: &User, body: &Bytes) -> ApiResult {
+    let c: Compose = parse(body)?;
+    if let Some(from) = c.from.as_deref().map(str::trim).filter(|f| !f.is_empty())
+        && !writes_from(app, owner, by, from).map_err(internal)?
+    {
+        return Err((StatusCode::FORBIDDEN, "You are not allowed to send from that address.".into()));
+    }
+    // The key of a person signs for that person only.
+    if c.sign && owner.kind != "shared" {
+        return Err((StatusCode::FORBIDDEN, "Another person's S/MIME certificate can't be used to sign.".into()));
+    }
+    send(app, owner, body).await
+}
+
+/// The request as it is kept until the message is sent.
+fn kept_request(body: &Bytes) -> Result<Value, (StatusCode, String)> {
+    let mut v: Value = serde_json::from_slice(body).map_err(|e| internal(e.into()))?;
+    if let Some(o) = v.as_object_mut() {
+        o.insert("hold".into(), Value::Null);
+        o.insert("sendAt".into(), Value::Null);
+        o.insert("draftId".into(), Value::Null);
+        // Only the server marks a message as built by a client.
+        o.remove("native");
+    }
+    Ok(v)
+}
+
 /// POST /send
 pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let c: Compose = parse(body)?;
@@ -623,9 +659,7 @@ pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     // the regular scheduled-mail run.
     if let Some(hold) = c.hold.filter(|h| *h > 0 && c.send_at.is_none()) {
         let hold = hold.min(super::settings_api::MAX_UNDO_SEND);
-        let mut v: serde_json::Value = serde_json::from_slice(body).map_err(|e| internal(e.into()))?;
-        v["hold"] = serde_json::Value::Null;
-        v["draftId"] = serde_json::Value::Null;
+        let v = kept_request(body)?;
         let recipients = out.to.iter().chain(&out.cc).map(|p| p.email.clone()).collect::<Vec<_>>().join(", ");
         let id = app.store.schedule_mail(user.id, crate::store::now() + hold as i64, &c.subject, &recipients, &v.to_string()).map_err(internal)?;
         if let Some(did) = c.draft_id
@@ -647,9 +681,7 @@ pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         if at > crate::store::now() + 366 * 86_400 {
             return Err(bad("That is too far ahead."));
         }
-        let mut v: serde_json::Value = serde_json::from_slice(body).map_err(|e| internal(e.into()))?;
-        v["sendAt"] = serde_json::Value::Null;
-        v["draftId"] = serde_json::Value::Null;
+        let v = kept_request(body)?;
         let recipients = out.to.iter().chain(&out.cc).map(|p| p.email.clone()).collect::<Vec<_>>().join(", ");
         let id = app.store.schedule_mail(user.id, at, &c.subject, &recipients, &v.to_string()).map_err(internal)?;
         if let Some(did) = c.draft_id
@@ -816,8 +848,9 @@ pub fn draft(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let raw = out.build(app.hostname());
     crate::antivirus::check_stored_mail_now(app, &user.email, "draft", &raw).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let drafts = role_folder(app, user, "drafts")?;
+    // Only a draft is written over, never another message.
     if let Some(id) = d.id
-        && own_item(app, user, id).is_ok()
+        && own_item(app, user, id).is_ok_and(|i| i.kind == ItemKind::Mail && (i.flags & flags::DRAFT != 0 || i.folder_id == drafts.id))
     {
         app.store.replace_mime(id, &raw, WRITER).map_err(internal)?;
         return Ok(json!({ "ok": true, "id": id }));
@@ -1078,6 +1111,14 @@ pub async fn send_due(app: &Shared) {
 async fn send_scheduled(app: &Shared, id: i64, user_id: i64) {
     let Ok(Some(body)) = app.store.take_scheduled_mail(user_id, id) else { return };
     let Ok(Some(user)) = app.store.user(user_id) else { return };
+    // Nothing goes out for an account that was disabled in the meantime.
+    if !user.enabled {
+        let _ = match NativeScheduled::of(&body) {
+            Some(n) => n.back_to_drafts(app, &user).map(|_| ()).map_err(|_| ()),
+            None => draft(app, &user, &Bytes::from(body)).map(|_| ()).map_err(|_| ()),
+        };
+        return;
+    }
     // A message the Ondura client built itself (`/api/v1/submit` with `sendAt`).
     if let Some(n) = NativeScheduled::of(&body) {
         let options = crate::smtp::submit::Options { recipients: n.recipients.clone(), save_copy: n.save_copy, ..Default::default() };
@@ -1197,7 +1238,7 @@ pub fn snooze(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad("Choose a time in the future."));
     }
     let item = own_item(app, user, b.id)?;
-    if item.kind != crate::model::ItemKind::Mail {
+    if item.kind != ItemKind::Mail {
         return Err(bad("not a message"));
     }
     let folder = snooze_folder(app, user)?;

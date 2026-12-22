@@ -14,7 +14,8 @@
 //! the person's sight. Admins search and export them (single `.eml` files or
 //! one mbox). A mailbox on hold can't be deleted, and held items can only be
 //! removed after the hold ends. Calendar, contacts, tasks and notes are held
-//! like mail (their data as JSON).
+//! like mail (their data as JSON). A message whose content is replaced (a
+//! mail app takes its attachments out) is kept as it was, too; drafts aren't.
 //!
 //! The copying is done by the store's delete statements themselves
 //! ([`hold_copy`]), in the same transaction.
@@ -396,10 +397,21 @@ mod tests {
         let text = String::from_utf8_lossy(&mb);
         assert_eq!(text.matches("\nFrom MAILER-DAEMON").count() + usize::from(text.starts_with("From MAILER-DAEMON")), 3);
         assert!(text.contains(">From here on."));
+        // Written over or emptied of its attachments: kept as it was. A draft
+        // isn't, but what is only now declared one is.
+        let c = mail(&s, u.id, inbox.id, "Rechnung", 5000);
+        s.replace_mime(c, b"Subject: nichts\r\n\r\n", "ews").unwrap();
+        assert_eq!(s.held_items(u.id, "rechnung", 0, 50).unwrap().1, 1);
+        let d = mail(&s, u.id, inbox.id, "Mahnung", 6000);
+        s.update_flags(d, crate::model::flags::DRAFT, 0, None, "imap").unwrap();
+        s.replace_mime(d, b"Subject: Mahnung 2\r\n\r\n", "web").unwrap();
+        s.replace_mime(d, b"Subject: Mahnung 3\r\n\r\n", "web").unwrap();
+        let (list, total) = s.held_items(u.id, "mahnung", 0, 50).unwrap();
+        assert_eq!((total, list[0].subject.as_str(), list[0].size), (1, "Mahnung", s.held_content(u.id, list[0].id).unwrap().unwrap().1.len() as i64));
         // Held: no deleting the account or the held items.
         assert!(s.delete_user(u.id).is_err());
         assert!(s.delete_held_items(u.id).is_err());
         s.set_hold(u.id, None, "").unwrap();
-        assert_eq!(s.delete_held_items(u.id).unwrap(), 3);
+        assert_eq!(s.delete_held_items(u.id).unwrap(), 5);
     }
 }
