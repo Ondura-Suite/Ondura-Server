@@ -914,7 +914,10 @@ app tells people how long items stay.
 
 Each mailbox can have an **avatar** (profile picture), set in the Admin Center on
 the mailbox's General tab, or by the user through the Ondura client / webmail.
-Avatars are PNG, JPEG, WebP or GIF up to 1 MB and are shown by Ondura clients.
+Avatars are PNG, JPEG, WebP or GIF and are shown by Ondura clients. Both pages
+let you move, resize and turn the picture first and upload the part in the
+frame (384 × 384 px, animations become a still picture); the API takes up to
+1 MB.
 
 ### Calls (STUN and TURN)
 

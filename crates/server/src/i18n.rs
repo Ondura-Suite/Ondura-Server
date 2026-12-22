@@ -1,5 +1,5 @@
 //! What the web app and the Admin Center share for their looks and
-//! languages: the icon set (put into both pages), the accent colours, and
+//! languages: the icon set and the picture dialog (put into both pages), the accent colours, and
 //! the language packs.
 //!
 //! English and German are part of the pages themselves. Every other
@@ -12,6 +12,9 @@ use axum::response::{IntoResponse, Response};
 
 /// The icon set (see `webmail/icons.js`).
 const ICONS: &str = include_str!("webmail/icons.js");
+
+/// The dialog that fits a picture into its frame (see `webmail/crop.js`).
+const CROP: &str = include_str!("webmail/crop.js");
 
 /// Accent colours of the web app (`""` is the default Ondura blue).
 pub const ACCENTS: &[&str] = &["", "teal", "violet", "green", "orange", "graphite"];
@@ -78,9 +81,9 @@ pub fn text(ui: Ui, code: &str, key: &str) -> Option<String> {
     v.get(key)?.as_str().map(str::to_string)
 }
 
-/// A page with the icon set put in where it says `<!--ondura:icons-->`.
+/// A page with the icon set and the picture dialog put in where it says `<!--ondura:icons-->`.
 pub fn with_icons(page: &str) -> String {
-    page.replacen("<!--ondura:icons-->", &format!("<script>\n{ICONS}</script>"), 1).replace("<script>", SCRIPT_TAG)
+    page.replacen("<!--ondura:icons-->", &format!("<script>\n{ICONS}</script>\n<script>\n{CROP}</script>"), 1).replace("<script>", SCRIPT_TAG)
 }
 
 /// How a page's own scripts are marked until it is sent (see [`for_sending`]).
@@ -135,6 +138,6 @@ mod tests {
     #[test]
     fn pages_get_the_icons() {
         let page = super::with_icons("<head><!--ondura:icons--></head>");
-        assert!(page.contains("const ICON = {") && !page.contains("ondura:icons"));
+        assert!(page.contains("const ICON = {") && page.contains("function cropPicture(") && !page.contains("ondura:icons"));
     }
 }

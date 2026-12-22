@@ -620,6 +620,15 @@ person's calendar shared with you for reading can be exported with
 `/mail/api/calendar/export.ics?owner=<id>`; their private events are left out
 unless you may edit it.
 
+**Adjusting a picture.** A picture that is shown in a fixed frame (profile
+picture, contact photo, group picture in Ondura Meet, one's own background in a
+call, and the profile picture in the Admin Center) opens in *Adjust picture*
+before it is uploaded: drag it into place, resize it with the mouse wheel, two
+fingers or the slider, turn it by 90°. The arrow keys move it, `+` and `-`
+resize it. The browser cuts and shrinks it, so the original can be of any size
+and isn't uploaded. The dialog is `cropPicture()` in `webmail/crop.js`, which
+the server puts into both pages like the icon set.
+
 **Contacts** — list, create, edit and delete contacts with the common fields
 and a photo (cropped to a square and stored with the contact, so it also
 reaches phones over ActiveSync and vCard exports; a contact without one shows
