@@ -233,6 +233,12 @@ impl Conn {
     }
 }
 
+/// The directory's "no": it was asked and refused. Every other error means
+/// that it couldn't be asked, which says nothing about a password.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct Refused(String);
+
 fn check_result(op: &Node) -> Result<()> {
     let code = op.children.first().filter(|c| c.tag == ENUMERATED).map(|c| c.content.iter().fold(0u32, |a, b| (a << 8) | *b as u32)).ok_or_else(|| anyhow!("malformed result"))?;
     if code == 0 {
@@ -248,7 +254,9 @@ fn check_result(op: &Node) -> Result<()> {
         4 => "size limit exceeded",
         _ => "error",
     };
-    bail!("{name} ({code}){}", if msg.is_empty() { String::new() } else { format!(": {msg}") })
+    let text = format!("{name} ({code}){}", if msg.is_empty() { String::new() } else { format!(": {msg}") });
+    // operationsError, protocolError, timeLimitExceeded, busy, unavailable, other
+    if matches!(code, 1 | 2 | 3 | 51 | 52 | 80) { bail!(text) } else { Err(Refused(text).into()) }
 }
 
 fn entry(op: &Node) -> Result<Entry> {
@@ -268,14 +276,17 @@ fn entry(op: &Node) -> Result<Entry> {
 pub fn parse_filter(s: &str) -> Result<Vec<u8>> {
     let s = s.trim();
     let s = if s.starts_with('(') { s.to_string() } else { format!("({s})") };
-    let (f, rest) = filter(s.as_bytes())?;
+    let (f, rest) = filter(s.as_bytes(), 0)?;
     if !rest.iter().all(u8::is_ascii_whitespace) {
         bail!("text after the filter");
     }
     Ok(f)
 }
 
-fn filter(s: &[u8]) -> Result<(Vec<u8>, &[u8])> {
+fn filter(s: &[u8], depth: usize) -> Result<(Vec<u8>, &[u8])> {
+    if depth > 50 {
+        bail!("filter nested too deeply");
+    }
     let s = s.strip_prefix(b"(").ok_or_else(|| anyhow!("filter must start with ("))?;
     match s.first() {
         Some(b'&') | Some(b'|') => {
@@ -283,7 +294,7 @@ fn filter(s: &[u8]) -> Result<(Vec<u8>, &[u8])> {
             let mut rest = &s[1..];
             let mut parts = Vec::new();
             while rest.first() == Some(&b'(') {
-                let (f, r) = filter(rest)?;
+                let (f, r) = filter(rest, depth + 1)?;
                 parts.push(f);
                 rest = r;
             }
@@ -291,7 +302,7 @@ fn filter(s: &[u8]) -> Result<(Vec<u8>, &[u8])> {
             Ok((asn1::tlv(tag, &parts.concat()), rest))
         }
         Some(b'!') => {
-            let (f, r) = filter(&s[1..])?;
+            let (f, r) = filter(&s[1..], depth + 1)?;
             let r = r.strip_prefix(b")").ok_or_else(|| anyhow!("missing )"))?;
             Ok((asn1::tlv(0xa2, &f), r))
         }
@@ -427,6 +438,7 @@ mod tests {
         assert_eq!(n.children[2].tag, 0xa4);
         assert_eq!(hex(&parse_filter("(o=a\\2ab)").unwrap()), "a30804016f0403612a62");
         assert!(parse_filter("(&(a=b)").is_err());
+        assert!(parse_filter(&format!("{}(a=b){}", "(!".repeat(100_000), ")".repeat(100_000))).is_err());
         assert_eq!(escape("a*(b)"), "a\\2a\\28b\\29");
     }
 }

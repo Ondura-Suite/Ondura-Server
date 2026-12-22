@@ -152,6 +152,50 @@ fn sync_accounts_groups_and_sign_in() {
     assert_eq!((r.created, r.updated), (0, 0), "{r:?}");
 }
 
+/// A directory that can't be reached says nothing about a password: no one
+/// is locked out over it, and the others don't wait for it.
+#[test]
+fn an_unreachable_directory_locks_nobody_out() {
+    let erika: Attrs = vec![("mail", vec!["erika@example.com"]), ("displayName", vec!["Erika"]), ("entryUUID", vec!["e-1"])];
+    let url = fake_server(vec![("uid=erika,ou=people,dc=example,dc=com", erika)], vec![]);
+    let (app, local) = App::test();
+    let set = |url: String| app.update_settings(&crate::app::SettingsOverrides { ldap: Some(settings(url)), ..Default::default() }).unwrap();
+    set(url.clone());
+    assert_eq!(super::run(&app).error, None);
+    // Nothing listens there.
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    set(format!("ldap://127.0.0.1:{port}"));
+    let sign_in = |who: &str, pw: &str| crate::auth::login(&app.store, who, pw, Some("203.0.113.77".parse().unwrap()));
+    for _ in 0..25 {
+        let e = sign_in("erika@example.com", "geheim1").unwrap_err();
+        assert!(matches!(e, crate::auth::LoginError::Internal(_)), "{e}");
+        assert!(e.later().is_some_and(|why| !why.contains("Too many")));
+    }
+    assert!(sign_in(&local.email, "secret").is_ok());
+    // Back again: the right password works at once, a wrong one is wrong.
+    set(url);
+    assert!(matches!(sign_in("erika@example.com", "falsch"), Err(crate::auth::LoginError::Invalid)));
+    assert!(sign_in("erika@example.com", "geheim1").is_ok());
+}
+
+/// An entry with an address no account can have is left out; the others are
+/// kept in step all the same.
+#[test]
+fn one_broken_entry_does_not_stop_the_sync() {
+    let person = |mail: &'static str, id: &'static str| -> Attrs { vec![("mail", vec![mail]), ("displayName", vec!["X"]), ("entryUUID", vec![id])] };
+    let (app, _) = App::test();
+    let run = |people: Vec<(&'static str, Attrs)>| {
+        app.update_settings(&crate::app::SettingsOverrides { ldap: Some(settings(fake_server(people, vec![]))), ..Default::default() }).unwrap();
+        super::run(&app)
+    };
+    let enabled = |who: &str| app.store.user_by_email(who).unwrap().unwrap().enabled;
+    run(vec![("uid=a", person("anna@example.com", "1")), ("uid=b", person("ben@example.com", "2")), ("uid=c", person("clara@example.com", "3"))]);
+    // Ben left; Anna's entry got an address that can't be.
+    let r = run(vec![("uid=a", person("an na@example.com", "1")), ("uid=c", person("clara@example.com", "3")), ("uid=d", person("dora@example.com", "4"))]);
+    assert_eq!((r.error, r.skipped, r.created, r.disabled), (None, 1, 1, 1));
+    assert_eq!((enabled("anna@example.com"), enabled("ben@example.com"), enabled("clara@example.com"), enabled("dora@example.com")), (true, false, true, true));
+}
+
 /// A second entry with the address of an account doesn't get at it.
 #[test]
 fn an_address_stays_with_its_entry() {

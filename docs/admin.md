@@ -768,8 +768,9 @@ client in `ldap.rs`):
   `(&(objectClass=person)(mail=*))`; for AD e.g.
   `(&(objectCategory=person)(objectClass=user)(mail=*))`) and has a `mail`
   on one of the server's domains gets an account with a random password
-  (others are counted as skipped; an existing account with that address is
-  taken over). Name (`displayName`, else `cn`), title, department
+  (others are counted as skipped, also an entry whose address no account
+  can have, which is named in the server log; an existing account with that
+  address is taken over). Name (`displayName`, else `cn`), title, department
   (`department` or `departmentNumber`), office
   (`physicalDeliveryOfficeName`), `telephoneNumber`, `mobile` and
   `manager` fill the directory profile; `smtp:` entries of
@@ -792,7 +793,10 @@ client in `ldap.rs`):
   with the password given (empty passwords are refused before they reach
   the directory, where they would count as anonymous); the password stored
   here isn't used. App passwords, passkeys and single sign-on work as
-  before. If the directory can't be reached, those sign-ins fail. Where the
+  before. If the directory can't be reached, those sign-ins fail as "try
+  again later": that doesn't count as a wrong password, so nobody is locked
+  out, and mail apps keep the password they have. It is asked again after
+  ten seconds. Where the
   web app asks for the account password (two-step sign-in, passkeys), the
   directory checks it too; it can only be changed there.
 - **One address, two entries**: the account stays with the entry it was

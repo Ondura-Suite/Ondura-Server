@@ -356,6 +356,10 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
             crate::audit::failed_sign_in(app, &email, "admin", ip, true);
             return crate::webmail::sign_in_error(StatusCode::TOO_MANY_REQUESTS, "locked", "Too many failed sign-ins. Try again later.");
         }
+        Ok(Err(LoginError::Internal(e))) => {
+            tracing::warn!("sign-in not checked: {e:#}");
+            return crate::webmail::sign_in_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "The sign-in can't be checked right now. Try again later.");
+        }
         _ => {
             crate::audit::failed_sign_in(app, &email, "admin", ip, false);
             return crate::webmail::sign_in_error(StatusCode::UNAUTHORIZED, "badCredentials", "The e-mail address or password is incorrect.");

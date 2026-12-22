@@ -211,7 +211,7 @@ pub fn password(app: &Shared, user: &User, body: &Bytes, keep: &str) -> ApiResul
     match crate::blocking(|| auth::check_own_password(&app.store, user, &b.current)) {
         Ok(true) => {}
         Ok(false) => return Err((axum::http::StatusCode::FORBIDDEN, "The current password is incorrect.".into())),
-        Err(_) => return Err((axum::http::StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.".into())),
+        Err(e) => return Err(not_checked(e)),
     }
     let min = app.cfg.activesync.min_password_length.max(1) as usize;
     if b.new.chars().count() < min {
@@ -235,11 +235,23 @@ struct CodeOnly {
     code: String,
 }
 
+/// The password wasn't looked at: too many wrong ones before, or the
+/// directory that checks it can't be reached.
+fn not_checked(e: auth::LoginError) -> (axum::http::StatusCode, String) {
+    match e {
+        auth::LoginError::Internal(e) => {
+            tracing::warn!("password not checked: {e:#}");
+            (axum::http::StatusCode::SERVICE_UNAVAILABLE, "The password can't be checked right now. Try again later.".into())
+        }
+        _ => (axum::http::StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.".into()),
+    }
+}
+
 pub(crate) fn check_password(app: &Shared, user: &User, password: &str) -> Result<(), (axum::http::StatusCode, String)> {
     match crate::blocking(|| auth::check_own_password(&app.store, user, password)) {
         Ok(true) => Ok(()),
         Ok(false) => Err((axum::http::StatusCode::FORBIDDEN, "The password is incorrect.".into())),
-        Err(_) => Err((axum::http::StatusCode::TOO_MANY_REQUESTS, "Too many wrong passwords. Try again later.".into())),
+        Err(e) => Err(not_checked(e)),
     }
 }
 

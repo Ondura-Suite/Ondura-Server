@@ -347,9 +347,11 @@ impl Mailbox {
     }
 }
 
-/// Sign-in refused for a while (RFC 5530 UNAVAILABLE: temporary, not a
-/// wrong password).
-const LOCKED_REPLY: &str = "[UNAVAILABLE] Too many failed sign-ins, try again later";
+/// The answer to a refused sign-in: the reason when it is only for a while
+/// (RFC 5530 UNAVAILABLE: temporary, not a wrong password).
+fn refusal(later: Option<&str>, command: &str) -> String {
+    later.map_or_else(|| format!("{command} failed"), |why| format!("[UNAVAILABLE] {why}"))
+}
 
 /// The sign-in no longer stands: the connection ends.
 const SIGNED_OUT_REPLY: &[u8] = b"* BYE Signed out, please sign in again\r\n";
@@ -363,10 +365,9 @@ struct Session {
     /// Message ids marked \Deleted this session.
     deleted: std::collections::HashSet<i64>,
     ip: std::net::IpAddr,
-    /// The last sign-in was refused because of too many failed ones (not a
-    /// wrong password): answered as temporary, so apps don't ask for the
-    /// password again.
-    locked: bool,
+    /// Why the last sign-in was refused for now (not a wrong password):
+    /// answered as temporary, so apps don't ask for the password again.
+    later: Option<&'static str>,
 }
 
 async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::IpAddr) -> io::Result<()> {
@@ -375,7 +376,7 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
         let Some(tls) = app.imap_tls() else { return Ok(()) };
         conn.start_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, user: None, standing: None, mailbox: None, deleted: std::collections::HashSet::new(), ip, locked: false };
+    let mut s = Session { app, user: None, standing: None, mailbox: None, deleted: std::collections::HashSet::new(), ip, later: None };
     conn.write(format!("* OK [CAPABILITY {}] Ondura IMAP ready\r\n", s.capability(&conn)).as_bytes()).await?;
     loop {
         let max_literals = if s.user.is_some() { MAX_LITERAL } else { MAX_LITERAL_SIGNED_OUT };
@@ -498,7 +499,7 @@ impl Session {
         if let Ok(Err(e)) = &res {
             crate::audit::mail_sign_in_failed(&self.app, "IMAP", login, e, ip);
         }
-        self.locked = matches!(res, Ok(Err(auth::LoginError::Locked)));
+        self.later = res.as_ref().ok().and_then(|r| r.as_ref().err()?.later());
         match res {
             // A valid account with no mailbox cannot use IMAP.
             Ok(Ok((user, standing))) if user.mailbox => {
@@ -529,7 +530,7 @@ impl Session {
         if self.authed(conn, &user, &pass).await? {
             conn.write(format!("{tag} OK [CAPABILITY {}] LOGIN completed\r\n", self.capability(conn)).as_bytes()).await?;
         } else {
-            conn.write(format!("{tag} NO {}\r\n", if self.locked { LOCKED_REPLY } else { "LOGIN failed" }).as_bytes()).await?;
+            conn.write(format!("{tag} NO {}\r\n", refusal(self.later, "LOGIN")).as_bytes()).await?;
         }
         Ok(())
     }
@@ -562,7 +563,7 @@ impl Session {
                 return Ok(());
             }
         }
-        conn.write(format!("{tag} NO {}\r\n", if self.locked { LOCKED_REPLY } else { "AUTHENTICATE failed" }).as_bytes()).await?;
+        conn.write(format!("{tag} NO {}\r\n", refusal(self.later, "AUTHENTICATE")).as_bytes()).await?;
         Ok(())
     }
 

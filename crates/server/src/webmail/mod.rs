@@ -1113,6 +1113,10 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
             crate::audit::failed_sign_in(app, &email, "webmail (network)", ip, false);
             return sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network.");
         }
+        Ok(Err(LoginError::Internal(e))) => {
+            tracing::warn!("sign-in not checked: {e:#}");
+            return sign_in_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "The sign-in can't be checked right now. Try again later.");
+        }
         _ => {
             crate::audit::failed_sign_in(app, &email, "webmail", ip, false);
             return sign_in_error(StatusCode::UNAUTHORIZED, "badCredentials", "The e-mail address or password is incorrect.");

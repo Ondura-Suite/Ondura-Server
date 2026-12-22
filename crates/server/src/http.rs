@@ -213,6 +213,13 @@ pub fn percent_decode(s: &str, form: bool) -> String {
 }
 
 /// `429` for a locked sign-in, with the time until a new try makes sense.
+/// The sign-in couldn't be checked (the database, the directory an account's
+/// password is kept in): temporary, says nothing about the password.
+pub(crate) fn not_checked(e: &anyhow::Error) -> Response {
+    warn!("sign-in not checked: {e:#}");
+    (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "30")], "The sign-in can't be checked right now").into_response()
+}
+
 fn locked_response() -> Response {
     (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "900")], "Too many failed logins").into_response()
 }
@@ -240,8 +247,7 @@ pub async fn client_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::
         Ok(Ok(u)) if u.mailbox => Ok(u),
         Ok(Err(LoginError::Locked)) => Err(Box::new(locked_response())),
         Ok(Err(LoginError::Internal(e))) => {
-            warn!("login failed internally: {e:#}");
-            Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+            Err(Box::new(not_checked(&e)))
         }
         _ => Err(Box::new(unauthorized())),
     }
@@ -266,8 +272,7 @@ pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox:
         Ok(Ok(u)) => Ok(u),
         Ok(Err(LoginError::Locked)) => Err(Box::new(locked_response())),
         Ok(Err(LoginError::Internal(e))) => {
-            warn!("login failed internally: {e:#}");
-            Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+            Err(Box::new(not_checked(&e)))
         }
         _ => Err(Box::new(unauthorized())),
     }

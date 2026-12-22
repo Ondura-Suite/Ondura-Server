@@ -194,6 +194,19 @@ pub enum LoginError {
     Internal(#[from] anyhow::Error),
 }
 
+impl LoginError {
+    /// What to say when it may work later, with the same password. The mail
+    /// protocols have an answer of their own for that: told that the password
+    /// is wrong, an app would ask for a new one.
+    pub fn later(&self) -> Option<&'static str> {
+        match self {
+            LoginError::Locked => Some("Too many failed sign-ins, try again later"),
+            LoginError::Internal(_) => Some("The sign-in can't be checked right now, try again later"),
+            _ => None,
+        }
+    }
+}
+
 /// Check a login (address, alias or unique local part) and password.
 pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
     let counted = ip.map(limit_address);
@@ -246,7 +259,7 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
             return Ok(user);
         }
     }
-    if right_password(store, &user, password) {
+    if right_password(store, &user, password)? {
         let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
         let d = digest(&st.secret, password, &user.password);
         st.cache.insert(user.id, (d, Instant::now() + CACHE_TTL));
@@ -261,9 +274,9 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
 }
 
 /// Whether this is the account's password. Accounts synced from LDAP / AD
-/// have it checked there.
-fn right_password(store: &Store, user: &User, password: &str) -> bool {
-    crate::dirsync::check_password(store, user.id, password).unwrap_or_else(|| verify_hash(password, &user.password))
+/// have it checked there; an error when the directory can't be asked.
+fn right_password(store: &Store, user: &User, password: &str) -> Result<bool> {
+    Ok(crate::dirsync::check_password(store, user.id, password)?.unwrap_or_else(|| verify_hash(password, &user.password)))
 }
 
 /// Check the account password of someone already signed in (changing the
@@ -280,7 +293,7 @@ pub fn check_own_password(store: &Store, user: &User, password: &str) -> std::re
             return Err(LoginError::Locked);
         }
     }
-    if right_password(store, user, password) {
+    if right_password(store, user, password)? {
         state().lock().unwrap_or_else(|e| e.into_inner()).failures.remove(&key);
         Ok(true)
     } else {

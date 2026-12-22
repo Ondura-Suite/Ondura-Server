@@ -107,14 +107,9 @@ impl LdapSettings {
 }
 
 /// The settings as stored (sign-in only has the store at hand).
-fn current(store: &Store) -> LdapSettings {
-    store
-        .get_meta(crate::app::SETTINGS_KEY)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str::<crate::app::SettingsOverrides>(&raw).ok())
-        .and_then(|o| o.ldap)
-        .unwrap_or_default()
+fn current(store: &Store) -> Result<LdapSettings> {
+    let raw = store.get_meta(crate::app::SETTINGS_KEY)?;
+    Ok(raw.and_then(|raw| serde_json::from_str::<crate::app::SettingsOverrides>(&raw).ok()).and_then(|o| o.ldap).unwrap_or_default())
 }
 
 /// What a run did.
@@ -181,37 +176,55 @@ impl Store {
 
 /// Whether the directory checks this account's password: its entry, and how
 /// to reach the directory.
-fn password_entry(store: &Store, user_id: i64) -> Option<(String, LdapSettings)> {
+fn password_entry(store: &Store, user_id: i64) -> Result<Option<(String, LdapSettings)>> {
     // Only accounts that came from the directory.
-    let dn = store.ldap_dn(user_id).ok().flatten()?;
-    let s = current(store);
-    (s.enabled && s.sign_in).then_some((dn, s))
+    let Some(dn) = store.ldap_dn(user_id)? else { return Ok(None) };
+    let s = current(store)?;
+    Ok((s.enabled && s.sign_in).then_some((dn, s)))
 }
 
 /// Whether the account's password is kept in the directory (and can't be
 /// changed here).
 pub fn has_password(store: &Store, user_id: i64) -> bool {
-    password_entry(store, user_id).is_some()
+    password_entry(store, user_id).map_or(true, |e| e.is_some())
 }
 
+/// The directory that couldn't be reached last, and when that was. Each try
+/// holds a thread until its time is up, and the threads are there for every
+/// account, also those the directory has nothing to do with: so for a few
+/// seconds nobody tries again.
+static UNREACHABLE: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+const PAUSE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// For sign-in: `Some(result)` when this account's password is checked by
-/// the directory, `None` when the local password counts.
-pub fn check_password(store: &Store, user_id: i64, password: &str) -> Option<bool> {
-    let (dn, s) = password_entry(store, user_id)?;
+/// the directory, `None` when the local password counts. An error when the
+/// directory can't be asked: that is no wrong password, so it doesn't count
+/// as one and nobody is locked out over it.
+pub fn check_password(store: &Store, user_id: i64, password: &str) -> Result<Option<bool>> {
+    let Some((dn, s)) = password_entry(store, user_id)? else { return Ok(None) };
     if password.is_empty() {
-        return Some(false);
+        return Ok(Some(false));
     }
-    Some(match Conn::connect(&s.target()).and_then(|mut c| {
+    let last = || UNREACHABLE.lock().unwrap_or_else(|e| e.into_inner());
+    if last().as_ref().is_some_and(|(url, at)| *url == s.url && at.elapsed() < PAUSE) {
+        anyhow::bail!("the directory can't be reached");
+    }
+    let bound = Conn::connect(&s.target()).and_then(|mut c| {
         let r = c.bind(&dn, password);
         c.unbind();
         r
-    }) {
-        Ok(()) => true,
-        Err(e) => {
+    });
+    match bound {
+        Ok(()) => Ok(Some(true)),
+        Err(e) if e.is::<crate::ldap::Refused>() => {
             tracing::info!(%dn, "directory sign-in refused: {e:#}");
-            false
+            Ok(Some(false))
         }
-    })
+        Err(e) => {
+            *last() = Some((s.url, std::time::Instant::now()));
+            Err(e.context("the directory can't be reached"))
+        }
+    }
 }
 
 // ------------------------------------------------------------ sync
@@ -279,6 +292,113 @@ pub fn run_if_due(app: &Shared) {
     }
 }
 
+fn is_local(store: &Store, address: &str) -> bool {
+    address.rsplit_once('@').is_some_and(|(_, d)| store.is_local_domain(d))
+}
+
+/// Keep one person's account in step with their entry `e`.
+#[allow(clippy::too_many_arguments)]
+fn person(
+    store: &Store,
+    e: &Entry,
+    id: &str,
+    started: i64,
+    found: &std::collections::HashSet<String>,
+    by_dn: &HashMap<String, String>,
+    seen: &mut std::collections::HashSet<i64>,
+    report: &mut Report,
+) -> Result<()> {
+    let Some(mail) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| is_local(store, m)) else {
+        report.skipped += 1;
+        return Ok(());
+    };
+    let linked = store.ldap_link_by_guid("user", id)?.and_then(|uid| store.user(uid).ok().flatten());
+    // An address that is entered twice stays with the entry the account
+    // is linked to. Its password would open the account otherwise, and
+    // whoever may write one entry could take over any other's account.
+    if linked.is_none()
+        && let Some((uid, true)) = store.resolve_address(&mail)?
+        && let Some(other) = store.ldap_guid(uid)?
+        && other != id
+        && found.contains(&other)
+    {
+        tracing::warn!(address = %mail, dn = %e.dn, "directory entry skipped: another entry has the account with this address");
+        report.skipped += 1;
+        return Ok(());
+    }
+    let name = name_of(e);
+    let user = match linked {
+        Some(u) => u,
+        None => match store.resolve_address(&mail)? {
+            Some((uid, true)) => match store.user(uid)? {
+                Some(u) if u.kind == "user" => u,
+                _ => {
+                    report.skipped += 1;
+                    return Ok(());
+                }
+            },
+            Some(_) | None => {
+                let u = store.create_user(&mail, &name, &crate::auth::random_password(), "user")?;
+                store.audit("ldap", "mailbox.create", &u.email);
+                report.created += 1;
+                u
+            }
+        },
+    };
+    store.set_ldap_link("user", user.id, id, &e.dn, started)?;
+    seen.insert(user.id);
+    let mut changed = false;
+    if user.email != mail && store.resolve_address(&mail)?.is_none_or(|(uid, _)| uid == user.id) {
+        if store.resolve_address(&mail)?.is_none() {
+            store.add_alias(&mail, user.id)?;
+        }
+        store.set_primary_address(user.id, &mail)?;
+        changed = true;
+    }
+    if !name.is_empty() && name != user.name {
+        store.update_user(user.id, Some(&name), None, None, None)?;
+        changed = true;
+    }
+    if let Some(uac) = e.text("userAccountControl").and_then(|v| v.parse::<u32>().ok()) {
+        let enabled = uac & 2 == 0;
+        if enabled != user.enabled {
+            store.update_user(user.id, None, None, None, Some(enabled))?;
+            if enabled {
+                changed = true;
+            } else {
+                report.disabled += 1;
+            }
+        }
+    }
+    let old = store.profile(user.id)?;
+    let mut p = old.clone();
+    p.title = e.text("title").unwrap_or_default();
+    p.department = e.text("department").or_else(|| e.text("departmentNumber")).unwrap_or_default();
+    p.office = e.text("physicalDeliveryOfficeName").unwrap_or_default();
+    p.phone = e.text("telephoneNumber").unwrap_or_default();
+    p.mobile = e.text("mobile").unwrap_or_default();
+    p.manager = e.text("manager").and_then(|m| by_dn.get(&m.to_ascii_lowercase()).cloned()).unwrap_or_default();
+    let p = p.cleaned();
+    if p != old {
+        store.set_profile(user.id, &p)?;
+        changed = true;
+    }
+    // Further addresses: `smtp:` entries of proxyAddresses (AD).
+    for a in e.texts("proxyAddresses") {
+        if let Some(addr) = a.strip_prefix("smtp:").map(|x| x.to_ascii_lowercase())
+            && is_local(store, &addr)
+            && store.resolve_address(&addr)?.is_none_or(|(_, exact)| !exact)
+        {
+            store.add_alias(&addr, user.id)?;
+            changed = true;
+        }
+    }
+    if changed {
+        report.updated += 1;
+    }
+    Ok(())
+}
+
 fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
     let store = &app.store;
     let started = report.at;
@@ -287,113 +407,36 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
     let groups = if s.group_filter.trim().is_empty() { vec![] } else { c.search(&s.base_dn, &s.group_filter, GROUP_ATTRS, MAX_ENTRIES)? };
     c.unbind();
     report.entries = entries.len();
-    let local = |addr: &str| addr.rsplit_once('@').is_some_and(|(_, d)| store.is_local_domain(d));
     // Accounts and lists found in this run.
     let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
     let mut seen_groups: std::collections::HashSet<i64> = std::collections::HashSet::new();
     // DN → address, for managers and group members.
     let mut by_dn: HashMap<String, String> = HashMap::new();
     for e in &entries {
-        if let Some(m) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| local(m)) {
+        if let Some(m) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| is_local(store, m)) {
             by_dn.insert(e.dn.to_ascii_lowercase(), m);
         }
     }
     let found: std::collections::HashSet<String> = entries.iter().map(guid).collect();
+    // One entry that can't be taken over (an address with a space in it)
+    // doesn't keep the others from being kept in step, least of all those
+    // who left.
+    let mut failed: std::collections::HashSet<String> = std::collections::HashSet::new();
     for e in &entries {
-        let Some(mail) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| local(m)) else {
-            report.skipped += 1;
-            continue;
-        };
         let id = guid(e);
-        let linked = store.ldap_link_by_guid("user", &id)?.and_then(|uid| store.user(uid).ok().flatten());
-        // An address that is entered twice stays with the entry the account
-        // is linked to. Its password would open the account otherwise, and
-        // whoever may write one entry could take over any other's account.
-        if linked.is_none()
-            && let Some((uid, true)) = store.resolve_address(&mail)?
-            && let Some(other) = store.ldap_guid(uid)?
-            && other != id
-            && found.contains(&other)
-        {
-            tracing::warn!(address = %mail, dn = %e.dn, "directory entry skipped: another entry has the account with this address");
+        if let Err(why) = person(store, e, &id, started, &found, &by_dn, &mut seen, report) {
+            tracing::warn!(dn = %e.dn, "directory entry skipped: {why:#}");
             report.skipped += 1;
-            continue;
-        }
-        let name = name_of(e);
-        let user = match linked {
-            Some(u) => u,
-            None => match store.resolve_address(&mail)? {
-                Some((uid, true)) => match store.user(uid)? {
-                    Some(u) if u.kind == "user" => u,
-                    _ => {
-                        report.skipped += 1;
-                        continue;
-                    }
-                },
-                Some(_) | None => {
-                    let u = store.create_user(&mail, &name, &crate::auth::random_password(), "user")?;
-                    store.audit("ldap", "mailbox.create", &u.email);
-                    report.created += 1;
-                    u
-                }
-            },
-        };
-        store.set_ldap_link("user", user.id, &id, &e.dn, started)?;
-        seen.insert(user.id);
-        let mut changed = false;
-        if user.email != mail && store.resolve_address(&mail)?.is_none_or(|(uid, _)| uid == user.id) {
-            if store.resolve_address(&mail)?.is_none() {
-                store.add_alias(&mail, user.id)?;
-            }
-            store.set_primary_address(user.id, &mail)?;
-            changed = true;
-        }
-        if !name.is_empty() && name != user.name {
-            store.update_user(user.id, Some(&name), None, None, None)?;
-            changed = true;
-        }
-        if let Some(uac) = e.text("userAccountControl").and_then(|v| v.parse::<u32>().ok()) {
-            let enabled = uac & 2 == 0;
-            if enabled != user.enabled {
-                store.update_user(user.id, None, None, None, Some(enabled))?;
-                if enabled {
-                    changed = true;
-                } else {
-                    report.disabled += 1;
-                }
-            }
-        }
-        let old = store.profile(user.id)?;
-        let mut p = old.clone();
-        p.title = e.text("title").unwrap_or_default();
-        p.department = e.text("department").or_else(|| e.text("departmentNumber")).unwrap_or_default();
-        p.office = e.text("physicalDeliveryOfficeName").unwrap_or_default();
-        p.phone = e.text("telephoneNumber").unwrap_or_default();
-        p.mobile = e.text("mobile").unwrap_or_default();
-        p.manager = e.text("manager").and_then(|m| by_dn.get(&m.to_ascii_lowercase()).cloned()).unwrap_or_default();
-        let p = p.cleaned();
-        if p != old {
-            store.set_profile(user.id, &p)?;
-            changed = true;
-        }
-        // Further addresses: `smtp:` entries of proxyAddresses (AD).
-        for a in e.texts("proxyAddresses") {
-            if let Some(addr) = a.strip_prefix("smtp:").map(|x| x.to_ascii_lowercase())
-                && local(&addr)
-                && store.resolve_address(&addr)?.is_none_or(|(_, exact)| !exact)
-            {
-                store.add_alias(&addr, user.id)?;
-                changed = true;
-            }
-        }
-        if changed {
-            report.updated += 1;
+            failed.insert(id);
         }
     }
     // Entries that are gone (not when nothing at all was found: that is
     // more likely a wrong filter than everyone leaving).
     if s.disable_missing && !entries.is_empty() {
         for uid in store.ldap_links("user")?.into_iter().filter(|u| !seen.contains(u)) {
+            if store.ldap_guid(uid)?.is_some_and(|g| failed.contains(&g)) {
+                continue;
+            }
             if let Some(u) = store.user(uid)?
                 && u.enabled
             {
@@ -411,7 +454,7 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
             let id = guid(g);
             let cn = g.text("cn").unwrap_or_default();
             let address = match g.text("mail").map(|m| m.to_ascii_lowercase()) {
-                Some(m) if local(&m) => m,
+                Some(m) if is_local(store, &m) => m,
                 Some(_) => continue,
                 None => match &domain {
                     Some(d) if !cn.is_empty() => format!("{}@{d}", cn.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect::<String>().trim_matches('-')),

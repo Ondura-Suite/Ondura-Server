@@ -177,7 +177,8 @@ fn authenticate(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Resu
     let (login, secret) = crate::auth::parse_basic(h).ok_or_else(fail)?;
     let user = crate::blocking(|| crate::auth::login_app(&app.store, &login, &secret, Some(ip))).map_err(|e| {
         crate::audit::app_sign_in_failed(app, "Nextcloud", &login, &e, ip);
-        fail()
+        // Told that the password is wrong, the apps would sign out.
+        if let crate::auth::LoginError::Internal(e) = e { Box::new(crate::http::not_checked(&e)) } else { fail() }
     })?;
     if user.kind != "user" || !user.enabled || !nextcloud_on(app, user.id) {
         return Err(fail());

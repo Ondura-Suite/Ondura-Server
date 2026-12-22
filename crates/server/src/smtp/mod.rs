@@ -86,8 +86,8 @@ struct Session {
     rcpts: Vec<Rcpt>,
     bad_commands: u32,
     auth_failures: u32,
-    /// The last AUTH was refused because of too many failed ones.
-    locked: bool,
+    /// Why the last AUTH was refused for now (not a wrong password).
+    later: Option<&'static str>,
     /// What the spam checks found out about the connecting server
     /// (inbound, once per connection).
     client: Option<antispam::Client>,
@@ -112,7 +112,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, peer, mode, helo: None, user: None, standing: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None, refusal: None, spf: None };
+    let mut s = Session { app, peer, mode, helo: None, user: None, standing: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, later: None, client: None, refusal: None, spf: None };
     conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.mail_hostname())).await?;
     loop {
         let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
@@ -187,7 +187,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                         conn.reply("235 2.7.0 Authentication successful").await?;
                     }
                     // Temporary (RFC 4954), so the app doesn't ask for the password again.
-                    None if s.locked => conn.reply("454 4.7.0 Too many failed sign-ins, try again later").await?,
+                    None if s.later.is_some() => conn.reply(&format!("454 4.7.0 {}", s.later.unwrap_or_default())).await?,
                     None => {
                         s.auth_failures += 1;
                         conn.reply("535 5.7.8 Authentication credentials invalid").await?;
@@ -549,7 +549,7 @@ impl Session {
         if let Ok(Err(e)) = &res {
             crate::audit::mail_sign_in_failed(&self.app, "SMTP", &name, e, ip);
         }
-        self.locked = matches!(res, Ok(Err(auth::LoginError::Locked)));
+        self.later = res.as_ref().ok().and_then(|r| r.as_ref().err()?.later());
         // Submission is a mail function, so an account without a mailbox can't use it.
         let Some((user, standing)) = res.ok().and_then(|r| r.ok()).filter(|(u, _)| u.mailbox) else { return Ok(None) };
         self.standing = Some(standing);
