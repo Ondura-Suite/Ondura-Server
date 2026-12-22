@@ -1,5 +1,7 @@
 //! Reading and writing RFC 5322 / MIME messages.
 
+use std::borrow::Cow;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::Utc;
@@ -503,8 +505,11 @@ fn header_content_type(ct: &str) -> String {
 }
 
 impl File {
+    /// The file as a part of a message. Every place that puts files into one
+    /// comes through here: name, type and id may stem from someone else.
     fn part(&self) -> String {
-        let cid = self.content_id.as_ref().map(|c| format!("Content-ID: <{c}>\r\n")).unwrap_or_default();
+        let id = |c: &String| c.chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>')).collect::<String>();
+        let cid = self.content_id.as_ref().map(|c| format!("Content-ID: <{}>\r\n", id(c))).unwrap_or_default();
         format!(
             "Content-Type: {}; name=\"{}\"\r\nContent-Disposition: {}; filename=\"{}\"\r\n{cid}Content-Transfer-Encoding: base64\r\n\r\n{}",
             header_content_type(&self.content_type),
@@ -720,6 +725,77 @@ pub fn crlf(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The message with whole line ends only, the way the next server gets it.
+/// A lone carriage return is text to some programs and a line end to others,
+/// and sending has to make it one (`smtp::outbound`): a header line or a file
+/// behind it would be there for some and not for others. In the header it
+/// becomes a space, in the text a line end, as a lone line feed does
+/// anywhere. Checks have to read this, or they judge another message than
+/// the one people get.
+pub fn settle_lines(raw: &[u8]) -> Cow<'_, [u8]> {
+    let whole = raw.iter().enumerate().all(|(i, b)| match b {
+        b'\r' => raw.get(i + 1) == Some(&b'\n'),
+        b'\n' => i > 0 && raw[i - 1] == b'\r',
+        _ => true,
+    });
+    if whole {
+        return Cow::Borrowed(raw);
+    }
+    let mut out = Vec::with_capacity(raw.len() + raw.len() / 40);
+    // An empty line ends the header.
+    let (mut header, mut empty) = (true, false);
+    let mut i = 0;
+    while i < raw.len() {
+        let returns = raw[i..].iter().take_while(|b| **b == b'\r').count();
+        i += returns;
+        if raw.get(i) == Some(&b'\n') {
+            // Some programs write several carriage returns before the line
+            // feed: that is one line end.
+            i += 1;
+            out.extend_from_slice(b"\r\n");
+            header &= !empty;
+            empty = true;
+        } else if returns > 0 {
+            for _ in 0..returns {
+                out.extend_from_slice(if header { b" " } else { b"\r\n" });
+            }
+            empty = false;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+            empty = false;
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// The message without the header fields `drop` picks, asked with the name
+/// and the unfolded value of each. What stays keeps its bytes: a header may
+/// hold text in another charset.
+pub fn without_fields(raw: &[u8], drop: impl Fn(&str, &str) -> bool) -> Cow<'_, [u8]> {
+    let end = find_header_end(raw);
+    let mut fields: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut at = 0;
+    for line in raw[..end].split_inclusive(|b| *b == b'\n') {
+        match fields.last_mut() {
+            Some(f) if line.starts_with(b" ") || line.starts_with(b"\t") => f.end += line.len(),
+            _ => fields.push(at..at + line.len()),
+        }
+        at += line.len();
+    }
+    let all = fields.len();
+    fields.retain(|f| {
+        let field = String::from_utf8_lossy(&raw[f.clone()]);
+        !field.split_once(':').is_some_and(|(n, v)| drop(n.trim(), &v.split_whitespace().collect::<Vec<_>>().join(" ")))
+    });
+    if fields.len() == all {
+        return Cow::Borrowed(raw);
+    }
+    let mut out: Vec<u8> = fields.into_iter().flat_map(|f| &raw[f]).copied().collect();
+    out.extend_from_slice(&raw[end..]);
+    Cow::Owned(out)
+}
+
 /// All recipient addresses (To, Cc, Bcc) of a message.
 pub fn recipients(raw: &[u8]) -> Vec<String> {
     let meta = parse_meta(raw);
@@ -781,19 +857,7 @@ pub fn combine_with_original(new_raw: &[u8], original: &[u8], forward: bool) -> 
     // Attachments of the client's own message and, for forwards, of the original.
     let mut parts = vec![alt];
     for source in if forward { vec![new_raw, original] } else { vec![new_raw] } {
-        for a in attachments(source) {
-            if let Some((info, data)) = attachment_data(source, a.index) {
-                let cid = info.content_id.as_ref().map(|c| format!("Content-ID: <{c}>\r\n")).unwrap_or_default();
-                parts.push(format!(
-                    "Content-Type: {}; name=\"{}\"\r\nContent-Disposition: {}; filename=\"{}\"\r\n{cid}Content-Transfer-Encoding: base64\r\n\r\n{}",
-                    info.content_type,
-                    encode_word(&info.name),
-                    if info.inline { "inline" } else { "attachment" },
-                    encode_word(&info.name),
-                    wrap_base64(&data)
-                ));
-            }
-        }
+        parts.extend(files_of(source).iter().map(File::part));
     }
     let body = if parts.len() == 1 {
         parts.remove(0)
@@ -948,5 +1012,43 @@ mod tests {
         assert_eq!(super::header_filename("a\"b.txt"), "a\\\"b.txt");
         // The media type keeps no quote and no line break.
         assert!(!super::header_content_type("application/x\"\r\ny").contains(['"', '\r', '\n']));
+    }
+
+    #[test]
+    fn lines_are_settled() {
+        let settled = |s: &str| String::from_utf8(settle_lines(s.as_bytes()).into_owned()).unwrap();
+        let fine = "A: 1\r\n b\r\n\r\nText\r\n.\r\n";
+        assert!(matches!(settle_lines(fine.as_bytes()), Cow::Borrowed(b) if b == fine.as_bytes()));
+        // Lone line feeds end a line, a lone carriage return only in the text.
+        assert_eq!(settled("A: 1\nB: 2\rC: 3\n\nx\ry\nz"), "A: 1\r\nB: 2 C: 3\r\n\r\nx\r\ny\r\nz");
+        assert_eq!(settled("A: 1\r\rhidden\r\nB: 2\r\n\r\nx"), "A: 1  hidden\r\nB: 2\r\n\r\nx");
+        // Several before a line feed are one line end, also around the header.
+        assert_eq!(settled("A: 1\r\r\nB: 2\r\r\n\r\r\nx\r\r\ny"), "A: 1\r\nB: 2\r\n\r\nx\r\ny");
+        assert_eq!(settled("A: 1\r"), "A: 1 ");
+        assert_eq!(settled(""), "");
+        // As sent: nothing is left for the next server to read differently.
+        for odd in ["A: 1\r\n\r\n\r\r\rx\r", "\r\n\rA: 1\n\r\n\rB", "\n\n\r"] {
+            let s = settled(odd);
+            assert!(!s.replace("\r\n", "").contains(['\r', '\n']), "{odd:?} {s:?}");
+        }
+    }
+
+    /// The same when a phone forwards a mail and the server puts the original's
+    /// files into it.
+    #[test]
+    fn forwarded_attachments_keep_their_header() {
+        let new = b"From: me@example.com\r\nTo: you@example.com\r\nSubject: Fwd\r\n\r\nSee below.";
+        let original = b"From: x@other.example\r\nSubject: Files\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nHi\r\n--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"offer.pdf\\\"; filename=\\\"b.exe\"\r\nContent-ID: <a\rX-Two: 2>\r\n\r\nPDF\r\n--b--\r\n";
+        let name = "offer.pdf\"; filename=\"b.exe";
+        assert_eq!(attachments(original)[0].name, name);
+        let out = combine_with_original(new, original, true);
+        let text = String::from_utf8_lossy(&out).into_owned();
+        assert_eq!(attachments(&out).iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), [name], "{text}");
+        assert!(text.contains("filename=\"offer.pdf\\\"; filename=\\\"b.exe\""), "{text}");
+        assert!(!out.windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n'), "{text:?}");
+        // And when the server builds the whole message.
+        let file = File { name: "a.png".into(), content_type: "image/png".into(), data: b"x".to_vec(), content_id: Some("pic>\r\nX-Two: <2".into()), inline: true };
+        let part = file.part();
+        assert_eq!(part.lines().take_while(|l| !l.is_empty()).count(), 4, "{part}");
     }
 }

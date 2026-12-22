@@ -193,8 +193,7 @@ fn set_subject(raw: &[u8], subject: &str) -> Vec<u8> {
 
 /// Add a text part with `text` after the message's content: the original
 /// body becomes the first part of a new `multipart/mixed`, so its encoding
-/// stays untouched. Signed or encrypted mail and mail that already carries
-/// a disclaimer are left as they are.
+/// stays untouched. Signed or encrypted mail is left as it is.
 pub fn add_disclaimer(raw: &[u8], text: &str) -> Vec<u8> {
     let end = mime::find_header_end(raw);
     let head = String::from_utf8_lossy(&raw[..end]).into_owned();
@@ -212,13 +211,14 @@ pub fn add_disclaimer(raw: &[u8], text: &str) -> Vec<u8> {
         fields.push((name, line.to_string()));
     }
     let ctype = fields.iter().find(|(n, _)| n == "content-type").map(|(_, v)| v.to_ascii_lowercase()).unwrap_or_default();
-    if ctype.contains("multipart/signed") || ctype.contains("multipart/encrypted") || ctype.contains("pkcs7-mime") || fields.iter().any(|(n, _)| n == "x-ondura-disclaimer") {
+    if ctype.contains("multipart/signed") || ctype.contains("multipart/encrypted") || ctype.contains("pkcs7-mime") {
         return raw.to_vec();
     }
     let is_content = |n: &str| n.starts_with("content-");
     let boundary = format!("=_ondura_{}", uuid::Uuid::new_v4().simple());
     let mut out = String::new();
-    for (n, v) in fields.iter().filter(|(n, _)| !is_content(n) && n != "mime-version") {
+    // A message that comes with this mark has it from its sender.
+    for (n, v) in fields.iter().filter(|(n, _)| !is_content(n) && n != "mime-version" && n != "x-ondura-disclaimer") {
         let _ = n;
         out.push_str(v.trim_end_matches(['\r', '\n']));
         out.push_str("\r\n");
@@ -377,6 +377,8 @@ impl Store {
             .clone()
         };
         let mut subject = meta.subject.clone();
+        // One notice per message, whatever the message says about itself.
+        let mut noticed = false;
         for rule in rules.iter().filter(|r| r.enabled) {
             let c = &rule.conditions;
             if c.direction != Direction::Any && c.direction != direction {
@@ -451,8 +453,9 @@ impl Store {
             if a.quarantine && direction == Direction::Incoming && out.quarantine.is_none() {
                 out.quarantine = Some(rule.name.clone());
             }
-            if !a.disclaimer.is_empty() {
+            if !a.disclaimer.is_empty() && !noticed {
                 out.raw = add_disclaimer(&out.raw, &a.disclaimer);
+                noticed = true;
             }
             if rule.stop {
                 break;
@@ -480,8 +483,7 @@ mod tests {
         assert!(text.contains("Grüße"), "{text}");
         assert!(text.contains("Vertraulich"), "{text}");
         assert_eq!(mime::parse_meta(&out).subject, "Hi");
-        // Only once, and never on signed mail.
-        assert_eq!(add_disclaimer(&out, "again"), out);
+        // Never on signed mail.
         let signed = b"Content-Type: multipart/signed; boundary=b\r\n\r\n--b--\r\n";
         assert_eq!(add_disclaimer(signed, "x"), signed.to_vec());
     }
@@ -620,5 +622,21 @@ mod content_tests {
         assert!(incoming("news.example", "Hier abmelden"));
         assert!(!incoming("other.org", "Hier abmelden"));
         assert!(!incoming("news.example", "Nur Text"));
+    }
+
+    /// The note "this mail has its notice" is ours to make: mail that comes
+    /// with one can't do without the notice.
+    #[test]
+    fn a_notice_cannot_be_declined() {
+        let s = &App::test().0.store;
+        let note = |t: &str| Actions { disclaimer: t.into(), ..Default::default() };
+        s.save_transport_rule(None, "outside", true, false, &Conditions { direction: Direction::Incoming, ..Default::default() }, &note("Sent from outside.")).unwrap();
+        s.save_transport_rule(None, "second", true, false, &Conditions { direction: Direction::Incoming, ..Default::default() }, &note("Another one.")).unwrap();
+        let raw = b"From: x@other.example\r\nX-Ondura-Disclaimer: added\r\nSubject: Hi\r\n\r\nPay now.\r\n";
+        let o = s.apply_transport_rules(Direction::Incoming, "x@other.example", &["a@example.com".into()], raw).unwrap();
+        let text = mime::bodies(&o.raw).0.unwrap_or_default();
+        assert!(text.contains("Pay now.") && text.contains("Sent from outside."), "{text}");
+        // One notice per message, as before.
+        assert!(!text.contains("Another one."), "{text}");
     }
 }

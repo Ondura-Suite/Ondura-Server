@@ -616,6 +616,10 @@ impl Session {
     /// Mail from another server: checks, transport rules and delivery.
     /// Successful deliveries are logged here, refusals by the caller.
     async fn accept_inbound(&mut self, raw: Vec<u8>, tls: bool, rcpts: Vec<Rcpt>, mail_from: String, subject: &str) -> String {
+        // Signatures cover the bytes as they came. Everything else reads the
+        // mail the way it is kept and passed on.
+        let received = raw;
+        let raw = mime::settle_lines(&received);
         let single = (rcpts.len() == 1).then(|| rcpts[0].address.as_str());
         let mut headers = vec![self.received_header(tls, single)];
         // `junk`/`held` because of the spam checks: a mailbox's safe senders
@@ -626,7 +630,7 @@ impl Session {
         if self.app.cfg.smtp.verify_incoming
             && let Some(dns) = &self.app.dns
         {
-            let verdict = verify_message(dns, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, self.app.mail_hostname()).await;
+            let verdict = verify_message(dns, &received, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, self.app.mail_hostname()).await;
             headers.push(("Authentication-Results".into(), verdict.header));
             if verdict.unclear_from && self.app.cfg.smtp.enforce_dmarc {
                 info!(from = %mail_from, peer = %self.peer, "rejected: authors of several domains");
@@ -683,7 +687,7 @@ impl Session {
         }
         let spam_cfg = self.app.spam();
         if let Some(url) = &spam_cfg.rspamd {
-            match spam::check(url, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &spam_cfg).await {
+            match spam::check(url, &received, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &spam_cfg).await {
                 Ok(spam::Verdict::Reject) => {
                     self.refusal = Some("rspamd".into());
                     return "550 5.7.1 Message rejected as spam".into();
@@ -715,7 +719,7 @@ impl Session {
             }
             crate::antivirus::Verdict::Unavailable => return "451 4.7.1 Virus scanner unavailable, try again later".into(),
         }
-        let raw = mime::prepend_headers(&raw, &headers);
+        let raw = mime::prepend_headers(&without_our_results(&raw, self.app.mail_hostname()), &headers);
         // Organization-wide transport rules.
         let addresses: Vec<String> = rcpts.iter().map(|r| r.address.to_ascii_lowercase()).collect();
         let sender = mime::parse_meta(&raw).from.map(|p| p.email).unwrap_or_else(|| mail_from.clone());
@@ -864,11 +868,37 @@ pub struct Verdict {
     pub auth: antispam::Auth,
 }
 
-/// SPF, DKIM and DMARC checks of an incoming message.
-pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, raw: &[u8], ip: IpAddr, helo: &str, mail_from: &str, hostname: &str) -> Verdict {
+/// The message without check results that name this server (RFC 8601, 5):
+/// only the line added here is from here.
+fn without_our_results<'a>(raw: &'a [u8], hostname: &str) -> std::borrow::Cow<'a, [u8]> {
+    mime::without_fields(raw, |name, value| {
+        // `(comment) host 1; spf=pass …`
+        let mut depth = 0u32;
+        let plain: String = value
+            .chars()
+            .filter(|c| match c {
+                '(' => {
+                    depth += 1;
+                    false
+                }
+                ')' => {
+                    depth = depth.saturating_sub(1);
+                    false
+                }
+                _ => depth == 0,
+            })
+            .collect();
+        let by = plain.split([';', ' ']).find(|w| !w.is_empty()).unwrap_or_default();
+        name.eq_ignore_ascii_case("Authentication-Results") && by.trim_matches('"').trim_end_matches('.').eq_ignore_ascii_case(hostname)
+    })
+}
+
+/// SPF, DKIM and DMARC checks of an incoming message: `received` as it came,
+/// `raw` as people get it.
+pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, received: &[u8], raw: &[u8], ip: IpAddr, helo: &str, mail_from: &str, hostname: &str) -> Verdict {
     use mail_auth::dmarc::Policy;
     use mail_auth::{AuthenticatedMessage, AuthenticationResults, DmarcResult, dmarc::verify::DmarcParameters, spf::verify::SpfParameters};
-    let Some(msg) = AuthenticatedMessage::parse(raw) else {
+    let Some(msg) = AuthenticatedMessage::parse(received) else {
         let unclear_from = unclear_from(raw, &[]);
         return Verdict { header: format!("{hostname}; none"), reject: false, quarantine: unclear_from, unclear_from, auth: Default::default() };
     };
@@ -986,6 +1016,26 @@ mod tests {
         ] {
             assert!(check(unclear), "{unclear}");
         }
+    }
+
+    #[test]
+    fn check_results_of_this_server_come_from_this_server() {
+        let mail = |line: &str| format!("Received: from x\r\n{line}Subject: Hi\r\n\r\nAuthentication-Results: mail.example.com; in the text\r\n");
+        let clean = |line: &str| String::from_utf8(without_our_results(mail(line).as_bytes(), "mail.example.com").into_owned()).unwrap();
+        for forged in [
+            "Authentication-Results: mail.example.com; dmarc=pass\r\n",
+            "authentication-results : MAIL.example.com. 1;\r\n\tdmarc=pass\r\n",
+            "Authentication-Results:\r\n (checked (twice)) \"mail.example.com\"; spf=pass\r\n",
+        ] {
+            assert_eq!(clean(forged), mail(""), "{forged}");
+        }
+        // Those of servers on the way stay.
+        for other in ["Authentication-Results: mx.other.example; dkim=pass (mail.example.com)\r\n", "X-Note: mail.example.com; dmarc=pass\r\n"] {
+            assert_eq!(clean(other), mail(other));
+        }
+        // The rest stays as it came, whatever charset it is in.
+        let latin = b"Authentication-Results: mail.example.com; spf=pass\r\nSubject: Gr\xfc\xdfe\r\n\r\nx";
+        assert_eq!(without_our_results(latin, "mail.example.com").as_ref(), b"Subject: Gr\xfc\xdfe\r\n\r\nx");
     }
 
     #[test]

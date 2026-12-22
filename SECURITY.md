@@ -83,7 +83,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   line limits bound memory per connection. From other servers a message ends
   only at `<CRLF>.<CRLF>`, and outgoing mail is sent with CRLF line ends
   throughout, so a second message can't be smuggled in behind a bare line
-  feed (SMTP smuggling).
+  feed (SMTP smuggling). Line ends are settled before anything is checked, on
+  the way in and out: a lone carriage return becomes a space in the header
+  and a line end in the text, so the sender check, the virus scanner and the
+  transport rules read the same message as the one who gets it. Only the
+  signature checks of incoming mail see its bytes as they came.
+  `Authentication-Results` lines that a message brings along under this
+  server's name are removed.
 - **Outbound TLS.** Domains publishing an MTA-STS policy in `enforce` mode get
   verified TLS to a listed MX, or the message waits; other domains get
   opportunistic TLS, as is usual between mail servers.

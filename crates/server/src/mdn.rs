@@ -35,7 +35,8 @@ pub fn requested(raw: &[u8]) -> Option<String> {
     (addr.contains('@') && !addr.contains(char::is_whitespace)).then_some(addr)
 }
 
-/// Value of a top-level header (unfolded), if present.
+/// Value of a top-level header (unfolded, without control characters: it
+/// goes into the receipt), if present.
 fn header(raw: &[u8], name: &str) -> Option<String> {
     let head = String::from_utf8_lossy(&raw[..mime::find_header_end(raw)]).replace("\r\n", "\n");
     let mut out: Option<String> = None;
@@ -56,7 +57,7 @@ fn header(raw: &[u8], name: &str) -> Option<String> {
             out = Some(v.trim().to_string());
         }
     }
-    out
+    out.map(|v| v.replace(|c: char| c.is_control(), " "))
 }
 
 /// The read receipt `reader` sends for `original` (the raw message they

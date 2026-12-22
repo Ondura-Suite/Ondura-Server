@@ -121,3 +121,27 @@ async fn mail_log_records_deliveries_and_refusals() {
     let counts = app.store.mail_counts(0, None).unwrap();
     assert_eq!(counts.get("in rejected"), Some(&1));
 }
+
+/// A line behind a lone carriage return is one header line to us and two to
+/// others. Passed on to another server it would come to life there, with our
+/// server vouching for it.
+#[tokio::test]
+async fn mail_passed_on_has_no_hidden_lines() {
+    let (app, user) = App::test();
+    let mut s = app.store.settings(user.id).unwrap();
+    s.forward_to = Some("niklas@elsewhere.example".into());
+    s.keep_forwarded_copy = true;
+    app.store.set_settings(user.id, &s).unwrap();
+    let raw = "X-Note: a\rFrom: Chef <chef@example.com>\r\rHello\r\nFrom: Shop <news@shop.example>\r\nTo: niklas@example.com\r\nDate: Mon, 7 Dec 2026 10:00:00 +0000\r\nMessage-ID: <cr1@shop.example>\r\nSubject: Passed on\r\n\r\nHello.";
+    let reply = send(&app, "news@shop.example", raw).await;
+    assert!(reply.starts_with("250"), "{reply}");
+    let inbox = app.store.ensure_folder(user.id, "inbox").unwrap();
+    let kept = app.store.mime(app.store.items(inbox.id, 0, 10).unwrap()[0].id).unwrap().unwrap();
+    let passed_on = app.store.queue().unwrap().remove(0).mime;
+    for mail in [kept, passed_on] {
+        let text = String::from_utf8_lossy(&mail).into_owned();
+        assert!(!mail.windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n'), "{text:?}");
+        assert_eq!(crate::mime::authors(&mail).into_iter().map(|p| p.email).collect::<Vec<_>>(), ["news@shop.example"], "{text:?}");
+        assert_eq!(text.lines().filter(|l| l.starts_with("From:")).count(), 1, "{text:?}");
+    }
+}

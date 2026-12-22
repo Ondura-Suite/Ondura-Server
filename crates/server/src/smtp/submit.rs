@@ -45,7 +45,8 @@ fn log(app: &Shared, sender: &str, outcome: Outcome, rcpt: &str, subject: &str, 
 }
 
 async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, subject: &str) -> Result<()> {
-    let mut raw = mime::crlf(&mime::complete_headers(&raw, app.hostname()));
+    // Everything below judges the message as it goes out.
+    let mut raw = mime::complete_headers(&mime::settle_lines(&raw), app.hostname());
     let meta = mime::parse_meta(&raw);
     let allowed = app.store.send_as_addresses(user.id)?;
     // Only the server sets Sender: on behalf of someone, it names the person
@@ -336,5 +337,27 @@ mod tests {
         assert_eq!(crate::mime::sender(&got).unwrap().email, "niklas@example.com");
         app.store.set_send_on_behalf(team.id, user.id, false).unwrap();
         assert!(send(&app, &user, raw(), Options::default()).await.is_err());
+    }
+
+    /// A lone carriage return becomes a line end on the way to the next
+    /// server: whatever stands behind one has to be there for the checks.
+    #[tokio::test]
+    async fn what_is_checked_is_what_goes_out() {
+        use crate::transport::{Actions, Conditions};
+        let (app, user) = crate::app::App::test();
+        let raw = b"From: niklas@example.com\r\nTo: max@other.org\r\nX-Note: a\rFrom: boss@example.com\r\nSubject: Hi\r\n\r\none\rtwo\nthree".to_vec();
+        send(&app, &user, raw, Options::default()).await.unwrap();
+        let queued = app.store.queue().unwrap().remove(0).mime;
+        let text = String::from_utf8_lossy(&queued).into_owned();
+        assert!(!queued.windows(2).any(|w| (w[0] == b'\r') != (w[1] == b'\n')), "{text:?}");
+        assert_eq!(text.lines().filter(|l| l.to_ascii_lowercase().starts_with("from:")).count(), 1, "{text:?}");
+        assert!(text.contains("X-Note: a From: boss@example.com\r\n") && text.ends_with("one\r\ntwo\r\nthree"), "{text:?}");
+
+        // Nor does a file get past a rule that way.
+        let files = Conditions { has_attachment: true, ..Default::default() };
+        app.store.save_transport_rule(None, "files", true, false, &files, &Actions { reject: "No files, please".into(), ..Default::default() }).unwrap();
+        let hidden = b"From: niklas@example.com\r\nTo: max@other.org\r\nSubject: Hi\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nText\r--b\rContent-Type: application/zip\rContent-Disposition: attachment; filename=\"a.zip\"\r\rPK\r--b--\r\n".to_vec();
+        let refused = send(&app, &user, hidden, Options::default()).await.unwrap_err();
+        assert!(refused.to_string().contains("No files"), "{refused}");
     }
 }
