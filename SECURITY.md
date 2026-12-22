@@ -111,7 +111,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   picture's size) never decide how much memory is set aside: running out
   of it ends the server as well. `office_robustness.rs` makes every number
   in sample files and editor text huge, one name at a time, and a picture
-  that would take more than 512 MB to decode gets no preview. Should a
+  that would take more than 512 MB to decode gets no preview; what is packed
+  inside a picture, such as its colour profile, is limited as well. Should a
   file end the server all the same while its preview is made or its text is
   read, it counts as unreadable after the third time instead of doing it
   again after every start.

@@ -335,9 +335,17 @@ pub fn forget_chat_preview(picture: &Path) {
 
 /// Whether a WebP or PNG picture is animated.
 fn moves(src: &Path) -> bool {
-    let open = || std::fs::File::open(src).ok().map(std::io::BufReader::new);
-    open().and_then(|f| image::codecs::webp::WebPDecoder::new(f).ok()).is_some_and(|d| d.has_animation())
-        || open().and_then(|f| image::codecs::png::PngDecoder::new(f).ok()).is_some_and(|d| d.is_apng().unwrap_or(false))
+    let webp = || image::codecs::webp::WebPDecoder::new(std::io::BufReader::new(std::fs::File::open(src).ok()?)).ok();
+    webp().is_some_and(|d| d.has_animation()) || open_png(src).is_some_and(|d| d.is_apng().unwrap_or(false))
+}
+
+/// What a PNG says about itself. Opening one unpacks its colour profile, as
+/// a rule a few kilobytes: without a limit it would take whatever the file
+/// makes of it.
+fn open_png(src: &Path) -> Option<image::codecs::png::PngDecoder<std::io::BufReader<std::fs::File>>> {
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(16 * 1024 * 1024);
+    image::codecs::png::PngDecoder::with_limits(std::io::BufReader::new(std::fs::File::open(src).ok()?), limits).ok()
 }
 
 /// Decode a HEIF/AVIF picture (its primary image, rotated as stored) to a
@@ -434,11 +442,9 @@ async fn render_pdf(it: &Item, source_file: &Path, png: &Path) -> bool {
 mod tests {
     use super::*;
 
-    /// A picture says in a few bytes how large it is. What it takes to
-    /// decode it is looked at first: memory that can't be had ends the
-    /// server, not only the preview.
-    #[test]
-    fn huge_pictures_have_no_preview() {
+    /// A PNG of this many pixels a side, with further chunks before the
+    /// (empty) picture.
+    fn png(side: u32, more: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
         let crc = |b: &[u8]| {
             let mut c = !0u32;
             for x in b {
@@ -453,15 +459,61 @@ mod tests {
             let body = [kind, data].concat();
             [&(data.len() as u32).to_be_bytes()[..], &body, &crc(&body).to_be_bytes()].concat()
         };
-        let png = |side: u32| {
-            let head = [&side.to_be_bytes()[..], &side.to_be_bytes(), &[16, 6, 0, 0, 0]].concat();
-            [b"\x89PNG\r\n\x1a\n".to_vec(), chunk(b"IHDR", &head), chunk(b"IDAT", &[0x78, 0x9c, 3, 0, 0, 0, 0, 1]), chunk(b"IEND", b"")].concat()
+        let head = [&side.to_be_bytes()[..], &side.to_be_bytes(), &[16, 6, 0, 0, 0]].concat();
+        let mut out = [b"\x89PNG\r\n\x1a\n".to_vec(), chunk(b"IHDR", &head)].concat();
+        for (kind, data) in more {
+            out.extend(chunk(&kind[..], data));
+        }
+        [out, chunk(b"IDAT", &[0x78, 0x9c, 3, 0, 0, 0, 0, 1]), chunk(b"IEND", b"")].concat()
+    }
+
+    /// `258 * n + 1` zero bytes, packed as tightly as a PNG allows.
+    fn packed_zeros(n: usize) -> Vec<u8> {
+        let mut bits = vec![true, true, false];
+        let mut code = |v: u32, n: u32| bits.extend((0..n).rev().map(|i| v >> i & 1 == 1));
+        code(0x30, 8);
+        for _ in 0..n {
+            // 258 more of the byte before.
+            code(0b1100_0101, 8);
+            code(0, 5);
+        }
+        code(0, 7);
+        let packed = bits.chunks(8).map(|c| c.iter().enumerate().map(|(i, b)| u8::from(*b) << i).sum());
+        let sum = ((258 * n + 1) % 65521) as u32;
+        [0x78, 0x9c].into_iter().chain(packed).chain((sum << 16 | 1).to_be_bytes()).collect()
+    }
+
+    /// Looking whether a picture moves unpacks no more than a few megabytes
+    /// of its colour profile, however tightly that is packed.
+    #[test]
+    fn a_picture_that_moves() {
+        let dir = std::env::temp_dir().join(format!("ondura-moves-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let look = |more: &[(&[u8; 4], Vec<u8>)]| {
+            let p = dir.join("p.png");
+            std::fs::write(&p, png(8, more)).unwrap();
+            let profile = image::ImageDecoder::icc_profile(&mut open_png(&p).unwrap()).unwrap();
+            (moves(&p), profile.map_or(0, |p| p.len()))
         };
+        let frames = (b"acTL", [2u32.to_be_bytes(), 0u32.to_be_bytes()].concat());
+        let profile = |n: usize| (b"iCCP", [&b"p\0\0"[..], &packed_zeros(n)].concat());
+        assert_eq!(look(&[]), (false, 0));
+        assert_eq!(look(std::slice::from_ref(&frames)), (true, 0));
+        assert_eq!(look(&[frames.clone(), profile(400)]), (true, 258 * 400 + 1));
+        assert_eq!(look(&[frames, profile(80_000)]), (true, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A picture says in a few bytes how large it is. What it takes to
+    /// decode it is looked at first: memory that can't be had ends the
+    /// server, not only the preview.
+    #[test]
+    fn huge_pictures_have_no_preview() {
         let gif = b"GIF89a\xff\xff\xff\xff\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\xff\xff\xff\xff\0\x02\x02L\x01\0;".to_vec();
         let bmp = [&b"BM\x36\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0"[..], &60_000i32.to_le_bytes(), &60_000i32.to_le_bytes(), &[1, 0, 32, 0], &[0; 24]].concat();
         let dir = std::env::temp_dir().join(format!("ondura-huge-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (name, data) in [("a.png", png(200_000)), ("b.png", png(20_000)), ("c.gif", gif), ("d.bmp", bmp)] {
+        for (name, data) in [("a.png", png(200_000, &[])), ("b.png", png(20_000, &[])), ("c.gif", gif), ("d.bmp", bmp)] {
             let p = dir.join(name);
             std::fs::write(&p, data).unwrap();
             let limit = image::ImageReader::open(&p).unwrap().with_guessed_format().unwrap().into_decoder().map(|d| image::ImageDecoder::total_bytes(&d));
