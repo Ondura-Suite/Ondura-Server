@@ -1963,7 +1963,10 @@ mod tests {
             let (st, _, _) = req(&app, "DELETE", &format!("/admin/api/aliases/{}", address.trim().replace('@', "%40")), helpdesk, Value::Null).await;
             assert_eq!(st, StatusCode::FORBIDDEN, "{address}");
         }
-        assert_eq!(s.aliases_of(niklas.id).unwrap(), ["@example.com", "chef@example.com"]);
+        // (In no fixed order: PostgreSQL sorts by the database's collation.)
+        let mut left = s.aliases_of(niklas.id).unwrap();
+        left.sort();
+        assert_eq!(left, ["@example.com", "chef@example.com"]);
         // Those of other people as before.
         let carla = s.create_user("carla@example.com", "Carla", "pw", "user").unwrap();
         let (st, _, _) = req(&app, "POST", "/admin/api/aliases", helpdesk, json!({ "address": "info@example.com", "mailboxId": carla.id })).await;
