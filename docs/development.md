@@ -108,7 +108,8 @@ cargo test -p ondura-server --lib -- --test-threads 4
 ```
 
 The web app's editors run in the browser, as parts of its page. The formulas and
-charts of spreadsheets and the lines of presentations, PDFs and boards have a
+charts of spreadsheets, the lines of presentations, PDFs and boards and the
+searches in text from elsewhere (addresses, links, the pictures of a mail) have a
 test of their own, with nothing to install:
 
 ```sh

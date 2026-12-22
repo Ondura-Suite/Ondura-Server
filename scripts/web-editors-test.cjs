@@ -6,6 +6,7 @@
 // send them: they may show an error, but the browser tab must not hang. And
 // lines of presentations, PDFs and boards with odd values, as another editor
 // could write them, are drawn: what is wrong is left out, the rest is shown.
+// The searches in text from elsewhere find what they should, in one pass.
 const fs = require("fs"), path = require("path"), vm = require("vm"), { Worker, isMainThread } = require("worker_threads");
 
 if (isMainThread) {
@@ -117,6 +118,27 @@ within("odd lines", 60, () => {
     go(""); walk(v, "");
   }
   for (const f of ["1/".repeat(1e5) + "1", "(".repeat(1e5), "x^".repeat(1e5), "\\constructor \\__proto__", "∑_a^b ".repeat(5e4), "a".repeat(3e5)]) { tried++; try { drawn.mathMl(f); } catch (e) { failed++; console.error(`equation ${f.slice(0, 20)}: ${e}`); } }
+});
+
+// ---- searches in text from elsewhere
+const text = vm.runInNewContext(`(() => {
+  ${cut("const cutEnd = ", "const fmtDate = ")}
+  ${cut("function meetLinkIn(", "let meetGuest")}
+  const inFormula = (f, name, nn) => { const s = { name }; ${cut("const q = (x) => /^[A-Za-z_]", "for (const sh of S.book.sheets)", "function renameSheet(")} return renamed(f); };
+  return { cutEnd, nameAddr, loadsWeb, meetLinkIn, inFormula };
+})()`);
+const join = `https://mail.example.com/meet/join/${"0a".repeat(16)}`;
+check("the end cut off", ["Item 12", "12", "Item", ""].map((x) => text.cutEnd(x, "0123456789")), ["Item ", "", "Item", ""]);
+check("name and address", ['"Ben <x> B." <ben@example.com>', "<ben@example.com>", "ben@example.com", "a <>", "a> <b"].map(text.nameAddr), [{ name: "Ben <x> B.", email: "ben@example.com" }, { name: "", email: "ben@example.com" }, null, null, null]);
+check("pictures from the web", ['<img src="https://a.example/p.png">', "<td background = 'http://a.example/p'>", "<p style=\"background: url( 'https://a.example/p')\">", "<image href=https://a.example/p>"].map(text.loadsWeb), [true, true, true, true]);
+check("nothing from the web", ['<img src="cid:1">', "<p>https://a.example</p>", '<img src="data:image/png;base64,AA==">'].map(text.loadsWeb), [false, false, false]);
+check("the link of a meeting", [`Join: <${join}>.`, `see (${join}abc)`, "https://mail.example.com/meet/join/0a", `ftp://x ${join}`].map(text.meetLinkIn), [join, join, "", join]);
+check("a sheet renamed in formulas", ["Data!A1+'data'!B2+DataX!C3", "'It''s'!A1&\"Data\"", "SUM(Data!A1:B2)"].map((f) => text.inFormula(f, "Data", "New one")), ["'New one'!A1+'New one'!B2+DataX!C3", "'It''s'!A1&\"Data\"", "SUM('New one'!A1:B2)"]);
+check("a sheet with an apostrophe renamed", text.inFormula("'It''s'!A1", "It's", "Data"), "Data!A1");
+within("searches in long texts", 20, () => {
+  for (const x of ["<", "'", "'a", "''a", "1", " ", "src", "src=", "src= ", "url(", "href:(", "http://", "https://a/meet/join/", "a!", "\"<", "_a."].map((x) => x.repeat(1e6 / x.length))) for (const y of [x, x + ">", "'" + x, "src" + x, "http://" + x, x + "x"]) {
+    text.cutEnd(y, "0123456789"); text.nameAddr(y); text.loadsWeb(y); text.meetLinkIn(y); text.inFormula(y, "Data", "New");
+  }
 });
 
 console.log(failed ? `${failed} failed` : `${Object.keys(formulas).length} formulas and ${Object.keys(prepared).length} prepared tables are fine, ${tried} odd lines were drawn`);
