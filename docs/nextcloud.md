@@ -165,7 +165,9 @@ upload reliably.
   of its own named `<folder> (<library>)`: its contents can be read (and, with
   an editor entry, changed) as in the library, while the rest of the library
   stays out of reach and the folder itself can't be renamed, moved or
-  deleted.
+  deleted. The folder above one that the account can't change isn't deleted
+  or moved out of the library either (`403`), and a copy leaves out what the
+  account can't see.
 - A file checked out by someone else can't be overwritten, moved or deleted;
   those requests get `423 Locked`, as does deleting or moving a folder that
   contains one.

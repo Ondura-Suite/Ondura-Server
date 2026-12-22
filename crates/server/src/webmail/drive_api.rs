@@ -164,6 +164,15 @@ pub(crate) fn ensure_unlocked(app: &Shared, user: &User, item: i64) -> Result<()
     Ok(())
 }
 
+/// Refuses what would take a folder with everything in it away (deleting it,
+/// moving it to another drive) when something in it is closed to the caller.
+pub(crate) fn ensure_nothing_closed(app: &Shared, user: &User, it: &crate::cloud::Item) -> Result<(), (StatusCode, String)> {
+    if it.kind == "folder" && app.store.holds_closed_folder(user.id, it.drive_id, it.id).map_err(internal)? {
+        return Err((StatusCode::FORBIDDEN, "There is a folder in it that you can't open or change. Ask an owner of the library to do this.".into()));
+    }
+    Ok(())
+}
+
 pub(super) fn item_json(it: &crate::cloud::Item) -> Value {
     json!({
         "id": it.id,
@@ -497,6 +506,7 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     ensure_unlocked(app, user, it.id)?;
     guard_profile(app, &it, b.force)?;
+    ensure_nothing_closed(app, user, &it)?;
     // Soft delete: the item (and its subtree) moves to the drive's recycle bin
     // and keeps counting toward quota until the bin is emptied or the
     // retention policy removes it (30 days unless set otherwise).
@@ -519,6 +529,14 @@ pub fn restore_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
+    // Without its folder an item goes back to the top of the library, where
+    // every member sees it: not out of a folder with its own permissions.
+    if let Some(p) = it.parent_id
+        && app.store.restriction_of(p).map_err(internal)?.is_some()
+        && app.store.is_trashed(p).map_err(internal)?
+    {
+        return Err((StatusCode::CONFLICT, "The folder it was in is in the recycle bin too. Restore that folder first.".into()));
+    }
     app.store.restore_item(b.item).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
@@ -529,6 +547,7 @@ pub fn trash_delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
+    ensure_nothing_closed(app, user, &it)?;
     let files = app.store.delete_drive_item(b.item).map_err(internal)?;
     for id in files {
         purge_item_disk(app, it.drive_id, id);
@@ -538,10 +557,21 @@ pub fn trash_delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 pub fn trash_empty(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: DriveRef = parse(body)?;
-    if !role(app, user, b.drive)?.can_write() {
+    let r = role(app, user, b.drive)?;
+    if !r.can_write() {
         return Err(forbidden());
     }
-    let files = app.store.empty_trash(b.drive).map_err(internal)?;
+    let mut files = Vec::new();
+    if r.can_admin() {
+        files = app.store.empty_trash(b.drive).map_err(internal)?;
+    } else {
+        // What lies in the bin from folders closed to the caller stays.
+        for it in app.store.trashed_items(b.drive).map_err(internal)? {
+            if role_at(app, user, b.drive, Some(it.id)).is_ok_and(|r| r.can_write()) && ensure_nothing_closed(app, user, &it).is_ok() {
+                files.extend(app.store.delete_drive_item(it.id).map_err(internal)?);
+            }
+        }
+    }
     for id in files {
         purge_item_disk(app, b.drive, id);
     }
@@ -573,10 +603,11 @@ pub fn set_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role(app, user, b.drive)?.can_admin() {
         return Err(forbidden());
     }
+    let role = Role::named(&b.role).ok_or_else(|| bad("no such role"))?;
     let target = app.store.user_by_email(b.email.trim()).map_err(internal)?.ok_or_else(|| bad("no such user"))?;
     let was_member = app.store.role_in_drive(target.id, b.drive).map_err(internal)?.is_some();
-    app.store.set_drive_member(b.drive, target.id, Role::parse(&b.role)).map_err(internal)?;
-    app.store.audit(&user.email, "share.member.set", &format!("library #{} {} {}", b.drive, target.email, Role::parse(&b.role).as_str()));
+    app.store.set_drive_member(b.drive, target.id, role).map_err(internal)?;
+    app.store.audit(&user.email, "share.member.set", &format!("library #{} {} {}", b.drive, target.email, role.as_str()));
     if !was_member {
         let name = app.store.list_drives(target.id).map_err(internal)?.into_iter().find(|d| d.id == b.drive).map(|d| d.name).unwrap_or_default();
         let _ = app.store.add_activity(target.id, (user.id, &crate::activity::display_name(user)), "library_member", &name, "", &format!("/sharepoint/{}", b.drive));
@@ -1817,10 +1848,11 @@ pub fn set_permission(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !app.store.is_restricted(b.item).map_err(internal)? {
         return Err(bad("the folder inherits its permissions"));
     }
+    let role = Role::named(&b.role).ok_or_else(|| bad("no such role"))?;
     let target = app.store.user_by_email(b.email.trim()).map_err(internal)?.ok_or_else(|| bad("no such user"))?;
     let had_access = app.store.item_role(target.id, it.drive_id, Some(it.id)).map_err(internal)?.is_some();
-    app.store.set_item_acl(b.item, target.id, Role::parse(&b.role)).map_err(internal)?;
-    app.store.audit(&user.email, "share.folder.set", &format!("{} (#{}) {} {}", it.name, it.id, target.email, Role::parse(&b.role).as_str()));
+    app.store.set_item_acl(b.item, target.id, role).map_err(internal)?;
+    app.store.audit(&user.email, "share.folder.set", &format!("{} (#{}) {} {}", it.name, it.id, target.email, role.as_str()));
     if !had_access {
         let link = format!("/sharepoint/{}/{}", it.drive_id, it.id);
         let _ = app.store.add_activity(target.id, (user.id, &crate::activity::display_name(user)), "folder_access", &it.name, "", &link);

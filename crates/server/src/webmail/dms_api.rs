@@ -610,6 +610,7 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             }
             super::drive_api::ensure_unlocked(app, user, it.id)?;
             super::drive_api::guard_profile(app, &it, false)?;
+            super::drive_api::ensure_nothing_closed(app, user, &it)?;
         }
         // Every file below, with the folders on its way.
         let mut all_ok = true;

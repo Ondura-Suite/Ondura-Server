@@ -26,6 +26,7 @@ use crate::db::{params, OptionalExtension};
 use crate::login_flows::{self, Grant};
 use crate::store::{now, Store};
 use crate::store::User;
+use crate::webmail::drive_api::ensure_nothing_closed;
 
 pub mod notes;
 mod preview;
@@ -1327,6 +1328,9 @@ fn dav_delete(app: &Shared, user: &User, t: &Target) -> Response {
     if locked(app, user, it.id) {
         return (StatusCode::LOCKED, "").into_response();
     }
+    if let Err((code, msg)) = ensure_nothing_closed(app, user, &it) {
+        return (code, msg).into_response();
+    }
     match app.store.trash_item(it.id, user.id) {
         Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -1343,6 +1347,16 @@ fn dest_rel(headers: &HeaderMap) -> Option<String> {
     };
     let path = path.split('?').next().unwrap_or("");
     Some(dav_rel(path))
+}
+
+/// Moves what a MOVE or COPY replaces to the recycle bin, under the same
+/// rules as deleting it.
+fn replace(app: &Shared, user: &User, it: &Item) -> Result<(), (StatusCode, String)> {
+    if locked(app, user, it.id) {
+        return Err((StatusCode::LOCKED, String::new()));
+    }
+    ensure_nothing_closed(app, user, it)?;
+    app.store.trash_item(it.id, user.id).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, String::new()))
 }
 
 /// MOVE within a drive, or between drives (the personal drive and a library, or
@@ -1371,17 +1385,20 @@ fn dav_move(app: &Shared, user: &User, personal: i64, src: &Target, headers: &He
         Err(_) => return (StatusCode::CONFLICT, "").into_response(),
     };
     let overwrite = headers.get("Overwrite").and_then(|v| v.to_str().ok()) != Some("F");
+    // Another drive doesn't keep the permissions of the folders in it.
+    if dst.drive != src.drive
+        && let Err((code, msg)) = ensure_nothing_closed(app, user, &item)
+    {
+        return (code, msg).into_response();
+    }
     let existing = app.store.child_by_name(dst.drive, parent, name).ok().flatten().filter(|e| e.id != item.id);
     let replaced = existing.is_some();
     if let Some(e) = existing {
         if !overwrite {
             return (StatusCode::PRECONDITION_FAILED, "").into_response();
         }
-        if locked(app, user, e.id) {
-            return (StatusCode::LOCKED, "").into_response();
-        }
-        if app.store.trash_item(e.id, user.id).is_err() {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        if let Err((code, msg)) = replace(app, user, &e) {
+            return (code, msg).into_response();
         }
     }
     let moved = if dst.drive == src.drive {
@@ -1447,11 +1464,8 @@ fn dav_copy(app: &Shared, user: &User, personal: i64, src: &Target, headers: &He
         if !overwrite {
             return (StatusCode::PRECONDITION_FAILED, "").into_response();
         }
-        if locked(app, user, e.id) {
-            return (StatusCode::LOCKED, "").into_response();
-        }
-        if app.store.trash_item(e.id, user.id).is_err() {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        if let Err((code, msg)) = replace(app, user, &e) {
+            return (code, msg).into_response();
         }
     }
     match copy_tree(app, user, src, &item, dst.drive, parent, name) {
@@ -1467,15 +1481,18 @@ fn copy_tree(app: &Shared, user: &User, src: &Target, it: &Item, drive: i64, par
         // Folder by folder from a list, not by a call for each level:
         // nothing limits how deep someone nests folders.
         let top = app.store.create_drive_folder(drive, parent, name, user.id)?;
-        let mut todo = vec![(it.id, top)];
-        while let Some((from, to)) = todo.pop() {
+        let mut todo = vec![(it.id, top, src.writable)];
+        while let Some((from, to, writable)) = todo.pop() {
+            // What a folder with its own permissions shows goes by those.
+            let here = Target { drive: src.drive, rel: src.rel.clone(), writable, base: src.base.clone(), root: src.root.clone() };
             for child in app.store.drive_items(src.drive, Some(from))? {
-                if child.kind == "doc" || entry_state(app, user, src, &child).is_none() {
+                if child.kind == "doc" {
                     continue;
                 }
+                let Some((_, perms)) = entry_state(app, user, &here, &child) else { continue };
                 if child.kind == "folder" {
                     let id = app.store.create_drive_folder(drive, Some(to), &child.name, user.id)?;
-                    todo.push((child.id, id));
+                    todo.push((child.id, id, perms.contains('C')));
                 } else {
                     copy_tree(app, user, src, &child, drive, Some(to), &child.name)?;
                 }
@@ -2083,6 +2100,81 @@ mod tests {
         // The listing advertises read-only permissions.
         let r = handle(app.clone(), m("PROPFIND"), &format!("/remote.php/dav/files/{}/Ondura%20Sites/Team/", bob.email), "", &with_depth(&bob_auth, "1"), Bytes::new()).await;
         assert!(body_string(r).await.contains("<oc:permissions>G</oc:permissions>"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A library folder with its own permissions stays closed to an editor
+    /// of the library who isn't on them, whatever they do to the folder
+    /// above it.
+    #[tokio::test]
+    async fn closed_folders_are_not_taken_along() {
+        let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
+        let (app, owner) = App::test_in(dir.clone());
+        let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+        let lib = app.store.create_library(owner.id, "Team").unwrap();
+        app.store.set_drive_member(lib, bob.id, crate::cloud::Role::Editor).unwrap();
+        let (owner_auth, bob_auth) = (nc_auth(&app, &owner), nc_auth(&app, &bob));
+        let theirs = |u: &User| format!("/remote.php/dav/files/{}/Ondura%20Sites/Team", u.email);
+        for (path, text) in [("Open/a.txt", "open"), ("Open/Closed/b.txt", "secret"), ("Other/c.txt", "other")] {
+            let r = handle(app.clone(), m("PUT"), &format!("{}/{path}", theirs(&owner)), "", &owner_auth, Bytes::from_static(text.as_bytes())).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+        }
+        let at = |p: &str| app.store.resolve_path(lib, p).unwrap();
+        let (open, closed, file) = (at("Open").unwrap(), at("Open/Closed").unwrap(), at("Open/Closed/b.txt").unwrap());
+        app.store.set_restricted(closed.id, true).unwrap();
+        app.store.remove_item_acl(closed.id, bob.id).unwrap();
+
+        let to = |auth: &HeaderMap, dest: String| {
+            let mut h = auth.clone();
+            h.insert("Destination", HeaderValue::from_str(&dest).unwrap());
+            h
+        };
+        let home = format!("/remote.php/dav/files/{}", bob.email);
+        let src = format!("{}/Open", theirs(&bob));
+        // Not into the own files, where the permissions would be gone …
+        let r = handle(app.clone(), m("MOVE"), &src, "", &to(&bob_auth, format!("{home}/Mine")), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // … not into the bin, by deleting or by replacing it …
+        assert_eq!(handle(app.clone(), m("DELETE"), &src, "", &bob_auth, Bytes::new()).await.status(), StatusCode::FORBIDDEN);
+        for method in ["MOVE", "COPY"] {
+            let r = handle(app.clone(), m(method), &format!("{}/Other", theirs(&bob)), "", &to(&bob_auth, src.clone()), Bytes::new()).await;
+            assert_eq!(r.status(), StatusCode::FORBIDDEN, "{method}");
+        }
+        let del = |item: i64| Bytes::from(serde_json::json!({ "item": item }).to_string());
+        assert_eq!(crate::webmail::drive_api::delete_item(&app, &bob, &del(open.id)).unwrap_err().0, StatusCode::FORBIDDEN);
+        assert!(at("Open/Closed/b.txt").is_some());
+        // … and a copy has only what Bob sees.
+        let r = handle(app.clone(), m("COPY"), &src, "", &to(&bob_auth, format!("{home}/Copy")), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let mine = app.store.ensure_personal_drive(bob.id).unwrap();
+        assert!(app.store.resolve_path(mine, "Copy/a.txt").unwrap().is_some() && app.store.resolve_path(mine, "Copy/Closed").unwrap().is_none());
+        // Within the library it keeps its permissions, so it may move there.
+        let r = handle(app.clone(), m("MOVE"), &src, "", &to(&bob_auth, format!("{}/Moved", theirs(&bob))), Bytes::new()).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert!(app.store.is_restricted(closed.id).unwrap() && app.store.item_role(bob.id, lib, Some(file.id)).unwrap().is_none());
+
+        // Emptying the bin leaves what Bob doesn't see there, and what the
+        // owner deleted with a closed folder in it.
+        let drive = Bytes::from(serde_json::json!({ "drive": lib }).to_string());
+        app.store.trash_item(file.id, owner.id).unwrap();
+        app.store.trash_item(open.id, owner.id).unwrap();
+        app.store.trash_item(at("Other").unwrap().id, bob.id).unwrap();
+        assert_eq!(crate::webmail::drive_api::trash_delete(&app, &bob, &del(open.id)).unwrap_err().0, StatusCode::FORBIDDEN);
+        crate::webmail::drive_api::trash_empty(&app, &bob, &drive).unwrap();
+        let mut left: Vec<String> = app.store.trashed_items(lib).unwrap().into_iter().map(|i| i.name).collect();
+        left.sort();
+        assert_eq!(left, ["Moved", "b.txt"]);
+        // A file of a closed folder doesn't come back outside of it.
+        app.store.trash_item(closed.id, owner.id).unwrap();
+        app.store.restore_item(open.id).unwrap();
+        assert_eq!(crate::webmail::drive_api::restore_item(&app, &owner, &del(file.id)).unwrap_err().0, StatusCode::CONFLICT);
+        crate::webmail::drive_api::restore_item(&app, &owner, &del(closed.id)).unwrap();
+        crate::webmail::drive_api::restore_item(&app, &owner, &del(file.id)).unwrap();
+        assert_eq!(app.store.drive_item(file.id).unwrap().unwrap().parent_id, Some(closed.id));
+        // The owner empties all of it.
+        app.store.trash_item(open.id, owner.id).unwrap();
+        crate::webmail::drive_api::trash_empty(&app, &owner, &drive).unwrap();
+        assert!(app.store.trashed_items(lib).unwrap().is_empty() && app.store.drive_item(file.id).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

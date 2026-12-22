@@ -116,6 +116,24 @@ impl Store {
         Ok(role.map(|r| Role::parse(&r)))
     }
 
+    /// Whether a folder has something in it that is closed to the user: a
+    /// folder with its own permissions that they may not change. Deleting
+    /// the folder above it, or moving it to another drive (which drops those
+    /// permissions), would reach what they may not even see.
+    pub fn holds_closed_folder(&self, user_id: i64, drive_id: i64, item: i64) -> Result<bool> {
+        if self.role_in_drive(user_id, drive_id)?.is_some_and(|r| r.can_admin()) {
+            return Ok(false);
+        }
+        let db = self.db_read();
+        let st = db.prepare(
+            "WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE id = ?1 UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) \
+             SELECT a.role FROM sub JOIN drive_restricted r ON r.item_id = sub.id \
+             LEFT JOIN drive_item_acl a ON a.item_id = sub.id AND a.user_id = ?2",
+        )?;
+        let roles: Vec<Option<String>> = st.query_map(params![item, user_id], |r| r.get(0))?;
+        Ok(roles.iter().any(|r| !r.as_deref().is_some_and(|r| Role::parse(r).can_write())))
+    }
+
     /// Give a folder its own permissions (`on`), starting from a copy of the
     /// library's members, or make it inherit from the library again.
     pub fn set_restricted(&self, item: i64, on: bool) -> Result<()> {

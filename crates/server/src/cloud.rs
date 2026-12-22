@@ -26,12 +26,18 @@ impl Role {
             Role::Owner => "owner",
         }
     }
-    pub fn parse(s: &str) -> Role {
+    /// The role a request names; `None` when there is no such role.
+    pub fn named(s: &str) -> Option<Role> {
         match s {
-            "owner" => Role::Owner,
-            "viewer" => Role::Viewer,
-            _ => Role::Editor,
+            "owner" => Some(Role::Owner),
+            "editor" => Some(Role::Editor),
+            "viewer" => Some(Role::Viewer),
+            _ => None,
         }
+    }
+    /// A stored role; one this version doesn't know may only read.
+    pub fn parse(s: &str) -> Role {
+        Role::named(s).unwrap_or(Role::Viewer)
     }
     /// Whether this role may change contents (create, upload, edit, delete).
     pub fn can_write(self) -> bool {

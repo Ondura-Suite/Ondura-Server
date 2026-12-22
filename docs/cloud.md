@@ -42,6 +42,12 @@ Administrators can also switch Files and Sites on and off in the Admin Center
   folder is hidden from everyone not on its list — in listings, search, recent
   files, WebDAV and share links of the library — and appears under **Shared
   with me** for people who were added to it without being library members.
+  An editor of the library who can't change such a folder can't take it along
+  either: the folder above it can be renamed and moved within the library,
+  but not be deleted, moved to another library or to one's own files
+  (`403`), and emptying the recycle bin leaves what came from it. A copy has
+  only what the person sees. A file deleted from such a folder is restored
+  into it, never to the top of the library.
 - A file can be **checked out**. Until it is checked in, only the person who
   checked it out can change it (upload over it, rename, move, delete or edit its
   properties); others get `423 Locked`, over the API and over WebDAV. A folder
