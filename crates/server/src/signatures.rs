@@ -84,9 +84,11 @@ pub fn clean_html(html: &str) -> String {
     out
 }
 
-/// Text between tags: kept as written, except a stray `>`.
+/// Text between tags: kept as written, except a stray `<` or `>`. The `<`
+/// matters for the "not a tag" branch below, which hands back a run the tag
+/// scanner skipped over (a quoted value may hold a `<` that starts a tag).
 fn push_text(out: &mut String, s: &str) {
-    out.push_str(&s.replace('>', "&gt;"));
+    out.push_str(&s.replace('<', "&lt;").replace('>', "&gt;"));
 }
 
 /// Index of the `>` closing the tag that starts `s`, skipping quoted values.
@@ -241,5 +243,7 @@ mod tests {
         assert_eq!(clean_html("<img src=\"http://tracker/x.gif\">"), "<img>");
         assert_eq!(clean_html("<font color=\"#123456\" face=\"Arial\">x</font>"), "<font color=\"#123456\" face=\"Arial\">x</font>");
         assert_eq!(clean_html("<div \"onmouseover=x\">a</div>"), "<div>a</div>");
+        // Something in quotes after a `<` that starts no tag is text, too.
+        assert_eq!(clean_html("<? \"<img src=x onerror=alert(1) \"><b>x</b>"), "&lt;? \"&lt;img src=x onerror=alert(1) \"&gt;<b>x</b>");
     }
 }
