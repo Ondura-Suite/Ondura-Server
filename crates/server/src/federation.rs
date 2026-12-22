@@ -66,6 +66,10 @@ const MAX_SKEW: i64 = 300;
 pub const MAX_BODY: usize = 64 * 1024;
 /// Messages kept from someone whose request isn't accepted yet.
 const MAX_PENDING_MESSAGES: i64 = 20;
+/// Requests one person has waiting at most, and of these from one domain:
+/// a server can make up as many people as it likes.
+const MAX_REQUESTS: i64 = 200;
+const MAX_REQUESTS_FROM: i64 = 20;
 /// How long the outbox keeps trying.
 const GIVE_UP_AFTER: i64 = 3 * 86_400;
 
@@ -544,8 +548,24 @@ impl Store {
         self.direct_chat(c.user_id, -c.id)
     }
 
+    /// The message a contact sent with this uid. (Those written here have
+    /// none: an empty one names nothing.)
     fn fed_message_for_uid(&self, contact_id: i64, uid: &str) -> Result<Option<i64>> {
+        if uid.is_empty() {
+            return Ok(None);
+        }
         self.db_read().query_row("SELECT message_id FROM fed_messages WHERE contact_id = ?1 AND remote_uid = ?2", params![contact_id, uid], |r| r.get(0)).optional()
+    }
+
+    /// Whether another request to a person may wait, from this address.
+    fn room_for_request(&self, user_id: i64, from: &str) -> Result<bool> {
+        let same = format!("%@{}", crate::db::like_literal(&domain_of(from)));
+        let (all, theirs): (i64, i64) = self.db_read().query_row(
+            "SELECT COUNT(*), COUNT(CASE WHEN address LIKE ?2 ESCAPE '\\' THEN 1 END) FROM fed_contacts WHERE user_id = ?1 AND state = 'pending_in'",
+            params![user_id, same],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(all < MAX_REQUESTS && theirs < MAX_REQUESTS_FROM)
     }
 
     /// The uid another server knows a message by: `(uid, theirs)`.
@@ -820,8 +840,9 @@ pub async fn remote_free_busy(app: &App, user: &User, emails: &[String], from: i
     for (domain, list) in by_domain {
         let Ok(a) = call(app, &domain, "freebusy", &json!({ "from": user.email, "emails": list, "start": from, "end": to })).await else { continue };
         for p in a.body["people"].as_array().into_iter().flatten() {
-            if let Some(e) = p["email"].as_str() {
-                out.insert(e.to_ascii_lowercase(), p.clone());
+            // A server answers for the people it was asked about, no others.
+            if let Some(e) = p["email"].as_str().map(str::to_ascii_lowercase).filter(|e| list.contains(e)) {
+                out.insert(e, p.clone());
             }
         }
     }
@@ -871,7 +892,7 @@ pub async fn handle(app: &Shared, method: &axum::http::Method, path: &str, heade
     let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let time: i64 = header("ondura-fed-time").parse().unwrap_or(0);
     let sig = header("ondura-fed-signature");
-    if (now() - time).abs() > MAX_SKEW {
+    if now().abs_diff(time) > MAX_SKEW as u64 {
         return refuse(401, "the call is too old or the clocks differ");
     }
     let Ok(v) = serde_json::from_slice::<Value>(body) else { return refuse(400, "invalid JSON") };
@@ -921,14 +942,14 @@ fn ierr(e: anyhow::Error) -> (u16, String) {
     (500, "internal error".to_string())
 }
 
-/// The local person a call is for.
+/// The local person a call is for, by one of their addresses. (Not whoever
+/// takes the mail for addresses nobody has.)
 fn target(app: &App, address: Option<&str>) -> std::result::Result<User, (u16, String)> {
     let a = address.and_then(|a| crate::store::normalize_address(a).ok()).ok_or((400, "to missing".to_string()))?;
     if !app.store.is_local_domain(&domain_of(&a)) {
         return Err((404, "no such person".into()));
     }
-    let u = app.store.resolve_address(&a).ok().flatten().and_then(|(id, _)| app.store.user(id).ok().flatten());
-    u.filter(reachable).ok_or((404, "no such person".into()))
+    app.store.user_of_address(&a).ok().flatten().filter(reachable).ok_or((404, "no such person".into()))
 }
 
 fn in_lookup(app: &App, domain: &str, v: &Value) -> In {
@@ -956,9 +977,10 @@ fn in_contact(app: &App, acc: Access, from: &str, v: &Value) -> In {
             _ if acc == Access::Trusted => "accepted",
             _ => "pending_in",
         },
-        // They accepted what we asked.
+        // They accepted what we asked. (Not after a "decline": that may have
+        // been a request of theirs, which only the person here accepts.)
         "accept" => match state {
-            "pending_out" | "accepted" | "declined" => "accepted",
+            "pending_out" | "accepted" => "accepted",
             _ => return Ok(json!({ "state": state })),
         },
         "decline" => match state {
@@ -967,6 +989,9 @@ fn in_contact(app: &App, acc: Access, from: &str, v: &Value) -> In {
         },
         _ => return Err((400, "unknown action".into())),
     };
+    if new_state == "pending_in" && state != "pending_in" && !app.store.room_for_request(u.id, from).map_err(ierr)? {
+        return Err((429, "too many requests are waiting".into()));
+    }
     let c = app.store.save_fed_contact(u.id, from, name, new_state).map_err(ierr)?;
     if new_state != "declined" {
         app.store.fed_contact_chat(&c).map_err(ierr)?;
@@ -991,6 +1016,7 @@ fn in_message(app: &App, acc: Access, from: &str, v: &Value) -> In {
     let body = v["body"].as_str().unwrap_or("");
     let c = match app.store.fed_contact_of(u.id, from).map_err(ierr)? {
         Some(c) => c,
+        None if acc != Access::Trusted && !app.store.room_for_request(u.id, from).map_err(ierr)? => return Err((429, "too many requests are waiting".into())),
         None => app.store.save_fed_contact(u.id, from, v["fromName"].as_str().unwrap_or(""), if acc == Access::Trusted { "accepted" } else { "pending_in" }).map_err(ierr)?,
     };
     match c.state.as_str() {
@@ -1026,6 +1052,10 @@ fn in_edit(app: &App, from: &str, v: &Value) -> In {
         return Err((403, "not accepted".into()));
     }
     let Some(id) = app.store.fed_message_for_uid(c.id, v["uid"].as_str().unwrap_or("")).map_err(ierr)? else { return Ok(json!({ "ok": true })) };
+    // Only what they wrote themselves.
+    if app.store.chat_message(id).map_err(ierr)?.is_none_or(|m| m.user_id != -c.id) {
+        return Err((403, "not your message".into()));
+    }
     let body = if v["deleted"].as_bool() == Some(true) { None } else { v["body"].as_str() };
     app.store.edit_chat_message(id, body).map_err(|e| (400, e.to_string()))?;
     Ok(json!({ "ok": true }))

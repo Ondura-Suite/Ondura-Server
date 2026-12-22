@@ -190,7 +190,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   its domain publishes, so naming a domain makes this server look it up.
   What was found is kept for an hour, "nothing there" for five minutes
   (a forced new look waits as long), for at most 2,000 domains, and no
-  more than 16 lookups run at a time.
+  more than 16 lookups run at a time. The other server speaks for its own
+  people only: it can't accept a contact request it sent itself, nor change
+  what someone here wrote, and requests waiting for an answer are bounded
+  per person and domain.
 - **Admin Center.** Mutating requests need the `X-Ondura-Admin` header; all
   server-supplied values are escaped, including in attributes; a
   Content-Security-Policy and the usual security headers are sent; every

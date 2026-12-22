@@ -243,6 +243,64 @@ async fn policy_trust_and_signatures() {
     let _ = cdom;
 }
 
+#[tokio::test]
+async fn another_server_changes_only_what_its_people_wrote() {
+    let (a, anna, _) = server("theta");
+    let (bsrv, ben, bdom) = server("iota");
+    let chat_a = open_chat(&a, &anna, &ben.email).await.unwrap();
+    let chat_b = bsrv.store.fed_contact_chat(&bsrv.store.fed_contact_of(ben.id, &anna.email).unwrap().unwrap()).unwrap();
+    post(&a, &anna, chat_a, "Kannst du liefern?", None).await.unwrap();
+    send_due(&a).await.unwrap();
+    post(&bsrv, &ben, chat_b, "Nein, leider nicht.", None).await.unwrap();
+    // Without the number of one of Anna's messages nothing changes, above
+    // all not what Ben wrote.
+    for uid in [json!(""), json!(null), json!("2"), json!("999")] {
+        let edit = json!({ "from": anna.email, "to": ben.email, "uid": uid, "body": "Ja, sofort!" });
+        call(&a, &bdom, "edit", &edit).await.unwrap();
+        call(&a, &bdom, "edit", &json!({ "from": anna.email, "to": ben.email, "uid": uid, "deleted": true })).await.unwrap();
+    }
+    let got = messages(&bsrv, &ben, chat_b);
+    assert_eq!(got.iter().map(|m| (m.body.as_str(), m.deleted)).collect::<Vec<_>>(), [("Kannst du liefern?", false), ("Nein, leider nicht.", false)]);
+}
+
+#[tokio::test]
+async fn nobody_accepts_their_own_request() {
+    let (a, anna, _) = server("kappa");
+    let (bsrv, ben, bdom) = server("lambda");
+    let ask = |action: &str| json!({ "from": anna.email, "fromName": "Anna", "to": ben.email, "action": action });
+    let state = || bsrv.store.fed_contact_of(ben.id, &anna.email).unwrap().map(|c| c.state).unwrap_or_default();
+    // Asked, taken back and "accepted" by the one who asked.
+    for action in ["accept", "request", "accept", "decline", "accept", "request", "accept"] {
+        call(&a, &bdom, "contact", &ask(action)).await.unwrap();
+        assert_ne!(state(), "accepted", "after {action}");
+    }
+    let fb = remote_free_busy(&a, &anna, std::slice::from_ref(&ben.email), 1_800_000_000, 1_800_003_600).await;
+    assert_eq!(fb[&ben.email]["known"], false);
+}
+
+#[tokio::test]
+async fn made_up_people_fill_nothing() {
+    let (a, _, adom) = server("my");
+    let (bsrv, ben, bdom) = server("ny");
+    // One server's requests to a person end at some point, as requests and
+    // as messages, and the person stays reachable for others.
+    let mut taken = 0;
+    for n in 0..2 * MAX_REQUESTS_FROM {
+        let from = format!("p{n}@{adom}");
+        let (op, body) = if n % 2 == 0 { ("contact", json!({ "from": from, "to": ben.email, "action": "request" })) } else { ("message", json!({ "from": from, "to": ben.email, "uid": "1", "body": "Hallo" })) };
+        let answer = call(&a, &bdom, op, &body).await.unwrap();
+        assert!(answer.ok() || answer.status == 429, "{answer:?}");
+        taken += answer.ok() as i64;
+    }
+    assert_eq!((taken, bsrv.store.fed_contacts(ben.id).unwrap().len() as i64), (MAX_REQUESTS_FROM, MAX_REQUESTS_FROM));
+    let (c, carla, _) = server("xi");
+    assert!(open_chat(&c, &carla, &ben.email).await.is_ok());
+    // An address nobody has leads to nobody, also where its mail is taken.
+    bsrv.store.add_alias(&format!("@{bdom}"), ben.id).unwrap();
+    assert_eq!(lookup(&c, &carla, &format!("chefin@{bdom}")).await.unwrap()["found"], false);
+    assert!(open_chat(&c, &carla, &format!("chefin@{bdom}")).await.is_err());
+}
+
 #[test]
 fn settings_are_cleaned() {
     let mut s = FederationSettings {
