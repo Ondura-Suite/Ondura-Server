@@ -2,9 +2,9 @@
 //!
 //! Pictures (JPEG, PNG, GIF, WebP, BMP) are scaled down in the server
 //! itself; HEIC/HEIF and AVIF photos are decoded with libheif's `heif-dec`
-//! and videos get a frame from `ffmpeg` (both optional). These picture
-//! previews are used by the Nextcloud preview endpoint; the web app shows
-//! pictures directly.
+//! and videos get a frame from `ffmpeg` (both optional). The tiles in Files,
+//! the picture galleries of sites and the Nextcloud preview endpoint use them,
+//! so that a list of photos doesn't load the photos themselves.
 //!
 //! PDFs are rendered with `pdftoppm` (poppler-utils, optional). Office and
 //! OpenDocument files need nothing outside the server: a drawing of the first
@@ -142,9 +142,9 @@ const HEIF_TYPES: &[&str] = &["image/heic", "image/heif", "image/heic-sequence",
 /// Largest picture scaled down (bigger ones keep their icon). Videos have no
 /// limit: only the frame that is shown is read.
 const MAX_IMAGE: u64 = 60 * 1024 * 1024;
-/// The sizes picture previews are made in: small for lists and grids, large
-/// for a picture looked at on its own.
-const IMAGE_SIZES: [u32; 2] = [256, 1024];
+/// The sizes picture previews are made in: small for lists, middle for the
+/// tiles in Files, large for a picture looked at on its own.
+const IMAGE_SIZES: [u32; 3] = [256, 512, 1024];
 
 /// What a picture preview is made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +182,10 @@ pub(crate) fn have_ffmpeg() -> bool {
     static V: OnceLock<bool> = OnceLock::new();
     *V.get_or_init(|| tool_available("ffmpeg", "-version"))
 }
+
+/// Longer side of the picture previews in the web app's tiles (sharp on
+/// screens with twice the pixels).
+pub const TILE: u32 = 512;
 
 /// Whether this server can make picture previews of this kind.
 pub fn picture_supported(kind: Picture) -> bool {

@@ -3531,3 +3531,29 @@ fn files_opened_at_once_share_one_document() {
     assert!(docs.iter().all(|d| *d == docs[0]), "{docs:?}");
     assert!(app.store.doc(docs[0]).unwrap().is_some());
 }
+
+/// A tile of a photo loads a small picture, not the photo.
+#[tokio::test]
+async fn photos_have_small_previews() {
+    let dir = std::env::temp_dir().join(format!("ondura-tiles-{}", uuid::Uuid::new_v4().simple()));
+    let (app, user) = App::test_in(dir.clone());
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let mut photo = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(1600, 1200, |x, y| image::Rgb([((x * 7) ^ (y * 13)) as u8, (x * y) as u8, (y * 5) as u8])).write_to(&mut photo, image::ImageFormat::Jpeg).unwrap();
+    let photo = photo.into_inner();
+    let mut h = axum::http::HeaderMap::new();
+    h.insert("content-type", "image/jpeg".parse().unwrap());
+    assert!(drive_api::upload(&app, &user, &format!("drive={drive}&name=photo.jpg"), &h, &Bytes::from(photo.clone())).status().is_success());
+    let id = app.store.resolve_path(drive, "photo.jpg").unwrap().unwrap().id.to_string();
+    let r = drive_api::thumb(&app, &user, &id).await;
+    assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap()), (200, "image/jpeg"));
+    let small = axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap();
+    let pic = image::load_from_memory(&small).unwrap();
+    assert_eq!((pic.width(), pic.height()), (512, 384));
+    assert!(small.len() * 4 < photo.len(), "{} of {}", small.len(), photo.len());
+    // Not for people who can't open the photo.
+    app.store.create_user("stranger@example.com", "Stranger", "secret", "user").unwrap();
+    let stranger = app.store.user_for_login("stranger@example.com").unwrap().unwrap();
+    assert_eq!(drive_api::thumb(&app, &stranger, &id).await.status().as_u16(), 404);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -848,8 +848,8 @@ fn unique_name(files: &[crate::filebody::Entry], path: &str) -> String {
     (2..).map(|n| format!("{stem} ({n}){ext}")).find(|c| !files.iter().any(|f| f.name == *c)).unwrap_or_default()
 }
 
-/// `GET /mail/api/cloud/thumb/{item}` — a preview picture of a PDF or Office
-/// file (`404` when there is none; the web app then shows the icon).
+/// `GET /mail/api/cloud/thumb/{item}` — a small preview of a picture, PDF or
+/// Office file (`404` when there is none; the web app then shows the icon).
 pub async fn thumb(app: &Shared, user: &User, item_id: &str) -> Response {
     let not_found = || (StatusCode::NOT_FOUND, "Not found").into_response();
     let Ok(id) = item_id.parse::<i64>() else { return not_found() };
@@ -857,7 +857,13 @@ pub async fn thumb(app: &Shared, user: &User, item_id: &str) -> Response {
     if it.kind != "file" || !visible(app, user, &it) {
         return not_found();
     }
-    let Some((path, ct)) = crate::thumbs::thumbnail(app, &it, &file_path(app, it.drive_id, it.id)).await else { return not_found() };
+    let source = file_path(app, it.drive_id, it.id);
+    let made = if crate::thumbs::is_image(&it.content_type, &it.name) {
+        crate::thumbs::image_preview(app, &it, &source, crate::thumbs::TILE).await
+    } else {
+        crate::thumbs::thumbnail(app, &it, &source).await
+    };
+    let Some((path, ct)) = made else { return not_found() };
     let Ok(data) = std::fs::read(path) else { return not_found() };
     let mut r = data.into_response();
     let h = r.headers_mut();
@@ -870,7 +876,7 @@ pub async fn thumb(app: &Shared, user: &User, item_id: &str) -> Response {
 
 /// Which preview kinds this server can make, for the web app.
 pub fn thumb_support(app: &Shared) -> serde_json::Value {
-    json!({ "pdf": crate::thumbs::supported(app, crate::thumbs::Source::Pdf), "office": crate::thumbs::supported(app, crate::thumbs::Source::Office) })
+    json!({ "pdf": crate::thumbs::supported(app, crate::thumbs::Source::Pdf), "office": crate::thumbs::supported(app, crate::thumbs::Source::Office), "heif": crate::thumbs::picture_supported(crate::thumbs::Picture::Heif) })
 }
 
 /// True for types a browser can safely render in place (images, PDFs); these are

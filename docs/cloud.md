@@ -83,8 +83,15 @@ enabled = true
 
 ### Preview pictures
 
-The tile view shows a picture of the first page of a file:
+The tile view shows a small preview of a file: photos scaled down, of other
+files the first page.
 
+- **Pictures** (JPEG, PNG, GIF, WebP, BMP, and HEIC/AVIF with `heif-dec`) are
+  scaled down by the server to at most 512 px and turned upright, so a folder
+  of photos doesn't download the photos themselves; the original is loaded
+  only when it is opened. Picture galleries on site pages use the same
+  previews. SVG files are shown as they are; pictures over 60 MB keep their
+  icon.
 - **Office and OpenDocument files** (docx, odt, rtf, xlsx, ods, pptx, odp)
   need no other program. The server reads the file itself (its own ZIP and
   DEFLATE reader) and draws the beginning of the document with its headings,
@@ -97,12 +104,13 @@ The tile view shows a picture of the first page of a file:
 
 At most two previews are made at a time; files over 100 MB and pictures that
 would take more than 512 MB of memory to decode get none. Previews
-are cached under `<data_dir>/thumbs/<item>-<changed>.<png|jpg|svg>`; a new
+are cached under `<data_dir>/thumbs/<item>-<changed>.<png|jpg|svg>`
+(pictures: `<item>-<changed>-<size>.<jpg|png>`); a new
 version of a file gets a new picture, a failed attempt is not repeated until
 the file changes, and the pictures go when the file is deleted for good.
 Drawn previews are SVG pictures with all text escaped and are served with a
 sandboxing policy. Endpoint: `GET /mail/api/cloud/thumb/<item>` (`404` when
-there is none); `GET /mail/api/me` returns `previews: { pdf, office }`.
+there is none); `GET /mail/api/me` returns `previews: { pdf, office, heif }`.
 
 ### The ribbon
 
