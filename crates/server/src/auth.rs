@@ -371,6 +371,61 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
     login(store, login_name, password, ip)
 }
 
+/// What the sign-in of a connection that stays open rests on (IMAP, POP3,
+/// SMTP, the clients' push socket), to look at again from time to time. A
+/// connection must not outlive what opened it: a changed password, a revoked
+/// app password, an ended session or an account turned off closes it.
+#[derive(Debug, Clone)]
+pub struct Standing {
+    user: i64,
+    ip: Option<IpAddr>,
+    by: By,
+}
+
+#[derive(Debug, Clone)]
+enum By {
+    /// The account password, as the hash stored for it.
+    Password(String),
+    /// An app password, in its stored form.
+    App(String),
+    /// A session of the web app.
+    Session(String),
+}
+
+impl Standing {
+    /// How often an open connection asks whether its sign-in still stands.
+    pub const RECHECK: Duration = if cfg!(test) { Duration::from_millis(1) } else { Duration::from_secs(30) };
+
+    /// Of `user`, who just signed in with `password` (their own or an app
+    /// password).
+    pub fn of_password(store: &Store, user: &User, password: &str, ip: Option<IpAddr>) -> Standing {
+        let app = normalize_app_password(password);
+        let is_app = app.len() >= 16 && store.app_password_user(&app).ok().flatten() == Some(user.id);
+        Standing { user: user.id, ip, by: if is_app { By::App(app) } else { By::Password(user.password.clone()) } }
+    }
+
+    /// Of `user`, signed in to the web app with the session `token`.
+    pub fn of_session(user: &User, token: String, ip: Option<IpAddr>) -> Standing {
+        Standing { user: user.id, ip, by: By::Session(token) }
+    }
+
+    /// The account as it is now, if the sign-in still stands.
+    pub fn user(&self, store: &Store) -> Option<User> {
+        let user = store.user(self.user).ok().flatten().filter(|u| u.enabled && u.kind == "user")?;
+        let stands = match &self.by {
+            By::Password(hash) => *hash == user.password && !store.apps_need_app_password(user.id),
+            By::App(pw) => store.app_password_user(pw).ok().flatten() == Some(user.id),
+            By::Session(token) => store.web_session_user(token).ok().flatten().is_some_and(|u| u.id == user.id),
+        };
+        (stands && crate::signin::allowed_from(store, user.id, self.ip)).then_some(user)
+    }
+
+    /// The same for the mail protocols, which take a mailbox too.
+    pub fn mailbox_user(&self, store: &Store) -> Option<User> {
+        self.user(store).filter(|u| u.mailbox)
+    }
+}
+
 /// A private, loopback or carrier-grade NAT address: many people can reach
 /// the server from it at once (a router, a NAT or tunnel in front of the
 /// server, a proxy), so a limit on all sign-ins from it would lock out
@@ -453,6 +508,49 @@ mod tests {
             }
         });
         assert_eq!(checked.into_inner(), MAX_FAILURES);
+    }
+
+    #[test]
+    fn a_sign_in_stands_as_long_as_what_it_rests_on() {
+        let (s, u) = crate::store::test_store();
+        let of = |pw: &str| Standing::of_password(&s, &s.user(u.id).unwrap().unwrap(), pw, None);
+        let by_password = of("secret");
+        let app_pw = s.create_mail_app_password(u.id, "Phone").unwrap();
+        let by_app = of(&app_pw);
+        let token = s.create_session(u.id, 3600).unwrap();
+        let by_session = Standing::of_session(&u, token.clone(), None);
+        assert!([&by_password, &by_app, &by_session].iter().all(|x| x.mailbox_user(&s).is_some()));
+
+        // Another password: what was opened with the old one ends.
+        s.set_password(u.id, "neu-und-lang").unwrap();
+        assert!(by_password.user(&s).is_none());
+        assert!(by_app.user(&s).is_some() && by_session.user(&s).is_some());
+        // So does an app password taken back, and a session ended.
+        let id = s.app_passwords(u.id).unwrap()[0].0.clone();
+        assert!(s.delete_app_password(u.id, &id).unwrap());
+        assert!(by_app.user(&s).is_none());
+        s.delete_session(&token).unwrap();
+        assert!(by_session.user(&s).is_none());
+
+        // An account whose apps have to use app passwords from now on.
+        let by_password = of("neu-und-lang");
+        assert!(by_password.user(&s).is_some());
+        let mut set = s.settings(u.id).unwrap();
+        set.app_passwords_only = true;
+        s.set_settings(u.id, &set).unwrap();
+        assert!(by_password.user(&s).is_none());
+        set.app_passwords_only = false;
+        s.set_settings(u.id, &set).unwrap();
+
+        // No mailbox any more: the mail protocols end, the rest doesn't.
+        s.set_mailbox(u.id, false).unwrap();
+        assert!(by_password.mailbox_user(&s).is_none() && by_password.user(&s).is_some());
+        // Turned off, everything ends, and turning it on again brings no session back.
+        let token = s.create_session(u.id, 3600).unwrap();
+        s.update_user(u.id, None, None, None, Some(false)).unwrap();
+        assert!(by_password.user(&s).is_none());
+        s.update_user(u.id, None, None, None, Some(true)).unwrap();
+        assert!(s.session_user(&token).unwrap().is_none());
     }
 
     #[test]

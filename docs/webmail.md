@@ -686,7 +686,12 @@ notifications and caches nothing. The server checks every 30 seconds for new
 notices and for reminders that are due (events with a reminder, tasks with a
 reminder time) and sends them to the browser's push service, signed with the
 server's VAPID key and encrypted for the browser (RFC 8291); subscriptions the
-push service reports as gone are removed. Endpoints: `GET /mail/api/push/key`,
+push service reports as gone are removed. They belong to the sign-in of the
+browser that asked for them: signing out, ending its session from another
+device, a new password or turning the account off stop them, and signing in
+there again brings them back (the web app registers its browser each time it is
+opened; after 60 days without that they stop too). Endpoints: `GET
+/mail/api/push/key`,
 `POST /mail/api/push/subscribe` (`{ "endpoint", "keys": { "p256dh", "auth" },
 "lang" }`), `POST /mail/api/push/unsubscribe` (`{ "endpoint" }`).
 

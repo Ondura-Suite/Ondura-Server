@@ -496,7 +496,7 @@ pub fn save_mailbox_signature(app: &Shared, user: &User, body: &Bytes) -> ApiRes
 
 /// POST /push/subscribe { endpoint, keys: { p256dh, auth }, lang } — this
 /// browser wants Web Push notifications.
-pub fn push_subscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+pub fn push_subscribe(app: &Shared, user: &User, body: &Bytes, session: &str) -> ApiResult {
     #[derive(Deserialize)]
     struct Keys {
         p256dh: String,
@@ -516,7 +516,7 @@ pub fn push_subscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let lang: String = b.lang.chars().filter(|c| c.is_ascii_alphabetic()).take(5).collect();
     let sub = crate::webpush::Subscription { endpoint: b.endpoint, p256dh: b.keys.p256dh, auth: b.keys.auth, lang };
-    app.store.add_push_subscription(user.id, &sub).map_err(internal)?;
+    app.store.add_push_subscription(user.id, &sub, session).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 

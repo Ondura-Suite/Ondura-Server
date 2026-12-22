@@ -99,7 +99,8 @@ fn color_for(id: i64) -> String {
 
 fn collab_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option<User> {
     if let Some(u) = crate::webmail::session_user(app, headers) {
-        return Some(u);
+        // As in the web app: first the second step the account has to have.
+        return (!app.store.must_set_up_two_step(u.id)).then_some(u);
     }
     let auth_header = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())?;
     let (email, pass) = auth::parse_basic(auth_header)?;
@@ -134,52 +135,79 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
         return (StatusCode::FORBIDDEN, "Not from this page").into_response();
     }
     let ip = crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers);
-    let user = collab_user(&app, &headers, ip);
-    // Resolve the document, the write permission, and the author identity from
-    // either a signed-in user's access or a share link (which guests may use).
-    let (doc_id, write, author_id, name, color) = if let Some(token) = q.link.as_deref() {
-        let Ok(Some((doc_id, link_write))) = app.store.link(token) else {
-            return (StatusCode::NOT_FOUND, "Invalid or revoked link").into_response();
-        };
-        match &user {
-            // A signed-in user keeps their own (possibly higher) access.
-            Some(u) if matches!(app.store.doc_access(u.id, doc_id), Ok(Some(_))) => {
-                let w = app.store.doc_access(u.id, doc_id).ok().flatten().map(|a| a.write).unwrap_or(false);
-                (doc_id, w || link_write, u.id, display_name(u), color_for(u.id))
-            }
-            Some(u) => (doc_id, link_write, u.id, display_name(u), color_for(u.id)),
-            // A guest joins with the link's permission under a guest identity.
-            None => (doc_id, link_write, 0, guest_name(token), guest_color(token)),
-        }
-    } else if let Some(token) = q.share.as_deref() {
-        // A file opened through a share link: the link must reach it (and be
-        // unlocked, for a link with a password).
-        let item = app.store.office_item_for_doc(q.doc).ok().flatten();
-        let access = item.filter(|_| crate::webmail::drive_api::link_unlocked(&app, token, &headers)).and_then(|i| crate::webmail::drive_api::link_file_access(&app, token, i));
-        let Some((link_write, _)) = access else {
-            return (StatusCode::NOT_FOUND, "Invalid or revoked link").into_response();
-        };
-        match &user {
-            Some(u) => {
-                let w = app.store.doc_access(u.id, q.doc).ok().flatten().is_some_and(|a| a.write);
-                (q.doc, w || link_write, u.id, display_name(u), color_for(u.id))
-            }
-            None => (q.doc, link_write, 0, guest_name(token), guest_color(token)),
-        }
-    } else {
-        let Some(u) = &user else {
-            return (StatusCode::UNAUTHORIZED, "Not signed in").into_response();
-        };
-        match app.store.doc_access(u.id, q.doc) {
-            Ok(Some(a)) => (q.doc, a.write, u.id, display_name(u), color_for(u.id)),
-            _ => return (StatusCode::NOT_FOUND, "No such document").into_response(),
-        }
+    let entry = Entry { app, headers, ip, q };
+    let seat = match entry.seat() {
+        Ok(s) => s,
+        Err(e) => return e.into_response(),
     };
     // Bound per-message memory: operations are small; a 1 MiB cap still allows a
     // large paste but stops a hostile client allocating huge frames.
-    ws.max_message_size(1 << 20)
-        .max_frame_size(1 << 20)
-        .on_upgrade(move |socket| handle_socket(app, socket, author_id, name, color, doc_id, write))
+    ws.max_message_size(1 << 20).max_frame_size(1 << 20).on_upgrade(move |socket| handle_socket(entry, seat, socket))
+}
+
+/// How often an open document asks again whether its reader may still be there.
+const RECHECK: std::time::Duration = auth::Standing::RECHECK;
+
+/// Who has a document open, and what they may do there.
+struct Seat {
+    doc_id: i64,
+    write: bool,
+    author_id: i64,
+    name: String,
+    color: String,
+}
+
+/// What a document was opened with. A document stays open for hours, so this
+/// is looked at again in between: a revoked link, a share taken back or an
+/// ended session closes it.
+struct Entry {
+    app: Shared,
+    headers: HeaderMap,
+    ip: std::net::IpAddr,
+    q: WsQuery,
+}
+
+impl Entry {
+    /// Resolve the document, the write permission, and the author identity from
+    /// either a signed-in user's access or a share link (which guests may use).
+    fn seat(&self) -> Result<Seat, (StatusCode, &'static str)> {
+        let Entry { app, headers, ip, q } = self;
+        let user = collab_user(app, headers, *ip);
+        let seat = |doc_id: i64, write: bool, u: &User| Seat { doc_id, write, author_id: u.id, name: display_name(u), color: color_for(u.id) };
+        // A guest joins with the link's permission under a guest identity.
+        let guest = |doc_id: i64, write: bool, token: &str| Seat { doc_id, write, author_id: 0, name: guest_name(token), color: guest_color(token) };
+        // A signed-in user keeps their own (possibly higher) access.
+        let own_write = |u: &User, doc_id: i64| app.store.doc_access(u.id, doc_id).ok().flatten().is_some_and(|a| a.write);
+        if let Some(token) = q.link.as_deref() {
+            let Ok(Some((doc_id, link_write))) = app.store.link(token) else {
+                return Err((StatusCode::NOT_FOUND, "Invalid or revoked link"));
+            };
+            return Ok(match &user {
+                Some(u) => seat(doc_id, link_write || own_write(u, doc_id), u),
+                None => guest(doc_id, link_write, token),
+            });
+        }
+        if let Some(token) = q.share.as_deref() {
+            // A file opened through a share link: the link must reach it (and be
+            // unlocked, for a link with a password).
+            let item = app.store.office_item_for_doc(q.doc).ok().flatten();
+            let access = item.filter(|_| crate::webmail::drive_api::link_unlocked(app, token, headers)).and_then(|i| crate::webmail::drive_api::link_file_access(app, token, i));
+            let Some((link_write, _)) = access else {
+                return Err((StatusCode::NOT_FOUND, "Invalid or revoked link"));
+            };
+            return Ok(match &user {
+                Some(u) => seat(q.doc, link_write || own_write(u, q.doc), u),
+                None => guest(q.doc, link_write, token),
+            });
+        }
+        let Some(u) = &user else {
+            return Err((StatusCode::UNAUTHORIZED, "Not signed in"));
+        };
+        match app.store.doc_access(u.id, q.doc) {
+            Ok(Some(a)) => Ok(seat(q.doc, a.write, u)),
+            _ => Err((StatusCode::NOT_FOUND, "No such document")),
+        }
+    }
 }
 
 fn display_name(u: &User) -> String {
@@ -198,8 +226,9 @@ fn guest_color(token: &str) -> String {
     PALETTE[sum % PALETTE.len()].to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn handle_socket(app: Shared, socket: WebSocket, author_id: i64, name: String, color: String, doc_id: i64, can_write: bool) {
+async fn handle_socket(entry: Entry, seat: Seat, socket: WebSocket) {
+    let app = entry.app.clone();
+    let Seat { doc_id, write: mut can_write, author_id, name, color } = seat;
     let conn_id = CONN_SEQ.fetch_add(1, Ordering::Relaxed);
     let room = HUB.room(doc_id);
     let mut rx = room.tx.subscribe();
@@ -252,8 +281,14 @@ async fn handle_socket(app: Shared, socket: WebSocket, author_id: i64, name: Str
     });
 
     // Read client messages until the socket closes.
+    let mut recheck = tokio::time::interval(RECHECK);
+    recheck.tick().await;
     loop {
         tokio::select! {
+            _ = recheck.tick() => match entry.seat() {
+                Ok(s) if s.doc_id == doc_id => can_write = s.write,
+                _ => break,
+            },
             msg = receiver.next() => {
                 match msg {
                     Some(Ok(Message::Text(t))) => handle_client_frame(&app, &room, conn_id, author_id, doc_id, can_write, &name, &color, t.as_str()),
@@ -808,6 +843,54 @@ mod mention_tests {
         // Eve has no access, and the author is never notified.
         assert_eq!(can.iter().map(|u| u.email.as_str()).collect::<Vec<_>>(), vec!["bob@example.com"]);
         assert_eq!(cannot.iter().map(|u| u.email.as_str()).collect::<Vec<_>>(), vec!["eve@example.com"]);
+    }
+}
+
+#[cfg(test)]
+mod entry_tests {
+    use super::*;
+    use crate::app::App;
+
+    #[test]
+    fn a_document_stays_open_only_while_access_lasts() {
+        let (app, niklas) = App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let doc = app.store.create_doc(niklas.id, "Plan").unwrap();
+        let entry = |session: Option<&str>, q: WsQuery| {
+            let mut headers = HeaderMap::new();
+            if let Some(t) = session {
+                headers.insert(header::COOKIE, format!("ondura_webmail={t}").parse().unwrap());
+            }
+            Entry { app: app.clone(), headers, ip: "203.0.113.9".parse().unwrap(), q }
+        };
+        let own = |doc: i64| WsQuery { doc, link: None, share: None };
+        let write = |e: &Entry| e.seat().ok().map(|s| s.write);
+
+        // A share: changed to reading, taken back.
+        let session = app.store.create_session(anna.id, 3600).unwrap();
+        let e = entry(Some(&session), own(doc));
+        assert_eq!(write(&e), None);
+        app.store.share_doc(doc, anna.id, true).unwrap();
+        assert_eq!(write(&e), Some(true));
+        app.store.share_doc(doc, anna.id, false).unwrap();
+        assert_eq!(write(&e), Some(false));
+        app.store.unshare_doc(doc, anna.id).unwrap();
+        assert_eq!(write(&e), None);
+
+        // A link, for a guest: changed, revoked.
+        let token = app.store.create_link(doc, true).unwrap();
+        let guest = entry(None, WsQuery { doc: 0, link: Some(token.clone()), share: None });
+        assert_eq!(guest.seat().ok().map(|s| (s.doc_id, s.write, s.author_id)), Some((doc, true, 0)));
+        app.store.set_link_write(&token, false).unwrap();
+        assert_eq!(write(&guest), Some(false));
+        app.store.revoke_link(&token).unwrap();
+        assert_eq!(write(&guest), None);
+
+        // The session ends.
+        app.store.share_doc(doc, anna.id, true).unwrap();
+        assert_eq!(write(&e), Some(true));
+        app.store.delete_session(&session).unwrap();
+        assert_eq!(write(&e), None);
     }
 }
 

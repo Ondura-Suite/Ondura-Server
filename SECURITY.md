@@ -53,7 +53,14 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   `HttpOnly`, `SameSite=Strict` and `Secure` (when served over HTTPS). Mutating
   web and collaboration calls also need a custom header and a matching
   `Origin`, against cross-site request forgery. A password change or reset
-  ends the account's other sessions.
+  (also `user passwd`) ends the account's other sessions, and turning an
+  account off ends all of them. Notifications belong to the session of the
+  browser that asked for them; ending it ends them.
+- **Open connections.** What stays open doesn't outlive the sign-in it was
+  opened with: IMAP, POP3 and the clients' push socket look every half minute
+  or minute whether the password, app password, session and account still
+  stand, submission does for every message, and a shared document whether the
+  share or link still does. Otherwise they are closed.
 - **Sign-ins under way.** A passkey challenge, the way out to a single
   sign-on provider and an app's request to sign in through the browser are
   signed by the server and not stored (`tickets.rs`): strangers can start as
@@ -226,8 +233,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **DKIM keys at rest.** Stored in the database, protected by the file-system
   permissions of the data directory (owned by `ondura`). Keep that directory
   private and on an encrypted disk if the host is shared.
-- **Shared documents.** Taking a person off a document doesn't close a session
-  they have open; their access ends when they reconnect.
+- **Shared documents.** Someone taken off a document they have open can go on
+  for up to half a minute, until their connection is looked at again.
 - **Document history.** The operation log of a collaborative document grows
   with every edit, and showing an old revision replays it from the start.
 

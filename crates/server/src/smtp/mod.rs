@@ -80,6 +80,8 @@ struct Session {
     mode: Mode,
     helo: Option<String>,
     user: Option<User>,
+    /// What the sign-in rests on; looked at again for every message.
+    standing: Option<auth::Standing>,
     mail_from: Option<String>,
     rcpts: Vec<Rcpt>,
     bad_commands: u32,
@@ -110,7 +112,7 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, peer, mode, helo: None, user: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None, refusal: None, spf: None };
+    let mut s = Session { app, peer, mode, helo: None, user: None, standing: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, locked: false, client: None, refusal: None, spf: None };
     conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.mail_hostname())).await?;
     loop {
         let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
@@ -207,6 +209,17 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 if s.mail_from.is_some() {
                     conn.reply("503 5.5.1 Sender already given").await?;
                     continue;
+                }
+                // The password changed, the account turned off …: no more mail
+                // over a connection from before.
+                if let Some(standing) = &s.standing {
+                    match standing.mailbox_user(&s.app.store) {
+                        Some(u) => s.user = Some(u),
+                        None => {
+                            conn.reply("421 4.7.0 Signed out, please sign in again").await?;
+                            return Ok(());
+                        }
+                    }
                 }
                 let Some((addr, params)) = parse_path(&arg, "FROM:") else {
                     conn.reply("501 5.5.4 Syntax: MAIL FROM:<address>").await?;
@@ -520,13 +533,21 @@ impl Session {
         let store = self.app.store.clone();
         let ip = self.ip();
         let name = login.clone();
-        let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &login, &password, Some(ip))).await;
+        let res = tokio::task::spawn_blocking(move || {
+            auth::login_app(&store, &login, &password, Some(ip)).map(|u| {
+                let standing = auth::Standing::of_password(&store, &u, &password, Some(ip));
+                (u, standing)
+            })
+        })
+        .await;
         if let Ok(Err(e)) = &res {
             crate::audit::mail_sign_in_failed(&self.app, "SMTP", &name, e, ip);
         }
         self.locked = matches!(res, Ok(Err(auth::LoginError::Locked)));
         // Submission is a mail function, so an account without a mailbox can't use it.
-        Ok(res.ok().and_then(|r| r.ok()).filter(|u| u.mailbox))
+        let Some((user, standing)) = res.ok().and_then(|r| r.ok()).filter(|(u, _)| u.mailbox) else { return Ok(None) };
+        self.standing = Some(standing);
+        Ok(Some(user))
     }
 
     fn received_header(&self, tls: bool, rcpt: Option<&str>) -> (String, String) {
@@ -875,6 +896,37 @@ mod tests {
         for bad in ["TO:<a@x.de\rRSET>", "TO:<a b@x.de>", "FROM:<a@x.de\u{0}>", "TO:a@x.de\rRSET", "FROM:<a<b@x.de>"] {
             assert!(parse_path(bad, &bad[..bad.find(':').unwrap() + 1]).is_none(), "{bad:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_account_turned_off_sends_nothing_more() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (app, user) = crate::app::App::test();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app2 = app.clone();
+        tokio::spawn(async move {
+            let (tcp, peer) = listener.accept().await.unwrap();
+            let _ = session(app2, tcp, peer, Mode::Submission).await;
+        });
+        let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
+        async fn say(c: &mut tokio::net::TcpStream, line: &str) -> String {
+            if !line.is_empty() {
+                c.write_all(format!("{line}\r\n").as_bytes()).await.unwrap();
+            }
+            let mut tmp = [0u8; 2048];
+            let n = c.read(&mut tmp).await.unwrap();
+            String::from_utf8_lossy(&tmp[..n]).into_owned()
+        }
+        assert!(say(&mut c, "").await.starts_with("220"));
+        assert!(say(&mut c, "EHLO pc").await.starts_with("250"));
+        let auth = B64.encode("\0niklas@example.com\0secret");
+        assert!(say(&mut c, &format!("AUTH PLAIN {auth}")).await.starts_with("235"));
+        assert!(say(&mut c, "MAIL FROM:<niklas@example.com>").await.starts_with("250"));
+        assert!(say(&mut c, "RSET").await.starts_with("250"));
+        app.store.update_user(user.id, None, None, None, Some(false)).unwrap();
+        assert!(say(&mut c, "MAIL FROM:<niklas@example.com>").await.starts_with("421"));
+        assert_eq!(c.read(&mut [0u8; 16]).await.unwrap(), 0);
     }
 
     #[test]

@@ -656,6 +656,8 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
                     let generated = password.is_none();
                     let password = password.unwrap_or_else(auth::random_password);
                     s.set_password(u.id, &password)?;
+                    // Whoever knew the old one is signed out (app passwords stay).
+                    s.end_other_sessions(u.id, "")?;
                     if generated {
                         println!("New password: {password}");
                     }

@@ -3697,7 +3697,7 @@ async function setLang(l) {
   if (!me) { langChosen = true; try { sessionStorage.setItem("ondura-lang-chosen", "1"); } catch (e) {} } applyTexts(); if (!$("#app").classList.contains("hidden")) render();
   sendLang(true);
   // Push messages follow the language too.
-  pushSubscription().then((sub) => { if (sub) { const j = sub.toJSON(); api("POST", "/push/subscribe", { endpoint: j.endpoint, keys: j.keys, lang }).catch(() => {}); } }).catch(() => {});
+  renewPush();
 }
 // The language menu of the top bar and the sign-in page.
 function openLangMenu(anchor) {
@@ -3954,6 +3954,7 @@ async function start() {
   if (typeof session.accent === "string") ondApplyAccent(session.accent);
   startLookSync();
   await adoptAccountLang();
+  renewPush();
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   renderAcct();
   folders = me.folders.filter((f) => f.role !== "root");
@@ -6066,6 +6067,11 @@ async function enablePush() {
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(key) });
   const j = sub.toJSON();
   await api("POST", "/push/subscribe", { endpoint: j.endpoint, keys: j.keys, lang });
+}
+// Notifications belong to this browser's sign-in and end with it: a browser
+// that has them on registers again whenever the web app is opened there.
+function renewPush() {
+  pushSubscription().then((sub) => { if (sub) { const j = sub.toJSON(); return api("POST", "/push/subscribe", { endpoint: j.endpoint, keys: j.keys, lang }); } }).catch(() => {});
 }
 async function disablePush() {
   const sub = await pushSubscription();

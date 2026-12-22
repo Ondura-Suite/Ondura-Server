@@ -210,7 +210,11 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
     }
     // WebSocket upgrades carry the Basic credentials in the request headers.
     let ip = crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers);
-    let Some(user) = crate::webmail::session_user(&app, &headers).or_else(|| basic_user(&app, &headers, ip)) else {
+    let by_session = crate::webmail::session(&app, &headers).map(|(u, token)| {
+        let standing = crate::auth::Standing::of_session(&u, token, Some(ip));
+        (u, standing)
+    });
+    let Some((user, standing)) = by_session.or_else(|| basic_user(&app, &headers, ip)) else {
         return (StatusCode::UNAUTHORIZED, "Not signed in").into_response();
     };
     // While the push socket is open the client counts as connected.
@@ -223,7 +227,7 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
         if let Some(d) = &device {
             crate::clients::socket(user.id, d, true);
         }
-        push_loop(app, socket, user.id).await;
+        push_loop(app, socket, user.id, standing).await;
         if let Some(d) = &device {
             crate::clients::socket(user.id, d, false);
         }
@@ -232,15 +236,21 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
 
 /// Resolve HTTP Basic credentials to a user (used on the WebSocket upgrade).
 /// Returns None when absent or invalid.
-fn basic_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option<crate::store::User> {
+fn basic_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option<(crate::store::User, crate::auth::Standing)> {
     let raw = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
     let (login, password) = crate::auth::parse_basic(raw)?;
     // The same check as the REST side: cached, rate limited, app passwords.
-    crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &login, e, ip)).ok().filter(|u| u.mailbox)
+    let user = crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &login, e, ip)).ok().filter(|u| u.mailbox)?;
+    let standing = crate::auth::Standing::of_password(&app.store, &user, &password, Some(ip));
+    Some((user, standing))
 }
 
-async fn push_loop(app: Shared, socket: WebSocket, user_id: i64) {
+async fn push_loop(app: Shared, socket: WebSocket, user_id: i64, standing: crate::auth::Standing) {
     let mut rx = app.store.subscribe();
+    // The socket ends with the sign-in it was opened with; the client then
+    // connects again and learns that it has to sign in.
+    let mut recheck = tokio::time::interval(crate::auth::Standing::RECHECK * 2);
+    recheck.tick().await;
     let (mut sink, mut stream) = socket.split();
     // Tell the client to do an initial sync on connect.
     let _ = sink.send(Message::Text(json!({ "type": "sync" }).to_string().into())).await;
@@ -261,6 +271,9 @@ async fn push_loop(app: Shared, socket: WebSocket, user_id: i64) {
                     }
                 }
                 Err(_) => break,
+            },
+            _ = recheck.tick() => if standing.user(&app.store).is_none() {
+                break;
             },
             // Drain client frames (pings/closes); we don't expect data from it.
             msg = stream.next() => match msg {

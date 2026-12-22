@@ -314,9 +314,14 @@ struct Mailbox {
 /// wrong password).
 const LOCKED_REPLY: &str = "[UNAVAILABLE] Too many failed sign-ins, try again later";
 
+/// The sign-in no longer stands: the connection ends.
+const SIGNED_OUT_REPLY: &[u8] = b"* BYE Signed out, please sign in again\r\n";
+
 struct Session {
     app: Shared,
     user: Option<crate::store::User>,
+    /// What the sign-in rests on, and when that was last looked at.
+    standing: Option<(auth::Standing, std::time::Instant)>,
     mailbox: Option<Mailbox>,
     /// Message ids marked \Deleted this session.
     deleted: std::collections::HashSet<i64>,
@@ -333,7 +338,7 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
         let Some(tls) = app.imap_tls() else { return Ok(()) };
         conn.start_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, user: None, mailbox: None, deleted: std::collections::HashSet::new(), ip, locked: false };
+    let mut s = Session { app, user: None, standing: None, mailbox: None, deleted: std::collections::HashSet::new(), ip, locked: false };
     conn.write(format!("* OK [CAPABILITY {}] Ondura IMAP ready\r\n", s.capability(&conn)).as_bytes()).await?;
     loop {
         let max_literals = if s.user.is_some() { MAX_LITERAL } else { MAX_LITERAL_SIGNED_OUT };
@@ -344,6 +349,10 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
         }
         let cmd = args.first().map(|t| t.text().to_ascii_uppercase()).unwrap_or_default();
         let rest = &args[args.len().min(1)..];
+        if s.signed_out() {
+            conn.write(SIGNED_OUT_REPLY).await?;
+            return Ok(());
+        }
         match cmd.as_str() {
             "LOGOUT" => {
                 conn.write(b"* BYE Ondura logging out\r\n").await?;
@@ -365,6 +374,10 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                 } else {
                     conn.write(format!("{tag} NO TLS not available\r\n").as_bytes()).await?;
                 }
+            }
+            // One sign-in per connection (RFC 3501): the open folder is the first one's.
+            "LOGIN" | "AUTHENTICATE" if s.user.is_some() => {
+                conn.write(format!("{tag} BAD Already signed in\r\n").as_bytes()).await?;
             }
             "LOGIN" => s.cmd_login(&mut conn, &tag, rest).await?,
             "AUTHENTICATE" => s.cmd_authenticate(&mut conn, &tag, rest).await?,
@@ -422,18 +435,37 @@ impl Session {
         self.user.as_ref().map(|u| u.id).unwrap_or(0)
     }
 
+    /// Whether the sign-in of this connection no longer stands (the password
+    /// was changed, the account turned off …), asked at most every
+    /// [`auth::Standing::RECHECK`].
+    fn signed_out(&mut self) -> bool {
+        let Some((standing, checked)) = &mut self.standing else { return false };
+        if checked.elapsed() < auth::Standing::RECHECK {
+            return false;
+        }
+        *checked = std::time::Instant::now();
+        standing.mailbox_user(&self.app.store).is_none()
+    }
+
     async fn authed(&mut self, conn: &mut Conn, login: &str, password: &str) -> io::Result<bool> {
         let store = self.app.store.clone();
         let (l, p, ip) = (login.to_string(), password.to_string(), self.ip);
-        let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &l, &p, Some(ip))).await;
+        let res = tokio::task::spawn_blocking(move || {
+            auth::login_app(&store, &l, &p, Some(ip)).map(|u| {
+                let standing = auth::Standing::of_password(&store, &u, &p, Some(ip));
+                (u, standing)
+            })
+        })
+        .await;
         if let Ok(Err(e)) = &res {
             crate::audit::mail_sign_in_failed(&self.app, "IMAP", login, e, ip);
         }
         self.locked = matches!(res, Ok(Err(auth::LoginError::Locked)));
         match res {
             // A valid account with no mailbox cannot use IMAP.
-            Ok(Ok(user)) if user.mailbox => {
+            Ok(Ok((user, standing))) if user.mailbox => {
                 self.user = Some(user);
+                self.standing = Some((standing, std::time::Instant::now()));
                 Ok(true)
             }
             _ => {
@@ -1222,7 +1254,13 @@ impl Session {
                     // The store is going away (shutdown): end like a lost connection.
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
                 },
-                _ = fallback.tick() => true,
+                _ = fallback.tick() => {
+                    if self.signed_out() {
+                        conn.write(SIGNED_OUT_REPLY).await?;
+                        return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "signed out"));
+                    }
+                    true
+                }
             };
             if !check {
                 continue;

@@ -47,6 +47,8 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
 
     let mut pending_login: Option<String> = None;
     let mut user: Option<crate::store::User> = None;
+    // What the sign-in rests on, and when that was last looked at.
+    let mut standing: Option<(auth::Standing, std::time::Instant)> = None;
     // (message number, item id, size) and the numbers marked for deletion.
     let mut msgs: Vec<(usize, i64, i64)> = Vec::new();
     let mut deleted: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -60,6 +62,18 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
         let cmd = it.next().unwrap_or("").to_ascii_uppercase();
         let arg = it.next().unwrap_or("").trim().to_string();
 
+        // The password changed, the account turned off …: the connection ends,
+        // and what it marked for deletion stays.
+        if let Some((s, checked)) = &mut standing
+            && checked.elapsed() >= auth::Standing::RECHECK
+        {
+            *checked = std::time::Instant::now();
+            if s.mailbox_user(&app.store).is_none() {
+                conn.write(b"-ERR [AUTH] signed out, please sign in again\r\n").await?;
+                return Ok(());
+            }
+        }
+
         match cmd.as_str() {
             "CAPA" => conn.write(b"+OK\r\nUSER\r\nUIDL\r\nTOP\r\nSTLS\r\n.\r\n").await?,
             "STLS" => {
@@ -72,6 +86,8 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                     conn.write(b"-ERR TLS unavailable\r\n").await?;
                 }
             }
+            // One sign-in per connection (RFC 1939).
+            "USER" | "PASS" if user.is_some() => conn.write(b"-ERR already signed in\r\n").await?,
             "USER" => {
                 if !conn.is_tls() && app.imap_tls().is_some() {
                     conn.write(b"-ERR [AUTH] STLS required first\r\n").await?;
@@ -87,18 +103,25 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                 };
                 let store = app.store.clone();
                 let (l, p) = (login.clone(), arg.clone());
-                let res = tokio::task::spawn_blocking(move || auth::login_app(&store, &l, &p, Some(ip))).await;
+                let res = tokio::task::spawn_blocking(move || {
+                    auth::login_app(&store, &l, &p, Some(ip)).map(|u| {
+                        let s = auth::Standing::of_password(&store, &u, &p, Some(ip));
+                        (u, s)
+                    })
+                })
+                .await;
                 if let Ok(Err(e)) = &res {
                     crate::audit::mail_sign_in_failed(&app, "POP3", &login, e, ip);
                 }
                 match res {
                     // A valid account with no mailbox cannot use POP3.
-                    Ok(Ok(u)) if u.mailbox => {
+                    Ok(Ok((u, s))) if u.mailbox => {
                         if let Some(inbox) = app.store.folder_by_role(u.id, "inbox").ok().flatten() {
                             let items = app.store.mailbox_items(inbox.id).unwrap_or_default();
                             msgs = items.iter().enumerate().map(|(i, it)| (i + 1, it.id, it.size.max(0))).collect();
                         }
                         user = Some(u);
+                        standing = Some((s, std::time::Instant::now()));
                         conn.write(b"+OK mailbox ready\r\n").await?;
                     }
                     // Temporary (RFC 3206), so the app doesn't ask for the password again.
@@ -265,6 +288,34 @@ mod tests {
             }
         }
         String::from_utf8_lossy(&buf).into_owned()
+    }
+
+    #[tokio::test]
+    async fn an_account_turned_off_ends_the_connection() {
+        let (app, user) = App::test();
+        let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: b"Subject: Hi\r\n\r\nText", flags: 0, received: now(), writer: "smtp" }).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app2 = app.clone();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let _ = super::session(app2, tcp, false, "127.0.0.1".parse().unwrap()).await;
+        });
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        assert!(line(&mut c).await.starts_with("+OK"));
+        c.write_all(b"USER niklas@example.com\r\n").await.unwrap();
+        assert!(line(&mut c).await.starts_with("+OK"));
+        c.write_all(b"PASS secret\r\n").await.unwrap();
+        assert!(line(&mut c).await.starts_with("+OK"));
+        c.write_all(b"DELE 1\r\n").await.unwrap();
+        assert!(line(&mut c).await.starts_with("+OK"));
+        app.store.update_user(user.id, None, None, None, Some(false)).unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        // Not even the deletions go through any more.
+        c.write_all(b"QUIT\r\n").await.unwrap();
+        assert!(line(&mut c).await.starts_with("-ERR [AUTH]"));
+        assert_eq!(app.store.mailbox_items(inbox.id).unwrap().len(), 1);
     }
 
     #[tokio::test]

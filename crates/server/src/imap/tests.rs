@@ -222,3 +222,25 @@ fn list_patterns() {
     assert!(!m(&format!("{}b", "*a".repeat(400)), &"a".repeat(2000)));
     assert!(t.elapsed().as_secs() < 5);
 }
+
+#[tokio::test]
+async fn a_changed_password_ends_the_connection() {
+    let (mut c, user, app) = connect().await;
+    read_greeting(&mut c).await;
+    let r = cmd(&mut c, "a1 LOGIN niklas@example.com secret").await;
+    assert!(r.contains("a1 OK"), "{r}");
+    let r = cmd(&mut c, "a2 SELECT INBOX").await;
+    assert!(r.contains("a2 OK"), "{r}");
+    // One sign-in per connection.
+    let r = cmd(&mut c, "a3 LOGIN niklas@example.com secret").await;
+    assert!(r.contains("a3 BAD"), "{r}");
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let r = cmd(&mut c, "a4 NOOP").await;
+    assert!(r.contains("a4 OK"), "{r}");
+
+    app.store.set_password(user.id, "neu-und-lang").unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let r = cmd(&mut c, "a5 FETCH 1 (BODY[])").await;
+    assert!(r.starts_with("* BYE") && !r.contains("Hallo"), "{r}");
+    assert_eq!(c.read(&mut [0u8; 16]).await.unwrap(), 0);
+}

@@ -176,6 +176,12 @@ pub(crate) fn session(app: &Shared, headers: &HeaderMap) -> Option<(User, String
     session_tokens(headers).find_map(|token| app.store.web_session_user(&token).ok().flatten().map(|u| (u, token))).filter(|(u, _)| u.enabled && u.kind == "user")
 }
 
+/// The token of the session `user` sent this request with, if there is one
+/// (a client of the API signs in with a password instead).
+fn own_session(app: &Shared, user: &User, headers: &HeaderMap) -> Option<String> {
+    session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some_and(|u| u.id == user.id))
+}
+
 /// The webmail single-page app shell (index.html). Served under `/mail` and the
 /// other per-app paths (`/files`, `/sharepoint`, `/tasks`, `/notes`, `/`); the
 /// SPA reads its path to decide which app to open. The JSON API and assets stay
@@ -628,8 +634,16 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     }
     // A new password signs every other browser out (the one asking stays).
     if method == Method::POST && api == "/password" {
-        let keep = session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
+        let keep = own_session(&app, &user, headers).unwrap_or_default();
         return security_headers(json_response(settings_api::password(&app, &user, &body, &keep)));
+    }
+    // Notifications belong to a browser's sign-in and end with it, so only a
+    // browser can ask for them (not a client with an app password).
+    if method == Method::POST && api == "/push/subscribe" {
+        return security_headers(json_response(match own_session(&app, &user, headers) {
+            Some(session) => settings_api::push_subscribe(&app, &user, &body, &session),
+            None => Err((StatusCode::FORBIDDEN, "Notifications are for browsers signed in to the web app.".into())),
+        }));
     }
     let result = route(&app, &user, &method, api, query, &body).await;
     security_headers(json_response(result))
@@ -869,7 +883,6 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/template/delete") => mail_api::delete_template(app, user, body),
         (&Method::POST, "/signature") => settings_api::save_signature(app, user, body),
         (&Method::GET, "/push/key") => Ok(json!({ "key": crate::webpush::public_key(app) })),
-        (&Method::POST, "/push/subscribe") => settings_api::push_subscribe(app, user, body),
         (&Method::POST, "/push/unsubscribe") => settings_api::push_unsubscribe(app, user, body),
         (&Method::GET, "/mailbox-signatures") => settings_api::mailbox_signatures(app, user),
         (&Method::POST, "/mailbox-signature") => settings_api::save_mailbox_signature(app, user, body),
@@ -1140,7 +1153,7 @@ fn own_sessions(app: &Shared, user: &User, method: &Method, api: &str, headers: 
             Ok(json!({ "ok": true }))
         }
         (&Method::POST, "/security/sessions/end-others") => {
-            let keep = session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some_and(|u| u.id == user.id)).unwrap_or_default();
+            let keep = own_session(app, user, headers).unwrap_or_default();
             let n = app.store.end_other_sessions(user.id, &keep).map_err(internal)?;
             app.store.audit(&user.email, "session.end_others", &n.to_string());
             Ok(json!({ "ended": n }))

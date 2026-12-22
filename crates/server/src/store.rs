@@ -487,7 +487,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     p256dh TEXT NOT NULL,
     auth TEXT NOT NULL,
     lang TEXT NOT NULL,
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    session TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS push_state (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2137,6 +2138,7 @@ impl Store {
         store.hash_kept_tokens().context("hash stored session tokens and app passwords")?;
         // Data from before managers were linked by account: link them now.
         store.link_managers().context("link managers to their accounts")?;
+        store.mark_old_push_subscriptions().context("mark older push subscriptions")?;
         Ok(store)
     }
 
@@ -2354,6 +2356,12 @@ impl Store {
         if let Some(e) = enabled {
             db.execute("UPDATE users SET enabled = ?1 WHERE id = ?2", params![e as i64, id])?;
             crate::auth::forget(id);
+        }
+        drop(db);
+        // Turned off, the account is signed out: turned on again, it doesn't
+        // find whoever was signed in still there.
+        if enabled == Some(false) {
+            self.end_other_sessions(id, "")?;
         }
         Ok(())
     }
@@ -3535,7 +3543,8 @@ impl Store {
         )?;
         db.execute("DELETE FROM sync_keys WHERE created < ?1", [now() - days * 86_400])?;
         db.execute("DELETE FROM sessions WHERE expires < ?1", [now()])?;
-        Ok(())
+        drop(db);
+        self.prune_push_subscriptions()
     }
 
     // ----------------------------------------------------- sync bookkeeping
@@ -3772,13 +3781,28 @@ impl Store {
     pub fn end_session(&self, user_id: i64, id: &str) -> Result<bool> {
         let tokens = self.db_read().query_all("SELECT token FROM sessions WHERE user_id = ?1", params![user_id], |r| r.get::<_, String>(0))?;
         let Some(token) = tokens.into_iter().find(|t| kept_id(t, 16) == id) else { return Ok(false) };
-        self.db().execute("DELETE FROM sessions WHERE token = ?1", [token])?;
+        self.end_kept_session(&token)?;
         Ok(true)
     }
 
-    /// End all of the account's sessions but `keep`.
+    /// End all of the account's sessions but `keep` (`""` for all of them).
+    /// The browsers signed out this way get no notifications any more.
     pub fn end_other_sessions(&self, user_id: i64, keep: &str) -> Result<u64> {
-        self.db().execute("DELETE FROM sessions WHERE user_id = ?1 AND token <> ?2", params![user_id, kept_token(keep)])
+        let keep = kept_token(keep);
+        let db = self.db();
+        db.execute("DELETE FROM push_subscriptions WHERE user_id = ?1 AND session <> ?2", params![user_id, &keep])?;
+        db.execute("DELETE FROM sessions WHERE user_id = ?1 AND token <> ?2", params![user_id, &keep])
+    }
+
+    /// End a session, given as it is kept, and the notifications of its browser.
+    fn end_kept_session(&self, kept: &str) -> Result<()> {
+        let db = self.db();
+        db.execute(
+            "DELETE FROM push_subscriptions WHERE session = ?1 OR (session = ?2 AND user_id = (SELECT user_id FROM sessions WHERE token = ?1))",
+            params![kept, crate::webpush::FROM_BEFORE],
+        )?;
+        db.execute("DELETE FROM sessions WHERE token = ?1", [kept])?;
+        Ok(())
     }
 
     pub fn session_user(&self, token: &str) -> Result<Option<User>> {
@@ -3822,8 +3846,7 @@ impl Store {
     }
 
     pub fn delete_session(&self, token: &str) -> Result<()> {
-        self.db().execute("DELETE FROM sessions WHERE token = ?1", [kept_token(token)])?;
-        Ok(())
+        self.end_kept_session(&kept_token(token))
     }
 }
 
@@ -4043,8 +4066,10 @@ fn postgres_backend_smoke() {
     assert_eq!(s.room_requests(&[u.id]).unwrap().len(), 1);
     s.remove_room_request(ev).unwrap();
     let sub = crate::webpush::Subscription { endpoint: "https://push.example.org/pg".into(), p256dh: "k".into(), auth: "a".into(), lang: "de".into() };
-    s.add_push_subscription(u.id, &sub).unwrap();
-    s.add_push_subscription(u.id, &sub).unwrap();
+    let browser = s.create_session(u.id, 3600).unwrap();
+    s.add_push_subscription(u.id, &sub, &browser).unwrap();
+    s.add_push_subscription(u.id, &sub, &browser).unwrap();
+    s.prune_push_subscriptions().unwrap();
     assert_eq!(s.push_subscriptions(u.id).unwrap().len(), 1);
     assert!(s.push_users().unwrap().contains(&u.id));
     s.remove_push_subscription(u.id, &sub.endpoint).unwrap();

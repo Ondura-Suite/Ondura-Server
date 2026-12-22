@@ -26,6 +26,16 @@ use crate::store::{now, Store};
 /// Subscriptions one account may have (one per browser).
 const MAX_PER_USER: i64 = 20;
 
+/// `session` of a subscription from before they belonged to a session. The
+/// web app registers its browser again whenever it is opened, which names the
+/// session; until then any session ended takes these along, since nobody can
+/// tell whose browser it was.
+pub(crate) const FROM_BEFORE: &str = "before";
+/// Seconds a browser gets notifications without the web app being opened
+/// there. A session that ran out in between doesn't stop them, one that was
+/// ended does.
+const KEEP: i64 = 60 * 86_400;
+
 /// The server's VAPID key pair.
 pub struct Vapid {
     pair: EcdsaKeyPair,
@@ -152,7 +162,11 @@ pub struct Message {
 }
 
 impl Store {
-    pub fn add_push_subscription(&self, user_id: i64, s: &Subscription) -> Result<()> {
+    /// Register a browser of the account, signed in with `session` (its
+    /// token), or renew it. Ending that session ends its notifications (see
+    /// `Store::end_session`): a browser that was signed out from elsewhere
+    /// must not go on reading along.
+    pub fn add_push_subscription(&self, user_id: i64, s: &Subscription, session: &str) -> Result<()> {
         let db = self.db();
         let count: i64 = db.query_row("SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?1 AND endpoint <> ?2", params![user_id, &s.endpoint], |r| r.get(0))?;
         if count >= MAX_PER_USER {
@@ -163,10 +177,23 @@ impl Store {
             )?;
         }
         db.execute(
-            "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, lang, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
-             ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, lang = excluded.lang",
-            params![user_id, &s.endpoint, &s.p256dh, &s.auth, &s.lang, now()],
+            "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, lang, created, session) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, lang = excluded.lang, session = excluded.session, created = excluded.created",
+            params![user_id, &s.endpoint, &s.p256dh, &s.auth, &s.lang, now(), crate::store::kept_token(session)],
         )?;
+        Ok(())
+    }
+
+    /// Subscriptions kept by releases up to 1.1.100 name no session: see
+    /// [`FROM_BEFORE`].
+    pub(crate) fn mark_old_push_subscriptions(&self) -> Result<()> {
+        self.db().execute("UPDATE push_subscriptions SET session = ?1, created = ?2 WHERE session = ''", params![FROM_BEFORE, now()])?;
+        Ok(())
+    }
+
+    /// Drop the subscriptions of browsers not used for [`KEEP`].
+    pub(crate) fn prune_push_subscriptions(&self) -> Result<()> {
+        self.db().execute("DELETE FROM push_subscriptions WHERE created <= ?1", [now() - KEEP])?;
         Ok(())
     }
 
@@ -182,15 +209,15 @@ impl Store {
 
     pub fn push_subscriptions(&self, user_id: i64) -> Result<Vec<Subscription>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT endpoint, p256dh, auth, lang FROM push_subscriptions WHERE user_id = ?1")?;
-        st.query_map([user_id], |r| Ok(Subscription { endpoint: r.get(0)?, p256dh: r.get(1)?, auth: r.get(2)?, lang: r.get(3)? }))
+        let st = db.prepare("SELECT endpoint, p256dh, auth, lang FROM push_subscriptions WHERE user_id = ?1 AND created > ?2")?;
+        st.query_map(params![user_id, now() - KEEP], |r| Ok(Subscription { endpoint: r.get(0)?, p256dh: r.get(1)?, auth: r.get(2)?, lang: r.get(3)? }))
     }
 
     /// Accounts with at least one subscription.
     pub fn push_users(&self) -> Result<Vec<i64>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT DISTINCT user_id FROM push_subscriptions")?;
-        st.query_map(params![], |r| r.get(0))
+        let st = db.prepare("SELECT DISTINCT user_id FROM push_subscriptions WHERE created > ?1")?;
+        st.query_map([now() - KEEP], |r| r.get(0))
     }
 
     /// The newest notice already pushed to an account.
@@ -506,16 +533,65 @@ mod tests {
     fn subscriptions_are_kept_per_browser() {
         let (app, user) = crate::app::App::test();
         let s = |n: i64| Subscription { endpoint: format!("https://push.example.org/{n}"), p256dh: "k".into(), auth: "a".into(), lang: "de".into() };
-        app.store.add_push_subscription(user.id, &s(1)).unwrap();
-        app.store.add_push_subscription(user.id, &s(1)).unwrap();
+        let session = app.store.create_session(user.id, 3600).unwrap();
+        app.store.add_push_subscription(user.id, &s(1), &session).unwrap();
+        app.store.add_push_subscription(user.id, &s(1), &session).unwrap();
         assert_eq!(app.store.push_subscriptions(user.id).unwrap().len(), 1);
         for n in 2..=25 {
-            app.store.add_push_subscription(user.id, &s(n)).unwrap();
+            app.store.add_push_subscription(user.id, &s(n), &session).unwrap();
         }
         assert_eq!(app.store.push_subscriptions(user.id).unwrap().len(), MAX_PER_USER as usize);
         assert_eq!(app.store.push_users().unwrap(), vec![user.id]);
         app.store.remove_push_subscription(user.id, "https://push.example.org/25").unwrap();
         assert_eq!(app.store.push_subscriptions(user.id).unwrap().len(), MAX_PER_USER as usize - 1);
+    }
+
+    #[test]
+    fn a_browser_signed_out_gets_nothing_more() {
+        let (app, user) = crate::app::App::test();
+        let store = &app.store;
+        let sub = |n: &str| Subscription { endpoint: format!("https://push.example.org/{n}"), p256dh: "k".into(), auth: "a".into(), lang: "de".into() };
+        let ends = || store.push_subscriptions(user.id).unwrap().into_iter().map(|s| s.endpoint.rsplit('/').next().unwrap().to_string()).collect::<Vec<_>>();
+        let sessions: Vec<String> = (0..4).map(|_| store.create_session(user.id, 3600).unwrap()).collect();
+        for (n, t) in ["desk", "phone", "laptop", "lost"].iter().zip(&sessions) {
+            store.add_push_subscription(user.id, &sub(n), t).unwrap();
+        }
+        // Signed out there, ended from elsewhere, all others ended.
+        store.delete_session(&sessions[1]).unwrap();
+        assert_eq!(ends(), ["desk", "laptop", "lost"]);
+        assert!(store.end_session(user.id, &crate::store::session_id(&sessions[3])).unwrap());
+        assert_eq!(ends(), ["desk", "laptop"]);
+        store.end_other_sessions(user.id, &sessions[0]).unwrap();
+        assert_eq!(ends(), ["desk"]);
+        // A session that merely ran out doesn't stop them; not opening the web
+        // app for two months does, and upkeep clears those away.
+        store.db().execute("UPDATE sessions SET expires = 5", params![]).unwrap();
+        store.prune(60).unwrap();
+        assert_eq!(ends(), ["desk"]);
+        let age = |days: i64| store.db().execute("UPDATE push_subscriptions SET created = ?1", params![now() - days * 86_400]).unwrap();
+        age(61);
+        assert!(ends().is_empty() && store.push_users().unwrap().is_empty());
+        // Opening it there again brings them back, under the new session.
+        let session = store.create_session(user.id, 3600).unwrap();
+        store.add_push_subscription(user.id, &sub("desk"), &session).unwrap();
+        assert_eq!(ends(), ["desk"]);
+        age(61);
+        store.prune(60).unwrap();
+        let rows = || store.db().query_row("SELECT COUNT(*) FROM push_subscriptions", params![], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(rows(), 0);
+        // From before they belonged to a session: they go on, until the first
+        // session of the account is ended.
+        store.add_push_subscription(user.id, &sub("phone"), &session).unwrap();
+        store.db().execute("UPDATE push_subscriptions SET session = '', created = 5", params![]).unwrap();
+        store.mark_old_push_subscriptions().unwrap();
+        assert_eq!(ends(), ["phone"]);
+        store.delete_session(&session).unwrap();
+        assert_eq!(rows(), 0);
+        // Turning the account off or "sign out everywhere" ends them all.
+        let session = store.create_session(user.id, 3600).unwrap();
+        store.add_push_subscription(user.id, &sub("desk"), &session).unwrap();
+        store.end_other_sessions(user.id, "").unwrap();
+        assert_eq!(rows(), 0);
     }
 
     #[test]

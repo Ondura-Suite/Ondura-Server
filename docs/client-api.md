@@ -229,3 +229,7 @@ Messages are small JSON notifications:
 
 The client never needs to send anything; it reacts to these by calling
 `/api/v1/sync`.
+
+The server closes the socket within a minute once the sign-in it was opened
+with no longer stands (password changed, app password revoked, account turned
+off). Connecting again then answers `401`.

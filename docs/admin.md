@@ -1280,7 +1280,7 @@ Run as root (or as `ondura`); files created by root are handed over to the servi
 ```sh
 ondura-server domain add|remove|list [example.com]
 ondura-server user add you@example.com --name "Your Name" [--password …] [--admin] [--kind user|shared|room] [--no-mailbox]
-ondura-server user passwd you@example.com [--password …]     # without --password: random, printed
+ondura-server user passwd you@example.com [--password …]     # without --password: random, printed; signs the account out of the web app
 ondura-server user admin you@example.com on|off
 ondura-server user mailbox you@example.com on|off            # give or remove the mailbox
 ondura-server user hidden you@example.com on|off             # hide from or show in people search

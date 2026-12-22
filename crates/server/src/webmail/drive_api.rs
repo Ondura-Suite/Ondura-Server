@@ -1980,7 +1980,12 @@ fn unlock_cookie_value(hash: &str, token: &str) -> String {
 /// Whether a guest may use a share link: it has no password, or the browser
 /// holds the cookie from entering it.
 pub fn link_unlocked(app: &Shared, token: &str, headers: &HeaderMap) -> bool {
-    let Ok(Some(hash)) = app.store.link_password_hash(token) else { return true };
+    let hash = match app.store.link_password_hash(token) {
+        Ok(Some(hash)) => hash,
+        Ok(None) => return true,
+        // Not known whether it has one: locked.
+        Err(_) => return false,
+    };
     let want = unlock_cookie_value(&hash, token);
     let name = unlock_cookie_name(token);
     headers
