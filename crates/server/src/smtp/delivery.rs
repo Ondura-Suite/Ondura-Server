@@ -12,6 +12,8 @@ use crate::store::{NewMail, now};
 
 #[derive(Debug, Clone, Default)]
 pub struct Options {
+    /// Sent by an account here (signed in), not received from outside.
+    pub local: bool,
     pub junk: bool,
     /// Envelope sender ("" for bounces).
     pub envelope_from: String,
@@ -58,10 +60,13 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
         }
     }
 
-    // Meeting requests, replies and cancellations update the calendar.
+    // Meeting requests, replies and cancellations update the calendar. The
+    // address of an account here, on mail from outside, only counts when its
+    // domain vouches for the message.
+    let from = meta.from.as_ref().filter(|f| opts.local || opts.sender_verified || app.store.user_of_address(&f.email).is_ok_and(|u| u.is_none()));
     if let Some(ics) = &meta.calendar
         && !opts.junk
-        && let Err(e) = calendar::process_incoming(app, &user, ics, meta.from.as_ref()).await
+        && let Err(e) = calendar::process_incoming(app, &user, ics, from).await
     {
         warn!(user = %user.email, "meeting message not processed: {e:#}");
     }
@@ -183,7 +188,7 @@ mod tests {
         };
         app.store.set_settings(user.id, &settings).unwrap();
         let raw = b"From: max@other.org\r\nTo: niklas@example.com\r\nSubject: Frage\r\nMessage-ID: <q@other.org>\r\n\r\nHallo";
-        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "max@other.org".into(), sender_verified: false }).await.unwrap();
+        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "max@other.org".into(), sender_verified: false, local: false }).await.unwrap();
         let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
         assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 1);
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -191,7 +196,7 @@ mod tests {
         assert_eq!(q.len(), 1);
         assert!(String::from_utf8_lossy(&q[0].mime).contains("Automatic reply: Frage"));
         // Second mail from the same sender: no second reply.
-        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "max@other.org".into(), sender_verified: false }).await.unwrap();
+        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "max@other.org".into(), sender_verified: false, local: false }).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert_eq!(app.store.queue().unwrap().len(), 1);
         assert!(!should_auto_reply(b"Precedence: bulk\r\n\r\n", "a@b.de"));
@@ -202,8 +207,8 @@ mod tests {
     async fn marks_verified_senders() {
         let (app, user) = crate::app::App::test();
         let raw = b"From: news@shop.example\r\nTo: niklas@example.com\r\nSubject: Angebot\r\n\r\nHallo";
-        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "news@shop.example".into(), sender_verified: true }).await.unwrap();
-        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "news@shop.example".into(), sender_verified: false }).await.unwrap();
+        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "news@shop.example".into(), sender_verified: true, local: false }).await.unwrap();
+        deliver(&app, user.id, raw, Options { junk: false, envelope_from: "news@shop.example".into(), sender_verified: false, local: false }).await.unwrap();
         let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
         let mut bits: Vec<bool> = app.store.items(inbox.id, 0, 10).unwrap().iter().map(|i| i.flags & crate::model::flags::SENDER_VERIFIED != 0).collect();
         bits.sort();

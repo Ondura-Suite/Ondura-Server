@@ -780,7 +780,7 @@ impl Session {
                 self.log(Outcome::Quarantined, address, reason, subject);
                 continue;
             }
-            if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone(), sender_verified: auth.dmarc_enforced_pass }).await {
+            if let Err(e) = delivery::deliver(&self.app, *uid, &raw, delivery::Options { junk, envelope_from: mail_from.clone(), sender_verified: auth.dmarc_enforced_pass, local: false }).await {
                 warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }

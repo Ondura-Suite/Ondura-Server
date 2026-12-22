@@ -164,7 +164,14 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Access control.** Mailbox isolation is enforced at the store layer: EWS
   checks access before touching an item or folder, every ActiveSync lookup is
   filtered by the signed-in user, so a guessed id of someone else's item is
-  rejected (no IDOR). Admin endpoints require an administrator.
+  rejected (no IDOR). Admin endpoints require an administrator. A typed
+  address gives access only to the account it belongs to, never to the one
+  that takes mail for addresses nobody has. A library folder with its own
+  permissions can't be read or deleted through the folder above it.
+- **Meetings.** Everyone invited knows a meeting's id, so the id alone
+  changes nothing: updates and cancellations count from the organizer (or
+  someone acting for them), an answer for the person who sent it, and a room
+  goes by who really asks for it, not by the organizer the mail names.
 - **Links for people without an account.** The Admin Center's rules for
   public links hold for every kind of link, to files, libraries and
   documents. What such a link shows is checked at each request, and when the

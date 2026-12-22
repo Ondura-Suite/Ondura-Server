@@ -73,55 +73,111 @@ pub fn user_is_organizer(app: &Shared, user: &User, e: &Event) -> bool {
     }
 }
 
-/// Apply a meeting message (METHOD REQUEST/CANCEL/REPLY) to the calendar of `user`.
+/// Whether mail from `from` speaks for `who`: written from one of their
+/// addresses, or by an account here that keeps their calendar or may write on
+/// their behalf.
+fn acts_for(app: &Shared, from: &str, who: &str) -> bool {
+    if from.is_empty() || from.eq_ignore_ascii_case(who) {
+        return !from.is_empty();
+    }
+    let account = |a: &str| app.store.user_of_address(a).ok().flatten();
+    let (Some(f), Some(w)) = (account(from), account(who)) else { return false };
+    calendar_access(app, f.id, w.id) == CalendarAccess::Write || app.store.on_behalf_addresses(f.id).is_ok_and(|l| l.iter().any(|a| a.eq_ignore_ascii_case(&w.email)))
+}
+
+/// Whether mail from `from` may change or cancel the meeting `e` that is in
+/// `user`'s calendar. The UID is known to everyone invited, so it is not
+/// enough: the mail has to come from the organizer, or from whoever sent the
+/// invitation (some calendar services name an address of their own as the
+/// organizer). A site's event is in the hands of all the site's editors.
+fn may_change(app: &Shared, user: &User, e: &Event, from: &str) -> bool {
+    if e.organizer.as_ref().is_some_and(|o| is_me(app, user, &o.email)) {
+        return false;
+    }
+    let site_editor = || {
+        let (site, _) = crate::sites::parse_site_event_uid(&e.uid).filter(|_| e.uid.ends_with(&format!("@{}", app.hostname())))?;
+        let by = app.store.user_of_address(from).ok().flatten()?;
+        app.store.site_role(site, by.id).ok().flatten().map(|r| r.can_write())
+    };
+    e.organizer.iter().map(|o| o.email.as_str()).chain(e.invited_by.as_deref()).any(|who| acts_for(app, from, who)) || site_editor() == Some(true)
+}
+
+/// Put a meeting request into the calendar of `user`: a new meeting, or the
+/// change of the one in `existing`. Returns the calendar item.
+fn take_request(app: &Shared, user: &User, incoming: &Event, existing: Option<&Item>, from: &str, writer: &str) -> Result<i64> {
+    // An update of a single occurrence: no rule, one exception marker.
+    let single_occurrence = incoming.recurrence.is_none() && incoming.exceptions.len() == 1 && !incoming.exceptions[0].deleted;
+    let known = existing.map(|i| (i.id, i.event().unwrap_or_default()));
+    match known {
+        Some((id, mut e)) if single_occurrence && e.recurrence.is_some() => {
+            let original = incoming.exceptions[0].original_start;
+            let ex = e.exception_mut(original);
+            ex.start = Some(incoming.start);
+            ex.end = Some(incoming.end);
+            ex.subject = Some(incoming.subject.clone());
+            ex.location = Some(incoming.location.clone());
+            e.sequence = e.sequence.max(incoming.sequence);
+            app.store.update_pim(id, &serde_json::to_string(&e)?, writer)?;
+            Ok(id)
+        }
+        Some((id, old)) => {
+            let mut e = incoming.clone();
+            e.exceptions.retain(|x| x.deleted || x.start.is_some());
+            let times_changed = old.start != e.start || old.end != e.end || old.recurrence != e.recurrence;
+            e.response = if times_changed { Response::NotResponded } else { old.response };
+            e.busy = if e.response == Response::Accepted { incoming.busy } else { BusyStatus::Tentative };
+            e.reminder = old.reminder.or(e.reminder);
+            e.categories = old.categories;
+            e.invited_by = old.invited_by;
+            app.store.update_pim(id, &serde_json::to_string(&e)?, writer)?;
+            Ok(id)
+        }
+        None => {
+            let mut e = incoming.clone();
+            e.exceptions.retain(|x| x.deleted || x.start.is_some());
+            e.response = Response::NotResponded;
+            e.busy = BusyStatus::Tentative;
+            if e.reminder.is_none() {
+                e.reminder = Some(15);
+            }
+            e.invited_by = (!from.is_empty() && e.organizer.as_ref().is_none_or(|o| !o.email.eq_ignore_ascii_case(from))).then(|| from.to_ascii_lowercase());
+            let folder = default_calendar(app, user.id)?;
+            app.store.insert_pim(user.id, folder.id, ItemKind::Event, &serde_json::to_string(&e)?, Some(&e.uid), writer)
+        }
+    }
+}
+
+/// Apply a meeting message (METHOD REQUEST/CANCEL/REPLY) to the calendar of
+/// `user`. `from` is who wrote it, `None` when that isn't sure.
 pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option<&Person>) -> Result<()> {
     let cal = ical::parse(ics);
-    for incoming in cal.events {
+    let by = from.map(|f| f.email.trim()).unwrap_or_default();
+    for mut incoming in cal.events {
         if incoming.organizer.as_ref().is_some_and(|o| is_me(app, user, &o.email)) && cal.method != "REPLY" {
             continue;
         }
         let existing = find_by_uid(app, user.id, &incoming.uid)?;
-        // An update of a single occurrence: no rule, one exception marker.
-        let single_occurrence = incoming.recurrence.is_none() && incoming.exceptions.len() == 1 && !incoming.exceptions[0].deleted;
+        if cal.method != "REPLY"
+            && let Some(e) = existing.as_ref().and_then(|i| i.event())
+            && !may_change(app, user, &e, by)
+        {
+            info!(user = %user.email, uid = %incoming.uid, %by, method = %cal.method, "meeting left as it is: the message is not from its organizer");
+            continue;
+        }
         match cal.method.as_str() {
             "REQUEST" | "PUBLISH" | "" => {
-                let stored = match (&existing, single_occurrence) {
-                    (Some(item), true) if item.event().is_some_and(|e| e.recurrence.is_some()) => {
-                        let mut e = item.event().expect("checked");
-                        let original = incoming.exceptions[0].original_start;
-                        let ex = e.exception_mut(original);
-                        ex.start = Some(incoming.start);
-                        ex.end = Some(incoming.end);
-                        ex.subject = Some(incoming.subject.clone());
-                        ex.location = Some(incoming.location.clone());
-                        e.sequence = e.sequence.max(incoming.sequence);
-                        app.store.update_pim(item.id, &serde_json::to_string(&e)?, "itip")?;
-                        item.id
-                    }
-                    (Some(item), _) => {
-                        let old = item.event().unwrap_or_default();
-                        let mut e = incoming.clone();
-                        e.exceptions.retain(|x| x.deleted || x.start.is_some());
-                        let times_changed = old.start != e.start || old.end != e.end || old.recurrence != e.recurrence;
-                        e.response = if times_changed { Response::NotResponded } else { old.response };
-                        e.busy = if e.response == Response::Accepted { incoming.busy } else { BusyStatus::Tentative };
-                        e.reminder = old.reminder.or(e.reminder);
-                        e.categories = old.categories;
-                        app.store.update_pim(item.id, &serde_json::to_string(&e)?, "itip")?;
-                        item.id
-                    }
-                    (None, _) => {
-                        let mut e = incoming.clone();
-                        e.exceptions.retain(|x| x.deleted || x.start.is_some());
-                        e.response = Response::NotResponded;
-                        e.busy = BusyStatus::Tentative;
-                        if e.reminder.is_none() {
-                            e.reminder = Some(15);
-                        }
-                        let folder = default_calendar(app, user.id)?;
-                        app.store.insert_pim(user.id, folder.id, ItemKind::Event, &serde_json::to_string(&e)?, Some(&e.uid), "itip")?
-                    }
-                };
+                // A room goes by who asks for it, and answers them, whatever
+                // organizer the request names.
+                if let Some(f) = from.filter(|_| user.kind == "room")
+                    && incoming.organizer.as_ref().is_none_or(|o| !acts_for(app, by, &o.email))
+                {
+                    incoming.organizer = Some(f.clone());
+                }
+                if user.kind == "room" && by.is_empty() {
+                    info!(room = %user.email, uid = %incoming.uid, "room booking ignored: it is not sure who wrote it");
+                    continue;
+                }
+                let stored = take_request(app, user, &incoming, existing.as_ref(), by, "itip")?;
                 debug!(user = %user.email, uid = %incoming.uid, "meeting request stored");
                 if user.kind == "room" {
                     auto_answer_room(app, user, stored).await?;
@@ -130,6 +186,7 @@ pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option
             "CANCEL" => {
                 let Some(item) = existing else { continue };
                 let mut e = item.event().ok_or_else(|| anyhow!("broken calendar item"))?;
+                let single_occurrence = incoming.recurrence.is_none() && incoming.exceptions.len() == 1 && !incoming.exceptions[0].deleted;
                 if single_occurrence || (!incoming.exceptions.is_empty() && incoming.recurrence.is_none() && e.recurrence.is_some()) {
                     for x in &incoming.exceptions {
                         e.exception_mut(x.original_start).deleted = true;
@@ -145,12 +202,16 @@ pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option
             }
             "REPLY" => {
                 let Some(item) = existing else {
-                    reply_to_site_event(app, user, &incoming, from)?;
+                    reply_to_site_event(app, user, &incoming, by)?;
                     continue;
                 };
                 let mut e = item.event().ok_or_else(|| anyhow!("broken calendar item"))?;
+                if by.is_empty() || !user_is_organizer(app, user, &e) {
+                    continue;
+                }
                 for a in &incoming.attendees {
-                    let email = if a.person.email.is_empty() { from.map(|f| f.email.clone()).unwrap_or_default() } else { a.person.email.clone() };
+                    // Everyone answers for themselves only.
+                    let email = if acts_for(app, by, &a.person.email) { a.person.email.clone() } else { by.to_string() };
                     match e.attendees.iter_mut().find(|x| x.person.email.eq_ignore_ascii_case(&email)) {
                         Some(x) => x.status = a.status,
                         None => e.attendees.push(Attendee { person: Person::new(a.person.name.clone(), email), kind: AttendeeKind::Optional, status: a.status }),
@@ -166,7 +227,7 @@ pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option
 
 /// An answer to a site event's invitation, received by whoever sent it (or
 /// another member of the site): it is recorded on the site event.
-fn reply_to_site_event(app: &Shared, user: &User, incoming: &Event, from: Option<&Person>) -> Result<()> {
+fn reply_to_site_event(app: &Shared, user: &User, incoming: &Event, by: &str) -> Result<()> {
     let Some((site, id)) = crate::sites::parse_site_event_uid(&incoming.uid) else { return Ok(()) };
     if !incoming.uid.ends_with(&format!("@{}", app.hostname())) || app.store.site_role(site, user.id)?.is_none() {
         return Ok(());
@@ -175,12 +236,12 @@ fn reply_to_site_event(app: &Shared, user: &User, incoming: &Event, from: Option
         return Ok(());
     }
     for a in &incoming.attendees {
-        let email = if a.person.email.is_empty() { from.map(|f| f.email.clone()).unwrap_or_default() } else { a.person.email.clone() };
+        let email = if a.person.email.is_empty() { by } else { a.person.email.as_str() };
         // Only the person answering may set their own answer.
-        if from.is_some_and(|f| !f.email.eq_ignore_ascii_case(&email)) {
+        if !acts_for(app, by, email) {
             continue;
         }
-        if app.store.site_invite_reply(id, &email, a.status)? {
+        if app.store.site_invite_reply(id, email, a.status)? {
             debug!(site, event = id, %email, "site event reply recorded");
         }
     }
@@ -203,8 +264,8 @@ async fn auto_answer_room(app: &Shared, room: &User, item_id: i64) -> Result<()>
         info!(room = %room.email, uid = %e.uid, "room booking waits for approval");
         app.store.add_room_request(room.id, item_id, &organizer)?;
         for a in &info.approvers {
-            if let Ok(Some((uid, _))) = app.store.resolve_address(a) {
-                let _ = app.store.add_activity(uid, (room.id, &room.name), "room_request", &e.subject, &room.name, "/mail/calendar");
+            if let Ok(Some(u)) = app.store.user_of_address(a) {
+                let _ = app.store.add_activity(u.id, (room.id, &room.name), "room_request", &e.subject, &room.name, "/mail/calendar");
             }
         }
         return respond(app, room, item_id, Response::Tentative, None, true, "This room needs approval; the booking delegate has been asked.").await;
@@ -444,14 +505,17 @@ pub fn event_for_request(app: &Shared, user: &User, mail: &Item) -> Result<Item>
     let ics = mail.data.as_deref().ok_or_else(|| anyhow!("the message is not a meeting request"))?;
     let cal = ical::parse(ics);
     let e = cal.events.into_iter().next().ok_or_else(|| anyhow!("meeting request without event"))?;
-    if let Some(item) = find_by_uid(app, user.id, &e.uid)? {
-        return Ok(item);
+    let existing = find_by_uid(app, user.id, &e.uid)?;
+    if let Some(item) = &existing {
+        // A change that didn't come from the organizer was not taken over
+        // when it arrived; whoever answers it has read it.
+        let known = item.event().unwrap_or_default();
+        if user_is_organizer(app, user, &known) || (e.sequence, e.dtstamp) <= (known.sequence, known.dtstamp) {
+            return Ok(item.clone());
+        }
     }
-    let mut e = e;
-    e.response = Response::NotResponded;
-    e.busy = BusyStatus::Tentative;
-    let folder = default_calendar(app, user.id)?;
-    let id = app.store.insert_pim(user.id, folder.id, ItemKind::Event, &serde_json::to_string(&e)?, Some(&e.uid), "respond")?;
+    let from = mail.sender.as_ref().map(|p| p.email.as_str()).unwrap_or_default();
+    let id = take_request(app, user, &e, existing.as_ref(), from, "respond")?;
     app.store.item(id)?.ok_or_else(|| anyhow!("item vanished"))
 }
 
@@ -579,6 +643,173 @@ mod tests {
         send_invitations(&app, &niklas, &e, "CANCEL", None, None).await.unwrap();
         assert!(find_by_uid(&app, anna.id, "meet-1").unwrap().unwrap().event().unwrap().cancelled);
         let _ = delivery::Options::default();
+    }
+
+    /// A meeting message as mail: who writes, and what the calendar part says.
+    fn meeting_mail(from: &str, method: &str, e: &Event, reply_from: Option<(&Person, Response)>) -> Vec<u8> {
+        let ics = ical::write(e, &WriteOptions { method, reply_from, occurrence: None });
+        Outgoing { from: Person::new("", from), to: vec![Person::new("", "x@example.com")], subject: "Termin".into(), text: "x".into(), calendar: Some((method.into(), ics)), ..Default::default() }.build("example.com")
+    }
+
+    fn event_of(app: &Shared, user: &User, uid: &str) -> Event {
+        find_by_uid(app, user.id, uid).unwrap().expect("in the calendar").event().unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_the_organizer_changes_a_meeting() {
+        let (app, niklas) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+        let invited = |p: Person| Attendee { person: p, kind: AttendeeKind::Required, status: Response::NotResponded };
+        let start = 1_795_000_000;
+        let e = Event {
+            uid: "meet-2".into(),
+            subject: "Planung".into(),
+            start,
+            end: start + 3600,
+            organizer: Some(niklas.person()),
+            attendees: vec![invited(anna.person()), invited(ben.person()), invited(Person::new("Max", "max@other.org"))],
+            ..Default::default()
+        };
+        let cal = default_calendar(&app, niklas.id).unwrap();
+        app.store.insert_pim(niklas.id, cal.id, ItemKind::Event, &serde_json::to_string(&e).unwrap(), Some("meet-2"), "test").unwrap();
+        send_invitations(&app, &niklas, &e, "REQUEST", None, None).await.unwrap();
+        // Another attendee knows the meeting's UID: from an account here, and
+        // from outside, also with the organizer's or an account's address.
+        let mut moved = e.clone();
+        moved.start += 7200;
+        moved.end += 7200;
+        moved.sequence = 5;
+        let local = || delivery::Options { local: true, ..Default::default() };
+        for to in [&anna, &niklas] {
+            send_invitations(&app, &ben, &moved, "REQUEST", Some(&[to.person()]), None).await.unwrap();
+            send_invitations(&app, &ben, &moved, "CANCEL", Some(&[to.person()]), None).await.unwrap();
+            let mut taken = moved.clone();
+            taken.organizer = Some(ben.person());
+            for (from, how) in [("ben@example.com", local()), ("max@other.org", delivery::Options::default()), ("niklas@example.com", delivery::Options::default())] {
+                for method in ["REQUEST", "PUBLISH", "CANCEL"] {
+                    for ev in [&moved, &taken] {
+                        let how = delivery::Options { local: how.local, ..Default::default() };
+                        delivery::deliver(&app, to.id, &meeting_mail(from, method, ev, None), how).await.unwrap();
+                    }
+                }
+            }
+            let now = event_of(&app, to, "meet-2");
+            assert_eq!((now.start, now.cancelled, now.organizer.unwrap().email.as_str()), (start, false, "niklas@example.com"));
+        }
+        // Everyone answers for themselves: what Ben and Max say in Anna's
+        // name is their own answer, and from outside nobody is Anna.
+        let answers = || event_of(&app, &niklas, "meet-2").attendees.iter().map(|a| a.status).collect::<Vec<Response>>();
+        for (from, how) in [("ben@example.com", local()), ("max@other.org", delivery::Options::default()), ("anna@example.com", delivery::Options::default())] {
+            delivery::deliver(&app, niklas.id, &meeting_mail(from, "REPLY", &e, Some((&anna.person(), Response::Declined))), how).await.unwrap();
+        }
+        assert_eq!(answers(), vec![Response::NotResponded, Response::Declined, Response::Declined]);
+        delivery::deliver(&app, niklas.id, &meeting_mail("max@other.org", "REPLY", &e, Some((&Person::new("Max", "max@other.org"), Response::Accepted))), delivery::Options::default()).await.unwrap();
+        let ann = find_by_uid(&app, anna.id, "meet-2").unwrap().unwrap();
+        respond(&app, &anna, ann.id, Response::Tentative, None, true, "").await.unwrap();
+        assert_eq!(answers(), vec![Response::Tentative, Response::Declined, Response::Accepted]);
+        // The organizer still moves and cancels it.
+        send_invitations(&app, &niklas, &moved, "REQUEST", None, None).await.unwrap();
+        assert_eq!(event_of(&app, &anna, "meet-2").start, start + 7200);
+        send_invitations(&app, &niklas, &moved, "CANCEL", None, None).await.unwrap();
+        assert!(event_of(&app, &anna, "meet-2").cancelled);
+    }
+
+    #[tokio::test]
+    async fn who_else_may_change_a_meeting() {
+        let (app, niklas) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+        let mk = |uid: &str, organizer: Person| Event {
+            uid: uid.into(),
+            subject: "Termin".into(),
+            start: 1_795_000_000,
+            end: 1_795_003_600,
+            organizer: Some(organizer),
+            attendees: vec![Attendee { person: anna.person(), kind: AttendeeKind::Required, status: Response::NotResponded }],
+            ..Default::default()
+        };
+        let later = |e: &Event| Event { start: e.start + 7200, end: e.end + 7200, sequence: e.sequence + 1, ..e.clone() };
+        let start = |uid: &str| event_of(&app, &anna, uid).start - 1_795_000_000;
+        let from_outside = |from: &'static str, method: &'static str, e: Event| {
+            let raw = meeting_mail(from, method, &e, None);
+            let (app, to) = (app.clone(), anna.id);
+            async move { delivery::deliver(&app, to, &raw, delivery::Options::default()).await.unwrap() }
+        };
+        // A calendar service with an organizer address of its own: whoever
+        // sent the invitation changes it, nobody else. Answering an update
+        // from elsewhere takes it over.
+        let e = mk("cloud", Person::new("Max", "2_x@imip.example.net"));
+        from_outside("max@cloud.example", "REQUEST", e.clone()).await;
+        from_outside("eve@evil.example", "REQUEST", later(&e)).await;
+        from_outside("eve@evil.example", "CANCEL", later(&e)).await;
+        assert_eq!((start("cloud"), event_of(&app, &anna, "cloud").cancelled), (0, false));
+        from_outside("max@cloud.example", "REQUEST", later(&e)).await;
+        assert_eq!(start("cloud"), 7200);
+        from_outside("max@elsewhere.example", "REQUEST", later(&later(&e))).await;
+        assert_eq!(start("cloud"), 7200);
+        let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+        let newest = app.store.items(inbox.id, 0, 50).unwrap().into_iter().max_by_key(|i| i.id).unwrap();
+        event_for_request(&app, &anna, &newest).unwrap();
+        assert_eq!(start("cloud"), 14_400);
+        // An appointment of one's own is nobody else's to change.
+        let own = Event { attendees: vec![], organizer: None, ..mk("own", niklas.person()) };
+        let cal = default_calendar(&app, anna.id).unwrap();
+        app.store.insert_pim(anna.id, cal.id, ItemKind::Event, &serde_json::to_string(&own).unwrap(), Some("own"), "test").unwrap();
+        from_outside("eve@evil.example", "PUBLISH", later(&own)).await;
+        from_outside("eve@evil.example", "CANCEL", later(&own)).await;
+        assert_eq!((start("own"), event_of(&app, &anna, "own").cancelled), (0, false));
+        // Someone who keeps the organizer's calendar writes for them.
+        let e = mk("office", niklas.person());
+        send_invitations(&app, &niklas, &e, "REQUEST", None, None).await.unwrap();
+        send_invitations(&app, &ben, &later(&e), "REQUEST", None, None).await.unwrap();
+        assert_eq!(start("office"), 0);
+        app.store.set_calendar_share(niklas.id, ben.id, Some("write")).unwrap();
+        send_invitations(&app, &ben, &later(&e), "REQUEST", None, None).await.unwrap();
+        assert_eq!(start("office"), 7200);
+        // A site's event: every editor of the site, no one else.
+        let site = app.store.create_site(niklas.id, "Team", "").unwrap();
+        app.store.set_site_member(site, ben.id, crate::cloud::Role::Viewer).unwrap();
+        let uid = crate::sites::site_event_uid(site, 1, app.hostname());
+        let e = mk(&uid, Person::new("Eva", "eva@example.com"));
+        send_invitations(&app, &niklas, &e, "REQUEST", None, None).await.unwrap();
+        app.store.set_calendar_share(niklas.id, ben.id, None).unwrap();
+        send_invitations(&app, &ben, &later(&e), "REQUEST", None, None).await.unwrap();
+        assert_eq!(start(&uid), 0);
+        app.store.set_site_member(site, ben.id, crate::cloud::Role::Editor).unwrap();
+        send_invitations(&app, &ben, &later(&e), "REQUEST", None, None).await.unwrap();
+        assert_eq!(start(&uid), 7200);
+    }
+
+    #[tokio::test]
+    async fn rooms_go_by_who_really_asks() {
+        let (app, boss) = crate::app::App::test();
+        let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+        let room = app.store.create_user("raum@example.com", "Raum", "pw", "room").unwrap();
+        let mk = |uid: &str, day: i64| Event {
+            uid: uid.into(),
+            subject: "Termin".into(),
+            start: 1_795_000_000 + day * 86_400,
+            end: 1_795_003_600 + day * 86_400,
+            organizer: Some(boss.person()),
+            attendees: vec![Attendee { person: room.person(), kind: AttendeeKind::Resource, status: Response::NotResponded }],
+            ..Default::default()
+        };
+        app.store.set_room_info(room.id, &crate::rooms::RoomInfo { bookers: vec![boss.email.clone()], ..Default::default() }).unwrap();
+        // In the name of someone who may: by a colleague, from outside, and
+        // from outside with the address of the one who may.
+        let booked = |uid: &str| find_by_uid(&app, room.id, uid).unwrap().is_some();
+        send_invitations(&app, &ben, &mk("a", 0), "REQUEST", None, None).await.unwrap();
+        delivery::deliver(&app, room.id, &meeting_mail("max@other.org", "REQUEST", &mk("b", 1), None), delivery::Options::default()).await.unwrap();
+        delivery::deliver(&app, room.id, &meeting_mail(&boss.email, "REQUEST", &mk("c", 2), None), delivery::Options::default()).await.unwrap();
+        assert!(!booked("a") && !booked("b") && !booked("c"));
+        send_invitations(&app, &boss, &mk("d", 3), "REQUEST", None, None).await.unwrap();
+        assert!(booked("d"));
+        // Nobody else gives the room free again.
+        send_invitations(&app, &ben, &mk("d", 3), "CANCEL", None, None).await.unwrap();
+        assert!(booked("d"));
+        send_invitations(&app, &boss, &mk("d", 3), "CANCEL", None, None).await.unwrap();
+        assert!(!booked("d"));
     }
 
     #[tokio::test]

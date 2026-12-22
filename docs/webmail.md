@@ -509,7 +509,22 @@ shows the time that stays. The proposal message remembers how it was
 answered. A
 cancellation offers *Remove from calendar*; an answer to your own meeting
 says who answered how. In a mailbox opened with full access the bar only
-shows the meeting; its owner answers. Endpoints: `POST
+shows the meeting; its owner answers.
+
+Knowing a meeting is not enough to change it: everyone invited, also from
+outside, knows its id. A meeting already in the calendar changes by itself
+only on mail from its organizer: an account here that the organizer lets
+send for them (*send on behalf*) or change their calendar counts as the
+organizer, and so do the editors of a site for its events. The same goes for
+whoever sent the first invitation, when that wasn't the organizer it names
+(calendars that send from an address of their own do that). An update or a
+cancellation from anyone else stays an ordinary message, the calendar keeps
+what it has; answering such an update takes it over. An answer counts for
+the person who sent it, whoever it names. Mail from outside that claims the
+address of an account here counts as nobody's unless the domain vouches for
+it (DMARC with `p=quarantine` or `p=reject`).
+
+Endpoints: `POST
 /mail/api/message/meeting` (`{ "id", "response": "accepted" | "tentative" |
 "declined", "comment"?, "send"? }`), `POST /mail/api/message/meeting/remove`
 (`{ "id" }`), `POST /mail/api/message/meeting/propose` (`{ "id", "start",
@@ -1555,4 +1570,5 @@ the same server always share their free/busy times; event titles appear only
 for calendars shared at least for reading.
 Attendees accept, decline or tentatively accept from the invitation, which
 sends a reply back to the organizer; incoming invitations and replies update
-the calendar automatically on delivery.
+the calendar automatically on delivery, changes and cancellations when they
+come from the organizer (see *Meeting messages*).

@@ -1457,7 +1457,8 @@ create a site and becomes its owner.
   organization as an ordinary meeting invitation (iTIP), from the editor who
   saves it, who becomes the organizer. Their answers (from Outlook, phones or
   the web app) are recorded on the site event and listed in its window,
-  whichever site member's mailbox they reach. Changing the event sends the
+  whichever site member's mailbox they reach; an answer counts for whoever
+  sent it. Changing the event sends the
   update to everyone (a new time asks for answers again), a changed or
   cancelled single occurrence sends the series again, removing someone sends
   them a cancellation, and deleting the event cancels it for all. Sending

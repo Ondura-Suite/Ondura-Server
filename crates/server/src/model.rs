@@ -456,6 +456,9 @@ pub struct Event {
     pub categories: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organizer: Option<Person>,
+    /// Who sent the invitation, where that isn't the organizer's address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invited_by: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attendees: Vec<Attendee>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -329,7 +329,7 @@ pub async fn bounce(app: &Shared, sender: &str, original: &[u8], failures: &[(St
     let domain = sender.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
     let result = if app.store.is_local_domain(domain) {
         match app.store.resolve_address(sender) {
-            Ok(Some((uid, _))) => (super::delivery::deliver(app, uid, &raw, super::delivery::Options { junk: false, envelope_from: String::new(), sender_verified: false })).await,
+            Ok(Some((uid, _))) => (super::delivery::deliver(app, uid, &raw, super::delivery::Options::default())).await,
             _ => Ok(()),
         }
     } else {

@@ -483,6 +483,13 @@ async fn put(app: &Shared, c: &Coll, name: &str, headers: &HeaderMap, body: &Byt
         None if if_match.is_some() => return status(StatusCode::PRECONDITION_FAILED),
         _ => {}
     }
+    // What iCalendar doesn't carry stays as the event has it.
+    if let Some(e) = &mut new_event
+        && let Some(by) = existing.as_ref().and_then(|o| o.item.event()).and_then(|o| o.invited_by)
+    {
+        e.invited_by = Some(by);
+        data = serde_json::to_string(e).unwrap_or(data);
+    }
     // Meetings the person organizes: what changed decides whether attendees hear of it.
     let plan = match (&new_event, c.shared) {
         (Some(e), false) => schedule_plan(app, c, existing.as_ref().and_then(|o| o.item.event()), e),

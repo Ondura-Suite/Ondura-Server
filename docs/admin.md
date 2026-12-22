@@ -461,7 +461,10 @@ delegates** (addresses). With booking delegates, requests from anyone else are
 accepted tentatively and wait in the delegates' *Room requests* list in the
 calendar (they also get a notice); a delegate approves or declines with an
 optional comment, and an approval turns into a decline if the room has been
-booked in the meantime. Delegates' own requests go through at once. The room declines requests
+booked in the meantime. Delegates' own requests go through at once. Who asks is
+who sent the request, not the organizer it names (unless the sender may send or
+keep the calendar for that person); a request from outside in the name of an
+account here is ignored unless the domain vouches for it. The room declines requests
 outside the policy with the reason as the reply's comment, and the room finder
 shows such rooms as not bookable. Endpoint: `POST
 /admin/api/mailboxes/{id}/room` (`{ "building", "floor", "capacity",
